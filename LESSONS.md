@@ -42,12 +42,6 @@ Rules:
 - **Evidence**: `7535fff53` (2026-12-07, PR #2745 review) — `localapi.SubmitInput.DeviceIDs` with `omitempty` dropped explicit empty `[]`, bypassing local-only validation
 - **Seen**: 1× (2026-12-07)
 
-### L-004: Guard asynchronous UI actions against stage or session transitions
-- **Rule**: Before applying an asynchronous UI result or presenting a screen, verify that its stage or session is still active; when replacing a native sheet, wait for the departing sheet's dismissal callback.
-- **Why**: A late callback can overwrite the active screen or present a new sheet while the previous sheet is dismissing, causing the new sheet to close unexpectedly.
-- **Evidence**: `a8c743886` (2026-12-07) — late async v1 detection result overwrote setup `Stage` after entering the accessibility step; `bbb283d8a` (2026-12-07, PR #2745 review) — async merged text could apply after the Quick Panel session ended; `09996c959` (2026-12-22, PR #3434) — iOS scanner presented before Add Device dismissal was itself dismissed, and a scan request needed to be ignored after Devices lost focus.
-- **Seen**: 2× (2026-12-07, 2026-12-22)
-
 ### L-006: Retry `WinError 32` on Windows temp-dir cleanup after binary execution
 - **Rule**: In Windows smoke or release scripts that execute a freshly unpacked `.exe` inside a temporary directory, wrap cleanup in a bounded retry loop for `WinError 32` (sharing violation) instead of relying on immediate `TemporaryDirectory` teardown.
 - **Why**: Windows OS handle release or AV scanning briefly locks a recently exited executable, causing deterministic cleanup failures right after a passing smoke check.
@@ -126,23 +120,17 @@ Rules:
 - **Evidence**: `42475b345` (2026-12-11, `Review-Source: ci`) — reconnect acceptance polled cached connectivity after peer shutdown until it used the existing device refresh.
 - **Seen**: 1× (2026-12-11)
 
-### L-023: Wake retained Desktop views when asynchronous work becomes ready
-- **Rule**: When a retained Desktop view schedules a deadline or releases a bounded worker slot, schedule a view wake at that transition so pending work can run without another user action.
-- **Why**: Recording a deadline or pending query does not trigger rendering; the view can remain stale until a later recovery poll.
-- **Evidence**: `addeb6c89` (2026-12-12, `Review-Source: ci`) — notification permission refresh had a deadline but no wake; `98a49d4da` (2026-12-12, `Review-Source: ci`) — a canceled Quick Panel search left its replacement pending until the worker released its slot and woke the view.
-- **Seen**: 1× (2026-12-12)
+### L-023: Wake pending consumers when asynchronous work becomes ready
+- **Rule**: When a retained view or shared registration schedules a deadline or releases a worker slot, wake every pending consumer at the earliest ready transition, including the initiating consumer and consumers whose wait ended before the shared work completed.
+- **Why**: Recording pending work or a cooldown does not trigger another render or profile request, so a consumer can remain stale until an unrelated event.
+- **Evidence**: `addeb6c89` (2026-12-12, `Review-Source: ci`) — notification permission refresh had a deadline but no wake; `98a49d4da` (2026-12-12, `Review-Source: ci`) — a canceled Quick Panel search left its replacement pending until the worker released its slot and woke the view; `0242db8fc` (2026-12-24, `Review-Source: coderabbit`) — a Relay registration outcome left live profiles unpublished when callers stopped waiting; `2b06f6085` (2026-12-24, `Review-Source: coderabbit`) — a later sender's earlier cooldown did not advance the pending wake.
+- **Seen**: 2× (2026-12-12, 2026-12-24)
 
 ### L-024: Include the active language in retained Desktop view keys
 - **Rule**: When a retained Desktop view renders translated labels or options, include the resolved language in its view key so language changes rebuild those controls while unrelated refreshes keep them mounted.
 - **Why**: A key that tracks only control values can preserve stale translations after configuration changes the interface language.
 - **Evidence**: `0813a7c2c` (2026-12-12, `Review-Source: ci`) — the main window appearance key ignored the resolved language; `2d7ef22bd` (2026-12-12, PR #3154 CodeRabbit review) — the Quick Panel position view key still omits the current language.
 - **Seen**: 1× (2026-12-12)
-
-### L-027: Ground generated release notes in the selected product's changes
-- **Rule**: Before writing generated release notes, classify the comparison for the selected product and reject feature claims or PR citations that cannot be traced to its source commits.
-- **Why**: A shared comparison can include changes for other products, and generated text can attribute those changes to the wrong release.
-- **Evidence**: `37a950361` (2026-12-13, `Review-Source: verifier`) — an iOS maintenance artifact claimed features from other products; `d463f905c` (2026-12-13) — a Desktop Alpha note cited a PR unrelated to the feature commit; `a5ed80bc6` (2026-12-15) — the iOS build 248 changelog still contained an unsupported feature template and placeholder commit IDs until the release PR replaced them with source commits.
-- **Seen**: 2× (2026-12-13, 2026-12-15)
 
 ### L-028: Scope readiness deduplication to the view lifecycle
 - **Rule**: When a benchmark or UI probe suppresses repeated readiness events, include the view identity in its deduplication key so a newly opened view can report the same selected item.
@@ -167,3 +155,21 @@ Rules:
 - **Why**: A parser can pass direct command tests while launchers hide an alias, completion callbacks reject valid short flags, or validation reports the wrong first error.
 - **Evidence**: `ac17b6230c` (2026-12-20, `Review-Source: verifier`) — forwarding launchers lost the `uniclip` completion name; `894778314a` and `f00098c48d` (2026-12-20, `Review-Source: coderabbit`) — short flags failed completion parsing and stray plugin arguments lost error precedence.
 - **Seen**: 1× (2026-12-20)
+
+### L-032: Bind overlapping send results to the published submission and target
+- **Rule**: When multiple submissions reuse one history item, give each published submission an order and apply asynchronous results only to the targets or backends that it still owns.
+- **Why**: A late completion or failure from an earlier submission can replace a newer receipt or backend result on the same history item.
+- **Evidence**: `7f1af9502` (2026-12-23, `Review-Source: coderabbit`) — a late multi-device completion replaced a newer target receipt; `cd8bb786c` (2026-12-23, `Review-Source: coderabbit`) — an older send reapplied a backend failure after a newer success; `35a0ff16a` (2026-12-23, `Review-Source: coderabbit`) — a delayed failure without an operation ID discarded a newer backend result.
+- **Seen**: 1× (2026-12-23)
+
+### L-033: Keep shared Relay registration independent of callers and revocation
+- **Rule**: Let the Relay mailbox own a bounded sender registration independently of each caller's wait; before publishing its result, recheck the current token and registration identity, and let revocation cancel pending work while remote deletion retains its own deadline.
+- **Why**: A caller timeout can fail another session's registration, while a delayed success can publish a revoked sender or consume the time reserved for deletion.
+- **Evidence**: `6387f4cd1` (2026-12-24, `Review-Source: coderabbit`) — a startup deadline canceled a live profile's shared registration; `4351e4caf` (2026-12-24, `Review-Source: coderabbit`) — delayed registration could complete after revocation; `d4b1a3081` (2026-12-24, `Review-Source: coderabbit`) — waiting for cancellation consumed the remote deletion deadline; `39c538070` (2026-12-24, `Review-Source: coderabbit`) — startup admission could register a token already removed by revocation.
+- **Seen**: 1× (2026-12-24)
+
+### L-034: Match carried CI receipts to the original job execution
+- **Rule**: When a partial CI rerun lists a successful job again, reuse its prior receipt only if its job name and execution start and finish match the earlier successful job and that execution finished before the new row was created; require a new receipt for a fresh execution.
+- **Why**: GitHub can copy successful dependencies into a rerun with a new attempt number, so using that number alone rejects valid receipts or accepts an unrelated execution.
+- **Evidence**: `7c43a4c70` (2026-12-24, `Review-Source: ci`, PR #3477) — copied successful jobs in a partial rerun were incorrectly required to produce new shard receipts until the validator matched their original execution windows.
+- **Seen**: 1× (2026-12-24)

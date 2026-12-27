@@ -23,7 +23,15 @@ func WithShortcut(desktop preferences.Desktop, id string, keys []string) (map[st
 	} else {
 		next[id] = keys
 	}
-	if err := desktopkeys.Validate(next, desktop.QuickPanelShortcutForPlatform()); err != nil {
+	// A replacement must also respect defaults visible before this edit.
+	effective := desktopkeys.ResolvePanelDefaults(desktop.Shortcuts)
+	check := maps.Clone(next)
+	for key, value := range effective {
+		if _, set := desktop.Shortcuts[key]; !set && key != id {
+			check[key] = value
+		}
+	}
+	if err := desktopkeys.Validate(check, desktop.QuickPanelShortcutForPlatform()); err != nil {
 		return nil, err
 	}
 	return next, nil

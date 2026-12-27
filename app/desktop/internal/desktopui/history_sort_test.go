@@ -19,13 +19,13 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 		t.Fatalf("default search query Sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
 
-	// An item created yesterday and used today displays under today in recent_use mode
+	// An item last recorded yesterday and used today displays under today in recent_use mode
 	// and back under yesterday in created_at mode.
 	now := time.Now()
 	yesterday := now.AddDate(0, 0, -1)
 	e := browse.Entry{
 		ID:         "hist-1",
-		CreatedAt:  yesterday.UnixMilli(),
+		LastSeenAt: yesterday.UnixMilli(),
 		LastUsedAt: now.UnixMilli(),
 		Date:       browse.FormatDate(yesterday.UnixMilli()),
 	}
@@ -44,8 +44,8 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 	}
 	tt.Frame()
 
-	if err := tt.Click("入库时间"); err != nil {
-		t.Fatalf("click 入库时间: %v", err)
+	if err := tt.Click("最近记录"); err != nil {
+		t.Fatalf("click 最近记录: %v", err)
 	}
 	tt.Frame()
 

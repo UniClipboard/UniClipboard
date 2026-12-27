@@ -7,6 +7,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
+	"github.com/uniclipboard/unic/internal/downloadproxy"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -137,6 +141,58 @@ func (d *Page) generalSettings(k desktopkit.Kit) {
 		}, func(_ languageAndDeviceView) { d.languageAndDeviceSettings(k) })
 		d.startupSettings(k)
 		d.cliInstallSettings(k)
+		d.downloadProxySettings(k)
+	})
+}
+
+// Keep the draft mounted during unrelated service refreshes.
+func (d *Page) downloadProxySettings(k desktopkit.Kit) {
+	type preference struct{ value, language string }
+	ui.DynamicOn(func() preference {
+		d.revision.Signal().Get()
+		return preference{d.sessions.Policy.View().Config.Desktop.DownloadProxy, d.host.Language()}
+	}, func(p preference) {
+		value := p.value
+		if value == downloadproxy.Automatic {
+			value = ""
+		}
+		draft := ui.NewSignal(value)
+		var validationToast string
+		clearError := func(string) {
+			if validationToast != "" {
+				d.host.Toasts.Dismiss(validationToast)
+				validationToast = ""
+			}
+		}
+		save := func() {
+			if d.host.Busy() {
+				return
+			}
+			next := strings.TrimSpace(draft.Peek())
+			if next == "" {
+				next = downloadproxy.Automatic
+			}
+			if downloadproxy.Validate(next) != nil {
+				clearError("")
+				validationToast = d.host.Toasts.Error(d.tr("请输入 HTTP 或 SOCKS5 代理地址和端口。请勿包含账号或密码。"))
+				return
+			}
+			cfg := d.sessions.Policy.View().Config
+			if cfg.Desktop.DownloadProxy == next {
+				return
+			}
+			d.editSettings(d.sessions.Policy.DownloadProxy(next))
+			d.host.Publish()
+		}
+		liveSettingsGroup(k, "downloads", d.tr("网络"), func() {
+			label := d.tr("下载代理")
+			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。")}, nil, func() {
+				ui.Box().Key("download-proxy-address").Style(s.Width(215)).Children(func() {
+					k.TextField(desktopkit.TextFieldProps{Label: label, Value: draft, Placeholder: d.tr("自动"), MaxLength: 512, OnEdit: clearError, OnSubmit: save})
+				})
+				k.Button(d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("save-download-proxy").OnClick(save)
+			}).Key("download-proxy")
+		})
 	})
 }
 
@@ -430,7 +486,7 @@ func (d *Page) storageSettings(k desktopkit.Kit, cfg *form.Fields, save func()) 
 	liveSettingsGroup(k, "history", d.tr("历史保留"), func() {
 		d.liveSettingsToggle(k, save, "cleanup", d.tr("自动清理历史"), d.tr("定期清理过期历史记录及应用管理的关联文件。"), &cfg.History.AutoCleanup, false, false)
 		dim := !cfg.History.AutoCleanup
-		d.liveSettingsNumber(k, save, "days", d.tr("历史保留时间"), d.tr("按记录创建时间计算。"), &cfg.History.RetentionDays, []int{7, 30, 90, 180, 365, 0}, d.tr("天"), dim, dim)
+		d.liveSettingsNumber(k, save, "days", d.tr("历史保留时间"), d.tr("按最近记录时间计算。"), &cfg.History.RetentionDays, []int{7, 30, 90, 180, 365, 0}, d.tr("天"), dim, dim)
 		d.liveSettingsNumber(k, save, "count", d.tr("最大历史条目数"), d.tr("排除标签命中的记录不计入上限。"), &cfg.History.MaxItems, []int{100, 500, 1000, 5000, 0}, d.tr("条"), dim, dim)
 		d.historyExcludedTagsSettingsRow(k, cfg, dim, save)
 		d.clearHistorySettingsRow(k)
@@ -471,7 +527,7 @@ func (d *Page) historyExcludedTagPill(k desktopkit.Kit, cfg *form.Fields, id str
 	} else {
 		pill.Style(s.Background(k.SubtleCardSurface())).
 			Style(s.BorderWidth(1), s.BorderColor(k.Color("border-button-default"))).
-			Style(s.TextColor(k.Color("text-secondary")))
+			Style(s.TextColor(k.ControlInk()))
 	}
 	pill.Children(func() {
 		ui.Box().Key("dot").Style(s.Width(7), s.Height(7), s.Radius(3.5), s.NoShrink(true), s.Background(k.SwatchColor(color))).AccessHidden(true)
@@ -552,7 +608,7 @@ func (d *Page) groupedSettings(k desktopkit.Kit, page string) {
 				save(d.sessions.Policy.PanelActivation(cfg.Desktop.QuickPanelShortcut, cfg.Desktop.QuickPanelDoubleTap, cfg.Desktop.QuickPanelCache))
 			})
 		})
-		d.quickPanelPositionSettings(k)
+		d.quickPanelBehaviorSettings(k)
 		render(func(cfg *form.Fields, submit func(form.Edit)) {
 			save := func() {
 				submit(d.sessions.Policy.PanelActions(cfg.Desktop.Stack, cfg.Desktop.Cue, cfg.Desktop.QuickOpen))
@@ -568,11 +624,12 @@ func (d *Page) groupedSettings(k desktopkit.Kit, page string) {
 func (d *Page) quickPanelShortcutSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	liveSettingsGroup(k, "shortcut", d.tr("全局快捷键"), func() {
 		d.quickPanelShortcutPresetRow(k, cfg, save)
+		altLabel := keycap.PlatformLabel(nativekey.DisplayLabel("Alt"), "Option / Alt")
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label: d.tr("双击修饰键打开快捷面板"),
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
-				Label: d.tr("双击修饰键打开快捷面板"), Value: desktopkit.SettingValue(cfg.Desktop.QuickPanelDoubleTap, func(next string) {
+				Shortcut: true, Label: d.tr("双击修饰键打开快捷面板"), Value: desktopkit.SettingValue(cfg.Desktop.QuickPanelDoubleTap, func(next string) {
 					if d.host.Busy() {
 						return
 					}
@@ -580,8 +637,8 @@ func (d *Page) quickPanelShortcutSettings(k desktopkit.Kit, cfg *form.Fields, sa
 					save()
 				}), Disabled: d.host.ShowBusy(),
 				Items: []desktopkit.SelectItem{
-					{Value: "", Label: d.tr("关闭")}, {Value: "alt", Label: "Option / Alt"},
-					{Value: "control", Label: "Ctrl"}, {Value: "meta", Label: "Command / Win / Super"},
+					{Value: "", Label: d.tr("关闭")}, {Value: "alt", Label: altLabel},
+					{Value: "control", Label: nativekey.DisplayLabel("Ctrl")}, {Value: "meta", Label: keycap.PlatformLabel("⌘", "Command / Win / Super")},
 				},
 			})
 		}).Key("double-tap")
@@ -623,27 +680,49 @@ func (d *Page) quickPanelShortcutSettings(k desktopkit.Kit, cfg *form.Fields, sa
 	})
 }
 
-func (d *Page) quickPanelPositionSettings(k desktopkit.Kit) {
-	if !d.host.Native.CaretPosition {
-		return
-	}
-
-	type positionView struct {
-		position                          string
+func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
+	type behaviorView struct {
+		doubleClick, position, language   string
 		flipAbove, writePending, disabled bool
 	}
 	// Keep the menu mounted when background updates do not change these controls.
-	ui.DynamicOn(func() positionView {
+	ui.DynamicOn(func() behaviorView {
 		d.revision.Signal().Get()
 		desktop := d.sessions.Policy.View().Config.Desktop
-		return positionView{
+		return behaviorView{
+			doubleClick:  desktop.QuickPanelDoubleClickOrDefault(),
+			language:     d.host.Language(),
 			position:     desktop.QuickPanelPositionOrDefault(),
 			flipAbove:    desktop.QuickPanelFlipAboveOrDefault(),
 			writePending: d.host.Busy(),
 			disabled:     d.host.ShowBusy(),
 		}
-	}, func(state positionView) {
-		liveSettingsGroup(k, "quick-panel-position", d.tr("显示位置"), func() {
+	}, func(state behaviorView) {
+		liveSettingsGroup(k, "quick-panel-behavior", d.tr("面板行为"), func() {
+			label := d.tr("双击行为")
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label: label, Description: d.tr("在单选模式下双击历史条目或图片时执行。"),
+			}, nil, func() {
+				k.Select(desktopkit.SelectProps{
+					Label: label,
+					Value: desktopkit.SettingValue(state.doubleClick, func(next string) {
+						if d.host.Busy() {
+							return
+						}
+						d.editSettings(d.sessions.Policy.PanelDoubleClick(next))
+						d.host.Publish()
+					}),
+					Disabled: state.disabled,
+					Items: []desktopkit.SelectItem{
+						{Value: config.QuickPanelDoubleClickCopy, Label: d.tr("复制并关闭")},
+						{Value: config.QuickPanelDoubleClickPaste, Label: d.tr("粘贴并关闭")},
+						{Value: config.QuickPanelDoubleClickPasteReopen, Label: d.tr("粘贴后重新打开面板")},
+					},
+				}).Style(s.Width(220))
+			}).Key("quick-panel-double-click")
+			if !d.host.Native.CaretPosition {
+				return
+			}
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("弹出位置"),
 				Description: d.tr("选择快捷面板打开时的位置。选“跟随输入框”时，无法获取光标则锚定输入框下方或跟随鼠标。"),
@@ -696,7 +775,7 @@ func (d *Page) floatingStackSettings(k desktopkit.Kit, cfg *form.Fields, save fu
 			interceptOn := cfg.Desktop.Stack.InterceptPasteOrDefault()
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("临时接管系统粘贴键"),
-				Description: d.tr("悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。"),
+				Description: fmt.Sprintf(d.tr("悬浮队列非空时按 %s 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。"), keycap.PlatformLabel("⌘V", "⌘V / Ctrl+V")),
 			}, nil, func() {
 				k.Switch(desktopkit.SettingValue(interceptOn, func(next bool) {
 					if d.host.Busy() {
@@ -736,7 +815,7 @@ func (d *Page) actionCueSettings(k desktopkit.Kit, cfg *form.Fields, save func()
 			Description: d.tr("仅在轻提示可见期间临时生效，消失后立即释放。"),
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
-				Label: d.tr("临时触发快捷键"),
+				Shortcut: true, Label: d.tr("临时触发快捷键"),
 				Value: desktopkit.SettingValue(cueKey, func(next string) {
 					if d.host.Busy() {
 						return
@@ -748,7 +827,7 @@ func (d *Page) actionCueSettings(k desktopkit.Kit, cfg *form.Fields, save func()
 				Disabled: d.host.ShowBusy() || !cueOn,
 				Items: []desktopkit.SelectItem{
 					{Value: "Space", Label: "Space"},
-					{Value: "Alt+Space", Label: "Alt+Space"},
+					{Value: "Alt+Space", Label: nativekey.DisplayLabel("Alt+Space")},
 					{Value: "", Label: d.tr("关闭")},
 				},
 			}).Key("cue-shortcut-select")
@@ -813,10 +892,10 @@ func (d *Page) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *form.Fields, s
 			return
 		}
 		items := []desktopkit.SelectItem{
-			{Value: "Ctrl+Alt+V", Label: "Ctrl+Alt+V"},
-			{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
-			{Value: "Ctrl+`", Label: "Ctrl+`"},
-			{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},
+			{Value: "Ctrl+Alt+V", Label: nativekey.DisplayLabel("Ctrl+Alt+V")},
+			{Value: "Cmd+Ctrl+V", Label: keycap.PlatformLabel(keycap.Bindings([]string{"Cmd+Ctrl+V"}), "Command+Ctrl+V")},
+			{Value: "Ctrl+`", Label: nativekey.DisplayLabel("Ctrl+`")},
+			{Value: "CmdOrCtrl+Shift+Space", Label: keycap.PlatformLabel("Command+Shift+Space", "Command/Ctrl+Shift+Space")},
 		}
 		if runtime.GOOS == "windows" {
 			items = append(items, desktopkit.SelectItem{Value: "Win+V", Label: "Win+V"})
@@ -824,7 +903,7 @@ func (d *Page) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *form.Fields, s
 		items = append(items, desktopkit.SelectItem{Value: "", Label: d.tr("关闭")})
 		preset := cfg.Desktop.QuickPanelShortcutForPlatform()
 		k.Select(desktopkit.SelectProps{
-			Label: d.tr("全局快捷键"),
+			Shortcut: true, Label: d.tr("全局快捷键"),
 			Value: desktopkit.SettingValue(preset, func(next string) {
 				if d.host.Busy() {
 					return

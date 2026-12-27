@@ -93,6 +93,14 @@ func (s *Session) TakeStackEdit() (model.Edit, bool) {
 	return edit{apply: func(c *config.Config) { c.Desktop.Stack.DisplayMode = mode }}, true
 }
 
+func (Editor) DownloadProxy(value string) model.Edit {
+	return edit{apply: func(c *config.Config) { c.Desktop.DownloadProxy = value }}
+}
+
+func (Editor) PanelDoubleClick(action string) model.Edit {
+	return edit{apply: func(c *config.Config) { c.Desktop.QuickPanelDoubleClick = action }}
+}
+
 func (Editor) PanelPosition(position string) model.Edit {
 	return edit{apply: func(c *config.Config) { c.Desktop.QuickPanelPosition = position }}
 }

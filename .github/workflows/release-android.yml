@@ -9,7 +9,7 @@ on:
         options: [alpha, stable]
         default: alpha
       publish:
-        description: Publish APKs to GitHub Releases and the ARM64 APK to R2 and FlareRelease
+        description: Publish APKs to GitHub Releases, R2 and FlareRelease and sync to Play internal and closed Alpha testing
         type: boolean
         default: false
       promote:
@@ -25,18 +25,13 @@ on:
         type: string
         default: ''
       build_aab:
-        description: Also build and sign a Google Play AAB
+        description: Build a signed AAB even without publishing
         type: boolean
         default: false
       publish_play:
-        description: Upload signed AAB to Google Play (requires build_aab)
+        description: Upload to internal testing only when APK publication is off
         type: boolean
         default: false
-      play_track:
-        description: Google Play track (when publish_play is true)
-        type: choice
-        options: [internal, alpha, production]
-        default: internal
 
 permissions:
   contents: read
@@ -46,49 +41,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    environment: mobile-android
-    timeout-minutes: 45
+  resolve-source:
+    runs-on: ubuntu-24.04
     outputs:
-      build_armv7: ${{ steps.apk_targets.outputs.build_armv7 }}
-    env:
-      EXPO_NO_TELEMETRY: '1'
-      UNIC_MOBILE_VARIANT: production
-      UNIC_MOBILE_RELEASE_PLATFORM: android
+      source_sha: ${{ steps.source.outputs.source_sha }}
     steps:
-      - name: Validate workflow inputs
-        env:
-          BUILD_AAB: ${{ inputs.build_aab }}
-          PUBLISH_PLAY: ${{ inputs.publish_play }}
-        run: |
-          if [[ "$PUBLISH_PLAY" == true && "$BUILD_AAB" != true ]]; then
-            echo 'error: publish_play requires build_aab=true' >&2
-            exit 1
-          fi
-      - name: Verify requested source is on the dispatched ref
+      - name: Resolve release source
+        id: source
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SOURCE: ${{ inputs.expected_source }}
+        shell: bash
         run: |
-          if [[ -z "$EXPECTED_SOURCE" ]]; then
-            exit 0
-          fi
-          if [[ ! "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ ]]; then
+          source="${EXPECTED_SOURCE:-$GITHUB_SHA}"
+          if [[ ! "$source" =~ ^[0-9a-f]{40}$ ]]; then
             echo 'error: expected_source must be a 40-character lowercase commit SHA' >&2
             exit 1
           fi
-          if [[ "$EXPECTED_SOURCE" != "$GITHUB_SHA" ]]; then
-            ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$EXPECTED_SOURCE...$GITHUB_SHA" \
+          if [[ "$source" != "$GITHUB_SHA" ]]; then
+            ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source...$GITHUB_SHA" \
               --jq '.behind_by == 0 and (.status == "identical" or .status == "ahead")')
             if [[ "$ancestor" != true ]]; then
               echo 'error: expected_source is not an ancestor of the dispatched commit' >&2
               exit 1
             fi
           fi
+          printf 'source_sha=%s\n' "$source" >> "$GITHUB_OUTPUT"
+
+  release-gate:
+    needs: resolve-source
+    if: inputs.publish || inputs.publish_play
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
+
+  build:
+    needs: [resolve-source, release-gate]
+    if: >-
+      needs.resolve-source.result == 'success' && !cancelled() &&
+      (needs.release-gate.result == 'success' ||
+       (needs.release-gate.result == 'skipped' && !(inputs.publish || inputs.publish_play)))
+    runs-on: ubuntu-latest
+    environment: mobile-android
+    timeout-minutes: 45
+    outputs:
+      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
+      build_armv7: ${{ steps.apk_targets.outputs.build_armv7 }}
+      build_x86_64: ${{ steps.apk_targets.outputs.build_x86_64 }}
+    env:
+      BUILD_AAB: ${{ inputs.publish || inputs.publish_play || inputs.build_aab }}
+      EXPO_NO_TELEMETRY: '1'
+      UNIC_MOBILE_VARIANT: production
+      UNIC_MOBILE_RELEASE_PLATFORM: android
+    steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.expected_source || github.sha }}
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -110,21 +121,24 @@ jobs:
           python-version: '3.12'
       - name: Select APK architectures for the release source
         id: apk_targets
-        env:
-          BUILD_AAB: ${{ inputs.build_aab }}
         run: |
           cfg=$(python3 -B tools/release/mobile.py config)
           build_armv7=$(jq -er '.android.targets | contains(["android-apk-armv7"]) | tostring' <<< "$cfg")
+          build_x86_64=$(jq -er '.android.targets | contains(["android-apk-x86_64"]) | tostring' <<< "$cfg")
           apk_abis=arm64-v8a
           go_targets=android/arm64
           if [[ "$build_armv7" == true ]]; then
             apk_abis+=' armeabi-v7a'
             go_targets+=,android/arm
           fi
-          if [[ "$BUILD_AAB" == true ]]; then
+          if [[ "$build_x86_64" == true ]]; then
+            apk_abis+=' x86_64'
+          fi
+          if [[ "$build_x86_64" == true || "$BUILD_AAB" == true ]]; then
             go_targets+=,android/amd64
           fi
           echo "build_armv7=$build_armv7" >> "$GITHUB_OUTPUT"
+          echo "build_x86_64=$build_x86_64" >> "$GITHUB_OUTPUT"
           echo "APK_ABIS=$apk_abis" >> "$GITHUB_ENV"
           echo "UNIC_ANDROID_ABI_TARGETS=$go_targets" >> "$GITHUB_ENV"
       - name: Validate Android changelog for publication
@@ -154,12 +168,11 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Build Android release APKs (and optional AAB)
         working-directory: app/expo/android
-        env:
-          BUILD_AAB: ${{ inputs.build_aab }}
         run: |
+          gradle_args=(--build-cache --stacktrace '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1536m')
           read -ra apk_abis <<< "$APK_ABIS"
           for abi in "${apk_abis[@]}"; do
-            ./gradlew --build-cache :app:assembleRelease \
+            ./gradlew "${gradle_args[@]}" :app:assembleRelease \
               -PreactNativeArchitectures="$abi" \
               -PunicAbiFilters="$abi" \
               -Pexpo.useLegacyPackaging=true \
@@ -167,7 +180,14 @@ jobs:
             cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned-$abi.apk"
           done
           if [[ "$BUILD_AAB" == true ]]; then
-            ./gradlew --build-cache :app:bundleRelease \
+            # APKs are already staged. Regenerate the manifest and JS bundle for Play.
+            cd ..
+            # Expo ignores --reset-cache in CI. Keep Play transforms out of the APK cache.
+            export TMPDIR EXPO_PUBLIC_UNIC_PLAY=1
+            TMPDIR=$(mktemp -d "$RUNNER_TEMP/unic-play-metro.XXXXXX")
+            npx expo prebuild --platform android --no-install --clean
+            cd android
+            ./gradlew "${gradle_args[@]}" :app:bundleRelease \
               -PreactNativeArchitectures=arm64-v8a,x86_64 \
               -PunicAbiFilters=arm64-v8a,x86_64 \
               -Pexpo.useLegacyPackaging=false \
@@ -175,7 +195,6 @@ jobs:
           fi
       - name: Sign and verify candidate
         env:
-          BUILD_AAB: ${{ inputs.build_aab }}
           ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
           ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
@@ -222,10 +241,12 @@ jobs:
           checksum_files=()
           read -ra apk_abis <<< "$APK_ABIS"
           for abi in "${apk_abis[@]}"; do
-            receipt=candidate.json
-            if [[ "$abi" == armeabi-v7a ]]; then
-              receipt=armv7-candidate.json
-            fi
+            case "$abi" in
+              arm64-v8a) receipt=candidate.json ;;
+              armeabi-v7a) receipt=armv7-candidate.json ;;
+              x86_64) receipt=x86_64-candidate.json ;;
+              *) echo "error: unexpected APK ABI $abi" >&2; exit 1 ;;
+            esac
             apk_name="unic-android-${version}-${build}-${abi}.apk"
             apk_out="dist/mobile-android/${apk_name}"
             "$build_tools/zipalign" -p -f 4 "$RUNNER_TEMP/unsigned-$abi.apk" "$aligned"
@@ -274,15 +295,35 @@ jobs:
           name: mobile-android-candidate
           path: dist/mobile-android/
           if-no-files-found: error
+
+  play:
+    needs: build
+    outputs:
+      app: ${{ steps.upload.outputs.app }}
+      version_code: ${{ steps.upload.outputs.version_code }}
+    if: inputs.publish || inputs.publish_play
+    runs-on: ubuntu-latest
+    environment: mobile-android
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-android-candidate
+          path: dist/mobile-android
+      - name: Verify signed candidate checksums
+        working-directory: dist/mobile-android
+        env:
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(jq -er .source_sha aab-candidate.json)" = "$SOURCE_SHA"
       - uses: ruby/setup-ruby@v1
-        if: inputs.publish_play
         with:
           ruby-version: '3.3'
-      - name: Upload optional AAB to Google Play
-        if: inputs.publish_play
+      - name: Upload AAB to Google Play internal testing
+        id: upload
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_TRACK: ${{ inputs.play_track }}
         shell: bash
         run: |
           : "${PLAY_SERVICE_ACCOUNT_JSON:?}"
@@ -293,8 +334,33 @@ jobs:
           gem install fastlane -v 2.242.0 --no-document
           app=$(jq -er .application_id dist/mobile-android/aab-candidate.json)
           aab=$(jq -er .artifact.name dist/mobile-android/aab-candidate.json)
-          fastlane supply --json_key "$credentials" --package_name "$app" --track "$PLAY_TRACK" \
+          version_code=$(jq -er '.build_number | select(type == "number" and . > 0)' dist/mobile-android/aab-candidate.json)
+          fastlane supply --json_key "$credentials" --package_name "$app" --track internal \
             --aab "dist/mobile-android/${aab}" --release_status completed \
+            --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
+          printf 'app=%s\nversion_code=%s\n' "$app" "$version_code" >> "$GITHUB_OUTPUT"
+
+  play-closed:
+    needs: play
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    environment: mobile-android
+    timeout-minutes: 15
+    steps:
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: gem install fastlane -v 2.242.0 --no-document
+      - name: Promote the internal version to closed Alpha
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          APP: ${{ needs.play.outputs.app }}
+          VERSION_CODE: ${{ needs.play.outputs.version_code }}
+        shell: bash
+        run: |
+          : "${SUPPLY_JSON_KEY_DATA:?}" "${APP:?}" "${VERSION_CODE:?}"
+          fastlane supply --package_name "$APP" --track internal --version_code "$VERSION_CODE" \
+            --track_promote_to alpha --track_promote_release_status completed \
             --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
 
   deliver:
@@ -306,15 +372,19 @@ jobs:
       contents: write
     timeout-minutes: 25
     env:
-      BUILD_ARMV7: ${{ needs.build.outputs.build_armv7 }}
+      CANDIDATE_ARGS: >-
+        --candidate dist/candidate/candidate.json
+        ${{ needs.build.outputs.build_armv7 == 'true' && '--armv7-candidate dist/candidate/armv7-candidate.json' || '' }}
+        ${{ needs.build.outputs.build_x86_64 == 'true' && '--x86_64-candidate dist/candidate/x86_64-candidate.json' || '' }}
       UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
       RELEASE_TOOLS: ${{ inputs.expected_source != '' && inputs.expected_source != github.sha && '.release-tools/tools' || 'tools' }}
     outputs:
+      source_sha: ${{ needs.build.outputs.source_sha }}
       published_tag: ${{ steps.published_tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.expected_source || github.sha }}
+          ref: ${{ needs.build.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/checkout@v6
         if: inputs.expected_source != '' && inputs.expected_source != github.sha
@@ -360,12 +430,8 @@ jobs:
               print('::warning::GitHub-generated contributors are unavailable; explicit changelog remains.')
           Path('dist/generated-notes.md').write_text(body, encoding='utf-8')
           PYNOTES
-          args=()
-          if [[ "$BUILD_ARMV7" == true ]]; then
-            args+=(--armv7-candidate dist/candidate/armv7-candidate.json)
-          fi
+          read -ra args <<< "$CANDIDATE_ARGS"
           python3 -B "$RELEASE_TOOLS/release/android_release.py" github draft \
-            --candidate dist/candidate/candidate.json \
             --source-root . \
             --template .github/release-notes/android.md.tmpl \
             --output dist/github-page \
@@ -373,7 +439,7 @@ jobs:
             --previous-tag "$PREVIOUS_TAG" \
             --generated-notes dist/generated-notes.md \
             "${args[@]}"
-      - name: Publish APK to R2 and register with FlareRelease
+      - name: Publish APKs to R2 and register with FlareRelease
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_RELEASE_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASE_SECRET_ACCESS_KEY }}
@@ -385,12 +451,8 @@ jobs:
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
           CHANNEL: ${{ inputs.channel }}
         run: |
-          args=()
-          if [[ "$BUILD_ARMV7" == true ]]; then
-            args+=(--armv7-candidate dist/candidate/armv7-candidate.json)
-          fi
+          read -ra args <<< "$CANDIDATE_ARGS"
           python3 -B "$RELEASE_TOOLS/release/android_release.py" publish-r2 \
-            --candidate dist/candidate/candidate.json \
             --source-root . \
             --endpoint "$R2_ENDPOINT" \
             --admin "$RELEASE_ADMIN" \
@@ -405,15 +467,11 @@ jobs:
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
           CHANNEL: ${{ inputs.channel }}
         run: |
-          args=()
-          if [[ "$BUILD_ARMV7" == true ]]; then
-            args+=(--armv7-candidate dist/candidate/armv7-candidate.json)
-          fi
+          read -ra args <<< "$CANDIDATE_ARGS"
           if [[ "$CHANNEL" == stable ]]; then
             args+=(--source-root .)
           fi
           python3 -B "$RELEASE_TOOLS/release/android_release.py" promote \
-            --candidate dist/candidate/candidate.json \
             --publication dist/publication.json \
             --admin "$RELEASE_ADMIN" \
             --channel "$CHANNEL" \
@@ -428,15 +486,11 @@ jobs:
           PROMOTE: ${{ inputs.promote }}
           PREVIOUS_TAG: ${{ inputs.previous_tag }}
         run: |
-          args=()
-          if [[ "$BUILD_ARMV7" == true ]]; then
-            args+=(--armv7-candidate dist/candidate/armv7-candidate.json)
-          fi
+          read -ra args <<< "$CANDIDATE_ARGS"
           if [[ "$PROMOTE" == true ]]; then
             args+=(--promotion dist/promotion.json)
           fi
           python3 -B "$RELEASE_TOOLS/release/android_release.py" github publish \
-            --candidate dist/candidate/candidate.json \
             --source-root . \
             --template .github/release-notes/android.md.tmpl \
             --output dist/github-page \
@@ -450,6 +504,13 @@ jobs:
         run: |
           tag=$(python3 -c 'import json; print(json.load(open("dist/github-page/github-receipt.json"))["tag"])')
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Dispatch release issue notices
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/github-page/github-receipt.json |
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -468,6 +529,8 @@ jobs:
     if: ${{ success() && inputs.publish && inputs.promote && inputs.channel == 'stable' && needs.deliver.outputs.published_tag != '' }}
     permissions:
       contents: read
+      actions: write
     uses: ./.github/workflows/submit-fdroid.yml
     with:
       tag_name: ${{ needs.deliver.outputs.published_tag }}
+      expected_source: ${{ needs.deliver.outputs.source_sha }}

@@ -43,6 +43,10 @@ func deviceSectionCard(k desktopkit.Kit) ui.Element {
 	return card
 }
 
+func deviceRowDivider(k desktopkit.Kit) style.Attr {
+	return style.Of(style.BorderWidth(1, 0, 0, 0), style.BorderColor(k.Color("separator-border")))
+}
+
 func deviceSubCard(k desktopkit.Kit) ui.Element {
 
 	return ui.Column().Style(style.Padding(14, 16), style.Radius(12), style.Gap(12), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
@@ -93,7 +97,7 @@ func deviceSpecChip(k desktopkit.Kit, icon desktopkit.IconName, prefix, value st
 }
 
 func deviceOutlineDangerButton(k desktopkit.Kit, label string, disabled bool) ui.Element {
-	bg, fg, _ := statusPillColors(k, desktopkit.StatusCritical)
+	bg, fg, _ := k.StatusPillColors(desktopkit.StatusCritical)
 	edge := fg.Alpha(0.32)
 
 	btn := ui.ButtonBase().Label(label).Disabled(disabled).
@@ -109,7 +113,7 @@ func deviceOutlineDangerButton(k desktopkit.Kit, label string, disabled bool) ui
 }
 
 func deviceQuietDangerButton(k desktopkit.Kit, label string, disabled bool) ui.Element {
-	bg, fg, _ := statusPillColors(k, desktopkit.StatusCritical)
+	bg, fg, _ := k.StatusPillColors(desktopkit.StatusCritical)
 
 	btn := ui.ButtonBase().Label(label).Disabled(disabled).Group().
 		Style(style.Height(32), style.Padding(0, 12), style.Radius(8), style.Gap(6), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
@@ -384,6 +388,9 @@ func (d *Page) activePairingChannel() string {
 
 func (d *Page) setActivePairingChannel(id string, invitation bool) {
 	l := d.actions
+	if invitation {
+		d.deviceNote = ""
+	}
 	if cancel := l.Pairing.ChangeBackend(id, invitation); cancel != nil {
 		d.clearPairingQR()
 		d.host.Enqueue(cancel)
@@ -472,7 +479,7 @@ func (d *Page) setDeviceTask(task string) {
 	}
 	d.deviceTask, d.fieldError, d.deviceNote = task, "", ""
 	if task == "nearby" {
-		d.host.StartNearby()
+		d.startNearby()
 	}
 	if task == "invite" {
 		d.inviteMode = "code"
@@ -521,47 +528,13 @@ func (d *Page) ensureDeviceSelection() {
 	}
 }
 
-func statusPillColors(k desktopkit.Kit, tone desktopkit.StatusTone) (bg, fg, dot style.Color) {
-	switch tone {
-	case desktopkit.StatusPositive:
-		fg = k.Color("state-success-text")
-		if k.Dark {
-			fg = k.Color("notification-success-foreground")
-		}
-		return k.Color("notification-success-background"), fg, k.Color("notification-success-foreground")
-	case desktopkit.StatusWarning:
-		bg = k.Color("status-yellow-background")
-		if !k.Dark {
-			bg = k.Color("background-primary-default").MixOklab(bg, 0.55)
-		}
-		return bg, k.Color("status-yellow-text"), k.Color("status-yellow-text")
-	case desktopkit.StatusInfo:
-		if k.Dark {
-			return k.Color("accent-500").Alpha(0.20), k.Color("accent-300"), k.Color("accent-500")
-		}
-		return k.Color("badge-new-background"), k.Color("badge-new-text"), k.Color("accent-500")
-	case desktopkit.StatusCritical:
-		return k.Color("notification-error-background"), k.Color("notification-error-foreground"), k.Color("notification-error-foreground")
-	default:
-		return k.Color("background-tertiary-default"), k.Color("text-secondary"), k.Color("text-tertiary")
-	}
-}
-
 func (d *Page) statusPill(k desktopkit.Kit, text string, tone desktopkit.StatusTone) ui.Element {
-	bg, fg, dot := statusPillColors(k, tone)
+	bg, fg, dot := k.StatusPillColors(tone)
 
 	return ui.Row().Style(style.Height(22), style.Padding(0, 8), style.Radius(11), style.Gap(5), style.Align(style.Center), style.NoShrink(true), style.Background(bg)).Children(func() {
 		ui.Box().Key("dot").Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
 
 		k.Text(text, desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("lbl").Style(style.TextColor(fg))
-	})
-}
-
-func (d *Page) inlineBadge(k desktopkit.Kit, text string, tone desktopkit.StatusTone) ui.Element {
-	bg, fg, _ := statusPillColors(k, tone)
-
-	return ui.Row().Style(style.Height(19), style.Padding(0, 6), style.Radius(5), style.Align(style.Center), style.NoShrink(true), style.Background(bg)).Children(func() {
-		k.Text(text, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).Key("lbl").Style(style.TextColor(fg))
 	})
 }
 
@@ -682,14 +655,6 @@ func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace 
 	}
 	showRoster := func() bool { return logicalWidth() < desktopkit.SinglePaneWidth && !detailOpen() }
 
-	hostLeadingW, hostTrailingW := layout.LeadingWidth, layout.TrailingWidth
-	if layout.Trailing && hostTrailingW <= 0 {
-		hostTrailingW = 144
-	}
-	if layout.Leading && hostLeadingW <= 0 {
-		hostLeadingW = 144
-	}
-
 	summaryText := d.deviceWorkspaceSubtitle
 
 	return frame.Workspace{
@@ -707,41 +672,9 @@ func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace 
 				d.devicesSidebar(k, true)
 			},
 			Toolbar: func() {
-				type refreshState struct{ busy, disabled, compact bool }
-				ui.DynamicOn(func() refreshState {
-					d.revision.Signal().Get()
-					compact := desktopkit.ToolbarLayoutWithHost(c, scale, 0, hostLeadingW, hostTrailingW).Compact
-					return refreshState{d.actions.Refreshing && d.actions.RefreshingID == "", d.actions.Refreshing || d.host.ShowBusy(), compact}
-				}, func(state refreshState) {
-					refreshLabel := d.tr("刷新状态")
-					refreshBusy := state.busy
-					if refreshBusy {
-						refreshLabel = d.tr("检测中…")
-					}
-					refreshDisabled := state.disabled
-					if state.compact {
-						k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
-							Icon:     desktopkit.IconRetry,
-							Label:    refreshLabel,
-							Tooltip:  refreshLabel,
-							Busy:     refreshBusy,
-							Disabled: refreshDisabled,
-						}).Key("refresh-devices").OnClick(func() {
-							defer d.host.Publish()
-							d.host.Refresh("")
-						})
-					} else {
-						k.Button(refreshLabel, desktopkit.ButtonProps{
-							Variant:  desktopkit.Subtle,
-							Size:     desktopkit.SizeSmall,
-							Icon:     desktopkit.IconRetry,
-							Disabled: refreshDisabled,
-						}).Key("refresh-devices").OnClick(func() {
-							defer d.host.Publish()
-							d.host.Refresh("")
-						})
-					}
-				})
+				layout.RefreshButton(k, &d.revision, "refresh-devices", d.tr("刷新状态"), func() (bool, bool) {
+					return d.actions.Refreshing && d.actions.RefreshingID == "", d.actions.Refreshing || d.host.ShowBusy()
+				}, func() { defer d.host.Publish(); d.host.Refresh("") })
 				k.Button(d.tr("添加设备"), desktopkit.ButtonProps{
 					Variant: desktopkit.Primary,
 					Size:    desktopkit.SizeSmall,
@@ -911,10 +844,10 @@ func (d *Page) localDeviceDetail(k desktopkit.Kit, v *device, width float32) {
 					})
 				})
 
-				ui.Row().Key("id-box").Style(style.Padding(10, 13), style.Radius(10), style.Gap(10), style.Align(style.Center), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
+				ui.Row().Key("id-box").Style(style.Padding(10, 0), style.Gap(10), style.Align(style.Center), deviceRowDivider(k)).Children(func() {
 					k.Text(v.deviceID, desktopkit.TextProps{Role: desktopkit.RoleCallout, Monospace: true, Truncate: true}).Key("id").Style(style.Grow(1)).Style(style.MinWidth(0))
 
-					d.inlineBadge(k, "Ed25519", desktopkit.StatusNeutral)
+					k.InlineBadge("Ed25519", desktopkit.StatusNeutral)
 				})
 				if d.deviceNote != "" {
 					k.Text(d.tr(d.deviceNote), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
@@ -985,6 +918,17 @@ func (d *Page) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 		deviceSectionCard(k).Style(style.Gap(12)).Children(func() {
 			deviceSectionHeader(k, fmt.Sprintf(d.tr("同步路径 (%d)"), len(auth)), d.tr("单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。"), func() { d.trustedDevicePathsHeader(auth, v, k, busy, unbound) })
 
+			if pendEntry == nil {
+				if rearm := d.actions.RearmLAN(v.id, v.revision); rearm != nil {
+					k.Button(d.tr("重新允许接收恢复请求"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: busy}).Key("restore-lan").OnClick(func() {
+						if d.host.Busy() {
+							return
+						}
+						defer d.host.Publish()
+						d.host.Write(rearm, "已允许对方再次发起恢复请求。", nil)
+					})
+				}
+			}
 			if len(auth) == 0 {
 				deviceSubCard(k).Style(style.Align(style.Center), style.Gap(8)).Children(func() { d.trustedDeviceEmptyPaths(k, busy, unbound, v) })
 			} else {
@@ -1038,8 +982,8 @@ func (d *Page) trustedDeviceBinding(b deviceBinding, auth []deviceBinding, k des
 	expanded := d.bindingExpanded(b, len(auth))
 	customized := !isDefaultBindingPolicy(b.policy)
 
-	ui.Column().Key("path-"+b.id).Style(style.Radius(12), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)), style.Overflow(style.Clip)).Children(func() {
-		ui.Row().Key("head").Style(style.Padding(12, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
+	ui.Column().Key("path-"+b.id).Style(deviceRowDivider(k), style.Overflow(style.Clip)).Children(func() {
+		ui.Row().Key("head").Style(style.Padding(12, 2), style.Gap(8), style.Align(style.Center)).Children(func() {
 			toggle := ui.ButtonBase().Key("toggle-expand").Label(d.tr("展开或收起同步策略")+" "+d.host.ChannelName(b.instanceID)).
 				Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Start)).
 				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
@@ -1227,10 +1171,10 @@ func (d *Page) trustedBindingHeading(k desktopkit.Kit, b deviceBinding, bindingC
 
 			d.statusPill(k, connText, connTone)
 			if customized && b.syncEnabled {
-				d.inlineBadge(k, d.tr("自定义"), desktopkit.StatusInfo)
+				k.InlineBadge(d.tr("自定义"), desktopkit.StatusInfo)
 			}
 			if beStopped {
-				d.inlineBadge(k, d.channelStateLabel(chInfo.State), desktopkit.StatusWarning)
+				k.InlineBadge(d.channelStateLabel(chInfo.State), desktopkit.StatusWarning)
 			}
 		})
 		k.Text(meta, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("meta-line")
@@ -1723,7 +1667,7 @@ func (d *Page) candidateDetail(k desktopkit.Kit, id string) {
 						ui.Row().Key("name-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 							k.Text(cd.Name, desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true, Truncate: true}).Key("name").Style(style.MinWidth(0))
 
-							d.inlineBadge(k, d.tr("可能认识"), desktopkit.StatusNeutral)
+							k.InlineBadge(d.tr("可能认识"), desktopkit.StatusNeutral)
 						})
 						ui.Row().Key("specs").Style(style.Wrap(true), style.Gap(7), style.Align(style.Center)).Children(func() {
 							deviceSpecChip(k, "", "", fmt.Sprintf(d.tr("由 %s 介绍"), strings.Join(cd.IntroducedBy, "、")), false)
@@ -1752,56 +1696,49 @@ func (d *Page) candidateDetail(k desktopkit.Kit, id string) {
 	})
 }
 
-// ---- 440-DIP Pairing Sheet ----
+// ---- Pairing Sheet ----
 
-func (d *Page) pairCodeBoxes(k desktopkit.Kit, code string) {
-	digits := []rune(strings.ReplaceAll(strings.TrimSpace(code), "-", ""))
-	for len(digits) < 6 {
-		digits = append(digits, '·')
-	}
-	ui.Row().Key("code-boxes").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-		for i := 0; i < 6; i++ {
-			if i == 3 {
-				k.Text("-", desktopkit.TextProps{Tone: desktopkit.ToneTertiary, Emphasized: true}).Key("dash").Style(style.Padding(0, 1))
-			}
-
-			tile := ui.Row().Key(i).Style(style.Width(29), style.Height(38), style.Radius(8), style.Justify(style.Center), style.Align(style.Center), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-hover")))
-			if !k.Dark {
-				tile.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .05)}))
-			}
-			tile.Children(func() {
-				ui.Text(string(digits[i])).Style(style.Font("monospace"), style.FontSize(17), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
+func (d *Page) pairingQRFrame(k desktopkit.Kit, raw string, size float32, phase desktopkit.LazyLoadPhase) {
+	side := size + 2*pairingQRPadding
+	bitmap := d.pairingQRBitmap(raw)
+	k.LazyLoad(desktopkit.LazyLoadProps{
+		Label:     d.tr("正在生成…"),
+		ReadPhase: func() desktopkit.LazyLoadPhase { return phase },
+	}, func() {
+		k.SkeletonTile(side, 12, 0)
+	}, func() {
+		if bitmap == nil {
+			ui.Column().Style(style.Height(side), style.Justify(style.Center), style.Align(style.Center), style.Gap(6)).Children(func() {
+				k.Icon(desktopkit.IconPhone, 18).Style(style.TextColor(k.Color("text-tertiary")))
+				k.Text(d.tr("暂无二维码"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 			})
+			return
 		}
-	})
-}
-
-func (d *Page) pairingQRFrame(k desktopkit.Kit, raw string, qrSize, pad float32, showLoading, busy bool) {
-	const border = 1
-	if bm := d.pairingQRBitmap(raw); bm != nil {
-		ui.Box().Key("qr-frame").Style(style.Padding(pad), style.Radius(10), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(border), style.BorderColor(desktopkit.CardBorder(k)), style.NoShrink(true)).Children(func() {
-			ui.Image(bm).Fit(ui.Contain).Key("qr-image").Style(style.Width(qrSize), style.Height(qrSize)).
+		ui.Box().Key("qr-frame").Style(style.Padding(pairingQRPadding), style.Radius(12), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
+			ui.Image(bitmap).Fit(ui.Contain).Key("qr-image").Style(style.Width(size), style.Height(size)).
 				Role(ui.RoleImage).Label(d.tr("配对二维码"))
 		})
-		return
-	}
-	// The bitmap adds padding and a border outside the image. Reserve
-	// both here so the sheet keeps its height while the code loads.
-	outer := qrSize + (pad+border)*2
+	}).Key("qr").Style(style.Width(side), style.Height(side), style.NoShrink(true))
+}
 
-	ui.Column().Key("qr-placeholder").Style(style.Width(outer), style.Height(outer), style.Padding(10), style.Radius(10), style.Gap(6), style.Justify(style.Center), style.Align(style.Center), style.Background(k.CardSurface()), style.BorderWidth(border), style.BorderColor(desktopkit.CardBorder(k)), style.NoShrink(true)).Children(func() {
-		k.Icon(desktopkit.IconPhone, 18).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
-		if showLoading {
-			k.Text(d.tr("正在生成…"), desktopkit.TextProps{
-				Role: desktopkit.RoleCaption,
-				Tone: desktopkit.ToneTertiary,
-			}).Key("lbl").Style(style.TextAlign(style.Center))
-		} else if !busy {
-			k.Text(d.tr("暂无二维码"), desktopkit.TextProps{
-				Role: desktopkit.RoleCaption,
-				Tone: desktopkit.ToneTertiary,
-			}).Key("lbl").Style(style.TextAlign(style.Center))
+func (d *Page) pairingCodeValue(k desktopkit.Kit, code string, phase desktopkit.LazyLoadPhase) {
+	ui.Column().Key("code-value").Style(style.Height(70), style.Gap(4), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		if phase == desktopkit.LazyLoadSkeleton {
+			k.SkeletonLine(style.Px(170), 34, 0.08)
+			k.SkeletonLine(style.Px(128), 12, 0.16)
+			return
 		}
+		if code == "" {
+			return
+		}
+		if len(code) == 6 {
+			code = code[:3] + "-" + code[3:]
+		}
+		ui.Text(code).Style(style.Font("monospace"), style.FontSize(38), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
+		remaining := deviceCountdown(d.actions.Pairing.Expires)
+		ui.Text(func() string {
+			return fmt.Sprintf(d.tr("%d 秒内有效，仅可使用一次。"), remaining.Get())
+		}).Style(style.FontSize(12), style.TextColor(k.Color("text-secondary")))
 	})
 }
 
@@ -1997,67 +1934,72 @@ func (d *Page) pairingInvitation(targetDev *device, k desktopkit.Kit, busy, show
 	}
 	k.Text(intro, desktopkit.TextProps{Tone: desktopkit.ToneSecondary})
 
-	showLoading := d.host.ShowBusy()
-	if !ticket {
-		ui.Row().Key("code-card").Style(style.Padding(14), style.Radius(14), style.Gap(14), style.Align(style.Center), style.Background(desktopkit.InsetSurface(k, false)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
-			d.pairingQRFrame(k, d.actions.Pairing.Code, pairingCodeQRSize, pairingCodeQRPadding, showLoading, busy)
-			ui.Column().Key("code-info").Style(style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
-				k.Text(d.tr("6 位配对码"), desktopkit.TextProps{
-					Role:       desktopkit.RoleCaption,
-					Tone:       desktopkit.ToneSecondary,
-					Emphasized: true,
-				}).Key("code-lbl")
-				d.pairCodeBoxes(k, d.actions.Pairing.Code)
-				k.Text(d.tr("使用手机端扫码，或手动输入配对码"), desktopkit.TextProps{
-					Role: desktopkit.RoleCaption,
-					Tone: desktopkit.ToneTertiary,
-				}).Key("scan-hint")
-			})
-		})
-		ui.Row().Key("meta").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-			ui.Box().Key("dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(k.Color("accent-500")), style.NoShrink(true))
-
-			remaining := deviceCountdown(d.actions.Pairing.Expires)
-			ui.Text(func() string {
-				return fmt.Sprintf(d.tr("%d 秒内有效，仅可使用一次。"), remaining.Get())
-			}).Style(style.Grow(1), style.FontSize(11), style.TextColor(k.Color("text-secondary")))
-
-			k.Button(d.tr("复制"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy, Disabled: d.actions.Pairing.Code == ""}).Key("copy-code").OnClick(func() {
-				defer d.host.Publish()
-				d.copyDeviceText(d.actions.Pairing.Code, "已复制配对码")
-			})
-			k.Button(d.tr("刷新"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconRetry, Disabled: busy}).Key("regen").OnClick(func() {
-				defer d.host.Publish()
-				d.generateInvitation(devices.Code)
-			})
-		})
-	} else {
-		ticketText := d.actions.Pairing.Ticket
-
-		ui.Column().Key("ticket-box").Style(style.Padding(12, 14), style.Radius(14), style.Gap(10), style.Background(desktopkit.InsetSurface(k, false)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
-			ui.Column().Key("ticket-qr-wrap").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				d.pairingQRFrame(k, ticketText, pairingTicketQRSize, pairingTicketQRPad, showLoading, busy)
-				k.Text(d.tr("使用手机端扫码配对，或复制下方完整票据"), desktopkit.TextProps{
-					Role: desktopkit.RoleCaption,
-					Tone: desktopkit.ToneSecondary,
-				}).Key("ticket-qr-hint").Style(style.TextAlign(style.Center))
-			})
-
-			ui.Row().Key("ticket-act").Style(style.Padding(6, 8), style.Radius(10), style.Gap(8), style.Align(style.Center), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
-				if ticketText != "" {
-					k.Text(ticketText, desktopkit.TextProps{Monospace: true, Truncate: true}).Style(style.Grow(1)).Style(style.MinWidth(0))
-				} else {
-					ui.Spacer()
-				}
-				k.Button(d.tr("复制票据"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy, Disabled: ticketText == ""}).Key("copy-ticket").Style(style.Shrink(0)).OnClick(func() {
-					defer d.host.Publish()
-					d.copyDeviceText(ticketText, "已复制完整票据")
-				})
-			})
-		})
+	value, size, attempted := d.actions.Pairing.Code, float32(pairingCodeQRSize), d.actions.Pairing.CodeAttempted
+	label, copyLabel, copied := d.tr("6 位配对码"), d.tr("复制"), "已复制配对码"
+	if ticket {
+		value, size, attempted = d.actions.Pairing.Ticket, pairingTicketQRSize, d.actions.Pairing.TicketAttempted
+		label, copyLabel, copied = d.tr("完整票据"), d.tr("复制票据"), "已复制完整票据"
 	}
+	now := time.Now()
+	if !ticket && !now.Before(d.actions.Pairing.Expires) {
+		value = ""
+	}
+	phase := desktopkit.LazyLoadReady
+	if value == "" && d.host.Busy() {
+		phase = desktopkit.LazyLoadPending
+		if d.host.ShowBusy() {
+			phase = desktopkit.LazyLoadSkeleton
+		}
+	}
+	// Opening the sheet schedules generation on the next live poll.
+	if value == "" && !attempted {
+		phase = desktopkit.LazyLoadPending
+	}
+	if value != "" && d.deviceNote == copied {
+		label = d.tr(copied)
+	}
+	ui.Row().Key("invitation").Style(style.Padding(20, 32), style.Radius(16), style.Gap(28), style.Align(style.Center), style.Background(desktopkit.InsetSurface(k, false)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
+		d.pairingQRFrame(k, value, size, phase)
+		ui.Box().Style(style.Width(1), style.Height(116), style.Background(k.Color("separator-border")))
+		ui.Column().Key("details").Style(style.Gap(10), style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
+			k.Text(label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true})
+			if ticket {
+				ui.Row().Key("ticket-value").Style(style.Width(style.Fill), style.Height(40), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					if phase == desktopkit.LazyLoadSkeleton {
+						k.SkeletonLine(style.Percent(88), 16, 0.08)
+					} else if value != "" {
+						k.Text(value, desktopkit.TextProps{Monospace: true, Truncate: true}).Style(style.MinWidth(0))
+					}
+				})
+			} else {
+				d.pairingCodeValue(k, value, phase)
+			}
+			ui.Row().Key("actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				k.Button(copyLabel, desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconCopy, Disabled: value == ""}).Key("copy").OnClick(func() {
+					defer d.host.Publish()
+					d.copyDeviceText(value, copied)
+				})
+				if !ticket {
+					k.Button(d.tr("刷新"), desktopkit.ButtonProps{Icon: desktopkit.IconRetry, Disabled: busy}).Key("regen").OnClick(func() {
+						defer d.host.Publish()
+						d.generateInvitation(devices.Code)
+					})
+				}
+			})
+		})
+	})
 
-	ui.Row().Key("ticket-toggle").Style(style.Justify(style.Center)).Children(func() {
+	ui.Row().Key("foot").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+		if !showSelector {
+			footLabel := d.tr("配对全程端到端加密")
+			if activeCh != "" {
+				footLabel = fmt.Sprintf(d.tr("通过 %s · 端到端加密"), d.host.ChannelName(activeCh))
+			}
+			k.Icon(desktopkit.IconShield, 14).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true)).AccessHidden(true)
+			k.Text(footLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Style(style.Grow(1), style.MinWidth(0))
+		} else {
+			ui.Spacer()
+		}
 		toggleLabel := d.tr("跨网或命令行配对？改用完整票据 →")
 		if ticket {
 			toggleLabel = d.tr("← 返回 6 位配对码")
@@ -2073,22 +2015,6 @@ func (d *Page) pairingInvitation(targetDev *device, k desktopkit.Kit, busy, show
 			d.host.Wake()
 		})
 	})
-
-	if d.deviceNote != "" {
-		k.Text(d.tr(d.deviceNote), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-	}
-
-	if !showSelector {
-		ui.Box().Key("sep").Style(style.Height(1), style.Background(k.Color("separator-border")))
-		ui.Row().Key("foot").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			footLabel := d.tr("配对全程端到端加密")
-			if !showSelector && activeCh != "" {
-				footLabel = fmt.Sprintf(d.tr("通过 %s · 端到端加密"), d.host.ChannelName(activeCh))
-			}
-			k.Text(footLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Style(style.Grow(1))
-
-		})
-	}
 }
 
 func (d *Page) pairingConnectForm(k desktopkit.Kit, busy, showSelector bool, activeCh string) {
@@ -2165,7 +2091,7 @@ func (d *Page) approvalTask(k desktopkit.Kit, p pendingDevice) {
 			ui.Row().Key("paths").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 				k.Text(d.tr("同步渠道："), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("lbl")
 
-				d.inlineBadge(k, pathNames, desktopkit.StatusInfo)
+				k.InlineBadge(pathNames, desktopkit.StatusInfo)
 			})
 		}
 
@@ -2308,11 +2234,21 @@ func (d *Page) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, snaps
 	ui.Row().Key("lan-trusted-inline").Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
 		ui.Column().Key("meta").Style(style.Gap(4), style.Grow(1), style.MinWidth(200)).Children(func() {
 			ui.Row().Key("title-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				k.Text(d.tr("允许这台设备在同一局域网内直接同步吗？"), desktopkit.TextProps{Emphasized: true})
+				title := d.tr("允许这台设备在同一局域网内直接同步吗？")
+				if snapshot.LANRequestRestore {
+					title = d.tr("恢复局域网直连")
+				}
+				k.Text(title, desktopkit.TextProps{Emphasized: true})
 				d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
 			})
 			sub := p.Name
-			if snapshot.CrossNetworkAuthorized {
+			if snapshot.LANRequestRestore && snapshot.LANRequestExpiresMS == 0 {
+				sub += " · " + d.tr("对端不可达，正在等待重连")
+			} else if snapshot.LANRequestRestore {
+				sub += " · " + d.tr("允许后将更新局域网授权，跨网络同步保持不变。")
+			} else if snapshot.LANRequestAutomatic {
+				sub += " · " + d.tr("跨网络同步不变。拒绝后不会再自动邀请。")
+			} else if snapshot.CrossNetworkAuthorized {
 				sub += " · " + d.tr("已允许跨网络同步。现有权限保持不变。")
 			}
 			k.Text(sub, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
@@ -2321,7 +2257,7 @@ func (d *Page) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, snaps
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
 				submit(desktopmodel.RejectPairing, d.tr("已拒绝授权请求"))
 			})
-			deviceApproveButton(k, d.tr("允许局域网直连"), busy).OnClick(func() {
+			deviceApproveButton(k, d.tr("允许局域网直连"), busy || (snapshot.LANRequestRestore && snapshot.LANRequestExpiresMS == 0)).OnClick(func() {
 				submit(desktopmodel.AllowLAN, d.tr("已提交授权选择"))
 			})
 		})

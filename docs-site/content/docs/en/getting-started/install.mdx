@@ -11,7 +11,7 @@ Download the installer for your platform from [uniclipboard.app/download](https:
   <Tab value="macOS">
     Download the `.dmg` image (supports Apple Silicon and Intel), open it, and drag **Unic** into the Applications folder.
 
-    Keep the app bundle intact. Unic starts its background Helper automatically.
+    Keep the app bundle intact. Unic starts its background Helper automatically. If Unic asks to run in the background, [grant permission and retry](../help/troubleshooting#unic-asks-to-run-in-the-background-on-macos).
 
     Or install with [Homebrew](https://brew.sh):
 
@@ -68,19 +68,24 @@ The desktop package bundles private copies of `unic` and `unicd` and does not ov
 
 <Tabs items={['iOS', 'Android']}>
   <Tab value="iOS">
-    Install **Unic** for iOS / iPadOS from the App Store or TestFlight. It bundles the full sync engine, Share Sheet extension, and Unic Keyboard extension.
+    Install **Unic** from the App Store or TestFlight. The app, keyboard and **Share → Unic** require iOS or iPadOS 16.4 or later. In Unic 3.8.0, the keyboard and share extension require iOS or iPadOS 17 or later.
 
     After installing, see the [Mobile Guide](../core-features/mobile#ios-highlights) to set up clipboard paste permissions and the Unic keyboard.
   </Tab>
   <Tab value="Android">
     Requires Android 11 (API 30) or newer.
 
-    Download the APK from the [download page](https://uniclipboard.app/download) or [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases):
+    Download the **stable APK** for your device from the [download page](https://uniclipboard.app/download) or [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 
-    - **Most modern Android phones** use `arm64-v8a` (64-bit).
-    - Only very old 32-bit devices need `armeabi-v7a`.
+    - **Most Android phones** use 64-bit ARM. Choose `arm64-v8a`.
+    - For 32-bit ARM devices, choose `armeabi-v7a`.
+    - For 64-bit x86 devices, choose `x86_64`.
 
-    Check for updates under **Settings → About**. See the [Mobile Guide](../core-features/mobile#android-highlights) to configure background sync and clipboard access methods.
+    If you’ve joined **Google Play testing**, sign in to Google Play with your test account to install and update Unic on a 64-bit ARM or 64-bit x86 device. The Google Play version can’t update itself by downloading an APK.
+
+    Unic submits both `stable` and `alpha` releases to internal testing first, then submits the same version to closed Alpha testing. A public Google Play release requires a separate step.
+
+    After installation, see the Mobile Guide to [update Unic based on where you installed it](../core-features/mobile#in-app-updates--f-droid) and [set up background sync and clipboard access](../core-features/mobile#android-highlights).
   </Tab>
 </Tabs>
 
@@ -108,12 +113,27 @@ See [CLI Installation](../cli/installation) and [Headless Deployment](../cli/hea
 
 ## Release Channels: stable and alpha
 
-In-app update channels apply to direct desktop installations, self-extracted Windows portable ZIPs, and ARM Android APKs:
+You can choose an update channel in the app for direct desktop installations, self-extracted Windows portable ZIPs, and Android APKs downloaded from Unic or GitHub.
 
 - **stable (recommended)**: Receives only fully promoted releases—the best choice for everyday use. Uses the `latest` tag on npm.
 - **alpha (early access)**: Lets you try upcoming features early and also picks up newer stable builds. Installing a stable build keeps your in-app channel set to `alpha`. Identified by the `alpha` tag on npm and the prerelease badge on GitHub Releases.
 
 Version numbers look like `2.0.0-build.N` and do not include the channel name. Within the same channel, installing the v2 desktop app replaces an installed v1 while keeping your user data; `alpha` and `stable` share the same installation identity.
+
+### Update the desktop app
+
+For direct installations and Windows portable ZIPs you extracted yourself, open **Settings → About → Check for updates**. If you used a package manager, update Unic through that manager.
+
+1. Choose **Download update** if prompted. When a smaller patch matches your installed build, Unic downloads it automatically. Otherwise, it downloads the full update.
+2. After Unic [verifies the download](../core-features/privacy-and-security#release-verification), choose **Restart now** to install it. Choose **Later** to keep using your current version.
+
+Unic compares download sources automatically. If a download stops, Unic tries to resume it from another source. If that source can’t resume it, the download starts over.
+
+If your network requires a proxy, set up a [download proxy](../reference/configuration#download-proxy). The built-in desktop updater uses this setting for update checks, downloads, and retries. Package managers use their own network settings.
+
+If Unic can’t apply the patch, it downloads the full update. If you already chose **Restart now**, you won’t need to confirm again. Keep your internet connection active until Unic restarts.
+
+If the new version closes unexpectedly before it finishes starting for the first time, open Unic again. It can restore the previous version automatically.
 
 ## Check Version
 

@@ -10,8 +10,9 @@ import (
 
 // Kit carries the application color scheme. Mutable state belongs to callers.
 type Kit struct {
-	Dark   bool
-	Colors *boardui.ColorTheme
+	Dark       bool
+	Colors     *boardui.ColorTheme
+	pressedBar *ui.Signal[*ui.ScrollState]
 }
 
 func For(dark bool) Kit           { return Kit{Dark: dark} }
@@ -20,6 +21,15 @@ func (k Kit) native() boardui.Kit { return boardui.Kit{Dark: k.Dark, Colors: k.C
 // ShellChrome returns the unified main-window chrome dimensions.
 func (k Kit) ShellChrome() ShellChrome {
 	return DefaultShellChrome()
+}
+
+// ControlInk keeps secondary labels legible on raised and hovered surfaces.
+func (k Kit) ControlInk() s.Color {
+	ink := k.Color("text-secondary")
+	if k.Dark {
+		return ink.MixOklab(k.Color("text-primary"), .35)
+	}
+	return ink
 }
 
 // Color accepts only canonical BoardUI token names.

@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cueview"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 
@@ -40,8 +42,9 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 				Progress: 0.72,
 				Slot: &cuemodel.Slot{
 					CueID: "cue-single",
+
 					Actions: []cuemodel.Action{
-						{Key: "host.open/url", Title: "打开网页", Icon: "globe"},
+						{Key: "host.open/url", HostOpen: true, Title: "打开网页", Icon: "globe"},
 					},
 				},
 			},
@@ -53,8 +56,9 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 				Progress: 0.65,
 				Slot: &cuemodel.Slot{
 					CueID: "cue-dual",
+
 					Actions: []cuemodel.Action{
-						{Key: "host.open/url", Title: "打开链接", Icon: "globe"},
+						{Key: "host.open/url", HostOpen: true, Title: "打开链接", Icon: "globe"},
 						{Key: "wenshushu/share", Title: "文叔叔分享", Icon: "share"},
 					},
 				},
@@ -67,8 +71,9 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 				Progress: 0.45,
 				Slot: &cuemodel.Slot{
 					CueID: "cue-triple",
+
 					Actions: []cuemodel.Action{
-						{Key: "host.open/url", Title: "打开链接", Icon: "globe"},
+						{Key: "host.open/url", HostOpen: true, Title: "打开链接", Icon: "globe"},
 						{Key: "qr/show", Title: "生成二维码", Icon: "qr"},
 						{Key: "text/plain", Title: "转纯文本", Icon: "text"},
 					},
@@ -154,9 +159,10 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 				},
 				Slot: &cuemodel.Slot{
 					CueID: "cue-morph",
+
 					Actions: []cuemodel.Action{
-						{Key: "host.open/file", Title: "打开文件", Icon: "file"},
-						{Key: "host.open/reveal", Title: "访达中显示", Icon: "folder"},
+						{Key: "host.open/file", HostOpen: true, Title: "打开文件", Icon: "file"},
+						{Key: "host.open/reveal", HostOpen: true, Title: "访达中显示", Icon: "folder"},
 					},
 				},
 			},
@@ -300,5 +306,60 @@ func TestRetainedPillProgressMorphAndActions(t *testing.T) {
 	}
 	if triggered != "second:open" || dismissed != "second" || mounts != 1 {
 		t.Fatalf("replacement action dispatched trigger=%q dismiss=%q with %d mounts", triggered, dismissed, mounts)
+	}
+}
+
+func TestHostActionsFollowTheDesktopLanguage(t *testing.T) {
+	// Titles emitted by matchHostQuickOpen in app/service/internal/host/quickopen.go.
+	titles := []string{"打开网页", "打开应用", "在文件夹中显示", "发送邮件", "打开文件"}
+	for _, lang := range []string{"en", "ja", "pt-BR", "ru", "de"} {
+		for _, title := range titles {
+			want := i18n.Translate(lang, title)
+			if want == title {
+				t.Errorf("%s has no %s translation", title, lang)
+				continue
+			}
+			state := cuemodel.PillState{Language: lang, Slot: &cuemodel.Slot{CueID: "host", Actions: []cuemodel.Action{
+				{Key: "primary", HostOpen: true, Title: title},
+				{Key: "secondary", HostOpen: true, Title: title},
+			}}}
+			w, h := WindowSize(state)
+			tt := ui.NewTester(func() { RenderPill(state, PillCallbacks{}) }, float32(w), float32(h))
+			if _, ok := tt.Find(title); ok {
+				t.Errorf("%s pill shows the untranslated title %s", lang, title)
+			}
+			if _, ok := tt.Find(want); !ok {
+				t.Errorf("%s pill does not show %q", lang, want)
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, want); !ok {
+				t.Errorf("%s pill has no button labelled %q", lang, want)
+			}
+			tt.Close()
+		}
+	}
+}
+
+func TestPluginActionTitleIsNotTranslated(t *testing.T) {
+	const title = "打开文件"
+	state := cuemodel.PillState{Language: "en", Slot: &cuemodel.Slot{CueID: "plugin", Actions: []cuemodel.Action{
+		{Key: "plugin/open", Title: title},
+	}}}
+	w, h := WindowSize(state)
+	tt := ui.NewTester(func() { RenderPill(state, PillCallbacks{}) }, float32(w), float32(h))
+	t.Cleanup(tt.Close)
+	if _, ok := tt.AccessByRole(ui.RoleButton, title); !ok {
+		t.Fatalf("plugin action does not keep its declared title %q", title)
+	}
+}
+
+func TestActionPillWidthFitsTranslatedTitles(t *testing.T) {
+	state := cuemodel.PillState{Slot: &cuemodel.Slot{CueID: "files", Actions: []cuemodel.Action{
+		{Key: "reveal", HostOpen: true, Title: "在文件夹中显示"},
+		{Key: "file", HostOpen: true, Title: "打开文件"},
+	}}}
+	source := cueview.EstimatePillWidth(state)
+	state.Language = "de"
+	if got := cueview.EstimatePillWidth(state); got <= source {
+		t.Fatalf("German pill width %d does not grow past the source-title width %d", got, source)
 	}
 }

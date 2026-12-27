@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -23,6 +22,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -72,12 +72,37 @@ func resolveRunningCueService() (dir, socket string, err error) {
 	return dir, socket, nil
 }
 
-// runCueEntry handles `unic-desktop --cue`: refreshes an already-running Cue
-// process in place or runs an ephemeral Floating Pill until the active slot
-// expires, is dismissed, or is triggered, then exits.
+// An explicit Cue request shares the resident window when Helper owns this
+// profile. Only an absent Helper permits an independent window.
+func refreshResidentCue(dir string, send *cuemodel.SendNotice) (bool, error) {
+	held, err := desktopprocess.BackgroundRoleOwnsLock(dir)
+	if err != nil || !held {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// A role may own the lock before its authenticated endpoint is ready.
+	err = servicelaunch.Wait(ctx, func() (bool, error) {
+		var err error
+		if send != nil {
+			err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, "send-cue", send, nil)
+		} else {
+			err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, "cue-refresh", nil, nil)
+		}
+		if errors.Is(err, desktopprocess.ErrUnavailable) {
+			return false, nil
+		}
+		return err == nil, err
+	})
+	return true, err
+}
+
 func runCueEntry() error {
 	dir, socket, err := resolveRunningCueService()
 	if err != nil {
+		return err
+	}
+	if handled, err := refreshResidentCue(dir, nil); handled || err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -115,6 +140,9 @@ func runCueRole(settings *config.Manager) error {
 	if err != nil {
 		return err
 	}
+	if handled, err := refreshResidentCue(dir, fetchPendingSendNotice()); handled || err != nil {
+		return err
+	}
 	return runCueRoleWithPaths(dir, socket, settings)
 }
 
@@ -124,7 +152,7 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 
 	c := api.NewClient(socket)
 	fetchCtx, cancelFetch := context.WithTimeout(ctx, 2*time.Second)
-	initial := cue.Initial(fetchCtx, c, func(ctx context.Context) *cuemodel.SendNotice { return fetchPendingSendNotice(ctx, dir) })
+	initial := cue.Initial(fetchCtx, c, fetchPendingSendNotice())
 	cancelFetch()
 	if initial.Slot == nil && initial.Receive == nil && initial.Send == nil {
 		return nil
@@ -145,6 +173,19 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			refreshAudit()
 			return nil, nil
 
+		case "handoff":
+			ready := make(chan cuemodel.SendNotice, 1)
+			select {
+			case signals <- cuewindow.Signal{Handoff: ready}:
+			case <-commandCtx.Done():
+				return nil, commandCtx.Err()
+			}
+			select {
+			case notice := <-ready:
+				return notice, nil
+			case <-commandCtx.Done():
+				return nil, commandCtx.Err()
+			}
 		case "refresh", "clear":
 			var identity cuemodel.Visibility
 			if len(payload) != 0 {
@@ -190,45 +231,23 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		return err
 	}
 	defer func() { _ = owner.Close() }()
+	// Close the race between the first probe and acquiring the standalone
+	// role. A Helper arriving after this check waits for our lock instead.
+	if handled, err := refreshResidentCue(dir, initial.SendNotice); handled || err != nil {
+		return err
+	}
 	refreshAudit()
 
-	var notices sync.WaitGroup
-	defer func() {
-		cancel()
-		notices.Wait()
-	}()
-	notify := func(command, id string) {
-		notices.Go(func() {
-			nctx, ncancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-			defer ncancel()
-			_ = desktopprocess.Call(nctx, dir, desktopprocess.Helper, command, cuemodel.Visibility{CueID: id}, nil)
-		})
-	}
 	cfg := settings.Current().Desktop
 	session := cue.NewSession(ctx, c, cfg.Cue, initial, cuehelper.ExecuteActionOutput)
 	var initialID string
 	if initial.Slot != nil {
 		initialID = initial.Slot.CueID
 	}
-	return cuewindow.RunWindow(session, cfg.Language, cfg.ColorMode, initialID, signals, func(id string) {
-		old := visible.Swap(id).(string)
-		if old != "" {
-			notify("cue-hidden", old)
-		}
-		if id != "" {
-			notify("cue-visible", id)
-		}
-	})
+	return cuewindow.RunWindow(session, cfg.Language, cfg.ColorMode, initialID, signals, func(id string) { visible.Store(id) })
 }
 
-func fetchPendingSendNotice(ctx context.Context, dir string) *cuemodel.SendNotice {
-	probeCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	var notice *cuemodel.SendNotice
-	err := desktopprocess.Call(probeCtx, dir, desktopprocess.Helper, "cue-send-status", nil, &notice)
-	cancel()
-	if err == nil && notice != nil && (notice.OperationID != "" || notice.RequestID != "") {
-		return notice
-	}
+func fetchPendingSendNotice() *cuemodel.SendNotice {
 	if opID := os.Getenv("UNIC_CUE_SEND_OP"); opID != "" {
 		return &cuemodel.SendNotice{
 			OperationID: opID,

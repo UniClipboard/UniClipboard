@@ -462,6 +462,7 @@ func (d *Page) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string]) {
 				}), s.MinWidth(0)).Children(func() {
 					k.SearchField(desktopkit.SearchFieldProps{
 						Label:       d.tr("搜索插件市场"),
+						Unified:     true,
 						Placeholder: d.tr("搜索插件名称、功能或作者"),
 						Value:       query,
 						OnChange: func() {
@@ -511,7 +512,7 @@ func (d *Page) marketplaceCategories(k desktopkit.Kit) {
 					if active() {
 						return accentFg
 					}
-					return k.Color("text-secondary")
+					return k.ControlInk()
 				}), s.FontWeight(func() s.Weight {
 					if active() {
 						return 600
@@ -590,7 +591,7 @@ func (d *Page) marketplaceGrid(k desktopkit.Kit, items []localdata.MarketplaceEn
 		return
 	}
 	if featured >= 0 {
-		k.Text(d.tr("更多插件"), desktopkit.TextProps{Emphasized: true}).Key("more").Style(s.Padding(8, 0, 0, 0))
+		k.Text(d.tr("更多插件"), desktopkit.TextProps{Emphasized: true}).Key("more").Style(s.Padding(12, 0, 6, 0))
 	}
 	ui.Row().Key("market-grid").Style(s.Wrap(true), s.Gap(14), s.Align(s.Stretch), s.MinWidth(0)).Children(func() {
 		for i, entry := range items {
@@ -605,17 +606,21 @@ func (d *Page) marketplaceArtwork(k desktopkit.Kit, icon desktopkit.IconName, ca
 	wide := d.wideMarketplace()
 	card.Style(s.Dynamic(func() s.Attr {
 		if wide() {
-			return s.Of(s.Padding(13, 160, 13, 15), s.MinHeight(126))
+			return s.Of(s.Padding(10, 120, 10, 15), s.Gap(6), s.MinHeight(104))
 		}
-		return s.Padding(13, 15)
+		return s.Of(s.Padding(10, 15), s.Gap(6))
 	}))
 	ui.Show(wide, func() {
 		ui.Box().Key("art").PassThrough(true).AccessHidden(true).
-			Style(s.Position(s.Absolute), s.Right(28), s.Top(10), s.Width(108), s.Height(108), s.Radius(54),
+			Style(s.Position(s.Absolute), s.Right(22), s.Top(12), s.Width(80), s.Height(80), s.Radius(40),
 				s.Background(s.RGBA(255, 255, 255, .10)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, .35)), s.Align(s.Center), s.Justify(s.Center)).
 			Children(func() {
-				ui.Box().Style(s.Width(80), s.Height(80), s.Radius(40), s.Background(s.RGBA(255, 255, 255, .20)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					k.Icon(icon, 44).Style(s.TextColor(k.Color("accent-500")))
+				ui.Box().Style(s.Width(58), s.Height(58), s.Radius(29), s.Background(s.RGBA(255, 255, 255, .20)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ink := k.Color("accent-600")
+					if k.Dark {
+						ink = k.Color("accent-300")
+					}
+					k.Icon(icon, 32).Style(s.TextColor(ink))
 				})
 			})
 	})
@@ -625,7 +630,7 @@ func (d *Page) marketplaceCardTitle(k desktopkit.Kit, entry localdata.Marketplac
 	ui.Column().Key("title").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 		title := desktopkit.TextProps{Emphasized: true}
 		if featured {
-			k.Text(d.tr("官方推荐"), footnote).Key("recommend")
+			k.Text(d.tr("官方推荐"), footnote).Key("recommend").Style(s.TextColor(k.ControlInk()))
 			title.Role = desktopkit.RoleTitle
 		}
 		k.Text(entry.Name, title).Key("name")
@@ -636,7 +641,7 @@ func (d *Page) marketplaceCardTitle(k desktopkit.Kit, entry localdata.Marketplac
 			}
 			meta += "v" + entry.Version
 		}
-		k.Text(meta, footnote).Key("author")
+		k.Text(meta, footnote).Key("author").Style(s.TextColor(k.ControlInk()))
 	})
 }
 
@@ -645,7 +650,9 @@ func (d *Page) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntr
 	tile := ui.Column().Key(entry.ID).Style(s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Background(k.CardSurface()), s.Hover(s.BorderColor(k.Color("border-button-hover"))))
 	if featured {
 		accent, edge := desktopkit.AccentSurface(k)
-		tile.Role(ui.RoleGroup).Label(d.tr("官方推荐")).Style(s.BorderColor(edge), ui.GradientFill(ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{{Color: accent, At: 0}, {Color: edge, At: 1}}}))
+		base := k.CardSurface()
+		tint := accent.Over(base)
+		tile.Role(ui.RoleGroup).Label(d.tr("官方推荐")).Style(s.BorderColor(edge.MixOklab(desktopkit.CardBorder(k), .55)), ui.GradientFill(ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{{Color: base, At: 0}, {Color: tint, At: 1}}}))
 	} else {
 		tile.Style(s.Basis(300), s.Grow(1))
 	}
@@ -678,7 +685,7 @@ func (d *Page) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntr
 			d.host.Publish()
 		})
 		ui.Row().Key("foot").Style(s.Padding(0, 15, 14, 15), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-			category := k.Text(d.categoryLabel(entry.Category), footnote).Key("category").Style(s.MinWidth(0))
+			category := k.Text(d.categoryLabel(entry.Category), footnote).Key("category").Style(s.MinWidth(0), s.TextColor(k.ControlInk()))
 			if !featured {
 				category.Style(s.Grow(1))
 			}
@@ -687,7 +694,7 @@ func (d *Page) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntr
 				return d.marketplaceBadge(entry)
 			}, func(status pluginHeaderBadge) {
 				if status.text != "" {
-					k.Tag(status.text, desktopkit.TagProps{Color: status.color}).Key("st")
+					k.InlineBadge(status.text, status.tone).Key("st")
 				}
 				if _, installed := d.market.Find(entry.ID); !installed && d.market.Task(entry.ID) == nil {
 					d.marketplaceInstallActions(k, entry, nil)
@@ -702,19 +709,19 @@ func (d *Page) marketplaceBadge(entry localdata.MarketplaceEntry) pluginHeaderBa
 	switch {
 	case d.market.Task(entry.ID) != nil:
 		if installed {
-			return pluginHeaderBadge{d.tr("正在更新"), "blue"}
+			return pluginHeaderBadge{text: d.tr("正在更新"), tone: desktopkit.StatusInfo}
 		}
-		return pluginHeaderBadge{d.tr("正在安装"), "blue"}
+		return pluginHeaderBadge{text: d.tr("正在安装"), tone: desktopkit.StatusInfo}
 	case entry.Incompatible != "" || installed && inst.Incompatible != "":
-		return pluginHeaderBadge{d.tr("不兼容"), "gray"}
+		return pluginHeaderBadge{text: d.tr("不兼容"), tone: desktopkit.StatusWarning}
 	case installed && d.marketplaceUpdateAvailable(inst, entry):
-		return pluginHeaderBadge{d.tr("可更新"), "green"}
+		return pluginHeaderBadge{text: d.tr("可更新"), tone: desktopkit.StatusInfo}
 	case installed && inst.Configured:
-		return pluginHeaderBadge{d.tr("已启用"), "green"}
+		return pluginHeaderBadge{text: d.tr("已启用"), tone: desktopkit.StatusPositive}
 	case installed:
-		return pluginHeaderBadge{d.tr("已安装"), "green"}
+		return pluginHeaderBadge{text: d.tr("已安装"), tone: desktopkit.StatusNeutral}
 	case entry.ZeroConfig:
-		return pluginHeaderBadge{d.tr("免配置"), "gray"}
+		return pluginHeaderBadge{text: d.tr("免配置"), tone: desktopkit.StatusNeutral}
 	}
 	return pluginHeaderBadge{}
 }

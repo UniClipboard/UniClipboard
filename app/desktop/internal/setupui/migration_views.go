@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -590,7 +592,9 @@ func renderMigPasswordBody(k desktopkit.Kit, p setupColors, pal welcomePixelPale
 				actionButton(k, "retry-cred", tr("重试系统凭据"), desktopkit.Link, desktopkit.SizeSmall, m.Entering, false, a.Start)
 				ui.Spacer()
 
-				ui.Text("ENTER ↵").Style(style.Font("monospace"), style.FontSize(10), style.TextColor(p.textMuted))
+				if !keycap.Mac {
+					ui.Text("ENTER ↵").Style(style.Font("monospace"), style.FontSize(10), style.TextColor(p.textMuted))
+				}
 			})
 		})
 	})
@@ -751,6 +755,9 @@ func renderMigActionsRight(k desktopkit.Kit, m Model, fields *Fields, a Actions,
 	case "confirm", "invalid":
 		actionButton(k, "start", tr("开始迁移"), desktopkit.Primary, desktopkit.SizeMedium, m.Stage == "invalid" || m.Detecting || m.Entering, false, a.Start)
 	case "password":
+		if keycap.Mac {
+			ui.Text("⏎").Style(style.FontSize(13), style.TextColor(k.ControlInk()))
+		}
 		actionButton(k, "unlock", tr("解锁并继续"), desktopkit.Primary, desktopkit.SizeMedium, m.Entering, false, a.Unlock).
 			Disabled(func() bool { return m.Entering || a.Unlock == nil || fields.editor.Get() == "" })
 	case "conflict", "failed":

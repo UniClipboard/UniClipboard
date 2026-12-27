@@ -31,8 +31,19 @@ export async function backToSettings({ platform, screen, id }) {
   }
 }
 
+async function revealRow({ screen, platform, id, expect }, row) {
+  await screen.scrollUntilVisible(row, { direction: "down" });
+  if (platform !== "android") return;
+  const target = await row.boundingBox();
+  const tab = await id("main-tab-Devices").boundingBox();
+  if (target && tab && target.y + target.height / 2 >= tab.y) {
+    await screen.swipe({ from: { x: "50%", y: "72%" }, to: { x: "50%", y: "46%" }, duration: 450 });
+    await expect(row).toBeVisible();
+  }
+}
+
 export default async function run(ctx) {
-  const { app, screen, expect, platform, id, text, tapSwitch } = ctx;
+  const { app, expect, platform, id, text, tapSwitch } = ctx;
   await startDemo(ctx);
   await app.screenshot("home");
   await id("history-card-demo-1").tap();
@@ -48,19 +59,24 @@ export default async function run(ctx) {
   }
   await expect(id("devices-review-now")).toBeVisible();
   const mac = id("device-demo-device-mac");
-  await screen.scrollUntilVisible(mac, { direction: "down" });
-  await mac.tap();
+  await revealRow(ctx, mac);
   const rename = id("devices-rename-input");
-  await expect(rename).toBeVisible();
-  await expect(rename).toHaveValue("MacBook Pro");
-  await app.screenshot("device-detail");
-  if (platform === "ios") {
-    await text(/^(关闭|Close|Schließen|Закрыть|Fechar)$/).tap();
-  } else {
-    await app.back();
+  const attempts = platform === "android" ? 5 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    await mac.tap();
+    await expect(rename).toBeVisible();
+    await expect(rename).toHaveValue("MacBook Pro");
+    if (platform === "android") await ctx.settle(400);
+    if (attempt === 0) await app.screenshot("device-detail");
+    if (platform === "ios") {
+      await text(/^(关闭|Close|Schließen|Закрыть|Fechar)$/).tap();
+    } else {
+      await app.back();
+      await expect(id("app-bottom-sheet-handle")).toBeHidden();
+    }
+    await expect(rename).toBeHidden();
+    await expect(mac).toBeVisible();
   }
-  await expect(rename).toBeHidden();
-  await expect(mac).toBeVisible();
 
   await openSettings(ctx);
   const autoApply = id(platform === "ios" ? "settings-auto-apply" : "auto-apply");
@@ -71,13 +87,13 @@ export default async function run(ctx) {
   await tapSwitch(autoApply);
   await expect(autoApply).not.toBeChecked();
 
-  await screen.scrollUntilVisible(id("history"), { direction: "down" });
+  await revealRow(ctx, id("history"));
   await id("history").tap();
   await expect(id("history-max-items")).toBeVisible();
   await app.screenshot("history-settings");
   await backToSettings(ctx);
   await expect(id("history")).toBeVisible();
-  await screen.scrollUntilVisible(id("storage"), { direction: "down" });
+  await revealRow(ctx, id("storage"));
   await id("storage").tap();
   await expect(id("app-storage-limit")).toBeVisible();
   await app.screenshot("storage");

@@ -3,9 +3,9 @@ title: Hybrid Relay
 description: End-to-end encrypted temporary relay for offline devices—one-click Unic Cloud sign-in, how it compares with direct P2P and DERP, how it works, and CLI setup.
 ---
 
-Copied something on your computer while your phone is locked or closed? Turn on **Hybrid Relay** to stage the encrypted item temporarily so your phone receives it automatically as soon as it comes online.
+Copied something on your computer while your phone is locked or Unic is closed? Turn on **Hybrid Relay** to store the encrypted item temporarily. Your phone can pick it up when Unic reconnects to Relay.
 
-Everything stays end-to-end encrypted and expires automatically after 10 minutes by default. When both devices are online, Unic still prefers [LAN Direct](./sync) or direct P2P and skips the relay completely.
+Stored items stay end-to-end encrypted and expire after 10 minutes by default. Unic prefers [LAN Direct or direct P2P](./sync). Even when both devices are online, Unic may use Hybrid Relay if it cannot confirm a direct path in time.
 
 <Callout>
 Local history, [device pairing](./devices), and direct P2P sync **require no account**. Even with Hybrid Relay turned off, paired devices can still [catch up on the latest plain-text item after reconnecting](./sync#catch-up-after-reconnecting). Sign in to [Unic Cloud](https://cloud.uniclipboard.app) only if you want offline delivery through the official relay.
@@ -13,7 +13,7 @@ Local history, [device pairing](./devices), and direct P2P sync **require no acc
 
 ## One-Click Official Hybrid Relay (Recommended)
 
-In official mode, sign in to [Unic Cloud](https://cloud.uniclipboard.app) once and leave **Server URL** empty. Desktop and mobile manage device credentials automatically—you never need to copy or paste keys manually.
+In official mode, sign in to [Unic Cloud](https://cloud.uniclipboard.app) and leave **Server URL** empty. Desktop and mobile manage device credentials automatically—you never need to copy or paste keys manually.
 
 <Tabs items={['Desktop', 'Mobile (iOS / Android)', 'CLI']}>
 <Tab value="Desktop">
@@ -27,9 +27,11 @@ In official mode, sign in to [Unic Cloud](https://cloud.uniclipboard.app) once a
 </Tab>
 <Tab value="Mobile (iOS / Android)">
 
-1. Open **Cloud Services** at the top of **Settings** and tap **Sign in**.
+1. Open **Cloud Services** at the top of **Settings** and tap **Sign In**.
 2. Official Hybrid Relay turns on automatically once sign-in completes.
 3. To toggle it later or enter a custom server URL, go to **Settings → Advanced Network → Hybrid Relay**.
+
+On iOS, if a yellow dot appears on the **Settings** icon, go to **Settings → Cloud Services** and tap the account marked **Sign in again**. Tap **Sign in again** to resume official Hybrid Relay. Choosing **Sign out** also clears the dot, but stops this device from using official Hybrid Relay.
 
 </Tab>
 <Tab value="CLI">
@@ -64,13 +66,24 @@ When a device signs out and loses Relay access (and both peers support withdrawa
 
 ## Direct P2P vs. DERP Relay vs. Hybrid Relay
 
-In Unic, **Tailcat DERP relay** and **Hybrid Relay** are **two independent services that do not interfere with each other** and solve different problems:
+**Stored on relay** means Hybrid Relay has stored the encrypted item. Check the receiving device’s receipt to confirm delivery. This status alone cannot tell you whether P2P was using DERP at the time.
 
 | Path | When it is used | Stores content? | Needs both peers online? | Self-hostable? |
 |---|---|---|---|---|
 | **LAN Direct / Direct P2P** | Both devices are online and reachable directly (default first choice) | No, transferred directly end to end | Yes | No server needed |
 | **Tailcat DERP Relay** | Both devices are online, but NAT prevents a direct tunnel | No, live encrypted packet forwarding only | Yes | Part of the Tailcat transport layer |
-| **Hybrid Relay (Hyper Relay)** | Peer is offline, direct P2P cannot connect, or an online transfer stalls | Yes, encrypted temporary storage (10 min default) | **No** — send immediately and receive when online | Yes, via [UniClipboard/relay](https://github.com/UniClipboard/relay) ([Self-Hosting Guide](./self-hosting-relay)) |
+| **Hybrid Relay** | Peer is offline, a direct path cannot be confirmed in time, or a large transfer stalls or stays slow | Yes, encrypted temporary storage (10 min default) | **No** — send immediately and receive when online | Yes, via [UniClipboard/relay](https://github.com/UniClipboard/relay) ([Self-Hosting Guide](./self-hosting-relay)) |
+
+## Catch up after an outage
+
+Official Relay keeps encrypted items for up to **10 minutes** from the time the sender creates the transfer. If your devices often stay offline longer, you can [set retention on a self-hosted Go Hyper server](./self-hosting-relay#set-retention-on-go-hyper) or [a self-hosted Cloudflare Worker](./self-hosting-relay#set-retention-on-cloudflare-workers). Checking for or trying to download an item never extends its lifetime.
+
+When Unic starts or reconnects to Relay, it automatically fetches the newest complete item that hasn’t expired. If one Relay region is unavailable, Unic can still receive items from other regions.
+
+- **On the receiving phone**, pull down on the Unic home screen to check again without waiting. This also retrieves older items that haven’t expired.
+- **If the send failed or the item expired**, open history on the sending device and choose **Send to** to send it again. Background checks don’t resend failed transfers.
+
+After repeated failures, Unic waits up to **5 minutes** before checking for pending items again. If live notifications also fail, Unic may wait up to **30 minutes** to reconnect for notifications. A successful check after a failure ends that wait early.
 
 ## How It Works
 
@@ -87,14 +100,15 @@ flowchart LR
 
 Key behaviors under default routing:
 
-- **Direct first when online**: Healthy LAN Direct or direct P2P sends make zero Hybrid Relay requests and use zero monthly quota.
+- **Direct connections come first.** When the item qualifies for Hybrid Relay, Unic checks available direct paths in parallel for up to 100 ms. It uploads no content during these checks. Transfers that stay direct use no relay quota.
 - **Zero-knowledge E2EE**: Reuses your paired device keys with a fresh per-transfer AES-256-GCM key. Relay servers cannot see clipboard text, file names, MIME types, or source app names.
 - **Automatic cleanup**: After saving an item to local history, the receiver confirms and releases its mailbox entry. Once all recipients claim the transfer—or it expires (10 minutes default)—the ciphertext is deleted.
 - **Fast mailbox staging for short text**: Short single-chunk text up to 64 KiB of ciphertext can be stored directly in the mailbox on compatible servers; larger items stage in object storage.
 - **Shared upload for multiple offline devices**: When several compatible offline devices share the same Relay, Unic uploads the ciphertext once and official Relay counts it once toward your monthly quota.
-- **Automatic catch-up on reconnect**: When a device launches or reconnects to Relay, it automatically fetches the newest complete, unexpired transfer. On mobile, pull to refresh on the home screen to fetch older unexpired items.
-- **Smart mid-transfer handoff (P2P ↔ Relay)**: If a large online P2P transfer fails, stalls for 3 seconds, or stays noticeably slower than Relay, Relay fills in the missing chunks and the receiver merges both routes into one history entry. If P2P recovers and is faster, Unic can switch back.
-- **File and original image limits**: File batches also obey the [cross-network file limit](./sync). Original JPEG, TIFF, WebP, GIF, HEIC, and HEIF clipboard images can use Relay while the peer is offline and within the size cap (provided the receiver supports those formats; online sends use direct delivery).
+- **Large file transfers**. If an online P2P transfer disconnects, stalls for 3 seconds, or stays noticeably slower than Hybrid Relay, Hybrid Relay sends the missing chunks. The receiving device saves one history entry.
+- **While the relay upload is working**, Unic can test P2P once per receiving device by sending a single chunk. Unic switches back only if the receiver confirms that the chunk arrived over P2P first and Unic expects P2P to finish the transfer sooner. Otherwise, Unic keeps using Hybrid Relay without repeating the test.
+- **If the relay upload fails**, Unic can resume over P2P even if the test failed. If P2P disconnected during the test, Unic waits briefly for it to reconnect. Even after all chunks arrive, Unic marks the file as delivered only when the receiving app confirms receipt of the complete file.
+- **File and original image limits**: File batches also obey the [cross-network file limit](./sync). Original JPEG, TIFF, WebP, GIF, HEIC, and HEIF clipboard images can use Relay if they fit within the size cap and the receiver supports the format.
 - **Automatic regional routing**: In official mode, [Unic Cloud](https://cloud.uniclipboard.app) automatically picks a nearby trusted HTTPS relay region (such as Tencent Cloud COS in mainland China or Cloudflare R2 elsewhere).
 
 <Callout type="info">

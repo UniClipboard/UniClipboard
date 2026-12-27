@@ -42,15 +42,16 @@ type Host struct {
 }
 
 type Page struct {
-	host                    Host
-	actions                 *devices.Session
-	revision, dialogs       frame.Revision
-	deviceList              desktopkit.SourceState
-	expandedBindings        map[string]bool
-	lanScopeReqID, lanScope string
-	devices                 []device
-	pending                 []pendingDevice
-	candidates              []desktopmodel.DeviceCandidate
+	nearbyOpened, nearbySearch time.Time
+	host                       Host
+	actions                    *devices.Session
+	revision, dialogs          frame.Revision
+	deviceList                 desktopkit.SourceState
+	expandedBindings           map[string]bool
+	lanScopeReqID, lanScope    string
+	devices                    []device
+	pending                    []pendingDevice
+	candidates                 []desktopmodel.DeviceCandidate
 
 	deviceTask, deviceTaskForID, fieldError                                  string
 	inviteMode, connectInput, renameValue, deviceNote, compatPopoverDeviceID string
@@ -74,7 +75,7 @@ func (d *Page) Deadline() time.Time {
 func (d *Page) Recover() {
 	d.clearPairingQR()
 	if d.deviceTask == "nearby" {
-		d.host.StartNearby()
+		d.startNearby()
 	}
 }
 

@@ -443,8 +443,8 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
       ],
       "extension_mode": true,
       "host_capabilities": [
-        "read_formats": ["text/plain", "text/html", "image/png"],
-        "write_formats": ["text/plain", "text/html", "image/png"],
+        "read_formats": IOSClipboardFormats.read,
+        "write_formats": IOSClipboardFormats.write,
         "read_files": true,
         "write_files": false,
         "observe": "unavailable",
@@ -571,7 +571,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
   private static func selectedImageMIME(_ token: String) -> String? {
     let request: [String: Any] = [
       "offers": [["token": token]],
-      "supported": ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif", "image/heic", "image/heif"],
+      "supported": IOSClipboardFormats.images,
       "owner_ordered": false,
       "bitmap_available": false,
       "host_max_bytes": maxImageBytes,

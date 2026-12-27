@@ -8,6 +8,8 @@ import (
 // panel, tray menu, or a clicked system notification.
 func (s *Desktop) OpenFromPanel(action string) {
 	switch {
+	case action == "settings:workspace":
+		s.d.switchWorkspace("settings")
 	case action == "settings":
 		s.d.openSettingsSection("quickPanel")
 	case action == "settings:notifications":

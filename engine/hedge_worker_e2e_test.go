@@ -126,6 +126,10 @@ type workerWire struct {
 	Continuation                                                                            phase2WorkerHTTP
 }
 
+func (wire workerWire) registeredAndSubscribed() bool {
+	return wire.RegisterStatus == http.StatusNoContent && wire.EventStatus == http.StatusSwitchingProtocols
+}
+
 type workerTransport struct{ base *http.Transport }
 
 func (c workerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -427,8 +431,7 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 		receiver := b.ask(t, labCommand{Action: "ready", Peer: a.ID})
 		row.SenderSetup, row.ReceiverSetup = sender.Worker, receiver.Worker
 		row.AuthorizedRoutes = sender.Ready && sender.RelayReady && receiver.Ready && receiver.RelayReady
-		return row.AuthorizedRoutes && row.SenderSetup.RegisterStatus == 204 && row.ReceiverSetup.RegisterStatus == 204 &&
-			row.SenderSetup.EventStatus == 200 && row.ReceiverSetup.EventStatus == 200
+		return row.AuthorizedRoutes && row.SenderSetup.registeredAndSubscribed() && row.ReceiverSetup.registeredAndSubscribed()
 	}) {
 		row.Failure = "both authenticated sessions, Worker registrations and event subscriptions did not become ready"
 		row.After = state()

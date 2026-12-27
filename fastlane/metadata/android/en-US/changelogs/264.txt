@@ -1,0 +1,2 @@
+- Send results now distinguish confirmed delivery from items stored by Relay, so you can tell whether a device received your content. (#3510)
+- Clipboard text containing image filenames is less likely to be mistaken for an email address. (#3508)

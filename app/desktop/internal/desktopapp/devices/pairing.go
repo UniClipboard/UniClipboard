@@ -113,6 +113,9 @@ func (s *Session) Invite(kind port.InputKind) port.Write {
 	var ticket string
 	switch kind {
 	case port.Code:
+		if !time.Now().Before(p.Expires) {
+			p.Code, p.Expires = "", time.Time{}
+		}
 		p.CodeAttempted = true
 	case port.Ticket:
 		p.TicketAttempted = true

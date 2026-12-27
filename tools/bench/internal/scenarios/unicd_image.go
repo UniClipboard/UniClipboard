@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
@@ -346,7 +347,7 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 		data, _ := os.ReadFile(filepath.Join(senderProf.HomeDir, "bench-unicd.log"))
 		pattern := regexp.MustCompile(`(?m)^heap3225 \d+ (reset|tick|busy|trim)( \d+){5}$`)
 		for _, line := range pattern.FindAll(data, -1) {
-			fmt.Printf("round=%d %s\n", round, line)
+			fmt.Fprintf(os.Stderr, "round=%d %s\n", round, line)
 		}
 	}()
 	senderPID, err := senderProf.StartDaemon(ctx)
@@ -468,7 +469,7 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 		res.DerivedMetrics["receiver_send_peak_mib"] = float64(ps.PeakPrimaryMemory) / mib
 	}
 	if ps, ok := settle3050Sum.ByRole["unicd-sender"]; ok {
-		fmt.Printf("round=%d settled max=%.0f\n", round, ps.PrimaryMemoryBytes.Max)
+		fmt.Fprintf(os.Stderr, "round=%d settled max=%.0f\n", round, ps.PrimaryMemoryBytes.Max)
 		res.DerivedMetrics["sender_recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
 	}
 	if ps, ok := settle3050Sum.ByRole["unicd-receiver"]; ok {
@@ -481,78 +482,75 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 }
 
 // PairLocalDaemons joins two isolated benchmark daemons and approves both ends.
+// Return only fixed stage names for the public benchmark receipt.
 func PairLocalDaemons(ctx context.Context, sender, receiver *http.Client) error {
 	var ticketResp struct {
 		Ticket string `json:"ticket"`
 	}
 	if err := doUnixJSON(ctx, receiver, http.MethodPost, "/v1/pairing-ticket", nil, &ticketResp); err != nil {
-		return fmt.Errorf("create pairing ticket: %w", err)
+		return errors.New("create pairing ticket")
 	}
 	if ticketResp.Ticket == "" {
 		return errors.New("empty pairing ticket")
 	}
 	peerBody, _ := json.Marshal(map[string]string{"addr": ticketResp.Ticket})
 	if err := doUnixJSON(ctx, sender, http.MethodPost, "/v1/peers", peerBody, nil); err != nil {
-		return fmt.Errorf("join pairing ticket: %w", err)
+		return errors.New("join pairing ticket")
 	}
 
-	approve := func(name string, c *http.Client) error {
-		var pending []struct {
-			ID          string          `json:"id"`
-			Fingerprint string          `json:"fingerprint"`
-			Revision    json.RawMessage `json:"revision"`
-			Bindings    json.RawMessage `json:"bindings"`
+	// Match the same pending pairing on both daemons before approving either.
+	pending := func(c *http.Client) api.PendingPeer {
+		var list []api.PendingPeer
+		if err := doUnixJSON(ctx, c, http.MethodGet, "/v1/pending", nil, &list); err == nil && len(list) == 1 {
+			return list[0]
 		}
-		if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
-			pending = nil
-			if err := doUnixJSON(ctx, c, http.MethodGet, "/v1/pending", nil, &pending); err != nil {
-				return false, nil
-			}
-			return len(pending) > 0, nil
-		}); err != nil {
-			return fmt.Errorf("wait %s pending approval: %w", name, err)
-		}
-		p := pending[0]
-		body, _ := json.Marshal(map[string]any{
-			"fingerprint": p.Fingerprint,
-			"revision":    p.Revision,
-			"bindings":    p.Bindings,
-		})
-		if err := doUnixJSON(ctx, c, http.MethodPost, "/v1/pending/"+p.ID+"/approve", body, nil); err != nil {
-			return fmt.Errorf("approve %s pending %s: %w", name, p.ID, err)
-		}
-		return nil
+		return api.PendingPeer{}
 	}
-	if err := approve("sender", sender); err != nil {
-		return err
+	var fromSender, fromReceiver api.PendingPeer
+	if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
+		fromSender, fromReceiver = pending(sender), pending(receiver)
+		if fromSender.ID == "" || fromReceiver.ID == "" || fromSender.Fingerprint == "" || fromSender.Fingerprint != fromReceiver.Fingerprint {
+			return false, nil
+		}
+		return true, nil
+	}); err != nil {
+		return errors.New("wait for matching pending approvals")
 	}
-	if err := approve("receiver", receiver); err != nil {
-		return err
+	approve := func(c *http.Client, p api.PendingPeer) error {
+		body, err := json.Marshal(api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: p.Bindings})
+		if err != nil {
+			return err
+		}
+		return doUnixJSON(ctx, c, http.MethodPost, "/v1/pending/"+p.ID+"/approve", body, nil)
+	}
+	if err := approve(sender, fromSender); err != nil {
+		return errors.New("approve sender pending peer")
+	}
+	if err := approve(receiver, fromReceiver); err != nil {
+		return errors.New("approve receiver pending peer")
 	}
 
-	waitConnected := func(name string, c *http.Client) error {
+	// The reconnect hub already has live peers after the first pairing.
+	// Only the newly approved peer establishes readiness for this pair.
+	waitConnected := func(c *http.Client, peerID string) error {
 		return waitUntil(ctx, 25*time.Second, func() (bool, error) {
-			var st struct {
-				Peers []struct {
-					Connected bool `json:"connected"`
-				} `json:"peers"`
-			}
+			var st api.Status
 			if err := doUnixJSON(ctx, c, http.MethodGet, "/v1/status", nil, &st); err != nil {
 				return false, nil
 			}
-			for _, p := range st.Peers {
-				if p.Connected {
+			for _, peer := range st.Peers {
+				if peer.ID == peerID && peer.Connected {
 					return true, nil
 				}
 			}
 			return false, nil
 		})
 	}
-	if err := waitConnected("sender", sender); err != nil {
-		return fmt.Errorf("wait sender connected: %w", err)
+	if err := waitConnected(sender, fromSender.ID); err != nil {
+		return errors.New("wait sender connected")
 	}
-	if err := waitConnected("receiver", receiver); err != nil {
-		return fmt.Errorf("wait receiver connected: %w", err)
+	if err := waitConnected(receiver, fromReceiver.ID); err != nil {
+		return errors.New("wait receiver connected")
 	}
 	return nil
 }

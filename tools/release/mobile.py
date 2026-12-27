@@ -15,7 +15,7 @@ from release import ROOT, digest, metadata, save
 
 METADATA = ROOT / "release/products.toml"
 ALLOWED_TARGETS = {
-    "android": {"android-apk-arm64", "android-apk-armv7", "android-aab"},
+    "android": {"android-apk-arm64", "android-apk-armv7", "android-apk-x86_64", "android-aab"},
     "ios": {"ios-arm64"},
 }
 REQUIRED_TARGETS = {
@@ -58,6 +58,9 @@ def _verify_android_apk(
     })
     if architecture and abis != [architecture]:
         raise ValueError(f"Android APK ABIs {abis!r} do not match expected [{architecture!r}]")
+    for library in ("libgojni.so", "libreactnative.so"):
+        if f"lib/{architecture}/{library}" not in entries:
+            raise ValueError(f"Android APK is missing lib/{architecture}/{library}")
     badging = subprocess.check_output([aapt2, "dump", "badging", str(artifact)], text=True)
     match = re.search(
         r"^package:\s+name='([^']+)'\s+versionCode='([^']+)'\s+versionName='([^']+)'",
@@ -107,6 +110,9 @@ def _verify_android_aab(artifact, entries, product, bundletool):
         product["application_id"], product["version"], str(product["build_number"])
     ):
         raise ValueError("app bundle identity differs from release metadata")
+    if any(node.get(ns + "name") == "android.permission.REQUEST_INSTALL_PACKAGES"
+           for node in manifest.findall("uses-permission")):
+        raise ValueError("Google Play bundles must not request APK installation")
 
 
 def _verify_ios_ipa(artifact, archive, entries, product):

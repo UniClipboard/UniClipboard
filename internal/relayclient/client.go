@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -74,8 +75,9 @@ func (e *Error) CredentialUnavailable() bool {
 
 // Config configures a Direct-to-S3 Relay HTTP client.
 type Config struct {
-	Quality syncdiag.Relay
-	BaseURL string
+	SelfHosted bool
+	Quality    syncdiag.Relay
+	BaseURL    string
 	// AccessKey is an optional static X-Unic-Relay-Key fallback (from
 	// config.toml or UNIC_RELAY_ACCESS_KEY).
 	AccessKey string
@@ -132,11 +134,14 @@ type Client struct {
 	heartbeatTimeout  time.Duration
 	now               func() time.Time
 
-	inlineMu  sync.Mutex
-	inlineCap inlineCapState
-	inlineMax int64
-	directCap inlineCapState
-	directMax int64
+	selfHosted bool
+	ttlMillis  atomic.Int64
+	probeTTL   sync.Once
+	inlineMu   sync.Mutex
+	inlineCap  inlineCapState
+	inlineMax  int64
+	directCap  inlineCapState
+	directMax  int64
 }
 
 // New creates a Client for cfg.BaseURL (defaults to DefaultURL when empty).
@@ -175,6 +180,7 @@ func New(cfg Config) (*Client, error) {
 	c := &Client{
 		quality:           cfg.Quality,
 		origin:            origin,
+		selfHosted:        cfg.SelfHosted,
 		accessKey:         cfg.AccessKey,
 		accessKeyProvider: cfg.AccessKeyProvider,
 		onAuthFailure:     cfg.OnAuthFailure,
@@ -314,6 +320,39 @@ func canonicalSchemeHostPort(u *url.URL) string {
 
 // Origin returns the canonical relay origin.
 func (c *Client) Origin() string { return c.origin }
+
+// EnvelopeTTL uses the origin's last capability response. A cold outbound
+// client probes only once, even when a legacy server omits the header.
+func (c *Client) EnvelopeTTL(ctx context.Context) time.Duration {
+	if !c.selfHosted {
+		return relaycrypto.DefaultTTL
+	}
+	if c.ttlMillis.Load() == 0 {
+		c.probeTTL.Do(func() {
+			ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodHead, c.origin+"/healthz", http.NoBody)
+			if err != nil {
+				return
+			}
+			if resp, err := c.do(req); err == nil {
+				_ = resp.Body.Close()
+			}
+		})
+	}
+	if ms := c.ttlMillis.Load(); ms > 0 {
+		return time.Duration(ms) * time.Millisecond
+	}
+	return relaycrypto.DefaultTTL
+}
+
+// VerifyEnvelope derives the receive limit from local configuration, never a response header.
+func (c *Client) VerifyEnvelope(env relaycrypto.Envelope, selfID string, senderPK []byte, now time.Time) (relaycrypto.VerifiedEnvelope, error) {
+	if c.selfHosted {
+		return relaycrypto.VerifySelfHostedEnvelope(c.origin, env, selfID, senderPK, now)
+	}
+	return relaycrypto.VerifyEnvelope(c.origin, env, selfID, senderPK, now)
+}
 
 // ValidatePeerOrigin enforces SSRF protection by verifying a peer-advertised
 // relay origin matches this client's configured origin exactly.
@@ -473,6 +512,15 @@ func (c *Client) observeDirectCapability(resp *http.Response) {
 func (c *Client) observeInlineCapability(resp *http.Response) {
 	if resp == nil {
 		return
+	}
+	if c.selfHosted && (resp.StatusCode == http.StatusSwitchingProtocols || resp.StatusCode/100 == 2) {
+		ttl := relaycrypto.DefaultTTL
+		raw := strings.TrimSpace(resp.Header.Get("X-Unic-Relay-TTL"))
+		// Check representability before converting the advertised seconds to nanoseconds.
+		if seconds, err := strconv.ParseUint(raw, 10, 64); err == nil && seconds > 0 && seconds <= uint64(math.MaxInt64/time.Second) {
+			ttl = time.Duration(seconds) * time.Second
+		}
+		c.ttlMillis.Store(ttl.Milliseconds())
 	}
 	c.observeDirectCapability(resp)
 	if c.disableInline {

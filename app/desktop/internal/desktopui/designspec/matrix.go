@@ -82,7 +82,7 @@ func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render Render
 		FindText:    tt.Find,
 		MeasureText: MeasureSingleLineTextWidth,
 	})...)
-	vs = append(vs, EvaluateContrast(spec, ctx, img, nodes)...)
+	vs = append(vs, EvaluateContrast(spec, ctx, img, contrastNodes(nodes, geometryNodes, ctx.Viewport))...)
 	vs = append(vs, EvaluateIconSize(spec, ctx, img, nodes)...)
 	vs = append(vs, EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
 	if ctx.Scene == "quick-panel:link-satellite" {
@@ -98,6 +98,9 @@ func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render Render
 	}
 	if len(vs) > 0 {
 		t.Fatalf("designspec violations:\n%s", FormatViolations(vs))
+	}
+	if ctx.Scene == "history" {
+		checkQuickCopyHover(t, tt, spec, ctx, translate("复制"), shotDir)
 	}
 }
 

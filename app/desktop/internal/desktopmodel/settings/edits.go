@@ -37,6 +37,8 @@ type PreferencesEditor interface {
 	Mode(mode string) Edit
 	LaunchAtLogin(on bool) Edit
 	StartInBackground(on bool) Edit
+	DownloadProxy(value string) Edit
+	PanelDoubleClick(action string) Edit
 	PanelPosition(position string) Edit
 	PanelFlipAbove(flip bool) Edit
 	PanelActivation(shortcut, doubleTap, cache string) Edit

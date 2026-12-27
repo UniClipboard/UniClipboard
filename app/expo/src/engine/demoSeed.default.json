@@ -611,7 +611,7 @@
     "exclude_from_recents": false,
     "ignoring_battery_optimizations": true,
     "notification_permission_granted": true,
-    "application_id": "app.uniclipboard.shell",
+    "application_id": "app.uniclipboard.android.dev",
     "authorization": {
       "status": "ready",
       "monitoring_status": "ready"

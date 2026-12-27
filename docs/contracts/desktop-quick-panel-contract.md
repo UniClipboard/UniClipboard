@@ -26,10 +26,10 @@ eligibility and confirmation. Only the native host can perform a paste.
 - **Unified activation actions**: `--quick-panel`, `--quick-panel-favorites`, tray menu, main-window button, and global shortcuts share one activation path with four explicit actions:
   - `open` (`--quick-panel`, tray menu, main-window button): reuses a visible panel without hiding it or recapturing its paste target. A regular panel takes focus (`AllowForeground` + `Show` + `Focus`). A keep-focus panel stays inactive (`ShowInactive`). Simultaneous `--quick-panel` launches converge on one panel PID and one `unicd` generation.
   - `toggle` (global `TogglePanel` shortcut): dismisses an already visible panel (restoring target focus only if `unic` still owns foreground), or captures target and opens when hidden.
-  - `toggle-keep-focus` (global `TogglePanelKeepFocus` shortcut, Windows only, unbound by default): toggles like `toggle`, but the target keeps keyboard focus. The nonfocusable window opens only while the captured target is in the foreground. Only registered keep-focus bindings enable the Helper opening guard. It buffers panel keys for up to 350 ms awaiting shortcut dispatch and up to 10 s after confirmation. The panel installs its own listener before redeeming the one-use activation token for the same foreground window. Cancellation, target mismatch and timeout discard the prefix. The panel processes the prefix before live typing and navigation. Each keep-focus activation starts with an empty text query, including when the previous panel was focused. Explicit filters, zoom and failed merge recovery survive reopening within the same Quick Panel process. A pending failed merge keeps its query. Ctrl, Alt and Win combinations pass through. The listener coalesces wakeups, preserves key order through a UI stall and requests dismissal on overload beyond 4096 pending events. It stops before paste. It cannot compose IME input, so `toggle` remains the default.
+- `toggle-keep-focus` (global `TogglePanelKeepFocus` shortcut, Windows only, unbound by default): toggles like `toggle`, but the target keeps keyboard focus. The nonfocusable window opens only while the captured target is in the foreground. Only registered keep-focus bindings enable the Helper opening guard. It buffers panel keys for up to 350 ms awaiting shortcut dispatch and up to 10 s after confirmation. The panel installs its own listener before redeeming the one-use activation token for the same foreground window. Cancellation, target mismatch and timeout discard the prefix. The panel processes the prefix before live typing and navigation. Each keep-focus activation starts with an empty text query, including when the previous panel was focused. Explicit filters, zoom and failed merge recovery survive reopening within the same Quick Panel process. A pending failed merge keeps its query. Ctrl, Alt and Win combinations pass through. The opening guard and the active panel route Enter, Escape, Backspace and arrow keys from software keyboard events through the same target and modifier checks as physical keys. They ignore injected text, lower-integrity input and the panel’s own injected paste. The Floating Stack interceptor continues to accept only physical Ctrl+V. The listener coalesces wakeups, preserves key order through a UI stall and requests dismissal on overload beyond 4096 pending events. It stops before paste. It cannot compose IME input, so `toggle` remains the default.
   - `favorites` (`--quick-panel-favorites`, global `ShowFavorites` shortcut): switches a visible panel to the Favorites filter without recapturing the target, or captures target and opens filtered when hidden.
 - **Pre-activation target capture**: when opening a hidden panel, the activator captures the external foreground target before showing/focusing the panel window and rejects any PID belonging to the current profile's Desktop roles (self, `gui`, `quick-panel`, `tray`).
-- **Opening main window / settings and lifetimes**: invoking `main` or `settings` from the panel calls the tray's `open-gui` when a tray is online, or invokes the normal Desktop launcher to start `tray` + `gui` and navigate to the requested destination when running standalone. Closing the panel window or exiting the panel process never stops a borrowed `unicd`. When a tray borrowing a standalone `unicd` exits on its own (without explicit full-application Quit, lightweight GUI close, service restart, or migration pause), it releases its global shortcuts and background observer without terminating an independent Quick Panel; subsequent panel copies seamlessly use the no-observer service coordination path.
+- **Opening main window / settings and lifetimes**: invoking `main` or `settings` from the panel calls the tray's `open-gui` when a tray is online, or invokes the normal Desktop launcher to start `tray` + `gui` and navigate to the requested destination when running standalone. Closing the panel window or exiting the panel process never stops a borrowed `unicd`. When a tray borrowing a standalone `unicd` exits on its own (without explicit full-application Quit, lightweight GUI close, service restart, or migration pause), it releases its global shortcuts. The independent Quick Panel and the service clipboard adapter keep running.
 
 ## Session and commands
 
@@ -49,9 +49,9 @@ The desktop application owns the ordered queue and merge request for one opening
 
 **Floating Stack collection and sequential paste (Helper coordination)**: The resident Desktop Helper (`app/desktop/internal/desktopapp/stack`) coordinates a unified Floating Stack session entered either from Quick Panel multi-select (`Paste in Order`, auto-exiting after the last card is pasted) or via the global Toggle shortcut `global.toggleFloatingStack` (`Cmd+Ctrl+C` on macOS, `Ctrl+Alt+C` on Windows/Linux, entering with 0 items and returning to empty listening after pasting the last card until explicitly exited). While active, the coordinator reuses `unicd`'s `/v1/events` persisted-history stream (`EventHistory`) to append new entries FIFO without moving the current top card pointer, inheriting `builtin.security` filtering (`Persist=false` never enqueues), suppressing self-written sequential pastes, ignoring consecutive tail duplicates, and capping the queue at 50 history references. Session shortcuts (`Ctrl+Shift+↑`/`↓` cycle, `Cmd+Ctrl+Shift+V` paste current card locally without cross-device sync, `Esc` exit on macOS; `Ctrl+Shift+↑`/`↓`, `Ctrl+Alt+Shift+V` and `Esc` on Windows/X11; disabled on Wayland first version) are dynamically registered only while the session is active and released on exit. While either the Quick Panel is visible or a Floating Stack session is active, `cuehelper.Coordinator` suppresses Action Cue windows and the temporary Cue shortcut, resuming automatically once both end.
 
-Before handing back keyboard focus, validate the captured target and native permission. Prepare an authorized Wayland `RemoteDesktop` session if required. Apply history through the service-coordinated clipboard path and confirm one tracked write through read-back verification. On macOS this path uses the daemon adapter in `unicd` with on-demand opt-in. On Windows and Linux it uses the panel's mygo board authorized by `unicd`'s `/v1/desktop/panel-apply/*` endpoints.
+Before handing back keyboard focus, validate the captured target and native permission. Prepare an authorized Wayland `RemoteDesktop` session if required. Apply history through the service-coordinated clipboard path and confirm one tracked write through read-back verification. All three platforms first request the clipboard adapter in `unicd` on demand. Only on Linux, if the service reports `clipboard_unsupported` during enablement, the panel can perform an explicit copy through its own board with authorization from `/v1/desktop/panel-apply/*`. A failed write never triggers a second attempt through a different adapter.
 
-- **Windows**: Request activation of the captured window while the panel process still owns the foreground. Hide the panel and preview after the activation request succeeds. A denied activation sends no paste input and leaves the panel available while it retains focus. The final focus check can wait through a transient empty foreground.
+- **Windows**: Request activation of the captured window while the panel process still owns the foreground. Hide the panel and preview after the activation request succeeds. A denied activation sends no paste input and leaves the panel available while it retains focus. After hiding, wait one readiness interval (20 ms) before rechecking the session, focus and clipboard. The final focus check can wait through a transient empty foreground. Send the paste chord at most once.
 - **macOS**: The Quick Panel is a nonactivating window. It can hold keyboard focus while the captured application remains frontmost. Identify the target by its PID and kernel process start time. This works when AppKit has no launch date for the application. Hide the panel and preview to relinquish keyboard focus. Verify the same process is still frontmost before sending input.
 - **X11 and Wayland**: Hide the panel and preview first. On X11, activate the captured window. On Wayland, let the compositor return focus after unmap and confirm the panel lost keyboard focus.
 
@@ -61,8 +61,8 @@ Cancellation, external blur, a newer session, shutdown, failed apply, uncertain 
 
 ## Shortcut preference
 
-The tray owns system-wide shortcuts while Desktop integration runs. It uses
-`mygo.GlobalShortcut` for regular bindings. The default panel binding is
+The resident Helper owns system-wide shortcuts while Desktop integration runs.
+Regular bindings use the platform shortcut service. The default panel binding is
 Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux. The optional Show Main Window and Open Favorites
 in Quick Panel actions are unbound by default. Opening favorites on a visible
 panel changes its filter without recapturing the target. The normal panel
@@ -76,12 +76,17 @@ The tray releases the hook with its other registrations so Windows resumes
 handling Win+V. Windows clipboard history settings stay under system control.
 If the tray installed the Win+V hook before the Desktop runtime was ready,
 it refreshes the hook once when the runtime becomes ready. An explicit
-shortcut retry also refreshes an existing Win+V hook. The registration status
-reports the result of the last registration attempt.
+shortcut retry refreshes a live Win+V hook or starts a new thread if its
+message loop exited. The tray also refreshes on session unlock and resume.
+An unexpected loop exit schedules bounded retries while the same binding
+remains active. When the process has no other raw keyboard receiver, the
+tray uses keyboard activity notifications to detect a silent hook loss.
+It never reads raw input payloads. Recovery affects subsequent presses only.
+The registration status reports the result of the last registration attempt.
 Other platforms use their default shortcut when the stored preset is Win+V.
 The stored value remains available when the profile returns to Windows.
 
-Settings stores recorded alternatives in `desktop.shortcuts`. Each binding
+Settings stores shortcut alternatives in `desktop.shortcuts`. A recorded sequence
 contains one or two space-separated key combinations. A two-step sequence
 expires one second after its first combination. An empty array disables an
 action. An absent entry uses the action default. For panel activation only, the
@@ -91,16 +96,58 @@ within system-wide bindings. A step claimed by a system-wide binding cannot
 also belong to a window binding. History and main window scopes overlap.
 The two independent windows may share bindings.
 
-The shortcut editor opens beside the selected binding. Unmodified Enter
-confirms the recorded sequence and Escape dismisses the editor. Pressing Enter
-without a recorded combination leaves the binding unchanged. The row menu
-provides clear and reset actions.
+The Quick Panel key combinations described above are defaults. Settings >
+Shortcuts lets users change panel actions, navigation, preview controls,
+multi-select and numbered results. On each opening, the panel uses the first
+active binding for each panel action hint and hides hints for disabled actions.
+If a saved global or panel shortcut already uses a newly configurable default,
+the panel omits that default without changing the saved settings. The editor
+checks new assignments against the active bindings.
 
-The tray registers the complete replacement set before releasing superseded
-registrations. If registration fails, it rolls back added registrations and
-reports the previous effective panel binding. A saved preference can differ
-from an effective binding. The user can retry registration. On Wayland a mygo
-portal request is asynchronous and does not establish user approval. The tray
+Settings and the configuration file also accept `hold:<key>:<duration>` for
+system-wide actions. For example, `"global.toggleQuickPanel" = ["hold:alt:2s"]` toggles
+the panel after two seconds. The array replaces the preset. A hold uses one
+shortcut key or modifier and a positive Go duration such as `750ms` or `2s`.
+Left and right modifiers count as one key. Aliases such as Option and Alt
+refer to the same key. A key can have only one hold and cannot also be a
+standalone step of a system-wide shortcut. Modified combinations remain valid.
+
+Helper samples each configured key every 20 ms. It fires once while the key
+is down and requires a release before another activation. A release before
+the threshold cancels the hold. Other keys neither cancel nor trigger it.
+A key already down at registration or after an unavailable sample must be
+released first. Transitions between samples can be missed. No hold is enabled
+by default. Holds pass through to the foreground application.
+On Windows, when a hold opens a hidden regular or favorites panel and
+foreground authorization fails, the Helper may send one unused virtual-key
+release (`0xFF`) and retry authorization once per activation attempt. It checks
+the captured foreground window before sending and again before retrying.
+This does not release the held modifier. Keep-focus holds skip this step.
+
+macOS requires Accessibility permission and suspends detection during secure
+input. Windows and native X11 also support holds. On Wayland, or when a key
+cannot be observed at registration, Helper reports that binding as a conflict
+and keeps unrelated shortcuts active.
+
+The shortcut editor opens beside the selected binding. The plus button adds
+an alternative and preserves the current bindings, including a fallback
+preset. Only system-wide actions offer the Hold tab. Selecting a suggestion
+fills the key and duration fields. The duration field accepts positive seconds
+with a decimal point or comma. The user confirms the draft before Settings
+writes it. On Wayland the editor explains the limitation and disables saving
+a hold. Existing holds can still be removed or replaced by a sequence.
+The empty panel shows the same configured opening shortcuts and localized
+hold labels as Settings. Clearing the bindings hides this hint.
+
+Unmodified Enter confirms a recorded sequence or submits the duration field.
+Pressing Enter without a recorded combination leaves the binding unchanged.
+Escape dismisses the editor without saving. The row menu provides clear and
+reset actions.
+
+The tray retains unchanged registrations, releases superseded registrations
+and reports failures for individual bindings. A saved preference can differ
+from an effective binding. The user can retry registration. On Wayland the Helper calls
+the GlobalShortcuts portal asynchronously. A request alone does not establish user approval. The tray
 drops its registrations on pause, explicit quit or lightweight retirement.
 
 `desktop.quick_panel_double_tap` independently enables two standalone presses
@@ -108,6 +155,21 @@ of Alt, Ctrl or the platform Super key. The setting defaults to off. The tray
 samples only the selected modifier and the presence of other keys while this
 feature is active. macOS requires Accessibility permission. Windows and native
 X11 support the feature. Wayland cannot observe the global modifier gesture.
+
+In single-select mode, a primary click selects a result. A primary double-click
+on a history row or image tile applies the selected result once according to
+[`desktop.quick_panel_double_click`](local-service-config-contract.md#desktop-shortcut-preferences).
+
+| Value | Action |
+| --- | --- |
+| `copy` (default) | Copy without sending input. Close on success and stay open on failure. |
+| `paste` | Use the same full-format paste as Enter and close the panel. |
+| `paste_reopen` | Use the same paste and conditional reopen as Command/Ctrl+Enter. |
+
+Both paste actions use the original captured target and the keyboard path's
+permission, focus and clipboard checks. A double-click never captures a new
+target. Shift-click still requests plain text. Multi-select and Command/Ctrl+click
+take priority over the double-click preference.
 
 `desktop.quick_panel_cache` selects the hidden Quick Panel process policy and
 defaults to `"low"`. `"low"` keeps the current behavior: a hidden panel exits

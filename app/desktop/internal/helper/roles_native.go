@@ -6,12 +6,14 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuenative"
 	cueapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/stack"
@@ -21,8 +23,9 @@ import (
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	stackmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	nativenotifications "github.com/uniclipboard/unic/app/desktop/internal/notifications"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/internal/benchstartup"
@@ -30,15 +33,10 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
-var launcherLogin func(context.Context) func(bool, bool) (bool, error)
-
 func runTray(settings *config.Manager, background bool) (resultErr error) {
-	// An accessory has no window menu bar. The status item owns its own context menu.
-	if desktopprocess.Paired && runtime.GOOS == "darwin" {
-		mygo.App.SetMenu(nil)
-	}
 	started := time.Now()
 	benchstartup.Mark(benchstartup.TrayEntered)
 	launcherStartup := os.Getenv("UNIC_DESKTOP_LAUNCHER_STARTUP") == "1"
@@ -60,7 +58,7 @@ func runTray(settings *config.Manager, background bool) (resultErr error) {
 			endRole(resultErr)
 		}
 	}()
-	r.quit = mygo.App.Quit
+	r.quit = resident.Quit
 	r.initOverlays()
 	owner, err := desktopprocess.Acquire(ctx, r.dir, desktopprocess.Helper, r.nativeCommand)
 	if errors.Is(err, desktopprocess.ErrRunning) {
@@ -71,17 +69,35 @@ func runTray(settings *config.Manager, background bool) (resultErr error) {
 	}
 	defer func() { _ = owner.Close() }()
 	defer r.close()
-	portalAvailable, releasePortal := prepareShortcutPortal()
+	releasePortal := prepareShortcutPortal()
 	if releasePortal != nil {
 		defer releasePortal()
 	}
 	reporter := host.StartResourceReporter(ctx, "tray", r.socket, settings, "background")
 	defer reporter.Close()
-	host.ConfigureNativeRole(r.dir, settings.Current().Desktop.ColorMode)
-	notifier := r.bindApplication(owner, launcherStartup, started)
-	mygo.App.WhenReady(func() {
-		r.startNative(portalAvailable, reporter, notifier, endRole)
-		// Relaunch (e.g. from mygo.Updater) preserves the original tray intent.
+	notifier := r.bindApplication()
+	hooks := resident.Callbacks{
+		Notification: notifier.HandleClick,
+		Closing: func() {
+			if ctx.Err() == nil {
+				r.markCloseAllViews()
+				closeCtx, done := context.WithTimeout(ctx, 3*time.Second)
+				_ = r.closeViews(closeCtx, desktopprocess.Update)
+				done()
+			}
+			r.cancel()
+		},
+		Reopen: func() {
+			if launcherStartup && !r.launcherHandled.Load() && time.Since(started) < 45*time.Second {
+				host.NativeAsync(func(ctx context.Context) error { return r.openGUIForStartup(ctx, "", nil) })
+				return
+			}
+			host.NativeAsync(r.openGUI)
+		},
+	}
+	hooks.Ready = func() {
+		r.startNative(reporter, notifier, endRole)
+		// Relaunch preserves the original tray intent.
 		// When spawned by the no-role launcher, that launcher delivers the
 		// startup/background command directly, so skip duplicating it here.
 		if !launcherStartup {
@@ -98,41 +114,29 @@ func runTray(settings *config.Manager, background bool) (resultErr error) {
 		}
 
 		go r.supervise()
-		go func() { <-ctx.Done(); mygo.App.Quit() }()
-	})
-	return mygo.App.Run()
+		go func() { <-ctx.Done(); resident.Quit() }()
+	}
+	return resident.Run(hooks)
 }
-
-// Dispatch asynchronously even when a coordinator is called from a shortcut callback.
-func dispatchOverlay(fn func()) { go mygo.RunOnMain(fn) }
 
 // initOverlays installs the coordinators before the first IPC request can arrive.
 func (r *trayRuntime) initOverlays() {
 	ctx, settings := r.ctx, r.settings
-	r.cue = cueapp.New(cueapp.Options{
-		Client:    r.client(),
-		Overlay:   cuehelper.Overlay{Dir: r.dir, Socket: r.socket},
-		Shortcuts: mygo.GlobalShortcut,
-		RunOnMain: dispatchOverlay,
-		Execute:   cuehelper.ExecuteActionOutput,
-		Config: func() config.DesktopCue {
-			value := settings.Current().Desktop.Cue
-			r.mu.Lock()
-			blocked := r.paused || r.retiring
-			r.mu.Unlock()
-			if blocked {
-				disabled := false
-				value.Enabled = &disabled
-			}
-			return value
-		},
-	})
+	r.cue = cueapp.New(r.client(), func() cueapp.Preferences {
+		value := settings.Current().Desktop
+		r.mu.Lock()
+		blocked := !r.state.Ready || r.paused || r.retiring
+		r.mu.Unlock()
+		if blocked {
+			disabled := false
+			value.Cue.Enabled = &disabled
+		}
+		return cueapp.Preferences{DesktopCue: value.Cue, Language: value.Language, ColorMode: value.ColorMode}
+	}, &resident.Keys, cuenative.Open, cuehelper.ExecuteActionOutput)
 	stackSyncCh := make(chan stackmodel.Snapshot, 8)
 	r.stack = stack.New(stack.Options{
-		History:          r.client(),
-		Registrar:        mygo.GlobalShortcut,
-		RunOnMain:        dispatchOverlay,
-		PasteInterceptor: quickpanel.RegisterPasteIntercept,
+		Registrar: &resident.Keys, RunOnMain: resident.Post,
+		History: r.client(), PasteInterceptor: quickpanel.RegisterPasteIntercept,
 		Config: func() config.DesktopStack {
 			return settings.Current().Desktop.Stack
 		},
@@ -173,19 +177,41 @@ func (r *trayRuntime) initOverlays() {
 	}()
 }
 
+// The Helper already holds the profile's background lock. An older
+// standalone Cue can still be visible. Retire it once, outside the event
+// thread, and wait for the real role lock before admitting a native window.
+func (r *trayRuntime) runCues(ctx context.Context) {
+	requested := false
+	err := servicelaunch.Wait(ctx, func() (bool, error) {
+		held, err := desktopprocess.StandaloneCueOwnsLock(r.dir)
+		if err != nil || !held {
+			return !held, err
+		}
+		if !requested {
+			call, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			var notice cuemodel.SendNotice
+			if desktopprocess.Call(call, r.dir, desktopprocess.Cue, "handoff", nil, &notice) == nil {
+				requested = true
+				if notice.OperationID != "" && r.cue.PendingSend() == nil {
+					r.cue.NotifySend(notice)
+				}
+			}
+		}
+		return false, nil
+	})
+	if err == nil {
+		r.cue.Run(ctx)
+	}
+}
+
 func (r *trayRuntime) nativeCommand(call context.Context, command string, raw json.RawMessage) (any, error) {
 	switch command {
-	case "cue-visible", "cue-hidden":
-		var in cuemodel.Visibility
-		if err := json.Unmarshal(raw, &in); err != nil || in.CueID == "" {
-			return nil, errors.New("missing cue_id")
-		}
-		if command == "cue-hidden" {
-			r.cue.Hidden(in.CueID)
-		} else {
-			r.cue.Wake()
-		}
+	case "cue-refresh":
+		r.cue.Wake()
 		return nil, nil
+	case "cue-status":
+		return r.cue.Status(), nil
 	case "take-opening":
 		var req host.PanelActivation
 		if err := json.Unmarshal(raw, &req); err != nil {
@@ -208,8 +234,6 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 		}
 		r.cue.NotifySend(notice)
 		return nil, nil
-	case "cue-send-status":
-		return r.cue.PendingSend(), nil
 	case "stack-start":
 		var req stackmodel.StartRequest
 		if len(raw) > 0 {
@@ -222,6 +246,12 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 		return r.stack.ToggleEmpty(call), nil
 	case "stack-status":
 		return r.stack.Status(), nil
+	case "stack-applying":
+		var id string
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return false, err
+		}
+		return r.stack.Applying(id), nil
 	case "stack-prev":
 		return r.stack.Prev(), nil
 	case "stack-next":
@@ -238,8 +268,8 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 	}
 }
 
-func (r *trayRuntime) bindApplication(owner *desktopprocess.Owner, launcherStartup bool, started time.Time) *notifications.Service {
-	ctx, settings := r.ctx, r.settings
+func (r *trayRuntime) bindApplication() *notifications.Service {
+	settings := r.settings
 	r.checkUpdates = r.checkForUpdates
 	checkDesktopUpdates = func() {
 		host.NativeAsync(func(ctx context.Context) error {
@@ -250,24 +280,12 @@ func (r *trayRuntime) bindApplication(owner *desktopprocess.Owner, launcherStart
 	r.updatePrefs = func(req desktopmodel.UpdatePrefsRequest) desktopmodel.UpdateStatus {
 		return update.SavePreferences(r.ctx, r.client(), r.currentUpdater(), req)
 	}
-	mygo.App.OnWindowAllClosed(func() {})
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
-		if ctx.Err() == nil {
-			r.markCloseAllViews()
-			closeCtx, done := context.WithTimeout(ctx, 3*time.Second)
-			_ = r.closeViews(closeCtx, desktopprocess.Update)
-			done()
-		}
-		r.cancel()
-	})
-	mygo.App.OnQuit(func() { r.close(); _ = owner.Close() })
 	showDesktop = func() { host.NativeAsync(r.openGUI) }
 	openDesktopRoute = func(route string) {
 		host.NativeAsync(func(ctx context.Context) error { return r.openGUIAction(ctx, route) })
 	}
 	showQuickPanel = func() { host.NativeAsync(r.openPanel) }
 	notifier := notifications.New(notifications.Options{
-		Deliverer:  nativenotifications.MyGoDeliverer{},
 		Config:     func() config.Desktop { return settings.Current().Desktop },
 		OnNavigate: openDesktopRoute,
 		OnError:    func(error) { host.LogFailure() },
@@ -276,58 +294,45 @@ func (r *trayRuntime) bindApplication(owner *desktopprocess.Owner, launcherStart
 			r.stack.Observe(ev)
 			r.observePanelCopy(ev)
 		},
-		PlayReceiveSound: nativenotifications.PlayReceiveChime,
+		PlayReceiveSound: resident.PlayReceiveChime,
+		Deliverer:        resident.Notifier{},
 	})
 	r.testNotification = notifier.SendTest
-	mygo.App.OnNotificationClick(notifier.HandleClick)
-	if runtime.GOOS == "darwin" {
-		mygo.App.OnActivate(func(bool) {
-			// Launch Services can reopen the new tray while its launcher is
-			// still sending the foreground or background request.
-			if launcherStartup && !r.launcherHandled.Load() && time.Since(started) < 45*time.Second {
-				host.NativeAsync(func(ctx context.Context) error { return r.openGUIForStartup(ctx, "", nil) })
-				return
-			}
-			host.NativeAsync(r.openGUI)
-		})
-	}
 	return notifier
 }
 
-func (r *trayRuntime) startNative(portalAvailable bool, reporter *resourcereport.Reporter, notifier *notifications.Service, endRole func(error)) {
+func (r *trayRuntime) startNative(reporter *resourcereport.Reporter, notifier *notifications.Service, endRole func(error)) {
 	ctx, settings := r.ctx, r.settings
+	resident.SetAppearance(settings.Current().Desktop.ColorMode)
 	nativePlatform := quickpanel.NewNative()
-	var stackClipboard stackhelper.ClipboardApplier
-	if host.UseDaemonClipboard {
-		adapter := host.DaemonClipboard{Daemon: r.client()}
-		if runtime.GOOS == "linux" {
-			adapter.Fallback = clipboardintegration.NewPanelClipboard(r.dir, host.NewBoard())
-		}
-		stackClipboard = adapter
-	} else {
-		stackClipboard = clipboardintegration.NewPanelClipboard(r.dir, host.NewBoard())
+	adapter := host.DaemonClipboard{Daemon: r.client()}
+	var stackClipboard stackhelper.ClipboardApplier = adapter
+	if host.FixtureBoard != nil {
+		stackClipboard = clipboardintegration.NewPanelClipboard(r.dir, host.FixtureBoard())
+	} else if runtime.GOOS == "linux" {
+		stackClipboard = host.StackClipboard{DaemonClipboard: adapter, Dir: r.dir}
 	}
 	r.stack.SetPaste(stackhelper.Paster{
-		Client: r.client(), Platform: nativePlatform, Clipboard: stackClipboard, RunOnMain: dispatchOverlay,
+		Client: r.client(), Platform: nativePlatform, Clipboard: stackClipboard, RunOnMain: resident.Post,
 	}.Paste)
-	stopShortcuts := r.bindShortcuts(nativePlatform, portalAvailable)
+	stopShortcuts := r.bindShortcuts(nativePlatform)
 	r.bindTargetCapture(nativePlatform)
 	r.bindLogin()
 	var trayCtrl *trayController
 	r.watchEvents = func(events context.Context) {
 		notifier.Watch(events, r.client(), func(summary notifications.PendingSummary) {
-			mygo.RunOnMain(func() {
+			resident.OnMain(func() {
 				if events.Err() != nil || trayCtrl == nil {
 					return
 				}
 				trayCtrl.updatePending(summary)
-				mygo.App.SetBadgeCount(summary.Count)
+				resident.SetBadge(summary.Count)
 			})
 		})
 	}
 
 	r.updateOwnerChanged = func() {
-		mygo.RunOnMain(func() {
+		resident.OnMain(func() {
 			if ctx.Err() == nil && trayCtrl != nil {
 				trayCtrl.updateUpdateCheck(true)
 			}
@@ -339,9 +344,8 @@ func (r *trayRuntime) startNative(portalAvailable bool, reporter *resourcereport
 	trayCtrl = setupTray(ctx, settings.Current().Desktop)
 	trayCtrl.updateUpdateCheck(r.currentUpdater().Supported)
 	stopWake := watchSystemWake(ctx, r.socket)
-	go r.cue.Run(ctx)
 	go r.stack.Run(ctx)
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+	resident.OnWillQuit(func() {
 		r.stack.Stop()
 		closeStackCtx, closeStackCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		syncStackOverlay(closeStackCtx, r.dir, r.socket, stackmodel.Snapshot{Active: false})
@@ -363,7 +367,7 @@ func (r *trayRuntime) bindTargetCapture(nativePlatform quickpanel.Platform) {
 	ctx := r.ctx
 	r.capture = func() host.PanelActivation {
 		result := make(chan host.PanelActivation, 1)
-		mygo.RunOnMain(func() {
+		resident.OnMain(func() {
 			target, err := nativePlatform.Capture()
 			a := host.PanelActivation{Target: target}
 			if err != nil {
@@ -382,11 +386,7 @@ func (r *trayRuntime) bindTargetCapture(nativePlatform quickpanel.Platform) {
 
 func (r *trayRuntime) bindLogin() {
 	ctx, settings := r.ctx, r.settings
-	applyLogin := host.LoginRegistration(r.dir).Apply
-	useLauncher := launcherLogin != nil && os.Getenv("UNIC_DESKTOP_PROFILE_KIND") == "default"
-	if useLauncher {
-		applyLogin = launcherLogin(ctx)
-	}
+	applyLogin := loginApply(ctx, r.dir)
 	r.login = func(retry bool) (bool, string) {
 		type result struct {
 			enabled bool
@@ -401,10 +401,10 @@ func (r *trayRuntime) bindLogin() {
 			}
 			done <- result{enabled, message}
 		}
-		if useLauncher {
+		if runtime.GOOS != "darwin" {
 			apply()
 		} else {
-			mygo.RunOnMain(apply)
+			resident.OnMain(apply)
 		}
 		select {
 		case state := <-done:
@@ -413,6 +413,17 @@ func (r *trayRuntime) bindLogin() {
 			return false, ""
 		}
 	}
+}
+
+func stackBindingsChanged(previous, current map[string][]string) bool {
+	for _, id := range []string{desktopkeys.StackPrev, desktopkeys.StackNext, desktopkeys.StackPaste, desktopkeys.StackExit} {
+		before, had := previous[id]
+		after, has := current[id]
+		if had != has || !slices.Equal(before, after) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resourcereport.Reporter) {
@@ -428,19 +439,22 @@ func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resource
 	settings.OnChange = func(previous, current config.Config, err error) {
 		if err == nil {
 			if previous.Desktop.Cue.EnabledOrDefault() != current.Desktop.Cue.EnabledOrDefault() ||
-				previous.Desktop.Cue.Shortcut != current.Desktop.Cue.Shortcut {
+				previous.Desktop.Cue.Shortcut != current.Desktop.Cue.Shortcut ||
+				previous.Desktop.Language != current.Desktop.Language ||
+				previous.Desktop.ColorMode != current.Desktop.ColorMode {
 				r.cue.Wake()
 			}
 			if previous.Desktop.Stack.DisplayModeOrDefault() != current.Desktop.Stack.DisplayModeOrDefault() ||
-				previous.Desktop.Stack.InterceptPasteOrDefault() != current.Desktop.Stack.InterceptPasteOrDefault() {
+				previous.Desktop.Stack.InterceptPasteOrDefault() != current.Desktop.Stack.InterceptPasteOrDefault() ||
+				(runtime.GOOS == "darwin" && stackBindingsChanged(previous.Desktop.Shortcuts, current.Desktop.Shortcuts)) {
 				r.stack.RefreshConfig()
 			}
 			reporter.ApplySettings(current)
 			if previous.Audit.Enabled != current.Audit.Enabled {
 				go notifyAuditChange(ctx, r.dir)
 			}
-			mygo.RunOnMain(func() {
-				mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
+			resident.OnMain(func() {
+				resident.SetAppearance(current.Desktop.ColorMode)
 				trayCtrl.updateConfig(current.Desktop)
 			})
 			go apply()

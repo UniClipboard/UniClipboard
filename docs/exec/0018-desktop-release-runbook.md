@@ -68,8 +68,25 @@ Each process fixture emits a report and SHA256SUMS. The canonical native-window 
 
 ## Public delivery after separate authorization
 
+Run publication, recovery and promotion from `main`. Check the **Release Gate**
+summary for the Desktop candidate and verify its locked CLI digest. Read-only preflight skips
+this gate. Historical candidates must be reachable from the workflow commit
+and pass the [same checks](../contracts/release-contract.md#publication-authority).
+Manual Desktop selection also requires a successful canonical Desktop run and
+the CLI lock from the original candidate checkout. A newer green build cannot qualify an
+older candidate. If the batch cursor is at or beyond the candidate, a fresh
+check uses the full fallback without a base. A candidate that predates
+the supported full-check tooling cannot be promoted without verification.
+Prepare a new candidate in that case.
+
+On failure, preserve the first failing job and inspect the linked run. Recover
+any failed ten-PR batch on `main` with `release_source` empty. For a release-only
+failure, dispatch **Ten merged PRs** on `main` with `release_source` set to the
+affected full SHA after fixing the cause. Retry the blocked workflow after
+success. If the fix changes candidate code, select a new accepted build.
+
 1. Review the English and Chinese Markdown files under `release/changelogs/desktop/` for the candidate build. Accept the final candidate run, source SHA, CLI lock and update public key.
-2. Run `Release CLI` with `candidate_run_id=<final-locked-cli-run-id>` to preserve the locked bytes. The current Desktop lock selects run `45030337326`. Select a new compatible source candidate when shared configuration/API has changed. Select the intended npm channel. Do not rebuild the candidate at a later source SHA.
+2. Match the CLI manifest digest to the Desktop lock in `release/products.toml`. Run `45030337326` is historical. Run `Release CLI` with `candidate_run_id=<final-locked-cli-run-id>` to preserve the locked bytes. Select a new compatible source candidate when shared configuration/API has changed. Select the intended npm channel. Do not rebuild the candidate at a later source SHA.
 3. Run `Release Desktop` with `operation=publish` and the accepted Desktop run ID. It validates the complete 22-artifact catalogue, both deployed contracts, all signatures and the exact locked CLI manifest before writes. It conditionally creates immutable objects, reads every object back, registers six updater archives and stores the immutable publication receipt. It does not change a Desktop channel. The workflow first stages/verifies the GitHub draft and downloads every attachment for hash verification. After origin availability passes, alpha publishes a prerelease page without selecting GitHub latest. Stable keeps the page in draft.
 4. Read the current `desktop/alpha` or `desktop/stable` channel revision through the admin API. Review the selected build and availability receipt.
 5. Run `Release Desktop` with `operation=promote`, the same candidate run ID, the intended channel and that exact revision. It uses the API's compare-and-swap operation and checks the public numbered identity and updater hashes. A concurrent change fails. Stable fails if lifecycle/native-GUI evidence is incomplete. After verified stable promotion, the workflow publishes the GitHub page as stable/latest. Page staging is verified before channel mutation. Omitted comparison/contributor input is restored from `release-page.json`.
@@ -106,7 +123,7 @@ gh workflow run release-desktop.yml --ref main \
 
 The v2 development line continues on `main`. The three independent release workflows are registered on the default branch. `pr-checks.yml`, `build-cli.yml` and `check-expo.yml` run on pushes to `main`. The `v1` branch retains the legacy source and existing maintenance PRs. GitHub requires workflows to exist on the default branch for manual dispatch.
 
-Run the read-only Desktop preflight with `gh workflow run release-desktop.yml --ref main -f operation=preflight`. After a cutover rollback, select the intended default branch explicitly and verify workflow registration before dispatching a release.
+Run the read-only Desktop preflight with `gh workflow run release-desktop.yml --ref main -f operation=preflight`. After a cutover rollback, verify workflow registration. The release gate accepts only `main`.
 
 ## GitHub page preview and draft
 
@@ -153,10 +170,10 @@ completes. An older Stable selection cannot overwrite the current selection.
 |---|---|
 | `release-homebrew-tap.yml` | Update the Desktop Cask or CLI Formula in `UniClipboard/homebrew-tap`. Select `product=desktop` for the Cask or `product=cli` for the Formula. `HOMEBREW_TAP_TOKEN` needs Contents write on the Tap. |
 | `release-homebrew-cask.yml` | Submit a Cask update from `UniClipboard/homebrew-cask`. Use `HOMEBREW_CASK_TOKEN` with access to that fork and upstream PRs. Configure required reviewers on `homebrew-cask-production`. Approve after reviewing the rendered Cask, its `zap` paths, and the proposed PR body in the prepare job summary. The approver is recorded as a co-author and handles upstream replies. |
-| `release-scoop.yml` | Submit to Scoop Extras. Set `SCOOP_FORK` to an existing pushable fork and configure `SCOOP_TOKEN`. After the migration, Scoop can also track numbered Stable tags through its manifest. |
-| `release-winget.yml` | Validate and submit both architectures through WinGetCreate. Configure `WINGET_TOKEN`. |
+| `release-scoop.yml` | Submit to Scoop Extras. Set `SCOOP_FORK` to an existing pushable fork and configure `SCOOP_TOKEN`. The token must allow branch creation in the fork and PR creation upstream. Leave the fork default branch intact. |
+| `release-winget.yml` | Validate both architectures with WinGet. Configure `WINGET_TOKEN` for a user with an existing `winget-pkgs` fork of `microsoft/winget-pkgs`, fork contents write and upstream PR access. Retry the same run and attempt to resume an interrupted submission. |
 | `release-chocolatey.yml` | Pack and submit to the Chocolatey community repository. Configure `CHOCOLATEY_API_KEY`. |
-| `release-aur.yml` | Build `uniclipboard-git` and the x86_64 `uniclipboard-official-bin` package, then save both recipes and their `.SRCINFO` files. Set `publish` to update the source package from a verified Stable build. Also set `publish_binary` to publish the binary recipe. Use `AUR_SSH_PRIVATE_KEY` with write access to the target package and the verified Ed25519 entry in `AUR_HOST_FINGERPRINTS`. |
+| `release-aur.yml` | Build `uniclipboard-git` and the x86_64 `uniclipboard-official-bin` package, then save both recipes and their `.SRCINFO` files. Set `publish` to update the source package from a verified Stable build. Also set `publish_binary` to publish the binary recipe. For a deferred source job, review any prepared CLI Alpha PR and the verified lock PR. A lock merge resumes the pending Stable source. If only the waiting marker expired, use `source_only=true` with the original run, attempt and `publish=true`. The original `desktop-delivery-promote-<attempt>` artifact and native acceptance records must still be available. Stop if either is missing. Use `AUR_SSH_PRIVATE_KEY` with write access to the target package and the verified Ed25519 entry in `AUR_HOST_FINGERPRINTS`. |
 | `release-pacman.yml` | Publish the signed x86_64 repository at `pacman-stable-x86_64`. Use the `pacman-production` environment and its `PACMAN_SIGNING_ENABLED`, `PACMAN_SIGNING_FINGERPRINT` and `PACMAN_GPG_PRIVATE_KEY`. The GitHub channel release must allow index updates. A client rejects a mixed index and signature during update. If the update stops in that state, restore the matching signed pair from the workflow artifact before retrying. |
 | `release-copr.yml` | Build an SRPM with both verified RPMs and submit to the existing `uniclipboard` (Stable) or `uniclipboard-alpha` (Alpha) project. Configure `COPR_LOGIN`, `COPR_TOKEN` and `COPR_USERNAME`. |
 | `release-snap.yml` | Build on both Linux architectures before uploading to Snap Store Stable. Configure `SNAPCRAFT_STORE_CREDENTIALS` for the registered `uniclipboard` snap. |

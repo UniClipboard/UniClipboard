@@ -1151,7 +1151,6 @@ def parse_release_branch(branch):
 
 
 def dispatch_plan(platform, channel):
-    track = "production" if channel == "stable" else "internal"
     if platform == "desktop":
         return [{"workflow": "release-cli.yml", "mode": "joint", "channel": channel}]
     if platform == "cli":
@@ -1160,11 +1159,11 @@ def dispatch_plan(platform, channel):
         ]
     if platform == "mobile":
         return [
-            {"workflow": "release-android.yml", "channel": channel, "publish": True, "play_track": track},
+            {"workflow": "release-android.yml", "channel": channel, "publish": True},
             {"workflow": "release-ios.yml", "channel": channel, "publish": True},
         ]
     if platform == "android":
-        return [{"workflow": "release-android.yml", "channel": channel, "publish": True, "play_track": track}]
+        return [{"workflow": "release-android.yml", "channel": channel, "publish": True}]
     if platform == "ios":
         return [{"workflow": "release-ios.yml", "channel": channel, "publish": True}]
     raise ValueError(f"unsupported platform: {platform}")
@@ -1220,10 +1219,8 @@ def cmd_parse_branch(args):
         validate_changelogs(root, platform, version, build_number)
 
     dispatches = dispatch_plan(info["platform"], info["channel"])
-    track = "production" if info["channel"] == "stable" else "internal"
     result = {
         **info,
-        "android_track": track,
         "workflows": ",".join(item["workflow"] for item in dispatches),
     }
     if args.github_output:

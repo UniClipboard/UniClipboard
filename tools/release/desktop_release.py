@@ -2,6 +2,7 @@
 """Immutable Desktop catalogue, conditional R2 delivery and FlareRelease API promotion."""
 
 import argparse
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import hashlib
@@ -11,6 +12,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 import subprocess
 from urllib.error import HTTPError
 from urllib.parse import quote, urlparse
@@ -554,7 +556,48 @@ def registration(m, public, notes, published):
     }
 
 
+def sign_update_manifest(body, public_key, path, private_key, patches):
+    mirror_key = os.environ.get("UNIC_MIRROR_PUBLIC_KEY", "").strip()
+    raw_key = base64.b64decode(mirror_key, validate=True)
+    if len(raw_key) != 32 or raw_key == base64.b64decode(public_key, validate=True):
+        raise ValueError("UNIC_MIRROR_PUBLIC_KEY must be a distinct Ed25519 public key")
+    github = "https://github.com/UniClipboard/UniClipboard/releases/download/"
+    artifacts = []
+    for item in body["artifacts"]:
+        primary = item["downloadUrl"]
+        # Bypass geographic redirects. Only the signed mirror response
+        # authorizes third-party routes for this download.
+        fallbacks = [
+            primary + "?source=origin",
+            github + quote(body["tagName"], safe="") + "/" + quote(item["filename"], safe=""),
+        ]
+        entry = {**item, "fallbackUrls": fallbacks}
+        if item["platform"] in patches:
+            entry["deltas"] = patches[item["platform"]]
+        artifacts.append(entry)
+    payload = {
+        "product": "desktop",
+        "mirrorPublicKey": mirror_key,
+        "version": body["version"],
+        "buildNumber": body["buildNumber"],
+        "artifacts": artifacts,
+    }
+    signer = Path(__file__).parent / "update-sign/main.go"
+    signed = subprocess.check_output(
+        ["go", "run", str(signer), "-manifest", "-public-key", public_key],
+        input=json.dumps(payload, sort_keys=True).encode(),
+        env={**os.environ, "UNIC_UPDATE_PRIVATE_KEY": private_key},
+    )
+    path.write_bytes(signed)
+
+
 def publish(args):
+    with tempfile.TemporaryDirectory(prefix="desktop-publish-") as directory:
+        publish_catalogue(args, Path(directory))
+
+
+def publish_catalogue(args, directory):
+    private_key = os.environ.pop("UNIC_UPDATE_PRIVATE_KEY", "")
     manifest, m = load(args.manifest, not args.fixture)
     public = safe_base(args.public, args.fixture)
     admin = safe_base(args.admin, args.fixture)
@@ -580,6 +623,40 @@ def publish(args):
         for a in m["artifacts"]
     ]
     files.append((prefix + manifest.name, manifest))
+    signed = Path(args.receipt).resolve().parent / "desktop-update-v1.json"
+    patches = {}
+    extra = []
+    if args.delta_base or args.auto_deltas:
+        import desktop_delta
+        prior_selection = desktop_delta.existing(
+            directory, client, args.bucket, prefix, m["update_public_key"], body
+        ) if args.auto_deltas else None
+        if prior_selection is not None:
+            patches, extra = prior_selection
+        else:
+            bases = [(prior, TARGETS) for prior in args.delta_base]
+            if args.auto_deltas:
+                route = f"/api/desktop/delta-bases?version={m['version']}&buildNumber={m['build_number']}"
+                bases = desktop_delta.discover(
+                    directory, client, args.bucket, TARGETS,
+                    lambda: request(admin, route, access=True, fixture=args.fixture),
+                )
+            if bases:
+                budget = MAX_UPDATER_TOTAL_SIZE - sum(a["size"] for a in body["artifacts"])
+                patches, extra = desktop_delta.prepare(
+                    directory, bases, manifest, m["update_public_key"],
+                    private_key, public, prefix, budget,
+                )
+        files.extend(extra)
+    sign_update_manifest(body, m["update_public_key"], signed, private_key, patches)
+    if patches:
+        body["deltas"] = [
+            {**{k: patch[k] for k in ("from", "format", "downloadUrl", "size", "sha256", "signature")},
+             "platform": platform, "filename": patch["downloadUrl"].rsplit("/", 1)[1],
+             "r2Key": patch["downloadUrl"].removeprefix(public + "/")}
+            for platform, entries in patches.items() for patch in entries
+        ]
+    files.append((prefix + signed.name, signed))
     expected = {key: package.sha(path) for key, path in files}
     from botocore.exceptions import ClientError
 
@@ -632,7 +709,10 @@ def publish(args):
         missing = [
             entry for entry, found in zip(files, present, strict=True) if not found
         ]
-        list(executor.map(store, missing))
+        # Publish the immutable selector only after all referenced objects exist.
+        list(executor.map(store, (entry for entry in missing if entry[1] != signed)))
+        if files[-1] in missing:
+            store(files[-1])
         if any(package.sha(path) != expected[key] for key, path in files):
             raise ValueError("candidate changed during publication")
         result = request(admin, "/api/releases/register", body, access=True)["data"]
@@ -648,6 +728,7 @@ def publish(args):
             "manifest_sha256": package.sha(manifest),
             "release": {"id": result["id"]},
             "objects": len(files),
+            "update_manifest_sha256": expected[prefix + signed.name],
             "channel_changed": False,
             "fixture": args.fixture,
         },
@@ -711,6 +792,7 @@ def promote(args):
     if (
         receipt.get("status") != "available"
         or receipt.get("manifest_sha256") != package.sha(manifest)
+        or not re.fullmatch(r"[0-9a-f]{64}", receipt.get("update_manifest_sha256", ""))
         or bool(receipt.get("fixture")) != args.fixture
     ):
         raise ValueError("matching publication read-back receipt is required")
@@ -809,6 +891,10 @@ def main():
             s.add_argument("--cli-manifest")
             s.add_argument("--notes", required=True)
             s.add_argument("--published-at", default="")
+            delta = s.add_mutually_exclusive_group()
+            delta.add_argument("--auto-deltas", action="store_true")
+            delta.add_argument("--delta-base", type=Path, action="append", default=[],
+                           help="Frozen previous Desktop catalogue with local signed archives")
         else:
             s.add_argument("--publication", required=True)
             s.add_argument("--acceptance")

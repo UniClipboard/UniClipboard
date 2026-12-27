@@ -163,18 +163,6 @@ export function useHistorySend(
     [slots, operations],
   );
 
-  const routeFor = useCallback(
-    (id: string): string | undefined => {
-      const slot = slots[id];
-      const op = slot?.opID ? operations[slot.opID] : undefined;
-      // Only estimate before the first snapshot. An empty route means unresolved.
-      if (!op) return undefined;
-      const target = op.targets?.find((entry) => entry.peer_id === id || entry.target_id === id);
-      return target?.transport_route ?? "";
-    },
-    [slots, operations],
-  );
-
   const errorCodeFor = useCallback(
     (id: string): string | undefined => {
       const slot = slots[id];
@@ -382,7 +370,6 @@ export function useHistorySend(
     done,
     phaseFor,
     progressFor,
-    routeFor,
     errorCodeFor,
     isDeviceBusy,
     waitingLabel,

@@ -36,7 +36,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve-source:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.target.outputs.version }}
+      build_number: ${{ steps.target.outputs.build_number }}
+      source_sha: ${{ steps.target.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Match the TestFlight target to its tagged release
+        id: target
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+          TARGET_BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          PYTHONPATH=tools/release python3 -B - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import os, subprocess, tomllib
+          from pathlib import Path
+          from ios_appstore_changelog import normalize_version
+          from mobile import mobile_metadata
+
+          product = mobile_metadata("ios")
+          version = normalize_version(os.environ["TARGET_VERSION"], Path.cwd())
+          build = int(os.environ["TARGET_BUILD_NUMBER"].strip() or product["build_number"])
+          if build <= 0:
+              raise SystemExit("Invalid build number")
+          tag = f"refs/tags/ios/v{version}-build.{build}"
+          sha = subprocess.check_output(["git", "rev-parse", "--verify", tag + "^{commit}"], text=True).strip()
+          manifest = subprocess.check_output(["git", "show", f"{sha}:release/products.toml"], text=True)
+          target = tomllib.loads(manifest)["products"]["ios"]
+          if (target["version"], target["build_number"], target["application_id"]) != (version, build, product["application_id"]):
+              raise SystemExit("Tagged iOS product does not match the App Store target")
+          print(f"version={version}")
+          print(f"build_number={build}")
+          print(f"source_sha={sha}")
+          PYTHON
+
+  release-gate:
+    needs: resolve-source
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
+
   submit:
+    needs: [resolve-source, release-gate]
     name: Stage and submit iOS App Store version
     runs-on: ubuntu-24.04
     environment: mobile-ios
@@ -45,6 +98,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Python
@@ -57,13 +112,16 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          TARGET_VERSION: ${{ inputs.version }}
-          TARGET_BUILD_NUMBER: ${{ inputs.build_number }}
+          TARGET_VERSION: ${{ needs.resolve-source.outputs.version }}
+          TARGET_BUILD_NUMBER: ${{ needs.resolve-source.outputs.build_number }}
+          SOURCE_SHA: ${{ needs.resolve-source.outputs.source_sha }}
           RELEASE_TYPE: ${{ inputs.release_type }}
           SUBMIT_FOR_REVIEW: ${{ inputs.submit_for_review }}
         shell: bash
         run: |
           : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
+          tag="refs/tags/ios/v${TARGET_VERSION}-build.${TARGET_BUILD_NUMBER}"
+          test "$(git rev-parse --verify "$tag^{commit}")" = "$SOURCE_SHA"
           umask 077
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT

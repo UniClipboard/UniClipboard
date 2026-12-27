@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -34,6 +35,48 @@ func (s *stubControllerClipboard) Apply(context.Context, *api.Client, string, bo
 	return "mark-1", nil
 }
 func (s *stubControllerClipboard) Matches(mark string) bool { return mark == "mark-1" }
+
+type handoffPlatform struct {
+	stubControllerPlatform
+	pastes int
+}
+
+func (*handoffPlatform) ActivateBeforeHide() bool { return true }
+func (p *handoffPlatform) Paste(Target) error {
+	p.pastes++
+	return nil
+}
+
+func TestHandoffRechecksSessionBeforeSinglePaste(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		plat := &handoffPlatform{}
+		plat.ownsForeground, plat.ready = true, true
+		queue := make(chan func(), 1)
+		c := New(Options{
+			Context: t.Context(), Platform: plat, Clipboard: &stubControllerClipboard{},
+			Dispatch: func(f func()) { queue <- f },
+		})
+		c.Open()
+		c.handleApplied(t.Context(), c.generation, "mark-1", nil, true, false, false)
+		if plat.pastes != 0 {
+			t.Fatal("paste was injected in the foreground handoff")
+		}
+		want := 1
+		if replaced {
+			c.Open()
+			want = 0
+		}
+		select {
+		case check := <-queue:
+			check()
+		case <-time.After(time.Second):
+			t.Fatal("missing scheduled readiness check")
+		}
+		if plat.pastes != want {
+			t.Fatalf("replaced=%v: sent %d pastes, want %d", replaced, plat.pastes, want)
+		}
+	}
+}
 
 func TestControllerMissingTargetDoesNotLeakFailureAcrossReopen(t *testing.T) {
 	plat := &stubControllerPlatform{captureErr: ErrTarget}

@@ -98,7 +98,7 @@ type ClipboardApplicationRequest struct {
 const ReasonClipboardUnsupported = "clipboard_unsupported"
 
 func (c *Client) EnableDesktopClipboard(ctx context.Context) error {
-	return c.do(ctx, http.MethodPost, "/v1/desktop/clipboard/enable", nil, nil)
+	return c.do(ctx, http.MethodPost, "/v1/desktop/clipboard/enable?auto_lan_review_v1=1", nil, nil)
 }
 
 func (c *Client) ApplyDesktopClipboard(ctx context.Context, id string, plain bool) (out ClipboardApplication, err error) {

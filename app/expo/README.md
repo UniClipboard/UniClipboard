@@ -38,7 +38,7 @@ which files were adapted during migration.
   (absolute-path redirect to `demoRuntimeLoader.prod.ts`), enforced by
   `scripts/verify-shell.mjs`. Native launch config reading
   (`UnicEngine.getDemoLaunchConfig`) is additionally restricted to the isolated
-  development app IDs (`app.uniclipboard.UniClipboard.dev` / `app.uniclipboard.shell`)
+  development app IDs (`app.uniclipboard.UniClipboard.dev` / `app.uniclipboard.android.dev`)
   and returns `null` in Store builds.
 
 ## Development
@@ -106,7 +106,7 @@ How scene launch overrides are delivered without URL schemes:
 - **Android Emulator**: `adb shell am force-stop` + `am start -W --es UNIC_*`
   passes the same keys as Intent extras (with custom seeds encoded as UTF-8
   base64 via `UNIC_DEMO_SEED_B64`), read synchronously only when
-  `packageName == "app.uniclipboard.shell"`.
+  `packageName == "app.uniclipboard.android.dev"`.
 - **Adding a new scene**: add a declarative entry under `scenes` in
   `src/engine/demoScenes.json` (reusing `DemoSeedDocument` fields such as
   `stage`, `devices`, `incoming_shares`, `setup_source`, `capabilities`, and
@@ -134,9 +134,11 @@ npm run android -- --device <device-id>
 `npm run prebuild` generates the ignored `ios/` and `android/` directories under
 this directory. The sibling `app/ios` and `app/android` directories are not build
 inputs. The development app uses `app.uniclipboard.UniClipboard.dev` on iOS
-and `app.uniclipboard.shell` on Android. The iOS Share Extension (`.Share`, no Go Engine linkage) and iOS Keyboard
-Extension (`.Keyboard`, dynamically linking the app-embedded `UnicCore.framework`
-for time-sliced live sync while active) use the separate
+and `app.uniclipboard.android.dev` on Android. Both use the same cat icon on a turquoise background.
+Production builds keep the black and white icon. The iOS Share Extension (`.Share`) and Keyboard
+Extension (`.Keyboard`) link the app-embedded `UnicCore.framework` and acquire
+the same profile exclusively while visible. Share uses a native picker and
+waits for per-device delivery receipts. Both extensions use the separate
 `group.app.uniclipboard.UniClipboard.dev` App Group
 (`Library/Application Support/unic-v2/`, `incoming-share/`, and `keyboard-bridge/`
 subdirectories). The [iOS development signing checks](../ios/README.md#development-builds)
@@ -155,6 +157,39 @@ The source's pinned `react-native-screens` search-tab and animation patches rema
 mandatory. `npm ci` applies them and fails on a dependency mismatch. The two
 Xcode 27 plugins retain the source's Scene lifecycle and Pod deployment-target
 adaptation. `expo-system-ui` enables Android theme handling.
+
+### Development builds in multiple worktrees
+
+Run `npm ci` in each new checkout. Build only the bindings you need from
+`app/expo`. Use the same ABI selection in every checkout you want to compare.
+
+```sh
+UNIC_MOBILE_RELEASE_PLATFORM=ios npm run build:engine
+UNIC_MOBILE_RELEASE_PLATFORM=android UNIC_ANDROID_ABI_TARGETS=android/arm64 npm run build:engine
+```
+
+Each binding cache lookup prints a hit or miss. On macOS, the user cache
+lives in `~/Library/Caches/UniClipboard/bindings`. Set
+`UNIC_MOBILE_CACHE_DIR` to an empty private directory for a controlled run.
+Keep it outside the worktrees. A hit restores independent copies of the
+XCFramework or the AAR and its source JAR. Each miss builds in a private
+directory. After publishing, the cache keeps the four most recent entries
+per platform and skips entries still in use. A worktree has one output
+path per platform. Use separate worktrees for simultaneous app builds.
+Production builds, builds without Python 3 and builds with custom `GOFLAGS`
+other than `-trimpath` and `-mod=readonly` bypass the cache. Run
+`npm run build:engine -- --no-cache` to force a rebuild.
+
+`make run-ios`, `npm run ios`, the demo command and the iOS scene builder use
+[the Xcode compilation cache settings](ios-cache.xcconfig). The Expo commands
+respect an existing `XCODE_XCCONFIG_FILE` and use Xcode's default build
+location. Keep each checkout's `DerivedData`, `Pods`, `node_modules` and
+Gradle build directories separate. The settings enable Swift and Clang
+path mapping on Xcode 27. For a manual simulator build,
+pass `-xcconfig "$PWD/ios-cache.xcconfig"` from `app/expo`. Add
+`COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES` to inspect hits and misses.
+Use `--build-cache --info` with Gradle and count `FROM-CACHE` separately
+from incremental `UP-TO-DATE` tasks.
 
 ## Android process ownership
 
@@ -206,8 +241,9 @@ shasum -a 256 -c dist/verification/android.sha256
 ```
 
 The command checks integration boundaries, TypeScript, navigation patches,
-Expo prebuild without native dependency installation, and both real Metro/Hermes
-bundles. It writes logs, source identity, bundle module counts and checksums to
+[nearby refresh recordings](designspec/refresh/README.md), Expo prebuild
+without native dependency installation, and both real Metro/Hermes bundles.
+It writes logs, source identity, bundle module counts and checksums to
 `dist/verification/`. Both bundle directories include source maps. The CI workflow
 runs the same command and uploads its artifacts. This is bundle acceptance, not
 native build, visual or interaction acceptance.

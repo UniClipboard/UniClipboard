@@ -9,8 +9,11 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import urllib.request
+import zipfile
+import zlib
 
 import ledger
 from ledger import REPO
@@ -18,13 +21,23 @@ from ledger import REPO
 LABEL = "ci:pr-checks"
 SIZE = 10
 HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE.parents[2] / "tools/ci"))
+from unicd_memory_report import read_test_report
+
+REPORT = "Verify PR test evidence"
+DOCS = "repository_docs / Repository docs lifecycle check"
+MEMORY = "Bench memory (macOS ARM64)"
 
 
-def api(path, method="GET", **payload):
+def fetch(path, method="GET", **payload):
     args = ["gh", "api", "--method", method, f"repos/{REPO}/{path}"]
     if payload:
         args.extend(["--input", "-"])
-    return json.loads(subprocess.check_output(args, input=json.dumps(payload).encode() if payload else None))
+    return subprocess.check_output(args, input=json.dumps(payload).encode() if payload else None)
+
+
+def api(path, method="GET", **payload):
+    return json.loads(fetch(path, method, **payload))
 
 
 def pages(path, field=None):
@@ -57,6 +70,45 @@ def seconds(start, end):
     return int((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds())
 
 
+def upstream_only(run, attempt, jobs):
+    # Never copy error strings from the contributing workflow into the audit.
+    try:
+        report = read_test_report(dict(run, run_attempt=attempt), fetch)
+        if not report:
+            return []
+        data, _ = report
+        plan, errors = data["plan"], data["errors"]
+        if (not isinstance(errors, list) or not 1 <= len(errors) <= 2
+                or plan["head"] != run["head_sha"] or not 0 < int(plan["attempt"]) <= attempt
+                or any(plan[k] != data[k] for k in ("run", "candidate", "tree"))
+                or plan["expected"].keys() != data["results"].keys()
+                or data["counts"]["fail"] or data["counts"]["missing"]
+                or type(data["missing_packages"]) is not int or data["missing_packages"] != 0):
+            return []
+        matched = []
+        for key, name, outcome, conclusion in (
+            ("repository_docs", DOCS, "failure", "failure"),
+            ("bench_memory", MEMORY, "abandoned", "cancelled"),
+        ):
+            records = [j for j in jobs if j["name"] == name]
+            if len(records) != 1 or records[0]["result"] != conclusion:
+                continue
+            # GitHub reports an abandoned, never-assigned job as cancelled.
+            if key == "bench_memory" and not records[0].get("unassigned"):
+                continue
+            scope = plan["jobs"][key]["scope"]
+            if data["jobs"][key] == outcome and isinstance(scope, str) and scope not in ("off", ""):
+                matched.append((key, outcome))
+        expected = [f"{key} expected success, observed {outcome}" for key, outcome in matched]
+        if sorted(errors) == sorted(expected):
+            return [key for key, _ in matched]
+    except (KeyError, TypeError, ValueError, AttributeError, OSError, RuntimeError, EOFError, OverflowError,
+            subprocess.CalledProcessError, zipfile.BadZipFile, zlib.error):
+        # Keep the original failure visible if this optional report is unusable.
+        pass
+    return []
+
+
 def runs(pr):
     head = pr["head"]
     path = f'actions/workflows/pr-checks.yml/runs?event=pull_request&head_sha={head["sha"]}'
@@ -81,6 +133,12 @@ def runs(pr):
                                  start_s=seconds(run["created_at"], job["started_at"]),
                                  duration_s=seconds(job["started_at"], job["completed_at"]),
                                  failed_steps=[s["name"] for s in (job.get("steps") or []) if s["conclusion"] == "failure"]))
+                if job.get("runner_id") == 0 and job.get("steps") == []:
+                    jobs[-1]["unassigned"] = True
+            reports = [j for j in jobs if j["name"] == REPORT]
+            if (len(reports) == 1 and reports[0]["result"] == "failure" and run["head_sha"] == head["sha"]
+                    and reports[0]["failed_steps"] == ["Check job outcomes, shards and tests"]):
+                reports[0]["upstream_only"] = upstream_only(run, attempt, jobs)
             meta = run if attempt == run["run_attempt"] else api(prefix)
             yield dict(id=run["id"], attempt=attempt, result=meta["conclusion"], jobs=jobs)
 
@@ -192,14 +250,16 @@ def draft(batch, result):
     prs = {p["pr"]: p for p in batch["prs"]}
     if sorted(result["reviewed"]) != sorted(prs) or not isinstance(result["findings"], list) or len(result["findings"]) > 5:
         raise ValueError("Invalid review coverage or finding count")
-    observations, proposals, checks = [], [], []
+    observations, proposals, checks, retained = [], [], [], []
     for item in result["findings"]:
         pr = prs[item["pr"]]
         run, = [r for r in pr["runs"] if (r["id"], r["attempt"]) == (item["run"], item["attempt"])]
+        duplicate = False
         if not run["jobs"] and run["result"] == "failure" and item["job"] == "Workflow without jobs":
             observed = "failure, no job records"
         else:
             job, = [j for j in run["jobs"] if j["name"] == item["job"]]
+            duplicate = job["name"] == REPORT and job.get("upstream_only")
             observed = job["result"]
             if job["duration_s"] is not None:
                 observed += f', {job["duration_s"]}s'
@@ -211,11 +271,15 @@ def draft(batch, result):
                 r"[\x00-\x1f@<>]|https?://|www\.|!\[|\]\(|#\d+", value, re.I
             ):
                 raise ValueError("Invalid public report text")
+        if item["kind"] == "repair" and duplicate:
+            continue
+        retained.append(item)
         url = f'https://github.com/{REPO}/actions/runs/{run["id"]}/attempts/{run["attempt"]}'
         observations.append(f'- {item["kind"]} · #{pr["pr"]} (`{pr["head"][:12]}`) · '
                             f'[{item["job"]}]({url}) · {observed} — {item["evidence"]}')
         proposals.append("- " + item["change"])
         checks.append(item["verify"])
+    result["findings"] = retained
     if not checks:
         return None
     marker = f"<!-- pr-checks-audit:{batch_id(batch)} -->"

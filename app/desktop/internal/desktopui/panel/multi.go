@@ -11,7 +11,8 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -371,10 +372,13 @@ func (p *View) renderMultiFooterTop(a qpPalette, count func() int) {
 			return p.tr("退出多选")
 		}
 		clearBtn := ui.ButtonBase().Key("multi-clear").Label(clearLabel).KeepFocus().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Padding(2, 5), style.Radius(5))
+		if keycap.Mac {
+			clearBtn.Style(style.Padding(4, 5))
+		}
 		clearBtn.Style(style.Hover(style.Background(a.muted)))
 		clearBtn.Children(func() {
 			ui.Text(clearLabel).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
-			qpKeycap("Esc", a)
+			qpKeycap(p.hint(desktopkeys.PanelEscape), a)
 		})
 		clearBtn.OnClick(func() {
 			if len(p.queue.IDs()) > 0 {
@@ -385,10 +389,13 @@ func (p *View) renderMultiFooterTop(a qpPalette, count func() int) {
 			p.input.Focus()
 		})
 		actBtn := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Padding(2, 5), style.Radius(5))
+		if keycap.Mac {
+			actBtn.Style(style.Padding(4, 5))
+		}
 		actBtn.Style(p.panelToggleStyle(a, func() bool { return p.menu != "" }))
 		actBtn.Children(func() {
 			ui.Text(p.tr("操作")).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
-			hint := shortcutkey.Hint(p.live.binding.Settings.View().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := p.hint(desktopkeys.PanelActions)
 
 			if hint != "" {
 				qpKeycap(hint, a)
@@ -398,16 +405,32 @@ func (p *View) renderMultiFooterTop(a qpPalette, count func() int) {
 	})
 }
 
-func (p *View) multiFooterActionWidth(label, keycap string, gap, textScale float32) float32 {
+// The inline hint has the same horizontal clearance as a keycap, without
+// a nested surface inside the button.
+func multiActionHint(hint string, a qpPalette) {
+	if !keycap.Mac || hint == "" {
+		qpKeycap(hint, a)
+		return
+	}
+	ui.Row().Style(style.MinWidth(18), style.Padding(0, 5), style.NoShrink(true), style.Justify(style.Center)).Children(func() { qpKeycap(hint, a) })
+}
+
+func (p *View) multiFooterActionWidth(label, hint string, gap, textScale float32) float32 {
 	labelW := p.measureSingleLineWidth(label, 12*textScale) * 1.06
 	if p.measureText != nil {
 		if w, _ := p.measureText(10000, ui.Span{Text: label, Style: style.Of(style.FontSize(12*textScale), style.FontWeight(500))}); w > 0 {
 			labelW = w
 		}
 	}
-	keycapW := max(float32(18), p.measureSingleLineWidth(keycap, 10.5)+10)
+	if hint == "" {
+		return labelW + 20
+	}
+	if keycap.Mac {
+		return labelW + gap + max(float32(18), p.measureSingleLineWidth(keycap.Compact(hint), 11.5)+10) + 20
+	}
+	keycapW := max(float32(18), p.measureSingleLineWidth(hint, 10.5)+10)
 	if p.measureText != nil {
-		if w, _ := p.measureText(10000, ui.Span{Text: keycap, Style: style.Of(style.Font("monospace"), style.FontSize(10.5))}); w > 0 {
+		if w, _ := p.measureText(10000, ui.Span{Text: hint, Style: style.Of(style.Font("monospace"), style.FontSize(10.5))}); w > 0 {
 			keycapW = max(float32(18), w+10)
 		}
 	}
@@ -420,9 +443,9 @@ func (p *View) multiFooterActionRows(rowWidth float32, count int, textScale floa
 	if count > 0 {
 		pasteLabel = fmt.Sprintf(p.tr("合并粘贴 (%d)"), count)
 	}
-	pasteW := p.multiFooterActionWidth(pasteLabel, "⏎", 6, textScale)
-	copyW := p.multiFooterActionWidth(p.tr("合并复制"), p.commandLabel()+"C", 6, textScale)
-	stackW := p.multiFooterActionWidth(p.tr("悬浮"), "⇧⏎", 4, textScale)
+	pasteW := p.multiFooterActionWidth(pasteLabel, p.hint(desktopkeys.PanelPaste), 6, textScale)
+	copyW := p.multiFooterActionWidth(p.tr("合并复制"), p.hint(desktopkeys.PanelCopy), 6, textScale)
+	stackW := p.multiFooterActionWidth(p.tr("悬浮"), p.hint(desktopkeys.PanelPlain), 4, textScale)
 	if pasteW+copyW+stackW+12 <= rowWidth {
 		return 1
 	}
@@ -454,9 +477,9 @@ func (p *View) renderMultiFooterActions(a qpPalette, count int, scale float32) {
 		}
 		pasteBtn.Children(func() {
 			ui.Text(pasteLabel).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.white), style.SingleLine(true))
-			ui.Row().Style(style.MinWidth(18), style.Height(18), style.Padding(0, 5, 0, 5), style.Radius(4), style.Background(a.white.Alpha(.22)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
-				ui.Text("⏎").Style(style.Font("monospace"), style.FontSize(10.5), style.TextColor(a.white), style.SingleLine(true))
-			})
+			colors := a
+			colors.muted, colors.quiet = a.white.Alpha(.22), a.white
+			multiActionHint(p.hint(desktopkeys.PanelPaste), colors)
 		})
 		pasteBtn.OnClick(func() { p.mergeAndApply(true, false) })
 	}
@@ -473,7 +496,7 @@ func (p *View) renderMultiFooterActions(a qpPalette, count int, scale float32) {
 		}
 		copyBtn.Children(func() {
 			ui.Text(p.tr("合并复制")).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.foreground), style.SingleLine(true))
-			qpKeycap(p.commandLabel()+"C", a)
+			multiActionHint(p.hint(desktopkeys.PanelCopy), a)
 		})
 		copyBtn.OnClick(func() { p.mergeAndApply(false, false) })
 	}
@@ -492,7 +515,7 @@ func (p *View) renderMultiFooterActions(a qpPalette, count int, scale float32) {
 		}
 		stackBtn.Children(func() {
 			ui.Text(p.tr("悬浮")).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.foreground), style.SingleLine(true))
-			qpKeycap("⇧⏎", a)
+			multiActionHint(p.hint(desktopkeys.PanelPlain), a)
 		})
 		stackBtn.OnClick(p.startFloatingStack)
 	}
@@ -560,7 +583,7 @@ func (p *View) renderMultiSatellite(k desktopkit.Kit, a qpPalette) {
 		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(150), style.Padding(10, 14, 12, 14), style.Gap(6), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 			ui.Text(p.tr("在左侧按顺序勾选记录")).Style(style.FontSize(p.scaledPanelText(13.5)), style.FontWeight(600), style.TextColor(a.foreground))
 			ui.Text(p.tr("勾选顺序即合并顺序（① → ② → ③）")).Style(style.FontSize(p.scaledPanelText(12)), style.TextColor(a.quiet))
-			ui.Textf(p.tr("点击行、%s点击、Shift+↑↓ 或 Space"), p.commandLabel()).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
+			ui.Textf(p.tr("点击行或按住修饰键点击（%s）"), p.commandLabel()).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
 		})
 	})
 	p.renderMultiFooter(a, count.Get)
@@ -637,7 +660,7 @@ func (p *View) renderMultiMergeBox(a qpPalette) {
 	ui.Column().Key("multi-merge-box").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(10, 14, 12, 14), style.Background(a.background), style.BorderColor(a.border), style.Gap(7), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(p.tr("合并分隔符")).Style(style.FontSize(p.scaledPanelText(11.5)), style.FontWeight(600), style.TextColor(a.quiet))
-			qpKeycap("⌥S", a)
+			qpKeycap(p.hint(desktopkeys.PanelSeparator), a)
 		})
 		active := ui.NewMemo(func() string { p.observePanel(); return p.mergeSeparator().id })
 		ui.Row().Key("sep-chips").Style(style.Width(style.Fill), style.Gap(4), style.Wrap(true)).Children(func() {

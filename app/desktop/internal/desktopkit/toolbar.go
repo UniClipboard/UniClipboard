@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 // Toolbar is a row of commands with roving focus: one tab stop, Left/Right/Home/End move
@@ -146,6 +147,7 @@ func (k Kit) ToolbarIconMenu(p ToolbarIconMenuProps) ui.Element {
 }
 
 type quietButtonProps struct {
+	Content      func()
 	Size         ControlSize
 	Icon         IconName
 	Label        string
@@ -188,8 +190,8 @@ func (k Kit) dressQuietButton(e ui.Element, text string, p quietButtonProps) ui.
 		hoverBg = style.RGBA(255, 255, 255, .06)
 		pressBg = style.RGBA(255, 255, 255, .10)
 	}
-	ink := k.Color("foreground-icon-secondary")
-	textInk := k.Color("text-secondary")
+	ink := k.ControlInk()
+	textInk := k.ControlInk()
 	if p.Active && !disabled && p.ActiveColor.A > 0 {
 		ink = p.ActiveColor
 		textInk = p.ActiveColor
@@ -209,13 +211,19 @@ func (k Kit) dressQuietButton(e ui.Element, text string, p quietButtonProps) ui.
 		} else if p.Icon != "" {
 			k.Icon(p.Icon, 15).Style(style.TextColor(ink)).AccessHidden(true)
 		}
-		if text != "" {
+		if p.Content != nil {
+			p.Content()
+		} else if text != "" {
 			k.Text(text, TextProps{Role: RoleCallout, Emphasized: true, Truncate: true}).Style(style.TextColor(textInk))
 		}
 		if p.ShortcutHint != "" {
-			ui.Box().Key("hint").Style(style.Padding(1.5, 5), style.Radius(5), style.Background(k.surfaceSolid()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.NoShrink(true)).AccessHidden(true).Children(func() {
-				ui.Text(p.ShortcutHint).Style(style.FontSize(10), style.FontWeight(500), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
-			})
+			if keycap.Mac {
+				ui.Text(keycap.Compact(p.ShortcutHint)).Style(style.FontSize(11.5), style.TextColor(textInk), style.SingleLine(true))
+			} else {
+				ui.Box().Key("hint").Style(style.Padding(1.5, 5), style.Radius(5), style.Background(k.surfaceSolid()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.NoShrink(true)).AccessHidden(true).Children(func() {
+					ui.Text(p.ShortcutHint).Style(style.FontSize(10), style.FontWeight(500), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
+				})
+			}
 		}
 	})
 

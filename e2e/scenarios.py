@@ -5,11 +5,36 @@ import subprocess
 import sys
 import time
 
+import invitations
 from runner import ROOT, Blocked, go_case, invoke, read, require
 
 
 def engine(out):
     return go_case("./engine", "TestClipboardEchoE2E/verified-image-write")
+
+
+LAN_TESTS = ("TestLANBilateralApprovalEndToEnd", "TestLANDirectExplicitFilesEndToEnd",
+             "TestNearbyEndToEnd")
+
+
+def dual_lan(out):
+    if os.getenv("UNIC_LAN_E2E") != "1":
+        raise Blocked("LAN interface permission required")
+    # Keep the invitation runner's original receipt for offline matrix checks.
+    cases = invitations.SUITES["invite-engines"]
+    invoke(sys.executable, "-B", "e2e/run.py", "run", "invite-engines", *cases,
+           "--lab-ready", DEVLOOP_RESOURCE_OUT=str(out))
+    paths = list(out.glob("invite-engines-*/result.json"))
+    require(len(paths) == 1, "missing or duplicate invitation receipt")
+    receipt = read(paths[0])
+    require(receipt["status"] == "PASS" and receipt["selected"] == list(cases)
+            and receipt["scratch_removed"], "incomplete invitation run")
+    invitations.check_receipt(paths[0])
+    results = {"invite-engines": str(paths[0].relative_to(out))}
+    for test in LAN_TESTS:
+        results[test] = go_case("./engine", test, artifact_dir=out, CGO_ENABLED="1", GOFLAGS="-parallel=2",
+                                UNIC_NEARBY_ROLE="", UNIC_E2E_ARTIFACTS=str(out))
+    return results
 
 
 def pasteboard(out):
@@ -90,7 +115,7 @@ def archive(out):
 
 # Native cases that have no separate script or flow catalog.
 CASES = {
-    "engine": {"verified-image-write": engine},
+    "engine": {"verified-image-write": engine, "dual-lan": dual_lan},
     "pasteboard": {"image-echo": pasteboard},
     "headless": {"migration-tags": headless},
     "actioncontent": {"content-process": plugin},

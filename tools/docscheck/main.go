@@ -38,9 +38,14 @@ func warnf(format string, a ...any)  { warns = append(warns, fmt.Sprintf(format,
 func main() {
 	strict := flag.Bool("strict", false, "treat staleness warnings as errors")
 	pr := flag.String("pr-base", "", "base of a GitHub PR merge checkout; read review trailers from DOCSCHECK_PR_BODY")
+	tipBase := flag.String("pr-tip-base", "", "preflight DOCSCHECK_PR_BODY and HEAD against the target branch before opening a PR")
 	push := flag.String("push-base", "", "previous main commit; require merged trailers for changed architecture pages")
 	queuedHead := flag.String("pr-head", "", "reviewed PR head of a merge queue candidate; requires -push-base and DOCSCHECK_PR_BODY")
 	flag.Parse()
+	if *tipBase != "" && (*pr != "" || *push != "" || *queuedHead != "") {
+		fmt.Fprintln(os.Stderr, "docscheck: -pr-tip-base cannot be combined with hosted review flags")
+		os.Exit(2)
+	}
 	if *queuedHead != "" && (*pr != "" || *push == "") {
 		fmt.Fprintln(os.Stderr, "docscheck: -pr-head requires -push-base and cannot be used with -pr-base")
 		os.Exit(2)
@@ -58,6 +63,9 @@ func main() {
 
 	checkArchiveRefs()
 	checkLinks()
+	if *tipBase != "" {
+		checkPRTip(*tipBase)
+	}
 	checkArchitecture(*pr, *push, *queuedHead)
 	checkDecisions()
 	checkLessons()
@@ -110,7 +118,7 @@ func readLines(p string) []string {
 	defer func() { _ = f.Close() }()
 	var lines []string
 	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
 		lines = append(lines, sc.Text())
 	}
@@ -249,7 +257,7 @@ type verificationCommit struct {
 	pages   string
 }
 
-func verificationHistory() (map[string]string, error) {
+func verificationHistory(pages []string) (map[string]string, error) {
 	format := "%H%x00%P%x00" + verificationTrailerFormat
 	log, err := gitOut("log", "--topo-order", "--format="+format)
 	if err != nil {
@@ -275,7 +283,7 @@ func verificationHistory() (map[string]string, error) {
 		}
 		if len(commit.parents) == 2 {
 			reviewed := commits[commit.parents[1]].pages
-			recordMergedVerifications(baselines, sha, commit.parents[0], commit.parents[1], reviewed)
+			recordMergedVerifications(baselines, sha, commit.parents[0], commit.parents[1], reviewed, pages)
 		}
 		if len(commit.parents) == 0 {
 			break
@@ -287,18 +295,21 @@ func verificationHistory() (map[string]string, error) {
 
 // Carry a merged branch tip's review onto the first-parent history only when
 // the page and its tracked paths match the reviewed tree.
-func recordMergedVerifications(baselines map[string]string, merge, firstParent, reviewedTip, trailers string) {
-	if trailers == "" {
-		return
-	}
-	introduced, err := gitOut("rev-list", "-1", reviewedTip, "--not", firstParent)
-	if err != nil || introduced == "" {
-		return
-	}
+func recordMergedVerifications(baselines map[string]string, merge, firstParent, reviewedTip, trailers string, pages []string) {
+	// Older merges cannot replace a newer verification. Query ancestry
+	// only when this merge could still supply a missing baseline.
+	checked := false
 	for value := range strings.SplitSeq(trailers, "\x1f") {
 		page := strings.TrimSpace(value)
-		if page == "" || baselines[page] != "" {
+		if baselines[page] != "" || !slices.Contains(pages, page) {
 			continue
+		}
+		if !checked {
+			introduced, err := gitOut("rev-list", "-1", reviewedTip, "--not", firstParent)
+			if err != nil || introduced == "" {
+				return
+			}
+			checked = true
 		}
 		content, err := gitOut("show", reviewedTip+":"+page)
 		if err != nil {
@@ -400,11 +411,11 @@ func prVerifications(head string, pages []string) map[string]bool {
 
 // A page that still had the old marker on the base can migrate without
 // claiming a new review. Subsequent edits must have a trailer.
-func changedArchitecturePages(base string, pages []string) []string {
+func changedArchitecturePages(base, candidate string, pages []string) []string {
 	if base == "" {
 		return nil
 	}
-	changed, err := gitOut("diff", "--name-only", base, "HEAD", "--", "docs/architecture")
+	changed, err := gitOut("diff", "--name-only", base, candidate, "--", "docs/architecture")
 	if err != nil {
 		errorf("find changed architecture pages: %v", err)
 		return nil
@@ -423,7 +434,7 @@ func changedArchitecturePages(base string, pages []string) []string {
 }
 
 func checkMergedVerifications(base string, pages []string, baselines map[string]string) {
-	for _, page := range changedArchitecturePages(base, pages) {
+	for _, page := range changedArchitecturePages(base, "HEAD", pages) {
 		baseline := baselines[page]
 		if baseline != "" {
 			newCommit, err := gitOut("rev-list", "-1", baseline, "--not", base)
@@ -444,14 +455,33 @@ func checkMergedVerifications(base string, pages []string, baselines map[string]
 	}
 }
 
-func checkReviewVerifications(base, head string, pages []string) map[string]bool {
+func checkReviewVerifications(base, head, candidate string, pages []string) map[string]bool {
 	reviewed := prVerifications(head, pages)
-	for _, page := range changedArchitecturePages(base, pages) {
+	for _, page := range changedArchitecturePages(base, candidate, pages) {
 		if !reviewed[page] {
 			errorf("%s: add %s to the PR body after checking the page against code", page, verificationTrailer)
 		}
 	}
 	return reviewed
+}
+
+// The local checkout contains the branch tip. GitHub checks out the merge preview.
+func checkPRTip(target string) {
+	base, err := gitOut("rev-parse", "--verify", "--end-of-options", target+"^{commit}")
+	if err != nil {
+		errorf("resolve PR target %q: %v", target, err)
+		return
+	}
+	tree, err := gitOut("merge-tree", "--write-tree", base, "HEAD")
+	if err != nil {
+		errorf("cannot preview the merge with %s: run git merge-tree --write-tree %s HEAD", base, base)
+		return
+	}
+	for page := range checkReviewVerifications(base, "HEAD", tree, architecturePages()) {
+		if !reviewedPathsMatch("HEAD", tree, page, architecturePagePaths(page)) {
+			errorf("%s: the PR head differs from the merge preview under the reviewed paths; update the branch and review again", page)
+		}
+	}
 }
 
 func checkCandidateVerifications(reviewed map[string]bool) {
@@ -493,7 +523,7 @@ func architecturePagePaths(page string) []string {
 
 func checkArchitecture(prBase, pushBase, queuedHead string) {
 	pages := architecturePages()
-	baselines, err := verificationHistory()
+	baselines, err := verificationHistory(pages)
 	if err != nil {
 		errorf("read architecture verification history: %v", err)
 		return
@@ -506,12 +536,12 @@ func checkArchitecture(prBase, pushBase, queuedHead string) {
 		// ALLGREEN checks each prefix. The last squash commit represents this PR.
 		reviewedHead = queuedHead
 		preview = "merge candidate"
-		reviewed = checkReviewVerifications("HEAD^1", reviewedHead, pages)
+		reviewed = checkReviewVerifications("HEAD^1", reviewedHead, "HEAD", pages)
 		checkCandidateVerifications(reviewed)
 	case prBase != "":
 		// A pull request preview has the source branch tip as its second parent.
 		reviewedHead = "HEAD^2"
-		reviewed = checkReviewVerifications(prBase, reviewedHead, pages)
+		reviewed = checkReviewVerifications(prBase, reviewedHead, "HEAD", pages)
 	}
 	checkMergedVerifications(pushBase, pages, baselines)
 	for _, p := range pages {
@@ -529,14 +559,15 @@ func checkArchitecture(prBase, pushBase, queuedHead string) {
 		}
 		if baseline == "" {
 			baseline = legacyBaseline(p)
-		}
-		if baseline == "" {
-			errorf("%s: no %s verification baseline", p, verificationTrailer)
-			continue
-		}
-		if _, err := gitOut("cat-file", "-e", baseline+"^{commit}"); err != nil {
-			warnf("%s: legacy verification commit %q is unavailable; review the page and record a %s trailer", p, baseline, verificationTrailer)
-			continue
+			if baseline == "" {
+				errorf("%s: no %s verification baseline", p, verificationTrailer)
+				continue
+			}
+			// Only a legacy marker can refer to a commit outside the history just read.
+			if _, err := gitOut("cat-file", "-e", baseline+"^{commit}"); err != nil {
+				warnf("%s: legacy verification commit %q is unavailable; review the page and record a %s trailer", p, baseline, verificationTrailer)
+				continue
+			}
 		}
 		args := append([]string{"diff", "--name-only", baseline, "--"}, paths...)
 		out, err := gitOut(args...)

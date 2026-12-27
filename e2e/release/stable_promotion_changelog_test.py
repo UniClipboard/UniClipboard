@@ -232,6 +232,7 @@ class StablePromotionChangelogTest(unittest.TestCase):
                 "version": version,
                 "build_number": build_number,
                 "manifest_sha256": manifest_sha,
+                "update_manifest_sha256": "a" * 64,
                 "release": {"id": f"desktop-{version}-b{build_number}"},
                 "fixture": True,
             },

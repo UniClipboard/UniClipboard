@@ -1,8 +1,6 @@
 package desktopui
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
@@ -66,24 +64,13 @@ func (d *viewState) bindKeyboardCommands() {
 	overrides := d.live.Settings.View().Config.Desktop.Shortcuts
 
 	actions := desktopkeys.ActionsForPlatform()
-	bindings := make([]shortcutkey.Command, 0, len(actions)+6)
+	bindings := make([]shortcutkey.Command, 0, 32)
 	for _, action := range actions {
 		if !d.hasKeyboardAction(action.ID) {
 			continue
 		}
 		actionID := action.ID
-		for _, value := range desktopkeys.Bindings(overrides, action) {
-			normalized, err := desktopkeys.Normalize(value)
-			if err != nil {
-				continue
-			}
-			first, second, _ := strings.Cut(normalized, " ")
-			bindings = append(bindings, shortcutkey.Command{
-				First:  shortcutkey.ParseStroke(first),
-				Second: shortcutkey.ParseStroke(second),
-				Run:    func() { d.runKeyboardAction(actionID) },
-			})
-		}
+		bindings = shortcutkey.Append(bindings, action, desktopkeys.Bindings(overrides, action), func() { d.runKeyboardAction(actionID) })
 	}
 	if d.page == "history" {
 		bindings = append(bindings,

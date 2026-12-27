@@ -3,7 +3,7 @@ module.exports = (config) => ({
   name: "UniClipboardShare",
   displayName: "Unic",
   bundleIdentifier: ".Share",
-  deploymentTarget: "17.0",
+  deploymentTarget: "16.4",
   exportJs: false,
   entitlements: {
     "com.apple.security.application-groups": (

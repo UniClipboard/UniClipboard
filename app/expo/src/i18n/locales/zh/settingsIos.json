@@ -77,7 +77,7 @@
     "testMessage": "来自 Unic 的分享测试 👋",
     "hero": {
       "title": "从任意 App 发送",
-      "description": "分享内容时选择 Unic。Unic 会打开并带上这项内容，由你选择发送到哪些设备。"
+      "description": "分享内容时选择 Unic。选择设备，轻点“发送”，无需打开主 App 就能查看发送结果。"
     },
     "flow": {
       "tapShare": "点「分享」",

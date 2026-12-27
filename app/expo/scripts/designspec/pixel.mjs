@@ -12,7 +12,7 @@ function paethPredictor(a, b, c) {
 }
 
 /**
- * Pure Node.js 8-bit RGB/RGBA PNG decoder (zero external dependencies).
+ * Pure Node.js 8-bit grayscale/RGB/RGBA PNG decoder (zero external dependencies).
  */
 export function decodePng(filePath) {
   const buf = readFileSync(filePath);
@@ -46,11 +46,11 @@ export function decodePng(filePath) {
     offset = dataEnd + 4;
   }
 
-  if (bitDepth !== 8 || (colorType !== 2 && colorType !== 6)) {
+  if (bitDepth !== 8 || ![0, 2, 6].includes(colorType)) {
     throw new Error(`Unsupported PNG format (bitDepth=${bitDepth}, colorType=${colorType}): ${filePath}`);
   }
 
-  const bpp = colorType === 6 ? 4 : 3;
+  const bpp = colorType === 0 ? 1 : colorType === 6 ? 4 : 3;
   const stride = width * bpp;
   const raw = inflateSync(Buffer.concat(idatChunks));
   const pixels = new Uint8Array(width * height * 4);
@@ -77,8 +77,8 @@ export function decodePng(filePath) {
       const src = x * bpp;
       const dst = (y * width + x) * 4;
       pixels[dst] = curRow[src];
-      pixels[dst + 1] = curRow[src + 1];
-      pixels[dst + 2] = curRow[src + 2];
+      pixels[dst + 1] = curRow[bpp === 1 ? src : src + 1];
+      pixels[dst + 2] = curRow[bpp === 1 ? src : src + 2];
       pixels[dst + 3] = bpp === 4 ? curRow[src + 3] : 255;
     }
     prevRow.set(curRow);

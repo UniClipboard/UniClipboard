@@ -15,12 +15,12 @@ enum KeyboardCategoryFilter: Int, CaseIterable, Hashable {
   case url
   case image
 
-  func matches(_ item: KeyboardClipItem) -> Bool {
+  func filter(_ items: [KeyboardClipItem]) -> [KeyboardClipItem] {
     switch self {
-    case .all: return true
-    case .pinned: return item.pinned
-    case .url: return item.kind == .url
-    case .image: return item.kind == .image
+    case .all: return items
+    case .pinned: return KeyboardHistory.pinnedItems(items, where: \.pinned)
+    case .url: return items.filter { $0.kind == .url }
+    case .image: return items.filter { $0.kind == .image }
     }
   }
 }
@@ -179,29 +179,9 @@ final class KeyboardSnapshotStore {
     return cache
   }()
 
-  var appGroupContainerURL: URL? {
-    guard let extID = Bundle.main.bundleIdentifier, extID.hasSuffix(".Keyboard") else {
-      return nil
-    }
-    let mainID = String(extID.dropLast(".Keyboard".count))
-    let groupID = mainID == "app.uniclipboard.UniClipboard.dev"
-      ? "group.\(mainID)" : "group.\(mainID).incoming-share"
-    return fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID)
-  }
+  var appGroupContainerURL: URL? { mobileSharedAppGroupContainerURL() }
 
-  var sharedEngineDataDir: URL? {
-    appGroupContainerURL?
-      .appendingPathComponent("Library", isDirectory: true)
-      .appendingPathComponent("Application Support", isDirectory: true)
-      .appendingPathComponent("unic-v2", isDirectory: true)
-  }
-
-  var sharedEngineCacheDir: URL? {
-    appGroupContainerURL?
-      .appendingPathComponent("Library", isDirectory: true)
-      .appendingPathComponent("Caches", isDirectory: true)
-      .appendingPathComponent("unic-cache", isDirectory: true)
-  }
+  var sharedEngineCacheDir: URL? { appGroupContainerURL.map(mobileAppGroupCacheDirectory) }
 
   private var rootURL: URL? {
     appGroupContainerURL?.appendingPathComponent("keyboard-bridge", isDirectory: true)

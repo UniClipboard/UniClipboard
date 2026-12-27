@@ -20,6 +20,8 @@ import (
 )
 
 var runDaemonPlatform = runDaemon
+var desktopOwner = os.Stdin
+var acceptLaunchAgent func() (owner *os.File, closeAgent func(), err error)
 var runClipboardReader func() error
 
 func logDaemonStderr(format string, args ...any) {
@@ -43,6 +45,19 @@ func daemonMain() int {
 		return 0
 	}
 	mode, profile, ok := parseArgs(os.Args[1:])
+	if acceptLaunchAgent != nil && len(os.Args) == 2 && os.Args[1] == "--launch-agent" {
+		owner, closeAgent, err := acceptLaunchAgent()
+		if err != nil {
+			logDaemonStderr("cannot accept Desktop activation: %v", err)
+			return 1
+		}
+		defer closeAgent()
+		mode, ok = servicelifecycle.ModeStandalone, true
+		if owner != nil {
+			desktopOwner = owner
+			mode = servicelifecycle.ModeDesktop
+		}
+	}
 	login := len(os.Args) == 3 && os.Args[1] == "--login" && filepath.IsAbs(os.Args[2])
 	if login {
 		mode, ok = servicelifecycle.ModeStandalone, true

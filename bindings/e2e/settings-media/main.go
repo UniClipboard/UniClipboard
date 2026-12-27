@@ -344,6 +344,20 @@ func verifyProfile(dir string) {
 	}
 	require(seen[f.PNGFile] && seen[f.JPEGFile] && seen[f.Image] && seen[f.Text] && !seen[f.File] && !seen[f.Folder],
 		"keyboard candidates did not include image files alongside existing text and images")
+	ordered := decode[engineapi.HistoryPage](must(m.ListHistory(`{"limit":50}`)))
+	matched := 0
+	for _, item := range ordered.Items {
+		if seen[string(item.ID)] {
+			require(matched < len(candidates.Items) && candidates.Items[matched].ID == item.ID,
+				"keyboard candidates changed the Engine history order")
+			matched++
+		}
+	}
+	require(matched == len(candidates.Items), "missing or duplicate keyboard candidate")
+	boundedCandidates := decode[engineapi.HistoryPage](must(m.ListKeyboardHistory(1, false)))
+	require(len(boundedCandidates.Items) == 2 && string(boundedCandidates.Items[0].ID) == f.URL &&
+		boundedCandidates.Items[1].Kind == engineapi.HistoryFiles && boundedCandidates.NextCursor == "",
+		"keyboard image files displaced the regular window")
 	pinned := decode[engineapi.HistoryPage](must(m.ListKeyboardHistory(25, true)))
 	require(len(pinned.Items) == 1 && string(pinned.Items[0].ID) == f.JPEGFile,
 		"keyboard pinned candidates did not retain the pinned JPEG")
@@ -360,7 +374,7 @@ func verifyProfile(dir string) {
 		Checks: []string{"settings-conflict", "settings-process-restart", "capabilities", "file-cache-usage",
 			"file-metadata", "file-export-bytes", "photo-export-bytes", "folder-listing", "folder-limit", "preview-cleanup",
 			"image-file-previews", "image-file-originals", "ineligible-preview-fallback", "keyboard-image-file-candidates",
-			"keyboard-pinned-image-file", "heif-preview-bounds", "heif-preview-cache", "heif-original-file",
+			"keyboard-history-order", "keyboard-pinned-image-file", "heif-preview-bounds", "heif-preview-cache", "heif-original-file",
 			"clipboard-original-file-bytes", "clipboard-same-name-and-size", "clipboard-original-file-deduplication"},
 		FileSHA256: sha(fileBytes), ImageSHA256: sha(imgBytes), HEIFSHA256: heifHash, HEIFPreviewSHA256: heifPreviewHash,
 	}))

@@ -157,11 +157,11 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 		return failure
 	}
 	defer prepared.Discard(s.hist.Dir)
-	id := api.HistoryID(prepared.Item.ID)
 	evictions, failure := i.publish(ctx, d, route, processed, prepared)
 	if failure != nil {
 		return failure
 	}
+	id := api.HistoryID(prepared.Item.ID)
 	generation := ticket.auditGen
 	s.maint.RecordEvictions(generation, evictions)
 	if generation != 0 {
@@ -179,7 +179,7 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, p
 	if ctx.Err() != nil || route.Discarded() || !d.Current() {
 		return nil, fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
-	defer s.maint.BeginPublication(prepared)()
+	defer s.maint.BeginPublication(ctx, prepared)()
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	if route.Discarded() {

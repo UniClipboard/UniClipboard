@@ -8,6 +8,7 @@
   libxext,
   glib,
   cairo,
+  pango,
   gdk-pixbuf,
   libxkbcommon,
   libpulseaudio,
@@ -17,11 +18,11 @@
   version ? (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.desktop.version,
   buildNumber ? toString (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.desktop.build_number,
   sourceRev ? "unknown",
-  vendorHash ? "sha256-oHYEfLEEkyomS8M7vUdWvSGLMpXxJuBMx8YcDM3gVeA=",
+  vendorHash ? "sha256-GJrsWS1mZLgS5xi3cbV6SMHgGnq5a5aWcaEbEsbpKcg=",
 }:
 
 let
-  # Linux Desktop uses purego (dlopen) for GTK4, X11 shape, Wayland
+  # Linux Desktop uses purego (dlopen) for GTK4, Pango, X11 shape, Wayland
   # Quick Panel layer-shell, virtual-keyboard keymaps, and audio output. Embed
   # DT_RUNPATH via Go's internal linker (-r) so the wrapped launcher and
   # direct login-autostart launches resolve these libraries. Disable
@@ -32,6 +33,7 @@ let
     libxext
     glib
     cairo
+    pango
     gdk-pixbuf
     libxkbcommon
     libpulseaudio

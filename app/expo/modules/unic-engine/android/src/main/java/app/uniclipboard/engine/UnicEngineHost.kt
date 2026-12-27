@@ -241,6 +241,7 @@ internal object UnicEngineHost {
     if (BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU) {
       shizuku(app)
     }
+    SmsCodeReceiver.registerDynamic(app)
     return app
   }
 
@@ -382,6 +383,7 @@ internal object UnicEngineHost {
     engineScope.launch {
       val app = ensureInitialized(rawApp)
       val eng = engine ?: return@launch
+      refreshHostCapabilities(app)
       localClipboardChanged = false
       if (!shareSessionActive) {
         syncForegroundClipboard(app, eng, hasFocusProvider)
@@ -605,6 +607,7 @@ internal object UnicEngineHost {
       .put(
         "host_capabilities",
         JSONObject()
+          .put("auto_lan_review_v1", isForeground)
           .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg", "image/tiff")))
           .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
           .put("read_files", true)
@@ -996,6 +999,7 @@ internal object UnicEngineHost {
     val app = ensureInitialized(context)
     val eng = engine ?: return
     val caps = JSONObject()
+      .put("auto_lan_review_v1", isForeground)
       .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg", "image/tiff")))
       .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
       .put("read_files", true)

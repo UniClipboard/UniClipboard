@@ -79,7 +79,8 @@ def exercise(root):
 import json, pathlib, re, sys
 url = sys.argv[2]
 if "/jobs?" in url:
-    rows = [dict(id=42, name="audit / Independent root race", conclusion="failure")]
+    skipped = "/runs/42/jobs?" in url
+    rows = [dict(id=42, name="audit / Independent root race", conclusion="skipped" if skipped else "failure")]
     print(json.dumps([dict(total_count=1, jobs=rows)]))
     sys.exit(0)
 rows = json.loads(pathlib.Path("audit.raw" if "go-race-audit.yml" in url else "checks.raw").read_text())
@@ -101,6 +102,8 @@ print(json.dumps(pages if "--slurp" in sys.argv else pages[0]))
     verdicts = {}
     for name, recent, samples, valid in (
         ("prior-miss", [row], [bad], False),
+        ("skipped-sha", [row], [dict(bad, id=42)], True),
+        ("skipped-release", [row], [dict(bad, id=42, head_branch="release/mobile", head_sha="f" * 40)], True),
         ("late-retry", [row], [old], False),
         ("late-retry-passed", [row], [dict(old, conclusion="success")], False),
         ("selector-sample", [row], [dict(bad, head_sha="f" * 40)], False),

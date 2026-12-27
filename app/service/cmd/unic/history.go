@@ -264,7 +264,7 @@ func (h *hist) list(ctx context.Context, args []string) error {
 	w := tabwriter.NewWriter(h.io.out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "REF\tID\tTIME\tTYPE\tFROM\tSIZE\tTAGS")
 	for i, it := range items {
-		_, _ = fmt.Fprintf(w, "@%d\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, it.ID, time.UnixMilli(it.CreatedAt).Format("2006-01-02 15:04:05"),
+		_, _ = fmt.Fprintf(w, "@%d\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, it.ID, time.UnixMilli(it.OccurredAt()).Format("2006-01-02 15:04:05"),
 			it.Kind, from(it), size(it.TotalBytes), strings.Join(it.Tags, ","))
 	}
 	return w.Flush()

@@ -350,7 +350,7 @@ func (d *Page) aboutResourceTilesCard(k desktopkit.Kit) {
 
 			d.aboutResourceTile(k, desktopkit.IconInfo, d.tr("关于与维护者"), d.tr("项目背景"), aboutMaintainersURL, false)
 
-			d.aboutResourceTile(k, desktopkit.IconSend, d.tr("赞助支持"), d.tr("爱发电"), sponsorChannelURL, true)
+			d.aboutResourceTile(k, desktopkit.IconSend, d.tr("赞助支持"), d.tr("赞助方式"), sponsorChannelURL, true)
 		})
 	})
 }
@@ -383,7 +383,7 @@ func (d *Page) aboutResourceTile(k desktopkit.Kit, icon desktopkit.IconName, tit
 				iconCol = k.Color("status-yellow-text")
 			}
 
-			k.Icon(icon, 15).Key("ic").Style(style.TextColor(iconCol))
+			k.Icon(icon, 15).Key("ic").Style(style.AlignSelf(style.Start), style.TextColor(iconCol))
 			ui.Column().Key("txt").Style(style.MinWidth(0), style.Gap(2)).Children(func() {
 				titleEl := k.Text(title, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true}).Key("t").Tooltip(title)
 				if gold {
@@ -558,7 +558,7 @@ func (d *Page) aboutFooter(k desktopkit.Kit) {
 				_ = d.host.OpenExternal(termsOfServiceURL)
 			})
 		})
-		k.Text(d.tr("© 2025 Unic. All rights reserved."), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Key("copyright")
+		k.Text(d.tr("© 2026 Uniclipboard. All rights reserved."), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Key("copyright")
 	})
 }
 

@@ -9,6 +9,8 @@ No account is required, and core features are free.
 
 Local history, LAN direct sync, and cross-network peer-to-peer sync all work without signing in. You only need a Unic Cloud account if you choose to enable the official [Hybrid Relay](../core-features/hybrid-relay) for offline delivery (to prevent service abuse)—or you can self-host your own relay.
 
+To support the project, open **Settings → About → Sponsor** on desktop to see [ways to sponsor Unic](https://www.uniclipboard.app/sponsor). The bottom of the About page also links to the [Privacy Policy](https://www.uniclipboard.app/privacy) and [Terms of Service](https://www.uniclipboard.app/terms).
+
 ## Are passwords copied from password managers synced?
 
 No, not by default.
@@ -50,7 +52,7 @@ For full sync switches, see [Configuration File](../reference/configuration#sync
 
 ## Is history kept forever?
 
-By default, Unic cleans up items older than **180 days** and caps app-managed storage at **4 GiB**.
+By default, Unic protects favorites from automatic cleanup. Other items qualify for cleanup **180 days** after Unic last recorded them. When a repeat updates an item, the 180 days start again. The default storage limit is **4 GiB**.
 
 - **Desktop**: Adjust retention days, storage limits, and protected tags (such as favorites) in **Settings → Storage & Backup**.
 - **Mobile**: Adjust them in **Settings → Storage** and **Settings → History**.
@@ -84,7 +86,7 @@ If you run Clash or another VPN, the simplest fix is to add **Unic** to the VPN 
 
 ## Are iOS and Android supported?
 
-Yes. The iOS and Android apps embed the same sync engine as desktop, with local history, photo and file sending, the iOS keyboard and Share Sheet extensions, Android background auto-sync, and v1 history migration. See the [Mobile Guide](../core-features/mobile).
+Yes. The iOS and Android apps embed the same sync engine as desktop, with local history, photo and file sending, and v1 history migration. Android supports background auto-sync. The Unic keyboard and **Share → Unic** require iOS 16.4 or later. See the [Mobile Guide](../core-features/mobile).
 
 ## Can iOS Shortcuts sync a HEIF image from the clipboard?
 

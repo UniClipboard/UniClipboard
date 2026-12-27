@@ -41,7 +41,7 @@ def invoke(*argv, **env):
     return result.stdout.decode(errors="replace")
 
 
-def go_case(package, case, *others, **env):
+def go_case(package, case, *others, artifact_dir=None, **env):
     cases = (case, *others)
     parent, *child = case.split("/")
     require(len(cases) == len(set(cases)) and all(c and c.split("/")[0] == parent for c in cases),
@@ -51,7 +51,8 @@ def go_case(package, case, *others, **env):
         selector = f"^{re.escape(parent)}$/^(" + "|".join(re.escape(c.split("/")[1]) for c in cases) + ")$"
     else:
         selector = "/".join(f"^{re.escape(part)}$" for part in (parent, *child))
-    events = invoke("go", "test", "-race", "-count=1", "-json", "-run", selector, package, **env)
+    flags = ["-artifacts", "-outputdir", str(artifact_dir)] if artifact_dir else []
+    events = invoke("go", "test", "-race", "-count=1", "-json", *flags, "-run", selector, package, **env)
     verdicts = {}
     for line in events.splitlines():
         event = json.loads(line)

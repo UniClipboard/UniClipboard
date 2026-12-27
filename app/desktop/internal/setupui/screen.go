@@ -3,6 +3,10 @@ package setupui
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
+	"github.com/uniclipboard/unic/internal/preferences"
+
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
@@ -46,6 +50,33 @@ func (s *Screen) SetWindowChrome(leading func(), decorate func(ui.Element)) {
 }
 
 func (s *Screen) Appearance() (string, *boardui.ColorTheme) { return s.model.Language, s.model.Colors }
+
+// SetShortcuts updates the examples when the watched settings change.
+func (s *Screen) SetShortcuts(desktop preferences.Desktop) {
+	if !keycap.Mac {
+		return
+	}
+	hints := HintsFor(desktop, s.model.Language)
+	if s.model.Shortcuts != hints {
+		s.model.Shortcuts = hints
+		s.invalidate()
+	}
+}
+
+// HintsFor resolves the shortcuts shown by the setup renderer.
+func HintsFor(desktop preferences.Desktop, language string) ShortcutHints {
+	tr := func(label string) string { return i18n.Translate(language, label) }
+	hints := ShortcutHints{
+		Panel:  keycap.PanelHint(&desktop, tr),
+		Next:   keycap.First(desktop.Shortcuts, desktopkeys.StackNext),
+		Paste:  keycap.First(desktop.Shortcuts, desktopkeys.StackPaste),
+		Accept: keycap.First(desktopkeys.ResolvePanelDefaults(desktop.Shortcuts), desktopkeys.PanelPaste),
+	}
+	if desktop.Stack.InterceptPasteOrDefault() {
+		hints.Paste = "⌘V"
+	}
+	return hints
+}
 
 func (s *Screen) SetLanguage(language string) {
 	if s.model.Language != language {

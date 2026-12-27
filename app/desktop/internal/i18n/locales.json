@@ -1,4 +1,32 @@
 {
+  "下载代理": {
+    "en": "Download proxy",
+    "ja": "ダウンロード用プロキシ",
+    "pt-BR": "Proxy de download",
+    "ru": "Прокси для загрузок",
+    "de": "Download-Proxy"
+  },
+  "自动": {
+    "en": "Automatic",
+    "ja": "自動",
+    "pt-BR": "Automático",
+    "ru": "Автоматически",
+    "de": "Automatisch"
+  },
+  "仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。": {
+    "en": "Only for the plugin marketplace and app updates. Enter an HTTP or SOCKS5 URL, or leave blank for automatic settings.",
+    "ja": "プラグインストアとアプリの更新にのみ使用します。HTTP または SOCKS5 の URL を入力してください。空欄にすると自動設定になります。",
+    "pt-BR": "Somente para a loja de plugins e as atualizações do aplicativo. Insira uma URL HTTP ou SOCKS5 ou deixe em branco para usar a configuração automática.",
+    "ru": "Только для каталога плагинов и обновлений приложения. Введите адрес HTTP или SOCKS5. Оставьте поле пустым для автоматической настройки.",
+    "de": "Nur für den Plugin-Marktplatz und App-Updates. Geben Sie eine HTTP- oder SOCKS5-URL ein. Für automatische Einstellungen lassen Sie das Feld leer."
+  },
+  "请输入 HTTP 或 SOCKS5 代理地址和端口。请勿包含账号或密码。": {
+    "en": "Enter an HTTP or SOCKS5 proxy URL with a port. Omit the username and password.",
+    "ja": "HTTP または SOCKS5 プロキシの URL とポートを入力してください。ユーザー名とパスワードは含めないでください。",
+    "pt-BR": "Insira a URL e a porta do proxy HTTP ou SOCKS5, sem usuário ou senha.",
+    "ru": "Укажите адрес и порт прокси HTTP или SOCKS5 без имени пользователя и пароля.",
+    "de": "Geben Sie die HTTP- oder SOCKS5-Proxy-URL mit Port ein. Lassen Sie Benutzername und Passwort weg."
+  },
   "后台缓存": {
     "en": "Background cache",
     "ja": "バックグラウンドキャッシュ",
@@ -110,6 +138,13 @@
     "pt-BR": "Permitir a sincronização direta com este dispositivo na mesma rede local?",
     "ru": "Разрешить прямую синхронизацию с этим устройством в одной локальной сети?",
     "de": "Direkte Synchronisierung mit diesem Gerät im selben lokalen Netzwerk erlauben?"
+  },
+  "跨网络同步不变。拒绝后不会再自动邀请。": {
+    "en": "Cross-network sync stays on. Decline to stop automatic invitations.",
+    "ja": "ネットワーク間の同期は変わりません。拒否すると自動招待は停止します。",
+    "pt-BR": "A sincronização entre redes continua. Recuse para interromper os convites automáticos.",
+    "ru": "Синхронизация между сетями сохранится. После отказа автоматические приглашения прекратятся.",
+    "de": "Die Synchronisierung über Netzwerke bleibt aktiv. Ablehnen beendet automatische Einladungen."
   },
   "已允许跨网络同步。现有权限保持不变。": {
     "en": "Sync across networks is already allowed. This won’t change that permission.",
@@ -4696,6 +4731,13 @@
     "ru": "Не удалось запустить приложение",
     "de": "App konnte nicht gestartet werden"
   },
+  "请在“系统设置”的“登录项”中允许 UniClipboard 在后台运行，然后重试。": {
+    "en": "Allow UniClipboard to run in the background in System Settings > Login Items, then retry.",
+    "ja": "システム設定の「ログイン項目」で UniClipboard のバックグラウンド実行を許可し、再試行してください。",
+    "pt-BR": "Permita que o UniClipboard rode em segundo plano em Ajustes do Sistema > Itens de Início e tente novamente.",
+    "ru": "В системных настройках в разделе «Объекты входа» разрешите фоновую работу UniClipboard и повторите попытку.",
+    "de": "Erlaube UniClipboard unter Systemeinstellungen > Anmeldeobjekte die Ausführung im Hintergrund und versuche es erneut."
+  },
   "无法启动应用。请检查数据目录和后台服务，然后重试。": {
     "en": "Could not start the app. Check the data folder and background service, then retry.",
     "ja": "アプリを起動できませんでした。データフォルダーとバックグラウンドサービスを確認して再試行してください。",
@@ -5506,7 +5548,7 @@
     "ja": "ネットワーク越え・CLI 接続には完全チケットを使用 →",
     "pt-BR": "Pareamento remoto ou CLI? Usar tíquete completo →",
     "ru": "Удалённое или CLI-сопряжение? Полный билет →",
-    "de": "Kopplung über verschiedene Netzwerke oder per CLI? Vollständiges Ticket verwenden →"
+    "de": "Anderes Netzwerk oder CLI? Vollständiges Ticket →"
   },
   "← 返回 6 位配对码": {
     "en": "← Back to 6-digit code",
@@ -6116,6 +6158,41 @@
     "pt-BR": "Todos os canais pareáveis em execução já estão vinculados",
     "ru": "Все активные каналы с сопряжением уже связаны",
     "de": "Alle aktiven kopplungsfähigen Synchronisierungskanäle sind bereits verknüpft"
+  },
+  "恢复局域网直连": {
+    "en": "Restore LAN connection",
+    "ja": "LAN 接続を復元",
+    "pt-BR": "Restaurar conexão LAN",
+    "ru": "Восстановить связь по LAN",
+    "de": "LAN-Verbindung wiederherstellen"
+  },
+  "重新允许接收恢复请求": {
+    "en": "Allow restore requests again",
+    "ja": "復元リクエストを再度許可",
+    "pt-BR": "Permitir novas solicitações de restauração",
+    "ru": "Снова разрешить запросы на восстановление",
+    "de": "Anfragen erneut zulassen"
+  },
+  "允许后将更新局域网授权，跨网络同步保持不变。": {
+    "en": "Approval renews LAN access. Cross-network sync stays unchanged.",
+    "ja": "承認すると LAN の権限を更新します。ネットワーク間の同期は変更されません。",
+    "pt-BR": "A aprovação renova o acesso à LAN e mantém a sincronização entre redes.",
+    "ru": "Подтверждение обновит доступ по LAN. Синхронизация между сетями не изменится.",
+    "de": "Die Zustimmung erneuert den LAN-Zugriff. Netzwerkübergreifende Synchronisierung bleibt unverändert."
+  },
+  "已请求恢复，请在两端确认。": {
+    "en": "Restore requested. Confirm on both devices.",
+    "ja": "復元をリクエストしました。両方のデバイスで確認してください。",
+    "pt-BR": "Restauração solicitada. Confirme nos dois dispositivos.",
+    "ru": "Запрос отправлен. Подтвердите на обоих устройствах.",
+    "de": "Wiederherstellung angefragt. Auf beiden Geräten bestätigen."
+  },
+  "已允许对方再次发起恢复请求。": {
+    "en": "The other device can request restoration again.",
+    "ja": "相手のデバイスからの復元リクエストを再度許可しました。",
+    "pt-BR": "O outro dispositivo pode solicitar a restauração novamente.",
+    "ru": "Другое устройство снова может запросить восстановление.",
+    "de": "Das andere Gerät kann die Wiederherstellung erneut anfragen."
   },
   "添加路径": {
     "en": "Add path",
@@ -7881,12 +7958,12 @@
     "ru": "Поддержать",
     "de": "Unterstützen"
   },
-  "爱发电": {
-    "en": "Afdian",
-    "ja": "Afdian",
-    "pt-BR": "Afdian",
-    "ru": "Afdian",
-    "de": "Afdian"
+  "赞助方式": {
+    "en": "Ways to sponsor",
+    "ja": "支援方法",
+    "pt-BR": "Como apoiar",
+    "ru": "Как помочь",
+    "de": "So geht’s"
   },
   "金牌赞助者 · %d": {
     "en": "Gold Sponsors · %d",
@@ -8007,12 +8084,12 @@
     "ru": "О проекте и сопровождающих",
     "de": "Über & Maintainer"
   },
-  "© 2025 Unic. All rights reserved.": {
-    "en": "© 2025 Unic. All rights reserved.",
-    "ja": "© 2025 Unic. All rights reserved.",
-    "pt-BR": "© 2025 Unic. Todos os direitos reservados.",
-    "ru": "© 2025 Unic. Все права защищены.",
-    "de": "© 2025 Unic. Alle Rechte vorbehalten."
+  "© 2026 Uniclipboard. All rights reserved.": {
+    "en": "© 2026 Uniclipboard. All rights reserved.",
+    "ja": "© 2026 Uniclipboard. All rights reserved.",
+    "pt-BR": "© 2026 Uniclipboard. Todos os direitos reservados.",
+    "ru": "© 2026 Uniclipboard. Все права защищены.",
+    "de": "© 2026 Uniclipboard. Alle Rechte vorbehalten."
   },
   "切换到内测版？": {
     "en": "Switch to Alpha?",
@@ -9106,12 +9183,12 @@
     "ru": "Трей и окно",
     "de": "Tray & Fenster"
   },
-  "按记录创建时间计算。": {
-    "en": "Calculated from item creation time.",
-    "ja": "レコードの作成日時を基準に計算されます。",
-    "pt-BR": "Calculado a partir da data de criação do item.",
-    "ru": "Рассчитывается от времени создания записи.",
-    "de": "Berechnet anhand des Erstellungszeitpunkts des Eintrags."
+  "按最近记录时间计算。": {
+    "en": "Calculated from the last time the item was recorded.",
+    "ja": "最後に記録された日時から計算します。",
+    "pt-BR": "Calculado a partir do último registro do item.",
+    "ru": "Срок отсчитывается с момента последней записи.",
+    "de": "Berechnet ab der letzten Aufzeichnung."
   },
   "授权完成后请手动点击刷新，以读取系统最新状态。": {
     "en": "After granting access in System Settings, click Refresh to read the latest OS status.",
@@ -10506,12 +10583,26 @@
     "ru": "Нет записей с меткой «%s»",
     "de": "Noch keine Einträge mit dem Tag „%s“"
   },
-  "选中任意历史条目后按 T 添加「%s」标签，相关内容会自动归集在这里。": {
-    "en": "Select any item and press T to add the \"%s\" tag; matching items will appear here.",
-    "ja": "履歴を選択して T キーで「%s」タグを付けると、関連する項目がここにまとまります。",
-    "pt-BR": "Selecione qualquer item e pressione T para adicionar a etiqueta \"%s\".",
-    "ru": "Выберите запись и нажмите T, чтобы добавить метку «%s».",
-    "de": "Wähle einen Verlaufseintrag aus und drücke T, um den Tag „%s“ hinzuzufügen. Passende Einträge werden hier gesammelt."
+  "选中任意历史条目后按 %s 添加「%s」标签，相关内容会自动归集在这里。": {
+    "en": "Select any item and press %s to add the \"%s\" tag; matching items will appear here.",
+    "ja": "履歴を選択して %s キーで「%s」タグを付けると、関連する項目がここにまとまります。",
+    "pt-BR": "Selecione qualquer item e pressione %s para adicionar a etiqueta \"%s\".",
+    "ru": "Выберите запись и нажмите %s, чтобы добавить метку «%s».",
+    "de": "Wähle einen Verlaufseintrag aus und drücke %s, um den Tag „%s“ hinzuzufügen. Passende Einträge werden hier gesammelt."
+  },
+  "选中历史条目后点击工具栏星标，即可将其收藏。": {
+    "en": "Select a history item and click the star in the toolbar to add it to Favorites.",
+    "ja": "履歴を選択してツールバーの星をクリックすると、お気に入りに追加できます。",
+    "pt-BR": "Selecione um item do histórico e clique na estrela na barra de ferramentas para adicioná-lo aos favoritos.",
+    "ru": "Выберите запись и нажмите на звёздочку на панели инструментов, чтобы добавить её в избранное.",
+    "de": "Wähle einen Verlaufseintrag aus und klicke auf den Stern in der Symbolleiste, um ihn zu den Favoriten hinzuzufügen."
+  },
+  "添加「%s」标签后，相关条目会显示在这里。": {
+    "en": "Items tagged “%s” will appear here.",
+    "ja": "「%s」タグを付けた項目がここに表示されます。",
+    "pt-BR": "Os itens com a etiqueta “%s” aparecerão aqui.",
+    "ru": "Здесь появятся записи с меткой «%s».",
+    "de": "Einträge mit dem Tag „%s“ erscheinen hier."
   },
   "管理标签…": {
     "en": "Manage tags…",
@@ -10764,6 +10855,111 @@
     "pt-BR": "Editar atalhos",
     "ru": "Изменить сочетания клавиш",
     "de": "Tastenkürzel bearbeiten"
+  },
+  "点击快捷键或「+」，即可设置组合键或长按单个按键。": {
+    "en": "Click a shortcut or + to set a key combination or hold a single key.",
+    "ja": "ショートカットまたは「+」をクリックして、キーの組み合わせや単一キーの長押しを設定できます。",
+    "pt-BR": "Clique em um atalho ou em + para configurar uma combinação ou o pressionamento longo de uma tecla.",
+    "ru": "Нажмите на сочетание или «+», чтобы настроить комбинацию или удержание одной клавиши.",
+    "de": "Klicke auf ein Tastenkürzel oder auf „+“, um eine Tastenkombination oder das Halten einer Taste einzurichten."
+  },
+  "触发方式": {
+    "en": "Trigger",
+    "ja": "操作方法",
+    "pt-BR": "Acionamento",
+    "ru": "Способ активации",
+    "de": "Auslöser"
+  },
+  "组合键": {
+    "en": "Key combination",
+    "ja": "キーの組み合わせ",
+    "pt-BR": "Combinação",
+    "ru": "Сочетание клавиш",
+    "de": "Tastenkombination"
+  },
+  "长按": {
+    "en": "Hold",
+    "ja": "長押し",
+    "pt-BR": "Manter pressionada",
+    "ru": "Удержание",
+    "de": "Gedrückt halten"
+  },
+  "按键": {
+    "en": "Key",
+    "ja": "キー",
+    "pt-BR": "Tecla",
+    "ru": "Клавиша",
+    "de": "Taste"
+  },
+  "时长（秒）": {
+    "en": "Duration (seconds)",
+    "ja": "時間（秒）",
+    "pt-BR": "Duração (segundos)",
+    "ru": "Время (сек.)",
+    "de": "Dauer (Sekunden)"
+  },
+  "推荐": {
+    "en": "Suggested",
+    "ja": "おすすめ",
+    "pt-BR": "Sugestões",
+    "ru": "Варианты",
+    "de": "Vorschläge"
+  },
+  "%s · %s 秒": {
+    "en": "%s · %s s",
+    "ja": "%s · %s 秒",
+    "pt-BR": "%s · %s s",
+    "ru": "%s · %s с",
+    "de": "%s · %s s"
+  },
+  "长按 %s %s 秒": {
+    "en": "Hold %s for %s s",
+    "ja": "%s を %s 秒長押し",
+    "pt-BR": "Manter %s por %s s",
+    "ru": "Удерживать %s %s с",
+    "de": "%s für %s s halten"
+  },
+  "请输入大于 0 的秒数。": {
+    "en": "Enter a duration greater than zero.",
+    "ja": "0 より大きい秒数を入力してください。",
+    "pt-BR": "Insira uma duração maior que zero.",
+    "ru": "Введите число секунд больше нуля.",
+    "de": "Gib eine Dauer größer als 0 ein."
+  },
+  "需要辅助功能权限。按其他键不会中断计时。": {
+    "en": "Requires Accessibility access. Other keys do not interrupt the hold.",
+    "ja": "アクセシビリティの許可が必要です。他のキーを押しても長押しは続きます。",
+    "pt-BR": "Requer acesso à Acessibilidade. Outras teclas não interrompem a contagem.",
+    "ru": "Разрешите управление в «Универсальном доступе». Другие клавиши не сбрасывают таймер.",
+    "de": "Erfordert Zugriff auf Bedienungshilfen. Andere Tasten stoppen den Timer nicht."
+  },
+  "按其他键不会中断计时。": {
+    "en": "Pressing other keys does not interrupt the hold.",
+    "ja": "他のキーを押しても長押しは続きます。",
+    "pt-BR": "Pressionar outras teclas não interrompe a contagem.",
+    "ru": "Нажатие других клавиш не прерывает отсчёт.",
+    "de": "Andere Tasten unterbrechen die Zeitmessung nicht."
+  },
+  "Wayland 不支持长按快捷键。": {
+    "en": "Hold shortcuts are unavailable on Wayland.",
+    "ja": "Wayland では長押しを使用できません。",
+    "pt-BR": "Atalhos por pressão longa não estão disponíveis no Wayland.",
+    "ru": "Удержание клавиш недоступно в Wayland.",
+    "de": "Unter Wayland ist langes Drücken nicht verfügbar."
+  },
+  "无法监听长按。请检查系统权限和桌面会话。": {
+    "en": "Cannot detect held keys. Check system permissions and your desktop session.",
+    "ja": "長押しを検出できません。システムの権限とデスクトップセッションを確認してください。",
+    "pt-BR": "Não foi possível detectar a tecla pressionada. Verifique as permissões e a sessão da área de trabalho.",
+    "ru": "Не удалось распознать удержание. Проверьте разрешения и сеанс рабочего стола.",
+    "de": "Langes Drücken wurde nicht erkannt. Prüfe die Systemrechte und die Desktopsitzung."
+  },
+  "按 Enter 确认，按 Esc 取消。": {
+    "en": "Press Enter to confirm or Esc to cancel.",
+    "ja": "Enter で確定、Esc でキャンセルします。",
+    "pt-BR": "Pressione Enter para confirmar ou Esc para cancelar.",
+    "ru": "Нажмите Enter для подтверждения или Esc для отмены.",
+    "de": "Mit Enter bestätigen, mit Esc abbrechen."
   },
   "录制快捷键": {
     "en": "Record Shortcut",
@@ -12025,20 +12221,6 @@
     "ru": "Отсканируйте QR-код или введите код либо билет ниже на «%s» и сверьте отпечаток, чтобы добавить путь.",
     "de": "Scanne den QR-Code auf „%s“ oder gib dort den Kopplungscode oder das Ticket unten ein. Vergleiche die Fingerabdrücke, um diesen Synchronisierungspfad hinzuzufügen."
   },
-  "使用手机端扫码，或手动输入配对码": {
-    "en": "Scan on your phone or enter the code manually",
-    "ja": "スマートフォンでスキャンするか手動で入力",
-    "pt-BR": "Escaneie no celular ou digite o código",
-    "ru": "Отсканируйте телефоном или введите вручную",
-    "de": "Mit dem Smartphone scannen oder Code manuell eingeben"
-  },
-  "使用手机端扫码配对，或复制下方完整票据": {
-    "en": "Scan on your phone to pair, or copy the full ticket below",
-    "ja": "スマートフォンでスキャンするか、下の完全チケットをコピー",
-    "pt-BR": "Escaneie no celular para parear ou copie o bilhete completo abaixo",
-    "ru": "Отсканируйте телефоном для сопряжения или скопируйте полный билет ниже",
-    "de": "Mit dem Smartphone scannen, um zu koppeln, oder das vollständige Ticket unten kopieren"
-  },
   "切换仅看已收藏": {
     "en": "Toggle favorites filter",
     "ja": "お気に入りのみ表示を切り替え",
@@ -12095,12 +12277,47 @@
     "ru": "↑↓ выбор · ⏎/⇥ применить",
     "de": "↑↓ Auswählen · ⏎/⇥ Übernehmen"
   },
-  "显示位置": {
-    "en": "Position",
-    "ja": "表示位置",
-    "pt-BR": "Posição",
-    "ru": "Расположение",
-    "de": "Anzeigeposition"
+  "面板行为": {
+    "en": "Panel behavior",
+    "ja": "パネルの動作",
+    "pt-BR": "Comportamento do painel",
+    "ru": "Поведение панели",
+    "de": "Panelverhalten"
+  },
+  "双击行为": {
+    "en": "Double-click action",
+    "ja": "ダブルクリック時の動作",
+    "pt-BR": "Ação do clique duplo",
+    "ru": "Действие по двойному щелчку",
+    "de": "Aktion bei Doppelklick"
+  },
+  "在单选模式下双击历史条目或图片时执行。": {
+    "en": "Applies when you double-click a history item or image in single-select mode.",
+    "ja": "単一選択モードで履歴項目または画像をダブルクリックしたときの動作です。",
+    "pt-BR": "Aplica-se ao clicar duas vezes em um item do histórico ou em uma imagem no modo de seleção única.",
+    "ru": "Выполняется при двойном щелчке по записи истории или изображению в режиме одиночного выбора.",
+    "de": "Gilt beim Doppelklick auf einen Verlaufseintrag oder ein Bild im Einzelauswahlmodus."
+  },
+  "复制并关闭": {
+    "en": "Copy and close",
+    "ja": "コピーして閉じる",
+    "pt-BR": "Copiar e fechar",
+    "ru": "Копировать и закрыть",
+    "de": "Kopieren und schließen"
+  },
+  "粘贴并关闭": {
+    "en": "Paste and close",
+    "ja": "ペーストして閉じる",
+    "pt-BR": "Colar e fechar",
+    "ru": "Вставить и закрыть",
+    "de": "Einfügen und schließen"
+  },
+  "粘贴后重新打开面板": {
+    "en": "Paste and reopen",
+    "ja": "ペーストして再表示",
+    "pt-BR": "Colar e reabrir",
+    "ru": "Вставить и открыть снова",
+    "de": "Einfügen und erneut öffnen"
   },
   "弹出位置": {
     "en": "Popup position",
@@ -16253,6 +16470,27 @@
     "ru": "Открыть файл",
     "de": "Datei öffnen"
   },
+  "打开网页": {
+    "en": "Open web page",
+    "ja": "Web ページを開く",
+    "pt-BR": "Abrir página da web",
+    "ru": "Открыть веб-страницу",
+    "de": "Webseite öffnen"
+  },
+  "打开应用": {
+    "en": "Open app",
+    "ja": "アプリを開く",
+    "pt-BR": "Abrir aplicativo",
+    "ru": "Открыть приложение",
+    "de": "App öffnen"
+  },
+  "发送邮件": {
+    "en": "Send email",
+    "ja": "メールを送信",
+    "pt-BR": "Enviar e-mail",
+    "ru": "Отправить письмо",
+    "de": "E-Mail senden"
+  },
   "收到安全类型的文件时，提示用系统默认应用直接打开。": {
     "en": "Prompt to open safe received files with the system default app.",
     "ja": "安全な種類の受信ファイルを既定のアプリで開くよう提案します。",
@@ -18115,12 +18353,12 @@
     "ru": "Временно перехватывать системную вставку",
     "de": "Systemtaste zum Einfügen vorübergehend übernehmen"
   },
-  "悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。": {
-    "en": "While items are queued, pressing ⌘V / Ctrl+V pastes sequentially and restores automatically when empty or exited; turn off to use only the dedicated paste shortcut.",
-    "ja": "キューに項目がある間は ⌘V / Ctrl+V で順次貼り付けし、空になるか終了すると自動復帰します。オフにすると専用ショートカットのみ使用します。",
-    "pt-BR": "Com itens na fila, ⌘V / Ctrl+V cola em sequência e restaura ao esvaziar ou sair; desative para usar apenas o atalho dedicado.",
-    "ru": "Пока очередь не пуста, ⌘V / Ctrl+V вставляет по порядку и автоматически возвращается при опустошении или выходе; отключите, чтобы использовать только выделенную клавишу.",
-    "de": "Solange die Warteschlange nicht leer ist, fügt ⌘V / Ctrl+V die Inhalte der Reihe nach ein. Bei leerer Warteschlange oder beim Beenden wird die Taste automatisch wiederhergestellt. Deaktiviere diese Option, um nur den speziellen Einfüge-Kurzbefehl zu verwenden."
+  "悬浮队列非空时按 %s 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。": {
+    "en": "While items are queued, pressing %s pastes sequentially and restores automatically when empty or exited; turn off to use only the dedicated paste shortcut.",
+    "ja": "キューに項目がある間は %s で順次貼り付けし、空になるか終了すると自動復帰します。オフにすると専用ショートカットのみ使用します。",
+    "pt-BR": "Com itens na fila, %s cola em sequência e restaura ao esvaziar ou sair; desative para usar apenas o atalho dedicado.",
+    "ru": "Пока очередь не пуста, %s вставляет по порядку и автоматически возвращается при опустошении или выходе; отключите, чтобы использовать только выделенную клавишу.",
+    "de": "Solange die Warteschlange nicht leer ist, fügt %s die Inhalte der Reihe nach ein. Bei leerer Warteschlange oder beim Beenden wird die Taste automatisch wiederhergestellt. Deaktiviere diese Option, um nur den speziellen Einfüge-Kurzbefehl zu verwenden."
   },
   "悬浮形态：切换到底部固定胶囊": {
     "en": "Floating style: switch to pinned capsule",
@@ -18199,12 +18437,12 @@
     "ru": "Мышь",
     "de": "Mausbedienung"
   },
-  "堆叠卡片贴近鼠标移动，点击目标框按 ⌘V / Ctrl+V 顺序粘贴。": {
-    "en": "Stacked cards follow the pointer; click a target field and press ⌘V / Ctrl+V to paste in order.",
-    "ja": "スタックカードがカーソルに追従し、入力欄をクリックして ⌘V / Ctrl+V で順次貼り付けします。",
-    "pt-BR": "Cartões empilhados seguem o cursor; clique no campo e pressione ⌘V / Ctrl+V para colar em ordem.",
-    "ru": "Стопка карточек следует за курсором; нажмите на поле и вставьте по порядку с ⌘V / Ctrl+V.",
-    "de": "Die gestapelten Karten folgen dem Mauszeiger. Klicke auf das gewünschte Eingabefeld und drücke ⌘V / Ctrl+V, um die Inhalte der Reihe nach einzufügen."
+  "堆叠卡片贴近鼠标移动，点击目标框按 %s 顺序粘贴。": {
+    "en": "Stacked cards follow the pointer; click a target field and press %s to paste in order.",
+    "ja": "スタックカードがカーソルに追従し、入力欄をクリックして %s で順次貼り付けします。",
+    "pt-BR": "Cartões empilhados seguem o cursor; clique no campo e pressione %s para colar em ordem.",
+    "ru": "Стопка карточек следует за курсором; нажмите на поле и вставьте по порядку с %s.",
+    "de": "Die gestapelten Karten folgen dem Mauszeiger. Klicke auf das gewünschte Eingabefeld und drücke %s, um die Inhalte der Reihe nach einzufügen."
   },
   "底部固定胶囊": {
     "en": "Pinned capsule",
@@ -18220,12 +18458,12 @@
     "ru": "Клавиатура",
     "de": "Tastaturbedienung"
   },
-  "固定在屏幕底部居中，Tab 切换焦点 + ⌘V / Ctrl+V 顺序粘贴。": {
-    "en": "Anchored at the bottom center; move focus with Tab and paste sequentially with ⌘V / Ctrl+V.",
-    "ja": "画面下部中央に固定され、Tab でフォーカス移動し ⌘V / Ctrl+V で順次貼り付けします。",
-    "pt-BR": "Fixada na base da tela; navegue com Tab e cole em sequência com ⌘V / Ctrl+V.",
-    "ru": "Закреплена внизу по центру; переключайтесь через Tab и вставляйте по порядку с ⌘V / Ctrl+V.",
-    "de": "Unten mittig fixiert; wechsle mit Tab den Fokus und füge die Inhalte mit ⌘V / Ctrl+V der Reihe nach ein."
+  "固定在屏幕底部居中，Tab 切换焦点 + %s 顺序粘贴。": {
+    "en": "Anchored at the bottom center; move focus with Tab and paste sequentially with %s.",
+    "ja": "画面下部中央に固定され、Tab でフォーカス移動し %s で順次貼り付けします。",
+    "pt-BR": "Fixada na base da tela; navegue com Tab e cole em sequência com %s.",
+    "ru": "Закреплена внизу по центру; переключайтесь через Tab и вставляйте по порядку с %s.",
+    "de": "Unten mittig fixiert; wechsle mit Tab den Fokus und füge die Inhalte mit %s der Reihe nach ein."
   },
   "快捷操作": {
     "en": "Quick Actions",
@@ -19487,12 +19725,12 @@
     "ru": "Недавно использованные",
     "de": "Zuletzt verwendet"
   },
-  "入库时间": {
-    "en": "Date Added",
-    "ja": "追加日時順",
-    "pt-BR": "Data de adição",
-    "ru": "По дате добавления",
-    "de": "Hinzugefügt am"
+  "最近记录": {
+    "en": "Last Recorded",
+    "ja": "最終記録順",
+    "pt-BR": "Último registro",
+    "ru": "По времени записи",
+    "de": "Zuletzt erfasst"
   },
   "排序：%s": {
     "en": "Sort: %s",
@@ -19508,33 +19746,33 @@
     "ru": "Перемещать наверх после копирования или вставки",
     "de": "Nach dem Kopieren oder Einfügen nach oben verschieben"
   },
-  "按首次记录时间倒序": {
-    "en": "Newest recorded items first",
-    "ja": "最初に記録された日時の新しい順",
-    "pt-BR": "Itens gravados mais recentes primeiro",
-    "ru": "Сначала недавно добавленные записи",
-    "de": "Neueste Einträge zuerst"
+  "按最近记录时间倒序": {
+    "en": "Show the most recently captured or received items first",
+    "ja": "最後に記録された日時の新しい順",
+    "pt-BR": "Mostrar primeiro os itens registrados mais recentemente",
+    "ru": "Сначала недавно скопированные или полученные записи",
+    "de": "Zuletzt kopierte oder empfangene Einträge zuerst"
   },
-  "排序：最近使用（点击切换为入库时间）": {
-    "en": "Sort: Recently Used (click to switch to Date Added)",
-    "ja": "並び替え：最近使用順（クリックで追加日時順に切替）",
-    "pt-BR": "Ordenar: Usados recentemente (clique para mudar para Data de adição)",
-    "ru": "Сортировка: недавно использованные (нажмите для сортировки по дате добавления)",
-    "de": "Sortierung: Zuletzt verwendet (klicken für Hinzugefügt am)"
+  "排序：最近使用（点击切换为最近记录）": {
+    "en": "Sort: Recently Used (click to switch to Last Recorded)",
+    "ja": "並び替え：最近使用順（クリックで最終記録順に切替）",
+    "pt-BR": "Ordenar: Usados recentemente (clique para mudar para Último registro)",
+    "ru": "Сортировка: по использованию (нажмите для сортировки по времени записи)",
+    "de": "Sortierung: Zuletzt verwendet (klicken für Zuletzt erfasst)"
   },
-  "排序：入库时间（点击切换为最近使用）": {
-    "en": "Sort: Date Added (click to switch to Recently Used)",
-    "ja": "並び替え：追加日時順（クリックで最近使用順に切替）",
-    "pt-BR": "Ordenar: Data de adição (clique para mudar para Usados recentemente)",
-    "ru": "Сортировка: по дате добавления (нажмите для сортировки по недавнему использованию)",
-    "de": "Sortierung: Hinzugefügt am (klicken für Zuletzt verwendet)"
+  "排序：最近记录（点击切换为最近使用）": {
+    "en": "Sort: Last Recorded (click to switch to Recently Used)",
+    "ja": "並び替え：最終記録順（クリックで最近使用順に切替）",
+    "pt-BR": "Ordenar: Último registro (clique para mudar para Usados recentemente)",
+    "ru": "Сортировка: по времени записи (нажмите для сортировки по использованию)",
+    "de": "Sortierung: Zuletzt erfasst (klicken für Zuletzt verwendet)"
   },
-  "排序：切换到入库时间": {
-    "en": "Sort: Switch to Date Added",
-    "ja": "並び替え：追加日時順に切り替え",
-    "pt-BR": "Ordenar: Mudar para Data de adição",
-    "ru": "Сортировка: переключить на дату добавления",
-    "de": "Sortierung: Zu „Hinzugefügt am“ wechseln"
+  "排序：切换到最近记录": {
+    "en": "Sort: Switch to Last Recorded",
+    "ja": "並び替え：最終記録順に切り替え",
+    "pt-BR": "Ordenar: Mudar para Último registro",
+    "ru": "Сортировка: переключить на время записи",
+    "de": "Sortierung: Zu „Zuletzt erfasst“ wechseln"
   },
   "排序：切换到最近使用": {
     "en": "Sort: Switch to Recently Used",
@@ -20152,12 +20390,12 @@
     "ru": "Обновить",
     "de": "Erneuern"
   },
-  "不在同一局域网？使用其他连接方式": {
-    "en": "Not on the same network? Other ways to connect",
-    "ja": "別のネットワークですか？その他の接続方法",
-    "pt-BR": "Em redes diferentes? Outras formas de conectar",
-    "ru": "В разных сетях? Другие способы подключения",
-    "de": "Nicht im selben Netzwerk? Weitere Verbindungsarten"
+  "未找到附近设备？使用其他连接方式": {
+    "en": "Can’t find a nearby device? Try another way to connect",
+    "ja": "近くのデバイスが見つからない場合は、別の方法で接続してください",
+    "pt-BR": "Não encontrou dispositivos próximos? Tente outra forma de conexão",
+    "ru": "Не нашли устройство поблизости? Выберите другой способ подключения",
+    "de": "Kein Gerät in der Nähe gefunden? Anders verbinden"
   },
   "手机扫码、6 位码或完整票据": {
     "en": "QR code, 6-digit code, or full ticket",
@@ -20375,5 +20613,278 @@
     "pt-BR": "Cancelar envio",
     "ru": "Отменить отправку",
     "de": "Senden abbrechen"
+  },
+  "粘贴或确认": {
+    "en": "Paste or confirm",
+    "ja": "ペーストまたは確定",
+    "pt-BR": "Colar ou confirmar",
+    "ru": "Вставить или подтвердить",
+    "de": "Einfügen oder bestätigen"
+  },
+  "纯文本粘贴（多选时启动悬浮）": {
+    "en": "Paste plain text or start a stack with multiple items",
+    "ja": "テキストのみペースト（複数選択時はスタックを開始）",
+    "pt-BR": "Colar texto simples ou iniciar pilha na seleção múltipla",
+    "ru": "Вставить текст без форматирования или начать стопку при множественном выборе",
+    "de": "Als Text einfügen oder bei Mehrfachauswahl Stapel starten"
+  },
+  "搜索为空时粘贴": {
+    "en": "Paste when search is empty",
+    "ja": "検索欄が空のときにペースト",
+    "pt-BR": "Colar com a busca vazia",
+    "ru": "Вставить при пустой строке поиска",
+    "de": "Bei leerem Suchfeld einfügen"
+  },
+  "搜索为空时纯文本粘贴": {
+    "en": "Paste plain text when search is empty",
+    "ja": "検索欄が空のときにテキストのみペースト",
+    "pt-BR": "Colar texto simples com a busca vazia",
+    "ru": "Вставить простой текст при пустой строке поиска",
+    "de": "Bei leerem Suchfeld als Text einfügen"
+  },
+  "打开链接或文件": {
+    "en": "Open link or file",
+    "ja": "リンクまたはファイルを開く",
+    "pt-BR": "Abrir link ou arquivo",
+    "ru": "Открыть ссылку или файл",
+    "de": "Link oder Datei öffnen"
+  },
+  "关闭快捷面板": {
+    "en": "Close Quick Panel",
+    "ja": "クイックパネルを閉じる",
+    "pt-BR": "Fechar painel rápido",
+    "ru": "Закрыть быструю панель",
+    "de": "Schnellzugriff schließen"
+  },
+  "返回或关闭快捷面板": {
+    "en": "Go back or close Quick Panel",
+    "ja": "戻るかクイックパネルを閉じる",
+    "pt-BR": "Voltar ou fechar o painel rápido",
+    "ru": "Назад или закрыть быструю панель",
+    "de": "Zurück oder Schnellzugriff schließen"
+  },
+  "接受建议或切换类型": {
+    "en": "Accept suggestion or cycle types",
+    "ja": "候補を確定または種類を切り替える",
+    "pt-BR": "Aceitar sugestão ou alternar tipos",
+    "ru": "Принять подсказку или сменить тип",
+    "de": "Vorschlag übernehmen oder Typ wechseln"
+  },
+  "上一条建议或上一类型": {
+    "en": "Previous suggestion or type",
+    "ja": "前の候補または種類",
+    "pt-BR": "Sugestão ou tipo anterior",
+    "ru": "Предыдущая подсказка или тип",
+    "de": "Vorheriger Vorschlag oder Typ"
+  },
+  "移除最后一个筛选条件": {
+    "en": "Remove last filter",
+    "ja": "最後のフィルタを削除",
+    "pt-BR": "Remover último filtro",
+    "ru": "Убрать последний фильтр",
+    "de": "Letzten Filter entfernen"
+  },
+  "上一项": {
+    "en": "Previous item",
+    "ja": "前の項目",
+    "pt-BR": "Item anterior",
+    "ru": "Предыдущий элемент",
+    "de": "Vorheriger Eintrag"
+  },
+  "下一项": {
+    "en": "Next item",
+    "ja": "次の項目",
+    "pt-BR": "Próximo item",
+    "ru": "Следующий элемент",
+    "de": "Nächster Eintrag"
+  },
+  "向上翻页": {
+    "en": "Page up",
+    "ja": "前のページ",
+    "pt-BR": "Página anterior",
+    "ru": "На страницу вверх",
+    "de": "Seite nach oben"
+  },
+  "向下翻页": {
+    "en": "Page down",
+    "ja": "次のページ",
+    "pt-BR": "Próxima página",
+    "ru": "На страницу вниз",
+    "de": "Seite nach unten"
+  },
+  "第一项": {
+    "en": "First item",
+    "ja": "最初の項目",
+    "pt-BR": "Primeiro item",
+    "ru": "Первый элемент",
+    "de": "Erster Eintrag"
+  },
+  "最后一项": {
+    "en": "Last item",
+    "ja": "最後の項目",
+    "pt-BR": "Último item",
+    "ru": "Последний элемент",
+    "de": "Letzter Eintrag"
+  },
+  "向左移动或返回上级菜单": {
+    "en": "Move left or return to parent menu",
+    "ja": "左に移動または親メニューに戻る",
+    "pt-BR": "Mover à esquerda ou voltar ao menu anterior",
+    "ru": "Влево или в предыдущее меню",
+    "de": "Nach links oder zum übergeordneten Menü"
+  },
+  "向右移动或打开子菜单": {
+    "en": "Move right or open submenu",
+    "ja": "右に移動またはサブメニューを開く",
+    "pt-BR": "Mover à direita ou abrir submenu",
+    "ru": "Вправо или открыть подменю",
+    "de": "Nach rechts oder Untermenü öffnen"
+  },
+  "显示或隐藏预览": {
+    "en": "Show or hide preview",
+    "ja": "プレビューを表示または非表示",
+    "pt-BR": "Mostrar ou ocultar prévia",
+    "ru": "Показать или скрыть предпросмотр",
+    "de": "Vorschau ein- oder ausblenden"
+  },
+  "切换图片原始大小": {
+    "en": "Toggle actual image size",
+    "ja": "画像の実寸表示を切り替える",
+    "pt-BR": "Alternar tamanho real da imagem",
+    "ru": "Переключить исходный размер изображения",
+    "de": "Originalgröße des Bildes umschalten"
+  },
+  "向上滚动预览": {
+    "en": "Scroll preview up",
+    "ja": "プレビューを上にスクロール",
+    "pt-BR": "Rolar prévia para cima",
+    "ru": "Прокрутить предпросмотр вверх",
+    "de": "Vorschau nach oben scrollen"
+  },
+  "向下滚动预览": {
+    "en": "Scroll preview down",
+    "ja": "プレビューを下にスクロール",
+    "pt-BR": "Rolar prévia para baixo",
+    "ru": "Прокрутить предпросмотр вниз",
+    "de": "Vorschau nach unten scrollen"
+  },
+  "预览向上翻页": {
+    "en": "Page up in preview",
+    "ja": "プレビューの前のページ",
+    "pt-BR": "Página anterior na prévia",
+    "ru": "Предыдущая страница предпросмотра",
+    "de": "Vorherige Vorschauseite"
+  },
+  "预览向下翻页": {
+    "en": "Page down in preview",
+    "ja": "プレビューの次のページ",
+    "pt-BR": "Próxima página na prévia",
+    "ru": "Следующая страница предпросмотра",
+    "de": "Nächste Vorschauseite"
+  },
+  "选中或取消选中当前项": {
+    "en": "Select or deselect current item",
+    "ja": "現在の項目の選択を切り替える",
+    "pt-BR": "Selecionar ou desmarcar o item atual",
+    "ru": "Выбрать текущий элемент или снять выделение",
+    "de": "Aktuellen Eintrag aus- oder abwählen"
+  },
+  "向上扩展选择": {
+    "en": "Extend selection up",
+    "ja": "選択範囲を上に拡張",
+    "pt-BR": "Estender seleção para cima",
+    "ru": "Расширить выделение вверх",
+    "de": "Auswahl nach oben erweitern"
+  },
+  "向下扩展选择": {
+    "en": "Extend selection down",
+    "ja": "選択範囲を下に拡張",
+    "pt-BR": "Estender seleção para baixo",
+    "ru": "Расширить выделение вниз",
+    "de": "Auswahl nach unten erweitern"
+  },
+  "切换合并分隔符": {
+    "en": "Cycle merge separators",
+    "ja": "結合時の区切り文字を切り替える",
+    "pt-BR": "Alternar separador de mesclagem",
+    "ru": "Сменить разделитель при объединении",
+    "de": "Trennzeichen beim Zusammenführen wechseln"
+  },
+  "粘贴或选择第 %d 项": {
+    "en": "Paste or select item %d",
+    "ja": "%d 番目の項目をペーストまたは選択",
+    "pt-BR": "Colar ou selecionar o item %d",
+    "ru": "Вставить или выбрать элемент %d",
+    "de": "Eintrag %d einfügen oder auswählen"
+  },
+  "纯文本粘贴第 %d 项": {
+    "en": "Paste item %d as plain text",
+    "ja": "%d 番目の項目をテキストのみでペースト",
+    "pt-BR": "Colar o item %d como texto simples",
+    "ru": "Вставить элемент %d без форматирования",
+    "de": "Eintrag %d als Text einfügen"
+  },
+  "快捷面板 · 操作": {
+    "en": "Quick Panel · Actions",
+    "ja": "クイックパネル · 操作",
+    "pt-BR": "Painel rápido · Ações",
+    "ru": "Быстрая панель · Действия",
+    "de": "Schnellzugriff · Aktionen"
+  },
+  "快捷面板 · 导航": {
+    "en": "Quick Panel · Navigation",
+    "ja": "クイックパネル · ナビゲーション",
+    "pt-BR": "Painel rápido · Navegação",
+    "ru": "Быстрая панель · Навигация",
+    "de": "Schnellzugriff · Navigation"
+  },
+  "快捷面板 · 预览": {
+    "en": "Quick Panel · Preview",
+    "ja": "クイックパネル · プレビュー",
+    "pt-BR": "Painel rápido · Prévia",
+    "ru": "Быстрая панель · Предпросмотр",
+    "de": "Schnellzugriff · Vorschau"
+  },
+  "快捷面板 · 多选": {
+    "en": "Quick Panel · Multiple selection",
+    "ja": "クイックパネル · 複数選択",
+    "pt-BR": "Painel rápido · Seleção múltipla",
+    "ru": "Быстрая панель · Множественный выбор",
+    "de": "Schnellzugriff · Mehrfachauswahl"
+  },
+  "快捷面板 · 按位置粘贴": {
+    "en": "Quick Panel · Paste by position",
+    "ja": "クイックパネル · 位置でペースト",
+    "pt-BR": "Painel rápido · Colar por posição",
+    "ru": "Быстрая панель · Вставка по номеру",
+    "de": "Schnellzugriff · Nach Position einfügen"
+  },
+  "快捷面板 · 按位置纯文本粘贴": {
+    "en": "Quick Panel · Paste plain text by position",
+    "ja": "クイックパネル · 位置でテキストのみペースト",
+    "pt-BR": "Painel rápido · Colar texto simples por posição",
+    "ru": "Быстрая панель · Вставка текста по номеру",
+    "de": "Schnellzugriff · Nach Position als Text einfügen"
+  },
+  "选择": {
+    "en": "Select",
+    "ja": "選択",
+    "pt-BR": "Selecionar",
+    "ru": "Выбрать",
+    "de": "Auswählen"
+  },
+  "执行": {
+    "en": "Run",
+    "ja": "実行",
+    "pt-BR": "Executar",
+    "ru": "Выполнить",
+    "de": "Ausführen"
+  },
+  "点击行或按住修饰键点击（%s）": {
+    "en": "Click a row or use %sClick",
+    "ja": "行をクリックまたは %sクリック",
+    "pt-BR": "Clique na linha ou use %sClique",
+    "ru": "Щёлкните строку или используйте %sщелчок",
+    "de": "Zeile anklicken oder %sKlick verwenden"
   }
 }

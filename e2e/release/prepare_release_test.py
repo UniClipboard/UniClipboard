@@ -818,6 +818,126 @@ class WorkflowExecutionTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_android_play_testing_tracks(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        inputs = workflow_on(workflow)["workflow_dispatch"]["inputs"]
+        self.assertNotIn("play_track", inputs)
+        for flag in ("publish", "publish_play", "build_aab"):
+            self.assertIs(inputs[flag]["default"], False)
+        jobs = workflow["jobs"]
+        self.assertEqual(jobs["build"]["env"]["BUILD_AAB"],
+                         "${{ inputs.publish || inputs.publish_play || inputs.build_aab }}")
+        self.assertEqual(jobs["play"]["if"], "inputs.publish || inputs.publish_play")
+        self.assertEqual(jobs["play"]["needs"], "build")
+        self.assertEqual(jobs["deliver"]["if"], "inputs.publish")
+
+        candidate = self.tmp / "dist/mobile-android"
+        candidate.mkdir(parents=True)
+        bundle = candidate / "unic-android-3.9.0-265.aab"
+        bundle.write_bytes(b"fixture")
+        (candidate / "aab-candidate.json").write_text(json.dumps({
+            "application_id": "app.uniclipboard.android", "build_number": 265,
+            "artifact": {"name": bundle.name},
+        }))
+        for name, command in (("gem", "exit 0"), ("fastlane", 'echo "$@"')):
+            tool = self.tmp / name
+            tool.write_text("#!/bin/bash\n" + command + "\n")
+            tool.chmod(0o755)
+        upload = workflow_step(workflow, "play", "Upload AAB to Google Play internal testing")
+        output = self.tmp / "outputs"
+        result = run_bash(self.tmp, upload["run"], {
+            "GITHUB_OUTPUT": str(output),
+            "PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
+            "PLAY_SERVICE_ACCOUNT_JSON": "{}", "TMPDIR": str(self.tmp),
+        })
+        args = result.stdout.split()
+        self.assertEqual(args[args.index("--track") + 1], "internal")
+        self.assertEqual(args[args.index("--aab") + 1], str(bundle.relative_to(self.tmp)))
+        self.assertEqual(args[args.index("--release_status") + 1], "completed")
+        self.assertNotIn("--track_promote_to", args)
+        self.assertFalse(Path(args[args.index("--json_key") + 1]).exists())
+
+        closed = jobs["play-closed"]
+        self.assertEqual(closed["needs"], "play")
+        self.assertEqual(closed["if"], "inputs.publish")
+        promote = workflow_step(workflow, "play-closed", "Promote the internal version to closed Alpha")
+        values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        env = {"PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}", "SUPPLY_JSON_KEY_DATA": "{}"}
+        for key, field in (("APP", "app"), ("VERSION_CODE", "version_code")):
+            self.assertEqual(jobs["play"]["outputs"][field], "${{ steps.upload.outputs." + field + " }}")
+            self.assertEqual(promote["env"][key], "${{ needs.play.outputs." + field + " }}")
+            env[key] = values[field]
+        args = run_bash(self.tmp, promote["run"], env).stdout.split()
+        self.assertEqual(args[args.index("--package_name") + 1], "app.uniclipboard.android")
+        self.assertEqual(args[args.index("--track") + 1], "internal")
+        self.assertEqual(args[args.index("--track_promote_to") + 1], "alpha")
+        self.assertEqual(args[args.index("--version_code") + 1], "265")
+        self.assertNotIn("--aab", args)
+        self.assertNotIn("production", args)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_bash(self.tmp, promote["run"], {**env, "VERSION_CODE": ""})
+
+    def test_play_prebuild_is_isolated_from_direct_apks(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        step = workflow_step(workflow, "build", "Build Android release APKs (and optional AAB)")
+        project = self.tmp / "android"
+        output = project / "app/build/outputs/apk/release"
+        output.mkdir(parents=True)
+        (output / "app-release-unsigned.apk").write_bytes(b"direct")
+        for tool in (project / "gradlew", self.tmp / "npx"):
+            tool.write_text('#!/bin/bash\necho "${EXPO_PUBLIC_UNIC_PLAY:-0} $@ ${TMPDIR:-}"\n')
+            tool.chmod(0o755)
+        for bundle in ("false", "true"):
+            result = run_bash(project, step["run"], {
+                "PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
+                "RUNNER_TEMP": str(self.tmp), "TMPDIR": str(self.tmp), "APK_ABIS": "arm64-v8a x86_64",
+                "BUILD_AAB": bundle, "EXPO_PUBLIC_UNIC_PLAY": "0",
+            })
+            calls = result.stdout.splitlines()
+            self.assertEqual(len(calls), 4 if bundle == "true" else 2)
+            for command in calls[:2]:
+                self.assertTrue(command.startswith("0 "))
+                self.assertIn(":app:assembleRelease", command)
+            if bundle == "true":
+                self.assertIn("1 expo prebuild --platform android --no-install --clean", calls[2])
+                self.assertTrue(calls[3].startswith("1 "))
+                self.assertIn(":app:bundleRelease", calls[3])
+                play_temp = Path(calls[3].rsplit(" ", 1)[1])
+                self.assertEqual(play_temp.parent, self.tmp)
+                self.assertTrue(play_temp.is_dir())
+                self.assertTrue(calls[2].endswith(str(play_temp)))
+
+    def test_android_apks_follow_release_source_with_or_without_play_bundle(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        script = workflow_step(workflow, "build", "Select APK architectures for the release source")["run"]
+        metadata = self.tmp / "release/products.toml"
+        metadata.parent.mkdir()
+        current = (ROOT / "release/products.toml").read_text(encoding="utf-8")
+        legacy = FIXTURE_PRODUCTS_TOML
+        dual_arm = legacy.replace('"android-aab"', '"android-apk-armv7", "android-aab"')
+        dual_64 = legacy.replace('"android-aab"', '"android-apk-x86_64", "android-aab"')
+        for source, abis, targets in (
+            (legacy, "arm64-v8a", "android/arm64"),
+            (dual_arm, "arm64-v8a armeabi-v7a", "android/arm64,android/arm"),
+            (dual_64, "arm64-v8a x86_64", "android/arm64,android/amd64"),
+            (current, "arm64-v8a armeabi-v7a x86_64", "android/arm64,android/arm,android/amd64"),
+        ):
+            metadata.write_text(source, encoding="utf-8")
+            for bundle in ("false", "true"):
+                with self.subTest(abis=abis, build_aab=bundle):
+                    output = self.tmp / "output"
+                    output.write_text("", encoding="utf-8")
+                    run_bash(ROOT, script, {
+                        "UNIC_RELEASE_SOURCE_ROOT": str(self.tmp),
+                        "GITHUB_ENV": str(output), "GITHUB_OUTPUT": str(output), "BUILD_AAB": bundle,
+                    })
+                    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                    expected = targets + (",android/amd64" if bundle == "true" and "x86_64" not in abis else "")
+                    self.assertEqual(values["APK_ABIS"], abis)
+                    self.assertEqual(values["UNIC_ANDROID_ABI_TARGETS"], expected)
+                    self.assertEqual(values["build_armv7"], "true" if "armeabi-v7a" in abis else "false")
+                    self.assertEqual(values["build_x86_64"], "true" if "x86_64" in abis else "false")
+
     def make_sandbox(self, branch):
         origin = self.tmp / "origin.git"
         repo = self.tmp / "work"
@@ -897,7 +1017,7 @@ class WorkflowExecutionTests(unittest.TestCase):
             job_name
             for job_name, job in self.prepare_wf["jobs"].items()
             if any(
-                step.get("uses") == "openai/codex-action@v1" for step in job["steps"]
+                step.get("uses") == "openai/codex-action@v1" for step in job.get("steps", [])
             )
         )
         self.assertEqual(codex_jobs, ["changelog", "ios_changelog"])
@@ -1088,45 +1208,51 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
 
         cases = [
             (
-                {"PLATFORM": "desktop", "CHANNEL": "alpha", "VERSION": "2.0.0", "ANDROID_TRACK": "internal"},
+                {"PLATFORM": "desktop", "CHANNEL": "alpha", "VERSION": "2.0.0"},
                 [
                     "workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f version=2.0.0 -f expected_source=deadbeef"
                 ],
             ),
             (
-                {"PLATFORM": "desktop", "CHANNEL": "stable", "VERSION": "2.0.0", "ANDROID_TRACK": "production"},
+                {"PLATFORM": "desktop", "CHANNEL": "stable", "VERSION": "2.0.0"},
                 [
                     "workflow run release-cli.yml --repo example/repo --ref main -f channel=stable -f version=2.0.0 -f expected_source=deadbeef"
                 ],
             ),
             (
-                {"PLATFORM": "cli", "CHANNEL": "alpha", "VERSION": "2.0.0", "ANDROID_TRACK": "internal"},
+                {"PLATFORM": "cli", "CHANNEL": "alpha", "VERSION": "2.0.0"},
                 [
                     "workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f expected_source=deadbeef"
                 ],
             ),
             (
-                {"PLATFORM": "mobile", "CHANNEL": "alpha", "VERSION": "2.5.0", "ANDROID_TRACK": "internal"},
+                {"PLATFORM": "mobile", "CHANNEL": "alpha", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef -f play_track=internal",
+                    "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef",
                     "workflow run release-ios.yml --repo example/repo --ref main -f channel=alpha -f expected_source=deadbeef -f publish=true",
                 ],
             ),
             (
-                {"PLATFORM": "mobile", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
+                {"PLATFORM": "mobile", "CHANNEL": "stable", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef -f play_track=production",
+                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef",
                     "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true",
                 ],
             ),
             (
-                {"PLATFORM": "android", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
+                {"PLATFORM": "android", "CHANNEL": "alpha", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef -f play_track=production"
+                    "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef"
                 ],
             ),
             (
-                {"PLATFORM": "ios", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
+                {"PLATFORM": "android", "CHANNEL": "stable", "VERSION": "2.5.0"},
+                [
+                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef"
+                ],
+            ),
+            (
+                {"PLATFORM": "ios", "CHANNEL": "stable", "VERSION": "2.5.0"},
                 [
                     "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true"
                 ],

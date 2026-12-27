@@ -1,5 +1,9 @@
 ---
 paths:
+  - engine/internal/devices/invite.go
+  - engine/internal/devices/invite_runtime.go
+  - internal/store/lan_invite.go
+  - internal/wire/invite.go
   - engine/api/transfers.go
   - engine/api/devices.go
   - engine/internal/devices/types.go
@@ -49,6 +53,10 @@ paths:
   - app/desktop/internal/desktopui/internal/devices/devices.go
   - app/desktop/internal/desktopui/internal/devices/fingerprint_cat.go
   - app/desktop/internal/desktopui/internal/devices/pairing_qr.go
+  - app/expo/src/screens/pairing/pairingUtils.ts
+  - app/expo/src/screens/ios/devices/DevicesRootPage.tsx
+  - app/expo/src/screens/ios/devices/deviceRows.tsx
+  - app/expo/src/screens/DevicesScreen.android.tsx
   - app/expo/src/screens/pairing/fingerprintCat.ts
   - app/expo/src/screens/pairing/FingerprintCatSvg.tsx
   - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
@@ -152,6 +160,7 @@ While an invitation or a join-wait task is open and a request is pending, the de
 The Desktop and Expo add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
 
 Inside the desktop invitation panel (`desktopui/internal/devices/devices.go`, `desktopui/internal/devices/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
+When a visible six-digit code expires, `desktopapp/devices` clears the code and its wake deadline. The Devices page clears the QR image before requesting a replacement. If renewal fails, the user can refresh, change pairing channels or reopen the invitation. Ordinary UI updates cannot retry the expired code.
 The host applies the global file-sync switch when projecting backend policy; this restriction does not grant or revoke device trust.
 A newly trusted device emits the categorical `pairing_completed` product event after the trust transaction succeeds.
 The event contains no device identity, fingerprint, binding context or pairing material. See [observability](observability.md).
@@ -179,6 +188,14 @@ A handshake that revives a revoked device records it as pending and queues a coa
 ## Device connection refresh
 
 A device binding reports its current connection state. When the peer-session backend has the data, it also reports a finite transport category, the last measured round-trip time and the last check time. Route and timing fields contain no endpoints or credentials.
+
+On mobile, the Devices screen considers all authorized paths for each trusted
+device. A connected path with sync enabled takes priority over a connecting
+path, then a connected path with sync paused, then an offline path. A device
+without an authorized path has a separate status. The list, detail view and
+sort order use this same rule regardless of path order. The overview counts
+each device once and shows pending approvals first. These display rules do
+not change delivery eligibility.
 
 `Engine.RefreshConnections` checks one device or all devices. A capable backend probes existing sessions, closes half-open connections and resets reconnect backoff. Backends without a probe fall back to the existing network-change signal. Connection checks do not grant trust or change binding authorization. See the [service routes](../contracts/local-service-plugins-contract.md#device-connection-refresh).
 
@@ -279,7 +296,9 @@ A scoped vote belongs to the active device and binding snapshot. On receipt of b
 
 ### LAN review in hosts
 
-The service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. An authenticated expiry notice ends review on the other device without waiting for its local deadline. Neither the notice nor a disconnect can authorize a binding. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
+For an existing trusted Tailcat peer, [the invitation coordinator](../../engine/internal/devices/invite_runtime.go) uses a negotiated session to find one local candidate. Only a new expected-key handshake can start a LAN-only request. Both hosts must opt in and both users must agree. [Review storage](../../internal/store/lan_invite.go) separates the durable suppression marker from proof of a final decision. After interruption only an exact current grant on the other device can complete a sealed decision. See [automatic requests](../contracts/device-contract.md#automatic-requests-for-existing-peers).
+
+For manual review, the service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. An authenticated expiry notice ends review on the other device without waiting for its local deadline. Neither the notice nor a disconnect can authorize a binding. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
 
 A fresh bilateral pairing window can expose a volatile proposal for a revoked key. Until mutual approval the database keeps the tombstone and no LAN path. Removing the device during review cancels the socket. The unchanged plugin handshake may independently reintroduce a pending path when a verified peer reconnects.
 
@@ -290,3 +309,9 @@ retains device IDs and binding revisions only to restrict which authenticated
 primaries can wake the first automatic copy. The snapshot cannot authorize
 a connection or a send. Replacing the binding invalidates the wait even if
 the device ID stays the same.
+
+### 单端删除后的 LAN 恢复
+
+移除端通过已有 Tailcat 会话自动确认对方仍有授权，验证局域网连接后双方各显示一条待批准记录。中断后保留记录，重新验证并重新投票。拒绝者在设备详情可重新开启邀请，不能清除另一端的拒绝。仅双方明确批准才能换代，原有 Tailcat 授权与历史不变。见[恢复约束](../contracts/device-contract.md#one-sided-lan-restore)。
+
+[邀请协调器](../../engine/internal/devices/invite_runtime.go)按设备 ID 选择拨号端，按删除方向选择封存端。两者可以不同。[本地事务](../../internal/store/lan_invite.go)把保留端授权换代和回执一起提交，移除端须验证当前连接的证明才能补写。重启只恢复有效的持久化决定。

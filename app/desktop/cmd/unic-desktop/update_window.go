@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"runtime"
 	"time"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/appupdates/installer"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -119,7 +120,7 @@ func runUpdate(settings *config.Manager) error {
 		u.session.Close()
 		_ = owner.Close()
 	}()
-	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	mygo.App.OnWindowAllClosed(mygo.App.Quit)
 	stop := context.AfterFunc(ctx, mygo.App.Quit)
 	defer stop()
@@ -144,18 +145,19 @@ func runUpdate(settings *config.Manager) error {
 
 func (u *desktopUpdateWindow) checkCandidate(ctx context.Context, cached bool, confirm func(context.Context) error) (*update.Candidate, error) {
 	source := &desktopupdate.DaemonSource{
+		// The tray-owned daemon can exit before full-archive fallback.
+		DownloadProxy: func() (string, error) {
+			if err := u.settings.Reload(); err != nil {
+				return "", err
+			}
+			return u.settings.Current().Desktop.DownloadProxy, nil
+		},
 		Client: u.client, CurrentVersion: u.identity.CurrentVersion, Key: u.identity.PublicKey, Cached: cached,
 	}
 	if runtime.GOOS != "darwin" {
 		source.DirectTarget = runtime.GOOS + "-" + runtime.GOARCH
 	}
-	mygo.Updater.SetSource(&desktopUpdateSource{UpdateSource: source, prepare: func(ctx context.Context) error {
-		if err := confirm(ctx); err != nil {
-			return err
-		}
-		return u.prepareInstall(ctx)
-	}})
-	up, err := mygo.Updater.Check(ctx)
+	up, err := installer.Check(ctx, source)
 	if errors.Is(err, mygo.ErrUpdatesDisabled) {
 		return nil, update.ErrDisabled
 	}
@@ -164,7 +166,7 @@ func (u *desktopUpdateWindow) checkCandidate(ctx context.Context, cached bool, c
 	}
 	return &update.Candidate{
 		Version: up.Version, Notes: up.Notes,
-		Install: func(ctx context.Context) error { return u.install(ctx, up) },
+		Install: func(ctx context.Context) error { return u.install(ctx, up, confirm) },
 	}, nil
 }
 
@@ -207,9 +209,14 @@ func (u *desktopUpdateWindow) present(state desktopmodel.UpdateState) {
 	}
 }
 
-func (u *desktopUpdateWindow) install(ctx context.Context, up *mygo.Update) error {
+func (u *desktopUpdateWindow) install(ctx context.Context, up *installer.Candidate, confirm func(context.Context) error) error {
 	u.restoreTray = false
-	err := up.Install(ctx, nil)
+	err := up.Install(ctx, func(ctx context.Context) error {
+		if err := confirm(ctx); err != nil {
+			return err
+		}
+		return u.prepareInstall(ctx)
+	})
 	unlock := u.releaseInstall
 	u.releaseInstall = nil
 	if unlock != nil && runtime.GOOS == "darwin" && err == nil {
@@ -270,22 +277,4 @@ func (u *desktopUpdateWindow) resumeTray() {
 	if err != nil {
 		host.LogFailure()
 	}
-}
-
-type desktopUpdateSource struct {
-	mygo.UpdateSource
-	prepare func(context.Context) error
-}
-
-// Complete signature verification before the installer may retire any roles.
-func (s *desktopUpdateSource) Open(ctx context.Context, url string) (io.ReadCloser, error) {
-	archive, err := s.UpdateSource.Open(ctx, url)
-	if err != nil {
-		return nil, err
-	}
-	if err = s.prepare(ctx); err != nil {
-		_ = archive.Close()
-		return nil, err
-	}
-	return archive, nil
 }

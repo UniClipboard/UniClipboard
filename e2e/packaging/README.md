@@ -54,3 +54,33 @@ The archive-content E2E runs on macOS/Linux. It invokes real CLI/npm/Desktop/pac
 `windows-v1-replacement.ps1` accepts a separately downloaded official v1 installer and its independently verified SHA-256. It installs v1 in a private location, replaces it with v2, checks the candidate identity supplied with `-ExpectedVersion` and `-ExpectedBuild`, imports frozen synthetic v3 history through the actual bundled CLI, verifies reopened content, then checks that uninstall preserves v1/v2 data. Pass the source fixture directory and the existing `internal/v1migration/testdata/v3.json` as fixture metadata; passphrases travel through stdin. The fixture can be created with `frozen_source` in `e2e/release/migration_acceptance.py`; remove its intentionally invalid `entry-bad` row for a complete-import case. No personal credentials or profile is used. `/UPDATE` excludes WebView2 bootstrap; no GUI is started.
 
 For compiler-free native hosts, `updates.py --prebuilt <directory>` consumes `sign.exe`, `probe.exe`, `keys/` and `input.json`. Cross-build the existing signer and probe for the guest target. Embed the temporary fixture public key using the same linker flags as the default runner. The input receipt binds source SHA, the runner/Go source hashes and both executable hashes. Source paths use `/` on all hosts. The runner rejects mismatched sources, target or executables and runs the same signed-download, failure and actual mygo-install scenarios. These keys are fixture-only. Destroy them and the prebuilt binaries after acceptance.
+
+## macOS user agent
+
+This native check registers a disposable SMAppService user agent. Run on an
+authorized, logged-in Mac with an Apple development signing identity. Use
+an idle reserved host. The test never changes permission settings. Stop
+if the system requests consent. A blocked registration leaves the native
+claim incomplete. The sender, receiver and data directory are isolated
+from installed Desktop profiles. This check does not exercise LAN peers.
+
+Set `UNIC_MACOS_SIGNING_IDENTITY` to the authorized signing identity and
+`OUT` to a fresh private output directory. Run from the checkout root.
+
+```sh
+set -eu
+export CGO_ENABLED=0
+t=app/desktop/internal/lifecycle/testdata
+mkdir -p "$OUT/bin"
+go build -trimpath -o "$OUT/bin/unicd" ./app/service/cmd/unicd
+go build -trimpath -o "$OUT/bin/owner" "$t/owner.go"
+go build -trimpath -o "$OUT/bin/lab" "$t/owner.go" "$t/agent_darwin.go"
+for run in 1 2; do
+  python3 -B "$t/agent_e2e.py" --register-disposable-agent --bin "$OUT/bin" --receipt "$OUT/round$run.json"
+done
+```
+
+Require both receipts to report `passed` and `unregistered: true`.
+Verify that the same PID and ID survive detach, that an explicit stop
+removes the socket, and that the job stays stopped for the observation
+window. Keep raw stderr local if a run fails.

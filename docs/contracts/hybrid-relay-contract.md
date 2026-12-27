@@ -22,6 +22,14 @@
 
 ---
 
+### Self-hosted retention
+
+Go Hyper and standalone Cloudflare Workers advertise `X-Unic-Relay-TTL` on mailbox responses (including WebSocket upgrades) and `GET` or `HEAD /healthz`. The value is the smaller of the effective default and maximum in whole seconds. Go Hyper reads `HYPER_DEFAULT_TTL` and `HYPER_MAX_TTL`. Workers read `HYPER_DEFAULT_TTL_SEC` and `HYPER_MAX_TTL_SEC` (defaults 600 and 1800). The official Worker origin, managed nodes and Workers configured for Cloud verification omit this header.
+
+Self-hosted senders cache this value per origin and sign the advertised lifetime without imposing a separate retention limit. The value must be a positive decimal number of whole seconds that fits in a Go `time.Duration`. A sender without a capability response may probe `HEAD /healthz` once. A missing, invalid or zero value or a failed probe selects 600 seconds. Official senders always use 600 seconds. Self-hosted receivers verify the signed expiry independently of the current server setting. A configuration change does not rewrite an existing envelope.
+
+Upgrade every device before setting retention above 30 minutes. Older receivers reject longer envelopes. Keep the object storage lifecycle longer than retention. Expiry and consumption cleanup still apply. Automatic catch-up selects the latest eligible item. Use manual refresh to retrieve the remaining items before expiry.
+
 ## 2. 密码学协议与信封格式 v1
 
 所有整数大端编码；所有二进制字段在 JSON 中采用无填充 base64url（RFC 4648 §5）；`field(x) = u16_be(len(x)) || x`（沿用 [identity-protocol.md](identity-protocol.md#2-原语与编码)）。
@@ -131,7 +139,7 @@ sig          = Ed25519.Sign(sk_sender, "unic/relay-envelope-sig/v1\0" || envelop
 
 接收端强制验证顺序（任一失败直接丢弃且不进入解密/写盘）：
 1. `v == 1`，`recipient_id == self_device_id`，`sender_id != self_device_id`；
-2. 本地时钟检查：`expires_ms > now` 且 `created_ms <= now + 5min` 且 `expires_ms - created_ms <= 30min`；
+2. Require `0 < created_ms < expires_ms`, `expires_ms > now` and `created_ms <= now + 5min`. Only official Relay also requires `expires_ms - created_ms <= 30min`.
 3. 查本机 `devices` / `device_bindings`：`sender_id` 必须为 `trusted`、关联已授权且 `sync_enabled=true`；
 4. 用本机已登记的 `sender_pk` 验证 `sig`（绝不信任信封自报公钥）；
 5. 检查 `total_chunks`、`chunk_size`、`total_ciphertext_bytes` 在全局与本机 `Limits` 内，且跨通道去重表未命中相同 `(sender_id, transfer_id)`；
@@ -324,7 +332,7 @@ Explicit oversized file or directory sends select named devices and enter the [L
 For ordinary content, the Engine registers each authorized target once and selects the route when that target's queued job starts. It checks the current binding and applies the following order.
 
 1. Use the current [approved LAN session](sync-backend-contract.md#endpoint-exchange-and-authentication) when eligible. An unavailable session can lead to an independently authorized alternative before transmission. Once the LAN send starts, a missing receipt can trigger result lookup for the same transfer ID and content view. It does not trigger a second body on another route.
-2. Prefer a current, authorized P2P session whose selected connection has fresh passive `direct` evidence. Eligible [small deliveries](#44-small-online-deliveries-with-releasable-relay-quota) and [chunk continuation](#54-p2p-to-relay-continuation) can start Relay when direct progress stalls or transport recovery requires it. Chunk continuation can also use measured sustained slow progress as defined in section 5.4.
+2. Prefer a current, authorized P2P session with fresh `direct` evidence. Before choosing an eligible Relay route for a stale path, allow one [active check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection) of that connection. It shares a 100 ms deadline with any competing LAN check. A confirmed direct result can win immediately. Eligible [small deliveries](#44-small-online-deliveries-with-releasable-relay-quota) and [chunk continuation](#54-p2p-to-relay-continuation) can start Relay when direct progress stalls or transport recovery requires it. Chunk continuation can also use measured sustained slow progress as defined in section 5.4.
 3. Start eligible Relay delivery without waiting for P2P reconnect. When outbound P2P is disabled, skip peer handoff probes, chunk writes and peer recovery on HTTP failure. Relay requires enabled policy, a valid `relay_profile`, and available quota. A received profile withdrawal makes that target ineligible for new Relay uploads until it advertises a valid profile again. The sender checks that the planned mailbox and token still match the saved route before creating a Relay transfer, including a queued send, hedge, or chunk continuation. The encrypted clipboard header, encoded body and authentication tags must fit within `effective_relay_max_bytes`. Compress TIFF before this size check. Original images use an ordinary stream for P2P and remain outside online chunk continuation.
 4. Use a remaining authorized Tailcat session as the compatibility path if Relay is ineligible or the Relay attempt establishes that switching is safe. A passive `derp`, `peer_relay` or `unknown` observation does not qualify as confirmed direct evidence. A link display snapshot does not supply routing evidence.
 
@@ -445,6 +453,8 @@ A recorded pre-cancel expires after the maximum transfer lifetime. It applies to
 - Each Engine reserves one receive slot for a Relay transfer before downloading its payload. The slot covers assembly, validation, and local commit. The same transfer can still receive chunks through Relay and P2P handoff. Live notifications and mailbox queries feed the same slot.
 - The receiver may download during startup. It waits for the Engine to become active and running before admitting the assembled content to the receive pipeline. The slot stays occupied until the attempt finishes.
 - The receiver queries its active mailboxes during startup and after each successful WebSocket event connection. The second query covers transfers that arrived before the event subscription became active. The Engine uses mailbox listings for disconnect recovery. Failed queries retry with backoff even while the WebSocket stream is connected.
+- The Engine adds jitter to exponential retry delays. After each scan finishes, the retry timer waits at most half the default transfer lifetime (five minutes). A failed subscription uses the same ceiling while listings work. When both fail, the subscription delay can reach 30 minutes. A successful listing after failure interrupts that wait. A slow failed handshake cannot reset subscription backoff. A connection must stay open for more than ten seconds to count as stable.
+- Credential refusal and HTTP 401, 403 and 429 start with a scheduled delay of at least 30 seconds. HTTP 426 starts at the five-minute interval with jitter. A shared listing retry uses the longest starting interval among the failures. A fresh scan or credential change can interrupt the timer. The existing single retry with a refreshed credential after HTTP 401 happens inside an attempt. These delays apply to background recovery and sender registration cooldowns. They do not schedule new transfer attempts.
 - Automatic catch-up selects one eligible transfer across the available mailbox listings. It sorts by the signed envelope creation time and breaks ties by sender ID, transfer ID, and signature. Every chunk of the selected transfer must be available. Older pending transfers in the listing remain on Relay and are skipped by subsequent automatic scans, including after restart. A later manual refresh can claim them until their original expiry.
 - An explicit `Engine.RefreshRelay` request queues a query that can claim all eligible, complete pending transfers and ends any current event-stream reconnect backoff. An established WebSocket stream stays open. The request can coalesce with a pending mailbox query. The call returns without waiting for the query, subscription, or transfer completion. An inactive Relay receiver queues no network work.
 - Live events and P2P offers can start an assembly before upload finishes. Mailbox queries can update an existing assembly. Releasing the receive slot wakes deferred live deliveries, the selected automatic transfer, or a pending manual refresh as applicable.
@@ -615,7 +625,7 @@ An updated receiver makes no transfer-scoped Relay HTTP requests while an assemb
 | `SINGLE_CHUNK_THRESHOLD` | `2 MiB` | ≤ 2 MiB 走 1-RTT 单块上传 |
 | `DEFAULT_CHUNK_SIZE` | `1 MiB` | 允许范围 `256 KiB .. 4 MiB` |
 | `MAX_CHUNKS` | `4096` | 超过拒绝 |
-| `RELAY_OBJECT_TTL` | `10 min` | 从发送端创建签名信封开始计时，领取尝试不续期。服务端上限为 `30 min`，成功确认消费时提前删除。 |
+| `RELAY_OBJECT_TTL` | `10 min` | Starts at envelope creation. Fetch attempts never extend it. A consumption ACK deletes the transfer early. See the self-hosted retention rules above. |
 | `RELAY_UPLOAD_CONCURRENCY` | `3` | 单笔大传输并发上传分块数 |
 | `HANDOFF_MIN_REMAINING_BYTES` | `2 MiB` | 低于此门槛不触发中途接力，直接 HTTP 收尾 |
 | `HANDOFF_PROBE_TIMEOUT` | `3s` | 0040 主动接力单块探测截止时间；每笔 `(transfer_id, peer_id)` 最多 1 次探测、重复开销上限 1 块 |

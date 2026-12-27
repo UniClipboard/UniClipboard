@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -28,6 +29,7 @@ func run() error {
 	publicKey := flag.String("public-key", "", "Raw base64 public key")
 	signature := flag.String("signature", "", "Base64 archive signature")
 	file := flag.String("file", "", "Archive to sign")
+	manifest := flag.Bool("manifest", false, "Sign Desktop update metadata from stdin")
 	flag.Parse()
 	if *keygen != "" {
 		if err := os.Mkdir(*keygen, 0700); err != nil {
@@ -48,6 +50,16 @@ func run() error {
 		key, err := base64.StdEncoding.DecodeString(*publicKey)
 		if err != nil || len(key) != ed25519.PublicKeySize {
 			return fmt.Errorf("invalid public key")
+		}
+		if *manifest {
+			var envelope struct{ Payload, Signature []byte }
+			raw, err := io.ReadAll(io.LimitReader(os.Stdin, (96<<10)+1))
+			if err != nil || len(raw) > 96<<10 || json.Unmarshal(raw, &envelope) != nil || len(envelope.Payload) > 65536 ||
+				!ed25519.Verify(key, append([]byte("UniClipboard Desktop update v1\x00"), envelope.Payload...), envelope.Signature) {
+				return errors.New("invalid signed Desktop manifest")
+			}
+			_, err = os.Stdout.Write(envelope.Payload)
+			return err
 		}
 		sig, err := base64.StdEncoding.DecodeString(*signature)
 		if err != nil {
@@ -75,6 +87,14 @@ func run() error {
 	// Reject inconsistent seed/public halves instead of producing unverifiable signatures.
 	if !key.Equal(ed25519.NewKeyFromSeed(key.Seed())) {
 		return fmt.Errorf("inconsistent Ed25519 private key")
+	}
+	if *manifest {
+		payload, err := io.ReadAll(io.LimitReader(os.Stdin, 65537))
+		if err != nil || len(payload) > 65536 || !json.Valid(payload) || *publicKey != base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)) {
+			return errors.New("invalid Desktop metadata or signing key mismatch")
+		}
+		message := append([]byte("UniClipboard Desktop update v1\x00"), payload...)
+		return json.NewEncoder(os.Stdout).Encode(map[string][]byte{"payload": payload, "signature": ed25519.Sign(key, message)})
 	}
 	f, err := os.Open(*file)
 	if err != nil {

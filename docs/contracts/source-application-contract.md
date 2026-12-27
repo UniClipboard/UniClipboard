@@ -49,7 +49,9 @@ Malformed identity or supplied icons return `invalid_argument` before commit.
 Native extraction validates and drops an unavailable icon before import.
 PNG validation checks encoded size and decoded dimensions before decoding pixels.
 
-History caches the complete immutable metadata snapshot, including icon bytes, in its SQLite record.
+History caches the complete application snapshot, including icon bytes, for the latest occurrence.
+Repeated content replaces this snapshot in the same record. Missing provenance clears the previous snapshot.
+The application identity and icon do not participate in history matching.
 The exact encoded metadata length counts toward history and live-content storage budgets.
 Delete, expiry, and ordinary history cleanup remove the cached icon with its record.
 A retained history content lease remains valid under the existing content ownership rules.

@@ -37,6 +37,7 @@ type Hooks struct {
 
 type Records struct {
 	db         *store.Store
+	hasUnkeyed bool
 	content    *content.Store
 	hooks      Hooks
 	instance   string
@@ -110,7 +111,11 @@ func Open(dataDir, instance string, st *store.Store, maxBytes int64) (*Records, 
 		}
 	}
 
-	h := &Records{db: st, Dir: dir, MaxBytes: maxBytes, instance: instance, key: key}
+	hasUnkeyed, err := st.HasUnkeyedHistory()
+	if err != nil {
+		return nil, nil, err
+	}
+	h := &Records{db: st, hasUnkeyed: hasUnkeyed, Dir: dir, MaxBytes: maxBytes, instance: instance, key: key}
 	if err := h.repairIndex(); err != nil {
 		return nil, nil, err
 	}

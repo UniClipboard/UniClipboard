@@ -524,7 +524,12 @@ func checkDataType(before, after types.Object) {
 		case "ApplyTicket":
 			want = strings.Replace(want, "}", `;DerivePNG bool "json:\"derive_png,omitempty\""}`, 1)
 		case "HostCapabilities":
-			want = strings.Replace(want, "}", `;DerivePNGFrom []string "json:\"derive_png_from,omitempty\""}`, 1)
+			if !strings.Contains(want, ";DerivePNGFrom ") && strings.Contains(shape(after), ";DerivePNGFrom ") {
+				want = strings.Replace(want, "}", `;DerivePNGFrom []string "json:\"derive_png_from,omitempty\""}`, 1)
+			}
+			if strings.HasPrefix(shape(after), "struct{AutoLANReview ") {
+				want = strings.Replace(want, "struct{ReadFormats ", `struct{AutoLANReview bool "json:\"auto_lan_review_v1,omitempty\"";ReadFormats `, 1)
+			}
 		}
 	}
 	// Local audit became opt-in. Preserve the exact shape of every existing field.
@@ -539,10 +544,24 @@ func checkDataType(before, after types.Object) {
 	if before.Name() == "ApproveDeviceRequest" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, "struct{ID ") && strings.HasPrefix(shape(after), "struct{PairingScope ") {
 		want = strings.Replace(want, "struct{", `struct{PairingScope string "";`, 1)
 	}
+	// The approved history contract places the occurrence immediately
+	// before last use. Keep the exact comparison on subsequent revisions.
+	if before.Name() == "HistoryItem" && before.Pkg().Path() == contractPath &&
+		!strings.Contains(want, ";LastSeenAtMs ") && strings.Contains(shape(after), ";LastSeenAtMs ") {
+		want = strings.Replace(want, ";LastUsedAtMs ", `;LastSeenAtMs int64 "json:\"last_seen_at_ms\"";LastUsedAtMs `, 1)
+	}
 	// 0058 adds only these three optional request fields to Device. Once
 	// present in the baseline, they receive the ordinary exact comparison.
 	if before.Name() == "Device" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, "struct{ID ") && strings.HasPrefix(shape(after), "struct{LANRequestID ") {
 		want = strings.Replace(want, "struct{", `struct{LANRequestID string "json:\"lan_request_id,omitempty\"";LANRequestExpiresMS int64 "json:\"lan_request_expires_ms,omitempty\"";LANRequestSent bool "json:\"lan_request_sent,omitempty\"";`, 1)
+	}
+	if before.Name() == "Device" && before.Pkg().Path() == contractPath && !strings.Contains(want, ";LANRequestAutomatic ") && strings.Contains(shape(after), ";LANRequestAutomatic ") {
+		want = strings.Replace(want, ";LANRequestSent ", `;LANRequestAutomatic bool "json:\"lan_request_automatic,omitempty\"";LANRequestSent `, 1)
+	}
+	// 0078 M6 adds the two optional restore fields together. Do not
+	// accept changes to existing approval fields or to either JSON tag.
+	if before.Name() == "Device" && before.Pkg().Path() == contractPath && !strings.Contains(want, ";LANRearmID ") && strings.Contains(shape(after), ";LANRearmID ") {
+		want = strings.Replace(want, ";LANRequestAutomatic ", `;LANRearmID string "json:\"lan_rearm_id,omitempty\"";LANRequestRestore bool "json:\"lan_request_restore,omitempty\"";LANRequestAutomatic `, 1)
 	}
 	if want == "" || want != shape(after) {
 		log.Fatalf("public contract changed: %s", before.Name())

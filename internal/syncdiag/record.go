@@ -174,3 +174,12 @@ func contentKind(v string) bool {
 	}
 	return false
 }
+
+// LANOperation limits local diagnostics to socket operations without arguments.
+func LANOperation(op string) bool {
+	switch op {
+	case "socket", "bind", "setsockopt", "getsockopt", "sendto", "sendmsg", "recvfrom", "recvmsg", "read", "write", "listen", "wsasendto", "wsarecvfrom":
+		return true
+	}
+	return false
+}

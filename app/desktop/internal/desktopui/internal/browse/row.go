@@ -147,7 +147,7 @@ func ProjectRow(it desktopmodel.HistoryRow) Entry {
 		kind = desktopkit.KindFile
 		title = "文件"
 	}
-	v := Entry{generatedTitle: true, ID: it.ID, Title: title, Source: it.Source, Date: FormatDate(it.CreatedAt), Size: desktopkit.FormatBytes(it.TotalBytes), Kind: kind, Tags: history.VisibleTags(it.Tags), Pinned: history.IsFavorite(it.Tags), CreatedAt: it.CreatedAt, LastUsedAt: it.LastUsedAt, SourceBackendID: it.SourceBackendID, Preview: it.Preview.Text, Highlights: it.Preview.Highlights}
+	v := Entry{generatedTitle: true, ID: it.ID, Title: title, Source: it.Source, Date: FormatDate(it.LastSeenAt), Size: desktopkit.FormatBytes(it.TotalBytes), Kind: kind, Tags: history.VisibleTags(it.Tags), Pinned: history.IsFavorite(it.Tags), LastSeenAt: it.LastSeenAt, LastUsedAt: it.LastUsedAt, SourceBackendID: it.SourceBackendID, Preview: it.Preview.Text, Highlights: it.Preview.Highlights}
 	if v.Preview != "" {
 		v.Title = ShortText(v.Preview, 90)
 	}

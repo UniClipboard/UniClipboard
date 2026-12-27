@@ -3,6 +3,8 @@ package plugins
 import (
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
@@ -76,7 +78,7 @@ func TestPluginsReleaseTransientState(t *testing.T) {
 	k := desktopkit.For(false)
 	tt := ui.NewTester(func() {
 		k.ScaledUiRoot(1, func() {
-			ws := page.Workspace(k)
+			ws := page.Workspace(k, frame.Layout{Scale: 1})
 			k.SplitView(ws.Props, ws.Body).Key("workspace-shell")
 		})
 	}, 1120, 800)

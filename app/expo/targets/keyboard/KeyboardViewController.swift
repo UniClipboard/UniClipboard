@@ -18,7 +18,8 @@ final class KeyboardViewController: UIInputViewController {
   private var loadState: LoadState = .empty
   private var syncIndicator: KeyboardRailView.SyncIndicatorState = .idle
   private var actedItemID: String?
-  private var undoStack: [Int] = []
+  private var undoStack = KeyboardUndo()
+  private var isEditingDocument = false
 
   private enum LoadState {
     case loaded
@@ -144,6 +145,7 @@ final class KeyboardViewController: UIInputViewController {
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    undoStack.removeAll()
     engineSession.stop()
     stopPasteboardWatch()
     previewOverlay.dismiss()
@@ -158,6 +160,19 @@ final class KeyboardViewController: UIInputViewController {
 
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
+    validateUndo()
+  }
+
+  override func selectionDidChange(_ textInput: (any UITextInput)?) {
+    super.selectionDidChange(textInput)
+    validateUndo()
+  }
+
+  private func validateUndo() {
+    // Ignore intermediate positions during our own multi-character delete.
+    // Late notifications must still match the newly exposed stack entry.
+    guard !isEditingDocument else { return }
+    if !undoStack.isEmpty { undoStack.validate(at: undoCursor) }
     renderEditBar()
   }
 
@@ -331,14 +346,14 @@ final class KeyboardViewController: UIInputViewController {
     editBarView.onSpace = { [weak self] in
       guard let self else { return }
       self.triggerFeedback()
-      self.textDocumentProxy.insertText(" ")
-      self.undoStack.append(1)
-      self.renderEditBar()
+      self.insertUndoableText(" ")
     }
 
     editBarView.onScrubCursor = { [weak self] offset in
-      guard let self else { return }
+      guard let self, offset != 0 else { return }
+      self.undoStack.removeAll()
       self.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+      self.renderEditBar()
     }
 
     editBarView.onReturn = { [weak self] in
@@ -484,7 +499,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func renderRail() {
-    let pinnedCount = allItems.filter(\.pinned).count
+    let pinnedCount = KeyboardCategoryFilter.pinned.filter(allItems).count
     railView.configure(
       selectedFilter: selectedFilter,
       pinnedCount: pinnedCount,
@@ -521,7 +536,7 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
 
-    let filtered = allItems.filter { selectedFilter.matches($0) }
+    let filtered = selectedFilter.filter(allItems)
     displayedItems = filtered
     itemsByID = Dictionary(uniqueKeysWithValues: filtered.map { ($0.id, $0) })
 
@@ -586,20 +601,37 @@ final class KeyboardViewController: UIInputViewController {
 
     let text = item.insertText ?? item.title
     guard !text.isEmpty else { return }
-    textDocumentProxy.insertText(text)
-    undoStack.append(text.count)
-    renderEditBar()
+    insertUndoableText(text)
     showToast(item.kind == .otp ? strings.toastOTPInserted : strings.toastInserted)
   }
 
+  private var undoCursor: KeyboardUndo.Cursor {
+    let proxy = textDocumentProxy
+    return KeyboardUndo.Cursor(document: proxy.documentIdentifier,
+                               before: proxy.documentContextBeforeInput,
+                               after: proxy.documentContextAfterInput,
+                               selected: proxy.selectedText)
+  }
+
+  private func insertUndoableText(_ text: String) {
+    undoStack.record(text, at: undoCursor)
+    isEditingDocument = true
+    textDocumentProxy.insertText(text)
+    isEditingDocument = false
+    renderEditBar()
+  }
+
   private func performUndo() {
-    guard let count = undoStack.popLast(), count > 0 else {
+    guard !isEditingDocument, let count = undoStack.pop(at: undoCursor) else {
+      renderEditBar()
       showToast(strings.toastNothingToUndo)
       return
     }
+    isEditingDocument = true
     for _ in 0..<count {
       textDocumentProxy.deleteBackward()
     }
+    isEditingDocument = false
     renderEditBar()
     showToast(strings.toastUndone)
   }

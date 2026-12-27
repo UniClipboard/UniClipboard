@@ -32,6 +32,7 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
 type desktopRuntime struct {
@@ -118,6 +119,9 @@ func (s *desktopSession) showSetup(migrationOnly bool) {
 		s.onboarding.RequestClose(nil)
 	}
 	screen := setupui.New(s.currentLanguage())
+	if runtime.GOOS == "darwin" && !migrationOnly {
+		screen.SetShortcuts(s.settings.Current().Desktop)
+	}
 	hooks := setupflow.Host{
 		Post:          s.g.win.Update,
 		Publish:       screen.Present,
@@ -338,6 +342,10 @@ func (s *desktopSession) prepareRuntime(mode host.StartMode, err error, finishGU
 			}
 		}
 		s.startup.failed(err)
+		if errors.Is(err, servicelaunch.ErrBackgroundApproval) {
+			s.showStartupFailure("请在“系统设置”的“登录项”中允许 UniClipboard 在后台运行，然后重试。")
+			return
+		}
 		s.startFailed()
 		return
 	}
@@ -375,13 +383,13 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 		screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
 	}
 	screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
-	screen.SetOpenExternal(host.OpenHTTPURL)
+	screen.SetOpenExternal(openHTTPURL)
 	screen.SetTextClipboard(func(text string) error { mygo.Clipboard.WriteText(text); return nil })
 	if runtime.GOOS == "linux" && waylandbinds.IsWaylandSession(runtime.GOOS, display.Detect(runtime.GOOS) == display.Wayland, os.Getenv) {
 		screen.SetWaylandExport(waylandbinds.Exporter(waylandbinds.DetectCompositor(os.Getenv), waylandbinds.DefaultCommandSpec(), waylandbinds.DefaultConfigDir()))
 	}
 	screen.SetLANAddressLookup(host.LANIPv4)
-	screen.SetHistoryFiles(host.PickHistoryExport, cuehelper.ExecuteOpenEffect)
+	screen.SetHistoryFiles(pickHistoryExport, cuehelper.ExecuteOpenEffect)
 	bindStorageActions(screen, s.g.win, s.dir)
 	bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
 	bindBackupActions(screen, s.currentLanguage)
@@ -418,7 +426,7 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 	})
 	screen.SetLoginStatus(func() (bool, string) { s.g.mu.Lock(); defer s.g.mu.Unlock(); return s.g.loginEnabled, s.g.loginError }, func() { s.g.applyLoginSettings(s.settings.Current().Desktop.LaunchAtLogin, true) })
 	if runtime.GOOS == "linux" && host.UseDaemonClipboard {
-		fallback := clipboardintegration.NewPanelClipboard(s.dir, host.NewBoard())
+		fallback := clipboardintegration.NewPanelClipboard(s.dir, newWindowBoard())
 		screen.SetClipboardFallback(func() bool {
 			s.g.mu.Lock()
 			defer s.g.mu.Unlock()
@@ -597,7 +605,11 @@ func (s *desktopSession) followHost(ctx context.Context) {
 	}
 }
 func (s *desktopSession) startFailed() {
-	s.message = "无法启动应用。请检查数据目录和后台服务，然后重试。"
+	s.showStartupFailure("无法启动应用。请检查数据目录和后台服务，然后重试。")
+}
+
+func (s *desktopSession) showStartupFailure(message string) {
+	s.message = message
 	if s.setup != nil {
 		s.onboarding.EnterFailed()
 	}

@@ -9,11 +9,11 @@ import (
 )
 
 const (
-	sponsorChannelURL   = "https://afdian.com/a/mkdir700"
+	sponsorChannelURL   = websiteURL + "/sponsor"
 	githubRepositoryURL = "https://github.com/UniClipboard/UniClipboard"
-	websiteURL          = "https://uniclipboard.app"
-	privacyPolicyURL    = "https://github.com/UniClipboard/UniClipboard"
-	termsOfServiceURL   = "https://github.com/UniClipboard/UniClipboard"
+	websiteURL          = "https://www.uniclipboard.app"
+	privacyPolicyURL    = websiteURL + "/privacy"
+	termsOfServiceURL   = websiteURL + "/terms"
 	aboutMaintainersURL = "https://github.com/UniClipboard/UniClipboard/blob/main/ABOUT.md"
 	releaseDownloadURL  = "https://uniclipboard.app/download"
 )

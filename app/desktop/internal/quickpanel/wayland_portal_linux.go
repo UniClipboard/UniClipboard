@@ -4,8 +4,6 @@ package quickpanel
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,13 +12,14 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/xdgportal"
 )
 
 const (
-	portalBusName       = "org.freedesktop.portal.Desktop"
-	portalObjectPath    = dbus.ObjectPath("/org/freedesktop/portal/desktop")
+	portalBusName       = xdgportal.Name
+	portalObjectPath    = xdgportal.Path
 	portalRemoteDesktop = "org.freedesktop.portal.RemoteDesktop"
-	portalRequestIface  = "org.freedesktop.portal.Request"
 	portalSessionIface  = "org.freedesktop.portal.Session"
 
 	portalDeviceKeyboard uint32 = 1
@@ -166,9 +165,9 @@ func (b *waylandPortalBackend) Prepare(ctx context.Context) error {
 	defer cancel()
 
 	// 1. CreateSession
-	createTok := randomPortalToken()
-	sessTok := randomPortalToken()
-	code, results, err := callPortalRequest(pctx, conn, "CreateSession", func(obj dbus.BusObject) *dbus.Call {
+	createTok := xdgportal.Token()
+	sessTok := xdgportal.Token()
+	code, results, err := callPortalRequest(pctx, conn, func(obj dbus.BusObject) *dbus.Call {
 		return obj.CallWithContext(pctx, portalRemoteDesktop+".CreateSession", 0, map[string]dbus.Variant{
 			"handle_token":         dbus.MakeVariant(createTok),
 			"session_handle_token": dbus.MakeVariant(sessTok),
@@ -190,7 +189,7 @@ func (b *waylandPortalBackend) Prepare(ctx context.Context) error {
 	}
 
 	// 2. SelectDevices (KEYBOARD, persist_mode=2, optional restore_token)
-	selectTok := randomPortalToken()
+	selectTok := xdgportal.Token()
 	selectOpts := map[string]dbus.Variant{
 		"handle_token": dbus.MakeVariant(selectTok),
 		"types":        dbus.MakeVariant(portalDeviceKeyboard),
@@ -199,7 +198,7 @@ func (b *waylandPortalBackend) Prepare(ctx context.Context) error {
 	if savedToken != "" {
 		selectOpts["restore_token"] = dbus.MakeVariant(savedToken)
 	}
-	code, _, err = callPortalRequest(pctx, conn, "SelectDevices", func(obj dbus.BusObject) *dbus.Call {
+	code, _, err = callPortalRequest(pctx, conn, func(obj dbus.BusObject) *dbus.Call {
 		return obj.CallWithContext(pctx, portalRemoteDesktop+".SelectDevices", 0, sessionPath, selectOpts)
 	}, selectTok)
 	if err != nil {
@@ -213,8 +212,8 @@ func (b *waylandPortalBackend) Prepare(ctx context.Context) error {
 
 	// 3. Start (may show native GNOME/KDE consent dialog on first launch; silent with valid restore_token)
 	NotifyPortalConsentWait(ctx, true)
-	startTok := randomPortalToken()
-	code, startResults, err := callPortalRequest(pctx, conn, "Start", func(obj dbus.BusObject) *dbus.Call {
+	startTok := xdgportal.Token()
+	code, startResults, err := callPortalRequest(pctx, conn, func(obj dbus.BusObject) *dbus.Call {
 		return obj.CallWithContext(pctx, portalRemoteDesktop+".Start", 0, sessionPath, "", map[string]dbus.Variant{
 			"handle_token": dbus.MakeVariant(startTok),
 		})
@@ -346,63 +345,10 @@ func (b *waylandPortalBackend) closeLocked() {
 	}
 }
 
-func callPortalRequest(
-	ctx context.Context,
-	conn *dbus.Conn,
-	_ string,
-	invoke func(dbus.BusObject) *dbus.Call,
-	handleToken string,
-) (uint32, map[string]dbus.Variant, error) {
-	sender := strings.TrimPrefix(conn.Names()[0], ":")
-	sender = strings.ReplaceAll(sender, ".", "_")
-	expectedPath := dbus.ObjectPath("/org/freedesktop/portal/desktop/request/" + sender + "/" + handleToken)
-
-	sigCh := make(chan *dbus.Signal, 4)
-	matchOpts := []dbus.MatchOption{
-		dbus.WithMatchSender(portalBusName),
-		dbus.WithMatchInterface(portalRequestIface),
-		dbus.WithMatchMember("Response"),
-	}
-	if err := conn.AddMatchSignal(matchOpts...); err != nil {
+func callPortalRequest(ctx context.Context, conn *dbus.Conn, invoke func(dbus.BusObject) *dbus.Call, token string) (uint32, map[string]dbus.Variant, error) {
+	code, values, err := xdgportal.Request(ctx, conn, invoke, token)
+	if errors.Is(err, xdgportal.ErrRequest) {
 		return 0, nil, ErrInput
 	}
-	defer func() { _ = conn.RemoveMatchSignal(matchOpts...) }()
-	conn.Signal(sigCh)
-	defer conn.RemoveSignal(sigCh)
-
-	call := invoke(conn.Object(portalBusName, portalObjectPath))
-	if call.Err != nil {
-		return 0, nil, ErrInput
-	}
-	var actualPath dbus.ObjectPath
-	if err := call.Store(&actualPath); err != nil {
-		return 0, nil, ErrInput
-	}
-	if actualPath == "" {
-		actualPath = expectedPath
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			_ = conn.Object(portalBusName, actualPath).Call(portalRequestIface+".Close", 0).Err
-			return 0, nil, ctx.Err()
-		case sig := <-sigCh:
-			if sig == nil || sig.Path != actualPath || len(sig.Body) < 2 {
-				continue
-			}
-			code, ok1 := sig.Body[0].(uint32)
-			res, ok2 := sig.Body[1].(map[string]dbus.Variant)
-			if !ok1 || !ok2 {
-				return 0, nil, errors.New("portal: malformed response")
-			}
-			return code, res, nil
-		}
-	}
-}
-
-func randomPortalToken() string {
-	var raw [8]byte
-	_, _ = rand.Read(raw[:])
-	return "unic_" + hex.EncodeToString(raw[:])
+	return code, values, err
 }

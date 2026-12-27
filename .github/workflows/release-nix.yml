@@ -52,6 +52,13 @@ jobs:
         run: |
           cp packaging/nix/flake.nix packaging/nix/flake.lock dist/channel/nix/
           nix build --no-write-lock-file --out-link "$RUNNER_TEMP/unic-nix" "path:$PWD/dist/channel/nix"
+          # Ubuntu's system bwrap profile does not cover the Nix store executable.
+          sudo apparmor_parser -a <<'EOF'
+          abi <abi/4.0>,
+          profile unic-nix-bwrap /nix/store/*-bubblewrap-*/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          EOF
           "$RUNNER_TEMP/unic-nix/bin/uniclipboard" --version --json
           grep -Fq 'gtk4-layer-shell' "$RUNNER_TEMP/unic-nix/bin/uniclipboard"
           mkdir -p dist/bundles

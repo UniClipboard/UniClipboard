@@ -1,5 +1,5 @@
 import type { NearbyPairingPeer } from '@/engine/types';
-import { TAILCAT_INSTANCE, type ApprovalScope, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
+import { LAN_INSTANCE, TAILCAT_INSTANCE, type DeviceBinding, type ApprovalScope, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
 
 export type DeviceStatusKind = 'connected' | 'paused' | 'connecting' | 'offline' | 'noBinding';
 
@@ -62,10 +62,24 @@ export function deviceDisplayName(device: EngineDevice | null | undefined): stri
   return device.name || device.reported_name || device.id.slice(0, 8);
 }
 
-/**
- * True when this device requires explicit user fingerprint approval:
- * either the device itself is pending trust, or a trusted device has a new pending binding.
- */
+// Only the user who refused a restore can re-enable automatic invitations.
+export function lanRestoreAction(device: EngineDevice) {
+  if (device.trust !== 'trusted' || device.lan_request_id) return;
+  const paths = device.bindings ?? [];
+  if (!paths.some(b => b.instance_id === TAILCAT_INSTANCE && b.state === 'authorized' && b.sync_enabled)) return;
+  if (device.lan_rearm_id) return 'rearm';
+}
+
+export function bindingName(binding: DeviceBinding, pair: (key: string) => string) {
+  if (binding.instance_id === LAN_INSTANCE) return pair('lanPathName');
+  if (binding.instance_id === TAILCAT_INSTANCE) return 'Tailcat';
+  return binding.instance_id;
+}
+
+export function shouldOpenApproval(device: EngineDevice): boolean {
+  return !device.lan_request_restore && needsDeviceApproval(device);
+}
+
 export function needsDeviceApproval(device: EngineDevice): boolean {
   if (device.lan_request_id) return true;
   if (device.trust === 'pending') return true;
@@ -126,7 +140,7 @@ export function approvalScopeSummary(scope: ApprovalScope): { label: string; hin
 }
 
 export function approvalPrimaryAction(device: EngineDevice | null, selectedScope?: ApprovalScope) {
-  if (!device || device.lan_request_sent) return null;
+  if (!device || device.lan_request_sent || (device.lan_request_restore && !device.lan_request_expires_ms)) return null;
   if (!approvalDefaultScope(device)) return { scope: undefined, label: 'approve' };
   if (!hasCrossNetworkRequest(device)) return { scope: 'lan' as const, label: 'allowLan' };
   const scope: ApprovalScope = selectedScope ?? 'both';
@@ -142,6 +156,10 @@ export function approvalTitle(device: EngineDevice | null) {
 
 export function approvalDescription(device: EngineDevice, pair: (key: string) => string) {
   if (!device.lan_request_id) return pair('incomingSubtitle');
+  if (device.lan_request_restore && !device.lan_request_expires_ms) return pair('restoreWaiting');
+  if (device.lan_request_automatic && !device.lan_request_sent) {
+    return pair('lanRequest') + '\n' + pair(device.lan_request_restore ? 'renewLANHint' : 'autoLanReview');
+  }
   if (!device.lan_request_sent && hasCrossNetworkRequest(device) && device.trust !== 'trusted') {
     return pair('incomingSubtitle');
   }
@@ -159,29 +177,62 @@ export function isDeviceConnected(device: EngineDevice | null | undefined): bool
   return Boolean(device.bindings?.some((b) => b.connection === 'connected'));
 }
 
+// Use the same priority for choosing a device's status and sorting the list.
+const statusRank = { connected: 0, connecting: 1, paused: 2, offline: 3, noBinding: 4 };
+
 export function deviceStatusKind(device: EngineDevice): DeviceStatusKind {
-  const binding = device.bindings?.find((b) => b.state === 'authorized') ?? device.bindings?.[0];
-  if (!binding) return 'noBinding';
-  if (binding.connection === 'connected') {
-    return binding.sync_enabled ? 'connected' : 'paused';
+  let status: DeviceStatusKind = 'noBinding';
+  for (const binding of device.bindings ?? []) {
+    if (binding.state !== 'authorized') continue;
+    if (binding.connection === 'connected' && binding.sync_enabled) return 'connected';
+    const kind = binding.connection === 'connecting'
+      ? 'connecting'
+      : binding.connection === 'connected' ? 'paused' : 'offline';
+    if (statusRank[kind] < statusRank[status]) status = kind;
   }
-  if (binding.connection === 'connecting') return 'connecting';
-  return 'offline';
+  return status;
 }
 
-export function sortTrustedDevices(devices: readonly EngineDevice[]): EngineDevice[] {
-  return [...devices].sort((left, right) => {
-    const rank = (d: EngineDevice) => {
-      const kind = deviceStatusKind(d);
-      if (kind === 'connected') return 0;
-      if (kind === 'connecting') return 1;
-      if (kind === 'paused') return 2;
-      return 3;
+export function trustedDeviceRows(devices: readonly EngineDevice[]) {
+  return devices
+    .filter((device) => device.trust === 'trusted')
+    .map((device) => ({ device, kind: deviceStatusKind(device) }))
+    .sort((left, right) =>
+      statusRank[left.kind] - statusRank[right.kind] ||
+      deviceDisplayName(left.device).localeCompare(deviceDisplayName(right.device)),
+    );
+}
+
+export function deviceOverview(
+  rows: ReturnType<typeof trustedDeviceRows>,
+  pendingCount: number,
+  pair: (key: string, values?: { count: number }) => string,
+) {
+  if (pendingCount > 0) {
+    return {
+      title: pair('overviewPendingTitle'),
+      body: pair('overviewPendingBody', { count: pendingCount }),
+      healthy: false,
     };
-    const diff = rank(left) - rank(right);
-    if (diff !== 0) return diff;
-    return deviceDisplayName(left).localeCompare(deviceDisplayName(right));
-  });
+  }
+  if (!rows.length) {
+    return { title: pair('overviewEmptyTitle'), body: pair('overviewEmptyBody'), healthy: false };
+  }
+
+  const counts = { connected: 0, connecting: 0, paused: 0, offline: 0, noBinding: 0 };
+  for (const { kind } of rows) counts[kind]++;
+  const healthy = counts.connected > 0;
+  const title = healthy
+    ? 'overviewReadyTitle'
+    : counts.offline === rows.length ? 'overviewOfflineTitle' : 'trusted';
+  const body = [
+    counts.connected && pair('overviewOnline', { count: counts.connected }),
+    counts.connecting && pair('overviewConnecting', { count: counts.connecting }),
+    counts.paused && pair('overviewPaused', { count: counts.paused }),
+    counts.offline && pair('overviewOffline', { count: counts.offline }),
+    counts.noBinding && pair('overviewNoBinding', { count: counts.noBinding }),
+  ].filter(Boolean).join(' · ');
+  return { title: pair(title), body, healthy };
 }
 
 export function formatFingerprintLines(value: string): string {

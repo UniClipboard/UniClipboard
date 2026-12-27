@@ -136,6 +136,11 @@ func profileDir(name string) (string, error) {
 	return filepath.Join(base, dirName), nil
 }
 
+// DefaultDir returns the channel's default profile without applying overrides.
+func DefaultDir() (string, error) {
+	return profileDir(DefaultProfileName)
+}
+
 // ResolveDir selects the profile without creating it. Offline migration and
 // read-only inspection must not mutate target directories before validation.
 // Precedence: explicit --profile > UNIC_HOME > UNIC_PROFILE > portable.dat > default.
@@ -166,7 +171,7 @@ func ResolveDir() (string, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	return profileDir(DefaultProfileName)
+	return DefaultDir()
 }
 
 // CanonicalDir resolves the directory path without creating it; if the directory

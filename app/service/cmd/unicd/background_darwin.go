@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/uniclipboard/unic/internal/nativeboard"
+	"github.com/uniclipboard/unic/internal/servicelaunch/macagent"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -17,6 +19,15 @@ func init() {
 	// An init-time lock keeps main on the process's initial OS thread.
 	runtime.LockOSThread()
 	runDaemonPlatform = runDarwinDaemon
+	acceptLaunchAgent = func() (*os.File, func(), error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		agent, err := macagent.Accept(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return agent.Owner, agent.Close, nil
+	}
 }
 
 func runDarwinDaemon(mode servicelifecycle.Mode, login bool) error {

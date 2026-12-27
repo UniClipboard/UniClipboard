@@ -6,14 +6,17 @@ import { useEngineStore } from '@/engine/store';
 import type { ReceivedContent } from '@/engine/types';
 import {
   acquireOperationsWatcher,
+  aggregateSendRoute,
   formatBytesPair,
   formatTransferEta,
   formatTransferSpeed,
   shouldDisplayTransfer,
   useEngineOperationsStore,
 } from '@/stores/engineOperationsStore';
+import { isTerminalOperation, summarizeTransferJob, useTransferProgressStore } from '@/stores/transferProgressStore';
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
+import { estimatedSendRoute, outboundCloud } from '../useSendDevices';
 import type { HomeTransferDockMode } from './HomeTransferDock';
 import type { TransferFeedbackModel } from './HomeTransferFeedbackPill';
 
@@ -173,6 +176,12 @@ export function useIosTransferSummary(
     () => visibleActive.filter((item) => item.direction === 'receive'),
     [visibleActive],
   );
+  const startingSend = useTransferProgressStore(({ job }) => {
+    if (!job || activeSends.length || activeReceives.length) return null;
+    return Object.values(job.slots).some(({ submitting, opID, unconfirmed }) =>
+      submitting || (opID && !unconfirmed && !isTerminalOperation(job.operations[opID])),
+    ) ? job : null;
+  });
   const failedTransfers = useMemo(
     () => transfers.filter((item) => item.phase === 'failed'),
     [transfers],
@@ -407,55 +416,16 @@ export function useIosTransferSummary(
 
   // Sync Dynamic Island & Lock Screen Live Activity for Send, Receive, and Both directions.
   useEffect(() => {
-    if (mode !== 'live') return;
-    if (activeSends.length === 0 && activeReceives.length === 0) {
-      if (lastLiveSig.current && !lastLiveSig.current.startsWith('terminal:')) {
-        const latestDone = transfers[0];
-        if (
-          latestDone &&
-          (latestDone.phase === 'done' ||
-            latestDone.phase === 'relay_stored' ||
-            latestDone.phase === 'failed')
-        ) {
-          const dir = latestDone.direction;
-          const peer = deviceNameOf(latestDone.peerId);
-          const phase =
-            latestDone.phase === 'done'
-              ? 'success'
-              : latestDone.phase === 'relay_stored'
-                ? 'relay_stored'
-                : 'failed';
-          const sig = `terminal:${latestDone.id}:${phase}`;
-          if (lastLiveSig.current !== sig) {
-            lastLiveSig.current = sig;
-            void unicEngineNative.updateSendLiveActivity({
-              contentTitle: latestDone.contentKind || t('history:receiveQueue.clipboardContent'),
-              contentKind: latestDone.contentKind || 'file',
-              direction: dir,
-              phase,
-              progress: 1,
-              targetSummary:
-                dir === 'receive'
-                  ? t('history:transfer.fromDevice', { device: peer })
-                  : t('history:transfer.sendingTo', { device: peer }),
-              targetCount: Math.max(1, latestDone.targets.length),
-              succeededCount: phase === 'failed' ? 0 : Math.max(1, latestDone.targets.length),
-              failedCount: phase === 'failed' ? 1 : 0,
-              route: latestDone.route,
-              detailText:
-                phase === 'failed'
-                  ? t('history:transfer.liveRetryHint')
-                  : t('history:transfer.justFinished'),
-              etaText:
-                phase === 'failed'
-                  ? t('history:transfer.liveRetryHint')
-                  : t('history:transfer.completed'),
-            });
-          }
-        }
+    const primary = activeReceives[0] ?? activeSends[0];
+    const summary = summarizeTransferJob(startingSend, devices);
+    if (mode !== 'live' || (!primary && !summary?.hasActive)) {
+      if (lastLiveSig.current !== null) {
+        lastLiveSig.current = null;
+        void unicEngineNative.endSendLiveActivity();
       }
       return;
     }
+    if (!primary && lastLiveSig.current !== null) return;
 
     const direction: 'send' | 'receive' | 'both' =
       activeSends.length > 0 && activeReceives.length > 0
@@ -463,22 +433,36 @@ export function useIosTransferSummary(
         : activeReceives.length > 0
           ? 'receive'
           : 'send';
-    const primary = activeReceives[0] ?? activeSends[0];
     const allActive = [...activeSends, ...activeReceives];
-    const avgProgress = allActive.reduce((sum, item) => sum + item.progress, 0) / allActive.length;
+    const targetCount = summary?.totalCount ?? (direction === 'send'
+      ? activeSends.reduce((sum, item) => sum + Math.max(1, item.targets.length), 0)
+      : allActive.length);
+    let route: string;
+    if (startingSend && summary) {
+      const allowCloud = outboundCloud(useEngineStore.getState().snapshot);
+      route = aggregateSendRoute(summary.peers.map(({ deviceId, device, route }) => {
+        const id = startingSend.slots[deviceId].opID;
+        if (id && startingSend.operations[id]) return route ?? '';
+        return device ? estimatedSendRoute(device, allowCloud) : '';
+      }));
+    } else {
+      route = aggregateSendRoute(allActive.map((item) => item.route));
+    }
+    const avgProgress = summary?.progress ??
+      allActive.reduce((sum, item) => sum + item.progress, 0) / allActive.length;
     const roundedPct = Math.round(avgProgress * 100);
-    const peer = deviceNameOf(primary.peerId);
+    const peer = deviceNameOf(primary?.peerId ?? summary?.primaryDeviceId);
     const targetSummary =
       direction === 'both'
         ? t('history:transfer.bothActive', { count: allActive.length })
         : direction === 'receive'
           ? t('history:transfer.fromDevice', { device: peer })
-          : primary.targets.length > 1
-            ? t('history:transfer.sendingToCount', { count: primary.targets.length })
+          : targetCount > 1
+            ? t('history:transfer.sendingToCount', { count: targetCount })
             : t('history:transfer.sendingTo', { device: peer });
 
-    const bytes = formatBytesPair(primary.bytesTransferred, primary.totalBytes);
-    const speed = formatTransferSpeed(primary.speedBps);
+    const bytes = primary ? formatBytesPair(primary.bytesTransferred, primary.totalBytes) : '';
+    const speed = primary ? formatTransferSpeed(primary.speedBps) : '';
     const detailText =
       [bytes, speed].filter(Boolean).join(' · ') ||
       (direction === 'receive'
@@ -487,28 +471,29 @@ export function useIosTransferSummary(
           ? t('history:transfer.liveBothDetail')
           : t('history:transfer.liveSendDetail'));
 
-    const etaText =
-      formatTransferEta(primary.etaSeconds, t) || t('history:transfer.etaFinishing');
+    const etaText = primary
+      ? formatTransferEta(primary.etaSeconds, t) || t('history:transfer.etaFinishing')
+      : '';
 
-    const sig = `${direction}|${roundedPct}|${targetSummary}|${primary.route}|${etaText}`;
+    const sig = `${primary?.id ?? startingSend?.id}|${direction}|${roundedPct}|${targetSummary}|${route}|${etaText}`;
     if (lastLiveSig.current === sig) return;
     lastLiveSig.current = sig;
 
     void unicEngineNative.updateSendLiveActivity({
       contentTitle: detailText,
-      contentKind: primary.contentKind || 'file',
+      contentKind: primary?.contentKind || startingSend?.kind.toLowerCase() || 'file',
       direction,
       phase: 'sending',
       progress: avgProgress,
       targetSummary,
-      targetCount: Math.max(1, allActive.length),
+      targetCount,
       succeededCount: 0,
       failedCount: 0,
-      route: primary.route,
+      route,
       detailText,
       etaText,
     });
-  }, [mode, activeSends, activeReceives, transfers, deviceNameOf, t]);
+  }, [mode, activeSends, activeReceives, startingSend, devices, deviceNameOf, t]);
 
   const totalBadgeCount = visibleActive.length + failedTransfers.length;
   const hasInFlightTransfers = totalBadgeCount > 0;

@@ -436,6 +436,31 @@ class LegacyDesktopOfferFlowTests(unittest.TestCase):
 
 
 class LegacyWorkflowWiringTests(unittest.TestCase):
+    def test_legacy_mac_runner_is_limited_to_trusted_native_verification(self):
+        jobs = load_yaml(PREPARE_LEGACY_WORKFLOW)["jobs"]
+        native = jobs["native"]
+        route = " ".join(native["runs-on"].split())
+        self.assertEqual(
+            route,
+            "${{ matrix.target == 'darwin-aarch64' && github.repository == 'UniClipboard/UniClipboard' "
+            "&& github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch' "
+            "&& vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_LEGACY == 'on' "
+            "&& (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main' "
+            "|| github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/prepare-legacy-desktop-alpha.yml@refs/heads/main') "
+            "&& format('unic-mac-{0}-{1}-legacy', github.run_id, github.run_attempt) || matrix.runner }}",
+        )
+        entries = native["strategy"]["matrix"]["include"]
+        arm = [entry for entry in entries if entry["target"] == "darwin-aarch64"]
+        self.assertEqual(len(arm), 1)
+        self.assertEqual(arm[0]["runner"], "macos-15")
+        self.assertEqual(
+            {arm[0]["source_version"], arm[0]["second_source_version"]},
+            {"1.6.2", "1.6.2-alpha.2"},
+        )
+        self.assertNotIn("environment", native)
+        for job in ("sign", "stage"):
+            self.assertEqual(jobs[job]["runs-on"], "ubuntu-24.04")
+
     def test_prepare_legacy_workflow_supports_alpha_and_stable(self):
         wf = load_yaml(PREPARE_LEGACY_WORKFLOW)
         on_cfg = workflow_on(wf)

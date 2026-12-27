@@ -64,29 +64,29 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		draw          func(*viewState, desktopkit.Kit)
 	}{
 		{"market-card", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.plugins.Workspace(k).Body()
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"market-detail", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.plugins.Workspace(k).Body()
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"sidebar-external-plugin-enabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.Market.Installed[0].Configured = true
-			ws := d.plugins.Workspace(k)
+			ws := d.plugins.Workspace(k, d.pageLayout(nil, nil))
 			ws.Props.Sidebar()
 		}},
 		{"sidebar-external-plugin-disabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			ws := d.plugins.Workspace(k)
+			ws := d.plugins.Workspace(k, d.pageLayout(nil, nil))
 			ws.Props.Sidebar()
 		}},
 		{"order-stage-row", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.Market.Installed[0].Configured = true
-			d.plugins.Workspace(k).Body()
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"installed-detail", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.plugins.Workspace(k).Body()
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"missing-image-fallback", pluginName, false, false, "", func(d *viewState, k desktopkit.Kit) {
-			d.plugins.Workspace(k).Body()
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.peers.Select("channel:" + channelID)
@@ -94,11 +94,11 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		}},
 		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.Browse.Layout = "list"
-			d.history.List(k, []browse.Entry{browse.ProjectHistory(source)})
+			d.history.List(k, []browse.Entry{browse.ProjectHistory(source)}, 0)
 		}},
 		{"history-grid-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.Browse.Layout = "grid"
-			d.history.List(k, []browse.Entry{browse.ProjectHistory(source)})
+			d.history.List(k, []browse.Entry{browse.ProjectHistory(source)}, 0)
 		}},
 		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: channelID, TargetKind: engineapi.TargetGroup, State: engineapi.TargetSending})
@@ -145,7 +145,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 				d.page = "plugins"
 			case "order-stage-row":
 				d.page = "plugins"
-				sidebar := ui.NewTester(func() { k.Apply(); d.plugins.Workspace(k).Props.Sidebar() }, 320, 800)
+				sidebar := ui.NewTester(func() { k.Apply(); d.plugins.Workspace(k, d.pageLayout(nil, nil)).Props.Sidebar() }, 320, 800)
 				if err := sidebar.Click("执行顺序"); err != nil {
 					t.Fatal(err)
 				}

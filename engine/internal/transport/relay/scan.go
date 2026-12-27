@@ -2,7 +2,6 @@ package relay
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -103,20 +102,24 @@ func (mb *Mailbox) Claimed(signature string) {
 // request pending even when an automatic wake interrupts the delay.
 func (f *Fleet) scan() {
 	ctx := f.Primary.Context
-	backoff := RetryBackoff
+	var backoff retrySchedule
 	var retry <-chan time.Time
+	var failed []*Mailbox
 	var manual bool
 	for {
 		var trigger Trigger
+		var mailboxes []*Mailbox
 		select {
 		case <-ctx.Done():
 			return
 		case trigger = <-f.scans.wake:
 		case <-retry:
 			// Coalesce with any wake that raced the retry timer.
-			retry = nil
-			f.reconnect()
-			continue
+			select {
+			case trigger = <-f.scans.wake:
+			default:
+				trigger, mailboxes = reconnect, failed
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -124,12 +127,13 @@ func (f *Fleet) scan() {
 		if manual {
 			trigger = Manual
 		}
-		if f.poll(ctx, trigger) != nil {
+		var floor time.Duration
+		failed, floor = f.poll(ctx, trigger, mailboxes)
+		if floor > 0 {
 			manual = trigger == Manual
-			retry = time.After(backoff)
-			backoff = min(backoff*2, maxBackoff)
+			retry = time.After(backoff.next(floor, maxMailboxBackoff))
 		} else {
-			manual, retry, backoff = false, nil, RetryBackoff
+			manual, retry, backoff = false, nil, retrySchedule{}
 		}
 	}
 }
@@ -141,6 +145,12 @@ func (mb *Mailbox) list(trigger Trigger) ([]relayclient.TransferSummary, error) 
 	attr := slog.String("relay_trigger", string(trigger))
 	relayclient.LogReceiveStep(ctx, cfg.Log, "mailbox_poll", "started", nil, attr)
 	summaries, err := mb.Client.ListTransfers(ctx, cfg.Owner, mb.ID)
+	mb.fleet.mu.Lock()
+	if mb.listFailed && err == nil {
+		signal(mb.reconnectWake)
+	}
+	mb.listFailed = err != nil
+	mb.fleet.mu.Unlock()
 	if err != nil {
 		relayclient.LogReceiveStep(ctx, cfg.Log, "mailbox_poll", "", err, attr)
 		return nil, err
@@ -150,12 +160,14 @@ func (mb *Mailbox) list(trigger Trigger) ([]relayclient.TransferSummary, error) 
 	return summaries, nil
 }
 
-func (f *Fleet) poll(ctx context.Context, trigger Trigger) error {
+func (f *Fleet) poll(ctx context.Context, trigger Trigger, mailboxes []*Mailbox) ([]*Mailbox, time.Duration) {
 	type listing struct {
 		summaries []relayclient.TransferSummary
 		err       error
 	}
-	mailboxes := f.listening()
+	if mailboxes == nil {
+		mailboxes = f.listening()
+	}
 	lists := make([]listing, len(mailboxes))
 	var queries sync.WaitGroup
 	for i, mb := range mailboxes {
@@ -174,14 +186,22 @@ func (f *Fleet) poll(ctx context.Context, trigger Trigger) error {
 
 	now := time.Now()
 	var pending []Message
-	var listErr error
+	var failed []*Mailbox
+	var floor time.Duration
 	for i, mb := range mailboxes {
 		if mb.Context.Err() == nil {
-			listErr = errors.Join(listErr, lists[i].err)
+			if lists[i].err != nil {
+				failed = append(failed, mb)
+				floor = max(floor, retryFloor(lists[i].err))
+				continue
+			}
 			pending = mb.appendPending(pending, lists[i].summaries, now.UnixMilli(), trigger)
 		}
 	}
-	return errors.Join(listErr, f.cfg.Receiver.RelayPending(ctx, pending, now))
+	if err := f.cfg.Receiver.RelayPending(ctx, pending, now); err != nil {
+		return nil, max(floor, retryFloor(err))
+	}
+	return failed, floor
 }
 
 func (mb *Mailbox) appendPending(pending []Message, entries []relayclient.TransferSummary, now int64, trigger Trigger) []Message {

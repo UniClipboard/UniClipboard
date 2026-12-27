@@ -74,7 +74,8 @@ func TestSameTransferViaTwoBackendsIsCommittedOnce(t *testing.T) {
 	if !receiveVia(n.e, clipReq("test.b", "t1", "h2", "hello!"), "hello!") || !receiveVia(n.e, clipReq("test.b", "t2", "h1", "hello"), "hello") {
 		t.Fatal("different views must not be merged")
 	}
-	if receivedCount(t, n.e) != 3 || historyCount(t, n.e) != 3 {
+	// Three receipts refer to two distinct final snapshots.
+	if receivedCount(t, n.e) != 3 || historyCount(t, n.e) != 2 {
 		t.Fatalf("received=%d history=%d", receivedCount(t, n.e), historyCount(t, n.e))
 	}
 	// The identity is the authenticated sender: another device's identical IDs do not collide.
@@ -83,6 +84,11 @@ func TestSameTransferViaTwoBackendsIsCommittedOnce(t *testing.T) {
 	allowPeer(n.e, "peer-2")
 	if !receiveVia(n.e, other, "hello") {
 		t.Fatal("a different sender must not be deduplicated against this one")
+	}
+	page, err := n.e.ListHistory(bg, api.ListHistoryRequest{})
+	if err != nil || receivedCount(t, n.e) != 4 || len(page.Items) != 2 ||
+		page.Items[0].Origin.DeviceID != "peer-2" || page.Items[0].Revision != 3 {
+		t.Fatal("independent transfers must refresh the same item with the latest peer")
 	}
 }
 

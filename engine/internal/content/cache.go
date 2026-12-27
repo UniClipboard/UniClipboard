@@ -62,7 +62,7 @@ func (r *CacheRoot) Available(id, name string, size int64) bool {
 	if !r.Valid() {
 		return false
 	}
-	info, err := r.root.Stat(filepath.Join(id, name))
+	info, err := r.root.Lstat(filepath.Join(id, name))
 	return err == nil && info.Mode().IsRegular() && info.Size() == size
 }
 
@@ -74,7 +74,7 @@ func (r *CacheRoot) Remove(id string) error {
 }
 
 // Save completes the file and both directory syncs before ledger publication.
-func (r *CacheRoot) Save(source, id, name string, size int64) error {
+func (r *CacheRoot) Save(source, id, name string, size int64, digest io.Writer) error {
 	if err := r.root.Mkdir(id, 0o700); err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func (r *CacheRoot) Save(source, id, name string, size int64) error {
 	}
 	in, err := os.Open(source)
 	if err == nil {
-		_, err = io.CopyN(out, in, size)
+		_, err = io.CopyN(out, io.TeeReader(in, digest), size)
 		_ = in.Close()
 	}
 	if err == nil {

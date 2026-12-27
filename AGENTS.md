@@ -50,6 +50,19 @@ Computer Use in the matching interactive Windows session. Verify the target
 and desktop tool before acting. Stop on lock loss and release the reservation
 after the task. SSH availability alone does not establish desktop control.
 
+## Formal verification
+
+Before planning or changing ordering, cancellation, retries, concurrent state,
+multi-path delivery, durable recovery, pairing or revocation, use
+[unic-formal](.agents/skills/unic-formal/SKILL.md). Also use it for model edits
+and failures that suggest a missing transition. Classify the affected guarantee
+with [F0–F3](docs/guidelines/formal-verification.md#risk-levels). Pure wording
+and layout changes with unchanged behavior need no model.
+
+Reuse existing properties and record their IDs in the current plan and E2E
+handoff. F2 and F3 require bounded TLC checks and mutation evidence. Preserve
+DevLoop levels, approvals, resource rules and the independent E2E requirements below.
+
 ## Reusable end-to-end acceptance
 
 Before changing runtime behavior or planning, writing, modifying or removing
@@ -72,11 +85,15 @@ the package, cross-language fixtures and subprocess build targets in
 belongs to that package. Declare the parent test if it opens the file.
 Include the consuming test package and any separately dispatched suite.
 Keep dynamic inputs broad.
-Classify the complete original PR and merge-preview path sets, including both
-sides of renames. If either set is missing or they disagree, run all affected
-checks. Register extracted workflow helpers with every consuming job.
+For PRs, verify both the original and merge-preview paths, including both
+sides of renames. Run all affected checks locally if a set is missing or the sets disagree.
+Refresh the preview if the path sets or file counts disagree.
+Register extracted workflow helpers with every consuming job.
 Run `python3 -B tools/ci/pr_selection_e2e.py` after changing ownership.
-Check the PR test report for missing packages, skipped cases and failures.
+[PR checks](docs/architecture/releases.md#pr-check-trigger-boundaries) run
+on Linux only. Matching release PR paths also trigger Linux metadata validation.
+Run affected tests locally. Use the [batch report](docs/architecture/releases.md#ten-merged-prs)
+to check missing packages, skipped cases and failures after full execution.
 Document the assertion that covers the changed behavior or identify the gap.
 
 For Engine tests, inspect file reads and child commands in test helpers
@@ -84,6 +101,15 @@ and skipped workers. Changed test sources or declarations restore Engine
 coverage. Review the inputs, compare the old and proposed test lists and
 verify the independent audit's observed reads before copying the plan's
 `engine_review.digest` into `reviewed_readers`. Never refresh it automatically.
+
+## GitHub Actions timing
+
+For a completed run URL, use [actions_trace.py](tools/ci/actions_trace.py)
+with `uv run tools/ci/actions_trace.py "$run_url" --history 50`.
+For an authorized push, capture `push_at=$(date -u +%FT%TZ)` immediately
+before `git push`. Pass `--push-at "$push_at"` only for the matching
+PR checks run. Verify the head SHA and trigger. See the
+[timing guide](tools/ci/actions-trace.md) for scope and replay.
 
 ## Performance checks for features and debugging
 
@@ -129,6 +155,8 @@ Run the smallest relevant authorized measurement autonomously. Extend or add a r
 - **本地产物存 `.artifacts/` 且不擅删**：截图、录屏、对比报告等需供用户审阅或后续上传 PR 的本地产物（artifact）统一写入仓库根目录 `.artifacts/<主题>/`（已加入 `.gitignore`，严禁提交），收尾时关闭临时进程/模拟器但**不得擅自删除产物**，并在回复中给出路径与内联预览。细则见 [local-artifacts](.agents/rules/local-artifacts.md)。
 - **E2E 失败与验证纪律**：E2E 失败须保留首次现场并限制重试次数；重试通过也须记录原始失败与未解根因，未确认无关前不得放行。
 - **Stable UI controls across content changes**: In Desktop and Mobile UI, keep primary controls reachable in the smallest supported viewport and at a stable position when status text, forms, or translated labels change. Reserve space for text that can wrap; let variable labels shrink or ellipsize before fixed actions. Verify the affected states and verbose locales with rendered UI evidence.
+- **Asynchronous UI lifecycle**: Follow [async-ui-lifecycle](.agents/rules/async-ui-lifecycle.md) when applying late results or replacing native sheets.
 - **Localization and images**: Use standard platform terminology for Desktop translations (`app/desktop/internal/i18n/locales.json`). Show images inline when supported. Otherwise provide accessible links.
 - **评审修复提交纪律**：响应 CodeRabbit、人工 Review、Verifier 或 CI 的修复提交必须单主题、写明具体根因（禁止空泛 `address review comments`），并附 `Review-Source: <coderabbit|human|verifier|ci>` 与 `Review-Issue: <根因>` 尾注（由 `commit-msg` 钩子校验），以便每夜复盘归档。
+- **Release changelog attribution**: Follow [release-changelog-attribution](.agents/rules/release-changelog-attribution.md) when generating or reviewing product release notes.
 - **决策落地与归档**：已实现决策按 [unic-maintain-docs](.agents/skills/unic-maintain-docs/SKILL.md) 流程同步到活文档，再归档。新决策在 [决策台账](docs/decisions/README.md) 登记。

@@ -10,6 +10,8 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"golang.org/x/sys/unix"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 )
 
 type macPlatform struct {
@@ -220,6 +222,28 @@ func (p *macPlatform) PasteDirect(t Target) error {
 	p.post(int32(t.PID), down)
 	p.post(int32(t.PID), up)
 	return nil
+}
+
+// HoldKey uses the same ANSI virtual key positions as Carbon global shortcuts.
+// The selected modifier includes both sides. Never request access here.
+func (p *macPlatform) HoldKey(key string) func() (bool, bool) {
+	if !p.trusted() {
+		return nil
+	}
+	mask := map[string]uint64{"shift": 1 << 17, "ctrl": 1 << 18, "alt": 1 << 19, "super": 1 << 20}[key]
+	code, ok := nativekey.DarwinCode(key)
+	if mask == 0 && !ok {
+		return nil
+	}
+	return func() (bool, bool) {
+		if !p.trusted() || p.secure() {
+			return false, false
+		}
+		if mask != 0 {
+			return p.flags(0)&mask != 0, true
+		}
+		return p.keyDown(0, code), true
+	}
 }
 
 func (p *macPlatform) modifierSnapshot(modifier string) func() (bool, bool) {

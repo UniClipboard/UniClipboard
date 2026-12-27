@@ -105,7 +105,7 @@ func (g *gui) renderLegacyHistoryCard(k desktopkit.Kit, item api.HistoryItem, pr
 		ui.Column().Style(style.Gap(6), style.Padding(12)).Children(func() {
 			k.Text(preview, desktopkit.TextProps{}).Style(style.FontSize(13))
 			ui.Row().Style(style.Gap(6)).Children(func() {
-				date := time.UnixMilli(item.CreatedAt).Format("2006-01-02 15:04")
+				date := time.UnixMilli(item.OccurredAt()).Format("2006-01-02 15:04")
 				if item.Origin == "migration" {
 					date += " · 从 v1 导入"
 				}

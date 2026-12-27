@@ -122,6 +122,7 @@ type Backend struct {
 	onHandoffChunk    func(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
 	onHandoffPeerUp   func(peerID string, handoffCap, clipAckCap bool)
 	onHandoffPeerDown func(peerID string)
+	invite            func(wire.InviteLink)
 	deviceInfoProvide func() plugin.DeviceInfo
 	onPeerDeviceInfo  func(connID, sessionToken string, info plugin.DeviceInfo)
 	peerCatchup       plugin.PeerCatchupCallbacks
@@ -902,6 +903,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	hasRelayFleet := b.relayFleetProvide != nil && b.onRelayFleetPeer != nil
 	hasRelayWithdraw := b.relayDisabled != nil && b.onRelayWithdraw != nil
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
+	invite := b.invite
 	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
 	catchup := b.peerCatchup
 	b.mu.Unlock()
@@ -919,6 +921,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		if !b.cfg.DisableRelayChunkAck {
 			localCaps = append(localCaps, wire.CapRelayChunkAck, wire.CapRelayChunkProgress)
 		}
+	}
+	if invite != nil {
+		localCaps = append(localCaps, wire.InviteCap, wire.RestoreCap)
 	}
 	if hasDeviceInfo {
 		localCaps = append(localCaps, wire.CapDeviceInfo)
@@ -1008,6 +1013,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		relayProfileCap := hasRelay && slices.Contains(h.Caps, wire.CapRelayProfile)
 		relayHandoffCap := hasHandoff && slices.Contains(h.Caps, wire.CapRelayHandoff)
 		relayChunkAckCap := relayHandoffCap && !b.cfg.DisableRelayChunkAck && slices.Contains(h.Caps, wire.CapRelayChunkAck)
+		if !slices.Contains(h.Caps, wire.InviteCap) {
+			invite = nil
+		}
 		deviceInfoCap := hasDeviceInfo && slices.Contains(h.Caps, wire.CapDeviceInfo)
 		s = &session{
 			b: b, r: r, conn: conn, w: w, bodyConn: bodyConn, connID: connID, token: *dec.SessionToken, peerID: dec.PeerID, outgoing: outgoing,
@@ -1022,7 +1030,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			relayHandoffCap:  relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
-			deviceInfoCap:    deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
+			restore:          invite != nil && slices.Contains(h.Caps, wire.RestoreCap), invite: invite, deviceInfoCap: deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
 			catchup:             newCatchupSession(catchup, slices.Contains(h.Caps, wire.CapClipboardCatchup)),
 			originalImagesCap:   slices.Contains(h.Caps, wire.CapOriginalImages),
 			originalImagesV2Cap: slices.Contains(h.Caps, wire.CapOriginalImages) && slices.Contains(h.Caps, wire.CapOriginalImagesV2),
@@ -1170,6 +1178,9 @@ type session struct {
 	chunkAckMu          sync.Mutex
 	chunkAckWaiters     map[string]chan plugin.RelayChunkAck
 	chunkAckQueue       chan wire.RelayChunkAck
+	invite              func(wire.InviteLink)
+	restore             bool
+	invites             chan wire.Invite
 	deviceInfoCap       bool
 	catchup             *catchupSession
 	originalImagesCap   bool
@@ -1341,6 +1352,10 @@ func (b *Backend) establish(r *runState, s *session) bool {
 
 // serve runs a registered session until it ends.
 func (b *Backend) serve(s *session) {
+	if s.invite != nil {
+		s.invites = make(chan wire.Invite, 4)
+		s.invite(wire.InviteLink{Restore: s.restore, Peer: s.peerID, Conn: s.connID, Token: s.token, Done: s.done, In: s.invites, Send: s.sendInvite})
+	}
 	introDone := make(chan struct{})
 	go func() {
 		defer close(introDone)
@@ -1957,6 +1972,36 @@ func (s *session) wakeDeviceInfo() {
 	}
 }
 
+func (b *Backend) SetInviteHandler(f func(wire.InviteLink)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.invite = f
+}
+func (s *session) sendInvite(m wire.Invite) bool {
+	m.T = "lan_invite"
+	m.V = 1
+	ctx, cancel := context.WithTimeout(s.r.ctx, clipstream.EventTimeout)
+	defer cancel()
+	if !s.acquireWrite(ctx) {
+		return false
+	}
+	defer s.releaseWrite()
+	s.b.mu.Lock()
+	alive := s.b.sessions[s.peerID] == s && !s.isDone()
+	s.b.mu.Unlock()
+	if !alive || ctx.Err() != nil {
+		return false
+	}
+	_ = s.conn.SetWriteDeadline(time.Now().Add(clipstream.EventTimeout))
+	err := s.w.WriteJSON(m)
+	_ = s.conn.SetWriteDeadline(time.Time{})
+	if err != nil {
+		s.closeWith(reason(err))
+		return false
+	}
+	s.markTx()
+	return true
+}
 func (s *session) sendDeviceInfo() error {
 	s.b.mu.Lock()
 	provide := s.b.deviceInfoProvide
@@ -2422,6 +2467,17 @@ func (b *Backend) recvLoop(s *session) error {
 		}
 		if typ == "relay_chunk_ack" {
 			s.handleRelayChunkAck(raw)
+			continue
+		}
+		if typ == "lan_invite" {
+			if s.invites != nil {
+				if m, ok := wire.ParseInvite(raw); ok {
+					select {
+					case s.invites <- m:
+					default:
+					}
+				}
+			}
 			continue
 		}
 		if typ == "device_info" {

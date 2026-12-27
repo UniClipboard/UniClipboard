@@ -16,15 +16,19 @@ import (
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
-// Failure cases: raw detail/preview scrollers showing on hover; an indicator
-// never appearing during movement; idle hover keeping it visible; nested
-// scrollers sharing activity; a skin bypassing the shared policy. Drive the
+// Failure cases: an idle thumb missing near the edge; an indicator
+// never appearing during movement; a thumb fading under the pointer; nested
+// scrollers sharing activity; capture lost during preview refresh, a pause or
+// lateral movement; thumb shifting or growing on press; scrolling after release; a skin bypassing the policy. Drive the
 // complete fixture view and its real scroll input. Inspect indicator pixels in
 // the reserved edge, without opening a native window or exporting screenshots.
 func scenarioUnifiedScrollbars(t *testing.T) {
 	type result struct {
 		Skin, Theme, Area                 string
 		Hover, Moving, Idle, ParentMoving int
+		Near, Waiting, Pressed            int
+		Width, PressedWidth, WheelWidth   int
+		ThumbY                            []float32 `json:",omitempty"`
 	}
 	var results []result
 	defer func() {
@@ -106,11 +110,12 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 							box = scrolls[1]
 						}
 					}
+					const lane = 12
 					edge := func(box ui.Rect) []color.RGBA {
 						im := tt.Image()
 						var pixels []color.RGBA
 						for y := int(box.Y) + 12; y < int(box.Y+box.H)-12; y++ {
-							for x := int(box.X+box.W) - 10; x < int(box.X+box.W)-1; x++ {
+							for x := int(box.X+box.W) - lane; x < int(box.X+box.W); x++ {
 								pixels = append(pixels, im.RGBAAt(x, y))
 							}
 						}
@@ -127,17 +132,150 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 						}
 						return n
 					}
-					x, y := box.X+box.W-14, box.Y+box.H/2
+					inside := ui.Point{X: box.X + box.W - 40, Y: box.Y + box.H/2}
 					if area == "detail" {
-						x = box.X + 6
+						inside.X = box.X + 6
 					}
-					tt.MoveTo(ui.Point{X: x, Y: y})
+					tt.MoveTo(inside)
 					r := result{Skin: skin, Theme: theme, Area: area, Hover: difference(box, base)}
-					tt.Scroll(ui.Point{X: x, Y: y}, 0, 120)
-					tt.Advance(16 * time.Millisecond)
+					// Approach an idle scrollbar without first scrolling.
+					tt.MoveTo(ui.Point{X: box.X + box.W - 14, Y: inside.Y})
+					tt.Advance(48 * time.Millisecond)
+					approaching := edge(box)
+					r.Near = difference(box, base)
+					tt.Advance(800 * time.Millisecond)
+					r.Waiting = difference(box, base)
+					if r.Near == 0 || r.Waiting == 0 {
+						t.Errorf("edge hover must reveal and retain the scrollbar: %+v", r)
+					}
+					if slices.Equal(approaching, edge(box)) {
+						t.Error("no transition on approach")
+					}
+					if area == "preview" && difference(parentBox, parentBase) != 0 {
+						t.Error("preview hover revealed parent bar")
+					}
+					// Measure the widest scanline in the reserved lane.
+					width := func(pixels []color.RGBA) int {
+						widest := 0
+						for i := 0; i < len(pixels); i += lane {
+							n := 0
+							for j := i; j < i+lane; j++ {
+								if pixels[j] != base[j] {
+									n++
+								}
+							}
+							widest = max(widest, n)
+						}
+						return widest
+					}
+					if area == "history" || area == "grid" {
+						// The reserved lane contains only the moving thumb.
+						thumbY := func() float32 {
+							var center float32
+							n := 0
+							for i, pixel := range edge(box) {
+								if pixel != base[i] {
+									center += float32(int(box.Y) + 12 + i/lane)
+									n++
+								}
+							}
+							if n == 0 {
+								t.Fatal("thumb disappeared during drag")
+							}
+							return center / float32(n)
+						}
+						p := ui.Point{X: box.X + box.W - 11, Y: thumbY()}
+						// Grab both sides of the reserved lane, outside the painted thumb.
+						if theme == "light" {
+							p.X = box.X + box.W - 2
+						}
+						tt.MoveTo(p)
+						tt.Advance(800 * time.Millisecond)
+						hovered := edge(box)
+						r.Width = width(hovered)
+						tt.PressButton(p, 0, 1)
+						pressed := edge(box)
+						r.Pressed = difference(box, base)
+						r.PressedWidth = width(pressed)
+						if r.Width != 6 || r.PressedWidth != 6 || slices.Equal(pressed, hovered) {
+							t.Errorf("expected color feedback at fixed 6 DIP width, got %d -> %d", r.Width, r.PressedWidth)
+						}
+						for i, v := range hovered {
+							if (v != base[i]) != (pressed[i] != base[i]) {
+								t.Error("thumb outline moved on press")
+								break
+							}
+						}
+						r.ThumbY = append(r.ThumbY, p.Y)
+						// Virtual row measurements can shift the thumb center by
+						// several pixels. Check each signed step, including reversal.
+						previous := p.Y
+						for i, step := range []float32{24, 24, 48, 48, -48, -48} {
+							p.Y += step
+							tt.MoveTo(p)
+							waitFixtureHistoryPreviews(t, tt, d)
+							y := thumbY()
+							r.ThumbY = append(r.ThumbY, y)
+							if ratio := (y - previous) / step; ratio < 0.75 || ratio > 1.25 {
+								t.Fatalf("pointer moved %g but thumb moved %g", step, y-previous)
+							}
+							previous = y
+							if i == 3 {
+								tt.Advance(800 * time.Millisecond)
+								p.X -= 32
+							}
+						}
+						if area == "history" {
+							p.X = box.X + box.W + 20 // Release over the adjacent pane.
+						}
+						// A final move and release can share one frame while a preview
+						// refresh is pending. Retain the final position on remount.
+						d.live.Browse.ContentRevision++
+						d.publishView()
+						tt.Frame()
+						last := thumbY()
+						p.Y += 48
+						tt.ReleaseButton(p, 0)
+						waitFixtureHistoryPreviews(t, tt, d)
+						tt.Advance(160 * time.Millisecond)
+						released := thumbY()
+						if delta := released - last; delta < 36 || delta > 60 {
+							t.Errorf("lost final drag displacement at release: moved %g for 48 DIP", delta)
+						}
+						p.Y += 60
+						tt.MoveTo(p)
+						if y := thumbY(); y != released {
+							t.Fatalf("thumb moved after release: %g to %g", released, y)
+						}
+					}
+					tt.MoveTo(inside)
+					tt.Advance(800 * time.Millisecond)
+					if n := difference(box, base); n != 0 {
+						t.Errorf("scrollbar remained after leaving the edge: %d", n)
+					}
+					tt.Scroll(inside, 0, 120)
+					tt.Advance(160 * time.Millisecond)
 					r.Moving = difference(box, base)
 					if area == "preview" {
 						r.ParentMoving = difference(parentBox, parentBase)
+					}
+					if area == "history" || area == "grid" {
+						wheel := edge(box)
+						r.WheelWidth = width(wheel)
+						if r.WheelWidth != 4 {
+							t.Errorf("wheel thumb width = %d", r.WheelWidth)
+						}
+						tt.Advance(400 * time.Millisecond)
+						if !slices.Equal(wheel, edge(box)) {
+							t.Error("wheel indicator faded before 600ms")
+						}
+						// Advance finishes with one additional 16ms frame. These
+						// samples land at 592ms and 648ms after the wheel frame.
+						tt.Advance(40 * time.Millisecond)
+						fading := edge(box)
+						if slices.Equal(wheel, fading) || slices.Equal(base, fading) {
+							t.Errorf("missing intermediate fade frame (unchanged=%t, hidden=%t)", slices.Equal(wheel, fading), slices.Equal(base, fading))
+						}
 					}
 					tt.Advance(800 * time.Millisecond)
 					r.Idle = difference(box, base)

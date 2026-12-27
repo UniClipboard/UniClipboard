@@ -7,6 +7,8 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -136,6 +138,34 @@ func (p *panelCommands) activate(requestCtx context.Context, activation host.Pan
 	return nil
 }
 
+// Serialize private visibility calls without waiting for the Helper on the
+// panel thread. A queued hide must never overtake a subsequent reopen.
+func panelVisibility(ctx context.Context, dir string) func(bool) {
+	var sending sync.Mutex
+	var latest atomic.Bool
+	return func(visible bool) {
+		if latest.Swap(visible) == visible {
+			return
+		}
+		go func() {
+			sending.Lock()
+			defer sending.Unlock()
+			if ctx.Err() != nil || latest.Load() != visible {
+				return
+			}
+			call, stop := context.WithTimeout(ctx, time.Second)
+			defer stop()
+			notifyPanelVisibility(call, dir, visible)
+		}()
+	}
+}
+
+func notifyPanelVisibility(ctx context.Context, dir string, visible bool) {
+	_ = desktopprocess.Call(ctx, dir, desktopprocess.Helper, "panel-visibility", struct {
+		Visible bool `json:"visible"`
+	}{Visible: visible}, nil)
+}
+
 func runPanel(settings *config.Manager) error {
 	dir, err := paths.Dir()
 	if err != nil {
@@ -180,7 +210,7 @@ func runPanel(settings *config.Manager) error {
 	defer reporter.Close()
 	qpReporter := quickpanelreport.New(ctx, quickpanelreport.Options{Socket: socket, Settings: settings})
 	defer qpReporter.Close()
-	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	c, err := host.Client()
 	if err != nil {
 		return err
@@ -190,9 +220,7 @@ func runPanel(settings *config.Manager) error {
 		p.idle.stop()
 		cancel()
 		notifyCtx, notifyCancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		_ = desktopprocess.Call(notifyCtx, dir, desktopprocess.Helper, "panel-visibility", struct {
-			Visible bool `json:"visible"`
-		}{Visible: false}, nil)
+		notifyPanelVisibility(notifyCtx, dir, false)
 		notifyCancel()
 		if p.panel != nil {
 			p.panel.Close()
@@ -203,12 +231,12 @@ func runPanel(settings *config.Manager) error {
 		if host.UseDaemonClipboard {
 			adapter := host.DaemonClipboard{Daemon: c}
 			if runtime.GOOS == "linux" {
-				localClipboard = clipboardintegration.NewPanelClipboard(dir, host.NewBoard())
+				localClipboard = clipboardintegration.NewPanelClipboard(dir, newWindowBoard())
 				adapter.Fallback = localClipboard
 			}
 			clipboard = adapter
 		} else {
-			localClipboard = clipboardintegration.NewPanelClipboard(dir, host.NewBoard())
+			localClipboard = clipboardintegration.NewPanelClipboard(dir, newWindowBoard())
 			clipboard = localClipboard
 		}
 		p.native = panelhost.New(ctx, c, clipboard, settings.Current, quickpanel.NewNative())
@@ -219,21 +247,16 @@ func runPanel(settings *config.Manager) error {
 		})
 		p.panel.SetTextClipboard(func(text string) error { mygo.Clipboard.WriteText(text); return nil })
 		p.panel.SetPreferredLanguages(mygo.App.PreferredLanguages())
-		p.panel.SetOpenExternal(host.OpenHTTPURL)
+		p.panel.SetOpenExternal(openHTTPURL)
 		p.native.SetProfileDir(dir)
+		notifyVisibility := panelVisibility(ctx, dir)
 		p.panel.SetVisibilityCallback(func(visible bool) {
 			if visible {
 				reporter.SetAppState("foreground")
 			} else {
 				reporter.SetAppState("background")
 			}
-			go func(v bool) {
-				notifyCtx, notifyCancel := context.WithTimeout(context.Background(), time.Second)
-				defer notifyCancel()
-				_ = desktopprocess.Call(notifyCtx, dir, desktopprocess.Helper, "panel-visibility", struct {
-					Visible bool `json:"visible"`
-				}{Visible: v}, nil)
-			}(visible)
+			notifyVisibility(visible)
 		})
 		p.panel.SetStackCallback(func(ids []string) {
 			go func(selected []string) {

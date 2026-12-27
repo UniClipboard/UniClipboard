@@ -3,7 +3,7 @@
  * Reproducible mobile UI scene preview & screenshot capture script for iOS Simulator
  * and Android Emulator.
  *
- * Drives the isolated dev shell (`app.uniclipboard.UniClipboard.dev` / `app.uniclipboard.shell`)
+ * Drives the isolated dev shell (`app.uniclipboard.UniClipboard.dev` / `app.uniclipboard.android.dev`)
  * in Demo Runtime mode via native launch overrides (`SIMCTL_CHILD_*` / `am start --es`),
  * avoiding external URL Schemes (no iOS system confirmation dialog) and requiring zero edits
  * to production screen components.
@@ -30,7 +30,7 @@ const REPO_ROOT = resolve(EXPO_ROOT, "../..");
 const DEFAULT_ARTIFACTS_ROOT = join(REPO_ROOT, ".artifacts", "mobile-demo-scenes");
 const SCENES_PATH = join(EXPO_ROOT, "src/engine/demoScenes.json");
 const IOS_APP_ID = "app.uniclipboard.UniClipboard.dev";
-const ANDROID_APP_ID = "app.uniclipboard.shell";
+const ANDROID_APP_ID = "app.uniclipboard.android.dev";
 
 const LANGUAGE_ALIASES = {
   zh: "zh-CN",
@@ -249,7 +249,7 @@ function ensureIosApp(udid, appPath, shouldBuild) {
   if (shouldBuild) {
     console.error("[ios] Building isolated Release Demo Simulator .app...");
     const metroTmp = mkdtempSync(join(tmpdir(), "unic-ios-demo-metro-"));
-    const derivedData = join(tmpdir(), "unic-ios-demo-derived");
+    const derivedData = join(REPO_ROOT, ".cache/ios-demo/DerivedData");
     const buildEnv = {
       ...process.env,
       EXPO_NO_TELEMETRY: "1",
@@ -284,6 +284,8 @@ function ensureIosApp(udid, appPath, shouldBuild) {
           "generic/platform=iOS Simulator",
           "-derivedDataPath",
           derivedData,
+          "-xcconfig",
+          join(EXPO_ROOT, "ios-cache.xcconfig"),
           `ARCHS=${arch}`,
           "CODE_SIGN_IDENTITY=-",
         ],

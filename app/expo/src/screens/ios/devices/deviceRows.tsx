@@ -26,6 +26,7 @@ import type { SFSymbol } from 'sf-symbols-typescript';
 import { useTranslation } from 'react-i18next';
 
 import type { DeviceKind, EngineDevice } from '@/engine/types';
+import { deviceStatusKind } from '@/screens/pairing/pairingUtils';
 import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { iosColors } from '@/theme/iosDesignTokens';
 import { chevronColor, settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
@@ -54,24 +55,18 @@ export function DeviceIconTile({ systemName }: { systemName: SFSymbol }) {
 
 export function engineDeviceStatus(
   device: EngineDevice,
-  pair: (key: string) => string
+  pair: (key: string) => string,
+  kind = deviceStatusKind(device),
 ): { label: string; dot: string } {
   if (device.trust === 'pending') {
     return { label: pair('review'), dot: settingsTileColors.orange };
   }
-  const binding = device.bindings?.[0];
-  if (!binding) {
-    return { label: pair('noBinding'), dot: OFFLINE_DOT };
-  }
-  if (binding.connection === 'connected') {
-    return binding.sync_enabled
-      ? { label: pair('connected'), dot: statusGreen }
-      : { label: pair('paused'), dot: settingsTileColors.orange };
-  }
-  if (binding.connection === 'connecting') {
-    return { label: pair('connecting'), dot: settingsTileColors.blue };
-  }
-  return { label: pair('offline'), dot: OFFLINE_DOT };
+  const dot = kind === 'connected'
+    ? statusGreen
+    : kind === 'paused'
+      ? settingsTileColors.orange
+      : kind === 'connecting' ? settingsTileColors.blue : OFFLINE_DOT;
+  return { label: pair(kind), dot };
 }
 
 export function LocalDeviceRow({

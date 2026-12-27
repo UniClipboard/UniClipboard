@@ -12,6 +12,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+internal const val DEVELOPMENT_PACKAGE = "app.uniclipboard.android.dev"
+
 internal object UnicStartup {
   private val worker = ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS, LinkedBlockingQueue())
   private var activitySeen = false // Activity and service lifecycle callbacks run on the main thread.

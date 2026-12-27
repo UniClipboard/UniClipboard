@@ -280,7 +280,7 @@ async function runFlow() {
         if (video) receipt.video = video;
         else if (result.status !== 0) receipt.video = { status: "missing" };
       } catch {
-        receipt.video.status = "invalid";
+        receipt.video = { status: "invalid" };
       }
     }
     // Each run-level error gets its own testcase, including cleanup errors.

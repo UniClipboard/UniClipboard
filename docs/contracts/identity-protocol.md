@@ -142,7 +142,23 @@ sig = Ed25519(sk_author, "unic/object/v1\0" || field(repo_binding) || field(auth
 
 ## Independent LAN identity v1
 
-The independent endpoint requires TLS 1.3, one current ephemeral certificate per side and ALPN `unic-lan-identity/1`. It does not accept the released control protocol. TLS alone does not authorize the peer. Reuse the control setup confirmation, socket bounds and subnet checks. Limit the proof exchange to the LAN setup timeout.
+### Known-peer invitation
+
+Use a dedicated `unic-lan-invite/1` TLS ALPN with one expected trusted key, no first contact and no recognition fallback. Use the identity procedure below with exporter context ASCII `unic-lan-invite/1:<purpose>:<id>`. Use a fresh authenticated transcript for every connection. A is the initiator defined by [endpoint exchange](sync-backend-contract.md#endpoint-exchange-and-authentication).
+
+For automatically initiated `restore`, use A for the requesting device missing LAN and B for the retaining device in the control exchange below, independently of socket direction. After a verified handshake B claims the request durably and sends `shown` using the same four fields as vote. A verifies it before persisting its pending card. Each new stream requires fresh decisions. A durable card alone never authorizes a vote. Apply the same vote, echo, seal, final, receipt and proof order as add. A always seals. B replaces only the current reviewed LAN grant. On both initial and recovery streams the proof port is the actual TCP listener port, including when A listens. The readiness roles always follow the socket direction.
+
+Each ordered control frame starts with a four-byte big-endian length followed by at most 1024 bytes of compact UTF-8 JSON. Require exactly the canonical field order `{"v":1,"t":"vote","id":"…","scope":"lan"}` with the current probe ID. On add, A sends `vote` after local consent. B sends `echo` after both inputs. A persists a seal using the original transcript digest before sending `final`. B commits the matching receipt and grant together only after final. An expired or interrupted review cannot be replayed.
+
+Continue on the same stream or reconnect with purpose `recover`. Append `review_id` (original add or restore ID) and `attempt` (1 for the first exchange on each stream) after scope. A sends `resume`, B returns `proof` with a final field `proof` containing standard padded Base64 of HMAC-SHA256 keyed by the original grant digest. Input is ASCII `unic/lan/invite/proof/1`, a zero byte, ASCII `R`, the current 32-byte transcript, the listener's two-byte big-endian port and the ASCII review ID. B must have the current matching enabled grant. A verifies before atomically consuming its seal and writing that grant. A sends `confirm` and B sends `done`. Both must still perform [LAN readiness](#lan-readiness). A failed stream cannot supply a proof or readiness to a new stream. Never send the original digest.
+
+Test vector with 32 bytes of 0x01 for the key, 32 bytes of 0x02 for the current transcript, port 1234 and `review_id=AAAAAAAAAAAAAAAAAAAAAA==` yields `pbYOdyWo5VIihjBXPG138WB1Nnqdv8OSMAFZJIZ8lc4=`.
+
+On a response timeout with no bytes read, retry resume or confirm once with `attempt=2`. Use one LAN dial timeout per attempt. Echo the request attempt in the response. Drain any late first response before completing the second. A partial or malformed frame ends the stream. Repeat the proof or done for a second request only after rechecking the receipt. The responder distinguishes a repeated confirm (zero high length word) from readiness (nonzero port) and preserves those two port bytes for readiness validation.
+
+### Base identity procedure
+
+Invitations override the ALPN and exporter context below. The independent endpoint requires TLS 1.3, one current ephemeral certificate per side and ALPN `unic-lan-identity/1`. It does not accept the released control protocol. TLS alone does not authorize the peer. Reuse the control setup confirmation, socket bounds and subnet checks. Limit the proof exchange to the LAN setup timeout.
 
 The initiator sends a 67-byte hello. The responder replies in the same mode. Encode version 1, capability 1 (scoped authorization), and first-contact flag (0 or 1) as single bytes, followed by a fresh 32-byte random challenge and a 32-byte public key field. Reject any other values. First contact requires an open pairing window at both ends. Known mode sends all-zero key fields. The initiator knows the expected key. The responder checks at most 64 locally trusted keys and signs only after verifying the initiator.
 
@@ -197,9 +213,26 @@ Reject an unsupported version, incorrect length, stale grant, invalid proof, wro
 ### Isolated LAN discovery v1
 
 
-For a foreground window and the isolated desktop path, browse PTR for `_uniclip._tcp.local.` on the selected interface using IPv4 or IPv6 link-local multicast. Use the listener family for advertisement and the selected local family for browsing. Publish a complete PTR response with SRV, TXT and address records. Use separate random 128-bit hex labels for instance and host. Include only `v=1` and `p=1` (open pairing window) or `p=0` (paired-only). The endpoint and IP metadata remain visible. Never include a device name, stable identity, ticket or credential. Refresh within 120 seconds and withdraw with zero TTL. Replace both random labels on rotation or window close. Without an authorized binding or pairing window, stop discovery.
+For a foreground window and the isolated desktop path, browse PTR for `_uniclip._tcp.local.` on the selected interface using IPv4 or IPv6 link-local multicast. Use the listener family for advertisement and the selected local family for browsing. Publish a complete PTR response with SRV, TXT and address records. Use separate random 128-bit hex labels for instance and host. Include only `v=1` and `p=1` (open pairing window) or `p=0` (paired-only). The endpoint and IP metadata remain visible. Never include a device name, stable identity, ticket or credential. Limit the lifetime of each observation to 120 seconds. Withdraw the records on stop. Replace both random labels on rotation or window close. Without an authorized binding or pairing window, stop discovery.
 
-Browsing and advertising use independent lifetimes. In the desktop adapter, a requested browser sends an immediate PTR query and repeats at intervals of 1, 2, 4, 8, 16 and 32 seconds, then every 60 seconds while requested. A browser needs no advertised endpoint. It neither answers queries nor sends goodbyes. A responder sends no browse query and creates no peer observations. It announces immediately, refreshes every 60 seconds with a 120-second TTL, rate-limits query responses to one per second and rotates labels after 15 minutes. Stopping the responder sends a best-effort zero-TTL goodbye. Cancel both on permission loss or interface retirement. Pairing without authorization ends at its deadline. Replace the authorization snapshot when grants change. OS-managed Bonjour and NSD browsing retain their native schedules.
+Browsing and advertising use independent lifetimes. In the portable Go adapter, a requested browser sends an immediate PTR query and repeats at intervals of 1, 2, 4, 8, 16 and 32 seconds, then every 60 seconds while requested. A browser needs no advertised endpoint. It neither answers queries nor sends goodbyes. A responder sends no browse query and creates no peer observations. It announces immediately, refreshes every 60 seconds with a 120-second TTL, rate-limits query responses to one per second and rotates labels after 15 minutes. Stopping the responder sends a best-effort zero-TTL goodbye. Cancel both on permission loss or interface retirement. Pairing without authorization ends at its deadline. Replace the authorization snapshot when grants change. OS-managed Bonjour and NSD use their native schedules.
+
+On macOS and iOS, publish through Bonjour on the selected interface.
+Register the private A or AAAA record for the random host and use that
+exact target in the service registration. Disable automatic renaming.
+Cancel the shared registration to withdraw both records on rotation,
+window close or network retirement. Preserve the 15-minute label rotation
+and the pairing deadline. Never fall back to raw multicast after an Apple
+permission denial or registration failure.
+
+macOS uses Bonjour for browsing, service resolution and the local address
+query. The iOS host keeps its registered Bonjour browser. Both accept only
+matching local service data for the selected link and address family.
+A persistent native query may report only changes. Requery the address
+at half its bounded lifetime. Only a fresh answer extends an observation.
+Withdrawals cancel pending renewals. Android retains NSD
+browsing where supported and the Go publisher. Windows and Linux keep the
+portable Go adapter. All share the same service type and trust checks.
 
 A response is an untrusted local hint. Accept complete matching bundles only. A browser can assemble split records from a single multicast sender on the same interface and family within a single run. Match the PTR instance, SRV and TXT owner, SRV target and address owner. Bound the cache to 256 components. Honor the earliest component expiry, cap each at 120 seconds and withdraw on a zero TTL. Discard the cache on stop. Never resolve through external DNS. Never grant trust from a record, instance label or matching IP address. The deployed pairing and routing defaults remain unchanged.
 
@@ -224,8 +257,10 @@ In the isolated Tailcat scenario, the existing negotiated endpoint callback supp
 The host installs an inert factory with `RegisterLANBrowser`. A permitted
 `discovery.Native` run passes one interface name and a fresh sink to
 `Browse`. The sink identifies the network generation. An unavailable browser
-returns no operation or reports `Unavailable`. Neither case requests permission,
-starts an automatic retry, nor changes stored authorizations.
+returns no operation or reports `Unavailable`. Native failures may report
+`Failed(code, denied)` instead. The first terminal callback retires the sink.
+The adapter does not request permission, restart itself or change stored
+authorizations.
 
 `Found` carries a random 32-hex instance, a literal address, a port, a pairing
 flag and a positive lifetime in seconds. The link limits lifetime to 120 seconds

@@ -92,13 +92,67 @@ jobs:
         run: |
           matrix=$(python3 tools/release/release.py matrix --product desktop --metadata "$DESKTOP_METADATA")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-  targets:
+  stage_macos:
+    # release-cli calls the joint Desktop build only for Alpha. Stable promotes existing artifacts.
+    name: Stage unsigned Desktop for Apple silicon
     needs: prepare
+    if: >-
+      github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
+      && github.ref_protected && vars.UNIC_MACBOOK != 'off'
+      && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
+      && github.event_name == 'workflow_dispatch'
+      && inputs.joint && inputs.distribution
+    permissions:
+      contents: read
+    runs-on: unic-mac-${{ github.run_id }}-${{ github.run_attempt }}-alpha
+    timeout-minutes: 40
+    outputs:
+      artifact: ${{ steps.stage.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint-desktop-cli
+          path: dist/cli-input
+      - id: stage
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          go run ./tools/package -metadata "$DESKTOP_METADATA" -product desktop -target darwin-arm64 -cli-manifest dist/cli-input/release-manifest.json -output dist/stage
+          python3 tools/package/desktop.py smoke --stage dist/stage
+          COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/stage.tar" -C dist/stage .
+          echo "artifact=unsigned-macos-arm64-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.stage.outputs.artifact }}
+          path: ${{ runner.temp }}/stage.tar
+          if-no-files-found: error
+          retention-days: 1
+  targets:
+    needs: [prepare, stage_macos]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success'
+      && (needs.stage_macos.result == 'skipped' || needs.stage_macos.result == 'success')
     timeout-minutes: 40
     strategy:
       fail-fast: true
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
+          && github.event_name == 'workflow_dispatch' && !inputs.distribution
+          && (!inputs.source_sha || inputs.source_sha == github.sha)
+          && (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/build-desktop.yml@refs/heads/main'
+              || github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/build-cli.yml@refs/heads/main')
+          && format('unic-mac-{0}-{1}-desktop', github.run_id, github.run_attempt) || matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -107,24 +161,46 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
       - uses: actions/setup-python@v6
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.joint && 'joint-desktop-cli' || 'locked-cli-for-desktop' }}
+          path: dist/cli-input
+      - uses: actions/download-artifact@v4
+        if: matrix.target == 'darwin-arm64' && needs.stage_macos.result == 'success'
+        with:
+          name: ${{ needs.stage_macos.outputs.artifact }}
+          path: ${{ runner.temp }}/unsigned
+      - name: Verify the unsigned stage against the release source and locked CLI
+        if: matrix.target == 'darwin-arm64' && needs.stage_macos.result == 'success'
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+        run: |
+          python3 -m tarfile -e "$RUNNER_TEMP/unsigned/stage.tar" dist/stage --filter data
+          jq -e --arg source "$SOURCE" --slurpfile cli dist/cli-input/release-manifest.json \
+            --arg metadata "$(shasum -a 256 "$DESKTOP_METADATA" | cut -d' ' -f1)" \
+            --arg lock "$(shasum -a 256 dist/cli-input/release-manifest.json | cut -d' ' -f1)" '
+            .target == "darwin-arm64" and .source_sha == $source and .metadata_sha256 == $metadata
+            and .source_clean == true and .development == false and .cli.manifest_sha256 == $lock
+            and .cli.binaries_sha256 == ($cli[0].packages[] | select(.target == "darwin-arm64").binaries_sha256)
+          ' dist/stage/manifest.json
+          python3 tools/package/desktop.py smoke --stage dist/stage
+      - name: Stage and inspect native Desktop
+        if: matrix.target != 'darwin-arm64' || needs.stage_macos.result != 'success'
+        shell: bash
+        run: |
+          go run ./tools/package -metadata "$DESKTOP_METADATA" -product desktop -target '${{ matrix.target }}' -cli-manifest dist/cli-input/release-manifest.json -output dist/stage
+          python tools/package/desktop.py smoke --stage dist/stage
       - name: Import Apple distribution identity
         if: matrix.goos == 'darwin' && inputs.distribution
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: python3 tools/package/signing.py keychain --path "$RUNNER_TEMP/unic-desktop.keychain-db" --env-output "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ inputs.joint && 'joint-desktop-cli' || 'locked-cli-for-desktop' }}
-          path: dist/cli-input
-      - name: Stage and inspect native Desktop
-        shell: bash
-        run: |
-          go run ./tools/package -metadata "$DESKTOP_METADATA" -product desktop -target '${{ matrix.target }}' -cli-manifest dist/cli-input/release-manifest.json -output dist/stage
-          python tools/package/desktop.py smoke --stage dist/stage
       - name: Sign Desktop payload
         if: matrix.goos == 'darwin' && inputs.distribution
         run: python3 tools/package/desktop.py sign --stage dist/stage --identity "$UNIC_MACOS_SIGNING_IDENTITY"
@@ -157,10 +233,10 @@ jobs:
         env:
           UNIC_UPDATE_PRIVATE_KEY: ${{ inputs.distribution && secrets.UNIC_UPDATE_PRIVATE_KEY || '' }}
           DISTRIBUTION: ${{ inputs.distribution }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_ID: ${{ inputs.distribution && secrets.APPLE_ID || '' }}
+          APPLE_TEAM_ID: ${{ inputs.distribution && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.distribution && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_PASSWORD: ${{ inputs.distribution && secrets.APPLE_PASSWORD || '' }}
         run: |
           package_stage=dist/stage
           dmg_extra=()

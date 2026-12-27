@@ -288,6 +288,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.live.Market.Loaded = true
 	d.publishView()
 	tt.Frame()
+	// Compare saves against the settled workspace, outside the entry motion.
+	tt.Advance(300 * time.Millisecond)
 
 	// The email rule can fail by starting disabled, bouncing after a click,
 	// flashing another switch, allowing a concurrent save, or losing the saved value.
@@ -365,6 +367,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.settings.Select("quickPanel")
 	d.publishView()
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 
 	posSel, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
 	if !ok {
@@ -433,4 +436,53 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAboveOrDefault())
 	}
 	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.Busy && !live.Browse.Loading })
+
+	// An unrelated refresh must not close the menu, overwrite newer settings,
+	// move adjacent controls or allow a second save while the first is pending.
+	tt.Frame()
+	action, ok := tt.AccessByRole(ui.RolePopUpButton, "双击行为")
+	if !ok || action.Value != "复制并关闭" {
+		t.Fatal("missing default double-click action")
+	}
+	before, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
+	if !ok {
+		t.Fatal("missing position selector")
+	}
+	imageBefore := designspec.CloneRGBA(tt.Image())
+	tt.ClickAt(action.Bounds.Center())
+	snapshot = *fixtureSession(live).Settings.Current()
+	snapshot.Config.Sync.Automatic = false
+	fixtureSession(live).Settings.Observe(snapshot)
+	d.applyLive()
+	tt.Frame()
+	gate := make(chan struct{})
+	mu.Lock()
+	saveGate = gate
+	mu.Unlock()
+	func() {
+		defer close(gate)
+		if err := tt.Click("粘贴后重新打开面板"); err != nil {
+			t.Fatal(err)
+		}
+		live.BusySince = time.Now().Add(5 * time.Second)
+		tt.Advance(300 * time.Millisecond)
+		after, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
+		if !ok || after.Disabled || before.Bounds != after.Bounds || !regionPixelsEqual(imageBefore, tt.Image(), before.Bounds) {
+			t.Fatal("position selector changed during a fast double-click setting save")
+		}
+		if current, ok := tt.AccessByRole(ui.RolePopUpButton, "双击行为"); !ok || current.Value != "粘贴后重新打开面板" || current.Bounds != action.Bounds {
+			t.Fatal("double-click action did not update in place")
+		}
+		clickSwitch("向上弹出时反转布局")
+	}()
+	waitFor("double-click action persisted", func() bool { return !live.Busy && !live.Browse.Loading })
+	mu.Lock()
+	saved := curCfg
+	mu.Unlock()
+	if saved.Desktop.QuickPanelDoubleClick != "paste_reopen" || saved.Sync.Automatic || saved.Desktop.QuickPanelFlipAboveOrDefault() || saveCalls.Load() != 7 {
+		t.Fatal("double-click save lost the refresh or admitted a concurrent edit")
+	}
+	if current, ok := tt.AccessByRole(ui.RolePopUpButton, "双击行为"); !ok || current.Value != "粘贴后重新打开面板" {
+		t.Fatal("saved action reverted")
+	}
 }

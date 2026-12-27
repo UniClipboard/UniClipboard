@@ -185,6 +185,13 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
       fail(`state_stability.fixed_height_sheet_files must include ${reqFile}`);
     }
   }
+  const anchors = stab.fixed_height_sheet_anchors;
+  if (!Array.isArray(anchors) ||
+      anchors.some(entry => !Array.isArray(entry) || entry.length !== 2 ||
+        entry.some(value => typeof value !== "string" || !value)) ||
+      !anchors.some(([file, anchor]) => file === "src/screens/DevicesScreen.android.tsx" && anchor === "devices-rename-input")) {
+    fail("state_stability.fixed_height_sheet_anchors must include the Android paired device sheet");
+  }
   if (stab.require_fixed_nearby_header !== true) {
     fail("state_stability.require_fixed_nearby_header cannot be disabled");
   }
@@ -204,6 +211,12 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   const hasAndroidGroup = groups.some((g) => g.platform === "android" && Array.isArray(g.states) && g.states.length >= 2);
   if (!hasIosGroup || !hasAndroidGroup) {
     fail("stability.toml must include multi-state groups for both ios and android");
+  }
+
+  const sheet = laws.android_device_sheet;
+  if (sheet?.openings !== 5 || !Number.isInteger(sheet.max_reverse_px) ||
+      sheet.max_reverse_px < 0 || sheet.max_reverse_px > 2) {
+    fail("android_device_sheet must check five openings with at most 2px reverse travel");
   }
 
   const swipe = laws.ios_swipe_motion;
@@ -242,6 +255,41 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   }
   if (typeof swipe.max_separator_left_drift_px !== "number" || swipe.max_separator_left_drift_px < 0 || swipe.max_separator_left_drift_px > 3) {
     fail("ios_swipe_motion.max_separator_left_drift_px must be in [0, 3]");
+  }
+
+  const refresh = laws.refresh_feedback;
+  if (!refresh || refresh.enabled !== true) {
+    fail("refresh_feedback.enabled cannot be disabled");
+  }
+  if (
+    typeof refresh.min_feedback_duration_ms !== "number" ||
+    refresh.min_feedback_duration_ms < 400 ||
+    refresh.min_feedback_duration_ms > 1000
+  ) {
+    fail("refresh_feedback.min_feedback_duration_ms must be in [400, 1000]");
+  }
+  if (
+    typeof refresh.max_feedback_duration_ms !== "number" ||
+    refresh.max_feedback_duration_ms < refresh.min_feedback_duration_ms ||
+    refresh.max_feedback_duration_ms > 1500
+  ) {
+    fail("refresh_feedback.max_feedback_duration_ms must be in [min_feedback_duration_ms, 1500]");
+  }
+  if (
+    typeof refresh.min_video_episode_ms !== "number" ||
+    refresh.min_video_episode_ms < 400 ||
+    refresh.min_video_episode_ms > 1000
+  ) {
+    fail("refresh_feedback.min_video_episode_ms must be in [400, 1000]");
+  }
+  if (!Number.isInteger(refresh.min_rotated_poses) || refresh.min_rotated_poses < 3) {
+    fail("refresh_feedback.min_rotated_poses must be at least 3");
+  }
+  if (
+    !Array.isArray(refresh.target_files) ||
+    !refresh.target_files.includes("src/screens/pairing/useNearby.ts")
+  ) {
+    fail("refresh_feedback.target_files must include src/screens/pairing/useNearby.ts");
   }
 }
 
@@ -282,6 +330,9 @@ export function runAntiTamperSelfTest(laws, scenes, stabilityGroups) {
     ["drop PairingNearbySheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("PairingNearbySheet.tsx")); }],
     ["drop ReceiveResultsSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("ReceiveResultsSheet.tsx")); }],
     ["drop SendSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("SendSheet.tsx")); }],
+    ["drop the Android paired device sheet", (laws) => { laws.state_stability.fixed_height_sheet_anchors = []; }],
+    ["check only the first opening", (laws) => { laws.android_device_sheet.openings = 1; }],
+    ["allow a device sheet reversal", (laws) => { laws.android_device_sheet.max_reverse_px = 3; }],
     ["disable require_fixed_nearby_header", (l) => { l.state_stability.require_fixed_nearby_header = false; }],
     ["drop iOS header from nearby_header_files", (l) => { l.state_stability.nearby_header_files = ["src/screens/pairing/NearbyPairingSection.tsx"]; }],
     ["disable ios_swipe_motion gate", (l) => { l.ios_swipe_motion.enabled = false; }],
@@ -294,6 +345,11 @@ export function runAntiTamperSelfTest(laws, scenes, stabilityGroups) {
     ["loosen ios_swipe_motion max_post_stall_jump_px to 180", (l) => { l.ios_swipe_motion.max_post_stall_jump_px = 180; }],
     ["disable ios_swipe_motion require_stationary_separator", (l) => { l.ios_swipe_motion.require_stationary_separator = false; }],
     ["loosen ios_swipe_motion max_separator_left_drift_px to 20", (l) => { l.ios_swipe_motion.max_separator_left_drift_px = 20; }],
+    ["disable refresh_feedback gate", (l) => { l.refresh_feedback.enabled = false; }],
+    ["lower refresh_feedback min_feedback_duration_ms", (l) => { l.refresh_feedback.min_feedback_duration_ms = 399; }],
+    ["lower refresh_feedback min_video_episode_ms", (l) => { l.refresh_feedback.min_video_episode_ms = 399; }],
+    ["accept two alternating glyph states", (l) => { l.refresh_feedback.min_rotated_poses = 2; }],
+    ["drop useNearby.ts from refresh_feedback.target_files", (l) => { l.refresh_feedback.target_files = []; }],
   ];
 
   for (const [label, mutate] of cases) {

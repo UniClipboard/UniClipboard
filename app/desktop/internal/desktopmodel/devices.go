@@ -9,6 +9,7 @@ import (
 // Peer is a paired remote device. Local identity, untrusted requests and
 // external channels never participate in this list, even when offline.
 type Peer struct {
+	LANRearmID                                    string
 	ID, Name, UserName, ReportedName, Fingerprint string
 	DeviceInfo                                    *engineapi.DeviceInfo
 	SyncCompatibility                             *engineapi.SyncCompatibility
@@ -32,6 +33,8 @@ type DeviceCandidate struct {
 // when any reviewed detail changes, including a binding or LAN request.
 // The corresponding service approval payload stays with the session.
 type DeviceReview struct {
+	LANRequestRestore, LANRequestAutomatic       bool
+	LANRequestExpiresMS                          int64
 	ID, Name, Via, Fingerprint                   string
 	Revision                                     int64
 	Version                                      uint64

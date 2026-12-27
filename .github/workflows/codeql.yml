@@ -3,19 +3,19 @@ name: CodeQL
 on:
   workflow_call:
     inputs:
+      source_sha:
+        type: string
+        required: false
       languages:
         type: string
         required: true
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'release/**'
   schedule:
     - cron: '17 2 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   security-events: write
 
 jobs:
@@ -30,6 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v6
         if: matrix.language == 'go'
@@ -45,4 +46,6 @@ jobs:
               - uses: code-quality
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
+          ref: ${{ github.ref }}
+          sha: ${{ inputs.source_sha || github.sha }}
           category: /language:${{ matrix.language }}

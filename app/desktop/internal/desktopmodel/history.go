@@ -15,10 +15,10 @@ type HistoryCriteria struct {
 // HistoryRow contains only facts needed to render a search match. Payload
 // parts, transport cursors and operation records stay with the reader.
 type HistoryRow struct {
-	ID, Kind, Source, SourceBackendID string
-	CreatedAt, LastUsedAt, TotalBytes int64
-	Tags                              []string
-	Preview                           engineapi.HistorySearchPreview
+	ID, Kind, Source, SourceBackendID  string
+	LastSeenAt, LastUsedAt, TotalBytes int64
+	Tags                               []string
+	Preview                            engineapi.HistorySearchPreview
 }
 
 type SearchProblem string

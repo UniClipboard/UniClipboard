@@ -3,22 +3,32 @@ import { beginTransfer, signal } from "./ios-transfer-set-prefs.mjs";
 export const only = "ios";
 export const title = "TX-07: Cancel the receive while the iOS send continues";
 
-export async function startHistorySend(ctx) {
+export async function sendFromHistory(ctx, viaRelay = false) {
   const { expect, id, literal } = ctx;
   // File cards show the extension in a separate chip. The sheet shows the full name.
-  const card = id(/^history-card-[a-f0-9]+$/i).filter({ hasText: new RegExp(literal("FILE_STEM")) });
+  const cards = id(/^history-card-[a-f0-9]+$/i);
+  const card = viaRelay ? cards : cards.filter({ hasText: new RegExp(literal("FILE_STEM")) });
   await expect(card).toBeVisible({ timeout: 75000 });
   await card.longPress();
   await id("history-action-sendTo").tap();
 
   const peer = id(/^send-device-tile-/);
   await expect(peer).toHaveCount(1);
-  await expect(peer).toHaveAccessibleName(/, (Connected|已连接)$/, { timeout: 30000 });
+  const ready = viaRelay ? /^Latency Receiver, (Ready via relay|可立即中转发送)$/ : /, (Connected|已连接)$/;
+  await expect(peer).toHaveAccessibleName(ready, { timeout: 30000 });
+  await ctx.settle(2000);
+  await expect(id("send-close")).toBeVisible();
   await peer.tap();
   // Closing before the send session is active cancels the submission.
   await expect(peer).toHaveAccessibleName(
     /, (Sending|发送中|Waiting for confirmation|等待设备确认)/, { timeout: 15000 },
   );
+  return peer;
+}
+
+export async function startHistorySend(ctx) {
+  const { expect, id } = ctx;
+  await sendFromHistory(ctx);
   await id("send-close").tap();
   await expect(id("send-close")).toBeHidden();
   await expect(id(/^history-card-sending-/)).toBeHidden();

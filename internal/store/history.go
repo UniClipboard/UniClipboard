@@ -127,6 +127,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	},
 	migrateReconnectCatchup,
 	migratePeerSyncCompatibility,
+	migrateHistoryOccurrences,
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -322,6 +323,8 @@ type HistoryItem struct {
 	PluginID          string
 	SourceApplication []byte
 	CreatedMs         int64
+	LastSeenMs        int64
+	ContentKey        []byte // Private identity of the processed snapshot, never projected.
 	UpdatedMs         int64
 	LastUsedMs        int64
 	ExpiresMs         int64
@@ -392,7 +395,26 @@ func (s *Store) CommitHistory(ctx context.Context, it HistoryItem, d *Dedup, evi
 		return 0, 0, nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	seq, err = insertHistory(tx, it, d)
+	if it.Seq != 0 {
+		seq = it.Seq
+		err = refreshHistory(tx, it)
+	} else {
+		seq, err = insertHistory(tx, it)
+	}
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if d != nil {
+		if err := putDedup(tx, *d, true); err != nil {
+			return 0, 0, nil, err
+		}
+	}
+	if it.CatchupCandidate.Sequence != 0 {
+		err = putCatchupCandidate(tx, seq, it.CatchupCandidate, it.CatchupInstance)
+	} else if it.Seq != 0 {
+		// Do not replay a previous local occurrence after its origin changes.
+		_, err = tx.Exec(`UPDATE reconnect_candidate SET item_seq=NULL WHERE item_seq=?`, seq)
+	}
 	if err != nil {
 		return 0, 0, nil, err
 	}
@@ -406,11 +428,11 @@ func (s *Store) CommitHistory(ctx context.Context, it HistoryItem, d *Dedup, evi
 	return seq, rev, blobs, tx.Commit()
 }
 
-func insertHistory(tx *sql.Tx, it HistoryItem, d *Dedup) (seq int64, err error) {
+func insertHistory(tx *sql.Tx, it HistoryItem) (seq int64, err error) {
 	r, err := tx.Exec(`INSERT INTO clip_items (id, revision, kind, origin_kind, device_id, plugin_id, source_application,
-created_ms, updated_ms, expires_ms, sync_state, total_bytes, sync_allowed) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+created_ms, updated_ms, expires_ms, sync_state, total_bytes, sync_allowed, last_seen_ms, content_key) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?,X''))`,
 		it.ID, it.Kind, it.OriginKind, it.DeviceID, it.PluginID, it.SourceApplication,
-		it.CreatedMs, max(it.CreatedMs, it.UpdatedMs), it.ExpiresMs, nonEmpty(it.SyncState, "not_requested"), it.TotalBytes, !it.SyncBlocked)
+		it.CreatedMs, max(it.CreatedMs, it.UpdatedMs), it.ExpiresMs, nonEmpty(it.SyncState, "not_requested"), it.TotalBytes, !it.SyncBlocked, it.CreatedMs, it.ContentKey)
 	if err != nil {
 		return 0, err
 	}
@@ -421,7 +443,7 @@ created_ms, updated_ms, expires_ms, sync_state, total_bytes, sync_allowed) VALUE
 	if it.ImportSource == "" {
 		// Normal commits remain monotonic even when the wall clock goes back.
 		var last int64
-		if err := tx.QueryRow(`SELECT COALESCE(MAX(`+orderExpr+`), 0) FROM clip_items WHERE seq <> ?`, seq).Scan(&last); err != nil {
+		if err := tx.QueryRow(`SELECT COALESCE(MAX(order_ms), 0) FROM clip_item_order`).Scan(&last); err != nil {
 			return 0, err
 		}
 		orderMs = max(orderMs, last)
@@ -457,16 +479,6 @@ created_ms, updated_ms, expires_ms, sync_state, total_bytes, sync_allowed) VALUE
 			return 0, err
 		}
 	}
-	if d != nil {
-		if err := putDedup(tx, *d, true); err != nil {
-			return 0, err
-		}
-	}
-	if it.CatchupCandidate.Sequence != 0 {
-		if err := putCatchupCandidate(tx, seq, it.CatchupCandidate, it.CatchupInstance); err != nil {
-			return 0, err
-		}
-	}
 	if it.ImportSource != "" {
 		return seq, recordHistoryImport(tx, it)
 	}
@@ -495,7 +507,7 @@ func nonEmpty(s, d string) string {
 
 const orderExpr = `COALESCE((SELECT order_ms FROM clip_item_order WHERE item_seq=clip_items.seq),created_ms)`
 const recentUseOrderExpr = `CASE WHEN last_used_ms > 0 THEN MAX(last_used_ms,` + orderExpr + `) ELSE ` + orderExpr + ` END`
-const itemCols = `seq, id, revision, kind, origin_kind, device_id, plugin_id, source_application, created_ms, updated_ms, last_used_ms, expires_ms, sync_state, total_bytes, ` + orderExpr + `, NOT sync_allowed`
+const itemCols = `seq, id, revision, kind, origin_kind, device_id, plugin_id, source_application, created_ms, last_seen_ms, updated_ms, last_used_ms, expires_ms, sync_state, total_bytes, ` + orderExpr + `, NOT sync_allowed`
 
 // RecentUseOrderMs returns the effective timestamp used when ordering by recent use.
 func (it HistoryItem) RecentUseOrderMs() int64 {
@@ -513,12 +525,12 @@ type queryer interface {
 func scanItem(sc interface{ Scan(...any) error }) (HistoryItem, error) {
 	var it HistoryItem
 	err := sc.Scan(&it.Seq, &it.ID, &it.Revision, &it.Kind, &it.OriginKind, &it.DeviceID, &it.PluginID, &it.SourceApplication,
-		&it.CreatedMs, &it.UpdatedMs, &it.LastUsedMs, &it.ExpiresMs, &it.SyncState, &it.TotalBytes, &it.OrderMs, &it.SyncBlocked)
+		&it.CreatedMs, &it.LastSeenMs, &it.UpdatedMs, &it.LastUsedMs, &it.ExpiresMs, &it.SyncState, &it.TotalBytes, &it.OrderMs, &it.SyncBlocked)
 	return it, err
 }
 
-// fill loads tags, parts and backend states. withInline also loads inline data.
-func fill(q queryer, it *HistoryItem, withInline bool) error {
+// History matching needs tags and parts without delivery summaries.
+func fillPartsAndTags(q queryer, it *HistoryItem, withInline bool) error {
 	rows, err := q.Query(`SELECT tag FROM clip_tags WHERE item_seq = ? ORDER BY CAST(tag AS BLOB)`, it.Seq)
 	if err != nil {
 		return err
@@ -553,7 +565,14 @@ func fill(q queryer, it *HistoryItem, withInline bool) error {
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	rows, err = q.Query(`SELECT backend_id, state, disposition, error_code FROM clip_item_sync WHERE item_seq = ?`, it.Seq)
+	return nil
+}
+
+func fill(q queryer, it *HistoryItem, withInline bool) error {
+	if err := fillPartsAndTags(q, it, withInline); err != nil {
+		return err
+	}
+	rows, err := q.Query(`SELECT backend_id, state, disposition, error_code FROM clip_item_sync WHERE item_seq = ?`, it.Seq)
 	if err != nil {
 		return err
 	}
@@ -1188,17 +1207,22 @@ type CleanupCandidate struct {
 	OwnedBytes int64 // Only computed under storage pressure.
 	ID         string
 	Seq        int64
-	CreatedMs  int64
+	OrderMs    int64
+	LastSeenMs int64
 	ExpiresMs  int64
 }
 
 // HistoryCleanupCandidates reads the next page while History serializes
 // changes to the records and tags. The sequence disambiguates equal clocks.
-func (s *Store) HistoryCleanupCandidates(excluded []string, after CleanupCandidate, limit int, payloadOnly, withBytes bool) ([]CleanupCandidate, error) {
+func (s *Store) HistoryCleanupCandidates(excluded []string, keep int64, after CleanupCandidate, limit int, payloadOnly, withBytes bool) ([]CleanupCandidate, error) {
 	where, args := cleanupWhere(excluded)
+	if keep != 0 {
+		where += " AND seq<>?"
+		args = append(args, keep)
+	}
 	if after.Seq != 0 {
-		where += " AND (created_ms,seq) > (?,?)"
-		args = append(args, after.CreatedMs, after.Seq)
+		where += " AND (last_seen_ms,order_ms,item_seq) > (?,?,?)"
+		args = append(args, after.LastSeenMs, after.OrderMs, after.Seq)
 	}
 	if payloadOnly {
 		where += ` AND (length(source_application)>0 OR EXISTS (
@@ -1214,7 +1238,7 @@ func (s *Store) HistoryCleanupCandidates(excluded []string, after CleanupCandida
 	+ (SELECT COALESCE(SUM(byte_size),0) FROM history_annotations WHERE item_seq=clip_items.seq)
 	+ (SELECT COALESCE(SUM(a.byte_size),0) FROM history_annotation_assets a JOIN history_annotations h ON h.id=a.annotation_id WHERE h.item_seq=clip_items.seq)`
 	}
-	rows, err := s.db.Query(`SELECT id,seq,created_ms,expires_ms,`+owned+` FROM clip_items WHERE `+where+` ORDER BY created_ms,seq LIMIT ?`, args...)
+	rows, err := s.db.Query(`SELECT id,seq,order_ms,last_seen_ms,expires_ms,`+owned+` FROM clip_items JOIN clip_item_order ON seq=item_seq WHERE `+where+` ORDER BY last_seen_ms,order_ms,item_seq LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1222,7 +1246,7 @@ func (s *Store) HistoryCleanupCandidates(excluded []string, after CleanupCandida
 	var out []CleanupCandidate
 	for rows.Next() {
 		var it CleanupCandidate
-		if err := rows.Scan(&it.ID, &it.Seq, &it.CreatedMs, &it.ExpiresMs, &it.OwnedBytes); err != nil {
+		if err := rows.Scan(&it.ID, &it.Seq, &it.OrderMs, &it.LastSeenMs, &it.ExpiresMs, &it.OwnedBytes); err != nil {
 			return nil, err
 		}
 		out = append(out, it)

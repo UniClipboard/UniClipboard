@@ -9,6 +9,28 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestLayoutFrameStability(t *testing.T) {
+	_, interactions, _ := validBaseSpec()
+	ctx := EvalContext{Scale: 2}
+	toolbar := ui.Rect{W: 10, H: 2}
+	frame := LayoutFrame{Image: image.NewRGBA(image.Rect(0, 0, 20, 20)), Item: ui.Rect{Y: 3, W: 5, H: 5}}
+	settled := frame
+	settled.Image = image.NewRGBA(frame.Image.Bounds())
+	check := func(want int) {
+		t.Helper()
+		vs := EvaluateLayoutFrame(interactions.Interactions[1], ctx, toolbar, frame, settled)
+		if len(vs) != want {
+			t.Fatalf("got %v, want %d violations", vs, want)
+		}
+	}
+	frame.Image.SetRGBA(5, 3, color.RGBA{A: 255})
+	check(0)
+	frame.Image.SetRGBA(5, 7, color.RGBA{A: 255})
+	check(1)
+	frame.Item.W++
+	check(2)
+}
+
 func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 	laws := LawsFile{
 		Version: 1,
@@ -55,7 +77,7 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			MaxSingleLineInkRatio:  0.72,
 			ContrastEnabled:        true,
 			MinContrastRatio:       3.0,
-			ContrastRoles:          []string{"button"},
+			ContrastRoles:          []string{"button", "popup_button", "tab", "menu_button", "toggle_button", "menu_item", "menu_item_checkbox", "menu_item_radio", "link", "disclosure", "combobox", "checkbox", "radio"},
 			IconSizeEnabled:        true,
 			IconSizeContainerRoles: []string{"navigation", "toolbar"},
 			IconSizeRGBThreshold:   24,
@@ -100,6 +122,9 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			SlowWindowZeroPixelDiffOutside: true,
 			ResolvedImmediateState:         true,
 			ResolvedZeroPixelDiffOutside:   true,
+		}, {
+			ID: "SPEC-STAB-HISTORY-LAYOUT", Scene: "history", Action: "history_layout_switch",
+			FastWindowMS: 120, ZeroBoundsShift: true, ZeroPixelDiffOutside: true, AllowRegions: []string{"toolbar"},
 		}},
 		HoverInteractions: []HoverInteractionSpec{{
 			ID:                    "SPEC-STAB-HOVER-DEMO",
@@ -141,6 +166,12 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			ForbidOriginTeleport: true,
 			ZeroPixelDiffOutside: true,
 			TestRebuildStability: true,
+		}, {
+			ID: "SPEC-STAB-SELECT-RECLICK", Scene: "settings:shortcuts", Action: "select_reclick",
+			PopupRole: "listbox", DismissOnReclick: true,
+		}, {
+			ID: "SPEC-STAB-LANGUAGE-SELECT-RECLICK", Scene: "settings", Action: "select_reclick",
+			PopupRole: "listbox", DismissOnReclick: true,
 		}},
 	}
 	scenes := ScenesFile{
@@ -224,6 +255,16 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) { it.Interactions[0].FastWindowMS = 20 },
 		},
 		{
+			name:   "remove_history_layout_switch",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) { it.Interactions = it.Interactions[:1] },
+		},
+		{
+			name: "allow_history_content_flash",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.Interactions[1].AllowRegions = []string{"content"}
+			},
+		},
+		{
 			name: "disable_zero_pixel_diff",
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
 				it.Interactions[0].ZeroPixelDiffOutside = false
@@ -241,6 +282,16 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			name: "slow_window_pixel_without_disabled_unchanged",
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
 				it.Interactions[0].SlowWindowDisabledUnchanged = false
+			},
+		},
+		{
+			name:   "contrast_disabled",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Pixel.ContrastEnabled = false },
+		},
+		{
+			name: "contrast_missing_menu",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.Pixel.ContrastRoles = []string{"button", "popup_button", "tab"}
 			},
 		},
 		{
@@ -567,6 +618,38 @@ func TestContrastDetectsDarkModeIllegibility(t *testing.T) {
 	vs := EvaluateContrast(compiled, ctx, img, nodes)
 	if len(vs) != 1 || vs[0].SpecID != "SPEC-PIX-CONTRAST" {
 		t.Fatalf("expected 1 SPEC-PIX-CONTRAST violation, got:\n%s", FormatViolations(vs))
+	}
+}
+
+func TestContrastSeparatesIconAndLabel(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	spec, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := EvalContext{Theme: "dark", Viewport: Viewport{Width: 100, Height: 32}, Scale: 1}
+	bg := color.RGBA{43, 127, 255, 255}
+	dim := color.RGBA{115, 115, 115, 255}
+	white := color.RGBA{255, 255, 255, 255}
+	for _, tc := range []struct {
+		name        string
+		icon, label color.RGBA
+		want        int
+	}{
+		{"readable", white, white, 0},
+		{"dim label", white, dim, 1},
+		{"dim icon", dim, white, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			img := image.NewRGBA(image.Rect(0, 0, 100, 32))
+			fillRect(img, img.Bounds(), bg)
+			fillRect(img, image.Rect(8, 8, 20, 24), tc.icon)
+			fillRect(img, image.Rect(25, 8, 80, 24), tc.label)
+			nodes := []ui.AccessInfo{{Role: ui.RoleMenuItem, Selected: true, Name: "Copy", Bounds: ui.Rect{W: 100, H: 32}}}
+			if vs := EvaluateContrast(spec, ctx, img, nodes); len(vs) != tc.want {
+				t.Fatalf("got %v, want %d violations", vs, tc.want)
+			}
+		})
 	}
 }
 
@@ -1299,6 +1382,30 @@ func TestPopupStabilityAntiTamper(t *testing.T) {
 				it.PopupInteractions[0].TestRebuildStability = false
 			},
 		},
+		{
+			name: "remove_select_reclick",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions = it.PopupInteractions[:1]
+			},
+		},
+		{
+			name: "disable_select_reclick",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions[1].DismissOnReclick = false
+			},
+		},
+		{
+			name: "replace_nested_select_with_plain_select",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions[1].Scene = "settings"
+			},
+		},
+		{
+			name: "replace_listbox_with_menu",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions[2].PopupRole = "menu"
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -1308,6 +1415,35 @@ func TestPopupStabilityAntiTamper(t *testing.T) {
 			_, err := Compile(laws, interactions, scenes)
 			if err == nil || !strings.Contains(err.Error(), "SPEC_TAMPERED") {
 				t.Fatalf("expected SPEC_TAMPERED error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSelectReclickPixels(t *testing.T) {
+	_, interactions, _ := validBaseSpec()
+	contract := interactions.PopupInteractions[1]
+	ctx := EvalContext{Scene: contract.Scene, Scale: 2}
+	bounds := ui.Rect{X: 4, Y: 3, W: 4, H: 5}
+	base := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	open := image.NewRGBA(base.Bounds())
+	fillRect(open, image.Rect(8, 6, 16, 16), color.RGBA{A: 255})
+	edge := image.NewRGBA(base.Bounds())
+	edge.SetRGBA(15, 15, color.RGBA{A: 255})
+	for _, tc := range []struct {
+		name           string
+		opened, closed *image.RGBA
+		wantFailure    bool
+	}{
+		{"restored", open, base, false},
+		{"never_painted", base, base, true},
+		{"reopened", open, open, true},
+		{"one_pixel_left_at_2x", open, edge, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := EvaluateSelectReclickPixels(contract, ctx, bounds, base, tc.opened, tc.closed)
+			if (len(vs) > 0) != tc.wantFailure {
+				t.Fatalf("unexpected select result: %v", vs)
 			}
 		})
 	}

@@ -1,15 +1,16 @@
 # 用例: Optional content classification
-# 目的: Verify opt-in tags on clipboard capture and peer receipt through real service processes.
+# 目的: Verify email and opt-in tags on clipboard capture and peer receipt through real service processes.
 # 流程:
 #   1. Pair two fresh nodes and copy a complete email address.
 #   2. Save the four opt-in rules on one node and verify the pending restart.
 #   3. Restart that node, copy valid and invalid examples, and filter history by tag.
 #   4. Disable email classification, restart, and check new and existing records.
 # 期望:
-#   - Valid email receives its tag by default. Other valid text receives its selected tags.
+#   - Valid email receives its tag by default. The email action skips image names before the first address.
+#   - Other valid text receives its selected tags.
 #   - Peers classify new records with their own settings.
 # 不应:
-#   - Enable opt-in rules by default, accept malformed input, or rewrite existing tags.
+#   - Tag image names as email, enable opt-in rules by default, accept malformed input, or rewrite existing tags.
 
 node-start alpha
 node-start beta
@@ -21,6 +22,12 @@ until alpha '^default@163\.com$' h show @1
 u alpha h show @1 --json
 stdout '"builtin:text"'
 stdout '"builtin:email"'
+
+board-set alpha text image-name.txt
+until alpha '^xxx@22\.PNG$' h show @1
+u alpha h show @1 --json
+stdout '"builtin:text"'
+! stdout '"builtin:email"'
 
 u alpha config apply $WORK/enabled.toml
 u alpha config --json
@@ -156,12 +163,14 @@ enabled_optional_tags = ["builtin:code"]
 enabled_optional_tags = ["builtin:json", "builtin:json"]
 -- default-email.txt --
 default@163.com
+-- image-name.txt --
+xxx@22.PNG
 -- pending-email.txt --
 {"pending":"pending@hotmail.com"}
 -- json-email.txt --
 {"contact":"fixture@hotmail.com"}
 -- email.txt --
-broken@-bad.com. Contact fixture@163.com or fixture@hotmail.com
+broken@-bad.com. icon@2x.png photo@3x.JpG. Contact fixture@163.com or fixture@hotmail.com
 -- csv.txt --
 Name,Value
 "sample, first",42

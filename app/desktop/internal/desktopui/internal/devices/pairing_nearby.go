@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -93,13 +94,22 @@ func (d *Page) pairingNearbyView(k desktopkit.Kit) {
 	denied := d.actions.Discovery.State.Status == "denied" || d.actions.Discovery.State.Status == "failed"
 	dup := d.actions.Discovery.Duplicates()
 	hasPeers := !denied && len(d.actions.Discovery.State.Peers) > 0
+	c := ui.Current()
+	now := c.Now()
+	if d.nearbyOpened.IsZero() {
+		d.nearbyOpened = now
+	}
+	phase := desktopkit.ResolveLazyLoadPhase(d.actions.Discovery.State.Label != "" || hasPeers, !denied, d.nearbyOpened, now, desktopkit.LazyLoadDelay)
+	if phase == desktopkit.LazyLoadPending {
+		ui.OnCleanup(c.After(desktopkit.LazyLoadDelay-now.Sub(d.nearbyOpened), d.host.Publish))
+	}
 
 	ui.Column().Key("nearby-root").Style(style.Gap(16)).Children(func() {
 		ui.Column().Key("nearby-top").Style(style.Gap(8)).Children(func() {
 			d.pairingNearbyHeading(k, denied, hasPeers)
-			ui.Row().Key("nearby-grid").Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
-				d.pairingNearbyListCard(k, denied, dup, hasPeers)
-				d.pairingLocalLabelCard(k, denied)
+			ui.Row().Key("nearby-grid").Style(style.MinHeight(184), style.Gap(12), style.Align(style.Stretch)).Children(func() {
+				d.pairingNearbyListCard(k, denied, dup, hasPeers, phase)
+				d.pairingLocalLabelCard(k, denied, phase)
 			})
 		})
 
@@ -127,7 +137,7 @@ func (d *Page) pairingNearbyHeading(k desktopkit.Kit, denied, hasPeers bool) {
 	})
 }
 
-func (d *Page) pairingNearbyListCard(k desktopkit.Kit, denied, dup, hasPeers bool) {
+func (d *Page) pairingNearbyListCard(k desktopkit.Kit, denied, dup, hasPeers bool, phase desktopkit.LazyLoadPhase) {
 	card := ui.Column().Key("nearby-list").Style(
 		style.Grow(1), style.MinWidth(0), style.Radius(13),
 		style.Background(desktopkit.InsetSurface(k, false)),
@@ -139,9 +149,21 @@ func (d *Page) pairingNearbyListCard(k desktopkit.Kit, denied, dup, hasPeers boo
 			d.pairingNearbyDeniedBody(k)
 			return
 		}
+		if phase != desktopkit.LazyLoadReady {
+			k.LazyLoad(desktopkit.LazyLoadProps{
+				Label:     d.tr("正在生成…"),
+				ReadPhase: func() desktopkit.LazyLoadPhase { return phase },
+			}, func() {
+				k.SkeletonList(desktopkit.SkeletonListProps{Count: 2}).Style(style.Padding(12))
+			}, nil)
+			return
+		}
 		if !hasPeers {
-			ui.Column().Key("scanning").Style(style.Padding(24, 18), style.Align(style.Center), style.Gap(6)).Children(func() {
-				d.pairingNearbyIconTile(k, desktopkit.IconDevices, false)
+			if d.nearbySearch.IsZero() {
+				d.nearbySearch = ui.Current().Now()
+			}
+			ui.Column().Key("scanning").Style(style.Padding(12, 18), style.Align(style.Center), style.Gap(6)).Children(func() {
+				nearbySearchCat(d.nearbySearch, k.Dark)
 				ui.Text(d.tr("正在查找附近的设备…")).Key("title").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
 				k.Text(d.tr("请在另一台设备上也打开「添加设备」，并保持同一局域网。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("desc").Style(style.TextAlign(style.Center))
 			})
@@ -163,7 +185,7 @@ func (d *Page) pairingNearbyDeniedBody(k desktopkit.Kit) {
 		k.Text(d.tr("请在另一台设备上也打开「添加设备」，并保持同一局域网。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Style(style.TextAlign(style.Center))
 		k.Button(d.tr("重试"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).Key("retry-nearby").OnClick(func() {
 			defer d.host.Publish()
-			d.host.StartNearby()
+			d.startNearby()
 		})
 	})
 }
@@ -207,7 +229,7 @@ func (d *Page) pairingNearbyIconTile(k desktopkit.Kit, icon desktopkit.IconName,
 	})
 }
 
-func (d *Page) pairingLocalLabelCard(k desktopkit.Kit, denied bool) {
+func (d *Page) pairingLocalLabelCard(k desktopkit.Kit, denied bool, phase desktopkit.LazyLoadPhase) {
 	ui.Column().Key("self-label").Style(
 		style.Width(196), style.NoShrink(true), style.Radius(13), style.Padding(14, 14, 12, 14),
 		style.Background(desktopkit.InsetSurface(k, false)),
@@ -225,7 +247,7 @@ func (d *Page) pairingLocalLabelCard(k desktopkit.Kit, denied bool) {
 					Children(func() { k.Icon(desktopkit.IconRetry, 13).AccessHidden(true) }).
 					OnClick(func() {
 						defer d.host.Publish()
-						d.host.StartNearby()
+						d.startNearby()
 					})
 			}
 		})
@@ -235,8 +257,18 @@ func (d *Page) pairingLocalLabelCard(k desktopkit.Kit, denied bool) {
 			return
 		}
 
-		if d.actions.Discovery.State.Label == "" {
-			k.Text(d.tr("正在生成…"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+		if phase != desktopkit.LazyLoadReady {
+			if phase == desktopkit.LazyLoadSkeleton {
+				ui.Column().Style(style.Gap(9)).Children(func() {
+					k.SkeletonLine(style.Px(112), 26, 0)
+					k.SkeletonLine(style.Percent(94), 11, 0.07)
+					k.SkeletonLine(style.Percent(58), 11, 0.14)
+				})
+				ui.Row().Style(style.Justify(style.SpaceBetween)).Children(func() {
+					k.SkeletonLine(style.Px(76), 11, 0.21)
+					k.SkeletonLine(style.Px(36), 11, 0.21)
+				})
+			}
 			return
 		}
 		ui.Column().Key("digits-wrap").Style(style.Gap(6)).Children(func() {
@@ -272,7 +304,7 @@ func (d *Page) pairingDuplicateBanner(k desktopkit.Kit) {
 			Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), style.FontWeight(500), style.TextColor(k.Color("status-yellow-text")))
 		k.Button(d.tr("刷新标识"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconRetry}).Key("dup-refresh").OnClick(func() {
 			defer d.host.Publish()
-			d.host.StartNearby()
+			d.startNearby()
 		})
 	})
 }
@@ -280,7 +312,7 @@ func (d *Page) pairingDuplicateBanner(k desktopkit.Kit) {
 func (d *Page) pairingAltDivider(k desktopkit.Kit) {
 	ui.Row().Key("alt-div").Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 		ui.Box().Key("l").Style(style.Grow(1), style.Height(1), style.Background(k.Color("separator-border")))
-		k.Text(d.tr("不在同一局域网？使用其他连接方式"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
+		k.Text(d.tr("未找到附近设备？使用其他连接方式"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
 		ui.Box().Key("r").Style(style.Grow(1), style.Height(1), style.Background(k.Color("separator-border")))
 	})
 }
@@ -489,4 +521,9 @@ func (d *Page) pairingModalReview(k desktopkit.Kit, p pendingDevice, snapshot de
 			})
 		})
 	})
+}
+
+func (d *Page) startNearby() {
+	d.nearbyOpened, d.nearbySearch = time.Time{}, time.Time{}
+	d.host.StartNearby()
 }

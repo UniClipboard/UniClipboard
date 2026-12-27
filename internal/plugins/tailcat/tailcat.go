@@ -127,6 +127,9 @@ func (p *Plugin) CheckSendSession(ctx context.Context, peerID, connID string, fr
 	}
 	return p.b.CheckSendSession(ctx, peerID, connID, fresh)
 }
+func (p *Plugin) ProbeSendPath(ctx context.Context, peerID, connID string) bool {
+	return p.b != nil && p.b.ProbeSendPath(ctx, peerID, connID)
+}
 func (p *Plugin) SendSessionEvidence(peerID, connID string) (string, string) {
 	if p.b == nil {
 		return rpc.LinkPathUnknown, ""
@@ -231,6 +234,12 @@ func (p *Plugin) SendRelayClipAck(peerID, transferID, status string) bool {
 	}
 	return p.b.SendRelayClipAck(peerID, transferID, status)
 }
+func (p *Plugin) SetInviteHandler(f func(wire.InviteLink)) {
+	if p.b != nil {
+		p.b.SetInviteHandler(f)
+	}
+}
+
 func (p *Plugin) SetDeviceInfoCallbacks(
 	provide func() plugin.DeviceInfo,
 	onPeerDeviceInfo func(connID, sessionToken string, info plugin.DeviceInfo),

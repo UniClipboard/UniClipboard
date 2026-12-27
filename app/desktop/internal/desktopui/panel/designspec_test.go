@@ -106,6 +106,7 @@ func renderPanelScene(t *testing.T, sceneID, theme, locale string, vp designspec
 
 func TestDesignSpecInteractions(t *testing.T) {
 	spec := loadPanelDesignSpec(t)
+	t.Run("contrast", func(t *testing.T) { spec.RunContrastSweep(t, true, renderPanelScene) })
 	for _, mediaContract := range spec.SelectionMediaInteractions {
 		t.Run(mediaContract.ID, func(t *testing.T) {
 			switch mediaContract.Action {

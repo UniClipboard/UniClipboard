@@ -130,7 +130,7 @@ func (k Kit) Table(st *ListState, p TableProps) ui.Element {
 			st.tableColumnWidths[cols[i].ID] = w
 		})
 	})
-	e := scrollingIndicatorWithState(table.Element, st.scroll).Label(p.Label)
+	e := k.scrollingIndicatorWithState(table.Element, st.scroll).Label(p.Label)
 	size := e.Size()
 	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) { st.tableWidth = w })
 	st.observeList(e, table.Rows.ScrollTo, table.Rows.ScrollBy, table.Rows.Visible, p.OnEvent, func() {

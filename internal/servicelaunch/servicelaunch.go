@@ -16,6 +16,9 @@ import (
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
+// ErrBackgroundApproval needs explicit user action before another launch.
+var ErrBackgroundApproval = errors.New("background service requires approval")
+
 // DesktopDaemonLogEnv enables daemon-owned output capture for a Desktop launch.
 const DesktopDaemonLogEnv = "UNIC_DESKTOP_DAEMON_LOG"
 

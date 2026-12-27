@@ -1,7 +1,8 @@
-// Package cue coordinates Action Cue visibility, shortcut admission and transfer feedback.
+// Package cue coordinates the ephemeral Cue window and its native shortcut.
 package cue
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,10 +11,35 @@ import (
 	"time"
 
 	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
+	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
+
+// Preferences is the part of the desktop configuration used by a Cue.
+type Preferences struct {
+	config.DesktopCue
+	Language, ColorMode string
+}
+
+// Surface lives on the native thread for one visible session. Present
+// succeeds only after the first frame has been drawn and submitted.
+type Surface interface {
+	DefaultLanguage() string
+	Present(model.PillState, string) bool
+	Close()
+}
+
+// Input callbacks run on the native thread. A press belongs to the frame
+// on which it started, even if a replacement occupies the same bounds.
+type Input struct {
+	Hover    func(bool)
+	Activate func(cueID, actionKey string)
+	Dismiss  func()
+	Lost     func()
+}
 
 const pendingSendTTL = 15 * time.Second
 
@@ -23,56 +49,71 @@ type binding struct {
 	expires time.Time
 }
 
-// Overlay is the on-demand Cue role observed by the resident coordinator.
-type Overlay interface {
-	Show(ctx context.Context, in model.Visibility, visible *model.Visibility) error
-	Status(ctx context.Context, visible *model.Visibility) error
-	Clear(ctx context.Context, cueID string)
-}
-
-// Shortcuts binds one confirmed visible slot on the host's main thread.
+// Shortcuts is the resident event thread and its native registration table.
 type Shortcuts interface {
-	Register(key string, trigger func()) error
-	Unregister(key string)
+	Post(func())
+	Register(string, func()) error
+	Unregister(string)
 }
 
-// Options supplies the resident coordinator with service access and host effects.
-type Options struct {
-	Client    *api.Client
-	Config    func() config.DesktopCue
-	Overlay   Overlay
-	Shortcuts Shortcuts
-	RunOnMain func(func())
-	Execute   func(*api.ActionOutput) error
-}
-
-// Coordinator uses the Helper's existing event stream. The service owns the
-// active slot and the Cue process confirms window visibility.
+// Coordinator uses the Helper's event stream. The worker reads authoritative
+// service state. Only the native thread can change the surface or register keys.
 type Coordinator struct {
-	host Options
-	wake chan struct{}
+	execute func(*api.ActionOutput) error
+	keys    Shortcuts
+	client  *api.Client
+	config  func() Preferences
+	open    func(Input) Surface
+	wake    chan struct{}
 
 	mu                sync.Mutex
-	candidate         string
-	hidden            bool
+	revision          uint64
+	cancelRead        context.CancelFunc
 	desired           binding
 	stopped           bool
 	shortcutsDisabled bool
 	suppressed        map[string]bool
 	pendingSend       *model.SendNotice
 	pendingSendAt     time.Time
+	status            model.Status
+	eventID           string
+	received          time.Time
+	active            transfer
+	retiring          string
 
 	queued     atomic.Bool
-	registered binding // host main thread only
+	registered binding       // native thread only
+	view       *presentation // native thread only
 }
 
-func New(options Options) *Coordinator {
-	return &Coordinator{host: options, wake: make(chan struct{}, 1)}
+func New(client *api.Client, cfg func() Preferences, keys Shortcuts, open func(Input) Surface, execute func(*api.ActionOutput) error) *Coordinator {
+	return &Coordinator{keys: keys, client: client, config: cfg, open: open, execute: execute, wake: make(chan struct{}, 1)}
 }
 
-// Wake coalesces events. The worker reconciles against the service instead of
-// treating an event payload as authoritative.
+func (c *Coordinator) Status() model.Status {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.status
+}
+
+// Wake coalesces updates. Invalidate a queued result before fetching again.
 func (c *Coordinator) Wake() {
+	c.mu.Lock()
+	c.invalidateLocked()
+	c.mu.Unlock()
+	c.signal()
+}
+
+// Supersede an operation poll immediately. A new Cue should not have to
+// wait for a stale request's network timeout.
+func (c *Coordinator) invalidateLocked() {
+	c.revision++
+	if c.cancelRead != nil {
+		c.cancelRead()
+	}
+}
+
+func (c *Coordinator) signal() {
 	select {
 	case c.wake <- struct{}{}:
 	default:
@@ -81,11 +122,30 @@ func (c *Coordinator) Wake() {
 
 func (c *Coordinator) Observe(ev api.Event) {
 	switch ev.Kind {
-	case "cue.cleared":
-		c.Hidden(ev.Info)
-		c.Wake()
-	case "cue.updated", "operations":
-		c.Wake()
+	case "cue.updated", "cue.cleared":
+		received := time.Now()
+		c.mu.Lock()
+		c.invalidateLocked()
+		if ev.Kind == "cue.updated" {
+			c.eventID, c.received = "", time.Time{}
+			if len(c.suppressed) == 0 && (!c.status.Visible || c.status.CueID != "") && ev.Info != c.status.CueID {
+				c.eventID, c.received = ev.Info, received
+			}
+		} else if c.eventID == ev.Info {
+			c.eventID, c.received = "", time.Time{}
+		}
+		release := c.desired.cueID != "" && (c.desired.cueID == ev.Info || ev.Kind == "cue.updated")
+		if release {
+			c.desired = binding{}
+		}
+		c.mu.Unlock()
+		c.signal()
+		if release {
+			c.queueShortcut()
+		}
+	case "operations":
+		// High-frequency progress cannot starve an in-flight read.
+		c.signal()
 	}
 }
 
@@ -104,6 +164,7 @@ func (c *Coordinator) SetSuppressed(reason string, suppressed bool) {
 	if suppressed {
 		if !c.suppressed[reason] {
 			c.suppressed[reason] = true
+			c.received, c.eventID = time.Time{}, ""
 			c.desired = binding{}
 			changed = true
 		}
@@ -111,14 +172,18 @@ func (c *Coordinator) SetSuppressed(reason string, suppressed bool) {
 		delete(c.suppressed, reason)
 		changed = true
 	}
+	if changed {
+		c.invalidateLocked()
+	}
 	c.mu.Unlock()
 	if !changed {
 		return
 	}
-	if suppressed {
-		c.queueShortcut()
+	if suppressed && c.keys != nil {
+		// Serialize teardown before a later resume even for a very short suppression.
+		c.keys.Post(c.hide)
 	}
-	c.Wake()
+	c.signal()
 }
 
 // IsSuppressed reports whether any mutual-exclusion suppression reason is active.
@@ -136,11 +201,11 @@ func (c *Coordinator) NotifySend(notice model.SendNotice) {
 		return
 	}
 	c.mu.Lock()
-	cp := notice
-	c.pendingSend = &cp
+	c.pendingSend = &notice
 	c.pendingSendAt = time.Now()
+	c.invalidateLocked()
 	c.mu.Unlock()
-	c.Wake()
+	c.signal()
 }
 
 // PendingSend returns a fresh Quick Panel send notice awaiting Cue presentation.
@@ -159,179 +224,203 @@ func (c *Coordinator) PendingSend() *model.SendNotice {
 	return &cp
 }
 
+// Caller holds mu. A stale reconciliation must never consume a newer notice.
 func (c *Coordinator) clearPendingSend(opID string) {
-	c.mu.Lock()
 	if c.pendingSend != nil && (opID == "" || c.pendingSend.OperationID == opID) {
 		c.pendingSend = nil
 		c.pendingSendAt = time.Time{}
 	}
-	c.mu.Unlock()
 }
 
-// Hidden releases only the shortcut that belongs to the hidden window.
-func (c *Coordinator) Hidden(cueID string) {
-	if cueID == "" {
+// A transfer is polled only while its progress view is live. The peer
+// label is scoped to that operation and cleared with its native resources.
+type transfer struct {
+	receiveID, peer string
+	send            model.SendNotice
+}
+
+type update struct {
+	prefs   Preferences
+	slot    *api.CueSlot
+	receive *model.ReceiveSnapshot
+	send    *model.SendSnapshot
+	notice  *model.SendNotice
+	reset   bool
+}
+
+// A click or cancel closes its surface before the service replies. A poll
+// during this interval must not reopen that same operation.
+func (u *update) ignore(id string) {
+	if id == "" {
 		return
 	}
-	c.mu.Lock()
-	if c.candidate == cueID {
-		c.hidden = true
-		c.desired = binding{}
+	if u.slot != nil && u.slot.CueID == id {
+		u.slot = nil
 	}
-	c.mu.Unlock()
-	c.queueShortcut()
+	if u.receive != nil && u.receive.OperationID == id {
+		u.receive = nil
+	}
+	if u.send != nil && u.send.OperationID == id {
+		u.send = nil
+	}
 }
 
 func (c *Coordinator) Run(ctx context.Context) {
-	var shown string
+	c.signal()
 	var timer *time.Timer
-	var expiry <-chan time.Time
+	var tick <-chan time.Time
 	defer func() {
 		if timer != nil {
 			timer.Stop()
 		}
 	}()
-	c.Wake()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-c.wake:
-		case <-expiry:
+		case <-tick:
 		}
 		if timer != nil {
 			timer.Stop()
-			timer, expiry = nil, nil
+			timer, tick = nil, nil
 		}
-		next := c.reconcile(ctx, &shown)
-		if !next.IsZero() {
-			timer = time.NewTimer(time.Until(next))
-			expiry = timer.C
-		}
-	}
-}
-
-// reconcile runs on one worker so stale event delivery cannot spawn another
-// window or clear a replacement. Each native binding is tied to the matching ID.
-func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
-	cfg := c.host.Config()
-	if !cfg.EnabledOrDefault() {
-		c.clearPendingSend("")
-		c.clearWindow(ctx, shown)
-		return time.Time{}
-	}
-	if c.IsSuppressed() {
-		c.clearWindow(ctx, shown)
-		return time.Time{}
-	}
-	if notice := c.PendingSend(); notice != nil {
-		c.reconcileSend(ctx, shown, *notice)
-		return time.Now().Add(2 * time.Second)
-	}
-	read, cancelRead := context.WithTimeout(ctx, time.Second)
-	state, err := c.host.Client.Cue(read)
-	cancelRead()
-	hasSlot := err == nil && state.Slot != nil && time.Now().Before(time.UnixMilli(state.Slot.ExpiresAtMs))
-	if !hasSlot {
-		if c.reconcileReceive(ctx, shown) {
-			return time.Now().Add(2 * time.Second)
-		}
-		c.clearWindow(ctx, shown)
-		return time.Time{}
-	}
-
-	id := state.Slot.CueID
-	expires := time.UnixMilli(state.Slot.ExpiresAtMs)
-	c.mu.Lock()
-	if c.candidate != id {
-		c.candidate, c.hidden, c.desired = id, false, binding{}
-	}
-	c.mu.Unlock()
-	c.queueShortcut()
-
-	windowCtx, cancelWindow := context.WithDeadline(ctx, expires)
-	defer cancelWindow()
-	var visible model.Visibility
-	if *shown == id {
-		probe, cancel := context.WithTimeout(windowCtx, time.Second)
-		_ = c.host.Overlay.Status(probe, &visible)
+		read, cancel := context.WithTimeout(ctx, time.Second)
+		c.mu.Lock()
+		rev, active, retiring := c.revision, c.active, c.retiring
+		c.cancelRead = cancel
+		c.mu.Unlock()
+		u := c.read(read, active)
 		cancel()
-	} else {
-		err := c.host.Overlay.Show(windowCtx, model.Visibility{CueID: id}, &visible)
-		if err == nil && visible.CueID == id {
-			*shown = id
+		c.mu.Lock()
+		c.cancelRead = nil
+		c.mu.Unlock()
+		u.ignore(retiring)
+		if ctx.Err() != nil {
+			return
+		}
+		// Hand off one snapshot at a time. The OS thread never waits for I/O.
+		done := make(chan time.Time, 1)
+		c.keys.Post(func() {
+			if ctx.Err() != nil || !c.accept(rev, u) {
+				done <- time.Time{}
+				return
+			}
+			done <- c.apply(ctx, u, rev)
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case next := <-done:
+			if !next.IsZero() {
+				timer = time.NewTimer(time.Until(next))
+				tick = timer.C
+			}
 		}
 	}
-
-	c.mu.Lock()
-	if visible.CueID == id && !c.hidden {
-		c.desired = binding{cueID: id, key: cfg.Shortcut, expires: expires}
-	} else {
-		c.desired = binding{}
-	}
-	c.mu.Unlock()
-	c.queueShortcut()
-	return expires
 }
 
-func (c *Coordinator) reconcileReceive(ctx context.Context, shown *string) bool {
-	readOps, cancelOps := context.WithTimeout(ctx, time.Second)
-	ops, err := c.host.Client.Operations(readOps, api.OperationsFilter{Active: true})
-	cancelOps()
-	if err != nil {
-		return false
-	}
-	hasReceive := false
-	for _, op := range ops {
-		if op.Kind == engineapi.OperationReceive && ShouldShowReceiveCue(op.Receive) {
-			hasReceive = true
-			break
-		}
-	}
-	if !hasReceive {
-		return false
-	}
-	// Release any previous Action Cue shortcut while showing receive progress.
+func (c *Coordinator) accept(revision uint64, u update) bool {
 	c.mu.Lock()
-	c.candidate, c.hidden, c.desired = "", false, binding{}
-	c.mu.Unlock()
-	c.queueShortcut()
-	*shown = ""
-
-	showCtx, cancelShow := context.WithTimeout(ctx, 2*time.Second)
-	defer cancelShow()
-	var visible model.Visibility
-	_ = c.host.Overlay.Show(showCtx, model.Visibility{}, &visible)
+	defer c.mu.Unlock()
+	if c.stopped || c.revision != revision {
+		return false
+	}
+	if !u.prefs.EnabledOrDefault() {
+		c.clearPendingSend("")
+	} else if u.notice != nil {
+		c.clearPendingSend(u.notice.OperationID)
+	}
 	return true
 }
 
-func (c *Coordinator) reconcileSend(ctx context.Context, shown *string, notice model.SendNotice) {
-	c.mu.Lock()
-	c.candidate, c.hidden, c.desired = "", false, binding{}
-	c.mu.Unlock()
-	c.queueShortcut()
-	*shown = ""
-
-	showCtx, cancelShow := context.WithTimeout(ctx, 2*time.Second)
-	defer cancelShow()
-	var visible model.Visibility
-	if err := c.host.Overlay.Show(showCtx, model.Visibility{Send: &notice}, &visible); err == nil {
-		c.clearPendingSend(notice.OperationID)
+func (c *Coordinator) read(ctx context.Context, active transfer) update {
+	u := update{prefs: c.config()}
+	if !u.prefs.EnabledOrDefault() {
+		u.reset = true
+		return u
 	}
+	if c.IsSuppressed() {
+		u.reset = true
+		return u
+	}
+	if notice := c.PendingSend(); notice != nil {
+		u.notice = notice
+		u.send = c.readSend(ctx, *notice, true)
+		return u
+	}
+	state, err := c.client.Cue(ctx)
+	if err == nil && state.Slot != nil && state.Slot.ExpiresAtMs > time.Now().UnixMilli() && len(state.Slot.Actions) > 0 {
+		u.slot = state.Slot
+	}
+	switch {
+	case active.send.OperationID != "":
+		u.send = c.readSend(ctx, active.send, false)
+	case active.receiveID != "":
+		op, err := c.client.Operation(ctx, active.receiveID)
+		if err == nil {
+			u.receive = received(op, active.peer)
+		}
+	case u.slot == nil:
+		ops, err := c.client.Operations(ctx, api.OperationsFilter{Active: true})
+		if err != nil {
+			return u
+		}
+		for _, op := range ops {
+			if op.Kind == engineapi.OperationReceive && ShouldShowReceiveCue(op.Receive) {
+				u.receive = received(op, c.peerName(ctx, op.Receive.PeerID))
+				break
+			}
+		}
+	}
+	return u
 }
 
-func (c *Coordinator) clearWindow(ctx context.Context, shown *string) {
-	c.mu.Lock()
-	c.candidate, c.hidden, c.desired = "", false, binding{}
-	c.mu.Unlock()
-	c.queueShortcut()
-	if *shown == "" {
-		return
+func received(op engine.Operation, peer string) *model.ReceiveSnapshot {
+	r, ok := ReceiveSnapshotFromOperation(op, peer)
+	if !ok {
+		return nil
 	}
-	clear, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	c.host.Overlay.Clear(clear, *shown)
-	*shown = ""
+	return &r
+}
+
+func (c *Coordinator) readSend(ctx context.Context, n model.SendNotice, fresh bool) *model.SendSnapshot {
+	if n.OperationID == "" {
+		submission, err := c.client.Submission(ctx, n.RequestID)
+		if err != nil || submission.OperationID == "" {
+			return nil
+		}
+		n.OperationID = string(submission.OperationID)
+	}
+	op, err := c.client.Operation(ctx, n.OperationID)
+	if err != nil {
+		if !fresh {
+			return nil
+		}
+		s := SendSnapshotFromNotice(n)
+		return &s
+	}
+	var resolve func(engineapi.DeviceID) string
+	if fresh && n.TargetName == "" {
+		resolve = func(id engineapi.DeviceID) string { return c.peerName(ctx, id) }
+	}
+	s, ok := SendSnapshotFromOperation(op, resolve, n)
+	if !ok {
+		return nil
+	}
+	return &s
+}
+
+func (c *Coordinator) peerName(ctx context.Context, id engineapi.DeviceID) string {
+	st, err := c.client.Status(ctx)
+	if err == nil {
+		for _, p := range st.Peers {
+			if engineapi.DeviceID(p.ID) == id {
+				return cmp.Or(p.Name, p.UserName, p.ReportedName)
+			}
+		}
+	}
+	return ""
 }
 
 // SetGlobalShortcutsDisabled disables dynamic global shortcut registration for
@@ -358,10 +447,10 @@ func (c *Coordinator) currentBinding() binding {
 }
 
 func (c *Coordinator) queueShortcut() {
-	if !c.queued.CompareAndSwap(false, true) {
+	if c.keys == nil || !c.queued.CompareAndSwap(false, true) {
 		return
 	}
-	c.host.RunOnMain(func() {
+	c.keys.Post(func() {
 		c.queued.Store(false)
 		c.applyShortcut()
 	})
@@ -373,39 +462,39 @@ func (c *Coordinator) applyShortcut() {
 		return
 	}
 	if c.registered.key != "" {
-		c.host.Shortcuts.Unregister(c.registered.key)
+		c.keys.Unregister(c.registered.key)
 		c.registered = binding{}
 	}
 	if next.key == "" {
 		return
 	}
-	if err := c.host.Shortcuts.Register(next.key, func() { c.trigger(next.cueID) }); err != nil {
+	if err := c.keys.Register(next.key, func() { c.trigger(next.cueID) }); err != nil {
 		return // Pointer and command activation remain available.
 	}
 	current := c.currentBinding()
 	if current.cueID != next.cueID || current.key != next.key {
-		c.host.Shortcuts.Unregister(next.key)
+		c.keys.Unregister(next.key)
 		return
 	}
 	c.registered = next
 }
 
-// Stop runs on the host main thread during Helper shutdown.
+// Stop runs on the Helper event thread during shutdown.
 func (c *Coordinator) Stop() {
 	c.mu.Lock()
-	c.stopped, c.desired = true, binding{}
+	c.stopped = true
 	c.mu.Unlock()
-	c.applyShortcut()
+	c.hide()
 }
 
 func (c *Coordinator) trigger(cueID string) {
-	if c.currentBinding().cueID != cueID {
-		return
+	if c.currentBinding().cueID == cueID && c.view != nil {
+		c.view.activate(cueID, "")
 	}
-	c.Hidden(cueID)
-	go func() {
-		_ = Trigger(context.Background(), c.host.Client, cueID, "", "helper-cue-", c.host.Execute)
-	}()
+}
+
+func (c *Coordinator) invoke(ctx context.Context, id, key string) {
+	_ = Trigger(ctx, c.client, id, key, "helper-cue-", c.execute)
 }
 
 // Trigger consumes the service slot once before asking the host to execute the

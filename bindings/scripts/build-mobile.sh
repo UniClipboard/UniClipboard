@@ -39,11 +39,46 @@ fi
 IOS_OUT="$ROOT_DIR/app/expo/modules/unic-engine/ios/Frameworks/UnicCore.xcframework"
 ANDROID_OUT="$ROOT_DIR/app/expo/modules/unic-engine/android/libs/unic-engine.aar"
 
+# The cache builder supplies a private output directory for each miss. Never
+# populate a cache entry from a path another ABI or a release can overwrite.
+if [[ $VARIANT == test && ${1:-} == --cache-stage ]]; then
+  IOS_OUT="${2:?missing stage}/UnicCore.xcframework"
+  ANDROID_OUT="$2/unic-engine.aar"
+fi
+
 mkdir -p "$BIN_DIR" "$(dirname "$IOS_OUT")" "$(dirname "$ANDROID_OUT")"
 
+export GOWORK=off
 GO_TOOLCHAIN_BIN="$(cd "$BINDINGS_DIR" && go env GOROOT)/bin"
 export PATH="$BIN_DIR:$GO_TOOLCHAIN_BIN:$PATH"
 export GOTOOLCHAIN=local
+
+if [[ $PLATFORM != ios ]]; then
+  export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+  if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
+    ANDROID_NDK_HOME="$(printf '%s\n' "$ANDROID_HOME"/ndk/*/ | sort -V | tail -n 1)"
+  fi
+  if [[ -z "$ANDROID_NDK_HOME" || ! -d "$ANDROID_NDK_HOME" ]]; then
+    echo "error: Android NDK not found under $ANDROID_HOME/ndk" >&2
+    exit 1
+  fi
+  export ANDROID_NDK_HOME
+
+  ANDROID_ABI_TARGETS="${UNIC_ANDROID_ABI_TARGETS:-android/arm64,android/amd64}"
+  case "$ANDROID_ABI_TARGETS" in
+    android/arm|android/arm64|android/amd64|android/arm64,android/amd64|\
+    android/arm64,android/arm|android/arm64,android/arm,android/amd64) ;;
+    *) echo "error: invalid UNIC_ANDROID_ABI_TARGETS: $ANDROID_ABI_TARGETS" >&2; exit 1 ;;
+  esac
+
+  export UNIC_ANDROID_ABI_TARGETS="$ANDROID_ABI_TARGETS"
+fi
+
+# Only development outputs may enter the shared cache. A miss reuses this
+# script with --cache-stage so there is just one binding recipe per platform.
+if [[ $VARIANT == test && ${1:-} != --no-cache && ${1:-} != --cache-stage ]] && command -v python3 >/dev/null; then
+  exec python3 -B "$BINDINGS_DIR/scripts/mobile-cache.py" "$PLATFORM" "$IOS_OUT" "$ANDROID_OUT"
+fi
 
 echo "==> Installing gomobile & gobind into $BIN_DIR"
 (
@@ -55,8 +90,6 @@ GOMOBILE_PKG_DIR="$(go env GOPATH)/pkg/gomobile"
 if [[ ! -d "$GOMOBILE_PKG_DIR" ]]; then
   mkdir -p "$GOMOBILE_PKG_DIR"
 fi
-
-export GOWORK=off
 
 if [[ $PLATFORM != android ]]; then
   echo "==> Building iOS XCFramework ($IOS_OUT)"
@@ -137,23 +170,6 @@ EOF
 fi
 
 if [[ $PLATFORM != ios ]]; then
-  export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-  if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
-    ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
-  fi
-  if [[ -z "$ANDROID_NDK_HOME" || ! -d "$ANDROID_NDK_HOME" ]]; then
-    echo "error: Android NDK not found under $ANDROID_HOME/ndk" >&2
-    exit 1
-  fi
-  export ANDROID_NDK_HOME
-
-  ANDROID_ABI_TARGETS="${UNIC_ANDROID_ABI_TARGETS:-android/arm64,android/amd64}"
-  case "$ANDROID_ABI_TARGETS" in
-    android/arm|android/arm64|android/amd64|android/arm64,android/amd64|\
-    android/arm64,android/arm|android/arm64,android/arm,android/amd64) ;;
-    *) echo "error: invalid UNIC_ANDROID_ABI_TARGETS: $ANDROID_ABI_TARGETS" >&2; exit 1 ;;
-  esac
-
   echo "==> Building Android AAR ($ANDROID_OUT) using NDK $ANDROID_NDK_HOME ($ANDROID_ABI_TARGETS)"
   rm -f "$ANDROID_OUT"
   ANDROID_LDFLAGS="$LDFLAGS -extldflags=-Wl,--pack-dyn-relocs=android+relr"

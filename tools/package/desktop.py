@@ -159,6 +159,7 @@ def check_cli_source(manifest, target, development=False):
             "./internal/localapi",
             "./internal/servicelifecycle",
             "./internal/servicelaunch",
+            *(["./internal/servicelaunch/macagent"] if target.startswith("darwin-") else []),
             "./app/service/internal/server",
         ],
         env=env,
@@ -183,7 +184,6 @@ def locked_cli(metadata, manifest_path, target, development):
         metadata.get("cli_build_number"),
     ):
         raise ValueError("Desktop CLI lock mismatch")
-    native = check_cli_source(manifest, target, development)
     package = next(p for p in manifest["packages"] if p.get("target") == target)
     path = cli.checked_file(
         Path(manifest_path).parent, package["file"], package["sha256"]
@@ -193,9 +193,12 @@ def locked_cli(metadata, manifest_path, target, development):
     )
     if (
         package["integrity"] != actual
-        or package["binaries_sha256"] != native["binaries_sha256"]
+        or package["binaries_sha256"]
+        != manifest["target_manifests"][target]["binaries_sha256"]
     ):
         raise ValueError("CLI package integrity or target mismatch")
+    # A source mismatch can trigger AUR recovery only after integrity is established.
+    check_cli_source(manifest, target, development)
     return manifest, package, path
 
 
@@ -399,6 +402,18 @@ def notarize_stage(args):
     print(output / "manifest.json")
 
 
+def write_macos_agent(contents, bundle_id):
+    label = bundle_id + ".unicd"
+    agents = contents / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True, exist_ok=True)
+    (agents / (label + ".plist")).write_bytes(plistlib.dumps({
+        "Label": label,
+        "BundleProgram": "Contents/MacOS/unicd",
+        "ProgramArguments": ["unicd", "--launch-agent"],
+        "MachServices": {label: True},
+    }))
+
+
 def stage(args):
     target = args.target
     if target not in TARGETS:
@@ -452,7 +467,7 @@ def stage(args):
             # Existing Windows Run values and Linux autostart files derive their key from mygo's previous name.
             linker += " -X github.com/egoist/mygo.packageIdentifier=UniClipboard"
         if not args.development:
-            linker += " -X github.com/egoist/mygo.production=1"
+            linker += " -X github.com/egoist/mygo.production=1 -X github.com/uniclipboard/unic/app/desktop/internal/appupdates.production=1"
         update_key = record.get("update_public_key", "")
         if update_key:
             if len(base64.b64decode(update_key, validate=True)) != 32:
@@ -466,6 +481,7 @@ def stage(args):
             [
                 "go", "run", "./app/desktop/build",
                 "-os", os_name, "-arch", arch,
+                *(["-tags", "mygo_updates"] if update_key else []),
                 "-ldflags", linker, "-out", payload,
             ]
         )
@@ -502,7 +518,7 @@ def stage(args):
             (payload / "gui-go").symlink_to("unic-desktop")
             info = {
                 "CFBundleIconFile": "icon.icns",
-                "CFBundleIdentifier": APP_ID,
+                "CFBundleIdentifier": APP_ID + (".development" if args.development else ""),
                 "CFBundleName": APP_NAME,
                 "CFBundleDevelopmentRegion": "en",
                 # Match the installed basename so Finder displays the localized name.
@@ -515,12 +531,13 @@ def stage(args):
                 "LSHasLocalizedDisplayName": True,
                 "LSUIElement": True,
                 "NSHighResolutionCapable": True,
-                "NSBonjourServices": ["_unic._udp"],
+                "NSBonjourServices": ["_uniclip._tcp"],
                 "NSLocalNetworkUsageDescription": (
                     "Discover your devices and sync clipboard content over your local network."
                 ),
                 "NSPrincipalClass": "NSApplication",
             }
+            write_macos_agent(payload.parent, info["CFBundleIdentifier"])
             (payload.parent / "Info.plist").write_bytes(plistlib.dumps(info))
             localization = resources / "en.lproj"
             localization.mkdir()

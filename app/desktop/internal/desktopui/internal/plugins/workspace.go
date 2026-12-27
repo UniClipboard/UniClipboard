@@ -12,7 +12,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 )
 
-func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
+func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace {
 	p := &d.state
 	var toolbar func()
 	var detailOpen func() bool
@@ -41,7 +41,7 @@ func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 		}
 	}
 	toolbar = func() {
-		d.pluginsToolbarActions(k)
+		d.pluginsToolbarActions(k, layout)
 	}
 
 	title := ui.Untrack(readTitle)
@@ -124,10 +124,9 @@ func (d *Page) pluginSidebarSections() []desktopkit.SidebarNavSection {
 	d.revision.Signal().Get()
 
 	marketItem := desktopkit.SidebarNavItem{
-		ID:     "marketplace",
-		Label:  d.tr("插件市场"),
-		Icon:   desktopkit.IconGlobe,
-		Accent: true,
+		ID:    "marketplace",
+		Label: d.tr("插件市场"),
+		Icon:  desktopkit.IconGlobe,
 	}
 	if n := d.market.Updates(nil); n > 0 {
 		marketItem.Badge = fmt.Sprintf(d.tr("%d 更新"), n)

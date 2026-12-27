@@ -6,6 +6,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	cueapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cue"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -227,7 +230,7 @@ func actionCueDesignSpecState(variant, locale string) cuemodel.PillState {
 			Slot: &cuemodel.Slot{
 				CueID: "cue-single",
 				Actions: []cuemodel.Action{
-					{Key: "host.open/url", Title: tr("打开链接"), Icon: "globe"},
+					{Key: "host.open/url", HostOpen: true, Title: tr("打开链接"), Icon: "globe"},
 				},
 			},
 		}
@@ -239,7 +242,7 @@ func actionCueDesignSpecState(variant, locale string) cuemodel.PillState {
 			Slot: &cuemodel.Slot{
 				CueID: "cue-dual",
 				Actions: []cuemodel.Action{
-					{Key: "host.open/url", Title: tr("打开链接"), Icon: "globe"},
+					{Key: "host.open/url", HostOpen: true, Title: tr("打开链接"), Icon: "globe"},
 					{Key: "wenshushu/share", Title: "文叔叔分享", Icon: "share"},
 				},
 			},
@@ -252,7 +255,7 @@ func actionCueDesignSpecState(variant, locale string) cuemodel.PillState {
 			Slot: &cuemodel.Slot{
 				CueID: "cue-triple",
 				Actions: []cuemodel.Action{
-					{Key: "host.open/url", Title: tr("打开链接"), Icon: "globe"},
+					{Key: "host.open/url", HostOpen: true, Title: tr("打开链接"), Icon: "globe"},
 					{Key: "qr/show", Title: "生成二维码", Icon: "qr"},
 					{Key: "text/plain", Title: "转纯文本", Icon: "text"},
 				},
@@ -399,7 +402,7 @@ func actionCueMorphState(locale string, morphT float32) cuemodel.PillState {
 		Slot: &cuemodel.Slot{
 			CueID: "cue-morph",
 			Actions: []cuemodel.Action{
-				{Key: "host.open/url", Title: tr("打开链接"), Icon: "globe"},
+				{Key: "host.open/url", HostOpen: true, Title: tr("打开链接"), Icon: "globe"},
 				{Key: "wenshushu/share", Title: "文叔叔分享", Icon: "share"},
 			},
 		},
@@ -503,82 +506,8 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		})
 		return vs, afterImg, vp
 
-	case "receive_progress_step":
-		st := actionCueDesignSpecState("receive-determinate", "zh-CN")
-		st.Receive.Fraction = 0.25
-		st.Receive.BytesReceived = 12 << 20
-		w, h := cue.WindowSize(st)
-		state := ui.NewSignal(st)
-		tt := ui.NewTesterWith(func() {
-			cue.RenderLivePill(state, cue.PillCallbacks{})
-		}, float32(w), float32(h), opts)
-		defer tt.Close()
-		tt.Frame()
-		beforeImg := designspec.CloneRGBA(tt.Image())
-		beforeNodes := tt.AccessAll()
-		dismiss, ok := tt.AccessByRole(ui.RoleButton, "放弃接收")
-		if !ok {
-			t.Fatal("missing cancel receive button")
-		}
-		receive := *st.Receive
-		st.Receive = &receive
-		st.Receive.Fraction = 0.55
-		st.Receive.BytesReceived = 26 << 20
-		st.AnimTime = 0.7
-		state.Set(st)
-		tt.Frame()
-		afterImg := designspec.CloneRGBA(tt.Image())
-		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
-		allowed := ui.Rect{X: 0, Y: 0, W: dismiss.Bounds.X - 1, H: float32(h)}
-		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
-			Contract:     tr,
-			Context:      designspec.EvalContext{Scene: tr.Scene, Theme: theme, Locale: "zh-CN", Viewport: vp, Scale: 1},
-			BeforeImg:    beforeImg,
-			AfterImg:     afterImg,
-			BeforeNodes:  beforeNodes,
-			AfterNodes:   tt.AccessAll(),
-			AllowedRects: []ui.Rect{allowed},
-		})
-		return vs, afterImg, vp
-
-	case "send_progress_step":
-		st := actionCueDesignSpecState("send-determinate", "zh-CN")
-		st.Send.Fraction = 0.25
-		st.Send.BytesSent = 12 << 20
-		w, h := cue.WindowSize(st)
-		state := ui.NewSignal(st)
-		tt := ui.NewTesterWith(func() {
-			cue.RenderLivePill(state, cue.PillCallbacks{})
-		}, float32(w), float32(h), opts)
-		defer tt.Close()
-		tt.Frame()
-		beforeImg := designspec.CloneRGBA(tt.Image())
-		beforeNodes := tt.AccessAll()
-		dismiss, ok := tt.AccessByRole(ui.RoleButton, "取消发送")
-		if !ok {
-			t.Fatal("missing cancel send button")
-		}
-		send := *st.Send
-		st.Send = &send
-		st.Send.Fraction = 0.55
-		st.Send.BytesSent = 26 << 20
-		st.AnimTime = 0.7
-		state.Set(st)
-		tt.Frame()
-		afterImg := designspec.CloneRGBA(tt.Image())
-		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
-		allowed := ui.Rect{X: 0, Y: 0, W: dismiss.Bounds.X - 1, H: float32(h)}
-		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
-			Contract:     tr,
-			Context:      designspec.EvalContext{Scene: tr.Scene, Theme: theme, Locale: "zh-CN", Viewport: vp, Scale: 1},
-			BeforeImg:    beforeImg,
-			AfterImg:     afterImg,
-			BeforeNodes:  beforeNodes,
-			AfterNodes:   tt.AccessAll(),
-			AllowedRects: []ui.Rect{allowed},
-		})
-		return vs, afterImg, vp
-
+	case "receive_progress_step", "send_progress_step":
+		return runTransferProgress(t, tr, theme, opts)
 	case "stack_index_next":
 		snap := stackCueDesignSpecSnapshot("active")
 		catFrame := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
@@ -752,4 +681,105 @@ func stackCueDesignSpecSnapshot(variant string) stack.Snapshot {
 			PasteInterceptActive: true,
 		}
 	}
+}
+
+// Render the same mounted Cue through changes of unit, digit count and phase.
+// The old 25% to 55% comparison alone never changed either label's length.
+func runTransferProgress(t *testing.T, tr designspec.CueTransitionSpec, theme string, opts ui.TesterOptions) ([]designspec.Violation, *image.RGBA, designspec.Viewport) {
+	t.Helper()
+	ctrl := cueapp.NewController(5*time.Second, "Space", nil)
+	defer ctrl.Close()
+	ctrl.SetLanguage("zh-CN")
+	now := time.Unix(100, 0)
+	cancel := "取消发送"
+	receive := tr.Action == "receive_progress_step"
+	if receive {
+		cancel = "放弃接收"
+	}
+	update := func(bytes int64, fraction float32, done bool) cuemodel.PillState {
+		now = now.Add(150 * time.Millisecond)
+		total := int64(48 << 20)
+		if bytes < 0 {
+			total, bytes = 0, 0
+		}
+		if receive {
+			r := cuemodel.ReceiveSnapshot{OperationID: "receive", PeerName: "MacBook Air", ContentKind: "file", FileCount: 4,
+				Phase: cuemodel.ReceivePhaseReceiving, TotalBytes: total, BytesReceived: bytes, Fraction: fraction, Indeterminate: total == 0}
+			if done {
+				r.Phase = cuemodel.ReceivePhaseCompleted
+			}
+			ctrl.UpdateReceive(r, now)
+		} else {
+			s := cuemodel.SendSnapshot{OperationID: "send", TargetName: "iPad", TargetCount: 1,
+				Phase: cuemodel.SendPhaseSending, TotalBytes: total, BytesSent: bytes, Fraction: fraction, Indeterminate: total == 0}
+			if done {
+				s.Phase = cuemodel.SendPhaseCompleted
+			}
+			ctrl.UpdateSend(s, now)
+		}
+		ctrl.Advance(now)
+		return ctrl.Snapshot()
+	}
+	initial := update(-1, 0, false)
+	w, h := cue.WindowSize(initial)
+	vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
+	state := ui.NewSignal(initial)
+	tt := ui.NewTesterWith(func() {
+		cue.RenderLivePill(state, cue.PillCallbacks{})
+	}, float32(w), float32(h), opts)
+	defer tt.Close()
+	tt.Frame()
+	dismiss, ok := tt.AccessByRole(ui.RoleButton, cancel)
+	if !ok {
+		t.Fatal("missing transfer cancel button")
+	}
+	toolbar := func() float32 {
+		node, found := tt.AccessByRole(ui.RoleToolbar, "快捷操作")
+		if !found {
+			t.Fatal("missing transfer toolbar")
+		}
+		return node.Bounds.W
+	}
+	first := toolbar()
+	allowed := ui.Rect{X: 0, Y: 0, W: dismiss.Bounds.X - 1, H: float32(h)}
+	var vs []designspec.Violation
+	var afterImg *image.RGBA
+	for _, step := range []struct {
+		bytes    int64
+		progress float32
+	}{
+		{0, 0}, {2560, .00005}, {5 << 19, .05}, {12 << 20, .25}, {26 << 20, .55},
+	} {
+		beforeImg, beforeNodes := designspec.CloneRGBA(tt.Image()), tt.AccessAll()
+		snap := update(step.bytes, step.progress, false)
+		state.Set(snap)
+		tt.Frame()
+		if width, _ := cue.WindowSize(snap); width != w || toolbar() != first {
+			t.Errorf("transfer at %d bytes resized window %d -> %d or pill %.1f -> %.1f", step.bytes, w, width, first, toolbar())
+		}
+		afterImg = designspec.CloneRGBA(tt.Image())
+		vs = append(vs, designspec.EvaluateCueTransition(designspec.CueTransitionInput{
+			Contract: tr, Context: designspec.EvalContext{Scene: tr.Scene, Theme: theme, Locale: "zh-CN", Viewport: vp, Scale: 1},
+			BeforeImg: beforeImg, AfterImg: afterImg, BeforeNodes: beforeNodes, AfterNodes: tt.AccessAll(), AllowedRects: []ui.Rect{allowed},
+		})...)
+	}
+	state.Set(update(48<<20, 1, true))
+	tt.Frame()
+	if toolbar() != first {
+		t.Errorf("completion jumped from %.1f to %.1f DIP", first, toolbar())
+	}
+	frame := func(ms int) float32 {
+		ctrl.Advance(now.Add(time.Duration(ms) * time.Millisecond))
+		state.Set(ctrl.Snapshot())
+		tt.Frame()
+		return toolbar()
+	}
+	quarter := frame(90)
+	frame(359)
+	fast := ctrl.NeedsFastTick()
+	end := frame(360)
+	if !fast || ctrl.NeedsFastTick() || !(first > quarter && quarter > end && quarter-first < (end-first)/2) || frame(500) != end {
+		t.Errorf("expected a 360 ms eased contraction, got %.1f -> %.1f -> %.1f DIP", first, quarter, end)
+	}
+	return vs, afterImg, vp
 }

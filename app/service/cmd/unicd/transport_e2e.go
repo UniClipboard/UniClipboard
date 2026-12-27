@@ -10,6 +10,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/uniclipboard/unic/internal/wire"
 )
@@ -24,6 +25,7 @@ type e2eTransport struct {
 	path        string
 	conns       []net.Conn
 	dialTimeout bool
+	holdPong    chan struct{}
 	partial     int64
 	written     atomic.Int64
 	offers      atomic.Int64
@@ -139,6 +141,17 @@ func (c *faultConn) Write(p []byte) (n int, err error) {
 		}
 		if json.Unmarshal(p[4:], &header) == nil {
 			switch header.T {
+			case "pong":
+				c.t.mu.Lock()
+				hold := c.t.holdPong
+				c.t.mu.Unlock()
+				if hold != nil {
+					select {
+					case <-hold:
+					case <-time.After(2 * time.Second):
+						return 0, context.DeadlineExceeded
+					}
+				}
 			case wire.LANOffer:
 				n, err = c.Conn.Write(p)
 				c.t.offers.Add(1)

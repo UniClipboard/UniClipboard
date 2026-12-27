@@ -27,6 +27,8 @@ import (
 
 const (
 	changeInterval    = 25 * time.Millisecond
+	activeInterval    = 12 * time.Millisecond
+	activeWindow      = 2 * time.Second
 	writeMarkerType   = "app.uniclipboard.image-write"
 	maxRepresentation = 64 << 20
 	// NSDataReadingMappedAlways, from Foundation's NSData.h.
@@ -87,18 +89,29 @@ func (b *Board) ClipboardChanges(ctx context.Context) <-chan struct{} {
 		ticker := time.NewTicker(changeInterval)
 		defer ticker.Stop()
 		var last string
+		var activeUntil time.Time
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case now := <-ticker.C:
 				generation := b.ClipboardGeneration()
 				if generation != "" && generation != last {
+					// The initial observation is a baseline, not a copy.
+					if last != "" {
+						if activeUntil.IsZero() {
+							ticker.Reset(activeInterval)
+						}
+						activeUntil = now.Add(activeWindow)
+					}
 					last = generation
 					select {
 					case changes <- struct{}{}:
 					default:
 					}
+				} else if !activeUntil.IsZero() && !now.Before(activeUntil) {
+					ticker.Reset(changeInterval)
+					activeUntil = time.Time{}
 				}
 			}
 		}

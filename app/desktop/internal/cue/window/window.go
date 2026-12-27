@@ -26,6 +26,7 @@ type Signal struct {
 	Send    *cuemodel.SendNotice
 	Clear   bool
 	Shown   chan<- string
+	Handoff chan<- cuemodel.SendNotice
 }
 
 type cueWindow struct {
@@ -240,10 +241,7 @@ func (w *cueWindow) onLayout(id string, bounds ui.Rect) {
 	if w.win == nil || w.acting || !w.win.IsVisible() || w.ctx.Err() != nil {
 		return
 	}
-	wantID := ""
-	if snap := w.pill.Peek(); snap.ActionVisible() {
-		wantID = snap.Slot.CueID
-	}
+	wantID := w.pill.Peek().PaintedActionID()
 	if id != wantID {
 		return
 	}
@@ -376,6 +374,17 @@ func (w *cueWindow) reconcileCue() {
 }
 
 func (w *cueWindow) handleSignal(sig Signal) {
+	if sig.Handoff != nil {
+		// Finish a running action without reopening a queued slot.
+		sig.Handoff <- w.session.ActiveSend()
+		mygo.RunOnMain(func() {
+			w.nextSlot = nil
+			if !w.acting {
+				w.quit()
+			}
+		})
+		return
+	}
 	if sig.Clear {
 		mygo.RunOnMain(func() { w.clearCue(sig.CueID) })
 		return
@@ -461,14 +470,10 @@ func (w *cueWindow) handleTick(tickCount uint64) {
 			return
 		}
 		snap := w.session.Snapshot()
-		previous := w.pill.Peek()
-		slotChanged := snap.Slot != nil && snap.Slot.CueID != w.currentID
-		if slotChanged {
+		if snap.Slot != nil && snap.Slot.CueID != w.currentID {
 			w.currentID = snap.Slot.CueID
 		}
-		if slotChanged || snap.IsMorphing() != previous.IsMorphing() {
-			w.syncWindowBounds(snap)
-		}
+		w.syncWindowBounds(snap)
 		w.pill.Set(snap)
 	})
 }

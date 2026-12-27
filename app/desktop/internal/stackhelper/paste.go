@@ -13,7 +13,7 @@ import (
 // ClipboardApplier writes one history entry to the local system clipboard
 // without triggering cross-device sync.
 type ClipboardApplier interface {
-	Apply(ctx context.Context, client *api.Client, historyID string, plain bool) (string, error)
+	ApplyLocalOnly(ctx context.Context, client *api.Client, historyID string, plain bool) (string, error)
 	Matches(marker string) bool
 }
 
@@ -49,7 +49,7 @@ func (p Paster) Paste(ctx context.Context, historyID string, direct bool) error 
 	}
 
 	applyCtx, cancelApply := context.WithTimeout(ctx, 5*time.Second)
-	marker, err := clipboard.Apply(applyCtx, p.Client, historyID, false)
+	marker, err := clipboard.ApplyLocalOnly(applyCtx, p.Client, historyID, false)
 	cancelApply()
 	if err != nil {
 		return err

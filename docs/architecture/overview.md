@@ -11,6 +11,7 @@ paths:
   - app/desktop/internal
   - app/service
   - bindings
+  - tools/dev/run-ios.sh
   - app/expo
   - app/android
   - app/ios
@@ -20,6 +21,9 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
+  - tools/hooks/pre-push.sh
+  - tools/hooks/golangci-lint.sh
+  - lefthook.yml
   - tools/enginecheck
   - docs/guidelines/devloop.md
 ---
@@ -37,12 +41,19 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - `app/service/` contains the UI-free CLI and service. `app/desktop/` contains the `unic-desktop` launcher and window roles, the resident `unic-helper`, reusable native BoardUI controls, application composition and native integration. Shared local protocol, configuration, paths and content conversion live in root `internal/local*` packages.
 - `engine.Settings.Validate` validates Engine business settings. `internal/localconfig.Config.Validate` validates host settings and calls it. Engine does not parse TOML or watch configuration files.
 - `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine`, with a swappable in-memory demo runtime (`EXPO_PUBLIC_UNIC_RUNTIME=demo`) driving the exact same production UI for UI verification while production bundles strip demo modules at build time. `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
+- [Development builds](../../app/expo/README.md#development-builds-in-multiple-worktrees) keep generated projects and installed binding copies local to each worktree. The [binding cache](../../bindings/scripts/mobile-cache.py) keys private builds by the selected Go sources, embedded files, module metadata, build recipe, tool versions and target architectures. It verifies the files before reuse. Production builds bypass this cache. The [iOS build settings](../../app/expo/ios-cache.xcconfig) configure a shared compilation cache and path mapping. The simulator and scene scripts default to separate, worktree-local Xcode build directories.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
 - The [E2E catalog](../../e2e/CASES.md) routes behavior changes to the owning test suites. [DevLoop handoffs](../guidelines/devloop.md#reusable-e2e-evidence-at-each-gate) record coverage and replay evidence. Repository docs checks validate suite links and script membership. The runners own behavioral assertions.
-- The [PR checks workflow](releases.md#pr-check-trigger-boundaries) verifies each PR preview against its event parents. It records the job plan and checks repository docs even after a PR body edit. The Go race selector combines compiler inputs and runtime owners. It retains the original scope without fresh independent validation. The execution report compares expected and observed checks. For relevant changes, it records the job outcome of the [unified service and Desktop memory checks](desktop-benchmark.md#fixed-native-memory-checks) and the [clipboard latency gate](desktop-benchmark.md#clipboard-latency-gate). Full Desktop E2E and native acceptance also run nightly and on demand.
-  Product builds and package acceptance use dedicated workflows.
+- [Local Git hooks](../../CONTRIBUTING.md) verify each pushed branch tip in a detached checkout. After a commit, documentation checks, full Go lint and formatting start concurrently. Pre-push can consume one matching success for ten minutes. Otherwise it runs the same verification before sending the branch.
+- The [PR checks workflow](releases.md#pr-check-trigger-boundaries) runs Linux fast checks, repository docs verification, React Doctor, docs-site, fast Go lint and SQLite schema verification for PRs and merge groups. Matching release paths also trigger an independent Linux metadata and branch check on PRs. Neither workflow runs macOS jobs on PRs.
+- [Ten merged PRs](releases.md#ten-merged-prs) runs the full matrix for every ten PRs merged into `main`. It includes Go race tests, Desktop smoke and DesignSpec, [memory and latency checks](desktop-benchmark.md#fixed-native-memory-checks), package and mobile acceptance. Before release, the same matrix runs even below ten merges unless verified results already cover the candidate. The full report compares planned and observed checks.
+  During a partial rerun, GitHub can list a successful dependency again with a new creation time. The [receipt check](../../tools/ci/pr_comparison.py) uses the earlier attempt only when both successful records have the same job name, start and finish, and the execution finished before the later record was created. It counts that work once. A new execution requires its own receipt.
+  The [local PR preflight](../../CONTRIBUTING.md#submit-a-change) reads the proposed description from `DOCSCHECK_PR_BODY`. With `-pr-tip-base`, it compares the tip and its review trailers against a temporary merge tree without changing the checkout.
+  The [merged PR audit](../../.agents/skills/unic-pr-checks-audit/SKILL.md) reviews CI evidence independently of the full matrix.
   The repository docs check compares each reviewed page and its tracked paths between the PR branch tip and the merge preview. When `main` changes a tracked path, update the PR branch, review the page again, and wait for the new check before merging, even if the page text is unchanged. After a two-parent merge, the push check accepts the branch tip's verification only if the page and its tracked paths match the merged tree. See the [architecture verification procedure](README.md#verification).
-- `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. PRs that change Expo, the shared mobile runner or the workflow also run Android demo-shell acceptance. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes. Full iOS and Android simulator and emulator acceptance runs on matching pushes to `main`, on schedule, and on manual dispatch.
+- The [isolated macOS build](../../.github/workflows/macbook.yml) checks the guest account and network before building a temporary CLI on manual dispatch. The controller verifies the caller, event, revision, run, attempt and job before provisioning a disposable Apple silicon VM.
+- The [release workflows](releases.md) and [Desktop benchmarks](desktop-benchmark.md) use the VM for selected ARM64 jobs. Set the repository variable `UNIC_MACBOOK=off` to send new jobs back to GitHub-hosted runners. Cancel already queued jobs separately. The manual diagnostic remains available.
+- [Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs for each batch, weekly and on manual dispatch. It checks bindings, Expo bundles, iOS and Android native flows and the Android demo shell. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes.
   The Android CI demo build isolates its Metro transform cache from the native build. The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on. With Auto-send copied off, the flow grants Paste from Other Apps in the disposable simulator's Settings and verifies that only an explicit read adds the next clipboard value to history.
   The [physical paste case](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android) uses a separate Android clipboard fixture. Its receiver accepts only a platform paste and reports a match without exporting clipboard data. The optional permission control targets the dedicated test UID.
   The iOS controller prepares the live suite with a fresh shell installation, an empty pasteboard, and a health check of the XCTest runner before the mobile engine opens the shell. Android opens the clean shell with an initial driver snapshot before recording. Both platforms use the same device session as the single worker and leave the first assertion to the flow. The iOS live suite allows 60 seconds per driver action, including foreground requests. First-run taps are sent at most once. During the iOS transition to Settings, only the foreground request may repeat once on ACTION_FAILED. The mobile runner exports driver preparation timings, step durations, poll counts and accessibility node counts without arguments or screen text. It keeps sanitized failure traces and validated failed-attempt video for opted-in synthetic flows. It collects captures before checking JUnit counts, including separate run-level errors. Interactive stepping and MCP observation use a disposable device outside CI. The live and migration suites launch the standalone clipboard fixture with a synthetic sample or an empty pasteboard and verify the read-back before driving Unic. The fixture may repeat a failed simulator inventory check once before launch. Both the controller and the flow report fixed fixture error codes. The fixture writes from a separate app, so the history flow still exercises iOS paste permissions.
@@ -57,7 +68,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - Receipt publication batches immutable blobs in an isolated worktree. Local measurements derive per-attempt durations from confirmed events and token counts from local usage counters. Gate evidence names the source, execution, environment, harness, time and receipt checksum. The writer verifies the Git blob digest. Gate 2 binds the receipt to both the PR head and base. Repairs invalidate prior results and retain the first failure. Two unsuccessful repair rounds require replanning.
 - Managed PR verification compares the current base and head with the recorded candidate. Approval requires acceptable review and CI results. Eligible states are clean, pending merge hooks and the limited unstable case below. An unstable rollup is eligible only when a verified optional CodeRabbit check explains it and all other checks qualify. Required reviews and checks remain mandatory. The [late review collector](../../.github/workflows/devloop-review.yml) reads GitHub threads from the default branch workflow and creates one managed triage issue per eligible root comment. It reconciles interrupted enrollment and never runs PR code. Only the serialized collector can enroll issues created by this App. Outside the verified optional CodeRabbit exception, a neutral or skipped job needs a named policy and reason. The writer rechecks the head and GitHub branch requirements before allowing an exception. Required checks must succeed. Merge requires the actual integration commit. A merge event can explain additional optional jobs triggered by closure. It cannot replace prior skip policies. Recheck every result and required flag. Unmerged closure checks open replacements through both text and GitHub Development links.
 - DevLoop owns automatic integration. Its [serialized workflow](../../.github/workflows/devloop.yml) evaluates repository-defined ordered policy tiers and orthogonal `pr_guards` from `.github/devloop.yml` (`version: 2`), rechecks the signed approval, actual PR files, PR-description media attachments when required, live holds, reviews and CI before submitting an exact-head squash with the repository bot. The classifier can raise the declared level. L0–L2 use CI alone at Gate 3 and integrate after Gate 4. Explicit requests for independent verification raise the minimum level to L3. L3 and L4 require an independent GitHub verifier at Gate 3. L3 runs autonomously to a ready PR and integrates automatically once a maintainer submits exact-head Gate 4 approval. L4 requires human Gate 1 plan approval, human Gate 4 approval and manual integration. UI changes matching `ui-visual-review` in `pr_guards` always require uploaded screenshots or videos in the PR description and explicit human Gate 4 visual approval on top of their resolved tier. The [Daily Alpha workflow](releases.md#prepare-release-and-automatic-merge-dispatch) uses the same entry with its own checked release candidate and standing authorization. CI completion or labels alone cannot trigger integration.
-- When selected by the [PR classifier](releases.md#pr-check-trigger-boundaries), Desktop integration CI runs the curated smoke suite (`SUITE=smoke`) plus any isolated `cases/*.txtar` modified in the PR across two duration-balanced shards (twenty-minute limit per job). Full six-shard isolated Desktop E2E (thirty-minute limit per job), full Desktop DesignSpec, and six-target Win/macOS/Linux native acceptance run nightly in `desktop-e2e-nightly.yml`. Both Ubuntu workflows share a five-minute package bootstrap step that restricts APT to Ubuntu sources. It tries the Azure Ubuntu archive first, falls back to the official Ubuntu archive if the download fails, and installs from the downloaded packages without further network requests. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
+- Desktop batch smoke runs the curated suite and affected isolated cases in four duration-balanced shards. The shards verify one shared build. [Nightly Desktop acceptance](../../.github/workflows/desktop-e2e-nightly.yml) runs the full isolated catalogue in six shards, full DesignSpec and six-target native acceptance on Windows, macOS and Linux. Both Ubuntu workflows share a five-minute package bootstrap step that restricts APT to Ubuntu sources. It checks for installed dependencies and a matching package cache. On a miss it tries the Azure Ubuntu archive first, falls back to the official Ubuntu archive if the download fails, and installs from the downloaded packages without further network requests. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
   The `settings-cloud-relay` case starts its short credential expiry window after the first authenticated relay request, so daemon startup cannot consume that window.
   The case publishes simulated fixture changes to the retained view before sampling rendered controls. It checks the switch's disabled state and fixed bounds while provisioning is held.
 
@@ -163,7 +174,7 @@ methods and translates internal errors.
 
 `unic-desktop-demo` opens the native desktop layouts with in-memory fixtures.
 `app/desktop/internal/desktopdemo` owns preview startup and fixture builders. `app/desktop/internal/desktopui` composes the main window. Its five workspaces own their controls. `desktopui/panel` composes Quick Panel independently. The host supplies application sessions for both entries. The independent `unic-desktop-demo` command runs the production workspace and Quick Panel views against an in-process local API handler. The production dependency graph excludes demo packages. See the [Desktop workspace demo](desktop-runtime.md#desktop-workspace-demo).
-Desktop PR preview recordings also use `unic-desktop-demo` to open frameless Action Cue, Receive Cue, Floating Stack control bar, and cursor-card windows. These surfaces reuse the production Cue and Stack views with synthetic state. The preview planner selects them for directly affected paths, including when the LLM is unavailable. Stack control-bar navigation updates the preview selection in memory. Native process and system integration require separate acceptance evidence. See the [AI UI preview guide](../../tools/uipreview/README.md).
+Manually dispatched [Desktop PR previews](../../.github/workflows/ui-preview.yml) also use `unic-desktop-demo` to open frameless Action Cue, Receive Cue, Floating Stack control bar, and cursor-card windows. These surfaces reuse the production Cue and Stack views with synthetic state. The preview planner selects them for directly affected paths, including when the LLM is unavailable. Stack control-bar navigation updates the preview selection in memory. Native process and system integration require separate acceptance evidence. See the [AI UI preview guide](../../tools/uipreview/README.md).
 Scheduled runs and manual dry runs of the preview seed harvest both validate the merged candidate baseline in the CI checkout. Dry runs skip branch pushes, harvest PR creation and updates, and source PR relabeling.
 The public native `boardui` package supplies shared controls and source-generated semantic resources. `internal/desktopkit` supplies application-only compositions over those controls and mature mygo behavior primitives. Main GUI, setup, Quick Panel, preview and component demo use one BoardUI content presentation on Windows, macOS and Linux. The former three-skin package, token snapshots and skin selector are removed. Color mode still supports system/light/dark. See [native BoardUI presentation](#native-boardui-presentation).
 
@@ -206,7 +217,9 @@ The history tag registry is shared by sidebar visibility, search candidates, lis
 
 Below 900 DIP (`desktopkit.SidebarOverlayWidth`) the sidebar collapses into an overlay drawer with layered depth enter/exit motion and gentle canvas recede matching the floating detail drawer (respecting `ReduceMotion`, with transparent light-dismiss and Escape handling). Below 760 DIP history list/detail share one pane. Device management opens as a full-window page. The approval queue entry scrolls with the roster. The sync channel status card stays in the sidebar footer. Selecting a row opens its details in a centered workspace up to 780 DIP wide. Below 760 DIP the roster and workspace share one pane. The pairing sheet handles invitations and pairing. Escape closes the active menu, sheet, dialog, or inline rename first. In single-pane mode Escape returns from the details to the roster. Otherwise Escape returns to history even when no control has focus. Compare the complete fingerprint before accepting a pending device. See [pairing cat traits](identity-and-trust.md#pairing-cat-traits). The animated sidebar viewport owns clipping while its inner body owns padding, so collapse does not leave a final padding jump.
 
-Application scroll, list and grid factories share centralized indicator policy in `desktopkit/scroll_indicator.go`: show after position changes and hide after 600ms idle; hover alone does not reveal indicators. Each container owns its own state. History list/grid retain a scrollbar gutter, stable IDs and viewport reporting. The unified 44-DIP history toolbar (with 30-DIP host caption buttons on Windows/Linux, 10-DIP leading inset aligned to the 48-DIP rail, and `(14, 14)`-DIP traffic lights on macOS) integrates a centered unified search-and-filter omnibar (`SplitViewProps.SearchCentered`, `TokenSearchFieldProps.Unified`) combining live token search (`#`, `@`, `/`, `on:`, `ext:`), inline removable condition chips and a built-in filter funnel popover with live prospective counts, replacing the former standalone second filter row. Toolbar density adapts deterministically to effective available content width (`desktopkit.ToolbarLayout`, accounting for docked sidebar, zoom scale, macOS traffic-light clearance and Windows host caption buttons): compact widths (`< 600` DIP) tighten spacing, hide decorative shortcut pills and compact the single-pane back button; narrow widths (`< 480` DIP) collapse idle search to a compact trigger (or accent active-condition badge) leaving draggable titlebar space, and expand into a full-width search takeover with a collapse button (`收起搜索`) on click, `⌘F`/`Ctrl+F` or filter interaction while preserving host caption controls and collapsing cleanly on empty Escape or outside blur without discarding active filters; ultra-narrow zoomed widths (`< 360` DIP) fold secondary history commands into the overflow menu. Switching between list and grid plays a directional horizontal slide (`±28` DIP, respecting `ReduceMotion`) while smoothly revealing/hiding the compact grid card-size slider. In history list mode, `GroupedList` renders inset rounded rows (`ItemListItem.CardRow`) with soft blue tinted border selection, source application icons with content-kind corner badges (or image thumbnails), deduplicated single-line excerpts, user tags and hover quick copy, paired with a detail pane that shares the semantic link card, 3-column facts strip, subtle micro-slide switch and floating pill dock. In history grid mode, `GroupedGrid` renders semantic cards (origin application icon/name or content-kind fallback where applicable, deduplicated short text, inset code and file previews, enriched link and video metadata cards, full-bleed image thumbnails, user tags, pinned mark and hover quick actions), and clicking a card opens a floating inset full-height detail card (`8` DIP margin, `12` DIP radius) covering the trailing titlebar band (`SplitViewProps.Drawer`) with layered depth enter/exit motion (exit-retained slide + gentle canvas recede, respecting `ReduceMotion`), a 48-DIP integrated top bar, pager, direction-aware micro-slide content switching, semantic preview, compact facts, tags, delivery status and the floating pill action dock.
+Application scroll, list and grid factories share the indicator policy in `desktopkit/scroll_indicator.go`. Scrolling shows a 4-DIP indicator. Moving the pointer within 16 DIP of an overflowing edge reveals a 6-DIP thumb without wheel input. The full 12-DIP lane accepts presses. Pressing the thumb increases contrast without shifting or widening it. The indicator stays visible while the pointer is near the edge or the scrollbar is held. After 600 ms of inactivity away from the edge it fades out. Width and opacity transitions take 110 ms and respect reduced motion. Each container owns its own visibility. History keeps the list or grid mounted during a scrollbar press and applies pending row updates after mygo presents the final drag position.
+
+History list/grid retain a scrollbar gutter, stable IDs and viewport reporting. The unified 44-DIP history toolbar (with 30-DIP host caption buttons on Windows/Linux, 10-DIP leading inset aligned to the 48-DIP rail, and `(14, 14)`-DIP traffic lights on macOS) integrates a centered unified search-and-filter omnibar (`SplitViewProps.SearchCentered`, `TokenSearchFieldProps.Unified`) combining live token search (`#`, `@`, `/`, `on:`, `ext:`), inline removable condition chips and a built-in filter funnel popover with live prospective counts, replacing the former standalone second filter row. Toolbar density adapts deterministically to effective available content width (`desktopkit.ToolbarLayout`, accounting for docked sidebar, zoom scale, macOS traffic-light clearance and Windows host caption buttons): compact widths (`< 600` DIP) tighten spacing, hide decorative shortcut pills and compact the single-pane back button; narrow widths (`< 480` DIP) collapse idle search to a compact trigger (or accent active-condition badge) leaving draggable titlebar space, and expand into a full-width search takeover with a collapse button (`收起搜索`) on click, `⌘F`/`Ctrl+F` or filter interaction while preserving host caption controls and collapsing cleanly on empty Escape or outside blur without discarding active filters; ultra-narrow zoomed widths (`< 360` DIP) fold secondary history commands into the overflow menu. Switching between list and grid plays a directional horizontal slide (`±28` DIP, respecting `ReduceMotion`) while smoothly revealing/hiding the compact grid card-size slider. In history list mode, `GroupedList` renders inset rounded rows (`ItemListItem.CardRow`) with soft blue tinted border selection, source application icons with content-kind corner badges (or image thumbnails), deduplicated single-line excerpts, user tags and hover quick copy, paired with a detail pane that shares the semantic link card, 3-column facts strip, subtle micro-slide switch and floating pill dock. In history grid mode, `GroupedGrid` renders semantic cards (origin application icon/name or content-kind fallback where applicable, deduplicated short text, inset code and file previews, enriched link and video metadata cards, full-bleed image thumbnails, user tags, pinned mark and hover quick actions), and clicking a card opens a floating inset full-height detail card (`8` DIP margin, `12` DIP radius) covering the trailing titlebar band (`SplitViewProps.Drawer`) with layered depth enter/exit motion (exit-retained slide + gentle canvas recede, respecting `ReduceMotion`), a 48-DIP integrated top bar, pager, direction-aware micro-slide content switching, semantic preview, compact facts, tags, delivery status and the floating pill action dock.
 
 The demo contains History, Devices, Audit, Plugins and Settings. It connects the production local API client to an in-memory handler. The demo host disables native clipboard writes and global shortcut registration. Build success alone establishes no native visual or interaction acceptance. See the [demo guide](../../app/desktop/UI-DEMO.md), [component contract](../contracts/boardui-native-contract.md) and [production migration receipt](../exec/boardui-production-migration.md).
 
@@ -305,12 +318,16 @@ Run `make desktop-e2e CASE=search-contract` for real-service viewport scheduling
 `unic-desktop-demo --page quick-panel` uses the same native BoardUI palette,
 typography and glyphs as the main interface.
 `desktopdemo/fixtures` supplies synthetic history to the demo local API handler. The Quick Panel demo and launcher both use the [independent panel entry](../../app/desktop/internal/desktopui/panel/process.go). The demo reads that history through the production client.
-`desktopui/panel/view.go` owns the 380 × 366 history composition, filter suggestions, nine result shortcuts, 3 × 3 image grid, empty states and action list.
+`desktopui/panel/view.go` owns the 380 × 366 history composition, filter suggestions, 3 × 3 image grid, empty states and action list.
+`desktopui/panel/shortcuts.go` resolves panel actions and their visible key labels from the same profile settings each time the panel opens.
 `desktopui/panel/image.go` owns image fit, actual-size and bounded pan.
 `desktopui/panel/window.go` creates the frameless history window and a parent-owned nonfocusable mygo Flyout.
-The preview is 400 points wide; actions use the same satellite at 380 points wide.
+The preview is 400 points wide. Actions use the same satellite at 380 points wide.
+On macOS and Windows, the panel frame clock drives [preview transitions](desktop-runtime.md#main-window-decoration).
 The satellite follows the active result with an 8-point gap and delegates edge flipping to mygo.
-Search waits 300 ms. The first preview waits 500 ms; subsequent previews wait 120 ms.
+Search waits 300 ms. The first preview waits 500 ms. Subsequent native previews
+on macOS and Windows wait 16 ms for keyboard selection or 50 ms for pointer
+selection. Linux retains the 120 ms delay.
 Keyboard selection clamps at list boundaries. Hover changes the active preview without changing the keyboard selection.
 Deleting the active result selects the next result in the current view. If the deleted result was last, selection moves to the preceding result. An empty view has no active result.
 The history input handles panel commands through mygo OnTextKey, preserving input-method composition and normal copying of selected query text.
@@ -319,6 +336,7 @@ The fixture accepts filters explicitly, combines values with OR within a dimensi
 The standalone demo uses the production local API client for copy, history queries and mutations. Its in-memory handler stores request results, and the demo host provides stand-ins for native clipboard and target handling.
 The standalone entry can start in history, disconnected or empty state with `--quick-state`.
 The standalone demo uses isolated fixtures. The production quick-panel role reuses the live history binding from `NewDesktop` and creates its own history window and satellite. It uses the daemon clipboard adapter on macOS and its own clipboard board on Windows and Linux. The running `unicd` coordinates both paths. The tray owns global shortcuts, including the optional Windows Win+V binding. On macOS and Windows, the panel can open near the text caret. The Desktop host samples the external target before it creates the panel window. The shared placement code uses the display work area to flip and clamp the window. See the [Quick Panel contract](../contracts/desktop-quick-panel-contract.md).
+On Windows the tray pumps Win+V callbacks on a dedicated thread. It monitors that thread and compares keyboard activity notifications with callback activity while the binding is enabled. The tray keeps the OS clipboard history settings unchanged.
 The [quick panel acceptance guide](../../app/desktop/QUICK-PANEL-DEMO.md) records the source map, reproduction steps, artifact format and differences.
 The explicit `quick-panel-screenshots` export composes separately rendered history and satellite rasters at 2x scale and records source and image hashes.
 View-level E2E verifies mygo input and layout without opening a native app. Native focus, multi-monitor placement, icon/font rendering and one-to-one visual acceptance remain unverified.
@@ -375,6 +393,8 @@ Run `make desktop-e2e CASE=production-boundary` to build both desktop commands a
 Desktop and CLI share the Engine-owned [directory content model](../contracts/directory-contract.md). Directory automatic sync defaults off. Desktop sends an existing history item to selected devices and shows progress, cancellation, and per-target delivery details in the History detail panel. See [Send from Desktop history](desktop-runtime.md#send-from-desktop-history). Directory references, snapshots, storage ownership and native acceptance limits are described in [pipeline](pipeline.md) and [desktop runtime](desktop-runtime.md).
 
 ## Expo mobile client and in-process Engine
+
+Mobile history displays the last persisted occurrence of each record. Content identity and the latest source device come from Engine.
 
 Mobile hosts include the native clipboard generation and available write marker in the local copy identity. Android allows explicit image reads and new image generations through its fingerprint filter. Engine checks the current verified write before admitting a capture.
 
@@ -434,6 +454,10 @@ with a detached trailing `+` circle (62pt expanded, collapsing symmetrically to
 minimized active-tab circle, tab switch, or return from sub-pages). Tapping `+`
 rotates it into a close button, tucks the tab capsule and Home floating dock,
 and expands a staggered stack of Liquid Glass action pills.
+While Unic Cloud reports `reauth_required`, the Settings icon shows a yellow
+dot and exposes the localized status to VoiceOver. The dot stays on Settings
+when the capsule collapses with that tab selected. Signing in again or signing
+out clears it.
 Android uses the tab navigator header. Clipboard search and selection use
 their own controls. Tab changes use a brief fade and respect the platform's
 Reduce Motion preference. On phones, opening the add menu hides the floating
@@ -455,19 +479,30 @@ On iOS and Android, both the Add Device sheet (`PairingSheets.tsx`,
 anchor the static pairing methods (QR scan, 6-digit code/ticket entry, and local
 code/QR) at the top and place dynamic LAN Nearby discovery below them so
 discovery transitions (probing, scanning, discovered peers, duplicate labels,
-timeout, or unavailable LAN) never shift primary controls vertically. On Android,
+timeout, or unavailable LAN) never shift primary controls vertically. The heading
+points users to these methods if they cannot find a nearby device. On Android,
 `AppBottomSheet` supports a `fixedHeightRatio` detent (used by `PairingNearbySheet`
 at `0.78`, `SendSheet` at `0.70`, and `ReceiveResultsSheet` at `0.44` as a
 read-only receive activity viewer without duplicate copy or auto-apply controls) so
 bottom-anchored sheets with dynamic lists, mode toggles, or lower sections keep a
 fixed top edge, header, and bottom action anchor (expanding to full screen
-automatically when the soft keyboard opens). Both iOS and Android keep Clipboard
+automatically when the soft keyboard opens).
+
+Android 在 `AppBottomSheet` 首次测得有效高度后才开始入场。键盘关闭时，弹窗根视图至少占满窗口高度，避免原生窗口首次测量偏小时面板悬空。已配对设备详情使用 `0.88` 的固定高度比例，为 Compose 开关和按钮预留空间，内容可滚动。保存按钮所在的原生容器完成布局后，详情面板才开始展示。关闭时保留设备内容至退场结束，期间不再更新面板位移所用的高度。Android CI 在同一段 `shell` 录像中检查五次打开，拦截遮罩前提前露出的面板和入场回跳。参见[设备详情动效验收](../../app/expo/e2e/README.md#android-device-sheet)。
+
+Both iOS and Android keep Clipboard
 history cards and list rows free of in-list receiving placeholder cards and
 sending progress overlays; on iOS, active and failed transfers surface through
 the floating bottom dock (`HomeTransferDock`) and the top-bar menu into the
 in-flight transfer panel (`ReceiveResultsSheet.ios.tsx`). Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section
 header and equal-height status/identity pills, a single left-anchored native
-progress indicator across probing/scanning/ready, and in-place refresh feedback.
+progress indicator across probing/scanning/ready, and in-place 360° refresh-icon
+rotation. On a manual refresh, `useNearby.ts` holds fast idle results until
+600 ms have elapsed. The [mobile refresh gate](../../app/expo/designspec/refresh/README.md)
+checks both render paths and replays six recorded controls by default. Each
+accepted tap must show at least 400 ms of feedback and three distinct rotated
+poses inside the fixed button crop. The adjacent scan indicator and changing
+local label cannot extend that interval.
 Cross-state layout stability and static structural guards for mobile sheets are
 enforced by `app/expo/designspec/laws.toml` (`[state_stability]`),
 `app/expo/designspec/stability.toml`, `app/expo/scripts/designspec/stability.mjs`,
@@ -495,13 +530,16 @@ rail that expands into a bounded two-column grid so long action lists never
 overflow the viewport. Android's back action steps through cancelling delete
 confirmation, collapsing the grid, and closing the overlay.
 
-On Android, the main navigator owns the new-version dialog and APK download
+In direct Android builds, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
 options. Both downloads use the APK selected from the same FlareRelease
-build in the device's preferred ABI order (`arm64-v8a` or `armeabi-v7a`).
-About shows the available version and active download progress.
+build in the device's preferred ABI order (`arm64-v8a`, `armeabi-v7a` or `x86_64`).
+Choosing either source switches the same dialog to download progress. The
+indicator starts indeterminate, shows progress when available and switches
+to installation preparation at completion. Dismissing the dialog leaves the
+download running. About shows progress and lets the user cancel the download.
 
 Native builds (`modules/unic-engine`) embed the root Go Engine via
 `bindings/mobile`. iOS links `UnicCore.xcframework` in its native host and
@@ -522,7 +560,7 @@ Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo`, passing dev-app-only launch overrides
 `UNIC_DEMO_THEME`, `UNIC_DEMO_TAB`, `UNIC_DEMO_SETTINGS_SECTION`,
 `UNIC_DEMO_SEED_JSON`, `UNIC_DEMO_SEED_B64` read synchronously via
 `UnicEngine.getDemoLaunchConfig()` only for `app.uniclipboard.UniClipboard.dev`
-and `app.uniclipboard.shell`), or running non-production JS-only sessions
+and `app.uniclipboard.android.dev`), or running non-production JS-only sessions
 without the native module binds the in-memory demo runtime and declarative
 scenes (`src/engine/demoScenes.json` merged onto `src/engine/demoSeed.default.json`).
 `app/expo/scripts/capture-demo-scenes.mjs` (`npm run scenes:list` /
@@ -548,7 +586,13 @@ image and document bytes use the Android content resolver or app-private files.
 The Shizuku UserService reads its current clipboard URI through a shell-attributed
 Provider Binder and bounds the stream at 128 MiB. The UI
 process owns Activity-only permission and picker flows, and reports window
-focus to the Engine owner. The `:sync` process skips React Native initialization.
+focus to the Engine owner. The main Activity and the pairing scanner share
+foreground network access. The UI reports background only after both
+Activities stop. Opening the scanner or cancelling a scan keeps existing
+sessions active. Pressing Home from the scanner applies the usual background
+sync policy. The main Activity still handles share intents before foreground
+activation and waits for resume before committing picker results.
+The `:sync` process skips React Native initialization.
 A cold background start enables the selected clipboard monitor. The overlay
 uses a one-pixel software surface. The Shizuku clipboard worker starts when
 the selected access method or an explicit permission request needs it.
@@ -587,9 +631,20 @@ and Simulator. The host resolves the Engine profile, incoming shares and
 keyboard snapshots from that container. The production legacy import group
 is separate from the active production profile.
 
-Without Full Access, the iOS Keyboard Extension reads text and links from the
+The iOS Keyboard Extension targets iOS 16.4, matching the host app.
+Without Full Access, it reads text and links from the
 local App Group snapshot and inserts them through the active text input.
+The keyboard tracks consecutive text and space insertions for undo. Before
+deleting, it checks the document identity, empty selection and fingerprints
+of the expected text on both sides of the cursor. A mismatch, cursor scrub
+or keyboard dismissal discards the stack. This includes cases where the
+host truncates the expected context. Replacing a selection or joining
+an existing character also clears undo history.
 Full Access enables image clipboard actions, changes to pins, and live sync.
+The app and keyboard both fetch up to 50 recent records and 25 pinned records
+independently. The snapshot keeps their union in recent-first order, storing
+each ID once. Both windows share the 20-image limit. The pinned tab and its
+badge show at most 25 pins after local changes.
 The iOS main app and keyboard take turns holding the Engine's App Group data
 directory lock. The main app admits its normal Engine startup when iOS reports
 the app active. It defers a pending initialization until the app becomes active
@@ -598,8 +653,16 @@ callbacks revoke the current startup generation before queuing shutdown.
 Engine close attempts storage shutdown before releasing the data directory
 lock. An error in either step leaves release unconfirmed.
 
-The main app reserves background execution time for release and stops draining
-active sends before that reserve. Snapshot refreshes run while the app is
+The main app lets admitted sends, including Relay uploads, run for up to
+25 seconds in the background, reserving five seconds of the available time
+for Engine release. While JavaScript polling pauses, the iOS host updates
+the existing Live Activity from Engine byte counts. It ends the activity
+when sends finish or the window closes. The host tracks up to 64 sends
+in memory. Final snapshots captured in the background survive Engine
+release so the original Send To sheet can look up each result by operation
+ID. Closing the host or terminating the process clears them.
+
+Keyboard snapshot refreshes run while the app is
 active. During handoff, a pending refresh checks the short snapshot budget
 between items and before publishing. The last complete snapshot remains
 available if the refresh cannot finish. The keyboard releases its Engine under
@@ -656,7 +719,9 @@ can change the choice after onboarding. The consent page opens the iOS privacy
 policy on iOS and shows a local privacy explanation on Android. The F-Droid
 Android distribution completes onboarding with uploads disabled and omits the
 consent page and telemetry settings. Its local diagnostic capture and export
-remain available.
+remain available. Google Play and F-Droid builds delegate Android updates
+to their stores. Only direct builds expose the APK updater. See the
+[Android release workflow](releases.md) for distribution settings.
 
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual
@@ -668,8 +733,17 @@ secret file and in-memory Engine settings state (ignoring restore errors). On
 startup, `loadRelaySecretForTarget` admits a persisted key only when its
 recorded canonical target matches the loaded `sync.relay.url`; unattributed
 legacy records, target mismatches, or malformed records are rejected and
-attempted to be removed (healing `has_access_key`) before Engine starts. The
-binding also manages Unic Cloud PKCE session exchange,
+scheduled for removal before networking starts. Only the owner of the
+profile lock can remove an invalid record or correct `has_access_key`.
+Before writing a repair, the binding checks that the settings and credential
+still match its startup reads. A competing app or extension leaves both
+files untouched and can retry after the owner releases the profile.
+An extension defers startup cleanup and validates its snapshot under
+the lock before starting. This prevents a stale retention policy from
+evicting history during an ownership change. While cleanup is deferred,
+the extension can still receive files within the available storage budget.
+Existing cache files remain held and provide no credit for new reservations.
+The binding also manages Unic Cloud PKCE session exchange,
 `cloud-session.json` persistence, scoped relay device credential rotation,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
@@ -797,23 +871,79 @@ entry form a scrollable viewport with the keyboard open or dismissed.
 History tags use revision-checked updates and Engine tag queries.
 
 Android SAF copies the selected v1 backup to private cache before passing
-it to the existing migration session. Android share intents and the iOS
-Share Extension stage items for import in the main application.
-Android and iOS each cap pending share payloads at 4 GiB and keep separate item-count limits.
-The iOS Share Extension declares support for movies shared from Photos and
-stages them through the existing file import path.
-The iOS extension uses the provider's suggested file name when available.
-Otherwise it uses the name from the source URL, including for typed file
-representations. For a file URL, the extension infers the type from its name.
-After staging succeeds, the iOS extension requests a handoff using the host
-bundle identifier as the URL scheme and `share` as the URL host. The URL
-carries no shared content. The main application reads the App Group queue
-on mount, on receipt of the share URL, and when the app becomes active.
+it to the existing migration session. Android share intents stage
+items for import in the main application. Both platforms cap pending share
+payloads at 4 GiB and keep separate item-count limits.
+
+When the iOS app shares diagnostics, history or selected text, it adds an
+empty representation specific to its own Share Extension. The matching
+extension completes immediately without opening the shared profile. After
+the system sheet closes, the host checks the completed activity identifier,
+stages its original items and publishes them to the inbox for **Send To**.
+Cancellation and other activities leave the inbox unchanged. The marker
+alone cannot import data or authorize a send.
+
+For shares from other apps, the iOS 16.4+ Share Extension presents its
+SwiftUI device picker in the source app. The picker fills the system extension container. It does not present
+a second sheet. Device discovery and input staging run in parallel. While discovery runs, noninteractive placeholders reserve the
+first row of device cards. Reduce Motion disables their pulse and fade.
+The picker shows devices without displaying the shared content or decoding
+image thumbnails. Compact layouts use smaller avatars. The send button stays below the scrolling
+content. Local trusted devices are selectable before networking starts.
+Send accepts the selection while staging finishes. Dispatch requires a
+ready draft, a running Engine and a fresh trust check.
+
+The app, keyboard and share targets link one app-embedded dynamic
+`UnicCore.framework`. Only one process can own the initialized App Group
+profile at a time. The extension uses the same bounded lock acquisition as
+the keyboard. Clipboard observation and application are unavailable. The
+extension only requests app activation when the user taps **Unic ↗**. It
+never reads clipboard contents.
+
+The app, Shortcuts, keyboard and Share Extension use the same
+[iOS format list](../../app/expo/modules/unic-engine/ios/IOSClipboardFormats.swift)
+for plain text, HTML, PNG, JPEG, TIFF, WebP, GIF, HEIC and HEIF. The
+clipboard and Shortcuts image selectors use the image subset. Native image
+write-back remains PNG-only. The Share Extension advertises no write
+formats. Its input comes from the source app's item providers. The system
+matches a data representation on every attachment so an HTML-only provider
+can appear alongside links and files. The extension checks the combined
+item count and selects the representation before loading it.
+
+Each presentation privately stages up to 20 text, URL, image, movie or file
+providers. It reserves space across active drafts and published items under
+a short lock, with a 64-item total and a 256 KiB limit per text item.
+File copies use the provider's suggested name or source name and preserve
+the bytes. File URLs use the source extension for type inference. A live
+directory lock protects each draft from abandoned-draft cleanup.
+
+Selection starts empty. Only Send commits each item locally, checks for a
+retained history ID and calls `SendHistory` with the selected trusted devices.
+Each recipient has a separate ordered queue. The extension reuses one local
+history entry per item. It tries each recipient immediately so that LAN
+Direct and Relay can work independently of P2P. Only a committed
+`no_targets` result without an operation permits waiting for a route when
+P2P is allowed. A live route triggers a new request after a trust check.
+The extension waits up to 30 seconds for a connection. A waiting arc shows
+no percentage. Transfer percentages use only Engine byte counts. Only `remote_received` confirms a
+remote commit. Relay storage and refusal have separate outcomes. A local
+write waits for a receipt and remains unconfirmed if none arrives. Only
+retryable pairs reuse the same history ID for a user-requested retry.
+Stopping cannot undo a delivery. An unconfirmed close retains the Engine
+and prevents another acquisition. Unpublished drafts are released after the
+last provider callback. No background delivery is promised.
+
+**Unic ↗** only requests app activation. The extension releases its Engine
+before asking its window scene to open the matching app variant. The URL
+carries no share data. Opening Unic does not publish the draft, send content,
+or request another picker. If iOS declines, the extension stays open and
+shows an inline message. The action is disabled during delivery.
+A commit without retained history stops the batch.
+
+The host reads the queue on mount and activation.
 The iOS native host defers queue reads and saves while it is in the background
 and prompts another scan after it restores the Engine in the foreground.
-If iOS declines the handoff, the staged items remain available when the user
-opens the app.
-The main application saves staged content to local Engine history without
+For existing inbox entries and Android shares, the main application saves staged content to local Engine history without
 requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. The first saved item in an incoming batch
 advances an open send sheet to the shared item without a manual dismissal.
@@ -824,7 +954,7 @@ reuse the stored record when sending. The sheet reads transfer status from the E
 When local dispatch rejects the send for exceeding a size limit, the sheet
 directs the user to Settings → Storage to adjust the single-file or total
 content limit.
-Each opening ranks trusted devices by descending local count of explicit
+Each opening of the in-app sheet ranks trusted devices by descending local count of explicit
 sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
@@ -891,8 +1021,15 @@ work. Send To holds the share session through import and dismissal. While the
 session is active, automatic clipboard capture and application pause. Remote
 receipts remain available for manual copy. On Android, the UI reports the
 share session to the Engine owner before it reports foreground activation.
-After dismissal, iOS offers manual
-capture for the clipboard content that was already present. Android uses the
+After dismissal, iOS offers manual capture for the clipboard content that
+was already present. The native Share Extension stores the pasteboard
+change counter in the App Group before enabling Send. At dismissal it
+atomically refreshes that counter. If the refresh fails, the original
+counter still protects the earlier copy. Unic requires manual capture for
+a matching counter or an unreadable record. A newer copy follows the usual
+capture policy after a direct share. After an in-app handoff, the first
+probe after dismissal treats the current copy as manual even if its counter
+changed during the handoff. Android uses the
 next readable clipboard snapshot as a baseline. Subsequent copies use the
 ordinary capture path.
 
@@ -967,9 +1104,16 @@ Canonical Desktop cases exercise the shared renderer with isolated profiles and 
 
 ### Isolated mobile LAN discovery
 
+The [Apple discovery adapter](../../engine/internal/transport/lan/discovery/bonjour_darwin.go)
+publishes the same anonymous DNS-SD records on macOS and iOS. On macOS
+it also browses for peers. It calls the system DNS-SD library through
+the existing Go runtime binding, including in the macOS service built
+without cgo. Discovery supplies candidates only. The Engine owns the
+listener, peer authentication, admission and data transfer.
+
 The mobile hosts register passive Android NSD and iOS Bonjour factories through
 `bindings/mobile`. The [browser contract](../contracts/identity-protocol.md#isolated-mobile-browser)
 routes transient observations through `internal/landirect` to the Engine discovery
 link. Registration does not start a browser, advertise a service or prompt for
-permission. Only the Expo test variant with `UNIC_MDNS_E2E=1` declares the
-test Bonjour service. Production does not start this source.
+permission. The main iOS app declares `_uniclip._tcp`. A native browser reports
+its first terminal status through the sink for [local diagnosis](../contracts/observability-contract.md#41-结构与筛选).

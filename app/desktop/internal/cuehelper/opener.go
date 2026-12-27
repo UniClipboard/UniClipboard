@@ -1,4 +1,4 @@
-// Package cuehelper hosts Cue role IPC and the bounded native open executor.
+// Package cuehelper hosts the bounded native open executor.
 package cuehelper
 
 import (

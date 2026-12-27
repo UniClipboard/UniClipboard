@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -34,17 +35,27 @@ type lanRequest struct {
 	id                          string
 	device                      store.Device
 	until                       time.Time
+	echoed                      bool
+	cardToken                   string
+	restore                     bool
+	automatic                   bool
 	preferred, voted, cancelled bool
 	cancel                      context.CancelFunc
 	vote                        chan []store.Binding
 }
 
 func (s *Service) DecideLAN(req api.LANDecision) error {
+	if req.Action == "restore" || req.Action == "rearm" {
+		return s.restoreDecision(req)
+	}
 	s.lanMu.Lock()
 	changed := false
 	defer func() {
 		s.lanMu.Unlock()
 		if changed {
+			if req.Action != "allow" {
+				s.wakeRestore()
+			}
 			s.hooks.OnDeviceChanged(req.Approval.ID)
 		}
 	}()
@@ -53,11 +64,30 @@ func (s *Service) DecideLAN(req api.LANDecision) error {
 		return fault.New(api.CodeInvalidArgument, "use the reviewed LAN bindings")
 	}
 	r := s.lanPending[a.ID]
+	if r == nil && req.Action == "reject" && strings.HasPrefix(req.RequestID, "waiting:") {
+		if s.st.RefuseLAN(a.ID, a.ExpectedRevision, strings.TrimPrefix(req.RequestID, "waiting:")) != nil {
+			return fault.New(api.CodeConflict, "LAN card changed")
+		}
+		changed = true
+		return nil
+	}
 	if r == nil || r.cancelled || r.id != req.RequestID || r.device.Revision != a.ExpectedRevision || !time.Now().Before(r.until) {
 		return fault.New(api.CodeConflict, "LAN request changed")
 	}
 	switch req.Action {
 	case "cancel", "reject":
+		if r.automatic {
+			s.invite.lab.record(req.Action)
+		}
+		if r.echoed {
+			return fault.New(api.CodeConflict, "LAN approval already sent")
+		}
+		if r.restore {
+			if s.st.RefuseLAN(a.ID, a.ExpectedRevision, r.cardToken) != nil {
+				return fault.New(api.CodeConflict, "LAN review changed")
+			}
+			changed = true
+		}
 		r.cancel()
 		r.cancelled = true
 		return nil
@@ -96,28 +126,40 @@ func (s *Service) DecideLAN(req api.LANDecision) error {
 		selected = append(selected, b)
 		mask |= bit
 	}
+	if r.automatic && mask != 1 {
+		return fault.New(api.CodeInvalidArgument, "LAN only")
+	}
 	if r.proposal.ID != "" && mask == 2 {
 		return fault.New(api.CodeInvalidArgument, "a new peer path requires LAN approval")
 	}
 	changed = true
 	r.voted = true
+	if r.automatic {
+		s.invite.lab.record("allow")
+	}
 	r.vote <- selected
 	return nil
 }
 
-func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing bool) (*lanRequest, context.Context, error) {
-	id := identity.DeviceID(c.Key)
-	var endpoint func() string
-	if c.FirstContact && s.transport != nil {
-		if peer, ok := s.transport.PairingDialer(api.BackendTailcat).(interface{ LANPairingAddress() func() string }); ok {
-			endpoint = peer.LANPairingAddress()
-		}
+func (s *Service) pairingEndpoint(firstContact bool) func() string {
+	if !firstContact || s.transport == nil {
+		return nil
 	}
+	peer, ok := s.transport.PairingDialer(api.BackendTailcat).(interface{ LANPairingAddress() func() string })
+	if !ok {
+		return nil
+	}
+	return peer.LANPairingAddress()
+}
+
+func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing, automatic bool, restore string, initiator bool) (*lanRequest, context.Context, error) {
+	id := identity.DeviceID(c.Key)
+	endpoint := s.pairingEndpoint(c.FirstContact)
 	s.lanMu.Lock()
 	defer s.lanMu.Unlock()
 	preferred := outgoing == (s.ident.DeviceID() < id)
 	if old := s.lanPending[id]; old != nil {
-		if old.preferred || !preferred || old.voted {
+		if automatic || old.preferred || !preferred || old.voted {
 			return nil, nil, store.ErrDeviceConflict
 		}
 		old.cancel()
@@ -127,21 +169,34 @@ func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing 
 		return nil, nil, err
 	}
 	var binding store.Binding
-	if d.Trust == store.TrustRevoked {
+	var cardToken string
+	if automatic && (c.FirstContact || !preferred) {
+		return nil, nil, store.ErrDeviceConflict
+	}
+	switch {
+	case automatic && restore != "":
+		if !hmac.Equal(c.Key, d.PublicKey) {
+			return nil, nil, store.ErrIdentityConflict
+		}
+		cardToken = identifier(16)
+		binding, err = s.st.StageLANRestore(d, restore, initiator, identifier(16), cardToken)
+	case automatic:
+		binding, err = s.st.StageAutomaticLAN(identifier(16), id, c.Key, d.Revision)
+	case d.Trust == store.TrustRevoked:
 		// Keep the tombstone durable. Only a fresh pairing window may expose
 		// an in-memory proposal, which is inserted on bilateral consent.
 		if !c.FirstContact || !hmac.Equal(c.Key, d.PublicKey) || len(s.lanPending) >= maxPendingDevices {
 			return nil, nil, store.ErrDeviceConflict
 		}
 		binding = store.Binding{ID: identifier(16), DeviceID: id, InstanceID: store.LANInstance, State: store.BindingPending, Revision: 1, SyncEnabled: true, Policy: (api.BindingSyncPolicy{}).Normalized()}
-	} else {
+	default:
 		if !c.FirstContact && d.Trust != store.TrustTrusted {
 			return nil, nil, store.ErrDeviceConflict
 		}
 		binding, err = s.st.StageLANBinding(identifier(16), id, c.Key, d.Revision, maxPendingDevices)
-		if err != nil {
-			return nil, nil, err
-		}
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	if d.Revision == 0 {
 		d, err = s.st.Device(id)
@@ -154,7 +209,7 @@ func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing 
 		until = deadline
 	}
 	live, cancel := context.WithDeadline(ctx, until)
-	r := &lanRequest{binding: binding, id: identifier(16), device: d, until: until, preferred: preferred, cancel: cancel, vote: make(chan []store.Binding, 1)}
+	r := &lanRequest{cardToken: cardToken, restore: restore != "", automatic: automatic, binding: binding, id: identifier(16), device: d, until: until, preferred: preferred, cancel: cancel, vote: make(chan []store.Binding, 1)}
 	// A proposal lives only for this verified socket. A rejected vote
 	// cannot leave a pending plugin binding for a later bulk approval.
 	r.endpoint = endpoint
@@ -179,7 +234,7 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 			_ = c.Close()
 		}
 	}()
-	r, live, err := s.beginLAN(ctx, c, outgoing)
+	r, live, err := s.beginLAN(ctx, c, outgoing, false, "", false)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +302,7 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 	if common&1 == 0 {
 		return nil, landirect.ErrUnreachable
 	}
-	return s.lanReady(c, outgoing, c.Transcript[:])
+	return s.lanReady(c, outgoing, c.Transcript[:], nil)
 }
 
 func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]store.Binding, byte, error) {
@@ -340,10 +395,10 @@ func (l *LANSession) Current() bool {
 // LANReady requires current independent permission on both sides. The stored
 // identifier is never transmitted. Bind each confirmation to role and proof.
 func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) (*LANSession, error) {
-	return s.lanReady(c, outgoing, nil)
+	return s.lanReady(c, outgoing, nil, nil)
 }
 
-func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte) (*LANSession, error) {
+func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected, prefix []byte) (*LANSession, error) {
 	id := identity.DeviceID(c.Key)
 	b, rev, ok := TrustedBinding(s.st, id, store.LANInstance)
 	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 || !c.MatchesGrant(b.RemoteContext) || (expected != nil && !hmac.Equal(expected, b.RemoteContext)) {
@@ -369,7 +424,8 @@ func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte
 	if _, err := c.Write(frame[:]); err != nil {
 		return nil, landirect.ErrUnreachable
 	}
-	if _, err := io.ReadFull(c, frame[:]); err != nil || !hmac.Equal(frame[2:], tag(!outgoing, frame[:2])) {
+	copy(frame[:], prefix)
+	if _, err := io.ReadFull(c, frame[len(prefix):]); err != nil || !hmac.Equal(frame[2:], tag(!outgoing, frame[:2])) {
 		return nil, landirect.ErrUnreachable
 	}
 	port := binary.BigEndian.Uint16(frame[:2])

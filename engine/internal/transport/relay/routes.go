@@ -180,6 +180,10 @@ func (f *Fleet) promote(trusted []string) []string {
 func (r *Routes) Withdraw(peerID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.withdrawLocked(peerID)
+}
+
+func (r *Routes) withdrawLocked(peerID string) bool {
 	delete(r.pending, peerID)
 	deleted, err := r.Store.DeleteRelayRoute(peerID)
 	return err == nil && deleted
@@ -205,25 +209,155 @@ func (r *Routes) token(peer, origin string) (store.RelayToken, error) {
 	return r.Store.RelayToken(peer, origin)
 }
 
+type senderRegistration struct {
+	done           chan struct{}
+	cancel         context.CancelFunc
+	err            error
+	retryAt        time.Time
+	backoff        retrySchedule
+	profileWaiters int
+	profilePending bool
+	lateSuccess    bool
+}
+
+func (f *Fleet) deferProfiles(until time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ctx := f.Primary.Context
+	if f.cfg.PushProfiles == nil || ctx.Err() != nil {
+		return
+	}
+	if f.profileTimer != nil {
+		if until.Before(f.profileRetryAt) {
+			f.profileRetryAt = until
+			f.profileTimer.Reset(time.Until(until))
+		}
+		return
+	}
+	timer := time.NewTimer(time.Until(until))
+	f.profileTimer = timer
+	f.profileRetryAt = until
+	f.wg.Go(func() {
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		f.mu.Lock()
+		f.profileTimer = nil
+		f.mu.Unlock()
+		if ctx.Err() == nil {
+			f.cfg.PushProfiles()
+		}
+	})
+}
+
 // Startup recovery and live profile exchange use the same registration cache.
 // A late response cannot populate a replacement mailbox or a different limit.
-func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
+func (mb *Mailbox) startRegistration(hash string, limit int64, forProfile bool) *senderRegistration {
 	f := mb.fleet
 	f.mu.Lock()
-	registered := mb.registered[hash]
-	f.mu.Unlock()
-	if registered {
+	defer f.mu.Unlock()
+	if f.cfg.Limit != limit || mb.Context.Err() != nil {
 		return nil
 	}
-	if err := mb.Client.RegisterSender(ctx, f.cfg.Owner, mb.ID, hash, limit); err != nil {
-		return err
+	attempt := mb.registrations[hash]
+	if attempt == nil || !attempt.retryAt.IsZero() && !time.Now().Before(attempt.retryAt) {
+		request, cancel := context.WithTimeout(mb.Context, 8*time.Second)
+		previous := attempt
+		attempt = &senderRegistration{done: make(chan struct{}), cancel: cancel}
+		if previous != nil {
+			attempt.backoff = previous.backoff
+		}
+		version := mb.authVersion
+		mb.registrations[hash] = attempt
+		f.wg.Go(func() {
+			defer cancel()
+			err := mb.Client.RegisterSender(request, f.cfg.Owner, mb.ID, hash, limit)
+			mb.finishRegistration(hash, version, attempt, err)
+		})
 	}
+	if forProfile && attempt.cancel != nil {
+		attempt.profileWaiters++
+		attempt.profilePending = true
+	}
+	return attempt
+}
+
+func (mb *Mailbox) admitSender(peerID string, limit int64, saved *store.RelayToken) (store.RelayToken, *senderRegistration) {
+	routes := mb.fleet.cfg.Routes
+	routes.mu.Lock()
+	defer routes.mu.Unlock()
+	if _, ok := routes.trusted(peerID); !ok {
+		return store.RelayToken{}, nil
+	}
+	origin := mb.Client.Origin()
+	var token store.RelayToken
+	var err error
+	if saved == nil {
+		token, err = routes.token(peerID, origin)
+	} else {
+		token, err = routes.Store.RelayToken(peerID, origin)
+		if token.TokenHash != saved.TokenHash {
+			return store.RelayToken{}, nil
+		}
+	}
+	if err != nil || token.DeliveryToken == "" {
+		return store.RelayToken{}, nil
+	}
+	return token, mb.startRegistration(token.TokenHash, limit, saved == nil)
+}
+
+func (mb *Mailbox) waitRegistration(ctx context.Context, attempt *senderRegistration) error {
+	if attempt == nil {
+		return context.Canceled
+	}
+	f := mb.fleet
+	select {
+	case <-ctx.Done():
+		f.mu.Lock()
+		pending := attempt.cancel != nil
+		if pending {
+			attempt.profileWaiters--
+		}
+		f.mu.Unlock()
+		if pending {
+			return ctx.Err()
+		}
+	case <-attempt.done:
+	}
+	if !attempt.retryAt.IsZero() {
+		f.deferProfiles(attempt.retryAt)
+	}
+	return attempt.err
+}
+
+func (mb *Mailbox) finishRegistration(hash string, version uint64, attempt *senderRegistration, err error) {
+	f := mb.fleet
 	f.mu.Lock()
-	if f.cfg.Limit == limit {
-		mb.registered[hash] = true
+	attempt.cancel = nil
+	switch {
+	case mb.registrations[hash] != attempt || mb.Context.Err() != nil:
+		attempt.lateSuccess = err == nil
+		err = context.Canceled
+	case errors.Is(err, context.Canceled):
+		delete(mb.registrations, hash)
+	case err != nil:
+		attempt.retryAt = time.Now().Add(attempt.backoff.next(retryFloor(err), maxMailboxBackoff))
+		if mb.authVersion != version {
+			delete(mb.registrations, hash)
+		}
 	}
+	attempt.err = err
+	wake := attempt.profilePending && attempt.profileWaiters == 0
+	close(attempt.done)
 	f.mu.Unlock()
-	return nil
+	if wake && err == nil {
+		f.deferProfiles(time.Now())
+	} else if wake && !attempt.retryAt.IsZero() {
+		f.deferProfiles(attempt.retryAt)
+	}
 }
 
 func (mb *Mailbox) restoreSenders() {
@@ -240,12 +374,16 @@ func (mb *Mailbox) restoreSenders() {
 		if tok.RelayOrigin != mb.Client.Origin() {
 			continue
 		}
-		if _, ok := r.trusted(tok.DeviceID); !ok {
+		_, attempt := mb.admitSender(tok.DeviceID, limit, &tok)
+		if attempt == nil {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(mb.Context, 5*time.Second)
-		_ = mb.register(ctx, tok.TokenHash, limit)
-		cancel()
+		select {
+		case <-mb.Context.Done():
+			return
+		case <-attempt.done:
+		case <-time.After(5 * time.Second):
+		}
 	}
 }
 
@@ -270,17 +408,21 @@ func (f *Fleet) Profile(peerID string, multi bool) (plugin.RelayProfile, bool, e
 			return plugin.RelayProfile{}, false, nil
 		}
 	}
-	if _, ok := f.cfg.Routes.trusted(peerID); !ok {
+	limit, _ := f.LimitFor(mb.Client)
+	if err := ctx.Err(); err != nil {
+		return plugin.RelayProfile{}, false, err
+	}
+	tok, attempt := mb.admitSender(peerID, limit, nil)
+	if tok.DeliveryToken == "" {
 		return plugin.RelayProfile{}, false, nil
+	}
+	if err := mb.waitRegistration(ctx, attempt); err != nil {
+		return plugin.RelayProfile{}, false, err
 	}
 	origin := mb.Client.Origin()
-	tok, err := f.cfg.Routes.token(peerID, origin)
-	if err != nil || tok.DeliveryToken == "" {
+	current, err := f.cfg.Routes.Store.RelayToken(peerID, origin)
+	if err != nil || current.TokenHash != tok.TokenHash {
 		return plugin.RelayProfile{}, false, nil
-	}
-	limit, _ := f.LimitFor(mb.Client)
-	if err := mb.register(ctx, tok.TokenHash, limit); err != nil {
-		return plugin.RelayProfile{}, false, err
 	}
 	if official && f.cfg.Routes.Store.RememberOfficialRelayMailbox(origin) != nil {
 		return plugin.RelayProfile{}, false, nil
@@ -295,20 +437,51 @@ func (f *Fleet) Profile(peerID string, multi bool) (plugin.RelayProfile, bool, e
 	return profile, true, nil
 }
 
+func (mb *Mailbox) cancelRegistration(hash string) *senderRegistration {
+	mb.fleet.mu.Lock()
+	defer mb.fleet.mu.Unlock()
+	attempt := mb.registrations[hash]
+	delete(mb.registrations, hash)
+	if attempt == nil || attempt.cancel == nil {
+		return nil
+	}
+	attempt.cancel()
+	return attempt
+}
+
 func (r *Routes) Revoke(f *Fleet, peerID string) {
-	r.Withdraw(peerID)
+	r.mu.Lock()
+	r.withdrawLocked(peerID)
 	tokens, err := r.Store.DeleteRelayTokens(peerID)
+	r.mu.Unlock()
 	if err != nil || len(tokens) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), CleanupTimeout)
 	defer cancel()
+	var cleanup sync.WaitGroup
 	for _, tok := range tokens {
-		if mb := f.Mailbox(tok.RelayOrigin); mb != nil {
-			f.mu.Lock()
-			delete(mb.registered, tok.TokenHash)
-			f.mu.Unlock()
+		mb := f.Mailbox(tok.RelayOrigin)
+		if mb == nil {
+			continue
+		}
+		attempt := mb.cancelRegistration(tok.TokenHash)
+		revoke := func() {
 			_ = mb.Client.RevokeSender(ctx, f.cfg.Owner, mb.ID, tok.TokenHash)
 		}
+		cleanup.Go(revoke)
+		if attempt == nil {
+			continue
+		}
+		cleanup.Go(func() {
+			select {
+			case <-ctx.Done():
+			case <-attempt.done:
+				if attempt.lateSuccess && ctx.Err() == nil {
+					revoke()
+				}
+			}
+		})
 	}
+	cleanup.Wait()
 }

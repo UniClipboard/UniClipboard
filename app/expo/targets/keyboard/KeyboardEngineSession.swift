@@ -60,7 +60,6 @@ final class KeyboardEngineSession {
     var graceExpired: Bool
   }
 
-  private static let maxItems = 50
   private static let maxImages = 20
   private static let maxTextBytes = 4 * 1024 * 1024
   private static let maxCaptureImageBytes = 4 * 1024 * 1024
@@ -73,10 +72,6 @@ final class KeyboardEngineSession {
   private static let maxPendingFlushItems = 10
   private static let sendOfflineGraceSeconds: TimeInterval = 5.5
   private static let lifecycleLog = Logger(subsystem: "app.uniclipboard", category: "keyboard-lifecycle")
-
-  private static let configureMemoryOnce: Void = {
-    MobileConfigureRuntimeMemory(25, 18)
-  }()
 
   private let store: KeyboardSnapshotStore
   private let queue = DispatchQueue(label: "app.uniclipboard.keyboard.engine", qos: .userInitiated)
@@ -155,83 +150,16 @@ final class KeyboardEngineSession {
         return
       }
 
-      guard let dataDir = self.store.sharedEngineDataDir,
-            let cacheDir = self.store.sharedEngineCacheDir else {
+      let eng: MobileEngine
+      do {
+        eng = try ExtensionEngine.open(for: .keyboard) { self.isVisible(gen) }
+      } catch is CancellationError {
+        return
+      } catch let failure as ExtensionEngine.Failure where failure != .unavailable {
         self.emitState(.degraded, generation: gen)
         return
-      }
-
-      // Do not initialize a brand-new database inside the keyboard extension before
-      // the main app completes first-install setup / v1 migration.
-      let dbURL = dataDir.appendingPathComponent("unic.db")
-      guard FileManager.default.fileExists(atPath: dbURL.path) else {
-        self.emitState(.degraded, generation: gen)
-        return
-      }
-
-      _ = Self.configureMemoryOnce
-      let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-      try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true, attributes: attrs)
-
-      let (deviceName, deviceKind): (String, String) = DispatchQueue.main.sync {
-        let kind: String
-        switch UIDevice.current.userInterfaceIdiom {
-        case .phone:
-          kind = "phone"
-        case .pad:
-          kind = "tablet"
-        default:
-          kind = "unknown"
-        }
-        return (UIDevice.current.name, kind)
-      }
-      let cfg: [String: Any] = [
-        "data_dir": dataDir.resolvingSymlinksInPath().path,
-        "cache_dir": cacheDir.resolvingSymlinksInPath().path,
-        "device_name": deviceName,
-        "device_info": [
-          "kind": deviceKind,
-          "os": "ios",
-        ],
-        "extension_mode": true,
-        "host_capabilities": [
-          "read_formats": ["text/plain", "text/html", "image/png"],
-          "write_formats": ["text/plain", "text/html", "image/png"],
-          "read_files": false,
-          "write_files": false,
-          "observe": "available",
-          "apply": "available",
-        ],
-      ]
-      guard let cfgData = try? JSONSerialization.data(withJSONObject: cfg),
-            let cfgJSON = String(data: cfgData, encoding: .utf8) else {
+      } catch {
         self.emitState(.error, generation: gen)
-        return
-      }
-
-      // Short retry on `in_use` in case the main app just entered background and is finishing its ~10ms close().
-      var created: MobileEngine?
-      var sawInUse = false
-      for attempt in 0..<4 {
-        guard self.isVisible(gen) else { return }
-        var err: NSError?
-        if let eng = MobileNewEngine(cfgJSON, &err) {
-          created = eng
-          break
-        }
-        let msg = err?.localizedDescription ?? ""
-        if msg.contains("\"in_use\"") {
-          sawInUse = true
-          if attempt < 3 {
-            Thread.sleep(forTimeInterval: 0.05)
-            continue
-          }
-        }
-        break
-      }
-
-      guard let eng = created else {
-        self.emitState(sawInUse ? .degraded : .error, generation: gen)
         return
       }
       self.ownedEngine = eng
@@ -1169,39 +1097,13 @@ final class KeyboardEngineSession {
       }
     }
 
-    var listErr: NSError?
-    let recentJSON = eng.listKeyboardHistory(Self.maxItems, pinned: false, error: &listErr)
-    guard listErr == nil,
-          let recentData = recentJSON.data(using: .utf8),
-          let recentObj = try? JSONSerialization.jsonObject(with: recentData) as? [String: Any] else { return }
-
-    let historyRevision = (recentObj["history_revision"] as? String) ?? "0"
-    let recentItems = (recentObj["items"] as? [[String: Any]]) ?? []
-
-    var pinErr: NSError?
-    let pinnedJSON = eng.listKeyboardHistory(25, pinned: true, error: &pinErr)
-    let pinnedItems: [[String: Any]] = {
-      guard pinErr == nil,
-            let d = pinnedJSON.data(using: .utf8),
-            let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-            let arr = o["items"] as? [[String: Any]] else { return [] }
-      return arr
-    }()
-
-    var seen = Set<String>()
-    var merged: [[String: Any]] = []
-    for raw in recentItems {
-      if let id = raw["id"] as? String, !seen.contains(id) {
-        seen.insert(id)
-        merged.append(raw)
-      }
+    let page = try? KeyboardHistory.load { limit, pinned in
+      var error: NSError?
+      let json = eng.listKeyboardHistory(limit, pinned: pinned, error: &error)
+      if let error { throw error }
+      return json
     }
-    for raw in pinnedItems where merged.count < Self.maxItems + 15 {
-      if let id = raw["id"] as? String, !seen.contains(id) {
-        seen.insert(id)
-        merged.append(raw)
-      }
-    }
+    guard let page else { return }
 
     let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
     var items: [KeyboardClipItem] = []
@@ -1210,10 +1112,9 @@ final class KeyboardEngineSession {
     var imageCount = 0
     let fm = FileManager.default
 
-    for raw in merged {
+    for raw in page.items {
       guard engine === eng else { return }
-      guard items.count < Self.maxItems,
-            let id = raw["id"] as? String,
+      guard let id = raw["id"] as? String,
             let kind = raw["kind"] as? String else { continue }
 
       if let expiresAt = (raw["expires_at_ms"] as? NSNumber)?.int64Value, expiresAt > 0, expiresAt < nowMs {
@@ -1221,7 +1122,8 @@ final class KeyboardEngineSession {
       }
 
       let revision = String(describing: raw["revision"] ?? "1")
-      let createdAtMs = (raw["created_at_ms"] as? NSNumber)?.int64Value ?? nowMs
+      let lastSeenAtMs = (raw["last_seen_at_ms"] as? NSNumber)?.int64Value
+        ?? (raw["created_at_ms"] as? NSNumber)?.int64Value ?? nowMs
       let tags = (raw["tags"] as? [String]) ?? []
       let pinned = tags.contains("pinned")
       let deviceName = resolveDeviceName(raw: raw)
@@ -1279,7 +1181,7 @@ final class KeyboardEngineSession {
           thumbnailFile: thumbName,
           imageFile: copiedImageName,
           deviceName: deviceName,
-          createdAtMs: createdAtMs,
+          createdAtMs: lastSeenAtMs,
           pinned: pinned
         ))
         imageCount += 1
@@ -1310,7 +1212,7 @@ final class KeyboardEngineSession {
         thumbnailFile: nil,
         imageFile: nil,
         deviceName: deviceName,
-        createdAtMs: createdAtMs,
+        createdAtMs: lastSeenAtMs,
         pinned: pinned
       ))
     }
@@ -1318,7 +1220,7 @@ final class KeyboardEngineSession {
     guard engine === eng else { return }
     store.saveSnapshot(
       items: items,
-      historyRevision: historyRevision,
+      historyRevision: page.revision,
       selfDeviceName: selfDeviceName,
       keepThumbs: keepThumbs,
       keepImages: keepImages

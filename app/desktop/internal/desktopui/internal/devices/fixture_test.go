@@ -26,9 +26,10 @@ import (
 // The parent package exercises full window routes, writes and cancellation.
 type deviceSurface struct {
 	*Page
-	app        *window.Desktop
-	dark, busy bool
-	language   string
+	app                  *window.Desktop
+	dark, busy, showBusy bool
+	invitationErr        error
+	language             string
 }
 
 func newDeviceSurface(t *testing.T, theme string, client *api.Client) *deviceSurface {
@@ -54,7 +55,7 @@ func newDeviceSurface(t *testing.T, theme string, client *api.Client) *deviceSur
 		},
 		Sync:   func() *form.Sync { return &cfg.Config.Sync },
 		Loaded: func() bool { return true }, Active: func() bool { return true },
-		Busy: func() bool { return v.busy }, ShowBusy: func() bool { return false },
+		Busy: func() bool { return v.busy }, ShowBusy: func() bool { return v.showBusy },
 		Publish: v.publish, Wake: func() { v.UpdateInvitation() },
 		StartNearby: func() {}, CollapseSidebar: func() {},
 		PluginImage: func(string) ui.ImageSource { return nil },
@@ -69,9 +70,7 @@ func newDeviceSurface(t *testing.T, theme string, client *api.Client) *deviceSur
 				finish := run(ctx)
 				return func() {
 					v.busy = false
-					if err := finish(); err != nil {
-						t.Fatal("fixture invitation failed")
-					}
+					v.invitationErr = finish()
 					v.publish()
 				}
 			}, 5*time.Second)

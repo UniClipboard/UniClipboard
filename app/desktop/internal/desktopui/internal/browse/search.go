@@ -45,7 +45,7 @@ func (d *View) SetSortMode(mode engineapi.HistorySearchSort, apply func(form.Edi
 
 func (d *View) EntryDisplayDate(v Entry) string {
 	if d.SortMode() == engineapi.HistorySearchSortRecentUse && v.LastUsedAt > 0 {
-		return FormatDate(max(v.LastUsedAt, v.CreatedAt))
+		return FormatDate(max(v.LastUsedAt, v.LastSeenAt))
 	}
 	return v.Date
 }

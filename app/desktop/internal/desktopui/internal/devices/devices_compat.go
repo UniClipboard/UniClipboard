@@ -27,7 +27,7 @@ func (d *Page) syncCompatibilityBadge(v device) (desktopkit.StatusTone, string, 
 }
 
 func (d *Page) deviceUpgradeBadge(k desktopkit.Kit, tone desktopkit.StatusTone, tooltip string) {
-	_, fg, _ := statusPillColors(k, tone)
+	_, fg, _ := k.StatusPillColors(tone)
 	ui.Row().Key("upgrade-badge").Tooltip(tooltip).AccessHidden(true).Style(
 		s.Width(18), s.Height(18),
 		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
@@ -100,7 +100,7 @@ func (d *Page) deviceCompatPillAndPopover(k desktopkit.Kit, v *device) {
 		pillLabel = d.tr("建议更新对端")
 	}
 
-	bg, fg, _ := statusPillColors(k, tone)
+	bg, fg, _ := k.StatusPillColors(tone)
 	border := fg.Alpha(0.32)
 
 	pill := ui.ButtonBase().Key("compat-pill").Label(pillLabel).Tooltip(tip).Style(
@@ -149,7 +149,7 @@ func (d *Page) renderDeviceCompatPopover(
 		timeLabel = fmt.Sprintf(d.tr("上次确认 %s"), seen)
 	}
 
-	bg, fg, _ := statusPillColors(k, tone)
+	bg, fg, _ := k.StatusPillColors(tone)
 	cardBg := k.CardSurface()
 	cardBorder := k.Color("border-button-hover")
 

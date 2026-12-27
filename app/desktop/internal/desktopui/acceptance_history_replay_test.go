@@ -195,7 +195,7 @@ func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) (int, []redr
 		d.live.Browse.Language = lang
 		view := ui.NewTester(func() {
 			k.Apply()
-			d.history.List(k, d.live.Browse.Rows)
+			d.history.List(k, d.live.Browse.Rows, 0)
 		}, 960, 640)
 		defer view.Close()
 		before := redrawCounts{QueriesBefore: actions.queries, SelectionsBefore: len(actions.selected)}

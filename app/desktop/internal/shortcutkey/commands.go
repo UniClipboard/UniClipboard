@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -27,6 +29,7 @@ type Sequence struct {
 type Command struct {
 	First, Second Stroke
 	Run           func()
+	Action        string
 }
 
 func Commands(overrides map[string][]string, commands map[string]func()) []Command {
@@ -36,27 +39,42 @@ func Commands(overrides map[string][]string, commands map[string]func()) []Comma
 		if run == nil {
 			continue
 		}
-		for _, value := range desktopkeys.Bindings(overrides, action) {
-			normalized, err := desktopkeys.Normalize(value)
-			if err != nil {
-				continue
-			}
-			first, second, _ := strings.Cut(normalized, " ")
-			result = append(result, Command{ParseStroke(first), ParseStroke(second), run})
+		result = Append(result, action, desktopkeys.Bindings(overrides, action), run)
+	}
+	return result
+}
+
+func Append(result []Command, action desktopkeys.Action, keys []string, run func()) []Command {
+	for _, value := range keys {
+		normalized, err := desktopkeys.Normalize(value)
+		if err != nil {
+			continue
 		}
+		first, second, _ := strings.Cut(normalized, " ")
+		result = append(result, Command{First: ParseStroke(first), Second: ParseStroke(second), Run: run, Action: action.ID})
 	}
 	return result
 }
 
 func (s *Sequence) Take(stroke Stroke, commands []Command) bool {
+	command, taken := s.Match(stroke, commands)
+	if command.Run != nil {
+		command.Run()
+	}
+	return taken
+}
+
+// A prefix consumes the stroke without dispatching an action.
+func (s *Sequence) Match(stroke Stroke, commands []Command) (Command, bool) {
 	now := time.Now()
 	first := s.first
 	active := now.Before(s.until)
 	*s = Sequence{}
-	for _, command := range commands {
-		if active && first == command.First && stroke == command.Second {
-			command.Run()
-			return true
+	if active {
+		for _, command := range commands {
+			if first == command.First && stroke == command.Second {
+				return command, true
+			}
 		}
 	}
 	for _, command := range commands {
@@ -64,19 +82,18 @@ func (s *Sequence) Take(stroke Stroke, commands []Command) bool {
 			continue
 		}
 		if command.Second.Key == ui.KeyUnknown {
-			command.Run()
-		} else {
-			s.first, s.until = stroke, now.Add(time.Second)
+			return command, true
 		}
-		return true
+		s.first, s.until = stroke, now.Add(time.Second)
+		return Command{}, true
 	}
-	return false
+	return Command{}, false
 }
 
 func Hint(overrides map[string][]string, id string) string {
 	for _, action := range desktopkeys.ActionsForPlatform() {
 		if action.ID == id {
-			return FormatBindings(desktopkeys.Bindings(overrides, action))
+			return keycap.Bindings(desktopkeys.Bindings(overrides, action))
 		}
 	}
 	return ""

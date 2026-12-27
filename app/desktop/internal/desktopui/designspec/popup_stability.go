@@ -7,6 +7,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// EvaluateSelectReclickPixels checks the area actually covered by the listbox.
+// A hidden list must not pass just because the two closed frames are identical.
+func EvaluateSelectReclickPixels(contract PopupInteractionSpec, ctx EvalContext, bounds ui.Rect, before, opened, closed *image.RGBA) []Violation {
+	painted := countChangedPixelsInRect(before, opened, bounds, ctx.Scale)
+	remaining := countChangedPixelsInRect(before, closed, bounds, ctx.Scale)
+	if painted > 0 && remaining == 0 {
+		return nil
+	}
+	return []Violation{{
+		SpecID: contract.ID, Context: ctx, Highlight: &bounds,
+		Summary: fmt.Sprintf("listbox changed %d pixels on open and left %d changed pixels after the second click", painted, remaining),
+		Hint:    "Open the list on the first click and restore all covered pixels on the second click.",
+	}}
+}
+
 // PopupScrollStabilityInput holds the baseline, opened, post-scroll, and
 // optional post-rebuild frames and accessibility snapshots for a
 // pointer-anchored popup / context-menu stability evaluation.

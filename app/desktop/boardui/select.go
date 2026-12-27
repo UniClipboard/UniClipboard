@@ -23,6 +23,8 @@ type SelectProps struct {
 	Disabled                                     bool
 	// HideLabel keeps the accessible name without painting a duplicate label.
 	HideLabel bool
+	// RenderValue paints both the current choice and its list option.
+	RenderValue func(value, label string, option bool)
 }
 
 // Select renders a non-modal native listbox. Keyboard focus stays separate from
@@ -77,12 +79,19 @@ func (k Kit) Select(p SelectProps) ui.Element {
 			trigger.Style(s.Background(k.Color("background-primary-default")), s.TextColor(k.Color("text-primary")), k.shadowStyle("xs"),
 				s.Hover(s.Background(k.Color("background-primary-hover")), s.BorderColor(k.Color("border-button-hover"))))
 			trigger.OnClick(func() { open.Set(!open.Peek()) })
+			// The trigger's focus scope includes its popover. Returning from an
+			// option to the trigger on press must leave the toggle to OnClick.
+			trigger.OnFocusLeave(func() { open.Set(false) })
 			trigger.OnKey(func(event ui.KeyEvent) bool { return handleSelectKey(open, event) })
 		}
 		trigger.Children(func() {
-			ui.Text(text).Key("value").Style(s.NoWrap(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			if p.RenderValue != nil {
+				ui.DynamicOn(p.Value.Get, func(value string) { p.RenderValue(value, text(), false) })
+			} else {
+				ui.Text(text).Key("value").Style(s.NoWrap(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			}
 			ui.Icon(IconSVG("chevron-down")).Key("chevron").
-				Style(controlSize(m.IconSize, m.IconSize), s.NoShrink(true), s.TextColor(k.Color("text-secondary")),
+				Style(controlSize(m.IconSize, m.IconSize), s.NoShrink(true), s.TextColor(k.Color("text-primary")),
 					s.Rotate(func() float32 {
 						if open.Get() {
 							return 180
@@ -116,7 +125,7 @@ func handleSelectKey(open *ui.Signal[bool], event ui.KeyEvent) bool {
 }
 
 func (k Kit) selectOptions(c *ui.Context, panel, trigger ui.Element, open *ui.Signal[bool], p SelectProps, typeName, size string) {
-	panel.Role(ui.RoleListBox).KeepFocus().Label(p.Label).OnFocusLeave(func() { open.Set(false) }).Style(
+	panel.Role(ui.RoleListBox).KeepFocus().Label(p.Label).Style(
 		s.MinWidth(0), s.Width(func() float32 { return max(0, min(Number("select-popup-width"), c.Size().Get().Width-32)) }),
 		s.MaxHeight(func() float32 { return max(32, c.Size().Get().Height-32) }),
 		s.Padding(Number("select-popup-padding")), s.Gap(Number("select-popup-gap")), s.Radius(Number("select-popup-radius")),
@@ -169,7 +178,11 @@ func (k Kit) selectOptionRows(p SelectProps, typeName, size string, initialFocus
 			})
 		}
 		row.Children(func() {
-			ui.Text(item.Label).Style(s.NoWrap(true), s.Ellipsis("…"), s.MinWidth(0))
+			if p.RenderValue != nil {
+				p.RenderValue(item.Value, item.Label, true)
+			} else {
+				ui.Text(item.Label).Style(s.NoWrap(true), s.Ellipsis("…"), s.MinWidth(0))
+			}
 		})
 	}
 }

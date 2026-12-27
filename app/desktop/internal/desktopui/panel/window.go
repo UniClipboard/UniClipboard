@@ -14,6 +14,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
@@ -246,7 +248,7 @@ func (p *View) menuSize(scale, textScale float32, minHeight, maxHeight int) (wid
 	title := p.menuTitle()
 	headerW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteMenuPad)
 	headerH := p.measureTextHeight(headerW, title, "", 11*textScale, 0, float32(maxHeight)) + 2*qpSatelliteMenuPad
-	footerH := p.measureTextHeight(headerW, p.tr("↑↓ 选择 · ⏎ 执行 · esc 返回"), "", 11*textScale, 0, float32(maxHeight)) + 20
+	footerH := p.measureTextHeight(headerW, p.navigationHints(false), "", 11*textScale, 0, float32(maxHeight)) + 20
 	actions := p.actions()
 	rows := len(actions)
 	seps := 0
@@ -267,7 +269,11 @@ func (p *View) multiSatelliteHeight(width int, textScale float32, minHeight, max
 	items := p.multiSelectedEntries()
 	actionAreaW := max(float32(1), float32(width)-2*qpSatelliteBorder-22)
 	actionRows := p.multiFooterActionRows(actionAreaW, len(items), textScale)
-	actionBarH := float32(16) + max(float32(20), 18*textScale) + 6 + 28 + float32(max(0, actionRows-1))*34
+	topHeight := float32(20)
+	if keycap.Mac {
+		topHeight = nativekey.CapHeight + 8
+	}
+	actionBarH := float32(16) + max(topHeight, 18*textScale) + 6 + 28 + float32(max(0, actionRows-1))*34
 	if len(items) == 0 {
 		total := float32(2*qpSatelliteBorder) + headerH + 172 + actionBarH
 		return max(minHeight, min(maxHeight, int(math.Ceil(float64(total)))))
@@ -516,12 +522,92 @@ type qpFlyoutHandle interface {
 }
 
 type qpSatelliteHost struct {
-	flyout    qpFlyoutHandle
-	placement mygo.Placement
-	anchor    mygo.Rectangle
-	width     int
-	height    int
-	visible   bool
+	flyout                     qpFlyoutHandle
+	placement                  mygo.Placement
+	anchor                     mygo.Rectangle
+	width                      int
+	height                     int
+	visible                    bool
+	preview                    bool
+	heightMotion, anchorMotion *ui.Animated
+	previewOrigin              *ui.Signal[int]
+}
+
+// The panel keeps the measured target for layout. Only the native flyout
+// follows intermediate heights, so a frame never triggers remeasurement.
+func (h *qpSatelliteHost) bindPreviewMotion() {
+	// Start at zero velocity so a large height change does not lurch
+	// forward on the first frame.
+	curve := ui.Animation{Duration: desktopkit.DetailSwitchDuration, Ease: ui.CubicBezier(.32, 0, .4, 1)}
+	h.heightMotion = ui.NewAnimated(float32(h.height), curve)
+	h.anchorMotion = ui.NewAnimated(float32(h.anchor.Y), curve)
+	if runtime.GOOS == "darwin" {
+		h.previewOrigin = ui.NewSignal(0)
+		return
+	}
+	ui.Watch(h.anchorMotion.Get, func(value, _ float32) {
+		y := int(math.Round(float64(value)))
+		if h.visible && h.preview && y != h.anchor.Y {
+			h.anchor.Y = y
+			h.flyout.SetAnchor(h.anchor)
+		}
+	})
+	ui.Watch(h.heightMotion.Get, func(value, _ float32) {
+		height := int(math.Round(float64(value)))
+		if h.visible && h.preview && height != h.height {
+			h.height = height
+			h.flyout.SetSize(h.width, height)
+		}
+	})
+}
+
+func (h *qpSatelliteHost) previewBounds(preview bool, bounds mygo.Rectangle, width, height int) (mygo.Rectangle, int) {
+	animate := h.visible && h.preview && preview && width == h.width
+	h.preview = preview
+	if h.heightMotion == nil {
+		return bounds, height
+	}
+	if !animate {
+		h.heightMotion.Jump(float32(height))
+		h.anchorMotion.Jump(float32(bounds.Y))
+		return bounds, height
+	}
+	if h.heightMotion.Target() != float32(height) {
+		h.heightMotion.Set(float32(height))
+	}
+	if h.anchorMotion.Target() != float32(bounds.Y) {
+		h.anchorMotion.Set(float32(bounds.Y))
+	}
+	if h.previewOrigin != nil {
+		return bounds, height
+	}
+	bounds.Y = h.anchor.Y
+	return bounds, h.height
+}
+
+// AppKit can stretch the previously presented Metal drawable during a
+// sequence of native resizes. Keep one transparent surface covering the
+// possible row positions and animate the clipped card inside it instead.
+func (h *qpSatelliteHost) renderContent(p *View, win *mygo.Window) {
+	if h.previewOrigin == nil {
+		p.renderSatellite(win)
+		return
+	}
+	c := ui.Current()
+	c.Root().Style(style.Background(style.Transparent))
+	height := func() float32 {
+		return min(c.Size().Get().Height, h.heightMotion.Get())
+	}
+	top := func() float32 {
+		limit := c.Size().Get().Height - height()
+		y := float32(h.previewOrigin.Get()) + h.anchorMotion.Get() - height()/2
+		return min(limit, max(0, float32(math.Round(float64(y)))))
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(height), style.Position(style.Absolute), style.Top(top)).Children(func() {
+			p.renderSatellite(win)
+		})
+	})
 }
 
 func (h *qpSatelliteHost) hide() {
@@ -529,6 +615,10 @@ func (h *qpSatelliteHost) hide() {
 		return
 	}
 	h.visible = false
+	if h.heightMotion != nil {
+		h.heightMotion.Stop()
+		h.anchorMotion.Stop()
+	}
 	if h.flyout != nil {
 		h.flyout.Hide()
 	}
@@ -647,11 +737,18 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 	windowZoom := p.windowZoom
 	scale := desktopkit.ZoomScale(windowZoom)
 	var history *mygo.Window
+	var satelliteHost qpSatelliteHost
 	opts := mygo.WindowOptions{
 		Title: title, Width: int(qpPanelWidth * scale), Height: int(qpPanelHeight * scale), UseContentSize: true,
 		DisableResize: true, AlwaysOnTop: true, DisableFocus: p.keepFocus, Hidden: p.keepFocus,
-		Panel:   (runtime.GOOS == "darwin" || runtime.GOOS == "linux"),
-		Content: ui.View(func() { p.renderPanel(history) }),
+		Panel: (runtime.GOOS == "darwin" || runtime.GOOS == "linux"),
+		Content: ui.View(func() {
+			if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+				p.previewLayoutHeight = ui.NewSignal(float32(p.satelliteHeight))
+				satelliteHost.bindPreviewMotion()
+			}
+			p.renderPanel(history)
+		}),
 	}
 	if pos != nil {
 		opts.Hidden = true
@@ -663,7 +760,6 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 	if pos != nil && pos.X == 0 && pos.Y == 0 {
 		history.SetPosition(0, 0)
 	}
-	var satelliteHost qpSatelliteHost
 	hideSatellite := func() {
 		p.satelliteWidth, p.satelliteHeight = 0, 0
 		p.satelliteAnchor = mygo.Rectangle{}
@@ -698,15 +794,28 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 		bounds := p.satelliteAnchorBounds(panelWidth, panelHeight)
 		p.satelliteAnchor = bounds
 		placement := p.satellitePlacement()
+		preview := p.menu == "" && !p.inMultiSelect()
+		if preview && p.previewLayoutHeight != nil {
+			p.previewLayoutHeight.Set(float32(height))
+		}
+		bounds, height = satelliteHost.previewBounds(preview, bounds, width, height)
+		if preview && satelliteHost.previewOrigin != nil {
+			height = panelHeight + int(math.Ceil(float64(qpSatelliteMaxHeight*scale)))
+			bounds.Y, bounds.Height = 0, panelHeight
+		}
 		satelliteHost.sync(placement, bounds, width, height, p.stableSatellite, func(pl mygo.Placement, b mygo.Rectangle, w, h int) qpFlyoutHandle {
 			var flyout *mygo.Window
 			flyout = windowchrome.NewFlyout(mygo.FlyoutOptions{
 				Parent: history, Width: w, Height: h, Hidden: true, Focusable: false,
 				Placement: pl, Gap: 8, Shadow: true,
-				Anchor: b, Content: ui.View(func() { p.renderSatellite(flyout) }),
+				Anchor: b, Content: ui.View(func() { satelliteHost.renderContent(p, flyout) }),
 			})
 			return flyout
 		})
+		if preview && satelliteHost.previewOrigin != nil {
+			flyout := satelliteHost.flyout.(*mygo.Window)
+			satelliteHost.previewOrigin.Set(history.ContentBounds().Y - flyout.ContentBounds().Y + p.satelliteAnchor.Height/2)
+		}
 	}
 	p.onUpdate = syncWindow
 	history.OnMove(syncWindow)
@@ -725,6 +834,7 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 	history.OnClosed(func() {
 		detachBackdrop()
 		p.onUpdate = nil
+		p.previewLayoutHeight = nil
 		p.syncSuggestions = nil
 		p.satelliteMeasuredOK = false
 		p.nativeFocused = nil

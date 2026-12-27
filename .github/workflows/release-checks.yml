@@ -2,10 +2,17 @@ name: Release checks
 
 'on':
   workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: false
   pull_request:
     paths:
       - 'release/**'
       - 'tools/release/prepare_release.py'
+      - 'tools/release/issue_notices.py'
+      - 'tools/release/issue_guidance.py'
+      - '.github/prompts/release-issue-guidance.md'
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
       - 'tools/release/desktop_release.py'
@@ -19,6 +26,8 @@ name: Release checks
       - 'tools/release/requirements.txt'
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
+      - 'e2e/release/issue_notices.py'
+      - 'e2e/release/github_fixture.py'
       - 'e2e/release/daily_alpha.py'
       - 'e2e/release/stable_promotion_changelog_test.py'
       - 'e2e/release/mobile_delivery_test.py'
@@ -33,6 +42,8 @@ name: Release checks
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-desktop.yml'
+      - '.github/workflows/release-cli.yml'
+      - '.github/workflows/release-issue-notices.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
@@ -48,6 +59,9 @@ name: Release checks
     paths:
       - 'release/**'
       - 'tools/release/prepare_release.py'
+      - 'tools/release/issue_notices.py'
+      - 'tools/release/issue_guidance.py'
+      - '.github/prompts/release-issue-guidance.md'
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
       - 'tools/release/desktop_release.py'
@@ -61,6 +75,8 @@ name: Release checks
       - 'tools/release/requirements.txt'
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
+      - 'e2e/release/issue_notices.py'
+      - 'e2e/release/github_fixture.py'
       - 'e2e/release/daily_alpha.py'
       - 'e2e/release/stable_promotion_changelog_test.py'
       - 'e2e/release/mobile_delivery_test.py'
@@ -75,6 +91,8 @@ name: Release checks
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-desktop.yml'
+      - '.github/workflows/release-cli.yml'
+      - '.github/workflows/release-issue-notices.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
@@ -91,17 +109,66 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-checks-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release-checks-${{ inputs.source_sha || github.sha }}
+  cancel-in-progress: false
 
 jobs:
-  release-metadata-and-tooling:
-    name: Release metadata and tooling checks
+  aur-lock:
+    needs: release-metadata-and-tooling
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.release-metadata-and-tooling.outputs.aur_lock == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify both Linux CLI packages at the selected commit
+        run: python3 tools/release/aur_lock.py --check
+      - name: Build the proposed Arch package
+        env:
+          BUILD_SOURCE: ${{ inputs.source_sha || github.sha }}
+        run: bash tools/release/build-aur-source.sh packaging/aur/uniclipboard-git/PKGBUILD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aur-lock-preview
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            dist/aur-build/PKGBUILD
+            dist/aur-build/.SRCINFO
+            dist/aur-build/*.pkg.tar.zst
+
+  release-preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate release metadata and branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: python3 -B tools/ci/validate_release.py --head-ref "$HEAD_REF"
+
+  release-metadata-and-tooling:
+    if: github.event_name != 'pull_request'
+    name: Release metadata and tooling checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      aur_lock: ${{ steps.lock.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -109,10 +176,23 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: tools/release/requirements.txt
+      - name: Detect rolling AUR CLI lock changes on main
+        id: lock
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.workflow_ref == format('{0}/.github/workflows/release-checks.yml@refs/heads/main', github.repository)
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if ! git diff --quiet -G '^cli_(version|build_number|manifest_sha256) *=' "$BEFORE" HEAD -- release/products.toml; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Validate release metadata and release PR branch
         env:
           HEAD_REF: ${{ github.head_ref }}
         run: python3 tools/ci/validate_release.py --head-ref "$HEAD_REF"
+      - name: Replay release issue notices
+        run: python3 -B e2e/release/issue_notices.py --receipt "$RUNNER_TEMP/release-issue-notices.json"
       - name: Test prepare-release and merge-dispatch workflows
         run: python3 -m unittest e2e/release/prepare_release_test.py
       - uses: actions/checkout@v6
@@ -156,6 +236,7 @@ jobs:
         with:
           name: mobile-release-e2e-attempt-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/release-issue-notices.json
             ${{ runner.temp }}/daily-alpha-e2e.json
             ${{ runner.temp }}/mobile-delivery-e2e/
             ${{ runner.temp }}/fdroid-submission-e2e.json

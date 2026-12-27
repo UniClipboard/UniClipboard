@@ -202,7 +202,7 @@ func (p *ProcessPanel) Present(prepare func(), favorites bool, meta OpenTelemetr
 			}
 		})
 	}
-	p.attachController(q, changed)
+	show := p.attachController(q, changed)
 	placeStart := time.Now()
 	pos := p.resolvePanelPosition(q)
 	q.telemetry.recordPlacement(time.Since(placeStart), q.live.binding.Settings.View().Config.Desktop.QuickPanelPositionOrDefault())
@@ -211,12 +211,12 @@ func (p *ProcessPanel) Present(prepare func(), favorites bool, meta OpenTelemetr
 	q.live.binding.Browse.Browse(history.Reconcile)
 	winStart := time.Now()
 	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
-	p.showWindow()
+	show(true)
 	p.window.Invalidate()
 	q.telemetry.recordWindowCreate(time.Since(winStart))
 }
 
-func (p *ProcessPanel) attachController(q *View, changed func()) {
+func (p *ProcessPanel) attachController(q *View, changed func()) func(bool) {
 	show := func(visible bool) {
 		if p.state != q {
 			return
@@ -237,6 +237,7 @@ func (p *ProcessPanel) attachController(q *View, changed func()) {
 	}
 	q.live.system = p.host.Controller(q.live.binding.Context, show, changed, func(s diagnostics.QuickPanelSample) { p.actionTelemetry(q, s) })
 	q.live.system.Open()
+	return show
 }
 
 func (p *ProcessPanel) resolvePanelPosition(q *View) *mygo.Point {

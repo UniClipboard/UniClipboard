@@ -52,14 +52,17 @@ type StartRequest struct {
 
 // Snapshot is the immutable projection of the current Floating Stack session.
 type Snapshot struct {
-	Active               bool      `json:"active"`
-	Mode                 Mode      `json:"mode,omitempty"`
-	DisplayModePref      string    `json:"display_mode_pref,omitempty"`
-	Items                []Entry   `json:"items,omitempty"`
-	Index                int       `json:"index"`
-	Capacity             int       `json:"capacity"`
-	Full                 bool      `json:"full"`
-	ShortcutsActive      bool      `json:"shortcuts_active"`
+	Active          bool    `json:"active"`
+	Mode            Mode    `json:"mode,omitempty"`
+	DisplayModePref string  `json:"display_mode_pref,omitempty"`
+	Items           []Entry `json:"items,omitempty"`
+	Index           int     `json:"index"`
+	Capacity        int     `json:"capacity"`
+	Full            bool    `json:"full"`
+	ShortcutsActive bool    `json:"shortcuts_active"`
+	// Only advertise accelerators after the session registrar accepts them.
+	PasteKey             string    `json:"paste_key,omitempty"`
+	ExitKey              string    `json:"exit_key,omitempty"`
 	ShortcutsPending     bool      `json:"-"`
 	PasteInterceptActive bool      `json:"paste_intercept_active"`
 	LastEvent            EventKind `json:"last_event,omitempty"`

@@ -8,13 +8,61 @@
 
 历史、查询、过期、淘汰和使用流程由 Engine 管理，业务实现放在 `engine/`；SQLite 和文件操作可复用基础设施。宿主不直接读写历史数据库，不自行维护第二份历史或搜索索引。
 
-一条历史对应一次通过处理流水线的 commit，保存处理后的最终内容；多个同步后端只建立独立派发，不重复写历史。`persist=true` 才入库；相同内容的不同 commit 具有不同 HistoryID，可共享内部 blob，但不能按 hash 合并用户记录。观察基线、未变化、清空、应用回声和同一请求的幂等重试不产生新记录。标签和过期仅本机生效。
+A durable record represents the final processed content in one local database.
+Every genuine local capture, explicit submission, peer receipt or external receipt runs its normal processors.
+With `persist=true`, these paths share one history lookup under the writer lock.
+A live match updates the existing record. A miss creates a new `HistoryID`.
+The lookup precedes the history transaction's eviction plan and publication of the submission or receipt.
+Earlier content admission can reclaim space for live data before processing establishes persistence.
+Concurrent commits of the same content therefore resolve to the same local ID.
+Each device allocates its own IDs.
 
-历史内容不可变；提交后只能修改标签和过期时间。修改正文必须作为新的显式提交走处理流水线，不能原地修改已提交内容。删除或到期不清空系统剪贴板，不撤回已经发送的字节，不删除用户源文件。
+Compare every representation by MIME, byte length and exact encoded bytes, independent of MIME order.
+A change to HTML, plain text or encoded image bytes produces different content.
+Compare immutable files by ordered name, MIME, size and verified bytes.
+A deferred directory or host reference without verified bytes remains separate.
+A matching file name and size alone cannot establish identity.
+The private SHA-256 index excludes origin, source application, time and user metadata.
+Keep the index inside the database. Never expose it in IDs, logs, events or errors.
+
+On a match, retain the original parts, creation time, favorite, complete tag set, annotations, assets,
+search documents and last successful history use. Update origin, device or plugin, source application,
+last occurrence, update time, item revision and collection revision. Clear stale origin fields.
+Use the earlier nonzero expiry and retain any stored processor prohibition on resending.
+Keep existing delivery evidence. A new local send can update that evidence.
+A repeat emits `clipboard.updated` and skips automatic enrichment.
+A new record emits `clipboard.committed` and can trigger enrichment.
+
+Every accepted clipboard transfer keeps its own receipt and the `received` apply kind.
+Standalone LAN Direct file delivery creates history without a clipboard receipt or an apply ticket.
+A history match cannot turn it into a restore, forward it or suppress ordinary apply eligibility.
+Each distinct local copy remains eligible for synchronization.
+Observation baselines, unchanged observations, clears, apply echoes, idempotent request retries and
+transport replays within their deduplication windows do not update recency.
+A `persist=false` occurrence neither inserts nor refreshes an item.
+Action results retain their own records. Offline import retains its source and record identity.
+
+Before upgrading, stop all processes that use the profile and back up the entire profile directory.
+Protect the backup like the live profile. It contains private history and device credentials.
+Opening the profile upgrades the database to schema 16. Engines that support only earlier schemas
+cannot open it. To keep subsequent history and receipts, use an Engine that supports schema 16.
+To run the earlier Engine, stop all profile users and restore the complete pre-upgrade backup
+to a separate directory. That snapshot lacks history and receipts recorded after the backup.
+Never run both copies of the same device identity at once.
+
+The upgrade preserves existing IDs and initializes the last occurrence from creation time.
+Index older snapshots of matching kind and size on demand. If several old records match,
+prefer the latest live occurrence and break ties by descending sequence.
+Leave older records intact to protect their independent labels and annotations.
+Deleted, expired or unavailable payloads cannot supply a live match.
+Verify matching disk payloads before publication. An edited cache file with the original name and length cannot stand in for the original bytes.
+
+Payload bytes are immutable. Submit edited content through the normal processing pipeline.
+Deleting or expiring a record leaves the system clipboard, previous transfers and user files alone.
 
 ## 2. 标识、描述与 API
 
-HistoryID 为不透明 string 类型，至少 128 位随机性，不含正文、hash、路径或设备地址，在同一 DataDir 内跨重启稳定、永不复用；不属于实例前缀 ID。其他 DataDir 的 HistoryID 与未知/已删除 ID 一样返回 not_found，不提供跨库探测。ContentID、LeaseID、ReceiptID、OperationID、ApplyToken 仍仅当前实例有效。
+A `HistoryID` is an opaque string with at least 128 random bits. It identifies a single durable record across occurrences and restarts within one DataDir. Never assign a deleted ID to another record. An unknown, deleted, expired or foreign ID returns `not_found`. ContentID, LeaseID, ReceiptID, OperationID and ApplyToken remain instance-local.
 
 目标公开签名如下，类型在 engine 定义：
 
@@ -36,20 +84,32 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 | ID | HistoryID |
 | Revision | 持久化 uint64，创建为 1；每次有效元数据或同步摘要变更递增，CAS 使用此值 |
 | Kind | Use `directory_reference` for deferred selections and `directory` for immutable trees. Otherwise files take priority, then images (PNG, JPEG or TIFF), then text. |
-| Origin | Kind 为 local_system/remote_device/explicit/action/external/migration；DeviceID、PluginID 仅对应来源有值（external 来源的 PluginID 是后端实例，没有 DeviceID）；migration 不关联设备，不含秘密地址 |
+| Origin | Latest occurrence. The kind is `local_system`, `remote_device`, `explicit`, `action`, `external` or `migration`. A device receipt supplies DeviceID. An external receipt supplies the backend instance PluginID. |
 | SourceApplication | Optional application identity, attribution, and bounded cached PNG; see the [source application contract](source-application-contract.md). |
-| CreatedAtMs / UpdatedAtMs | 本机 commit 时间 / 最后一次有效变更时间；迁移例外保留旧库创建/活动时间，普通网络接收不采用远端时间 |
+| CreatedAtMs | First local commit, or the imported creation time. Creation filters continue to use this value. |
+| LastSeenAtMs | Most recent persisted occurrence in local Unix milliseconds. Initialize from CreatedAtMs. A local clock rollback cannot decrease this value. Never use the sender clock. |
+| LastUsedAtMs | Last successful history application. Receiving, repeating and editing metadata leave this time unchanged. |
+| UpdatedAtMs | Latest effective change, including a repeat. Imports preserve their recorded activity time. |
 | ExpiresAtMs | 0 为永不过期，否则为绝对 Unix 毫秒时间 |
 | Tags | 最多 1000 个，每个最多 64 个 Unicode 字符，须为有效 UTF-8，去重、按 UTF-8 字节顺序返回 |
-| Parts | 只含 Kind、MIME、Size；不含文本预览、文件名、路径、PartID 或实例内 ContentID |
+| Parts | Available, Kind, MIME and Size. Exclude previews, names, paths and transient IDs. |
 | TotalBytes | 所有 part 的逻辑字节总和 |
 | SyncState | not_requested/pending/sent/partial/failed/interrupted；各后端汇总，不代表远端收到或应用 |
 | BackendSyncStates | 按 BackendID 保存本条内容的策略跳过、传输与中断摘要，不含秘密目标 URL/token；跨重启保留 |
 | SyncTargets | 按 `(BackendID, TargetKind, TargetID)` 持久化每台目标设备或渠道的送达摘要（状态、回执阶段、传输路径、稳定错误码与更新时间），不含瞬态字节进度、地址、token、文件名或正文；跨重启保留 |
 
-文件名与具体 PartID 在显式 RetainHistoryContent 返回的 ContentDescriptor 获取。Ordinary State, metadata lists, events and errors contain no body. Explicit SearchHistory hits may contain only the bounded previews defined by the [search contract](history-search-contract.md).HistoryItem 只描述持久记录，不返回租约；所有返回值遵守 Engine 的快照隔离约定。
+Use `RetainHistoryContent` to obtain file names and part IDs in the content descriptor.
+State, lists, events and errors exclude the body. Search hits may include the bounded previews in the [search contract](history-search-contract.md).
+A `HistoryItem` describes a durable record and grants no content lease. All results follow the Engine snapshot isolation rules.
 
-多后端摘要按[0007](../decisions/proposed/0007-multiple-sync-backends.md) 记录，因阈值/类型跳过不得计为成功；存在失败或策略跳过而另有成功时整体为 partial；无实际任务且只有策略跳过为 not_requested。同步不请求时为 not_requested（含远端首版不转发）；已建发送操作为 pending，终态按目标结果汇总为 sent/partial/failed，全部 superseded 归 failed。重启发现 pending 改为 interrupted（含 `SyncTargets` 中未完成目标 `queued`/`sending` → `interrupted`），不恢复或重发。对已有历史条目发起单设备/子集重发（`SendHistory`）时，按 `(BackendID, TargetKind, TargetID)` 合并更新 `SyncTargets`（保留先前其他目标的送达记录），并基于合并后的目标集合汇总 `SyncState` 与 `BackendSyncStates`。OperationID 不作为持久可查询凭证；历史摘要（含 `SyncTargets`）跨重启保留，而内存操作仍按实例 `OperationTTL` 回收。
+Delivery summaries follow [0007](../decisions/proposed/0007-multiple-sync-backends.md).
+Type and size exclusions never count as successes. A success combined with a failure or policy skip produces `partial`.
+A new record with no send starts at `not_requested`. A repeat without a new summary keeps the previous one.
+A scheduled send starts at `pending`. Aggregate its final state by target. If all targets are superseded, report `failed`.
+Restart converts pending sends and unfinished `queued` or `sending` targets to `interrupted`. It does not replay them.
+`SendHistory` updates only selected targets by `(BackendID, TargetKind, TargetID)`. Aggregate `SyncState` and `BackendSyncStates` over the merged set.
+When sends overlap on one item, keep the latest published send for each target and the latest submission disposition for each backend. A submission that fails before a send starts takes its place in that order at publication. This includes a policy change during preparation. A late completion can still update other targets of the older send. Each operation keeps its own results.
+History retains the summaries after restart. An operation ID expires under the instance's `OperationTTL`.
 
 ## 3. 基础查询与分页
 
@@ -61,11 +121,20 @@ The reserved history tag `favorite` identifies a local favorite. The Desktop sea
 
 The metadata-list API does not search content or return total counts. Explicit content search, file-name matching, bounded previews, candidate catalogues and batch counts use the separate [history search contract](history-search-contract.md). Hosts must not download all content to implement search.
 
-`HistoryPage{Items []HistoryItem, NextCursor string, HistoryRevision uint64}`。顺序使用私有 `(order_ms, seq)` 降序；seq 是事务内递增且持久化的提交序号。普通提交的 order_ms 为当前创建时间与已有最大排序时间的较大值，迁移为旧创建时间，以便与既有历史合并。两字段持久化后不变，相同毫秒和系统时间回拨不会造成重复/漏页。序号不是公开 ID。第一页固定 seq 上界，后续页使用复合 keyset 游标，不使用 offset，不保留长事务。
+`HistoryPage{Items []HistoryItem, NextCursor string, HistoryRevision uint64}` uses descending private `(order_ms, seq)`.
+Sequence is the immutable insertion order. Imports start at their original creation time.
+A normal insert uses the later of its creation time and the current highest order time.
+A repeat moves the same sequence to the top, including ties and wall-clock rollback.
+The ordering key can advance beyond wall time. Page one pins an upper sequence bound.
+Later pages use the composite cursor without offsets or long transactions.
 
 游标绑定 DataDir、当前 InstanceID、规范化 Filter、第一页上界和上页末尾序号。后续请求须带相同 Filter，Limit 可变。畸形或篡改游标报 invalid_argument，变更 Filter 报 conflict，跨实例游标报 resource_expired。游标不得携带正文、路径或秘密；必须校验来源与完整性。
 
-分页是有上界的实时遍历，不是数据库快照：新 commit 不进入当前遍历；删除/到期条目跳过；标签更新可使尚未遍历的旧记录加入或退出结果，已越过的记录不回补，元数据取每次查询时快照。同一遍历不会重复返回记录。NextCursor 为空表示该查询时没有后续匹配项，不保证未来不再变化。需要最新完整视图时从第一页重新查询。
+Pages traverse live records within this upper bound. New inserts stay outside the traversal.
+An unseen item that moves above the cursor after a repeat can be skipped.
+Deleted and expired records disappear. Tag and origin changes can alter membership.
+An item already returned cannot appear twice. An empty NextCursor means no later match at read time.
+Restart at page one to refresh the complete view.
 
 HistoryRevision 是数据库内持久化的历史集合修订号，每次历史可见变更递增；页面内条目和该修订号在同一读事务取得。它用于检测变更，不用于跨页锁定快照，不与实例 State.Revision 混用。不提供总数以免暗示多页快照一致性。
 
@@ -77,7 +146,12 @@ History keeps TIFF and JPEG representations in private blobs with their original
 
 The approved target extends original-byte image history and export to WebP, GIF, HEIC, and HEIF, while user-selected image files retain file kind. It also separates retained original bytes from native clipboard write-back. See the [original clipboard image contract](original-image-contract.md). This target remains pending implementation and native acceptance.
 
-`UpdateItemRequest{ID HistoryID, ExpectedRevision uint64, Tags *[]string, ExpiresAtMs *int64}`：两个可选字段至少给一个；非 nil Tags 替换全部标签（空数组清空）；ExpiresAtMs 为 0 清除期限，为正则必须晚于提交时本机当前时间，负数无效。插件的 SetExpire(duration) 仍从原 commit 起算，管理 API 使用绝对时间。全部字段校验成功且 Revision 一致才原子更新；相同值为成功无变化，不递增修订、不发事件、不改变排序。
+`UpdateItemRequest{ID HistoryID, ExpectedRevision uint64, Tags *[]string, ExpiresAtMs *int64}` requires at least one optional field.
+A supplied tag list replaces every tag. An empty list clears them. A zero deadline clears expiry.
+A positive deadline must be later than the local clock at commit. Reject negative values.
+Each processor expiry duration starts at preparation of that occurrence. On a repeat keep the earlier nonzero deadline.
+The management API uses absolute time. Validate the whole request and check the revision before applying it atomically.
+Unchanged values succeed without a new revision, an event or reordering.
 
 `DeleteItemRequest{ID HistoryID, ExpectedRevision uint64}`。更新和删除都要求非零 ExpectedRevision；存在但修订不符报 conflict，未知/已删除/已到期报 not_found，不保留永久墓碑。删除不是幂等成功接口；发生超时可重新 GetItem 判断，不承诺跨重启请求去重。context 取消不撤销已提交变更。
 
@@ -111,17 +185,17 @@ not per-record expiry defaults.
 | Field | Default | Rule |
 |---|---|---|
 | AutoCleanup | true | One switch for age/count cleanup and capacity-driven history deletion. |
-| RetentionDays | 180 | 0..36500; 0 disables age cleanup. Age uses stored CreatedAtMs. |
+| RetentionDays | 180 | 0..36500; 0 disables age cleanup. Age uses stored LastSeenAtMs. |
 | MaxItems | 0 | 0..1000000; 0 means unlimited eligible records. |
 | ExcludedTags | `["favorite"]` | Existing tag validation with exact case-sensitive OR matching. |
 
 Excluded records do not count toward MaxItems. An omitted `history.excluded_tags`
 uses the default. An explicit list replaces the default, including an empty list.
 Tag updates, policy updates, candidate selection, and deletion serialize under the history mutex.
-Cleanup processes oldest creation time first, then commit sequence. Age and count share this order.
+Cleanup starts at the oldest occurrence and uses the private order and sequence to break ties.
 It runs at startup (after the host reconciles clipboard files), on policy changes, after commits,
 and every 30 seconds while running. Each pass deletes at most 256 records; large backlogs drain in later passes.
-A new record is not evicted by its own commit's count pass.
+Protect the inserted or refreshed record during its own commit. A repeat adds no record to the count.
 Reading and restoring do not reset record age. Policy changes apply to existing records.
 
 Manual deletion and explicit user/processor deadlines remain independent of AutoCleanup and ExcludedTags.
@@ -155,7 +229,12 @@ release, maintenance, and restart retry reclamation. Never unlink host-managed s
 
 commit 须先完成自有 blob 暂存与持久化，再在数据库事务内发布内容引用、历史、淘汰和修订号；数据库提交成功后才发布通知与网络派发。事务失败不删除既有历史，已落盘但未被数据库引用的孤儿 blob 留待安全清理。提交成功后崩溃不会自动恢复待发送工作。不得宣称跨系统剪贴板、数据库与网络原子提交。
 
-接收 commit 还须预留 Received 槽位并在同一事务写成功去重记录；persist=false 接收也必须完成去重事务。满表无法预留则不发布历史或成功去重记录。提交屏障、实例状态发布及所有引用的交接遵循[流水线契约 §7](pipeline-contract.md#7-状态转换与资源交接)，不以历史已经落盘代替接收提交成功。
+For an ordinary clipboard receive, reserve a `Received` slot before committing.
+If the inbox has no free or replaceable slot, publish neither history nor success evidence.
+A standalone LAN Direct file delivery needs no inbox slot.
+Commit the success evidence with the history change. With `persist=false`, commit the evidence alone.
+Follow the [pipeline contract](pipeline-contract.md#7-状态转换与资源交接) for publication and reference handoff.
+Durable storage alone does not complete reception.
 
 到期定义为当前本机墙钟 >= ExpiresAtMs；跨重启保存绝对时间，进程内定时器只负责唤醒，唤醒后重新比较墙钟。回拨可延后尚未删除条目到期，前拨可提前触发，已删除不会复活。New 返回前清理到期元数据与仅由 Engine 拥有的孤儿资源，运行时每 30 秒扫描且查询/读取/变更时再次判定，禁止在扫描间隙返回已到期条目。物理清理失败可重试，不恢复逻辑记录；错误必须脱敏。
 
@@ -178,7 +257,7 @@ State 新增 `HistoryRevision`，不嵌入全量历史。历史增删改在持�
 - 稳定 ID 重启可用，旧内容租约/游标失效；不同库和已删除 ID 返回 not_found。
 - 同毫秒/时间回拨分页不重复，新插入不进入旧遍历，筛选变更与游标篡改被拒绝，删除/更新遵循实时遍历语义。
 - List/Get 无正文、文件名/路径/实例内容句柄；显式租约读取返回准确正文与文件名；就地引用的文件读取时校验 Size/Version。
-- 相同内容独立记录、共享计费不重复；观察/请求幂等不重复 commit，关闭同步/无目标仍入历史。
+- Check shared identity across capture and receive, distinct transfers and receipts, retained metadata and assets, expiry, deletion, concurrent commits, restart and eviction order. A request replay must leave recency unchanged.
 - CAS 更新/删除竞争、过期竞争、清除期限、无变化更新；正文不可原地改写。
 - 删除/过期与读取、租约、发送、应用交错，现有持有者可完成，新请求不可取得已删除历史。
 - Received dismiss 不删历史，历史删除不撤销 Received；重启不重建待应用列表。
@@ -217,6 +296,7 @@ History deletion, expiry, and content release must not unlink host-managed files
 Imported archive payloads remain under their existing history ownership rules.
 A generic history apply stays local. The desktop explicit restore can resend after successful apply through `SyncRestoredHistory`.
 Restore resend respects the stored processor sync prohibition and does not rerun processors or create a new record.
+The apply token retains the origin device of the restored occurrence. A subsequent repeat can update the history source without changing which peer the restore excludes. Resend still checks the current stored sync restriction.
 See [desktop runtime](../architecture/desktop-runtime.md).
 
 ## Local headless host

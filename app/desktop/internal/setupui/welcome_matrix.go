@@ -469,7 +469,7 @@ var sixOrbitCoords = [6][2]float32{
 	{0.64, 0.74},
 	{0.83, 0.50},
 	{0.75, 0.24},
-	{0.50, 0.19},
+	{0.50, 0.30},
 }
 
 func drawSixConstellationFX(p *ui.Painter, r ui.Rect, st *welcomeTourState, now time.Time, reduced bool, pal welcomePixelPalette) {

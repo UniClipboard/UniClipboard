@@ -154,13 +154,14 @@ def exercise(repo):
             or moved["jobs"]["desktop_ui_race"]["scope"] == "off"):
         raise AssertionError("incomplete Desktop coverage after source move")
     ui = next(p for p in moved["inventory"] if p.endswith("/app/desktop/internal/desktopui"))
-    for shard in ("design-laws-light", "design-laws-dark", "design-other"):
+    for shard in ("design-laws-light", "design-laws-dark", "design-other", "design-interactions",
+                  "design-hover", "design-contrast-1", "design-contrast-2", "design-contrast-3"):
         tests = moved["expected"][shard]
         if set(tests) != {ui, ui + "/panel"} or not all(tests.values()):
             raise AssertionError(f"{shard} lost one of the two window entries")
     panel = "app/desktop/internal/desktopui/panel"
     evaluate("panel-move", panel + "/keys.go", [panel, "app/desktop/internal/desktopui", "job:desktop-e2e"],
-             level="L1", move=panel + "/shortcuts.go")
+             level="L1", move=panel + "/routed_keys.go")
     approval.write_text("")
     evaluate("move-no-audit", about, level="L2", move=renamed)
     approval.write_text(valid)
@@ -223,7 +224,7 @@ def exercise(repo):
     evaluate("new-consumers", "tools/uipreview/plan.mjs", ["job:headless", "job:desktop-e2e", "job:bench_memory"])
     changed = json.loads(plan.read_text())
     if (any(changed["outputs"][job] != "true" for job in ("headless", "desktop_e2e", "desktop_ui", "unicd_memory"))
-            or not {"ui-A-H", "ui-remaining", "smoke-1", "smoke-2"} <= changed["expected"].keys()):
+            or not {"ui-A-H", "ui-remaining", "smoke-1", "smoke-2", "smoke-3", "smoke-4"} <= changed["expected"].keys()):
         raise AssertionError("runtime owner did not reach its job or shards")
     evaluate("clipboard-latency", latency, ["job:bench_memory"])
     latency_plan = json.loads(plan.read_text())

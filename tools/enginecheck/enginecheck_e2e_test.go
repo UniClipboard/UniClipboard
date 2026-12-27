@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -20,6 +21,9 @@ import (
 // a changed signature, another removed method or a changed named type.
 func TestEnginecheckE2E(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "enginecheck")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	if out, err := exec.Command("go", "build", "-mod=readonly", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build enginecheck: %v\n%s", err, out)
 	}
@@ -124,6 +128,15 @@ func Send(b Batch) { _ = make(map[string]bool, len(b.IDs)) }
 		}
 		return dir
 	}
+	// Accept only the reviewed timestamp. Reject incorrect tags, loss of
+	// the field on a later revision and simultaneous edits to older fields.
+	const oldHistory = "type HistoryItem struct { UpdatedAtMs int64; LastUsedAtMs int64 }"
+	const newHistory = "type HistoryItem struct { UpdatedAtMs int64; LastSeenAtMs int64 `json:\"last_seen_at_ms\"`; LastUsedAtMs int64 }"
+	historyBefore, historyAfter := contract("", oldHistory), contract("", newHistory)
+	check("history occurrence", historyBefore, historyAfter, false)
+	check("wrong occurrence tag", historyBefore, contract("", strings.Replace(newHistory, "last_seen_at_ms", "last_seen", 1)), true, "HistoryItem")
+	check("changed history timestamp", historyBefore, contract("", strings.Replace(newHistory, "LastUsedAtMs int64", "LastUsedAtMs int", 1)), true, "HistoryItem")
+	check("removed occurrence", historyAfter, historyBefore, true, "HistoryItem")
 	// Derived clipboard fields are append-only. Changes to type, tag or
 	// an existing field must still fail the complete shape comparison.
 	const oldClipboard = "type ApplyTicket struct { Token string }; type HostCapabilities struct { Apply string }"
@@ -181,6 +194,13 @@ func use(context.Context,api.Device){}
 	lanBase := submitTree(priorDevice, lanImports+retained)
 	lanNext := lanDecision + strings.Replace(priorDevice, "Device struct{", "Device struct{"+lanFields, 1)
 	check("scoped LAN approval", lanBase, submitTree(lanNext, lanImports+retained+lanMethod), false)
+	auto := strings.Replace(lanNext, "LANRequestSent", "LANRequestAutomatic bool `json:\"lan_request_automatic,omitempty\"`;LANRequestSent", 1)
+	scoped := submitTree(lanNext, lanImports+retained+lanMethod)
+	check("automatic review", scoped, submitTree(auto, lanImports+retained+lanMethod), false)
+	restore := strings.Replace(auto, "LANRequestAutomatic", "LANRearmID string `json:\"lan_rearm_id,omitempty\"`; LANRequestRestore bool `json:\"lan_request_restore,omitempty\"`; LANRequestAutomatic", 1)
+	check("restore review", scoped, submitTree(restore, lanImports+retained+lanMethod), false)
+	check("restore tag drift", scoped, submitTree(strings.Replace(restore, "lan_rearm_id", "rearm", 1), lanImports+retained+lanMethod), true, "Device")
+	check("automatic tag drift", scoped, submitTree(strings.Replace(auto, "lan_request_automatic", "automatic", 1), lanImports+retained+lanMethod), true, "Device")
 	const hook = "func (*Engine) PairLANForE2E(context.Context,*Engine,bool)error{return nil}\n"
 	check("no LAN test hook in production", lanBase, submitTree(lanNext, lanImports+retained+lanMethod+hook), true, "PairLANForE2E")
 	lanTagged := submitTree(lanNext, lanImports+retained+lanMethod)

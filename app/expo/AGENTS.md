@@ -9,6 +9,11 @@
 - 预览瞬态弹窗（如 LAN 审批、配对审批、Send To 面板）或按场景采集 PR 静态截图时，查阅[演示场景与截图指南](README.md#demo-scenes-and-pr-screenshot-capture)，使用 `npm run scenes:list` 与 `npm run scenes:capture` 驱动 `src/engine/demoScenes.json`（产物默认写入仓库根目录 `.artifacts/mobile-demo-scenes/`，遵循[本地产物规范](../../.agents/rules/local-artifacts.md)），禁止为了截屏临时修改生产页面组件。
 - 准备提交含移动端 UI 或交互变更的 PR 时，查阅 [PR 视觉证据规则](../../.agents/rules/pre-pr-ui-evidence.md)。创建 PR 前在本地模拟器采集截图或录像，并使用 `gh pr create --attach` / `gh pr edit --attach` 附带在 **PR 描述**中供人工 Gate 4 视觉验收。
 
+## Android development installs
+
+Use `app.uniclipboard.android.dev` on physical Android devices and emulators.
+Keep the development launcher icon consistent with the iOS development icon.
+
 ## iOS development installs
 
 Use `app.uniclipboard.UniClipboard.dev` for every development build on a

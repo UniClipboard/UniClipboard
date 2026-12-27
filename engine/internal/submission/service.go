@@ -322,17 +322,12 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	}
 	d := &p.result
 	d.ItemID = entry.ItemID
-	if p.history != nil {
-		d.HistoryID = api.HistoryID(p.history.Item.ID)
-	}
 	var prepared delivery.PreparedDispatch
 	if sequenceErr != nil {
 		prepared = delivery.FailedDispatch(s.deliv.SelectBackends(req.BackendIDs), sequenceErr)
 	} else {
 		// The staged queue starts only after this history row commits.
-		dispatch := *req
-		dispatch.History = d.HistoryID
-		prepared, err = s.PrepareDispatch(ctx, dispatch, p.content, trace.traceID, trace.attemptID, true)
+		prepared, err = s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
 	}
 	p.dispatch = prepared.Dispatch
 	d.OperationID, d.SyncDisposition, d.BackendResults, d.SyncError = prepared.OperationID, prepared.Disposition, prepared.Results, prepared.SyncError
@@ -398,7 +393,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	s.rt.Commits.RLock()
 	defer s.rt.Commits.RUnlock()
 	if failure == nil && p.history != nil {
-		defer s.maint.BeginPublication(p.history)()
+		defer s.maint.BeginPublication(ctx, p.history)()
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()
@@ -413,6 +408,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	}
 	if failure == nil && p.history != nil {
 		evictions, failure = s.maint.CommitLocked(ctx, p.content.ProcessedContent, p.history, nil, false)
+		p.result.HistoryID = api.HistoryID(p.history.Item.ID)
 	}
 	dispatchErr := failure
 	entry.LocalOnly = req.LocalOnly
@@ -423,6 +419,9 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 			dispatchErr = recheckDispatch(&p.result, p.dispatch.Settings, s.pol.Settings)
 		}
 		entry.SubmissionResult, entry.Effect = p.result, p.effect
+		if entry.OperationID == "" {
+			s.deliv.ClaimFailureLocked(entry.HistoryID, entry.BackendResults)
+		}
 	}
 	s.ops.CompleteResult(req.RequestID, entry.OperationID, time.Now())
 	if p.history != nil && failure == nil {
@@ -564,6 +563,9 @@ func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req Subm
 		return prepared.OperationID, api.SyncFailed, fail
 	}
 	if prepared.OperationID == "" {
+		s.rt.Lock()
+		s.deliv.ClaimFailureLocked(req.History, prepared.Results)
+		s.rt.Unlock()
 		s.obs.RecordSyncSkipped(traceID, attemptID, auditTriggerForRequest(req), prepared.Disposition, prepared.SyncError, "")
 	}
 	s.deliv.RecordSync(req.History, prepared.OperationID, prepared.Results, nil)

@@ -4,7 +4,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cueview"
 	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -33,6 +35,7 @@ type Controller struct {
 	phaseEntered  time.Time
 	morphStart    time.Time
 	morphT        float32
+	width         model.WidthTransition
 	animOrigin    time.Time
 	animTime      float64
 	language      string
@@ -63,10 +66,32 @@ func NewController(defaultDuration time.Duration, shortcut string, onKeepAlive f
 	}
 }
 
-// SetLanguage sets the resolved desktop UI language for receive progress text.
+// SetLanguage sets the initial UI language. Standalone Cue resolves the
+// system language after seeding the controller but before its first frame.
 func (c *Controller) SetLanguage(lang string) {
 	c.mu.Lock()
 	c.language = lang
+	if c.width.To != 0 {
+		w := c.targetWidthLocked()
+		c.width = model.WidthTransition{From: w, To: w}
+	}
+	c.mu.Unlock()
+}
+
+func (c *Controller) configure(prefs Preferences, now time.Time) {
+	c.mu.Lock()
+	if c.language != prefs.Language || c.shortcut != prefs.Shortcut {
+		c.language, c.shortcut = prefs.Language, prefs.Shortcut
+		if c.slot != nil {
+			c.resizeLocked(now)
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *Controller) clearPending() {
+	c.mu.Lock()
+	c.pendingSlot = nil
 	c.mu.Unlock()
 }
 
@@ -112,8 +137,6 @@ func (c *Controller) Update(slot api.CueSlot, now time.Time) {
 	c.prevRecv = nil
 	c.send = nil
 	c.pendingSlot = nil
-	c.morphStart = time.Time{}
-	c.morphT = 1
 	c.activateSlotLocked(cp, now)
 }
 
@@ -152,8 +175,6 @@ func (c *Controller) UpdateReceive(snap model.ReceiveSnapshot, now time.Time) {
 		c.send = nil
 		c.prevRecv = nil
 		c.pendingSlot = nil
-		c.morphStart = time.Time{}
-		c.morphT = 1
 		c.hovered = false
 	}
 
@@ -161,6 +182,7 @@ func (c *Controller) UpdateReceive(snap model.ReceiveSnapshot, now time.Time) {
 	if prevOpID != cp.OperationID || prevPhase != cp.Phase {
 		c.phaseEntered = now
 		c.pulseSeq++
+		c.resizeLocked(now)
 	}
 	c.lastTick = now
 	if cp.Phase == model.ReceivePhaseReceiving {
@@ -214,8 +236,6 @@ func (c *Controller) UpdateSend(snap model.SendSnapshot, now time.Time) {
 		c.slot = nil
 		c.prevRecv = nil
 		c.pendingSlot = nil
-		c.morphStart = time.Time{}
-		c.morphT = 1
 		c.hovered = false
 	}
 	if c.receive != nil && c.receive.Phase != model.ReceivePhaseReceiving {
@@ -226,6 +246,7 @@ func (c *Controller) UpdateSend(snap model.SendSnapshot, now time.Time) {
 	if prevOpID != cp.OperationID || prevPhase != cp.Phase {
 		c.phaseEntered = now
 		c.pulseSeq++
+		c.resizeLocked(now)
 	}
 	c.lastTick = now
 	if cp.Phase == model.SendPhaseSending {
@@ -292,7 +313,7 @@ func (c *Controller) NeedsFastTick() bool {
 	if c.closed {
 		return false
 	}
-	if c.slot != nil && c.prevRecv != nil && c.morphT < 1 {
+	if c.morphT < 1 {
 		return true
 	}
 	if c.slot == nil && c.receive != nil && c.receive.Phase == model.ReceivePhaseReceiving {
@@ -301,7 +322,7 @@ func (c *Controller) NeedsFastTick() bool {
 	return c.slot == nil && c.receive == nil && c.send != nil && c.send.Phase == model.SendPhaseSending
 }
 
-// Advance updates the timer and reports whether a new frame is needed.
+// Advance updates a visible frame and reports expiration and visual changes.
 func (c *Controller) Advance(now time.Time) (expired, changed bool) {
 	c.mu.Lock()
 	if c.closed {
@@ -312,20 +333,20 @@ func (c *Controller) Advance(now time.Time) (expired, changed bool) {
 		now = time.Now()
 	}
 	c.ensureAnimOriginLocked(now)
-	newAnim := now.Sub(c.animOrigin).Seconds()
-	if newAnim != c.animTime {
-		c.animTime = newAnim
-	}
+	c.animTime = now.Sub(c.animOrigin).Seconds()
+
+	changed = c.advanceMorphLocked(now)
 
 	// 1. Receive-only or Send-only states
 	if c.slot == nil {
+		var updated bool
 		if c.receive != nil {
-			expired, changed = c.advanceReceiveLocked(now)
+			expired, updated = c.advanceReceiveLocked(now)
 		} else {
-			expired, changed = c.advanceSendLocked(now)
+			expired, updated = c.advanceSendLocked(now)
 		}
 		c.mu.Unlock()
-		return expired, changed
+		return expired, changed || updated
 	}
 
 	// 2. Action Cue state (possibly morphing from prevRecv)
@@ -334,13 +355,11 @@ func (c *Controller) Advance(now time.Time) (expired, changed bool) {
 		return true, false
 	}
 
-	changed = c.advanceMorphLocked(now)
-
 	remaining := c.remaining
 	var renewID string
 	var fn func(string)
 	if c.hovered {
-		if c.onKeepAlive != nil && !now.IsZero() {
+		if c.onKeepAlive != nil {
 			interval := max(c.total/2, 500*time.Millisecond)
 			if c.lastKeepAlive.IsZero() || now.Sub(c.lastKeepAlive) >= interval {
 				c.keepAliveFor = c.slot.CueID
@@ -385,16 +404,6 @@ func (c *Controller) Close() {
 func (c *Controller) Snapshot() model.PillState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var slotCopy *model.Slot
-	if c.slot != nil {
-		slotCopy = &model.Slot{CueID: c.slot.CueID}
-		if len(c.slot.Actions) > 0 {
-			slotCopy.Actions = make([]model.Action, len(c.slot.Actions))
-		}
-		for i, a := range c.slot.Actions {
-			slotCopy.Actions[i] = model.Action{Key: a.Key, Title: a.Title, Icon: a.Icon}
-		}
-	}
 	var recvCopy *model.ReceiveSnapshot
 	if c.receive != nil {
 		cp := *c.receive
@@ -418,18 +427,19 @@ func (c *Controller) Snapshot() model.PillState {
 		}
 	}
 	return model.PillState{
-		Slot:     slotCopy,
-		Receive:  recvCopy,
-		PrevRecv: prevCopy,
-		Send:     sendCopy,
-		MorphT:   c.morphT,
-		AnimTime: c.animTime,
-		Language: c.language,
-		Shortcut: c.shortcut,
-		Progress: progress,
-		Hovered:  c.hovered,
-		PulseSeq: c.pulseSeq,
-		Closed:   c.closed,
+		Slot:       displaySlot(c.slot),
+		Receive:    recvCopy,
+		PrevRecv:   prevCopy,
+		Send:       sendCopy,
+		MorphT:     c.morphT,
+		Transition: c.width,
+		AnimTime:   c.animTime,
+		Language:   c.language,
+		Shortcut:   c.shortcut,
+		Progress:   progress,
+		Hovered:    c.hovered,
+		PulseSeq:   c.pulseSeq,
+		Closed:     c.closed,
 	}
 }
 
@@ -445,8 +455,6 @@ func (c *Controller) beginMorphLocked(slot api.CueSlot, now time.Time) {
 		c.prevRecv = &prev
 	}
 	c.receive = nil
-	c.morphStart = now
-	c.morphT = 0
 	c.activateSlotLocked(slot, now)
 }
 
@@ -524,7 +532,7 @@ func (c *Controller) advanceSendLocked(now time.Time) (expired, changed bool) {
 }
 
 func (c *Controller) advanceMorphLocked(now time.Time) bool {
-	if c.prevRecv == nil || c.morphStart.IsZero() {
+	if c.morphStart.IsZero() {
 		return false
 	}
 	t := float32(now.Sub(c.morphStart)) / float32(morphDuration)
@@ -552,10 +560,46 @@ func (c *Controller) activateSlotLocked(slot api.CueSlot, now time.Time) {
 	c.deadline = now.Add(maxVisibleCueLifetime)
 	c.keepAliveFor = ""
 	c.pulseSeq++
+	c.resizeLocked(now)
+}
+
+func (c *Controller) targetWidthLocked() int {
+	return cueview.Measure(model.PillState{Slot: displaySlot(c.slot), Receive: c.receive, Send: c.send, Language: c.language, Shortcut: c.shortcut})
+}
+
+// Only a new operation, phase or action can retarget a visible capsule.
+func (c *Controller) resizeLocked(now time.Time) {
+	target := c.targetWidthLocked()
+	from := c.width.At(c.morphT)
+	if from == 0 {
+		from = target
+	}
+	c.width = model.WidthTransition{From: from, To: target}
+	if from == target && c.prevRecv == nil {
+		c.morphStart = time.Time{}
+		c.morphT = 1
+		return
+	}
+	c.morphStart = now
+	c.morphT = 0
 }
 
 func cloneSlot(slot api.CueSlot) api.CueSlot {
 	cp := slot
 	cp.Actions = append([]api.CueActionItem(nil), slot.Actions...)
 	return cp
+}
+
+func displaySlot(slot *api.CueSlot) *model.Slot {
+	if slot == nil {
+		return nil
+	}
+	out := &model.Slot{CueID: slot.CueID}
+	if len(slot.Actions) > 0 {
+		out.Actions = make([]model.Action, len(slot.Actions))
+	}
+	for i, a := range slot.Actions {
+		out.Actions[i] = model.Action{Key: a.Key, Title: a.Title, Icon: a.Icon, HostOpen: a.Kind == api.CueActionKindHostOpen}
+	}
+	return out
 }

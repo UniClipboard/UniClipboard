@@ -4,9 +4,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/egoist/mygo/ui"
-
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Crisp 24x24 Lucide-style vector icons matching prototype/cue.html

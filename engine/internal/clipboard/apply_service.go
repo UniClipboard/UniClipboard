@@ -63,8 +63,11 @@ func (s *Service) BeginApplyHistory(ctx context.Context, historyID api.HistoryID
 	if sourceErr != nil {
 		return api.ApplyTicket{}, sourceErr
 	}
-	return s.beginApply(ctx, api.ApplyRequest{ExpectedEpoch: epoch, ExpectedSequence: sequence}, c,
-		&Write{HistoryID: string(historyID), Host: ApplyDetails{UserRestore: userRestore, SourceKind: observability.ProductSource(item.OriginKind)}})
+	t := &Write{HistoryID: string(historyID), Host: ApplyDetails{UserRestore: userRestore, SourceKind: observability.ProductSource(item.OriginKind)}}
+	if item.OriginKind == string(api.OriginKindRemoteDevice) {
+		t.restoreOrigin = api.DeviceID(item.DeviceID)
+	}
+	return s.beginApply(ctx, api.ApplyRequest{ExpectedEpoch: epoch, ExpectedSequence: sequence}, c, t)
 }
 
 // beginApply serializes the same slot and lease handoff for both sources.

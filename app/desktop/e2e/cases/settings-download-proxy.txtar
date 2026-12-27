@@ -1,0 +1,8 @@
+# Case: Shared download proxy in General settings
+# Mode: view
+# Purpose: Verify that download routing is editable and local to this profile.
+# Steps: Open General with a private production service. Try an invalid URL. Save a SOCKS5 endpoint, reopen and restore automatic routing.
+# Expected: Automatic is the default. Invalid input does not save. An explicit endpoint persists, can be cleared and never changes sync or the plugin mirror.
+# Forbidden: System proxy changes, external requests, system clipboard access or a native window.
+
+acceptance desktopui settings-download-proxy

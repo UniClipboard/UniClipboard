@@ -15,6 +15,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 // Either engine can dial. Hold the dialer's writes during the healthy
@@ -23,6 +24,54 @@ type gatedPeerNet struct {
 	*deviceInfoTestTransport
 	hold    *atomic.Bool
 	release <-chan struct{}
+	race    *pathRace
+}
+
+// Each side has to see the other check start before the selected winner
+// can reply. A serial implementation cannot satisfy this barrier.
+type pathRace struct {
+	mode                      string
+	armed, recovered, overlap atomic.Bool
+	probes                    atomic.Int32
+	left                      atomic.Int64
+	lan, peer                 chan struct{}
+	once                      sync.Once
+}
+
+func (n gatedPeerNet) SendPathEvidence(net.Conn, bool) string {
+	if r := n.race; r != nil && r.armed.Load() && !r.recovered.Load() {
+		return "stale"
+	}
+	return rpc.LinkPathDirect
+}
+
+func (n gatedPeerNet) ProbePath(ctx context.Context, _ net.Conn, _ bool) string {
+	r := n.race
+	if r == nil || !r.armed.Load() {
+		return rpc.LinkPathDirect
+	}
+	if r.probes.Add(1) != 1 {
+		return rpc.LinkPathUnknown
+	}
+	deadline, _ := ctx.Deadline()
+	r.left.Store(int64(time.Until(deadline)))
+	close(r.peer)
+	select {
+	case <-r.lan:
+		r.overlap.Store(ctx.Err() == nil)
+	case <-ctx.Done():
+		return rpc.LinkPathUnknown
+	}
+	switch r.mode {
+	case "relay-stale-direct":
+		r.recovered.Store(true)
+		return rpc.LinkPathDirect
+	case "relay-stale-derp":
+		return rpc.LinkPathDERP
+	default:
+		<-ctx.Done()
+		return rpc.LinkPathDirect
+	}
 }
 
 func (n gatedPeerNet) Dial(ctx context.Context, addr string) (net.Conn, error) {
@@ -49,10 +98,24 @@ func (c gatedPeerConn) Write(p []byte) (int, error) {
 type silentLANConn struct {
 	net.Conn
 	silent *atomic.Bool
+	race   *pathRace
 }
 
 func (c silentLANConn) Write(p []byte) (int, error) {
 	if c.silent.Load() {
+		if r := c.race; r != nil {
+			r.once.Do(func() { close(r.lan) })
+			if r.mode == "relay-stale-lost" {
+				return 0, net.ErrClosed
+			}
+			if r.mode == "relay-stale-lan" {
+				select {
+				case <-r.peer:
+					return c.Conn.Write(p)
+				case <-time.After(time.Second):
+				}
+			}
+		}
 		return len(p), nil
 	}
 	return c.Conn.Write(p)
@@ -61,6 +124,7 @@ func (c silentLANConn) Write(p []byte) (int, error) {
 // lossLab uses the same approved LAN socket, authenticated peer sessions
 // and HTTP relay for the healthy control and the single targeted send.
 type lossLab struct {
+	race     *pathRace
 	hold     atomic.Bool
 	resume   func()
 	networks [2]*deviceInfoTestTransport
@@ -93,7 +157,7 @@ func (l *lossLab) start(t *testing.T, withRelay bool) (a, b node) {
 				o.Settings = DefaultSettings()
 				o.Settings.Sync.Relay = api.RelaySyncSettings{Enabled: true, URL: url, MaxBytes: 10 << 20}
 			}
-			tr := gatedPeerNet{l.networks[i], &l.hold, release}
+			tr := gatedPeerNet{l.networks[i], &l.hold, release, l.race}
 			o.Plugins = []api.PluginInstance{{Builtin: true, Plugin: tailcat.NewOn(tr)}}
 		})
 		start(t, *target)
@@ -145,6 +209,9 @@ func (l *lossLab) exercise(ctx context.Context, t *testing.T, a, b node, mode st
 	if mode != "relay-only" && !lanUp() {
 		t.Fatal("LAN already disconnected before silent loss")
 	}
+	if l.race != nil {
+		l.race.armed.Store(true)
+	}
 	silent.Store(true)
 	const body = "first send after loss"
 	h := importText(t, a.e, body)
@@ -182,8 +249,23 @@ func (l *lossLab) exercise(ctx context.Context, t *testing.T, a, b node, mode st
 	evidence["elapsed_ms"], evidence["first_upload_ms"] = elapsed.Milliseconds(), first.Milliseconds()
 	t.Logf("route=%s receipt=%s first_upload=%s elapsed=%s", dst.TransportRoute, dst.ReceiptStage, first, elapsed)
 	wantRoute, wantReceipt, wantCreates := api.RouteRelay, api.ReceiptStageRelayStored, int32(1)
-	if mode == "silent" || mode == "relay-direct" {
+	if mode == "silent" || mode == "relay-direct" || mode == "relay-stale-direct" {
 		wantRoute, wantReceipt, wantCreates = api.RouteP2P, api.ReceiptStageRemoteReceived, 0
+	}
+	if mode == "relay-stale-lan" {
+		wantRoute, wantReceipt, wantCreates = api.RouteLANDirect, api.ReceiptStageRemoteReceived, 0
+	}
+	if race := l.race; race != nil {
+		left := time.Duration(race.left.Load())
+		evidence["path_probes"], evidence["concurrent"], evidence["remaining_us"] = race.probes.Load(), race.overlap.Load(), left.Microseconds()
+		t.Logf("path_probes=%d concurrent=%t remaining=%s", race.probes.Load(), race.overlap.Load(), left)
+		if race.probes.Load() != 1 || !race.overlap.Load() || left <= 0 || left > 100*time.Millisecond {
+			t.Error("expected one active P2P path check concurrent with LAN within 100 ms")
+		}
+		// Allow local queue and HTTP overhead, but never two serial windows.
+		if wantRoute == api.RouteRelay && (first < 90*time.Millisecond || first >= 190*time.Millisecond) {
+			t.Errorf("Relay create outside shared preference window and local setup allowance: %s", first)
+		}
 	}
 	if dst.TransportRoute != wantRoute || dst.State != api.TargetSent || dst.ReceiptStage != wantReceipt {
 		t.Errorf("expected %s with %s, got %s with %s", wantRoute, wantReceipt, dst.TransportRoute, dst.ReceiptStage)

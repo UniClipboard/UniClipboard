@@ -223,7 +223,7 @@ func (d *Page) Workspace(k desktopkit.Kit, dims frame.Layout) frame.Workspace {
 			})
 			stage.Children(func() {
 				ui.DynamicOn(layout.Get, func(mode string) {
-					d.historyBody(k, mode, scale, detailOpen)
+					d.historyBody(k, stage, mode, scale, detailOpen)
 				})
 			})
 		},
@@ -283,7 +283,7 @@ func (d *Page) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Signal[s
 		ui.DynamicOn(func() engineapi.HistorySearchSort { revision.Get(); return d.browser.SortMode() }, func(sortMode engineapi.HistorySearchSort) {
 			sortLabel := d.tr("最近使用")
 			if sortMode == engineapi.HistorySearchSortCreatedAt {
-				sortLabel = d.tr("入库时间")
+				sortLabel = d.tr("最近记录")
 			}
 			k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
 				Icon: desktopkit.IconSort, Label: d.tr("排序方式"),
@@ -291,7 +291,7 @@ func (d *Page) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Signal[s
 				Active: sortMode == engineapi.HistorySearchSortCreatedAt, ActiveColor: k.Color("accent-500"),
 				Items: []desktopkit.MenuEntry{
 					{ID: string(engineapi.HistorySearchSortRecentUse), Label: d.tr("最近使用"), Subtitle: d.tr("复制或粘贴后移到最前"), Checked: sortMode == engineapi.HistorySearchSortRecentUse},
-					{ID: string(engineapi.HistorySearchSortCreatedAt), Label: d.tr("入库时间"), Subtitle: d.tr("按首次记录时间倒序"), Checked: sortMode == engineapi.HistorySearchSortCreatedAt},
+					{ID: string(engineapi.HistorySearchSortCreatedAt), Label: d.tr("最近记录"), Subtitle: d.tr("按最近记录时间倒序"), Checked: sortMode == engineapi.HistorySearchSortCreatedAt},
 				},
 				OnChoose: func(id string) {
 					d.browser.SetSortMode(engineapi.HistorySearchSort(id), d.host.Edit)
@@ -316,7 +316,7 @@ type historyContentState struct {
 	empty, cold, waiting, showLoading bool
 }
 
-func (d *Page) historyBody(k desktopkit.Kit, mode string, scale float32, detailOpen func() bool) {
+func (d *Page) historyBody(k desktopkit.Kit, stage ui.Element, mode string, scale float32, detailOpen func() bool) {
 	revision := d.revision.Signal()
 	state := func() historyContentState {
 		revision.Get()
@@ -324,13 +324,7 @@ func (d *Page) historyBody(k desktopkit.Kit, mode string, scale float32, detailO
 		return historyContentState{empty: empty, cold: empty && d.browser.ForegroundLoading && !d.browser.Loaded,
 			waiting: empty && d.browser.ForegroundLoading, showLoading: empty && d.browser.ShowForegroundLoading()}
 	}
-	dir := float32(-1)
-	if mode == "grid" {
-		dir = 1
-	}
-	ui.Row().Key(mode).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch),
-		style.Enter(style.X(28*dir), style.Opacity(.55)), ui.Animate(&ui.Transition{Pose: true, Opacity: true,
-			Animation: ui.Animation{Duration: 230 * time.Millisecond, Ease: easeHistoryStage}})).Children(func() {
+	ui.Row().Key(mode).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		ui.DynamicOn(state, func(state historyContentState) {
 			showColdDetail := state.cold && mode == "list" && !d.compact
 			pane := desktopkit.PaneList
@@ -338,7 +332,7 @@ func (d *Page) historyBody(k desktopkit.Kit, mode string, scale float32, detailO
 				pane = desktopkit.PaneMain
 			}
 			k.Pane(desktopkit.PaneProps{Kind: pane, Label: d.tr("历史列表"), DetailOpen: detailOpen, ContentScale: scale}, func() {
-				d.renderHistoryResults(k, mode, state)
+				d.renderHistoryResults(k, stage, mode, state)
 			}).Key("browse")
 			if mode != "grid" && (showColdDetail || !state.empty) {
 				k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen, ContentScale: scale},
@@ -356,7 +350,7 @@ func (d *Page) historyBody(k desktopkit.Kit, mode string, scale float32, detailO
 	})
 }
 
-func (d *Page) renderHistoryResults(k desktopkit.Kit, mode string, state historyContentState) {
+func (d *Page) renderHistoryResults(k desktopkit.Kit, stage ui.Element, mode string, state historyContentState) {
 	revision := d.revision.Signal()
 	results := ui.Column().Key("results-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch))
 	desktopkit.ApplyStaleDimming(results, func() bool { revision.Get(); return !state.empty && d.browser.ShowForegroundLoading() })
@@ -383,17 +377,40 @@ func (d *Page) renderHistoryResults(k desktopkit.Kit, mode string, state history
 				size            float64
 				displayed       string
 			}
+			// mygo publishes TrackScroll after presenting a frame. A final
+			// move and release can share that frame, so keep the same list
+			// until the next frame can restore the published position.
+			keepRows := ui.NewSignal(false)
+			ui.Watch(func() bool { return k.ScrollbarPressed(&d.list) }, func(pressed, wasPressed bool) {
+				if pressed {
+					keepRows.Set(true)
+				} else if wasPressed {
+					// Watch owns the loop and cancels it on a new press or unmount.
+					first := true
+					ui.OnFrame(func(ui.Frame) bool {
+						if first {
+							first = false
+							return true
+						}
+						keepRows.Set(false)
+						return false
+					})
+				}
+			})
 			var lastRows rowsVersion
 			hasRows := false
 			ui.DynamicOn(func() rowsVersion {
 				revision.Get()
-				if d.list.MenuOpen() && hasRows {
+				if (d.list.MenuOpen() || keepRows.Get()) && hasRows {
 					return lastRows
 				}
 				lastRows = rowsVersion{d.browser.Revision, d.browser.ContentRevision, d.gridSize, d.browser.DisplayedKey}
 				hasRows = true
 				return lastRows
-			}, func(_ rowsVersion) { d.List(k, d.browser.VisibleRows()) })
+			}, func(_ rowsVersion) {
+				// PaneMain fills the stage, which survives list/grid switches and resizes.
+				d.List(k, d.browser.VisibleRows(), stage.LayoutBounds().W)
+			})
 		}
 	})
 }
@@ -592,7 +609,7 @@ func listRowExcerpt(v browse.Entry, title string) string {
 	}
 }
 
-func (d *Page) List(k desktopkit.Kit, items []browse.Entry) {
+func (d *Page) List(k desktopkit.Kit, items []browse.Entry, stageWidth float32) {
 	groups := []desktopkit.ListGroup{}
 	for _, v := range items {
 		day := strings.Fields(d.browser.EntryDisplayDate(v))[0]
@@ -614,7 +631,10 @@ func (d *Page) List(k desktopkit.Kit, items []browse.Entry) {
 		for _, v := range items {
 			cards = append(cards, d.historyGridCard(v))
 		}
-		k.GroupedGrid(&d.list, desktopkit.GroupedGridProps{Label: d.tr("历史网格"), Groups: groups, Items: cards, Size: float32(d.gridSize), Menu: d.ItemMenu, OnEvent: onEvent}).Key("grid").Style(style.Grow(1)).Style(style.MinHeight(0))
+		k.GroupedGrid(&d.list, desktopkit.GroupedGridProps{
+			Label: d.tr("历史网格"), Groups: groups, Items: cards, InitialWidth: stageWidth,
+			Size: float32(d.gridSize), Menu: d.ItemMenu, OnEvent: onEvent,
+		}).Key("grid").Style(style.Grow(1)).Style(style.MinHeight(0))
 	} else {
 		rows := make([]desktopkit.ItemListItem, 0, len(items))
 		for _, v := range items {
@@ -1606,6 +1626,12 @@ func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry) {
 	})
 	picker := ui.NewSignal(d.dockPickerOpen)
 	ui.Watch(picker.Get, func(open, _ bool) { d.dockPickerOpen = open })
+	// Keep the pressed button mounted through the metadata write.
+	pinned := ui.NewMemo(func() bool {
+		revision.Get()
+		current := d.browser.Current()
+		return current != nil && current.ID == entryID && current.Pinned
+	})
 	k.ActionDock(desktopkit.ActionDockProps{
 		Floating:      true,
 		CopyLabel:     d.tr("复制"),
@@ -1624,20 +1650,14 @@ func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry) {
 		SendDisabled:  sendBusy,
 		PickerOpen:    picker,
 		ShowPin:       true,
-		// A favorite reply may arrive during release. Update the mounted
-		// button even if a refresh replaced the row with the same ID.
-		ReadPinned: func() bool {
-			revision.Get()
-			current := d.browser.Current()
-			return current != nil && current.ID == entryID && current.Pinned
-		},
-		PinLabel:     d.tr("收藏"),
-		UnpinLabel:   d.tr("取消收藏"),
-		PinDisabled:  d.host.Writer.ShowBusy(),
-		MoreLabel:    d.tr("更多动作"),
-		MoreIcon:     desktopkit.IconMore,
-		MoreItems:    moreItems,
-		MoreDisabled: d.host.Writer.ShowBusy(),
+		ReadPinned:    pinned.Get,
+		PinLabel:      d.tr("收藏"),
+		UnpinLabel:    d.tr("取消收藏"),
+		PinDisabled:   d.host.Writer.ShowBusy(),
+		MoreLabel:     d.tr("更多动作"),
+		MoreIcon:      desktopkit.IconMore,
+		MoreItems:     moreItems,
+		MoreDisabled:  d.host.Writer.ShowBusy(),
 		ReadTransfer: func() desktopkit.ActionDockTransfer {
 			revision.Get()
 			return d.actionDockTransfer(entryID)

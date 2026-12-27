@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -178,7 +179,10 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		desktopkeys.Search:       {"mod+shift+j mod+s"},
 		desktopkeys.Tags:         {},
 		desktopkeys.PanelActions: {"mod+k"},
+		"quickPanel.copy":        {"mod+j mod+c"},
+		"quickPanel.preview":     {},
 		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h"},
+		desktopkeys.TogglePanel:  {"ctrl+alt+u ctrl+alt+p", "hold:alt:2s", "hold:f8:750ms"},
 	}
 	var exported []string
 	screen.SetWaylandExport(func(cfg preferences.Desktop, _ wayland.Compositor) wayland.Export {
@@ -188,7 +192,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	d.openSettingsSection("shortcuts")
 	d.editSettings(settings.Editor{}.Shortcuts(cfg.Desktop.Shortcuts))
 	wait("saved shortcut configuration", func() bool {
-		return !d.live.Busy && len(fixtureSession(d.live).Settings.Current().Config.Desktop.Shortcuts) == 4
+		return !d.live.Busy && len(fixtureSession(d.live).Settings.Current().Config.Desktop.Shortcuts) == len(cfg.Desktop.Shortcuts)
 	})
 	if !slices.Equal(exported, cfg.Desktop.Shortcuts[desktopkeys.Search]) {
 		t.Fatal("saved shortcuts did not reach the Wayland host")
@@ -212,9 +216,24 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		return reopened.d.live.Browse.Loaded && !reopened.d.live.Browse.Loading
 	})
 	saved := fixtureSession(reopened.d.live).Settings.Current().Config.Desktop.Shortcuts
+	if !slices.Equal(saved[desktopkeys.TogglePanel], cfg.Desktop.Shortcuts[desktopkeys.TogglePanel]) {
+		t.Fatal("global sequence and hold alternatives did not survive reopening")
+	}
+	wantHint := "Ctrl+Alt+J Ctrl+Alt+H"
+	if runtime.GOOS == "darwin" {
+		wantHint = "⌃+⌥+J ⌃+⌥+H"
+	}
+	if got := shortcutkey.Hint(saved, desktopkeys.ShowMain); got != wantHint {
+		t.Fatalf("reopened shortcut hint = %q, want %q", got, wantHint)
+	}
+	checks = append(checks, "reopened shortcut hint uses "+wantHint)
 	if bindings, ok := saved[desktopkeys.Tags]; !ok || len(bindings) != 0 {
 		t.Fatal("disabled shortcut did not survive reopening the binding")
 	}
+	if keys, ok := saved["quickPanel.preview"]; !ok || len(keys) != 0 || strings.Join(saved["quickPanel.copy"], " ") != "mod+j mod+c" {
+		t.Fatal("reopened panel lost disabled preview or two-step copy")
+	}
+	checks = append(checks, "reopened panel retains two-step copy and disabled preview")
 	var ran int
 	bindings := shortcutkey.Commands(saved, map[string]func(){desktopkeys.Search: func() { ran++ }})
 	var sequence shortcutkey.Sequence
@@ -237,6 +256,34 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		t.Fatalf("rejected collision changed the configuration: %v", err)
 	}
 	checks = append(checks, "real service persists two-step, disabled, and separate-scope shortcuts, and rejects a prefix collision without a revision change")
+	for _, invalid := range []struct{ action, binding string }{
+		{desktopkeys.Search, "hold:k:1s"},
+		{desktopkeys.ShowFavorites, "hold:option:1s"},
+		{desktopkeys.ShowFavorites, "f8"},
+		{desktopkeys.ShowFavorites, "hold:ctrl+v:2s"},
+		{desktopkeys.ShowFavorites, "hold:k j:2s"},
+		{desktopkeys.ShowFavorites, "hold:k\u00a0j:2s"},
+		{desktopkeys.ShowFavorites, "hold::2s"},
+		{desktopkeys.ShowFavorites, "hold:unknown:2s"},
+		{desktopkeys.ShowFavorites, "hold:shift:0s"},
+		{desktopkeys.ShowFavorites, "hold:shift:-1s"},
+		{desktopkeys.ShowFavorites, "hold:shift:2"},
+		{desktopkeys.ShowFavorites, "hold:shift:999999999999h"},
+	} {
+		state.Config.Desktop.Shortcuts[invalid.action] = []string{invalid.binding}
+		raw, err := toml.Marshal(state.Config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = client.SaveConfig(ctx, state.Revision, raw); err == nil {
+			t.Fatalf("service accepted invalid hold %s for %s", invalid.binding, invalid.action)
+		}
+		state, err = client.Config(ctx)
+		if err != nil || state.Revision != conflict.Revision {
+			t.Fatalf("rejected hold changed the configuration: %v", err)
+		}
+	}
+	checks = append(checks, "global holds coexist with sequences and survive reopening. Invalid keys, scopes, durations and duplicate holds preserve the revision")
 	verifyRevisionWrites(ctx, t, filepath.Join(home, "unic.sock"), state)
 	checks = append(checks, "two writers observe a real 409, ignore a superseded reply and preserve a saved revision after an injected application failure")
 	// A fast second toggle must be visible immediately. It must use the

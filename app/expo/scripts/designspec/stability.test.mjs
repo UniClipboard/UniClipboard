@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { measureDeviceSheet } from "./sheet_motion.mjs";
 import { encodePng, evaluateStabilityGroup } from "./stability.mjs";
 
 const DEFAULT_LAW = {
@@ -12,6 +13,59 @@ const DEFAULT_LAW = {
   max_single_row_height_delta_px: 1,
   surface_rgb_threshold: 12,
 };
+
+const sheetLaw = { openings: 5, max_reverse_px: 2 };
+
+function sheetFrame(handle, dimmed = true, dark = false) {
+  const background = dark ? 24 : 246;
+  const frame = Buffer.alloc(48 * 600, dimmed ? Math.round(background * 0.68) : background);
+  if (handle !== null) {
+    frame.fill(dark ? 30 : 242, (handle - 10) * 48);
+    for (let row = handle; row < handle + 3; row++) {
+      frame.fill(dark ? 162 : 120, row * 48 + 13, row * 48 + 35);
+    }
+  }
+  return frame;
+}
+
+function sheetRun(entrance, dark = false, count = 5) {
+  const rest = sheetFrame(null, false, dark);
+  const open = sheetFrame(86, true, dark);
+  const frames = [sheetFrame(279), rest, rest, rest];
+  for (let attempt = 0; attempt < count; attempt++) {
+    if (attempt === 2) frames.push(...entrance);
+    frames.push(open, open, sheetFrame(265, true, dark), rest, rest, rest);
+  }
+  return measureDeviceSheet(frames, sheetLaw);
+}
+
+test("device sheet accepts direct presentation and monotonic light and dark entries", () => {
+  for (const dark of [true, false]) {
+    const frames = [535, 475, 264, 153, 154, 88].map(position => sheetFrame(position, true, dark));
+    const result = sheetRun(frames, dark);
+    assert.equal(result.openings.length, 5);
+    assert.deepEqual(result.violations, []);
+  }
+});
+
+test("device sheet rejects a single exposed frame before the scrim, a drop or a disappearance", () => {
+  for (const frames of [
+    [sheetFrame(149, false), sheetFrame(125, false)],
+    [sheetFrame(149), sheetFrame(537), sheetFrame(449)],
+    [sheetFrame(86), sheetFrame(537), sheetFrame(449)],
+    [sheetFrame(220), sheetFrame(null), sheetFrame(155)],
+  ]) {
+    const result = sheetRun(frames);
+    assert.deepEqual(result.violations.map(item => item.ruleId), ["SPEC-MOB-PIX-SHEET-FLASH"]);
+    assert.equal(result.violations[0].location, "opening 3");
+  }
+});
+
+test("device sheet rejects missing and extra openings", () => {
+  for (const count of [0, 4, 6]) {
+    assert.equal(sheetRun([], false, count).violations[0].ruleId, "SPEC-MOB-PIX-SHEET-COUNT");
+  }
+});
 
 function fillRect(rgba, width, height, x0, y0, x1, y1, color) {
   const cx0 = Math.max(0, Math.floor(x0));

@@ -9,19 +9,19 @@ Everything you copy is **saved to local history first**, then sent according to 
 
 ## What happens on a copy
 
-By default, Unic picks the fastest available path across three routes: **LAN Direct** on the same network, **Direct P2P** across networks, and **Hybrid Relay** if a peer is offline or P2P stalls.
+Unic prefers a direct connection by default. An online device may still be using a DERP relay for P2P traffic.
 
 ```mermaid
 flowchart LR
   A["Copy / Explicit Send"] --> B["Classify & Filter"]
   B --> C["Save to Local History"]
-  C --> D{"Authorized on same LAN?"}
-  D -->|"Yes"| H["LAN Direct"]
-  D -->|"No"| E["Direct P2P"]
-  E -->|"Peer offline or P2P stalls"| F["Hybrid Relay (if enabled)"]
+  C --> D{"Direct path confirmed?"}
+  D -->|"Yes"| H["LAN Direct or direct P2P"]
+  D -->|"Unconfirmed, relay available"| F["Hybrid Relay"]
+  D -->|"Relay unavailable, P2P available"| E["P2P (may use DERP)"]
   H --> G["Peer saves & confirms"]
   E --> G
-  F --> G
+  F -->|"After pickup"| G
 ```
 
 The sync pipeline runs in four steps:
@@ -29,8 +29,9 @@ The sync pipeline runs in four steps:
 - **Classify & filter**: Built-in classifiers and plugins can automatically [add tags](./tags-and-actions) (such as `#code`, `#color`, `#file`), set expiration, or block sensitive items from syncing—they **never modify the content**.
 - **Save locally first**: Items commit to your local database first. Even if sync is off, no devices are paired, or you are offline, local history stays intact.
 - **Send & receipt**:
-  - When both devices support and authorize LAN Direct on the same network, Unic tries **LAN Direct** first; otherwise it uses **Direct P2P**.
-  - With [Hybrid Relay](./hybrid-relay) enabled, eligible sends automatically start or continue over Relay if the peer is offline or P2P fails, stalls, or stays slow.
+  - If the item qualifies for [Hybrid Relay](./hybrid-relay), Unic checks **LAN Direct** (if both devices approved it) and **direct P2P** in parallel. Both checks share a **100 ms** limit. Unic uses the first confirmed direct path immediately and prefers LAN Direct in a tie.
+  - If the last P2P path check has expired, Unic rechecks the existing connection once within that same time limit. If neither direct path is confirmed, Unic prefers Hybrid Relay. When Hybrid Relay is unavailable, Unic can still use an allowed P2P connection.
+  - Eligible transfers can also continue over Hybrid Relay if P2P disconnects, stalls, or stays slow.
   - Once the peer saves the item, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends stay visible in the sync status; after a service restart, unfinished sends show as interrupted.
 - **Receive & apply**: The peer checks size limits, type settings, and free space before accepting. If the format is supported and allowed by settings, it is written to the system clipboard.
 
@@ -43,6 +44,8 @@ Everyday behavior details:
 ### Copying text or files again
 
 If your system identifies a new copy, you can sync the same item again by copying it. You don't need to wait a few seconds between copies.
+
+When Unic verifies an exact match with an available, unexpired item in [local history](./history-and-search#copying-or-receiving-the-same-content-again), it updates that item. Your usual receive settings still apply. Even if you sync items restored from history, Unic does not forward an incoming copy to other devices.
 
 - Unic checks text received from paired devices in the last 3 seconds to avoid sending it straight back. It starts sending without waiting for messages from other devices.
 - If two devices copy the same text at nearly the same time, each may send it once. When the incoming text exactly matches what you just copied, Unic leaves your clipboard alone. You can still copy the received text from history.
@@ -91,17 +94,17 @@ Below is Arch Linux Wayland receiving `release-notes.md` and `#2563EB` from Wind
 
 On macOS, Unic automatically skips history and sync when it detects a concealment marker from the source app (such as a password manager), while keeping the item available for local paste.
 
-Incoming items write straight to the macOS system clipboard so `⌘V` pastes immediately. Press `⌘ ⌃ V` anytime to search and paste older items from the [Quick Panel](./quick-panel).
+Incoming items write straight to the macOS system clipboard so `⌘V` pastes immediately. Press `⌃⌘V` anytime to search and paste older items from the [Quick Panel](./quick-panel).
 
 ![Mixed content types and per-target delivery status in the desktop history view](/images/docs/core-features/sync-history-status.png)
 
 </Tab>
 <Tab value="iOS Mobile">
 
-Because iOS suspends background apps and limits silent clipboard reads, combine these three workflows (see [iOS Highlights](./mobile#ios-highlights) for full steps):
+Because iOS suspends background apps and limits silent clipboard reads, choose a workflow for your iOS version (see [iOS Highlights](./mobile#ios-highlights) for full steps):
 
-- **Sync while typing ([Unic Keyboard](./mobile#ios-highlights))**: Switch to the Unic keyboard in any text field to insert local history; turn on **Allow Full Access** to capture new copies and receive items from your computer live while the keyboard is open.
-- **Send without copying ([Share Sheet](./mobile#ios-highlights))**: Tap **Share → Unic** in Safari, Photos, or Files to send directly to a chosen device.
+- **Sync while typing ([Unic Keyboard](./mobile#ios-highlights))**: On iOS 16.4 or later, switch to the Unic keyboard to insert saved text and links. Turn on **Allow Full Access** to capture new copies and receive items from your computer live while the keyboard is open.
+- **Send without copying**. On iOS 16.4 or later, tap **Share → Unic** in Safari, Photos or Files. Choose the paired devices and tap the send button. Check each result in the [share sheet](./mobile#ios-highlights).
 - **Receive while locked**: Enable [Hybrid Relay](./hybrid-relay) so desktop copies stage encrypted while your iPhone is locked and pull automatically when you reconnect.
 
 </Tab>
@@ -187,7 +190,7 @@ To send a file batch larger than the cross-network limit (100 MiB):
 
 1. Copy the files on Desktop, right-click the history entry, and select **Send to** (on Mobile, pick files and open the **Send to** sheet).
 2. Choose a paired device on the same LAN.
-3. Both devices must enable and approve LAN Direct. New pairing-code or ticket pairings can grant LAN access at the same time; use **Nearby Devices** only if LAN approval is missing.
+3. Both devices must enable and approve LAN Direct. You can grant access when pairing by code or ticket. Already paired devices can also use [an automatic invitation or nearby discovery](./devices#enable-lan-direct-for-paired-devices).
 4. LAN Direct stays strictly on your local network—if it cannot connect, the send fails instead of pushing large files over DERP or Hybrid Relay.
 
 ## Folders

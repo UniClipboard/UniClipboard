@@ -8,6 +8,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 )
 
 var user32 = windows.NewLazySystemDLL("user32.dll")
@@ -202,6 +204,23 @@ func (p *windowsPlatform) PasteDirect(t Target) error {
 func isAsyncKeyDown(vk uintptr) bool {
 	state, _, _ := getKeyState.Call(vk)
 	return state&0x8000 != 0
+}
+
+// HoldKey resolves the virtual key once, without installing a keyboard hook.
+func (*windowsPlatform) HoldKey(key string) func() (bool, bool) {
+	if key == "super" {
+		return func() (bool, bool) {
+			return isAsyncKeyDown(windows.VK_LWIN) || isAsyncKeyDown(windows.VK_RWIN), true
+		}
+	}
+	vk := map[string]uintptr{"alt": windows.VK_MENU, "ctrl": windows.VK_CONTROL, "shift": windows.VK_SHIFT}[key]
+	if vk == 0 {
+		vk = nativekey.WindowsCode(key)
+	}
+	if vk == 0 {
+		return nil
+	}
+	return func() (bool, bool) { return isAsyncKeyDown(vk), true }
 }
 
 func (*windowsPlatform) modifierSnapshot(modifier string) func() (bool, bool) {

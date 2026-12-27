@@ -758,29 +758,27 @@ class Session:
         wait(lambda: not alive(panel))
         self.event("recovered-event-stream")
 
-    def cue(self):
-        def post(path, payload):
-            proc = self.command(
-                [
-                    "/usr/bin/curl",
-                    "-q",
-                    "--silent",
-                    "--fail",
-                    "--max-time",
-                    "4",
-                    "--unix-socket",
-                    self.socket,
-                    "--json",
-                    json.dumps(payload),
-                    "http://localhost/v1/" + path,
-                ]
-            )
-            return json.loads(proc.stdout)
+    def cue_post(self, path, payload):
+        proc = self.command(
+            [
+                "/usr/bin/curl",
+                "-q",
+                "--silent",
+                "--fail",
+                "--max-time",
+                "4",
+                "--unix-socket",
+                self.socket,
+                "--json",
+                json.dumps(payload),
+                "http://localhost/v1/" + path,
+            ]
+        )
+        return json.loads(proc.stdout)
 
-        # The existing development endpoint publishes a transient slot. No
-        # shortcut, plugin, URL, or action execution is needed to dismiss it.
+    def publish_cue(self, title):
         self.event("cue-publish")
-        response = post(
+        response = self.cue_post(
             "dev/cue",
             {
                 "text": "Synthetic Cue",
@@ -788,7 +786,7 @@ class Session:
                     {
                         "key": "prototype.inspect",
                         "kind": "plugin_action",
-                        "title": "Inspect",
+                        "title": title,
                         "icon": "info",
                     }
                 ],
@@ -796,17 +794,125 @@ class Session:
         )
         cue_id = response["slot"]["cue_id"]
         require(cue_id, "no active Cue")
-        window = self.view("cue")
-        wait(lambda: self.role("status", "cue").get("cue_id") == cue_id)
-        self.event("cue-visible")
-        self.command([self.desktop, "--cue"])
-        require(self.probe("cue") == window, "duplicate Cue window")
-        require(
-            post("cue/" + quote(cue_id, safe="") + "/dismiss", {})["ok"],
-            "dismiss failed",
+        return cue_id
+
+    def dismiss_cue(self, cue_id):
+        path = "cue/" + quote(cue_id, safe="") + "/dismiss"
+        require(self.cue_post(path, {})["ok"], "dismiss failed")
+
+    def cue_handoff(self):
+        # An independent service can have an active standalone window
+        # before the first Helper takes the profile lock.
+        self.independent()
+        service_id = self.service()["id"]
+        cue_id = self.publish_cue("Inspect")
+        child = subprocess.Popen(
+            [self.desktop, "--cue"],
+            env=self.env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
-        wait(lambda: not alive(window))
-        self.event("cue-dismissed")
+        try:
+            window = self.view("cue")
+            require(window[0] == child.pid, "unexpected standalone Cue")
+            wait(lambda: self.role("status", "cue").get("cue_id") == cue_id, 5)
+            self.command([self.desktop, "--background"], timeout=50)
+            require(child.wait(timeout=6) == 0, "standalone Cue failed to yield")
+            self.h = self.probe()
+            self.ready()
+            require(self.service_id == service_id, "handoff replaced service")
+            wait(lambda: self.role("cue-status").get("cue_id") == cue_id, 5)
+            self.dismiss_cue(cue_id)
+            wait(lambda: not self.role("cue-status")["visible"], 5)
+            self.event("cue-handoff-complete")
+            self.close()
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=6)
+
+    def cue(self, control):
+        def observe(window=None):
+            data = {}
+            roles = [("helper", self.h), ("unicd", self.d)]
+            if window:
+                roles.append(("cue", window))
+            for role, identity in roles:
+                reading = read(identity[0])
+                require(reading["start"] == identity[1], "replaced " + role)
+                data[role] = reading["footprint"]
+            data["total"] = sum(data.values())
+            return data
+
+        def interval():
+            time.sleep(20)
+            samples = []
+            for _ in range(10):
+                samples.append(observe())
+                time.sleep(0.5)
+            return samples
+
+        def status():
+            if control:
+                return self.role("status", "cue")
+            return self.role("cue-status")
+
+        def presented(cue_id):
+            def poll():
+                state = status()
+                if state.get("cue_id") == cue_id and (control or state.get("visible")):
+                    return state
+                return None
+
+            frame = wait(poll, 5)
+            self.event("cue-visible")
+            if not control:
+                require(not self.role("probe", "cue", check=False), "extra Cue process")
+            require(self.probe() == self.h, "Cue replaced Helper")
+            return frame.get("event_to_frame_us")
+
+        if not control:
+            require(not status()["visible"], "unexpected startup surface")
+        self.r["cue_before"] = interval()
+        runs = self.r["cue_frames"] = []
+        for number in range(6):
+            cue_id = self.publish_cue("Inspect")
+            window = self.view("cue") if control else None
+            row = dict(open_us=presented(cue_id), displayed=observe(window))
+            runs.append(row)
+            if number == 0:
+                self.command([self.desktop, "--cue"])
+                require(status().get("cue_id") == cue_id, "explicit refresh lost Cue")
+                if control:
+                    require(self.probe("cue") == window, "duplicate standalone Cue")
+                else:
+                    require(not self.role("probe", "cue", check=False), "duplicate Cue")
+                old = cue_id
+                cue_id = self.publish_cue("Preview")
+                require(old != cue_id, "slot did not change")
+                row["replace_us"] = presented(cue_id)
+                self.dismiss_cue(old)
+                require(status().get("cue_id") == cue_id, "stale clear hid replacement")
+            self.dismiss_cue(cue_id)
+            if control:
+                wait(lambda: not alive(window), 5)
+            else:
+                wait(lambda: not status()["visible"], 5)
+            require(not self.role("probe", "cue", check=False), "residual Cue")
+            self.event("cue-dismissed")
+            row["closed"] = observe()
+        self.r["cue_after"] = interval()
+        require(self.probe() == self.h, "Helper generation changed")
+        if not control:
+            # Keep first display, replacements and later opens distinguishable.
+            times = [r["open_us"] for r in runs] + [runs[0]["replace_us"]]
+            self.r["cue_latency"] = {
+                "target_us_exclusive": 16000,
+                "unmatched": sum(not t for t in times),
+                "over_target": sum(t is not None and t >= 16000 for t in times),
+                "met": all(t is not None and 0 < t < 16000 for t in times),
+            }
+            require(all(times), "missing event or native frame")
 
     def stack(self):
         self.event("collect")
@@ -944,9 +1050,12 @@ class Session:
         if case == "admission":
             self.admission()
         else:
-            if case == "cue":
+            if case in ("cue", "cue-control", "cue-handoff"):
                 self.env["UNIC_DEV_CUE"] = "1"
             self.setup()
+            if case == "cue-handoff":
+                self.cue_handoff()
+                return
             if case == "borrow":
                 self.independent()
             if case == "alias":
@@ -997,8 +1106,8 @@ class Session:
             self.windows()
         elif case == "restart":
             self.restart()
-        elif case == "cue":
-            self.cue()
+        elif case in ("cue", "cue-control"):
+            self.cue(control=case == "cue-control")
         elif case == "stack":
             self.stack()
         elif case == "prewarm":
@@ -1047,6 +1156,8 @@ def verify(bundle, case, seconds, dest, dataset="empty"):
                 "after-use": CONFIGURED,
                 "stack": STACK_CONFIG,
                 "cue": CUE_CONFIG,
+                "cue-control": CUE_CONFIG,
+                "cue-handoff": CUE_CONFIG,
             }.get(case, BASE_CONFIG)
             run = Session(bundle, Path(tmp), r, config)
             try:
@@ -1082,6 +1193,7 @@ VIEWS = (
     "windows",
     "stack",
     "cue",
+    "cue-handoff",
     "restart",
     "standalone-panel",
     "lightweight-window",
@@ -1098,6 +1210,7 @@ if __name__ == "__main__":
             *CASES,
             *VIEWS,
             "views",
+            "cue-control",
             "memory",
             "configured",
             "reporting",

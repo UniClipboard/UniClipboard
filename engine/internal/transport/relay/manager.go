@@ -115,7 +115,7 @@ func (f *Manager) Reconcile() {
 		Observer: f.observer,
 		URL:      settings.URL, AccessKey: settings.AccessKey, Limit: MaxBytes(settings),
 		Owner: f.ident, Log: f.log, Auth: f.auth, Routes: &f.routes, Receiver: f.hooks.Receiver,
-		Client: f.client, Configure: f.configure,
+		Client: f.client, Configure: f.configure, PushProfiles: f.hooks.PushProfiles,
 	}, current)
 	if err != nil {
 		f.Drain()

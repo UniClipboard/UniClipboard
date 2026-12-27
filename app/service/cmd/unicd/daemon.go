@@ -188,7 +188,7 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 		// A valid release can arrive during assembly. Borrow the fully started
 		// generation before changing membership. Invalid EOF still cancels at once.
 		started = make(chan *host.Node, 1)
-		go lifecycle.WatchOwner(os.Stdin, func() (func(), error) {
+		go lifecycle.WatchOwner(desktopOwner, func() (func(), error) {
 			select {
 			case n := <-started:
 				return n.PrepareStandalone(ctx)

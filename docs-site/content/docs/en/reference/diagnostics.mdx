@@ -21,6 +21,8 @@ unic doctor        # Read-only health check on the active profile and daemon
 - **Format**: JSON Lines (`segment-*.jsonl`), up to 4 MiB per segment, 20 MiB total, retained for 7 days.
 - **Privacy**: logs never contain clipboard payloads, device addresses, pairing tickets, or other secrets.
 
+If nearby devices are missing, search the local logs for `sync.lan_discovery`. If a warning shows `denied` in `reason`, check [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy) first. When available, the system error code appears in `native_code` or `errno`. Unic excludes these records from telemetry.
+
 If a copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture`:
 
 ```bash

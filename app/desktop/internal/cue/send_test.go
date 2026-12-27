@@ -6,10 +6,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 

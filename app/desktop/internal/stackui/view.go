@@ -2,7 +2,6 @@ package stackui
 
 import (
 	"fmt"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 const (
@@ -159,7 +159,13 @@ func renderCursorCards(p stackPalette, snap stack.Snapshot, tr func(string) stri
 				ui.Textf("0 / %d", max(1, snap.Capacity)).Style(style.FontSize(11), style.TextColor(cp.TextSecondary))
 			})
 			ui.Text(tr("复制内容将自动按顺序加入待粘队列")).Style(style.FontSize(11), style.TextColor(cp.TextSecondary), style.MaxLines(2))
-			ui.Text("Esc "+tr("退出")).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
+			if keycap.Mac {
+				if snap.ShortcutsActive && snap.ExitKey != "" {
+					ui.Text(keycap.Accelerator(snap.ExitKey)+" "+tr("退出")).Style(style.FontSize(11), style.TextColor(cp.TextSecondary))
+				}
+			} else {
+				ui.Text("Esc "+tr("退出")).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
+			}
 		})
 		return
 	}
@@ -184,7 +190,13 @@ func renderCursorCards(p stackPalette, snap stack.Snapshot, tr func(string) stri
 					ui.Text(top.Kind).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
 				}
 				ui.Spacer()
-				ui.Text(pasteShortcutHint(snap.PasteInterceptActive)).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
+				if keycap.Mac {
+					if hint := macPasteHint(snap); hint != "" {
+						ui.Text(hint).Style(style.FontSize(11), style.TextColor(cp.TextSecondary), style.SingleLine(true))
+					}
+				} else {
+					ui.Text(pasteShortcutHint(snap.PasteInterceptActive)).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
+				}
 			})
 			ui.Text(singleLinePreview(top.Title)).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(cp.TextPrimary), style.Width(style.Fill), style.MaxLines(2))
 			if len(snap.Items) > 1 {
@@ -372,14 +384,22 @@ func renderCuePasteButton(p stackPalette, hasItems *ui.Memo[bool], snap *ui.Sign
 			ui.Text(tr("粘贴")).
 				Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.white), style.SingleLine(true))
 			ui.Show(hasItems, func() {
-				ui.Row().Key("bar-paste-keycap").
-					Style(style.Padding(2, 6, 2, 6), style.Radius(999), style.Background(cp.KeycapBg),
-						style.BorderWidth(1), style.BorderColor(cp.KeycapBorder), style.Align(style.Center),
-						style.Justify(style.Center), style.NoShrink(true)).
-					Children(func() {
-						ui.Text(func() string { return pasteShortcutHint(snap.Get().PasteInterceptActive) }).
-							Style(style.Font("monospace"), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.white), style.SingleLine(true))
+				if keycap.Mac {
+					ui.DynamicOn(func() string { return macPasteHint(snap.Get()) }, func(hint string) {
+						if hint != "" {
+							ui.Text(hint).Style(style.FontSize(11), style.TextColor(p.white.Alpha(.88)), style.SingleLine(true))
+						}
 					})
+				} else {
+					ui.Row().Key("bar-paste-keycap").
+						Style(style.Padding(2, 6, 2, 6), style.Radius(999), style.Background(cp.KeycapBg),
+							style.BorderWidth(1), style.BorderColor(cp.KeycapBorder), style.Align(style.Center),
+							style.Justify(style.Center), style.NoShrink(true)).
+						Children(func() {
+							ui.Text(func() string { return pasteShortcutHint(snap.Get().PasteInterceptActive) }).
+								Style(style.Font("monospace"), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.white), style.SingleLine(true))
+						})
+				}
 			})
 		})
 }
@@ -477,15 +497,19 @@ func singleLinePreview(s string) string {
 	return s
 }
 
+func macPasteHint(snap stack.Snapshot) string {
+	if snap.PasteInterceptActive {
+		return "⌘V"
+	}
+	if !snap.ShortcutsActive {
+		return ""
+	}
+	return keycap.Accelerator(snap.PasteKey)
+}
+
 func pasteShortcutHint(interceptActive bool) string {
 	if interceptActive {
-		if runtime.GOOS == "darwin" {
-			return "⌘V"
-		}
 		return "Ctrl+V"
-	}
-	if runtime.GOOS == "darwin" {
-		return "⌘⌃⇧V"
 	}
 	return "Ctrl+Alt+Shift+V"
 }

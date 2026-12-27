@@ -191,6 +191,27 @@ cli_manifest_sha256 = "{lock}"
             info = plistlib.loads((payload.parent / "Info.plist").read_bytes())
             check("macOS bundle icon declaration", info.get("CFBundleIconFile") == "icon.icns")
             check("macOS bundle starts without a Dock icon", info.get("LSUIElement") is True)
+            services = info.get("NSBonjourServices")
+            usage = info.get("NSLocalNetworkUsageDescription")
+            check(
+                "macOS bundle declares LAN discovery and local network usage",
+                isinstance(services, list)
+                and "_uniclip._tcp" in services
+                and isinstance(usage, str)
+                and bool(usage.strip()),
+            )
+            label = info["CFBundleIdentifier"] + ".unicd"
+            agent = payload.parent / "Library" / "LaunchAgents" / (label + ".plist")
+            check("macOS development package has a separate agent identity",
+                  info["CFBundleIdentifier"] == "app.uniclipboard.desktop.development")
+            job = plistlib.loads(agent.read_bytes())
+            check("macOS user agent is activated on demand without login or restart policy",
+                  job.get("Label") == label
+                  and job.get("BundleProgram") == "Contents/MacOS/unicd"
+                  and job.get("ProgramArguments") == ["unicd", "--launch-agent"]
+                  and job.get("MachServices") == {label: True}
+                  and not job.get("KeepAlive") and not job.get("RunAtLoad")
+                  and not job.get("EnvironmentVariables"))
             icon_root = payload.parent / "Resources"
             icon_names = ("icon.icns",)
         else:

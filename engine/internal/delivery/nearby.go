@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 // ServeNearby owns the authenticated socket until all its streams have exited.
@@ -194,54 +195,93 @@ func (r deviceReporter) Report(_ Target, update Update) {
 	r.DispatchReporter.Report(r.target, update)
 }
 
-// Race readiness only. The winner still passes through normal authorization
-// and dispatch. Never send an offer or open a content source in the probe.
+// Local admission only. The winning route must recheck authorization before
+// offering any content, including a Relay transfer after a missed deadline.
+func (d *peerTarget) readyRelay() *PeerBackend {
+	for _, choice := range d.alternatives {
+		b := choice.backend
+		// Use the same local admission as dispatch, including refreshable
+		// directories. Only the selected send can fetch the directory.
+		if plan, _, ok := b.relayPlanForPeer(d.view, d.key.ID); ok && plan.rejection == nil {
+			return b
+		}
+	}
+	return nil
+}
+
+// A pong over DERP is not evidence of a direct path. Keep compatibility
+// sessions available when there is no eligible Relay alternative.
+func (p *directCheck) checkPeer(ctx context.Context, peer string, choice peerChoice) bool {
+	b := choice.backend
+	if ctx.Err() != nil || b.checkSendSession == nil || !policy.OutboundP2P(b.syncSettings()) {
+		return false
+	}
+	s, ok := b.ActiveSession(peer)
+	if !ok || s.Binding != choice.grant.ID || s.BindingRevision != choice.authRevision || s.Trust != choice.grant.Revision || !b.peerDeliveryAuthorized(s) {
+		return false
+	}
+	if b != p.backend || b.sessionEvidence == nil {
+		return b.checkSendSession(ctx, peer, s.Connection, true) == nil
+	}
+	p.connection = s.Connection
+	p.path, p.detail = b.sessionEvidence(peer, s.Connection)
+	switch {
+	case p.detail == "stale" && b.probeSendPath != nil:
+		p.direct = b.probeSendPath(ctx, peer, s.Connection)
+	case p.path == rpc.LinkPathDirect:
+		p.direct = b.checkSendSession(ctx, peer, s.Connection, true) == nil
+	}
+	return p.direct
+}
+
+// Race readiness only. Both checks share one deadline, including the case
+// where the LAN socket fails before the selected peer has answered.
 func (d *peerTarget) preferLAN(ctx context.Context, link *lan.Approved) bool {
-	probe, cancel := context.WithCancel(ctx)
+	peer, choices := d.key.ID, d.alternatives
+	setup := d.view.setup[peer].Deadline
+	relay := d.readyRelay()
+	var cancel context.CancelFunc
+	if relay != nil {
+		until := time.Now().Add(directPreference)
+		if !setup.IsZero() && setup.Before(until) {
+			until = setup
+		}
+		ctx, cancel = context.WithDeadline(ctx, until)
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
+	}
 	defer cancel()
-	ready := make(chan struct{})
-	peer := d.key.ID
-	choices := d.alternatives
 	rt := d.b.s.rt
 	if !rt.AdmitWorkers(1) {
 		return false
 	}
+	ready, done := make(chan struct{}), make(chan struct{})
+	check := directCheck{backend: relay}
 	go func() {
 		defer rt.Workers.Done()
+		defer close(done)
 		for _, choice := range choices {
-			b := choice.backend
-			if probe.Err() != nil || b.checkSendSession == nil || !policy.OutboundP2P(b.syncSettings()) {
-				continue
-			}
-			s, ok := b.ActiveSession(peer)
-			if !ok || s.Binding != choice.grant.ID || s.BindingRevision != choice.authRevision || s.Trust != choice.grant.Revision {
-				continue
-			}
-			if b.peerDeliveryAuthorized(s) && b.checkSendSession(probe, peer, s.Connection, true) == nil {
+			if check.checkPeer(ctx, peer, choice) {
 				close(ready)
 				return
 			}
 		}
 	}()
-	// Check only local eligibility here. The actual send rebuilds the
-	// authorized plan and validates the binding again before creating anything.
-	for _, choice := range choices {
-		b := choice.backend
-		if !policy.OutboundCloud(b.syncSettings()) || b.s.Relay == nil || !b.s.Relay.RouteReady(peer) {
-			continue
+	if link.Reachable(ctx, setup, ready) {
+		return true
+	}
+	if relay != nil {
+		select {
+		case <-done:
+			d.checked = check
+		case <-ctx.Done():
 		}
-		if plan, _, ok := b.relayPlanForPeer(d.view, peer); ok && plan.rejection == nil {
-			bounded, stop := context.WithTimeout(ctx, link.DirectBudget())
-			useLAN := link.Reachable(bounded, d.view.setup[peer].Deadline, ready)
-			deadline, _ := bounded.Deadline()
-			stop()
-			if !useLAN && !time.Now().Before(deadline) {
-				d.expiredDirect = b
-			}
-			return useLAN
+		deadline, _ := ctx.Deadline()
+		if ctx.Err() != nil || !time.Now().Before(deadline) {
+			d.expiredDirect = relay
 		}
 	}
-	return link.Reachable(ctx, d.view.setup[peer].Deadline, ready)
+	return false
 }
 
 func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
@@ -284,7 +324,7 @@ func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
 			return Fact{}, fault.New(api.CodePermissionDenied, "alternative grant changed before dispatch")
 		}
 		next.dispatcher, _ = b.pb.(plugin.PeerDispatcher)
-		next.expiredDirect = d.expiredDirect
+		next.expiredDirect, next.checked = d.expiredDirect, d.checked
 		// Keep the selected instance on the original target's final report.
 		d.h = deviceReporter{d.h, d.key, b}
 		next.h = d.h

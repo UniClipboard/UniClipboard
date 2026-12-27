@@ -19,7 +19,11 @@ Unic syncs only between devices that have **mutually approved** each other. Each
 <Step>
 ### Open "Add Device" on Both Devices
 
-Connect both devices to the same Wi-Fi or LAN. Open **Devices → Add Device** on both and allow [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy). Keep both windows open.
+Connect both devices to the same Wi-Fi or LAN. Open **Devices → Add device** on your computer or **Devices → Add Device** on your phone. Allow [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy) and keep both windows open.
+
+On desktop, the pixel cat looking for a can of food means Unic is searching for nearby devices. Compare the pixel-cat fingerprints later, when both devices ask you to confirm the connection.
+
+If your phone shows **Unavailable**, tap the circular arrow beside it to try again. The arrow spins briefly even if the status stays the same. You only need to tap once.
 </Step>
 
 <Step>
@@ -28,7 +32,7 @@ Connect both devices to the same Wi-Fi or LAN. Open **Devices → Add Device** o
 On either device, find the entry matching the **4-digit temporary label** shown on the other device and click Connect. The digits only help you pick the right device—you do not type them in.
 
 - If the window expires, tap **Resume** in the nearby card on mobile (or click **Refresh & Continue** on desktop).
-- If two nearby devices happen to share the same 4 digits, click / tap **Refresh** to rotate the temporary label and compare again.
+- If two devices show the same 4 digits, refresh the temporary label on one of them. On a phone, tap the circular arrow next to **Label**. On desktop, click **Refresh**. Compare the digits again after the refresh.
 
 <div className="my-4 flex flex-wrap justify-center gap-6">
   <img
@@ -53,7 +57,7 @@ Nearby discovery uses LAN mDNS without internet access and omits your real devic
 
 ## Method 2: Use a 6-Digit Pairing Code or QR Code
 
-Use a 6-digit code when devices are on different networks or when you prefer scanning a QR code on mobile.
+If the other device is missing from the list or on a different network, look for **Can’t find a nearby device? Try another way to connect** in the Add Device window. You can choose a method while the search is still running.
 
 <Tabs items={['Desktop / Mobile', 'CLI']}>
 <Tab value="Desktop / Mobile">
@@ -62,12 +66,16 @@ Use a 6-digit code when devices are on different networks or when you prefer sca
 <Step>
 ### Generate a Code on Device A
 
-Open **Devices** and choose **Add Device → Show Pairing Code** (on mobile, **Show This Device’s Code**). A 6-digit code (`NNN-NNN`) and QR code appear, valid for up to 5 minutes for one device.
+Choose **Show Pairing Code** on desktop or **Show This Device’s Code** on mobile. The 6-digit code works once and expires within 5 minutes.
+
+On desktop, the QR code appears next to the 6-digit code. Click **Copy** to copy the digits.
+
+If the code expires while this window is open, Unic clears the digits and QR code and makes one automatic request for a new code. If that request fails, click **Refresh** to try again. If the pairing code service is unreachable, you can [use a full ticket](#method-3-full-ticket-without-a-server).
 </Step>
 <Step>
 ### Enter the Code or Scan QR on Device B
 
-Open **Add Device** and select **Enter Pairing Code** (on mobile, **Enter 6-digit code** or **Scan pairing QR code**).
+On desktop, choose **Devices → Add device → Enter Pairing Code**. On mobile, open **Devices → Add Device** and tap **Enter 6-digit code** or **Scan pairing QR code**.
 </Step>
 <Step>
 ### Verify the Pixel Cat & Fingerprint on Both Sides
@@ -125,12 +133,16 @@ During pairing, both devices draw a **pixel cat** derived from the cryptographic
 ![Desktop Devices screen showing the pixel cat visual helper and full fingerprint check](/images/docs/core-features/device-fingerprint-approval.png)
 
 <Callout type="warn">
-Devices joining by code or ticket always require manual approval on both sides. Rejecting a LAN request or canceling while waiting only ends that single request and leaves existing permissions intact. To unpair permanently, use "Remove a Device" below.
+Pairing by code or ticket always requires manual approval on both devices. Declining a LAN request keeps the pairing and any existing cross-network permission intact.
 </Callout>
 
 ## Method 3: Full Ticket Without a Server
 
-Pairing codes exchange connection addresses through a rendezvous service. To avoid any server completely, export a single-use full ticket instead (also valid for up to 5 minutes):
+If you can’t reach the pairing code service, use a full ticket. Each ticket works once and expires within 5 minutes.
+
+On desktop, open **Devices → Add device → Show Pairing Code** and select **Cross-network or CLI pairing? Use full ticket →**. Scan the QR code with your phone, or click **Copy ticket** and paste it under **Enter Pairing Code** on the other computer. Verify the full fingerprint and confirm on both devices.
+
+To use the CLI, run the following commands on the respective devices.
 
 ```bash
 unic device addr              # Export a unic-pair:… ticket on Device A
@@ -140,6 +152,22 @@ unic device add 'unic-pair:…' # Use it on Device B
 - Tickets and pairing codes contain connection addresses and are secrets—**never share them publicly**.
 - You can set a custom rendezvous service via `rendezvous_url` or `UNIC_RENDEZVOUS_URL`; see [Environment Variables](../reference/environment).
 
+## Enable LAN Direct for paired devices
+
+If your devices already sync across networks using Tailcat, Unic can invite both devices to enable LAN Direct. You can keep the existing pairing and skip entering another code.
+
+1. Update Unic on both devices and connect them to the same local network. Keep cross-network sync and LAN Direct enabled. Allow local network access. On a phone, keep Unic in the foreground.
+2. Open **Devices** on both devices. Check the device name on each request, then choose **Allow LAN Direct** on each device.
+3. Wait for both approvals to finish. Open the device details to check the LAN path. Cross-network sync stays unchanged.
+
+Unic shows the initial automatic invitation only once. If you decline, cancel, or miss it, open **Add device** on both devices and use nearby discovery to approve LAN Direct manually.
+
+### Restore LAN access
+
+If only one device has removed LAN access, Unic automatically sends a **Restore LAN connection** request. Open the pending request in **Devices** on each device and approve it. If the request is waiting to reconnect, bring both devices back onto the same local network and wait for the connection before approving.
+
+If you declined or canceled a restore request, open the other device’s details on the device where you declined and choose **Allow restore requests again**. Repeat on both devices if both declined. You still need to approve the new request on each device.
+
 ## Manage Devices & Pause Sync
 
 You can inspect connection health, pause syncing with one device, or set separate send/receive rules for text, images, and files from Desktop, Mobile, or CLI.
@@ -147,11 +175,14 @@ You can inspect connection health, pause syncing with one device, or set separat
 ### In Desktop / Mobile
 
 - **Desktop**: Open **Devices** and click a device under **My devices**:
-  - Click **Check Connection** (or **Refresh Status** in the toolbar) to see transport type, latency, and last check time.
+  - Click **Check Connection** to see the connection type, latency, and last check time for this device. To check all devices, click **Refresh Status** in the toolbar. In narrow windows, the button shows only a circular arrow.
+  - To verify the fingerprint again, find **Security verification (fingerprint)** below **Sync paths**. Check that the fingerprints on both devices match exactly.
   - Click **Pause all paths** / **Resume all paths** at the top to pause or resume syncing with this device in one click.
   - Expand a sync path to toggle that path individually, or choose directions (**Both**, **Send only**, **Receive only**, **Off**) separately for **Text**, **Images**, and **Files**.
   - Select **Sync channel status** at the bottom of the sidebar to check channel health and linked devices.
-- **Mobile**: Open **Devices**, tap a paired device, and toggle **Pause automatic sync** or adjust sync preferences.
+- On your phone, open **Devices** and tap a paired device. Each sync path has its own **Automatic sync** switch.
+  - A device shows **Connected** if any approved path is connected with automatic sync on. For example, when you switch from Wi-Fi to 5G, your computer stays online in the list if cross-network sync remains connected after LAN Direct disconnects.
+  - The summary counts each device once. It lists connecting devices, paused devices and devices without a sync path separately. If a device needs your approval, the approval prompt takes priority over the counts.
 
 ![Desktop Devices screen showing paired devices, per-path pause toggle, and per-type sync directions](/images/docs/core-features/devices-list-and-paths.png)
 
@@ -183,7 +214,7 @@ When two paired devices report different sync compatibility versions, Desktop, A
 You can revoke a device anytime:
 
 - **Desktop**: Open **Devices** → select the device → click **Remove device** and confirm.
-- **Mobile**: Open **Devices** → tap the device → choose **Remove device** and confirm.
+- On your phone, open **Devices** and tap the paired device. Scroll down if needed, tap **Unpair and revoke trust**, then confirm.
 - **CLI**:
 
 ```bash

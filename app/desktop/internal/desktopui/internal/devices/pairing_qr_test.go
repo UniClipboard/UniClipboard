@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+
 	"github.com/egoist/mygo/ui"
 
 	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
@@ -262,6 +264,13 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 			switch r.Method + " " + r.URL.Path {
 			case "POST /v1/code":
 				codeSeq++
+				if codeSeq == 3 {
+					return &http.Response{
+						StatusCode: http.StatusServiceUnavailable,
+						Body:       io.NopCloser(strings.NewReader(`{"error":{"reason":"unavailable"}}`)),
+						Header:     make(http.Header),
+					}, nil
+				}
 				code := fmt.Sprintf("%03d-%03d", 600+codeSeq, 300+codeSeq)
 				body = api.Code{Code: code, ExpiresAtMs: time.Now().Add(5 * time.Minute).UnixMilli()}
 			case "POST /v1/pairing-ticket":
@@ -303,6 +312,29 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	}
 	dlgPlaceholder, _ := tt.AccessByRole(ui.RoleDialog, "")
 
+	// The fast path must not flash a skeleton. A slow request must keep the
+	// controls in place and expose neither a QR image nor a zero countdown.
+	d.busy = true
+	d.publish()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleStatus, "正在生成…"); ok || tt.HasText("暂无二维码") {
+		t.Fatal("pending request flashed a loading or empty state")
+	}
+	d.showBusy = true
+	d.publish()
+	tt.Advance(350 * time.Millisecond)
+	if _, ok := tt.AccessByRole(ui.RoleStatus, "正在生成…"); !ok || tt.HasText("0 秒内有效，仅可使用一次。") {
+		t.Fatal("slow request must show a skeleton without a countdown")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleImage, "配对二维码"); ok {
+		t.Fatal("skeleton must not expose a scannable QR code")
+	}
+	refresh, ok := tt.AccessByRole(ui.RoleButton, "刷新")
+	if !ok || !refresh.Disabled {
+		t.Fatal("refresh should stay visible and disabled during slow generation")
+	}
+	d.busy, d.showBusy = false, false
+
 	// 2. Request a live pairing code; QR appears without changing the dialog height.
 	d.generateInvitation(devmodel.Code)
 	d.settle(t, tt, func() bool { return !d.busy })
@@ -315,6 +347,9 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	}
 	if d.pairingQR.payload != "601-301" {
 		t.Fatalf("pairingQR payload = %q, want 601-301", d.pairingQR.payload)
+	}
+	if ready, ok := tt.AccessByRole(ui.RoleButton, "刷新"); !ok || ready.Bounds != refresh.Bounds || ready.Disabled {
+		t.Fatal("refresh moved or stayed disabled after generation")
 	}
 	// Size transitions begin after the first frame. Keep exact equality
 	// both during that transition and after the sheet has settled.
@@ -354,6 +389,40 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	}
 	if d.pairingQR.payload != "602-302" {
 		t.Fatalf("refreshed QR payload = %q, want 602-302", d.pairingQR.payload)
+	}
+
+	d.actions.Pairing.Expires = time.Now().Add(-time.Second)
+	d.UpdateInvitation()
+	d.settle(t, tt, func() bool { return !d.busy })
+	if d.invitationErr == nil {
+		t.Fatal("expected automatic renewal to fail")
+	}
+	for range 20 {
+		d.UpdateInvitation()
+		if d.busy {
+			t.Fatal("expired code retried automatically after a failed renewal")
+		}
+	}
+	tt.Advance(350 * time.Millisecond)
+	if d.actions.Pairing.Code != "" || !d.actions.Pairing.Expires.IsZero() || d.pairingQR.bitmap != nil {
+		t.Fatal("failed renewal kept an expired code or its wake deadline")
+	}
+	if retry, ok := tt.AccessByRole(ui.RoleButton, "刷新"); !ok || retry.Disabled || retry.Bounds != refresh.Bounds {
+		t.Fatal("manual retry moved or became unavailable after failed renewal")
+	}
+	if outDir := os.Getenv("UNIC_PAIRING_QR_EVIDENCE_DIR"); outDir != "" {
+		proof.SavePNG(t, filepath.Join(outDir, "renewal-unavailable.png"), tt.Image())
+	}
+	if err := tt.Click("刷新"); err != nil {
+		t.Fatal(err)
+	}
+	d.settle(t, tt, func() bool { return !d.busy })
+	if d.invitationErr != nil {
+		t.Fatal("manual renewal failed")
+	}
+	tt.Frame()
+	if d.actions.Pairing.Code != "604-304" || d.pairingQR.bitmap == nil {
+		t.Fatal("manual retry did not restore the pairing code in one request")
 	}
 
 	// 5. Entering inline pending approval immediately clears the QR bitmap and secret payload.

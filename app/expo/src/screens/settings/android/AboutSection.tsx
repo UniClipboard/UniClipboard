@@ -30,7 +30,7 @@ import { useTranslation } from 'react-i18next';
 
 import { UnicBrandLogo } from '@/components/UnicBrandLogo';
 import { openWebLink } from '@/engine/historyActions';
-import { isFdroidBuild } from '@/lib/distribution';
+import { storeManagesUpdates } from '@/lib/distribution';
 import { useMessageStore } from '@/stores/messageStore';
 import { useAndroidUpdate } from '@/updates/AndroidUpdateHost.android';
 import {
@@ -81,7 +81,7 @@ export const AboutSection = memo(function AboutSection() {
   const savingChannelRef = useRef(false);
 
   useEffect(() => {
-    if (isFdroidBuild) return;
+    if (storeManagesUpdates) return;
     let active = true;
     void loadAndroidUpdateSettings()
       .then((loaded) => {
@@ -172,7 +172,7 @@ export const AboutSection = memo(function AboutSection() {
           </Badge>
         ) : null}
         <Row verticalAlignment="center">
-          {!isFdroidBuild && (isDownloading || availableUpdate ? (
+          {!storeManagesUpdates && (isDownloading || availableUpdate ? (
             <Button
               modifiers={[testID('about-update')]}
               enabled={!isCheckingUpdate && !isSavingChannel}
@@ -207,7 +207,7 @@ export const AboutSection = memo(function AboutSection() {
               </ComposeText>
             </FilledTonalButton>
           ))}
-          {!isFdroidBuild && <Spacer modifiers={[widthModifier(8)]} />}
+          {!storeManagesUpdates && <Spacer modifiers={[widthModifier(8)]} />}
           <OutlinedButton
             modifiers={[testID('about-github')]}
             onClick={() => void openWebLink(PROJECT_HOME)}
@@ -221,7 +221,7 @@ export const AboutSection = memo(function AboutSection() {
 
       <Spacer modifiers={[heightModifier(16)]} />
 
-      {!isFdroidBuild && <SettingsSectionItem
+      {!storeManagesUpdates && <SettingsSectionItem
         variant="grouped"
         title={t('settingsAbout:updatesTitle')}
         dialogs={
@@ -312,7 +312,7 @@ export const AboutSection = memo(function AboutSection() {
         />
       </SettingsSectionItem>}
 
-      {!isFdroidBuild && <Spacer modifiers={[heightModifier(16)]} />}
+      {!storeManagesUpdates && <Spacer modifiers={[heightModifier(16)]} />}
 
       <SettingsSectionItem variant="grouped">
         <SettingsListRow

@@ -67,6 +67,8 @@ type View struct {
 
 	revealSelection      bool
 	keySequence          shortcutkey.Sequence
+	bindings             []shortcutkey.Command
+	hints                map[string]string
 	windowZoom, textZoom int
 
 	blurDue                       time.Time
@@ -85,8 +87,8 @@ type View struct {
 	multiMode                                bool
 	listBrowsing                             bool
 	composing                                bool
-	suppressSpaceText                        bool
-	suppressSpaceQuery                       string
+	suppressKeyText                          bool
+	suppressKeyQuery                         string
 	commandLabelOverride                     string
 	queue                                    panelmodel.Queue
 	multiEntries                             map[string]qpEntry
@@ -119,6 +121,7 @@ type View struct {
 	satelliteAnchor                          mygo.Rectangle
 	satelliteMeasuredOK                      bool
 	satelliteMeasuredKey                     qpSatelliteSizeKey
+	previewLayoutHeight                      *ui.Signal[float32]
 	satelliteMeasuredW, satelliteMeasuredH   int
 	syncSuggestions                          func(mygo.Rectangle, int)
 }
@@ -565,9 +568,17 @@ func (p *View) schedulePreview() {
 		return
 	}
 	p.pendingPreview = e.id
-	delay := 500 * time.Millisecond
-	if p.expanded {
+	var delay time.Duration
+	switch {
+	case !p.expanded:
+		delay = 500 * time.Millisecond
+	case p.previewLayoutHeight == nil:
 		delay = 120 * time.Millisecond
+	case p.keyboard:
+		delay = 16 * time.Millisecond
+	default:
+		// Filter brief pointer crossings before loading another preview.
+		delay = 50 * time.Millisecond
 	}
 	p.previewDue = p.panelNow().Add(delay)
 }
@@ -694,12 +705,12 @@ func (p *View) actions() []qpAction {
 			stackModeLabel = "悬浮形态：切换到跟随光标"
 		}
 		return []qpAction{
-			{id: "merge_paste", label: "合并并粘贴", shortcut: "⏎", enabled: canPaste},
-			{id: "merge_copy", label: "合并并复制", shortcut: p.commandLabel() + "C", enabled: canMerge && !visualBusy},
-			{id: "start_stack", label: "悬浮", shortcut: "⇧⏎", enabled: !visualBusy},
+			{id: "merge_paste", label: "合并并粘贴", shortcut: p.hint(desktopkeys.PanelPaste), enabled: canPaste},
+			{id: "merge_copy", label: "合并并复制", shortcut: p.hint(desktopkeys.PanelCopy), enabled: canMerge && !visualBusy},
+			{id: "start_stack", label: "悬浮", shortcut: p.hint(desktopkeys.PanelPlain), enabled: !visualBusy},
 			{id: "toggle_stack_mode", label: stackModeLabel, enabled: !visualBusy},
 			{id: "reverse_multi", label: "反转已选顺序", enabled: len(p.queue.IDs()) >= 2 && !visualBusy},
-			{id: "clear_multi", label: "清空已选条目", shortcut: "Esc", enabled: len(p.queue.IDs()) > 0 && !visualBusy},
+			{id: "clear_multi", label: "清空已选条目", shortcut: p.hint(desktopkeys.PanelEscape), enabled: len(p.queue.IDs()) > 0 && !visualBusy},
 			{id: "exit_multi", label: "退出多选模式", enabled: !visualBusy},
 		}
 	}
@@ -712,26 +723,25 @@ func (p *View) actions() []qpAction {
 	if e != nil && e.favorite {
 		favorite = "取消收藏"
 	}
-	overrides := p.live.binding.Settings.View().Config.Desktop.Shortcuts
-	sortActionLabel := "排序：切换到入库时间"
+	sortActionLabel := "排序：切换到最近记录"
 	if p.sortByCreatedAt() {
 		sortActionLabel = "排序：切换到最近使用"
 	}
 	rows := []qpAction{
-		{id: "paste", label: "粘贴到原应用", shortcut: "⏎", enabled: canPaste},
-		{id: "plain", label: "纯文本粘贴", shortcut: "⇧⏎", enabled: canPaste && (e.kind == panelmodel.Text || e.kind == panelmodel.RichText)},
-		{id: "keep", label: "粘贴并保持面板", shortcut: p.commandLabel() + "⏎", enabled: canPaste},
-		{id: "copy", label: "复制到剪贴板", shortcut: p.commandLabel() + "C", enabled: available},
-		{id: "send", label: "发送到…", shortcut: shortcutkey.Hint(overrides, desktopkeys.PanelSend), enabled: canSend, submenu: true},
+		{id: "paste", label: "粘贴到原应用", shortcut: p.hint(desktopkeys.PanelPaste), enabled: canPaste},
+		{id: "plain", label: "纯文本粘贴", shortcut: p.hint(desktopkeys.PanelPlain), enabled: canPaste && (e.kind == panelmodel.Text || e.kind == panelmodel.RichText)},
+		{id: "keep", label: "粘贴并保持面板", shortcut: p.hint(desktopkeys.PanelKeep), enabled: canPaste},
+		{id: "copy", label: "复制到剪贴板", shortcut: p.hint(desktopkeys.PanelCopy), enabled: available},
+		{id: "send", label: "发送到…", shortcut: p.hint(desktopkeys.PanelSend), enabled: canSend, submenu: true},
 	}
 	rows = append(rows, p.quickSmartPreviewActions(e)...)
 	return append(rows,
-		qpAction{id: "enter_multi", label: "进入多选模式", shortcut: "Space", enabled: !p.live.binding.Busy},
-		qpAction{id: "favorite", label: favorite, shortcut: shortcutkey.Hint(overrides, desktopkeys.PanelFavorite), enabled: available},
+		qpAction{id: "enter_multi", label: "进入多选模式", shortcut: p.hint(desktopkeys.PanelSelect), enabled: !p.live.binding.Busy},
+		qpAction{id: "favorite", label: favorite, shortcut: p.hint(desktopkeys.PanelFavorite), enabled: available},
 		qpAction{id: "toggle_sort", label: sortActionLabel, enabled: true},
-		qpAction{id: "delete", label: "删除", shortcut: p.commandLabel() + "⇧⌫", enabled: available},
-		qpAction{id: "main", label: "打开主窗口", shortcut: p.commandLabel() + "⇧O", enabled: true},
-		qpAction{id: "settings", label: "设置…", shortcut: p.commandLabel() + ",", enabled: true},
+		qpAction{id: "delete", label: "删除", shortcut: p.hint(desktopkeys.PanelDelete), enabled: available},
+		qpAction{id: "main", label: "打开主窗口", shortcut: p.hint(desktopkeys.PanelMain), enabled: true},
+		qpAction{id: "settings", label: "设置…", shortcut: p.hint(desktopkeys.PanelSettings), enabled: true},
 	)
 }
 func (p *View) openActions() {

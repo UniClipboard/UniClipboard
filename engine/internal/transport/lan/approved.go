@@ -57,8 +57,6 @@ type Approved struct {
 	sessions   *Sessions
 	preferred  bool
 	transcript [32]byte
-	lastProbe  time.Time
-	rtt        time.Duration
 }
 
 func (a *Approved) Peer() string          { return a.peer }
@@ -74,17 +72,6 @@ func (a *Approved) StopFiles() {
 
 func (a *Approved) Authorized() bool {
 	return a.ctx.Err() == nil && !a.mux.IsClosed() && a.current()
-}
-
-// DirectBudget bounds preference for a known LAN socket when HTTP is
-// already available. A missed preference deadline does not retire the link.
-func (a *Approved) DirectBudget() time.Duration {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if time.Since(a.lastProbe) > time.Minute {
-		return 100 * time.Millisecond
-	}
-	return max(50*time.Millisecond, min(200*time.Millisecond, 2*a.rtt))
 }
 
 // Reachable checks the authenticated socket before any offer. Half-close
@@ -107,30 +94,23 @@ func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-c
 	a.mu.Unlock()
 	probe, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	deadline, _ := probe.Deadline()
 	// OpenStream and CloseWrite may themselves block on a stalled TCP writer.
-	started := time.Now()
 	done := make(chan bool, 1)
 	go func() {
 		defer a.running.Done()
-		ok := a.roundTrip(probe)
-		if ok && probe.Err() == nil {
-			a.mu.Lock()
-			a.lastProbe = time.Now()
-			a.rtt = a.lastProbe.Sub(started)
-			a.mu.Unlock()
-		}
-		done <- ok
+		done <- a.roundTrip(probe)
 	}()
 	select {
 	case ok := <-done:
-		if ok {
-			return a.Authorized()
+		if ok && probe.Err() == nil {
+			return a.Authorized() && time.Now().Before(deadline)
 		}
 	case <-peerReady:
 		// Prefer LAN on a tie. A faster peer is not evidence of LAN failure.
 		select {
 		case ok := <-done:
-			return ok && a.Authorized()
+			return ok && probe.Err() == nil && a.Authorized() && time.Now().Before(deadline)
 		default:
 			return false
 		}

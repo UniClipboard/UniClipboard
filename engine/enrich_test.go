@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -194,6 +195,23 @@ func TestEnricherLinkPreviewRealProcessE2E(t *testing.T) {
 	}
 	if lp.Title != "星际剪贴板架构详解" || lp.SiteName != "Unic Engineering" || lp.FaviconAsset != "favicon" || lp.ImageAsset != "thumbnail" {
 		t.Fatalf("unexpected link preview payload: %+v", lp)
+	}
+
+	// Capture the same URL again before reading its assets and derived search hits.
+	before := hits.Load()
+	repeat, err := eng.ImportContent(ctx, engineapi.ContentInput{
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(urlText), Size: int64(len(urlText))}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := eng.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-link-repeat", LeaseID: repeat.LeaseID})
+	_ = eng.ReleaseContent(ctx, repeat.LeaseID)
+	if err != nil || second.HistoryID != res.HistoryID {
+		t.Fatal("the repeat did not resolve to the annotated history record")
+	}
+	if got, err := eng.GetHistoryAnnotations(ctx, second.HistoryID); err != nil || !reflect.DeepEqual(got, anns) || hits.Load() != before {
+		t.Fatal("the repeat replaced an annotation or triggered another fetch")
 	}
 
 	// Read both binary assets and verify valid images.

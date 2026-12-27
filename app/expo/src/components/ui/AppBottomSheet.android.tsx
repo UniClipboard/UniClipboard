@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import {
   Dimensions,
   Keyboard,
@@ -51,6 +51,7 @@ export function AppBottomSheet({
   visible,
   onDismiss,
   onDidDismiss,
+  contentReady = true,
   children,
   containerColor,
   fullScreen = false,
@@ -72,6 +73,7 @@ export function AppBottomSheet({
   // 0 = 完全收起,1 = 完全展开;面板高度首帧布局前按整屏兜底(保证初始在屏外)
   const progress = useSharedValue(0);
   const panelHeight = useSharedValue(windowHeight);
+  const [measured, setMeasured] = useState(false);
   // 手势下拉的位移(px,>=0),叠加在进出场位移之上
   const dragY = useSharedValue(0);
 
@@ -79,12 +81,6 @@ export function AppBottomSheet({
     Keyboard.dismiss();
     onDismiss();
   }, [onDismiss]);
-
-  const unmount = useCallback(() => {
-    setKeyboardHeight(0);
-    setMounted(false);
-    onDidDismiss?.();
-  }, [onDidDismiss]);
 
   useEffect(() => {
     if (!mounted) {
@@ -109,38 +105,39 @@ export function AppBottomSheet({
     };
   }, [mounted]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (visible) {
-      if (!mounted) {
-        // 首次打开:挂载后由 onLayout 拿到真实面板高度再启动入场
-        setMounted(true);
-      } else {
-        // 退场中途重新打开:布局已知,直接续播回展开态
-        progress.value = withTiming(1, {
-          duration: duration.slow,
-          easing: ENTER_EASING,
-        });
+      if (!mounted) setMounted(true);
+      else if (measured && contentReady) {
+        progress.value = withTiming(1, { duration: duration.slow, easing: ENTER_EASING });
       }
       return;
     }
     if (!mounted) return;
+    let closing = true;
+    const unmount = () => {
+      if (!closing) return;
+      setMeasured(false);
+      setKeyboardHeight(0);
+      setMounted(false);
+      onDidDismiss?.();
+    };
     progress.value = withTiming(0, { duration: duration.fast, easing: EXIT_EASING }, (finished) => {
       if (finished) scheduleOnRN(unmount);
     });
-    // mounted 有意不进依赖:首帧挂载交给 onLayout 启动入场,避免用兜底高度起跳
-  }, [visible, progress, unmount]);
+    return () => {
+      closing = false;
+    };
+  }, [visible, mounted, measured, contentReady, progress, onDidDismiss]);
 
   const handlePanelLayout = useCallback(
     (e: LayoutChangeEvent) => {
-      panelHeight.value = e.nativeEvent.layout.height;
-      if (visible && progress.value === 0) {
-        progress.value = withTiming(1, {
-          duration: duration.slow,
-          easing: ENTER_EASING,
-        });
-      }
+      const height = e.nativeEvent.layout.height;
+      if (!visible || height <= 0) return;
+      panelHeight.value = height;
+      setMeasured(true);
     },
-    [visible, panelHeight, progress]
+    [visible, panelHeight]
   );
 
   const dragGesture = Gesture.Pan()
@@ -164,6 +161,7 @@ export function AppBottomSheet({
     opacity: progress.value * (1 - Math.min(1, dragY.value / (panelHeight.value || 1))),
   }));
   const panelStyle = useAnimatedStyle(() => ({
+    opacity: progress.value > 0 ? 1 : 0,
     transform: [{ translateY: (1 - progress.value) * panelHeight.value + dragY.value }],
   }));
 
@@ -178,7 +176,9 @@ export function AppBottomSheet({
       onRequestClose={handleDismiss}
     >
       {/* RN Modal 是独立原生窗口,窗口内需要自己的手势根(拖拽把手、列表左滑) */}
-      <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+      <GestureHandlerRootView
+        style={[StyleSheet.absoluteFill, !keyboardOpen && { minHeight: windowHeight }]}
+      >
         <Animated.View
           style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.backdrop }, scrimStyle]}
           pointerEvents="none"

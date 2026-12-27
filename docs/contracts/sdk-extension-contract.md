@@ -108,7 +108,7 @@ lists for `LocalOnly`. See [request identity](pipeline-contract.md#4-幂等并�
 for ordering and replay. `SuppressCue` skips Action Cue matching.
 `WritebackGuard` is reserved. A non-nil guard returns `unsupported`.
 
-`ObservationResult` exposes `Disposition`, `OperationID` and `HistoryID` as defined in the [Engine contract](engine-contract.md). `State.HistoryRevision` is a `uint64`. `ReceivedContent.HistoryID` identifies a persisted receipt. State does not embed submission or history tables.
+`ObservationResult` exposes `Disposition`, `OperationID` and `HistoryID` as defined in the [Engine contract](engine-contract.md). `State.HistoryRevision` is a `uint64`. `ReceiptID` identifies a receipt. Multiple receipts can share a durable `HistoryID`. A temporary receipt has no history ID. State does not embed submission or history tables.
 
 既有 ActiveApply 保留 ContentID，新增 `Kind ApplyKind`（received/history）、`HistoryID HistoryID`，已有 ReceiptID 改为按 Kind 可空。只有对应源 ID 非空；历史删除后仍可保留关联 ID。ApplyTicket 的 Token/ContentID/LeaseID 不变，不在 State 中加入租约。ReportApplyResult 的 ErrorCode 沿用稳定码输入，不接收原始平台错误文本。
 
@@ -163,6 +163,7 @@ type HistoryOrigin struct {
     PluginID PluginID
 }
 type HistoryPartSummary struct {
+    Available bool
     Kind PartKind
     MIME string
     Size int64
@@ -189,9 +190,11 @@ type HistoryItem struct {
     Revision uint64
     Kind HistoryKind
     Origin HistoryOrigin
-    SourceApp string
+    SourceApplication *sourceapp.Application
     CreatedAtMs int64
     UpdatedAtMs int64
+    LastSeenAtMs int64
+    LastUsedAtMs int64
     ExpiresAtMs int64
     Tags []string
     Parts []HistoryPartSummary
@@ -238,9 +241,15 @@ type HistoryOptions struct {
 }
 ```
 
-HistoryKind accepts text/image/files/directory/directory_reference. HistoryOriginKind 为 local_system/remote_device/explicit/action/migration，HistorySyncState 为 not_requested/pending/sent/partial/failed/interrupted。HistoryOrigin 只在 remote_device 携带 DeviceID、只在 action 携带 PluginID；内部远端进入标记另存，不能靠公开来源重新推断是否允许转发。PartKind 沿用既有 representation/file，摘要不暴露 Name、PartID、路径或正文。
+HistoryKind accepts text/image/files/directory/directory_reference. HistoryOriginKind accepts local_system/remote_device/explicit/action/external/migration. HistorySyncState accepts not_requested/pending/sent/partial/failed/interrupted. Only remote_device carries DeviceID. Action and external origins carry PluginID. Apply and forwarding rules use the actual entry path independently of the latest public origin. PartKind uses representation/file. Summaries exclude names, part IDs, paths and payloads.
 
-BackendSyncStates 按 BackendID 排序且不重复；State 描述实际目标汇总，Disposition 保存首次提交决策，ErrorCode 仅保存稳定失败类别。SyncTargets 按 `(BackendID, TargetKind, TargetID)` 排序且不重复，跨重启保留逐目标送达状态（含 `ReceiptStage`、`TransportRoute` 与稳定 `ErrorCode`），不含瞬态字节进度或秘密；单设备重发（`SendHistory`）按目标键合并更新。重启把 pending 改为 interrupted（并将 `SyncTargets` 中未完成目标 `queued`/`sending` 改为 `interrupted`），不把原 queued 决策改成“已重发”。禁发/无后端/远端不转发可只有聚合 not_requested 而无后端摘要；删除插件装配不删旧历史摘要。
+`BackendSyncStates` contains one entry per reported backend in BackendID order.
+`State` summarizes actual targets. `Disposition` records the latest decision for that backend. `ErrorCode` carries only a stable error category.
+`SyncTargets` is unique and sorted by `(BackendID, TargetKind, TargetID)`.
+It retains delivery state, `ReceiptStage`, `TransportRoute` and stable errors across restart. It excludes secrets and transient byte progress.
+`SendHistory` merges results by target. Restart marks pending sends and queued or sending targets as interrupted. It does not replay queued work.
+A blocked send, an absent backend or a receipt without forwarding may have only a `not_requested` aggregate.
+Removing a plugin does not erase stored summaries.
 
 UpdateItem 的 nil Tags 表示不变，非 nil 且空切片表示清空；nil ExpiresAtMs 表示不变，指向 0 表示移除期限。Created 时间边界不得为负，两个非零边界须 from < before；0 是无边界。其余上限、排序、游标与 CAS 错误按历史契约。
 

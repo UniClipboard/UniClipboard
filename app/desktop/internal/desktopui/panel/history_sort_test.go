@@ -25,7 +25,7 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 		}
 		return false
 	}
-	if !hasAction("排序：切换到入库时间") {
+	if !hasAction("排序：切换到最近记录") {
 		t.Fatalf("expected toggle_sort action for switching to created_at, got %+v", p.actions())
 	}
 

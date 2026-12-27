@@ -3,6 +3,8 @@ package desktopui
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -155,14 +157,14 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 	return main, []desktopkit.ActivityRailItem{settingsItem}
 }
 
-func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool) {
+func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool, position *ui.Animated) {
 	k.ActivityRail(desktopkit.ActivityRailProps{
 		Label: d.tr("工作区"),
 		ReadItems: func() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
 			d.updates.shell.Signal().Get()
 			return d.activityRailItems()
 		},
-		CompactStrip: compactStrip,
+		CompactStrip: compactStrip, Position: position,
 		OnSelect: func(clicked string) {
 			defer d.publishView()
 			if clicked == "settings" && d.page == "settings" {
@@ -191,6 +193,6 @@ func (d *viewState) ultraNarrowRailHeader(k desktopkit.Kit) func() {
 		return nil
 	}
 	return func() {
-		d.renderActivityRail(k, true)
+		d.renderActivityRail(k, true, nil)
 	}
 }

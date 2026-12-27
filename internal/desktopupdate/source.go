@@ -15,14 +15,17 @@ import (
 	"hash"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/downloadproxy"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
@@ -58,31 +61,62 @@ func ParseNumberedVersion(raw string) (numbers [4]int, ok bool) {
 }
 
 type Source struct {
+	// DownloadProxy reads the local preference at check and download boundaries.
+	DownloadProxy func() (string, error)
+
 	Base, Target, Key string
 	CurrentVersion    string
 	Channel           func() string
 	Language          func() string
 	mu                sync.Mutex
 	selected          Artifact
+	sources           downloadSources
 	version           string
 	build             int
 }
 
 func allowedURL(value string) bool {
 	u, e := url.Parse(value)
-	return e == nil && u.User == nil && (u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))
+	if e != nil || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if u.Scheme == "http" {
+		return host == "127.0.0.1" || host == "::1"
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return u.Scheme == "https" && ip.Unmap().IsGlobalUnicast() && !ip.Unmap().IsPrivate()
+	}
+	return u.Scheme == "https" && host != "localhost" && !strings.HasSuffix(host, ".localhost") && !strings.HasSuffix(host, ".local")
 }
 
 var errUnsafeUpdateRedirect = errors.New("unsafe update redirect")
 
 func checkUpdateRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) > 5 || !allowedURL(req.URL.String()) {
+	if len(via) > 5 || (len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https") || !allowedURL(req.URL.String()) {
 		return errUnsafeUpdateRedirect
 	}
 	return nil
 }
 
-func get(ctx context.Context, address string) (io.ReadCloser, error) {
+// Each operation owns one route through redirects, parallel probes and retries.
+func (s *Source) client() (*http.Client, func(), error) {
+	var value string
+	if s.DownloadProxy != nil {
+		var err error
+		value, err = s.DownloadProxy()
+		if err != nil {
+			return nil, nil, errors.New("cannot read download settings")
+		}
+	}
+	tr, closeIdle, err := downloadproxy.Open(value)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &http.Client{Transport: tr, CheckRedirect: checkUpdateRedirect}, closeIdle, nil
+}
+
+func get(ctx context.Context, client *http.Client, address string) (io.ReadCloser, error) {
 	if !allowedURL(address) {
 		return nil, errors.New("update URL must use HTTPS")
 	}
@@ -91,10 +125,17 @@ func get(ctx context.Context, address string) (io.ReadCloser, error) {
 		return nil, e
 	}
 	req.Header.Set("User-Agent", "UniClipboard/"+releaseinfo.Version)
-	c := http.Client{Timeout: 2 * time.Minute, CheckRedirect: checkUpdateRedirect}
+	c := *client
+	c.Timeout = 2 * time.Minute
 	r, e := c.Do(req)
 	if e != nil {
-		return nil, e
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(e, errUnsafeUpdateRedirect) {
+			return nil, errUnsafeUpdateRedirect
+		}
+		return nil, errors.New("update metadata request failed")
 	}
 	if r.StatusCode != http.StatusOK {
 		_ = r.Body.Close()
@@ -115,7 +156,12 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if s.CurrentVersion != "" {
 		address += "?from=" + url.QueryEscape(s.CurrentVersion)
 	}
-	body, e := get(ctx, address)
+	client, closeIdle, err := s.client()
+	if err != nil {
+		return nil, err
+	}
+	defer closeIdle()
+	body, e := get(ctx, client, address)
 	if e != nil {
 		return nil, e
 	}
@@ -136,10 +182,6 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if !valid || feed.Product != "desktop" {
 		return nil, errors.New("invalid update identity")
 	}
-	format := "update.tar.gz"
-	if strings.HasPrefix(s.Target, "darwin-") {
-		format = "app.tar.gz"
-	}
 	var selected Artifact
 	count := 0
 	for _, a := range feed.Artifacts {
@@ -149,10 +191,20 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 		}
 	}
 	sha, e := hex.DecodeString(selected.SHA256)
-	if count != 1 || selected.Format != format || selected.Size <= 0 || selected.Size > maxArchive || e != nil || len(sha) != 32 || !allowedURL(selected.DownloadURL) {
+	if count != 1 || selected.Format != archiveFormat(s.Target) || selected.Size <= 0 || selected.Size > maxArchive || e != nil || len(sha) != 32 || !allowedURL(selected.DownloadURL) {
 		return nil, errors.New("update target or format is unavailable")
 	}
+	path := fmt.Sprintf("%s/artifacts/desktop/%s/build.%d/desktop-update-v1.json?source=origin", strings.TrimRight(s.Base, "/"), feed.Version, numbers[3])
+	signed, err := readSigned(ctx, client, path, 96<<10)
+	if err != nil {
+		return nil, err
+	}
+	sources, err := signed.sources(s.Key, version, s.CurrentVersion, selected)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
+	s.sources = sources
 	s.selected = selected
 	s.version = feed.Version
 	s.build = numbers[3]
@@ -161,7 +213,8 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if s.Language != nil {
 		language = s.Language()
 	}
-	m := map[string]any{"version": version, "notes": localizedNotes(feed.Notes, language), "url": selected.DownloadURL, "size": selected.Size, "signature": selected.Signature, "sha256": selected.SHA256}
+	m := selectionManifest{Deltas: sources.offers(), Signed: signed, Version: version, Notes: localizedNotes(feed.Notes, language),
+		URL: selected.DownloadURL, Size: selected.Size, Signature: selected.Signature, SHA256: selected.SHA256}
 	encoded, e := json.Marshal(m)
 	if e != nil {
 		return nil, e
@@ -191,20 +244,56 @@ func (f *temporaryFile) Close() error {
 	return e
 }
 
-// Open verifies the signed archive and its embedded identity before mygo handles extraction/swap.
+// OpenDelta returns only the verified transport object. It cannot be installed
+// as an archive. The installer must validate the reconstructed tree separately.
+func (s *Source) OpenDelta(ctx context.Context) (io.ReadCloser, error) {
+	return s.download(ctx, "", true)
+}
+
+// Open verifies the archive and its embedded identity before installation.
 func (s *Source) Open(ctx context.Context, address string) (io.ReadCloser, error) {
 	s.mu.Lock()
-	a, version, build := s.selected, s.version, s.build
+	d, version, build := s.sources.delta, s.version, s.build
 	s.mu.Unlock()
-	if address != a.DownloadURL || a.Size <= 0 {
+	if d != nil && address == d.DownloadURL {
+		body, err := s.OpenDelta(ctx)
+		return verifiedDelta(body, err, d, fmt.Sprintf("%s-build.%d", version, build))
+	}
+	return s.download(ctx, address, false)
+}
+
+func (s *Source) download(ctx context.Context, address string, delta bool) (io.ReadCloser, error) {
+	s.mu.Lock()
+	a, version, build, sources := s.selected, s.version, s.build, s.sources
+	s.mu.Unlock()
+	if delta {
+		if sources.delta == nil || sources.delta.From != s.CurrentVersion {
+			return nil, ErrNoDelta
+		}
+		a = sources.delta.Artifact
+		sources.fallbacks = sources.delta.Fallbacks
+	} else if address != a.DownloadURL || a.Size <= 0 {
 		return nil, errors.New("update archive was not selected")
 	}
-	origin := originFallback(address, s.Base, version, build)
+	current, installed := ParseNumberedVersion(s.CurrentVersion)
+	candidate, valid := ParseNumberedVersion(fmt.Sprintf("%s-build.%d", version, build))
+	if !installed || !valid || slices.Compare(current[:], candidate[:]) >= 0 {
+		return nil, errors.New("update must be newer than installed version")
+	}
+	client, closeIdle, err := s.client()
+	if err != nil {
+		return nil, err
+	}
+	defer closeIdle()
 	file, e := stageVerified(a, s.Key, func(stage *archiveStage) error {
-		return downloadArchive(ctx, stage, address, origin)
+		urls := sources.resolve(ctx, client, s.Base, version, build, a)
+		return downloadArchive(ctx, client, stage, urls, a.SHA256)
 	})
 	if e != nil {
 		return nil, e
+	}
+	if delta {
+		return file, nil
 	}
 	ok := false
 	defer func() {

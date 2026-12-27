@@ -23,8 +23,10 @@ Exact semantics and errors are in the [history search contract](history-search-c
 ### Desktop shortcut preferences
 
 The revision-checked configuration accepts `desktop.shortcuts`, a mapping
-from supported action IDs to arrays of one- or two-step bindings. Empty arrays
-disable an action. Omitted entries select defaults. The existing
+from supported action IDs to arrays of up to eight alternatives. Each alternative
+is a one- or two-step binding. System-wide actions also accept a single-key
+hold such as `hold:alt:2s`. Empty arrays disable an action. Omitted entries
+select defaults. The existing
 `desktop.quick_panel_shortcut` preference remains the preset fallback for panel
 activation. `desktop.quick_panel_double_tap` accepts an empty string (off),
 `alt`, `control`, or `meta`. Validation rejects ambiguous bindings and retains
@@ -33,11 +35,49 @@ The Desktop tray owns system-wide registration, retry and effective status.
 No target identity or OS input command enters service DTOs. See the
 [Desktop quick-panel contract](desktop-quick-panel-contract.md).
 
+`desktop.quick_panel_double_click` is an optional Desktop preference in TOML
+and the `/v1/config` response. It accepts `"copy"`, `"paste"` and
+`"paste_reopen"`. An omitted or empty value selects `"copy"`. An unknown value
+rejects the save and preserves the current revision. The service stores the
+choice without a restart. Only Desktop handles the pointer action.
+
 `desktop.quick_panel_cache` accepts `"low"` or `"hot"` and defaults to
 `"low"`. It controls whether the hidden Quick Panel process retires after its
 idle window or keeps its process-level runtime warm. The setting does not
 retain hidden windows, history payloads, preview caches, captured target
 identity or temporary clipboard state.
+
+## Download proxy
+
+The revision-checked `/v1/config` accepts `desktop.download_proxy` as one
+profile-local string. The default is `"auto"`. An omitted or empty value
+also selects automatic routing. Desktop saves `"auto"` when the field is
+cleared. The setting is excluded from portable settings backups.
+
+- On Windows, automatic mode uses WinHTTP to read the current user's
+  proxy settings. Loopback stays local. A configured PAC script receives
+  only the destination origin. Without a PAC URL or static proxy, enabled
+  automatic detection uses Windows discovery. Bypass patterns match the
+  hostname. The client uses the first applicable proxy entry. An explicit
+  direct result stays direct. If Windows has no proxy configuration, the
+  ordinary HTTP environment applies. Other platforms retain that environment
+  in automatic mode.
+- A manual URL selects `http://host:port` or `socks5://host:port`. Specify
+  a port from 1 to 65535. The URL is limited to 512 bytes. Reject user
+  information, paths other than a root slash, queries and fragments.
+  Reject invalid saves without changing the previous revision. Never echo
+  invalid input in diagnostics.
+- Saving takes effect without restarting. Each new marketplace refresh,
+  installation, feed request or download reads the current setting.
+  A manual check can reuse a matching scheduled check already in flight.
+  In manual mode, retries keep the selected proxy, ignore environment
+  exclusions such as `NO_PROXY` and never fall back to a direct connection.
+  Existing cache and installed content remain available.
+
+The only consumers are [plugin downloads](local-service-plugins-contract.md#marketplace-and-installation-lifecycle)
+and [Desktop updates](local-service-contract.md#desktop-updates). Pairing,
+sync, LAN Direct, Relay, plugin execution and external package managers
+are independent. No proxy value is added to a pairing or sync message.
 
 ## Desktop language configuration
 

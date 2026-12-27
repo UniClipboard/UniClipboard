@@ -50,7 +50,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 		return h.LeaseID
 	}
 
-	restoreAndSync := func(t *testing.T, id api.HistoryID) api.RestoreSyncResult {
+	restoreAndSync := func(t *testing.T, id api.HistoryID, afterApply func()) api.RestoreSyncResult {
 		t.Helper()
 		tk, err := mac.e.BeginApplyHistory(ctx, api.ApplyHistoryRequest{
 			HistoryID:        id,
@@ -78,6 +78,9 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("ReportApplyResult: %v", err)
 		}
+		if afterApply != nil {
+			afterApply()
+		}
 		res, err := mac.e.SyncRestoredHistory(ctx, tk.Token, held.LeaseID)
 		if err != nil {
 			t.Fatalf("SyncRestoredHistory: %v", err)
@@ -86,10 +89,12 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	}
 
 	// 1. Phone sends a file to Mac; Mac restores it with only Phone paired -> excluded, no_targets.
-	sendFile := api.ContentInput{Files: []api.FileInput{fileIn("diag-logs.zip", "diagnostic-payload")}}
+	sendFile := func() api.ContentInput {
+		return api.ContentInput{Files: []api.FileInput{fileIn("diag-logs.zip", "diagnostic-payload")}}
+	}
 	phoneRes, err := phone.e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "phone-diag-send",
-		LeaseID:   stage(t, phone, sendFile),
+		LeaseID:   stage(t, phone, sendFile()),
 		DeviceIDs: []api.DeviceID{macID},
 	})
 	if err != nil || phoneRes.OperationID == "" {
@@ -104,7 +109,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	remoteHistoryID := macRecv[0].HistoryID
 	phoneRecvBefore := len(received(phone.e))
 
-	res := restoreAndSync(t, remoteHistoryID)
+	res := restoreAndSync(t, remoteHistoryID, nil)
 	if !res.LocalApplied || res.SyncDisposition != api.SyncNoTargets || res.OperationID != "" || res.SyncError != nil {
 		t.Fatalf("restore remote item with only origin paired = %+v, want LocalApplied=true SyncNoTargets", res)
 	}
@@ -116,7 +121,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	pairTwo(t, mac, win)
 	winRecvBefore := len(received(win.e))
 
-	res = restoreAndSync(t, remoteHistoryID)
+	res = restoreAndSync(t, remoteHistoryID, nil)
 	if !res.LocalApplied || res.SyncDisposition != api.SyncQueued || res.OperationID == "" || res.SyncError != nil {
 		t.Fatalf("restore remote item with another peer paired = %+v, want SyncQueued", res)
 	}
@@ -140,7 +145,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	if err != nil || localRes.HistoryID == "" {
 		t.Fatalf("mac local commit failed: %+v (%v)", localRes, err)
 	}
-	res = restoreAndSync(t, localRes.HistoryID)
+	res = restoreAndSync(t, localRes.HistoryID, nil)
 	if !res.LocalApplied || res.SyncDisposition != api.SyncQueued || res.OperationID == "" {
 		t.Fatalf("restore local item = %+v, want SyncQueued", res)
 	}
@@ -161,5 +166,31 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	op = waitSend(t, mac.e, explicitRes.OperationID)
 	if len(op.Targets) != 1 || op.Targets[0].PeerID != phoneID || op.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("explicit SendHistory targets = %+v, want phone (%s)", op.Targets, phoneID)
+	}
+
+	// A later receipt changes the row, but the completed apply still belongs to the phone.
+	before := len(received(phone.e))
+	res = restoreAndSync(t, remoteHistoryID, func() {
+		fresh, err := win.e.CommitContent(ctx, api.CommitRequest{
+			RequestID: "same-file-from-another-peer",
+			LeaseID:   stage(t, win, sendFile()),
+			DeviceIDs: []api.DeviceID{macID},
+		})
+		if err != nil || fresh.OperationID == "" {
+			t.Fatal("second peer could not send the same file")
+		}
+		waitSend(t, win.e, fresh.OperationID)
+		current, err := mac.e.GetItem(ctx, remoteHistoryID)
+		if err != nil || current.Origin.DeviceID != winID {
+			t.Fatal("the repeated receipt did not refresh the original row")
+		}
+	})
+	if res.SyncDisposition != api.SyncQueued || res.OperationID == "" {
+		t.Fatal("the completed restore no longer had an eligible peer")
+	}
+	op = waitSend(t, mac.e, res.OperationID)
+	if len(op.Targets) != 1 || op.Targets[0].PeerID != winID ||
+		op.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived || len(received(phone.e)) != before {
+		t.Fatal("the later receipt changed which sender the completed restore excluded")
 	}
 }

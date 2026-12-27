@@ -19,7 +19,7 @@ func Row(item localdata.HistoryItem, preview engineapi.HistorySearchPreview) des
 	}
 	row := desktopmodel.HistoryRow{
 		ID: item.ID, Kind: item.Kind, Source: source,
-		CreatedAt: item.CreatedAt, LastUsedAt: item.LastUsedAt, TotalBytes: item.TotalBytes,
+		LastSeenAt: item.OccurredAt(), LastUsedAt: item.LastUsedAt, TotalBytes: item.TotalBytes,
 		Tags: item.Tags, Preview: preview,
 	}
 	if item.Origin == string(engineapi.OriginKindExternal) {

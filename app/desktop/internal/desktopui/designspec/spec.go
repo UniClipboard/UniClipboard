@@ -213,13 +213,13 @@ type StateInteractionSpec struct {
 	ForbidConditionalHeightRow bool   `toml:"forbid_conditional_height_row"`
 }
 
-// PopupInteractionSpec declares a pixel-level stability contract for
-// pointer-anchored popups/context menus during container scroll and view rebuild.
+// PopupInteractionSpec declares how an anchored popup must dismiss.
 type PopupInteractionSpec struct {
 	ID                   string `toml:"id"`
 	Scene                string `toml:"scene"`
 	Action               string `toml:"action"`
 	PopupRole            string `toml:"popup_role"`
+	DismissOnReclick     bool   `toml:"dismiss_on_reclick"`
 	DismissOnScroll      bool   `toml:"dismiss_on_scroll"`
 	ForbidOriginTeleport bool   `toml:"forbid_origin_teleport"`
 	ZeroPixelDiffOutside bool   `toml:"zero_pixel_diff_outside"`
@@ -425,6 +425,11 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 	contrastRoles, err := parseRoleSet("contrast_roles", laws.Pixel.ContrastRoles)
 	if err != nil {
 		return nil, err
+	}
+	for _, name := range []string{"button", "popup_button", "tab", "menu_button", "toggle_button", "menu_item", "menu_item_checkbox", "menu_item_radio", "link", "disclosure", "combobox", "checkbox", "radio"} {
+		if !laws.Pixel.ContrastEnabled || !contrastRoles[roleByName[name]] {
+			return nil, fmt.Errorf("SPEC_TAMPERED: contrast required for %s", name)
+		}
 	}
 	iconContainerRoles, err := parseRoleSet("icon_size_container_roles", laws.Pixel.IconSizeContainerRoles)
 	if err != nil {
@@ -701,7 +706,12 @@ func validateInteractions(f InteractionsFile) error {
 		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one stability contract")
 	}
 	hasLocalizedIsolation := false
+	hasHistoryLayout := false
 	for _, it := range f.Interactions {
+		if it.Action == "history_layout_switch" && it.Scene == "history" &&
+			len(it.AllowRegions) == 1 && it.AllowRegions[0] == "toolbar" {
+			hasHistoryLayout = true
+		}
 		if it.ID == "" || it.Scene == "" || it.Action == "" {
 			return fmt.Errorf("SPEC_TAMPERED: interaction missing id/scene/action: %+v", it)
 		}
@@ -717,6 +727,9 @@ func validateInteractions(f InteractionsFile) error {
 		if it.SlowWindowDisabledUnchanged && it.SlowWindowZeroPixelDiffOutside && it.ResolvedZeroPixelDiffOutside {
 			hasLocalizedIsolation = true
 		}
+	}
+	if !hasHistoryLayout {
+		return errors.New("SPEC_TAMPERED: history_layout_switch must isolate animation to the toolbar")
 	}
 	if !hasLocalizedIsolation {
 		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one localized isolation contract (slow_window_disabled_unchanged + slow_window_zero_pixel_diff_outside + resolved_zero_pixel_diff_outside)")
@@ -734,13 +747,23 @@ func validateInteractions(f InteractionsFile) error {
 }
 
 func validatePopupInteractions(items []PopupInteractionSpec) error {
-	if len(items) == 0 {
-		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one popup_interactions stability contract")
+	selectScenes := map[string]string{
+		"SPEC-STAB-SELECT-RECLICK":          "settings:shortcuts",
+		"SPEC-STAB-LANGUAGE-SELECT-RECLICK": "settings",
 	}
+	hasScroll := false
 	for _, p := range items {
 		if p.ID == "" || p.Scene == "" || p.Action == "" {
 			return fmt.Errorf("SPEC_TAMPERED: popup interaction missing id/scene/action: %+v", p)
 		}
+		if p.Action == "select_reclick" {
+			if selectScenes[p.ID] != p.Scene || p.PopupRole != "listbox" || !p.DismissOnReclick {
+				return fmt.Errorf("SPEC_TAMPERED: invalid select re-click contract %s for %s", p.ID, p.Scene)
+			}
+			delete(selectScenes, p.ID)
+			continue
+		}
+		hasScroll = true
 		role, ok := ParseRole(p.PopupRole)
 		if !ok || !IsOverlayContainer(role) {
 			return fmt.Errorf("SPEC_TAMPERED: popup interaction %s has invalid popup_role %q", p.ID, p.PopupRole)
@@ -751,6 +774,9 @@ func validatePopupInteractions(items []PopupInteractionSpec) error {
 		if !p.TestRebuildStability {
 			return fmt.Errorf("SPEC_TAMPERED: popup interaction %s must enforce test_rebuild_stability", p.ID)
 		}
+	}
+	if !hasScroll || len(selectScenes) != 0 {
+		return errors.New("SPEC_TAMPERED: missing scroll or select re-click stability contract")
 	}
 	return nil
 }

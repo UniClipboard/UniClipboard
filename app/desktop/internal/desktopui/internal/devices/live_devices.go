@@ -163,6 +163,10 @@ func (d *Page) generateInvitation(kind devices.InputKind) {
 	if !d.invitationVisible() {
 		return
 	}
+	d.deviceNote = ""
+	if kind == devices.Code && !time.Now().Before(d.actions.Pairing.Expires) {
+		d.clearPairingQR()
+	}
 	notice := "配对码已生成"
 	if kind == devices.Ticket {
 		notice = "票据已生成"

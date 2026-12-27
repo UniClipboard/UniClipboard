@@ -6,16 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 type fakeTrayHost struct {
-	initOpts     mygo.TrayOptions
-	menu         *mygo.Menu
-	poppedMenus  []*mygo.Menu
+	initOpts     resident.TrayOptions
+	menu         resident.Menu
+	poppedMenus  []resident.Menu
 	events       []string
 	tooltip      string
 	onClick      func()
@@ -25,7 +24,7 @@ type fakeTrayHost struct {
 
 func (f *fakeTrayHost) SetIcon([]byte, bool) error { return nil }
 func (f *fakeTrayHost) SetToolTip(tip string)      { f.tooltip = tip }
-func (f *fakeTrayHost) SetMenu(m *mygo.Menu) {
+func (f *fakeTrayHost) SetMenu(m resident.Menu) {
 	f.menu = m
 	if m == nil {
 		f.events = append(f.events, "set-menu:nil")
@@ -47,17 +46,33 @@ func (f *fakeTrayHost) OnRightClick(fn func()) func() {
 }
 func (f *fakeTrayHost) Destroy() { f.destroyed = true }
 
-func menuLabels(m *mygo.Menu) []string {
+func menuLabels(m resident.Menu) []string {
 	if m == nil {
 		return nil
 	}
 	var out []string
-	for _, item := range m.Items() {
+	for _, item := range m {
 		if item.Label != "" {
 			out = append(out, item.Label)
 		}
 	}
 	return out
+}
+
+func checkTraySettings(t *testing.T, menu resident.Menu, label string) {
+	t.Helper()
+	previous := openDesktopRoute
+	defer func() { openDesktopRoute = previous }()
+	var routes []string
+	openDesktopRoute = func(route string) { routes = append(routes, route) }
+	for _, item := range menu {
+		if item.Label == label && item.Click != nil {
+			item.Click()
+		}
+	}
+	if !slices.Equal(routes, []string{"settings:workspace"}) {
+		t.Fatalf("clicking %q in %v sent routes %v, want settings:workspace once", label, menuLabels(menu), routes)
+	}
 }
 
 func testTrayHooks() (trayHooks, *func()) {
@@ -78,7 +93,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnDarwin(t *testing.T) {
 
 	var fake *fakeTrayHost
 	hooks, quit := testTrayHooks()
-	ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, "darwin", func(opts mygo.TrayOptions) (trayHost, error) {
+	ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, "darwin", func(opts resident.TrayOptions) (trayHost, error) {
 		fake = &fakeTrayHost{initOpts: opts, menu: opts.Menu}
 		return fake, nil
 	}, hooks)
@@ -118,10 +133,12 @@ func TestSetupTrayLeftClickOpensMainWindowOnDarwin(t *testing.T) {
 		t.Fatalf("popped menu labels = %v, want 打开主窗口 and 退出", menuLabels(fake.poppedMenus[0]))
 	}
 
+	checkTraySettings(t, fake.poppedMenus[0], "设置")
+
 	// Language and pending updates must NOT attach a persistent menu on darwin,
 	// and the next right-click must pop up the updated menu.
 	fake.events = nil
-	ctrl.updateConfig(config.Desktop{Language: "en-US", TrayIcon: "glyph"})
+	ctrl.updateConfig(config.Desktop{Language: "en", TrayIcon: "glyph"})
 	ctrl.updatePending(notifications.PendingSummary{Count: 2, FirstID: "req-1"})
 	if fake.menu != nil || len(fake.events) != 0 {
 		t.Fatalf("updates attached persistent menu on darwin: menu=%v events=%v", fake.menu, fake.events)
@@ -138,6 +155,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnDarwin(t *testing.T) {
 		t.Fatal("darwin tray menu was not cleared after second PopUpMenu")
 	}
 	labels := menuLabels(fake.poppedMenus[1])
+	checkTraySettings(t, fake.poppedMenus[1], "Settings")
 	if len(labels) == 0 || !strings.Contains(labels[0], "(2)") {
 		t.Fatalf("updated menu labels = %v, want pending request entry at top", labels)
 	}
@@ -164,7 +182,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnWindowsAndLinux(t *testing.T) {
 
 			var fake *fakeTrayHost
 			hooks, quit := testTrayHooks()
-			ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, goos, func(opts mygo.TrayOptions) (trayHost, error) {
+			ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, goos, func(opts resident.TrayOptions) (trayHost, error) {
 				fake = &fakeTrayHost{initOpts: opts, menu: opts.Menu}
 				return fake, nil
 			}, hooks)
@@ -187,6 +205,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnWindowsAndLinux(t *testing.T) {
 				t.Fatalf("opened = %d, want 1", opened)
 			}
 
+			checkTraySettings(t, fake.initOpts.Menu, "设置")
 			// Icon style change alone must not rebuild tray menu.
 			ctrl.updateConfig(config.Desktop{Language: "zh-CN", TrayIcon: "cat"})
 			if len(fake.events) != 0 {
@@ -194,12 +213,13 @@ func TestSetupTrayLeftClickOpensMainWindowOnWindowsAndLinux(t *testing.T) {
 			}
 
 			// Language and pending updates refresh the persistent menu.
-			ctrl.updateConfig(config.Desktop{Language: "en-US", TrayIcon: "cat"})
+			ctrl.updateConfig(config.Desktop{Language: "en", TrayIcon: "cat"})
 			ctrl.updatePending(notifications.PendingSummary{Count: 1, FirstID: "dev-1"})
 			if len(fake.events) != 2 || fake.menu == nil {
 				t.Fatalf("expected 2 menu refreshes, got events=%v menu=%v", fake.events, fake.menu)
 			}
 			labels := menuLabels(fake.menu)
+			checkTraySettings(t, fake.menu, "Settings")
 			if len(labels) == 0 || !strings.Contains(labels[0], "(1)") {
 				t.Fatalf("updated menu labels = %v, want pending request entry", labels)
 			}

@@ -133,9 +133,18 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  release-gate:
+    needs: verify-appstore-live
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.verify-appstore-live.outputs.source_sha }}
+
   promote:
     name: Promote FlareRelease ios/stable and GitHub Release
-    needs: verify-appstore-live
+    needs: [verify-appstore-live, release-gate]
     runs-on: ubuntu-24.04
     environment: Production
     permissions:
@@ -239,6 +248,13 @@ jobs:
             --source-root "${{ github.workspace }}/candidate-source" \
             --channel stable \
             --receipt dist/ios-github-receipt.json
+      - name: Dispatch release issue notices
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/ios-github-receipt.json |
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
 
       - name: Upload iOS promotion receipts
         uses: actions/upload-artifact@v4

@@ -24,7 +24,13 @@ jobs:
             target: windows-amd64
           - runner: windows-11-arm
             target: windows-arm64
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
+          && inputs.source_sha == github.sha && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/desktop-e2e-nightly.yml@refs/heads/main'
+              || github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/build-cli.yml@refs/heads/main')
+          && format('unic-mac-{0}-{1}-native', github.run_id, github.run_attempt) || matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,10 +39,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
       - uses: actions/setup-python@v6
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
       - uses: FedericoCarboni/setup-ffmpeg@36c6454b5a2348e7794ba2d82a21506605921e3d # v3
+        if: runner.environment == 'github-hosted'
         with:
           ffmpeg-version: '9.0.2'
           architecture: x64

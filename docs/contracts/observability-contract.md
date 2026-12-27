@@ -207,15 +207,22 @@ time 使用 UTC RFC3339Nano；level 使用 `DEBUG`、`INFO`、`WARN`、`ERROR`�
 The local relay address field defined below is the only exception to the address rule.
 Exporter 降级日志只进入本机，按错误分类每分钟最多一条；禁止回送同一远程 exporter。
 
-LAN listener setup and the built-in mDNS responder and browser each emit
-at most one `sync.lan_discovery` warning per failed attempt. Local log level
-and queue capacity determine retention. Disabled operations, cancellation
-and native browser failures emit no such warning. This private diagnostic
-stays outside the remote log bridge. The only fields after the local envelope are `stage` (`link`,
-`listener`, `socket`, `configure`, `advertise` or `browse`), `family` (`ipv4`,
-`ipv6` or `unknown`) and `reason` (`unavailable`, `in_use`, `denied`,
-`unsupported`, `timeout` or `io_failure`). The record excludes interface
-names, addresses, ports, peer information and raw errors.
+LAN listener, mDNS and native DNS-SD failures emit one local
+`sync.lan_discovery` warning per failed attempt. Cancellation stays silent.
+The record requires `stage` (link, listener, socket, configure, advertise,
+browse or native_browse), `family` (ipv4, ipv6 or unknown) and `reason`
+(unavailable, in_use, denied, unsupported, timeout or io_failure).
+Include the [socket operation](../../internal/syncdiag/record.go) and
+`errno` when available. The native bridge preserves the first nonzero
+platform status as `native_code`. Numeric codes use canonical decimal
+strings. Debug records at stage `reconnect` distinguish `no_candidate`,
+`dial_failed` and `proof_failed`. Debug records also mark a source retry (`retry`)
+and the first successful portable multicast write per attempt (`write_ok`).
+The Apple adapter reports successful registration of both native records
+(`registered`) and the start of a native browse (`browsing`).
+Successful writes alone cannot establish discovery or delivery. Local level and queue capacity determine
+retention. Never export these records or log interface names, endpoints,
+peer identities, clipboard data or raw errors.
 
 Desktop startup emits `desktop.startup` to the bounded local log queue before the
 service becomes available. Each record contains a fixed role, phase, result,
@@ -272,7 +279,7 @@ Engine emits `sync.peer_send` at local `INFO` level. It uses the bounded local l
 - `stage=route` measures time from the start of the queue worker. It reports the selected `lan_direct`, `p2p`, `relay`, or `hybrid` route and a finite decision reason, such as `local`, `no_direct_session`, `progress_stall`, or `slow_progress` for sustained low throughput.
   - For ordinary targets evaluated by local route selection, `lan_result` and `lan_ms` describe connection setup before the selected route. Time is a non-negative decimal string in milliseconds. A skipped setup can have zero duration. No extra connection attempt is made for diagnostics.
   - LAN eligibility results are `disabled`, `unsupported`, `no_listener`, `no_candidate`, `candidate_expired` and `not_authorized`. Endpoint and dial results are `endpoint_invalid`, `dial_busy`, `endpoint_closed`, `no_subnet`, `tcp_refused`, `tcp_timeout`, `tcp_failed`, `tls_identity`, `tls_failed`, `confirmation_failed`, `mixed_failure`, `attach_failed` and `connected`. The category `tls_identity` includes protocol, certificate count, validity and pin verification failures. A successful candidate wins. Different failures across all attempted addresses yield `mixed_failure`. A connection does not establish delivery.
-  - When initial selection checks the P2P session, `initial_p2p_path` reports `direct`, `derp`, `peer_relay` or `unknown`. For an unknown path, optional `initial_p2p_detail` reports a changed session or network generation (`session_changed`), a missing last write (`no_write`), a last write older than 30 seconds (`stale`) or an inactive peer with a recent write (`inactive`). A stale observation does not establish a disconnection. Subsequent route records retain this initial snapshot even if preflight selects another session. Consult the target audit for the path reported on dispatch. Absent fields do not imply failure.
+  - When initial selection checks the P2P session, `initial_p2p_path` reports `direct`, `derp`, `peer_relay` or `unknown`. For an unknown path, optional `initial_p2p_detail` reports a changed session or network generation (`session_changed`), a missing last write (`no_write`), a last write older than 30 seconds (`stale`) or an inactive peer with a recent write (`inactive`). A stale observation does not establish a disconnection. Route records retain this initial snapshot even when a bounded send check recovers a direct path or preflight selects another session. Consult the target audit for the path reported on dispatch. Absent fields do not imply failure.
 - `stage=first_progress` reports once per target when the sender first observes increasing receiver bytes or a verified commit receipt. It measures time from the start of the queue worker. `reason` is `receiver_bytes` or `remote_receipt`. Chunk continuation can observe increasing ciphertext bytes before a complete chunk is verified. The route can be absent when a queried receipt leaves the delivering route unknown.
 
 Queue, route, and receiver progress logs carry categories and timings without device identifiers, addresses, filenames, paths, credentials, or payloads.
@@ -708,7 +715,7 @@ Transfer-start paths use only its cached sample, at most 10 seconds old. Unsuppo
 outgoing status is unknown. Incoming tcnet status maps the connection's virtual
 remote IP using v0.7.0's ULA /48 plus the first 80 node-key bits. Status lacks
 TailscaleIPs in this revision. Ambiguous key-prefix matches remain unknown. Active status requires LastWrite within 30
-seconds and a nonfuture timestamp. A valid CurAddr wins over Relay, then PeerRelay,
+seconds and a nonfuture timestamp. Measure age on the same monotonic clock conversion as LastWrite for both directions. A valid CurAddr wins over Relay, then PeerRelay,
 then a configured relay with fresh active status. Missing or ambiguous mapping is unknown.
 Unknown breaks transition continuity. Upgrade timing starts at the first DERP sample
 in a continuous known sequence, has up to 10 seconds sampling uncertainty, and excludes

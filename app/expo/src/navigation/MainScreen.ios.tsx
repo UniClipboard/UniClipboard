@@ -24,6 +24,7 @@ import { HomeView } from '@/screens/HomeView';
 import { needsDeviceApproval } from '@/screens/pairing/pairingUtils';
 import { SettingsScreen } from '@/screens/SettingsScreen';
 import { DevicesScreen } from '@/screens/DevicesScreen';
+import { useCloudStore } from '@/stores/cloudStore';
 import { duration, easing } from '@/theme/motion';
 import type {
   MainTabParamList,
@@ -95,6 +96,7 @@ export function MainScreen() {
   const pendingApprovalCount = useEngineStore((s) =>
     s.mode === 'live' ? s.devices.filter(needsDeviceApproval).length : 0,
   );
+  const needsCloudReauth = useCloudStore((s) => s.status?.reauth_required === true);
 
   const expandBar = useCallback(() => {
     minimized.value = false;
@@ -246,7 +248,13 @@ export function MainScreen() {
         >
           {({ route }) => <DevicesScreen {...route.params} />}
         </Tab.Screen>
-        <Tab.Screen name="Preferences" options={{ title: t('nav.settings') }}>
+        <Tab.Screen
+          name="Preferences"
+          options={{
+            title: t('nav.settings'),
+            tabBarBadge: needsCloudReauth ? t('settings:live.cloudReauthRequired') : undefined,
+          }}
+        >
           {({ route }) => <SettingsScreen initialSection={route.params?.section} />}
         </Tab.Screen>
       </Tab.Navigator>

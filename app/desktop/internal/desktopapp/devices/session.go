@@ -84,7 +84,7 @@ func projectPeer(p api.PeerStatus) desktopmodel.Peer {
 	peer := desktopmodel.Peer{
 		ID: p.ID, Name: p.Name, UserName: p.UserName, ReportedName: p.ReportedName,
 		Fingerprint: p.Fingerprint, Revision: p.Revision, SyncCompatibility: p.SyncCompatibility,
-		Connected: p.Connected, LastSeen: p.LastSeen, Bindings: p.Bindings,
+		LANRearmID: p.LANRearmID, Connected: p.Connected, LastSeen: p.LastSeen, Bindings: p.Bindings,
 	}
 	if p.DeviceInfo != nil {
 		normalized := engine.NormalizeDeviceInfo(*p.DeviceInfo)

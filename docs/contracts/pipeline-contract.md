@@ -206,6 +206,13 @@ commit 先行成功则后来的 Stop/挂起保持 committed，取消其后续网
 
 The Relay receiver requires proof that a local history transaction committed the clipboard payload before it confirms consumption. That transaction records the history commit alongside its deduplication key. A temporary receipt can publish `Received` and persist its deduplication record under `persist=false`. The Relay retains its temporary copy until expiry unless a separate cancellation removes it. See the [Relay receive contract](hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
 
+Local and remote commits use the same [history identity rules](history-contract.md#1-所有权与记录单位).
+Resolve the processed content under the history writer lock before selecting evictions for this transaction. Live content admission may already have reclaimed space.
+With persistence enabled, the transaction inserts or refreshes one record. On receive it also records successful transfer evidence atomically.
+Use the resolved HistoryID in receipts, send operations, audit and history notifications that carry a history reference.
+A clipboard receipt keeps the `received` apply kind and its ordinary apply policy. Standalone LAN Direct file delivery has no clipboard receipt.
+A distinct local copy can still dispatch. A recognized request retry or transport replay within its retention window cannot refresh recency.
+
 ### 7.3 引用与配额账本
 
 “转交”指先取得后继独立引用，再释放前驱引用；共享引用不重复计算同一内容对象的逻辑字节。字节预留转为实际计费时结清差额，不能同时把完整预留和已接收字节各计一次。Received 槽位、流位、租约位是独立资源，不能用字节额度替代。
@@ -253,8 +260,9 @@ Candidate selection requires a surviving history item and current global,
 backend, and binding authorization. A newer candidate supersedes the prior
 one. An expired or removed candidate yields an empty offer. Engine keeps the
 candidate metadata through restart under the ordinary history retention
-rules. Received, local-only, and explicit content remains outside candidate
-selection.
+rules. Received, local-only and explicit content remains outside candidate
+selection. When such a commit refreshes the candidate record, it clears the
+association with that record and keeps the previous sequence as a lower bound.
 
 The receiver compares the offered sequence with the newest successful
 sequence from the authenticated sender. A successful independent LAN receive

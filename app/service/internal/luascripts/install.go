@@ -13,20 +13,22 @@ import (
 	"github.com/rogpeppe/go-internal/lockedfile"
 	"golang.org/x/mod/semver"
 
+	"github.com/uniclipboard/unic/internal/downloadproxy"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/luaplugin"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 type InstallOptions struct {
-	Host       HostLookup
-	Selection  *api.MarketplaceSelection
-	Repository string
-	Ref        string
-	Path       string
-	MirrorURL  string
-	Build      bool
-	Replace    bool
+	Host          HostLookup
+	Selection     *api.MarketplaceSelection
+	Repository    string
+	Ref           string
+	Path          string
+	MirrorURL     string
+	DownloadProxy string
+	Build         bool
+	Replace       bool
 }
 
 // Only a matching v1 entry can authorize a mutable reference for a selection.
@@ -189,6 +191,12 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 	if err != nil {
 		return nil, err
 	}
+	transport, closeIdle, err := downloadproxy.Open(o.DownloadProxy)
+	if err != nil {
+		return nil, err
+	}
+	defer closeIdle()
+	repo.transport = transport
 	repo.mirror = mirror
 	repo.mirrorDeadline = mirrorInstallDeadline(ctx, time.Now())
 	if o.Path != "" && !localPath(o.Path) {

@@ -10,6 +10,8 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -121,6 +123,13 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 				proof.Capture(t, satellite)
 				satellite.SetScale(scale)
 				satellite.Advance(160 * time.Millisecond)
+				if scenario == "actions" && runtime.GOOS == "darwin" {
+					texts := satellite.Texts()
+					at := slices.Index(texts, "D")
+					if at < 2 || !slices.Equal(texts[at-2:at+1], []string{"⇧", "⌘", "D"}) || satellite.HasExactText("⇧⌘D") {
+						t.Fatal("Send To must show three separate keys")
+					}
+				}
 				// The first selected row is near the top. Include the satellite's
 				// centered placement even when its top extends above the history.
 				previewY := int(p.anchor.Y+p.anchor.H/2) - height/2
@@ -136,6 +145,20 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 				historyPoint := image.Pt(pad*scale, (pad-top)*scale)
 				satellitePoint := image.Pt((pad+380+gap)*scale, (pad+previewY-top)*scale)
 				panelImage, previewImage := history.Image(), satellite.Image()
+				if runtime.GOOS == "darwin" && (scenario == "history" || scenario == "images") {
+					if history.HasExactText("1") {
+						t.Fatal("result key shown before Command")
+					}
+					history.HoldModifiers(ui.Cmd)
+					if !history.HasExactText("1") || !history.HasExactText("2") {
+						t.Fatal("Command did not reveal numbered results")
+					}
+					proof.SavePNG(t, filepath.Join(dir, scenario+"-command-"+theme+".png"), history.Image())
+					history.HoldModifiers(0)
+					if history.HasExactText("1") {
+						t.Fatal("result key remained after release")
+					}
+				}
 				if panelImage.Bounds().Dx() != 380*scale || previewImage.Bounds().Dx() != width*scale {
 					t.Fatal("unexpected raster scale")
 				}
@@ -179,7 +202,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 func checkFloatingHints(t *testing.T, dir string) {
 	p := newFixtureQuick(t, "dark", "history")
 	target := p.live.system.(*quickpanel.Controller)
-	snap := stack.Snapshot{Active: true, Mode: stack.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true}
+	snap := stack.Snapshot{Active: true, Mode: stack.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true, ExitKey: "escape"}
 	w, h := stackui.WindowSize(stack.DisplayCursorStack, snap)
 	settings := fixtureSession(p.live.binding).Settings
 	for _, lang := range []string{"en", "zh-CN", "de", "ru", "pt-BR", "ja"} {

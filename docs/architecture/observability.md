@@ -147,9 +147,11 @@ when uploads are disabled.
 The native settings page supports a 10-minute temporary local `debug` log-level
 override (`SetLocalLogLevelOverride`) and exports a redacted `.zip` diagnostic
 bundle (`ExportDiagnosticArchive`) through the operating system share sheet (and
-Android document save). On iOS, selecting Unic stages the ZIP through its share
-extension. The host refreshes the incoming share queue after the system share
-sheet closes and opens Send To for the imported file. The archive flushes the local log worker within a
+Android document save). On iOS, selecting the originating Unic app closes the
+system share sheet and opens **Send To** in the app. The host retains the
+original ZIP until it has staged a copy for local import. Tapping a device sends the ZIP.
+In multi-select mode, the user selects recipients and taps **Send**.
+The archive flushes the local log worker within a
 bounded timeout, streams retained on-disk `logs/segment-*.jsonl` files under
 `os.Root` size/symlink limits into `logs/engine/`, and writes `manifest.json`
 with per-file SHA-256 digests plus safe app/runtime/telemetry/log-level state
@@ -165,7 +167,7 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - Engine produces bounded categorical records at observation admission, processor completion, unique submission completion, send queue departure, send completion, receive completion, and apply ticket completion or invalidation.
 - Receive admission records malformed part sizes, over-limit headers, or mismatched totals as categorical `rejected` outcomes (`invalid_argument`, `limit_exceeded`, `resource_exhausted`) before reserving resources. External channels supply their actual part byte lengths. No rejected bytes, source identity or raw error text enters the record.
 - Receive failures/rejections and failed peer sends emit `WARN` `pipeline.failed` logs using only the allowlisted `stage`, `result`, `backend`, `content_kind`, and `code` attributes. Built-in peer-session body read/write idle timeouts are preserved as `timeout` across session close reasons, Engine diagnostics, and Operation target errors.
-- Local `WARN` records named `sync.lan_discovery` identify the failed step, address family and reason category when LAN listener setup fails or the built-in mDNS responder or browser exits with an error. Native browsers do not emit this record. The [log handler](../../internal/observability/logs.go) drops incomplete records and excludes this event from telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
+- Local `WARN` records named `sync.lan_discovery` identify the failed step, address family and reason category when LAN listener setup fails or the built-in mDNS responder or browser exits with an error. The Bonjour publisher, resolver and native browser bridge report terminal errors on the same local channel. Debug records distinguish a native registration or browse start from a portable multicast write. Preserve only approved operation names and numeric error codes. The [log handler](../../internal/observability/logs.go) drops incomplete records and excludes this event from telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - Local `INFO` records named `sync.peer_send` show queue wait, route decisions, and time to first receiver progress. Ordinary route decisions can include the LAN setup result, elapsed LAN time and the initial passive P2P observation before preflight. A later session replacement does not update that snapshot. An unknown path can carry a freshness or session reason. The local queue retains these records independently of telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - Desktop and mobile diagnostic archives include retained `sync.connection` startup failures (`network_start` and `listener_start` with `result=failed`) at local `WARN` level, and include all other `sync.connection` and `sync.transfer` records at local `DEBUG` level when local debug logging is active. `sync.connection` covers Tailcat startup, listening, dialing, identity handshake, session publication and termination, manual checks, network-change handling, and liveness probes (distinguishing local frame writes, received frames, and expired response waits). `sync.transfer` records per-transfer P2P direction, content kind, result, transport path (`direct`, `derp`, `peer_relay`, or `unknown`), declared/transferred byte counts, and stage durations (`total_ms`, `body_ms`, plus outgoing `write_slot_ms`, `ack_ms`, and `receipt_stage`). Both use the local log queue independently of telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. A storage address rejection can include the blocked IP in `blocked_ip` on local send or receive events, including in a user-exported archive. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
@@ -380,7 +382,7 @@ seconds. It stops its sampling timer when no work remains. Disable tears down th
 worker and clears baselines. The collector does not dial or call Ping/DiscoPing.
 The transport shares one server status snapshot across inbound sessions per collection. Each outgoing connection reads its own client status. Only finite path categories leave the transport.
 Incoming mapping uses the pinned tailcat ULA/node-key representation and rejects
-ambiguous matches. Active status must have a LastWrite within 30 seconds. A valid
+ambiguous matches. Active status requires a LastWrite within 30 seconds. The transport compares it with `mono.Now().WallTime()` on the same clock scale that magicsock uses for LastWrite. A surviving process can retain a wall-clock offset after device sleep or a system clock change. A valid
 selected direct endpoint wins over a configured relay. Raw status never enters queues.
 A missing client snapshot or a client snapshot without exactly one peer gives an unknown path. Real-stack path and shutdown acceptance must be reported separately from
 loopback/fake-path export acceptance in the [0020 receipt](../exec/0020-tailcat-sync-observability.md).

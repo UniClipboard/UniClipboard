@@ -65,16 +65,26 @@ func (c *Conn) release() {
 }
 
 func (c *Conn) writeFrame(ctx context.Context, frame any) error {
+	_, err := c.tryWriteFrame(ctx, frame)
+	return err
+}
+
+// The first result distinguishes an uncertain write from a closed stream
+// that never reached the writer. Only the latter allows a replacement offer.
+func (c *Conn) tryWriteFrame(ctx context.Context, frame any) (attempted bool, err error) {
 	select {
 	case c.write <- struct{}{}:
 	case <-ctx.Done():
-		return ctx.Err()
+		return false, ctx.Err()
 	case <-c.ctx.Done():
-		return landirect.ErrUnreachable
+		return false, landirect.ErrUnreachable
 	}
 	defer func() { <-c.write }()
 	if c.ctx.Err() != nil {
-		return landirect.ErrUnreachable
+		return false, landirect.ErrUnreachable
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	deadline, _ := ctx.Deadline()
 	_ = c.stream.SetWriteDeadline(deadline)
@@ -82,10 +92,10 @@ func (c *Conn) writeFrame(ctx context.Context, frame any) error {
 	defer stop()
 	if err := c.stream.Wire.WriteJSON(frame); err != nil {
 		c.close()
-		return landirect.ErrUnreachable
+		return true, landirect.ErrUnreachable
 	}
 	_ = c.stream.SetWriteDeadline(time.Time{})
-	return nil
+	return true, nil
 }
 
 // A file exchange and its replies belong to exactly one stream.
@@ -102,15 +112,15 @@ func (t *Transport) allowed(p link, inbound bool) Failure {
 	return t.FilePolicy(p.peer, inbound)
 }
 
-func (t *Transport) send(ctx context.Context, p link, id string, frame wire.LANControl) error {
+func (t *Transport) send(ctx context.Context, p link, id string, frame wire.LANControl) (attempted bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
 	frame.TransferID = id
 	frame.V = wire.Version
 	if !frame.Valid() {
-		return landirect.ErrUnreachable
+		return false, landirect.ErrUnreachable
 	}
-	return p.local.writeFrame(ctx, frame)
+	return p.local.tryWriteFrame(ctx, frame)
 }
 
 func decodeControl(kind string, raw []byte) (wire.LANControl, bool) {

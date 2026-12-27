@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +40,9 @@ import (
 type inlineE2EProxy struct {
 	mu                      sync.Mutex
 	srv                     *relayserver.Server
+	advertisedTTL           string
+	signedMillis            atomic.Int64
+	healthChecks            atomic.Int64
 	stripCapHeader          bool
 	stripSubIDHeader        bool
 	rejectInlineAsLegacy    bool
@@ -76,6 +80,12 @@ func (p *inlineE2EProxy) resetCounts() {
 }
 
 func (p *inlineE2EProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/healthz" {
+		p.healthChecks.Add(1)
+	}
+	if p.advertisedTTL != "" && (strings.HasPrefix(r.URL.Path, "/v1/relay/mailboxes/") || r.URL.Path == "/healthz") {
+		w.Header().Set("X-Unic-Relay-TTL", p.advertisedTTL)
+	}
 	if strings.HasPrefix(r.URL.Path, "/_s3/") {
 		switch r.Method {
 		case http.MethodPut:
@@ -224,6 +234,9 @@ func newInlineE2EProxy(cfg relayserver.Config) (*relayserver.Server, *inlineE2EP
 func (p *inlineE2EProxy) interceptEventFrame(_ *http.Request, ev relayserver.SSEEvent, raw []byte, send func([]byte) bool) ([]byte, bool) {
 	if ev.Event != "transfer_announced" {
 		return raw, false
+	}
+	if ev.Envelope != nil {
+		p.signedMillis.Store(ev.Envelope.ExpiresMs - ev.Envelope.CreatedMs)
 	}
 	p.mu.Lock()
 	if p.droppedAnnounceTransfer != "" && ev.TransferID == p.droppedAnnounceTransfer {
@@ -424,10 +437,13 @@ func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID e
 
 func TestRelayShortTextInlineE2E(t *testing.T) {
 	ctx := context.Background()
+	const retention = 30 * 24 * time.Hour
 	srv, proxy := newInlineE2EProxy(relayserver.Config{
+		MaxTTL:           retention,
 		MaxTransferBytes: relaycrypto.DefaultInlineMaxBytes * 20, // >= 1 MiB
 		InlineMaxBytes:   relaycrypto.DefaultInlineMaxBytes,
 	})
+	proxy.advertisedTTL = strconv.FormatInt(int64(retention/time.Second), 10)
 	ts := httptest.NewServer(proxy)
 	t.Cleanup(ts.Close)
 	t.Cleanup(srv.Close)
@@ -450,10 +466,14 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	mac := startRelayTestEngine(t, "MacInline", ts.URL, true, 10<<20, macTr)
 	phoneID, macID := pairAndConnect(t, phone, mac)
 
-	waitUntil(t, 5*time.Second, "relay route, live SSE and startup mailbox scans", func() bool {
-		ds, _ := phone.ListDevices(ctx)
-		return len(ds) == 1 && len(ds[0].Bindings) > 0 &&
-			ds[0].Bindings[0].RelayRouteReady && proxy.sseOpened.Load() >= 2 && proxy.mailboxLists.Load() >= 4
+	// Both peers register a sender. A pending reverse registration would
+	// otherwise be counted as a Relay request during the P2P measurement.
+	routeReady := func(e *engine.Engine) bool {
+		ds, err := e.ListDevices(ctx)
+		return err == nil && len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].RelayRouteReady
+	}
+	waitUntil(t, 5*time.Second, "both relay routes, live SSE and startup mailbox scans", func() bool {
+		return routeReady(phone) && routeReady(mac) && proxy.sseOpened.Load() >= 2 && proxy.mailboxLists.Load() >= 4
 	})
 
 	// 1. P2P online: zero relay requests.
@@ -530,6 +550,10 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.inlineCreateReqs.Load() != 1 || proxy.chunkDirectGets.Load() != 0 {
 		t.Fatalf("online inline expected 0 S3 ops & 1 inline create & 0 chunk GETs; got put=%d get=%d del=%d inline=%d directGet=%d",
 			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.inlineCreateReqs.Load(), proxy.chunkDirectGets.Load())
+	}
+	signedMillis, healthChecks := proxy.signedMillis.Load(), proxy.healthChecks.Load()
+	if signedMillis != retention.Milliseconds() || healthChecks != 0 {
+		t.Fatalf("signed lifetime = %d ms, health probes = %d", signedMillis, healthChecks)
 	}
 	inlineAudit := verifyInlineReceiveAudit(t, mac, inlineHistoryID, engineapi.DeliveryLive)
 
@@ -747,6 +771,8 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	// Write machine-readable E2E receipt.
 	receipt := map[string]any{
 		"scenario":                    "short_text_inline_e2e",
+		"signed_lifetime_ms":          signedMillis,
+		"warm_health_checks":          healthChecks,
 		"online_zero_s3_verified":     true,
 		"catchup_zero_s3_verified":    true,
 		"inline_receive_audit":        inlineAudit,

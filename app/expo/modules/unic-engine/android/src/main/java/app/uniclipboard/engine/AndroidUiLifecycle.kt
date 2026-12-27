@@ -29,6 +29,7 @@ class AndroidUiLifecycle(
   private val release = Runnable(::releaseReact)
 
   fun onStart() {
+    activityStarted()
     handler.removeCallbacks(release)
     stopped = false
     externalLaunchAt = 0L
@@ -38,6 +39,7 @@ class AndroidUiLifecycle(
   }
 
   fun onStop() {
+    activityStopped()
     stopped = true
     onWindowFocusChanged(false)
     handler.removeCallbacks(release)
@@ -157,6 +159,30 @@ class AndroidUiLifecycle(
     @Volatile private var externalUiHoldUntil = 0L
     @Volatile private var focusedActivity: Any? = null
     @Volatile private var focusGainedListener: (() -> Unit)? = null
+
+    // Android starts the next Activity before stopping the previous one. Only
+    // the last stop takes the app off screen, including Home from the scanner.
+    private var startedActivities = 0
+    @Volatile private var visibilityListener: ((Boolean) -> Unit)? = null
+
+    internal fun activityStarted(scanner: Boolean = false) {
+      startedActivities++
+      // MainActivity reports foreground on resume, after capturing share intents.
+      if (scanner && startedActivities == 1) visibilityListener?.invoke(true)
+    }
+
+    internal fun activityStopped() {
+      startedActivities--
+      if (startedActivities == 0) visibilityListener?.invoke(false)
+    }
+
+    internal fun setVisibilityListener(listener: (Boolean) -> Unit) {
+      visibilityListener = listener
+    }
+
+    internal fun clearVisibilityListener(listener: (Boolean) -> Unit) {
+      if (visibilityListener === listener) visibilityListener = null
+    }
 
     internal val windowFocused: Boolean get() = focusedActivity != null
 

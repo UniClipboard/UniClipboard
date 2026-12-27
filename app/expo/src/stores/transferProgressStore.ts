@@ -5,6 +5,7 @@ import type { EngineDevice, EngineOperation, SubmissionResult } from "@/engine/t
 import type { ClipboardItem } from "@/types/clipboard";
 import type { SendSession } from "@/screens/sendSession";
 import { operationDeviceIds } from "@/screens/useSendDevices";
+import { transferEngineSuspended, transferPollingPaused, watchTransfers } from "./transferWatcher";
 
 export type TransferPhase =
   | "idle"
@@ -90,21 +91,12 @@ export function derivePeerPhase(
   const targets =
     op?.targets?.filter((target) => target.peer_id === deviceId || target.target_id === deviceId) ??
     [];
-  const sentTargets = targets.filter((target) => target.state === "sent");
-  if (sentTargets.length > 0) {
-    if (sentTargets.every((target) => target.receipt_stage === "relay_stored")) {
-      return "relay_stored";
-    }
+  if (targets.some((target) => target.state === "sent" && target.receipt_stage === "remote_received")) {
     return "success";
   }
-  const sendingTargets = targets.filter((target) => target.state === "sending");
-  if (sendingTargets.length > 0) {
-    if (sendingTargets.some((target) => target.receipt_stage === "local_written")) {
-      return "confirming";
-    }
-    return "sending";
+  if (targets.some((target) => target.state === "sent" && target.receipt_stage === "relay_stored")) {
+    return "relay_stored";
   }
-  if (targets.some((target) => target.state === "queued")) return "queued";
   if (
     targets.some(
       (target) => target.state === "discarded" || target.receipt_stage === "remote_discarded",
@@ -112,12 +104,14 @@ export function derivePeerPhase(
   ) {
     return "remote_discarded";
   }
-  if (targets.some((target) => target.state === "failed")) {
+  if (targets.some((target) => target.state === "failed" || target.state === "interrupted")) {
     return "failed";
   }
   if (isTerminalOperation(op)) {
-    return op?.phase === "failed" ? "failed" : "success";
+    return op?.phase === "failed" ? "failed" : "unconfirmed";
   }
+  if (targets.some((target) => target.receipt_stage === "local_written")) return "confirming";
+  if (targets.some((target) => target.state === "sending")) return "sending";
   if (slot.opID) return "queued";
   if (slot.submitting) return "preparing";
   return "idle";
@@ -229,7 +223,7 @@ function getActiveOpIDs(job: ActiveTransferJob | null): string[] {
 
 // Module-level watcher so background transfers continue polling after SendSheet unmounts.
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
-let eventSub: { remove: () => void } | null = null;
+let unsubscribe: (() => void) | undefined;
 let inFlight = false;
 let pendingRefresh = false;
 
@@ -238,14 +232,13 @@ function stopWatcher() {
     clearTimeout(pollTimer);
     pollTimer = undefined;
   }
-  if (eventSub) {
-    eventSub.remove();
-    eventSub = null;
-  }
+  unsubscribe?.();
+  unsubscribe = undefined;
   pendingRefresh = false;
 }
 
 async function refreshTrackedOperations() {
+  if (transferPollingPaused()) return;
   const store = useTransferProgressStore.getState();
   const opIDs = getActiveOpIDs(store.job);
   if (opIDs.length === 0) {
@@ -267,13 +260,17 @@ async function refreshTrackedOperations() {
           if (!isTerminalOperation(next)) {
             anyPending = true;
           }
-        } catch {
+        } catch (error) {
+          if (transferEngineSuspended(error)) {
+            anyPending = true;
+            return;
+          }
           useTransferProgressStore.getState().markOperationUnconfirmed(opID);
         }
       }),
     );
     const stillActive = getActiveOpIDs(useTransferProgressStore.getState().job).length > 0;
-    if (anyPending && stillActive) {
+    if (anyPending && stillActive && !pendingRefresh && !transferPollingPaused()) {
       pollTimer = setTimeout(() => void refreshTrackedOperations(), 150);
     } else if (!stillActive) {
       stopWatcher();
@@ -293,22 +290,7 @@ function ensureWatcher() {
     stopWatcher();
     return;
   }
-  if (!eventSub) {
-    eventSub = unicEngineNative.addEventListener((eventJSON) => {
-      try {
-        const ev = JSON.parse(eventJSON) as { kind?: string };
-        if (ev.kind === "operations") {
-          if (pollTimer) {
-            clearTimeout(pollTimer);
-            pollTimer = undefined;
-          }
-          void refreshTrackedOperations();
-        }
-      } catch {
-        // Ignore malformed event payloads; fallback polling still refreshes.
-      }
-    });
-  }
+  unsubscribe ??= watchTransfers(ensureWatcher);
   if (pollTimer) {
     clearTimeout(pollTimer);
     pollTimer = undefined;
@@ -479,7 +461,9 @@ export const useTransferProgressStore = create<TransferProgressStore>((set, get)
 
   applyOperationSnapshot: (opID, op) => {
     set((state) => {
-      if (!state.job) return state;
+      if (!state.job || op.id !== opID || !Object.values(state.job.slots).some((slot) => slot.opID === opID)) {
+        return state;
+      }
       const nextOperations = { ...state.job.operations, [opID]: op };
       const nextSlots = { ...state.job.slots };
       // Reconcile actual target peer IDs reported by the Engine for this operation.

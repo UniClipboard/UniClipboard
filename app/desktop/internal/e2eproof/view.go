@@ -82,3 +82,32 @@ func HasPixelColor(img *image.RGBA, target color.RGBA, tolerance int) bool {
 	}
 	return false
 }
+
+func PopupEntries(tt *ui.Tester) []ui.AccessInfo {
+	tree, all := tt.Access(), tt.AccessAll()
+	var items []ui.AccessInfo
+	for i, node := range all {
+		if node.Offscreen || node.Name == "" {
+			continue
+		}
+		switch node.Role {
+		case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio:
+			items = append(items, node)
+		case ui.RoleListItem:
+			if !node.Selectable {
+				continue
+			}
+			// SelectBase exposes a top-level list and the dock places its
+			// options inside the toolbar or picker sheet.
+			for parent := tree.Nodes[i].Parent; parent >= 0; parent = tree.Nodes[parent].Parent {
+				owner := tree.Nodes[parent]
+				listPopup := owner.Role == ui.RoleList && owner.Parent < 0 && all[parent].Selectable
+				if owner.Role == ui.RolePopup || owner.Role == ui.RoleToolbar || listPopup {
+					items = append(items, node)
+					break
+				}
+			}
+		}
+	}
+	return items
+}

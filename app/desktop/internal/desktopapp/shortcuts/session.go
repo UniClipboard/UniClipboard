@@ -30,6 +30,8 @@ type Spec struct {
 // Session is serial. Register, key presses and portal replies all run on
 // the native host's owner thread. Each registration returns its own release.
 type Session struct {
+	RegisterHold       func(hold desktopkeys.Hold, actionID string, trigger func()) func()
+	holds              map[string]activeHold
 	Portal             bool
 	Register           func(key string, spec Spec, press func(), bound func(string)) (func(), error)
 	PreferredLanguages func() []string
@@ -46,6 +48,7 @@ type Session struct {
 }
 
 type plannedGlobalBinding struct {
+	hold     desktopkeys.Hold
 	actionID string
 	raw      string
 	first    string
@@ -82,6 +85,11 @@ func planGlobalBindings(desktop config.Desktop, translate func(string) string) (
 		}
 		validIndex := 0
 		for _, value := range values {
+			hold, err := desktopkeys.ParseHold(value)
+			if err != nil || hold.Key != "" {
+				planned = append(planned, plannedGlobalBinding{actionID: action.ID, raw: value, hold: hold, parseErr: err})
+				continue
+			}
 			normalized, err := desktopkeys.Normalize(value)
 			if err != nil {
 				planned = append(planned, plannedGlobalBinding{actionID: action.ID, raw: value, parseErr: err})
@@ -171,7 +179,7 @@ func (g *Session) Apply(desktop config.Desktop, paused bool, handlers map[string
 
 	var commands []globalCommand
 	for _, b := range planned {
-		if b.parseErr != nil || failedKeys[b.first] || (b.second != "" && failedKeys[b.second]) {
+		if b.parseErr != nil || b.hold.Key != "" || failedKeys[b.first] || (b.second != "" && failedKeys[b.second]) {
 			continue
 		}
 		commands = append(commands, globalCommand{b.first, b.second, handlers[b.actionID]})
@@ -179,6 +187,7 @@ func (g *Session) Apply(desktop config.Desktop, paused bool, handlers map[string
 
 	g.keys, g.specs, g.commands, g.leader = nextKeys, nextSpecs, commands, ""
 	g.plan, g.failed = planned, failedKeys
+	g.applyHolds(handlers)
 	return g.result()
 }
 
@@ -186,12 +195,12 @@ func (g *Session) result() Result {
 	var result Result
 	var panelAlive []string
 	for _, b := range g.plan {
-		if b.parseErr != nil || g.failed[b.first] || g.failed[b.second] {
+		if b.parseErr != nil || g.failed[b.first] || g.failed[b.second] || (b.hold.Key != "" && g.holds[b.hold.Key].stop == nil) {
 			result.Conflicts = append(result.Conflicts, desktopmodel.ShortcutConflict{ActionID: b.actionID, Binding: b.raw})
 			continue
 		}
 		binding := b.raw
-		if g.Portal {
+		if g.Portal && b.hold.Key == "" {
 			first, ready := g.bound[b.first]
 			second, secondReady := g.bound[b.second]
 			if (ready && first == "") || (b.second != "" && secondReady && second == "") {
@@ -212,6 +221,9 @@ func (g *Session) result() Result {
 }
 
 func (g *Session) registerKey(key string, spec Spec) (func(), error) {
+	// A portal change replaces the entire session. Retained keys are
+	// pending until the next binding response.
+	clear(g.bound)
 	active := true
 	unregister, err := g.Register(key, spec, func() {
 		if active {
@@ -233,18 +245,22 @@ func (g *Session) registerKey(key string, spec Spec) (func(), error) {
 	}
 	return func() {
 		active = false
+		clear(g.bound)
 		unregister()
 	}, nil
 }
 
 func (g *Session) RetryUnbound() {
+	var retry []string
 	for key, bound := range g.bound {
 		if bound == "" && g.keys[key] != nil {
-			g.keys[key]()
-			delete(g.keys, key)
-			delete(g.specs, key)
-			delete(g.bound, key)
+			retry = append(retry, key)
 		}
+	}
+	for _, key := range retry {
+		g.keys[key]()
+		delete(g.keys, key)
+		delete(g.specs, key)
 	}
 }
 
@@ -253,7 +269,7 @@ func (g *Session) Registered(key string) bool { return g.keys[key] != nil }
 // OpeningKeys reports only bindings whose full chord was registered.
 func (g *Session) OpeningKeys(yield func(first, second string) bool) {
 	for _, b := range g.plan {
-		if b.actionID == desktopkeys.TogglePanelKeepFocus && b.parseErr == nil && !g.failed[b.first] && !g.failed[b.second] {
+		if b.actionID == desktopkeys.TogglePanelKeepFocus && b.hold.Key == "" && b.parseErr == nil && !g.failed[b.first] && !g.failed[b.second] {
 			if !yield(b.first, b.second) {
 				return
 			}
@@ -298,4 +314,38 @@ func (g *Session) press(key string) {
 		}
 		return
 	}
+}
+
+type activeHold struct {
+	action   string
+	duration time.Duration
+	stop     func()
+}
+
+func (g *Session) applyHolds(handlers map[string]func()) {
+	var next map[string]activeHold
+	for _, b := range g.plan {
+		key := b.hold.Key
+		if key == "" || g.RegisterHold == nil || handlers[b.actionID] == nil {
+			continue
+		}
+		if next == nil {
+			next = make(map[string]activeHold)
+		}
+		if old, ok := g.holds[key]; ok {
+			delete(g.holds, key)
+			if old.action == b.actionID && old.duration == b.hold.Duration {
+				next[key] = old
+				continue
+			}
+			old.stop()
+		}
+		if stop := g.RegisterHold(b.hold, b.actionID, handlers[b.actionID]); stop != nil {
+			next[key] = activeHold{b.actionID, b.hold.Duration, stop}
+		}
+	}
+	for _, old := range g.holds {
+		old.stop()
+	}
+	g.holds = next
 }

@@ -7,13 +7,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo"
-
 	shortcutpolicy "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/shortcuts"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -22,11 +21,10 @@ import (
 
 // bindShortcuts owns the native registrations from app readiness through quit.
 // All registration state, including changes from portal replies, lives on the main thread.
-func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAvailable bool) func() {
+func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform) func() {
 	ctx := r.ctx
 	wayland := waylandDisplay()
-	portal := wayland || (portalAvailable && os.Getenv("WAYLAND_DISPLAY") != "")
-	if portal {
+	if wayland {
 		// Under the Wayland GlobalShortcuts portal, dynamic register/unregister
 		// cycles recreate the portal session and reopen desktop confirmation
 		// dialogs. Keep Cue pointer/command triggers and fall Floating Stack
@@ -36,30 +34,28 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 	}
 	shortcuts := globalShortcuts{ctx: ctx}
 	shortcuts.policy = shortcutpolicy.Session{
-		Portal:             portal,
-		PreferredLanguages: mygo.App.PreferredLanguages,
+		Portal:             wayland,
+		PreferredLanguages: resident.PreferredLanguages,
 		Register:           shortcuts.register,
+		RegisterHold:       shortcuts.registerHold,
 	}
-	shortcutHandlers := map[string]func(){
-		desktopkeys.TogglePanel: func() { host.NativeAsync(r.togglePanel) },
-		desktopkeys.TogglePanelKeepFocus: func() {
-			token := r.openingKeys.Claim()
+	shortcuts.holdSource, _ = nativePlatform.(holdSource)
+	if runtime.GOOS == "windows" {
+		shortcuts.panelHold = func(action host.PanelAction) {
 			host.NativeAsync(func(ctx context.Context) error {
-				defer r.openingKeys.Cancel(token)
-				return r.openPanelWithOpening(ctx, host.PanelKeepFocus, "hotkey", token)
+				return r.openPanelActionTrigger(ctx, action, host.PanelHoldTrigger)
 			})
-		},
-		desktopkeys.ShowMain: showDesktop,
-		desktopkeys.ShowFavorites: func() {
-			host.NativeAsync(func(ctx context.Context) error { return r.openPanelFiltered(ctx, true) })
-		},
-		desktopkeys.ToggleStack: func() {
-			go func() { _ = r.stack.ToggleEmpty(ctx) }()
-		},
+		}
 	}
+	if display, ok := nativePlatform.(interface {
+		OpenHoldSurface() *quickpanel.HoldSurface
+	}); ok {
+		shortcuts.holdRing = &holdRing{onMain: resident.OnMain, open: display.OpenHoldSurface}
+	}
+	shortcutHandlers := r.shortcutHandlers()
 	r.shortcut = func(retry bool) host.ShortcutStatus {
 		done := make(chan host.ShortcutStatus, 1)
-		mygo.RunOnMain(func() {
+		resident.OnMain(func() {
 			done <- r.refreshShortcuts(&shortcuts, nativePlatform, shortcutHandlers, wayland, retry)
 		})
 		select {
@@ -77,6 +73,29 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 			shortcuts.stopOpening()
 		}
 		_ = shortcuts.policy.Apply(config.Desktop{}, true, nil)
+		if shortcuts.holdRing != nil {
+			shortcuts.holdRing.hide()
+		}
+	}
+}
+
+func (r *trayRuntime) shortcutHandlers() map[string]func() {
+	return map[string]func(){
+		desktopkeys.TogglePanel: func() { host.NativeAsync(r.togglePanel) },
+		desktopkeys.TogglePanelKeepFocus: func() {
+			token := r.openingKeys.Claim()
+			host.NativeAsync(func(ctx context.Context) error {
+				defer r.openingKeys.Cancel(token)
+				return r.openPanelWithOpening(ctx, host.PanelKeepFocus, "hotkey", token)
+			})
+		},
+		desktopkeys.ShowMain: showDesktop,
+		desktopkeys.ShowFavorites: func() {
+			host.NativeAsync(func(ctx context.Context) error { return r.openPanelFiltered(ctx, true) })
+		},
+		desktopkeys.ToggleStack: func() {
+			go func() { _ = r.stack.ToggleEmpty(r.ctx) }()
+		},
 	}
 }
 
@@ -144,7 +163,7 @@ func (r *trayRuntime) refreshShortcuts(shortcuts *globalShortcuts, nativePlatfor
 func (g *globalShortcuts) watchOpening(keys *quickpanel.OpeningKeys, retry bool) error {
 	var routes []quickpanel.OpeningShortcut
 	for first, second := range g.policy.OpeningKeys {
-		routes = append(routes, quickpanel.OpeningShortcut{First: shortcutkey.Parse(first), Second: shortcutkey.Parse(second)})
+		routes = append(routes, quickpanel.OpeningShortcut{First: nativekey.Physical(first), Second: nativekey.Physical(second)})
 	}
 	if !retry && slices.Equal(routes, g.openingRoutes) {
 		return nil

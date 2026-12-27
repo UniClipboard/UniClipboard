@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+
 	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
 
@@ -1024,7 +1026,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	}
 	checkLayout()
 	tt.ClickAt(toolbar.Bounds.Center())
-	options := boarduiPopupEntries(tt)
+	options := proof.PopupEntries(tt)
 	for _, label := range []string{peer.Name, "所有设备"} {
 		match := slices.IndexFunc(options, func(option ui.AccessInfo) bool { return option.Name == label })
 		if match < 0 || !options[match].Disabled {

@@ -13,12 +13,31 @@ Stages 10 through 19 have landed locally. Resolve the tip with
 For a clean checkout, run all three disjoint shards with
 `make desktop-e2e SHARD=1/3`, `SHARD=2/3` and `SHARD=3/3`.
 Use the same local DevLoop reservation and a separate directory board
-for each run. Compare the 98 isolated case IDs and cleanup results.
+for each run. Compare the union of case IDs with the isolated entries in
+the generated [catalogue](../../../app/desktop/e2e/CASES.md). Check cleanup for every case.
 Run the local LAN case only on a suitable link. Guest-only checks require
 their own authorized lab. See [Desktop acceptance](../../../app/desktop/e2e/README.md)
 and the [measurement guide](../../architecture/desktop-benchmark.md).
 
-The figures below cover the pre-commit checks. Keep the clean-tip replay
+The integration of main `5d50aa0e0` with `779f7d758` retains the two
+window entries and all five page packages. The catalogue now has 102
+isolated cases, one same-host LAN case and twelve guest-only cases.
+The Settings editor checks a recorded copy sequence against a newly
+opened panel using the same service. The panel suite checks dispatch,
+navigation, keycaps and clipboard effects with a private fixture.
+The first integrated boundary run found a MyGo import through
+`desktophost/history.go`. Moving the dialog and browser callbacks to
+the launcher removed that import from the Helper graph under both
+production and acceptance tags.
+
+Keep the macbook integration evidence under
+`.artifacts/desktop-main-integration/779f7d758/`. Run the full DesignSpec
+matrix in both window packages. Replay the dedicated interaction and
+contrast shards with both race binaries. The [Quick Panel memory issue](https://github.com/UniClipboard/UniClipboard/issues/3600)
+remains separate from this merge. Retain its original limits and report
+the measured outcome independently of functional checks.
+
+The figures below cover the earlier pre-commit checks. Keep the clean-tip replay
 and the final measurements with their actual revision in the local evidence
 directory `.artifacts/desktopui-packages/06fe62c0eb/run/s19/continuation/`.
 The original maps describe the starting tree.

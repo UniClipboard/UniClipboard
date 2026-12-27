@@ -105,7 +105,7 @@ func (d *Page) syncChannelCard(k desktopkit.Kit, ch desktopmodel.SyncChannel, lo
 		})
 		if ch.Restart {
 
-			d.inlineBadge(k, d.tr("需重启"), desktopkit.StatusWarning).Style(s.AlignSelf(s.Start))
+			k.InlineBadge(d.tr("需重启"), desktopkit.StatusWarning).Style(s.AlignSelf(s.Start))
 		}
 		if local {
 			return

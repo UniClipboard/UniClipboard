@@ -61,6 +61,7 @@ type PeerBackend struct {
 	bindingID      string
 
 	sessionEvidence           func(string, string) (string, string)
+	probeSendPath             func(context.Context, string, string) bool
 	originalImages            bool // Only the trusted built-in transport can negotiate these formats.
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
@@ -457,6 +458,11 @@ func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool
 	}); ok {
 		pp.sessionEvidence = p.SendSessionEvidence
 	}
+	if p, ok := peerAware.(interface {
+		ProbeSendPath(context.Context, string, string) bool
+	}); ok && builtin {
+		pp.probeSendPath = p.ProbeSendPath
+	}
 	if generations, ok := raw.(interface{ SupportsPeerRuntimeGeneration() bool }); ok && builtin {
 		pp.supportsRuntimeGeneration = generations.SupportsPeerRuntimeGeneration()
 	}
@@ -485,6 +491,18 @@ func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool
 	}
 	if s.Relay != nil {
 		s.connectPluginRelay(raw, builtin, pp)
+	}
+	if ib, ok := raw.(interface{ SetInviteHandler(func(wire.InviteLink)) }); ok && builtin && id == api.BackendTailcat && s.invite != nil {
+		ib.SetInviteHandler(func(l wire.InviteLink) {
+			a, err := pp.Authenticated(l.Conn, l.Token)
+			if err == nil && a.Active() && a.Peer == l.Peer {
+				l.Current = func(binding string, authRev int64, trust uint64) bool {
+					current, err := pp.Authenticated(l.Conn, l.Token)
+					return err == nil && current.Active() && current.Peer == l.Peer && current.Binding == binding && current.BindingRevision == authRev && current.Trust == trust
+				}
+				s.invite(l)
+			}
+		})
 	}
 	if db, ok := raw.(plugin.PeerDeviceInfoBridge); ok && builtin {
 		db.SetDeviceInfoCallbacks(s.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)

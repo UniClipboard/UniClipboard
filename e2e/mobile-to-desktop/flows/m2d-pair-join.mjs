@@ -107,7 +107,29 @@ export default async function run(ctx) {
       await device.dismissKeyboard();
     }
     await id("devices-join-submit").tap();
-    await expect(id("devices-approve-confirm")).toBeVisible({ timeout: 45000 });
+    const confirm = id("devices-approve-confirm");
+    if (platform === "ios") {
+      // The Devices page can show the pending request while the inline
+      // join flow still owns the approval sheet. Only use the persisted
+      // request after reopening Unic. Never resubmit the ticket.
+      const review = id("devices-review-now");
+      await expect(confirm.or(review).first()).toBeVisible({ timeout: 45000 });
+      if (!(await confirm.isVisible())) {
+        await ctx.settle(4000);
+        if (!(await confirm.isVisible()) && await review.isVisible()) {
+          await device.closeApp();
+          await device.openApp(bundleId);
+          const devices = text(/^(Devices|设备)$/);
+          await expect(confirm.or(devices).first()).toBeVisible({ timeout: 30000 });
+          if (!(await confirm.isVisible())) {
+            await devices.tap();
+            await expect(confirm.or(review).first()).toBeVisible({ timeout: 20000 });
+            if (!(await confirm.isVisible())) await review.tap();
+          }
+        }
+      }
+    }
+    await expect(confirm).toBeVisible({ timeout: 45000 });
     if (platform === "ios") {
       // The fixed approval bar can cover the bottom row of the SwiftUI form.
       await ctx.screen.swipe({ from: { x: "50%", y: "67%" }, to: { x: "50%", y: "36%" }, duration: 350 });

@@ -7,31 +7,33 @@ import (
 	"slices"
 )
 
-// Desktop configures the graphical launcher. The service only stores these values.
+// Desktop configures the graphical launcher and profile download preferences.
 type Desktop struct {
+	DownloadProxy string `toml:"download_proxy" json:"download_proxy"`
 	ColorMode     string `toml:"color_mode" json:"color_mode"`
 	TrayIcon      string `toml:"tray_icon" json:"tray_icon"`
 	UpdateChannel string `toml:"update_channel" json:"update_channel"`
 	// TagColors maps SHA-256 tag identifiers to local presentation colors. It stores no tag names.
 	TagColors map[string]string `toml:"tag_colors,omitempty" json:"tag_colors,omitempty"`
 	// TagSidebar uses the same hashed identifiers as TagColors.
-	TagSidebar          map[string]bool      `toml:"tag_sidebar,omitempty" json:"tag_sidebar,omitempty"`
-	Language            string               `toml:"language" json:"language"`
-	Shortcuts           map[string][]string  `toml:"shortcuts,omitempty" json:"shortcuts,omitempty"`
-	QuickPanelDoubleTap string               `toml:"quick_panel_double_tap,omitempty" json:"quick_panel_double_tap,omitempty"`
-	QuickPanelShortcut  string               `toml:"quick_panel_shortcut" json:"quick_panel_shortcut"`
-	QuickPanelCache     string               `toml:"quick_panel_cache,omitempty" json:"quick_panel_cache,omitempty"`
-	QuickPanelPosition  string               `toml:"quick_panel_position,omitempty" json:"quick_panel_position,omitempty"`
-	QuickPanelFlipAbove *bool                `toml:"quick_panel_flip_above,omitempty" json:"quick_panel_flip_above,omitempty"`
-	HistorySort         string               `toml:"history_sort,omitempty" json:"history_sort,omitempty"`
-	Mode                string               `toml:"mode" json:"mode"`
-	LaunchAtLogin       bool                 `toml:"launch_at_login" json:"launch_at_login"`
-	StartInBackground   bool                 `toml:"start_in_background" json:"start_in_background"`
-	SystemWindowFrame   bool                 `toml:"system_window_frame" json:"system_window_frame"`
-	Notifications       DesktopNotifications `toml:"notifications" json:"notifications"`
-	Cue                 DesktopCue           `toml:"cue" json:"cue"`
-	Stack               DesktopStack         `toml:"stack" json:"stack"`
-	QuickOpen           DesktopQuickOpen     `toml:"quick_open" json:"quick_open"`
+	TagSidebar            map[string]bool      `toml:"tag_sidebar,omitempty" json:"tag_sidebar,omitempty"`
+	Language              string               `toml:"language" json:"language"`
+	Shortcuts             map[string][]string  `toml:"shortcuts,omitempty" json:"shortcuts,omitempty"`
+	QuickPanelDoubleTap   string               `toml:"quick_panel_double_tap,omitempty" json:"quick_panel_double_tap,omitempty"`
+	QuickPanelDoubleClick string               `toml:"quick_panel_double_click,omitempty" json:"quick_panel_double_click,omitempty"`
+	QuickPanelShortcut    string               `toml:"quick_panel_shortcut" json:"quick_panel_shortcut"`
+	QuickPanelCache       string               `toml:"quick_panel_cache,omitempty" json:"quick_panel_cache,omitempty"`
+	QuickPanelPosition    string               `toml:"quick_panel_position,omitempty" json:"quick_panel_position,omitempty"`
+	QuickPanelFlipAbove   *bool                `toml:"quick_panel_flip_above,omitempty" json:"quick_panel_flip_above,omitempty"`
+	HistorySort           string               `toml:"history_sort,omitempty" json:"history_sort,omitempty"`
+	Mode                  string               `toml:"mode" json:"mode"`
+	LaunchAtLogin         bool                 `toml:"launch_at_login" json:"launch_at_login"`
+	StartInBackground     bool                 `toml:"start_in_background" json:"start_in_background"`
+	SystemWindowFrame     bool                 `toml:"system_window_frame" json:"system_window_frame"`
+	Notifications         DesktopNotifications `toml:"notifications" json:"notifications"`
+	Cue                   DesktopCue           `toml:"cue" json:"cue"`
+	Stack                 DesktopStack         `toml:"stack" json:"stack"`
+	QuickOpen             DesktopQuickOpen     `toml:"quick_open" json:"quick_open"`
 }
 
 const (
@@ -43,6 +45,10 @@ const (
 	QuickPanelCacheLow = "low"
 	// QuickPanelCacheHot keeps the Quick Panel process resident while releasing hidden view resources.
 	QuickPanelCacheHot = "hot"
+
+	QuickPanelDoubleClickCopy        = "copy"
+	QuickPanelDoubleClickPaste       = "paste"
+	QuickPanelDoubleClickPasteReopen = "paste_reopen"
 )
 
 // HistorySortOrDefault returns the configured desktop history sort mode,
@@ -68,6 +74,14 @@ func DefaultQuickPanelShortcut() string {
 		return "Cmd+Ctrl+V"
 	}
 	return "Ctrl+Alt+V"
+}
+
+// QuickPanelDoubleClickOrDefault keeps unconfigured profiles on copy-only behavior.
+func (d Desktop) QuickPanelDoubleClickOrDefault() string {
+	if d.QuickPanelDoubleClick == "" {
+		return QuickPanelDoubleClickCopy
+	}
+	return d.QuickPanelDoubleClick
 }
 
 // QuickPanelPositionOrDefault returns the configured Quick Panel placement mode,

@@ -392,7 +392,7 @@ func (d *Page) fingerprintModeSwitcher(k desktopkit.Kit, state *fingerprintPanel
 						if selected() {
 							return k.Color("text-primary")
 						}
-						return k.Color("text-secondary")
+						return k.ControlInk()
 					}), s.GroupHover(s.TextColor(k.Color("text-primary"))))
 			})
 			btn.OnClick(func() { state.tab.Set(tab) })
@@ -406,6 +406,10 @@ func (d *Page) fingerprintVisualBody(k desktopkit.Kit, fp string, _ bool, mode f
 		if fp != "" {
 			k.Text(fp, desktopkit.TextProps{Monospace: true})
 		}
+		return
+	}
+	if mode == fpVisualTrusted {
+		ui.Column().Style(deviceRowDivider(k), s.Padding(16, 0, 0, 0)).Children(func() { d.fingerprintVisualInner(k, fp, features, mode, state) })
 		return
 	}
 	deviceSubCard(k).Style(s.Padding(16, 18), s.Gap(12)).Children(func() {
@@ -480,7 +484,7 @@ func (d *Page) fingerprintCatStage(k desktopkit.Kit, f fingerprint.CatFeatures, 
 		ui.Column().Key("traits").Style(s.Grow(1), s.MinWidth(180), s.Gap(10)).Children(func() {
 			ui.Row().Key("coat-row").Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(d.tr(catCoatNames[f.Coat&7])).Key("coat").Style(s.FontSize(15), s.FontWeight(650), s.TextColor(k.Color("text-primary")))
-				d.inlineBadge(k, d.tr("6 项指纹特征"), desktopkit.StatusInfo)
+				k.InlineBadge(d.tr("6 项指纹特征"), desktopkit.StatusInfo)
 			})
 			ui.Row().Key("capsules").Style(s.Wrap(true), s.Gap(6)).Children(func() {
 				for i, trait := range traits {
@@ -507,18 +511,18 @@ func (d *Page) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPanelSta
 	accessLabel := d.tr(label) + " · " + d.tr(value)
 	selected := func() bool { return state.feature.Get() == i }
 	active := func() bool { return selected() || hovered.Get() == i }
-	tone := func(fallback string) func() s.Color {
+	tone := func(fallback s.Color) func() s.Color {
 		return func() s.Color {
 			if active() {
 				return k.Color("accent-500")
 			}
-			return k.Color(fallback)
+			return fallback
 		}
 	}
 	bg, _ := desktopkit.AccentSurface(k)
 	chip := ui.ButtonBase().Key(i).Label(accessLabel).AccessSelected(selected).
 		Style(s.Height(28), s.Padding(0, 10), s.Radius(8), s.Gap(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-			s.BorderWidth(1), s.BorderColor(tone("separator-border")),
+			s.BorderWidth(1), s.BorderColor(tone(k.Color("separator-border"))),
 			s.Background(func() s.Color {
 				if active() {
 					return bg
@@ -527,8 +531,8 @@ func (d *Page) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPanelSta
 			})).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 	chip.Children(func() {
-		ui.Text(d.tr(label)).Key("k").Style(s.FontSize(12), s.FontWeight(500), s.TextColor(tone("text-secondary")), s.SingleLine(true))
-		ui.Text(d.tr(value)).Key("v").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(tone("text-primary")), s.SingleLine(true))
+		ui.Text(d.tr(label)).Key("k").Style(s.FontSize(12), s.FontWeight(500), s.TextColor(tone(k.ControlInk())), s.SingleLine(true))
+		ui.Text(d.tr(value)).Key("v").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(tone(k.Color("text-primary"))), s.SingleLine(true))
 	})
 	chip.OnHover(func(in bool) {
 		if in {
@@ -598,7 +602,7 @@ func fingerprintQRImage(fp string, f fingerprint.CatFeatures) *image.NRGBA {
 
 func (d *Page) fingerprintGrid(k desktopkit.Kit, fp string, checked *ui.Signal[uint8]) {
 	compact, _ := fingerprint.NormalizeFingerprint(fp)
-	okBg, okFg, okDot := statusPillColors(k, desktopkit.StatusPositive)
+	okBg, okFg, okDot := k.StatusPillColors(desktopkit.StatusPositive)
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		for start := 0; start < 8; start += 4 {
 			ui.Row().Key(start).Style(s.Gap(8)).Children(func() {

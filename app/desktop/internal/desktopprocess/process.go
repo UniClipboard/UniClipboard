@@ -484,6 +484,8 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 						reply.Error = err.Error()
 						if errors.Is(err, ErrUnavailable) {
 							reply.ErrorCode = "unavailable"
+						} else if errors.Is(err, servicelaunch.ErrBackgroundApproval) {
+							reply.ErrorCode = "background_approval"
 						} else if errors.Is(err, ErrRetiring) {
 							reply.ErrorCode = "retiring"
 						}
@@ -546,11 +548,20 @@ func acquireHelperAfterUpgrade(ctx context.Context, root, lockPath string, info 
 
 // BackgroundRoleOwnsLock reports whether a helper or a legacy tray owns the profile.
 func BackgroundRoleOwnsLock(dir string) (bool, error) {
+	return ownsRoleLock(dir, legacyTray)
+}
+
+// StandaloneCueOwnsLock covers startup and shutdown gaps in the Cue listener.
+func StandaloneCueOwnsLock(dir string) (bool, error) {
+	return ownsRoleLock(dir, Cue)
+}
+
+func ownsRoleLock(dir string, role Role) (bool, error) {
 	root, err := runtimeDir(dir)
 	if err != nil {
 		return false, err
 	}
-	held, err := lock(filepath.Join(root, string(legacyTray)+".lock"))
+	held, err := lock(filepath.Join(root, string(role)+".lock"))
 	if errors.Is(err, ErrRunning) {
 		return true, nil
 	}
@@ -645,6 +656,9 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 		return false, errors.New("desktop IPC owner identity mismatch")
 	}
 	if reply.Error != "" {
+		if reply.ErrorCode == "background_approval" {
+			return true, servicelaunch.ErrBackgroundApproval
+		}
 		if reply.ErrorCode == "retiring" {
 			return true, ErrRetiring
 		}

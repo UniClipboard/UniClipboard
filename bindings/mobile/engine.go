@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -447,7 +448,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	wasHasAccessKey := storedSettings.Sync.Relay.HasAccessKey
+	loadedSettings := storedSettings
 	inlineKey := strings.TrimSpace(storedSettings.Sync.Relay.AccessKey)
 	storedSettings.Sync.Relay.AccessKey = ""
 
@@ -458,18 +459,11 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	if proven {
 		manualKey = persistedKey
 		manualKeyTarget, manualKeyBound = canonicalRelayTarget(storedSettings.Sync.Relay.URL)
-	} else {
-		if secretFilePresent {
-			// Unattributed legacy or interrupted-write mismatched secret cannot be proven
-			// to belong to the loaded target; reject and remove it before starting Engine.
-			_ = saveRelaySecretAtomic(relaySecretPath, "", "")
-		}
-		if inlineKey != "" {
-			if normTarget, ok := canonicalRelayTarget(storedSettings.Sync.Relay.URL); ok {
-				manualKey = inlineKey
-				manualKeyTarget = normTarget
-				manualKeyBound = true
-			}
+	} else if inlineKey != "" {
+		if normTarget, ok := canonicalRelayTarget(storedSettings.Sync.Relay.URL); ok {
+			manualKey = inlineKey
+			manualKeyTarget = normTarget
+			manualKeyBound = true
 		}
 	}
 	storedSettings.Sync.Relay.HasAccessKey = manualKey != "" && manualKeyBound
@@ -521,13 +515,10 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	}
 	m.cloudRelay = newMobileCloudRelay(m, dataDir, cloudHTTP, nowFn)
 	_, _, _ = m.cloudRelay.mgr.Reload()
-	needStartupSave := wasHasAccessKey != (manualKey != "" && manualKeyBound)
+	needStartupSave := loadedSettings.Sync.Relay.HasAccessKey != storedSettings.Sync.Relay.HasAccessKey
 	if m.cloudRelay.shouldDisableOfficialRelay(m.storedSettings, m.relayAccessKey) {
 		m.storedSettings.Sync.Relay.Enabled = false
 		needStartupSave = true
-	}
-	if needStartupSave {
-		_ = saveSettingsAtomic(settingsPath, m.redactedStoredSettingsLocked())
 	}
 	m.cloudRelay.setStoredConfig(m.storedSettings, m.relayAccessKey, m.relayAccessKeyTarget, m.relayAccessKeyBound)
 	guardedSettings := m.cloudRelay.applyRelayGuard(m.storedSettings, m.relayAccessKey)
@@ -535,8 +526,11 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	diagnostics := newMobileDiagnostics(dataDir)
 	peer.Observe(diagnostics.controller)
 	opts := engine.Options{
-		DataDir:          dataDir,
-		CacheDir:         cacheDir,
+		DataDir:  dataDir,
+		CacheDir: cacheDir,
+		// An extension can race the previous owner's settings update.
+		// Defer reclamation until its snapshot has passed the ownership check.
+		DeferFileCleanup: cfg.ExtensionMode,
 		Settings:         guardedSettings,
 		LocalDeviceInfo:  resolveMobileDeviceInfo(cfg.DeviceInfo),
 		HostCapabilities: caps,
@@ -557,6 +551,23 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	diagnostics.controller.SetSyncCollector(peer.Collect)
 	m.e = eng
 	m.diagnostics = diagnostics
+	// Only the profile owner may repair a mismatched pair. The previous owner
+	// can finish replacing both files between our first read and engine.New.
+	if cfg.ExtensionMode || needStartupSave || (secretFilePresent && !proven) {
+		current, readErr := loadSettingsOrDefault(settingsPath, cfg)
+		key, valid, present := loadRelaySecretForTarget(relaySecretPath, current.Sync.Relay.URL)
+		if readErr != nil || !reflect.DeepEqual(current, loadedSettings) ||
+			key != persistedKey || valid != proven || present != secretFilePresent {
+			_ = m.Close(nil)
+			return nil, wrapErr(errTargetBusy)
+		}
+		if present && !valid {
+			_ = saveRelaySecretAtomic(relaySecretPath, "", "")
+		}
+		if needStartupSave {
+			_ = saveSettingsAtomic(settingsPath, m.redactedStoredSettingsLocked())
+		}
+	}
 	diagnostics.controller.SetResourceCollector(m.collectResources)
 	return m, nil
 }

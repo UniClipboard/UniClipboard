@@ -21,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
+	"github.com/uniclipboard/unic/internal/downloadproxy"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
@@ -73,16 +74,19 @@ type DesktopStack = preferences.DesktopStack
 type DesktopQuickOpen = preferences.DesktopQuickOpen
 
 const (
-	HistorySortRecentUse = preferences.HistorySortRecentUse
-	HistorySortCreatedAt = preferences.HistorySortCreatedAt
-	QuickPanelCacheLow   = preferences.QuickPanelCacheLow
-	QuickPanelCacheHot   = preferences.QuickPanelCacheHot
-	DefaultCueDurationMS = preferences.DefaultCueDurationMS
-	MinCueDurationMS     = preferences.MinCueDurationMS
-	MaxCueDurationMS     = preferences.MaxCueDurationMS
-	DefaultCueShortcut   = preferences.DefaultCueShortcut
-	StackDisplayCursor   = preferences.StackDisplayCursor
-	StackDisplayCue      = preferences.StackDisplayCue
+	HistorySortRecentUse             = preferences.HistorySortRecentUse
+	HistorySortCreatedAt             = preferences.HistorySortCreatedAt
+	QuickPanelCacheLow               = preferences.QuickPanelCacheLow
+	QuickPanelCacheHot               = preferences.QuickPanelCacheHot
+	QuickPanelDoubleClickCopy        = preferences.QuickPanelDoubleClickCopy
+	QuickPanelDoubleClickPaste       = preferences.QuickPanelDoubleClickPaste
+	QuickPanelDoubleClickPasteReopen = preferences.QuickPanelDoubleClickPasteReopen
+	DefaultCueDurationMS             = preferences.DefaultCueDurationMS
+	MinCueDurationMS                 = preferences.MinCueDurationMS
+	MaxCueDurationMS                 = preferences.MaxCueDurationMS
+	DefaultCueShortcut               = preferences.DefaultCueShortcut
+	StackDisplayCursor               = preferences.StackDisplayCursor
+	StackDisplayCue                  = preferences.StackDisplayCue
 )
 
 func validCueShortcut(shortcut string) bool {
@@ -349,6 +353,7 @@ func Default() Config {
 			ColorMode:          "system",
 			TrayIcon:           DefaultTrayIcon,
 			UpdateChannel:      "stable",
+			DownloadProxy:      downloadproxy.Automatic,
 			Language:           "",
 			Mode:               "normal",
 			QuickPanelShortcut: preferences.DefaultQuickPanelShortcut(),
@@ -525,7 +530,12 @@ func (c Config) Validate() error {
 	default:
 		return errors.New("desktop.quick_panel_double_tap: unsupported modifier")
 	}
-	if err := desktopkeys.Validate(c.Desktop.Shortcuts, c.Desktop.QuickPanelShortcutForPlatform()); err != nil {
+	switch c.Desktop.QuickPanelDoubleClickOrDefault() {
+	case QuickPanelDoubleClickCopy, QuickPanelDoubleClickPaste, QuickPanelDoubleClickPasteReopen:
+	default:
+		return errors.New(`desktop.quick_panel_double_click: must be "copy", "paste" or "paste_reopen"`)
+	}
+	if err := desktopkeys.Validate(desktopkeys.ResolvePanelDefaults(c.Desktop.Shortcuts), c.Desktop.QuickPanelShortcutForPlatform()); err != nil {
 		return fmt.Errorf("desktop.shortcuts: %w", err)
 	}
 	switch c.Desktop.QuickPanelShortcut {
@@ -555,6 +565,9 @@ func (c Config) Validate() error {
 	}
 	if !IsValidTrayIcon(c.Desktop.TrayIcon) {
 		return fmt.Errorf("desktop.tray_icon: unsupported style %q", c.Desktop.TrayIcon)
+	}
+	if downloadproxy.Validate(c.Desktop.DownloadProxy) != nil {
+		return errors.New("desktop.download_proxy: expected auto or an HTTP or SOCKS5 endpoint with a port and no credentials")
 	}
 	if c.Desktop.UpdateChannel != "stable" && c.Desktop.UpdateChannel != "alpha" {
 		return errors.New(`desktop.update_channel: must be "stable" or "alpha"`)
@@ -682,6 +695,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Desktop launcher settings. Mode and background visibility apply on next launch.
 # Login registration is applied by a running normal desktop session.
 # [desktop]
+# download_proxy = "auto"  # Marketplace and Desktop updates only. Use http://host:port or socks5://host:port.
 # update_channel = "stable"  # "stable" or "alpha"; applies on the next update check
 # language = ""  # "zh-CN", "en", "ja", "pt-BR", "ru", "de", or "" for OS language; applies immediately
 # mode = "normal"  # "normal" or "lightweight"
@@ -693,11 +707,13 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Windows also offers "Win+V" for the Quick Panel.
 # macOS default: "Cmd+Ctrl+V"
 # quick_panel_double_tap = ""  # off, alt, control, or meta
+# quick_panel_double_click = "copy"  # "copy", "paste", or "paste_reopen"
 # quick_panel_cache = "low"  # "low" exits hidden Quick Panel after idle; "hot" keeps only its process resident
 # quick_panel_position = "center"  # "center", "cursor", or "caret" (macOS and Windows)
 # quick_panel_flip_above = true    # flip panel layout bottom-up when placed above cursor/caret
 # [desktop.shortcuts]
 # "clipboard.search" = ["mod+f"]  # [] disables the binding
+# "global.toggleQuickPanel" = ["hold:alt:2s"]  # hold Alt for two seconds, replacing the preset
 # [desktop.notifications]
 # enabled = true         # master switch for desktop system notifications
 # device_pairing = true  # notify when a device requests to join or add a sync path

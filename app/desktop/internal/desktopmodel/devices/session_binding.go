@@ -24,6 +24,7 @@ type Session struct {
 type SessionActions interface {
 	Review(id string) desktopmodel.DeviceReview
 	Decide(shown desktopmodel.DeviceReview, choice desktopmodel.PairingChoice, nearby bool) Write
+	RearmLAN(id string, revision int64) Write
 	Begin(request Write) func(context.Context) func() error
 	Rename(id string, revision int64, name string) Write
 	EditBinding(id string, revision int64, enabled *bool, policy *engineapi.BindingSyncPolicy) Write

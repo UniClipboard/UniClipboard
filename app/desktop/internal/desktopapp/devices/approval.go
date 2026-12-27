@@ -39,6 +39,7 @@ func (s *Session) acceptRequests(pending []api.PendingPeer) {
 		v := desktopmodel.DeviceReview{
 			ID: p.ID, Name: p.Name, Fingerprint: p.Fingerprint, Revision: p.Revision, Version: r.version,
 			ByCode: p.ByCode, Via: p.Via, Trusted: p.Trusted, LAN: lan, Waiting: p.LANRequestSent,
+			LANRequestRestore: p.LANRequestRestore, LANRequestAutomatic: p.LANRequestAutomatic, LANRequestExpiresMS: p.LANRequestExpiresMS,
 			CrossNetwork: both, CrossNetworkAuthorized: p.HasTailcatPath(engineapi.BindingAuthorized),
 			Scoped: lan || !p.Trusted && len(p.Bindings) == 1 && both,
 		}
@@ -133,6 +134,8 @@ func (s *Session) lanDecision(client *api.Client, r request, review desktopmodel
 		return nil
 	case choice == desktopmodel.RejectPairing:
 		a = p.LANDecision("reject", false, false)
+	case p.LANRequestRestore && p.LANRequestExpiresMS == 0:
+		return nil
 	case choice == desktopmodel.AllowLAN || choice == desktopmodel.AllowBoth && review.CrossNetwork:
 		a = p.LANDecision("allow", true, choice == desktopmodel.AllowBoth)
 	default:
@@ -218,4 +221,33 @@ func (s *Session) reject(client *api.Client, r request) port.Write {
 			})
 		}
 	}}
+}
+
+// Reopening eligibility does not approve the next invitation. Only an
+// authorized, enabled Tailcat path can carry an explicit rearm request.
+func lanRestoreAction(peer desktopmodel.Peer) api.Approval {
+	if peer.LANRearmID != "" {
+		for _, b := range peer.Bindings {
+			if b.InstanceID == string(engineapi.BackendTailcat) && b.State == engineapi.BindingAuthorized && b.SyncEnabled {
+				return api.Approval{Revision: peer.Revision, LANAction: "rearm", LANRequestID: peer.LANRearmID}
+			}
+		}
+	}
+	return api.Approval{}
+}
+
+func (s *Session) RearmLAN(id string, revision int64) port.Write {
+	peer, ok := s.Peer(id)
+	if !ok || peer.Revision != revision || s.recovering || s.requests[id].version != 0 {
+		return nil
+	}
+	approval := lanRestoreAction(peer)
+	if approval.LANAction == "" || !approval.Valid() {
+		return nil
+	}
+	client := s.client
+	return write{work: func(ctx context.Context) error {
+		_, err := client.Approve(ctx, id, approval)
+		return err
+	}, resolve: func(error) {}}
 }

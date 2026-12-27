@@ -49,7 +49,9 @@ A retry with an identical snapshot returns the first result. A different snapsho
 Client disconnection does not cancel admitted processing. Service shutdown cancels the waiting host operation.
 The CLI prints a generated key to stderr before sending. Scripts that require retry control supply `--request-id`.
 The request cache and Engine operation handles do not survive a service restart.
-A committed history item and its identity remain durable under history policy.
+History metadata includes `last_seen_at_ms`, the most recent persisted occurrence on this device. A clock rollback cannot decrease this value.
+A distinct submission or receipt can return the same history ID with updated source and occurrence time.
+Creation and successful history application retain separate times. See the [history contract](history-contract.md).
 
 `queued` means network dispatch admission. It does not prove remote receipt or system application.
 `no_targets`, `no_backend`, `disabled` and policy dispositions remain successful local commits.
@@ -207,13 +209,22 @@ On macOS, `POST /v1/desktop/notifications/enable` returns a boolean identifying 
 
 ## Desktop updates
 
+The [download proxy](local-service-config-contract.md#download-proxy)
+applies to scheduled and manual feed checks, signed metadata, mirror
+lookups, Range probes, resume, patches and full archives. The Update role
+uses the same profile for direct downloads and for a full archive after
+daemon shutdown. Private IPC stays local. The proxy never changes URL
+admission or artifact verification.
+
 `POST /v1/desktop/update/register` accepts the current numbered Desktop version and its public archive verification key. An eligible Desktop installation registers once per service generation. The [release contract](release-contract.md#numbered-desktop-updater-and-delivery) defines eligible installation sources. The service checks soon after registration and then daily when automatic checks are enabled. A successful manual check resets that schedule. Requests for the same registered identity and settings can share an in-flight periodic check. The service retains the preferences in the existing `updater.json`.
 
-`POST /v1/desktop/update/check` accepts the current Desktop version and public verification key and returns a manifest and an opaque selection token. The service uses the fixed release origin, the configured channel, the service host target, and the current Desktop language. A manual check reads the latest valid channel setting before fetching. The caller supplies the installed identity only.
+`POST /v1/desktop/update/check` accepts the current Desktop version and public verification key and returns a manifest and an opaque selection token. The service uses the fixed release origin, the configured channel, the service host target, and the current Desktop language. A manual check reads the latest valid channel setting before fetching. The caller supplies the installed identity only. The returned manifest carries the original signed envelope as `signedManifest`. Desktop rechecks the signature and artifact fields against its packaged key and native target before accepting either a fresh or cached selection. Selections never cache regional mirror addresses. The process downloading the archive resolves and verifies the [mirror list](release-contract.md#numbered-desktop-updater-and-delivery) at download time.
 
 `GET /v1/desktop/update/status` returns the check and download preferences and the available version. `POST /v1/desktop/update/preferences` updates supplied preferences or the skipped version. `POST /v1/desktop/update/candidate` returns the cached eligible candidate for the registered identity without querying the feed. When no candidate is available, it returns an empty selection. These endpoints reject CLI-temporary and retiring services. macOS also requires an active console session.
 
-`GET /v1/desktop/update/archive/{token}` streams the selected archive after verifying its size, digest, signature and embedded numbered release identity. The daemon admits one feed query or archive transfer at a time. Periodic checks do not replace the active manual selection token. macOS Desktop verifies the completed local transfer with its embedded public key. Windows and Linux Desktop retrieve and verify the selected archive directly. A download or verification error leaves Desktop processes running.
+`GET /v1/desktop/update/delta/{token}` streams only the [signed patch](release-contract.md#numbered-desktop-updater-and-delivery) matching the selection’s registered Desktop version. It accepts no caller-selected URL. The same admission and transfer lock apply to both objects. An expired token or absent patch returns 404. Transfer or verification failure returns 502. Desktop verifies the received bytes again. The archive remains available under the same token. Desktop reconstructs the installer’s delta offer only from the verified signed envelope. Ignore independent delta offers in the local response.
+
+`GET /v1/desktop/update/archive/{token}` streams the selected archive after verifying its size, digest, signature and embedded numbered release identity. The daemon admits one feed query or archive transfer at a time. Periodic checks do not replace the active manual selection token. macOS Desktop verifies the completed local transfer with its embedded public key. Windows and Linux Desktop retrieve and verify the selected archive directly. On macOS the initial download also supports a patch through unicd. Approved preparation can stop unicd. If reconstruction then fails, Desktop downloads the same signed full selection directly. No fresh channel selection or second confirmation is allowed. A download failure before preparation leaves Desktop processes running.
 
 ## Export and CLI behavior
 
@@ -261,6 +272,24 @@ A launcher does not stop a service whose reported directory differs from its sel
 - `unicd --cli-temporary` reserves stdin for the launcher's initial ownership pipe and lives while at least one lease exists.
 - The OS login entry uses internal `unicd --login ABSOLUTE_PROFILE_DIRECTORY`. It selects the default socket of the registered profile and uses the same transition lock as the other launchers until the service listens. It exits successfully when a persistent generation for that directory is already ready. It waits for a temporary or retiring generation within the startup budget. It does not stop that generation or a listener with an unknown identity.
   An invalid argument list exits with code 2.
+
+The macOS bundle may activate its canonical default profile using the
+internal `unicd --launch-agent` entry. This entry requires launchd and a
+signed same-user activation matching the installation and default directory.
+A job cannot choose a different profile or arbitrary environment from an
+XPC message. The launcher retains the transition lock during activation.
+The agent checks in without acquiring that lock a second time. Readiness
+requires the service PID, directory, ownership mode and a non-retiring
+generation on the local socket. A failed activation never authorizes a
+second direct launch for that request.
+
+The desktop owner passes the read end of its anonymous pipe through XPC
+for an agent launch. It keeps the writer. The same marker and EOF contract
+applies as for inherited stdin. A separate pipe reports agent exit. A
+timeout does not authorize signaling a system-managed PID. The job label
+and Mach service name are scoped to the bundle identifier. Only the
+default profile uses this job. Explicit custom homes and sockets outside
+the default location retain their existing launch policy.
 
 Both Desktop modes use the same tray service-acquisition policy. An existing same-profile standalone generation is borrowed without replacement or an owned-service handle. If no service is running and the profile's CLI login entry is enabled, Desktop starts a standalone generation so either login order has the same service lifetime. Otherwise Desktop starts a desktop-owned generation and retains its lifetime pipe. A live desktop-owned generation and a CLI-temporary generation are refused without stopping them. A retiring generation receives a bounded acquisition retry. GUI and quick-panel processes never own this service pipe. Explicit Desktop Quit never stops a standalone generation.
 The tray can release its owned generation when lightweight GUI closure ends Desktop integration. `Process.Detach(ctx)` writes the fixed marker once and closes its writer. It confirms release only through `GET /v1/service` reporting the original generation, PID and directory as non-retiring `standalone`. A repeated detach queries that original identity; it never writes a second marker. A timeout or lost response remains uncertain. It never authorizes a service stop, kill, replacement or retry against another generation. Cleanup after confirmed detach is a no-op for the released service; cleanup after an unconfirmed attempt refuses to stop or kill it. Independent service acquisition has no owner handle and never uses this protocol.
@@ -433,7 +462,11 @@ Omission retains the old behavior. Do not combine it with a LAN request.
 
 ## Scoped LAN requests
 
+Desktop requests review support when starting the adapter via `POST /v1/desktop/clipboard/enable?auto_lan_review_v1=1`. Absence means false. A live adapter declares `auto_lan_review_v1` in its host capabilities. Clear the declaration on lease loss. Without opt-in there is no new automatic review. An automatic request appears on the trusted peer without opening Nearby. `lan_request_automatic` is an optional response-only boolean, independent of `lan_request_sent`. Display LAN only and explain that declining stops automatic invitations. The CLI can decide the same live request. Never infer approval from a disappearing request or an existing cross-network session. Old IDs expire on restart.
+
 A pending peer may carry `lan_request_id`, `lan_request_expires_ms`, `lan_request_sent` and `trusted`. Keep the request attached to the existing device. A trusted key on this proven connection needs no new fingerprint comparison. A pending identity still requires the full matching fingerprint.
+
+Restore starts automatically. The old empty-ID restore action is invalid. A trusted peer in pending with `lan_request_restore` and no positive `lan_request_expires_ms` is awaiting verification. Its opaque `lan_request_id` permits rejection only. Refresh after every change. The refusing endpoint may send `{"revision":3,"lan_action":"rearm","lan_request_id":"<lan_rearm_id>"}` with the latest local token, without bindings, scope or fingerprint. An enabled retained LAN path remains selectable for an active restore. Both parties must approve.
 
 Use `POST /v1/pending/{id}/approve` with the displayed device revision, request ID in `lan_request_id` and `lan_action`. For `allow`, include the selected binding IDs and revisions. For `reject` or `cancel`, omit bindings. Never use the device rejection or unpair endpoint to decline a LAN request. A successful response acknowledges the decision with the device ID and reviewed revision. Refresh pending and peer state to observe bilateral approval. Discard expired snapshots and require another user decision on a new request.
 

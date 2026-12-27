@@ -40,7 +40,7 @@ def packages(root=ROOT):
 
 
 def discover(entries):
-    files = {p: [str(Path(entry["dir"]) / f) for key in ("TestGoFiles", "XTestGoFiles")
+    files = {p: [(Path(entry["dir"]) / f).as_posix() for key in ("TestGoFiles", "XTestGoFiles")
                  for f in entry.get(key, [])] for p, entry in entries.items()}
     host = {k: v for k, v in os.environ.items() if k not in {"GOOS", "GOARCH", "CGO_ENABLED"}}
     data = json.loads(subprocess.check_output(["go", "run", "./tools/ci/testinventory"],
@@ -79,7 +79,7 @@ def comparison(plan, entries, core, ui, inputs):
     paths = ["app/desktop/internal/i18n/locales.json", "app/desktop/internal/desktopui/view.go",
              "app/mac/Sources/SettingsSchema/Resources/validation-cases.json",
              "plugins/examples/linkpreview/main.go", "tools/uipreview/cmd/recorder/contract_test.go"]
-    sample = dict(plan, paths=paths, unmatched=None, structural=[], fallback="")
+    sample = dict(plan, event="pull_request", paths=paths, unmatched=None, structural=[], fallback="")
     proposed = proposal(sample, entries, core, ui, inputs)
     selected = proposed["selected"]
     consumers = {entries[p]["dir"] for p in selected}
@@ -179,10 +179,11 @@ def inventory(plan, args, diff, token):
         suites.add("bench_memory")
     if candidate["level"] == "L3" and not plan["fallback"]:
         broad = plan_checks(args, replace(diff, fallback=candidate["reason"], desktop_only=False))
-        if not plan["ownership_errors"]:
-            for name in ("compare", "audit"):
+        if not plan["ownership_errors"] and plan["outputs"]["compare"] == "true":
+            for name in ("compare", "audit", "controls"):
                 broad["jobs"][name] = jobs[name]
-            broad["outputs"]["compare"] = plan["outputs"]["compare"]
+                if name in plan["outputs"]:
+                    broad["outputs"][name] = plan["outputs"][name]
         plan.update(jobs=broad["jobs"], outputs=broad["outputs"], fallback=candidate["reason"])
     elif suites:
         expanded = plan_checks(args, diff, suites)
@@ -221,13 +222,23 @@ def inventory(plan, args, diff, token):
     matrix = jobs["desktop_designspec"]["scope"]
     if matrix in ("full", "smoke"):
         law = "TestDesignSpecLaws"
+        import pr_design
+        separate = {"interactions": pr_design.TEST, "hover": "TestDesignSpecHoverSweep"}
+        popup = "TestDesignSpecPopupStability"
         for package, tests in design.items():
-            if law not in tests or len(tests) < 2:
+            if not {law, *separate.values()} <= set(tests) or (package == ui and popup not in tests):
                 raise ValueError(f"incomplete design inventory for {package}")
         if matrix == "full":
+            plan["design_cases"] = pr_design.expected()
+            for key in pr_design.CONTRAST:
+                expected["design-" + key] = {p: [pr_design.TEST] for p in design}
             for theme in ("light", "dark"):
                 expected[f"design-laws-{theme}"] = {p: [law] for p in design}
-            expected["design-other"] = {p: [t for t in tests if t != law] for p, tests in design.items()}
+            for shard, test in separate.items():
+                expected[f"design-{shard}"] = {p: [test] for p in design}
+            expected["design-popup"] = {ui: [popup]}
+            dedicated = {popup, law, *separate.values()}
+            expected["design-other"] = {p: [t for t in tests if t not in dedicated] for p, tests in design.items()}
         else:
             expected["design-smoke"] = design
 
@@ -237,10 +248,15 @@ def inventory(plan, args, diff, token):
     if jobs["desktop-e2e"]["scope"] == "run":
         extra = desktop.parse_case_list(plan["outputs"]["desktop_e2e_extra_cases"])
         selected = desktop.filter_eligible(cases, "smoke", extra)
-        for index in (1, 2):
-            expected[f"smoke-{index}"] = desktop.select_shard(selected, index, 2)
-        both = expected["smoke-1"] + expected["smoke-2"]
-        if sorted(both) != sorted(s["id"] for s in selected):
+        count = jobs["desktop-e2e"]["shards"]
+        assigned = []
+        for index in range(1, count + 1):
+            cases_in_shard = desktop.select_shard(selected, index, count, suite="smoke")
+            if not cases_in_shard:
+                raise ValueError("empty smoke shard")
+            expected[f"smoke-{index}"] = cases_in_shard
+            assigned.extend(cases_in_shard)
+        if sorted(assigned) != sorted(s["id"] for s in selected):
             raise ValueError("case missing from smoke shards")
     plan.update(expected=expected, inventory=names, desktop_cases=[s["id"] for s in cases])
     print(f"Discovered {len(entries)} packages, {sum(map(len, names.values()))} Go tests, "

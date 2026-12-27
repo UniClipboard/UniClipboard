@@ -26,6 +26,7 @@ type Config struct {
 	Owner          *identity.Identity
 	Routes         *Routes
 	Receiver       Receiver
+	PushProfiles   func()
 	Log            *slog.Logger
 }
 
@@ -42,10 +43,14 @@ func (f *Fleet) Quality(origin string) syncdiag.Relay {
 
 func (f *Fleet) ensure(ctx context.Context, origin string) bool {
 	span := f.Quality(origin).Start()
+	_, admitted := f.official.AccessKey(origin)
 	ok := f.official.EnsureRelayOrigin(ctx, origin)
 	result := "auth"
 	if ok {
 		result = "succeeded"
+		if !admitted {
+			f.wakeOrigin(origin)
+		}
 	} else if ctx.Err() != nil {
 		result = relayclient.Result(ctx.Err())
 	}
@@ -67,7 +72,9 @@ func WithAuthWait(ctx context.Context, wait AuthWait) context.Context {
 }
 
 func (c Config) dial(origin, key string) (*relayclient.Client, error) {
-	cfg := relayclient.Config{BaseURL: origin, Logger: c.Log, AccessKey: key}
+	cfg := relayclient.Config{BaseURL: origin, Logger: c.Log, AccessKey: key,
+		SelfHosted: strings.TrimSpace(c.URL) != "" && origin != relayclient.DefaultURL,
+	}
 	if auth := c.Auth; auth != nil {
 		cfg.AccessKey = ""
 		cfg.AccessKeyProvider = func() (string, bool) { return auth.AccessKey(origin) }
@@ -94,9 +101,11 @@ type Fleet struct {
 	wake     chan struct{}
 	wg       sync.WaitGroup
 
-	mu      sync.Mutex
-	origins map[string]*Mailbox
-	scans   scans
+	mu             sync.Mutex
+	origins        map[string]*Mailbox
+	scans          scans
+	profileTimer   *time.Timer
+	profileRetryAt time.Time
 }
 
 // Connect returns the current fleet when only the advertised limit changes.
@@ -147,7 +156,12 @@ func (f *Fleet) updateLimit(limit int64) bool {
 	}
 	f.cfg.Limit = limit
 	for _, mb := range f.origins {
-		clear(mb.registered)
+		for _, attempt := range mb.registrations {
+			if attempt.cancel != nil {
+				attempt.cancel()
+			}
+		}
+		clear(mb.registrations)
 	}
 	return true
 }
@@ -322,7 +336,11 @@ func (f *Fleet) reconcileOrigin(ctx context.Context, origin string, deadline int
 	if allowed {
 		f.ensure(ctx, origin)
 	} else if deadline != 0 && trusted != nil {
+		_, admitted := f.official.AccessKey(origin)
 		f.official.EnsureDrainingRelayOrigin(ctx, origin)
+		if _, usable := f.official.AccessKey(origin); !admitted && usable {
+			f.wakeOrigin(origin)
+		}
 	}
 	if _, usable := f.official.AccessKey(origin); usable && ctx.Err() == nil {
 		f.endpoint(origin, true)
@@ -342,7 +360,7 @@ func (f *Fleet) ForEnvelope(env relaycrypto.Envelope) *Mailbox {
 		return nil
 	}
 	for _, mb := range mailboxes {
-		if _, err := relaycrypto.VerifyEnvelope(mb.Client.Origin(), env, f.cfg.Owner.DeviceID(), device.PublicKey, time.Now()); err == nil {
+		if _, err := mb.Client.VerifyEnvelope(env, f.cfg.Owner.DeviceID(), device.PublicKey, time.Now()); err == nil {
 			return mb
 		}
 	}

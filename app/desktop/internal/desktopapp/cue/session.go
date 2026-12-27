@@ -23,13 +23,13 @@ type InitialState struct {
 }
 
 // Initial reads the service slot and active transfers before creating a window.
-// Pending sends come from the host's private Helper IPC or launcher environment.
-func Initial(ctx context.Context, c *api.Client, pending func(context.Context) *model.SendNotice) InitialState {
+// The standalone role receives its pending send from the launcher environment.
+func Initial(ctx context.Context, c *api.Client, pending *model.SendNotice) InitialState {
 	var initial InitialState
 	if st, err := c.Cue(ctx); err == nil && st.Slot != nil {
 		initial.Slot = st.Slot
 	}
-	if notice := pending(ctx); notice != nil {
+	if notice := pending; notice != nil {
 		if op, err := c.Operation(ctx, notice.OperationID); err == nil {
 			if ss, ok := SendSnapshotFromOperation(op, func(id engineapi.DeviceID) string {
 				return resolvePeerDisplayName(ctx, c, id)
@@ -152,7 +152,7 @@ func (s *Session) setActiveSend(notice model.SendNotice) {
 	s.activeSendMu.Unlock()
 }
 
-func (s *Session) getActiveSend() model.SendNotice {
+func (s *Session) ActiveSend() model.SendNotice {
 	s.activeSendMu.Lock()
 	defer s.activeSendMu.Unlock()
 	return s.activeSend
@@ -267,7 +267,7 @@ func (s *Session) Receiving() bool {
 }
 
 func (s *Session) Sending() bool {
-	return s.getActiveSend().OperationID != ""
+	return s.ActiveSend().OperationID != ""
 }
 
 // ReadReceive resolves a tracked operation before accepting another transfer.
@@ -328,7 +328,7 @@ func (s *Session) ReadSend(in *model.SendNotice) (model.SendSnapshot, model.Send
 		notice = *in
 		s.setActiveSend(notice)
 	} else {
-		notice = s.getActiveSend()
+		notice = s.ActiveSend()
 	}
 	if notice.OperationID == "" {
 		return model.SendSnapshot{}, notice, false

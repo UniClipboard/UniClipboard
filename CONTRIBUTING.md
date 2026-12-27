@@ -62,11 +62,30 @@ The hooks run in Bash and require the Go toolchain:
   - `golangci-lint-strict` runs the pinned `golangci-lint` with [.golangci-strict.yml](.golangci-strict.yml) and `--new-from-rev=HEAD` on staged packages in their owning Go modules. The hook uses the same pinned linter and strict configuration for the root module and nested modules such as `bindings/`.
   - `desktop-i18n` checks staged Desktop UI sources and the translation catalogue for missing keys, missing translations, and changed format arguments. Run `go run ./tools/i18ncheck` to check the working tree. The Go format and lint checks exclude `internal/luavm/`.
 - `commit-msg` rejects subjects that do not follow the Conventional Commits format below.
-- `pre-push` runs `go run ./tools/docscheck`, full-repo `golangci-lint run ./...`, and `golangci-lint fmt --diff` in a detached worktree snapshot for each distinct branch tip being pushed. It caches the pinned linter binary under the shared Git directory when needed and skips tag updates and branch deletions.
-  The lint run disables Go's `-trimpath` flag so its build cache keeps each
-  snapshot's cgo source paths separate.
+- `post-commit` starts verification of the new commit in the background.
+  The hook uses a fresh detached checkout. It runs `go run ./tools/docscheck`,
+  the pinned `golangci-lint run --allow-parallel-runners ./...` and
+  `golangci-lint fmt --diff --diff-colored=false` in parallel. All three
+  must succeed. The stable checkout path and `-trimpath=false` let Go reuse
+  cgo cache entries safely. Concurrent runs use separate checkouts.
+- `pre-push` checks each distinct branch tip, skipping tags and deletions.
+  It waits for pending verification and can consume a successful result
+  once within ten minutes for the same commit, worktree, hook scripts,
+  pinned linter binary and Go environment. A missing, expired or mismatched
+  result requires the same checks synchronously. An immediate push or a
+  cold build can take longer. The hook prints the original check output.
+  Run `lefthook install` to update an existing installation. Inspect
+  `$(git rev-parse --absolute-git-dir)/unic-push.failed` for the last
+  failed background check.
+  The hook also runs [affected formal checks](formal/README.md#pr-ci)
+  on each distinct base and tip, even when background checks were cached.
+  Install Java 17 and set `TLA2TOOLS_JAR` to an absolute path for affected
+  models. The invitation protocol tests require Python and a race-enabled
+  Go toolchain. LAN and physical device tests are separate acceptance steps.
 
-GitHub runs the same baseline lint, incremental strict lint, and formatting checks when you update a pull request.
+GitHub runs [Linux fast checks](docs/architecture/releases.md#pr-check-trigger-boundaries)
+on pull requests. Run affected suites locally. The [ten-PR batch](docs/architecture/releases.md#ten-merged-prs)
+runs repository-wide lint, strict lint across the batch and full integration checks.
 
 ## Submit a change
 
@@ -81,6 +100,21 @@ or use as the pull request head. Fix errors before proceeding. Run this
 preflight before opening a pull request even if the branch is already on
 GitHub. The release preparation workflow checks the finalized release branch
 before it pushes the branch and opens the pull request.
+
+Save the final PR description in a file outside the checkout. Set `body` to
+its path. For each [reviewed architecture page](docs/architecture/README.md#verification),
+put the same `Docs-Verified` trailer at the end of the description and the
+branch tip commit message. Leave a blank line before the trailers.
+
+```sh
+git fetch origin main
+DOCSCHECK_PR_BODY="$(cat "$body")" go run ./tools/docscheck -pr-tip-base origin/main
+```
+
+Use that exact description when opening the PR. Repeat the check after
+editing the description or updating either branch. If the merge preview
+changes a reviewed path, update the branch and review the page again.
+GitHub checks the actual merge preview on the server.
 
 Keep changes focused. Describe the problem, resulting behavior and checks run.
 State checks that were not run. Update architecture pages or contracts when

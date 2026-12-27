@@ -18,10 +18,10 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "e2e"))
 from mobile.driver import sha256_file as digest, verify_virtual_device
-from android_image import CASES, HISTORY, adb, newest
+from android_image import APP_ID, CASES, HISTORY, adb, newest
 
 MODES = ("full", "minimal", "oversize")
-STAGING = "/data/user/0/app.uniclipboard.shell/cache/unic-shizuku-clip"
+STAGING = f"/data/user/0/{APP_ID}/cache/unic-shizuku-clip"
 SOURCE_FILES = [
     "app/expo/modules/unic-engine/android/build.gradle",
     "app/expo/modules/unic-engine/android/shizuku-provider-rules.pro",
@@ -194,22 +194,22 @@ def main():
         parser.error("device is not an isolated Unic2738 image AVD")
     api = shell(args.device, "getprop", "ro.build.version.sdk")
     processes = shell(args.device, "ps", "-A") if int(api) >= 26 else shell(args.device, "ps")
-    if "shizuku_server" not in processes or "app.uniclipboard.shell:clipboard" not in processes:
+    if "shizuku_server" not in processes or f"{APP_ID}:clipboard" not in processes:
         parser.error("Shizuku server or clipboard UserService is not running")
     service_row = next(line for line in processes.splitlines()
-                       if line.rstrip().endswith("app.uniclipboard.shell:clipboard"))
+                       if line.rstrip().endswith(f"{APP_ID}:clipboard"))
     service_uid, service_pid = service_row.split()[:2]
     service_records = adb(args.device, "logcat", "-d", "-s", "UserServiceManager:*").decode()
     service_versions = [line.split("version=", 1)[1].split(",", 1)[0]
                         for line in service_records.splitlines()
-                        if "New service record app.uniclipboard.shell:" in line and "version=" in line]
+                        if f"New service record {APP_ID}:" in line and "version=" in line]
     if not service_versions:
         parser.error("UserService version evidence is unavailable")
     prefs = shell(args.device, "su", "0", "cat",
-                  "/data/data/app.uniclipboard.shell/shared_prefs/unic.background-sync.xml")
+                  f"/data/data/{APP_ID}/shared_prefs/unic.background-sync.xml")
     if 'name="clipboard_access_method">shizuku<' not in prefs:
         parser.error("Shizuku background reading mode is not active")
-    installed_app = shell(args.device, "pm", "path", "app.uniclipboard.shell").splitlines()[0]
+    installed_app = shell(args.device, "pm", "path", APP_ID).splitlines()[0]
     installed_app = installed_app.removeprefix("package:")
     installed_app_sha = installed_digest(args.device, installed_app, api)
     if installed_app_sha != digest(args.app_apk):

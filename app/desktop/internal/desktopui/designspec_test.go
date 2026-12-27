@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -177,10 +177,13 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 
 func TestDesignSpecInteractions(t *testing.T) {
 	spec := loadDesktopDesignSpec(t)
+	t.Run("contrast", func(t *testing.T) { spec.RunContrastSweep(t, false, renderDesignSpecScene) })
 
 	for _, contract := range spec.Interactions {
 		t.Run(contract.ID, func(t *testing.T) {
 			switch contract.Action {
+			case "history_layout_switch":
+				runHistoryLayoutSpec(t, spec, contract)
 			case "history_copy":
 				runHistoryCopyInteractionSpec(t, contract)
 			case "devices_sync_toggle":
@@ -486,18 +489,6 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 		for _, scale := range scales {
 			name := fmt.Sprintf("%s/%.0fx", theme, scale)
 			t.Run(name, func(t *testing.T) {
-				dir, err := os.MkdirTemp("/tmp", "unic-diag-spec-")
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = os.RemoveAll(dir) })
-				sock := filepath.Join(dir, "s.sock")
-				ln, err := net.Listen("unix", sock)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = ln.Close() })
-
 				expMs := time.Now().Add(15 * time.Minute).UnixMilli()
 				updatedLevels := observability.LogLevelState{
 					Local:  observability.LevelState{Effective: "debug", Expires: &expMs},
@@ -519,14 +510,11 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 						Analytics: observability.AnalyticsState{SignalState: observability.SignalState{State: "degraded", Dropped: 0}},
 					})
 				})
-				srv := &http.Server{Handler: mux}
-				go func() { _ = srv.Serve(ln) }()
-				t.Cleanup(func() { _ = srv.Close() })
 
 				d := newFixtureDesktop(t, "settings", theme)
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
-				live := designFixtureBinding(ctx, d, api.NewClient(sock), make(chan func(), 1))
+				live := designFixtureBinding(ctx, d, api.NewClientWithHandler(mux), make(chan func(), 1))
 				fixtureSession(live).Settings.Observe(*fixtureSession(d.live).Settings.Current())
 				d.attachFixture(live)
 				d.bindSettingsSessions()
@@ -793,6 +781,10 @@ func TestDesignSpecPopupStability(t *testing.T) {
 								runHistoryContextMenuScrollStability(t, spec, contract, "list", theme, locale, vp, scale, shotDir)
 							case "history_grid_context_menu_scroll":
 								runHistoryContextMenuScrollStability(t, spec, contract, "grid", theme, locale, vp, scale, shotDir)
+							case "select_reclick":
+								runSelectReclick(t, contract, designspec.EvalContext{
+									Scene: contract.Scene, Theme: theme, Locale: locale, Viewport: vp, Scale: scale,
+								}, shotDir)
 							default:
 								t.Fatalf("unknown popup stability action %q in %s", contract.Action, contract.ID)
 							}
@@ -802,6 +794,119 @@ func TestDesignSpecPopupStability(t *testing.T) {
 			}
 		}
 	}
+}
+
+func runSelectReclick(t *testing.T, contract designspec.PopupInteractionSpec, ctx designspec.EvalContext, shotDir string) {
+	d := newDesignSpecDesktopFixture(t, ctx.Scene, ctx.Theme, ctx.Locale)
+	d.live.Events.Close()
+	tt := ui.NewTesterWith(func() { d.view() }, float32(ctx.Viewport.Width), float32(ctx.Viewport.Height), ui.TesterOptions{Dark: ctx.Theme == "dark"})
+	t.Cleanup(tt.Close)
+	tt.SetScale(ctx.Scale)
+	tt.Frame()
+	control := func(role ui.AccessRole, label string) ui.AccessInfo {
+		t.Helper()
+		n, ok := tt.AccessByRole(role, label)
+		if !ok || n.Offscreen || n.Disabled {
+			t.Fatalf("[%s] missing enabled %q in %s", contract.ID, label, ctx.Scene)
+		}
+		return n
+	}
+	label := d.tr("界面语言")
+	if ctx.Scene == "settings:shortcuts" {
+		tt.ClickAt(control(ui.RoleButton, d.tr("录制快捷键")+" +").Bounds.Center())
+		tt.ClickAt(control(ui.RoleToggleButton, d.tr("长按")).Bounds.Center())
+		key := "Alt"
+		if runtime.GOOS == "darwin" {
+			key = "Cmd"
+		}
+		tt.ClickAt(control(ui.RoleButton, fmt.Sprintf(d.tr("%s · %s 秒"), key, "0.5")).Bounds.Center())
+		label = d.tr("按键")
+	}
+	// Keep the same hover state on both sides of the list and let both the
+	// popover (150 ms) and its chevron (200 ms) finish animating.
+	const settle = 250 * time.Millisecond
+	trigger := func() ui.AccessInfo { return control(ui.RolePopUpButton, label) }
+	tt.Advance(settle)
+	initial := trigger()
+	point := initial.Bounds.Center()
+	tt.MoveTo(point)
+	tt.Advance(settle)
+	before := tt.Image()
+	tt.ClickAt(point)
+	tt.Advance(settle)
+	list := control(ui.RoleList, label)
+	if initial.Expanded || !trigger().Expanded || !list.Selectable || len(proof.PopupEntries(tt)) == 0 {
+		t.Fatalf("[%s] first click did not expand a visible listbox", contract.ID)
+	}
+	opened := tt.Image()
+
+	// Focus can move back to the trigger on press, before click fires on release.
+	tt.PressButton(point, 0, 1)
+	tt.Advance(50 * time.Millisecond)
+	pressed := trigger().Expanded
+	tt.ReleaseButton(point, 0)
+	released := trigger().Expanded
+	tt.Advance(settle)
+	final := trigger()
+	closed := tt.Image()
+	_, visible := tt.AccessByRole(ui.RoleList, label)
+	t.Logf("second click expanded on press=%t release=%t settled=%t, list=%v", pressed, released, final.Expanded, list.Bounds)
+	vs := designspec.EvaluateSelectReclickPixels(contract, ctx, list.Bounds, before, opened, closed)
+	if released || final.Expanded || visible || final.Bounds != initial.Bounds || final.Value != initial.Value {
+		vs = append(vs, designspec.Violation{
+			SpecID: contract.ID, Context: ctx, Highlight: &initial.Bounds,
+			Summary: "Clicking the expanded trigger must dismiss only its listbox and preserve its value and position.",
+			Details: []string{fmt.Sprintf("expanded on release=%t settled=%t list visible=%t value=%q -> %q", released, final.Expanded, visible, initial.Value, final.Value)},
+			Hint:    "Keep the trigger and its listbox in the same focus scope so one click toggles only once.",
+		})
+	}
+	if designspec.ShouldSaveShot(shotDir, len(vs) != 0) {
+		base := fmt.Sprintf("%s-%s-%s-%s-%gx", contract.ID, ctx.Theme, ctx.Locale, ctx.Viewport.Name, ctx.Scale)
+		designspec.SaveShot(t, shotDir, base+"-before.png", before)
+		designspec.SaveShot(t, shotDir, base+"-open.png", opened)
+		designspec.SaveShot(t, shotDir, base+"-closed.png", closed)
+		if len(vs) != 0 {
+			designspec.SaveShot(t, shotDir, base+"-failure.png", designspec.AnnotateImage(closed, vs, ctx.Scale))
+		}
+	}
+	if len(vs) != 0 {
+		t.Fatal(designspec.FormatViolations(vs))
+	}
+	tt.ClickAt(point)
+	tt.Advance(settle)
+	if !trigger().Expanded || !control(ui.RoleList, label).Selectable {
+		t.Fatalf("[%s] third click did not reopen the listbox", contract.ID)
+	}
+}
+
+func newScrollableHistory(t *testing.T, layout, theme, locale string) *viewState {
+	t.Helper()
+	d := localizedFixtureDesktop(t, "history", theme, locale)
+	d.live.Events.Close()
+	d.live.Browse.Layout = layout
+	// Populate enough entries across two groups so the list/grid is genuinely scrollable.
+	base := d.live.Browse.Rows[0]
+	now := time.Now()
+	entries := make([]browse.Entry, 0, 24)
+	for i := range 24 {
+		e := base
+		e.ID = fmt.Sprintf("scroll-item-%02d", i+1)
+		e.Title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
+		e.Preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
+		if i < 4 {
+			e.LastSeenAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
+			e.Date = "今天 09:00"
+		} else {
+			e.LastSeenAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
+			e.Date = "昨天 18:00"
+		}
+		e.Pinned = i == 0
+		entries = append(entries, e)
+	}
+	d.live.Browse.Rows = entries
+	d.live.Browse.Selected = entries[0].ID
+	d.history.Select(entries[0].ID)
+	return d
 }
 
 func runHistoryContextMenuScrollStability(
@@ -814,36 +919,7 @@ func runHistoryContextMenuScrollStability(
 	shotDir string,
 ) {
 	t.Helper()
-	newScrollableHistory := func() *viewState {
-		d := localizedFixtureDesktop(t, "history", theme, locale)
-		d.live.Events.Close()
-		d.live.Browse.Layout = layout
-		// Populate enough entries across two groups so the list/grid is genuinely scrollable.
-		base := d.live.Browse.Rows[0]
-		now := time.Now()
-		entries := make([]browse.Entry, 0, 24)
-		for i := range 24 {
-			e := base
-			e.ID = fmt.Sprintf("scroll-item-%02d", i+1)
-			e.Title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
-			e.Preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
-			if i < 4 {
-				e.CreatedAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
-				e.Date = "今天 09:00"
-			} else {
-				e.CreatedAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
-				e.Date = "昨天 18:00"
-			}
-			e.Pinned = i == 0
-			entries = append(entries, e)
-		}
-		d.live.Browse.Rows = entries
-		d.live.Browse.Selected = entries[0].ID
-		d.history.Select(entries[0].ID)
-		return d
-	}
-
-	d := newScrollableHistory()
+	d := newScrollableHistory(t, layout, theme, locale)
 	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},
@@ -880,7 +956,7 @@ func runHistoryContextMenuScrollStability(
 
 	// Also verify pure background rebuild without scrolling on a fresh instance
 	// so baseline pixels align 1:1 with the un-scrolled frame.
-	d2 := newScrollableHistory()
+	d2 := newScrollableHistory(t, layout, theme, locale)
 	tt2 := ui.NewTesterWith(func() { d2.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},

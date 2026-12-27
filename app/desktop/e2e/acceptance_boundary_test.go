@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-// Failure inventory: launcher built twice, Helper links windows, launcher embeds the tray,
+// Failure inventory: launcher built twice, Helper links MyGo or windows, launcher embeds the tray,
 // demo linked into production, shared renderer imports fixtures,
 // i18n depends on UI, missing embedded catalogue, broken demo entry, GUI on help,
 // an application window or flyout bypasses the shared chrome package,
@@ -56,6 +56,13 @@ func scenarioProductionBoundary(t *testing.T) {
 		if info.Path != prefix+"cmd/"+name {
 			t.Fatalf("%s built from %s", name, info.Path)
 		}
+		if name == "unic-helper" {
+			for _, dep := range info.Deps {
+				if dep.Path == "github.com/egoist/mygo" {
+					t.Fatal("installed Helper links MyGo")
+				}
+			}
+		}
 		for _, setting := range info.Settings {
 			if setting.Key == "-tags" {
 				return setting.Value
@@ -74,6 +81,12 @@ func scenarioProductionBoundary(t *testing.T) {
 	if !strings.Contains(resident, prefix+"internal/helper\n") {
 		t.Fatal("missing resident runtime")
 	}
+	for pkg := range strings.FieldsSeq(resident) {
+		if pkg == "github.com/egoist/mygo" || strings.HasPrefix(pkg, "github.com/egoist/mygo/") {
+			t.Fatalf("resident Helper depends on %s", pkg)
+		}
+	}
+	checks = append(checks, "installed Helper excludes MyGo from the dependency graph and linked modules")
 	for dep := range strings.FieldsSeq(resident) {
 		for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/setupui", "internal/setuphost", "internal/desktopdemo"} {
 			if dep == prefix+forbidden || strings.HasPrefix(dep, prefix+forbidden+"/") {
@@ -163,7 +176,7 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 	const prefix = module + "app/desktop/"
 	const model = "internal/desktopmodel"
 	const app = "internal/desktopapp/"
-	renderers := []string{"internal/cue", "internal/stackui", "internal/setupui"}
+	renderers := []string{"internal/cueview", "internal/cue", "internal/stackui", "internal/setupui"}
 	// Each list covers the whole transitive UI closure. Go's internal
 	// visibility alone still lets a page import a sibling or the shell.
 	const ui = "internal/desktopui"
@@ -186,6 +199,7 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 	// A feature may call only its own collaborators. The window owner and
 	// the driver compose these features without native or rendering packages.
 	collaborators := map[string][]string{
+		app + "cue":         {"internal/cueview", "internal/i18n", "internal/nativekey"},
 		app + "about":       {"internal/announcements"},
 		app + "cloud":       {app + "settings"},
 		app + "marketplace": {app + "settings"},
@@ -195,7 +209,7 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 		app + "storage":     {app + "settings", app + "history"},
 		app + "update":      {"internal/appupdates"},
 	}
-	visual := []string{"boardui", "internal/appicons", "internal/desktopkit", "internal/display", "internal/i18n", "internal/shortcutkey", "internal/windowchrome", "internal/cue"}
+	visual := []string{"boardui", "internal/appicons", "internal/desktopkit", "internal/display", "internal/i18n", "internal/shortcutkey", "internal/nativekey", "internal/keycap", "internal/cueview", "internal/windowchrome", "internal/cue"}
 	isModel := func(pkg string) bool { return pkg == model || strings.HasPrefix(pkg, model+"/") }
 	packages := []string{ui + "/...", app + "...", model + "/...", "internal/setupflow", "internal/lifecycle", "internal/previewhost", "e2e/historydriver"}
 	packages = append(packages, renderers...)

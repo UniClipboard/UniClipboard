@@ -148,7 +148,9 @@ func (d *viewState) view() ui.Element {
 	})
 
 	ui.Shortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-	return ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	window := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill))
+	kit := desktopkit.For(false).WithScrollbarInput(window)
+	return window.Children(func() {
 		ui.DynamicOn(func() appearance {
 			a := appearanceChanged.Get()
 			if a.system {
@@ -156,13 +158,18 @@ func (d *viewState) view() ui.Element {
 			}
 			return a
 		}, func(theme appearance) {
-			k := desktopkit.Kit{Dark: theme.dark, Colors: theme.colors}
+			k := kit
+			k.Dark, k.Colors = theme.dark, theme.colors
 			ui.Watch(func() float32 { return c.Size().Get().Width }, func(width, _ float32) {
 				d.resizeWorkspace(width, theme.scale)
 			})
 			root := k.ScaledUiRoot(theme.scale, func() {
-				ui.DynamicOn(workspace.Get, func(_ workspaceLayout) {
-					d.renderWorkspace(k, theme.scale)
+				rail := desktopkit.NewRailPosition()
+				previous := workspace.Peek().page
+				ui.DynamicOn(workspace.Get, func(current workspaceLayout) {
+					enter := previous != current.page
+					previous = current.page
+					d.renderWorkspace(k, theme.scale, rail, enter)
 				})
 				d.peers.Sheet(k)
 				d.settings.Dialogs(k)
@@ -183,10 +190,10 @@ func (d *viewState) view() ui.Element {
 	})
 }
 
-func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32) {
+func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32, rail *ui.Animated, enter bool) {
 
 	d.bindWorkspaceKeys(scale)
-	d.renderWorkspaceShell(k)
+	d.renderWorkspaceShell(k, rail, enter)
 	d.history.Dialogs(k)
 	d.settings.AboutDialogs(k)
 	d.lightweightCloseDialog(k)
@@ -254,7 +261,7 @@ func (d *viewState) pageLayout(leading, trailing func()) frame.Layout {
 		SidebarHidden: func() bool { return d.sidebarHidden }}
 }
 
-func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
+func (d *viewState) renderWorkspaceShell(k desktopkit.Kit, rail *ui.Animated, enter bool) {
 	leading := d.leadingToolbar()
 	trailing := d.trailingToolbar()
 	var ws frame.Workspace
@@ -264,7 +271,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	case "devices":
 		ws = d.peers.Workspace(k, d.pageLayout(leading, trailing))
 	case "plugins":
-		ws = d.plugins.Workspace(k)
+		ws = d.plugins.Workspace(k, d.pageLayout(leading, trailing))
 	case "audit":
 		ws = d.audit.Workspace(k)
 	case "settings":
@@ -284,8 +291,9 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	ws.Props.ToolbarTrailing = trailing
 	ws.Props.HostLeadingWidth = d.hostLeadingW
 	ws.Props.HostTrailingWidth = d.hostTrailingW
+	ws.Props.EnterWorkspace = enter
 	ws.Props.ActivityRail = func() {
-		d.renderActivityRail(k, false)
+		d.renderActivityRail(k, false, rail)
 	}
 	ws.Props.ActivityRailHidden = d.ultraNarrow
 	ws.Props.SidebarHidden = func() bool {

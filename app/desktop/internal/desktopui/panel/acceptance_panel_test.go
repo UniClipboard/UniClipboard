@@ -11,13 +11,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+
 	"github.com/egoist/mygo/ui"
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
 // Failure inventory (written before implementation):
@@ -30,10 +34,14 @@ import (
 // - selection wraps, pointer hover changes keyboard selection, or preview races selection;
 // - the satellite root paints an opaque rectangle behind the rounded preview;
 // - menu replaces history, loses input focus, includes disabled rows or sends Escape to the history;
+// - settings accept a collision, stale hints remain or disabled, replaced or partial chords still apply history;
 // - paste modifiers, numbered rows and copy-with-selected-text run the wrong action;
+// - double-click ignores the current preference, pastes twice or bypasses target checks;
+// - selecting, Shift-clicking or toggling a multi-selection runs a double-click action;
 // - image navigation uses list geometry or numbering ignores the visible grid page;
 // - preview limits mark readable text lost, lost payloads paste, or deletion removes the wrong row;
 // - lock, empty and disconnected views expose unavailable actions;
+// - an empty panel shows a fixed opening shortcut after adding or clearing a hold;
 // - fixtures call real clipboard, host, network or persistence APIs.
 // These scenarios drive the complete mygo views. They do not launch a native window.
 func scenarioQuickPanel(t *testing.T) {
@@ -66,6 +74,93 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Run("custom-shortcuts", func(t *testing.T) {
+		// The Settings scenario records and reopens this sequence through the service.
+		keys := map[string][]string{desktopkeys.PanelCopy: {"mod+j mod+c"}}
+		keys["quickPanel.preview"] = []string{}
+		keys["quickPanel.next"] = []string{"f6"}
+		keys["quickPanel.select"] = []string{"alt+m"}
+		keys["quickPanel.result1"] = []string{"mod+g"}
+		data := fixtures.Desktop("dark")
+		data.Config.Desktop.Shortcuts = keys
+		p := &View{theme: "dark", visible: true, hovered: -1, keyboard: true}
+		clipboard := openFixtureQuick(t, p, "history", data)
+		panel := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: true})
+		panel.Key(ui.Ctrl, ui.KeySpace)
+		panel.Key(0, ui.KeyDown)
+		panel.Key(ui.Cmd, ui.KeyC)
+		panel.Key(ui.Cmd, ui.Key1)
+		if p.selected != 0 || p.expanded || !p.visible || p.live.system.IsBusy() {
+			t.Fatal("a disabled or replaced shortcut still ran")
+		}
+		panel.Key(0, ui.KeyF6)
+		if p.selected != 1 {
+			t.Fatal("custom navigation did not move selection")
+		}
+		panel.Key(ui.Alt, ui.KeyM)
+		if !p.inMultiSelect() {
+			t.Fatal("alternate multi-select shortcut was ignored")
+		}
+		panel.Key(0, ui.KeyEscape)
+		panel.Key(0, ui.KeyEscape)
+		if p.inMultiSelect() || !p.visible {
+			t.Fatal("multi-select dismissal changed")
+		}
+		if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
+			proof.SavePNG(t, filepath.Join(dir, "view-shortcut-panel.png"), panel.Image())
+		}
+		if runtime.GOOS == "darwin" {
+			panel.HoldModifiers(ui.Cmd)
+			if !panel.HasExactText("G") || panel.HasExactText("1") {
+				t.Fatal("result hint ignored custom Command+G")
+			}
+			if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
+				proof.SavePNG(t, filepath.Join(dir, "result-remapped.png"), panel.Image())
+			}
+			panel.HoldModifiers(0)
+		}
+		panel.Key(ui.Cmd, ui.KeyK)
+		width, height := p.SatelliteSize()
+		menu := ui.NewTesterWith(p.DrawSatellite, float32(width), float32(height), ui.TesterOptions{Dark: true})
+		if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
+			proof.SavePNG(t, filepath.Join(dir, "view-shortcut-menu.png"), menu.Image())
+		}
+		if runtime.GOOS == "darwin" {
+			texts := menu.Texts()
+			at := slices.Index(texts, "J")
+			if at < 1 || at+4 > len(texts) || !slices.Equal(texts[at-1:at+4], []string{"⌘", "J", "→", "⌘", "C"}) {
+				t.Fatalf("expected separate keys in both copy strokes: %q", texts)
+			}
+		} else if !slices.Contains(menu.Texts(), keycap.Bindings(keys["quickPanel.copy"])) {
+			t.Fatal("copy hint does not show recorded sequence")
+		}
+		panel.Key(0, ui.KeyEscape)
+		want := p.active().id
+		panel.Key(ui.Cmd, ui.KeyJ)
+		if p.live.system.IsBusy() || !p.visible {
+			t.Fatal("sequence prefix applied history")
+		}
+		panel.Key(ui.Cmd, ui.KeyC)
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
+		if applied, _ := fixtureClipboardResult(clipboard); applied != want || p.visible || p.live.system.(*quickpanel.Controller).Sent {
+			t.Fatal("custom copy did not apply exactly the selected item without paste")
+		}
+		// A saved panel binding can already occupy a newly exposed default.
+		legacy := &View{theme: "light", visible: true, hovered: -1, keyboard: true}
+		data = fixtures.Desktop("light")
+		data.Config.Desktop.Shortcuts = map[string][]string{desktopkeys.PanelActions: {"ctrl+space"}}
+		openFixtureQuick(t, legacy, "history", data)
+		view := ui.NewTester(legacy.Draw, 380, 366)
+		view.Key(ui.Ctrl, ui.KeySpace)
+		wantPreview := "Alt+Space"
+		if runtime.GOOS == "darwin" {
+			wantPreview = "⌥+Space"
+		}
+		if got := legacy.hint("quickPanel.preview"); legacy.menu != "main" || got != wantPreview {
+			t.Fatalf("existing binding opened menu %q with preview hint %q, want main and %q", legacy.menu, got, wantPreview)
+		}
+		record("custom-shortcuts")
+	})
 	t.Run("geometry-and-preview", func(t *testing.T) {
 		p, tt, _ := create(t)
 		receipt["initial_accessibility"] = tt.AccessAll()
@@ -332,9 +427,18 @@ func scenarioQuickPanel(t *testing.T) {
 		})
 		record("action-menu")
 	})
-	t.Run("double-click-copy", func(t *testing.T) {
+	openWithAction := func(t *testing.T, action string) (*View, *ui.Tester, *stubQuickPanelClipboard) {
+		t.Helper()
+		data := fixtures.Desktop("dark")
+		data.Config.Desktop.QuickPanelDoubleClick = action
+		p := &View{theme: "dark", visible: true, hovered: -1, keyboard: true}
+		clipboard := openFixtureQuick(t, p, "history", data)
+		return p, ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: true}), clipboard
+	}
+	checkDoubleClick := func(t *testing.T, action string, paste, reopen bool) {
+		t.Helper()
 		for _, label := range []string{"历史：", "图片："} {
-			p, tt, clipboard := create(t)
+			p, tt, clipboard := openWithAction(t, action)
 			if label == "图片：" {
 				tt.Type("/图片")
 				tt.Key(0, ui.KeyTab)
@@ -375,11 +479,58 @@ func scenarioQuickPanel(t *testing.T) {
 			}
 			tt.ReleaseButton(point, 0)
 			waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
-			if id, plain := fixtureClipboardResult(clipboard); id != entry.id || plain || len(clipboard.applied) != 1 || p.visible || p.live.system.(*quickpanel.Controller).Sent {
-				t.Fatalf("%s double click should copy once and dismiss without pasting (same=%t plain=%t writes=%d visible=%t sent=%t selected=%d)", label, id == entry.id, plain, len(clipboard.applied), p.visible, p.live.system.(*quickpanel.Controller).Sent, p.selected)
+			if id, plain := fixtureClipboardResult(clipboard); id != entry.id || plain || len(clipboard.applied) != 1 || p.visible != reopen || p.live.system.(*quickpanel.Controller).Sent != paste {
+				t.Fatalf("%s double click action %q failed (same=%t plain=%t writes=%d visible=%t sent=%t selected=%d)", label, action, id == entry.id, plain, len(clipboard.applied), p.visible, p.live.system.(*quickpanel.Controller).Sent, p.selected)
 			}
 		}
+	}
+	t.Run("double-click-copy", func(t *testing.T) {
+		checkDoubleClick(t, "", false, false)
+		checkDoubleClick(t, "copy", false, false)
 		record("double-click-copy")
+	})
+	t.Run("double-click-paste", func(t *testing.T) {
+		checkDoubleClick(t, "paste", true, false)
+		checkDoubleClick(t, "paste_reopen", true, true)
+		record("double-click-paste")
+	})
+	t.Run("double-click-guards", func(t *testing.T) {
+		for _, mode := range []string{"no-target", "shift", "multi"} {
+			p, tt, clipboard := openWithAction(t, "paste_reopen")
+			entry := p.rows[0]
+			row, ok := tt.AccessByRole(ui.RoleButton, "历史："+entry.title)
+			if !ok {
+				t.Fatal("missing first history result")
+			}
+			point := row.Bounds.Center()
+			switch mode {
+			case "no-target":
+				p.live.system.(*quickpanel.Controller).CanPaste = false
+				tt.ClickCount(point, 1)
+				tt.ClickCount(point, 2)
+			case "shift":
+				tt.Press(point, ui.Shift)
+				tt.Release(point)
+				waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
+				if id, plain := fixtureClipboardResult(clipboard); id != entry.id || !plain || len(clipboard.applied) != 1 || !p.live.system.(*quickpanel.Controller).Sent || p.visible {
+					t.Fatal("Shift-click did not paste plain text once and close")
+				}
+				continue
+			case "multi":
+				tt.Key(ui.Shift, ui.KeySpace)
+				if !slices.Equal(p.queue.IDs(), []string{entry.id}) {
+					t.Fatal("failed to select the first result")
+				}
+				tt.ClickCount(point, 2)
+				if !p.inMultiSelect() || len(p.queue.IDs()) != 0 {
+					t.Fatal("double-click did not toggle the multi-selection")
+				}
+			}
+			if !p.visible || p.live.system.IsBusy() || p.live.system.(*quickpanel.Controller).Sent || len(clipboard.applied) != 0 {
+				t.Fatalf("%s unexpectedly applied a result or closed the panel", mode)
+			}
+		}
+		record("double-click-guards")
 	})
 	t.Run("restore-modifiers-and-numbering", func(t *testing.T) {
 		for _, item := range []struct {
@@ -657,6 +808,43 @@ func scenarioQuickPanel(t *testing.T) {
 			}
 		}
 		record("themes-and-platform-modifiers")
+	})
+	t.Run("empty-opening-shortcuts", func(t *testing.T) {
+		wantChord, ctrl := "Ctrl+Alt+V", "Ctrl"
+		if runtime.GOOS == "darwin" {
+			wantChord, ctrl = "⌃+⌥+V", "⌃"
+		}
+		for _, tc := range []struct {
+			keys []string
+			want string
+		}{
+			{nil, wantChord},
+			{[]string{"hold:ctrl:500ms"}, "长按 " + ctrl + " 0.5 秒"},
+			{[]string{"hold:ctrl:2s"}, "长按 " + ctrl + " 2 秒"},
+			{[]string{"ctrl+alt+v", "hold:shift:750ms"}, wantChord + " / 长按 Shift 0.75 秒"},
+			{[]string{}, ""},
+		} {
+			data := fixtures.Desktop("light")
+			data.Config.Desktop.QuickPanelShortcut = "Ctrl+Alt+V"
+			if tc.keys != nil {
+				data.Config.Desktop.Shortcuts = map[string][]string{desktopkeys.TogglePanel: tc.keys}
+			}
+			p := &View{theme: "light", visible: true, hovered: -1, keyboard: true}
+			openFixtureQuick(t, p, "empty", data)
+			tt := ui.NewTester(p.Draw, 380, 366)
+			shown := tt.HasExactText("随时唤起  " + tc.want)
+			if runtime.GOOS == "darwin" && tc.want != "" {
+				shown = tt.HasExactText("随时唤起") && p.hint(desktopkeys.TogglePanel) == tc.want
+				if strings.Contains(tc.want, "⌥") {
+					shown = shown && tt.HasExactText("⌃") && tt.HasExactText("⌥") && tt.HasExactText("V")
+				}
+			}
+			if tc.want == "" && tt.HasText("随时唤起") || tc.want != "" && !shown {
+				t.Fatalf("unexpected empty panel shortcuts for %v: %v", tc.keys, tt.Texts())
+			}
+			proof.Capture(t, tt)
+		}
+		record("empty-opening-shortcuts")
 	})
 	t.Run("disconnected-empty", func(t *testing.T) {
 		for _, mode := range []string{"disconnected", "empty"} {

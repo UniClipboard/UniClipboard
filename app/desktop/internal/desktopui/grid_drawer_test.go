@@ -515,8 +515,20 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 				return ok
 			}
 
-			// Hover shows quick-copy button.
+			// A passing pointer must not replace the timestamp.
 			tt.MoveTo(ui.Point{X: cx, Y: cy})
+			if layout == "list" {
+				tt.Advance(60 * time.Millisecond)
+				if hasQuickCopy() {
+					t.Fatal("quick copy flashed before hover intent")
+				}
+				tt.MoveTo(ui.Point{X: 1, Y: 1})
+				tt.Advance(140 * time.Millisecond)
+				if hasQuickCopy() {
+					t.Fatal("quick copy survived pointer exit")
+				}
+				tt.MoveTo(ui.Point{X: cx, Y: cy})
+			}
 			proof.WaitView(t, tt, hasQuickCopy)
 
 			// Right-click opens context menu and suppresses hover quick-copy across all enter frames.
@@ -570,6 +582,9 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 				t.Fatal("expected menu closed after Escape")
 			}
 			tt.MoveTo(ui.Point{X: cx, Y: cy})
+			if layout == "list" {
+				tt.Advance(120 * time.Millisecond)
+			}
 			if !hasQuickCopy() {
 				t.Error("expected quick-copy button to reappear on hover after menu closes")
 			}

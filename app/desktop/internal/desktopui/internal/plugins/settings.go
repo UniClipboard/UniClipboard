@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -85,18 +87,12 @@ func builtinPluginByID(id string) (builtinPluginEntry, bool) {
 	return builtinPluginEntry{}, false
 }
 
-func (d *Page) pluginsToolbarActions(k desktopkit.Kit) {
+func (d *Page) pluginsToolbarActions(k desktopkit.Kit, layout frame.Layout) {
 	p := &d.state
-	ui.DynamicOn(func() bool {
-		d.revision.Signal().Get()
-		return d.showMarketplaceRefreshBusy()
-	}, func(loading bool) {
-		k.ToolbarQuietButton(d.tr("检查更新"), desktopkit.ToolbarQuietButtonProps{
-			Icon: desktopkit.IconRetry, Busy: loading, Disabled: loading,
-		}).Key("tb-refresh-marketplace").OnClick(func() {
-			d.refreshMarketplace()
-		})
-	})
+	layout.RefreshButton(k, &d.revision, "tb-refresh-marketplace", d.tr("检查更新"), func() (bool, bool) {
+		busy := d.showMarketplaceRefreshBusy()
+		return busy, busy
+	}, d.refreshMarketplace)
 	k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
 		Label: d.tr("更多"),
 		Icon:  desktopkit.IconMore,
@@ -191,6 +187,7 @@ func pluginSidebarIcon(k desktopkit.Kit, icon desktopkit.IconName, tone string, 
 }
 
 type pluginHeaderBadge struct {
+	tone  desktopkit.StatusTone
 	text  string
 	color desktopkit.TagColor
 }
@@ -208,7 +205,12 @@ func pluginDetailHeaderCard(k desktopkit.Kit, icon desktopkit.IconName, tone str
 					if b.text == "" {
 						continue
 					}
-					k.Tag(b.text, desktopkit.TagProps{Color: b.color}).Key(fmt.Sprintf("b-%d", i))
+					key := fmt.Sprintf("b-%d", i)
+					if b.color != "" {
+						k.Tag(b.text, desktopkit.TagProps{Color: b.color}).Key(key)
+					} else {
+						k.InlineBadge(b.text, b.tone).Key(key)
+					}
 				}
 			})
 			if desc != "" {
@@ -469,13 +471,6 @@ func (d *Page) builtinPluginStatus(pending, enabled bool) (string, desktopkit.St
 
 func (d *Page) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEntry, enabled bool, text string, tone desktopkit.StatusTone) {
 	name := d.tr(entry.name)
-	statusColor := desktopkit.TagColor("gray")
-	switch tone {
-	case desktopkit.StatusPositive:
-		statusColor = "green"
-	case desktopkit.StatusWarning, desktopkit.StatusCritical:
-		statusColor = "orange"
-	}
 	var actions func()
 	if entry.id != "builtin.tailcat" {
 		actions = func() {
@@ -501,7 +496,7 @@ func (d *Page) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEntry, e
 		d.tr(entry.description),
 		[]pluginHeaderBadge{
 			{text: d.tr("内置"), color: "gray"},
-			{text: text, color: statusColor},
+			{text: text, tone: tone},
 		},
 		actions,
 	)

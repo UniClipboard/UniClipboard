@@ -57,7 +57,7 @@ func scenarioTokenSearch(t *testing.T) {
 					}
 					tt.Advance(400 * time.Millisecond)
 					suggestion := func(label string) (ui.AccessInfo, bool) {
-						for _, option := range boarduiPopupEntries(tt) {
+						for _, option := range proof.PopupEntries(tt) {
 							if option.Role == ui.RoleListItem && option.Name == label {
 								return option, true
 							}

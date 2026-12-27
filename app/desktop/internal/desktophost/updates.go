@@ -5,8 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
@@ -34,7 +32,7 @@ func UpdateIdentity(owner string) *api.DesktopUpdateRequest {
 }
 
 func RegisterUpdate(ctx context.Context, socket string, identity api.DesktopUpdateRequest) {
-	if !mygo.Updater.Enabled() {
+	if !appupdates.CanRegister() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)

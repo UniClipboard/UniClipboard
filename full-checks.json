@@ -110,7 +110,9 @@
       "source": "c498605b9babbef2f61b8d3f8bfd10a3c9d7c023",
       "base": "b1aefa02194a7cda025807fd2d4afb638d9918e1",
       "run": "52088091106",
-      "status": "running"
+      "status": "failure",
+      "controller": "c498605b9babbef2f61b8d3f8bfd10a3c9d7c023",
+      "attempt": 1
     }
   },
   "last": {

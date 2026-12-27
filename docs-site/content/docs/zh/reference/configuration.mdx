@@ -69,6 +69,8 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `quick_open.url` / `reveal` / `file` | `true` | 内置「快捷打开」：网页链接、在文件夹中显示、打开安全类型文件 |
 | `quick_open.app` / `reveal_path` / `email` | `false` | 内置「快捷打开」：白名单应用深链、本机绝对路径文本、邮件地址 |
 
+直接修改 `config.toml` 时，服务重新加载文件前，快捷面板仍可能自动粘贴。选择条目前，请运行 `unic config`，确认 `[desktop]` 下显示 `quick_panel_copy_only = true`。也可以通过设置或运行 `unic config set desktop.quick_panel_copy_only true` 直接修改，等待保存成功后再操作。
+
 `tag_colors` 与 `tag_sidebar` 由桌面端自动维护（仅存标签名哈希，不保存原文），一般无需手动修改。
 
 可以在 [设置 → 快捷键 → 全局快捷键](../core-features/quick-panel#自定义快捷键) 中设置长按。直接编辑文件时，在 `[desktop.shortcuts]` 中使用 `hold:按键:时长`。只有全局操作支持长按。每次长按只能指定一个键。时长必须大于零并带单位，例如 `2s` 或 `750ms`。

@@ -62,6 +62,8 @@ To paste manually, turn on **Settings → Quick Panel → Panel behavior → Cop
 
 While **Copy only** is on, **Double-click action** is locked to **Copy and close**. Turn **Copy only** off to restore your previous choice. Floating Stack works the same either way.
 
+If you edit `config.toml` directly, the panel can still paste until the service reloads the file. Before choosing an item, run `unic config` and check that `quick_panel_copy_only = true` appears under `[desktop]`. To apply the change directly, use Settings or run `unic config set desktop.quick_panel_copy_only true` and wait for it to succeed.
+
 To paste with the mouse, go to **Settings → Quick Panel → Panel behavior → Double-click action** and select **Paste and close**. Place the cursor where you want to paste, open the panel with its shortcut, and double-click a history row or image tile.
 
 | Double-click action | What happens in single-select mode |

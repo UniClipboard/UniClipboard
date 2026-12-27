@@ -69,7 +69,7 @@ func (p *waylandPlatform) Capture() (Target, error) {
 	if p.backend == nil {
 		return Target{}, ErrUnsupported
 	}
-	return Target{ID: waylandCompositorTargetID, Name: "原应用"}, nil
+	return Target{ID: waylandCompositorTargetID}, nil
 }
 
 func (p *waylandPlatform) Check(t Target) error {

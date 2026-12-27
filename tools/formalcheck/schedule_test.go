@@ -41,8 +41,14 @@ func TestAffectedLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	const recovery = "formal/lan-invite/recovery/Recovery.tla"
+	const packaging = "e2e/packaging/windows-lifecycle.ps1"
 	for _, tc := range []struct{ paths, groups []string }{
 		{[]string{recovery}, []string{"lifecycle", "recovery"}},
+		{[]string{packaging, recovery}, []string{"lifecycle", "recovery"}},
+		{[]string{recovery, packaging}, []string{"lifecycle", "recovery"}},
+		{[]string{packaging, "internal/wire/invite.go"}, []string{"basic", "distributed", "negotiation", "pending"}},
+		{[]string{packaging, "e2e/runner.py"}, nil},
+		{[]string{"e2e/invitations.py", packaging}, nil},
 		{[]string{recovery, "formal/lan-invite/LanInvite.tla"}, []string{"basic", "lifecycle", "recovery"}},
 		{[]string{recovery, "go.sum"}, nil},
 		{[]string{"formal/lan-invite/matrix.yaml", recovery}, nil},

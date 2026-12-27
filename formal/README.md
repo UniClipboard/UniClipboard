@@ -140,6 +140,8 @@ go run ./tools/formalcheck verify lan-invite
 
 本地包含未跟踪且未忽略的文件，保留重命名两端。不传基点时 `--affected` 选择所有域。0078 的双 Engine 验收使用[统一入口](../e2e/README.md#dual-lan)。离线审计时将其中的 `invite-engines-*/result.json` 传给 `matrix --e2e`。
 
+只改打包、发布等无关 E2E 时，`lan-invite` 不会入选。混合改动中，这些文件也不会扩大模型或协议代码原本选中的范围。邀请清单、共享运行器和邀请驱动仍触发整个域。新增或移动邀请测试依赖时，请核对 [registry.yaml](registry.yaml) 的 `inputs` 和 `catalog`，并在 [选择测试](../tools/formalcheck/registry_test.go) 中补充路径用例。
+
 运行 `lefthook install` 后，[pre-push](../tools/hooks/pre-push.sh) 在推送前为每组不同的基点和目标提交创建干净工作树，执行下列命令。已有分支以 Git 提供的远端旧提交为基点，新分支使用本地 `origin/main` 与目标提交的共同祖先。缺少基点或无法读取差异时全选。标签和删除分支跳过。未提交的修改不会进入推送检查。Java 和 JAR 请使用绝对路径或 PATH 中的 Java。
 
 ```sh

@@ -86,8 +86,11 @@ are independent. No proxy value is added to a pairing or sync message.
 ## Desktop language configuration
 
 The existing configuration response and TOML save API include `desktop.language`.
-Accepted values are `zh-CN`, `en`, `ja`, `pt-BR`, `ru`, and the empty string (Simplified Chinese).
-Missing configuration uses `zh-CN`. Unknown nonempty codes reject the whole configuration and preserve the previous valid state.
+Accepted values are `zh-CN`, `en`, `ja`, `pt-BR`, `ru`, `de`, and the empty string (OS language).
+Missing configuration defaults to the empty string. Desktop uses a nonempty configured code directly.
+When the value is empty, Desktop walks the OS preferred language list in order and uses the first matching supported language.
+A nonempty preferred list with no supported match falls back to `en`; an empty preferred list falls back to `zh-CN`.
+Unknown nonempty codes reject the whole configuration and preserve the previous valid state.
 The field is host-only and does not change Engine settings, protocol version, device identity or sync payloads.
 Saving uses the existing revision check. Desktop consumes the saved state through normal refresh and does not request a restart for this field.
 

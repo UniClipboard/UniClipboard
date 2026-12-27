@@ -758,6 +758,15 @@ func TestHybridRelayRejectsMismatchedPeerOrigin(t *testing.T) {
 	}
 }
 
+// These tests hold HTTP until handoff. A reverse dial could replace the
+// single probe's session before the test reaches its intended fault.
+func restoreHandoffSession(ctx context.Context, sender *engine.Engine, from, to *toggleTransport) {
+	to.dialBlocked.Store(true)
+	to.SetBlocked(false)
+	from.SetBlocked(false)
+	_ = sender.NotifyNetworkChanged(ctx)
+}
+
 func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
@@ -850,12 +859,7 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 	}
 
 	// Restore P2P mid-transfer: sender settles via relay_handoff_offer/ack and finishes over P2P.
-	// HTTP is held until handoff. Keep the single probe on one session:
-	// a simultaneous reverse dial could replace it before its receipt.
-	trB.dialBlocked.Store(true)
-	trB.SetBlocked(false)
-	trA.SetBlocked(false)
-	_ = a.NotifyNetworkChanged(ctx)
+	restoreHandoffSession(ctx, a, trA, trB)
 
 	waitUntil(t, 15*time.Second, "hybrid handoff op completes with remote_received", func() bool {
 		op, err := a.GetOperation(ctx, res.OperationID)
@@ -1032,10 +1036,7 @@ func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {
 	})
 
 	// Unblock P2P to trigger handoff; once ~2.5 MiB flows over P2P, hook cuts P2P.
-	trA.SetBlocked(false)
-	trB.SetBlocked(false)
-	_ = a.NotifyNetworkChanged(ctx)
-	_ = b.NotifyNetworkChanged(ctx)
+	restoreHandoffSession(ctx, a, trA, trB)
 
 	select {
 	case <-p2pCut:
@@ -1192,10 +1193,7 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 		}
 	})
 
-	trA.SetBlocked(false)
-	trB.SetBlocked(false)
-	_ = a.NotifyNetworkChanged(ctx)
-	_ = b.NotifyNetworkChanged(ctx)
+	restoreHandoffSession(ctx, a, trA, trB)
 
 	select {
 	case <-p2pPaused:

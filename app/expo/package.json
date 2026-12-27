@@ -61,6 +61,7 @@
     "@types/react": "19.2.14",
     "babel-plugin-module-resolver": "5.0.2",
     "babel-preset-expo": "57.0.11",
+    "bun-types": "1.4.2",
     "sf-symbols-typescript": "2.2.0",
     "typescript": "6.0.3"
   }

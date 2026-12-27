@@ -19,6 +19,7 @@ Write these expectations before implementing production packaging.
 13. Incomplete candidate or altered package is promoted: reject before any external write.
 14. Source-built outputs are reported as the upstream binary build: reject provenance classification.
 15. Unsupported format/tool/platform/signing prerequisites: fail clearly without fabricating an artifact.
+16. Reject macOS stages with mismatched plist or Mach-O minimum versions and reject production catalogues without matching macOS acceptance.
 
 ## Package job selection
 

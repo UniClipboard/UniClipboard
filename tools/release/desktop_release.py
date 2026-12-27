@@ -99,6 +99,8 @@ def load(manifest, production=True):
                 or acceptance.get("shared_configuration_api") is not True
             ):
                 raise ValueError("missing native identity acceptance")
+            if target.startswith("darwin-") and acceptance.get("macos_minimum") != package.macos_minimum():
+                raise ValueError("invalid macOS minimum version acceptance: " + target)
             if target.startswith("darwin-") and not a.get("signed"):
                 raise ValueError("missing production code signature")
             if target.startswith("darwin-") and not a.get("notarized"):

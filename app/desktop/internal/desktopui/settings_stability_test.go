@@ -481,4 +481,67 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if current, ok := tt.AccessByRole(ui.RolePopUpButton, "双击行为"); !ok || current.Value != "粘贴后重新打开面板" {
 		t.Fatal("saved action reverted")
 	}
+
+	// Exercise the real switch twice. The saved double-click action must
+	// survive the temporary Copy only override and both config refreshes.
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	tt.Advance(300 * time.Millisecond)
+	copySwitch, ok := tt.AccessByRole(ui.RoleSwitch, "仅复制")
+	if !ok || copySwitch.Checked || copySwitch.Disabled {
+		t.Fatal("Copy only should start off and accept input")
+	}
+	position, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
+	if !ok {
+		t.Fatal("missing position selector before Copy only toggle")
+	}
+	stable := cloneRGBA(tt.Image())
+	checkFrame := func(enabled bool) {
+		t.Helper()
+		sw, found := tt.AccessByRole(ui.RoleSwitch, "仅复制")
+		if !found || sw.Checked != enabled || sw.Disabled || sw.Bounds != copySwitch.Bounds {
+			t.Fatalf("Copy only changed unexpectedly with enabled=%v: %+v", enabled, sw)
+		}
+		want := "粘贴后重新打开面板"
+		if enabled {
+			want = "复制并关闭"
+		}
+		selector, found := tt.AccessByRole(ui.RolePopUpButton, "双击行为")
+		if !found || selector.Disabled != enabled || selector.Value != want || selector.Bounds != action.Bounds {
+			t.Fatalf("double-click override with Copy only=%v: %+v", enabled, selector)
+		}
+		sibling, found := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
+		if !found || sibling.Disabled || sibling.Bounds != position.Bounds || !regionPixelsEqual(stable, tt.Image(), position.Bounds) {
+			t.Fatal("position selector moved or flickered while saving Copy only")
+		}
+	}
+	for _, enabled := range []bool{true, false} {
+		calls := saveCalls.Load()
+		pending := make(chan struct{})
+		mu.Lock()
+		saveGate = pending
+		mu.Unlock()
+		func() {
+			defer close(pending)
+			clickSwitch("仅复制")
+			if !live.busy || live.config.Config.Desktop.QuickPanelCopyOnly != enabled {
+				t.Fatal("switch did not update immediately")
+			}
+			live.busySince = time.Now().Add(5 * time.Second)
+			tt.Frame()
+			checkFrame(enabled)
+			clickSwitch("仅复制")
+			tt.Frame()
+			checkFrame(enabled)
+			tt.Advance(50 * time.Millisecond)
+			checkFrame(enabled)
+		}()
+		waitFor("Copy only save", func() bool { return !live.busy && !live.loading })
+		checkFrame(enabled)
+		mu.Lock()
+		persisted := curCfg.Desktop
+		mu.Unlock()
+		if saveCalls.Load() != calls+1 || persisted.QuickPanelCopyOnly != enabled || persisted.QuickPanelDoubleClick != "paste_reopen" {
+			t.Fatalf("Copy only=%v should save once and preserve the double-click setting", enabled)
+		}
+	}
 }

@@ -727,15 +727,22 @@ func (d *viewState) quickPanelBehaviorSettings(k desktopkit.Kit) {
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label: d.tr("仅复制"), Description: d.tr("选择条目时只更新剪贴板，由你手动粘贴。"),
 			}, nil, func() {
-				k.Switch(settingsValue(state.copyOnly, func(next bool) {
+				checked := ui.NewSignal(state.copyOnly)
+				ui.Watch(checked.Get, func(next, _ bool) {
+					if next == state.copyOnly {
+						return
+					}
 					if l.busy {
+						// Reject the click in the control as well as in the save callback.
+						checked.Set(state.copyOnly)
 						return
 					}
 					cfg := l.config.Config
 					cfg.Desktop.QuickPanelCopyOnly = next
 					d.saveLiveConfig(cfg)
 					d.publishView()
-				}), desktopkit.SwitchProps{Label: d.tr("仅复制"), Disabled: state.disabled}).Key("quick-panel-copy-only-switch")
+				})
+				k.Switch(checked, desktopkit.SwitchProps{Label: d.tr("仅复制"), Disabled: state.disabled}).Key("quick-panel-copy-only-switch")
 			}).Key("quick-panel-copy-only")
 			label := d.tr("双击行为")
 			if state.copyOnly {

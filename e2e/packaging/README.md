@@ -49,7 +49,7 @@ The archive-content E2E runs on macOS/Linux. It invokes real CLI/npm/Desktop/pac
 
 `python3 e2e/packaging/signing_policy.py` drives production-mode catalogue and page controllers with synthetic six-target records and real temporary raw Ed25519 signatures. It accepts unsigned Windows without relaxing macOS or updater gates.
 
-The Windows lifecycle case seeds a release-tag `DisplayVersion` before upgrading, verifies the new four-part registration and checks that a downgrade leaves the installed build intact.
+The Windows lifecycle case checks installation and removal of the three license notices used by signed delta updates. It seeds a release-tag `DisplayVersion` before upgrading, verifies the new four-part registration and checks that a downgrade leaves the installed build intact.
 
 `windows-lifecycle.ps1 -IsolatedVMRoot C:\ProgramData\UniClipboard-Acceptance-<task>` permits the canonical runner in an explicitly authorized VM under SYSTEM only. It refuses existing installations and roots. Use task-owned inputs and receipts. This is native process acceptance, not an interactive desktop session.
 

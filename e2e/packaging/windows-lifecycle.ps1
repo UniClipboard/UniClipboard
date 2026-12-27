@@ -34,6 +34,10 @@ try {
   Install-Package $Installer
   $value = (& (Join-Path $install 'unic-desktop.exe') --version --json | ConvertFrom-Json)
   if ($value.version -ne $Version -or $value.build_number -ne [string]$BuildNumber) { throw 'Wrong installed Desktop identity.' }
+  $notices = @('BOARDUI-MIT.txt', 'Inter-OFL.txt', 'REMIX-LICENSE.txt')
+  foreach ($notice in $notices) {
+    if ((Get-Item -LiteralPath (Join-Path $install "licenses/$notice")).Length -eq 0) { throw "Empty update input: $notice" }
+  }
   $installedHashes = @{}
   $signatureStates = @{}
   foreach ($name in @('unic-desktop.exe', 'unic.exe', 'unicd.exe')) {
@@ -81,6 +85,9 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds(15)
   while (((Test-Path (Join-Path $install 'unic-desktop.exe')) -or (Test-Path (Join-Path $install 'uninstall.exe')) -or (Test-Path $key)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
   if ((Test-Path (Join-Path $install 'unic-desktop.exe')) -or (Test-Path (Join-Path $install 'uninstall.exe')) -or (Test-Path $key)) { throw 'Owned executable, uninstaller or registration remains.' }
+  foreach ($notice in $notices) {
+    if (Test-Path -LiteralPath (Join-Path $install "licenses/$notice")) { throw "Installed notice remains: $notice" }
+  }
   $checks += 'removal'
   if ((Get-Content (Join-Path $install 'data/preserve.txt') -Raw).Trim() -ne 'synthetic-user-data') { throw 'Uninstall removed user data.' }
   $checks += 'data_preservation'

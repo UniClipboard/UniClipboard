@@ -24,12 +24,6 @@ Rules:
 
 ## Active Lessons
 
-### L-001: Validate Nix `vendorHash` against the fixed-output build after Go dependency changes
-- **Rule**: Whenever modifying `go.mod` or `go.sum`, update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` in the same commit and validate it against the Nix fixed-output build; do not derive it solely from locally fetched module ZIPs.
-- **Why**: Dependency changes invalidate the vendored hash, and direct Git fetches can produce ZIP bytes that differ from the Go module proxy even when module checksums match.
-- **Evidence**: `7ae3db242` (2026-12-07, `Review-Source: ci`) — Nix `vendorHash` was not updated after bumping `tailcat`; `a53075539` (2026-12-10, `Review-Source: ci`) — locally fetched module ZIPs produced a hash that differed from the Linux Nix fixed-output build.
-- **Seen**: 2× (2026-12-07, 2026-12-10)
-
 ### L-002: Persist a removal tombstone atomically when auto-registering defaults
 - **Rule**: When startup or live plugin activation auto-registers default resources (such as default channels), persist an explicit removal decision atomically in the same transaction as user deletion so reconciliation never recreates a user-removed item.
 - **Why**: Treating an absent row as never registered causes startup or live activation to silently undo explicit user deletions.
@@ -173,3 +167,9 @@ Rules:
 - **Why**: GitHub can copy successful dependencies into a rerun with a new attempt number, so using that number alone rejects valid receipts or accepts an unrelated execution.
 - **Evidence**: `7c43a4c70` (2026-12-24, `Review-Source: ci`, PR #3477) — copied successful jobs in a partial rerun were incorrectly required to produce new shard receipts until the validator matched their original execution windows.
 - **Seen**: 1× (2026-12-24)
+
+### L-035: Keep controlled transport E2E on the intended session
+- **Rule**: When a transport E2E permits only one probe or holds a fallback route, establish the listener before the sender reconnects and prevent a competing reverse dial from replacing the session under test. Verify that the intended interruption hook and receipt are observed.
+- **Why**: A reverse dial can replace the only probe session before the hook fires, leaving the test waiting for a transition that its fixture prevented.
+- **Evidence**: `51f460cfc` (2026-12-27, `Review-Source: ci`, PR #3601) — competing dials replaced the Relay handoff probe while HTTP fallback was held; `b45b3e366` (2026-12-27, `Review-Source: ci`, PR #3605) — competing dials closed the probe before byte-triggered interruption and discard.
+- **Seen**: 1× (2026-12-27)

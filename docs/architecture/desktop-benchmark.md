@@ -264,8 +264,10 @@ Inspect `candidate/<id>/1/report.json` for native details. Keep the system
 clipboard unchanged throughout a measurement.
 
 The [full workflow](../../.github/workflows/full-checks.yml) runs
-`Bench memory (macOS ARM64)` on GitHub-hosted `macos-15` for each
-[ten-PR batch](releases.md#ten-merged-prs) and on-demand release checks.
+`Bench memory (macOS ARM64)` for [ten-PR batches and daily checks](releases.md#ten-merged-prs)
+and manual Full checks runs. The protected upstream workflow uses the
+disposable MacBook VM described above with a hosted `macos-15` fallback.
+Release packaging requests skip this benchmark.
 It runs service memory,
 clipboard latency, Helper memory and Desktop idle memory in order through
 `./bench`. A complete service memory regression

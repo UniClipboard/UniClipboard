@@ -37,6 +37,7 @@ The sync pipeline runs in four steps:
 
 Everyday behavior details:
 
+- **Sharing and copying images**: When you [share one image from your phone](./mobile#share-an-image-from-your-phone-to-your-computer) through the system share sheet, your computer keeps the image in history and saves the original in the folder for received files. Copying an image for automatic sync or resending an image from history creates no extra file.
 - **File chime**: Unic Desktop plays one subtle chime per received file batch, while text and images stay silent. To turn it off, disable **Settings → Notifications → System Notifications**.
 - **Original file names**: Synced files keep their original names when pasted in Finder or File Explorer. If the receive folder already has a file with the same name, Unic places the new file in a separate subfolder instead of overwriting it.
 - **No Apple Universal Clipboard bounce**: On macOS and iOS, clipboard writes made by Unic stay on the current device and are excluded from Apple Universal Clipboard (regular copies in other apps still work with Handoff).

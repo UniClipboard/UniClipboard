@@ -7,8 +7,9 @@ See [headless architecture](../../docs/architecture/headless.md) and the [local 
 
 ```text
 unic -----------+-- local socket -- unicd -- Engine / network / history
+                                    +-- opt-in native clipboard adapter
 unic-helper --role helper --- adapter IPC --+
-     +-- clipboard adapter opt-in / shortcuts / notifications
+     +-- shortcut / notifications
 unic-desktop --role gui -------- local IPC -- unicd
 unic-desktop --quick-panel / --role quick-panel --+
      +-- target checks / focus / paste through unicd, explicit-copy fallback on Linux

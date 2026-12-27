@@ -7,11 +7,21 @@ state=${dirs#*$'\n'}/unic-push
 export GOWORK=off
 
 # Only local, short-lived results for the exact commit and tools can be used.
+go_fingerprint() {
+    if git diff --quiet --no-ext-diff "$2" "$1" -- '*.go' ':!internal/luavm/**'; then
+        return 0
+    else
+        [[ $? == 1 ]] || return 1
+    fi
+    bash tools/hooks/golangci-lint.sh --push-fingerprint
+}
+
 fingerprint() {
     {
-        printf '%s\n' "$1" &&
-        git hash-object --no-filters tools/hooks/{pre-push,golangci-lint}.sh .golangci-lint-version &&
-        bash tools/hooks/golangci-lint.sh --push-fingerprint &&
+        printf '%s\n' "$1" "$2" &&
+        git hash-object --no-filters tools/hooks/{pre-push,pre-commit-lint,golangci-lint,lint-files}.sh .golangci-lint-version &&
+        go_fingerprint "$1" "$2" &&
+        bash tools/hooks/lint-files.sh "$2" "$1" fingerprint &&
         # Go adds a fresh temporary build directory to GOGCCFLAGS on every call.
         go env -json | sed -E '/"GOGCCFLAGS":/s@go-build[0-9]+=/tmp/go-build@go-build=/tmp/go-build@g'
     } | git hash-object --stdin
@@ -19,7 +29,6 @@ fingerprint() {
 
 check_commit() (
     commit=$1
-    root=$(git rev-parse --show-toplevel)
     # Git may set a temporary index for commit hooks.
     while IFS= read -r var; do
         unset "$var"
@@ -35,31 +44,13 @@ check_commit() (
 
     cd "$snapshot"
 
-    if [[ ${2:-} == --formal ]]; then
-        # Write evidence outside the disposable checkout, including on failure.
-        export UNIC_FORMAL_OUT="$root/.artifacts/formalcheck"
-        # Git Bash prepends its own tools. Keep the selected MinGW tools
-        # together so Windows race binaries can map the TSan shadow memory.
-        if [[ $OSTYPE == msys* ]] && compiler=$(command -v "${CC:-gcc}"); then
-            PATH="$(dirname "$compiler"):$PATH"
-        fi
-        printf 'pre-push: selecting formal checks for %s..%s\n' "${3:-full}" "$commit"
-        go run ./tools/formalcheck verify --affected --base "$3" --jobs 4
-        exit 0
-    fi
-
-    goflags=$(go env GOFLAGS)
-    printf 'pre-push: checking %s with docscheck, golangci-lint and fmt\n' "$commit"
+    printf 'pre-push: checking documentation and changed code in %s..%s\n' "$2" "$commit"
     go run ./tools/docscheck &
     docs=$!
-    # Keep absolute cgo paths in the Go cache key.
-    GOFLAGS="${goflags:+$goflags }-trimpath=false" \
-        bash tools/hooks/golangci-lint.sh run --allow-parallel-runners ./... &
-    lint=$!
     status=0
-    bash tools/hooks/golangci-lint.sh fmt --diff --diff-colored=false || status=$?
+    bash tools/hooks/pre-commit-lint.sh --push "$2" || status=$?
+    bash tools/hooks/lint-files.sh "$2" HEAD check || status=$?
     wait "$docs" || status=$?
-    wait "$lint" || status=$?
     exit "$status"
 )
 
@@ -79,8 +70,14 @@ if [[ ${1:-} == --prepare ]]; then
     pending="$state.$2.pending"
     trap 'rm -f "$pending"; if [[ -f "$log" ]]; then mv "$log" "$state.failed"; fi' EXIT
     printf '%s\n' "$$" >"$pending"
-    key=$(fingerprint "$2")
-    check_commit "$2" >"$log" 2>&1
+    branch=$(git symbolic-ref -q --short HEAD || true)
+    if [[ -n $branch ]] && git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+        base=$(git rev-parse "refs/remotes/origin/$branch")
+    else
+        base=$(git merge-base refs/remotes/origin/main "$2") || exit 0
+    fi
+    key=$(fingerprint "$2" "$base")
+    check_commit "$2" "$base" >"$log" 2>&1
     printf '\n%s %s %s\n' "$2" "$key" "$(date +%s)" >>"$log"
     mv "$log" "$state.ready"
     exit 0
@@ -101,7 +98,7 @@ verify_tip() {
         if read -r pending key stamp < <(tail -1 "$state.claim.$$") &&
             [[ "$pending" == "$tip" && "$stamp" =~ ^[0-9]+$ ]] &&
             ((now >= stamp && now - stamp <= 600)) &&
-            actual=$(fingerprint "$tip") && [[ -n "$key" && "$key" == "$actual" ]]; then
+            actual=$(fingerprint "$tip" "$2") && [[ -n "$key" && "$key" == "$actual" ]]; then
             printf 'pre-push: verified after commit %s\n' "$tip"
             sed '$d' "$state.claim.$$"
             rm -f "$state.claim.$$"
@@ -109,26 +106,25 @@ verify_tip() {
         fi
         rm -f "$state.claim.$$"
     fi
-    check_commit "$tip"
+    check_commit "$tip" "$2"
 }
 
 # Each input line identifies a ref this push would update.
 checked=' '
-formal_checked=' '
 while read -r local_ref local_oid remote_ref remote_oid; do
     [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
-    if [[ "$checked" != *" $local_oid "* ]]; then
-        verify_tip "$local_oid" </dev/null
-        checked+="$local_oid "
-    fi
     # Existing refs can have different old trees even for the same new tip.
-    # For a new branch prefer its fork point. Empty/unreadable bases select all.
+    # For a new branch use the fork point with origin/main.
     base=$remote_oid
     if [[ "$base" =~ ^0+$ ]]; then
         base=$(git merge-base refs/remotes/origin/main "$local_oid") || base=''
     fi
-    if [[ "$formal_checked" != *" $base:$local_oid "* ]]; then
-        check_commit "$local_oid" --formal "$base" </dev/null
-        formal_checked+="$base:$local_oid "
+    if [[ "$checked" != *" $base:$local_oid "* ]]; then
+        if [[ -z $base ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "pre-push: fetch the remote branch or origin/main to establish the diff" >&2
+            exit 1
+        fi
+        verify_tip "$local_oid" "$base" </dev/null
+        checked+="$base:$local_oid "
     fi
 done

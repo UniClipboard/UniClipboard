@@ -232,7 +232,7 @@ actor ShareEngine {
     guard let token = MobileNewCancelToken() else { throw ExtensionEngine.Failure.unavailable }
     let request = UUID().uuidString.lowercased()
     let payload = try JSONSerialization.data(withJSONObject: [
-      "request_id": request, "history_id": history, "device_ids": [device], "cancel_on_context": true,
+      "request_id": request, "history_id": history, "device_ids": [device], "cancel_on_context": true, "send_intent": "share",
     ])
     try validate([device])
     try Task.checkCancellation()

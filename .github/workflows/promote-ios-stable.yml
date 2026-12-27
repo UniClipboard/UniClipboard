@@ -140,6 +140,7 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-gate.yml
     with:
+      intent: mobile
       source_sha: ${{ needs.verify-appstore-live.outputs.source_sha }}
 
   promote:
@@ -148,11 +149,20 @@ jobs:
     runs-on: ubuntu-24.04
     environment: Production
     permissions:
-      contents: write
+      contents: read
     timeout-minutes: 20
     env:
       UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}/candidate-source
     steps:
+      - name: Check publishing credentials before promotion
+        env:
+          GH_TOKEN: ${{ secrets.IOS_RELEASE_TOKEN }}
+          SOURCE_SHA: ${{ needs.verify-appstore-live.outputs.source_sha }}
+        run: |
+          test "$GITHUB_REPOSITORY" = UniClipboard/UniClipboard
+          test "$GITHUB_REF" = refs/heads/main
+          : "${GH_TOKEN:?Set IOS_RELEASE_TOKEN in Production with Contents and Workflows write access}"
+          gh api --silent "repos/$GITHUB_REPOSITORY/git/commits/$SOURCE_SHA"
       - name: Checkout trusted release tooling
         uses: actions/checkout@v6
         with:
@@ -240,22 +250,15 @@ jobs:
 
       - name: Upgrade GitHub Release to Stable
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.IOS_RELEASE_TOKEN }}
         run: |
+          : "${GH_TOKEN:?Missing Production secret IOS_RELEASE_TOKEN}"
           mkdir -p dist
           python3 -B tools/release/ios_release.py github \
             --promote-receipt dist/ios-promote-receipt.json \
             --source-root "${{ github.workspace }}/candidate-source" \
             --channel stable \
             --receipt dist/ios-github-receipt.json
-      - name: Dispatch release issue notices
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/ios-github-receipt.json |
-            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
-
       - name: Upload iOS promotion receipts
         uses: actions/upload-artifact@v4
         if: always()

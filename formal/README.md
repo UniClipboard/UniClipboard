@@ -128,26 +128,29 @@ domains:
 - 注册表、套件和矩阵分别按 [registry.schema.json](schema/registry.schema.json)、[suite.schema.json](schema/suite.schema.json) 和 [matrix.schema.json](schema/matrix.schema.json) 校验。拒绝重复键、多文档、合并键、锚点、未知字段和未注册的套件。编号如 `"0078"` 保持字符串。
 
 <a id="pr-ci"></a>
-## DevLoop 与本地 pre-push
+## 开发阶段与批量验证
 
-在仓库根目录配置上文的 JAR、Java 和 Go。接入 E2E 时还需要 Python。将 `BASE` 换成任务开始时的提交或 PR 合并基点。
+在 Gate 1 按[风险等级](../docs/guidelines/formal-verification.md#risk-levels)记录受影响的性质。F0 和普通 F1 跳过 TLC，F1 仍需确定性的回归测试。已建模的 F1、F2 和 F3 在 Gate 2 执行受影响的验证。用任务开始时的提交或 PR 合并基点替换 `BASE`，按实际风险选择一条命令。
 
 ```sh
-go run ./tools/formalcheck affected --base BASE
-go run ./tools/formalcheck verify --affected --base BASE
+go run ./tools/formalcheck dev --risk F1 --modeled --base BASE
+go run ./tools/formalcheck dev --risk F2 --base BASE
+go run ./tools/formalcheck dev --risk F3 --base BASE
+```
+
+使用 `go run ./tools/formalcheck affected --base BASE` 预览选择范围。本地差异包含未跟踪且未忽略的文件，保留重命名两端。无法读取基点或差异时全选。需要模型时，`dev` 缺少基点参数或未选中任何域都会报错。核对计划是否覆盖受影响的每项性质，补齐缺失的注册或矩阵映射后重新运行。Gate 3 核对候选提交和报告，缺失或过期的证据需要补验。
+
+只改打包、发布等无关 E2E 时，`lan-invite` 不会入选。混合改动中，这些文件也不会扩大模型或协议代码原本选中的范围。邀请清单、共享运行器和邀请驱动仍触发整个域。新增或移动邀请测试依赖时，请核对 [registry.yaml](registry.yaml) 的 `inputs` 和 `catalog`，并在 [选择测试](../tools/formalcheck/registry_test.go) 中补充路径用例。
+
+Git 钩子、PR checks 和合并队列均不启动 TLC。[十个 PR 的完整批次](../docs/architecture/releases.md#ten-merged-prs)、批次恢复和每日完整检查在指定提交运行 [Formal checks](../.github/workflows/formal-checks.yml)。仅验证发布包的任务跳过此步骤。手动触发该工作流不会推进批次。也可在本地检查单个域，或省略差异基点验证全部注册域。
+
+```sh
 go run ./tools/formalcheck verify lan-invite
+go run ./tools/formalcheck verify --affected --jobs 4
 ```
 
-本地包含未跟踪且未忽略的文件，保留重命名两端。不传基点时 `--affected` 选择所有域。0078 的双 Engine 验收使用[统一入口](../e2e/README.md#dual-lan)。离线审计时将其中的 `invite-engines-*/result.json` 传给 `matrix --e2e`。
+验证按[历史耗时](timings.json)优先运行慢用例，最多并发 4 个 JVM，再按实测耗时重放反例。0078 还运行 15 项协议回归并审计矩阵。选中用例缺失、重放不一致或协议回归失败都会使验证失败。范围外的 TLC 用例显示 `OUT_OF_SCOPE`。
 
-运行 `lefthook install` 后，[pre-push](../tools/hooks/pre-push.sh) 在推送前为每组不同的基点和目标提交创建干净工作树，执行下列命令。已有分支以 Git 提供的远端旧提交为基点，新分支使用本地 `origin/main` 与目标提交的共同祖先。缺少基点或无法读取差异时全选。标签和删除分支跳过。未提交的修改不会进入推送检查。Java 和 JAR 请使用绝对路径或 PATH 中的 Java。
-
-```sh
-go run ./tools/formalcheck verify --affected --base BASE --jobs 4
-```
-
-命令先输出选择计划。未命中时无需启动 Java。命中时按[历史耗时](timings.json)优先运行慢用例，最多并发 4 个 JVM，再按实测耗时重放反例。0078 还运行 15 项协议回归并审计矩阵。选中用例缺失、重放不一致或协议回归失败都会阻止推送。范围外的 TLC 用例显示 `OUT_OF_SCOPE`。
-
-`verify` 和 pre-push 均只执行模型、重放及本地回归。即使设置了 LAN 环境变量也不启动双 Engine。PR checks 和合并队列不再执行此门禁。
+`dev` 和 `verify` 均只执行模型、重放及本地回归。即使设置了 LAN 环境变量也不启动双 Engine。0078 的双 Engine 验收使用[统一入口](../e2e/README.md#dual-lan)。离线审计时将其中的 `invite-engines-*/result.json` 传给 `matrix --e2e`。
 
 查看 `.artifacts/formalcheck/<域>/gate-*/gate.json` 的 `scope` 与 `machine_pass`。矩阵模式另列 `complete`，只有明确声明的双 Engine 和真机 NOT_RUN 可以延后，缺少这些证据时 `complete` 仍为假。检查 `tlc/report.json`、`replays.jsonl` 和 `matrix/matrix.json` 了解细项。提前失败时检查退出码与已有产物。F3 真机验收及独立评审仍需单独完成。

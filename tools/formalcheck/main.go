@@ -257,12 +257,12 @@ type Options struct {
 	Original                                                         Result
 }
 
-const usage = "formalcheck domains | affected [--base REF] | verify DOMAIN | verify --affected [--base REF] | list|check|mutate|probe|all|matrix DOMAIN | replay CASE_DIRECTORY"
+const usage = "formalcheck domains | dev --risk F0|F1|F2|F3 [--modeled] [--base REF] | affected [--base REF] | verify DOMAIN | verify --affected [--base REF] | list|check|mutate|probe|all|matrix DOMAIN | replay CASE_DIRECTORY"
 
 var validDomain = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func run(args []string) (int, error) {
-	if len(args) > 0 && (args[0] == "domains" || args[0] == "affected" || args[0] == "verify") {
+	if len(args) > 0 && (args[0] == "domains" || args[0] == "dev" || args[0] == "affected" || args[0] == "verify") {
 		return command(args)
 	}
 	if len(args) < 2 {

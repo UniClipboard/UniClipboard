@@ -45,7 +45,43 @@ func TestDomainSelection(t *testing.T) {
 			}
 		}
 	}
-	for path, want := range map[string]string{"formal/lan-invite/recovery/Recovery.tla": "lifecycle,recovery", "formal/schema/matrix.schema.json": "*", "tools/formalcheck/main.go": "*", "e2e/invitations.py": "*", ".github/workflows/batch-checks.yml": "*", ".github/workflows/go-race-audit.yml": "*", "README.md": ""} {
+	for path, want := range map[string]string{
+		"formal/lan-invite/recovery/Recovery.tla":           "lifecycle,recovery",
+		"formal/schema/matrix.schema.json":                  "*",
+		"formal/registry.yaml":                              "*",
+		"tools/formalcheck/main.go":                         "*",
+		".github/workflows/batch-checks.yml":                "*",
+		".github/workflows/formal-checks.yml":               "*",
+		".github/workflows/go-race-audit.yml":               "*",
+		"internal/landirect/identity.go":                    "*",
+		"internal/localapi/api.go":                          "*",
+		"engine/internal/devices/invite_test.go":            "*",
+		"e2e/invitations.py":                                "*",
+		"e2e/run.py":                                        "*",
+		"e2e/runner.py":                                     "*",
+		"e2e/scenarios.py":                                  "*",
+		"e2e/test_invitations.py":                           "*",
+		"e2e/testderp/server.go":                            "*",
+		"e2e/cli/lan_direct_cutover_e2e_test.go":            "*",
+		"e2e/mobile/device.mjs":                             "*",
+		"e2e/mobile-to-desktop/run.py":                      "*",
+		"e2e/mobile-to-desktop/desktop_guest.ps1":           "*",
+		"e2e/mobile-to-desktop/MacPaste.swift":              "*",
+		"e2e/mobile-to-desktop/lan_invite.py":               "*",
+		"e2e/mobile-to-desktop/lan_paste.py":                "*",
+		"e2e/mobile-to-desktop/invite_driver.py":            "*",
+		"e2e/mobile-to-desktop/invite_windows.py":           "*",
+		"e2e/mobile-to-desktop/invite_avd.py":               "*",
+		"README.md":                                         "",
+		"tools/hooks/pre-push.sh":                           "",
+		"lefthook.yml":                                      "",
+		"e2e/packaging/README.md":                           "",
+		"e2e/packaging/windows-lifecycle.ps1":               "",
+		"e2e/packaging/windows-build.py":                    "",
+		"e2e/release/prepare_release_test.py":               "",
+		"e2e/cli/plugin_install_e2e_test.go":                "",
+		"e2e/mobile-to-desktop/flows/windows-to-safari.mjs": "",
+	} {
 		got, err := r.selectDomains(eventDiff{Paths: []string{path}})
 		if err != nil {
 			t.Fatal(err)
@@ -101,7 +137,8 @@ func TestGateDefersOnlyDeclaredEngineAbsences(t *testing.T) {
 	}
 }
 
-func TestStandaloneDomain(t *testing.T) {
+func tinyWorkspace(t *testing.T) {
+	t.Helper()
 	workspace(t)
 	dir := t.TempDir()
 	for _, kind := range []string{"registry", "suite"} {
@@ -143,6 +180,10 @@ groups:
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestStandaloneDomain(t *testing.T) {
+	tinyWorkspace(t)
 	r, err := registry()
 	if err != nil {
 		t.Fatal(err)
@@ -154,4 +195,49 @@ groups:
 	if code, err := run([]string{"list", "tiny"}); code != 0 || err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestDevelopmentRisk(t *testing.T) {
+	tinyWorkspace(t)
+	t.Setenv("TLA2TOOLS_JAR", "")
+	for _, args := range [][]string{
+		{"init", "-q"}, {"add", "formal"},
+		{"-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "commit", "-qm", "base"},
+	} {
+		if _, err := git(args...); err != nil {
+			t.Fatal(args, err)
+		}
+	}
+	// An empty diff is fine for an optional check, never for a required model.
+	if code, err := run([]string{"verify", "--affected", "--base", "HEAD"}); code != 0 || err != nil {
+		t.Fatal(err)
+	}
+	if code, err := run([]string{"dev", "--risk", "F3", "--base", "HEAD"}); code != 1 || err == nil || !strings.Contains(err.Error(), "no affected model") {
+		t.Fatal(code, err)
+	}
+	// Even with no changes the batch must reach TLC. An absent JAR makes this
+	// observable without launching Java in a unit test.
+	check := func(args string, want int) {
+		t.Helper()
+		code, err := run(strings.Fields(args))
+		if code != want || want == 1 && (err == nil || !strings.Contains(err.Error(), "pinned TLA+ Tools")) {
+			t.Errorf("%s: code %d, err %v", args, code, err)
+		}
+	}
+	check("verify --affected --jobs 4", 1)
+	if err := os.Mkdir("queue", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("queue/send.go", []byte("package queue"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("dev --risk F0 --base HEAD", 0)
+	check("dev --risk F1 --base HEAD", 0)
+	check("dev --risk F1 --modeled --base HEAD", 1)
+	check("dev --risk F2 --base HEAD", 1)
+	check("dev --risk F3 --base HEAD", 1)
+	check("dev --risk F2", 2)
+	check("dev --risk unknown --base HEAD", 2)
+	check("dev --risk F0 --modeled", 2)
+	check("verify --affected --risk F0", 2)
 }

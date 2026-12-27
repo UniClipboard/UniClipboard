@@ -1300,6 +1300,12 @@ The host opens the system Downloads directory on the first receive that uses the
 Engine calls that callback with `ReceivedFile{Name, MIME, Size, Reader}` after processing the received content.
 The callback consumes the stream and returns a readable `PersistentFileSource`.
 The desktop host creates the file exclusively and owns its destination, permissions, and reference format.
+For `send_intent=share`, text creates no file and files use the normal path.
+A single image from Photos or a file manager uses the same destination and exclusive writer for an
+independent copy of the encoded image. The receiver generates a unique
+`Photo-<id>.<format>` name because image parts carry no filename. The history
+entry remains an image and pastes normally even after the file is moved.
+Automatic clipboard sync and ordinary history sends skip this write.
 Ordinary received files keep their original basename when the local filesystem supports it.
 If that name already exists in the receive directory, the host saves the incoming file in a new subdirectory under the same name.
 The clipboard passes those paths to the file manager, which handles name conflicts in the paste destination.
@@ -1375,12 +1381,12 @@ paused submission retains the original history ID and the approved peer.
 - `app/desktop/internal/desktopprocess`: profile-scoped kernel role locks, private activation IPC, OS peer executable verification, and handle-verified retirement of orphaned previous-build view roles (`gui`, `quick-panel`) after executable replacement.
 - `app/service/cmd/unic/history.go`: explicit history restore, Action execution and retry key.
 - `app/service/cmd/unic/requirements.go`, `session.go`, `sendwait.go`: command requirements, generation-bound service usage and own-operation completion.
-- `engine/restore.go`: token-authorized resend without a new commit.
-- `engine/file_cache.go`: private-cache ownership, quota reservation, pins, orphan reclamation, and host callback validation.
-- `engine/history_cleanup.go`: unified age/count cleanup, tag exclusions, and capacity-driven record deletion.
+- `engine/clipboard.go`, `engine/internal/clipboard/restore_service.go`: token-authorized resend without a new commit.
+- `engine/internal/content/file_cache.go`: private-cache ownership, quota reservation, pins, orphan reclamation, and host callback validation.
+- `engine/internal/history/cleanup_service.go`, `engine/internal/history/retention.go`: unified age/count cleanup, tag exclusions, and capacity-driven record deletion.
 - `app/service/internal/host/received_files.go`: service destination validation, custom file writing, and reference encoding/resolution.
 - `engine/content.go`: separate access to Engine-owned file paths and opaque host references.
-- `engine/history_import.go`: the existing directory-sync helper used by cache finalization.
+- `engine/internal/content/cache.go`: the shared directory-sync helper used by cache finalization and history imports.
 - `internal/store/file_cache.go`: durable ownership and availability transitions.
 - [Pipeline](pipeline.md), [Engine contract](../contracts/engine-contract.md), and [history contract](../contracts/history-contract.md).
 
@@ -1455,7 +1461,7 @@ Unsupported OS paste and semantic classifications remain separate from retrieval
 
 ## Quick-panel system interaction
 
-Windows keeps an unnamed paste target separate from its display label. The panel localizes the full fallback action for a valid unnamed target and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
+When the OS provides no application name, the platform adapter leaves `Target.Name` empty. The panel translates the entire fallback action and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
 
 The activator (either the tray or the public `unic-desktop --quick-panel` entry) captures the external foreground target before starting or activating the independent quick-panel process, rejecting any PID belonging to the profile's own Desktop roles. It sends the ephemeral target through private Desktop IPC. The quick-panel process owns the target session in `app/desktop/internal/quickpanel`, its history window and its nonfocusable preview. `--quick-panel`, tray menu, main-window button and global shortcuts share one activation path with explicit `open` (reuse the visible window without recapturing its target and focus it only in regular mode), `toggle` (global shortcut hides visible window), `toggle-keep-focus` (Windows only, toggles without taking focus from the target) and `favorites` (switch filter without recapturing target) semantics.
 

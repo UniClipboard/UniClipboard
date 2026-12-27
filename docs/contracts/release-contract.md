@@ -90,9 +90,14 @@ The [release gate](../architecture/releases.md#ten-merged-prs) requires each
 candidate commit to equal or precede the trusted `main` workflow commit in Git
 history. Signing, notarization and product-specific acceptance still apply.
 
-An unresolved ten-PR batch blocks release. Use the exact source record in
-`full-checks.json` or, if absent, the nearest recorded first-parent ancestor.
-Require all six checks to pass. Verify the repository's successful `main`
+An unresolved ten-PR batch blocks release. In `full-checks.json`, select the
+exact source or the nearest first-parent ancestor with applicable evidence.
+For each revision, prefer a matching `packages` intent, then a joint `both`
+record, then a six-check `gates` record. Require the selected record to pass.
+A joint request requires one joint or full result. A single-product result
+cannot cover the other product or advance the ten-PR cursor. Require every
+selected workflow to succeed and every omitted workflow to be skipped.
+Verify the repository's successful `main`
 `batch-checks.yml` run against the recorded run ID, controller SHA and attempt.
 Never fall back past a failed record or borrow a newer build's result.
 

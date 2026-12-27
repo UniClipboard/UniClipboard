@@ -59,9 +59,13 @@ and failures that suggest a missing transition. Classify the affected guarantee
 with [F0–F3](docs/guidelines/formal-verification.md#risk-levels). Pure wording
 and layout changes with unchanged behavior need no model.
 
-Reuse existing properties and record their IDs in the current plan and E2E
-handoff. F2 and F3 require bounded TLC checks and mutation evidence. Preserve
-DevLoop levels, approvals, resource rules and the independent E2E requirements below.
+Record the risk and property IDs in the current plan and E2E handoff.
+At Gate 2 skip TLC for F0 and unmodeled F1. For F2 and F3 run
+`go run ./tools/formalcheck dev --risk LEVEL --base BASE` against the starting
+commit and retain bounded checks and mutation evidence. Use `--risk F1 --modeled`
+for modeled F1. Resolve missing coverage during development. At Gate 3 verify
+the evidence against the candidate. Git hooks and PR checks do not run TLC.
+Preserve DevLoop levels, approvals, resource rules and independent E2E requirements.
 
 ## Reusable end-to-end acceptance
 

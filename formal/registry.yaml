@@ -4,8 +4,7 @@ shared:
   - go.mod
   - go.sum
   - Makefile
-  - lefthook.yml
-  - tools/hooks/pre-push.sh
+  - .github/workflows/formal-checks.yml
   - formal/timings.json
   - .github/workflows/full-checks.yml
   - .github/workflows/batch-checks.yml
@@ -27,7 +26,22 @@ domains:
       - internal/plugins/
       - internal/identity/
       - internal/lan/
-      - e2e/
+      - internal/landirect/
+      - internal/localapi/api.go
+      # The catalog below is matched automatically. Keep its shared runners,
+      # approval fixtures and native drivers in scope as well.
+      - e2e/run.py
+      - e2e/runner.py
+      - e2e/scenarios.py
+      - e2e/test_invitations.py
+      - e2e/testderp/
+      - e2e/cli/lan_direct_cutover_e2e_test.go
+      - e2e/mobile/device.mjs
+      - e2e/mobile-to-desktop/run.py
+      - e2e/mobile-to-desktop/desktop_guest.ps1
+      - e2e/mobile-to-desktop/MacPaste.swift
+      - e2e/mobile-to-desktop/invite_*
+      - e2e/mobile-to-desktop/lan_*
     catalog: e2e/invitations.py
     regression: invite-protocol
     engines: invite-engines

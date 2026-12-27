@@ -1,0 +1,62 @@
+name: Formal checks
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify all registered models and local regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Fetch pinned TLC tools for the selected revision
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          # formalcheck verifies the SHA-256 before running TLC.
+          curl -fsSL --retry 3 --max-time 90 -o "$RUNNER_TEMP/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      - name: Check all domains, replay traces and run local protocol tests
+        env:
+          TLA2TOOLS_JAR: ${{ runner.temp }}/tla2tools.jar
+        # Omitting the base selects every registered domain, including unchanged models.
+        run: go run ./tools/formalcheck verify --affected --jobs 4
+      - name: Retain reports and first failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: formal-checks-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            .artifacts/formalcheck/**/*.json
+            .artifacts/formalcheck/**/*.jsonl
+            .artifacts/formalcheck/**/*.md
+            .artifacts/formalcheck/**/*.sha256
+            .artifacts/formalcheck/**/*.cfg
+            .artifacts/formalcheck/**/*.tla
+            .artifacts/formalcheck/**/tlc.log

@@ -22,6 +22,8 @@ paths:
   - tools/bench
   - tools/docscheck
   - tools/hooks/pre-push.sh
+  - tools/hooks/lint-files.sh
+  - tools/hooks/pre-commit-lint.sh
   - tools/hooks/golangci-lint.sh
   - lefthook.yml
   - tools/enginecheck
@@ -44,9 +46,10 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - [Development builds](../../app/expo/README.md#development-builds-in-multiple-worktrees) keep generated projects and installed binding copies local to each worktree. The [binding cache](../../bindings/scripts/mobile-cache.py) keys private builds by the selected Go sources, embedded files, module metadata, build recipe, tool versions and target architectures. It verifies the files before reuse. Production builds bypass this cache. The [iOS build settings](../../app/expo/ios-cache.xcconfig) configure a shared compilation cache and path mapping. The simulator and scene scripts default to separate, worktree-local Xcode build directories.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
 - The [E2E catalog](../../e2e/CASES.md) routes behavior changes to the owning test suites. [DevLoop handoffs](../guidelines/devloop.md#reusable-e2e-evidence-at-each-gate) record coverage and replay evidence. Repository docs checks validate suite links and script membership. The runners own behavioral assertions.
-- [Local Git hooks](../../CONTRIBUTING.md) verify each pushed branch tip in a detached checkout. After a commit, documentation checks, full Go lint and formatting start concurrently. Pre-push can consume one matching success for ten minutes. Otherwise it runs the same verification before sending the branch.
+- [Local Git hooks](../../CONTRIBUTING.md) verify each pushed branch tip in a detached checkout. After a commit, documentation checks run alongside formatting of changed Go files and incremental lint of their owning packages. For TypeScript, JavaScript, Swift, Kotlin, Python and shell scripts, installed linters check only changed files. Missing tools produce warnings. Pre-push can consume one matching success for the same base and tip within ten minutes. Otherwise it checks the actual push range before sending the branch.
 - The [PR checks workflow](releases.md#pr-check-trigger-boundaries) runs Linux fast checks, repository docs verification, React Doctor, docs-site, fast Go lint and SQLite schema verification for PRs and merge groups. Matching release paths also trigger an independent Linux metadata and branch check on PRs. Neither workflow runs macOS jobs on PRs.
-- [Ten merged PRs](releases.md#ten-merged-prs) runs the full matrix for every ten PRs merged into `main`. It includes Go race tests, Desktop smoke and DesignSpec, [memory and latency checks](desktop-benchmark.md#fixed-native-memory-checks), package and mobile acceptance. Before release, the same matrix runs even below ten merges unless verified results already cover the candidate. The full report compares planned and observed checks.
+- [Formal verification](../../formal/README.md#pr-ci) runs during development for modeled F1 and all F2 and F3 changes. Git hooks and PR checks do not run TLC.
+- [Ten merged PRs](releases.md#ten-merged-prs) runs the full matrix for every ten PRs merged into `main`. A daily fallback checks the exact main SHA unless a verified full run already passed for it. Daily success or verified reuse resets the ten-PR count at the checked SHA. The matrix includes all registered formal models and local protocol regressions, Go race tests, Desktop smoke and DesignSpec, [memory and latency checks](desktop-benchmark.md#fixed-native-memory-checks), package and mobile acceptance. Before release, the gate runs packaging checks for the requested products unless verified results already cover the candidate and products. The full report compares planned and observed checks.
   During a partial rerun, GitHub can list a successful dependency again with a new creation time. The [receipt check](../../tools/ci/pr_comparison.py) uses the earlier attempt only when both successful records have the same job name, start and finish, and the execution finished before the later record was created. It counts that work once. A new execution requires its own receipt.
   The [local PR preflight](../../CONTRIBUTING.md#submit-a-change) reads the proposed description from `DOCSCHECK_PR_BODY`. With `-pr-tip-base`, it compares the tip and its review trailers against a temporary merge tree without changing the checkout.
   The [merged PR audit](../../.agents/skills/unic-pr-checks-audit/SKILL.md) reviews CI evidence independently of the full matrix.
@@ -919,6 +922,11 @@ directory lock protects each draft from abandoned-draft cleanup.
 
 Selection starts empty. Only Send commits each item locally, checks for a
 retained history ID and calls `SendHistory` with the selected trusted devices.
+The iOS extension and the app's incoming share sheet mark only that send as
+a system share. Android imports supported encoded image streams as images.
+The Engine sets `send_intent` to `share` for every content type on this path,
+including images shared from Photos or a file manager. The receiver decides
+whether to save a file. Later history sends use `explicit`.
 Each recipient has a separate ordered queue. The extension reuses one local
 history entry per item. It tries each recipient immediately so that LAN
 Direct and Relay can work independently of P2P. Only a committed

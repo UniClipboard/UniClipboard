@@ -11,19 +11,17 @@ description: 使用 Docker Compose 或 Cloudflare Workers 自部署 Hyper 混合
 
 ## 选择后端与通知协议兼容性
 
-两种自部署后端使用的实时信箱通知协议不同。请先核对你的客户端版本再选择方案：
+当前版本的 Unic 在两种后端上都通过 WebSocket 接收实时信箱通知，不会回退到 SSE。
 
-| 自部署后端 | 实时通知协议 | 适用客户端 | 适合场景 |
-|---|---|---|---|
-| **Cloudflare Workers + Durable Objects**（推荐） | WebSocket（`wss://`） | 较新版本客户端（如桌面端 2.4.0+、Android / iOS 3.5.0+） | 个人或小团队零运维部署，支持一键部署与双存储分流 |
-| **Docker Compose（Go Hyper）** | WebSocket 或 SSE | 支持自定义保留时间的新版客户端，也兼容旧版 SSE 客户端 | 已有公网 VPS / 轻量服务器 / NAS，或需要[调整保留时间](#调整-go-hyper-的保留时间) |
+| 自部署后端 | 适合场景 |
+|---|---|
+| **Cloudflare Workers + Durable Objects**（推荐） | 个人或小团队零运维部署，支持一键部署与双存储分流 |
+| **Docker Compose（Go Hyper）** | 已有公网 VPS / 轻量服务器 / NAS，或需要[调整保留时间](#调整-go-hyper-的保留时间) |
 
-选型前需要注意：
-
-- **旧版客户端**：Cloudflare Worker 收到旧版 SSE 订阅时会返回 `426 Upgrade Required`。
-- **客户端统一填 HTTPS 地址**：无论哪种后端，客户端的 `sync.relay.url` 都填写公网 HTTPS 地址（例如你的域名），WebSocket 客户端会自动使用 `wss://` 订阅。
-- **仅影响实时通知**：客户端启动时的 HTTP 信箱查询，以及 P2P 直连同步，不受通知协议差异影响。
-- **验证方式**：`/healthz` 可检查服务健康状态与共用上传能力；验证实时通知时，请用匹配版本的客户端通过公网地址完成一次离线接收。
+- **旧版客户端**：如果设备只能通过 SSE 订阅通知，请先升级 Unic。Go Hyper 仍兼容旧版 SSE 订阅。Cloudflare Workers 会返回 `426 Upgrade Required`。
+- **服务地址**：在 `sync.relay.url` 中填写公网 HTTPS 地址。Unic 会自动使用 `wss://` 订阅通知。
+- **启动查询和直连同步**：启动时的 HTTP 信箱查询和 P2P 直连同步不依赖 WebSocket。
+- **验证实时通知**：`/healthz` 只能检查服务状态和能力。请确认接收端通过公网地址订阅 `/v1/relay/mailboxes/{mailbox_id}/events` 时收到 `101 Switching Protocols`。
 - **前置配对要求**：使用同一自部署实例的所有设备必须填写相同地址，并先通过 P2P 连接至少一次以交换投递路由。
 
 ## 第一步：准备对象存储
@@ -100,14 +98,19 @@ curl --fail http://127.0.0.1:8080/healthz
 </Step>
 
 <Step>
-### 配置 SSE 反向代理
+### 配置 WebSocket 反向代理
 
-将公网 HTTPS 流量反代至 `127.0.0.1:8080`。请保留 `X-Unic-Relay-TTL` 响应头。新版客户端通过 WebSocket 接收实时通知，旧版 SSE 客户端需要关闭代理缓冲。
+在反向代理上配置 HTTPS，将请求转发到 `127.0.0.1:8080`。请为信箱事件端点转发 WebSocket 升级请求，并保留 `X-Unic-Relay-TTL` 响应头。
 
 <Tabs items={['Nginx', 'Caddy']}>
 <Tab value="Nginx">
 
 ```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
 server {
     listen 443 ssl http2;
     server_name relay.example.com;
@@ -117,7 +120,8 @@ server {
     location ~ ^/v1/relay/mailboxes/[^/]+/events$ {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
-        proxy_set_header Connection "";
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
         proxy_buffering off;
         proxy_cache off;
         proxy_set_header Host $host;
@@ -135,18 +139,16 @@ server {
 }
 ```
 
-以上示例仅适用于 SSE。使用支持自定义保留时间的新版客户端时，请按 [Nginx WebSocket 代理文档](https://nginx.org/en/docs/http/websocket.html)转发升级请求，以接收实时通知。
+请在 Nginx 的 `http` 块中配置 `map`。它只在客户端请求升级时设置 `Connection: upgrade`。详见 [Nginx WebSocket 代理文档](https://nginx.org/en/docs/http/websocket.html)。
 
 </Tab>
 <Tab value="Caddy">
 
-使用 `flush_interval -1` 立即转发 SSE 响应（Caddy 的 [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) 也会自动处理 WebSocket 升级）：
+Caddy 的 [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) 会自动处理 WebSocket 升级。
 
 ```text
 relay.example.com {
-    reverse_proxy 127.0.0.1:8080 {
-        flush_interval -1
-    }
+    reverse_proxy 127.0.0.1:8080
 }
 ```
 
@@ -182,7 +184,7 @@ curl --fail --head https://relay.example.com/healthz
 
 ## 方案二：Cloudflare Workers + Durable Objects
 
-适合个人或小团队零运维部署，支持较新版本客户端的 WebSocket 实时通知。控制面运行在 Cloudflare Workers 与 SQLite Durable Objects 上，并会自动清理过期记录。对象存储可直连 **Cloudflare R2**，也可跨云连接 **腾讯云 COS / AWS S3 / 阿里云 OSS**。
+适合个人或小团队零运维部署。控制面运行在 Cloudflare Workers 与 SQLite Durable Objects 上，并会自动清理过期记录。对象存储可直连 **Cloudflare R2**，也可跨云连接 **腾讯云 COS / AWS S3 / 阿里云 OSS**。
 
 ### 调整 Cloudflare Worker 的保留时间
 
@@ -267,7 +269,7 @@ curl --fail https://relay.example.com/healthz
 </Callout>
 
 <Callout>
-项目暂不提供腾讯云 Serverless 一键模板。腾讯云用户推荐在**轻量应用服务器 / CVM 上运行 Docker Compose + 腾讯云 COS**，或使用 **Cloudflare Workers + 腾讯云 COS** 组合（请按客户端通知协议选择）。
+项目暂不提供腾讯云 Serverless 一键模板。腾讯云用户推荐在**轻量应用服务器 / CVM 上运行 Docker Compose + 腾讯云 COS**，或使用 **Cloudflare Workers + 腾讯云 COS** 组合。
 </Callout>
 
 ## 公网安全加固（防白嫖）

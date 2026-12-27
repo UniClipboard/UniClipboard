@@ -260,6 +260,7 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-gate.yml
     with:
+      intent: desktop
       source_sha: ${{ needs.select_cli.outputs.source_sha }}
   stage_cli:
     name: Stage immutable CLI build record

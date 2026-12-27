@@ -2,8 +2,8 @@
 
 ## Choose the code line
 
-Use `v2` for active development. The retired implementation is preserved on `v1`.
-Target v2 pull requests at `v2` until that branch is promoted to `main`.
+Use `main` for active development. The retired implementation is preserved on `v1`.
+Target pull requests at `main`.
 Read [AGENTS.md](AGENTS.md) and the relevant
 [architecture pages](docs/architecture/README.md) before editing.
 Application-specific instructions live under `app/<platform>/`.
@@ -14,7 +14,7 @@ Install the Go version declared in [go.mod](go.mod) and the native prerequisites
 listed in the [desktop guide](app/desktop/README.md).
 
 ```sh
-git clone --branch v2 https://github.com/UniClipboard/UniClipboard.git
+git clone --branch main https://github.com/UniClipboard/UniClipboard.git
 cd UniClipboard
 go mod download
 make build
@@ -63,25 +63,44 @@ The hooks run in Bash and require the Go toolchain:
   - `desktop-i18n` checks staged Desktop UI sources and the translation catalogue for missing keys, missing translations, and changed format arguments. Run `go run ./tools/i18ncheck` to check the working tree. The Go format and lint checks exclude `internal/luavm/`.
 - `commit-msg` rejects subjects that do not follow the Conventional Commits format below.
 - `post-commit` starts verification of the new commit in the background.
-  The hook uses a fresh detached checkout. It runs `go run ./tools/docscheck`,
-  the pinned `golangci-lint run --allow-parallel-runners ./...` and
-  `golangci-lint fmt --diff --diff-colored=false` in parallel. All three
-  must succeed. The stable checkout path and `-trimpath=false` let Go reuse
-  cgo cache entries safely. Concurrent runs use separate checkouts.
-- `pre-push` checks each distinct branch tip, skipping tags and deletions.
-  It waits for pending verification and can consume a successful result
-  once within ten minutes for the same commit, worktree, hook scripts,
-  pinned linter binary and Go environment. A missing, expired or mismatched
+  In a clean detached checkout, `go run ./tools/docscheck` runs alongside
+  incremental Go checks. The pinned formatter checks added and modified Go
+  files. Lint runs once per owning module, on affected packages only, and
+  reports issues introduced since the base. Renames include both packages
+  when they still contain Go files. Changes outside Go skip both tools.
+  The existing `internal/luavm/` exclusion applies. Without Go changes,
+  the hook also skips resolving and installing the pinned Go linter.
+  For other languages, the hook passes only added or modified regular files
+  to tools on `PATH`. Renames use the new path. Missing tools print a warning
+  and skip that language without installing anything. A lint failure blocks
+  the push.
+
+  | Changed files | Command |
+  | --- | --- |
+  | TypeScript and JavaScript including JSX, TSX, ESM and CommonJS | `oxlint` |
+  | Swift | `swiftlint lint --no-cache` |
+  | Kotlin and Kotlin scripts | `ktlint` |
+  | Python and type stubs | `ruff check` |
+  | Shell scripts (`.sh`, `.bash`) | `shellcheck` |
+
+- `pre-push` checks each distinct base and tip pair, skipping tags and deletions.
+  Existing branches compare against the old remote commit. New branches use
+  the merge base with local `origin/main`. If the base is unavailable, fetch
+  the remote branch or `origin/main` before retrying. The hook waits for pending
+  verification and can consume a successful result once within ten minutes
+  for the same base, tip, worktree, hook scripts,
+  selected linter binaries and Go environment. A missing, expired or mismatched
   result requires the same checks synchronously. An immediate push or a
   cold build can take longer. The hook prints the original check output.
   Run `lefthook install` to update an existing installation. Inspect
   `$(git rev-parse --absolute-git-dir)/unic-push.failed` for the last
   failed background check.
-  The hook also runs [affected formal checks](formal/README.md#pr-ci)
-  on each distinct base and tip, even when background checks were cached.
-  Install Java 17 and set `TLA2TOOLS_JAR` to an absolute path for affected
-  models. The invitation protocol tests require Python and a race-enabled
-  Go toolchain. LAN and physical device tests are separate acceptance steps.
+
+Run [risk-based formal checks](formal/README.md#pr-ci) during development for
+modeled F1 changes and all F2 and F3 changes. Git hooks and PR checks do
+not require TLC. The full batch verifies every registered model, replays
+traces and runs local protocol regressions. LAN and physical device tests
+are separate acceptance steps.
 
 GitHub runs [Linux fast checks](docs/architecture/releases.md#pr-check-trigger-boundaries)
 on pull requests. Run affected suites locally. The [ten-PR batch](docs/architecture/releases.md#ten-merged-prs)
@@ -161,9 +180,8 @@ Review-Issue: missing rows.Err check after scanning query results
 
 Allowed `Review-Source` values: `coderabbit`, `human`, `verifier`, `ci`. Keep `Review-Issue` free of secrets or clipboard content.
 
-## Branch promotion checklist
+## Branch promotion status
 
-When `v2` becomes `main`, update the clone command and branch guidance in this
-file. Remove both `target-branch: v2` entries from
-[Dependabot configuration](.github/dependabot.yml) so updates follow the default
-branch. CodeRabbit already accepts both `v2` and `main` as review targets.
+`v2` has been promoted to `main`, the current default and development branch.
+[Dependabot configuration](.github/dependabot.yml) still targets `v2`; its
+configuration update remains pending.

@@ -24,7 +24,7 @@ type preparerPlatform struct {
 }
 
 func (p *preparerPlatform) Capture() (Target, error) {
-	return Target{ID: 0x5741594c, Name: "原应用"}, nil
+	return Target{ID: 0x5741594c}, nil
 }
 func (p *preparerPlatform) Check(t Target) error {
 	if t.ID != 0x5741594c {

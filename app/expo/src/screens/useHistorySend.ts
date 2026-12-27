@@ -270,7 +270,7 @@ export function useHistorySend(
 
           try {
             const result = await deviceSession.run((id) =>
-              useEngineStore.getState().resendHistoryItem(historyID, [deviceId], id),
+              useEngineStore.getState().resendHistoryItem(historyID, [deviceId], id, sendSession.fromSystemShare),
             );
             if (!result || deviceSession.closed || sendSession.closed) return;
             const opID = result.sync_disposition === "queued" ? result.operation_id : undefined;

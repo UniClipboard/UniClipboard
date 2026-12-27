@@ -37,6 +37,7 @@ paths:
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
   - .github/workflows/batch-checks.yml
+  - .github/workflows/formal-checks.yml
   - .github/workflows/release-gate.yml
   - .github/workflows/full-checks.yml
   - .github/workflows/docs-check.yml
@@ -126,7 +127,9 @@ layers. Production builds use the IDs from `release/products.toml` and the
 black and white icon from `app/expo/app.json`.
 
 [Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs
-for each ten-PR batch, weekly and on manual dispatch. It verifies mobile
+for each ten-PR batch, the daily fallback, weekly and on manual dispatch.
+Mobile release packaging also runs this workflow with the standalone Engine
+job disabled. The full workflow verifies mobile
 bindings, the Engine boundary and Expo bundles. It runs the native suite
 on iOS and Android and the demo `shell` suite on Android.
 The Android job enables transition animations for the
@@ -230,6 +233,22 @@ Android builds, and the Engine's Android
 photo action uses the system camera. This distribution delegates app updates
 to F-Droid. It omits the APK installation and microphone permissions. Telemetry
 upload is disabled. Local diagnostic capture and export remain available.
+
+Configure `IOS_RELEASE_TOKEN` in the GitHub `Production` environment as a
+fine-grained personal access token restricted to this repository. Grant
+**Contents** and **Workflows** read and write access. GitHub can reject both
+tag creation and [Release creation](https://docs.github.com/en/rest/releases/releases#create-a-release)
+when the target contains different workflow files from the default branch.
+The built-in token lacks workflow write access. An existing tag alone does
+not resolve a Release permission failure.
+
+Dispatch iOS publication and Stable promotion from `main`. The credential
+check reads the selected commit before TestFlight upload or Stable promotion.
+It detects a missing or invalid token but cannot prove write access. Only
+the check and GitHub publishing steps receive the token. Both publishers run
+tools from the dispatch commit and read candidate data from a separate checkout.
+For a write denial, correct the environment secret and rerun the failed delivery
+job against the original artifact. Keep the verified tag and IPA intact.
 
 The **iOS release** workflow
 runs on `xcode-27` (Xcode 27.2, iOS 27.2 SDK), fetches and validates the active App Store
@@ -552,7 +571,7 @@ Desktop packaging uses the platform assets in `app/desktop/internal/appicons`. m
 
 Desktop uses `Unic` in its application UI and launcher metadata. macOS localizes the existing `UniClipboard.app` basename to `Unic`. Linux changes the desktop entry `Name` field and keeps its existing filename, executable and icon keys. Windows NSIS writes the `Unic` uninstall display name to the existing registry key and replaces the previous Start menu entry after it creates the `Unic` shortcut. Windows in-app updates replace the private payload. Running the installer refreshes its Windows shell registration and Start menu entry.
 
-Every Desktop stage also retains the root GPL-3.0 license and `licenses/BOARDUI-MIT.txt`, `licenses/Inter-OFL.txt` and `licenses/REMIX-LICENSE.txt`. macOS stores them in the application Resources directory; Linux and Windows store them with the private payload. The normal immutable stage file manifest hashes these notice bytes, and the format constructors preserve them. A local unsigned macOS application-archive replay verifies the actual archive and native identity/private-service smoke. It does not install or open a GUI.
+Every Desktop stage also retains the root GPL-3.0 license and `licenses/BOARDUI-MIT.txt`, `licenses/Inter-OFL.txt` and `licenses/REMIX-LICENSE.txt`. macOS stores them in the application Resources directory; Linux and Windows store them with the private payload. The normal immutable stage file manifest hashes these notice bytes, and the format constructors preserve them. Windows delta updates use these files as inputs. The NSIS uninstaller removes the three notices and removes the directory only if empty. A local unsigned macOS application-archive replay verifies the actual archive and native identity/private-service smoke. It does not install or open a GUI.
 
 The format constructor supplies DEB, RPM, pacman packages, NSIS setup EXE, portable ZIP, macOS DMG/application archive and AppImage/update archive entrypoints.
 macOS DMG construction (`tools/package/macos_dmg.py`) emits a `ULFO` (LZFSE) disk image with `UniClipboard.app` copied via `ditto`, an `Applications` symlink, a volume icon (`app/desktop/internal/appicons/icon.icns`), the checked-in text-free BoardUI Retina background (`packaging/macos/dmg-background.tiff`, regenerated via `tools/package/macos-dmg-assets.py`), and a programmatically generated `.DS_Store` without Finder GUI/AppleScript automation.
@@ -615,7 +634,7 @@ signature. Native tests that register jobs use a disposable application
 identifier and a private home, then unregister the job before removing
 the test bundle.
 
-The tray owns login registration and exposes the update menu command. Its application name and installation identity remain stable across roles and profiles. Profile-scoped activation uses Desktop IPC. The macOS bundle declares `LSUIElement` so the launcher, tray, Quick Panel, Update role, and bundled service start without a Dock icon. The GUI switches to regular activation as it opens its window and returns to accessory activation during graceful quit. Explicit application quit and updater relaunch retire owned Desktop processes. A previous build may leave a moved-aside view process holding its profile endpoint. The launcher can retire that process after verifying its OS executable identity. The Windows NSIS installer (`packaging/windows/installer.nsi`) uses MUI2 with automatic English, Simplified Chinese and Traditional Chinese language selection. Before installing or uninstalling interactively, it checks managed executables in the target install directory and prompts the user to stop those path-scoped running processes (including leftover `.old-<pid>` updater executables) and continue (retrying or canceling if locks remain), while silent (`/S`) and legacy v1 update paths remain non-interactive. Interactive installation finishes with a checked-by-default option to launch `unic-desktop.exe`; silent installs skip GUI pages and legacy v1 updates retain their explicit restart path. Native process and login acceptance remain separate from package construction.
+The tray owns login registration and exposes the update menu command. Its application name and installation identity remain stable across roles and profiles. Profile-scoped activation uses Desktop IPC. The macOS bundle declares `LSUIElement` so the launcher, tray, Quick Panel, Update role, and bundled service start without a Dock icon. The GUI switches to regular activation as it opens its window and returns to accessory activation during graceful quit. Explicit application quit and updater relaunch retire owned Desktop processes. A previous build may leave a moved-aside view process holding its profile endpoint. The launcher can retire that process after verifying its OS executable identity. The Windows NSIS installer (`packaging/windows/installer.nsi`) uses MUI2 with automatic English, Simplified Chinese and Traditional Chinese language selection. For downgrade checks it compares the installed `DisplayVersion` and the installer version numerically, treating `2.9.0-build.1` as `2.9.0.1`. Equal builds can be reinstalled. Before installing or uninstalling interactively, it checks managed executables in the target install directory and prompts the user to stop those path-scoped running processes (including leftover `.old-<pid>` updater executables) and continue (retrying or canceling if locks remain), while silent (`/S`) and legacy v1 update paths remain non-interactive. Interactive installation finishes with a checked-by-default option to launch `unic-desktop.exe`; silent installs skip GUI pages and legacy v1 updates retain their explicit restart path. Native process and login acceptance remain separate from package construction.
 macOS bundles retain `app.uniclipboard.desktop`, while Linux desktop entries, AppStream metadata, Nix, Snap metadata, and Flatpak use `app.uniclipboard.Unic` so the XDG portal app ID does not end in `.desktop`. The Windows installer retains the v1 per-user uninstall registration, checks or stops running owned executables in `$INSTDIR` before replacement or removal, and preserves user data.
 Actual v1 installer replacement and GUI behavior of a formally installed package remain unverified. Source-built Windows ARM64 native role/lifecycle acceptance is recorded separately in the [process receipt](../exec/desktop-process-lifecycle.md).
 
@@ -814,8 +833,9 @@ Git attributes require LF checkout bytes for release TOML metadata on every plat
 
 [`release-issue-notices.yml`](../../.github/workflows/release-issue-notices.yml) listens for
 GitHub Release publication and promotion. GitHub suppresses release events created
-with `GITHUB_TOKEN`, so Desktop, Android, iOS and CLI publishers also dispatch
-`release-issue-notices` after publication. The notification job runs from the
+with `GITHUB_TOKEN`, so Desktop, Android and CLI publishers also dispatch
+`release-issue-notices` after publication. iOS uses the native release event
+from its dedicated token. The notification job runs from the
 default branch and reads the published page by tag. Dispatch failure does not
 block distribution. CLI build records currently contain no changelog citations.
 
@@ -846,7 +866,7 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs seven groups of Linux checks for
+The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs six groups of Linux checks for
 pull requests and merge groups. Repository docs verification also runs on
 PR description edits. React Doctor scans the full project. The docs-site job
 uses a sparse checkout of `docs-site/` on PRs and merge groups. It checks
@@ -859,15 +879,21 @@ Full lint and strict changed-line checks remain in the full workflow.
 The target for all PR checks is 120 seconds from workflow creation to the last
 successful job, including queue and cache delays.
 
-[Formal verification](../../formal/README.md#pr-ci) runs locally in
-[pre-push](../../tools/hooks/pre-push.sh). Each branch update uses a clean
-checkout of its proposed tip and the old remote commit. New branches use
-the merge base with local `origin/main`. Missing bases select all domains.
+[Formal verification](../../formal/README.md#pr-ci) runs during development
+for modeled F1 changes and all F2 and F3 changes. The developer supplies
+the risk and starting revision. The command fails if no model is selected.
+Review the selection against each affected guarantee.
 The [registry](../../formal/registry.yaml) selects affected models and local
-regressions. LAN and native acceptance remain separate. PR checks and merge
-groups do not run this gate.
+regressions. Changes to the LAN invitation catalog, shared runners or invitation
+drivers select the full invitation domain. Unrelated E2E files, such as Windows
+installer tests, neither trigger this domain nor expand a narrower selection.
+LAN and native acceptance remain separate. Git hooks, PR checks and merge
+groups do not run TLC.
 
-**Linux fast checks** has a five-minute limit.
+**Linux fast checks** has a five-minute limit. PRs and merge groups run
+their own checks regardless of the last batch result. They never query the
+batch ledger or require a repair label. Label changes alone do not trigger
+the PR checks workflow.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and
 PR preview parents, compares the original and preview path sets and checks
 the event file count. A mismatch fails the check. Refresh the preview
@@ -914,10 +940,14 @@ independent of the merged PR audit's `cursor.json`. Writes require the
 branch tip read by the controller. The normal source is the tenth merge,
 even if later PRs have already landed.
 
-- The workflow runs [Full checks](../../.github/workflows/full-checks.yml), package
+- The workflow runs [Full checks](../../.github/workflows/full-checks.yml),
+  [Formal checks](../../.github/workflows/formal-checks.yml), package
   acceptance, mobile acceptance, Nix flake and vendor checks and React
-  Doctor against that source. The cursor advances only after all six
-  workflow calls succeed.
+  Doctor against that source. All seven workflow calls must succeed.
+- Formal checks verify every registered model, replay expected traces and run
+  local protocol regressions on Linux. The workflow retains reports and
+  failure evidence for 14 days. A manual run of **Formal checks** verifies
+  the chosen revision without advancing the batch cursor.
 - On protected upstream `main`, batch pushes, schedules and manual dispatches
   use disposable MacBook VMs for ARM64 packaging, signed-update acceptance
   and memory checks. Manual runs of the package and full workflows use the
@@ -927,24 +957,60 @@ even if later PRs have already landed.
   can reopen the restored app. The update test uses fixture keys. Distribution
   signing, notarization and publication stay on hosted runners. Set
   `UNIC_MACBOOK=off` to select hosted runners for new jobs.
-- A failed ten-PR batch blocks subsequent PR and merge-group fast checks.
-  Preserve the first failure. A same-repository repair PR with the
-  `ci:batch-repair` label can pass the batch guard. It still runs the
-  same six PR checks.
-- After merging the repair, dispatch **Ten merged PRs** on `main`.
-  Recovery checks the repaired tip and keeps ordinary PRs blocked.
-  Success advances the cursor only to the original tenth merge. Later
-  PRs, including the repair, count toward the next batch. Dispatching
+- A failed batch stays active and blocks **Release Gate**, including reuse
+  of older successful checks. Ordinary PRs and repair PRs can still merge.
+  A separate job on `main` opens a GitHub issue with the ten PRs, failed run
+  and recovery instructions. It labels the issue `ci:batch-repair`, `bug`
+  and `status:triage`. This does not request DevLoop dispatch.
+- The original tenth merge identifies the issue across recovery attempts.
+  The controller stores its number in the batch. If publication is interrupted,
+  subsequent pushes and scheduled runs look for the marker in open and closed
+  issues created by `github-actions[bot]` before retrying. They also detect a
+  stopped run that missed its finalizer.
+  Neither an issue API failure nor closing the issue clears the release block.
+- After merging the repair, dispatch **Ten merged PRs** on `main` with
+  `release_source` empty. Recovery checks the repaired tip. Success clears
+  the active batch and advances the cursor only to the original tenth merge.
+  Later PRs, including the repair, count toward the next batch. Dispatching
   **Full checks** alone cannot update the ledger.
 
-Release workflows call **Release Gate** via `workflow_call`. Without reusable
-evidence, [the gate](../../tools/ci/release_gate.py) dispatches `batch-checks.yml`
-on `main` with the `workflow_dispatch` input `release_source` set to the full SHA.
-It waits for the same six checks and verifies the recorded result. A normal
-run that exits below ten merges supplies no evidence. Early checks leave the
-cursor and count unchanged. At ten merges, the controller can reuse a successful
-run only if the batch base matches and the tenth merge is the verified
-source or its metadata-only descendant. The ledger keeps both identities.
+At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
+scheduled `main` SHA, even below ten merges. It skips all seven workflows when
+`gates` has a successful record including formal checks for that exact SHA and GitHub confirms the
+trusted run, controller SHA and attempt. A packaging record, an ancestor with
+identical content or an unsuccessful run cannot satisfy this daily check.
+A standalone **Full checks** run covers only one of the seven workflows.
+Daily Alpha remains scheduled for 01:00 Asia/Shanghai. Each product reuses
+a verified full result for the same SHA without dispatching packaging again.
+Scheduling times do not guarantee that the earlier run has finished.
+
+The daily run uses the batch cursor as its comparison base and requests all
+checks if the cursor equals the tip. A successful daily run or verified reuse
+of the exact SHA advances the cursor to that checked commit. The next batch
+counts ten merges after it, including merges that landed while the daily
+checks ran. This reset preserves the completed batch count and the last
+ten-PR audit record. A stale run cannot move the cursor backwards.
+
+An unresolved batch pauses the daily run and new batch claims. Daily
+failures and cancellations leave the cursor unchanged and remain eligible
+for a later retry. Only a failed ten-PR batch opens a batch repair issue.
+
+Release workflows call **Release Gate** with the candidate SHA and packaging
+intent. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
+dispatches `batch-checks.yml` on `main` with `release_source` and `release_intent`.
+
+| Intent | Callers | Required workflows |
+|---|---|---|
+| `mobile` | Android, iOS and joint mobile releases | Mobile bundle and native acceptance with E2E preflight |
+| `desktop` | Desktop and CLI releases | Package process acceptance, Nix flake and vendor checks |
+| `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows |
+
+Full checks (including lint), Formal checks, React Doctor and the standalone mobile Engine
+job run in ten-PR batches and daily verification. A dispatch without a release SHA always uses
+the batch rules, including during recovery. Release checks leave the cursor
+and count unchanged. Only a full record with `formal: true`, the same batch base and
+verified source or metadata-only descendant can satisfy a ten-PR batch.
+An hourly or push run that exits below ten merges supplies no evidence.
 
 Replay the batch transitions and Linux trigger checks offline with
 `python3 -B tools/ci/pr_batch_e2e.py`. Inspect `.build/pr-batch-e2e.json`.

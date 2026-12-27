@@ -45,7 +45,40 @@ func TestDomainSelection(t *testing.T) {
 			}
 		}
 	}
-	for path, want := range map[string]string{"formal/lan-invite/recovery/Recovery.tla": "lifecycle,recovery", "formal/schema/matrix.schema.json": "*", "tools/formalcheck/main.go": "*", "e2e/invitations.py": "*", ".github/workflows/batch-checks.yml": "*", ".github/workflows/go-race-audit.yml": "*", "README.md": ""} {
+	for path, want := range map[string]string{
+		"formal/lan-invite/recovery/Recovery.tla":           "lifecycle,recovery",
+		"formal/schema/matrix.schema.json":                  "*",
+		"formal/registry.yaml":                              "*",
+		"tools/formalcheck/main.go":                         "*",
+		".github/workflows/batch-checks.yml":                "*",
+		".github/workflows/go-race-audit.yml":               "*",
+		"internal/landirect/identity.go":                    "*",
+		"internal/localapi/api.go":                          "*",
+		"engine/internal/devices/invite_test.go":            "*",
+		"e2e/invitations.py":                                "*",
+		"e2e/run.py":                                        "*",
+		"e2e/runner.py":                                     "*",
+		"e2e/scenarios.py":                                  "*",
+		"e2e/test_invitations.py":                           "*",
+		"e2e/testderp/server.go":                            "*",
+		"e2e/cli/lan_direct_cutover_e2e_test.go":            "*",
+		"e2e/mobile/device.mjs":                             "*",
+		"e2e/mobile-to-desktop/run.py":                      "*",
+		"e2e/mobile-to-desktop/desktop_guest.ps1":           "*",
+		"e2e/mobile-to-desktop/MacPaste.swift":              "*",
+		"e2e/mobile-to-desktop/lan_invite.py":               "*",
+		"e2e/mobile-to-desktop/lan_paste.py":                "*",
+		"e2e/mobile-to-desktop/invite_driver.py":            "*",
+		"e2e/mobile-to-desktop/invite_windows.py":           "*",
+		"e2e/mobile-to-desktop/invite_avd.py":               "*",
+		"README.md":                                         "",
+		"e2e/packaging/README.md":                           "",
+		"e2e/packaging/windows-lifecycle.ps1":               "",
+		"e2e/packaging/windows-build.py":                    "",
+		"e2e/release/prepare_release_test.py":               "",
+		"e2e/cli/plugin_install_e2e_test.go":                "",
+		"e2e/mobile-to-desktop/flows/windows-to-safari.mjs": "",
+	} {
 		got, err := r.selectDomains(eventDiff{Paths: []string{path}})
 		if err != nil {
 			t.Fatal(err)

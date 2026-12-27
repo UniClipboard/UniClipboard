@@ -53,7 +53,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `update_channel` | `"stable"` | 更新通道：`stable` 或 `alpha`（见[安装与发布通道](../getting-started/install)）；下次检查更新生效 |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其他 `"Ctrl+Alt+V"` | [快捷面板](../core-features/quick-panel)快捷键。还支持 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"`、`"Win+V"`（仅 Windows）或 `""`（关闭） |
 | `quick_panel_double_tap` | `""`（关闭） | 双击修饰键打开快捷面板。可选 `alt`、`control` 或 `meta`。在 macOS 上分别对应 `⌥`（Option）、`⌃`（Control）和 `⌘`（Command） |
-| `quick_panel_copy_only` | `false` | 设为 `true` 后，[快捷面板](../core-features/quick-panel)只复制所选内容，不自动粘贴。关闭后恢复 `quick_panel_double_click` 的设置。 |
+| `quick_panel_copy_only` | `false` | 设为 `true` 后，[快捷面板](../core-features/quick-panel)只复制所选内容，不自动粘贴。关闭后恢复 `quick_panel_double_click` 的设置。 如需回退到不支持此选项的旧版本，请先从 `config.toml` 的 `[desktop]` 中删除此行。即使值为 `false`，旧版本也会拒绝加载配置。 |
 | `quick_panel_double_click` | `"copy"` | 在[快捷面板](../core-features/quick-panel)单选模式下双击条目时，`copy` 复制并关闭，`paste` 粘贴并关闭，`paste_reopen` 粘贴后重新打开面板 |
 | `quick_panel_cache` | `"low"` | `low` 在隐藏空闲后退出面板进程；`hot` 保留后台预热状态；立即生效 |
 | `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在屏幕中央、鼠标位置或输入光标处打开（macOS / Windows） |

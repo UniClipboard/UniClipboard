@@ -53,7 +53,7 @@ These settings control how the desktop app looks and works. The CLI also uses th
 | `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | [Quick Panel](../core-features/quick-panel) shortcut. Also accepts ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, `"Win+V"` (Windows only), or `""` (off) |
 | `quick_panel_double_tap` | `""` (off) | Double-press a modifier to open Quick Panel. On macOS, `alt` maps to `⌥` (Option), `control` to `⌃` (Control), and `meta` to `⌘` (Command). |
-| `quick_panel_copy_only` | `false` | Set to `true` to copy [Quick Panel](../core-features/quick-panel) selections without pasting. This overrides `quick_panel_double_click` until you turn it off. |
+| `quick_panel_copy_only` | `false` | Set to `true` to copy [Quick Panel](../core-features/quick-panel) selections without pasting. This overrides `quick_panel_double_click` until you turn it off. Before downgrading to a version that predates this option, remove this line from `[desktop]` in `config.toml`. Older versions reject the key even when set to `false`. |
 | `quick_panel_double_click` | `"copy"` | When you double-click a single item in [Quick Panel](../core-features/quick-panel), `copy` copies and closes the panel, `paste` pastes and closes it, and `paste_reopen` pastes and reopens it |
 | `quick_panel_cache` | `"low"` | `low` exits the hidden panel after idle; `hot` keeps background warm state; applies immediately |
 | `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open at screen center, mouse pointer, or text caret (macOS / Windows) |

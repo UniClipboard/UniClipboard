@@ -2,9 +2,9 @@
 """Exercise the batch CLI with real first-parent history and an offline GitHub transport."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from pr_changes import ROOT, load_yaml, workflow_on
@@ -94,11 +94,11 @@ def exercise(repo):
         (repo / "output").write_text("")
         result = subprocess.run([sys.executable, "-B", SCRIPT, command], cwd=repo,
                                 env=dict(env, GITHUB_RUN_ID=str(run), **kwargs), capture_output=True,
-                                text=True, timeout=45)
+                                text=True, timeout=45, check=False)
         if (result.returncode == 0) != ok:
             raise AssertionError((label, result.stderr[-700:]))
         outputs = dict(row.split("=", 1) for row in (repo / "output").read_text().splitlines())
-        results[label] = dict(accepted=ok, outputs=outputs)
+        results[label] = {"accepted": ok, "outputs": outputs}
         return outputs
 
     def release(label, source, dispatch, ok=True, intent="both", **overrides):
@@ -106,11 +106,11 @@ def exercise(repo):
         before = log.read_text() if log.exists() else ""
         result = subprocess.run([sys.executable, "-B", SCRIPT.with_name("release_gate.py"), source, intent],
                                 cwd=repo, env=dict(env, CONTROLLER=str(SCRIPT), **overrides),
-                                capture_output=True, text=True, timeout=45)
+                                capture_output=True, text=True, timeout=45, check=False)
         after = log.read_text() if log.exists() else ""
         if (result.returncode == 0) != ok or after != before + (source + "\n" if dispatch else ""):
             raise AssertionError((label, result.stderr[-700:], result.stdout[-350:]))
-        results[label] = dict(source=source, intent=intent, dispatched=dispatch, accepted=ok)
+        results[label] = {"source": source, "intent": intent, "dispatched": dispatch, "accepted": ok}
 
     git("init", "-q", "-b", "main")
     products = repo / "release/products.toml"
@@ -143,10 +143,10 @@ def exercise(repo):
     release("both-covers-mobile", tips[8], False, intent="mobile")
     release("both-covers-desktop", tips[8], False, intent="desktop")
     release("invalid-intent", tips[8], False, False, intent="typo")
-    daily = dict(GITHUB_EVENT_NAME="schedule", DAILY="true")
+    daily = {"GITHUB_EVENT_NAME": "schedule", "DAILY": "true"}
     before = (repo / "ledger.json").read_bytes()
     assert not invoke("hourly-nine", "claim", 80, GITHUB_EVENT_NAME="schedule")
-    expected = dict(base=start, source=tips[8], intent="full")
+    expected = {"base": start, "source": tips[8], "intent": "full"}
     assert invoke("daily-after-packaging", "claim", 81, **daily) == expected
     invoke("daily-wrong-run", "finish", 82, False, SOURCE_SHA=tips[8], SUCCESS="true", **daily)
     invoke("daily-failed", "finish", 81, False, SOURCE_SHA=tips[8], SUCCESS="false", **daily)
@@ -177,7 +177,7 @@ def exercise(repo):
     git("checkout", "-q", "--detach", tips[17])
     assert not invoke("nine-new-after-daily", "claim", 93)
     git("checkout", "-q", "--detach", tips[20])
-    assert invoke("ten-new-after-daily", "claim", 94) == dict(base=tips[8], source=tips[18], intent="full")
+    assert invoke("ten-new-after-daily", "claim", 94) == {"base": tips[8], "source": tips[18], "intent": "full"}
     invoke("ten-new-complete", "finish", 94, SOURCE_SHA=tips[18], SUCCESS="true")
     counted = json.loads((repo / "ledger.json").read_text())
     assert counted["completed"] == 1 and [pr["number"] for pr in counted["last"]["prs"]] == list(range(10, 20))
@@ -213,7 +213,7 @@ def exercise(repo):
     proof["base"] = start
     prior["gates"] = {tips[8]: proof}
     (repo / "ledger.json").write_text(json.dumps(prior))
-    assert invoke("ten-missing-formal", "claim", 70) == dict(base=start, source=marker, intent="full")
+    assert invoke("ten-missing-formal", "claim", 70) == {"base": start, "source": marker, "intent": "full"}
     proof["formal"] = True
     (repo / "ledger.json").write_text(json.dumps(prior))
     assert not invoke("ten-with-early-gate", "claim", 72)
@@ -223,7 +223,7 @@ def exercise(repo):
     (repo / "merges.json").write_text(json.dumps(merges))
     assert json.loads((repo / "ledger.json").read_text())["cursor"] == start
     git("checkout", "-q", "--detach", tips[9])
-    first = dict(source=tips[9], base=start, intent="full")
+    first = {"source": tips[9], "base": start, "intent": "full"}
     assert invoke("ten", "claim", 2) == first
     assert invoke("same-run", "claim", 2) == first
     invoke("cancelled-before-record", "guard", 3, False)
@@ -241,7 +241,7 @@ def exercise(repo):
     invoke("resumed", "guard", 6)
     assert not invoke("eleven", "claim", 7)
     git("checkout", "-q", "--detach", tips[-1])
-    assert invoke("backlog", "claim", 8) == dict(base=tips[9], source=tips[19], intent="full")
+    assert invoke("backlog", "claim", 8) == {"base": tips[9], "source": tips[19], "intent": "full"}
     invoke("complete", "finish", 8, SOURCE_SHA=tips[19], SUCCESS="true")
     git("checkout", "-q", "--detach", tips[19])
     assert not invoke("daily-after-ten", "claim", 90, **daily)

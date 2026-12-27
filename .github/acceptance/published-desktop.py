@@ -1,5 +1,6 @@
 """Exercise the published Desktop binaries inside disposable native runners."""
 
+import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -14,6 +15,7 @@ import tempfile
 from threading import Thread
 import time
 import traceback
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 VERSION = '2.8.1'
@@ -142,42 +144,44 @@ def install_update(artifact, dest, target, expected, env):
     preserved.write_text("user-data")
     (dest / "obsolete.txt").write_text("previous-owned-file")
     (dest / ".mygo-files").write_text("obsolete.txt\n")
+    signed_path = f"/artifacts/desktop/{VERSION}/build.{BUILD}/desktop-update-v1.json?source=origin"
+    request = Request("https://release.uniclipboard.app" + signed_path,
+                      headers={"User-Agent": "UniClipboard-Release"})
+    with urlopen(request, timeout=30) as response:
+        signed = response.read()
+    if hashlib.sha256(signed).hexdigest() != "870b7bce909627cbb3e77cab0c02b63db16a52945384d022f56cdfefc4b1bc52":
+        raise RuntimeError("Unexpected numbered update manifest")
+    (EVIDENCE / "desktop-update-v1.json").write_bytes(signed)
+    payload = json.loads(base64.b64decode(json.loads(signed)["payload"]))
+    selected, = [a for a in payload["artifacts"] if a["platform"] == target and a["updater"]]
+    if (selected["sha256"], selected["size"], selected["format"], selected["signature"]) != (
+        expected["sha256"], expected["size"], expected["format"],
+        (ASSETS / (artifact.name + ".sig")).read_text().strip(),
+    ):
+        raise RuntimeError("Numbered update differs from the accepted archive")
+    # Keep the live Alpha and Stable channels unchanged. The SDK verifies the
+    # published signed manifest and downloads from its real release URLs.
+    feed = json.dumps(dict(product="desktop", version=VERSION, buildNumber=BUILD,
+                           artifacts=[selected])).encode()
     requests = []
 
     class ReleaseServer(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append(self.path)
-            self.send_response(200)
-            if self.path == "/archive":
-                self.send_header("Content-Length", str(expected["size"]))
-                self.end_headers()
-                with artifact.open("rb") as handle:
-                    shutil.copyfileobj(handle, self.wfile)
+            if self.path == signed_path:
+                body = signed
+            elif self.path.partition("?")[0] == "/v1/desktop/stable.json":
+                body = feed
+            else:
+                self.send_error(404)
                 return
-            body = json.dumps(feed).encode()
+            self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), ReleaseServer) as server:
         base = f"http://127.0.0.1:{server.server_port}"
-        signature = (ASSETS / (artifact.name + ".sig")).read_text().strip()
-        feed = {
-            "product": "desktop",
-            "version": VERSION,
-            "buildNumber": BUILD,
-            "artifacts": [
-                {
-                    "platform": target,
-                    "format": expected["format"],
-                    "updater": True,
-                    "downloadUrl": base + "/archive",
-                    "sha256": expected["sha256"],
-                    "size": expected["size"],
-                    "signature": signature,
-                }
-            ],
-        }
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -189,7 +193,7 @@ def install_update(artifact, dest, target, expected, env):
             lambda: (dest / f"unic-desktop{suffix}").is_file(), "SDK to install Desktop"
         )
         if (
-            "/archive" not in requests
+            signed_path not in requests
             or (dest / "obsolete.txt").exists()
             or preserved.read_text() != "user-data"
         ):

@@ -334,6 +334,9 @@ Function .onInit
     ${EndIf}
   ${EndIf}
   ${If} $R0 != ""
+    ; DisplayVersion can contain a release tag such as 2.9.0-build.1.
+    ; VersionCompare expects numeric components separated by dots.
+    ${WordReplace} "$R0" "-build." "." "+1" $R0
     ${VersionCompare} "$R0" "@VERSION@.@BUILD@" $R1
     ${If} $R1 == 1
       MessageBox MB_ICONSTOP "$(MsgNewerInstalled)" /SD IDOK
@@ -374,6 +377,12 @@ Section
   File "@PAYLOAD@/installation.json"
   File "@PAYLOAD@/icon.ico"
   File "@PAYLOAD@/LICENSE"
+  ; Signed deltas use the staged notices as input files.
+  SetOutPath "$INSTDIR\licenses"
+  File "@PAYLOAD@/licenses\BOARDUI-MIT.txt"
+  File "@PAYLOAD@/licenses\Inter-OFL.txt"
+  File "@PAYLOAD@/licenses\REMIX-LICENSE.txt"
+  SetOutPath "$INSTDIR"
   File "@PAYLOAD@/release-identity.json"
   File "@PAYLOAD@/.mygo-files"
   ${If} $UpdateOwner == "direct"
@@ -437,6 +446,10 @@ Section "Uninstall"
   Delete "$INSTDIR\installation.json"
   Delete "$INSTDIR\icon.ico"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\licenses\BOARDUI-MIT.txt"
+  Delete "$INSTDIR\licenses\Inter-OFL.txt"
+  Delete "$INSTDIR\licenses\REMIX-LICENSE.txt"
+  RMDir "$INSTDIR\licenses"
   Delete "$INSTDIR\release-identity.json"
   Delete "$INSTDIR\.mygo-files"
   Delete "$INSTDIR\update-owner"

@@ -2,7 +2,7 @@ name: PR checks
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
   merge_group:
     types: [checks_requested]
 
@@ -66,12 +66,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the last merged batch
-        if: github.repository == 'UniClipboard/UniClipboard'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPAIR: ${{ github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci:batch-repair') }}
-        run: python3 -B tools/ci/pr_batch.py guard
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod

@@ -888,7 +888,10 @@ installer tests, neither trigger this domain nor expand a narrower selection.
 LAN and native acceptance remain separate. Git hooks, PR checks and merge
 groups do not run TLC.
 
-**Linux fast checks** has a five-minute limit.
+**Linux fast checks** has a five-minute limit. PRs and merge groups run
+their own checks regardless of the last batch result. They never query the
+batch ledger or require a repair label. Label changes alone do not trigger
+the PR checks workflow.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and
 PR preview parents, compares the original and preview path sets and checks
 the event file count. A mismatch fails the check. Refresh the preview
@@ -952,14 +955,21 @@ even if later PRs have already landed.
   can reopen the restored app. The update test uses fixture keys. Distribution
   signing, notarization and publication stay on hosted runners. Set
   `UNIC_MACBOOK=off` to select hosted runners for new jobs.
-- A failed ten-PR batch blocks subsequent PR and merge-group fast checks.
-  Preserve the first failure. A same-repository repair PR with the
-  `ci:batch-repair` label can pass the batch guard. It still runs the
-  same six PR checks.
-- After merging the repair, dispatch **Ten merged PRs** on `main`.
-  Recovery checks the repaired tip and keeps ordinary PRs blocked.
-  Success advances the cursor only to the original tenth merge. Later
-  PRs, including the repair, count toward the next batch. Dispatching
+- A failed batch stays active and blocks **Release Gate**, including reuse
+  of older successful checks. Ordinary PRs and repair PRs can still merge.
+  A separate job on `main` opens a GitHub issue with the ten PRs, failed run
+  and recovery instructions. It labels the issue `ci:batch-repair`, `bug`
+  and `status:triage`. This does not request DevLoop dispatch.
+- The original tenth merge identifies the issue across recovery attempts.
+  The controller stores its number in the batch. If publication is interrupted,
+  subsequent pushes and scheduled runs look for the marker in open and closed
+  issues created by `github-actions[bot]` before retrying. They also detect a
+  stopped run that missed its finalizer.
+  Neither an issue API failure nor closing the issue clears the release block.
+- After merging the repair, dispatch **Ten merged PRs** on `main` with
+  `release_source` empty. Recovery checks the repaired tip. Success clears
+  the active batch and advances the cursor only to the original tenth merge.
+  Later PRs, including the repair, count toward the next batch. Dispatching
   **Full checks** alone cannot update the ledger.
 
 At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
@@ -979,9 +989,9 @@ counts ten merges after it, including merges that landed while the daily
 checks ran. This reset preserves the completed batch count and the last
 ten-PR audit record. A stale run cannot move the cursor backwards.
 
-An unresolved batch blocks the daily run. Daily failures and cancellations
-leave the cursor unchanged and remain eligible for a later retry. They do
-not create a failed ten-PR batch or block repair PRs.
+An unresolved batch pauses the daily run and new batch claims. Daily
+failures and cancellations leave the cursor unchanged and remain eligible
+for a later retry. Only a failed ten-PR batch opens a batch repair issue.
 
 Release workflows call **Release Gate** with the candidate SHA and packaging
 intent. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)

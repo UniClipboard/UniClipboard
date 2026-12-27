@@ -97,8 +97,8 @@ export function SendSheetHost() {
               }
               const sheets = useSendSheetStore.getState();
               const current = sheets.queue[0];
-              sheets.open({ item }, firstSaved ? "next" : "end");
-              if (firstSaved && current && current.item?.profileHash !== item.profileHash) {
+              sheets.open({ item, fromSystemShare: true }, firstSaved ? "next" : "end");
+              if (firstSaved && current && (current.item?.profileHash !== item.profileHash || !current.sendSession.fromSystemShare)) {
                 // Let a visible native sheet finish dismissing before presenting the share.
                 if (shownRequest.current === current) close(current);
                 else finish(current);

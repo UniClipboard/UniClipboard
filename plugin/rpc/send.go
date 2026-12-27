@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
@@ -79,10 +80,10 @@ func validTraceParent(s string) bool {
 }
 
 func (c Clip) Validate() error {
-	if c.SendIntent != "" && c.SendIntent != "automatic" && c.SendIntent != "explicit" {
+	if !clip.ValidSendIntent(c.SendIntent) {
 		return NewError(CodeInvalidArgument)
 	}
-	if c.ReconnectCandidate != "" && (c.SendSeq == 0 || c.SendIntent != "automatic" || !reconnectCandidateID.MatchString(c.ReconnectCandidate)) {
+	if c.ReconnectCandidate != "" && (c.SendSeq == 0 || c.SendIntent != clip.SendIntentAutomatic || !reconnectCandidateID.MatchString(c.ReconnectCandidate)) {
 		return NewError(CodeInvalidArgument)
 	}
 	if c.SourceApplication.Validate() != nil {

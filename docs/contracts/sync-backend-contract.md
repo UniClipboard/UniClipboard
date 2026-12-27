@@ -469,7 +469,13 @@ Built-in `peer_sessions` connections support lightweight authenticated control f
 
 The sequenced clip adds optional `send_seq` and `send_intent`. The RPC DTO
 uses a decimal string for `send_seq`. The session wire uses a JSON number.
-The intent is `automatic` or `explicit`. Zero or omission indicates an
+The intent is `automatic` for clipboard sync, `explicit` for ordinary manual
+sends including history resend, or `share` for a system share of any type.
+A share uses the same manual scheduling and one payload and receipt. The
+receiving host handles files normally, leaves text in history and can also
+save a single image independently of its clipboard representation. Older
+peers that validate only the original two values reject `share`.
+Zero or omission indicates an
 unsequenced send. Wire v1 receivers ignore unfamiliar JSON keys. The Engine
 sends these RPC fields only to an in-process backend that opts in. External
 plugins continue to receive the existing shape through the strict decoder.

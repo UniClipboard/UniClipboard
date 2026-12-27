@@ -52,6 +52,7 @@ type receiveTicket struct {
 	catchupTraceID    string
 	sendSeq           uint64
 	sendIntent        string
+	saveImageCopy     bool
 	ephemeral         bool
 	reservation       *content.Incoming
 	originalSizes     map[string]int64
@@ -337,6 +338,9 @@ func (s *Service) admitReceiveWithResult(req ReceiveRequest) (_ *Admission, resu
 	t.lan, t.originalSizes = req.LAN, originals
 	t.traceCtx = s.obs.InheritTrace(context.Background(), traceCtx)
 	t.sourceApplication, t.auditTransfer = req.SourceApplication.Clone(), req.AuditTransfer
+	t.saveImageCopy = req.SendIntent == clip.SendIntentShare && req.SendSeq != 0 &&
+		!req.Ephemeral && req.Channel == "" && len(req.Parts) == 1 &&
+		!req.Parts[0].File && content.IsImageRepresentation(req.Parts[0].MIME)
 	t.sendView, t.sendSeq, t.sendIntent = req.View, req.SendSeq, req.SendIntent
 	t.catchup, t.deliveryMode = req.CatchupID != "", req.DeliveryMode
 	if t.deliveryMode == "" {

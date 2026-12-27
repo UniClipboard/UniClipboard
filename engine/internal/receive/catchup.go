@@ -9,7 +9,6 @@ import (
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
-	"github.com/uniclipboard/unic/internal/wire"
 )
 
 type catchupState struct {
@@ -132,7 +131,7 @@ func sequencedPeer(backend api.PluginID) bool {
 
 func (req ReceiveRequest) catchupVersionedText() bool {
 	return sequencedPeer(req.Backend) && req.Channel == "" && !req.Ephemeral && req.SendSeq != 0 &&
-		req.SendIntent == wire.SendIntentAutomatic && len(req.Parts) == 1 && !req.Parts[0].File && req.Parts[0].MIME == clip.Text
+		req.SendIntent == clip.SendIntentAutomatic && len(req.Parts) == 1 && !req.Parts[0].File && req.Parts[0].MIME == clip.Text
 }
 
 func (s *Service) catchupApplyReasonLocked(r *Receipt) string {

@@ -205,6 +205,8 @@
     "relayUrl": "服务地址",
     "relayDefault": "官方默认",
     "relayResetUrl": "恢复默认地址",
+    "relaySelfHosting": "如何自部署？",
+    "openGuideFailed": "无法打开指南",
     "relayMaxSize": "单次大小上限",
     "relayMaxSizeInvalid": "请输入 1 到 100 之间的整数（MiB）。",
     "relayAccessKey": "接入密钥",

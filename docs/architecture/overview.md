@@ -750,6 +750,11 @@ effective setting. The Engine uses the stored setting to distinguish profile
 withdrawal from a temporary credential hold. See the
 [clipboard pipeline](pipeline.md#current-behavior).
 
+On iOS and Android, Settings > Advanced network > Hybrid Relay includes a
+**Self-hosting guide** link below the server address controls. The link opens
+the guide in the browser even when Relay is off. The guide is in Chinese
+when the app uses Chinese and in English for all other app languages.
+
 In Developer Options, the transport section subscribes to the policy fields,
 settings availability and relay enablement. Switches show pending edits locally.
 The active route reflects confirmed settings. The settings queue applies each

@@ -18,11 +18,56 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	account "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
+
+func TestRelaySelfHostingGuide(t *testing.T) {
+	for _, lang := range i18n.Languages {
+		t.Run(lang.Code, func(t *testing.T) {
+			source := config.Default()
+			source.Sync.Enabled = false
+			cfg := settings.Fields(source)
+			d := fixturePage(t, config.State{Config: source}, nil)
+			d.host.Language = func() string { return lang.Code }
+			d.host.Translate = func(s string) string { return i18n.Translate(lang.Code, s) }
+			var opened []string
+			d.host.OpenExternal = func(url string) error {
+				opened = append(opened, url)
+				return nil
+			}
+			k := desktopkit.Kit{}
+			width := 600 - k.ShellChrome().ActivityRailWidth - 2*desktopkit.WorkspaceInset
+			view := ui.NewTester(func() {
+				k.UiRoot(func() {
+					d.relaySettingsGroup(k, &cfg, func() { t.Fatal("opening the guide saved settings") })
+				})
+			}, width, 480)
+			defer view.Close()
+			view.SetScale(2)
+			view.Frame()
+			if len(opened) != 0 {
+				t.Fatal("guide opened before click")
+			}
+			link, ok := view.AccessByRole(ui.RoleButton, d.tr("如何自部署？ ↗"))
+			// A clipped accessibility box loses the inset at the right edge.
+			if !ok || link.Bounds.X+link.Bounds.W >= width {
+				t.Fatalf("guide missing or clipped: %+v", link.Bounds)
+			}
+			view.ClickAt(link.Bounds.Center())
+			want := "https://docs.uniclipboard.app/core-features/self-hosting-relay"
+			if lang.Code == "zh-CN" {
+				want = "https://docs.uniclipboard.app/zh/core-features/self-hosting-relay"
+			}
+			if len(opened) != 1 || opened[0] != want {
+				t.Fatalf("opened %q, want only %q", opened, want)
+			}
+		})
+	}
+}
 
 func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 	source := config.Default()
@@ -63,7 +108,7 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 
 	texts := strings.Join(tester.Texts(), " | ")
 	proof.AssertPresentTexts(t, texts,
-		"混合中转", "1/2 台已就绪", "启用混合中转", "服务地址", "单次大小上限",
+		"混合中转", "如何自部署？ ↗", "1/2 台已就绪", "启用混合中转", "服务地址", "单次大小上限",
 		"接入密钥", "用于自建中转服务鉴权（仅写入不回显）。", "已配置", "更换", "清除", "恢复默认",
 	)
 	proof.AssertAbsentTexts(t, texts, "云服务账号", "退出登录", "重新获取密钥", "一键开启")

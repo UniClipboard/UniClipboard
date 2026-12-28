@@ -344,7 +344,7 @@ export function SettingsNavRow({
   );
 }
 
-/** Full-width external link row: icon tile + title … optional value + external arrow. */
+/** Full-width external link row with an optional icon tile and a trailing arrow. */
 export function SettingsLinkRow({
   testID,
   destination,
@@ -355,8 +355,8 @@ export function SettingsLinkRow({
 }: {
   testID?: string;
   destination: string;
-  icon: SFSymbol;
-  iconColor: string;
+  icon?: SFSymbol;
+  iconColor?: string;
   title: string;
   value?: string;
 }) {
@@ -366,7 +366,7 @@ export function SettingsLinkRow({
         spacing={12}
         modifiers={[frame({ maxWidth: Infinity }), contentShape(shapes.rectangle())]}
       >
-        <SettingsIconTile systemName={icon} color={iconColor} />
+        {icon && iconColor ? <SettingsIconTile systemName={icon} color={iconColor} /> : null}
         <SwiftUIText modifiers={[foregroundStyle('primary')]}>{title}</SwiftUIText>
         <Spacer />
         {value ? (

@@ -7,10 +7,18 @@ import { useShallow } from 'zustand/react/shallow';
 import { IosSheetForm, IosSheetPage } from '@/components/ui';
 import { useEngineStore } from '@/engine/store';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import { getRelaySelfHostingDocsUrl } from '@/lib/docsLinks';
 import { computeRelayQuotaMetrics, formatRelayBytes } from '@/lib/relayQuota';
 import { useCloudStore } from '@/stores/cloudStore';
 import { DEFAULT_RELAY_MAX_MIB, HARD_RELAY_MAX_MIB, MIB, relayLimitMiB } from '../sizeLimits';
-import { SettingsNavRow, SettingsToggle, settingsTileColors, statusGreen, statusOrange } from './common';
+import {
+  SettingsLinkRow,
+  SettingsNavRow,
+  SettingsToggle,
+  settingsTileColors,
+  statusGreen,
+  statusOrange,
+} from './common';
 import type { IosSettingFieldEdit } from './types';
 
 export function NetworkPage({
@@ -20,7 +28,7 @@ export function NetworkPage({
   onEdit: (edit: IosSettingFieldEdit) => void;
   onOpenAccount?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const cloud = useCloudStore(
     useShallow((s) => ({
       status: s.status,
@@ -226,6 +234,11 @@ export function NetworkPage({
                   }
                 />
               ) : null}
+              <SettingsLinkRow
+                testID="relay-self-hosting"
+                title={t('settings:live.relaySelfHosting')}
+                destination={getRelaySelfHostingDocsUrl(i18n.language)}
+              />
               <SettingsNavRow
                 testID="relay-max-bytes"
                 title={t('settings:live.relayMaxSize')}

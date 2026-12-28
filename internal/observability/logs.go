@@ -124,7 +124,8 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 		switch v {
 		case "disabled", "unsupported", "no_listener", "no_candidate", "candidate_expired", "not_authorized",
 			"endpoint_invalid", "dial_busy", "endpoint_closed", "no_subnet", "tcp_refused", "tcp_timeout", "tcp_failed",
-			"tls_identity", "tls_failed", "confirmation_failed", "mixed_failure", "attach_failed", "connected":
+			"tls_identity", "tls_failed", "confirmation_failed", "mixed_failure", "attach_failed", "connected",
+			"peer_faster", "probe_timeout", "connection_lost", "cancelled":
 			return a, true
 		}
 	case "initial_p2p_detail":

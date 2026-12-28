@@ -78,8 +78,37 @@ const WriteMarkerSize = 26
 // ImageWritePrefix identifies a local CopyID containing a write marker and generation.
 const ImageWritePrefix = "unic-image-write:"
 
+// OLEFileCopy is a native observation of the Windows Shell file object.
+// Only the private clipboard reader pipe carries these values. Never send
+// them with content, store them in history, or use them as window handles.
+type OLEFileCopy struct {
+	Generation uint32
+	Owner      uint32
+	Object     uint32
+}
+
+// Continues reports the observed transitions of one OLE data object. A fresh
+// OleSetClipboard republishes the formats, even for the same owner and paths.
+func (next *OLEFileCopy) Continues(prev *OLEFileCopy) bool {
+	if prev == nil || next == nil || prev.Owner == 0 {
+		return false
+	}
+	delta := next.Generation - prev.Generation
+	switch next.Owner {
+	case prev.Owner:
+		// OleFlushClipboard clears the live DataObject reference.
+		return delta == 2 && prev.Object == prev.Owner && next.Object == 0
+	case 0:
+		// Owner teardown preserves the reference, or can follow an unobserved flush.
+		return delta == 1 && next.Object == prev.Object || delta == 3 && prev.Object == prev.Owner && next.Object == 0
+	default:
+		return false
+	}
+}
+
 // Snapshot is the content of the clipboard at one moment.
 type Snapshot struct {
+	OLEFile           *OLEFileCopy           `json:"-"`
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
 	WriteMarker       string                 `json:",omitempty"` // native metadata only, excluded from content and transfers
 	CopyID            string                 `json:",omitempty"` // local observation marker, excluded from Hash

@@ -137,6 +137,15 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		devices, _ := phone.ListDevices(ctx)
 		return len(devices) == 1 && devices[0].Bindings[0].Connection == engineapi.Connected
 	})
+	// Enable LAN without adding a LAN grant. A P2P target has no candidate.
+	state, err := phone.GetState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Settings.Value.Sync.LanDirect.Enabled = true
+	if _, err = phone.UpdateSettings(ctx, engine.UpdateSettingsRequest{ExpectedRevision: state.Settings.Revision, Value: state.Settings.Value}); err != nil {
+		t.Fatal(err)
+	}
 	sendDiagnosticText(ctx, t, phone, macID, "online", privateContent+"-online", engineapi.TargetSent, engineapi.ReceiptStageRemoteReceived)
 
 	flushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -221,6 +230,13 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		case "queue":
 			queue = queue || record["result"] == "started"
 		case "route":
+			wantLAN := "disabled"
+			if record["route"] == "p2p" {
+				wantLAN = "no_candidate"
+			}
+			if record["lan_result"] != wantLAN || record["lan_ms"] != "0" {
+				t.Errorf("expected %s without a LAN probe, got %s in %s ms", wantLAN, record["lan_result"], record["lan_ms"])
+			}
 			offlineRoute = offlineRoute || (record["route"] == "relay" && record["reason"] == "no_session")
 			onlineRoute = onlineRoute || (record["route"] == "p2p" && record["reason"] == "small_payload")
 		case "first_progress":

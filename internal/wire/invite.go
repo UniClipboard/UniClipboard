@@ -8,6 +8,7 @@ import (
 )
 
 const RestoreCap = "lan_restore_v2"
+const ReapprovalCap = "lan_reapproval_v1"
 const InviteCap = "lan_invite_v1"
 
 type Invite struct {
@@ -15,6 +16,7 @@ type Invite struct {
 	V       int      `json:"v"`
 	Op      string   `json:"op"`
 	ID      string   `json:"id,omitempty"`
+	NextID  string   `json:"next_id,omitempty"`
 	Purpose string   `json:"purpose,omitempty"`
 	Addrs   []string `json:"addrs,omitempty"`
 	TTL     int      `json:"ttl_ms,omitempty"`
@@ -23,6 +25,7 @@ type Invite struct {
 type InviteLink struct {
 	Peer, Conn, Token string
 	Restore           bool
+	Reapproval        <-chan Invite
 	Current           func(binding string, authRev int64, trust uint64) bool
 	Done              <-chan struct{}
 	In                <-chan Invite
@@ -49,7 +52,7 @@ func ParseInvite(raw []byte) (Invite, bool) {
 			return m, false
 		}
 		switch key {
-		case "t", "v", "op", "id", "purpose", "addrs", "ttl_ms":
+		case "t", "v", "op", "id", "next_id", "purpose", "addrs", "ttl_ms":
 		default:
 			return m, false
 		}
@@ -72,7 +75,11 @@ func ParseInvite(raw []byte) (Invite, bool) {
 	if e != nil || len(b) != 16 || base64.StdEncoding.EncodeToString(b) != m.ID {
 		return m, false
 	}
-	if m.Op == "close" {
+	if m.Op == "retry" && fields["next_id"] {
+		next, err := base64.StdEncoding.Strict().DecodeString(m.NextID)
+		return m, len(fields) == 5 && err == nil && len(next) == 16 && base64.StdEncoding.EncodeToString(next) == m.NextID && m.NextID != m.ID
+	}
+	if m.Op == "close" || m.Op == "retry" || m.Op == "withdraw" {
 		return m, len(fields) == 4
 	}
 	if m.Purpose != "add" && m.Purpose != "recover" && m.Purpose != "restore" {

@@ -55,7 +55,9 @@ func (b *Board) Read() (clip.Snapshot, error) {
 		return clip.Snapshot{}, err
 	}
 	out.Files = clipboardFiles(paths)
-	if len(out.Files) == 0 {
+	if len(out.Files) > 0 {
+		out.OLEFile = readOLEFileCopy(ctx, revision)
+	} else {
 		out.Parts, err = readDesktopParts(ctx)
 		if err != nil {
 			return clip.Snapshot{}, err

@@ -42,6 +42,8 @@ type Clipboard struct {
 	seq            uint64
 	seen           string // hash of the clipboard as last read
 	seenCopyID     string
+	seenOLE        *clip.OLEFileCopy
+	seenFiles      []clip.File
 	failedCopyID   string // a terminal capture failure for one native generation
 	blockedCopyID  string
 	uncertainWrite *unconfirmedWrite
@@ -115,6 +117,16 @@ func (c *Clipboard) release(l engineapi.LeaseID) {
 	}
 }
 
+// Keep the native sequence for conditional writes even when OLE maintenance
+// does not represent a new user copy. Retain only the current file list.
+func (c *Clipboard) remember(s clip.Snapshot, hash string) {
+	c.seen, c.seenCopyID = hash, s.CopyID
+	c.seenOLE, c.seenFiles = s.OLEFile, nil
+	if s.OLEFile != nil && s.OLEFile.Owner != 0 {
+		c.seenFiles = slices.Clone(s.Files)
+	}
+}
+
 // rebase starts a new observation epoch with the clipboard as it is now, which
 // sends nothing. lease, if not empty, is the content of snap already imported.
 func (c *Clipboard) rebase(ctx context.Context, snap clip.Snapshot, lease engineapi.LeaseID, haveLease bool) error {
@@ -140,7 +152,7 @@ func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease en
 	}
 	c.diag.result("baseline", "baseline", nil)
 	c.epoch, c.seq = epoch, 1
-	c.seen, c.seenCopyID = snap.ObservationHash(), snap.CopyID
+	c.remember(snap, snap.ObservationHash())
 	c.blockedCopyID = ""
 	c.failedCopyID = ""
 	return nil
@@ -167,7 +179,8 @@ func (c *Clipboard) observeCaptureBlock(ctx context.Context, copyID, marker stri
 		}
 		return
 	}
-	c.seen, c.seenCopyID, c.blockedCopyID = "", copyID, copyID
+	c.remember(clip.Snapshot{CopyID: copyID}, "")
+	c.blockedCopyID = copyID
 	if recorder, ok := c.e.(interface {
 		RecordCaptureBlock(context.Context, engineapi.CaptureBlockReport) (string, error)
 	}); ok {
@@ -271,6 +284,10 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 	if !changed && !newCopy && !localOnly {
 		return
 	}
+	if !changed && newCopy && !localOnly && s.OLEFile.Continues(c.seenOLE) && slices.Equal(s.Files, c.seenFiles) {
+		c.remember(s, h)
+		return
+	}
 	if newCopy && !localOnly && len(s.Files) == 1 && !s.Files[0].Directory {
 		source, canRead := c.board.(interface{ ReadFileImage(string) []byte })
 		interest, canAsk := c.e.(interface {
@@ -303,7 +320,7 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 	})
 	if err == nil {
 		c.diag.result("observe", string(res.Disposition), nil)
-		c.seen, c.seenCopyID = h, s.CopyID
+		c.remember(s, h)
 		c.failedCopyID = ""
 		c.uncertainWrite = nil
 		if res.Disposition == engineapi.DispSubmitted {
@@ -559,7 +576,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 		c.epoch = ""
 		return "", false
 	}
-	c.seen, c.seenCopyID = back.ObservationHash(), back.CopyID
+	c.remember(back, back.ObservationHash())
 	c.blockedCopyID = ""
 	outcome, reason = engineapi.ApplyOutcomeApplied, ""
 	return describe(snap), true

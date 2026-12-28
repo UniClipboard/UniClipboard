@@ -289,6 +289,20 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 	return c, nil
 }
 
+// CommitOnLink serializes the final approval check and local transaction
+// with interface retirement. Explicit pairing sockets have no discovery link.
+func CommitOnLink(c *landirect.PeerConn, commit func() error) error {
+	if scoped, ok := c.Conn.(*scopedConn); ok {
+		l := scoped.link
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.ctx.Err() != nil {
+			return landirect.ErrUnreachable
+		}
+	}
+	return commit()
+}
+
 // Attach scopes a proven socket to the link that accepted or dialed it.
 // The acceptor must supply its generation before bilateral readiness.
 func (l *Link) Attach(c *landirect.PeerConn) bool {

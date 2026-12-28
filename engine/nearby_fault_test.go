@@ -16,10 +16,12 @@ func (e *Engine) StopNearbyListenerForTest(peer string) func() bool {
 	e.rt.Unlock()
 	binding := e.deliv.Nearby.Snapshot()[peer]
 	current := e.deliv.Nearby.Current(peer, binding)
-	if p == nil || current == nil {
+	if len(p) == 0 || current == nil {
 		return nil
 	}
-	p.Endpoint.StopAccepting()
+	for _, link := range p {
+		link.Endpoint.StopAccepting()
+	}
 	return func() bool { return e.deliv.Nearby.Current(peer, binding) == current }
 }
 
@@ -58,14 +60,15 @@ func (s duplicateNearbyHints) Run(ctx context.Context, emit func(discovery.Event
 
 func (e *Engine) ObserveTwiceForTest(ctx context.Context, peer *Engine) (func() int, func()) {
 	e.rt.Lock()
-	p := e.nearby.presence
+	links := e.nearby.presence
 	e.rt.Unlock()
 	peer.rt.Lock()
-	remote := peer.nearby.presence
+	others := peer.nearby.presence
 	peer.rt.Unlock()
-	if p == nil || remote == nil {
+	if len(links) == 0 || len(others) == 0 {
 		return nil, nil
 	}
+	p, remote := links[0], others[0]
 	addr, err := netip.ParseAddrPort(remote.Endpoint.Addrs()[0])
 	if err != nil {
 		return nil, nil

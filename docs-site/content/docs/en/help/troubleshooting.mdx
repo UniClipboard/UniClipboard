@@ -38,7 +38,10 @@ If the item is still missing, check the following in the desktop or mobile app.
 
 - **Check pending approvals**: Devices added with a pairing code only appear after both sides approve. On Desktop, open **Devices → Pending requests**, verify the fingerprint, and confirm.
 - **Using nearby discovery**: Open **Add device** on both devices and allow local network access. On a Mac, check [Local Network permissions](#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy). See [Devices & Pairing](../core-features/devices).
-- **Already paired but no LAN invitation?** Check that Tailcat sync is active on both devices and keep Unic in the foreground on your phone. The initial invitation appears only once. If you declined a restore request, [allow restore requests again](../core-features/devices#restore-lan-access) on the device where you declined.
+- **Already paired but no LAN invitation?**
+  - Update Unic on both devices and make sure they’re on the same local network. If your computer uses both Wi-Fi and Ethernet, Unic tries available connections automatically. You don’t need to select a network adapter.
+  - Check that Tailcat sync and LAN Direct are enabled on both devices. Keep Unic in the foreground on your phone.
+  - If the connection drops after both approvals, keep both apps open and approve any replacement request on both devices. The original two-minute deadline still applies. If you missed it, [enable LAN Direct manually using nearby discovery](../core-features/devices#enable-lan-direct-for-paired-devices). If you declined a restore request, [allow restore requests again](../core-features/devices#restore-lan-access) on the device where you declined.
 - **Using a 6-digit code** requires access to the pairing code service (`rendezvous_url`). If the code and QR code disappear on desktop and automatic renewal fails, click **Refresh**. If the service is unreachable, [use a full ticket](../core-features/devices#method-3-full-ticket-without-a-server).
 - **Approve via CLI**: Run `unic device list` to see pending requests, then run `unic device approve`.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
@@ -74,21 +75,36 @@ func (a *Approved) Authorized() bool {
 	return a.ctx.Err() == nil && !a.mux.IsClosed() && a.current()
 }
 
+// ProbeResult describes the decision at the end of the readiness race.
+// PeerFaster says nothing about the eventual outcome of the LAN probe.
+type ProbeResult string
+
+const (
+	ProbeConnected      ProbeResult = "connected"
+	ProbePeerFaster     ProbeResult = "peer_faster"
+	ProbeTimeout        ProbeResult = "probe_timeout"
+	ProbeConnectionLost ProbeResult = "connection_lost"
+	ProbeCancelled      ProbeResult = "cancelled"
+)
+
 // Reachable checks the authenticated socket before any offer. Half-close
 // an empty stream: the peer releases it on EOF and returns a FIN. No
 // clipboard metadata, new wire message or background heartbeat is needed.
-func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-chan struct{}) bool {
+func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-chan struct{}) ProbeResult {
 	budget := 500 * time.Millisecond
 	if !until.IsZero() {
 		budget = min(budget, time.Until(until))
 	}
-	if budget <= 0 || ctx.Err() != nil {
-		return false
+	if budget <= 0 {
+		return ProbeTimeout
+	}
+	if ctx.Err() != nil {
+		return probeFailure(ctx.Err())
 	}
 	a.mu.Lock()
 	if a.retired || a.ctx.Err() != nil {
 		a.mu.Unlock()
-		return false
+		return ProbeConnectionLost
 	}
 	a.running.Add(1)
 	a.mu.Unlock()
@@ -96,46 +112,75 @@ func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-c
 	defer cancel()
 	deadline, _ := probe.Deadline()
 	// OpenStream and CloseWrite may themselves block on a stalled TCP writer.
-	done := make(chan bool, 1)
+	done := make(chan ProbeResult, 1)
 	go func() {
 		defer a.running.Done()
 		done <- a.roundTrip(probe)
 	}()
+	var result ProbeResult
+	var peerAnswered bool
 	select {
-	case ok := <-done:
-		if ok && probe.Err() == nil {
-			return a.Authorized() && time.Now().Before(deadline)
-		}
+	case result = <-done:
 	case <-peerReady:
 		// Prefer LAN on a tie. A faster peer is not evidence of LAN failure.
+		peerAnswered = true
 		select {
-		case ok := <-done:
-			return ok && probe.Err() == nil && a.Authorized() && time.Now().Before(deadline)
+		case result = <-done:
 		default:
-			return false
+			return ProbePeerFaster
 		}
 	case <-probe.Done():
 	}
-	if ctx.Err() == nil {
+	if result == ProbeConnected && probe.Err() == nil {
+		if !a.Authorized() {
+			return ProbeConnectionLost
+		}
+		if !time.Now().Before(deadline) {
+			return ProbeTimeout
+		}
+		return ProbeConnected
+	}
+	if err := probe.Err(); err != nil {
+		result = probeFailure(err)
+	}
+	// The competing peer winning or the caller ending the wait does not
+	// retire the primary. Keep the existing retirement boundary.
+	if !peerAnswered && ctx.Err() == nil {
 		a.retirePrimary()
 	}
-	return false
+	return result
 }
 
-func (a *Approved) roundTrip(ctx context.Context) bool {
+func probeFailure(err error) ProbeResult {
+	if errors.Is(err, context.Canceled) {
+		return ProbeCancelled
+	}
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		return ProbeTimeout
+	}
+	return ProbeConnectionLost
+}
+
+func (a *Approved) roundTrip(ctx context.Context) ProbeResult {
 	stream, err := a.mux.OpenStream()
 	if err != nil {
-		return false
+		return probeFailure(err)
 	}
 	defer func() { _ = stream.Close() }()
-	if ctx.Err() != nil || stream.CloseWrite() != nil {
-		return false
+	if ctx.Err() != nil {
+		return probeFailure(ctx.Err())
+	}
+	if err := stream.CloseWrite(); err != nil {
+		return probeFailure(err)
 	}
 	deadline, _ := ctx.Deadline()
 	_ = stream.SetReadDeadline(deadline)
 	var b [1]byte
 	_, err = stream.Read(b[:])
-	return errors.Is(err, io.EOF)
+	if errors.Is(err, io.EOF) {
+		return ProbeConnected
+	}
+	return probeFailure(err)
 }
 
 func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource, authorized func() bool) (rpc.SendResult, error) {

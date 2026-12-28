@@ -2218,12 +2218,26 @@
     "ru": "Сохранять полученные файлы в папку «Загрузки»",
     "de": "Empfangene Dateien im Download-Ordner speichern"
   },
+  "跨网": {
+    "en": "WAN",
+    "ja": "WAN",
+    "pt-BR": "WAN",
+    "ru": "WAN",
+    "de": "WAN"
+  },
   "局域网": {
-    "en": "Local network",
-    "ja": "ローカルネットワーク",
-    "pt-BR": "Rede local",
-    "ru": "Локальная сеть",
-    "de": "Lokales Netzwerk"
+    "en": "LAN",
+    "ja": "LAN",
+    "pt-BR": "LAN",
+    "ru": "LAN",
+    "de": "LAN"
+  },
+  "未添加": {
+    "en": "Not added",
+    "ja": "未追加",
+    "pt-BR": "Não adicionado",
+    "ru": "Не добавлено",
+    "de": "Nicht hinzugefügt"
   },
   "已关联设备": {
     "en": "Paired devices",
@@ -3583,12 +3597,12 @@
     "ru": "Удалить фильтр %s",
     "de": "Filter %s entfernen"
   },
-  "设备详情": {
-    "en": "Device details",
-    "ja": "デバイスの詳細",
-    "pt-BR": "Detalhes do dispositivo",
-    "ru": "Сведения об устройстве",
-    "de": "Gerätedetails"
+  "设备设置": {
+    "en": "Device settings",
+    "ja": "デバイス設定",
+    "pt-BR": "Configurações do dispositivo",
+    "ru": "Настройки устройства",
+    "de": "Geräteeinstellungen"
   },
   "识别为：": {
     "en": "Recognized as: ",
@@ -4010,12 +4024,40 @@
     "ru": "Копировать изображение",
     "de": "Bild kopieren"
   },
+  "复制首帧": {
+    "en": "Copy first frame",
+    "ja": "最初のフレームをコピー",
+    "pt-BR": "Copiar primeiro quadro",
+    "ru": "Копировать первый кадр",
+    "de": "Erstes Bild kopieren"
+  },
+  "已复制图片": {
+    "en": "Image copied",
+    "ja": "画像をコピーしました",
+    "pt-BR": "Imagem copiada",
+    "ru": "Изображение скопировано",
+    "de": "Bild kopiert"
+  },
+  "无法确认图片已复制。请检查剪贴板，或选择“复制文件”。": {
+    "en": "Couldn’t confirm the image was copied. Check the clipboard or choose “Copy file”.",
+    "ja": "画像のコピーを確認できませんでした。クリップボードを確認するか、「ファイルをコピー」を選択してください。",
+    "pt-BR": "Não foi possível confirmar a cópia da imagem. Verifique a área de transferência ou selecione “Copiar arquivo”.",
+    "ru": "Не удалось подтвердить копирование изображения. Проверьте буфер обмена или выберите «Копировать файл».",
+    "de": "Das Kopieren des Bildes konnte nicht bestätigt werden. Prüfen Sie die Zwischenablage oder wählen Sie „Datei kopieren“."
+  },
+  "已复制文件": {
+    "en": "File copied",
+    "ja": "ファイルをコピーしました",
+    "pt-BR": "Arquivo copiado",
+    "ru": "Файл скопирован",
+    "de": "Datei kopiert"
+  },
   "复制文件": {
-    "en": "Copy files",
+    "en": "Copy file",
     "ja": "ファイルをコピー",
-    "pt-BR": "Copiar arquivos",
-    "ru": "Копировать файлы",
-    "de": "Dateien kopieren"
+    "pt-BR": "Copiar arquivo",
+    "ru": "Копировать файл",
+    "de": "Datei kopieren"
   },
   "请选择类型、设备、标签或时间筛选。": {
     "en": "Choose a type, device, tag or time filter.",
@@ -5445,12 +5487,271 @@
     "ru": "Устройства",
     "de": "Geräteverwaltung"
   },
-  "我的设备": {
-    "en": "My devices",
-    "ja": "マイデバイス",
-    "pt-BR": "Meus dispositivos",
-    "ru": "Мои устройства",
-    "de": "Meine Geräte"
+  "连接地图": {
+    "en": "Connection map",
+    "ja": "接続マップ",
+    "pt-BR": "Mapa de conexões",
+    "ru": "Карта связей",
+    "de": "Verbindungskarte"
+  },
+  "设备外观": {
+    "en": "Device appearance",
+    "ja": "デバイスの外観",
+    "pt-BR": "Aparência do dispositivo",
+    "ru": "Вид устройства",
+    "de": "Gerätedarstellung"
+  },
+  "查找设备": {
+    "en": "Find a device",
+    "ja": "デバイスを検索",
+    "pt-BR": "Buscar dispositivo",
+    "ru": "Найти устройство",
+    "de": "Gerät suchen"
+  },
+  "显示可能认识的设备": {
+    "en": "Show suggested devices",
+    "ja": "候補のデバイスを表示",
+    "pt-BR": "Mostrar dispositivos sugeridos",
+    "ru": "Показать предлагаемые устройства",
+    "de": "Vorgeschlagene Geräte anzeigen"
+  },
+  "隐藏可能认识的设备": {
+    "en": "Hide suggested devices",
+    "ja": "候補のデバイスを非表示",
+    "pt-BR": "Ocultar dispositivos sugeridos",
+    "ru": "Скрыть предлагаемые устройства",
+    "de": "Vorgeschlagene Geräte ausblenden"
+  },
+  "放大地图": {
+    "en": "Zoom in",
+    "ja": "マップを拡大",
+    "pt-BR": "Ampliar mapa",
+    "ru": "Увеличить масштаб",
+    "de": "Karte vergrößern"
+  },
+  "缩小地图": {
+    "en": "Zoom out",
+    "ja": "マップを縮小",
+    "pt-BR": "Reduzir mapa",
+    "ru": "Уменьшить масштаб",
+    "de": "Karte verkleinern"
+  },
+  "适应画布": {
+    "en": "Fit to window",
+    "ja": "全体を表示",
+    "pt-BR": "Ajustar à janela",
+    "ru": "Вписать в окно",
+    "de": "An Fenster anpassen"
+  },
+  "拖到空白处，关闭此方向的全部同步": {
+    "en": "Drag to empty space to stop all sync in this direction",
+    "ja": "空白にドラッグしてこの方向の同期をすべて停止",
+    "pt-BR": "Arraste para um espaço vazio para parar toda a sincronização neste sentido",
+    "ru": "Перетащите на пустое место, чтобы остановить всю синхронизацию в этом направлении",
+    "de": "Auf eine freie Fläche ziehen, um die gesamte Synchronisierung in dieser Richtung zu stoppen"
+  },
+  "显示外部渠道": {
+    "en": "Show external channels",
+    "ja": "外部チャンネルを表示",
+    "pt-BR": "Mostrar canais externos",
+    "ru": "Показать внешние каналы",
+    "de": "Externe Kanäle anzeigen"
+  },
+  "隐藏外部渠道": {
+    "en": "Hide external channels",
+    "ja": "外部チャンネルを非表示",
+    "pt-BR": "Ocultar canais externos",
+    "ru": "Скрыть внешние каналы",
+    "de": "Externe Kanäle ausblenden"
+  },
+  "外部渠道设置": {
+    "en": "External channel settings",
+    "ja": "外部チャネルの設定",
+    "pt-BR": "Configurações do canal externo",
+    "ru": "Настройки внешнего канала",
+    "de": "Einstellungen für externe Kanäle"
+  },
+  "配置设备": {
+    "en": "Configure device",
+    "ja": "デバイスを設定",
+    "pt-BR": "Configurar dispositivo",
+    "ru": "Настроить устройство",
+    "de": "Gerät konfigurieren"
+  },
+  "未找到设备": {
+    "en": "No devices found",
+    "ja": "デバイスが見つかりません",
+    "pt-BR": "Nenhum dispositivo encontrado",
+    "ru": "Устройства не найдены",
+    "de": "Keine Geräte gefunden"
+  },
+  "松开关闭此方向的全部同步": {
+    "en": "Release to stop all sync in this direction",
+    "ja": "離すとこの方向の同期がすべて停止します",
+    "pt-BR": "Solte para parar toda a sincronização neste sentido",
+    "ru": "Отпустите, чтобы остановить всю синхронизацию в этом направлении",
+    "de": "Loslassen, um die gesamte Synchronisierung in dieser Richtung zu stoppen"
+  },
+  "外观模板": {
+    "en": "Device style",
+    "ja": "デバイスの種類",
+    "pt-BR": "Estilo do dispositivo",
+    "ru": "Стиль устройства",
+    "de": "Gerätestil"
+  },
+  "台式电脑": {
+    "en": "Desktop",
+    "ja": "デスクトップ",
+    "pt-BR": "Desktop",
+    "ru": "Настольный ПК",
+    "de": "Desktop-PC"
+  },
+  "笔记本": {
+    "en": "Laptop",
+    "ja": "ノートPC",
+    "pt-BR": "Notebook",
+    "ru": "Ноутбук",
+    "de": "Laptop"
+  },
+  "迷你主机": {
+    "en": "Mini PC",
+    "ja": "ミニPC",
+    "pt-BR": "Mini PC",
+    "ru": "Мини-ПК",
+    "de": "Mini-PC"
+  },
+  "通用设备": {
+    "en": "Generic device",
+    "ja": "汎用デバイス",
+    "pt-BR": "Dispositivo genérico",
+    "ru": "Другое устройство",
+    "de": "Sonstiges Gerät"
+  },
+  "配色": {
+    "en": "Color",
+    "ja": "カラー",
+    "pt-BR": "Cor",
+    "ru": "Цвет",
+    "de": "Farbe"
+  },
+  "银白": {
+    "en": "Silver",
+    "ja": "シルバー",
+    "pt-BR": "Prata",
+    "ru": "Серебристый",
+    "de": "Silber"
+  },
+  "石墨灰": {
+    "en": "Graphite",
+    "ja": "グラファイト",
+    "pt-BR": "Grafite",
+    "ru": "Графитовый",
+    "de": "Graphit"
+  },
+  "海蓝": {
+    "en": "Ocean blue",
+    "ja": "オーシャンブルー",
+    "pt-BR": "Azul-oceano",
+    "ru": "Морской синий",
+    "de": "Ozeanblau"
+  },
+  "薄荷绿": {
+    "en": "Mint green",
+    "ja": "ミントグリーン",
+    "pt-BR": "Verde-menta",
+    "ru": "Мятный",
+    "de": "Mintgrün"
+  },
+  "紫丁香": {
+    "en": "Lilac",
+    "ja": "ライラック",
+    "pt-BR": "Lilás",
+    "ru": "Сиреневый",
+    "de": "Flieder"
+  },
+  "珊瑚粉": {
+    "en": "Coral pink",
+    "ja": "コーラルピンク",
+    "pt-BR": "Rosa-coral",
+    "ru": "Коралловый",
+    "de": "Korallenrosa"
+  },
+  "日落橙": {
+    "en": "Sunset orange",
+    "ja": "サンセットオレンジ",
+    "pt-BR": "Laranja pôr do sol",
+    "ru": "Закатный оранжевый",
+    "de": "Abendorange"
+  },
+  "恢复自动": {
+    "en": "Reset to automatic",
+    "ja": "自動に戻す",
+    "pt-BR": "Voltar ao automático",
+    "ru": "Выбирать автоматически",
+    "de": "Zurück zu „Automatisch“"
+  },
+  "仅在本机显示": {
+    "en": "Only visible on this device",
+    "ja": "このデバイスにのみ表示",
+    "pt-BR": "Visível apenas neste dispositivo",
+    "ru": "Видно только на этом устройстве",
+    "de": "Nur auf diesem Gerät sichtbar"
+  },
+  "选择设备": {
+    "en": "Select a device",
+    "ja": "デバイスを選択",
+    "pt-BR": "Selecionar dispositivo",
+    "ru": "Выбрать устройство",
+    "de": "Gerät auswählen"
+  },
+  "无法保存设备外观": {
+    "en": "Couldn’t save the device appearance",
+    "ja": "デバイスの外観を保存できませんでした",
+    "pt-BR": "Não foi possível salvar a aparência do dispositivo",
+    "ru": "Не удалось сохранить вид устройства",
+    "de": "Die Gerätedarstellung konnte nicht gespeichert werden"
+  },
+  "关闭此方向": {
+    "en": "Disable this direction",
+    "ja": "この方向をオフにする",
+    "pt-BR": "Desativar esta direção",
+    "ru": "Отключить направление",
+    "de": "Diese Richtung deaktivieren"
+  },
+  "恢复此方向": {
+    "en": "Restore this direction",
+    "ja": "この方向を再開",
+    "pt-BR": "Reativar esta direção",
+    "ru": "Восстановить направление",
+    "de": "Diese Richtung wieder aktivieren"
+  },
+  "本机自动发送": {
+    "en": "Auto-send from this device",
+    "ja": "このデバイスから自動送信",
+    "pt-BR": "Envio automático deste dispositivo",
+    "ru": "Автоотправка с этого устройства",
+    "de": "Automatisch von diesem Gerät senden"
+  },
+  "本机接收": {
+    "en": "Receive on this device",
+    "ja": "このデバイスで受信",
+    "pt-BR": "Receber neste dispositivo",
+    "ru": "Приём на этом устройстве",
+    "de": "Auf diesem Gerät empfangen"
+  },
+  "选择同步路径": {
+    "en": "Select a sync path",
+    "ja": "同期パスを選択",
+    "pt-BR": "Selecionar caminho de sincronização",
+    "ru": "Выбрать путь синхронизации",
+    "de": "Synchronisierungspfad auswählen"
+  },
+  "已暂停同步路径，请先恢复路径。": {
+    "en": "This sync path is paused. Resume it first.",
+    "ja": "この同期パスは一時停止中です。先に再開してください。",
+    "pt-BR": "Este caminho de sincronização está pausado. Retome-o primeiro.",
+    "ru": "Этот путь синхронизации приостановлен. Сначала возобновите его работу.",
+    "de": "Dieser Synchronisierungspfad ist pausiert. Setze ihn zuerst fort."
   },
   "点击任意卡片在右侧调整策略": {
     "en": "Select a device to edit sync policy",
@@ -6004,20 +6305,6 @@
     "pt-BR": "ID do dispositivo local",
     "ru": "ID этого устройства",
     "de": "Lokale Geräte-ID"
-  },
-  "配对安全指纹由双方公钥共同派生，请在具体远端设备详情中核对。": {
-    "en": "Pairing fingerprints are derived from both devices' keys; verify them on each remote device.",
-    "ja": "ペアリング用フィンガープリントは双方の公開鍵から生成されます。各リモートデバイスの詳細で確認してください。",
-    "pt-BR": "As impressões digitais derivam das chaves de ambos os dispositivos; verifique-as em cada dispositivo remoto.",
-    "ru": "Отпечатки формируются из ключей обоих устройств; проверяйте их на карточке каждого удалённого устройства.",
-    "de": "Kopplungsfingerabdrücke werden aus den öffentlichen Schlüsseln beider Geräte abgeleitet. Überprüfe sie in den Details des jeweiligen entfernten Geräts."
-  },
-  "同步渠道运行概览": {
-    "en": "Sync channel status",
-    "ja": "同期チャネルの稼働状況",
-    "pt-BR": "Resumo dos canais de sincronização",
-    "ru": "Обзор каналов синхронизации",
-    "de": "Status der Synchronisierungskanäle"
   },
   "对方自报：": {
     "en": "Reported name: ",
@@ -10982,6 +11269,83 @@
     "ru": "Восстановить все сочетания по умолчанию",
     "de": "Alle auf Standardwerte zurücksetzen"
   },
+  "打开方式": {
+    "en": "Opening methods",
+    "ja": "開き方",
+    "pt-BR": "Formas de abrir",
+    "ru": "Способы открытия",
+    "de": "Öffnungsmethoden"
+  },
+  "可多选，再次点击取消。": {
+    "en": "Select one or more. Click again to deselect.",
+    "ja": "複数選択できます。もう一度クリックすると解除します。",
+    "pt-BR": "Escolha uma ou mais. Clique de novo para desmarcar.",
+    "ru": "Можно выбрать несколько. Нажмите ещё раз, чтобы отменить выбор.",
+    "de": "Mehrfachauswahl möglich. Zum Abwählen erneut klicken."
+  },
+  "长按单键": {
+    "en": "Hold a key",
+    "ja": "キーの長押し",
+    "pt-BR": "Manter uma tecla pressionada",
+    "ru": "Удержание клавиши",
+    "de": "Taste gedrückt halten"
+  },
+  "例如，长按 %s %s 秒。": {
+    "en": "For example, hold %s for %s seconds.",
+    "ja": "例：%s を %s 秒間長押しします。",
+    "pt-BR": "Por exemplo, mantenha %s pressionada por %s s.",
+    "ru": "Например, удерживайте %s в течение %s с.",
+    "de": "Zum Beispiel %s für %s Sekunden gedrückt halten."
+  },
+  "点击已设置的按键可调整时长或移除。": {
+    "en": "Click a hold to change its duration or remove it.",
+    "ja": "設定したキーをクリックして長押し時間の変更や削除ができます。",
+    "pt-BR": "Clique na tecla para ajustar a duração ou remover o atalho.",
+    "ru": "Нажмите на клавишу, чтобы изменить время удержания или удалить назначение.",
+    "de": "Auf die Taste klicken, um die Dauer zu ändern oder die Belegung zu entfernen."
+  },
+  "添加长按": {
+    "en": "Add hold",
+    "ja": "長押しを追加",
+    "pt-BR": "Adicionar toque longo",
+    "ru": "Добавить удержание",
+    "de": "Langes Drücken hinzufügen"
+  },
+  "双击修饰键": {
+    "en": "Double-tap a modifier",
+    "ja": "修飾キーの2回押し",
+    "pt-BR": "Pressionar modificador duas vezes",
+    "ru": "Двойное нажатие модификатора",
+    "de": "Modifikatortaste zweimal drücken"
+  },
+  "快速连按两次同一个键。": {
+    "en": "Press the same key twice quickly.",
+    "ja": "同じキーをすばやく2回押します。",
+    "pt-BR": "Pressione a mesma tecla duas vezes rapidamente.",
+    "ru": "Быстро нажмите одну и ту же клавишу дважды.",
+    "de": "Dieselbe Taste zweimal kurz hintereinander drücken."
+  },
+  "Wayland 不支持双击修饰键。": {
+    "en": "Wayland can’t detect double taps on modifier keys.",
+    "ja": "Wayland では修飾キーの2回押しを検出できません。",
+    "pt-BR": "O Wayland não detecta o toque duplo em teclas modificadoras.",
+    "ru": "Wayland не распознаёт двойное нажатие клавиш-модификаторов.",
+    "de": "Wayland erkennt doppeltes Drücken von Modifikatortasten nicht."
+  },
+  "其他打开方式": {
+    "en": "Other ways to open",
+    "ja": "その他の開き方",
+    "pt-BR": "Outras formas de abrir",
+    "ru": "Другие способы открытия",
+    "de": "Weitere Öffnungsmöglichkeiten"
+  },
+  "添加快捷键": {
+    "en": "Add shortcut",
+    "ja": "ショートカットを追加",
+    "pt-BR": "Adicionar atalho",
+    "ru": "Добавить сочетание",
+    "de": "Tastenkürzel hinzufügen"
+  },
   "双击修饰键打开快捷面板": {
     "en": "Double-Press a Modifier to Open Quick Panel",
     "ja": "修飾キーを2回押してクイックパネルを開く",
@@ -11570,6 +11934,13 @@
     "ru": "Нет",
     "de": "Keine"
   },
+  "按类型": {
+    "en": "By type",
+    "ja": "種類別",
+    "pt-BR": "Por tipo",
+    "ru": "По типу",
+    "de": "Je Typ"
+  },
   "展开或收起同步策略": {
     "en": "Expand or collapse sync policy",
     "ja": "同期ポリシーを展開または折りたたむ",
@@ -12059,6 +12430,13 @@
     "pt-BR": "Relay híbrido",
     "ru": "Гибридная ретрансляция",
     "de": "Hybrid-Relay"
+  },
+  "如何自部署？ ↗": {
+    "en": "Self-hosting guide ↗",
+    "ja": "セルフホストの方法 ↗",
+    "pt-BR": "Como hospedar? ↗",
+    "ru": "Свой сервер ↗",
+    "de": "Relay selbst hosten ↗"
   },
   "启用混合中转": {
     "en": "Enable Hybrid Relay",

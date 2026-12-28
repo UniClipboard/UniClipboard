@@ -87,6 +87,31 @@ func (d *Page) patchLivePeer(id string) {
 	}
 }
 
+func (d *Page) findDeviceBinding(id string) (*device, *deviceBinding) {
+	for i := range d.devices {
+		v := &d.devices[i]
+		for j := range v.bindings {
+			if v.bindings[j].id == id {
+				return v, &v.bindings[j]
+			}
+		}
+	}
+	return nil, nil
+}
+
+func (d *Page) setLivePeerPolicies(id string, changes []devices.PolicyEdit) {
+	if d.host.Busy() || len(changes) == 0 {
+		return
+	}
+	write := d.actions.EditPolicies(changes)
+	if write == nil {
+		return
+	}
+	// Refresh the preview and reconcile any partially committed paths.
+	d.host.Write(write, "同步策略已保存", func(error) { d.patchLivePeer(id) })
+	d.patchLivePeer(id)
+}
+
 func (d *Page) editLiveBinding(id string, rev int64, enabled *bool, policy *engineapi.BindingSyncPolicy, notice string) {
 	l := d.actions
 	if d.host.Busy() {
@@ -98,16 +123,19 @@ func (d *Page) editLiveBinding(id string, rev int64, enabled *bool, policy *engi
 	d.patchLivePeer(peerID)
 }
 
-func (d *Page) setBindingDirection(b deviceBinding, kind string, dir engineapi.SyncDirection) {
-	if d.host.Busy() {
-		return
-	}
-	enabled, policy := devices.WithDirection(b.syncEnabled, b.policy, kind, dir)
-	d.setLiveBindingPolicy(b.id, b.revision, enabled, policy)
+func (d *Page) bindingPolicyPaused(b deviceBinding) bool {
+	return !b.syncEnabled || !d.globalSyncEnabled()
 }
 
-func (d *Page) setLiveBindingPolicy(id string, rev int64, enabled *bool, policy engineapi.BindingSyncPolicy) {
-	d.editLiveBinding(id, rev, enabled, &policy, "同步策略已保存")
+func (d *Page) setBindingDirection(b deviceBinding, kind string, dir engineapi.SyncDirection) {
+	if d.host.Busy() || d.bindingPolicyPaused(b) {
+		return
+	}
+	d.setLiveBindingPolicy(b.id, b.revision, devices.WithDirection(b.policy, kind, dir))
+}
+
+func (d *Page) setLiveBindingPolicy(id string, rev int64, policy engineapi.BindingSyncPolicy) {
+	d.editLiveBinding(id, rev, nil, &policy, "同步策略已保存")
 }
 
 func (d *Page) setLiveAllBindingsSync(id string, enabled bool) {
@@ -201,4 +229,7 @@ func (d *Page) observeReviews() {
 
 func (d *Page) Candidates(candidates []desktopmodel.DeviceCandidate) {
 	d.candidates = candidates
+	if d.host.Active() {
+		d.ensureDeviceSelection()
+	}
 }

@@ -169,7 +169,7 @@ func (d *viewState) view() ui.Element {
 				ui.DynamicOn(workspace.Get, func(current workspaceLayout) {
 					enter := previous != current.page
 					previous = current.page
-					d.renderWorkspace(k, theme.scale, rail, enter)
+					d.renderWorkspace(k, rail, enter)
 				})
 				d.peers.Sheet(k)
 				d.settings.Dialogs(k)
@@ -190,9 +190,9 @@ func (d *viewState) view() ui.Element {
 	})
 }
 
-func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32, rail *ui.Animated, enter bool) {
+func (d *viewState) renderWorkspace(k desktopkit.Kit, rail *ui.Animated, enter bool) {
 
-	d.bindWorkspaceKeys(scale)
+	d.bindWorkspaceKeys()
 	d.renderWorkspaceShell(k, rail, enter)
 	d.history.Dialogs(k)
 	d.settings.AboutDialogs(k)
@@ -201,7 +201,12 @@ func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32, rail *ui.An
 	d.toasterOverlay(k)
 }
 
-func (d *viewState) bindWorkspaceKeys(scale float32) {
+func (d *viewState) workspaceKeysBlocked() bool {
+	return d.confirm != nil || d.announcement.detailOpen || d.lightweightClose.open || d.peers.SheetOpen() ||
+		d.history.OwnsKeys() || d.settings.OwnsKeys() || d.page == "audit" && d.audit != nil && d.audit.DialogOpen()
+}
+
+func (d *viewState) bindWorkspaceKeys() {
 	c := ui.Current()
 	type shortcuts struct {
 		page, configRevision                                   string
@@ -209,8 +214,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	}
 	ui.DynamicOn(func() shortcuts {
 		d.updates.shell.Signal().Get()
-		if d.confirm != nil || d.announcement.detailOpen || d.lightweightClose.open || d.peers.SheetOpen() ||
-			d.history.OwnsKeys() || d.settings.OwnsKeys() || d.page == "audit" && d.audit != nil && d.audit.DialogOpen() {
+		if d.workspaceKeysBlocked() {
 			return shortcuts{}
 		}
 		keys := shortcuts{
@@ -248,7 +252,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 				if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
 					return
 				}
-				d.peers.Back(c.Size().Peek().Width/scale < desktopkit.SinglePaneWidth)
+				d.peers.Back()
 				d.publishView()
 			})
 		}

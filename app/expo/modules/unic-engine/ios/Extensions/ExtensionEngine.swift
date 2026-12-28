@@ -53,6 +53,7 @@ enum ExtensionEngine {
     }
     #endif
     let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
+    MobileRegisterLANBrowser(LANBrowserHost())
     for attempt in 0..<4 {
       guard whileVisible() else { throw CancellationError() }
       var error: NSError?

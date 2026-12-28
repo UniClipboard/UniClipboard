@@ -40,6 +40,41 @@ python3 e2e/mobile-to-desktop/run.py \
 (cd "$out_dir" && shasum -a 256 -c SHA256SUMS)
 ```
 
+## Android photo library
+
+Use a fresh Google APIs **API 34** Android Emulator with an empty photo
+library, the stock system picker and one recent task. Use a development
+application ID with the embedded release bundle. The emulator shell must
+allow read-only SQLite inspection as the app UID. Use a disposable Windows
+profile with clipboard sharing off and an empty, protected guest clipboard.
+The Windows driver rejects a nonempty guest clipboard before starting
+Desktop. It keeps incoming files in a separate folder under the test run.
+Hold the required reservations and authorized interactive session. Never
+seed or clear a personal clipboard.
+
+Run the command above with `--pairs android --android-album resume --delivery-kind png`.
+Use a new output directory, profiles and pairing for every case. Repeat with
+`--delivery-kind jpeg`. Use `--android-album direct` for the connected control.
+The default Android share-sheet cases remain separate.
+
+The driver opens **Add content → Photo library**. For `resume`, it presses
+Home, observes a suspended Engine, then returns to that picker through
+Recents. It selects the only thumbnail once. The 45-second delivery budget
+starts at selection. Require one new Windows file from the paired peer,
+matching export bytes, a visible Desktop window, no additional history in
+at least five seconds, and exactly one Android file with a
+`remote_received` receipt. Retain `photo-picker.png`, `android-after.png`,
+the Desktop capture and the manifest. This case makes no Paint paste claim.
+An active runtime throughout the direct control is permitted. A resume
+attempt without observed suspension fails.
+
+After stopping the isolated receiver, the driver waits for **Offline** in
+Devices before selecting a different PNG. Use a Chinese or English shell.
+Check that the saved-only message
+offers **Send to**, open that sheet once and close it without picking a
+recipient. The original receipt must remain intact. The second local row
+must have no target. Inspect `offline/saved-only.png` for the visible action.
+
 ## Outputs
 
 - `manifest.json`: redacted run identity, build mode, deadlines, preflight, per-case verdicts, UIA visibility, hashes, and cleanup status.

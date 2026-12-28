@@ -23,6 +23,11 @@ unic doctor        # Read-only health check on the active profile and daemon
 
 If nearby devices are missing, search the local logs for `sync.lan_discovery`. If a warning shows `denied` in `reason`, check [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy) first. When available, the system error code appears in `native_code` or `errno`. Unic excludes these records from telemetry.
 
+If a send fails, search the local logs for `sync.peer_send` and check `stage` and `code`.
+
+- `submission` means the iOS keyboard or share sheet couldn’t queue the transfer.
+- `failure` means a transfer to one device failed or the device declined it. For `lan_unreachable`, check the network and [LAN Direct approval](../core-features/devices#enable-lan-direct-for-paired-devices) on both devices.
+
 If a copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture`:
 
 ```bash
@@ -54,6 +59,24 @@ unic dev logs export --output ./logs.zip
 ```
 
 The ZIP includes retained log segments, a SHA-256 manifest, and redacted service hang snapshots when present. If `unicd` responds, runtime and diagnostics summaries are also added to the manifest. Save the ZIP outside the logs directory.
+
+### Desktop Update Log
+
+Unic records the result locally at the end of each in-app installation attempt. The [exported diagnostic ZIP](../help/export-diagnostic-logs) excludes this log.
+
+1. On Desktop, choose **Settings → Storage & Backup → Open data folder**. If Unic won’t start, open the [data directory](./environment#default-data-directory) directly.
+2. Open `desktop-runtime/update.log` in a text editor and search for `desktop_update_install`. Match `from` and `to` to the previous and target versions.
+3. Check `result` for `installed`, `cancelled`, or `failed`. On macOS, `staged` means the update is ready and will replace the app after it quits. The log can’t confirm whether the new version started successfully.
+
+If `selected` is `delta` and `last` is `full`, Unic tried a patch first and then requested the full update. Check `fallbackReason` to see why.
+
+| `fallbackReason` | Meaning |
+|---|---|
+| `delta_download_or_verification` | Unic couldn’t download or verify the patch. |
+| `delta_index` | The patch failed the file index check. |
+| `delta_apply` | Unic couldn’t apply the patch. |
+
+`fullBytes` is the size of the full update. `verifiedBytes` counts bytes in complete downloads that passed signature verification. This can include a patch that Unic couldn’t apply. It excludes partial downloads and retry overhead, so it can’t tell you how much network data Unic used.
 
 ## Local Audit Log
 

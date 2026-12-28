@@ -3,7 +3,7 @@ title: Lua Plugin Development
 description: Write unic processor, Action, and observer plugins in Lua—manifest format, interfaces, sandbox limits, settings schema, local debugging, and publishing.
 ---
 
-This page is self-contained: you can hand it directly to an AI agent as a complete reference for writing unic Lua plugins. Examples come from [plugins/examples/lua/](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua) in the repository.
+Use the [Lua plugin examples](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua) to learn how to write processors, Actions, and observers, test your plugin locally, and publish it.
 
 <Callout type="info" title="Quickstart with the official template repository">
 Click **Use this template** on [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) to create a `unic-plugin-<slug>` repository, then run `./scripts/init.sh --lang lua ...`. It generates:
@@ -15,7 +15,9 @@ Click **Use this template** on [UniClipboard/unic-plugin-template](https://githu
 
 ## Architecture and Constraints
 
-A Lua plugin is a directory with a `spec.toml` manifest and an entry script (usually `main.lua`) that **returns a plugin table**. Scripts run inside an enhanced Lua 5.1 sandbox (gopher-lua) within the `unicd` process, with no separate executable.
+Lua plugins run directly inside the Unic background service (`unicd`). Scripts cannot read or write files, access the network, or launch other programs.
+
+Set `entry` in `spec.toml` to the script’s path relative to the plugin directory, such as `main.lua` or `src/main.lua`. The script must **return a plugin table**.
 
 Where the three capabilities run in the clipboard lifecycle:
 
@@ -36,7 +38,7 @@ flowchart LR
 Core constraints:
 
 - Lua cannot implement sync backends, and Lua Actions accept plain text only.
-- Callbacks run serially with no background tasks and no file, network, process, or `require` access.
+- Callbacks run serially and cannot start background tasks or load modules with `require`.
 - Tags and expiration live in local history only and are not synced to other devices.
 
 ## Manifest spec.toml
@@ -148,6 +150,8 @@ Unic emits `clipboard.committed` for a new item. When Unic verifies an exact mat
 Observer delivery is best effort. A full queue drops new events. Read history directly when you need a complete list.
 
 ## Sandbox and Resource Limits
+
+Unic uses a Lua 5.1 sandbox based on gopher-lua to limit script execution time and resource use.
 
 | Item | Default Limit |
 |---|---|
@@ -322,7 +326,7 @@ Runtime rules:
 <Steps>
 <Step>
 
-**Place the plugin directory**. Run `unic plugin list` to locate the plugin folder, then put your directory (with `spec.toml` and `main.lua`) in `plugins/lua/<name>/` under [`$UNIC_HOME`](../reference/environment).
+Run `unic plugin list` to locate the plugin folder. Copy the entire plugin directory to `plugins/lua/<name>/` under [`$UNIC_HOME`](../reference/environment), keeping the relative paths in `spec.toml` intact.
 
 </Step>
 <Step>
@@ -347,7 +351,12 @@ unic plugin enable yourname.demo
 </Step>
 <Step>
 
-**Save the script to reload a running plugin.** The reload is atomic if the ID, version, API version, and capabilities stay the same. Changing the enabled list requires restarting `unicd`. Saving a script cannot restart a plugin stopped during Desktop handoff.
+**Reload the plugin after editing it.** For a running local plugin, keep the manifest unchanged and edit only the entry script.
+
+- If the script is next to `spec.toml`, saving it triggers a reload. Unic switches to the new script only if it loads successfully.
+- If the script is in a subdirectory such as `src/main.lua`, restart `unicd` to apply the change. Unic watches the plugin directory but does not watch its subdirectories.
+
+Restart `unicd` after changing the list of enabled plugins. Saving a script cannot restart a plugin stopped during Desktop handoff.
 
 </Step>
 <Step>
@@ -360,7 +369,7 @@ unic plugin enable yourname.demo
 ## Publishing and Listing
 
 1. **Create a public repository**: Name it `unic-plugin-<slug>` (e.g., `unic-plugin-urltag`); the repo name is a distribution convention and does not replace the plugin ID. Starting from [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) includes `CI` and `Release` workflows (`workflow_dispatch` bumps versions, tags, publishes a GitHub Release, and prints a registry snippet).
-2. **Organize files**: Put `spec.toml`, the entry script, and any schema at the repo root—or in a subdirectory specified via `--path` during install. Keep one plugin per directory; dependencies on other plugins or install scripts are not supported.
+2. Put `spec.toml` at the root of the **plugin directory**. Keep the script and any schema inside that directory at the paths listed in the manifest. If the plugin directory is below the repository root, specify it with `--path` during installation. Use one directory per plugin. Plugins cannot depend on other plugins or install scripts.
 3. **Tag a release**:
 
    ```sh
@@ -416,7 +425,7 @@ Minimal `registry-v2.json` entry snippet (add inside the top-level `plugins` arr
 | Enabled but not running | Check `RESTART` in `unic plugin list` and verify that all required settings are present. If the plugin requires Desktop and the service is now standalone, have a compatible Desktop version start and own a new service. |
 | Config error on startup | `init` encountered an unknown key or wrong type, or manifest `[config]` does not match schema |
 | Manifest rejected | Invalid `id` format, mismatch with script return value, `name`/`summary` too long, or invalid i18n key |
-| Plugin becomes unavailable | Timeout, instruction/memory budget exceeded, or runtime error; fix the script and save to reload |
+| Plugin becomes unavailable | Check for a timeout, a resource limit, or a runtime error. Fix the script and [reload the plugin](#local-debugging). |
 | Action not shown | Missing `action` capability or `actions` declaration; `accepts` is not `{"text"}`; invalid `placements`, [cue](../core-features/action-cue), or `post_actions` |
 | Action fails | Result method does not match `effect`, or was called zero or multiple times |
 | Error using `print`, `os.time`, `require` | Unavailable in sandbox; use `ctx:notify` or remove the dependency |

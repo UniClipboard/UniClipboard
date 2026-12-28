@@ -67,6 +67,8 @@ When `UNIC_HOME` is not set, the data directory is resolved in this order:
 
 Run `unic config path` to print the active [`config.toml`](./configuration) location.
 
+Unic stores the device’s Ed25519 private key in `identity/device.key` under the data directory. Only the owner can read it. Sync plugins cannot use it to sign arbitrary data. Never share this file or replace it with another device’s key.
+
 ## Variables Passed to Plugin Processes
 
 External Go plugin processes receive `UNIC_PLUGIN_DIR` on startup, pointing to the plugin's own directory. See [Go Plugin Development](../plugins/develop-go).

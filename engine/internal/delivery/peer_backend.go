@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"sync"
@@ -62,7 +63,7 @@ type PeerBackend struct {
 
 	sessionEvidence           func(string, string) (string, string)
 	probeSendPath             func(context.Context, string, string) bool
-	originalImages            bool // Only the trusted built-in transport can negotiate these formats.
+	originalImages            bool // Only built-in peer transports negotiate these formats.
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
 	checkSendSession          func(context.Context, string, string, bool) error
@@ -717,14 +718,24 @@ func (l *LANCoordinator) File(peer, transfer string, grant lan.Binding) lan.Inbo
 }
 
 func (d *peerTarget) sendClip(ctx context.Context, c *lan.Approved) (Fact, error) {
-	d.h.Report(d.key, Update{Route: api.RouteLANDirect})
-	d.log.Route(ctx, string(api.RouteLANDirect), "local")
-	d.attempt = time.Now()
 	v := d.view
 	src := &peerSendSource{b: d.b, v: v, local: c, h: d.h, key: d.key, totalBytes: v.Set.Total, partCount: len(v.Set.Parts)}
 	defer src.close()
 	msg := peerSendMessage(v, d.key.ID, "", "", d.clip, d.b.id)
-	result, err := c.SendClip(ctx, msg, src, src.authorized)
+	result, err := c.SendClip(ctx, msg, src, src.authorized, func() {
+		d.h.Report(d.key, Update{Route: api.RouteLANDirect})
+		d.log.Route(ctx, string(api.RouteLANDirect), "local")
+		d.attempt = time.Now()
+	})
+	// The probe carries no content. Once an offer starts, normal receipt
+	// handling below is the only legal recovery.
+	if errors.Is(err, lan.ErrImageUnsupported) {
+		settings := d.b.syncSettings()
+		if !policy.OutboundP2P(settings) && !policy.OutboundCloud(settings) {
+			return Fact{}, UnsupportedOriginalImage()
+		}
+		return d.fallback(ctx, UnsupportedOriginalImage())
+	}
 	fact := Fact{Route: api.RouteLANDirect, Receipt: api.ReceiptStage(result.ReceiptStage)}
 	if _, uncertain := src.evidence(); err != nil && uncertain && ctx.Err() == nil {
 		fact.PossibleCommit = true

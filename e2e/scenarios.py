@@ -13,6 +13,18 @@ def engine(out):
     return go_case("./engine", "TestClipboardEchoE2E/verified-image-write")
 
 
+def delivery_matrix(out):
+    result = go_case("./engine", "TestDeliveryRouteMatrix", artifact_dir=out, GOFLAGS="-tags=unic_e2e -timeout=15m")
+    # The native test owns content, route and receipt assertions. Require every
+    # selected row to finish on all five paths, including the opt-in LAN cells.
+    columns = {"lan", "direct", "derp-relay", "derp-only", "offline"}
+    cells = {name for name in result["passed"] if name.count("/") == 2}
+    rows = {name.rsplit("/", 1)[0] for name in cells}
+    require(len(rows) >= 26 and cells == {f"{row}/{column}" for row in rows for column in columns},
+            "incomplete delivery route matrix")
+    return {"rows": len(rows), "cells": len(cells), **result}
+
+
 LAN_TESTS = ("TestLANBilateralApprovalEndToEnd", "TestLANDirectExplicitFilesEndToEnd",
              "TestNearbyEndToEnd")
 
@@ -115,7 +127,7 @@ def archive(out):
 
 # Native cases that have no separate script or flow catalog.
 CASES = {
-    "engine": {"verified-image-write": engine, "dual-lan": dual_lan},
+    "engine": {"verified-image-write": engine, "dual-lan": dual_lan, "delivery-matrix": delivery_matrix},
     "pasteboard": {"image-echo": pasteboard},
     "headless": {"migration-tags": headless},
     "actioncontent": {"content-process": plugin},

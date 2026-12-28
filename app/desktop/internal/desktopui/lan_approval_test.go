@@ -88,6 +88,7 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 	}
 
 	tt := ui.NewTester(func() { d.view() }, 1120, 760)
+	tt.Frame()
 	if !tt.HasText("确认并连接") || !tt.HasText("自动同步") || !tt.HasText("高级设置") || !tt.HasText("像素猫") {
 		t.Fatalf("missing primary hierarchy controls: %v", tt.Texts())
 	}

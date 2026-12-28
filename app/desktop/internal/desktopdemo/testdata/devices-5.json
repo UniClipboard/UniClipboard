@@ -1,0 +1,55 @@
+{
+  "DeviceName": "DESKTOP-HI8K",
+  "Devices": [
+    {
+      "ID": "map-peer-0", "Name": "Mac-mini.local", "OS": "macos", "Kind": "computer", "Online": true, "Fingerprint": "AA30 B001 35B3 1DF1 0830 EB30 84A2 09D8",
+      "Bindings": [
+        {"ID": "map-path-0", "InstanceID": "builtin.tailcat", "State": "authorized", "SyncEnabled": true, "Connection": "connected", "ConnectionPath": "direct"}
+      ]
+    },
+    {
+      "ID": "map-peer-1", "Name": "iPhone 15 Pro", "OS": "ios", "Kind": "phone", "Online": false, "Fingerprint": "C5F4 CFC4 1832 D719 FD86 A3CE C5AE 1C5B",
+      "Bindings": [
+        {"ID": "map-lan-1", "InstanceID": "engine:lan", "State": "authorized", "SyncEnabled": true, "Connection": "disconnected", "ConnectionPath": "direct"}
+      ]
+    },
+    {
+      "ID": "map-peer-2", "Name": "ThinkPad X1", "OS": "linux", "Kind": "computer", "Online": true, "Fingerprint": "AB63 79A0 4295 6297 DA63 B27E D1D6 B379",
+      "Bindings": [
+        {"ID": "map-path-2", "InstanceID": "builtin.tailcat", "State": "authorized", "SyncEnabled": true, "Connection": "connected", "ConnectionPath": "direct"},
+        {"ID": "map-lan-2", "InstanceID": "engine:lan", "State": "authorized", "SyncEnabled": true, "Connection": "connected", "ConnectionPath": "direct"}
+      ]
+    },
+    {
+      "ID": "map-peer-3", "Name": "Pixel 9", "OS": "android", "Kind": "phone", "Online": true, "Fingerprint": "64DA 368B 4A72 0761 5382 2DAB E044 B308",
+      "Bindings": [
+        {"ID": "map-path-3", "InstanceID": "builtin.tailcat", "State": "authorized", "SyncEnabled": true, "Connection": "connected", "ConnectionPath": "direct"},
+        {"ID": "map-lan-3", "InstanceID": "engine:lan", "State": "authorized", "SyncEnabled": false, "Connection": "disconnected", "ConnectionPath": "direct"}
+      ]
+    },
+    {
+      "ID": "map-peer-4", "Name": "办公室电脑", "OS": "windows", "Kind": "computer", "Online": false, "Fingerprint": "A628 DD11 407E 1AC8 441B A1AF F760 F5B1",
+      "Bindings": [
+        {"ID": "map-path-4", "InstanceID": "builtin.tailcat", "State": "authorized", "SyncEnabled": true, "Connection": "disconnected", "ConnectionPath": "direct"},
+        {"ID": "map-lan-4", "InstanceID": "engine:lan", "State": "pending", "SyncEnabled": true, "Connection": "disconnected", "ConnectionPath": "direct"}
+      ]
+    }
+  ],
+  "Channels": [
+    {"ID": "ch-demo-0", "Name": "微信输入法", "BackendID": "wx.bridge", "Enabled": true, "AutoApply": true}
+  ],
+  "Candidates": [
+    {"ID": "candidate-0", "Name": "家庭 Mac", "Introducer": "Mac-mini.local", "BackendID": "builtin.tailcat"},
+    {"ID": "candidate-1", "Name": "书房平板", "Introducer": "iPhone 15 Pro", "BackendID": "builtin.tailcat"},
+    {"ID": "candidate-2", "Name": "测试手机", "Introducer": "ThinkPad X1", "BackendID": "builtin.tailcat"},
+    {"ID": "candidate-3", "Name": "客厅平板", "Introducer": "Pixel 9", "BackendID": "builtin.tailcat"}
+  ],
+  "Pending": [
+    {
+      "ID": "map-peer-4", "Name": "办公室电脑", "Fingerprint": "A628 DD11 407E 1AC8 441B A1AF F760 F5B1",
+      "Paths": [
+        {"ID": "map-lan-4", "InstanceID": "engine:lan", "State": "pending", "SyncEnabled": true, "Connection": "disconnected", "ConnectionPath": "direct"}
+      ]
+    }
+  ]
+}

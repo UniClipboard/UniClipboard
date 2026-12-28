@@ -21,7 +21,7 @@ type waylandShortcutUIState struct {
 
 func (d *Page) UpdateWaylandExport() {
 	w := &d.wayland
-	if w.sync != nil && d.host.Active() && d.nav.Value == "shortcuts" && d.host.Loaded() {
+	if w.sync != nil && d.host.Active() && (d.nav.Value == "shortcuts" || d.nav.Value == "quickPanel") && d.host.Loaded() {
 		w.result = w.sync(d.sessions.Policy.View().Config.Desktop, w.result.Compositor)
 	}
 }

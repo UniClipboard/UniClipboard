@@ -20,7 +20,16 @@ func (d *viewState) bindDevices() {
 		Active: func() bool { return d.page == "devices" }, Loaded: func() bool { return l.Browse.Loaded },
 		Busy: func() bool { return l.Busy }, ShowBusy: l.ShowBusy,
 		PluginImage: d.plugins.SyncImage,
-		Publish:     d.publishView, ResetKeys: func() { d.keyboardSequence = shortcutkey.Sequence{} }, Back: d.returnToHistory,
+		PluginName: func(id string) (string, bool) {
+			if _, ok := l.Market.Find(id); !ok {
+				return "", false
+			}
+			return d.plugins.SyncName(id), true
+		},
+		AppearancePath: l.AppearancePath,
+		Confirming:     func() bool { return d.confirm != nil },
+		ShowError:      func(text string) { l.ToastError(text) },
+		Publish:        d.publishView, ResetKeys: func() { d.keyboardSequence = shortcutkey.Sequence{} }, Back: d.returnToHistory,
 		CollapseSidebar: func() {
 			if d.compact {
 				d.sidebarHidden = true

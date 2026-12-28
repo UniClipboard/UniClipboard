@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"hash"
 	"io"
 	"os"
 
@@ -35,12 +36,21 @@ func readOriginalImage(ctx context.Context, e Engine, lease engineapi.LeaseID, p
 			_ = os.Remove(path)
 		}
 	}()
-	digest := sha256.New()
-	size, err := io.Copy(io.MultiWriter(file, digest), io.LimitReader(reader, part.Size+1))
+	var dst io.Writer = file
+	var digest hash.Hash
+	if part.Kind == engineapi.PartRepresentation {
+		digest = sha256.New()
+		dst = io.MultiWriter(file, digest)
+	}
+	size, err := io.Copy(dst, io.LimitReader(reader, part.Size+1))
 	closeErr := file.Close()
 	if err != nil || closeErr != nil || size != part.Size {
 		return clip.Part{}, unavailable
 	}
 	keep = true
-	return clip.Part{Format: part.MIME, Path: path, Size: size, SHA256: hex.EncodeToString(digest.Sum(nil))}, nil
+	result := clip.Part{Format: part.MIME, Path: path, Size: size}
+	if digest != nil {
+		result.SHA256 = hex.EncodeToString(digest.Sum(nil))
+	}
+	return result, nil
 }

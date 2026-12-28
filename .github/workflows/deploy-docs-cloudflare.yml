@@ -71,7 +71,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build Cloudflare Worker
-        run: NEXT_PUBLIC_SITE_URL="${{ steps.target.outputs.site_url }}" bun run opennextjs-cloudflare build
+        run: NEXT_PUBLIC_SITE_URL="${{ steps.target.outputs.site_url }}" bun run cf:build
 
       - name: Deploy Cloudflare Worker (${{ steps.target.outputs.env }})
         shell: bash

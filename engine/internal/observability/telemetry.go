@@ -175,6 +175,11 @@ func (l *PeerSendLog) Route(ctx context.Context, route, reason string) {
 	l.record(ctx, "route", time.Since(l.started), slog.String("route", route), slog.String("reason", reason))
 }
 
+func (l *PeerSendLog) Failure(ctx context.Context, result api.DiagnosticResult, code api.Code, route api.TransportRoute) {
+	l.record(ctx, "failure", time.Since(l.started), slog.String("result", string(result)),
+		slog.String("code", string(code)), slog.String("route", string(route)))
+}
+
 func (l *PeerSendLog) FirstProgress(ctx context.Context, route, reason string) {
 	if l.progressSeen {
 		return
@@ -188,7 +193,7 @@ func (l *PeerSendLog) record(ctx context.Context, stage string, elapsed time.Dur
 		return
 	}
 	size := 4 + len(fields)
-	if stage == "route" {
+	if stage == "route" || stage == "failure" {
 		size += 4
 	}
 	attrs := make([]slog.Attr, 0, size)
@@ -198,7 +203,7 @@ func (l *PeerSendLog) record(ctx context.Context, stage string, elapsed time.Dur
 		slog.String("content_kind", string(l.kind)),
 		slog.String("duration_ms", strconv.FormatInt(elapsed.Milliseconds(), 10)),
 	)
-	if stage == "route" {
+	if stage == "route" || stage == "failure" {
 		if l.LANResult != "" {
 			attrs = append(attrs, slog.String("lan_result", l.LANResult), slog.String("lan_ms", strconv.FormatInt(l.LANTime.Milliseconds(), 10)))
 		}

@@ -54,7 +54,7 @@ class Invitation(unittest.TestCase):
                 patch.object(invitations, "check_receipt") as check:
             out = Path(tmp)
             cases = invitations.SUITES["invite-engines"]
-            self.assertEqual(len(cases), 8)
+            self.assertEqual(len(cases), 12)
             with self.assertRaises(RunFailure):
                 scenarios.dual_lan(out)
             launch.reset_mock()

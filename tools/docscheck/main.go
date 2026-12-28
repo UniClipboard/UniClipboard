@@ -98,7 +98,7 @@ func walk(fn func(path string)) {
 			return nil
 		}
 		if d.IsDir() {
-			if skipDirs[d.Name()] {
+			if skipDirs[d.Name()] || filepath.ToSlash(p) == "docs-site/.open-next" {
 				return filepath.SkipDir
 			}
 			return nil

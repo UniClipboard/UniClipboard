@@ -22,5 +22,10 @@ func StartApprovedForE2E(ctx context.Context, session approvedSession, receiver 
 	if err != nil {
 		return ApprovedE2E{}, err
 	}
-	return ApprovedE2E{d.send, d.stopApproved, d.mux.CloseChan()}, nil
+	return ApprovedE2E{
+		Send: func(ctx context.Context, msg rpc.Send, src plugin.SendSource) (rpc.SendResult, error) {
+			return d.send(ctx, msg, src, nil)
+		},
+		Stop: d.stopApproved, Closed: d.mux.CloseChan(),
+	}, nil
 }

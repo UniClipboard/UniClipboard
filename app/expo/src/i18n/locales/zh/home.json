@@ -89,6 +89,8 @@
     "syncFailed": "同步失败",
     "sentToPeers": "已发送到其他设备",
     "uploadFailed": "上传失败",
+    "waitingForDevice": "已保存到本机，正在等待设备连接…",
+    "photoSavedOnly": "已保存到本机，尚未发送",
     "savedLocally": "已保存到本地",
     "p2pDelivery": {
       "delivered": "已送达到其他设备",

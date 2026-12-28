@@ -1,8 +1,8 @@
 # Case: Peer device information presentation
 # Mode: view
 # Purpose: Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views.
-# Steps: Pair two isolated unicd services and explicitly accept in the Desktop approval dialog. Open device details and pending requests in light and dark views backed by a synthetic /v1 unix-socket service, and render the independent demo at wide and narrow widths.
-# Expected: Local uses a domain-separated DeviceID avatar with a computer badge and host OS; paired devices render category badges, sidebar OS labels, and detail specs from DeviceInfo; omitted/unknown falls back to unknown labels; pending requests with the same five original traits render eight distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand; pending and external channels omit category badges and OS; live peers events update device_info in place.
-# Forbidden: Native window launch, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
+# Steps: Pair two isolated unicd services using a local DERP map and relay. Explicitly accept in the Desktop approval dialog. Review map nodes and pending requests in light and dark views backed by a synthetic /v1 unix-socket service. Select the same peer from the device list and map in the independent demo at wide and narrow widths.
+# Expected: Both entries open the same settings over the map. The searchable list keeps the peer avatar and OS visible at wide widths. The narrow drawer closes on selection. The local computer has a domain-separated DeviceID avatar, a computer badge and its host OS. Each peer shows its own OS on the map and category and OS in the settings header. Missing DeviceInfo shows unknown labels. Pending requests with the same five original traits render eight distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand. Live peers events update the selected node and its open settings in place.
+# Forbidden: Native window launch, navigating to a separate detail page, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
 
 acceptance desktopui peer-device-info

@@ -335,19 +335,6 @@ func newFingerprintPanelState() *fingerprintPanelState {
 	}
 }
 
-func (d *Page) fingerprintSectionCard(k desktopkit.Kit, stateKey, title, subtitle, fp string, mode fpVisualMode) {
-	card := deviceSectionCard(k).Key("fp-card:" + stateKey).Style(s.Gap(14))
-	state := newFingerprintPanelState()
-	card.Children(func() {
-		deviceSectionHeader(k, title, subtitle, func() {
-			if _, err := fingerprint.CatFeaturesFromFingerprint(fp); err == nil {
-				d.fingerprintModeSwitcher(k, state)
-			}
-		})
-		d.fingerprintVisualBody(k, fp, true, mode, state)
-	})
-}
-
 func (d *Page) fingerprintVisualPanel(k desktopkit.Kit, stateKey, fp string, inInspector bool, mode fpVisualMode) {
 	if _, err := fingerprint.CatFeaturesFromFingerprint(fp); err != nil {
 		if fp != "" {

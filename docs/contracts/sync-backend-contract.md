@@ -140,7 +140,7 @@ clip 包含 wire_id/origin/at_ms/hash 和按原 wire 顺序排列的 parts。par
 
 后端逐 part 调用 open_send_part(grant_id,index)，Engine 返回 purpose=sync_part 的流描述，所有流属于 backend.send 根调用；随后 Engine 向后端发送 DATA，后端发 WINDOW。一次可按需打开少量流，不要求 4096 个 part 同时占满 32 个活跃流位；已接收 END 的流释放活跃槽，根调用仅保留其完成元数据/必需资源。
 
-后端将流写入现有长连接，全部 part END 且 wire 字节完整写完后才回应 sent。传输前失败返回稳定 error；写了 header/正文后失败必须丢弃该设备连接，禁止继续读写已失步的 wire。成功仅为本地写完，不代表对端接收或应用。RPC 中断/超时可能已经写出部分甚至全部，目标失败，不自动重发。
+后端将流写入现有长连接，全部 part END 且 wire 字节完整写完后才回应 sent。传输前失败返回稳定 error；写了 header/正文后失败必须丢弃该设备连接，禁止继续读写已失步的 wire。未协商 `clip_ack` 时，成功仅证明本地写完（`local_written`）；协商后可按回执报告远端接收（`remote_received`）或丢弃（`remote_discarded`），具体等待与失败规则见下文远端接收 ACK 小节。接收确认不等于写入 OS 剪贴板或完成粘贴。RPC 中断/超时可能已经写出部分甚至全部，目标失败，不自动重发。
 
 实现状态（§4 RPC 层）：DTO 在 `plugin/rpc/send.go`，SDK 接口 `plugin.PeerSender`/`SendHost`，Engine 侧 `plugin.PeerDispatcher`/`SendSource`，宿主实现在 `internal/pluginproc/send.go`。宿主按所属 `backend.send` 的 dispatch_id/connection_id/session_token/content_handle（常量时间比较）校验 `authorize_send`，每次发送只发一个 grant（再次请求 conflict，Engine 拒绝后可重试），`open_send_part` 须带该 grant、索引在范围内、每个 part 只开一次、同时打开的流 ≤ 4。空 part 不建流：返回 `stream_id=0, size=0` 的描述，后端据此得到空内容（零字节流没有信用额度，END 会抢在宣告它的响应之前）。真实子进程测试覆盖多 part 流式（含超过一个窗口）、授权被拒无任何 part 被打开、part 单次打开与越权请求。
 
@@ -296,11 +296,13 @@ Both peers must also advertise `lan_restore_v2` for `purpose=restore` or a rever
 
 Limit concurrent setup to four slots per host and responses to four probes per session per five minutes. Allow up to two probes to establish one authenticated stream. After setup exhaustion or an interrupted exchange with a valid seal, allow one 15-second wake and up to two probes for a second stream. Recheck the session, network, source and current need each time. Suppress repeat automatic cycles for five minutes per peer and sealed review. An earlier add cycle cannot suppress the first recovery of a different seal on a replacement session. A blocked restore does not spend a setup slot. Reserve the last slot for recovery when handling restore offers. A failed explicit exchange with its own seal uses the delayed wake only. Wait for another eligible event after exhaustion. No clipboard payload or user vote is retried.
 
+For automatic add only, both authenticated peers may negotiate `lan_reapproval_v1` alongside `lan_invite_v1`. Before sealing, a broken vote exchange allows a single additional setup after a 15-second delay. Exchange `lan_invite` frames on the same Tailcat session. Both send `op=retry` with the interrupted probe's `id` only after local approval. A also supplies `next_id`, a distinct fresh 16-byte ID encoded as standard padded Base64. B must omit it. A matching notice can signal a broken stream before the local read fails. A peer that cannot continue can send `op=withdraw` with the old ID. Neither notice conveys approval for a new connection. Match both notices before reconnecting. A sends one add probe with the new ID after the delay. B matches the probe against the notice and charges the normal response budget before returning an endpoint. The existing setup slots, address limits, network generation, authorization checks and original decision deadline still apply. No new probe cycle, saved retry permission or repeated retry is allowed. An unsupported peer receives neither frame.
+
 A discovery source contributes short-lived hints. The Engine restricts dialing to eligible local subnets. Discovery cannot establish identity, grant permission or authorize content. See the [identity protocol](identity-protocol.md) for pairing, paired recognition and proof of possession.
 
 Both devices approve the LAN binding separately. The Engine checks the current binding ID and authorization revision before admitting an exchange. A new connection proves identity again. The file capability is optional and leaves the mandatory identity handshake unchanged.
 
-The listener and discovery hints live only in memory. On a network notification, retain the LAN network only if the selected interface is still available with the same name, index and address prefix. A WAN-only change preserves that network. Suspension, shutdown and disabling sync or LAN Direct close the listener and its connections. Removing a LAN binding ends its sessions. Removing only a cross-network binding preserves the independent LAN grant. Keep all addresses and credentials out of logs, audit, public errors and diagnostics.
+Listeners and discovery hints live only in memory. On network notification, retain each link only if its interface name, index and address prefix are unchanged. Refresh the eligible set while scanning. Discard superseded listener snapshots before publication. Network changes on an unrelated interface preserve admitted sessions on the remaining links. Suspension, shutdown and disabling sync or LAN Direct close the listener and its connections. Removing a LAN binding ends its sessions. Removing only a cross-network binding preserves the independent LAN grant. Keep all addresses and credentials out of logs, audit, public errors and diagnostics.
 
 For active authorized discovery, retry transient listener, advertisement
 and browser failures independently. Use exponential backoff from one to
@@ -315,6 +317,34 @@ never delay an otherwise eligible send.
 An approved nearby connection carries one multiplexed session for the independent `engine:lan` binding. Either endpoint can open an ordinary clipboard stream on that socket without a Tailcat session. Closing the pairing window leaves the connection active. The same listener accepts paired recognition with valid grants. Simultaneous connections select the same primary by ordered device IDs and authenticated transcript. Retiring sessions admit no new streams. Session expiry, network retirement, sync or LAN shutdown, and revocation invalidate the affected streams.
 
 For ordinary submissions without an explicit backend selection, the Engine registers eligible nearby devices first. It excludes those devices from other peer routes, including offline relay, for the same submission. Queue once per selected verified device. Pin its LAN binding ID and authorization revision. At execution, reacquire the current primary for that exact binding and recheck permission. A changed grant cannot inherit a queued transfer. Provider-owned targets retain their own identities. A lost receipt does not authorize another body. Keep the sender’s automatic filters, manual selection and size checks. The authenticated LAN stream admits ordinary file batches and directory snapshots up to the fixed 100 MiB ordinary ceiling regardless of the receiver’s cross-network setting. Keep the file permission, resource and protocol checks, deduplication and history publication. A route claimed by a peer or plugin grants no exemption. The sender retains the target under `engine:lan` and records the actual transport route, normally `lan_direct`. Only a positive receive acknowledgement establishes `remote_received`.
+
+#### LAN original image negotiation
+
+The authenticated smux stream for a clipboard view containing any original
+image starts with one length-prefixed JSON control frame. Its type is
+`lan_clip_caps`, its `v` is 1 and its `caps` array contains
+`original_images` and `original_images_v2`. The receiver replies on the
+same stream with `lan_clip_caps_ack`, version 1 and its supported capabilities.
+These frames are bounded by `MaxLANControl`. Neither contains a transfer ID,
+an image description, a hash, a filename or a body. The sender waits up to
+three seconds within the caller's deadline. A receiver accepts at most one
+subsequent framed clip on that stream. The grant is checked again before
+the clipboard offer and receiver admission.
+
+Both ends must advertise `original_images` for JPEG and TIFF. WebP, GIF,
+HEIC and HEIF also require `original_images_v2`. All original parts must
+qualify. A receiver rejects an unnegotiated original before `clip_ready`.
+An agreement cannot be reused on another stream. PNG retains the existing
+`fmt` framing and requires no capability exchange. All image data follows the
+[original image contract](original-image-contract.md#5-peer-and-external-channel-boundary).
+
+An older peer closes the unknown stream. A live session with no compatible
+reply can fall back to an independently authorized alternative for the
+same content view before any clipboard offer. Without a compatible route,
+report `unsupported`. No image conversion or automatic downgrade is allowed.
+Once the header is offered, loss of the reply cannot authorize a resend.
+The original receipt recovery rules still apply. The pairing transcript,
+approval state and file negotiation are unchanged.
 
 For a known recent listener, ordinary sends may join an outstanding connection attempt within a shared 1.5-second ceiling or the earlier caller deadline. Without a candidate, do not wait for discovery except for the bounded automatic clipboard cases below.
 

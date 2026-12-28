@@ -32,11 +32,21 @@ func (d Decoder) Decode(raw []byte, release func()) (image.Point, error) {
 	return d.Bitmap(raw, release)
 }
 
+// FileImageCopy records which local operation the decoded file supports.
+type FileImageCopy uint8
+
+const (
+	NoImageCopy FileImageCopy = iota
+	CopyImage
+	CopyFirstFrame
+)
+
 // Picture describes an accepted resolution. A promoted original may reuse
 // the previous thumbnail when the selection moves.
 type Picture struct {
 	Width, Height, Edge int
 	MediaType           string
+	FileCopy            FileImageCopy
 	Reduced             bool
 	Thumbnail           *Picture
 }

@@ -12,13 +12,23 @@ The Quick Panel is a lightweight history window in the desktop app: press a shor
 | macOS | `⌃⌘V` (Control+Command+V) |
 | Windows / Linux | `Ctrl Alt V` |
 
-You can also open it from the system tray menu or the button in **Settings → Quick Panel**.
+Go to **Settings → Quick Panel → Opening methods**. You can use several methods together. For example, keep the default shortcut and add a half-second hold on `Ctrl`.
 
-On macOS, you can open the panel by pressing one modifier key twice. Grant Unic Accessibility permission first. Go to **Settings → Quick Panel → Global shortcuts → Double-Press a Modifier to Open Quick Panel**. Choose `⌥ Option`, `⌃ Control`, or `⌘ Command`. This option is off by default.
+- Under **Key combination**, click a preset to enable it. You can select more than one. Click a selected preset again to turn it off. To record your own shortcut, choose **Custom**, press one combination or two in sequence, then click **Confirm**.
+- Under **Hold a key**, click **Add hold**, choose a key and duration, then click **Confirm**.
+- Under **Double-tap a modifier**, choose a key and press it twice in quick succession to open the panel. This option is off by default. On macOS, choose `⌥ Option`, `⌃ Control`, or `⌘ Command`.
 
-On Windows, go to **Settings → Quick Panel → Open quick panel** and select `Win+V`. This shortcut opens Quick Panel while Unic is running in the system tray. Choose another shortcut or quit Unic to give `Win+V` back to Windows. You can leave Windows clipboard history on.
+Holds and double taps require Accessibility permission on macOS. Wayland supports neither gesture.
 
-Unic tries to restore `Win+V` when your PC wakes up or you unlock it. If Windows clipboard history opens, check that Unic is still in the tray and press `Win+V` again. If **Settings → Shortcuts → Global shortcuts** shows a conflict, close the app using the shortcut and click **Retry shortcut registration**.
+To go straight to your favorites, assign a separate shortcut to **Open Quick Panel with Favorites** on the same page.
+
+To try the panel, click **Preview quick panel** next to **Opening methods** or open it from the system tray menu.
+
+![Quick Panel settings on Windows with key combinations, single-key holds, and double taps](/images/docs/core-features/quick-panel-settings.png)
+
+On Windows, select `Win+V` to open Quick Panel while Unic is running in the system tray. Deselect `Win+V` or quit Unic to give it back to Windows. You can leave Windows clipboard history on.
+
+Unic tries to restore `Win+V` when your PC wakes up or you unlock it. If Windows clipboard history opens, check that Unic is still in the tray and press `Win+V` again. If **Settings → Quick Panel** shows a conflict, close the app using the shortcut and click **Retry shortcut registration**.
 
 - If Unic registered the shortcut, press it again to close the panel. Clicking outside the regular Quick Panel also closes it (including on Wayland compositors supporting `wlr-layer-shell`).
 - Compositor bindings running `unic-desktop --quick-panel` or `unic-desktop --quick-panel-favorites` open or focus the panel rather than toggling it closed.
@@ -30,7 +40,7 @@ The Desktop Helper registers unic's shortcuts. In normal mode, shortcuts stay ac
 In normal mode, a new local copy prewarms Quick Panel silently in the background:
 
 - **Low occupancy (default)**: Exits after 60 seconds of inactivity once it no longer needs to keep clipboard data available.
-- **Hot cache**: Switch to **Hot cache** under **Settings → Quick Panel → Global shortcuts → Background cache** to keep the process and background warm state ready for faster reopening.
+- **Hot cache**: Switch to **Hot cache** under **Settings → Quick Panel → Panel behavior → Background cache** to keep the process and background warm state ready for faster reopening.
 - **Privacy cleanup**: Both modes release the hidden window, history queries, preview caches, target app window info, and temporary clipboard resources after dismissal. Hot cache keeps only the minimal process state needed to open a new window and read history—never the previous clipboard content or paste target.
 
 ![Windows Quick Panel with Ctrl and a number beside each result](/images/docs/core-features/quick-panel-overlay.png)
@@ -39,11 +49,10 @@ In normal mode, a new local copy prewarms Quick Panel silently in the background
 
 Some browser extension popups close as soon as they lose focus. You can open Quick Panel with a separate shortcut that keeps focus in the popup’s text field. This mode is off by default and has no default shortcut.
 
-1. Go to **Settings → Shortcuts → Global shortcuts**.
-2. Find **Toggle Quick Panel without taking focus** directly below **Open quick panel**.
-3. Click the button labeled **Close** in that row, press your preferred key combination, then press `Enter` to confirm.
-4. Place the cursor in the target field and press your new shortcut.
-5. Type in English to search, select an item with `↑` or `↓`, and press `Enter` to paste.
+1. Go to **Settings → Quick Panel** and find **Toggle Quick Panel without taking focus**.
+2. Click **Add shortcut** in that row, press your preferred key combination, then press `Enter` to confirm.
+3. Place the cursor in the target field and press your new shortcut.
+4. Type in English to search, select an item with `↑` or `↓`, and press `Enter` to paste.
 
 Use the **regular Quick Panel** if you need to compose text with a system input method (IME), such as Pinyin for Chinese.
 
@@ -98,7 +107,10 @@ In single-select mode, press `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows / 
 
 - **Device list & online indicators**: Lists **All devices** at the top, followed by each paired remote peer with an online/offline status dot (offline peers remain selectable, for example when using [Hybrid Relay](./hybrid-relay)). The local device is never listed.
 - **Full keyboard navigation**: Press `→` or `Enter` on **Send to…** in the **Actions** menu to open the submenu; use `↑`/`↓` and `Enter` to send, or press `←`, `Backspace`, or `Esc` to step back to the **Actions** menu (or close the picker when opened via shortcut).
-- **Progress & completion feedback**: Once queued, Quick Panel closes and restores focus to your previous app, handing status feedback to the bottom [Action Cue](./action-cue) pill (a brief green notice for fast sends, live byte progress with `×` cancel for large transfers, or a red notice on partial/failed sends). If queueing fails, Quick Panel stays open.
+- Once Unic queues the send, Quick Panel closes and returns you to your previous app. If Unic can’t queue it, the panel stays open. Check the **send status** in the [Action Cue](./action-cue) at the bottom of the screen.
+  - Green means Unic finished sending. [Hybrid Relay](./hybrid-relay) may still be holding the item for an offline device. Open the item in history to check delivery. If [local audit](./audit-log) was on before the send, you can also inspect the [per-device receipts](./audit-log#read-delivery-receipts-sent-does-not-mean-received).
+  - Red means the send failed for some or all devices.
+  - For large files, you can track the number of bytes sent and click `×` to cancel.
 - **Availability**: Available in single-select mode only; disabled when no remote peer is paired or the item's content is unavailable.
 
 Quick Panel shares the same [search syntax](../reference/search-syntax) and sort preference (`desktop.history_sort`, defaulting to **Recently Used**) with the main window:
@@ -187,8 +199,8 @@ On Windows, you can also assign a separate shortcut to [keep focus in the curren
 
 Only global shortcuts support a hold. Holds are off by default. You can use them on Windows, Linux with X11, and macOS with Accessibility permission. Wayland does not support holds.
 
-1. Go to **Settings → Shortcuts → Global shortcuts**.
-2. Click `+` beside **Open quick panel** to keep your current shortcut. Select **Hold**.
+1. Go to **Settings → Quick Panel → Opening methods**.
+2. Click **Add hold** under **Hold a key**. Your existing shortcuts stay active.
 3. Pick a suggested key. Both suggestions use 0.5 seconds. Choose `⌃` (Control) or `Cmd` (Command) on macOS, or `Ctrl` or `Alt` on Windows and X11.
    - To customize the hold, choose a **Key** and enter a positive **Duration (seconds)** such as `0.75`.
    - Click the key selector again to close the list without changing your choice.
@@ -238,8 +250,6 @@ intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queu
 ```
 
 `quick_panel_double_tap` opens the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration#desktop) for full details.
-
-![Double-click action under Panel behavior in Quick Panel settings](/images/docs/core-features/quick-panel-settings.png)
 
 ## Popup position
 

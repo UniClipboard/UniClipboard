@@ -108,8 +108,8 @@ func (c *DeviceCredential) clone() *DeviceCredential {
 }
 
 // Session represents a Unic Cloud account session for one profile.
-// AccessToken, RefreshToken, and DeviceCredential.Credential are secrets and
-// must never be logged or echoed.
+// RefreshRequestID is durable only while this refresh token's rotation is unresolved.
+// It and the tokens and device credentials must never be logged or echoed.
 type Session struct {
 	RelayDiscovery
 	State             string                      `json:"state,omitempty"`
@@ -117,6 +117,7 @@ type Session struct {
 	AccessToken       string                      `json:"access_token,omitempty"`
 	AccessExpiresAtMs int64                       `json:"access_expires_at_ms,omitempty"`
 	RefreshToken      string                      `json:"refresh_token,omitempty"`
+	RefreshRequestID  string                      `json:"refresh_request_id,omitempty"`
 	DeviceName        string                      `json:"device_name,omitempty"`
 	User              User                        `json:"user"`
 	SignedInAtMs      int64                       `json:"signed_in_at_ms"`
@@ -373,6 +374,7 @@ func LoadSession(profileDir string) (Session, bool, error) {
 		s.AccessToken = ""
 		s.AccessExpiresAtMs = 0
 		s.RefreshToken = ""
+		s.RefreshRequestID = ""
 		s.DeviceCredential = nil
 		s.RelayCredentials = nil
 		s.RelayDiscovery = RelayDiscovery{}
@@ -414,6 +416,7 @@ func SaveSession(profileDir string, sess Session) error {
 		cp.AccessToken = ""
 		cp.AccessExpiresAtMs = 0
 		cp.RefreshToken = ""
+		cp.RefreshRequestID = ""
 		cp.DeviceCredential = nil
 		cp.RelayCredentials = nil
 		cp.RelayDiscovery = RelayDiscovery{}
@@ -579,9 +582,11 @@ func Refresh(ctx context.Context, cli *http.Client, sess Session) (Session, erro
 	if strings.TrimSpace(sess.RefreshToken) == "" {
 		return Session{}, errors.New("cloud session has no refresh token")
 	}
-	payload, err := json.Marshal(map[string]string{
-		"refresh_token": sess.RefreshToken,
-	})
+	bodyFields := map[string]string{"refresh_token": sess.RefreshToken}
+	if sess.RefreshRequestID != "" {
+		bodyFields["refresh_request_id"] = sess.RefreshRequestID
+	}
+	payload, err := json.Marshal(bodyFields)
 	if err != nil {
 		return Session{}, err
 	}
@@ -612,7 +617,7 @@ func Refresh(ctx context.Context, cli *http.Client, sess Session) (Session, erro
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int64  `json:"expires_in"`
 	}
-	if err := json.Unmarshal(body, &out); err != nil || strings.TrimSpace(out.AccessToken) == "" {
+	if err := json.Unmarshal(body, &out); err != nil || strings.TrimSpace(out.AccessToken) == "" || strings.TrimSpace(out.RefreshToken) == "" {
 		return Session{}, errors.New("cloud token refresh returned invalid response")
 	}
 	updated := sess.Clone()
@@ -622,9 +627,8 @@ func Refresh(ctx context.Context, cli *http.Client, sess Session) (Session, erro
 	updated.State = SessionStateActive
 	updated.CloudURL = cloudURL
 	updated.AccessToken = strings.TrimSpace(out.AccessToken)
-	if strings.TrimSpace(out.RefreshToken) != "" {
-		updated.RefreshToken = strings.TrimSpace(out.RefreshToken)
-	}
+	updated.RefreshToken = strings.TrimSpace(out.RefreshToken)
+	updated.RefreshRequestID = ""
 	if out.ExpiresIn > 0 {
 		updated.AccessExpiresAtMs = time.Now().Add(time.Duration(out.ExpiresIn) * time.Second).UnixMilli()
 	}
@@ -702,25 +706,17 @@ func IssueDeviceCredential(ctx context.Context, cli *http.Client, sess Session, 
 	return cred, cur, nil
 }
 
-// RevokeDeviceCredentials revokes all managed device credentials bound to
-// sess's sign-in session family via DELETE /api/v1/device-credentials/relay.
+// RevokeDeviceCredentials uses the existing access token for best-effort
+// device cleanup on logout. Never start another rotation while signing out.
 func RevokeDeviceCredentials(ctx context.Context, cli *http.Client, sess Session) error {
 	cloudURL, err := ResolveCloudURL(sess.CloudURL)
 	if err != nil {
 		return err
 	}
-	httpCli := clientOrDefault(cli)
-	cur := sess.Clone()
-	if strings.TrimSpace(cur.AccessToken) == "" ||
-		(cur.AccessExpiresAtMs > 0 && time.Now().Add(accessRefreshSkew).UnixMilli() >= cur.AccessExpiresAtMs) {
-		if refreshed, rerr := Refresh(ctx, httpCli, cur); rerr == nil {
-			cur = refreshed
-		}
-	}
-	if strings.TrimSpace(cur.AccessToken) == "" {
+	if strings.TrimSpace(sess.AccessToken) == "" {
 		return errors.New("cloud session has no access token")
 	}
-	_, err = deleteDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken)
+	_, err = deleteDeviceCredential(ctx, clientOrDefault(cli), cloudURL, sess.AccessToken)
 	return err
 }
 

@@ -9,6 +9,8 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 
 - **Local History & Search**: Browse text, links, images, files, and folders (up to 200 items in the folder viewer) with keyword search, tag filters, and multi-select. When you copy or receive [the same content](./history-and-search#copying-or-receiving-the-same-content-again) again, the history list and iOS keyboard show the latest recording time for the existing item.
 - **Send Directly**: Tap the bottom `+` menu to take a photo, pick images from your photo library, or select files from the system document picker.
+  - On Android, if a device disconnects while you use **Photo library**, stay on the Unic home screen after choosing a photo. If Unic saves the photo but finds no available device, it can wait up to 30 seconds. It only waits for devices connected before you opened the library. It tries sending once to those that reconnect with file sync still enabled.
+  - Tap **Cancel**, leave the home screen, or switch apps to stop waiting. The photo stays in your history. If you see **Saved on this device. Not sent.**, tap **Send to** to choose a device. Once the file arrives on Windows, [copy the picture or the original file from history](./history-and-search#browse--restore).
 - In **Devices → Add Device**, tap the [nearby device](./devices) that matches the other device’s 4-digit label. Verify the full fingerprint and tap **Confirm & Connect** on both devices. You can cancel anytime while waiting.
   - If the other device is missing, look under **Can’t find a nearby device? Try another way to connect**. Tap **Scan pairing QR code** or **Enter 6-digit code**. To enter the code on the other device instead, tap **Show This Device’s Code**.
   - On Android, opening **Devices → Scan QR** or canceling a scan won’t pause sync with paired devices. If you return to the phone’s home screen while scanning, Unic follows your background sync settings.
@@ -18,7 +20,10 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 - Devices already paired through Tailcat can [invite you to enable LAN Direct](./devices#enable-lan-direct-for-paired-devices). Keep Unic in the foreground and check **Devices** for requests. In the device details, you can toggle automatic sync separately for the local network and Tailcat.
 - **Export & Share**: For a single image or video file (including PNG or MP4 received from another device), long-press its card or open **More** in details and choose **Save to gallery**. Use **Save file** for other files. Details also open web links and the system share sheet.
 - **Storage & Diagnostics**: Manage storage limits, clear preview caches, or [import v1 history](../migration/v1-to-v2) under **Settings → Storage**; export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
-- **Cloud & Hybrid Relay**: Sign in to Unic Cloud at the top of **Settings** to enable offline [Hybrid Relay](./hybrid-relay), or enter a [self-hosted](./self-hosting-relay) URL under **Settings → Advanced Network → Hybrid Relay**.
+- **Cloud & Hybrid Relay**
+  - Sign in to Unic Cloud at the top of **Settings** to enable offline delivery through [Hybrid Relay](./hybrid-relay).
+  - To run your own relay, go to **Settings → Advanced network → Hybrid Relay** and tap **[Self-hosting guide](./self-hosting-relay)**. Once your relay is ready, enter and save the **Server URL**, then turn on **Enable Hybrid Relay**.
+  - If you switch apps or lose your connection while Unic renews your session, reopen Unic when you’re back online. It can finish renewing your session automatically.
   - On iOS, a yellow dot on the **Settings** icon means you need to sign in to Unic Cloud again. The dot stays visible when the navigation bar collapses with **Settings** selected. VoiceOver reads “Sign in again.”
   - Under **Settings → Cloud Services**, tap your account and choose **Sign in again** or **Sign out**. The dot disappears after you sign in or out successfully.
 
@@ -56,22 +61,14 @@ Because iOS limits background execution and silent clipboard reads, Unic gives y
 
 ### 1. Paste Without Repeated Prompts (iOS 16+)
 
-By default, iOS shows a "Allow Paste" prompt every time you switch back to an app that reads the clipboard. Trigger permission once in **Settings → Clipboard Access**, or allow it permanently in iOS Settings:
+When you return to Unic, iOS may ask for permission to paste content copied in another app. This permission is separate from **Allow Full Access** for the keyboard.
 
-- Path: **Settings → Apps → Unic → Paste from Other Apps → Allow** (on iOS 17 and earlier, find Unic near the bottom of the main Settings list).
+1. In Unic, open **Settings → Clipboard access** and tap **Show the prompt**.
+2. If **Paste from Other Apps** appears, you can choose **Allow** under **Settings → Apps → Unic → Paste from Other Apps**. On iOS 17 and earlier, find Unic in the main Settings list.
 
 ### 2. Unic Keyboard Extension (Works Offline, Optional Live Sync)
 
 On iOS or iPadOS 16.4 or later, switch to the **Unic** keyboard in a text field that supports third-party keyboards. Tap a saved text item or link to insert it. This works offline with **Allow Full Access** turned off.
-
-Tap **Pinned** to find up to 25 pinned items. Copying 50 new items won’t push older pinned text off this list. **All** combines the 50 most recent items with up to 25 pinned items and shows each item only once. The keyboard displays up to 20 images across both groups.
-
-After inserting several items or spaces, leave the cursor in place and tap **Undo** (the curved left arrow) once for each insertion you want to remove, starting with the most recent. Moving the cursor, selecting text, or switching fields clears the keyboard’s undo history. Unic also disables Undo if it can’t confirm the insertion point, so it won’t delete earlier text by mistake.
-
-When you turn on **Allow Full Access**, the keyboard also runs **live two-way sync while open**:
-
-- **Auto-capture & send**: Automatically reads new text and images from the system clipboard while open, saves them locally, and sends them to online paired devices (never logs external keystrokes).
-- **Live receive**: Incoming text and images from other devices appear in the keyboard list right away and write automatically to the iOS clipboard.
 
 <Steps>
 <Step>
@@ -84,14 +81,47 @@ Open **Settings → General → Keyboard → Keyboards → Add New Keyboard** an
 <Step>
 ### Enable Live Sync (Optional)
 
-Turn on **Allow Full Access** to sync over the network while the keyboard is open, use image clipboard actions, and edit pins from the keyboard. Without it, you can still insert local text and links offline.
+In the system keyboard list, tap **Unic** and turn on **Allow Full Access** to send items, sync, copy images or change pins from the keyboard. Skip this step if you only want to insert saved text.
 </Step>
 <Step>
 ### Switch and Try It
 
-Long-press the globe key in any text field and choose **Unic**. Inside Unic, open **Settings → Keyboard** to check setup status, toggle **Auto-read and sync clipboard**, and adjust key sounds and haptics.
+In a field that supports third-party keyboards, hold the globe key and choose **Unic**. In Unic, open **Settings → Keyboard** to check setup status and adjust key sounds and haptics.
 </Step>
 </Steps>
+
+#### Insert a full message or a suggestion
+
+- **Full message**. The card shows a one-line preview. Tap the text to insert the whole message, including any text around a verification code.
+- **Just one detail**. The keyboard looks for verification codes, pickup codes, links and other details on your device. Tap a suggestion below the text to insert just that detail. Each card shows up to two suggestions.
+- **Pinned items**. **Pinned** shows up to 25 items. **All** combines the 50 most recent items with up to 25 pinned items and shows each item once. The keyboard displays up to 20 images across both groups.
+
+#### Select part of a message
+
+1. Long-press a text card. You can also swipe left on the card or tap **…**, then tap the **Words** icon.
+2. Tap a suggestion at the top to insert it directly. To select text yourself in **Words**, tap a word or drag horizontally across several words. Tap again to deselect. Swipe vertically to scroll.
+3. Switch to **Characters** to select individual characters. Your selection stays in place when you switch modes or use the bottom arrows to change pages. **Select All** at the top right covers every page.
+4. Tap **Insert Selection** to insert the text in its original order. With nothing selected, the button reads **Insert All**.
+
+If a suggestion is missing, select the text manually. Cards check only the first 320 characters. The word picker checks the first 2,000 characters and shows up to 10 suggestions.
+
+To undo inserted text, suggestions or spaces, leave the cursor in place and tap **Undo** (the curved left arrow). Each tap undoes the most recent insertion. Moving the cursor, selecting text or switching fields clears the undo history. The keyboard disables Undo if it can’t confirm the insertion point.
+
+With **Allow Full Access** on, long-press an image to preview it. Tap an image card to copy it, then paste into a field that supports images.
+
+#### Send to a device from the keyboard
+
+First [pair your devices](./devices) in Unic and turn on **Allow Full Access** for the keyboard.
+
+1. Open **All**. Swipe left on a text or image card or tap **…**. Tap the paper plane to open **Send to**.
+2. Check the item and device name. **Tapping a device immediately starts sending the entire history item.** Word selection only affects what you insert.
+3. Check the [send status](#keyboard-and-share-sheet-statuses) on the device button. Tap other devices to send to them independently. If you see **Failed · Retry** or **Unavailable · Retry**, tap that device to try again.
+
+Returning to the keyboard list keeps active transfers running. Keep the Unic keyboard open and reopen **Send to** for the same item to see transfers still in progress. Closing the panel clears finished results. Switching or dismissing the keyboard can interrupt a transfer.
+
+**Automatic sync**. With Full Access on, the open keyboard can receive items, refresh the list and write to the clipboard when iOS and your sync settings allow it.
+
+To send newly copied text and images automatically, turn on **Settings → Keyboard → Auto-sync system clipboard** and **Settings → Clipboard sync → Auto-send copied**. Manual sends work with automatic reading off. Unic never logs keystrokes.
 
 ### 3. System Share Sheet (Share Extension)
 
@@ -104,12 +134,7 @@ Unic preserves the format the source app shares for PNG, JPEG, TIFF, WebP, GIF, 
 3. Check the device name or count on the button, then tap it. Keep the sheet open to see each device’s result.
 4. Once delivery is confirmed, tap **Done** to return to the original app.
 
-Choose a paired device even if it is offline. Unic uses an available LAN Direct or Relay route immediately. If it needs a peer connection, keep the sheet open for up to 30 seconds. Each device proceeds independently. A percentage appears when the transfer reports its size.
-
-- **Received** means the device confirmed receipt. Its clipboard may still be unchanged.
-- **Stored on Relay** means the device can pick up the item later from [Hybrid Relay](./hybrid-relay).
-- If you see **Receipt unconfirmed**, check the recipient’s history before sending again.
-- When available, **Retry failed transfers** resends only the failed items to the affected devices.
+You can select a device marked **Paired** even when it’s offline. **Relay available** means Unic has a Relay route. When available, **Retry failed transfers** resends only items eligible for retry to the affected devices.
 
 Tap **Unic ↗** to open the app. This does not save or send your draft. If iOS keeps the share sheet open, you can still send from there or open Unic manually.
 
@@ -122,9 +147,24 @@ When you share a history item, selected text or a [diagnostic bundle](../help/ex
 - To send to one device, tap its card. This starts the transfer immediately.
 - To send to several devices, tap **Select** first. Choose the devices, check the count and tap the send button.
 
+#### Keyboard and share sheet statuses
+
+Both the keyboard and the share sheet check connections and receipts for each device separately. To use LAN Direct, connect both devices to the same local network and [approve LAN Direct](./devices#enable-lan-direct-for-paired-devices) on both. Connectivity also depends on iOS local network access, sync settings and network conditions.
+
+**Online**, **Connecting** and **Offline** on the keyboard show connection status. You can tap an offline device. If Unic needs to wait for a connection, it waits up to 30 seconds. Other devices can continue receiving items. The progress ring shows a percentage only when the transfer size is known.
+
+| Keyboard | System share sheet | What it means and what to do |
+|---|---|---|
+| Queued, Sending, Confirming | Queued, Sending…, Waiting for receipt | The transfer is in progress. Wait for the result. |
+| Delivered | Received | The device confirmed receipt. Its clipboard may still be unchanged. |
+| Awaiting receipt | Stored on Relay | [Hybrid Relay](./hybrid-relay) stored the encrypted item. The device has yet to confirm receipt. |
+| Unconfirmed | Receipt unconfirmed | Check the receiving device’s history before sending again. |
+| Unsupported | Unsupported by device | For an original image, [check both versions of Unic](../help/troubleshooting#an-original-image-does-not-arrive-or-preview). |
+| Too large, Not accepted | Size limit exceeded, Declined | Check the item size and the receiving device’s sync settings. |
+
 ### 4. Sync the Clipboard with Shortcuts
 
-Requires iOS 3.2.0 or later. Before setting up, open Unic to finish initial setup and [pair the receiving device](./devices).
+The **Sync to Unic** action requires Unic version 3.2.0 or later on your iPhone or iPad. Open Unic to finish setup and [pair the receiving device](./devices).
 
 <Steps>
 <Step>

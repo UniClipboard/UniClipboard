@@ -55,8 +55,14 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme, locale string) *v
 	t.Helper()
 	page, subTab, hasSub := strings.Cut(sceneID, ":")
 	d := localizedFixtureDesktop(t, page, theme, locale)
+	if sceneID == "devices" {
+		// Cover peer settings as well as the bare map and local settings.
+		d.peers.Select("windows")
+	}
 	if hasSub {
 		switch {
+		case sceneID == "devices:map":
+			d.peers.ResetNavigation()
 		case sceneID == "devices:local":
 			d.peers.Select("local")
 		case sceneID == "plugins:preview":
@@ -320,13 +326,18 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, page, theme)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			live := designFixtureBinding(ctx, d, api.NewClient("/nonexistent-test-sock"), nil)
-			section := d.settings.Section()
-			d.attachFixture(live)
-			d.bindSettingsSessions()
-			d.settings.Select(section)
+			if page == "devices" {
+				// The map captures the workspace's busy state when its host is bound.
+				// Keep that binding and freeze service updates for the measured frames.
+				d.live.Events.Close()
+				d.peers.Select("windows")
+			} else {
+				section := d.settings.Section()
+				d.attachFixture(designFixtureBinding(t.Context(), d, api.NewClient("/nonexistent-test-sock"), nil))
+				d.bindSettingsSessions()
+				d.settings.Select(section)
+			}
+			live := d.live
 			defer live.Owner.Close()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
@@ -334,10 +345,15 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 				Dark:        theme == "dark",
 				Preferences: ui.Preferences{ReduceMotion: true},
 			})
+			t.Cleanup(tt.Close)
 			beforeImg := designspec.SettleIdleFrame(tt)
+			if page == "devices" {
+				visibleDeviceControl(t, tt, ui.RoleSwitch, "同步 跨网络同步")
+			}
 			beforeNodes := tt.AccessAll()
 
 			trigger(d, live)
+			d.publishView()
 			tt.Frame()
 			afterImg := designspec.CloneRGBA(tt.Image())
 			afterNodes := tt.AccessAll()
@@ -360,11 +376,13 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 			})
 			// Slow-window phase (>=120ms): busy cues allowed, zero bounds shift or unmount.
 			live.BusySince = time.Now().Add(-250 * time.Millisecond)
+			d.publishView()
 			tt.Frame()
 			vs = append(vs, designspec.EvaluateSlowWindowStability(contract, evalCtx, beforeNodes, tt.AccessAll())...)
 			// Resolved first frame: clear busy and verify immediate clean state.
 			live.Busy = false
 			live.BusySince = time.Time{}
+			d.publishView()
 			tt.Frame()
 			vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), !live.ShowBusy(), "busy cleared")...)
 			if len(vs) > 0 {

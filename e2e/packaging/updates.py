@@ -52,6 +52,17 @@ def run(args, env=None, passed=True, timeout=180, stdin=None):
     )
     if (r.returncode == 0) != passed:
         raise RuntimeError(r.stderr[-3000:])
+    if "-install" in args:
+        lines = [line for line in r.stderr.splitlines() if '"msg":"desktop_update_install"' in line]
+        assert len(lines) == 1 and len(lines[0]) < 512, "expected one bounded install record"
+        record = json.loads(lines[0])
+        assert record["from"] == "2.0.0-build.1" and record["to"] == "2.0.0-build.2"
+        assert set(record) == {
+            "time", "level", "msg", "from", "to", "selected", "last", "result",
+            "verifiedBytes", "fullBytes", "fallbackReason",
+        }
+        assert "://" not in lines[0] and "prepare-install" not in lines[0]
+        report.setdefault("install_records", []).append(record)
     return r.stdout
 
 
@@ -384,6 +395,7 @@ try:
                 [signer, "-manifest", "-public-key", key], env=env, stdin=json.dumps(payload)
             ).encode()
 
+        install_result = "staged" if target.startswith("darwin") else "installed"
         valid = archive()
         select(valid)
         original = copy.deepcopy(state["feed"])
@@ -610,7 +622,7 @@ try:
                 raise AssertionError("tampered base accepted")
             old_file.write_bytes(prior)
             meta = generate()
-            state["patch"] = patch_file.read_bytes()
+            patch_bytes = patch_file.read_bytes()
             assert meta["size"] < new_file.stat().st_size
             select(new_file.read_bytes())
             real = dict(meta, downloadUrl=url, fallbackUrls=[url])
@@ -618,7 +630,7 @@ try:
             real.pop("version")
             real["signature"] = json.loads(run([signer, "-file", patch_file], env=env))["signature"]
             report["delta_install"] = []
-            modes = ["success", "wrong identity", "damaged base", "cancel"]
+            modes = ["success", "corrupt patch", "wrong identity", "damaged base", "cancel"]
             if mac or os.name == "nt" or os.environ.get("DISPLAY"):
                 modes.append("rollback")
             for mode in modes:
@@ -638,6 +650,9 @@ try:
                 selected = copy.deepcopy(real)
                 if mode == "wrong identity":
                     selected["identity"]["sha256"] = "0" * 64
+                state["patch"] = patch_bytes
+                if mode == "corrupt patch":
+                    state["patch"] = bytes([state["patch"][0] ^ 1]) + state["patch"][1:]
                 sign_feed(deltas=[selected])
                 state["transfers"] = []
                 args = [binary, *command[1:], "-install"]
@@ -645,8 +660,20 @@ try:
                     args.append("-cancel-install")
                 output = run(args, env=probe_env, passed=mode != "cancel")
                 assert output.count("prepare-install") == 1, output
-                expected = ["/patch"] + ([archive_route] if mode in ("wrong identity", "damaged base") else [])
+                reason = {
+                    "corrupt patch": "delta_download_or_verification",
+                    "wrong identity": "delta_index",
+                    "damaged base": "delta_apply",
+                }.get(mode, "")
+                expected = ["/patch"] + ([archive_route] if reason else [])
                 assert state["transfers"] == expected, state["transfers"]
+                record = report["install_records"][-1]
+                assert record["selected"] == "delta" and record["fallbackReason"] == reason, record
+                assert record["last"] == ("full" if reason else "delta")
+                assert record["result"] == ("cancelled" if mode == "cancel" else install_result)
+                assert record["fullBytes"] == new_file.stat().st_size
+                verified_patch = 0 if mode == "corrupt patch" else meta["size"]
+                assert record["verifiedBytes"] == verified_patch + (record["fullBytes"] if reason else 0)
                 end = time.monotonic() + 15
                 while mode != "cancel" and time.monotonic() < end:
                     if (dest / "version.txt").exists() and (dest / "version.txt").read_bytes() == b"2":
@@ -676,7 +703,18 @@ try:
                 report["delta_install"].append(dict(mode=mode, transfers=state.pop("transfers")))
             report["checks"].append("standalone generation, authenticated delta installation, cancellation and fallback")
         select(valid)
+        state["archive"] = b"!" + valid[1:]
+        run(command + ["-install"], env=probe_env, passed=False)
+        failed = report["install_records"][-1]
+        assert failed["result"] == "failed" and failed["verifiedBytes"] == 0
+        assert failed["selected"] == failed["last"] == "full" and not failed["fallbackReason"]
+        state["archive"] = valid
         run(command + ["-install"], env=probe_env)
+        record = report["install_records"][-1]
+        assert record["selected"] == record["last"] == "full" and not record["fallbackReason"]
+        assert record["verifiedBytes"] == record["fullBytes"] == len(valid)
+        assert record["result"] == install_result
+        report["checks"].append("bounded install diagnostics agree with actual transfers and outcomes")
         deadline = time.monotonic() + 20
         while not (payload / "updated.txt").exists() and time.monotonic() < deadline:
             time.sleep(0.05)

@@ -28,6 +28,12 @@ func (c *Client) ListHistory(ctx context.Context, cursor, tag string) (page Hist
 func (c *Client) UseHistory(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodPost, "/v1/history/"+url.PathEscape(id)+"/use", nil, nil)
 }
+
+// CopyHistoryImage applies a single image file locally without restoring or sending the file.
+func (c *Client) CopyHistoryImage(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodPost, "/v1/history/"+url.PathEscape(id)+"/copy-image", nil, nil)
+}
+
 func (c *Client) HistoryPreview(ctx context.Context, item HistoryItem) (string, error) {
 	part := -1
 	for i, p := range item.Parts {

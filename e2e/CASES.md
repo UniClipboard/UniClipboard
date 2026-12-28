@@ -16,6 +16,7 @@ its existing suite before changing that suite.
 | Release source selection | E1, temporary Git repositories and offline Actions history. Retain the accepted source across later main merges and batch failures. Reject unrelated heads, changed trees and stale verification. | [Release source replay](release/README.md#release-source-selection), `python3 -B tools/ci/pr_batch_e2e.py` |
 | PR race audit selection | E1, temporary Git previews and offline Actions history. Check release metadata, mixed code changes, SHA sampling, independent rule checks, comparison controls, smoke partitions, preflight and skipped audits. | [Workflow](../tools/ci/pr_checks_e2e.py), `python3 -B tools/ci/pr_checks_e2e.py`. [Ownership](../tools/ci/pr_selection_e2e.py), `python3 -B tools/ci/pr_selection_e2e.py`. [Receipts](../tools/ci/pr_evidence_e2e.py), `python3 -B tools/ci/pr_evidence_e2e.py`. [Audit history](../tools/ci/pr_audit_e2e.py), `python3 -B tools/ci/pr_audit_e2e.py`. |
 | External channel original images | Isolated Engine and subprocess. Compare bytes and decoded dimensions in each direction, including the 16 MiB limit. Reject a 16 MiB plus one byte inbound image. Check authorization, policy, MIME and invalid input. | [Engine channel case](../engine/channel_original_image_e2e_test.go), `go test -race -count=1 -timeout=5m -v ./engine -run '^TestExternalOriginalImageProcessE2E$'` |
+| Windows Shell file copy and OLE ownership | [Windows file capture](../app/service/cmd/unicd/file_copy_windows_test.go) in a private window station in Session 0. A real Shell file object goes through native reads, the private reader encoding, automatic capture and Engine history. Count one observation and one row per explicit copy. Flush, owner release and combined notifications must add none. | In a Windows SSH lab, set `$env:UNIC_WINDOWS_FILE_E2E="1"` and run `go test -count=1 -v -artifacts -outputdir .artifacts/windows-file-copy ./app/service/cmd/unicd -run '^TestWindowsFileCopyEndToEnd$'`. The worker refuses interactive sessions. Inspect `windows-file-copy.log`. |
 | Clipboard copies before and after matching peer receipts | E1, [two paired Engines](../engine/clipboard_echo_e2e_test.go) and synthetic observations. Confirm both deliveries when the local copy comes first. Reject automatic application of the matching return, allow manual application, then check for extra sends after 650 ms. Check stable history IDs, updated origin, distinct receipts, retained favorites and tags, ordinary receive application, and exact text, HTML, image and file matching. After the sender receives the remote receipt, wait 3.1 seconds and verify that an identical text copy reaches the peer again. Verify separate deliveries for distinct copy IDs, A → B → A and same-name, same-size files with different bytes. Change a cached file in place without changing its size. Confirm that the next two receipts share a new ID. Verify the received bytes of reordered batches. A palette-only PNG edit with the old write marker and a new generation reaches the peer. A verified file generation does not send again until another copy occurs. | `TMPDIR=/private/tmp go test -race -count=1 -artifacts -v ./engine -run '^TestClipboardEchoE2E$'`. Inspect `clipboard-echo.json`. |
 | Restore after a new receipt changes the history source | E1, [three paired Engines](../engine/restore_test.go). Apply a phone item, receive the same bytes from another peer, and resend. The new source appears in history. Only the other peer receives the restore. | `go test -race -count=1 -artifacts -v ./engine -run '^TestSyncRestoredHistoryExcludesOriginDevice$'` |
 | History reuse across restart, concurrency and annotations | E1, [isolated Engine](../engine/clipboard_echo_e2e_test.go) and [real link preview plugin](../engine/enrich_test.go). Verify durable blobs, search order, capacity, concurrent copies, deletion, retained annotations and assets. | `go test -race -count=1 -artifacts -v ./engine -run '^(TestHistoryRepeatE2E\|TestEnricherLinkPreviewRealProcessE2E)$'`. Save the verbose test result. |
@@ -31,8 +32,9 @@ its existing suite before changing that suite.
 | Android cold clipboard with an existing LAN grant | Reopen the same Engine profile. Count new copies, exact LAN targets and receiver commits across delayed authentication, revocation and expiry. | [Cold start](../engine/nearby_foreground_e2e_test.go), `UNIC_LAN_E2E=1 go test -count=1 -artifacts -v ./engine -run '^TestNearbyColdClipboardEndToEnd$'` |
 | LAN invitation identity | Known-key proof on private sockets. Reject another ALPN, probe ID or purpose. | `UNIC_LAN_E2E=1 go test -count=1 -v ./internal/landirect -run '^TestLANPeerProofEndToEnd$'` |
 | Invitation crash and recovery | E1, two subprocesses with loopback streams and private SQLite profiles. Also replay the frame, negotiation, proof, retry and store guards. | [Protocol selectors](invitations.py), `python3 -B e2e/run.py run invite-protocol sealed grant both drop-proofs` |
-| Same-host dual Engine LAN group | [All bilateral approval modes, explicit files, nearby pairing and the eight invitation cases](README.md#dual-lan). Requires authorized private LAN and multicast. | `UNIC_LAN_E2E=1 python3 -B e2e/run.py run engine dual-lan --lab-ready` |
-| Invitation fault delivery | Two full Engines, existing Tailcat trust, real LAN sockets, synthetic clipboard. Check single consent per side, recovery delay, delivery and revocation. | [Engine faults](../engine/invite_fault_e2e_test.go), `UNIC_LAN_E2E=1 python3 -B e2e/run.py run invite-engines duplicate drop-proof drop-proofs --lab-ready` |
+| Multi-interface Nearby selection | Use two or more active private adapters. Exercise per-interface browser registration, one visible row per instance, collision rejection, withdrawal, network changes and stale handles on the original deadline. | `UNIC_LAN_E2E=1 go test -race -count=1 -v ./engine -run '^TestNearbySelectionEndToEnd$'` |
+| Same-host dual Engine LAN group | [All bilateral approval modes, explicit files, nearby pairing and the twelve invitation cases](README.md#dual-lan). Requires authorized private LAN and multicast. | `UNIC_LAN_E2E=1 python3 -B e2e/run.py run engine dual-lan --lab-ready` |
+| Invitation fault delivery | Two full Engines, existing Tailcat trust, real LAN sockets, synthetic clipboard. Cut the echo after both votes, require fresh bilateral approval within the original deadline, and forbid a third request. Check recovery delay, delivery and revocation. | [Engine faults](../engine/invite_fault_e2e_test.go), `UNIC_LAN_E2E=1 python3 -B e2e/run.py run invite-engines duplicate reapprove cut-again cancel-retry late-vote drop-proof drop-proofs --lab-ready` |
 | Native automatic invitations | E4 for physical devices. Set INVITE_AVD for separate Windows emulator evidence. Use one disposable [Windows](mobile-to-desktop/README.md#windows-and-android-invitations) or Mac host and a physical Android device per case. Native approval, permission, lifecycle, fault and actual paste checks. | [Setup and replay](mobile-to-desktop/README.md#automatic-lan-invitations), `python3 -B e2e/run.py list lan-invite`. Offline driver tests include Windows desktop permission and lock checks. Run `python3 -B e2e/test_invitations.py`. |
 | One-sided LAN removal and restoration | Two Engines, automatic pending on both dial directions, reject or cancel, independent local rearm after bilateral refusal, waiting cards across restart, stale decision, interrupted promotion, delayed proof recovery and LAN-only delivery. Native desktop deletion uses the same paired identity. | `UNIC_LAN_E2E=1 python3 -B e2e/run.py run invite-engines restore-low restore-high restore-restart restore-wake restore-peer --lab-ready` and [supervised reauthorization](mobile-to-desktop/README.md#one-sided-restoration) |
 | Existing Tailcat pair adds LAN | Two isolated profiles, loopback Tailcat transport and real LAN sockets. Enable host review after trust. Cover allow, reject, cancel, restart from seal plus receipt, LAN-only acknowledgement and revocation. | `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.artifacts/0078" go test -count=1 -v ./engine -run '^TestLANBilateralApprovalEndToEnd$/^auto'` |
@@ -41,8 +43,9 @@ its existing suite before changing that suite.
 | Approved LAN rediscovery without first-contact multicast | Two isolated Engines approve each other over a direct fixture. Close both endpoints and reopen both profiles without supplied addresses or another transport. Require both sessions, a LAN-only acknowledgement, one matching item and no duplicate for five seconds. | [Bilateral approval](../engine/lan_approval_e2e_test.go), `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/rediscovery" go test -count=1 -v ./engine -run '^TestLANBilateralApprovalEndToEnd$/^rediscover$'` |
 | Apple Bonjour interoperability | E1 on a Mac with a private LAN. Verify native publication, native browsing and both together against the same service and endpoint. Require the selected adapter, exact pairing scope, timed resolution, withdrawal and zero retained hints. | `UNIC_LAN_E2E=1 CGO_ENABLED=0 go test -count=1 -artifacts -json ./engine/internal/transport/lan/discovery -run '^TestBonjourInteropEndToEnd$'`. Inspect each `bonjour.json` and repeat with `-race` and cgo enabled. For the long-lived registration case set `UNIC_BONJOUR_RENEW_E2E=1` and allow three minutes for the native pair. |
 | Restart both failed discovery tasks | E1, repeat approved LAN rediscovery after the first native starts or portable writes fail on just one reopened node. Require attempts in both directions and one receipt without another approval or injected address. | `out=$(mktemp -d) && python3 -B engine/testdata/nearby-overlay.py "$out" rediscover && UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$out" go test -count=1 -race -overlay="$out/overlay.json" -v ./engine -run '^TestLANBilateralApprovalEndToEnd$/^rediscover$'`. Inspect `lan-rediscover.json`. |
-| First route for text, PNG, JPEG and files | E1, [two isolated Engines](../engine/delivery_route_matrix_e2e_test.go), local HTTP Relay, controlled peer path and optional approved LAN. Check 13 content classes in five initial states. | [Replay all 65 combinations or one cell](#delivery-route-matrix) |
-| Silent LAN loss with P2P and HTTP Relay | [Two approved Engines](../engine/lan_approval_e2e_test.go), [loopback peer and local Relay](../engine/lan_loss_e2e_test.go). Require one healthy LAN delivery without uploads. Drop LAN replies without closing TCP. With Relay disabled (silent) or ready (relay-direct), require direct P2P and no Relay creates. For relay-offline (P2P disconnected), relay-stalled (P2P writes held for 800 ms) and relay-only (cloud policy), require one Relay create within 350 ms including local setup, a stored receipt and one matching receiver body. Check for late duplicates after 600 ms. | `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/relay-loss" go test -race -count=1 -v ./engine -run '^TestLANBilateralApprovalEndToEnd$/^(silent\|relay-.*)$'` |
+| LAN original image history and stream compatibility | E1, [two approved Engines](../engine/delivery_route_matrix_e2e_test.go) and [controlled smux peers](../engine/internal/transport/lan/image_stream_e2e_test.go). Require matching MIME, size and SHA-256, one receive, no Relay, and no unnegotiated body. | `UNIC_LAN_E2E=1 go test -race -tags unic_e2e -count=1 -v ./engine ./engine/internal/transport/lan -run '^TestLAN(OriginalImageHistory|ImageStream.*)$'` |
+| Built-in content and delivery route matrix | E1, [two isolated Engines](../engine/delivery_route_matrix_e2e_test.go), local HTTP Relay, controlled peer path and approved LAN. Check 26 rows across five initial states. | [Replay all 130 cells or diagnose one](#delivery-route-matrix) |
+| Silent LAN loss with P2P and HTTP Relay | [Two approved Engines](../engine/lan_approval_e2e_test.go), [loopback peer and local Relay](../engine/lan_loss_e2e_test.go). Require one healthy LAN delivery without uploads. Check local route logs for a delayed reply with a still-connected LAN (relay-stale-direct), a timed-out probe and a closed socket (relay-stale-lost). Drop LAN replies without closing TCP for the silent cases. With Relay disabled (silent) or ready (relay-direct), require direct P2P and no Relay creates. For relay-offline (P2P disconnected), relay-stalled (P2P writes held for 800 ms) and relay-only (cloud policy), require one Relay create within 350 ms including local setup, a stored receipt and one matching receiver body. Check for late duplicates after 600 ms. | `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/relay-loss" go test -race -count=1 -v ./engine -run '^TestLANBilateralApprovalEndToEnd$/^(silent\|relay-.*)$'` |
 | First automatic text after restart during Relay authentication | E1, [two isolated Engines](../engine/reconnect_relay_auth_e2e_test.go) and a local TLS Relay. Reopen the paired phone profile and capture one change during the initial handshake without a network change notification. Require a remote receipt on the original send within one second of unblocking the peer, then one matching history item after 600 ms. Exercise close after receipt, a DERP path that becomes direct on the same connection, a direct connection that becomes ready after five seconds of pending credentials, delayed credential results, successful Relay storage, HTTP 403, uncertain creation, cancellation, cloud-only policy and an offline peer. Inspect each `reconnect-auth.json`. This does not measure native app launch or OS clipboard access. | `go test -race -count=1 -artifacts -v ./engine -run '^TestReconnectDuringRelayAuthE2E$'` |
 | Self-hosted Relay retention | E1, [two Engines and loopback Relay](../engine/relay_inline_e2e_test.go). Advertise 30 days and verify all 30 signed days, no warm health probes, live delivery, consumption cleanup and disconnected catch-up. | `TMPDIR=/private/tmp go test -race -count=1 -artifacts -v ./engine -run '^TestRelayShortTextInlineE2E$'`. Inspect `relay-short-text-inline.json`. |
 | Relay outage and recovery | [Virtual-clock HTTP tests](../engine/internal/transport/relay/retry_test.go) count 24 hours of failed queries and subscription attempts without contacting a live service. Check partial outages, credential recovery and concurrent registration. E1 [local fleet](../engine/relay_fleet_e2e_test.go) and [receive buffer](../engine/relay_receive_buffer_e2e_test.go) verify regional fallback, legacy delivery, subscription catch-up, manual refresh and 24-hour retention with a controlled server clock. | `go test -race -count=1 -v ./engine/internal/transport/relay` and `go test -race -count=1 -artifacts -v ./engine -run '^Test(OfficialRelayFleetEndToEnd\|RelayReceiveBufferE2E)$'` |
@@ -102,34 +105,65 @@ legacy recipient and 12 with a legacy Relay. Stop the fixture after the run.
 
 ## Delivery route matrix
 
-Use a host with permission to discover and approve peers on a private LAN.
-Each cell starts two fresh Engine profiles. A loopback peer transport reports
-direct or DERP connectivity. For LAN-eligible clipboard content the LAN column
-holds the competing peer reply so LAN can answer first. JPEG-only originals
-require a LAN policy filter and delivery over the direct peer session.
-The other columns cover direct with Relay, DERP
-with Relay, DERP after Relay revocation and a disconnected peer with Relay.
-The receiver can still fetch from Relay when the peer stream is offline.
-The run uses synthetic content and scaled limits. It leaves the system
-clipboard untouched. Physical DERP connectivity requires separate evidence.
+Use this matrix for changes to built-in content formats, part selection,
+route eligibility, wire handling and receive admission. Run on a host with
+permission to discover and approve isolated peers on a private LAN. Each
+cell creates two fresh Engine profiles. The peer connection uses loopback
+TCP with controlled path evidence. LAN uses an approved local session.
+A local HTTP Relay stays available to the receiver even when the peer
+connection is blocked. No system clipboard or hosted service is used.
+Physical DERP connectivity and native clipboard writes need separate evidence.
 
-Run from the repository root. Keep the JSON output for each attempt.
+| Content | Approved LAN | Direct peer | DERP with Relay | DERP without Relay | Offline peer with Relay |
+|---|---|---|---|---|---|
+| Plain text, HTML, combined plain text and HTML | LAN | P2P | Relay | P2P | Relay |
+| PNG, JPEG, TIFF, GIF, WebP, HEIC and HEIF individually | LAN | P2P | Relay | P2P | Relay |
+| PNG + JPEG + WebP alternatives, text + HEIF + attachment | LAN | P2P | Relay | P2P | Relay |
+| File, zero-byte file, batch including an image file and an empty file | LAN | P2P | Relay | P2P | Relay |
+| Directory with a nested file, directory with an empty child | LAN | P2P | Relay | P2P | Relay |
+| Text, PNG, JPEG or file above the Relay limit | LAN | P2P | P2P | P2P | Limit exceeded |
+| Explicit file above the cross-network limit | LAN inbox | No LAN grant | No LAN grant | No LAN grant | No LAN grant |
+| Automatic file above the cross-network limit | Local only | Local only | Local only | Local only | Local only |
+
+The table gives the first route with both content policies and compatible
+capabilities enabled. The LAN column holds the competing peer reply. JPEG
+and TIFF require original image negotiation. GIF, WebP, HEIC and HEIF also
+require v2. A new Engine core format needs its own full row. Do not weaken
+a cell to accept a fallback when the preferred route supports the content.
+
+Run from the root with Python 3.11 or later and a Go race toolchain.
+
+```sh
+export UNIC_E2E_OUT="$PWD/.artifacts/delivery-route"
+UNIC_LAN_E2E=1 python3 -B e2e/run.py run engine delivery-matrix --lab-ready
+```
+
+Check the printed `result.json` for PASS, 26 rows, 130 cells and scratch
+cleanup. On a failed Go process, inspect the private `go-failure-*/stdout.jsonl`
+and `stderr.log` beside the receipt. A skipped case or missing LAN permission is NOT_RUN. The Engine
+requires the expected first route and final receipt, one history item from
+the sender and one linked receive record for ordinary transfers. Check each
+part's kind, MIME or filename, size and SHA-256, including the directory
+manifest. Verify the dedicated inbox for explicit over-limit files. Require
+Relay cleanup and observe history and Relay counters for a further 250 ms.
+Refusals must have the expected reason and no peer writes, Relay creation,
+receiver history, receipt or inbox entry.
+
+The 10 MiB file with DERP and Relay must start on Relay. A verified P2P
+chunk makes the result hybrid. Require both transports for hybrid completion
+and either a remote receipt or a successful HTTP chunk commit with Relay
+storage. Check the full received file in either case.
+
+For detailed evidence or focused diagnosis use the same native test.
+To select one cell replace the filter with
+`-run '^TestDeliveryRouteMatrix$/^01-short-text$/^derp-relay$'`.
+A partial selection does not establish matrix acceptance.
 
 ```sh
 mkdir -p .artifacts
 out=$(mktemp -d .artifacts/delivery-route.XXXXXXXX)
 UNIC_LAN_E2E=1 go test -race -tags unic_e2e -count=1 -json -timeout=15m -run '^TestDeliveryRouteMatrix$' ./engine > "$out/tests.jsonl"
 ```
-
-Require 65 distinct passing cells and zero skips. Check the first route,
-final receipt, Relay writes and receiver digest for deliveries. The 10 MiB
-file with DERP and Relay must start on Relay. A verified P2P chunk makes
-the result hybrid. Check for a remote receipt or a successful HTTP
-chunk commit with Relay storage. Verify the full file in either case. Check the reason, zero peer writes,
-zero Relay transfers and an empty receiver for refusals.
-To select just short text with an active
-DERP session and eligible Relay, replace the filter with
-`-run '^TestDeliveryRouteMatrix$/^01-short-text$/^derp-relay$'`.
 
 ### Stale path and shared deadline
 
@@ -183,6 +217,7 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 | iOS → Windows over LAN Direct | [Supervised Nearby](mobile-to-desktop/README.md#supervised-nearby-pairing-over-lan-direct), `--nearby --pairs ios --delivery-kind text`. Observe the first vote pending, then both approvals and one matching receipt with only the reviewed LAN binding. |
 | Mac ↔ Android | [Physical LAN paste](mobile-to-desktop/README.md#physical-mac-and-android), `run.py lan-paste`, [cold start](mobile-to-desktop/README.md#android-cold-start) `--cold-start` or [write denial](mobile-to-desktop/README.md#android-write-denial) with `--write-control`, [two-way scenario](mobile-to-desktop/lan_paste.py), [AppKit](mobile-to-desktop/MacPaste.swift) and [Android editor](../app/expo/e2e/fixtures/android-clipboard/PasteFixture.java) |
 | Android → Windows | `--pairs android`, `android-text` and `android-png` [send](mobile-to-desktop/flows/m2d-send-android.mjs) |
+| Android photo library → Windows | E4. [System picker](mobile-to-desktop/README.md#android-photo-library), `--pairs android --android-album resume --delivery-kind png`. Repeat with `jpeg` and the `direct` control. One file, exact export, one device receipt and no manual send. |
 | iOS → Windows Paint | [Paint prerequisites](mobile-to-desktop/README.md#ios-clipboard-to-windows-paint), `--paint-formats`, verified clipboard reset before onboarding and [image send](mobile-to-desktop/flows/m2d-send-image-ios.mjs) |
 | Windows → iOS Safari | [Safari prerequisites](mobile-to-desktop/README.md#windows-clipboard-to-ios-safari), `--safari-formats webp` and [paste](mobile-to-desktop/flows/windows-to-safari.mjs) |
 

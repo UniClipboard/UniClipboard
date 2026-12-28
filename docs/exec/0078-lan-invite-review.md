@@ -263,3 +263,13 @@ F3，T01–T11，REUSE。按[门禁流程](../../formal/README.md#pr-ci)执行�
 F3，T01–T11，REUSE。以同一 Git 提交为起点，在独立工作树运行旧编排，在当前树运行 [Go 门禁](../../formal/README.md#pr-ci)。保留既有 7 组模型、所有故障、探针和 Go 选择项。`invite-protocol`、`invite-engines` 继续交给已有 E2E Runner，设备角色、临时目录清理和超时沿用原用例。真实原生 `lan-invite` 观察仍需独立授权。
 
 逐项比较状态数量、目标和所有轨迹，核对重放结果与矩阵的声明、调用、缺口和各套件计数。允许耗时、工具摘要及证据路径变化。拒绝无效注册、未知业务域、过期事件和没有实际运行的 Go 测试。用独立小模型核对新增域的选择、变异及重放，不把接入测试计作产品验收。
+
+## Interrupted add after both local approvals
+
+F3, EXTEND T01–T05, T08 and T10. The reapproval model refines the single initial invitation in the distributed model. The first admission consumes the durable prompt marker as before. Only one replacement can use the same pending binding. No votes or eligibility survive a restart. The model abstracts a current mutually capable Tailcat session, the original deadline and unchanged authority. Progress assumes delivery of both notices, a surviving session and sufficient time for one successful LAN challenge. Stop includes refusal, expiry and invalidation. No automatic retries after a second cut.
+
+Run `UNIC_LAN_E2E=1 python3 -B e2e/run.py run invite-engines reapprove cut-again cancel-retry late-vote --lab-ready`. Two isolated Engines on private sockets cut the echo after both votes. Require a new request ID on each host after at least 15 seconds, unchanged expiry, no stale decisions, no grant after one new vote and LAN-only delivery after both. Cut the second exchange and observe no third request across another delay. Keep the original Tailcat path. Physical Mac and Windows approval, mixed versions and independent protocol review remain separate observations.
+
+## Parallel Nearby interfaces
+
+F3, EXTEND T02 and the existing Nearby selection and Desktop pairing suites. The NearbyLinks model checks one review, exact interface scope, current admission, label ambiguity, scan ownership and publication after a network notification. Progress assumes delivery and a usable second interface when the first fails. The model abstracts the existing bilateral decision and does not model packet delivery. The Engine fixture uses actual local listeners and a controlled browser to remove and reintroduce a link, reject a stale handle and keep the original deadline. Replay the [multi-interface case](../../e2e/CASES.md) and the [Desktop sheets](../../app/desktop/e2e/README.md). The physical lab requires a Mac and a Windows host with a shared LAN behind a non-shared eligible adapter. In both directions require one matching peer on each sheet, matching fingerprints, no grant after one approval, and verified delivery in both directions with every non-LAN path paused. Run on disposable profiles only.

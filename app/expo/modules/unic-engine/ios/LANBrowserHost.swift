@@ -29,7 +29,8 @@ private final class BonjourRun: NSObject, MobileLANBrowseOperationProtocol {
   }
 
   private func fail(_ code: DNSServiceErrorType) {
-    sink.failed(code, denied: code == kDNSServiceErr_PolicyDenied || code == kDNSServiceErr_NotPermitted)
+    let denied = code == kDNSServiceErr_NoAuth || code == kDNSServiceErr_PolicyDenied || code == kDNSServiceErr_NotPermitted
+    sink.failed(code, denied: denied)
   }
 
   func start() {

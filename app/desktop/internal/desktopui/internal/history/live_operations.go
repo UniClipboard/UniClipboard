@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -249,7 +248,10 @@ func (d *Page) DeliveryCard(k desktopkit.Kit, v *browse.Entry, inDrawer bool, op
 		revision.Get()
 		return d.deliveryCardProps(v)
 	}, nil)
-	ui.Column().Style(style.Gap(6)).Children(func() {
+	ui.Show(func() bool {
+		p := props.Get()
+		return len(p.Items) > 0 || p.FallbackValue != ""
+	}, func() {
 		k.DeliveryCard(desktopkit.DeliveryCardProps{
 			Read: props.Get, Compact: inDrawer, InDrawer: inDrawer, Open: open,
 			ExpandLabel: d.tr("明细"), CollapseLabel: d.tr("收起"),
@@ -315,6 +317,10 @@ func (d *Page) deliveryCardProps(v *browse.Entry) desktopkit.DeliveryCardProps {
 				}
 			},
 		}
+	}
+	// Live targets can arrive before the history sync state catches up.
+	if v.SyncState == "" || v.SyncState == string(engineapi.HistorySyncNotRequested) {
+		return desktopkit.DeliveryCardProps{}
 	}
 	if items := d.historyBackendItems(v); len(items) > 0 {
 		return desktopkit.DeliveryCardProps{

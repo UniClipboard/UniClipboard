@@ -23,6 +23,11 @@ unic doctor        # 对配置档与后台服务执行只读体检
 
 如果找不到附近设备，请在本机日志中搜索 `sync.lan_discovery`。警告中的 `reason` 为 `denied` 时，请先检查[本地网络权限](../help/troubleshooting#macos-15-上同一局域网无法直连本地网络权限)。系统提供错误码时，可在 `native_code` 或 `errno` 中查看。Unic 不会通过遥测上传这些记录。
 
+如果发送失败，请在本机日志中搜索 `sync.peer_send`，查看 `stage` 和 `code`。
+
+- `submission` 表示 iOS 键盘或分享面板未能将发送任务加入队列。
+- `failure` 表示向某台设备发送失败或内容被拒收。看到 `lan_unreachable` 时，请检查两端的网络和[局域网直连授权](../core-features/devices#为已配对设备开启局域网直连)。
+
 如果复制后没有生成历史记录，可以在桌面端本机日志中搜索 `desktop.clipboard_capture` 事件：
 
 ```bash
@@ -54,6 +59,24 @@ unic dev logs export --output ./logs.zip
 ```
 
 导出的 ZIP 包含保留的日志段、SHA-256 校验清单以及脱敏后的服务卡顿快照（如有）。若后台服务在线，清单还会附带运行状态与诊断摘要。请将输出文件放在日志目录外。
+
+### 桌面端更新日志
+
+每次应用内安装尝试结束时，Unic 都会在本机记录结果。[导出的诊断 ZIP](../help/export-diagnostic-logs) 不包含这份日志。
+
+1. 在桌面端选择 **设置 → 存储与备份 → 打开数据目录**。如果 Unic 无法启动，请直接打开[数据目录](./environment#默认数据目录)。
+2. 用文本编辑器打开 `desktop-runtime/update.log`，搜索 `desktop_update_install`。用 `from` 和 `to` 核对原版本和目标版本。
+3. 查看 `result`。`installed` 表示已安装，`cancelled` 表示已取消，`failed` 表示安装失败。macOS 上的 `staged` 表示更新已准备好，退出后才会替换应用。日志无法确认新版本是否启动成功。
+
+如果 `selected` 是 `delta`，而 `last` 是 `full`，说明 Unic 先尝试了增量包，随后改为请求完整更新包。查看 `fallbackReason` 了解原因。
+
+| `fallbackReason` | 原因 |
+|---|---|
+| `delta_download_or_verification` | 增量包下载或验证失败 |
+| `delta_index` | 增量包内的文件索引未通过检查 |
+| `delta_apply` | 无法应用增量包 |
+
+`fullBytes` 是完整更新包的大小。`verifiedBytes` 统计已下载并通过签名验证的更新包总字节数。即使增量包最终未能应用，也可能计入其中。此值不包含中断前下载的部分数据或重试开销，不能用来计算实际流量。
 
 ## 本地审计日志
 

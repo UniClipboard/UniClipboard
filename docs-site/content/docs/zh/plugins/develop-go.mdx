@@ -3,7 +3,9 @@ title: Go 插件开发
 description: 用 Go SDK 编写独立进程的 unic 插件：接口签名、清单与预编译产物、设置 Schema、本地调试、发布与上架。
 ---
 
-本页自成一体，可直接交给 AI agent 作为编写 unic Go 插件的完整参考。文中示例来自仓库的 [plugins/examples/emailtag](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/emailtag)、[plugins/examples/settingsdemo](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/settingsdemo) 以及官方独立插件 [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)。
+本页介绍如何用 Go SDK 实现插件、编写清单和设置表单、在本地测试，并将插件发布到 Unic 插件市场。
+
+示例来自 [emailtag](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/emailtag)、[settingsdemo](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/settingsdemo) 和官方插件 [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)。
 
 <Callout type="info" title="从官方模板仓库快速开始">
 推荐在 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 点击 **Use this template** 创建 `unic-plugin-<slug>` 仓库。运行 `./scripts/init.sh --lang go ...` 即可生成：
@@ -585,9 +587,16 @@ stderr 会被丢弃、错误文本不跨进程，排查问题主要依靠单元�
 
 ## 发布与上架
 
-1. **创建公开仓库**：命名为 `unic-plugin-<slug>`（如官方插件 [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)），集中维护源码、清单、依赖锁与发布产物。推荐基于 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 创建，模板内置 `Release` workflow（`workflow_dispatch`），可自动更新版本、完成 6 平台打包、回写 SHA-256 并发布 Release。
-2. **构建预编译包**：为每个目标平台执行 `GOOS=<os> GOARCH=<arch> go build`，并将 `executable` 指定的二进制打成 `.tar.gz`。随后用 `shasum -a 256 <asset>` 计算校验和，上传至 GitHub Release。
-3. **回写清单并提交**：把各平台的 `[[artifacts]]`（`release`、`asset`、`executable`、`sha256`）写入 `spec.toml` 并提交。安装器从被锁定的 commit 读取清单，因此 Release 对应 commit 必须包含最新清单。
+1. **创建公开仓库**，命名为 `unic-plugin-<slug>`，例如 [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)。将源码、清单、依赖锁文件和发布产物放在同一仓库。
+
+   如果使用 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template)，可以自动完成第 2、3 步。
+
+   - 打开 **Actions → Release → Run workflow**（`workflow_dispatch`），输入不带前缀 `v` 的版本号。
+   - 工作流会更新版本号、为 6 个平台打包，并将各包的 SHA-256 校验和写入 `spec.toml`。
+   - 等工作流发布 GitHub Release 并输出插件市场目录条目示例后，直接进行第 4 步。
+
+2. **手动构建预编译包**时，为每个目标平台执行 `GOOS=<os> GOARCH=<arch> go build`，将 `executable` 指定的二进制文件打包为 `.tar.gz`。用 `shasum -a 256 <asset>` 计算每个包的校验和。
+3. 将各平台的 `[[artifacts]]` 条目（`release`、`asset`、`executable`、`sha256`）写入 `spec.toml`，然后**提交清单**。基于这次提交创建 GitHub Release，上传刚才计算过校验和的包。安装器会从锁定的提交读取 `spec.toml`。
 4. **验证预编译安装**：在干净的 [`UNIC_HOME`](../reference/environment) 中执行**不带 `--build`** 的安装，确认直接命中预编译包。
 5. **提交插件市场目录**：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 提交 `registry-v2.json` 条目（客户端优先读取 v2，仅更新旧版 `registry.json` 不会更新 v2 目录）。
    - v2 允许同一 ID 列出多个不同版本，每条都必须填写完整 40 位提交 SHA（`ref`）和目标平台列表（`platforms`）；旧版 `registry.json` 要求 ID 唯一且 `ref` 可选。

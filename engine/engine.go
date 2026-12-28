@@ -470,7 +470,7 @@ func (e *Engine) RefreshConnections(ctx context.Context, deviceID string) ([]api
 	result, err := e.dev.RefreshConnections(ctx, deviceID)
 	if err == nil {
 		e.rt.Lock()
-		if p := e.nearby.presence; p != nil {
+		for _, p := range e.nearby.presence {
 			p.RetryDiscovery()
 		}
 		e.rt.Unlock()

@@ -11,7 +11,7 @@ Unic follows three clear principles: **clipboard history stays local by default,
 flowchart TB
   subgraph Local["Local Only (Never Uploaded)"]
     L1["Clipboard history DB & tags"]
-    L2["Device identity private key (device.key)"]
+    L2["Device identity key"]
     L3["Local audit log (off by default)"]
   end
   subgraph E2EE["End-to-End Encrypted Sync (Approved Devices Only)"]
@@ -27,9 +27,9 @@ flowchart TB
 
 ## Device Trust
 
-- **Local identity key**: Each device creates an Ed25519 identity key on first launch at `<data-dir>/identity/device.key` (readable only by the owner). The private key never leaves the device, plugins cannot use it to sign arbitrary data, and the service refuses to start if the key is missing or damaged rather than silently regenerating it.
+- **Your device’s private key stays on this device.** Unic creates it on first launch. If the key goes missing or becomes damaged, Unic can’t start with the existing identity and won’t generate a replacement automatically. To keep that identity, you need to restore the [original key file](../reference/environment#default-data-directory).
 - **Mutual approval**: Pairing codes and tickets only establish a connection—they never grant trust. Sync begins only after both sides verify fingerprints and approve; see [Devices & Pairing](./devices).
-- **Core-verified identity**: The Unic Engine core verifies identity proofs directly during the handshake, bound to the current connection with replay protection. Third-party sync plugins cannot spoof a "verified" device.
+- **Unic checks the other device’s identity on every connection.** Third-party sync plugins can’t approve a device on your behalf or reuse a previous check.
 - **Instant revocation**: Removing a device revokes every path and terminates live sessions right away; it must be approved again to reconnect.
 - **Nearby discovery privacy**:
   - Nearby discovery advertises only a temporary service name and **omits your real device name**. The 4-digit label only distinguishes devices—always check the full fingerprint before approving.
@@ -52,16 +52,14 @@ Clipboard history lives in a local database on your device. You control retentio
 
 ## Local Audit Log
 
-Local audit and performance sampling are **off by default** and configured separately from diagnostic logging and telemetry. [Enable collection](./audit-log) before reproducing an issue.
+Local audit and performance sampling are **off by default**. [Enable collection](./audit-log) before you repeat the action you want to check. If collection fails, you may see gaps in the log.
 
-Open **Audit Log** from the desktop sidebar to inspect clipboard lifecycle traces and system events such as pairing, approval, revocation, and config changes (collection failures can leave gaps in a trace):
+- **What does Unic record?** Open **Audit Log** on Desktop to see the content type, size, source app, reasons for blocks, and [each device’s delivery receipt](./audit-log#read-delivery-receipts-sent-does-not-mean-received). You can also review pairing, approvals, revocations, and settings changes.
+- **Does Unic upload the log?** Records stay on this device. Unic excludes them from sync, telemetry, and diagnostic uploads. They never include clipboard content, file paths, credentials, device addresses, or raw error messages.
+- **How long are records kept?** Clipboard traces and performance samples share a 512 MiB limit. Unic keeps them for 30 days by default. You can choose 7 or 90 days instead.
+- **How do I clear the log?** In **Audit Log**, click **Clear local audit log** at the bottom left and confirm. Unic deletes both kinds of data and records the clearing action. Your clipboard history stays intact.
 
-- **Local-only storage**: Saved in segmented SQLite databases inside your local data directory; never synced to other devices and never included in telemetry or diagnostic log exports.
-- **Allowlisted metadata only**: Records content kind, byte size, source app, policy reason codes, and delivery results—**never clipboard text, file paths, credentials, device addresses, or raw error text**.
-- **Clear delivery boundaries**: Separates local transport writes (`local_written`), relay staging (`relay_stored`), and peer confirmation (`remote_received`) so sending is never confused with delivery.
-- **Controlled retention**: Clipboard traces and performance samples share a 30-day default retention (configurable to 7, 30, or 90 days) and a 512 MiB cap. Desktop JSONL / CSV exports contain clipboard traces only; clearing audit removes both datasets and records a single `audit.cleared` entry.
-
-See [Local Audit Log](./audit-log) for Desktop steps and transfer evidence examples.
+See [how to export records](./audit-log#export-retention-and-clearing-records) and the [diagnostics reference](../reference/diagnostics#local-audit-log) for storage and export formats.
 
 ## Telemetry & Diagnostics
 

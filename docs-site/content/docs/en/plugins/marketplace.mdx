@@ -83,7 +83,13 @@ Some plugins take effect **immediately** when toggled or updated on desktop with
 
 Installing, uninstalling, or rolling back never deletes your clipboard history or plugin settings.
 
-When Desktop hands a running `unicd` service over to standalone mode, the service stops each instance whose running version requires Desktop. It keeps the enabled setting, plugin data, and channel authorizations. Other plugins continue to run. To restore the stopped instances, have a compatible Desktop version start and own a new service. Reopening Desktop can reuse the standalone service.
+### Why an enabled plugin might stop
+
+When Desktop leaves the background service (`unicd`) running on its own, the service switches to standalone mode.
+
+- **Which plugins stop?** If the version currently running requires Desktop, the service stops that plugin instance. Other plugins keep running.
+- **What stays saved?** The service keeps each plugin's enabled setting, data, and channel authorizations.
+- **How do I restart those plugins?** Use a compatible version of Desktop to start and manage a new service. Simply reopening Desktop may reconnect to the existing standalone service.
 
 ## CLI Operations
 

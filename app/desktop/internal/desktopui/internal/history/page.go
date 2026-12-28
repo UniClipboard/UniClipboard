@@ -3,6 +3,7 @@ package history
 
 import (
 	"context"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -77,6 +78,8 @@ type Page struct {
 	openFile                                                  func(target, value string) error
 	drawerSwitchDir                                           int
 	narrowSearchOpen, wasNarrow                               bool
+	FileImageCopy                                             bool
+	dockCopiedImage                                           bool
 	dockPickerOpen                                            bool
 	lastSendTarget, dockCopiedID                              string
 	dockCopiedUntil                                           time.Time
@@ -85,7 +88,7 @@ type Page struct {
 }
 
 func New(browser *browse.View, host Host) *Page {
-	d := &Page{browser: browser, host: host, gridSize: .4}
+	d := &Page{browser: browser, host: host, gridSize: .4, FileImageCopy: runtime.GOOS == "windows"}
 	d.bindList()
 	return d
 }

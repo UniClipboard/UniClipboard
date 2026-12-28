@@ -448,7 +448,7 @@ func rectIntersection(a, b ui.Rect) (float32, float32) {
 }
 
 var workspaceEdges = map[string]struct{ pane, card string }{
-	"devices:local":   {"设备详情", "本机"},
+	"devices:local":   {"设备设置", "本机"},
 	"plugins:market":  {"插件市场", "官方推荐"},
 	"plugins:preview": {"智能预览", "智能预览"},
 }

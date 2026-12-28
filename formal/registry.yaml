@@ -13,6 +13,14 @@ shared:
   - tools/formalcheck/
   - docs/guidelines/formal-verification.md
 domains:
+  cloud-refresh:
+    risk: F3
+    mode: model
+    inputs:
+      - internal/cloudauth/
+      - bindings/mobile/cloud_relay.go
+      - bindings/mobile/relay_settings_test.go
+      - docs/contracts/hybrid-relay-contract.md
   lan-invite:
     risk: F3
     mode: matrix
@@ -46,3 +54,53 @@ domains:
     engines: invite-engines
     physical: lan-invite
     tagged: [TestInviteProcesses, TestInviteFaultEndToEnd]
+  photo-delivery:
+    risk: F2
+    mode: model
+    inputs:
+      - app/expo/modules/unic-engine/android/
+      - app/expo/src/screens/useHomeController.tsx
+      - app/expo/src/screens/usePhotoLibrary*
+      - app/expo/src/screens/HomeOverlays.tsx
+      - app/expo/src/components/AddActionsFab.android.tsx
+      - app/expo/src/components/MessageToast*
+      - app/expo/src/stores/messageStore.ts
+      - app/expo/src/screens/sendSheetStore.ts
+      - app/expo/src/engine/
+      - app/expo/src/stores/transferProgressStore.ts
+      - bindings/mobile/
+      - app/desktop/internal/desktopkit/quicklook.go
+      - app/desktop/internal/desktopapp/history/original_images.go
+      - app/desktop/internal/desktopapp/history/image_formats.go
+      - app/desktop/internal/desktopapp/history/restore.go
+      - app/desktop/internal/desktopmodel/history/
+      - app/desktop/internal/desktopui/internal/history/
+      - app/desktop/internal/desktopui/internal/opening/binding.go
+      - app/desktop/internal/desktopui/acceptance_images_test.go
+      - app/desktop/internal/desktopui/live.go
+      - app/service/internal/host/
+      - app/service/internal/server/
+      - engine/api/history.go
+      - engine/history.go
+      - engine/internal/clipboard/
+      - internal/clipboardintegration/
+      - engine/internal/history/file_image.go
+      - engine/internal/history/identity.go
+      - internal/store/history_repeat.go
+      - internal/localapi/history_client.go
+      - internal/localapi/adapter.go
+      - e2e/cli/copy_image_e2e_test.go
+      - e2e/cli/testdata/copy-file-image.txtar
+      - e2e/mobile-to-desktop/
+  lan-images:
+    risk: F2
+    mode: model
+    inputs:
+      - engine/internal/transport/lan/
+      - engine/internal/delivery/
+      - engine/internal/receive/
+      - engine/delivery_route_matrix_e2e_test.go
+      - internal/clip/
+      - internal/clipstream/
+      - internal/wire/
+      - docs/contracts/original-image-contract.md

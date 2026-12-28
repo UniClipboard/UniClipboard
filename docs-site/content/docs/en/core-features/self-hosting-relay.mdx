@@ -9,6 +9,19 @@ This guide covers deploying your own instance of the open-source **Hyper Relay**
 If you just want offline sync for daily use, sign in to [Unic Cloud](https://cloud.uniclipboard.app) inside the app—no server setup required. See [Hybrid Relay](./hybrid-relay) first.
 </Callout>
 
+## Connect Unic to your relay
+
+Already have a public HTTPS address for your relay? Follow these steps on each device. If sync is paused, resume it first.
+
+1. On Desktop, open **Settings → Sync → Hybrid Relay**. On Mobile, open **Settings → Advanced network → Hybrid Relay**.
+2. Enter the same HTTPS address in **Server URL** on each device and save it.
+3. If the server requires a key, look for **Access key** after saving the custom URL.
+   - On Desktop, click **Set key** for a new key or **Replace** to change a saved key.
+   - On Mobile, tap **Access key**.
+
+   Enter the server’s `RELAY_ACCESS_KEY` and save it. Keep your object storage credentials out of this field.
+4. Turn on **Enable Hybrid Relay**. Allow cross-network sync when [pairing your devices](./devices). Keep Unic online on both devices so they can connect over P2P at least once to exchange relay information.
+
 ## Choosing a Backend & Notification Compatibility
 
 Current Unic clients receive live mailbox notifications over WebSocket on both backends. They do not fall back to SSE.
@@ -22,7 +35,6 @@ Current Unic clients receive live mailbox notifications over WebSocket on both b
 - **Server URL**. Set `sync.relay.url` to your public HTTPS origin. Unic automatically uses `wss://` for notifications.
 - **Startup and direct sync**. The HTTP mailbox check at startup and direct P2P sync work independently of WebSocket.
 - **Verify live notifications**. The `/healthz` endpoint only reports service health and capabilities. Check that the receiver gets `101 Switching Protocols` when it subscribes to `/v1/relay/mailboxes/{mailbox_id}/events` through your public URL.
-- **Pairing requirement**: every device using the same self-hosted relay must configure the exact same URL and connect over P2P at least once to exchange delivery routes.
 
 ## Step 1: Prepare Object Storage
 
@@ -280,7 +292,7 @@ Public self-hosted instances support two zero-knowledge-compatible admission con
 
 - **Server setup**: set a high-entropy random secret (for example, `openssl rand -base64 32`) in `.env` (Docker) or via `wrangler secret put RELAY_ACCESS_KEY` (Cloudflare).
 - **Enforcement**: every control-plane request must send a matching `X-Unic-Relay-Key` header checked in constant time; missing or invalid keys receive `401`.
-- **Client setup**: enter your custom **Server URL** in Desktop or Mobile settings to reveal the write-only **Access key** field, or configure `sync.relay.access_key` / `UNIC_RELAY_ACCESS_KEY`.
+- [Save the key in Unic](#connect-unic-to-your-relay) on each device. The app never displays a saved key. You can also set `sync.relay.access_key` in `config.toml` or use the `UNIC_RELAY_ACCESS_KEY` environment variable.
 - **Secret isolation**: clients strip `X-Unic-Relay-Key` and all `X-Unic-*` headers when uploading or downloading chunks directly from presigned object storage URLs, and never log keys.
 
 ### 2. Device Public-Key Allowlist (`RELAY_ALLOWED_PUBKEYS`)

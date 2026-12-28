@@ -326,7 +326,7 @@ Actions replace preview content and retain keyboard handling in the history wind
 The fixture accepts filters explicitly, combines values with OR within a dimension and AND across dimensions, and offers independent relaxation proposals after empty searches.
 The standalone demo uses the production local API client for copy, history queries and mutations. Its in-memory handler stores request results, and the demo host provides stand-ins for native clipboard and target handling.
 The standalone entry can start in history, disconnected or empty state with `--quick-state`.
-The standalone demo uses isolated fixtures. The production quick-panel role reuses the live history binding from `NewDesktop` and creates its own history window and satellite. It uses the daemon clipboard adapter on macOS and its own clipboard board on Windows and Linux. The running `unicd` coordinates both paths. The tray owns global shortcuts, including the optional Windows Win+V binding. On macOS and Windows, the panel can open near the text caret. The Desktop host samples the external target before it creates the panel window. The shared placement code uses the display work area to flip and clamp the window. See the [Quick Panel contract](../contracts/desktop-quick-panel-contract.md).
+The standalone demo uses isolated fixtures. The production quick-panel role reuses the live history binding from `NewDesktop` and creates its own history window and satellite. It uses the daemon clipboard adapter on macOS, Windows and Linux. Linux permits a local explicit-copy fallback only when background clipboard capability is explicitly refused. The tray owns global shortcuts, including the optional Windows Win+V binding. On macOS and Windows, the panel can open near the text caret. The Desktop host samples the external target before it creates the panel window. The shared placement code uses the display work area to flip and clamp the window. See the [Quick Panel contract](../contracts/desktop-quick-panel-contract.md).
 On Windows the tray pumps Win+V callbacks on a dedicated thread. It monitors that thread and compares keyboard activity notifications with callback activity while the binding is enabled. The tray keeps the OS clipboard history settings unchanged.
 The [quick panel acceptance guide](../../app/desktop/QUICK-PANEL-DEMO.md) records the source map, reproduction steps, artifact format and differences.
 The explicit `quick-panel-screenshots` export composes separately rendered history and satellite rasters at 2x scale and records source and image hashes.
@@ -344,7 +344,7 @@ The current service application is `app/service/`. Its `unic` and `unicd` progra
 The desktop application is `app/desktop/`, with the `unic-desktop` program and native clipboard integration.
 Shared local protocol, configuration, paths and snapshot conversion live in root `internal/local*` packages.
 `internal/clipboardintegration` contains a UI-independent host state machine; Engine does not import it.
-The tray adopts a same-profile standalone service without taking ownership, or creates a desktop-owned service through a parent pipe. Manual launch always opens the GUI. Normal GUI close exits only the GUI process and retains the tray and service. Lightweight GUI close exits GUI, tray and quick panel, leaving only unicd without a hotkey or adapter. Explicit background entry keeps the Helper and service in normal mode and only unicd in lightweight mode. Normal login uses `desktop.start_in_background` to choose whether to open the GUI. Lightweight login keeps only unicd. The preference never suppresses manual activation. Fresh or pending setup always opens the GUI first.
+The tray adopts a same-profile standalone service without taking ownership, or creates a desktop-owned service through a parent pipe. Manual launch always opens the GUI. Normal GUI close exits only the GUI process and retains the tray and service. Lightweight GUI close exits GUI, tray and quick panel, leaving only unicd with its enabled native clipboard adapter and no Desktop global hotkeys. Explicit background entry keeps the Helper and service in normal mode and only unicd in lightweight mode. Normal login uses `desktop.start_in_background` to choose whether to open the GUI. Lightweight login keeps only unicd. The preference never suppresses manual activation. Fresh or pending setup always opens the GUI first.
 
 In normal mode, a new local copy asynchronously prewarms Quick Panel. A copy
 that prewarms the role, an activation, or a completed dismissal renews its
@@ -356,7 +356,7 @@ Explicit application Quit closes Desktop roles and stops only its owned service.
 CLI command requirements live in `app/service/cmd/unic/requirements.go`. The CLI acquires a generation-bound usage lease lazily, reuses a running service, or launches the sibling `unicd --cli-temporary`. The last usage release retires a CLI-temporary service.
 `internal/servicelaunch` provides shared launch primitives and the profile transition lock. Desktop and CLI launch policy remain in their respective applications.
 `unic send --to all` or `--to DEVICE` commits and sends to paired devices. Without `--to`, `unic send` creates a temporary code/link transfer. `unic recv` accepts a code, address or link. Device management lives under `unic device`; development commands live under `unic dev`.
-`app/service/internal/host/transfer.go` owns temporary sessions through `internal/tcnet` and `internal/webtransfer`. Engine admits received transfers through `engine/transfer.go`, then uses the receive pipeline without storing a device or channel.
+`app/service/internal/host/transfer.go` owns temporary sessions through `internal/tcnet` and `internal/webtransfer`. Engine admits received transfers through `Engine.AdmitTransfer` in `engine/transfers.go`, then uses the receive pipeline without storing a device or channel.
 `internal/observability` exports service telemetry, including tailcat session diagnostics through `internal/syncdiag`; the desktop adapter forwards no analytics identifier.
 The development archive builder reuses identical headless binaries in the optional desktop archive. The CLI publishes to npm. Desktop, Android, and iOS publish product-specific GitHub Releases. A successful Android stable promotion can submit the same source revision to F-Droid for review. The iOS release also uploads its signed IPA to TestFlight. See the [release architecture](releases.md).
 See [headless service and desktop integration](headless.md) for the process and distribution contract.
@@ -636,6 +636,60 @@ The app and keyboard both fetch up to 50 recent records and 25 pinned records
 independently. The snapshot keeps their union in recent-first order, storing
 each ID once. Both windows share the 20-image limit. The pinned tab and its
 badge show at most 25 pins after local changes.
+
+Each keyboard history row shows a single tail-truncated line. Tapping a text
+row inserts its message, including the surrounding message for a verification
+code. Up to two local suggestions insert just the selected field. The keyboard
+uses contextual patterns on the first 320 characters for these shortcuts.
+A left swipe or the More button reveals row actions. Opening another row or
+scrolling closes the previous one. Text rows offer word selection by swipe
+or long press. Long-pressing an image opens its preview.
+
+The picker uses the system tokenizer and preserves source offsets across
+word and character modes. VoiceOver exposes each token as a button with
+its selection state. Activation uses the same selection as a tap.
+A tap toggles a token, horizontal dragging paints
+a selection and vertical dragging scrolls. Long messages use pages of 1,000
+characters. Select All covers every page. The picker also checks the first
+2,000 characters for additional fields and named entities on the device.
+Insertion uses the same undo checks as a text row.
+
+With Full Access, Send To lists trusted devices in two columns. Icons use
+the reported device kind. The keyboard updates the status on existing peer
+refreshes. The status reflects connections on enabled, authorized bindings.
+A tap selects a retained history ID and one trusted device. A sync summary
+can advance the revision of the same record. It must not block a second
+recipient or a retry. The panel checks that the history row still exists.
+Engine validates the retained content on submission.
+The panel stays open. Each device button tracks its own attempt. Other
+devices remain selectable. Only a retryable result allows a retry on that
+button. An attempt can update only its original row and device. Closing the
+panel clears completed results. Active attempts survive history window
+changes and continue after dismissal until completion or keyboard shutdown.
+An attempt that finishes offscreen leaves the button available on the next visit.
+
+Both extensions use the Swift sender in
+`app/expo/modules/unic-engine/ios/Extensions/`. It reads the selected device's
+enabled routes and submits the existing history ID on the host's Engine
+queue or actor. If that device has an approved LAN binding but no usable
+connection or Relay route, the picker waits before the first submission.
+It checks readiness every 500 ms for at most 30 seconds. A changed LAN grant
+or loss of trust ends the wait. Only a committed `no_targets` without an
+operation can trigger another submission after a route becomes available.
+No queued or ambiguous request is replayed.
+
+Each active operation has its own event observer with a 750 ms fallback.
+Observations expire after 30 seconds without progress. The sender matches
+the request, operation, history when present, and target before applying a
+result. The ring uses reported byte counts. Finishing a write or entering
+the queue does not establish delivery. Only a remote receipt confirms
+delivery. Relay storage means waiting for reception. A discarded target,
+an unconfirmed result and a retryable failure have separate labels.
+An explicit target superseded in the waiting slot before any receipt
+is retryable. An interrupted send or an unconfirmed local write still
+requires a receipt check before resending.
+Manual sends never enter the automatic capture batch or its retry queue.
+
 The iOS main app and keyboard take turns holding the Engine's App Group data
 directory lock. The main app admits its normal Engine startup when iOS reports
 the app active. It defers a pending initialization until the app becomes active
@@ -739,10 +793,21 @@ The binding also manages Unic Cloud PKCE session exchange,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
 runtime shared with headless background services and the iOS Keyboard Extension.
+The shared Cloud manager saves a private request ID beside the old refresh
+token before dispatch. A started refresh can finish after its caller leaves
+the foreground, bounded by the original deadline and eight seconds. If the
+reply or local write fails, the next owner reloads the same operation under
+the profile lock. Cloud can return its still-current successor without
+rotating twice. See [Cloud session recovery](../contracts/hybrid-relay-contract.md#cloud-session-recovery).
 The mobile binding reports the stored Relay setting separately from the
 effective setting. The Engine uses the stored setting to distinguish profile
 withdrawal from a temporary credential hold. See the
 [clipboard pipeline](pipeline.md#current-behavior).
+
+On iOS and Android, Settings > Advanced network > Hybrid Relay includes a
+**Self-hosting guide** link below the server address controls. The link opens
+the guide in the browser even when Relay is off. The guide is in Chinese
+when the app uses Chinese and in English for all other app languages.
 
 In Developer Options, the transport section subscribes to the policy fields,
 settings availability and relay enablement. Switches show pending edits locally.
@@ -821,6 +886,22 @@ These file submissions follow the existing file sync policy. The photo and
 document exporters stream the saved parts with their original bytes. System
 sharing uses native share sheets. Directory details show up to 200 entries from
 the stored snapshot or the direct children of a live reference.
+
+The Android [photo library action](../../app/expo/src/screens/usePhotoLibrary.android.ts)
+records the connected, trusted bindings before opening the picker. The native
+host resumes the pending selection and commits the supplied file once.
+A queued operation uses the existing transfer view. Only a committed
+`no_targets` result with a history ID, no operation or error and exclusively
+`no_targets` backend results can start a foreground wait of up to 30 seconds.
+Device events prompt a fresh Engine read. The host checks the Engine instance,
+file policy, original binding IDs and revisions, connection state and the
+unsent file record. It can submit one targeted `SendHistory` with a fresh
+request ID to the original peers that are ready. Engine owns route selection.
+A cancelled or superseded action, leaving Home, a manual send or expiry
+ends recovery. The picker owns the deadline. A temporary message can
+cover the cancel action without cancelling the wait. This never enables
+background sync. Only `remote_received` confirms remote commit. A local-only
+result offers **Send to** for the saved item.
 
 The client coalesces Engine events by kind. History, device and status reads
 run independently. Startup, foreground reconciliation and resync refresh all
@@ -916,11 +997,9 @@ The Engine sets `send_intent` to `share` for every content type on this path,
 including images shared from Photos or a file manager. The receiver decides
 whether to save a file. Later history sends use `explicit`.
 Each recipient has a separate ordered queue. The extension reuses one local
-history entry per item. It tries each recipient immediately so that LAN
-Direct and Relay can work independently of P2P. Only a committed
-`no_targets` result without an operation permits waiting for a route when
-P2P is allowed. A live route triggers a new request after a trust check.
-The extension waits up to 30 seconds for a connection. A waiting arc shows
+history entry per item. The shared extension sender handles readiness and
+submission for each recipient. A ready LAN or Relay route can send
+independently of P2P. A waiting arc shows
 no percentage. Transfer percentages use only Engine byte counts. Only `remote_received` confirms a
 remote commit. Relay storage and refusal have separate outcomes. A local
 write waits for a receipt and remains unconfirmed if none arrives. Only
@@ -1113,5 +1192,8 @@ The mobile hosts register passive Android NSD and iOS Bonjour factories through
 `bindings/mobile`. The [browser contract](../contracts/identity-protocol.md#isolated-mobile-browser)
 routes transient observations through `internal/landirect` to the Engine discovery
 link. Registration does not start a browser, advertise a service or prompt for
-permission. The main iOS app declares `_uniclip._tcp`. A native browser reports
+permission. The iOS app, keyboard and Share Extension declare
+`_uniclip._tcp` and include the local network usage description. The main app
+and keyboard request the multicast entitlement. Both extensions register the
+native Bonjour browser before opening their own Engine. A native browser reports
 its first terminal status through the sink for [local diagnosis](../contracts/observability-contract.md#41-结构与筛选).

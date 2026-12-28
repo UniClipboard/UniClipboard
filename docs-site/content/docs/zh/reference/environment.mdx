@@ -67,6 +67,8 @@ Unix 套接字路径存在长度限制（macOS 约 104 字节）。设置 `UNIC_
 
 运行 `unic config path` 可以直接查看当前生效的 [`config.toml`](./configuration) 路径。
 
+Unic 将设备的 Ed25519 私钥保存在数据目录下的 `identity/device.key`，仅当前用户可读。同步插件不能用它为任意数据签名。请勿分享此文件或用另一台设备的密钥替换它。
+
 ## 插件进程获得的变量
 
 外部 Go 插件启动时会收到 `UNIC_PLUGIN_DIR`，指向插件自身所在目录。详见[Go 插件开发](../plugins/develop-go)。

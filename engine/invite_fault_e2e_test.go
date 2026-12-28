@@ -4,6 +4,7 @@ package engine
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,7 +20,7 @@ func TestInviteFaultEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs a LAN interface")
 	}
-	for _, mode := range []string{"duplicate", "drop-proof", "drop-proofs"} {
+	for _, mode := range []string{"duplicate", "drop-proof", "drop-proofs", "reapprove", "cut-again", "cancel-retry", "late-vote"} {
 		t.Run(mode, func(t *testing.T) {
 			a, b := pairedPair(t, nil)
 			if selfID(a.e) > selfID(b.e) {
@@ -51,8 +52,107 @@ func TestInviteFaultEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			ar, br := lanReview(t, a, b, true, false), lanReview(t, b, a, true, false)
+			retry := mode == "reapprove" || mode == "cut-again"
+			beforeA, _ := listedDevice(a, b)
+			beforeB, _ := listedDevice(b, a)
+			start := time.Now()
+			noLAN := func(reviews int) {
+				t.Helper()
+				for _, pair := range [][2]node{{a, b}, {b, a}} {
+					eventually(t, "no pending or authorized LAN binding", func() bool {
+						_, err := pair[0].e.st.InstanceBinding(pair[1].e.ident.DeviceID(), store.LANInstance)
+						return errors.Is(err, store.ErrBindingNotFound)
+					})
+					x, ok := listedDevice(pair[0], pair[1])
+					if !ok || len(x.Bindings) != 1 || x.Bindings[0].InstanceID != "builtin.tailcat" || x.Bindings[0].State != store.BindingAuthorized || x.LANRequestID != "" || strings.Count(events(pair[0]), " review\n") != reviews {
+						t.Fatal("unexpected prompt, authorization or lost Tailcat trust")
+					}
+				}
+			}
+			if mode == "late-vote" {
+				if a.e.DecideLAN(bg, ar) != nil {
+					t.Fatal("first vote")
+				}
+				eventually(t, "cut before second vote", func() bool { return strings.Contains(events(b), " paused\n") })
+				if b.e.DecideLAN(bg, br) == nil {
+					t.Fatal("accepted vote after stream failure")
+				}
+				if err := os.WriteFile(filepath.Join(b.dir, "invite-e2e", "release"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, "retired after late vote", func() bool {
+					return strings.Contains(events(a), " retired\n") && strings.Contains(events(b), " retired\n")
+				})
+				for _, n := range []node{a, b} {
+					if strings.Contains(events(n), " reconnecting\n") || strings.Contains(events(n), " ready\n") {
+						t.Fatal("late vote restarted approval")
+					}
+				}
+				noLAN(1)
+				writeReceiveE2EReceipt(t, "late-vote.json", map[string]any{"stale_rejected": true, "grants": 0})
+				return
+			}
 			if a.e.DecideLAN(bg, ar) != nil || b.e.DecideLAN(bg, br) != nil {
 				t.Fatal("bilateral decision")
+			}
+			if mode == "cancel-retry" {
+				eventually(t, "both waiting", func() bool {
+					return strings.Contains(events(a), " reconnecting\n") && strings.Contains(events(b), " reconnecting\n")
+				})
+				ar.Action = "cancel"
+				ar.Approval.Bindings = nil
+				if a.e.DecideLAN(bg, ar) != nil {
+					t.Fatal("cancel during delay")
+				}
+				eventually(t, "both withdrawn", func() bool {
+					return strings.Contains(events(a), " retired\n") && strings.Contains(events(b), " retired\n")
+				})
+				noLAN(1)
+				writeReceiveE2EReceipt(t, "cancel-retry.json", map[string]any{"reviews": 1, "grants": 0, "withdrawn": true})
+				return
+			}
+			if retry {
+				end := time.Now().Add(25 * time.Second)
+				for strings.Count(events(a), " review\n") < 2 || strings.Count(events(b), " review\n") < 2 {
+					if time.Now().After(end) {
+						t.Fatal("no bilateral reapproval after interrupted echo")
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+				if time.Since(start) < 15*time.Second {
+					t.Fatal("early reapproval")
+				}
+				for _, pair := range []struct {
+					local, remote node
+					old           api.Device
+					vote          api.LANDecision
+				}{{a, b, beforeA, ar}, {b, a, beforeB, br}} {
+					now, ok := listedDevice(pair.local, pair.remote)
+					if !ok || !now.LANRequestAutomatic || now.LANRequestSent || now.LANRequestID == "" || now.LANRequestID == pair.old.LANRequestID || now.LANRequestExpiresMS != pair.old.LANRequestExpiresMS || pair.local.e.DecideLAN(bg, pair.vote) == nil {
+						t.Fatal("stale approval, changed deadline or missing fresh request")
+					}
+				}
+				if a.e.DecideLAN(bg, lanReview(t, a, b, true, false)) != nil {
+					t.Fatal("fresh first vote")
+				}
+				time.Sleep(200 * time.Millisecond)
+				for _, n := range []node{a, b} {
+					if strings.Contains(events(n), " ready\n") {
+						t.Fatal("old peer vote reused")
+					}
+				}
+				if b.e.DecideLAN(bg, lanReview(t, b, a, true, false)) != nil {
+					t.Fatal("fresh second vote")
+				}
+				if mode == "cut-again" {
+					eventually(t, "second interruption", func() bool {
+						return strings.Count(events(a), " retired\n") == 2 && strings.Count(events(b), " retired\n") == 2
+					})
+					time.Sleep(16 * time.Second)
+					noLAN(2)
+					writeReceiveE2EReceipt(t, "cut-again.json", map[string]any{"reviews": 2, "grants": 0, "cuts": strings.Count(events(b), " cut\n")})
+					return
+				}
 			}
 			end := time.Now().Add(40 * time.Second)
 			for !strings.Contains(events(a), " ready\n") || !strings.Contains(events(b), " ready\n") {
@@ -64,7 +164,11 @@ func TestInviteFaultEndToEnd(t *testing.T) {
 			for _, n := range []node{a, b} {
 				trace := events(n)
 				for _, point := range []string{"boot", "allow", "review", "ready"} {
-					if strings.Count(trace, " "+point+"\n") != 1 {
+					want := 1
+					if retry && (point == "allow" || point == "review") {
+						want = 2
+					}
+					if strings.Count(trace, " "+point+"\n") != want {
 						t.Fatal("unexpected " + point + " count")
 					}
 				}

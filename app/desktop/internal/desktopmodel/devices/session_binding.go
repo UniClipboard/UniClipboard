@@ -28,6 +28,7 @@ type SessionActions interface {
 	Begin(request Write) func(context.Context) func() error
 	Rename(id string, revision int64, name string) Write
 	EditBinding(id string, revision int64, enabled *bool, policy *engineapi.BindingSyncPolicy) Write
+	EditPolicies(changes []PolicyEdit) Write
 	SetAll(id string, enabled bool) Write
 	RenameChannel(id string, revision int64, name string) Write
 	EnableChannel(id string, revision int64, enabled bool) Write

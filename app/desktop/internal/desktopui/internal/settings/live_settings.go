@@ -18,7 +18,6 @@ import (
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
@@ -604,9 +603,7 @@ func (d *Page) groupedSettings(k desktopkit.Kit, page string) {
 			return
 		}
 		render(func(cfg *form.Fields, save func(form.Edit)) {
-			d.quickPanelShortcutSettings(k, cfg, func() {
-				save(d.sessions.Policy.PanelActivation(cfg.Desktop.QuickPanelShortcut, cfg.Desktop.QuickPanelDoubleTap, cfg.Desktop.QuickPanelCache))
-			})
+			d.quickPanelShortcutSettings(k, cfg, save)
 		})
 		d.quickPanelBehaviorSettings(k)
 		render(func(cfg *form.Fields, submit func(form.Edit)) {
@@ -621,69 +618,10 @@ func (d *Page) groupedSettings(k desktopkit.Kit, page string) {
 	})
 }
 
-func (d *Page) quickPanelShortcutSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
-	liveSettingsGroup(k, "shortcut", d.tr("全局快捷键"), func() {
-		d.quickPanelShortcutPresetRow(k, cfg, save)
-		altLabel := keycap.PlatformLabel(nativekey.DisplayLabel("Alt"), "Option / Alt")
-		k.SettingsRow(desktopkit.SettingsRowProps{
-			Label: d.tr("双击修饰键打开快捷面板"),
-		}, nil, func() {
-			k.Select(desktopkit.SelectProps{
-				Shortcut: true, Label: d.tr("双击修饰键打开快捷面板"), Value: desktopkit.SettingValue(cfg.Desktop.QuickPanelDoubleTap, func(next string) {
-					if d.host.Busy() {
-						return
-					}
-					cfg.Desktop.QuickPanelDoubleTap = next
-					save()
-				}), Disabled: d.host.ShowBusy(),
-				Items: []desktopkit.SelectItem{
-					{Value: "", Label: d.tr("关闭")}, {Value: "alt", Label: altLabel},
-					{Value: "control", Label: nativekey.DisplayLabel("Ctrl")}, {Value: "meta", Label: keycap.PlatformLabel("⌘", "Command / Win / Super")},
-				},
-			})
-		}).Key("double-tap")
-		k.SettingsRow(desktopkit.SettingsRowProps{
-			Label:       d.tr("后台缓存"),
-			Description: d.tr("热缓存会尽量释放窗口、查询和预览资源，只保留快速打开所需的最小预热状态。"),
-		}, nil, func() {
-			k.Select(desktopkit.SelectProps{
-				Label: d.tr("后台缓存"),
-				Value: desktopkit.SettingValue(cfg.Desktop.QuickPanelCacheOrDefault(), func(next string) {
-					if d.host.Busy() {
-						return
-					}
-					cfg.Desktop.QuickPanelCache = next
-					save()
-				}),
-				Disabled: d.host.ShowBusy(),
-				Items: []desktopkit.SelectItem{
-					{Value: config.QuickPanelCacheLow, Label: d.tr("低占用")},
-					{Value: config.QuickPanelCacheHot, Label: d.tr("热缓存")},
-				},
-			})
-		}).Key("quick-panel-cache")
-		k.SettingsRow(desktopkit.SettingsRowProps{
-			Label:       d.tr("预览快捷面板"),
-			Description: d.tr("立即打开快捷面板查看当前外观与键盘交互。"),
-		}, nil, func() {
-			k.Button(d.tr("打开快捷面板"), desktopkit.ButtonProps{
-				Size:     desktopkit.SizeSmall,
-				Disabled: d.host.Native.OpenPanel == nil,
-			}).Key("open-quick-panel").OnClick(func() {
-				if d.host.Native.OpenPanel == nil {
-					return
-				}
-				defer d.host.Publish()
-				d.host.Native.OpenPanel()
-			})
-		}).Key("preview-quick-panel")
-	})
-}
-
 func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 	type behaviorView struct {
-		doubleClick, position, language   string
-		flipAbove, writePending, disabled bool
+		doubleClick, position, language, cache string
+		flipAbove, writePending, disabled      bool
 	}
 	// Keep the menu mounted when background updates do not change these controls.
 	ui.DynamicOn(func() behaviorView {
@@ -691,6 +629,7 @@ func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 		desktop := d.sessions.Policy.View().Config.Desktop
 		return behaviorView{
 			doubleClick:  desktop.QuickPanelDoubleClickOrDefault(),
+			cache:        desktop.QuickPanelCacheOrDefault(),
 			language:     d.host.Language(),
 			position:     desktop.QuickPanelPositionOrDefault(),
 			flipAbove:    desktop.QuickPanelFlipAboveOrDefault(),
@@ -720,42 +659,62 @@ func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 					},
 				}).Style(s.Width(220))
 			}).Key("quick-panel-double-click")
-			if !d.host.Native.CaretPosition {
-				return
-			}
-			k.SettingsRow(desktopkit.SettingsRowProps{
-				Label:       d.tr("弹出位置"),
-				Description: d.tr("选择快捷面板打开时的位置。选“跟随输入框”时，无法获取光标则锚定输入框下方或跟随鼠标。"),
-			}, nil, func() {
-				k.Select(desktopkit.SelectProps{
-					Label: d.tr("弹出位置"),
-					Value: desktopkit.SettingValue(state.position, func(next string) {
+			if d.host.Native.CaretPosition {
+				k.SettingsRow(desktopkit.SettingsRowProps{
+					Label:       d.tr("弹出位置"),
+					Description: d.tr("选择快捷面板打开时的位置。选“跟随输入框”时，无法获取光标则锚定输入框下方或跟随鼠标。"),
+				}, nil, func() {
+					k.Select(desktopkit.SelectProps{
+						Label: d.tr("弹出位置"),
+						Value: desktopkit.SettingValue(state.position, func(next string) {
+							if d.host.Busy() {
+								return
+							}
+							d.editSettings(d.sessions.Policy.PanelPosition(next))
+							d.host.Publish()
+						}),
+						Disabled: state.disabled,
+						Items: []desktopkit.SelectItem{
+							{Value: panelmodel.PositionCenter, Label: d.tr("屏幕中央")},
+							{Value: panelmodel.PositionCursor, Label: d.tr("跟随鼠标")},
+							{Value: panelmodel.PositionCaret, Label: d.tr("跟随输入框")},
+						},
+					})
+				}).Key("quick-panel-position")
+				k.SettingsRow(desktopkit.SettingsRowProps{
+					Label:       d.tr("向上弹出时反转布局"),
+					Description: d.tr("跟随鼠标或输入框在屏幕下方向上弹出时，将搜索框与最新条目贴近光标，列表由下往上排列。"),
+				}, nil, func() {
+					k.Switch(desktopkit.SettingValue(state.flipAbove, func(next bool) {
 						if d.host.Busy() {
 							return
 						}
-						d.editSettings(d.sessions.Policy.PanelPosition(next))
+						d.editSettings(d.sessions.Policy.PanelFlipAbove(next))
+						d.host.Publish()
+					}), desktopkit.SwitchProps{Label: d.tr("向上弹出时反转布局"), Disabled: state.disabled}).Key("quick-panel-flip-above-switch")
+				}).Key("quick-panel-flip-above")
+			}
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label:       d.tr("后台缓存"),
+				Description: d.tr("热缓存会尽量释放窗口、查询和预览资源，只保留快速打开所需的最小预热状态。"),
+			}, nil, func() {
+				k.Select(desktopkit.SelectProps{
+					Label: d.tr("后台缓存"),
+					Value: desktopkit.SettingValue(state.cache, func(next string) {
+						if d.host.Busy() {
+							return
+						}
+						desktop := d.sessions.Policy.View().Config.Desktop
+						d.editSettings(d.sessions.Policy.PanelActivation(desktop.QuickPanelShortcut, desktop.QuickPanelDoubleTap, next))
 						d.host.Publish()
 					}),
 					Disabled: state.disabled,
 					Items: []desktopkit.SelectItem{
-						{Value: panelmodel.PositionCenter, Label: d.tr("屏幕中央")},
-						{Value: panelmodel.PositionCursor, Label: d.tr("跟随鼠标")},
-						{Value: panelmodel.PositionCaret, Label: d.tr("跟随输入框")},
+						{Value: config.QuickPanelCacheLow, Label: d.tr("低占用")},
+						{Value: config.QuickPanelCacheHot, Label: d.tr("热缓存")},
 					},
 				})
-			}).Key("quick-panel-position")
-			k.SettingsRow(desktopkit.SettingsRowProps{
-				Label:       d.tr("向上弹出时反转布局"),
-				Description: d.tr("跟随鼠标或输入框在屏幕下方向上弹出时，将搜索框与最新条目贴近光标，列表由下往上排列。"),
-			}, nil, func() {
-				k.Switch(desktopkit.SettingValue(state.flipAbove, func(next bool) {
-					if d.host.Busy() {
-						return
-					}
-					d.editSettings(d.sessions.Policy.PanelFlipAbove(next))
-					d.host.Publish()
-				}), desktopkit.SwitchProps{Label: d.tr("向上弹出时反转布局"), Disabled: state.disabled}).Key("quick-panel-flip-above-switch")
-			}).Key("quick-panel-flip-above")
+			}).Key("quick-panel-cache")
 		})
 	})
 }
@@ -877,45 +836,6 @@ func (d *Page) quickOpenSettings(k desktopkit.Kit, cfg *form.Fields, save func()
 		quickToggle("qo-reveal-path", "本地路径文本", "收到本机存在的绝对路径文本时，提示在文件夹中显示。", qo.RevealPathOrDefault(), func(v bool) { qo.RevealPath = &v })
 		quickToggle("qo-email", "邮件地址", "收到邮箱地址时，提示调用默认邮件客户端写信。", qo.EmailOrDefault(), func(v bool) { qo.Email = &v })
 	})
-}
-
-func (d *Page) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *form.Fields, save func()) {
-	k.SettingsRow(desktopkit.SettingsRowProps{
-		Label:       d.tr("打开快捷面板"),
-		Description: d.tr("在常规模式运行时生效。切换后由托盘进程原子替换注册。"),
-	}, nil, func() {
-		if _, custom := cfg.Desktop.Shortcuts[desktopkeys.TogglePanel]; custom {
-			k.Button(d.tr("编辑快捷键"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Key("shortcut-settings").OnClick(func() {
-				defer d.host.Publish()
-				d.Select("shortcuts")
-			})
-			return
-		}
-		items := []desktopkit.SelectItem{
-			{Value: "Ctrl+Alt+V", Label: nativekey.DisplayLabel("Ctrl+Alt+V")},
-			{Value: "Cmd+Ctrl+V", Label: keycap.PlatformLabel(keycap.Bindings([]string{"Cmd+Ctrl+V"}), "Command+Ctrl+V")},
-			{Value: "Ctrl+`", Label: nativekey.DisplayLabel("Ctrl+`")},
-			{Value: "CmdOrCtrl+Shift+Space", Label: keycap.PlatformLabel("Command+Shift+Space", "Command/Ctrl+Shift+Space")},
-		}
-		if runtime.GOOS == "windows" {
-			items = append(items, desktopkit.SelectItem{Value: "Win+V", Label: "Win+V"})
-		}
-		items = append(items, desktopkit.SelectItem{Value: "", Label: d.tr("关闭")})
-		preset := cfg.Desktop.QuickPanelShortcutForPlatform()
-		k.Select(desktopkit.SelectProps{
-			Shortcut: true, Label: d.tr("全局快捷键"),
-			Value: desktopkit.SettingValue(preset, func(next string) {
-				if d.host.Busy() {
-					return
-				}
-				preset = next
-				cfg.Desktop.QuickPanelShortcut = preset
-				save()
-			}),
-			Disabled: d.host.ShowBusy(),
-			Items:    items,
-		})
-	}).Key("shortcut-select")
 }
 
 func (d *Page) actionCueDurationRow(k desktopkit.Kit, cfg *form.Fields, cueOn bool, save func()) {

@@ -156,28 +156,56 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", theme)
+			d.setWorkspace("devices")
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
+			t.Cleanup(tt.Close)
+			tt.Frame()
 
-			for _, label := range []string{"待批准请求", "我的设备", "外部渠道", "可能认识", "同步渠道运行状态"} {
-				if !tt.HasText(label) {
-					t.Fatalf("missing device sidebar label %q", label)
-				}
+			visibleDeviceControl(t, tt, ui.RoleTextField, "查找设备")
+			if _, ok := tt.AccessByRole(ui.RoleButton, "批量设置"); ok {
+				t.Fatal("device map still offers bulk editing")
+			}
+			for _, label := range []string{"待批准请求", "外部渠道", "可能认识", "同步渠道运行状态"} {
+				visibleDeviceControl(t, tt, ui.RoleButton, label)
 			}
 			for _, row := range []struct {
-				name, detail string
+				action, selected, detail string
 			}{
-				{"MacBook Pro", "本机设备 ID"},
-				{"Linux 工作站", "安全核对（设备指纹）"},
-				{"书房 iMac", "发起连接"},
-				{"微信输入法 · 个人组", "收到时自动写入剪贴板"},
-				{"同步渠道运行状态", "同步渠道管理"},
+				{"配置设备 · MacBook Pro", "MacBook Pro", "本机设备 ID"},
+				{"配置设备 · Linux 工作站", "Linux 工作站", "安全核对（设备指纹）"},
+				{"可能认识", "可能认识", "书房 iMac"},
+				{"配置设备 · 书房 iMac", "", "发起连接"},
+				{"配置设备 · 微信输入法 · 个人组", "微信输入法 · 个人组", "收到时自动写入剪贴板"},
+				{"同步渠道运行状态", "同步渠道运行状态", "同步渠道管理"},
 			} {
-				if err := tt.Click(row.name); err != nil {
+				if err := tt.Click(row.action); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
-				if !selectedDeviceRow(tt, row.name) || !tt.HasText(row.detail) {
-					t.Fatalf("click did not select %q and show detail %q", row.name, row.detail)
+				visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图")
+				if row.selected != "" && !selectedDeviceRow(tt, row.selected) {
+					t.Fatalf("click %q did not select %q", row.action, row.selected)
+				}
+				if row.selected == "Linux 工作站" {
+					visibleDeviceControl(t, tt, ui.RoleButton, row.detail)
+				} else if !tt.HasText(row.detail) {
+					t.Fatalf("click %q missing %q", row.action, row.detail)
+				}
+				if row.action == "可能认识" {
+					if _, open := tt.AccessByRole(ui.RoleGroup, "设备设置"); open {
+						t.Fatal("showing candidate devices opened settings")
+					}
+					continue
+				}
+				visibleDeviceControl(t, tt, ui.RoleGroup, "设备设置")
+				if row.action != "同步渠道运行状态" {
+					if err := tt.Click("关闭"); err != nil {
+						t.Fatal(err)
+					}
+					tt.Frame()
+					if _, open := tt.AccessByRole(ui.RoleGroup, "设备设置"); open || row.selected != "" && selectedDeviceRow(tt, row.selected) {
+						t.Fatalf("closing %q left the settings open or the device selected", row.action)
+					}
 				}
 			}
 			if !tt.HasText("关联设备：工作电脑 · Linux 工作站 · 我的手机") || !tt.HasText("外部渠道：微信输入法 · 个人组") {
@@ -192,7 +220,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			}
 
 			// Return to devices and check global sync disabled warning + one-click re-enable.
-			d.page = "devices"
+			d.setWorkspace("devices")
 			d.live.Settings.View().Config.Sync.Enabled = false
 			d.publishView()
 			tt.Frame()
@@ -212,6 +240,9 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			tt.Frame()
 			if !tt.HasText("外部渠道") || !tt.HasText("收到时自动写入剪贴板") {
 				t.Fatal("external channel inspector missing expected controls")
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, "安全核对（设备指纹）"); ok {
+				t.Fatal("external channel must not expose a device fingerprint")
 			}
 
 			// Freeze service refreshes while simulating zero running pairing channels.
@@ -276,7 +307,7 @@ func TestLiveErrorMessageMappingAndI18n(t *testing.T) {
 }
 
 func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
-	t.Run("sidebar entry without focus returns to history", func(t *testing.T) {
+	t.Run("activity rail entry without focus returns to history", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
 		tt := ui.NewTester(func() { d.view() }, 1120, 760)
 		if err := tt.Click("设备"); err != nil {
@@ -304,42 +335,35 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 		}
 	})
 
-	t.Run("wide layout after selecting device card returns to history and clears detail flag", func(t *testing.T) {
-		d := newFixtureDesktop(t, "history", "light")
-		tt := ui.NewTester(func() { d.view() }, 1120, 760)
-		if err := tt.Click("设备"); err != nil {
-			t.Fatal(err)
-		}
-		if err := tt.Click("Linux 工作站"); err != nil {
-			t.Fatal(err)
-		}
-		if !selectedDeviceRow(tt, "Linux 工作站") || !tt.HasText("安全核对（设备指纹）") {
-			t.Fatal("clicking card did not show Linux detail")
-		}
-		tt.Key(0, ui.KeyEscape)
-		if d.page != "history" || tt.HasText("安全核对（设备指纹）") {
-			t.Fatalf("Escape in wide devices page: page=%q detail=%v, want history/false", d.page, tt.HasText("安全核对（设备指纹）"))
-		}
-	})
-
-	t.Run("single pane pops detail then returns to history", func(t *testing.T) {
-		d := newFixtureDesktop(t, "devices", "light")
-		tt := ui.NewTester(func() { d.view() }, 640, 760)
-		if err := tt.Click("Linux 工作站"); err != nil {
-			t.Fatal(err)
-		}
-		if !tt.HasText("安全核对（设备指纹）") {
-			t.Fatal("single-pane card click did not open detail")
-		}
-		tt.Key(0, ui.KeyEscape)
-		if d.page != "devices" || tt.HasText("安全核对（设备指纹）") {
-			t.Fatalf("first Escape in single-pane detail: page=%q detail=%v, want devices/false", d.page, tt.HasText("安全核对（设备指纹）"))
-		}
-		tt.Key(0, ui.KeyEscape)
-		if d.page != "history" {
-			t.Fatalf("second Escape in single-pane overview: page=%q, want history", d.page)
-		}
-	})
+	for _, width := range []float32{640, 1120} {
+		t.Run(fmt.Sprintf("close settings then leave the map %g", width), func(t *testing.T) {
+			d := newFixtureDesktop(t, "history", "light")
+			tt := ui.NewTester(func() { d.view() }, width, 760)
+			t.Cleanup(tt.Close)
+			if err := tt.Click("设备"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if err := tt.Click("配置设备 · Linux 工作站"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleButton, "安全核对（设备指纹）"); !ok || !tt.HasText("Linux 工作站") {
+				t.Fatal("clicking the card did not open Linux settings")
+			}
+			tt.Key(0, ui.KeyEscape)
+			if _, ok := tt.AccessByRole(ui.RoleRegion, "连接地图"); !ok || d.page != "devices" || selectedDeviceRow(tt, "Linux 工作站") {
+				t.Fatalf("first Escape did not restore the map: page=%q", d.page)
+			}
+			if _, ok := tt.AccessByRole(ui.RoleGroup, "设备设置"); ok {
+				t.Fatal("first Escape left device settings visible")
+			}
+			tt.Key(0, ui.KeyEscape)
+			if d.page != "history" {
+				t.Fatalf("second Escape from the map: page=%q, want history", d.page)
+			}
+		})
+	}
 
 	t.Run("inline rename cancels before leaving devices", func(t *testing.T) {
 		d := newFixtureDesktop(t, "devices", "light")
@@ -354,7 +378,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 		}
 		// Escape while input is focused cancels rename only.
 		tt.Key(0, ui.KeyEscape)
-		if tt.HasText("保存") || d.page != "devices" {
+		if tt.HasText("保存") || d.page != "devices" || !selectedDeviceRow(tt, "Linux 工作站") {
 			t.Fatalf("Escape with focused rename input: renaming=%v page=%q", tt.HasText("保存"), d.page)
 		}
 		// Reopen rename and move focus away from input; Escape still cancels rename only.
@@ -363,10 +387,13 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyTab) // focus moves off the text input
 		tt.Key(0, ui.KeyEscape)
-		if tt.HasText("保存") || d.page != "devices" {
+		if tt.HasText("保存") || d.page != "devices" || !selectedDeviceRow(tt, "Linux 工作站") {
 			t.Fatalf("Escape with unfocused rename box: renaming=%v page=%q", tt.HasText("保存"), d.page)
 		}
-		// Subsequent Escape leaves devices page.
+		tt.Key(0, ui.KeyEscape)
+		if _, open := tt.AccessByRole(ui.RoleGroup, "设备设置"); open || d.page != "devices" || selectedDeviceRow(tt, "Linux 工作站") {
+			t.Fatal("Escape after cancelling rename should first close settings")
+		}
 		tt.Key(0, ui.KeyEscape)
 		if d.page != "history" {
 			t.Fatalf("Escape after closing rename: page=%q, want history", d.page)
@@ -387,7 +414,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 			t.Fatal("path menu did not open")
 		}
 		tt.Key(0, ui.KeyEscape)
-		if d.page != "devices" || tt.HasText("移除此路径") {
+		if d.page != "devices" || !selectedDeviceRow(tt, "Linux 工作站") || tt.HasText("移除此路径") {
 			t.Fatalf("Escape with menu open: page=%q menuOpen=%v", d.page, tt.HasText("移除此路径"))
 		}
 
@@ -399,7 +426,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 			t.Fatal("confirm dialog did not open")
 		}
 		tt.Key(0, ui.KeyEscape)
-		if d.page != "devices" || d.confirm != nil {
+		if d.page != "devices" || d.confirm != nil || !selectedDeviceRow(tt, "Linux 工作站") {
 			t.Fatalf("Escape with confirm dialog open: page=%q confirmOpen=%t", d.page, d.confirm != nil)
 		}
 
@@ -413,11 +440,14 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 		tt.Advance(350 * time.Millisecond)
-		if d.page != "devices" || d.peers.SheetOpen() {
+		if d.page != "devices" || d.peers.SheetOpen() || !selectedDeviceRow(tt, "Linux 工作站") {
 			t.Fatalf("Escape with pairing sheet open: page=%q sheet=%v", d.page, d.peers.SheetOpen())
 		}
 
-		// Now Escape leaves devices page cleanly.
+		tt.Key(0, ui.KeyEscape)
+		if _, open := tt.AccessByRole(ui.RoleGroup, "设备设置"); open || d.page != "devices" || selectedDeviceRow(tt, "Linux 工作站") {
+			t.Fatal("Escape after the pairing sheet should close the underlying settings")
+		}
 		tt.Key(0, ui.KeyEscape)
 		if d.page != "history" {
 			t.Fatalf("final Escape did not return to history: page=%q", d.page)
@@ -430,7 +460,7 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 	data.Status.Pending = data.Status.Pending[1:]
 	d := openFixtureDesktop(t, "devices", data).d
 	request := d.live.Devices.Reviews()[0]
-	tt := ui.NewTester(func() { d.view() }, 1120, 760)
+	tt := mapTestView(t, d, 1120, 760)
 	if err := tt.Click("待批准请求"); err != nil {
 		t.Fatal(err)
 	}
@@ -445,9 +475,8 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 	if len(d.live.Devices.Reviews()) != 0 || !selectedDeviceRow(tt, request.Name) || d.live.deviceByID(request.ID) == nil {
 		t.Fatalf("approval did not select the newly trusted device: pending=%d", len(d.live.Devices.Reviews()))
 	}
-	if !tt.HasText("安全核对（设备指纹）") {
-		t.Fatal("trusted detail is missing after approval")
-	}
+	visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图")
+	visibleDeviceControl(t, tt, ui.RoleButton, "安全核对（设备指纹）")
 	if err := tt.Click("待批准请求"); err != nil {
 		t.Fatal(err)
 	}
@@ -457,104 +486,135 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 	}
 }
 
-func TestDevicesSidebarRowsAndWorkspaceWidth(t *testing.T) {
-	for _, width := range []float32{640, 1540} {
+func visibleDeviceControl(t *testing.T, tt *ui.Tester, role ui.AccessRole, label string) ui.Rect {
+	t.Helper()
+	control, ok := tt.AccessByRole(role, label)
+	if !ok || control.Offscreen || control.Bounds.W <= 0 || control.Bounds.H <= 0 {
+		t.Fatalf("missing visible control %q: %+v", label, control)
+	}
+	return control.Bounds
+}
+
+func TestDevicesMapUsesRemainingWorkspaceWidth(t *testing.T) {
+	chrome := desktopkit.DefaultShellChrome()
+	for _, width := range []int{640, 1540} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", "light")
 			d.peers.Candidates(nil)
-			tt := ui.NewTester(func() { d.view() }, width, 760)
-			local, ok := tt.AccessByRole(ui.RoleButton, "MacBook Pro")
-			peer, peerOK := tt.AccessByRole(ui.RoleButton, "Linux 工作站")
-			if !ok || !peerOK || local.Bounds.X != peer.Bounds.X || local.Bounds.W != peer.Bounds.W || local.Bounds.Y >= peer.Bounds.Y {
-				t.Fatalf("device rows are not in a vertical list: local=%+v peer=%+v", local, peer)
+			tt := mapTestView(t, d, width, 760)
+			visibleDeviceControl(t, tt, ui.RoleButton, "切换侧栏")
+			wantX := chrome.ActivityRailWidth
+			if width >= desktopkit.SidebarOverlayWidth {
+				wantX += chrome.SidebarWidth
 			}
-			if tt.HasText("可能认识") {
-				t.Fatal("empty candidate group is visible")
+			stage := visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图")
+			if stage.X != wantX || stage.X+stage.W != float32(width) {
+				t.Fatalf("map bounds = %+v, want X=%g Right=%d", stage, wantX, width)
 			}
-			if err := tt.Click("MacBook Pro"); err != nil {
+			const home = "配置设备 · MacBook Pro"
+			const peer = "配置设备 · Linux 工作站"
+			localBefore := visibleDeviceControl(t, tt, ui.RoleButton, home)
+			peerBefore := visibleDeviceControl(t, tt, ui.RoleButton, peer)
+			if !localBefore.Contains(stage.Center()) || !stage.Contains(peerBefore.Center()) {
+				t.Fatalf("device cards misplaced: home=%v peer=%v map=%v", localBefore, peerBefore, stage)
+			}
+			if width < desktopkit.SidebarOverlayWidth {
+				if err := tt.Click("切换侧栏"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(400 * time.Millisecond)
+			}
+			localRow := visibleDeviceControl(t, tt, ui.RoleButton, "MacBook Pro")
+			peerRow := visibleDeviceControl(t, tt, ui.RoleButton, "Linux 工作站")
+			if localRow.X != peerRow.X || localRow.W != peerRow.W || localRow.Y >= peerRow.Y {
+				t.Fatalf("device rows are not in a vertical list: local=%+v peer=%+v", localRow, peerRow)
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, "可能认识"); ok {
+				t.Fatal("empty discovery layer is visible")
+			}
+			if err := tt.Click("Linux 工作站"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(400 * time.Millisecond)
+			if d.sidebarHidden != (width < desktopkit.SidebarOverlayWidth) || !tt.HasText("Linux 工作站") || !d.sidebarHidden && !selectedDeviceRow(tt, "Linux 工作站") {
+				t.Fatalf("sidebar did not select Linux or collapse at width %d, hidden=%v", width, d.sidebarHidden)
+			}
+			visibleDeviceControl(t, tt, ui.RoleButton, "安全核对（设备指纹）")
+			if err := tt.Click("关闭"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			detail, ok := tt.AccessByRole(ui.RoleRegion, "设备详情")
-			id, idOK := tt.AccessByRole(ui.RoleButton, "复制")
-			if !ok || !idOK || id.Bounds.X+id.Bounds.W >= detail.Bounds.X+detail.Bounds.W {
-				t.Fatalf("local detail is outside its workspace: detail=%+v copy=%+v", detail, id)
+			if err := tt.Click(home); err != nil {
+				t.Fatal(err)
 			}
-			if width > 900 && (detail.Bounds.X <= peer.Bounds.X+peer.Bounds.W || id.Bounds.X+id.Bounds.W-detail.Bounds.X >= detail.Bounds.W-40) {
-				t.Fatalf("wide detail is not centered and capped: workspace=%+v copy=%+v", detail.Bounds, id.Bounds)
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleRegion, "设备详情"); ok {
+				t.Fatal("the local card opened a separate details page")
+			}
+			if visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图") != stage ||
+				visibleDeviceControl(t, tt, ui.RoleButton, home) != localBefore ||
+				visibleDeviceControl(t, tt, ui.RoleButton, peer) != peerBefore {
+				t.Fatal("opening local settings moved the map or its cards")
+			}
+			settings := visibleDeviceControl(t, tt, ui.RoleGroup, "设备设置")
+			if !tt.HasText("端到端加密") {
+				t.Fatal("local settings do not indicate end-to-end encryption")
+			}
+			copyID := visibleDeviceControl(t, tt, ui.RoleButton, "复制")
+			if settings.X < stage.X || settings.Y < stage.Y || settings.X+settings.W > stage.X+stage.W || settings.Y+settings.H > stage.Y+stage.H {
+				t.Fatalf("local settings overflow the map: settings=%v map=%v", settings, stage)
+			}
+			if !settings.Contains(copyID.Center()) || copyID.X+copyID.W > settings.X+settings.W || copyID.Y+copyID.H > settings.Y+settings.H {
+				t.Fatalf("local device ID copy button clipped: settings=%v copy=%v", settings, copyID)
 			}
 		})
 	}
 }
 
-func TestDevicesSidebarMatchesWorkspaceWidthAndGrid(t *testing.T) {
+func TestDevicesMapMatchesWorkspaceSidebarGrid(t *testing.T) {
 	chrome := desktopkit.DefaultShellChrome()
-	railW := chrome.ActivityRailWidth
-	totalNavW := chrome.ActivityRailWidth + chrome.SidebarWidth
-	wantLeft := railW + 12
-	wantRight := totalNavW - 12
-
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
+			t.Cleanup(tt.Close)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
-
-			histItem, ok := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
-			if !ok {
-				t.Fatal("history sidebar item missing")
+			history := visibleDeviceControl(t, tt, ui.RoleListItem, "全部项目, 22")
+			if history.X != chrome.ActivityRailWidth+12 || history.X+history.W != chrome.ActivityRailWidth+chrome.SidebarWidth-12 {
+				t.Fatalf("unexpected history sidebar grid: %v", history)
 			}
 
-			d.page = "devices"
-			d.publishView()
-			tt.Frame()
-			// Let any sidebar width animation settle if it were triggered; it must stay constant.
+			if err := tt.Click("设备"); err != nil {
+				t.Fatal(err)
+			}
 			tt.Advance(400 * time.Millisecond)
-
-			pendingRow, ok := tt.AccessByRole(ui.RoleButton, "待批准请求")
-			if !ok {
-				t.Fatal("devices pending row missing")
+			stage := visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图")
+			if stage.X != chrome.ActivityRailWidth+chrome.SidebarWidth || stage.X+stage.W != 1120 {
+				t.Fatalf("device map does not align with the standard sidebar: %v", stage)
 			}
-			localRow, ok := tt.AccessByRole(ui.RoleButton, "MacBook Pro")
-			if !ok {
-				t.Fatal("devices local row missing")
-			}
-			footerRow, ok := tt.AccessByRole(ui.RoleButton, "同步渠道运行状态")
-			if !ok {
-				t.Fatal("devices footer card missing")
-			}
-			detail, ok := tt.AccessByRole(ui.RoleRegion, "设备详情")
-			if !ok {
-				t.Fatal("devices detail region missing")
-			}
-
-			for name, rc := range map[string]ui.Rect{
-				"pending": pendingRow.Bounds,
-				"local":   localRow.Bounds,
-				"footer":  footerRow.Bounds,
-			} {
-				if rc.X != wantLeft || rc.X+rc.W != wantRight {
-					t.Errorf("%s row bounds = %+v, want X=%v Right=%v (history item=%+v)", name, rc, wantLeft, wantRight, histItem.Bounds)
+			visibleDeviceControl(t, tt, ui.RoleNavigation, "设备管理")
+			for _, label := range []string{"MacBook Pro", "Linux 工作站", "微信输入法 · 个人组"} {
+				row := visibleDeviceControl(t, tt, ui.RoleButton, label)
+				if row.X != history.X || row.W != history.W {
+					t.Errorf("device sidebar grid for %q = %v, want same X and width as history %v", label, row, history)
+				}
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				visibleDeviceControl(t, tt, ui.RoleGroup, "设备设置")
+				if !selectedDeviceRow(tt, label) || visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图") != stage {
+					t.Fatalf("selecting %q did not open settings on the same map", label)
 				}
 			}
-			if pendingRow.Bounds.H != 30 {
-				t.Errorf("pending row height = %v, want 30 (matching SidebarNav)", pendingRow.Bounds.H)
-			}
-			if detail.Bounds.X != totalNavW {
-				t.Errorf("devices detail X = %v, want %v (matching ActivityRail + ActivitySidebarWidth)", detail.Bounds.X, totalNavW)
-			}
 
-			// Switch to settings and verify identical sidebar grid width.
-			d.page = "settings"
-			d.publishView()
-			tt.Frame()
-			tt.Advance(400 * time.Millisecond)
-			settingsItem, ok := tt.AccessByRole(ui.RoleListItem, "通用")
-			if !ok {
-				t.Fatal("settings sidebar item missing")
+			if err := tt.Click("设置"); err != nil {
+				t.Fatal(err)
 			}
-			if settingsItem.Bounds.X != localRow.Bounds.X || settingsItem.Bounds.W != localRow.Bounds.W {
-				t.Errorf("devices row (%+v) width/X differs from settings row (%+v)", localRow.Bounds, settingsItem.Bounds)
+			tt.Advance(400 * time.Millisecond)
+			settings := visibleDeviceControl(t, tt, ui.RoleListItem, "通用")
+			if settings.X != history.X || settings.W != history.W {
+				t.Fatalf("device map changed the next sidebar grid: history=%v settings=%v", history, settings)
 			}
 		})
 	}
@@ -576,9 +636,28 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 				tt.Frame()
 
-				// Single binding defaults expanded, showing Plan A controls.
-				if !tt.HasText("快捷模式") || !tt.HasText("本机 → 对端") || !tt.HasText("对端 → 本机") {
-					t.Fatal("binding policy Plan A controls missing")
+				checkPresets := func(selected string) {
+					t.Helper()
+					for _, label := range []string{"全部双向", "仅发送", "仅接收", "不同步"} {
+						control, ok := tt.AccessByRole(ui.RoleButton, label)
+						if !ok || control.Offscreen || control.Selected != (selected == label) {
+							t.Fatalf("preset %q: visible=%t selected=%t, want %q selected", label, ok && !control.Offscreen, control.Selected, selected)
+						}
+					}
+				}
+				checkPresets("全部双向")
+				const disclosure = "展开或收起同步策略 跨网络同步"
+				if _, ok := tt.AccessByRole(ui.RoleButton, "文本：仅发"); ok {
+					t.Fatal("per-type controls must start collapsed")
+				}
+				if err := tt.Click(disclosure); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				for _, label := range []string{"快捷模式", "本机 → 对端", "对端 → 本机"} {
+					if tt.HasText(label) {
+						t.Fatalf("redundant policy label %q is visible", label)
+					}
 				}
 
 				// Click per-type controls: Text -> 仅发, Images -> 仅收, Files -> 关闭.
@@ -628,7 +707,15 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				d.publishView()
 				tt.Frame()
 
-				// Quick preset "仅发送" sets all three types to send_only.
+				// Both the custom summary and presets remain available when collapsed.
+				if err := tt.Click(disclosure); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if _, ok := tt.AccessByRole(ui.RoleButton, "文本：仅发"); ok || !tt.HasText("自定义") {
+					t.Fatal("collapsing the path should leave just the custom summary and presets")
+				}
+				checkPresets("")
 				if err := tt.Click("仅发送"); err != nil {
 					t.Fatal(err)
 				}
@@ -643,6 +730,7 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				if dev.Bindings[0].Policy.Normalized() != wantSend {
 					t.Fatalf("after 仅发送 preset: %+v, want %+v", dev.Bindings[0].Policy.Normalized(), wantSend)
 				}
+				checkPresets("仅发送")
 			})
 		}
 	})

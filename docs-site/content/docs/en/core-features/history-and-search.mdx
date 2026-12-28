@@ -29,6 +29,10 @@ Click **Sort Order** to the left of the list/grid toggle in the main window. The
 - To **browse older items**, move the pointer near the right edge of the list or grid. If the items don’t all fit on screen, the scrollbar appears. You don’t need to scroll first. When you press the scrollbar thumb, it changes color and stays the same width. Drag it down and release the mouse button to stop at that position. Scroll to the bottom to load more items.
 - To copy an item directly from the list, hover over its row briefly. Click **Copy** when it replaces the timestamp in the upper-right corner.
 
+On Windows, select a history item that contains just one image file. Wait for the preview and keep the original file available. To paste the picture into a chat or document, choose **Copy image** in the detail pane or **Quick Look**. For a GIF or animated WebP, choose **Copy first frame** to paste a still image.
+
+To paste the original file into a folder or keep an animation intact, choose **More actions → Copy file** in the detail pane or **Copy file** in Quick Look. Pressing `Enter` or using another standard copy shortcut still copies the file. So do the list’s **Copy** button and the [Quick Panel](./quick-panel).
+
 <Callout type="info">
 When browsing older items, select any item other than the first—or scroll until the first item leaves view—and new copies will not pull the view back to the top. Selecting multiple items also keeps your place. Only when the first item alone is selected and still visible will a new top entry jump back up and update the detail pane.
 </Callout>
@@ -78,7 +82,7 @@ unic history export @1 --output ./out   # Export a copy of a file or folder snap
 
 ## Search
 
-Both the desktop main window and [Quick Panel](./quick-panel) search local history directly on the service side without loading all items.
+The main Desktop window and [Quick Panel](./quick-panel) search your local history without loading every item.
 
 Searchable fields:
 
@@ -105,43 +109,48 @@ The CLI does not currently have a full-text search command; `unic history list` 
 
 You can mark items as favorites in History or the Quick Panel. Favorites use the reserved `favorite` tag, appear together under **Favorites** in the sidebar, and can be found with `#favorite` in either window.
 
-Favoriting does not change sort order and **does not** prevent automatic cleanup by default. To keep favorites long-term, add `favorite` to the cleanup exclusion tags (see below).
+Marking an item as a favorite keeps it in the same position. By default, Unic protects favorites from [automatic cleanup](#auto-cleanup).
 
 ## Auto-cleanup
 
-In Desktop, open **Settings → Storage & Backup → History Retention** to toggle automatic cleanup, adjust retention days and maximum item count, set excluded tags, and configure the local storage budget.
+On Desktop, open **Settings → Storage & Backup**.
 
-You can also configure the same options in `config.toml` or from the CLI:
+- Under **History retention**, turn **Automatic history cleanup** on or off, choose how many days and items to keep, and select **Protected tags**.
+- Under **App storage**, set the **App storage limit**. The default is 4 GiB.
 
-| Config Key | Default | Description |
-|---|---|---|
-| `history.auto_cleanup` | `true` | Master switch for automatic cleanup |
-| `history.retention_days` | `180` | Days since Unic last recorded the item. Set to `0` to turn off age-based cleanup. |
-| `history.max_items` | `0` | Maximum items to keep; `0` means unlimited |
-| `history.excluded_tags` | `[]` | Items with any of these tags are never auto-cleaned |
-| `storage.max_bytes` | `4GiB` | App-managed history and cache budget (1–8 GiB). Applies on save. |
+Unic applies new cleanup rules to existing history immediately. By default, favorites are protected and other items qualify for cleanup 180 days after Unic last recorded them. If space runs low, Unic may remove older, unprotected items sooner.
 
-```bash
-unic config set history.retention_days 30
-unic config set history.excluded_tags '["favorite", "work"]'
-```
+### How cleanup works
 
-- Cleanup starts from the oldest items and runs at startup, after settings changes, after every commit, and every 30 seconds while running.
-- Policy changes take effect immediately. Copying or receiving the same content again restarts the retention period. Viewing or restoring the item leaves that period unchanged.
-- Excluded items do not count toward `max_items`.
-- Deleting history frees app-managed copies. Original source files and files saved by Desktop or CLI in the receive directory remain on disk. The default receive directory is the system Downloads directory; use `storage.inbox` to set another location.
+- Unic checks for items to remove at startup, after you change cleanup settings, after it saves an item, and every 30 seconds while running. It removes the oldest eligible items first.
+- Copying or receiving the same content again restarts the retention period if it updates the item. Viewing or restoring the item leaves that period unchanged.
+- Protected items don’t count toward the item limit. If cleanup is off or protected items fill the storage budget, Unic rejects new items when it runs out of space.
+- Deleting history frees up space used by copies that Unic manages. Original files and files saved in the [receive folder](../reference/configuration#storage) stay on disk.
 - A manually set expiration time applies independently of auto-cleanup. Copying or receiving the same content again cannot extend it.
 
+### Optional file and command-line settings
+
+See the [configuration file reference](../reference/configuration#history) for all cleanup settings and defaults. This example protects favorites and items tagged `work` before shortening the retention period to 30 days.
+
+<Callout type="warn">
+Changes apply to existing items immediately. The first command replaces the list of protected tags. Include any other tags you want to keep protected before running it.
+</Callout>
+
 ```bash
-unic history expire @1 24h
-unic history expire @1 never
+unic config set history.excluded_tags '["favorite", "work"]'
+unic config set history.retention_days 30
 ```
 
-If cleanup is off or protected items fill the storage budget, new items are rejected due to insufficient storage rather than force-deleting protected items.
+To set or remove an expiration time for one item, use the following commands.
+
+```bash
+unic history expire @1 24h   # Expire in 24 hours
+unic history expire @1 never # Remove the manual expiration time
+```
 
 ## Clear all history manually
 
-On Desktop, open **Settings → Storage & Backup → History Retention**. Click **Clear history**, then **Confirm clear**. This deletes all local history—including favorites and items excluded from automatic cleanup—and frees app-managed image and file copies once nothing else holds them. This action cannot be undone.
+On Desktop, open **Settings → Storage & Backup → History retention**. Click **Clear history**, then **Confirm clear**. This deletes all local history—including favorites and items excluded from automatic cleanup—and frees app-managed image and file copies once nothing else holds them. This action cannot be undone.
 
 Source files and files in custom receive directories remain. History on other devices and the system clipboard do not change. If deletion fails partway through, the UI shows how many entries were processed; click **Clear history** again to remove the remaining entries. If history cannot be read, try again.
 

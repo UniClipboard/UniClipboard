@@ -3,6 +3,7 @@ paths:
   - e2e/run.py
   - e2e/runner.py
   - e2e/scenarios.py
+  - engine/delivery_route_matrix_e2e_test.go
   - app/expo/e2e/android-original-image.py
   - app/expo/e2e/android-shizuku-original-image.py
   - app/expo/e2e/android_image.py
@@ -10,6 +11,8 @@ paths:
   - e2e/mobile/delivery.py
   - e2e/make-pipelines.sh
   - e2e/mobile-to-desktop/run.py
+  - e2e/mobile-to-desktop/android_album.py
+  - e2e/mobile-to-desktop/desktop_guest.ps1
   - e2e/mobile-to-desktop/lan_invite.py
   - e2e/mobile-to-desktop/invite_windows.py
   - e2e/mobile/driver.py
@@ -40,6 +43,14 @@ or an ordered native group. The owning runner retains build, operation,
 timeout and teardown control. The launcher checks selection or native receipts
 and emits a per-attempt summary. The [catalog](../../e2e/CASES.md) remains the
 discovery entry for the full corpus.
+
+The [content and route matrix](../../e2e/CASES.md#delivery-route-matrix)
+is the shared acceptance check for built-in peer delivery. The Engine suite
+checks each advertised core format against standalone rows, verifies the
+first route and final receipt, and reads every part back from receiver
+history. File batches, directory snapshots and mixed content use the same
+checks. The shared runner requires a complete row on every path. A focused
+Go selector supports diagnosis without marking the full group as passed.
 
 The [dual LAN group](../../e2e/README.md#dual-lan) runs the existing Engine
 approval, file transfer, nearby and invitation tests on one authorized host.
@@ -89,6 +100,18 @@ The [mobile lab](../../e2e/mobile/lab.py) binds selected virtual devices to
 their builds. Conflict and Transfer UX share local DERP readiness and
 private desktop profiles. Their own runners set relay and pacing overrides.
 The Windows bridge has a separate DERP address and shutdown checks.
+
+The [Android photo picker](../../e2e/mobile-to-desktop/android_album.py)
+drives one system selection on an empty emulator. Windows requires an empty
+guest clipboard and a private receive folder. The resume variant observes
+suspension before reopening the picker. The Windows receiver checks one new
+file and the exact export, and the sender must have a remote receipt. After
+shutdown the driver waits for the sender to report the peer offline before
+checking the saved-only action with a second photo. The
+separate Desktop `image-previews` case drives Windows actions through the
+software renderer and an isolated directory clipboard. The CLI
+`copy-file-image` case covers paired service processes and rejected inputs.
+Neither local case establishes native Windows paste.
 
 For the Paint sample, the lab supplies a disposable simulator and VM. The
 [cross-app runner](../../e2e/mobile-to-desktop/run.py) coordinates the mobile

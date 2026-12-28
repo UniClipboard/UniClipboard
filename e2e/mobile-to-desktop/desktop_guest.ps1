@@ -20,6 +20,7 @@ param(
     [int]$CanvasHeight = 0,
     [string]$ImageSource = "",
     [ValidateSet("true", "false")][string]$AutoSend = "false",
+    [ValidateSet("true", "false")][string]$PhotoLibrary = "false",
     [string]$PaintOut = "",
     [int]$TimeoutSec = 60
 )
@@ -412,6 +413,17 @@ switch ($Action) {
         if (-not $ProfileDir) {
             throw "ProfileDir is required"
         }
+        if ($PhotoLibrary -eq "true") {
+            Add-Type -TypeDefinition @"
+using System.Runtime.InteropServices;
+public static class AlbumBoard {
+    [DllImport("user32.dll")] public static extern int CountClipboardFormats();
+}
+"@
+            if ([AlbumBoard]::CountClipboardFormats() -ne 0) {
+                throw "Use a disposable Windows session with an empty clipboard"
+            }
+        }
         New-Item -ItemType Directory -Force -Path $ProfileDir | Out-Null
 
         # Initialize a fresh profile to bypass first-install setup wizard cleanly even if v1 data exists on the VM.
@@ -444,6 +456,12 @@ enabled = false
 launch_at_login = false
 start_in_background = false
 "@
+        if ($PhotoLibrary -eq "true") {
+            # Keep received files off any shared Downloads folder.
+            $inbox = Join-Path $WorkDir "album-inbox"
+            New-Item -ItemType Directory -Path $inbox | Out-Null
+            $cfgBody += "`n[storage]`ninbox = '$inbox'`n"
+        }
         Set-Content -Path $cfgPath -Value $cfgBody -Encoding UTF8
 
         $desktopExe = Join-Path $binDir "unic-desktop.exe"
@@ -620,6 +638,12 @@ start_in_background = false
         Start-Sleep -Milliseconds 500
         $stillRunning = @(Get-OwnedProcesses $binDir)
         $removed = $true
+        if ($PhotoLibrary -eq "true" -and $stillRunning.Count -eq 0) {
+            $inbox = Join-Path $WorkDir "album-inbox"
+            if (Test-Path -LiteralPath $inbox) {
+                Remove-Item -LiteralPath $inbox -Recurse -Force
+            }
+        }
         if ($ProfileDir -and (Test-Path $ProfileDir)) {
             try {
                 Remove-Item -Recurse -Force $ProfileDir

@@ -29,3 +29,15 @@ func (s *Session) PrepareRestore(id string, unavailable func() bool, fallback fu
 		return err
 	}
 }
+
+// PrepareImageCopy applies the original file through the desktop adapter.
+// An unconfirmed image write must never fall back to an ordinary restore.
+func (s *Session) PrepareImageCopy(id string) func(context.Context) error {
+	client := s.client
+	return func(ctx context.Context) error {
+		if err := client.CopyHistoryImage(ctx, id); err != nil {
+			return model.ErrImageCopyUnconfirmed
+		}
+		return nil
+	}
+}

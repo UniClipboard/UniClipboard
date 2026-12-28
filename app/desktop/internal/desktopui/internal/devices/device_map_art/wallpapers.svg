@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="wall-sky" x2="12%" y2="100%"><stop offset="0" stop-color="#e1faff"/><stop offset="0.3333333333333333" stop-color="#85d4ff"/><stop offset="0.6666666666666666" stop-color="#6e87ee"/><stop offset="1" stop-color="#5646c9"/></linearGradient>
+<linearGradient id="wall-tint" x2="100%" y2="100%"><stop offset="0" stop-color="#e0ceff"/><stop offset="0.3333333333333333" stop-color="#7b76ff"/><stop offset="0.6666666666666666" stop-color="#383ed7"/><stop offset="1" stop-color="#2a1b89"/></linearGradient>
+<linearGradient id="wall-glow" x2="100%" y2="100%"><stop offset="0" stop-color="#f4ffff"/><stop offset="0.5" stop-color="#a7e9ff"/><stop offset="1" stop-color="#2b92ff"/></linearGradient>
+<linearGradient id="wall-sea" x2="38%" y2="100%"><stop offset="0" stop-color="#b9eeff"/><stop offset="0.3333333333333333" stop-color="#518fff"/><stop offset="0.6666666666666666" stop-color="#1230b7"/><stop offset="1" stop-color="#16135e"/></linearGradient>
+<linearGradient id="wall-ink" x2="100%" y2="100%"><stop offset="0" stop-color="#3851df"/><stop offset="0.5" stop-color="#11177f"/><stop offset="1" stop-color="#0e0e42"/></linearGradient>
+<g id="mountains">
+<rect width="160" height="100" fill="url(#wall-sky)"/><circle cx="92" cy="37" r="20" fill="url(#wall-glow)"/>
+<path d="M0 73L36 34L56 51L70 43L105 67L140 27L160 49V100H0Z" fill="url(#wall-tint)"/>
+<path d="M0 40L38 56L54 66L79 54L124 78L160 63V100H0Z" fill="url(#wall-sea)"/>
+<path d="M0 96L30 83L61 89L107 62L127 65L160 32V100H0Z" fill="url(#wall-ink)"/>
+</g>
+<g id="bubbles">
+<rect width="160" height="100" fill="url(#wall-sky)"/><circle cx="113" cy="48" r="57" fill="url(#wall-tint)"/><circle cx="49" cy="41" r="42" fill="url(#wall-glow)"/><circle cx="94" cy="106" r="53" fill="url(#wall-sea)"/><circle cx="47" cy="103" r="28" fill="url(#wall-ink)"/>
+</g>
+<g id="waves">
+<rect width="160" height="100" fill="url(#wall-sky)"/>
+<path d="M0 0C31 18 39 44 81 26S139 12 160 26V100H0Z" fill="url(#wall-tint)"/>
+<path d="M0 22C58 8 43 88 101 38S154 20 160 20V100H0Z" fill="url(#wall-glow)"/>
+<path d="M0 39C60 20 46 97 106 56S149 44 160 32V100H0Z" fill="url(#wall-sea)"/>
+<path d="M0 92C68 48 56 112 129 77Q150 69 160 71V100H0Z" fill="url(#wall-ink)"/>
+</g>
+</defs>
+<use href="#waves"/>
+</svg>

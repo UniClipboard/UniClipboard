@@ -29,9 +29,9 @@ In official mode, sign in to [Unic Cloud](https://cloud.uniclipboard.app) and le
 
 1. Open **Cloud Services** at the top of **Settings** and tap **Sign In**.
 2. Official Hybrid Relay turns on automatically once sign-in completes.
-3. To toggle it later or enter a custom server URL, go to **Settings → Advanced Network → Hybrid Relay**.
+3. To toggle it later or enter a custom server URL, go to **Settings → Advanced network → Hybrid Relay**.
 
-On iOS, if a yellow dot appears on the **Settings** icon, go to **Settings → Cloud Services** and tap the account marked **Sign in again**. Tap **Sign in again** to resume official Hybrid Relay. Choosing **Sign out** also clears the dot, but stops this device from using official Hybrid Relay.
+If your session expires or you revoke access, open **Settings → Cloud Services** and tap the account marked **Sign in again**. Tap **Sign in again** to resume official Hybrid Relay. On iOS, a yellow dot on **Settings** also alerts you. Choosing **Sign out** clears the dot and stops official Hybrid Relay on this device.
 
 </Tab>
 <Tab value="CLI">
@@ -57,7 +57,9 @@ unic cloud logout
 </Tabs>
 
 <Callout>
-When you sign out, the client asks Unic Cloud to revoke the current device session and removes your local `cloud-session.json` file. Even if you are offline, it still attempts to clean up the local file.
+If Unic loses its connection while renewing your session, it retries automatically the next time it needs to contact Unic Cloud. You can close and reopen the app without losing that progress.
+
+When you sign out, Unic asks Unic Cloud to revoke this device’s session, even if renewal was interrupted. It also tries to clear the sign-in details on this device, even when offline.
 
 You can also revoke any device remotely at [Unic Cloud Device Management](https://cloud.uniclipboard.app/account/devices). Revocation only ends that single sign-in session—other signed-in devices, manual API keys, and self-hosted configurations are unaffected.
 </Callout>
@@ -92,7 +94,7 @@ When a send uses Hybrid Relay, the sending device encrypts everything locally be
 ```mermaid
 flowchart LR
   S["Sender Device (Encrypts Locally)"] -->|1. Upload ciphertext| R["Hybrid Relay Control Plane"]
-  R -->|2. Stage encrypted data (10 min default)| O["Temporary Encrypted Storage"]
+  R -->|"2. Stage encrypted data (10 min default)"| O["Temporary Encrypted Storage"]
   R -->|3. Notify online peer| D["Receiver Device (Decrypts Locally)"]
   D -->|4. Download ciphertext| O
   D -->|5. Confirm saved to history| R
@@ -126,6 +128,8 @@ On headless Linux servers or scripts without a browser, you can authenticate aga
 
 ### Config File & CLI
 
+If Desktop and a separately installed CLI share a profile, quit Desktop and stop the background service (`unicd`) before updating both installations. An older service can interrupt sign-in recovery. Before downgrading, connect the current version to Unic Cloud and let it finish renewing your session or sign out first.
+
 Edit `$UNIC_HOME/config.toml` (takes effect on save) or run `unic config set`:
 
 ```toml
@@ -154,9 +158,14 @@ Good to know when switching servers:
 
 ## Want to Self-Host Your Own Relay?
 
-If you want to run the relay control plane and temporary storage on your own Cloudflare account, VPS, or NAS, follow our step-by-step operations guide:
+The [self-hosting guide](./self-hosting-relay) covers Cloudflare Workers with Durable Objects and Docker Compose on a VPS or NAS. Both options support R2, Tencent Cloud COS, AWS S3, Aliyun OSS, and MinIO.
 
-- 👉 **[Self-Hosting Hybrid Relay](./self-hosting-relay)** (Cloudflare Workers + Durable Objects or Docker Compose with R2, Tencent Cloud COS, AWS S3, Aliyun OSS, or MinIO)
+You can open the guide in your browser without signing in or turning on Hybrid Relay.
+
+- On desktop, go to **Settings → Sync → Hybrid Relay** and click **Self-hosting guide ↗** next to the relay status.
+- On iOS or Android, go to **Settings → Advanced network → Hybrid Relay** and tap **Self-hosting guide** below **Server URL**.
+
+The guide opens in Chinese if you use Unic in Chinese. For all other app languages, it opens in English.
 
 <Callout type="warn">
 Every device using a self-hosted relay must configure the exact same relay URL and connect over P2P at least once to exchange delivery routes. Always use HTTPS on public networks.

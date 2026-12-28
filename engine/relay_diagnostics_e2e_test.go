@@ -137,7 +137,27 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		devices, _ := phone.ListDevices(ctx)
 		return len(devices) == 1 && devices[0].Bindings[0].Connection == engineapi.Connected
 	})
+	// Enable LAN without adding a LAN grant. A P2P target has no candidate.
+	state, err := phone.GetState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Settings.Value.Sync.LanDirect.Enabled = true
+	if _, err = phone.UpdateSettings(ctx, engine.UpdateSettingsRequest{ExpectedRevision: state.Settings.Revision, Value: state.Settings.Value}); err != nil {
+		t.Fatal(err)
+	}
 	sendDiagnosticText(ctx, t, phone, macID, "online", privateContent+"-online", engineapi.TargetSent, engineapi.ReceiptStageRemoteReceived)
+
+	// The worker starts, but a LAN-only send without a LAN grant cannot select a route.
+	if err := updateRelayEngineSettings(t, phone, func(s *engine.Settings) {
+		s.Sync.TransportPolicy = engineapi.TransportPolicy{Enabled: true, LanDirect: true}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, op := commitTextAndWait(t, phone, "diagnostic-lan-only", privateContent+"-lan", engineapi.DeviceID(macID))
+	if len(op.Targets) != 1 || op.Targets[0].Error == nil || op.Targets[0].Error.Code != engineapi.CodeLANUnreachable {
+		t.Fatal("expected an unreachable LAN target")
+	}
 
 	flushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -212,7 +232,7 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		t.Errorf("missing local prepare or HTTP timing: prepared=%t http=%t put=%t commit=%t", prepared, httpMeasured, putMeasured, commitMeasured)
 	}
 	peerSends := readRelayDiagnosticArchive(t, archivePath, "sync.peer_send", privateContent, privateURL, privateResponse, macID)
-	var queue, offlineRoute, onlineRoute, firstProgress bool
+	var queue, offlineRoute, onlineRoute, firstProgress, lanFailure bool
 	for _, record := range peerSends {
 		if _, err := strconv.ParseUint(record["duration_ms"], 10, 63); err != nil || record["level"] != "INFO" {
 			t.Fatalf("invalid send timing: %v", record)
@@ -221,11 +241,25 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		case "queue":
 			queue = queue || record["result"] == "started"
 		case "route":
+			wantLAN := "disabled"
+			if record["route"] == "p2p" {
+				wantLAN = "no_candidate"
+			}
+			if record["lan_result"] != wantLAN || record["lan_ms"] != "0" {
+				t.Errorf("expected %s without a LAN probe, got %s in %s ms", wantLAN, record["lan_result"], record["lan_ms"])
+			}
 			offlineRoute = offlineRoute || (record["route"] == "relay" && record["reason"] == "no_session")
 			onlineRoute = onlineRoute || (record["route"] == "p2p" && record["reason"] == "small_payload")
+		case "failure":
+			if record["result"] == "failed" && record["code"] == string(engineapi.CodeLANUnreachable) {
+				lanFailure = true
+			}
 		case "first_progress":
 			firstProgress = firstProgress || (record["route"] == "p2p" && record["reason"] == "remote_receipt")
 		}
+	}
+	if !lanFailure {
+		t.Error("missing local lan_unreachable diagnostic before route selection")
 	}
 	if !queue || !offlineRoute || !onlineRoute || !firstProgress {
 		t.Fatalf("missing local queue, route or receiver timing: %v", peerSends)

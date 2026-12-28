@@ -492,6 +492,16 @@ supplies metadata to the build jobs without editing the checkout.
 
 The planner checks the newest eligible CLI build record against all six Desktop targets. It compares the target-specific repository inputs of `unic` and `unicd` with the hashes in the CLI manifest. The inputs include the transitive Go sources, embedded files, module files, and CLI packaging command. A changed, added, or removed input triggers a new CLI build from the selected source. Allocation of a new CLI build includes the npm version inventory. Recovery verifies the pinned digest or the original source and generated metadata. Desktop preparation and staging check the CLI lock, package integrity, and shared source compatibility. The Windows installer lifecycle fixture uses the same lock as the production installer and changes only the fixture build number.
 
+**Cloud session recovery rollout.** Deploy [refresh recovery](../contracts/hybrid-relay-contract.md#cloud-session-recovery)
+in Cloud before shipping clients. The joint build includes the session manager
+in its source checks, but an independently installed `unicd` can keep running
+after Desktop quits. An older writer can drop a pending request ID or send
+the retired token without it. For a shared profile, stop all writers including
+standalone services, update Desktop, `unic` and `unicd` together, then restart
+only the updated copies. Before a downgrade, keep Cloud recovery available
+and use a current client online to finish any pending renewal or sign out.
+Stop all writers again before reverting them together.
+
 CLI native packaging and the three Linux AMD64 end-to-end suites start from the same pinned commit. Candidate assembly waits for every native package and for the required suites to pass. Once the CLI build is available, the workflow stages its immutable build record alongside Desktop construction. The CLI and Desktop publication jobs use the exact recorded manifest digest. The CLI job publishes to npm and verifies its own public availability.
 
 Desktop delivery preflights the GitHub draft and then stages its attachments alongside numbered R2 delivery. The public GitHub Alpha page waits for both results. The legacy checks verify twelve upgrade receipts. The two macOS ARM64 source versions run in sequence on one runner with separate source checkouts, test profiles and receipts. The workflow advances Desktop Alpha using the channel revision from the legacy staging receipt. It stores the verified selection under `joint-release/published/`.
@@ -827,19 +837,19 @@ first with fallback to `desktop-legacy-alpha`). Staging leaves the current
 offer available. Roll back the numbered channel selection to restore the
 previous offer, or remove the selected offer object to stop new offers.
 
-## v1 upgrade notice and migration
+## CLI initialization and v1 migration
 
 The [migration resilience runner](../../e2e/release/MIGRATION_RESILIENCE.md) checks the target read-only after the importer exits. When neither a WAL nor a rollback journal exists, it opens the offline database as immutable so macOS SQLite can verify it without creating a WAL. When a journal exists, normal read-only access preserves visibility of committed WAL records. The runner closes each connection before restarting the importer or service.
 
-The CLI checks known v1 paths only when stderr is a terminal and `--json` is absent. It performs directory stat calls; it does not open credentials or a database. A default v1 directory or the active `UC_PROFILE` directory triggers the warning. Missing paths and regular files remain silent. Custom and portable profiles outside these locations require explicit `--source` selection.
+CLI business commands call `climigration.Required` before service acquisition. An uninitialized profile exits **6**; JSON mode writes `reason: migration_required` to stderr. Initialize explicitly with `unic init` or import v1 history with `unic migrate`. CLI and Desktop share readiness through `cli-migration.json`. Help, version and diagnostic/management exceptions remain available; see the [initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization) for the exact rules.
 
-The warning explains v1 incompatibility and points to migration help, preflight and import commands. It does not request acknowledgement or migrate automatically. `unic migrate --help` prints a concise read-only guide before opening any profile, while bare `unic migrate` runs offline import directly using the default v1 source and active target.
+`unic migrate --help` prints a concise read-only guide before opening any profile, while bare `unic migrate` runs offline import directly using the default v1 source and active target. Custom and portable v1 sources outside the known discovery locations require explicit `--source` selection.
 
 CLI archives and npm platform packages include the migration importer within `unic`. Explicit migration runs in-process without starting the service. The importer keeps source data unchanged, verifies reopened target content and resumes by record identity. Partial migration returns 3. The importer fills unset display name, theme, anonymous usage-event, and tag presentation settings. All peers must use v2 and pair again with new device identities and trust relationships. See the [preference contract](../contracts/history-contract.md#v1-preference-preservation).
 
 The importer encodes Windows drive paths as absolute SQLite file URIs (`file:///C:/...`), retaining read-only/query-only access. A drive letter must not become the URI authority. The [unsigned Windows receipt](../exec/0018-unsigned-windows-acceptance.md) records the native replacement and frozen-history acceptance boundary.
 
-The packaged-process E2E uses a temporary home, pseudoterminals and fixed encrypted Rust fixtures. It checks fresh-install silence, directory detection, JSON output, offline help, read-only preflight, partial results, source hashes and idempotent repair/retry. It never reads a personal v1 profile or system credential.
+The packaged-process E2E uses a temporary home, pseudoterminals and fixed encrypted Rust fixtures. It checks state-free version output with or without known v1 paths, explicit-initialization guidance, JSON output, offline help, read-only preflight, partial results, source hashes and idempotent repair/retry. It never reads a personal v1 profile or system credential.
 
 ## Build, publication and promotion
 
@@ -1220,7 +1230,7 @@ CLI assembly, publication and promotion share the pinned npm download cache. Des
 |---|---|
 | `release/products.toml` | Product metadata and CLI target matrix. |
 | `internal/releaseinfo` | Early executable build identity output. |
-| `app/service/cmd/unic/upgrade.go` | Known v1 directory checks and terminal notice. |
+| `app/service/cmd/unic/main.go`, `app/service/cmd/unic/init.go` | Business-command initialization gate and explicit profile initialization. |
 | `app/service/cmd/unic/migrate.go` | Offline help and in-process history import. |
 | `internal/localpaths` | Shared v1 source location without directory creation. |
 | `tools/package` | Go CLI builds/aliases, exact Desktop staging, native formats, channel definitions and repository construction. |

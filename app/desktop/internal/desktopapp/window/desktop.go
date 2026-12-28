@@ -2,6 +2,7 @@ package window
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
@@ -42,6 +43,12 @@ func (d *Desktop) Bind() port.Desktop {
 	d.Cloud.Current = d.Settings.Current
 	d.Plugins.Client, d.Plugins.Devices = d.Client, &d.Devices
 	features := port.Workspace{
+		AppearancePath: func() string {
+			if path := d.Settings.Current().Path; filepath.IsAbs(path) {
+				return filepath.Join(filepath.Dir(path), "desktop-device-appearance.json")
+			}
+			return ""
+		},
 		Cloud: d.Cloud.Bind(), Announcements: &d.Announcements, Sponsors: d.Sponsors.Bind(), Updates: d.Updates.Bind(),
 		Market: d.Market.Bind(), Plugins: d.Plugins.Bind(),
 		Storage:            (&storage.Session{Client: d.Client, Preferences: d.Settings}).Bind(),

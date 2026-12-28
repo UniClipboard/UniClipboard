@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 132">
+<defs>
+<radialGradient id="shade" ><stop offset="0" stop-color="#16254484"/><stop offset="0.53" stop-color="#14284437"/><stop offset="1" stop-color="#3e567500"/>
+</radialGradient>
+<linearGradient id="side" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#638bf8"/><stop offset="0.34" stop-color="#2c56b6"/><stop offset="0.91" stop-color="#143383"/><stop offset="1" stop-color="#1d4496"/>
+</linearGradient>
+<linearGradient id="front" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#88ccff"/><stop offset="0.35" stop-color="#579cf7"/><stop offset="0.72" stop-color="#376ce7"/><stop offset="1" stop-color="#3151c7"/>
+</linearGradient>
+<linearGradient id="lid" x1="3%" y1="23%" x2="89%" y2="82%"><stop offset="0" stop-color="#e1faff"/><stop offset="0.34" stop-color="#a9d9ff"/><stop offset="0.82" stop-color="#649afc"/><stop offset="1" stop-color="#719ffe"/>
+</linearGradient>
+<linearGradient id="gleam" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#ffffffe6"/><stop offset="1" stop-color="#ffffff3a"/>
+</linearGradient>
+</defs>
+<ellipse cx="100" cy="116.5" rx="73" ry="10" fill="url(#shade)" opacity="0.78"/>
+<ellipse cx="100" cy="116" rx="50" ry="7" fill="url(#shade)" opacity="1"/>
+<path d="M41 36Q41 26 50 22L75 10Q80 7 89 8L148 16Q159 18 159 30V91Q159 100 150 104L125 118Q118 122 109 121L52 114Q41 112 41 101Z" fill="url(#side)"/>
+<path d="M41.3 39Q40 26 50 22L75 10Q80 7 89 8L148 16Q154 17 156 21L122 40Q116 43 108 42Z" fill="url(#lid)"/>
+<path d="M41 35Q41 22 54 24L110 31Q122 32 122 45V109Q122 122 109 121L53 114Q41 112 41 100Z" fill="url(#front)" stroke="url(#gleam)" stroke-width=".95"/>
+<path d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z" fill="#fff" fill-rule="evenodd" transform="matrix(.058 .007 0 .058 45 31)"/>
+<path d="M121 37L154 19" fill="#fff0" stroke="#ffffff75" stroke-width=".8"/>
+<path d="M41 36Q41 26 50 22L75 10Q80 7 89 8L148 16Q159 18 159 30V91Q159 100 150 104L125 118Q118 122 109 121L52 114Q41 112 41 101Z" fill="none" stroke="#16254480" stroke-width="1.5"/>
+</svg>

@@ -32,6 +32,7 @@ type inviteStream struct {
 	*landirect.PeerConn
 	id, review string
 	attempt    int
+	round      inviteRound
 }
 
 func (c inviteStream) frame(kind string, proof []byte) control {
@@ -59,7 +60,7 @@ func (c inviteStream) read(prefix []byte) ([]byte, error) {
 		if n == 0 && len(prefix) == 0 {
 			return nil, err
 		}
-		return nil, landirect.ErrUnreachable
+		return nil, io.ErrUnexpectedEOF
 	}
 	size := binary.BigEndian.Uint32(h[:])
 	if size > 1024 {
@@ -67,7 +68,7 @@ func (c inviteStream) read(prefix []byte) ([]byte, error) {
 	}
 	b := make([]byte, size)
 	if _, err = io.ReadFull(c, b); err != nil {
-		return nil, landirect.ErrUnreachable
+		return nil, io.ErrUnexpectedEOF
 	}
 	return b, nil
 }
@@ -184,9 +185,9 @@ func inviteProof(secret, transcript [32]byte, port uint16, review string) []byte
 
 // automaticLAN runs only on the dedicated, expected-key invitation ALPN.
 // A pending review never enters the ordinary recognition or content paths.
-func (s *Service) automaticLAN(ctx context.Context, conn *landirect.PeerConn, dial, out bool, id, review string, restore bool) (*LANSession, error) {
+func (s *Service) automaticLAN(ctx context.Context, conn *landirect.PeerConn, dial, out bool, id, review string, restore bool, round inviteRound) (*LANSession, error) {
 	peer := identity.DeviceID(conn.Key)
-	c := inviteStream{lab: s.invite.lab, PeerConn: conn, id: id, review: review}
+	c := inviteStream{round: round, lab: s.invite.lab, PeerConn: conn, id: id, review: review}
 	if review == "" {
 		if err := s.reviewAutomatic(ctx, c, dial, out, restore); err != nil {
 			return nil, err
@@ -255,7 +256,14 @@ func (s *Service) reviewAutomatic(ctx context.Context, c inviteStream, dial, out
 			}
 		}
 	}
-	r, live, err := s.beginLAN(ctx, c.PeerConn, dial, true, attempt, out)
+	var r *lanRequest
+	var live context.Context
+	var err error
+	if c.round.previous != nil {
+		r, live, err = s.replaceReview(ctx, c.round.previous, c.PeerConn)
+	} else {
+		r, live, err = s.beginLAN(ctx, c.PeerConn, dial, true, attempt, out)
+	}
 	if err != nil {
 		return err
 	}
@@ -285,6 +293,13 @@ func (s *Service) reviewAutomatic(ctx context.Context, c inviteStream, dial, out
 	s.hooks.OnDeviceChanged(peer)
 	selected, err := s.exchangeVotes(live, c, r, out)
 	if err != nil {
+		if !restore && c.round.previous == nil && c.round.Reapproval != nil {
+			_ = c.Close()
+			if !out && c.lab.cutBeforeVote() {
+				c.lab.checkpoint(live, "late-vote")
+			}
+			s.retryInterrupted(live, c, r, out, err)
+		}
 		return err
 	}
 	if out && !s.invite.lab.checkpoint(live, "before-seal") {
@@ -335,22 +350,43 @@ func (s *Service) exchangeVotes(live context.Context, c inviteStream, r *lanRequ
 		}
 	}()
 	var selected []store.Binding
+	// Freeze eligibility at the exchange boundary. A queued or late UI vote
+	// that this stream never consumed cannot make an interrupted add retryable.
+	defer func() {
+		if selected == nil {
+			s.lanMu.Lock()
+			r.cancelled = true
+			s.lanMu.Unlock()
+		}
+	}()
 	var got bool
 	for selected == nil || !got {
 		select {
 		case <-live.Done():
 			return nil, landirect.ErrUnreachable
+		case m := <-c.round.Reapproval:
+			if m.ID == c.id && !r.restore && c.round.previous == nil {
+				return nil, &reviewSignal{m}
+			}
 		case err := <-rx:
-			if err != nil || got {
+			if err != nil {
+				return nil, err
+			}
+			if got {
 				return nil, landirect.ErrUnreachable
 			}
 			got = true
+			if !out && c.lab.cutBeforeVote() {
+				_ = c.Close()
+			}
 			if out && selected == nil {
 				return nil, landirect.ErrUnreachable
 			}
 		case selected = <-r.vote:
-			if out && c.send("vote", nil) != nil {
-				return nil, landirect.ErrUnreachable
+			if out {
+				if err := c.send("vote", nil); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -372,11 +408,25 @@ func (s *Service) confirmVote(live context.Context, c inviteStream, r *lanReques
 		r.echoed = true
 		s.lanMu.Unlock()
 	}
-	if c.send("echo", nil) != nil {
-		return landirect.ErrUnreachable
+	if c.lab.cutEcho() {
+		// Exercise a truncated length prefix as well as a local failed write.
+		_, _ = c.Write([]byte{0, 0})
+		_ = c.Close()
+		return net.ErrClosed
 	}
-	if err := <-rx; err != nil {
-		return landirect.ErrUnreachable
+	if err := c.send("echo", nil); err != nil {
+		return err
 	}
-	return nil
+	for {
+		select {
+		case <-live.Done():
+			return live.Err()
+		case err := <-rx:
+			return err
+		case m := <-c.round.Reapproval:
+			if m.ID == c.id && !r.restore && c.round.previous == nil {
+				return &reviewSignal{m}
+			}
+		}
+	}
 }

@@ -3,7 +3,7 @@ title: Lua 插件开发
 description: 用 Lua 编写 unic 处理器、Action 和观察者插件：清单格式、接口、沙箱限制、设置 Schema、本地调试与发布。
 ---
 
-本页自成一体，可直接交给 AI agent 作为编写 unic Lua 插件的完整参考。文中示例均来自仓库的 [plugins/examples/lua/](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua)。
+通过 [Lua 插件示例](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua)，了解如何编写处理器、Action 和观察者，以及如何在本地测试和发布插件。
 
 <Callout type="info" title="从官方模板仓库快速开始">
 推荐在 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 点击 **Use this template** 创建 `unic-plugin-<slug>` 仓库。运行 `./scripts/init.sh --lang lua ...` 即可生成：
@@ -15,7 +15,9 @@ description: 用 Lua 编写 unic 处理器、Action 和观察者插件：清单�
 
 ## 架构与约束
 
-Lua 插件是一个包含 `spec.toml` 清单与入口脚本（通常为 `main.lua`）的目录，脚本运行后**返回一张插件表**。插件运行在 `unicd` 进程内的增强 Lua 5.1 沙箱（基于 gopher-lua）中，不启动独立进程。
+Lua 插件直接在 Unic 后台服务（`unicd`）中运行。脚本不能读写文件、访问网络或启动其他程序。
+
+在 `spec.toml` 中用 `entry` 指定入口脚本相对于插件目录的路径，如 `main.lua` 或 `src/main.lua`。入口脚本必须**返回一张插件表**。
 
 下图展示了三种能力在剪贴板生命周期中的运行位置：
 
@@ -36,7 +38,7 @@ flowchart LR
 核心约束：
 
 - Lua 不能实现同步后端；Lua Action 只接受纯文本。
-- 回调串行执行，不能创建后台任务，也没有文件、网络、进程和 `require` 权限。
+- 回调串行执行，不能创建后台任务或使用 `require` 加载模块。
 - 标签和过期时间只保存在本机历史中，不会同步到其他设备。
 
 ## 清单 spec.toml
@@ -148,6 +150,8 @@ return {
 观察者可能漏收事件。队列已满时，Unic 会丢弃新事件。需要完整列表时，请直接查询历史。
 
 ## 沙箱与资源限制
+
+Unic 使用基于 gopher-lua 的 Lua 5.1 沙箱，限制脚本的执行时间和资源用量。
 
 | 项目 | 默认上限 |
 |---|---|
@@ -322,7 +326,7 @@ capabilities = ["action"]
 <Steps>
 <Step>
 
-**放置插件目录**。运行 `unic plugin list` 查看插件路径，并将包含 `spec.toml` 和 `main.lua` 的目录放到 [`$UNIC_HOME`](../reference/environment) 下的 `plugins/lua/<名称>/`。
+运行 `unic plugin list` 查看插件路径。将整个插件目录复制到 [`$UNIC_HOME`](../reference/environment) 下的 `plugins/lua/<名称>/`，保留 `spec.toml` 中指定的相对路径。
 
 </Step>
 <Step>
@@ -347,7 +351,12 @@ unic plugin enable yourname.demo
 </Step>
 <Step>
 
-**保存脚本以重载正在运行的插件。** 如果 ID、版本、API 版本和能力不变，服务会执行原子热重载。修改启用列表后需重启 `unicd`。保存脚本无法恢复桌面端移交服务时停止的插件。
+**修改脚本后重新加载插件。** 调试正在运行的本地插件时，保持清单不变，只修改入口脚本。
+
+- 如果脚本与 `spec.toml` 在同一目录，保存脚本就会触发热重载。只有新脚本加载成功后，Unic 才会切换到新脚本。
+- 如果脚本位于子目录中（如 `src/main.lua`），请重启 `unicd` 使修改生效。Unic 只监听插件目录，不监听其子目录。
+
+修改启用列表后也需要重启 `unicd`。保存脚本无法恢复桌面端移交服务时停止的插件。
 
 </Step>
 <Step>
@@ -360,7 +369,7 @@ unic plugin enable yourname.demo
 ## 发布与上架
 
 1. **创建公开仓库**：命名为 `unic-plugin-<slug>`（如 `unic-plugin-urltag`），仓库名仅为分发约定，不替代插件 ID。基于 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 初始化后，自带 `CI` 与 `Release` workflow（`workflow_dispatch` 可自动更新版本、打 tag、发布 Release 并输出目录条目）。
-2. **组织目录结构**：把 `spec.toml`、入口脚本和 Schema 放在仓库根目录，或放在子目录并在安装时用 `--path` 指定。一个目录只放一个插件，不支持依赖其他插件或安装脚本。
+2. 将 `spec.toml` 放在**插件目录**的顶层，按清单中的相对路径存放入口脚本和可选的 Schema 文件。如果插件目录是仓库的子目录，安装时用 `--path` 指定该目录。每个目录只放一个插件，不支持依赖其他插件或安装脚本。
 3. **打 tag 发布**：
 
    ```sh
@@ -416,7 +425,7 @@ unic plugin enable yourname.demo
 | 启用后不运行 | 查看 `unic plugin list` 的 `RESTART` 列，并检查是否缺少必填设置。如果插件依赖桌面端且服务已独立运行，请让版本兼容的桌面端启动并持有新服务。 |
 | 启动报配置错误 | `init` 遇到未知键或类型不符，或清单 `[config]` 与 Schema 不一致 |
 | 清单被拒绝 | `id` 格式错误、与脚本返回值不一致、`name`/`summary` 超长或 i18n 键非法 |
-| 插件变为不可用 | 超时、超指令/内存预算或运行时报错；修复脚本并保存以重新加载 |
+| 插件变为不可用 | 检查是否超时、超出资源限制或出现运行时错误。修复脚本后[重新加载插件](#本地调试)。 |
 | Action 不显示 | 缺少 `action` 能力或 `actions` 声明；`accepts` 不是 `{"text"}`；`placements`、[cue](../core-features/action-cue) 或 `post_actions` 无效 |
 | Action 失败 | 结果方法与 `effect` 不符，或调用次数不是一次 |
 | 使用 `print`、`os.time`、`require` 报错 | 沙箱中不可用，请改用 `ctx:notify` 或移除依赖 |

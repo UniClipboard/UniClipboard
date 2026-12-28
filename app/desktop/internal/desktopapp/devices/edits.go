@@ -88,6 +88,22 @@ func (s *Session) EditBinding(id string, revision int64, enabled *bool, policy *
 	return s.editBindings(client, []bindingEdit{{id: id, edit: api.BindingEdit{Revision: revision, Enabled: enabled, Policy: policy}}})
 }
 
+func (s *Session) EditPolicies(changes []port.PolicyEdit) port.Write {
+	// Validate the whole selection before editBindings previews any path.
+	edits := make([]bindingEdit, 0, len(changes))
+	for _, change := range changes {
+		peer := s.peer(change.PeerID)
+		if peer == nil || !slices.ContainsFunc(peer.Bindings, func(b engineapi.DeviceBinding) bool {
+			return b.ID == change.ID && b.State == engineapi.BindingAuthorized && b.SyncEnabled && b.Revision == change.Revision
+		}) {
+			return nil
+		}
+		policy := change.Policy.Normalized()
+		edits = append(edits, bindingEdit{id: change.ID, edit: api.BindingEdit{Revision: change.Revision, Policy: &policy}})
+	}
+	return s.editBindings(s.client, edits)
+}
+
 func (s *Session) SetAll(id string, enabled bool) port.Write {
 	client := s.client
 	peer := s.peer(id)

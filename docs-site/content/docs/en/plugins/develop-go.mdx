@@ -3,7 +3,9 @@ title: Go Plugin Development
 description: Write standalone-process unic plugins with the Go SDK—interfaces, manifests and prebuilt artifacts, settings schema, local debugging, and publishing.
 ---
 
-This page is self-contained: you can hand it directly to an AI agent as a complete reference for writing unic Go plugins. Examples come from [plugins/examples/emailtag](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/emailtag), [plugins/examples/settingsdemo](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/settingsdemo), and the official standalone plugin [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu).
+Learn how to implement a plugin with the Go SDK, define its manifest and settings, test it locally, and publish it to the Unic Plugin Marketplace.
+
+The examples draw on [emailtag](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/emailtag), [settingsdemo](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/settingsdemo), and the official [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu) plugin.
 
 <Callout type="info" title="Quickstart with the official template repository">
 Click **Use this template** on [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) to create a `unic-plugin-<slug>` repository, then run `./scripts/init.sh --lang go ...`. It generates:
@@ -585,9 +587,16 @@ Because stderr is discarded and error text never crosses process boundaries, rel
 
 ## Publishing and Listing
 
-1. **Create a public repository**: Name it `unic-plugin-<slug>` (like the official [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)) and keep source, manifest, lockfiles, and releases together. Starting from [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) includes a `Release` workflow (`workflow_dispatch`) that automates version bumping, 6-platform packaging, updating `spec.toml` SHA-256 hashes, publishing Releases, and printing a registry snippet.
-2. **Build prebuilt archives**: Run `GOOS=<os> GOARCH=<arch> go build` for each target and package the `executable` binary into a `.tar.gz` archive. Compute its checksum with `shasum -a 256 <asset>`, then upload the archive to a GitHub Release.
-3. **Commit the manifest**: Write every platform's `[[artifacts]]` (`release`, `asset`, `executable`, `sha256`) into `spec.toml` and commit. Because the installer reads `spec.toml` from the pinned commit, the Release commit must contain the updated manifest.
+1. **Create a public repository** named `unic-plugin-<slug>`, such as [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu). Keep the source, manifest, lockfiles, and releases together.
+
+   With [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template), you can automate steps 2 and 3.
+
+   - Open **Actions → Release → Run workflow** (`workflow_dispatch`) and enter the version without the leading `v`.
+   - The workflow updates the version, builds archives for six platforms, and writes their SHA-256 checksums to `spec.toml`.
+   - Once the workflow publishes the GitHub Release and prints a sample catalog entry, continue with step 4.
+
+2. To **build the archives manually**, run `GOOS=<os> GOARCH=<arch> go build` for each target and package the `executable` binary into a `.tar.gz` archive. Compute each checksum with `shasum -a 256 <asset>`.
+3. Before publishing, add each platform’s `[[artifacts]]` entry (`release`, `asset`, `executable`, `sha256`) to `spec.toml` and **commit the manifest**. Create a GitHub Release from that commit and upload the same archives. The installer reads `spec.toml` from the pinned commit.
 4. **Verify prebuilt install**: Run an install **without `--build`** in a clean [`UNIC_HOME`](../reference/environment) to confirm the prebuilt archive is used directly.
 5. **Submit to the marketplace catalog**: Open a PR against [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) to add your entry to `registry-v2.json` (clients prefer v2; updating only legacy `registry.json` will not update active v2 catalogs).
    - v2 allows multiple distinct versions per ID, with a required full 40-character commit SHA in `ref` and a `platforms` array; legacy `registry.json` requires unique IDs and an optional `ref`.

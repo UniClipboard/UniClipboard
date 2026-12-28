@@ -26,11 +26,7 @@ func (d *viewState) switchWorkspace(target string) {
 	case "history":
 		d.setWorkspace("history")
 	case "devices":
-		if len(d.live.Devices.Reviews()) > 0 && d.page != "devices" {
-			d.openPendingDevice("")
-		} else {
-			d.setWorkspace("devices")
-		}
+		d.setWorkspace("devices")
 	case "plugins":
 		d.openPluginSettings("")
 	case "audit":

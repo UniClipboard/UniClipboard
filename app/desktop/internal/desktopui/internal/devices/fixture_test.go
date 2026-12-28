@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
@@ -21,25 +22,55 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-// These existing raster and invitation checks mount only Devices. A real
-// application session owns request generations and runs the invitation jobs.
-// The parent package exercises full window routes, writes and cancellation.
+// Mount Devices on a real application session. These tests can hold a write
+// in flight and inspect its result before a background refresh. Full window
+// routes and the shared mutation queue are exercised in the parent package.
 type deviceSurface struct {
 	*Page
 	app                  *window.Desktop
 	dark, busy, showBusy bool
 	invitationErr        error
 	language             string
+	width                int
+	writes               int
 }
 
 func newDeviceSurface(t *testing.T, theme string, client *api.Client) *deviceSurface {
+	t.Helper()
 	data := fixtures.Desktop(theme)
+	if client != nil {
+		// Invitation tests supply a focused transport without a status route.
+		return mountDeviceSurface(t, data, client)
+	}
+	return deviceSurfaceWithData(t, data, nil)
+}
+
+func deviceSurfaceWithData(t *testing.T, data fixtures.Data, client *api.Client) *deviceSurface {
+	t.Helper()
 	if client == nil {
 		client = api.NewClientWithHandler(demoapi.New(data, ""))
 	}
+	// The demo service owns its seed. Read a fresh snapshot like the window
+	// does so optimistic edits and PATCH requests never share binding slices.
+	status, err := client.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.Status = status
+	v := mountDeviceSurface(t, data, client)
+	candidates, err := devices.ReadCandidates(t.Context(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Candidates(candidates)
+	return v
+}
+
+func mountDeviceSurface(t *testing.T, data fixtures.Data, client *api.Client) *deviceSurface {
+	t.Helper()
 	app := window.NewDesktop(t.Context(), client)
 	t.Cleanup(app.Close)
-	v := &deviceSurface{app: app, dark: theme == "dark", language: "zh-CN"}
+	v := &deviceSurface{app: app, dark: data.Config.Desktop.ColorMode == "dark", language: data.Config.Desktop.Language}
 	cfg := settings.New(config.State{Config: data.Config}).View()
 	session := app.Devices.Bind(client)
 	app.Devices.Accept(data.Status, false)
@@ -51,6 +82,9 @@ func newDeviceSurface(t *testing.T, theme string, client *api.Client) *deviceSur
 			if id == string(engineapi.BackendTailcat) {
 				return v.tr("跨网络同步")
 			}
+			if id == engineapi.LANInstance {
+				return v.tr("局域网直连")
+			}
 			return id
 		},
 		Sync:   func() *form.Sync { return &cfg.Config.Sync },
@@ -58,27 +92,47 @@ func newDeviceSurface(t *testing.T, theme string, client *api.Client) *deviceSur
 		Busy: func() bool { return v.busy }, ShowBusy: func() bool { return v.showBusy },
 		Publish: v.publish, Wake: func() { v.UpdateInvitation() },
 		StartNearby: func() {}, CollapseSidebar: func() {},
-		PluginImage: func(string) ui.ImageSource { return nil },
-		Enqueue:     func(job func(context.Context) func()) bool { return app.Enqueue(job, 5*time.Second) },
-		Invite: func(w devmodel.Write, _ string, _ func(error)) bool {
-			run := session.Begin(w)
-			if run == nil || v.busy {
+		PluginImage:    func(string) ui.ImageSource { return nil },
+		PluginName:     func(id string) (string, bool) { return "Demo Channel Bridge", id == "wx.bridge" },
+		AppearancePath: func() string { return "" }, Confirming: func() bool { return false },
+		ResetKeys: func() {}, ShowSuccess: func(string, string) {},
+		ShowError: func(msg string) { t.Errorf("unexpected device error: %s", msg) },
+		Enqueue:   func(job func(context.Context) func()) bool { return app.Enqueue(job, 5*time.Second) },
+		Write:     v.write,
+		Invite: func(w devmodel.Write, notice string, _ func(error)) bool {
+			if !v.write(w, notice, func(err error) { v.invitationErr = err }) {
 				t.Fatal("invitation was not admitted")
 			}
-			v.busy = true
-			return app.Enqueue(func(ctx context.Context) func() {
-				finish := run(ctx)
-				return func() {
-					v.busy = false
-					v.invitationErr = finish()
-					v.publish()
-				}
-			}, 5*time.Second)
+			return true
 		},
 	})
 	v.Observe("")
 	go app.Work()
 	return v
+}
+
+func (v *deviceSurface) write(w devmodel.Write, _ string, update func(error)) bool {
+	run := v.actions.Begin(w)
+	if run == nil {
+		return false
+	}
+	if v.busy {
+		w.Cancel()
+		return false
+	}
+	v.writes++
+	v.busy = true
+	return v.app.Enqueue(func(ctx context.Context) func() {
+		finish := run(ctx)
+		return func() {
+			err := finish()
+			if update != nil {
+				update(err)
+			}
+			v.busy = false
+			v.publish()
+		}
+	}, 5*time.Second)
 }
 
 func (v *deviceSurface) publish() {
@@ -89,7 +143,10 @@ func (v *deviceSurface) publish() {
 func (v *deviceSurface) view() {
 	k := desktopkit.For(v.dark)
 	k.ScaledUiRoot(1, func() {
-		ws := v.Workspace(k, frame.Layout{Scale: 1, SidebarHidden: func() bool { return false }})
+		compact := v.width > 0 && v.width < desktopkit.SidebarOverlayWidth
+		hidden := func() bool { return compact }
+		ws := v.Workspace(k, frame.Layout{Scale: 1, Compact: compact, UltraNarrow: v.width > 0 && v.width < desktopkit.UltraNarrowWidth, SidebarHidden: hidden})
+		ws.Props.SidebarHidden, ws.Props.SidebarOverlay = hidden, compact
 		k.SplitView(ws.Props, ws.Body).Key("workspace-shell")
 		if ws.Overlay != nil {
 			ws.Overlay()
@@ -107,7 +164,7 @@ func (v *deviceSurface) settle(t *testing.T, tt *ui.Tester, ready func() bool) {
 		default:
 		}
 		tt.Frame()
-		if !v.busy && ready() {
+		if !v.busy && (ready == nil || ready()) {
 			return
 		}
 		time.Sleep(time.Millisecond)

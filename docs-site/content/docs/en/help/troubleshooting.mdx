@@ -20,7 +20,8 @@ If the sender shows **Stored on relay**, the item may still be waiting for picku
 If the item is still missing, check the following in the desktop or mobile app.
 
 1. **Check device connection**: Open **Devices** on Desktop or Mobile and confirm both devices are paired and online.
-2. **Check sync switches**: Open **Settings → Sync** on Desktop (or **Settings → Clipboard sync** on Mobile) and confirm sync, automatic sync, and file sync are turned on.
+2. Open **Settings → Sync** and check that **Enable sync** and **Sync files** are on. For automatic sending, turn on **Automatic sync** on the same page on desktop or **Auto-send copied** under **Settings → Clipboard sync** on mobile.
+   On desktop, also check the arrows on the [connection map](../core-features/devices#manage-devices--pause-sync). Click the device card. Check that the path is active and allows the content type in the direction you need.
 3. **Check file size and content type**:
    - Cross-network automatic sync supports up to **100 MiB** per batch by default (check **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on Mobile).
    - For larger files, choose **Send to** in history for a paired device on the same LAN, and make sure both sides allow LAN Direct.
@@ -38,7 +39,10 @@ If the item is still missing, check the following in the desktop or mobile app.
 
 - **Check pending approvals**: Devices added with a pairing code only appear after both sides approve. On Desktop, open **Devices → Pending requests**, verify the fingerprint, and confirm.
 - **Using nearby discovery**: Open **Add device** on both devices and allow local network access. On a Mac, check [Local Network permissions](#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy). See [Devices & Pairing](../core-features/devices).
-- **Already paired but no LAN invitation?** Check that Tailcat sync is active on both devices and keep Unic in the foreground on your phone. The initial invitation appears only once. If you declined a restore request, [allow restore requests again](../core-features/devices#restore-lan-access) on the device where you declined.
+- **Already paired but no LAN invitation?**
+  - Update Unic on both devices and make sure they’re on the same local network. If your computer uses both Wi-Fi and Ethernet, Unic tries available connections automatically. You don’t need to select a network adapter.
+  - Check that Tailcat sync and LAN Direct are enabled on both devices. Keep Unic in the foreground on your phone.
+  - If the connection drops after both approvals, keep both apps open and approve any replacement request on both devices. The original two-minute deadline still applies. If you missed it, [enable LAN Direct manually using nearby discovery](../core-features/devices#enable-lan-direct-for-paired-devices). If you declined a restore request, [allow restore requests again](../core-features/devices#restore-lan-access) on the device where you declined.
 - **Using a 6-digit code** requires access to the pairing code service (`rendezvous_url`). If the code and QR code disappear on desktop and automatic renewal fails, click **Refresh**. If the service is unreachable, [use a full ticket](../core-features/devices#method-3-full-ticket-without-a-server).
 - **Approve via CLI**: Run `unic device list` to see pending requests, then run `unic device approve`.
 
@@ -48,7 +52,10 @@ If your phone shows **Stored on relay**, check [Hybrid Relay](../core-features/h
 
 The steps below apply to Tailcat P2P connections. **LAN Direct** already keeps clipboard and file traffic strictly on your local network.
 
-**Simplest fix**: Add **Unic** to the **per-app bypass / split-tunnel exclude list** in Clash, Mihomo, or v2rayNG. Also turn on **Bypass Private Network / Bypass LAN** so `192.168.0.0/16`, `10.0.0.0/8`, and `172.16.0.0/12` stay direct.
+Open your proxy app, such as Clash, Mihomo, or v2rayNG.
+
+1. Add **Unic** to the **per-app bypass** or **split-tunneling exclusion** list.
+2. Turn on **Bypass LAN** or **Bypass Private Network**.
 
 <Callout type="info">
 Android only allows the active VPN app itself to bypass the tunnel, so Unic cannot exclude itself automatically—you must add Unic to the VPN app's bypass list.
@@ -61,7 +68,10 @@ Android only allows the active VPN app itself to bypass the tunnel, so Unic cann
 
 **Advanced setup (Clash / Mihomo rule configs)**:
 
-1. **Exclude private LAN ranges on desktop and mobile**: Make sure TUN mode bypasses `192.168.0.0/16`, `10.0.0.0/8`, and `172.16.0.0/12` so LAN UDP packets reach peers directly.
+1. If you use TUN mode, make sure it bypasses these private network ranges on both desktop and mobile.
+   - `192.168.0.0/16`
+   - `10.0.0.0/8`
+   - `172.16.0.0/12`
 2. **Direct-route bootstrap and relay domains**: Add these rules at the top of your Clash rules:
 
    ```yaml
@@ -106,8 +116,8 @@ To resend an image manually, select it in history, choose **Send to**, and pick 
 
 ## An original image does not arrive or preview
 
-- If send details ask you to update the receiving device, update Unic there first and resend the image from history.
-- Clipboard TIFF or JPEG images can be up to 128 MiB before transport compression; offline sends also need to fit within the [Hybrid Relay](../core-features/hybrid-relay) size limit.
+- **Unsupported** on the iOS keyboard or **Unsupported by device** in the share sheet. An older version of Unic may transfer text and PNG but lack support for [original images over LAN Direct](../core-features/sync#send-original-images-over-lan-direct). Update Unic on both devices, then choose **Send to** in history.
+- **Too large**. Each JPEG, TIFF, WebP, GIF, HEIC or HEIF clipboard image can be up to 128 MiB before transport compression. [Hybrid Relay](../core-features/hybrid-relay) also has its own size limit.
 - If an image arrives but cannot be previewed, export the original directly from its history entry.
 - On Windows, if a received image appears in history but cannot be pasted, export the original from history. Windows paste conversion limits images to 8,192 pixels per side, 20 million total pixels, and a 64 MiB converted PNG.
 

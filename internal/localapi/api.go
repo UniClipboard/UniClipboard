@@ -302,6 +302,7 @@ type Backend interface {
 	// UseHistory puts a record on the system clipboard without syncing it or
 	// creating a new record.
 	UseHistory(ctx context.Context, id string) error
+	CopyHistoryImage(ctx context.Context, id string) error
 	// Actions lists what plugins offer, sorted by key.
 	Actions(ctx context.Context) ([]Action, error)
 	// RunAction creates a new history item without system application.

@@ -51,19 +51,28 @@ func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, ed
 			content.MIME = http.DetectContentType(prefix)
 		}
 	}
-	switch formatFor(content.MIME, file, prefix).mode {
+	mode := formatFor(content.MIME, file, prefix).mode
+	switch mode {
 	case previewStream:
-		picture, message := ReadPreviewImage(ctx, content, edge, decoder)
-		if picture != nil {
-			picture.MediaType = content.MIME
-		}
-		return picture, message, model.ContentOK
+		picture, contentError = ReadPreviewImage(ctx, content, edge, decoder)
 	case previewStage:
-		picture, message := readStagedImagePreview(ctx, content, edge, maxBytes, decoder)
-		return picture, model.ContentOK, message
+		picture, previewError = readStagedImagePreview(ctx, content, edge, maxBytes, decoder)
 	default:
 		return nil, model.NoPreview, model.ContentOK
 	}
+	if picture != nil {
+		picture.MediaType = content.MIME
+		if file {
+			// Only animated WebP files require the staged decoder.
+			switch {
+			case content.MIME == clip.GIF || content.MIME == clip.WebP && mode == previewStage:
+				picture.FileCopy = model.CopyFirstFrame
+			case content.MIME == clip.PNG || clip.IsOriginalImage(content.MIME):
+				picture.FileCopy = model.CopyImage
+			}
+		}
+	}
+	return picture, contentError, previewError
 }
 
 func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edge int, maxBytes int64, decoder model.Decoder) (*model.Picture, model.Problem) {
@@ -110,7 +119,7 @@ func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edg
 	if err != nil {
 		return nil, model.InvalidImage
 	}
-	return &model.Picture{Width: original.X, Height: original.Y, Edge: edge, MediaType: content.MIME, Reduced: dim != original}, model.ContentOK
+	return &model.Picture{Width: original.X, Height: original.Y, Edge: edge, Reduced: dim != original}, model.ContentOK
 }
 
 func renderGoImagePreview(ctx context.Context, source *os.File, mediaType string, maxEdge int) ([]byte, image.Point, error) {

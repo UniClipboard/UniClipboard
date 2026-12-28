@@ -1,18 +1,9 @@
-import { createTokenizer } from '@orama/tokenizers/mandarin'
 import { createFromSource } from 'fumadocs-core/search/server'
-import { source } from '@/lib/source'
+import { localeMap } from './search-index'
+import { source } from './source'
 
 export const docsSearchServer = createFromSource(source, {
-  localeMap: {
-    en: { language: 'english' },
-    zh: {
-      components: {
-        tokenizer: createTokenizer(),
-      },
-      search: {
-        threshold: 0,
-        tolerance: 0,
-      },
-    },
-  },
+  localeMap,
+  // Queries rank by relevance and never sort on document fields.
+  sort: { enabled: false },
 })

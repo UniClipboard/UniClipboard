@@ -41,6 +41,7 @@ type Write struct {
 	Host          ApplyDetails
 	Token         api.ApplyToken
 	HistoryID     string
+	fileImage     bool
 	restoreOrigin api.DeviceID
 	InvalidatedAt time.Time
 	changed       bool
@@ -152,7 +153,9 @@ func (s *State) Finish(r api.ApplyResult, key string) (Completion, *fault.Error)
 		s.autoApplied[w.automaticPeer] = w.sendSequence
 	}
 	// A repeat can update the row's device before the host consumes this token.
-	s.last.restore, s.last.origin = w.HistoryID, w.restoreOrigin
+	if !w.fileImage {
+		s.last.restore, s.last.origin = w.HistoryID, w.restoreOrigin
+	}
 	return Completion{api.ApplyApplied, "succeeded", ""}, nil
 }
 

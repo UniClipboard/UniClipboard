@@ -43,6 +43,7 @@ type Panel struct {
 
 // Workspace contains features that live only in the main window.
 type Workspace struct {
+	AppearancePath     func() string
 	Cloud              cloud.Session
 	Announcements      about.Announcements
 	Sponsors           about.Sponsors

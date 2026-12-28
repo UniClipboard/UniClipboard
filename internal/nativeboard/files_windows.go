@@ -2,17 +2,21 @@ package nativeboard
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
 
 	"golang.design/x/clipboard"
 	"golang.org/x/sys/windows"
+
+	"github.com/uniclipboard/unic/internal/clip"
 )
 
 const cfHDrop = 15
@@ -139,4 +143,49 @@ func (b *fileClipboard) readFiles(ctx context.Context, revision uint64) ([]strin
 		paths = append(paths, windows.UTF16ToString(buf))
 	}
 	return paths, nil
+}
+
+// The reader already verifies the sequence around the entire snapshot.
+// Treat unsupported OLE layouts as ordinary copies. Never activate an object
+// or dereference the value supplied by another process.
+func readOLEFileCopy(ctx context.Context, revision uint64) *clip.OLEFileCopy {
+	if revision == 0 {
+		return nil
+	}
+	// Check advertised formats without requesting data from non-OLE owners.
+	for _, id := range []uintptr{olePrivateData(), oleDataObject()} {
+		if ok, _, _ := isClipboardFormat.Call(id); id == 0 || ok == 0 {
+			return nil
+		}
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if openClipboardUntil(ctx, 0) != nil {
+		return nil
+	}
+	defer func() { _, _, _ = closeClipboard.Call() }()
+	if ClipboardOwnerRevision() != revision {
+		return nil
+	}
+	owner, _, _ := clipboardOwner.Call()
+	data, err := readBoundedGlobal(oleDataObject(), 8)
+	if err != nil || len(data) != 4 && len(data) != 8 {
+		return nil
+	}
+	value := binary.LittleEndian.Uint32(data)
+	if owner != 0 && value != 0 && value != uint32(owner) {
+		return nil
+	}
+	return &clip.OLEFileCopy{Generation: uint32(revision), Owner: uint32(owner), Object: value}
+}
+
+var (
+	olePrivateData = sync.OnceValue(func() uintptr { return fileClipboardFormat("Ole Private Data") })
+	oleDataObject  = sync.OnceValue(func() uintptr { return fileClipboardFormat("DataObject") })
+)
+
+func fileClipboardFormat(name string) uintptr {
+	ptr, _ := windows.UTF16PtrFromString(name)
+	id, _, _ := registerClipboardFormat.Call(uintptr(unsafe.Pointer(ptr)))
+	return id
 }

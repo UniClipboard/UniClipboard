@@ -25,7 +25,7 @@ NATIVE = ("upgrade", "automatic", "approve", "one-vote", "reject", "cancel", "ex
           "remove-lan", "reauthorize", "remove-source", "background", "denied", "restore", "wifi",
           "no-multicast", "no-wan", "mixed", "sealed", "promoted")
 SUITES = {"invite-protocol": LOCAL, "lan-invite": NATIVE,
-          "invite-engines": ("duplicate", "drop-proof", "drop-proofs", "restore-low", "restore-high", "restore-restart", "restore-wake", "restore-peer")}
+          "invite-engines": ("duplicate", "reapprove", "cut-again", "cancel-retry", "late-vote", "drop-proof", "drop-proofs", "restore-low", "restore-high", "restore-restart", "restore-wake", "restore-peer")}
 
 
 def evidence():
@@ -49,6 +49,15 @@ def engines(out, cases):
 
 def check_engine(out, name):
     require(name in SUITES["invite-engines"], "unknown engine case")
+    if name=="late-vote":
+        require(read(out / "late-vote.json") == dict(stale_rejected=True, grants=0), "late vote accepted")
+        return
+    if name == "cancel-retry":
+        require(read(out / "cancel-retry.json") == dict(reviews=1, grants=0, withdrawn=True), "withdrawal failed")
+        return
+    if name == "cut-again":
+        require(read(out / "cut-again.json") == dict(reviews=2, grants=0, cuts=2), "retry limit failed")
+        return
     if name.startswith("restore-"):
         require(read(out / (name + ".json")) == dict(deleted_dials=name in ("restore-low", "restore-wake", "restore-peer"),
                 restarted=name in ("restore-restart", "restore-peer"), declined_retained=True, reauthorized=True),
@@ -56,7 +65,7 @@ def check_engine(out, name):
     else:
         fault = read(out / ("fault-" + name + ".json"))
         require(type(fault["wake_ms"]) is int and (fault["wake_ms"] >= 15000 if name == "drop-proofs" else fault["wake_ms"] == 0)
-                and all(isinstance(fault[key], list) and fault[key].count("review") == fault[key].count("allow") == 1
+                and all(isinstance(fault[key], list) and fault[key].count("review") == fault[key].count("allow") == (2 if name == "reapprove" else 1)
                         for key in ("initiator", "responder")), "invalid fault evidence")
     require(read(out / ("auto-" + name + ".json")) == dict(restored=False, lan_only=True,
             acknowledged=True, matching_receipts=1, revoked=True), "missing LAN-only receipt")

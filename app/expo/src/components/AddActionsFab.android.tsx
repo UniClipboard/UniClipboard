@@ -155,6 +155,10 @@ export function AddActionsFab({
   const inTransferMode = Boolean(summary) && !localOpen;
 
   const [mounted, setMounted] = useState(open);
+  // Android can restore the last animated menu frame after the picker.
+  // Give the idle button its own static colors and plus glyph.
+  const idle = !mounted && !inTransferMode;
+  const pendingAction = useRef<(() => void) | null>(null);
   const progress = useSharedValue(0);
   const popoverProgress = useSharedValue(0);
   const transferProgress = useSharedValue(inTransferMode ? 1 : 0);
@@ -297,12 +301,22 @@ export function AddActionsFab({
     }
   }, [localOpen, setOpen, summary]);
 
+  // A native picker can pause the app mid-animation. Launch after the menu
+  // has actually closed so the visible icon and hit targets agree on return.
+  useEffect(() => {
+    if (mounted && !localOpen) return;
+    const action = pendingAction.current;
+    pendingAction.current = null;
+    if (!localOpen) action?.();
+  }, [localOpen, mounted]);
+
   const runItem = useCallback(
     (fn: () => void) => {
+      if (!localOpen || pendingAction.current) return;
+      pendingAction.current = fn;
       setOpen(false);
-      setTimeout(fn, 130);
     },
-    [setOpen],
+    [localOpen, setOpen],
   );
 
   const handleCancelTransfer = useCallback(() => {
@@ -445,7 +459,7 @@ export function AddActionsFab({
             testID="home-add-fab"
             onPress={handleFabPress}
             android_ripple={{ color: colors.fillSecondary as string }}
-            style={s.fab}
+            style={[s.fab, idle && { backgroundColor: colors.accentContainer }]}
             accessibilityRole="button"
             accessibilityState={{ expanded: localOpen || popoverOpen }}
             accessibilityLabel={
@@ -462,14 +476,18 @@ export function AddActionsFab({
                   : t('home:a11y.addContent')
             }
           >
-            <Animated.View style={[s.centerLayer, fabIconStyle]}>
-              <Animated.View style={closedIconStyle}>
-                <Ionicons name="add" size={24} color={colors.onAccentContainer} />
+            {idle ? (
+              <Ionicons name="add" size={24} color={colors.onAccentContainer} />
+            ) : (
+              <Animated.View style={[s.centerLayer, fabIconStyle]}>
+                <Animated.View style={closedIconStyle}>
+                  <Ionicons name="add" size={24} color={colors.onAccentContainer} />
+                </Animated.View>
+                <Animated.View style={[StyleSheet.absoluteFill, s.centerLayer, openIconStyle]}>
+                  <Ionicons name="add" size={24} color={colors.onAccent} />
+                </Animated.View>
               </Animated.View>
-              <Animated.View style={[StyleSheet.absoluteFill, s.centerLayer, openIconStyle]}>
-                <Ionicons name="add" size={24} color={colors.onAccent} />
-              </Animated.View>
-            </Animated.View>
+            )}
 
             {summary ? (
               <Animated.View style={[s.centerLayer, transferLayerStyle]} pointerEvents="none">

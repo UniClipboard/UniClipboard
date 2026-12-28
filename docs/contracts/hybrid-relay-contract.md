@@ -243,6 +243,34 @@ profile exchange.
        - Internal projection and settlement endpoints reject untrusted callers; logs, metrics, traces, and errors MUST never record secrets, raw keys, `key_hash`, presigned URLs, or clipboard payloads.
    - **Mobile target-bound persistence, startup recovery, and verification boundary**: `bindings/mobile` keeps settings in `mobile-settings.json` (clearing plaintext `access_key` and projecting only redacted `has_access_key`) while storing manual self-hosted keys separately in owner-only `mobile-relay-secret` (`0600`) as target-bound JSON `{"target": "<canonical-url>", "access_key": "..."}`. Each file is replaced independently via temp-file write/sync/rename (`saveRelaySecretAtomic` and `saveSettingsAtomic`); if saving fails, `UpdateSettings` attempts best-effort restoration of the prior secret file and in-memory Engine settings state (ignoring restore errors if recovery writes fail) rather than providing cross-file atomic rollback. On startup, `loadRelaySecretForTarget` admits a persisted key only when its recorded canonical target matches the loaded `sync.relay.url` (or explicit empty target); unattributed legacy records, target mismatches (including preset interrupted dual-write states), or malformed/empty files are rejected and attempted to be removed (healing `has_access_key` to `false` when not proven) before Engine starts. Isolated Go probes and emulator/simulator cold-start flows exercised pre-seeded disk recovery states and runtime URL/key isolation, whereas live mid-write `SIGKILL` process termination, arbitrary filesystem error exhaustive recovery, browser-to-native PKCE callback return, signed App Group / iOS Keyboard Extension handoff, Android background credential renewal, and physical-device two-peer sync remain `NOT_RUN`.
 
+#### Cloud session recovery
+
+The shared session manager serializes refresh under `cloud-session.lock`. Before
+`POST /api/auth/refresh` it persists the current `refresh_token` and a new
+`refresh_request_id` in the same private session file. The ID is 32 random bytes
+encoded as canonical unpadded base64url. It is secret and must stay out of
+status, logs, events, diagnostic exports and errors. An already cancelled
+caller cannot start a refresh. Once started, only the refresh can outlive
+caller cancellation, until the earlier of the original deadline and eight
+seconds. The manager atomically replaces the token and removes the ID before
+using the result. On an ambiguous failure, including a truncated response or
+failed write, the next attempt reads the same pair from disk.
+
+Cloud accepts the ID as an optional JSON field. A malformed ID fails with
+HTTP 400 before rotation. A retry with the same token and ID may recover the
+same immediate successor only while it is current, unexpired and unrevoked
+in the same live sign-in. Recovery issues an access token without extending
+the refresh lifetime or creating a second successor. Cleanup retains the
+immediate predecessor of a live token for recovery and logout. Presenting
+a rotated token without the matching operation remains subject to the
+single-use replay rule above. Existing clients can omit the field.
+
+Logout attempts family revocation first, including an unacknowledged rotation,
+then best-effort device cleanup using the existing access token. It never
+starts a new refresh. A definitive `401 invalid_grant` or `401 session_revoked`
+clears pending state with all other secrets. See the
+[recovery model and tests](../../formal/cloud-refresh/README.md).
+
 #### Official Relay fleet
 
 Cloud issues the directory over the authenticated session. Token exchange, token refresh and `GET /api/v1/device-credentials/relay/discovery` return `relay_url`, `trusted_relay_origins`, and `trusted_relay_origins_expires_at_ms`. The directory remains valid for at most five minutes. The client refreshes an expired directory before new delivery. A deployed legacy Cloud without a directory retains single-origin behavior. An enabled regional node can be selected using the Cloud ingress country. After repeated event connection failures, the receiver selects the global mailbox if the current Cloud directory includes it. Previously advertised mailboxes can continue receiving until their transfers expire. A disabled or draining origin leaves fresh directories.

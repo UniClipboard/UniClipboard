@@ -1,4 +1,5 @@
 """Supervised native decisions, with machine-checked outcomes."""
+from contextlib import nullcontext
 import os
 import re
 import sys
@@ -296,18 +297,21 @@ def reauthorize(lab, previous):
 
 def run(out, case):
     if sys.platform == "win32":
-        from invite_windows import WindowsLab
+        from invite_windows import WindowsLab, desktop_session
         if case not in ("automatic", "approve", "one-vote", "reject", "cancel", "remove-lan", "reauthorize"):
             raise Blocked("case requires the macOS driver")
         lab = WindowsLab(out)
+        session = desktop_session()
     elif sys.platform == "darwin":
         lab = Lab(out)
+        session = nullcontext()
     else:
         raise Blocked("requires supervised Windows or macOS and Android")
-    try:
-        scenario(lab, case)
-        return lab.report
-    except paste.Failure as error:
-        raise RunFailure(str(error)) from None
-    finally:
-        lab.save()
+    with session:
+        try:
+            scenario(lab, case)
+            return lab.report
+        except paste.Failure as error:
+            raise RunFailure(str(error)) from None
+        finally:
+            lab.save()

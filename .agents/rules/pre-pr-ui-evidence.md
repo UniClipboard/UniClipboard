@@ -1,13 +1,13 @@
 # UI 变更 PR 视觉证据（Desktop 与 Mobile）
 
-修改任意 Desktop 或 Mobile 的 UI 或交互流程时（由 `.github/devloop.yml` 的 `pr_guards` `ui-visual-review` 强制守卫），必须在 **PR 描述（`body`）** 中附带真实截图或视频，用于人工 Gate 4 视觉验证。
+修改任意 Desktop 或 Mobile 的 UI 或交互流程时，必须在 **PR 描述（`body`）** 中附带真实截图或视频，用于人工视觉验证。
 
 该要求覆盖：
 - **Desktop UI**：`app/desktop/boardui/**`、`app/desktop/internal/{desktopui,desktopkit,windowchrome}/**`、`app/desktop/**/*.swift`、`app/mac/**/*.swift` 等界面与交互代码（不含纯单元测试与 `testdata`）。
 - **Mobile UI**：`app/expo/src/**`（不含 `src/engine/**` 与纯 `src/i18n/locales/**` 翻译）、`app/expo/{ios-keyboard,ios-intents,targets}/**` 以及原生 UI 模块。
 - **其他前端界面**：`**/{ui,views,screens,components}/**` 与 `**/*.{tsx,jsx,css,vue,svelte}`（不含纯测试文件）。
 
-> DevLoop 会在 `check` / `approve` / `integrate` 阶段自动检查 PR 描述中是否存在已上传的 GitHub 媒体附件，并将 Gate 4 审批强制提升为 `human`（人工视觉验收）。仅在 PR 评论或 CI 工件中上传、或写入未上传的本地相对路径均无法通过门禁。
+> PR 评论、CI 工件或本地路径不能替代 PR 描述中的媒体附件。
 
 ## 执行步骤
 
@@ -49,7 +49,7 @@
 
 3. **无法在本地采集目标平台视觉证据时，明确标为阻塞。**
    - 将视觉验收标为 `NOT_RUN`，在 PR 描述中写明阻塞原因，并保持 PR 为 Draft。
-   - TypeScript、`go test`、`npm run verify` 与构建检查仅代表对应工程门禁，不能替代人工视觉验收；补齐真实视觉证据并通过人工 Gate 4 批准后才可合入。
+   - TypeScript、`go test`、`npm run verify` 与构建检查仅代表对应工程门禁，不能替代人工视觉验收；补齐真实视觉证据并通过人工批准后才可合入。
 
 4. **收尾与进程回收（遵守 [local-artifacts](local-artifacts.md)）。**
    - 关闭本次运行启动的模拟器、仿真器或临时演示进程。

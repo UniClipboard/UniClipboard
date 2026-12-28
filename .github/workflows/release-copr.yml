@@ -23,7 +23,32 @@ concurrency:
   group: release-package-copr
   queue: max
 jobs:
+  # The 2.8.1 maintenance branch lacked the product gate. Repeat the three
+  # Desktop checks from main on that exact source, without updating the batch ledger.
+  packages:
+    if: &reviewed_hotfix >-
+      inputs.publish && inputs.release_run_id == '52071877294' && inputs.release_run_attempt == '1' &&
+      github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/package-acceptance.yml
+    with:
+      source_sha: &hotfix_source '4406d82e2a01e5eab45fab4ea343422c76b35cc5'
+  nix:
+    if: *reviewed_hotfix
+    uses: ./.github/workflows/check-nix.yml
+    with:
+      source_sha: *hotfix_source
+  vendor:
+    if: *reviewed_hotfix
+    uses: ./.github/workflows/check-nix-vendor.yml
+    with:
+      source_sha: *hotfix_source
   release:
+    needs: [packages, nix, vendor]
+    # Ordinary releases and previews skip the three maintenance-only jobs.
+    if: ${{ !cancelled() && !failure() }}
+    env:
+      COPR_CHECK_SOURCE: *hotfix_source
+      COPR_CHECK_RESULTS: ${{ needs.packages.result }} ${{ needs.nix.result }} ${{ needs.vendor.result }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -43,6 +68,15 @@ jobs:
             dnf -y install rpm-build
             rpmbuild -bs --define "_sourcedir /work/payloads" --define "_srcrpmdir /work" uniclipboard.spec
           '
+      - name: Recheck the selected channel and any maintenance gate
+        if: steps.release.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TRACK: ${{ steps.release.outputs.track }}
+          RELEASE_RUN: ${{ inputs.release_run_id }}
+        run: |
+          python tools/release/package_channel.py check-current --track "$RELEASE_TRACK" \
+            --manifest dist/channel/release-manifest.json --channel copr --run-id "$RELEASE_RUN"
       - name: Submit the source RPM and wait for the COPR build
         if: steps.release.outputs.publish == 'true'
         env:
@@ -51,7 +85,6 @@ jobs:
           COPR_TOKEN: ${{ secrets.COPR_TOKEN }}
           COPR_USERNAME: ${{ secrets.COPR_USERNAME }}
         run: |
-          python tools/release/package_channel.py check-current --track "$RELEASE_TRACK" --manifest dist/channel/release-manifest.json
           if [[ "$RELEASE_TRACK" == alpha ]]; then project=uniclipboard-alpha; else project=uniclipboard; fi
           docker run --rm -v "$PWD/dist/channel/copr:/work:ro" -w /work \
             -e COPR_LOGIN -e COPR_TOKEN -e COPR_USERNAME -e COPR_PROJECT="$project" fedora:44 bash -ec '

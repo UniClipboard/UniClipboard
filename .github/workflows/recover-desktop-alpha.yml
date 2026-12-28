@@ -29,6 +29,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/release-desktop.yml
     with:
       operation: publish
@@ -45,6 +46,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/prepare-legacy-desktop-alpha.yml
     with:
       version: ${{ inputs.version }}
@@ -58,6 +60,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/release-desktop.yml
     with:
       operation: promote

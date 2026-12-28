@@ -40,38 +40,16 @@ jobs:
           fi
       - name: Review diffs and PR checks without tools
         if: steps.batch.outputs.ready == 'true'
-        id: review
         env:
           CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
           CODEX_API_ENDPOINT: ${{ secrets.CODEX_API_ENDPOINT }}
           CODEX_MODEL: ${{ vars.CODEX_MODEL }}
-        run: |
-          python3 "$AUDIT" review
-          if jq -e . .build/pr-audit/draft.json >/dev/null; then
-            echo 'findings=true' >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 "$AUDIT" review
       - name: Persist the validated review before issue publication
         if: steps.batch.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 "$AUDIT" record
-      - uses: actions/checkout@v6
-        if: steps.review.outputs.findings == 'true'
-        with:
-          repository: UniClipboard/devloop
-          ref: 03f7549ff79738997ceb9108b1e054b5921e9585
-          path: .build/devloop-src
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        if: steps.review.outputs.findings == 'true'
-        with:
-          go-version-file: .build/devloop-src/go.mod
-          cache: false
-      - name: Build the offline DevLoop issue renderer
-        if: steps.review.outputs.findings == 'true'
-        run: |
-          GOWORK=off go -C .build/devloop-src build -trimpath -o "$RUNNER_TEMP/devloop" ./cmd/devloop
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Publish findings and checkpoint the batch
         if: steps.batch.outputs.ready == 'true'
         env:

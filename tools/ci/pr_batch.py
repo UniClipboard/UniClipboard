@@ -5,7 +5,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".agents/skills/unic-pr-checks-audit/scripts"))
@@ -126,7 +125,7 @@ def wait_for_recovery(oid, state):
         batch["status"] = "failure"
         batch.setdefault("first_failure", {"run": batch["run"], "source": batch["source"]})
         save(oid, state)
-    print(f"::warning::Release blocked by batch run {batch['run']}. Dispatch recovery on main after repair.")
+    print(f"::warning::Batch {batch['run']} blocks new acceptance. Dispatch recovery on main after repair.")
     if batch["status"] == "failure" and not batch.get("repair_issue"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
             print("repair=true", file=f)
@@ -153,22 +152,19 @@ def repair(oid, state):
             url += f"/attempts/{failure['attempt']}"
         prs = ", ".join(f"#{pr['number']}" for pr in batch["prs"])
         failed = ", ".join(failure.get("checks", [])) or "No successful final result"
-        draft = {
-            "type": "bug", "title": f"Repair main verification for the batch through #{last['number']}",
-            "context": f"{marker}\n\nMerged PRs: {prs}\n\nBatch: `{batch['base']}..{last['sha']}`",
-            "reproduction": f"Inspect [the failed run]({url}) and reproduce the failing checks on `{failure['source']}`.",
-            "actual": f"{failed}. Release Gate blocks publication while the batch is unresolved.",
-            "expected": "All seven checks pass on repaired main. Ordinary PRs continue to run their own checks.",
-            "acceptance": [
-                "Preserve the first failure and verify the fix with a regression test.",
-                "Dispatch Ten merged PRs on main with release_source empty and confirm successful recovery.",
-            ],
+        payload = {
+            "title": f"Repair main verification for the batch through #{last['number']}",
+            "body": (
+                f"{marker}\n\nMerged PRs: {prs}\n\nBatch: `{batch['base']}..{last['sha']}`\n\n"
+                f"Inspect [the failed run]({url}) and reproduce the failing checks on `{failure['source']}`.\n\n"
+                f"{failed}. This batch blocks new acceptance. Earlier verified releases keep their source.\n\n"
+                "## Acceptance criteria\n\n"
+                "- Preserve the first failure and verify the fix with a regression test.\n"
+                "- Dispatch Ten merged PRs on main with release_source empty and confirm successful recovery.\n"
+                "- All seven checks pass on repaired main. Ordinary PRs continue to run their own checks."
+            ),
+            "labels": ["bug", "status:triage", "ci:batch-repair"],
         }
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "draft.json"
-            path.write_text(json.dumps(draft))
-            payload = json.loads(subprocess.check_output(["devloop", "create", str(path), "--dry-run"]))
-        payload["labels"] = ["bug", "status:triage", "ci:batch-repair"]
         issue = json.loads(subprocess.check_output(["gh", "api", issues, "--method", "POST", "--input", "-"],
                                                    input=json.dumps(payload).encode()))
     batch["repair_issue"] = issue["number"]
@@ -185,12 +181,14 @@ def claim(oid, state, run):
     release = os.getenv("RELEASE_SOURCE")
     if release:
         from release_gate import green, require_source
-        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or state.get("active"):
-            raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
-        require_source(release)
+        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
+            raise RuntimeError("release checks require manual dispatch")
+        anchor = require_source(release)
         intent = release_intent(os.environ["RELEASE_INTENT"])
-        if green(state, release, intent):
+        if green(state, release, intent, anchor):
             return
+        if state.get("active"):
+            raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
         gate = {"source": release, "base": "", "run": run, "status": "running", "intent": intent}
         scopes = state.setdefault("packages", {}).setdefault(release, {})
         if intent == "both":

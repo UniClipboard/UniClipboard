@@ -9,7 +9,6 @@ shared:
   - .github/workflows/full-checks.yml
   - .github/workflows/batch-checks.yml
   - .github/workflows/go-race-audit.yml
-  - .github/devloop.yml
   - tools/ci/pr_*
   - tools/formalcheck/
   - docs/guidelines/formal-verification.md

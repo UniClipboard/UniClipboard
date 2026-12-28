@@ -1,8 +1,8 @@
 # E2E consolidation plan
 
 Apply the [ten rules](../guidelines/e2e-development.md#before-editing-e2e-tests)
-and [ownership boundaries](../architecture/e2e.md) throughout. Keep the existing
-DevLoop plan and handoff as historical records. See the
+and [ownership boundaries](../architecture/e2e.md) throughout. Keep the original
+plan and handoff as historical records. See the
 [final migration scope](#final-migration-scope) for current commands.
 Record one row per claim.
 
@@ -26,8 +26,7 @@ See the [M0 handoff](#m0-handoff) for the baseline and the
 
 Start with M0. The sample acceptance gate above controls entry to M1.
 Deliver M0 through M8 in [one PR](https://github.com/UniClipboard/UniClipboard/pull/3356).
-Review and revert independent changes by commit. The maintainer directed the
-remaining migration to proceed outside DevLoop. Keep the historical gate
+Review and revert independent changes by commit. Keep the historical
 records and evidence. No intermediate verification authorizes a merge.
 Keep each working path available until its replacement passes the comparison below.
 
@@ -36,7 +35,7 @@ Keep each working path available until its replacement passes the comparison bel
 | M0 · Baseline | Pin one candidate for all 20 automated samples. Inventory selectors and callers from the [suite catalog](../../e2e/CASES.md), Make, CI, benchmarks and replay instructions. | Present a same-revision matrix. Repeat multi-device samples twice with fresh state. Track the supervised physical replay separately. Missing hardware blocks retirement of the affected path. |
 | M1 · Runner reliability | Check Make pipelines with a failing child before `tee`, CLI locks, directory selection, service shutdown and mobile teardown. | Demonstrate failure propagation for every failure path in the sample gate. Check resource release after success, failure and timeout. |
 | M2 · Mobile Driver | Move shared Flow execution, version and device checks out of the cross-app controller first. Then share pairing and fingerprint verification. Switch Conflict, Transfer UX and cross-app callers. | Remove dynamic imports of the cross-app controller after replaying affected iOS and Android flows, TX01–TX09, Paint and Safari. Preserve explicit approval and native input. |
-| M3 · Lab | Bind sender, receiver and consumer roles using existing lab configuration. Reuse source capture, profile setup and DERP fixtures where compatible. Keep resource allocation in DevLoop. | Swap an eligible device without changing assertions. Verify clipboard isolation, build and driver provenance, network controls and cleanup. |
+| M3 · Lab | Bind sender, receiver and consumer roles using existing lab configuration. Reuse source capture, profile setup and DERP fixtures where compatible. | Swap an eligible device without changing assertions. Verify clipboard isolation, build and driver provenance, network controls and cleanup. |
 | M4.1–2 · Paint | Establish one PNG scenario for single, batch and sample execution. Then apply it to JPEG, TIFF, GIF, HEIC, HEIF and WebP with the existing format-specific expectations. | Compare original export digest, actual Paint paste, saved dimensions and decoded pixels. Require one delivery and one history entry over the original observation window. |
 | M4.3 · Cross-app delivery | Migrate iOS and Android text and image delivery to Windows, then Windows to iOS Safari. Share delivery checks where equivalent. | Preserve MIME, digest, duplicate and echo checks where applicable. Verify real Safari paste separately from baseline delivery. |
 | M4.4 · Mobile scenarios | Migrate conflict, transfer UX, image intake, permissions, history, migration, partial repair and restart by group. Distinguish business cases from steps and fixtures. | Each independently selectable case owns one set of assertions. Retain setup dependencies and failure capture. |
@@ -47,7 +46,7 @@ Keep each working path available until its replacement passes the comparison bel
 
 ### Comparison for each replacement
 
-1. In the existing DevLoop handoff, record each original selector, caller,
+1. In the test plan, record each original selector, caller,
    endpoint, owner and proposed replacement. Choose retain, extract, combine,
    replace or retire. Mark blocked comparisons explicitly. Count independent
    scenarios separately from files, steps and fixtures.
@@ -90,7 +89,7 @@ The following command belongs to the pinned M0 revision only.
 
 Start from a clean checkout of the candidate. Follow the
 [sample prerequisites](../../e2e/samples/README.md) and
-[resource procedure](../guidelines/devloop.md#execution-resources).
+[lab access rules](../architecture/real-machine-testing.md#lab-access).
 Run from the repository root with Python 3.11 or later. Set `sample` to an
 automated selector in the first column. Use fresh state for each attempt.
 
@@ -118,7 +117,7 @@ arm64 hosts used Go 1.27.4. Commands ran serially on each host. Web and the
 first archive build overlapped work on the other host. A fresh serial archive
 replay passed after that work ended. The first local reservation was
 unavailable and ran no test.
-No independent Gate 3 or hosted CI run is claimed. The launcher records
+No independent review or hosted CI run is claimed. The launcher records
 test identity for every row. Keep binary digests where the owner supplies
 them. A Go case name alone cannot identify the temporary executable.
 
@@ -479,7 +478,7 @@ The integration with current main retains its platform-specific app IDs.
 | Missing lab permission | At `1a69d6117` all five restricted sample commands without `--lab-ready` returned 2 with NOT_RUN before test actions. |
 | Mobile teardown on dedicated devices | NOT_RUN. Require two independent fresh runs with authorized simulators or emulators and a Windows guest. Inspect each uninstall, Windows stop, relay exit and private staging result. |
 | Supervised physical case 03 | NOT_RUN. The supervised pair remains unavailable. |
-| Independent candidate verification | See the [independent results](#m1-candidate-replay). Formal DevLoop Gate 3 remains blocked. |
+| Independent candidate verification | See the [independent results](#m1-candidate-replay). Formal approval was blocked. |
 
 ### M1 failure investigation
 
@@ -573,9 +572,8 @@ memory, image workloads and startup were outside this payload-write comparison.
 
 Keep the original selectors and all three mobile controllers. No caller
 switched. No duplicate operation was retired. The five restricted samples
-and supervised physical case 03 remain NOT_RUN. Formal DevLoop Gate 3
-requires a registered issue and an eligible independent verifier. PR
-[#3356](https://github.com/UniClipboard/UniClipboard/pull/3356) has no
+and supervised physical case 03 remain NOT_RUN. At the time of review, PR
+[#3356](https://github.com/UniClipboard/UniClipboard/pull/3356) had no
 confirmed issue binding. Keep M1 open and defer M2.
 
 ### M1 independent review follow-up
@@ -647,7 +645,7 @@ recording command arguments, the peer ID or the returned list.
 | Independent review archives | `860bd755a` and `85973eb65` | PASS. Including the analysis and run receipts, 146 and 40 entries verified respectively. All 201 entries from the original review still matched. |
 
 These E1 replays cover isolated services. They do not confer lab permission
-or a DevLoop Gate 3 decision. Keep the first metadata pairing failure open.
+or approval. Keep the first metadata pairing failure open.
 Retain the five NOT_RUN samples and supervised physical case 03. Leave all
 existing callers in place until the [M1 handoff](#m1-handoff) is complete.
 
@@ -777,7 +775,7 @@ The original evidence and the previous repair archive still matched all
 1,066 and 1,068 checksum entries respectively. The five restricted samples,
 opt-in LAN delivery and supervised case 03 remain NOT_RUN. PR #3356 still
 has no confirmed issue binding. The independent E1 replay cannot record
-formal Gate 3. Keep M1 open and defer M2.
+formal approval. Keep M1 open and defer M2.
 
 ### M1 simulator cleanup controls
 
@@ -856,13 +854,13 @@ observations separate.
 The temporary directory replay used macOS with an explicit short
 `TMPDIR`. Linux execution of this workload remains NOT_RUN. None of
 the simulator controls interacted with a device. Retain the two-run
-device requirement, the original pairing failure and the formal Gate 3
+device requirement, the original pairing failure and the approval
 blocker. No selector, caller or controller was retired.
 
 ## Consolidation handoff after M1
 
 The comparison baseline for these changes is `2d0f9e49b`. M1 technical
-re-verification passed. Formal Gate 3 was not submitted. Preserve both
+re-verification passed. Formal approval was not requested. Preserve both
 historical pairing failures and the initial two staged plugin files.
 The inventory above describes the original callers.
 
@@ -913,7 +911,7 @@ follows from these timings.
 ## Final migration scope
 
 The maintainer requested removal of the duplicate execution paths in
-PR #3356 outside DevLoop. This supersedes the earlier retention decision
+PR #3356. This supersedes the earlier retention decision
 for those paths. The comparison base is `266952ef88e0e4dc94a6b7775560cc119b52cfbe`.
 Keep the M0 and M1 records, the first pairing failures and the plugin
 cleanup failure. Device coverage remains NOT_RUN until measured.

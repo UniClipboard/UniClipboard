@@ -23,10 +23,10 @@ trap 'git worktree remove "$checkout"' EXIT
     trailer="Docs-Verified: $page"
     tip=$(git commit-tree "$tree" -p "$base" -m "Review" -m "$trailer")
     missing=$(git commit-tree "$tree" -p "$base" -m "No review")
-    printf '\nChanged tracked input.\n' >> docs/guidelines/devloop.md
-    git add -- docs/guidelines/devloop.md
+    printf '\nChanged tracked input.\n' >> tools/hooks/pre-push.sh
+    git add -- tools/hooks/pre-push.sh
     advanced=$(git commit-tree "$(git write-tree)" -p "$base" -m "Concurrent update")
-    git restore --staged --worktree -- docs/guidelines/devloop.md
+    git restore --staged --worktree -- tools/hooks/pre-push.sh
     printf '\nConflicting review.\n' >> "$page"
     git add -- "$page"
     conflicting=$(git commit-tree "$(git write-tree)" -p "$base" -m "Concurrent page edit")

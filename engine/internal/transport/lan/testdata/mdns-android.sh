@@ -12,7 +12,7 @@ cleanup(){
   rm -rf "$dir"
 }
 trap cleanup EXIT
-out=${DEVLOOP_RESOURCE_OUT:-$(mktemp -d)}
+out=${UNIC_E2E_OUT:-$(mktemp -d)}
 bin=${UC_TEST_BIN:-$dir}
 if [ "$bin" = "$dir" ];then
   pkg=./engine/internal/transport/lan
@@ -61,4 +61,4 @@ for host in mac mobile;do
   pair "$host" "$peer" >"$dir/$host.log" 2>&1 || status=1
   grep -E 'approval_e2e_test.go:[0-9]+: no such module: fts5|role=|^--- (PASS|FAIL)|mdns_restart_e2e_test.go:[0-9]+: [a-zA-Z ]+$|^panic: test timed out' "$dir/$host.log" | sed -E 's|/[^ ]+|<path>|g; s|[0-9a-fA-F:.]{8,}|<redacted>|g' | cut -c1-170 | tee "$out/$host.log"
 done
-exit "$status"
+test "$status" -eq 0

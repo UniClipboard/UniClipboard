@@ -102,15 +102,6 @@ paths:
 
 ## Current implementation
 
-Managed issues track publication separately from build and upload.
-For release-bound or multi-outcome work, reject PR closing references
-to the managed issue. Compare the owner, repository and issue number. The
-[delivery checks](../guidelines/devloop.md) require release source
-ancestry for each merged outcome. GitHub releases require a published tag.
-External channels rely on an administrator's explicit publication receipt.
-Closing a release-bound issue also requires a post-release receipt covering
-the published versions. These operations never publish a build.
-
 `release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent release workflows and metadata.
 
 Engine owns the baseline sync compatibility version. CLI native smoke reads it from the archived `unicd` before recording it in the target receipt, and Desktop consumes that exact CLI build. Android and iOS candidate generation reads the compiled value in the native Engine libraries inside each packaged app. The [release contract](../contracts/release-contract.md) defines artifact evidence and channel validation.
@@ -376,10 +367,24 @@ Android stable tag to retry without republishing the Android release.
 
 ### Prepare Release and automatic merge dispatch
 
-**Prepare Release** calls [Release Gate](../../.github/workflows/release-gate.yml)
-on the pinned `base_sha` before changelog generation only when planning selects
-a platform. A skipped Daily Alpha does not start checks. **Release on PR Merge**
-checks the merge SHA again before dispatch. Manual publication, recovery and
+**Prepare Release** pins the triggering `main` SHA before planning.
+When a separate acceptance run has already passed, supply its full
+`release_source` SHA on `main`. The workflow checks ancestry at dispatch
+and calls [Release Gate](../../.github/workflows/release-gate.yml) on that
+exact revision. A skipped Daily Alpha does not start checks.
+Changelog jobs and PR creation use the SHA returned by the gate.
+The metadata commit records that base in its `Release-Base` trailer. The
+release PR may change only the permitted release metadata. The merge gate
+checks the first release commit's parent and the recorded base. Rebasing
+onto a different source or merging later product changes into the release
+branch stops the release before any new acceptance request.
+
+**Release on PR Merge** submits the PR head to the gate. Later merges
+on `main` stay out of the build. The [source check](../../tools/release/release_source.py)
+handles a squashed release by verifying the merged PR, the allowed
+metadata diff and the resulting Git tree. It can fetch a closed PR head
+after branch deletion. Daily planning and iOS release history use the same
+check for a previous release tag. Manual publication, recovery and
 promotion check the actual product candidate `source_sha`. Desktop binds
 the approved catalogue to the CLI manifest digest. CLI publication checks
 the CLI source separately. Package-channel publication requires a successful
@@ -431,19 +436,29 @@ artifact names.
 The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
 Alpha runs from this repository's `main` branch. Manual preparation uses the
 Codex Action's default repository write-access check.
-The [pinned DevLoop Action](../../.github/workflows/prepare-release.yml) with `operation: daily-alpha` accepts Daily Alpha from the release workflow without human approval. It requests a merge at the exact prepared head after both
+Before pushing a Daily Alpha branch, the [release workflow](../../.github/workflows/prepare-release.yml)
+checks that the target is `main` and the restored checkpoint provides
+[`merge-daily-alpha`](../../tools/release/prepare_release.py).
+It requests a merge commit that retains the prepared head in `main` after both
 **PR checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
 CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
 and iOS follows its TestFlight and GitHub delivery flow.
 
-When a release PR from the repository is merged into the default branch, **Release on PR Merge** (`.github/workflows/release-on-merge.yml`) validates the branch name against `release/products.toml` and the finalized changelog files on the merge commit. It runs `make relay-upgrade-e2e` on that commit before dispatch. The check compares published SQLite schema steps with release fingerprints, then verifies a fresh profile and two upgrade profiles through route exchange and offline Relay delivery. After the check passes, the workflow dispatches the matching release workflow(s) and deletes the merged release branch:
+After a same-repository release PR merges into the default branch,
+[Release on PR Merge](../../.github/workflows/release-on-merge.yml) checks out
+the exact gate output and validates the branch name, `release/products.toml`
+and finalized changelogs. It runs `make relay-upgrade-e2e` there and confirms
+the checkout still matches before passing that SHA as `expected_source` to
+each workflow. It deletes the release branch after dispatch.
 
-- `desktop` -> `release-cli.yml` (`channel`, `version`, `expected_source=<merge_commit_sha>` — joint CLI + Desktop release)
-- `cli` -> `release-cli.yml` (`channel`, `expected_source=<merge_commit_sha>` — standalone CLI release)
-- `mobile` -> `release-android.yml` (`channel`, `publish=true`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
-- `android` -> `release-android.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
-- `ios` -> `release-ios.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
+| Platform | Workflow | Other inputs |
+|---|---|---|
+| Desktop | `release-cli.yml` | `channel`, `version`, and the reviewed `accepted_build` for Stable |
+| Standalone CLI | `release-cli.yml` | `channel` |
+| Android | `release-android.yml` | `channel`, `publish=true` |
+| iOS | `release-ios.yml` | `channel`, `publish=true` |
+| Mobile | Both mobile workflows | Same SHA, `channel`, `publish=true` |
 
 Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The batch headless checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
 
@@ -452,13 +467,12 @@ Keep the existing SQLite schema fingerprints fixed. When adding a migration, run
 Run **Release CLI and Desktop** from the selected release source. Supply
 `channel` and `version`. The entry uses `release-cli.yml` to retain the npm
 trusted publishing identity. Leave `version` empty to release the CLI
-independently. When `expected_source` is supplied (for example, the release PR
-merge commit dispatched by `release-on-merge.yml` on `main`), the `plan` job
-verifies that `expected_source` is a 40-character commit SHA that is identical
-to or an ancestor of the dispatched branch HEAD, then propagates that exact
-`source_sha` across planning, CLI/Desktop builds, legacy upgrade verification,
-and Desktop publication/promotion (`desktop_release.py acquire --source-sha`
-independently re-verifies ancestry against the workflow run HEAD). This keeps
+independently. When `expected_source` is supplied, the `plan` job
+authenticates that exact 40-character commit against the dispatched revision
+under the [publication rules](../contracts/release-contract.md#publication-authority).
+For Alpha, it propagates that exact `source_sha` across planning, new CLI
+and Desktop builds, legacy upgrade verification and Desktop delivery (`desktop_release.py acquire --source-sha`
+independently checks the same source against the workflow run HEAD). This keeps
 `workflow_run.head_branch` on the default branch for npm OIDC and package
 channel dispatch while preventing concurrent merges to `main` from breaking or
 altering an in-flight release.
@@ -489,7 +503,7 @@ result. It stores the verified receipts under `joint-release/accepted/`.
 The workflow can also register a previously published build that still
 matches the public Alpha feed and its six updater hashes.
 
-Stable chooses the highest accepted Desktop build for the requested version and pins its matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
+A Stable release PR selects one accepted Desktop build. The joint plan requires that exact build even when a newer Alpha receives acceptance before dispatch. Manual Stable runs without a selection choose the highest accepted build for the requested version. The plan pins the matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
 
 The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
 
@@ -505,7 +519,11 @@ The joint release summary records both publication results and both dispatch res
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 
-Only the COPR preparation step can use a reviewed independent Stable delivery. The [release contract](../contracts/release-contract.md#package-manager-publication) identifies the exact attempt. `tools/release/package_channel.py` reads GitHub metadata and verified files without checking out the delivery branch. It checks native results per file because a replacement job can cover only part of a platform. The default branch still controls submission. A preview neither submits an SRPM nor proves Fedora package availability.
+Manual COPR preparation accepts the independent Stable deliveries listed in the [release contract](../contracts/release-contract.md#package-manager-publication). `tools/release/package_channel.py` verifies GitHub metadata and published files without checking out the delivery branch. It checks native results for each file because a replacement job can cover only part of a platform. A preview does not submit an SRPM or prove Fedora package availability.
+
+For the 2.8.1 maintenance build alone, a submission request on `main` runs the three Desktop packaging workflows on the pinned release source. This source is outside the main history and its original delivery lacked product verification. The COPR workflow checks all three results and the batch ledger before preparing packages and again before submission. It leaves the shared release gate and batch records unchanged. Only this COPR check compares the Helper and Desktop library search paths for equality. Other Nix runs require Pango in the Helper path.
+
+The channel renderer writes the RPM spec with LF line endings on every host. This keeps shell commands generated on Windows executable by `rpmbuild` on Fedora.
 
 The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project AUR packages, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. Flatpak renders its AppStream metadata from `packaging/linux/app.uniclipboard.Unic.metainfo.xml` and validates it with `flatpak-builder-lint appstream` in `check-linux-metadata.yml` and `release-flatpak.yml`; Flathub itself still requires a human-authored submission per Flathub policy. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
 
@@ -845,7 +863,7 @@ issue references such as `Refs #123`. It ignores contributor credits and foreign
 repositories. It reads both languages and deduplicates by issue, release ID and
 preview or stable stage. A preview invites the reporter to test. Stable comments
 use the issue's bug or enhancement label when available. These comments never
-close issues or supply DevLoop publication receipts.
+close issues.
 
 When `CODEX_API_KEY` is configured, the job checks out only the documentation
 from the release tag in a separate directory. The script and
@@ -957,11 +975,16 @@ even if later PRs have already landed.
   can reopen the restored app. The update test uses fixture keys. Distribution
   signing, notarization and publication stay on hosted runners. Set
   `UNIC_MACBOOK=off` to select hosted runners for new jobs.
-- A failed batch stays active and blocks **Release Gate**, including reuse
-  of older successful checks. Ordinary PRs and repair PRs can still merge.
+- A failed batch stays active and blocks new release acceptance.
+  [Release Gate](../../tools/ci/release_gate.py) checks existing evidence
+  before waiting on an active batch. A previously verified source can
+  proceed when the batch covers a later merge. The original tenth merge
+  remains the boundary during recovery. The gate still checks the recorded
+  workflow and attempt. It preserves the failed batch and cursor.
+  Ordinary PRs and repair PRs can still merge.
   A separate job on `main` opens a GitHub issue with the ten PRs, failed run
   and recovery instructions. It labels the issue `ci:batch-repair`, `bug`
-  and `status:triage`. This does not request DevLoop dispatch.
+  and `status:triage`.
 - The original tenth merge identifies the issue across recovery attempts.
   The controller stores its number in the batch. If publication is interrupted,
   subsequent pushes and scheduled runs look for the marker in open and closed
@@ -973,6 +996,10 @@ even if later PRs have already landed.
   the active batch and advances the cursor only to the original tenth merge.
   Later PRs, including the repair, count toward the next batch. Dispatching
   **Full checks** alone cannot update the ledger.
+- To confirm recovery, check the ledger revision written by the successful
+  `record` job. `last.first_failure` and `last.repair_issue` retain the original
+  failure and issue. The `gates` entry for the repaired tip identifies the
+  successful run and attempt, even when GitHub reruns only failed jobs.
 
 At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
 scheduled `main` SHA, even below ten merges. It skips all seven workflows when
@@ -996,7 +1023,9 @@ failures and cancellations leave the cursor unchanged and remain eligible
 for a later retry. Only a failed ten-PR batch opens a batch repair issue.
 
 Release workflows call **Release Gate** with the candidate SHA and packaging
-intent. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
+intent. The gate emits the exact accepted `source_sha`. An explicit
+`release_source` on **Prepare Release** can reuse that SHA after later merges.
+The gate rejects stale or superseded workflow attempts. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
 dispatches `batch-checks.yml` on `main` with `release_source` and `release_intent`.
 
 | Intent | Callers | Required workflows |
@@ -1144,7 +1173,7 @@ The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) and [manual s
 
 The ledger branch contains only audit data. Each write requires its previously read branch tip. The collector reserves the PR numbers in `cursor.json` before requesting diffs. An abandoned claim expires after 30 minutes. A saved review resumes without calling the model. Issue publication requires a separate reservation and checks the batch marker across open and closed reports. An uncertain submission without a matching issue requires manual reconciliation as described in the skill. The final commit advances the cursor and adds `batches/NNNNNN.json` together, including PR numbers, head SHAs, run attempts, review time, findings and optional issue URL. Restore a missing branch from its confirmed tip before resuming. Labels carry no progress data.
 
-The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/unic-pr-checks-audit/scripts/replay.py` with DevLoop installed for an offline replay and inspect `.build/pr-audit-replay.json`.
+The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/unic-pr-checks-audit/scripts/replay.py` for an offline replay and inspect `.build/pr-audit-replay.json`.
 
 ### Package and security checks
 
@@ -1213,12 +1242,16 @@ shasum -a 256 -c SHA256SUMS
 
 The report records source hashes, process observations and assertions. Acceptance keeps no installed package or binary archive. The GitHub command fixture verifies orchestration order and exact-byte recovery; it does not verify real GitHub API behavior.
 
-Replay the daily Alpha decision and PR merge gate with a local Git repository
-and GitHub command fixture. The command writes a JSON receipt.
+### Daily Alpha replay
+
+From the repository root, replay the daily Alpha decision and PR merge gate
+with a local Git repository and GitHub command fixture. Each run saves a
+separate JSON receipt.
 
 ```sh
-# Install the pinned devloop CLI first (docs/guidelines/devloop.md).
-python3 e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json
+mkdir -p .artifacts/daily-alpha &&
+  out=$(mktemp -d .artifacts/daily-alpha/run.XXXXXX) &&
+  python3 -B e2e/release/daily_alpha.py --receipt "$out/receipt.json"
 ```
 
 ## Gaps

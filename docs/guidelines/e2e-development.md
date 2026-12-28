@@ -1,7 +1,6 @@
 # Reusable end-to-end development
 
-Use this standard for E2E work, runtime changes and device integration. Follow the existing
-[DevLoop ownership, approval and resource rules](devloop.md). Keep the L1 plan short.
+Use this standard for E2E work, runtime changes and device integration.
 For prose-only changes check links and instructions. For tooling exercise the actual
 command, including its failure path, without allocating unrelated devices.
 
@@ -58,8 +57,6 @@ before delivery. An exemption never waives a mandatory check or human approval.
 
 ### Select the least costly environment that proves the claim
 
-These evidence levels describe observations independently of DevLoop risk tiers.
-
 | Level | Required observation | Typical entry | Boundary |
 |---|---|---|---|
 | E1 | Isolated processes on one host | CLI, Headless | A directory clipboard says nothing about OS paste |
@@ -99,8 +96,8 @@ make real-e2e LAB="$LAB"
 
 ## Implement and exercise the case
 
-1. Inspect [execution resources](devloop.md#execution-resources). Check source grants,
-   device permissions and locks for every participant. Respect offline profiles. Use
+1. Check source grants, device permissions and locks for every participant.
+   Respect offline profiles. Use
    the suite's private lab inventory for coordinated hosts. Stop on lost locks.
    If safe exclusive access cannot be established, report the blocker.
 2. Identify the candidate, installed binaries and roles. Use isolated profiles and
@@ -119,10 +116,9 @@ make real-e2e LAB="$LAB"
    locks on every exit. Record cleanup errors and deliberate retention. Isolate any
    retained fixture so another attempt cannot consume it.
 6. For new or materially changed multi-device cases require two independent clean
-   executions by default. Use fresh outputs and initial state each time. Gate 3 replay
+   executions by default. Use fresh outputs and initial state each time. Independent replay
    can supply the second. Explain any shortfall. For intermittent failures define the
-   workload and sample count separately. Preserve every attempt and follow the
-   [repair limits](devloop.md#ci-and-delivery-gates). A successful retry alone cannot
+   workload and sample count separately. Preserve every attempt and limit retries. A successful retry alone cannot
    close an unexplained failure.
 
 ## Review and retain
@@ -141,8 +137,8 @@ and catalog changes in Git. Retain the following in the existing run report or r
   unexecuted claim. Include blocked and skipped rows separately.
 - First failure location, attempts, elapsed time, cleanup and redacted artifact references.
 
-Write resource outputs to `DEVLOOP_RESOURCE_OUT`. Retain resource receipts separately
-from scenario evidence. Follow the [UI evidence rule](../../.agents/rules/pre-pr-ui-evidence.md)
+Use `UNIC_E2E_OUT` for private output from the shared runner.
+Follow the [UI evidence rule](../../.agents/rules/pre-pr-ui-evidence.md)
 when applicable. Review screenshots and logs before publication. Never record clipboard
 bodies, device addresses, credentials or pairing tickets in evidence. Keep device IDs,
 private inventory and recovery data local.

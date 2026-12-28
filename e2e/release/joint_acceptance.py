@@ -237,7 +237,7 @@ def acceptance(work, report):
                 assert result.returncode != 0 and error in result.stderr, result.stderr
             print("PASS " + label, flush=True)
 
-        def plan(label, run_id, channel="alpha", version=VERSION, error=None):
+        def plan(label, run_id, channel="alpha", version=VERSION, error=None, accepted_build=None):
             path = output / str(len(report["checks"]))
             invoke(
                 label,
@@ -254,6 +254,7 @@ def acceptance(work, report):
                 path,
                 "--github-output",
                 work / "outputs.txt",
+                *(["--accepted-build", accepted_build] if accepted_build else []),
                 error=error,
             )
             return path
@@ -547,6 +548,12 @@ def acceptance(work, report):
         ).read_bytes()
         latest = plan("new Stable run selects newest accepted Alpha", 302, "stable")
         assert planned(latest)["accepted"]["build_number"] == 24
+        frozen = plan("release PR keeps the reviewed Alpha after new acceptance", 310, "stable", accepted_build=20)
+        assert planned(frozen)["accepted"] == planned(selected)["accepted"]
+        plan("reject a changed build on retry", 310, "stable", accepted_build=24,
+             error="Stable plan identity conflict")
+        plan("never substitute another accepted build", 311, "stable", accepted_build=23,
+             error="no accepted Alpha candidate")
         assert (latest / "cli-manifest.json").read_bytes() == new_cli.read_bytes()
         destination = work / "stable-assets"
         invoke(

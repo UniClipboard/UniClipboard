@@ -379,7 +379,7 @@ func regressions(o *Options, m Matrix, dir string) error {
 		return err
 	}
 	cmd := exec.Command(python(), args...)
-	cmd.Env = append(os.Environ(), "DEVLOOP_RESOURCE_OUT="+abs)
+	cmd.Env = append(os.Environ(), "UNIC_E2E_OUT="+abs)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s: %w", id, err)

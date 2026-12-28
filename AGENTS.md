@@ -2,6 +2,40 @@
 
 `unic` synchronizes clipboard content across devices. The platform-independent Go core lives at the repo root (`engine/` public SDK, `internal/` implementation, using tailcat + SQLite); platform apps live under `app/<platform>/` (Desktop uses native mygo + BoardUI; Mobile uses Expo + in-process Go Engine). Dependencies are strictly one-way: apps depend on core, never the reverse.
 
+## Development workflow
+
+One agent owns the request through delivery. Start from the conversation, issue or
+existing PR. Reuse prior authorization. Routine work needs no separate issue,
+plan document, handoff or approval between steps.
+
+When resuming an issue, check its owner and linked PRs before starting work.
+Continue on the existing branch where possible. Honor outstanding holds and
+keep any pending release or verification steps visible in the issue or PR.
+
+1. Read [LESSONS.md](LESSONS.md) and the relevant rules below. Check the starting
+   commit and local edits. Identify the observable outcome and how to verify it.
+2. Implement, test the affected paths and review the diff. Apply the relevant
+   checks below, including independent verification where required. Fix failures
+   and recheck. Keep the evidence with the work.
+3. Follow the request's scope, including limits such as analysis only.
+   Report the result, evidence and any remaining blocker.
+
+| Request | What the agent does |
+|---|---|
+| Implement or fix | Verify the local change. Leave it uncommitted unless authorized. |
+| Open or update a PR | [Submit the change](CONTRIBUTING.md#submit-a-change), watch CI and fix failures and valid review findings on the same PR. Verify the latest revision before reporting it ready. |
+| Merge | Complete the PR steps, honor required approvals and checks, merge the verified revision and confirm the result. |
+
+Before merging a Desktop or Mobile UI change, check that the PR description
+contains [visual evidence](.agents/rules/pre-pr-ui-evidence.md) and a human
+has explicitly approved the UI shown. If the UI changes, refresh the evidence
+and obtain visual approval again.
+
+Decide routine details yourself. Only ask when a material choice remains
+unresolved, a required approval is missing (including public contract changes)
+or a necessary action exceeds your permissions. Group questions, recommend a
+course of action and continue independent work while waiting.
+
 ## 文档统一入口（按需读取）
 
 不要凭记忆猜测规格，动手前按任务读取对应入口（**禁止在代码、README 或活文档中引用 `docs/decisions/archive/`**）：
@@ -14,41 +48,7 @@
 | **设计决策台账** | [docs/decisions/README.md](docs/decisions/README.md) | `proposed/` 进行中决策索引与文档落地/归档生命周期 |
 | **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](docs/guidelines/expo-development.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
-| **Development and documentation** | [unic-maintain-docs](.agents/skills/unic-maintain-docs/SKILL.md) · [unic-doc-recall-eval](.agents/skills/unic-doc-recall-eval/SKILL.md) · [unic-knowledge-loop](.agents/skills/unic-knowledge-loop/SKILL.md) · [unic-ui-gate](.agents/skills/unic-ui-gate/SKILL.md) | Task levels, verification gates, decision archival, recall evaluation, nightly review and UI evidence |
-
-<!-- devloop:begin -->
-## DevLoop
-
-Use devloop for development issues, ownership, verification and PR delivery.
-Run devloop --help to discover workflows, then devloop COMMAND --help
-before unfamiliar operations.
-Follow the confirmed result. Never bypass ownership checks or approvals.
-<!-- devloop:end -->
-
-### UniClipboard execution rules
-
-Use the [pinned installation and cutover procedure](docs/guidelines/devloop.md).
-For issue creation, follow `devloop create --help`. Preview the draft offline and submit once. Creation alone does not request pickup.
-
-For manual or scheduled pickup, run `devloop scan` first. Stop on `[]`. Report errors separately. A partial scan cannot establish an idle queue. Handle at most one item in scan order. Require scanner and App verification of maintainer opt-in for older unconfirmed issues. Never backfill or relabel them.
-
-DevLoop selects the executor through its dispatch configuration. Confirm the lease owner, generation and revision before dispatch. Follow the [execution and approval rules](docs/guidelines/devloop.md#delegate-execution) at every level. Assigned workers must never scan, claim or dispatch the issue again. Keep CI repairs with the assigned session. Disable executor-side automatic merging.
-
-## DevLoop execution resources
-
-Use [DevLoop resources](docs/guidelines/devloop.md#execution-resources) for eligible
-heavy builds and single-host device or VM validation when an inventory is configured.
-Check `devloop resource list --json` and request the required platform and resource.
-Keep the session local. Respect source transfer and device permissions. A capability
-does not authorize an interaction. If no matching host is idle, report the blocker
-or wait. Never bypass the lock or move a running task.
-
-For Windows visual validation, check `computer_use_authorized` in the output of
-`devloop resource list --json`. The private inventory uses `computer_use`.
-When authorized, hold `devloop resource reserve --node NAME` and use Codex
-Computer Use in the matching interactive Windows session. Verify the target
-and desktop tool before acting. Stop on lock loss and release the reservation
-after the task. SSH availability alone does not establish desktop control.
+| **Development and documentation** | [unic-maintain-docs](.agents/skills/unic-maintain-docs/SKILL.md) · [unic-doc-recall-eval](.agents/skills/unic-doc-recall-eval/SKILL.md) · [unic-knowledge-loop](.agents/skills/unic-knowledge-loop/SKILL.md) · [unic-ui-gate](.agents/skills/unic-ui-gate/SKILL.md) | Verification, decision archival, recall evaluation, nightly review and UI evidence |
 
 ## Formal verification
 
@@ -60,12 +60,12 @@ with [F0–F3](docs/guidelines/formal-verification.md#risk-levels). Pure wording
 and layout changes with unchanged behavior need no model.
 
 Record the risk and property IDs in the current plan and E2E handoff.
-At Gate 2 skip TLC for F0 and unmodeled F1. For F2 and F3 run
+Skip TLC for F0 and unmodeled F1. For F2 and F3 run
 `go run ./tools/formalcheck dev --risk LEVEL --base BASE` against the starting
 commit and retain bounded checks and mutation evidence. Use `--risk F1 --modeled`
-for modeled F1. Resolve missing coverage during development. At Gate 3 verify
-the evidence against the candidate. Git hooks and PR checks do not run TLC.
-Preserve DevLoop levels, approvals, resource rules and independent E2E requirements.
+for modeled F1. Resolve missing coverage during development. Verify the
+evidence against the candidate before delivery. Git hooks and PR checks do not run TLC.
+Preserve required approvals, device permissions and independent E2E checks.
 
 ## Reusable end-to-end acceptance
 
@@ -155,7 +155,7 @@ Run the smallest relevant authorized measurement autonomously. Extend or add a r
 ### 3. 开发、文档与提交门禁
 - **未发版变更禁止做迁移**：未正式发版或仅属于当前分支/PR 的数据/协议/配置变更，严禁写迁移脚本、双读双写或兼容兜底，必须直接完整推倒重做。细则见 [no-migration-for-unreleased-changes](.agents/rules/no-migration-for-unreleased-changes.md)。
 - **强制 Go pre-commit 门禁**：仓库通过 [lefthook.yml](lefthook.yml) + [.golangci-strict.yml](.golangci-strict.yml) 在每次 `git commit` 自动拦截不合规代码；**严禁** `--no-verify`、`LEFTHOOK=0` 或无正当理由的 `//nolint`。细则见 [go-lint-strict-precommit](.agents/rules/go-lint-strict-precommit.md)。
-- **活文档同步与 PR 前检**：改动行为须同次更新对应架构页/契约，按[架构页校验流程](docs/architecture/README.md#verification)记录 `Docs-Verified` 尾注，并运行 `go run ./tools/docscheck`；Push/PR 前完成 [documentation preflight](CONTRIBUTING.md#submit-a-change)；每次创建 PR（含 Draft）前必须触发 [docs_site_updater](.codex/agents/docs_site_updater.toml)（Codex CLI）或 [docs-site-updater](.agents/agents/docs-site-updater.md)（只读回退 [docs-site-reviewer](.agents/agents/docs-site-reviewer.md)）按 [pre-pr-docs-site-check](.agents/rules/pre-pr-docs-site-check.md) 完成面向用户的 `docs-site/` 更新与校验；涉及任意 Desktop 或 Mobile UI 变动须按 [pre-pr-ui-evidence](.agents/rules/pre-pr-ui-evidence.md) 采集截图或录像，通过 `gh pr create --attach` / `gh pr edit --attach` 附带在 **PR 描述**中供人工视觉验收（由 `.github/devloop.yml` `ui-visual-review` 守卫）。
+- **活文档同步与 PR 前检**：改动行为须同次更新对应架构页/契约，按[架构页校验流程](docs/architecture/README.md#verification)记录 `Docs-Verified` 尾注，并运行 `go run ./tools/docscheck`；Push/PR 前完成 [documentation preflight](CONTRIBUTING.md#submit-a-change)；每次创建 PR（含 Draft）前必须触发 [docs_site_updater](.codex/agents/docs_site_updater.toml)（Codex CLI）或 [docs-site-updater](.agents/agents/docs-site-updater.md)（只读回退 [docs-site-reviewer](.agents/agents/docs-site-reviewer.md)）按 [pre-pr-docs-site-check](.agents/rules/pre-pr-docs-site-check.md) 完成面向用户的 `docs-site/` 更新与校验；涉及任意 Desktop 或 Mobile UI 变动须按 [pre-pr-ui-evidence](.agents/rules/pre-pr-ui-evidence.md) 采集截图或录像，通过 `gh pr create --attach` / `gh pr edit --attach` 附带在 **PR 描述**中供人工视觉验收。
 - **本地产物存 `.artifacts/` 且不擅删**：截图、录屏、对比报告等需供用户审阅或后续上传 PR 的本地产物（artifact）统一写入仓库根目录 `.artifacts/<主题>/`（已加入 `.gitignore`，严禁提交），收尾时关闭临时进程/模拟器但**不得擅自删除产物**，并在回复中给出路径与内联预览。细则见 [local-artifacts](.agents/rules/local-artifacts.md)。
 - **E2E 失败与验证纪律**：E2E 失败须保留首次现场并限制重试次数；重试通过也须记录原始失败与未解根因，未确认无关前不得放行。
 - **Stable UI controls across content changes**: In Desktop and Mobile UI, keep primary controls reachable in the smallest supported viewport and at a stable position when status text, forms, or translated labels change. Reserve space for text that can wrap; let variable labels shrink or ellipsize before fixed actions. Verify the affected states and verbose locales with rendered UI evidence.

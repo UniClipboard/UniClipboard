@@ -9,9 +9,14 @@ on:
       source_sha:
         type: string
         required: true
+    outputs:
+      source_sha:
+        description: Exact release commit admitted by the gate
+        value: ${{ jobs.verify.outputs.source_sha }}
 
 permissions:
   contents: read
+  pull-requests: read
   actions: write
 
 jobs:
@@ -19,6 +24,8 @@ jobs:
     name: Verify release source
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      source_sha: ${{ steps.accepted.outputs.source_sha }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -26,8 +33,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Require package acceptance for the selected products
+        id: accepted
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_INTENT: ${{ inputs.intent }}
           SOURCE_SHA: ${{ inputs.source_sha }}
-        run: python3 -B tools/ci/release_gate.py "$SOURCE_SHA" "$RELEASE_INTENT"
+          RELEASE_MERGE: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          python3 -B tools/ci/release_gate.py "$SOURCE_SHA" "$RELEASE_INTENT"
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"

@@ -132,12 +132,6 @@ Rules:
 - **Evidence**: `f05247c4b` (2026-12-14, `Review-Source: ci`) — a warm Quick Panel reopen selected the same image, but the benchmark probe suppressed its new readiness event.
 - **Seen**: 1× (2026-12-14)
 
-### L-029: Recheck CI job inventory at merge recording
-- **Rule**: Before recording a merged PR as integrated, read its current required and optional jobs again; require an explicit policy and reason for each newly skipped optional job, and reject failed, cancelled, or missing required jobs.
-- **Why**: Closing an issue can add skipped optional jobs after approval, so an earlier CI snapshot cannot describe the merge-time job set.
-- **Evidence**: `0c53f1dc3` (2026-12-15, `Review-Source: ci`) — DevLoop rejected the merged PR because three optional jobs appeared as skipped after approval and had no closure policy.
-- **Seen**: 1× (2026-12-15)
-
 ### L-030: Keep pressed Desktop controls mounted during content refreshes
 - **Rule**: When a Desktop control receives pointer input, keep its element identity stable across metadata refreshes and update its content in place until the pointer sequence completes.
 - **Why**: Replacing a pressed element can discard the pending release event and lose a click or double-click.

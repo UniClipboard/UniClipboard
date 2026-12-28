@@ -36,9 +36,11 @@ from pathlib import Path
 args = sys.argv[1:]
 data = json.loads(Path(os.environ["DAILY_ALPHA_FIXTURE"]).read_text())
 if args[0] == "api":
-    endpoint = args[-1]
+    endpoint = next(arg for arg in args if "repos/" in arg)
     if "/releases?" in endpoint:
         result = [data["releases"]]
+    elif "/commits/" in endpoint and "/pulls?" in endpoint:
+        result = [data["merged"]]
     elif "/pulls?" in endpoint:
         result = [data.get("pulls", [])]
     elif "/matching-refs/" in endpoint:
@@ -139,26 +141,50 @@ print(json.dumps(result))
     ]
     data["pr"] = {"headRefOid": head, "headRefName": branch, "baseRefName": "main", "state": "OPEN",
                   "isDraft": False, "isCrossRepository": False, "reviewDecision": ""}
-    env.update(GITHUB_REPOSITORY=REPO, DEFAULT_BRANCH="main", PR="42",
-               RELEASE_HEAD=head, RELEASE_BRANCH=branch)
-    merge = ("devloop", "action", "daily-alpha")
+    merge = (sys.executable, str(TOOL), "merge-daily-alpha", "--repo", REPO,
+             "--pr", "42", "--branch", branch, "--head", head)
 
-    for field, invalid, message in (("conclusion", "failure", "daily Alpha checks failed"),
-                                    ("headRefOid", base, "daily Alpha candidate changed")):
-        target = data["checks"][0] if field == "conclusion" else data["pr"]
+    for target, field, invalid, message in (
+        (data["checks"][0], "conclusion", "failure", "pr-checks.yml concluded failure"),
+        (data["checks"][1], "conclusion", "skipped", "release-checks.yml concluded skipped"),
+        (data["pr"], "headRefOid", base, "PR cannot be merged"),
+        (data["pr"], "baseRefName", "other", "PR cannot be merged"),
+        (data["pr"], "isCrossRepository", True, "PR cannot be merged"),
+        (data["pr"], "isDraft", True, "PR cannot be merged"),
+        (data["pr"], "reviewDecision", "CHANGES_REQUESTED", "PR cannot be merged"),
+    ):
         original = target[field]
         target[field] = invalid
         response.write_text(json.dumps(data), encoding="utf-8")
         result = command(*merge, check=False)
-        assert result.returncode and message == json.loads(result.stdout)["error"] and not merge_log.exists(), result.stderr
+        assert result.returncode and message in result.stderr and not merge_log.exists(), result.stderr
         target[field] = original
 
     response.write_text(json.dumps(data), encoding="utf-8")
     command(*merge)
     assert json.loads(merge_log.read_text(encoding="utf-8")) == [
-        "pr", "merge", "42", "--repo", REPO, "--auto", "--squash", "--match-head-commit", head,
+        "pr", "merge", "42", "--repo", REPO, "--auto", "--merge", "--match-head-commit", head,
     ]
     evidence["merge-gate"] = "failed checks and changed head blocked merge; passing checks requested merge at the pinned head"
+    # The next release must still notice the code that landed after acceptance.
+    # The prior tag points at the prepared release, even after a squash.
+    command("git", "switch", "-c", branch, base)
+    command(sys.executable, str(TOOL), "bump", "--platform", "ios", "--channel", "alpha",
+            "--version", "3.6.0", "--build-number", "240")
+    pinned = commit("pinned iOS release metadata")
+    tag = "ios/v3.6.0-build.240"
+    command("git", "tag", tag, pinned)
+    command("git", "switch", "fixture")
+    command("git", "merge", "--squash", branch)
+    squash = commit("squash the release PR")
+    data["releases"].append({"tag_name": tag, "draft": False, "prerelease": True,
+                              "published_at": "2026-12-02T00:00:00Z"})
+    data["merged"] = [dict(merged_at="2026-12-02T00:00:00Z", merge_commit_sha=squash,
+                           head=dict(sha=pinned, ref=branch, repo=dict(full_name=REPO)),
+                           base=dict(ref="main", repo=dict(full_name=REPO)))]
+    decision = plan("ios")
+    assert decision["identity"] == "v3.6.0-build.241" and decision["previous_tag"] == tag, decision
+    evidence["after-squash"] = dict(pinned=pinned, merged=squash, following=decision["identity"])
     return evidence
 
 

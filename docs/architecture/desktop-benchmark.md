@@ -366,8 +366,8 @@ The service scenario runs without the Desktop UI.
 
 ### macOS Helper memory gate
 
-Run `./bench run desktop.helper-memory --json` on a signed-in macOS ARM64
-desktop under a [local DevLoop reservation](../../app/desktop/prototype/helper/README.md#pr-memory-check).
+On an authorized, idle macOS ARM64 desktop follow the
+[local Helper check](../../app/desktop/prototype/helper/README.md#pr-memory-check).
 The runner builds a signed pair with the production Desktop builder. Only
 the service uses `unic_e2e` for a named pasteboard. The fixture starts
 `unic-helper` in an empty private profile with notifications on and a test

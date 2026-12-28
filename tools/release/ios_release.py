@@ -15,7 +15,7 @@ import time
 import tomllib
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlparse
+from urllib.parse import quote, urlparse
 
 sys.dont_write_bytecode = True
 
@@ -881,7 +881,7 @@ def promote(args):
                 raise ValueError(f"source checkout HEAD {head_sha} disagrees with expected {expected_source_sha}")
         _verify_local_ios_tag(args.source_root, version, build_number, source_sha)
         if not initial_release:
-            ios_appstore_changelog.verify_tag_is_ancestor(args.source_root, prev_tag, source_sha)
+            ios_appstore_changelog.verify_release_baseline(args.source_root, prev_tag, source_sha)
 
     after_vb = ("0.0.0", 0) if initial_release else (prev_version, prev_build)
     vc = github_desktop.version_changelog(

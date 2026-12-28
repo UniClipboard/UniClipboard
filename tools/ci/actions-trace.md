@@ -25,11 +25,10 @@ as repository data. The tool reads metadata only.
    The timestamp persists locally by run ID across attempts. To correct a
    timestamp, supply it again. Use the same artifact directory across samples.
 
-The current UniClipboard DevLoop policy requires one workflow, PR checks.
-Recheck `ci.required_workflows` in `.github/devloop.yml` when policy changes.
+Each report covers one workflow.
 The endpoint is the latest successful job completion in a successful run.
 Conditional skips do not delay the endpoint. The result includes waiting
-for reruns. Other workflow URLs measure only that workflow. A run URL alone
+for reruns. A run URL alone
 cannot recover the client push time. The report keeps push-to-green and
 creation-to-green distributions separate. No push samples yields null percentiles.
 

@@ -25,13 +25,14 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
       intent: >-
         ${{ (startsWith(github.event.pull_request.head.ref, 'release/android-') ||
             startsWith(github.event.pull_request.head.ref, 'release/ios-') ||
             startsWith(github.event.pull_request.head.ref, 'release/mobile-')) && 'mobile' || 'desktop' }}
-      source_sha: ${{ github.event.pull_request.merge_commit_sha }}
+      source_sha: ${{ github.event.pull_request.head.sha }}
 
   dispatch:
     needs: release_gate
@@ -44,10 +45,10 @@ jobs:
       github.event.pull_request.base.ref == github.event.repository.default_branch &&
       startsWith(github.event.pull_request.head.ref, 'release/')
     steps:
-      - name: Checkout merge commit
+      - name: Checkout verified release source
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ needs.release_gate.outputs.source_sha }}
           persist-credentials: false
 
       - name: Setup Python
@@ -59,7 +60,9 @@ jobs:
         id: release
         env:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SOURCE_SHA: ${{ needs.release_gate.outputs.source_sha }}
         run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           python3 tools/release/prepare_release.py parse-branch \
             --branch "$PR_HEAD_REF" \
             --validate-repo \
@@ -82,26 +85,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          SOURCE_SHA: ${{ needs.release_gate.outputs.source_sha }}
           PLATFORM: ${{ steps.release.outputs.platform }}
           CHANNEL: ${{ steps.release.outputs.channel }}
           VERSION: ${{ steps.release.outputs.version }}
+          BUILD_NUMBER: ${{ steps.release.outputs.build_number }}
         run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           case "$PLATFORM" in
             desktop)
+              args=()
+              if [[ "$CHANNEL" == stable ]]; then
+                args+=(-f "accepted_build=${BUILD_NUMBER:?}")
+              fi
               gh workflow run release-cli.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f version="$VERSION" \
-                -f expected_source="$MERGE_SHA"
+                -f expected_source="$SOURCE_SHA" "${args[@]}"
               ;;
             cli)
               gh workflow run release-cli.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
-                -f expected_source="$MERGE_SHA"
+                -f expected_source="$SOURCE_SHA"
               ;;
             mobile)
               gh workflow run release-android.yml \
@@ -109,12 +118,12 @@ jobs:
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f publish=true \
-                -f expected_source="$MERGE_SHA"
+                -f expected_source="$SOURCE_SHA"
               gh workflow run release-ios.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
-                -f expected_source="$MERGE_SHA" \
+                -f expected_source="$SOURCE_SHA" \
                 -f publish=true
               ;;
             android)
@@ -123,14 +132,14 @@ jobs:
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f publish=true \
-                -f expected_source="$MERGE_SHA"
+                -f expected_source="$SOURCE_SHA"
               ;;
             ios)
               gh workflow run release-ios.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
-                -f expected_source="$MERGE_SHA" \
+                -f expected_source="$SOURCE_SHA" \
                 -f publish=true
               ;;
             *)
@@ -153,7 +162,7 @@ jobs:
           CHANNEL: ${{ steps.release.outputs.channel }}
           IDENTITY: ${{ steps.release.outputs.identity }}
           WORKFLOWS: ${{ steps.release.outputs.workflows }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          SOURCE_SHA: ${{ needs.release_gate.outputs.source_sha }}
         run: |
           {
             echo "## Release Workflow Dispatched"
@@ -161,6 +170,6 @@ jobs:
             echo "- **Platform:** ${PLATFORM}"
             echo "- **Channel:** ${CHANNEL}"
             echo "- **Identity:** ${IDENTITY}"
-            echo "- **Commit:** \`${MERGE_SHA}\`"
+            echo "- **Commit:** \`${SOURCE_SHA}\`"
             echo "- **Dispatched workflows:** \`${WORKFLOWS}\`"
           } >> "$GITHUB_STEP_SUMMARY"

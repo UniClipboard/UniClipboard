@@ -1,21 +1,38 @@
 import { isMarkdownPreferred } from 'fumadocs-core/negotiation'
 import pages from './.open-next/pages.json'
 
-// Assets-first routing already handled public files. Preserve Next.js redirects,
-// image optimization, encoded paths and router-specific error responses.
-async function missingPage(request, assets, url) {
+// Static assets were checked first. Keep uncommon redirects and router-specific
+// responses in OpenNext. Only redirect paths backed by the docs manifest.
+async function unmatchedPath(request, assets, url) {
   const path = url.pathname
   if (
-    path.endsWith('/') ||
     path.includes('%') ||
     path.includes('//') ||
-    /^\/en(?:\/|$)/.test(path) ||
-    path === '/api/chat' ||
     path === '/_next/image' ||
     request.headers.has('rsc') ||
     request.headers.has('next-action')
   ) {
     return
+  }
+
+  // The chat route only implements POST. OPTIONS still goes to Next.js.
+  if (path === '/api/chat') {
+    return new Response(null, { status: 405, headers: { Allow: 'OPTIONS, POST' } })
+  }
+
+  const canonical = path.endsWith('/') ? path.slice(0, -1) : path
+  const english = /^\/en(?:\/|$)/.test(canonical)
+  const target = english ? canonical.slice(3) || '/' : canonical
+  if (path !== canonical || english) {
+    if (!pages[target] || isMarkdownPreferred(request)) return
+    // Next.js removes the trailing slash before Fumadocs removes /en.
+    if (path !== canonical) {
+      return new Response(null, { status: 308, headers: { Location: canonical + url.search } })
+    }
+    return new Response(null, {
+      status: 307,
+      headers: { Location: target + url.search, 'Set-Cookie': 'FD_LOCALE=en; Path=/' },
+    })
   }
 
   const asset = await assets.fetch(new URL('/_next/docs/404.html.txt', url), {
@@ -43,14 +60,18 @@ async function prerendered(request, assets) {
 
   const mdx = pathname.endsWith('.mdx')
   const page = pages[mdx ? pathname.slice(0, -4) : pathname]
-  if (!page) return missingPage(request, assets, url)
+  if (!page) return unmatchedPath(request, assets, url)
 
   const { headers } = request
   const rsc = headers.get('rsc') === '1'
   const segment = headers.get('next-router-segment-prefetch')
   if (headers.has('next-action') || headers.has('range')) return
-  if (rsc) url.searchParams.delete('_rsc')
-  if (url.search || (segment && !rsc)) return
+  if (segment && !rsc) return
+
+  // These prerendered docs depend only on the path. Keep the browser URL
+  // intact and use the same query-free asset for HTML, Flight and Markdown.
+  const hasQuery = url.search !== ''
+  url.search = ''
 
   const markdown = mdx || (pathname !== '/' && isMarkdownPreferred(request))
   const responseHeaders = new Headers({
@@ -71,6 +92,9 @@ async function prerendered(request, assets) {
       responseHeaders.set('x-nextjs-stale-time', page.stale)
     }
     if (rsc && pathname !== page.route) responseHeaders.set('x-nextjs-rewritten-path', page.route)
+    // Segment prefetch reads the rendered query from this header. Match
+    // the empty rendered query embedded in the full static Flight response.
+    if (rsc && hasQuery) responseHeaders.set('x-nextjs-rewritten-query', '')
     responseHeaders.set('x-nextjs-prerender', '1')
     responseHeaders.set('Content-Type', rsc ? 'text/x-component' : 'text/html; charset=utf-8')
     url.pathname = '/_next/docs' + page.route + '.' + variant + '.txt'

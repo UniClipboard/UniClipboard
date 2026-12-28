@@ -51,7 +51,11 @@ function linkExtensionEngines(project) {
     if (!target) throw new Error(`Missing iOS extension target ${name}`);
     // The containing app embeds the only copy of this dynamic framework.
     addToPhase(project, target.getFrameworksBuildPhase(), core);
-    const sources = ["MobileAppGroup.swift", "IOSClipboardFormats.swift", "Extensions/ExtensionEngine.swift"];
+    const sources = [
+      "MobileAppGroup.swift", "IOSClipboardFormats.swift", "LANBrowserHost.swift",
+      "Extensions/ExtensionEngine.swift", "Extensions/ExtensionDevice.swift",
+      "Extensions/ExtensionSender.swift", "Extensions/SendOperation.swift",
+    ];
     if (name === "UniClipboardKeyboard") sources.push("IOSClipboard.swift", "KeyboardHistory.swift");
     if (name === "UniClipboardShare") sources.push("ShareDraft.swift");
     for (const file of sources) {

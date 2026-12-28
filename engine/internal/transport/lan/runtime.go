@@ -83,8 +83,10 @@ func (d *duplex) serve() {
 				if t, ok := d.receiver.(*Transport); ok && d.proof != nil && t.verifyFile(d, c, header) {
 					t.readFrames(c, "")
 				}
+			case imageHello:
+				c.receiveImageOffer(header, d.receiver)
 			case "clip":
-				c.receiveClip(header, d.receiver)
+				c.receiveClip(header, d.receiver, imageCaps{})
 			case wire.LANClipResultQueryType:
 				c.replyClip(d.receiver, header)
 			}
@@ -92,7 +94,7 @@ func (d *duplex) serve() {
 	}
 }
 
-func (d *duplex) send(ctx context.Context, msg rpc.Send, src plugin.SendSource) (rpc.SendResult, error) {
+func (d *duplex) send(ctx context.Context, msg rpc.Send, src plugin.SendSource, ready func()) (rpc.SendResult, error) {
 	c := d.open(ctx)
 	if c == nil {
 		return rpc.SendResult{}, landirect.ErrUnreachable
@@ -104,6 +106,12 @@ func (d *duplex) send(ctx context.Context, msg rpc.Send, src plugin.SendSource) 
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
+	if err := c.negotiateImages(sendCtx, msg.Clip.Parts); err != nil {
+		return rpc.SendResult{}, err
+	}
+	if ready != nil {
+		ready()
+	}
 	return c.stream.SendLANClip(sendCtx, msg, src)
 }
 

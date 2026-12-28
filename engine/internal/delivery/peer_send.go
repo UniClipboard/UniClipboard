@@ -267,6 +267,14 @@ func (d *peerTarget) finish(ctx context.Context, fact Fact, err error) (api.Diag
 	case api.TargetSuperseded:
 		err, fact.Receipt = nil, ""
 	}
+	// A worker can fail before selecting any route. Its attempt timer has not started yet.
+	if state == api.TargetFailed || state == api.TargetDiscarded {
+		failureCode := code
+		if state == api.TargetDiscarded && fact.Reason == rpc.CodeLimitExceeded {
+			failureCode = api.CodeLimitExceeded
+		}
+		d.log.Failure(ctx, result, failureCode, fact.Route)
+	}
 	d.h.Report(d.key, Update{State: state, Receipt: fact.Receipt, Cause: err})
 	return result, code
 }
@@ -330,10 +338,10 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 		}
 		if link == nil {
 			d.log.LANResult = string(lan.ProbeConnectionLost)
-			return d.fallback(ctx)
+			return d.fallback(ctx, lan.Reason("lan_unreachable"))
 		}
 		if len(d.alternatives) > 0 && !d.preferLAN(ctx, link) {
-			return d.fallback(ctx)
+			return d.fallback(ctx, lan.Reason("lan_unreachable"))
 		}
 		return d.sendClip(ctx, link)
 	}

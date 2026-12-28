@@ -40,12 +40,6 @@ struct KeyboardClipItem: Hashable, Identifiable {
   let deviceName: String
   let createdAtMs: Int64
   var pinned: Bool
-
-  var formattedOTPTitle: String {
-    guard kind == .otp, title.count == 6 else { return title }
-    let idx = title.index(title.startIndex, offsetBy: 3)
-    return "\(title[..<idx]) \(title[idx...])"
-  }
 }
 
 struct KeyboardPreferences: Equatable, Codable {

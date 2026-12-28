@@ -33,6 +33,11 @@ final class KeyboardViewController: UIInputViewController {
   private let canvasContainer = UIView()
   private let stateView = KeyboardStateView()
   private let editBarView = KeyboardEditBarView()
+  private weak var expandedRow: KeyboardListRowCell?
+  private var sendsByHistory: [String: KeyboardSendProgress] = [:]
+  private weak var panelProgress: KeyboardSendProgress?
+  private weak var actionPanel: KeyboardActionPanel?
+  private var suggestions: [String: (revision: String, values: [KeyboardSuggestion])] = [:]
   private let previewOverlay = KeyboardPreviewOverlayView()
   private let sendStatusPill = KeyboardSendStatusPillView()
   private let toastContainer = UIView()
@@ -97,7 +102,25 @@ final class KeyboardViewController: UIInputViewController {
       )
       if let rowCell = cell as? KeyboardListRowCell {
         let isLatest = (indexPath.item == 0 && self.selectedFilter == .all)
-        rowCell.configure(item: item, isLatest: isLatest, isActed: isActed, strings: self.strings, thumbnail: thumb)
+        if self.suggestions[id]?.revision != item.revision {
+          self.suggestions[id] = (item.revision, KeyboardSuggestions.extract(item, expanded: false))
+        }
+        rowCell.onReveal = { [weak self, weak rowCell] in
+          guard let self, let rowCell else { return }
+          if self.expandedRow !== rowCell { self.expandedRow?.setExpanded(false) }
+          self.expandedRow = rowCell
+          self.sendStatusPill.collapse()
+        }
+        rowCell.onAction = { [weak self] action in
+          guard let self, let current = self.itemsByID[id] else { return }
+          // Inserting a suggestion depends on the exact rendered text.
+          if case .insert = action, current.message != item.message { return }
+          if case .insert = action, self.closeRow() { return }
+          self.perform(action, item: current)
+        }
+        rowCell.configure(item: item, isLatest: isLatest, isActed: isActed, strings: self.strings,
+                          canSend: self.hasFullAccess, recommendations: self.suggestions[id]?.values ?? [],
+                          thumbnail: thumb)
       }
       return cell
     }
@@ -146,6 +169,10 @@ final class KeyboardViewController: UIInputViewController {
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
     undoStack.removeAll()
+    closePanel()
+    closeRow()
+    suggestions.removeAll()
+    sendsByHistory.removeAll()
     engineSession.stop()
     stopPasteboardWatch()
     previewOverlay.dismiss()
@@ -404,8 +431,9 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func wireEngineSession() {
-    engineSession.onStateChanged = { [weak self] state in
+    engineSession.onStateChanged = { [weak self] state, targets in
       guard let self else { return }
+      if let targets { self.actionPanel?.updateDevices?(targets) }
       switch state {
       case .connecting:
         self.syncIndicator = .syncing
@@ -519,6 +547,10 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func applyFilteredItems(scrollToTop: Bool) {
+    closeRow()
+    let valid = Set(allItems.map(\.id))
+    suggestions = suggestions.filter { valid.contains($0.key) }
+    sendsByHistory = sendsByHistory.filter { $0.value === panelProgress || $0.value.hasActiveSend }
     if loadState == .unavailable {
       displayedItems = []
       itemsByID = [:]
@@ -599,10 +631,10 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
 
-    let text = item.insertText ?? item.title
+    let text = item.message
     guard !text.isEmpty else { return }
     insertUndoableText(text)
-    showToast(item.kind == .otp ? strings.toastOTPInserted : strings.toastInserted)
+    showToast(strings.toastInserted)
   }
 
   private var undoCursor: KeyboardUndo.Cursor {
@@ -662,8 +694,73 @@ final class KeyboardViewController: UIInputViewController {
     if preferences.hapticEnabled {
       mediumImpact.impactOccurred()
     }
-    let image = item.kind == .image ? store.copyableImage(for: item) : nil
+    if item.kind != .image {
+      perform(.split, item: item)
+      return
+    }
+    closeRow()
+    let image = store.copyableImage(for: item)
     previewOverlay.present(item: item, image: image, allowsPinning: hasFullAccess, strings: strings)
+  }
+
+  @discardableResult
+  private func closeRow() -> Bool {
+    let wasOpen = expandedRow?.expanded == true
+    expandedRow?.setExpanded(false)
+    expandedRow = nil
+    return wasOpen
+  }
+
+  private func closePanel() {
+    panelProgress?.detach()
+    panelProgress = nil
+    actionPanel?.removeFromSuperview()
+    actionPanel = nil
+  }
+
+  private func perform(_ action: KeyboardListRowCell.Action, item: KeyboardClipItem) {
+    closeRow()
+    sendStatusPill.collapse()
+    triggerFeedback()
+    if case .insert(let text) = action {
+      insertUndoableText(text)
+      flashActed(itemID: item.id)
+      return
+    }
+    closePanel()
+    let panel = KeyboardActionPanel(strings: strings) { [weak self] in self?.closePanel() }
+    actionPanel = panel
+    view.addSubview(panel)
+    NSLayoutConstraint.activate([
+      panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      panel.topAnchor.constraint(equalTo: view.topAnchor),
+      panel.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+    ])
+    switch action {
+    case .split:
+      panel.showWords(item: item, allowPin: hasFullAccess) { [weak self] in
+        self?.closePanel()
+        self?.togglePin(itemID: item.id)
+      } insert: { [weak self] text in
+        self?.closePanel()
+        self?.perform(.insert(text), item: item)
+      }
+    case .send:
+      guard hasFullAccess else { closePanel(); return }
+      let progress = sendsByHistory[item.id] ?? KeyboardSendProgress()
+      sendsByHistory[item.id] = progress
+      panelProgress = progress
+      panel.showDevices(item: item, session: engineSession, progress: progress) { [weak self, weak panel] deviceID, report in
+        guard let self, let panel, self.actionPanel === panel, self.hasFullAccess,
+              self.itemsByID[item.id] != nil else {
+          report(.blocked)
+          return
+        }
+        self.engineSession.send(historyID: item.id, deviceID: deviceID, report: report)
+      }
+    case .insert: break
+    }
   }
 
   private func flashActed(itemID: String) {
@@ -724,11 +821,12 @@ final class KeyboardViewController: UIInputViewController {
 extension KeyboardViewController: UICollectionViewDelegate {
   func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
     sendStatusPill.collapse()
-    guard indexPath.item < displayedItems.count else { return }
+    guard !closeRow(), indexPath.item < displayedItems.count else { return }
     activateItem(displayedItems[indexPath.item])
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    closeRow()
     sendStatusPill.collapse()
   }
 }

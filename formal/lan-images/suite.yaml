@@ -1,0 +1,38 @@
+version: 1
+domain: lan-images
+groups:
+  stream:
+    modules: ["LanImages"]
+    cases:
+      - name: delivery
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT Negotiated CurrentAtOffer SingleOffer ReceiptAfterWrite
+          PROPERTY Settles
+      - name: skip
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Negotiated is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "skip"
+          INVARIANT Negotiated CurrentAtOffer SingleOffer ReceiptAfterWrite
+      - name: retired
+        kind: mutate
+        allow_terminal: true
+        target: Invariant CurrentAtOffer is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "retired"
+          INVARIANT Negotiated CurrentAtOffer SingleOffer ReceiptAfterWrite
+      - name: replay
+        kind: mutate
+        allow_terminal: true
+        target: Invariant SingleOffer is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "replay"
+          INVARIANT Negotiated CurrentAtOffer SingleOffer ReceiptAfterWrite

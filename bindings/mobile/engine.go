@@ -1288,6 +1288,7 @@ func (m *Engine) ResendHistoryItem(token *CancelToken, reqJSON string) (string, 
 	if dto.SendIntent == clip.SendIntentShare {
 		ctx = clip.WithSystemShare(ctx)
 	}
+	started := time.Now()
 	res, err := m.e.SendHistory(ctx, engineapi.SendHistoryRequest{
 		CancelOnContext: dto.CancelOnContext,
 		RequestID:       dto.RequestID,
@@ -1297,6 +1298,20 @@ func (m *Engine) ResendHistoryItem(token *CancelToken, reqJSON string) (string, 
 	})
 	if endTrace != nil {
 		endTrace(traceOutcome(err))
+	}
+	if m.extensionMode && endTrace != nil && (err != nil || res.SyncDisposition != engineapi.SyncQueued) {
+		// No peer worker exists for a rejected submission. Never log request or device IDs.
+		result, code := traceOutcome(err)
+		if err == nil {
+			result = engineapi.DiagnosticResult(res.SyncDisposition)
+			if res.SyncError != nil {
+				code = res.SyncError.Code
+			}
+		}
+		m.diagnostics.controller.Logger().InfoContext(ctx, "sync.peer_send",
+			"stage", "submission", "backend", "none", "content_kind", "unknown",
+			"duration_ms", strconv.FormatInt(time.Since(started).Milliseconds(), 10),
+			"result", string(result), "code", string(code))
 	}
 	if err != nil {
 		return "", wrapErr(err)

@@ -18,6 +18,7 @@ private extension ShareDelivery {
     case .unconfirmed: label("Receipt unconfirmed")
     case .declined: label("Declined")
     case .tooLarge: label("Size limit exceeded")
+    case .unsupported: label("Unsupported by device")
     case .failed, .blocked: label("Transfer failed")
     case .unavailable: label("Device unavailable")
     case .notSaved: label("Couldn’t save to history")
@@ -211,7 +212,7 @@ struct ShareSheet: View {
     .background(card, in: RoundedRectangle(cornerRadius: 18))
   }
 
-  private func tile(_ device: ShareDevice, height: Height) -> some View {
+  private func tile(_ device: ExtensionDevice, height: Height) -> some View {
     let chosen = model.selection.contains(device.id)
     let states = model.deliveries(device.id)
     let result = states.first(where: \.active) ?? states.first(where: { $0 != .received && $0 != .stored })
@@ -241,7 +242,7 @@ struct ShareSheet: View {
           }
           Circle().fill(card).padding(5)
           Circle().fill(.secondary.opacity(0.09)).padding(7)
-          DeviceCat(features: device.cat).frame(width: height == .short ? 26 : 36, height: height == .short ? 24 : 33)
+          DeviceCat(features: .init(fingerprint: device.fingerprint, id: device.id)).frame(width: height == .short ? 26 : 36, height: height == .short ? 24 : 33)
         }
         .frame(width: size, height: size)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: result == .connecting)
@@ -282,7 +283,7 @@ struct ShareSheet: View {
     .accessibilityIdentifier("send-device-tile-" + device.id)
   }
 
-  private func appearance(_ status: ShareDelivery?, device: ShareDevice) -> (Color, String) {
+  private func appearance(_ status: ShareDelivery?, device: ExtensionDevice) -> (Color, String) {
     let kind = switch device.kind {
     case "phone": "iphone"
     case "tablet": "ipad"

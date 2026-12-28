@@ -48,6 +48,7 @@
 "Stored on Relay" = "已暂存中转";
 "Tap Send to confirm." = "轻点“发送”确认。";
 "Too many items or too much data. Share fewer items." = "数量或大小超出限制。请分批分享。";
+"Unsupported by device" = "对端不支持";
 "Transfer failed" = "发送失败";
 "Try again" = "重试";
 "Unic is busy. Try again." = "Unic 正在使用中。请重试。";

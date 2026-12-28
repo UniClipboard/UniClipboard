@@ -281,15 +281,35 @@ def exercise(repo):
     git("checkout", "-q", "--detach", tips[10])
     assert not invoke("no-auto-retry", "claim", 4)
     assert not invoke("daily-cannot-unblock", "claim", 4, **daily)
-    assert invoke("recovery", "claim", 5, GITHUB_EVENT_NAME="workflow_dispatch")["source"] == tips[10]
+    manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "RELEASE_SOURCE": ""}
+    recovery = {"base": start, "source": tips[10], "intent": "full"}
+    assert invoke("recovery", "claim", 5, **manual) == recovery
     release("recovering-blocks-release", tips[10], False, False, error="issues/42")
-    invoke("failed-recovery", "finish", 5, False, SOURCE_SHA=tips[10], SUCCESS="false")
+    invoke("failed-recovery", "finish", 5, False, SOURCE_SHA=tips[10], SUCCESS="false", **manual)
     invoke("no-duplicate-repair", "repair", 5)
     active = json.loads((repo / "ledger.json").read_text())["active"]
-    assert active["repair_issue"] == 42 and active["first_failure"]["run"] == "2"
-    assert invoke("recover-again", "claim", 6, GITHUB_EVENT_NAME="workflow_dispatch")["source"] == tips[10]
-    invoke("pass", "finish", 6, SOURCE_SHA=tips[10], SUCCESS="true")
-    release("recovered-release", tips[10], False)
+    first_failure = {"source": tips[9], "run": "2", "attempt": 3, "checks": ["formal (failure)"]}
+    assert active["repair_issue"] == 42 and active["first_failure"] == first_failure
+    assert active["prs"] == json.loads(running)["active"]["prs"]
+    assert invoke("recover-again", "claim", 6, **manual) == recovery
+    # GitHub reruns failed jobs and the finalizer without repeating the successful claim.
+    # The cancelled iOS job in #3637 reached the finalizer as an abandoned mobile workflow.
+    for attempt, result in enumerate(("failure", "abandoned"), 1):
+        invoke(f"recovery-mobile-{result}", "finish", 6, False, SOURCE_SHA=tips[10], SUCCESS="false",
+               GITHUB_RUN_ATTEMPT=str(attempt), CHECK_RESULTS=json.dumps({"mobile": {"result": result}}), **manual)
+        pending = json.loads((repo / "ledger.json").read_text())
+        assert pending["cursor"] == start and pending["completed"] == 0
+        assert pending["active"] == dict(active, run="6", status="failure")
+        proof = pending["gates"][tips[10]]
+        assert proof["run"] == "6" and proof["attempt"] == attempt and proof["status"] == "failure"
+    release("cancelled-recovery-blocks-release", tips[10], False, False, error="issues/42")
+    invoke("pass", "finish", 6, SOURCE_SHA=tips[10], SUCCESS="true", GITHUB_RUN_ATTEMPT="3", **manual)
+    recovered = json.loads((repo / "ledger.json").read_text())
+    assert "active" not in recovered and recovered["cursor"] == tips[9] and recovered["completed"] == 1
+    assert recovered["last"] == dict(active, run="6", status="success")
+    proof = recovered["gates"][tips[10]]
+    assert proof["run"] == "6" and proof["attempt"] == 3 and proof["formal"] is True
+    release("recovered-release", tips[10], False, FIXTURE_ATTEMPT="3")
     assert not invoke("eleven", "claim", 7)
     git("checkout", "-q", "--detach", tips[-1])
     assert invoke("backlog", "claim", 8) == {"base": tips[9], "source": tips[19], "intent": "full"}
@@ -341,6 +361,7 @@ def exercise(repo):
     (repo / (stem + ".md")).chmod(0o755)
     git("add", "--chmod=+x", stem + ".md")
     git("commit", "-qm", "mode change")
+    assert git("ls-tree", "HEAD", "--", stem + ".md").startswith("100755 ")
     assert not git("status", "--porcelain", "--", stem + ".md")
     release("executable-changelog", git("rev-parse", "HEAD"), True)
     git("rm", "-q", stem + ".md")

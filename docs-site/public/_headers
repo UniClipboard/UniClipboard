@@ -1,0 +1,8 @@
+/llms.mdx/*
+  Content-Type: text/markdown
+/sitemap.xml
+  Content-Type: application/xml
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+/llms-full.txt
+  Content-Type: text/plain; charset=utf-8

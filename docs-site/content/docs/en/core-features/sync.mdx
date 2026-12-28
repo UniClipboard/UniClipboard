@@ -9,33 +9,14 @@ Everything you copy is **saved to local history first**, then sent according to 
 
 ## What happens on a copy
 
-Unic prefers a direct connection by default. An online device may still be using a DERP relay for P2P traffic.
+1. Unic and its plugins **check what you copied**. They can automatically [add tags](./tags-and-actions), set an expiration time, or block sensitive items from syncing without changing the content.
+2. Unic **saves the item to local history** even if sync is off, no devices are paired, or you’re offline.
+3. When sending, Unic **tries a direct connection first** by default. If it can’t connect directly in time, [Hybrid Relay](./hybrid-relay) can temporarily store an encrypted copy of eligible items.
+4. The receiving device checks size limits, content settings, and free space before saving the item and **confirming delivery**. Unic writes the item to the clipboard if the system supports the format and your settings allow it.
 
-```mermaid
-flowchart LR
-  A["Copy / Explicit Send"] --> B["Classify & Filter"]
-  B --> C["Save to Local History"]
-  C --> D{"Direct path confirmed?"}
-  D -->|"Yes"| H["LAN Direct or direct P2P"]
-  D -->|"Unconfirmed, relay available"| F["Hybrid Relay"]
-  D -->|"Relay unavailable, P2P available"| E["P2P (may use DERP)"]
-  H --> G["Peer saves & confirms"]
-  E --> G
-  F -->|"After pickup"| G
-```
+Open the item details on the sending device to see how many devices confirmed receipt. If a device is online but isn’t connected directly, see [Advanced transfer rules](#advanced-transfer-rules).
 
-The sync pipeline runs in four steps:
-
-- **Classify & filter**: Built-in classifiers and plugins can automatically [add tags](./tags-and-actions) (such as `#code`, `#color`, `#file`), set expiration, or block sensitive items from syncing—they **never modify the content**.
-- **Save locally first**: Items commit to your local database first. Even if sync is off, no devices are paired, or you are offline, local history stays intact.
-- **Send & receipt**:
-  - If the item qualifies for [Hybrid Relay](./hybrid-relay), Unic checks **LAN Direct** (if both devices approved it) and **direct P2P** in parallel. Both checks share a **100 ms** limit. Unic uses the first confirmed direct path immediately and prefers LAN Direct in a tie.
-  - If the last P2P path check has expired, Unic rechecks the existing connection once within that same time limit. If neither direct path is confirmed, Unic prefers Hybrid Relay. When Hybrid Relay is unavailable, Unic can still use an allowed P2P connection.
-  - Eligible transfers can also continue over Hybrid Relay if P2P disconnects, stalls, or stays slow.
-  - Once the peer saves the item, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends stay visible in the sync status; after a service restart, unfinished sends show as interrupted.
-- **Receive & apply**: The peer checks size limits, type settings, and free space before accepting. If the format is supported and allowed by settings, it is written to the system clipboard.
-
-Everyday behavior details:
+### Everyday use
 
 - **Sharing and copying images**: When you [share one image from your phone](./mobile#share-an-image-from-your-phone-to-your-computer) through the system share sheet, your computer keeps the image in history and saves the original in the folder for received files. Copying an image for automatic sync or resending an image from history creates no extra file.
 - **File chime**: Unic Desktop plays one subtle chime per received file batch, while text and images stay silent. To turn it off, disable **Settings → Notifications → System Notifications**.
@@ -156,11 +137,18 @@ First [approve LAN Direct on both devices](./devices#enable-lan-direct-for-paire
 
 ## Common Settings
 
-Change these in Desktop **Settings → Sync** or Mobile **Settings → Clipboard sync**, or set them via `unic config set` in `config.toml` (takes effect on save):
+- To **pause or resume sync**, open **Settings → Sync** on your computer or phone and toggle **Enable sync**. Pausing stops sending and receiving on this device while keeping your history and pairings.
+- On your phone, open **Settings → Clipboard sync** to adjust **Auto-send copied** and **Auto-copy received** separately. With **Auto-copy received** off, your phone can still receive items without changing your clipboard.
+- To use **LAN Direct**, turn it on under **Settings → Sync → Sync behavior** on Desktop. Both devices must also approve LAN Direct.
+- Set the **Cross-network file limit** (up to 100 MiB) under **Settings → Sync** on Desktop or **Settings → Storage** on Mobile. Hybrid Relay has its own size limit.
+
+### Optional command-line settings
+
+If you prefer the terminal, use `unic config set` to update `config.toml`. Changes take effect when saved.
 
 | Config Key | Default | Purpose |
 |---|---|---|
-| `sync.enabled` | `true` | Master sync switch; when off, history stays local with zero network traffic |
+| `sync.enabled` | `true` | Master sync switch. Turning it off pauses sending and receiving clipboard items |
 | `sync.automatic` | `true` | Auto-send new copies; when off, only explicit **Send to…** or `unic send` syncs |
 | `sync.files` | `true` | Allow sending and receiving files (applies both ways) |
 | `sync.on_restore` | `false` | Whether restoring an item from history sends it to peers again |
@@ -169,10 +157,7 @@ Change these in Desktop **Settings → Sync** or Mobile **Settings → Clipboard
 | `sync.cross_network_file_max_bytes` | `100MiB` | Max combined file size per cross-network batch (`0` disables cross-network files) |
 | `sync.lan_direct.enabled` | `true` | Allow LAN Direct sync and explicit large-file transfers between authorized peers |
 
-Where to find these in the UI:
-
-- **LAN Direct toggle**: on Desktop, open **Settings → Sync → Sync behavior** (both devices must also grant LAN Direct approval).
-- **Cross-network file limit**: open **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on Mobile (up to 100 MiB). If automatic sync skips an oversized batch while the [Audit Log](./audit-log) is on, it logs `large_file_auto_sync_blocked`. Hybrid Relay has its own separate size cap.
+If automatic sync skips an oversized batch while the [Audit Log](./audit-log) is on, it logs `large_file_auto_sync_blocked`.
 
 ```bash
 unic config set sync.automatic false
@@ -225,6 +210,38 @@ When `sync.directories.automatic` is enabled, copying a folder automatically pre
 <Callout type="warn">
 The Linux desktop app currently cannot distinguish copying the same folder again. Use explicit send when you need to resend the same folder.
 </Callout>
+
+## Advanced transfer rules
+
+Even when a device is online, its P2P connection may go through a DERP relay. Here’s how Unic chooses a route for each device by default.
+
+```mermaid
+flowchart LR
+  A["Copy / Explicit Send"] --> B["Classify & Filter"]
+  B --> C["Save to Local History"]
+  C --> D{"Direct path confirmed?"}
+  D -->|"Yes"| H["LAN Direct or direct P2P"]
+  D -->|"Unconfirmed, relay available"| F["Hybrid Relay"]
+  D -->|"Relay unavailable, P2P available"| E["P2P (may use DERP)"]
+  H --> G["Peer saves & confirms"]
+  E --> G
+  F -->|"After pickup"| G
+```
+
+### How Unic chooses a route before sending
+
+If both devices have approved LAN Direct and both LAN and P2P connections are available, Unic checks them in parallel. These checks can run together even with Hybrid Relay off.
+
+- **If the item qualifies for Hybrid Relay**, the direct connection checks share a **100 ms** limit. If the last P2P path check has expired, Unic rechecks the existing connection once within that limit. The first confirmed direct path wins, with LAN Direct preferred in a tie. If neither path confirms a direct connection in time, Unic prefers Hybrid Relay.
+- **If the item can’t use Hybrid Relay**, the LAN check can take up to **500 ms**. Unic can still use a P2P connection allowed by your settings, even if it goes through DERP.
+
+### When a transfer stalls or slows down
+
+For transfers split into chunks, Unic can send missing chunks through [Hybrid Relay](./hybrid-relay#how-it-works). This can happen if P2P disconnects, makes no progress for 3 seconds, goes 30 seconds without verifying a new chunk, or stays significantly slower than the relay.
+
+Both devices must have Hybrid Relay enabled and support resuming transfers in chunks. The encrypted item must fit within the relay size limit and available quota. This option doesn’t apply to [original clipboard images](#send-original-images-over-lan-direct).
+
+An item stored on the relay counts as delivered only after the receiving device confirms it. Failed sends remain visible in the sync status. After the sync service restarts, unfinished sends appear as interrupted.
 
 ## Advanced: Custom Transport Policy (Developer Options)
 

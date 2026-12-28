@@ -19,7 +19,7 @@ Escape a space with a backslash: `Hi\ 你好` behaves the same as `"Hi 你好"`.
 
 - Matching is case-insensitive substring search; even a single Chinese character matches.
 - `%`, `_`, `AND`, and `OR` are treated as literal text.
-- Full-text search matches exact characters and preserves accents/Unicode forms (pinyin search is not supported for item body text), while filter suggestions support pinyin when picking tags, types, or devices.
+- Searching item text requires the original characters, including accents and Unicode forms. Pinyin won’t match Chinese text in an item. You can use pinyin to find filter suggestions for tags, types, devices and dates.
 
 What is indexed for each type:
 
@@ -41,8 +41,10 @@ Type a prefix from the table below to open matching suggestions and turn them in
 | `/` | Type | `/text`, `/richtext`, `/image`, `/file`, `/folder` |
 | `#` | Tags & Favorites | Custom tags (e.g. `#Issue`), built-in tags (e.g. `#link`, `#code`, `#email`), and `#favorite` |
 | `@` | Source | `@local` (this device), device names (e.g. `@laptop`), `@external` (external channels), `@migration` (migrated) |
-| `on:` | Time range | `on:today`, `on:yesterday`, `on:day_before_yesterday`, `on:last_7d`, `on:last_30d`, `on:this_week`, `on:last_week`, `on:this_month`, `on:last_month` (shortcuts like `on:7d`, `on:30d`, `on:week`, `on:month` also match in suggestions) |
+| `on:` | Time range | `on:today`, `on:yesterday`, `on:day_before_yesterday`, `on:last_7d`, `on:last_30d`, `on:this_week`, `on:last_week`, `on:this_month`, `on:last_month` |
 | `ext:` | File extension (lowercase, no leading dot) | `ext:pdf`, `ext:png`, `ext:zip` |
+
+For date suggestions, try `on:7d`, `on:30d`, `on:week` or `on:month`. You can also type Chinese characters or pinyin. For example, `on:今天` and `on:jintian` both suggest **Today**.
 
 Filter rules:
 

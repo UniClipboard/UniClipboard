@@ -107,7 +107,10 @@ In single-select mode, press `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows / 
 
 - **Device list & online indicators**: Lists **All devices** at the top, followed by each paired remote peer with an online/offline status dot (offline peers remain selectable, for example when using [Hybrid Relay](./hybrid-relay)). The local device is never listed.
 - **Full keyboard navigation**: Press `→` or `Enter` on **Send to…** in the **Actions** menu to open the submenu; use `↑`/`↓` and `Enter` to send, or press `←`, `Backspace`, or `Esc` to step back to the **Actions** menu (or close the picker when opened via shortcut).
-- **Progress & completion feedback**: Once queued, Quick Panel closes and restores focus to your previous app, handing status feedback to the bottom [Action Cue](./action-cue) pill (a brief green notice for fast sends, live byte progress with `×` cancel for large transfers, or a red notice on partial/failed sends). If queueing fails, Quick Panel stays open.
+- Once Unic queues the send, Quick Panel closes and returns you to your previous app. If Unic can’t queue it, the panel stays open. Check the **send status** in the [Action Cue](./action-cue) at the bottom of the screen.
+  - Green means Unic finished sending. [Hybrid Relay](./hybrid-relay) may still be holding the item for an offline device. Open the item in history to check delivery. If [local audit](./audit-log) was on before the send, you can also inspect the [per-device receipts](./audit-log#read-delivery-receipts-sent-does-not-mean-received).
+  - Red means the send failed for some or all devices.
+  - For large files, you can track the number of bytes sent and click `×` to cancel.
 - **Availability**: Available in single-select mode only; disabled when no remote peer is paired or the item's content is unavailable.
 
 Quick Panel shares the same [search syntax](../reference/search-syntax) and sort preference (`desktop.history_sort`, defaulting to **Recently Used**) with the main window:

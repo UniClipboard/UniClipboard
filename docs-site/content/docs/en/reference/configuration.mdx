@@ -3,15 +3,22 @@ title: Configuration File
 description: Location of config.toml, hot-reload rules, and all configuration keys with default values.
 ---
 
-<Callout type="info">
-Desktop and mobile users can change settings directly in the app's **Settings** screen without editing `config.toml` by hand.
+## Common settings
 
-If the Unic icon is in the system tray, you can choose **Settings** from its menu even when the main window is closed. On macOS, right-click the Unic icon in the menu bar to open the menu.
-</Callout>
+Open **Settings** in Unic on your computer or phone to make everyday changes without editing a file. If the main window is closed, choose **Settings** from the Unic system tray menu. On macOS, right-click the Unic icon in the menu bar.
 
-Unic stores its settings in `config.toml` inside the data directory (see [Environment Variables](./environment) for default paths). If the file does not exist yet, a commented template matching the defaults is created automatically.
+- [Pause or resume sync](../core-features/sync#common-settings) under **Settings → Sync** on either device.
+- [Change how long to keep history](../core-features/history-and-search#auto-cleanup) under **Settings → Storage & Backup → History retention** on Desktop.
+- [Manage privacy and telemetry](../core-features/privacy-and-security#how-to-turn-off-telemetry) under **Settings → Diagnostics & Privacy** on Desktop or **Settings → Privacy** on Mobile.
+- [Set a storage limit or choose a receive folder](#storage) under **Settings → Storage & Backup → App storage** on Desktop.
 
-## Viewing and Editing
+## Advanced reference
+
+The rest of this page covers command-line and file settings. `unic` is the command-line tool. `unicd` is the background service that handles sync.
+
+Unic stores settings in `config.toml` in the [data directory](./environment#default-data-directory). If the file is missing, Unic creates a template with the defaults in comments.
+
+### Viewing and Editing
 
 ```bash
 unic config path                        # Print the config file path
@@ -101,9 +108,9 @@ The new setting applies only to new requests. No restart is needed. When you che
 enabled = false
 ```
 
-[Local Audit Log](../core-features/audit-log) and performance sampling are **off by default**. In Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**.
+[Local Audit Log](../core-features/audit-log) and performance sampling are **off by default**. On Desktop, open **Settings → Diagnostics & Privacy** and toggle **Local audit and performance statistics**.
 
-From the CLI, run `unic config set audit.enabled true` to enable both, or `false` to disable both. Changes apply immediately.
+From a terminal, run `unic config set audit.enabled true` to enable both features or `unic config set audit.enabled false` to disable both. Changes in the app or terminal take effect immediately without a restart.
 
 ## `[logging]` and `[telemetry]`
 
@@ -189,7 +196,7 @@ History retention and automatic cleanup rules; see [History and Search](../core-
 | `auto_cleanup` | `true` | Automatically remove the least recently recorded items first |
 | `retention_days` | `180` | Days since Unic last recorded the item (0–36500). Set to `0` to turn off age-based cleanup. |
 | `max_items` | `0` | Maximum item count (0–1000000); `0` for unlimited |
-| `excluded_tags` | `[]` | Entries with any of these exact tags are never auto-deleted |
+| `excluded_tags` | `["favorite"]` | An exact match with any listed tag protects the item. A custom list replaces the default. Use `[]` to remove all tag protection. |
 
 ## `[storage]`
 
@@ -198,7 +205,7 @@ History retention and automatic cleanup rules; see [History and Search](../core-
 | `max_bytes` | `"4GiB"` | Budget for app-managed history and cache data (1–8 GiB); applies on save |
 | `inbox` | `""` | Absolute folder path for received files on Desktop and CLI; empty uses system Downloads; requires restart |
 
-In Desktop, open **Settings → Storage & Backup → Folder for received files** to pick a folder or restore the default, then restart the sync service.
+On Desktop, open **Settings → Storage & Backup → App storage** to set the **App storage limit**. Under **Folder for received files**, choose a folder or restore the default. Restart the sync service after changing the folder.
 
 Received files in the inbox and references to local source files do not count toward the storage budget and are never auto-deleted. If the default Downloads directory is unavailable, receiving files reports an error.
 

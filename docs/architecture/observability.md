@@ -115,6 +115,8 @@ a history write. DEBUG records individual observation dispositions. WARN records
 failed phases with allowlisted codes, including `cancelled` for a cancelled
 request and `closed` for a closed Engine. It detects a phase without progress for
 at least five seconds, sampled every five seconds outside the observer lock.
+A `baseline` record with the result `skipped` means that the copy present at
+startup could not be read and the adapter started without it.
 Repeated warnings for the same phase and result are limited to one per minute
 with a separate slot for known images (`content_kind=image`). A preceding
 failure on another kind of copy cannot suppress the image warning.

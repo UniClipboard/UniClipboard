@@ -154,6 +154,21 @@ read after 25 ms. Two empty reads of the same generation confirm it.
 Before writing, the adapter still checks the live contents and privacy
 markers. A confirmed empty generation needs no second delay.
 
+If the copy on the clipboard cannot be read when an adapter session starts, the
+adapter can skip it and establish an empty baseline, so that the next copy is
+captured. A failed image read or import is final and skipped at once, unless
+the image is only unavailable for now. On Windows and macOS, a copy with any
+other failure is skipped two seconds after its first read started. A read that
+blocks for longer delays the skip until it returns. Elsewhere the same copy
+could come back under another generation and look new, so the adapter waits for
+content it can read. That content becomes the baseline and is not captured.
+X11 has no generation, so it always waits.
+
+A skipped copy is never captured. If it can be read later, its content completes
+the baseline. Received content and history restores can replace a copy that was
+skipped when `unicd` first connected the clipboard. They never replace an
+unreadable copy that appeared later or was skipped after a reconnect.
+
 On Windows, the adapter checks the sequence before and after a read. A new
 stable sequence can represent another copy of the same bytes. Verified writes
 and Quick Panel read-backs establish the corresponding baseline to prevent echo.

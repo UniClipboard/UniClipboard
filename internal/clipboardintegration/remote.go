@@ -93,6 +93,9 @@ var (
 	remotePoll      = defaultRemotePoll
 )
 
+// A copy that cannot be read when the adapter starts gets this long.
+const startReadLimit = 2 * time.Second
+
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
 	return runRemote(ctx, c, b, emit, nil, nil, nil, false)
@@ -217,6 +220,7 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 		}
 	}
 	cb := New(r, b, remotePoll, activity)
+	cb.launching = registration.LaunchID != "" // Not a reconnect.
 	cb.diag = diag
 	if receiver, ok := host.(interface {
 		OfferCopyFeedback(string, engineapi.LeaseID, clip.Snapshot, func(string) []byte)

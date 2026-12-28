@@ -2,6 +2,7 @@ package clipboardintegration
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net"
@@ -25,6 +26,11 @@ type fakeAdapterServer struct {
 	capabilities     int
 	failCapabilities bool
 	nextBlock        chan struct{}
+	ready            chan struct{} // one value for each session
+	observed         chan engineapi.Observation
+	receive          chan struct{} // offers one received item
+	applied          chan engineapi.ApplyResult
+	disconnect       chan struct{} // ends the session
 }
 
 func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *fakeAdapterServer) {
@@ -37,8 +43,14 @@ func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *
 	srv := &fakeAdapterServer{
 		failCapabilities: failCapabilities,
 		nextBlock:        make(chan struct{}),
+		ready:            make(chan struct{}, 8),
+		observed:         make(chan engineapi.Observation, 64),
+		receive:          make(chan struct{}, 1),
+		applied:          make(chan engineapi.ApplyResult, 64),
+		disconnect:       make(chan struct{}),
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/adapter/content", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("sent")) })
 	mux.HandleFunc("POST /v1/adapter", func(w http.ResponseWriter, r *http.Request) {
 		var req api.AdapterRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -65,19 +77,39 @@ func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *
 				reply.Error = &engine.Error{Code: engineapi.CodeUnavailable, Message: "unavailable"}
 			}
 		case "received":
-			writeVal([]engineapi.ReceivedContent{})
+			received := []engineapi.ReceivedContent{}
+			select {
+			case <-srv.receive:
+				received = append(received, engineapi.ReceivedContent{ReceiptID: engineapi.ReceiptID(rand.Text()), ApplyState: engineapi.ApplyAvailable})
+			default:
+			}
+			writeVal(received)
+		case "apply":
+			writeVal(engineapi.ApplyTicket{Token: "token-1", ContentID: "content-1", LeaseID: "lease-2"})
+		case "retain":
+			writeVal(engineapi.ContentHandle{LeaseID: "lease-2", Content: engineapi.ContentDescriptor{Parts: []engineapi.PartDescriptor{{ID: "part-1", Kind: engineapi.PartRepresentation, MIME: engine.MimeText, Size: 4}}}})
+		case "report":
+			var result engineapi.ApplyResult
+			_ = json.Unmarshal(req.Value, &result)
+			srv.applied <- result
 		case "reconcile", "heartbeat", "close":
 		case "import":
 			writeVal(engineapi.ContentHandle{LeaseID: "lease-1"})
 		case "release":
 		case "observe":
+			var o engineapi.Observation
+			_ = json.Unmarshal(req.Value, &o)
+			srv.observed <- o
 			writeVal(engineapi.ObservationResult{})
 		case "ready":
+			srv.ready <- struct{}{}
 			writeVal([]engineapi.ReceiptID{})
 		case "next":
 			select {
 			case <-r.Context().Done():
 			case <-srv.nextBlock:
+			case <-srv.disconnect:
+				reply.Error = &engine.Error{Code: engineapi.CodeInvalidState, Message: "session ended"}
 			}
 			writeVal(api.DesktopCommand{})
 		default:
@@ -102,6 +134,7 @@ type remoteTestBoard struct {
 	snap    clip.Snapshot
 	err     error
 	reads   atomic.Int32
+	writes  atomic.Int32
 	changes chan struct{}
 }
 
@@ -115,7 +148,7 @@ func (b *remoteTestBoard) Read() (clip.Snapshot, error) {
 	return b.snap, nil
 }
 
-func (*remoteTestBoard) Write(clip.Snapshot) error { return nil }
+func (b *remoteTestBoard) Write(clip.Snapshot) error { b.writes.Add(1); return nil }
 
 func (b *remoteTestBoard) ClipboardGeneration() string {
 	b.mu.Lock()
@@ -151,7 +184,18 @@ func withFastRemoteTimings(t *testing.T, poll, retryBase, retryMax time.Duration
 	})
 }
 
-func TestRunRemoteDoesNotSpinOnTerminalBaselineImageFailure(t *testing.T) {
+// waitRemote returns the next value, or fails after a second.
+func waitRemote[T any](t *testing.T, what string, values <-chan T) (v T) {
+	t.Helper()
+	select {
+	case v = <-values:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for " + what)
+	}
+	return v
+}
+
+func TestRunRemoteStartsWithoutUnreadableImage(t *testing.T) {
 	withFastRemoteTimings(t, 20*time.Millisecond, 20*time.Millisecond, 80*time.Millisecond)
 	client, srv := startFakeAdapterServer(t, false)
 	board := &remoteTestBoard{
@@ -159,53 +203,69 @@ func TestRunRemoteDoesNotSpinOnTerminalBaselineImageFailure(t *testing.T) {
 		err:     &imagecapture.Error{Code: imagecapture.InvalidArgument},
 		changes: make(chan struct{}, 1),
 	}
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ready := make(chan struct{})
-	done := make(chan struct{})
+	ready, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
 		_ = RunRemoteReady(ctx, client, board, ready, nil, nil, false)
 	}()
-
-	time.Sleep(120 * time.Millisecond)
-	select {
-	case <-ready:
-		t.Fatal("ready closed while baseline image capture failed")
-	default:
+	waitRemote(t, "ready", ready)
+	if o := waitRemote(t, "baseline", srv.observed); o.Mode != engineapi.ObserveBaseline || o.LeaseID != "" {
+		t.Fatalf("first observation = %+v, want an empty baseline", o)
 	}
 
-	if reads := board.reads.Load(); reads != 1 {
-		t.Fatalf("board.Read called %d times for same terminal failed generation, want 1", reads)
+	board.mu.Lock()
+	board.gen, board.err = "good-gen-2", nil
+	board.snap = clip.Snapshot{CopyID: "good-gen-2", Parts: []clip.Part{{Format: clip.Text, Data: []byte("hello")}}}
+	board.mu.Unlock()
+	board.changes <- struct{}{}
+	if o := waitRemote(t, "the next copy", srv.observed); o.Mode != engineapi.ObserveChange || o.LeaseID == "" {
+		t.Fatalf("second observation = %+v, want the new copy", o)
+	}
+	if reads := board.reads.Load(); reads != 2 {
+		t.Fatalf("read the clipboard %d times, want once for each copy", reads)
 	}
 	srv.mu.Lock()
 	regs := srv.registers
 	srv.mu.Unlock()
 	if regs != 1 {
-		t.Fatalf("register called %d times while waiting for baseline, want 1", regs)
+		t.Fatalf("registered %d times, want once", regs)
 	}
-
-	// Copy a valid snapshot under a new generation; baseline should recover without reconnect.
-	board.mu.Lock()
-	board.gen = "good-gen-2"
-	board.err = nil
-	board.snap = clip.Snapshot{CopyID: "good-gen-2", Parts: []clip.Part{{Format: clip.Text, Data: []byte("hello")}}}
-	board.mu.Unlock()
-	board.changes <- struct{}{}
-
-	select {
-	case <-ready:
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for ready after clipboard recovered")
-	}
-
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("RunRemoteReady did not exit after cancel")
+	waitRemote(t, "exit", done)
+}
+
+// Received content can replace the unreadable item that was there when Unic
+// started. After a reconnect, the same item could be one the user just copied.
+func TestRunRemoteReplacesUnreadableItemOnlyAtLaunch(t *testing.T) {
+	withFastRemoteTimings(t, 20*time.Millisecond, 20*time.Millisecond, 80*time.Millisecond)
+	client, srv := startFakeAdapterServer(t, false)
+	board := &remoteTestBoard{gen: "1", err: &imagecapture.Error{Code: imagecapture.InvalidArgument}, changes: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = RunRemoteReady(ctx, client, board, make(chan struct{}), nil, nil, false)
+	}()
+	receive := func() engineapi.ApplyOutcome {
+		t.Helper()
+		srv.receive <- struct{}{}
+		return waitRemote(t, "a received item", srv.applied).Outcome
 	}
+	waitRemote(t, "launch", srv.ready)
+	// The fake write leaves the item in place, so a write is not confirmed.
+	if got := receive(); got != engineapi.ApplyOutcomeFailed || board.writes.Load() != 1 {
+		t.Fatalf("at launch: outcome=%s after %d writes, want one write", got, board.writes.Load())
+	}
+	srv.disconnect <- struct{}{}
+	waitRemote(t, "reconnect", srv.ready)
+	if got := receive(); got != engineapi.ApplyOutcomeDeferred || board.writes.Load() != 1 {
+		t.Fatalf("after a reconnect: outcome=%s after %d writes, want no other write", got, board.writes.Load())
+	}
+	cancel()
+	waitRemote(t, "exit", done)
 }
 
 func TestRunRemoteRecoversFromTransientBaselineReadFailureWithoutSpinning(t *testing.T) {

@@ -55,7 +55,7 @@ func (l *captureLog) record(phase, result string, err error, details captureDeta
 	defer l.mu.Unlock()
 	level := slog.LevelDebug
 	code := ""
-	if err != nil || result == "failed" {
+	if err != nil || result == "failed" || result == "skipped" {
 		l.failures++
 		level = slog.LevelWarn
 		code = asCode(err)

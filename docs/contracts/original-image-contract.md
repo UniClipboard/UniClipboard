@@ -137,7 +137,9 @@ length that cannot be bounded during streaming, denied permission, invalid
 container, short/extra read, or import failure ends that capture attempt with
 a typed result. It does not fall through to another encoding, file kind, or
 PNG. A new clipboard version may start a new attempt. The host does not advance
-the observation baseline for a failed import.
+the observation baseline for a failed import. If the epoch has no baseline yet,
+the host may establish an empty one for that version. The image is still
+neither saved nor sent.
 
 If no encoded representation exists, a host may expose an explicitly labeled
 bitmap-derived PNG path. It must have its own size and pixel bounds. A

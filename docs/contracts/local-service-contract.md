@@ -132,7 +132,7 @@ The error is an Engine error with a stable code; platform exception text is excl
 2. `capabilities` replaces the host clipboard capability declaration.
 3. `import` converts a snapshot into a session-owned Engine lease.
 4. `observe` implements the Engine baseline/change protocol. A new epoch begins at sequence 1.
-5. `ready` snapshots and returns all existing receipt IDs, then enables desktop command dispatch after a successful baseline. The adapter excludes those IDs before starting automatic application.
+5. `ready` snapshots and returns all existing receipt IDs, then enables desktop command dispatch after a successful baseline. The baseline can be empty if the current copy cannot be read. The adapter excludes those IDs before starting automatic application.
 6. `heartbeat` renews the ten-second session deadline. The desktop sends it every two seconds.
 7. `close` releases the generation and its resources. A one-second service sweep expires abandoned generations.
 

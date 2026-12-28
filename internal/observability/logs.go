@@ -178,7 +178,7 @@ func safeCaptureAttr(a slog.Attr) (slog.Attr, bool) {
 		}
 	case "result":
 		switch a.Value.String() {
-		case "failed", "active", "stalled", "ready", "reconnecting", "blocked", "unchanged", "baseline", "empty", "echo", "submitted", "local_only", "preparing", "disabled", "no_targets", "too_large", "succeeded":
+		case "failed", "active", "stalled", "ready", "reconnecting", "blocked", "unchanged", "baseline", "empty", "echo", "submitted", "local_only", "preparing", "disabled", "no_targets", "too_large", "succeeded", "skipped":
 			return a, true
 		}
 	case "code":

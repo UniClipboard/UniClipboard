@@ -493,6 +493,83 @@
           "pinned": false
         }
       ]
+    },
+    {
+      "id": "pr-3425",
+      "prNumber": 3425,
+      "prTitle": "fix(desktop): share history search between the main window and Quick Panel",
+      "reason": "基线缺少可直接展示混合文字多词匹配、反向词序和连续短语区别的搜索样本。",
+      "entries": [
+        {
+          "id": "preview-search-exact",
+          "title": "Hi 你好",
+          "text": "Hi 你好",
+          "source": "local",
+          "date": "今天 10:55",
+          "size": "5 个字符",
+          "sourceAppName": "Notion",
+          "sourceAppId": "notion.id",
+          "sourceAppIcon": "notion",
+          "kind": "text",
+          "tags": [],
+          "pinned": false
+        },
+        {
+          "id": "preview-search-apart",
+          "title": "Hi ... 你好",
+          "text": "Hi ... 你好",
+          "source": "local",
+          "date": "今天 10:55",
+          "size": "9 个字符",
+          "sourceAppName": "Notion",
+          "sourceAppId": "notion.id",
+          "sourceAppIcon": "notion",
+          "kind": "text",
+          "tags": [],
+          "pinned": false
+        },
+        {
+          "id": "preview-search-reverse",
+          "title": "你好，HI",
+          "text": "你好，HI",
+          "source": "local",
+          "date": "今天 10:55",
+          "size": "5 个字符",
+          "sourceAppName": "Notion",
+          "sourceAppId": "notion.id",
+          "sourceAppIcon": "notion",
+          "kind": "text",
+          "tags": [],
+          "pinned": false
+        }
+      ]
+    },
+    {
+      "id": "pr-3426",
+      "prNumber": 3426,
+      "prTitle": "fix(desktop): avoid false strikethroughs on readable Quick Panel results",
+      "reason": "现有样本没有快捷面板中的超限文本与真实丢失条目，补充这两种边界以检查状态区分及粘贴可用性。",
+      "quickEntries": [
+        {
+          "ID": "preview-over-limit",
+          "Title": "超长文本预览边界",
+          "Text": "用于合成预览超限场景的测试文本",
+          "Kind": "文本",
+          "Source": "本机",
+          "Age": "刚刚",
+          "Tags": []
+        },
+        {
+          "ID": "missing-file",
+          "Title": "已丢失的文件",
+          "Text": "已丢失的文件",
+          "Kind": "文件",
+          "Source": "本机",
+          "Age": "刚刚",
+          "Tags": [],
+          "Lost": true
+        }
+      ]
     }
   ]
 }

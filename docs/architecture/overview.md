@@ -683,6 +683,9 @@ result. The ring uses reported byte counts. Finishing a write or entering
 the queue does not establish delivery. Only a remote receipt confirms
 delivery. Relay storage means waiting for reception. A discarded target,
 an unconfirmed result and a retryable failure have separate labels.
+An explicit target superseded in the waiting slot before any receipt
+is retryable. An interrupted send or an unconfirmed local write still
+requires a receipt check before resending.
 Manual sends never enter the automatic capture batch or its retry queue.
 
 The iOS main app and keyboard take turns holding the Engine's App Group data

@@ -42,7 +42,10 @@ struct SendOperation: Decodable {
       }
       switch state {
       case "discarded": return error?.code == "limit_exceeded" ? .tooLarge : .declined
-      case "interrupted", "superseded": return .unconfirmed
+      // An explicit extension send can only be superseded while queued.
+      // Any receipt from an offered transfer takes precedence above.
+      case "superseded": return .failed
+      case "interrupted": return .unconfirmed
       case "failed":
         if error?.code == "unsupported" { return .unsupported }
         if error?.code == "limit_exceeded" { return .tooLarge }

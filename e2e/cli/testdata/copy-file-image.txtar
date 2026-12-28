@@ -1,0 +1,61 @@
+# 用例: Local image copy from a received file
+# 目的: Check the desktop copy-image endpoint, original file restore, read-back and echo suppression.
+# 流程:
+#   1. Send a PNG file between paired daemons and copy it as an image on the receiver.
+#   2. Restore the same item normally, then repeat image copy with a JPEG.
+#   3. Reject a replacement, missing content, invalid or oversized images and a file batch.
+# 期望:
+#   - Image copy publishes full pixels. File restore preserves the exact bytes.
+#   - Only the received file appears in history, even with restore sync enabled.
+# 不应:
+#   - No second history row, returned image, file-only success or overwrite after a rejected copy.
+
+node-start alpha
+node-start beta managed-cache
+pair alpha beta
+u beta config set sync.on_restore true
+genfile png original.png
+board-set alpha files original.png
+board-wait beta files original.png
+copy-image beta original.png
+board-wait beta png original.png
+! board-wait alpha png original.png
+board-wait alpha files original.png
+u beta history list --json
+stdout '"kind":"files"'
+! stdout '"kind":"image"'
+! stdout '"id".*"id"'
+u beta history use @1 --json
+stdout '"local_applied":true'
+board-wait beta files original.png
+genfile jpeg photo.jpg
+board-set alpha files photo.jpg
+board-wait beta files photo.jpg
+file-path beta CACHED
+copy-image beta photo.jpg
+u beta history show @1 --part 0
+cp stdout exported.jpg
+cmp exported.jpg photo.jpg
+u beta history use @1
+board-wait beta files photo.jpg
+genfile jpeg-alternate replacement.jpg
+cp replacement.jpg $CACHED
+! copy-image beta
+rm $CACHED
+! copy-image beta
+genfile truncated-png incomplete.png
+board-set alpha files incomplete.png
+board-wait beta files incomplete.png
+! copy-image beta
+genfile oversized-png oversized.png
+board-set alpha files oversized.png
+board-wait beta files oversized.png
+! copy-image beta
+genfile rand invalid.png 200
+board-set alpha files invalid.png
+board-wait beta files invalid.png
+! copy-image beta
+board-wait beta files invalid.png
+u alpha send --to all -f $WORK/original.png -f $WORK/photo.jpg --json
+until beta '"kind":"file".*"kind":"file"' history list -n 1 --json
+! copy-image beta

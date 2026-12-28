@@ -102,6 +102,10 @@ The service also exposes stored history annotations, their assets and explicit e
 Clipboard ability does not filter headless content reception.
 An Action creates a new item and applies it only when explicitly requested.
 History restore continues to respect `sync.on_restore`.
+The explicit [image copy endpoint](../contracts/local-service-contract.md)
+requires a live clipboard adapter. It takes a history ID and applies the
+verified single file locally. Headless receipt and export stay independent
+of this command.
 
 ### Native clipboard observation
 

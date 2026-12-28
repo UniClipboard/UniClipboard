@@ -365,10 +365,24 @@ Android stable tag to retry without republishing the Android release.
 
 ### Prepare Release and automatic merge dispatch
 
-**Prepare Release** calls [Release Gate](../../.github/workflows/release-gate.yml)
-on the pinned `base_sha` before changelog generation only when planning selects
-a platform. A skipped Daily Alpha does not start checks. **Release on PR Merge**
-checks the merge SHA again before dispatch. Manual publication, recovery and
+**Prepare Release** pins the triggering `main` SHA before planning.
+When a separate acceptance run has already passed, supply its full
+`release_source` SHA on `main`. The workflow checks ancestry at dispatch
+and calls [Release Gate](../../.github/workflows/release-gate.yml) on that
+exact revision. A skipped Daily Alpha does not start checks.
+Changelog jobs and PR creation use the SHA returned by the gate.
+The metadata commit records that base in its `Release-Base` trailer. The
+release PR may change only the permitted release metadata. The merge gate
+checks the first release commit's parent and the recorded base. Rebasing
+onto a different source or merging later product changes into the release
+branch stops the release before any new acceptance request.
+
+**Release on PR Merge** submits the PR head to the gate. Later merges
+on `main` stay out of the build. The [source check](../../tools/release/release_source.py)
+handles a squashed release by verifying the merged PR, the allowed
+metadata diff and the resulting Git tree. It can fetch a closed PR head
+after branch deletion. Daily planning and iOS release history use the same
+check for a previous release tag. Manual publication, recovery and
 promotion check the actual product candidate `source_sha`. Desktop binds
 the approved catalogue to the CLI manifest digest. CLI publication checks
 the CLI source separately. Package-channel publication requires a successful
@@ -423,19 +437,26 @@ Codex Action's default repository write-access check.
 Before pushing a Daily Alpha branch, the [release workflow](../../.github/workflows/prepare-release.yml)
 checks that the target is `main` and the restored checkpoint provides
 [`merge-daily-alpha`](../../tools/release/prepare_release.py).
-It requests a squash merge of the prepared commit into `main` after both
+It requests a merge commit that retains the prepared head in `main` after both
 **PR checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
 CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
 and iOS follows its TestFlight and GitHub delivery flow.
 
-When a release PR from the repository is merged into the default branch, **Release on PR Merge** (`.github/workflows/release-on-merge.yml`) validates the branch name against `release/products.toml` and the finalized changelog files on the merge commit. It runs `make relay-upgrade-e2e` on that commit before dispatch. The check compares published SQLite schema steps with release fingerprints, then verifies a fresh profile and two upgrade profiles through route exchange and offline Relay delivery. After the check passes, the workflow dispatches the matching release workflow(s) and deletes the merged release branch:
+After a same-repository release PR merges into the default branch,
+[Release on PR Merge](../../.github/workflows/release-on-merge.yml) checks out
+the exact gate output and validates the branch name, `release/products.toml`
+and finalized changelogs. It runs `make relay-upgrade-e2e` there and confirms
+the checkout still matches before passing that SHA as `expected_source` to
+each workflow. It deletes the release branch after dispatch.
 
-- `desktop` -> `release-cli.yml` (`channel`, `version`, `expected_source=<merge_commit_sha>` — joint CLI + Desktop release)
-- `cli` -> `release-cli.yml` (`channel`, `expected_source=<merge_commit_sha>` — standalone CLI release)
-- `mobile` -> `release-android.yml` (`channel`, `publish=true`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
-- `android` -> `release-android.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
-- `ios` -> `release-ios.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
+| Platform | Workflow | Other inputs |
+|---|---|---|
+| Desktop | `release-cli.yml` | `channel`, `version`, and the reviewed `accepted_build` for Stable |
+| Standalone CLI | `release-cli.yml` | `channel` |
+| Android | `release-android.yml` | `channel`, `publish=true` |
+| iOS | `release-ios.yml` | `channel`, `publish=true` |
+| Mobile | Both mobile workflows | Same SHA, `channel`, `publish=true` |
 
 Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The batch headless checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
 
@@ -444,13 +465,12 @@ Keep the existing SQLite schema fingerprints fixed. When adding a migration, run
 Run **Release CLI and Desktop** from the selected release source. Supply
 `channel` and `version`. The entry uses `release-cli.yml` to retain the npm
 trusted publishing identity. Leave `version` empty to release the CLI
-independently. When `expected_source` is supplied (for example, the release PR
-merge commit dispatched by `release-on-merge.yml` on `main`), the `plan` job
-verifies that `expected_source` is a 40-character commit SHA that is identical
-to or an ancestor of the dispatched branch HEAD, then propagates that exact
-`source_sha` across planning, CLI/Desktop builds, legacy upgrade verification,
-and Desktop publication/promotion (`desktop_release.py acquire --source-sha`
-independently re-verifies ancestry against the workflow run HEAD). This keeps
+independently. When `expected_source` is supplied, the `plan` job
+authenticates that exact 40-character commit against the dispatched revision
+under the [publication rules](../contracts/release-contract.md#publication-authority).
+For Alpha, it propagates that exact `source_sha` across planning, new CLI
+and Desktop builds, legacy upgrade verification and Desktop delivery (`desktop_release.py acquire --source-sha`
+independently checks the same source against the workflow run HEAD). This keeps
 `workflow_run.head_branch` on the default branch for npm OIDC and package
 channel dispatch while preventing concurrent merges to `main` from breaking or
 altering an in-flight release.
@@ -481,7 +501,7 @@ result. It stores the verified receipts under `joint-release/accepted/`.
 The workflow can also register a previously published build that still
 matches the public Alpha feed and its six updater hashes.
 
-Stable chooses the highest accepted Desktop build for the requested version and pins its matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
+A Stable release PR selects one accepted Desktop build. The joint plan requires that exact build even when a newer Alpha receives acceptance before dispatch. Manual Stable runs without a selection choose the highest accepted build for the requested version. The plan pins the matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
 
 The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
 
@@ -949,8 +969,13 @@ even if later PRs have already landed.
   can reopen the restored app. The update test uses fixture keys. Distribution
   signing, notarization and publication stay on hosted runners. Set
   `UNIC_MACBOOK=off` to select hosted runners for new jobs.
-- A failed batch stays active and blocks **Release Gate**, including reuse
-  of older successful checks. Ordinary PRs and repair PRs can still merge.
+- A failed batch stays active and blocks new release acceptance.
+  [Release Gate](../../tools/ci/release_gate.py) checks existing evidence
+  before waiting on an active batch. A previously verified source can
+  proceed when the batch covers a later merge. The original tenth merge
+  remains the boundary during recovery. The gate still checks the recorded
+  workflow and attempt. It preserves the failed batch and cursor.
+  Ordinary PRs and repair PRs can still merge.
   A separate job on `main` opens a GitHub issue with the ten PRs, failed run
   and recovery instructions. It labels the issue `ci:batch-repair`, `bug`
   and `status:triage`.
@@ -988,7 +1013,9 @@ failures and cancellations leave the cursor unchanged and remain eligible
 for a later retry. Only a failed ten-PR batch opens a batch repair issue.
 
 Release workflows call **Release Gate** with the candidate SHA and packaging
-intent. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
+intent. The gate emits the exact accepted `source_sha`. An explicit
+`release_source` on **Prepare Release** can reuse that SHA after later merges.
+The gate rejects stale or superseded workflow attempts. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
 dispatches `batch-checks.yml` on `main` with `release_source` and `release_intent`.
 
 | Intent | Callers | Required workflows |

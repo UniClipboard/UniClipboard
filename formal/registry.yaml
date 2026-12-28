@@ -84,3 +84,14 @@ domains:
       - e2e/cli/copy_image_e2e_test.go
       - e2e/cli/testdata/copy-file-image.txtar
       - e2e/mobile-to-desktop/
+  lan-images:
+    risk: F2
+    mode: model
+    inputs:
+      - engine/internal/transport/lan/
+      - engine/internal/delivery/
+      - engine/internal/receive/
+      - engine/delivery_route_matrix_e2e_test.go
+      - internal/clipstream/
+      - internal/wire/
+      - docs/contracts/original-image-contract.md

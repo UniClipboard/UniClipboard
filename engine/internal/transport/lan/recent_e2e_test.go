@@ -422,7 +422,7 @@ func raceSessions(ctx context.Context, t *testing.T, a, b *approvalPeer, left, r
 		result := make(chan bool, 1)
 		go func() {
 			msg := rpc.Send{DispatchID: id, Clip: rpc.Clip{WireID: id, Origin: "fixture", Hash: view, Parts: []rpc.ClipPart{{Kind: "representation", MIME: "text/plain", Size: 7}}}}
-			res, e := old.SendClip(ctx, msg, src, func() bool { return true })
+			res, e := old.SendClip(ctx, msg, src, func() bool { return true }, nil)
 			result <- e == nil && res.ReceiptStage == rpc.ReceiptRemoteReceived
 		}()
 		select {

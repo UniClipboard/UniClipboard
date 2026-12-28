@@ -191,6 +191,12 @@ TIFF may use the existing lossless Zstandard frame. Offline Relay capability
 checks follow the same rule. A missing capability reports `unsupported` for
 that target; it cannot trigger file or PNG conversion.
 
+LAN Direct uses the [same capabilities on the individual clipboard stream](sync-backend-contract.md#lan-original-image-negotiation).
+The receiver admits original parts only from an authorized LAN stream after
+negotiation. It validates the original representation and retains its MIME,
+size and digest. Image policy, byte limits and lossless TIFF packing apply
+unchanged. A local clipboard conversion cannot replace the retained original.
+
 The plugin RPC contract does not gain original-image support implicitly.
 An external Go channel must declare each original MIME and direction in its
 [capabilities](plugin-contract.md). The host filters undeclared outbound

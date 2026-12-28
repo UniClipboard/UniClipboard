@@ -138,7 +138,7 @@ func (s *fixtureSource) send(ctx context.Context, link *duplex, id string) (rpc.
 		WireID: id, Origin: "fixture", Hash: fmt.Sprintf("%x", sha256.Sum256(s.data)),
 		Parts: []rpc.ClipPart{{Kind: "representation", MIME: "text/plain", Size: rpc.U64(len(s.data))}},
 	}
-	return link.send(ctx, rpc.Send{DispatchID: id, Clip: m}, s)
+	return link.send(ctx, rpc.Send{DispatchID: id, Clip: m}, s, nil)
 }
 
 type candidate struct {

@@ -40,6 +40,7 @@ func (s *Service) nearbyBackendLocked() *LANCoordinator {
 		peer := &PeerBackend{
 			s: s, id: api.LANInstance, Authority: s.authority(api.LANInstance),
 			supportsSendSequence: true,
+			originalImages:       true,
 			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
 		}
 		l := &LANCoordinator{PeerBackend: peer}
@@ -289,7 +290,7 @@ func (d *peerTarget) preferLAN(ctx context.Context, link *lan.Approved) bool {
 	return false
 }
 
-func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
+func (d *peerTarget) fallback(ctx context.Context, unavailable error) (Fact, error) {
 	peer := d.key.ID
 	binding, rev, ok := d.b.TrustedBinding(peer)
 	if ctx.Err() != nil {
@@ -339,5 +340,5 @@ func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
 		d.attempt, d.afterReceipt = next.attempt, next.afterReceipt
 		return fact, sendErr
 	}
-	return Fact{}, lan.Reason("lan_unreachable")
+	return Fact{}, unavailable
 }

@@ -283,7 +283,10 @@ Engine emits `sync.peer_send` at local `INFO` level. It uses the bounded local l
   - When initial selection checks the P2P session, `initial_p2p_path` reports `direct`, `derp`, `peer_relay` or `unknown`. For an unknown path, optional `initial_p2p_detail` reports a changed session or network generation (`session_changed`), a missing last write (`no_write`), a last write older than 30 seconds (`stale`) or an inactive peer with a recent write (`inactive`). A stale observation does not establish a disconnection. Route records retain this initial snapshot even when a bounded send check recovers a direct path or preflight selects another session. Consult the target audit for the path reported on dispatch. Absent fields do not imply failure.
 - `stage=first_progress` reports once per target when the sender first observes increasing receiver bytes or a verified commit receipt. It measures time from the start of the queue worker. `reason` is `receiver_bytes` or `remote_receipt`. Chunk continuation can observe increasing ciphertext bytes before a complete chunk is verified. The route can be absent when a queried receipt leaves the delivering route unknown.
 
-Queue, route, and receiver progress logs carry categories and timings without device identifiers, addresses, filenames, paths, credentials, or payloads.
+- `stage=submission` records a mobile extension history resend that failed or did not queue a transfer. It reports the submission outcome, optional stable error code and elapsed time. Without a selected worker the backend is `none` and the content kind is `unknown`.
+- `stage=failure` records a failed, cancelled or discarded peer target at worker completion. It includes elapsed time since worker start, the result and, when known, the stable error code, route and initial route observations. The code `lan_unreachable` remains visible even when route selection never succeeded.
+
+Peer send logs carry categories and timings without device identifiers, addresses, filenames, paths, credentials, payloads or raw error messages.
 
 The shared HTTP relay client emits `sync.relay_send` only to local logs. It records failures at `WARN` and successes or cancellations at `DEBUG`. Successful chunk-level steps are recorded for the first chunk only. The bounded local queue controls retention independently of telemetry.
 

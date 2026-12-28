@@ -351,7 +351,12 @@ unic plugin enable yourname.demo
 </Step>
 <Step>
 
-**Save the script to reload a running plugin.** The reload is atomic if the ID, version, API version, and capabilities stay the same. Changing the enabled list requires restarting `unicd`. Saving a script cannot restart a plugin stopped during Desktop handoff.
+**Reload the plugin after editing it.** For a running local plugin, keep the manifest unchanged and edit only the entry script.
+
+- If the script is next to `spec.toml`, saving it triggers a reload. Unic switches to the new script only if it loads successfully.
+- If the script is in a subdirectory such as `src/main.lua`, restart `unicd` to apply the change. Unic watches the plugin directory but does not watch its subdirectories.
+
+Restart `unicd` after changing the list of enabled plugins. Saving a script cannot restart a plugin stopped during Desktop handoff.
 
 </Step>
 <Step>
@@ -420,7 +425,7 @@ Minimal `registry-v2.json` entry snippet (add inside the top-level `plugins` arr
 | Enabled but not running | Check `RESTART` in `unic plugin list` and verify that all required settings are present. If the plugin requires Desktop and the service is now standalone, have a compatible Desktop version start and own a new service. |
 | Config error on startup | `init` encountered an unknown key or wrong type, or manifest `[config]` does not match schema |
 | Manifest rejected | Invalid `id` format, mismatch with script return value, `name`/`summary` too long, or invalid i18n key |
-| Plugin becomes unavailable | Timeout, instruction/memory budget exceeded, or runtime error; fix the script and save to reload |
+| Plugin becomes unavailable | Check for a timeout, a resource limit, or a runtime error. Fix the script and [reload the plugin](#local-debugging). |
 | Action not shown | Missing `action` capability or `actions` declaration; `accepts` is not `{"text"}`; invalid `placements`, [cue](../core-features/action-cue), or `post_actions` |
 | Action fails | Result method does not match `effect`, or was called zero or multiple times |
 | Error using `print`, `os.time`, `require` | Unavailable in sandbox; use `ctx:notify` or remove the dependency |

@@ -351,7 +351,12 @@ unic plugin enable yourname.demo
 </Step>
 <Step>
 
-**保存脚本以重载正在运行的插件。** 如果 ID、版本、API 版本和能力不变，服务会执行原子热重载。修改启用列表后需重启 `unicd`。保存脚本无法恢复桌面端移交服务时停止的插件。
+**修改脚本后重新加载插件。** 调试正在运行的本地插件时，保持清单不变，只修改入口脚本。
+
+- 如果脚本与 `spec.toml` 在同一目录，保存脚本就会触发热重载。只有新脚本加载成功后，Unic 才会切换到新脚本。
+- 如果脚本位于子目录中（如 `src/main.lua`），请重启 `unicd` 使修改生效。Unic 只监听插件目录，不监听其子目录。
+
+修改启用列表后也需要重启 `unicd`。保存脚本无法恢复桌面端移交服务时停止的插件。
 
 </Step>
 <Step>
@@ -420,7 +425,7 @@ unic plugin enable yourname.demo
 | 启用后不运行 | 查看 `unic plugin list` 的 `RESTART` 列，并检查是否缺少必填设置。如果插件依赖桌面端且服务已独立运行，请让版本兼容的桌面端启动并持有新服务。 |
 | 启动报配置错误 | `init` 遇到未知键或类型不符，或清单 `[config]` 与 Schema 不一致 |
 | 清单被拒绝 | `id` 格式错误、与脚本返回值不一致、`name`/`summary` 超长或 i18n 键非法 |
-| 插件变为不可用 | 超时、超指令/内存预算或运行时报错；修复脚本并保存以重新加载 |
+| 插件变为不可用 | 检查是否超时、超出资源限制或出现运行时错误。修复脚本后[重新加载插件](#本地调试)。 |
 | Action 不显示 | 缺少 `action` 能力或 `actions` 声明；`accepts` 不是 `{"text"}`；`placements`、[cue](../core-features/action-cue) 或 `post_actions` 无效 |
 | Action 失败 | 结果方法与 `effect` 不符，或调用次数不是一次 |
 | 使用 `print`、`os.time`、`require` 报错 | 沙箱中不可用，请改用 `ctx:notify` 或移除依赖 |

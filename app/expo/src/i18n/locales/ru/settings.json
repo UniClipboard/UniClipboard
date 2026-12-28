@@ -208,6 +208,8 @@
     "relayUrl": "URL сервера ретрансляции",
     "relayDefault": "Официальный по умолчанию",
     "relayResetUrl": "Сбросить URL ретранслятора",
+    "relaySelfHosting": "Как развернуть свой сервер?",
+    "openGuideFailed": "Не удалось открыть инструкцию",
     "relayMaxSize": "Лимит размера через ретранслятор",
     "relayMaxSizeInvalid": "Введите целое число от 1 до 100 МиБ.",
     "relayAccessKey": "Ключ доступа ретранслятора",

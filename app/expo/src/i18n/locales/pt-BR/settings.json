@@ -206,6 +206,8 @@
     "relayUrl": "URL do servidor de relay",
     "relayDefault": "Padrão oficial",
     "relayResetUrl": "Restaurar relay padrão",
+    "relaySelfHosting": "Como hospedar?",
+    "openGuideFailed": "Não foi possível abrir o guia",
     "relayMaxSize": "Limite por transferência no relay",
     "relayMaxSizeInvalid": "Digite um número inteiro entre 1 e 100 MiB.",
     "relayAccessKey": "Chave de acesso do relay",

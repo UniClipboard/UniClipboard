@@ -158,9 +158,14 @@ unic config set sync.relay.max_bytes '"100MiB"'
 
 ## 想要自部署中转服务？
 
-如果你希望把中转控制面和临时存储完全部署在自己的 Cloudflare 账号、VPS 或 NAS 上，请查看完整的部署指南：
+[自部署指南](./self-hosting-relay)介绍了如何使用 Cloudflare Workers 和 Durable Objects 部署，或在 VPS、NAS 上用 Docker Compose 部署。两种方式都支持 R2、腾讯云 COS、AWS S3、阿里云 OSS 和 MinIO。
 
-- 👉 **[自部署混合中转服务](./self-hosting-relay)**（支持 Cloudflare Workers + Durable Objects 与 Docker Compose，兼容 R2 / 腾讯云 COS / AWS S3 / 阿里云 OSS / MinIO）
+无需登录或启用混合中转，就可以在浏览器中查看指南。
+
+- 在桌面端，前往 **设置 → 同步 → 混合中转**，点击中转状态旁的 **如何自部署？ ↗**。
+- 在 iOS 或 Android 上，前往 **设置 → 高级网络 → 混合中转**，点按 **服务地址** 下方的 **如何自部署？**。
+
+Unic 界面为中文时会打开中文版指南，其他语言均打开英文版。
 
 <Callout type="warn">
 接入同一个自部署实例的所有设备必须填写相同的中转地址，并先通过 P2P 连接至少一次以交换投递路由。公网部署请务必使用 HTTPS。

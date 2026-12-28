@@ -993,11 +993,6 @@ An unresolved batch pauses the daily run and new batch claims. Daily
 failures and cancellations leave the cursor unchanged and remain eligible
 for a later retry. Only a failed ten-PR batch opens a batch repair issue.
 
-The [limited Alpha approval](../contracts/release-contract.md#publication-authority)
-for #3638 and #3639 reads the verified full result at its original ledger
-revision. It does not change the active batch, its cursor or any other
-candidate. Remove the approval after the two releases.
-
 Release workflows call **Release Gate** with the candidate SHA and packaging
 intent. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
 dispatches `batch-checks.yml` on `main` with `release_source` and `release_intent`.

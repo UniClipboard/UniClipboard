@@ -7,7 +7,6 @@ import subprocess
 import sys
 import time
 import tomllib
-from pathlib import Path
 
 from pr_batch import WORKFLOW, git, ledger, read, release_intent
 
@@ -155,63 +154,8 @@ def wait(run):
     raise TimeoutError("verification did not complete within 110 minutes")
 
 
-def approved_december_alpha(source, intent):
-    """One maintainer-authorized publication of #3638 and #3639, never batch recovery."""
-    mobile = "20a4d37751ccbe2dca033b16e4a133f0d2aeac1c"
-    desktop = "7f58ff984dcaac6669942eae9ff19edd84cce015"
-    if ((intent, source) not in {("mobile", mobile), ("desktop", desktop)}
-            or os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch"
-            or os.getenv("GITHUB_ACTOR_ID") != "56359329"
-            or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) >= "2026-12-29T01:19:07Z"):
-        return False
-    inputs = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["inputs"]
-    if inputs.get("channel") != "alpha" or inputs.get("expected_source") != source:
-        return False
-    run_id = os.environ["GITHUB_RUN_ID"]
-    run = api(f"runs/{run_id}")
-    if (not run or str(run["id"]) != run_id or run["repository"]["full_name"] != ledger.REPO
-            or run["event"] != "workflow_dispatch" or run["head_branch"] != "main"
-            or run["head_sha"] != git("rev-parse", "HEAD") or run["actor"]["id"] != 56359329
-            or (run.get("triggering_actor") or {}).get("id") != 56359329):
-        return False
-    if source == mobile:
-        if (run["path"] not in {".github/workflows/release-android.yml", ".github/workflows/release-ios.yml"}
-                or str(inputs.get("publish")).lower() != "true"):
-            return False
-    else:
-        prefix = f"joint-release/alpha/v2.9.0/{run_id}-"
-        if (run["path"] != ".github/workflows/release-cli.yml" or inputs.get("version") != "2.9.0"
-                or not re.fullmatch(re.escape(prefix) + r"[0-9]+-3", git("tag", "--list", prefix + "*"))):
-            return False
-
-    verified = "efd03228041f587c6e9bbfdbd7c04b3a9bce0c2a"
-    docs = "b1a93bc0ca4b6dc25b739e04bfc57d4714532ed3"
-    if (git("diff", "--name-only", verified, docs, "--") != "docs/architecture/pipeline.md"
-            or not equivalent(docs, source)):
-        raise RuntimeError("Alpha approval does not cover these product changes")
-    # Read the original full receipt without modifying the live failed batch.
-    record = "3d0c256f43a66da5af6368d2a44c8f481acfec60"
-    state = json.loads(subprocess.check_output([
-        "gh", "api", f"repos/{ledger.REPO}/contents/full-checks.json?ref={record}",
-        "-H", "Accept: application/vnd.github.raw+json",
-    ], timeout=45))
-    proof = state.get("gates", {}).get(verified, {})
-    if (proof.get("run") != "52181352118" or proof.get("attempt") != 1
-            or proof.get("controller") != verified or proof.get("formal") is not True
-            or not green(state, verified)):
-        raise RuntimeError("approved full verification is unavailable")
-    message = f"Maintainer-approved Alpha exception for {source}. Batch #3637 remains independent."
-    print(message, flush=True)
-    if os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-            print(message, file=summary)
-    return True
-
-
 def ensure(source, intent):
     require_source(source)
-    if approved_december_alpha(source, intent):
-        return
     _, state = read()
     pending = state.get("active") or latest(state, source, intent)
     if pending and pending["status"] in ("running", "recovering"):

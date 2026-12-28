@@ -76,8 +76,12 @@ var errImageUnavailable = errors.New("clipboard image unavailable")
 
 func desktopReadImage(ctx context.Context, format clipboard.Format, limit int64) ([]byte, error) {
 	if format == clipboard.FmtImage {
-		if err := preflightBitmap(ctx, limit); err != nil {
+		dib, err := preflightBitmap(ctx, limit)
+		if err != nil {
 			return nil, err
+		}
+		if dib != nil {
+			return encodeDIB(dib)
 		}
 		// FmtImage is the explicitly chosen bitmap-derived PNG path.
 		return clipboard.Read(ctx, format)
@@ -151,11 +155,13 @@ func readBoundedGlobal(id uintptr, limit int64) ([]byte, error) {
 	return bytes.Clone(unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size))), nil //nolint:govet // Win32 returns this pointer as uintptr.
 }
 
-func preflightBitmap(ctx context.Context, limit int64) error {
+// preflightBitmap bounds the bitmap before the library decodes it. It returns
+// the CF_DIB bytes when Windows lists CF_DIBV5 but has no data for it.
+func preflightBitmap(ctx context.Context, limit int64) ([]byte, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := openClipboardUntil(ctx, 0); err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _, _, _ = closeClipboard.Call() }()
 	for _, id := range []uintptr{17, 8} { // CF_DIBV5, CF_DIB
@@ -165,18 +171,18 @@ func preflightBitmap(ctx context.Context, limit int64) error {
 		}
 		handle, _, _ := getClipboardData.Call(id)
 		if handle == 0 {
-			return errImageUnavailable
+			return readBoundedGlobal(8, limit)
 		}
 		size, _, _ := globalSize.Call(handle)
 		if size < 16 {
-			return &imagecapture.Error{Code: imagecapture.InvalidArgument}
+			return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
 		}
 		if uint64(size) > uint64(limit) {
-			return &imagecapture.Error{Code: imagecapture.LimitExceeded}
+			return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 		}
 		ptr, _, _ := globalLock.Call(handle)
 		if ptr == 0 {
-			return errImageUnavailable
+			return nil, errImageUnavailable
 		}
 		// GlobalLock returns a process pointer as uintptr. GlobalSize is at least 16.
 		header := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), 16) //nolint:govet // Win32 returns this pointer as uintptr.
@@ -186,25 +192,25 @@ func preflightBitmap(ctx context.Context, limit int64) error {
 		bitCount := binary.LittleEndian.Uint16(header[14:16])
 		_, _, _ = globalUnlock.Call(handle)
 		if infoSize < 40 || uint64(infoSize) > uint64(size) || width <= 0 || height == 0 {
-			return &imagecapture.Error{Code: imagecapture.InvalidArgument}
+			return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
 		}
 		if height < 0 {
 			height = -height
 		}
 		if width > 16<<20 || height > (16<<20)/width {
-			return &imagecapture.Error{Code: imagecapture.LimitExceeded}
+			return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 		}
 		if id == 17 && (infoSize < 124 || (bitCount == 32 &&
 			uint64(size)-uint64(infoSize) < uint64(width*height*4))) {
-			return &imagecapture.Error{Code: imagecapture.InvalidArgument}
+			return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
 		}
 		if id == 17 && bitCount != 32 {
 			// The library falls through from DIBV5 to CF_DIB in this case.
 			continue
 		}
-		return nil
+		return nil, nil
 	}
-	return errImageUnavailable
+	return nil, errImageUnavailable
 }
 
 func checkDesktopSession() error {

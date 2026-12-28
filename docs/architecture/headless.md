@@ -141,9 +141,11 @@ timeout or broken pipe retires the child. The next poll retries the current
 sequence after the old process exits. The daemon reuses one child and retires
 it after 30 seconds idle. A kill-on-close Windows job covers daemon exit.
 Shell icon extraction has one separate slot and a 50 ms
-budget. A busy clipboard or an unavailable Windows image handle is
-retryable within the same generation. Invalid image data still ends the
-attempt without partial capture.
+budget. Windows lists `CF_DIBV5` for every `CF_DIB` image, but has no data for
+it when the `CF_DIB` header is longer than 40 bytes. The reader then decodes
+`CF_DIB` from the same clipboard open. A busy clipboard or an image
+with no available handle is retryable within the same generation. Invalid
+image data still ends the attempt without partial capture.
 See [local capture diagnostics](observability.md).
 
 ### External clipboard API

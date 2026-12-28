@@ -60,6 +60,24 @@ unic dev logs export --output ./logs.zip
 
 The ZIP includes retained log segments, a SHA-256 manifest, and redacted service hang snapshots when present. If `unicd` responds, runtime and diagnostics summaries are also added to the manifest. Save the ZIP outside the logs directory.
 
+### Desktop Update Log
+
+Unic records the result locally at the end of each in-app installation attempt. The [exported diagnostic ZIP](../help/export-diagnostic-logs) excludes this log.
+
+1. On Desktop, choose **Settings → Storage & Backup → Open data folder**. If Unic won’t start, open the [data directory](./environment#default-data-directory) directly.
+2. Open `desktop-runtime/update.log` in a text editor and search for `desktop_update_install`. Match `from` and `to` to the previous and target versions.
+3. Check `result` for `installed`, `cancelled`, or `failed`. On macOS, `staged` means the update is ready and will replace the app after it quits. The log can’t confirm whether the new version started successfully.
+
+If `selected` is `delta` and `last` is `full`, Unic tried a patch first and then requested the full update. Check `fallbackReason` to see why.
+
+| `fallbackReason` | Meaning |
+|---|---|
+| `delta_download_or_verification` | Unic couldn’t download or verify the patch. |
+| `delta_index` | The patch failed the file index check. |
+| `delta_apply` | Unic couldn’t apply the patch. |
+
+`fullBytes` is the size of the full update. `verifiedBytes` counts bytes in complete downloads that passed signature verification. This can include a patch that Unic couldn’t apply. It excludes partial downloads and retry overhead, so it can’t tell you how much network data Unic used.
+
 ## Local Audit Log
 
 Local audit and performance sampling are off by default and configured separately from diagnostic logs and telemetry. [Enable collection](../core-features/audit-log) before reproducing an issue:

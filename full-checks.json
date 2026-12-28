@@ -312,6 +312,7 @@
       "checks": [
         "full (cancelled)"
       ]
-    }
+    },
+    "repair_issue": 3645
   }
 }

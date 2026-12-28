@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -18,6 +19,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,6 +27,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/localcontent"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
@@ -32,12 +35,12 @@ import (
 )
 
 type deliveryRow struct {
-	name, mime   string
-	size         int
-	relayLimit   int64
-	manual       bool
-	networkLimit int64
-	want         [5]api.TransportRoute
+	name, content string
+	size          int
+	relayLimit    int64
+	manual        bool
+	networkLimit  int64
+	want          [5]api.TransportRoute
 }
 
 // Each cell has fresh grants, profiles, sockets, content and Relay counters.
@@ -52,55 +55,202 @@ func TestDeliveryRouteMatrix(t *testing.T) {
 	columns := [...]string{"lan", "direct", "derp-relay", "derp-only", "offline"}
 	eligible := [5]api.TransportRoute{lan, p2p, relay, p2p, relay}
 	overRelay := [5]api.TransportRoute{lan, p2p, p2p, p2p, ""}
-	for _, row := range []deliveryRow{
+	rows := []deliveryRow{
 		{"01-short-text", engine.MimeText, 128, 16 << 20, false, 0, eligible},
 		{"02-long-text", engine.MimeText, 6400, 16 << 20, false, 0, eligible},
 		{"03-text-over-relay", engine.MimeText, 96 << 10, 64 << 10, true, 0, overRelay},
 		{"04-small-png", engine.MimePNG, 16, 16 << 20, false, 0, eligible},
 		{"05-large-png", engine.MimePNG, 384, 16 << 20, false, 0, eligible},
 		{"06-png-over-relay", engine.MimePNG, 384, 64 << 10, true, 0, overRelay},
-		// A JPEG-only view is filtered by the LAN backend before probes race.
-		{"07-original", engine.MimeJPEG, 384, 16 << 20, true, 0, [5]api.TransportRoute{p2p, p2p, relay, p2p, relay}},
-		{"08-original-over-relay", engine.MimeJPEG, 384, 64 << 10, true, 0, [5]api.TransportRoute{p2p, p2p, p2p, p2p, ""}},
+		{"07-original", engine.MimeJPEG, 384, 16 << 20, true, 0, eligible},
+		{"08-original-over-relay", engine.MimeJPEG, 384, 64 << 10, true, 0, overRelay},
 		{"09-small-file", "", 10 << 10, 16 << 20, true, 0, eligible},
 		{"10-large-file", "", 10 << 20, 16 << 20, true, 0, eligible},
 		{"11-file-over-relay", "", 1 << 20, 64 << 10, true, 0, overRelay},
 		{"12-explicit-over-network", "", (64 << 10) + 1, 16 << 20, true, 64 << 10, [5]api.TransportRoute{lan, "", "", "", ""}},
 		{"13-automatic-over-network", "", (64 << 10) + 1, 16 << 20, false, 64 << 10, [5]api.TransportRoute{}},
-	} {
+		{"14-html", engine.MimeHTML, 0, 16 << 20, false, 0, eligible},
+		{"15-tiff", engine.MimeTIFF, 0, 16 << 20, true, 0, eligible},
+		{"16-gif", engine.MimeGIF, 0, 16 << 20, true, 0, eligible},
+		{"17-webp", engine.MimeWebP, 0, 16 << 20, true, 0, eligible},
+		{"18-heic", engine.MimeHEIC, 0, 16 << 20, true, 0, eligible},
+		{"19-heif", engine.MimeHEIF, 0, 16 << 20, true, 0, eligible},
+		{"20-empty-file", "", 0, 16 << 20, true, 0, eligible},
+		{"21-file-batch", "file-batch", 0, 16 << 20, true, 0, eligible},
+		{"22-rich-text", "rich-text", 0, 16 << 20, false, 0, eligible},
+		{"23-mixed", "mixed", 0, 16 << 20, true, 0, eligible},
+		{"24-directory", engine.MimeDirectory, 1024, 16 << 20, true, 0, eligible},
+		{"25-empty-directory", engine.MimeDirectory, 0, 16 << 20, true, 0, eligible},
+		{"26-image-alternatives", "image-alternatives", 0, 16 << 20, false, 0, eligible},
+	}
+	for _, row := range rows {
 		for i, column := range columns {
 			t.Run(row.name+"/"+column, func(t *testing.T) {
 				if (column == "lan" || row.manual && row.networkLimit != 0) && os.Getenv("UNIC_LAN_E2E") != "1" {
 					t.Skip("set UNIC_LAN_E2E=1 on a host with a private LAN interface")
 				}
-				data := matrixPayload(t, row.mime, row.size)
-				if (int64(len(data)) > row.relayLimit) != (row.relayLimit == 64<<10) ||
-					row.mime == engine.MimePNG && (len(data) <= 32<<10) != (row.size == 16) {
-					t.Fatalf("fixture is outside its size class: bytes=%d", len(data))
-				}
 				f := newDeliveryPair(t, column, row, nil)
-				f.deliver(t, data, row, row.want[i])
+				// A new core format needs a standalone success case on every path.
+				caps, err := f.sender.GetCapabilities(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, mime := range caps.CoreFormats {
+					if !slices.ContainsFunc(rows, func(r deliveryRow) bool { return r.content == mime && r.want == eligible }) {
+						t.Fatalf("no full route coverage for %s", mime)
+					}
+				}
+				f.deliver(t, row, row.want[i])
 			})
 		}
 	}
 }
 
-func (f *deliveryPair) deliver(t *testing.T, data []byte, row deliveryRow, want api.TransportRoute) {
+// Exercise the exact history resend used by the iOS keyboard. Both peers have
+// an approved LAN binding, and no cross-network route can carry the body.
+func TestLANOriginalImageHistory(t *testing.T) {
+	if os.Getenv("UNIC_LAN_E2E") != "1" {
+		t.Skip("requires a private LAN interface")
+	}
+	for _, mime := range []string{engine.MimePNG, engine.MimeJPEG, engine.MimeTIFF, engine.MimeGIF, engine.MimeWebP, engine.MimeHEIC, engine.MimeHEIF} {
+		t.Run(strings.TrimPrefix(mime, "image/"), func(t *testing.T) {
+			size := 0
+			if mime == engine.MimeJPEG {
+				size = 128
+			}
+			data := matrixPayload(t, mime, size)
+			row := deliveryRow{content: mime, manual: true, relayLimit: 16 << 20}
+			f := newDeliveryPair(t, "lan", row, nil)
+			if err := updateRelayEngineSettings(t, f.sender, func(s *engine.Settings) {
+				s.Sync.TransportPolicy = api.TransportPolicy{Enabled: true, LanDirect: true}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			lease, err := f.sender.ImportContent(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
+				MIME: mime, Size: int64(len(data)), Reader: bytes.NewReader(data),
+			}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := f.sender.CommitContent(ctx, api.CommitRequest{RequestID: "store-image", LeaseID: lease.LeaseID, LocalOnly: true})
+			_ = f.sender.ReleaseContent(ctx, lease.LeaseID)
+			if err != nil || saved.HistoryID == "" {
+				t.Fatal("local history not retained", err)
+			}
+			sent, err := f.sender.SendHistory(ctx, api.SendHistoryRequest{
+				RequestID: "send-image", HistoryID: saved.HistoryID, DeviceIDs: []api.DeviceID{api.DeviceID(f.receiverID)},
+			})
+			if err != nil || sent.HistoryID != saved.HistoryID {
+				t.Fatal("history resend failed", err)
+			}
+			f.verifyOperation(t, sent.OperationID, row, api.RouteLANDirect)
+			f.verify(t, []matrixPart{{mime: mime, data: data}}, row, api.RouteLANDirect)
+		})
+	}
+}
+
+// A named part is a regular file, even if its bytes encode a supported image.
+type matrixPart struct {
+	name, mime string
+	data       []byte
+}
+
+func matrixInput(t *testing.T, row deliveryRow) (api.ContentInput, []matrixPart) {
 	t.Helper()
-	input := api.ContentInput{}
-	switch row.mime {
-	case "":
-		source := filepath.Join(t.TempDir(), "item.bin")
+	var input api.ContentInput
+	var parts []matrixPart
+	representation := func(mime string, size int) {
+		data := matrixPayload(t, mime, size)
+		input.Representations = append(input.Representations, api.RepresentationInput{
+			MIME: mime, Size: int64(len(data)), Reader: bytes.NewReader(data),
+		})
+		parts = append(parts, matrixPart{mime: mime, data: data})
+	}
+	file := func(name string, data []byte) {
+		source := filepath.Join(t.TempDir(), name)
 		if err := os.WriteFile(source, data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		input.Files = []api.FileInput{{Name: "item.bin", Size: int64(len(data)), Source: localcontent.PathSource{Path: source}}}
-	default:
-		input.Representations = []api.RepresentationInput{{MIME: row.mime, Size: int64(len(data)), Reader: bytes.NewReader(data)}}
+		input.Files = append(input.Files, api.FileInput{Name: name, Size: int64(len(data)), Source: localcontent.PathSource{Path: source}})
+		parts = append(parts, matrixPart{name: name, data: data})
 	}
-	t.Logf("input_bytes=%d relay_limit=%d manual=%t expected_route=%q", len(data), row.relayLimit, row.manual, want)
+	switch row.content {
+	case "":
+		file("item.bin", matrixPayload(t, "", row.size))
+	case "file-batch":
+		file("empty.bin", nil)
+		file("photo.heic", matrixPayload(t, engine.MimeHEIC, 0))
+		file("notes.txt", matrixPayload(t, engine.MimeText, 128))
+	case "rich-text":
+		representation(engine.MimeText, 128)
+		representation(engine.MimeHTML, 0)
+	case "mixed":
+		representation(engine.MimeText, 128)
+		representation(engine.MimeHEIF, 0)
+		file("item.bin", nearbyPayload("attachment", 256))
+	case "image-alternatives":
+		representation(engine.MimePNG, 0)
+		representation(engine.MimeJPEG, 128)
+		representation(engine.MimeWebP, 0)
+	case engine.MimeDirectory:
+		return matrixDirectory(t, row.size)
+	default:
+		representation(row.content, row.size)
+	}
+	return input, parts
+}
+
+func matrixDirectory(t *testing.T, size int) (api.ContentInput, []matrixPart) {
+	t.Helper()
+	root := t.TempDir()
+	want := directory.Manifest{
+		Roots:   []directory.Root{{Name: "tree", Directory: true}},
+		Entries: []directory.Entry{{Directory: true}},
+	}
+	if err := os.Mkdir(filepath.Join(root, "nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	want.Entries = append(want.Entries, directory.Entry{Path: "nested", Directory: true})
+	parts := make([]matrixPart, 1)
+	if size > 0 {
+		data := nearbyPayload("directory", size)
+		if err := os.WriteFile(filepath.Join(root, "nested", "child.bin"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		want.Entries = append(want.Entries, directory.Entry{
+			Path: "nested/child.bin", Size: int64(size), SHA256: fmt.Sprintf("%x", sha256.Sum256(data)),
+		})
+		parts = append(parts, matrixPart{name: "child.bin", data: data})
+	}
+	manifest, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts[0] = matrixPart{mime: directory.MIME, data: manifest}
+	info, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.ContentInput{Files: []api.FileInput{{
+		Name: "tree", MIME: directory.ReferenceMIME, Source: localcontent.NewDirectorySource(root, info),
+	}}}, parts
+}
+
+func (f *deliveryPair) deliver(t *testing.T, row deliveryRow, want api.TransportRoute) {
+	t.Helper()
+	input, parts := matrixInput(t, row)
+	var size int64
+	for _, part := range parts {
+		size += int64(len(part.data))
+	}
+	if (size > row.relayLimit) != (row.relayLimit == 64<<10) ||
+		row.content == engine.MimePNG && (size <= 32<<10) != (row.size == 16) {
+		t.Fatalf("fixture is outside its size class: bytes=%d", size)
+	}
+	t.Logf("input_bytes=%d relay_limit=%d manual=%t expected_route=%q", size, row.relayLimit, row.manual, want)
 	f.send(t, input, row, want)
-	f.verify(t, data, row, want)
+	f.verify(t, parts, row, want)
 }
 
 func matrixPayload(t *testing.T, mime string, size int) []byte {
@@ -110,6 +260,24 @@ func matrixPayload(t *testing.T, mime string, size int) []byte {
 		return bytes.Repeat([]byte("x"), size)
 	case "":
 		return nearbyPayload("route-matrix", size)
+	case engine.MimeHTML:
+		return []byte("<p>你好 <b>clipboard</b> &amp; 🐈</p>")
+	case engine.MimeTIFF:
+		return grayTIFF(t, 1)
+	}
+	if size == 0 {
+		file := map[string]string{
+			engine.MimePNG: "source.png", engine.MimeGIF: "animation.gif", engine.MimeWebP: "animation.webp",
+			engine.MimeHEIC: "still.heic", engine.MimeHEIF: "still.heif",
+		}[mime]
+		if file == "" {
+			t.Fatalf("missing matrix fixture for %s", mime)
+		}
+		data, err := os.ReadFile(filepath.Join("testdata", "original-image-v2", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	rng := rand.NewChaCha8([32]byte{65})
@@ -121,10 +289,13 @@ func matrixPayload(t *testing.T, mime string, size int) []byte {
 	}
 	var data bytes.Buffer
 	var err error
-	if mime == engine.MimePNG {
+	switch mime {
+	case engine.MimePNG:
 		err = png.Encode(&data, img)
-	} else {
+	case engine.MimeJPEG:
 		err = jpeg.Encode(&data, img, &jpeg.Options{Quality: 90})
+	default:
+		t.Fatalf("unsupported generated fixture for %s", mime)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +370,7 @@ func TestDeliveryStalePath(t *testing.T) {
 		{"over-limit", engine.MimeText, "stale", "direct", "direct", 96 << 10, peer, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			row := deliveryRow{mime: tc.mime, size: tc.size, manual: tc.mime == "" || tc.name == "over-limit", relayLimit: 16 << 20}
+			row := deliveryRow{content: tc.mime, size: tc.size, manual: tc.mime == "" || tc.name == "over-limit", relayLimit: 16 << 20}
 			if tc.name == "over-limit" {
 				row.relayLimit = 64 << 10
 			}
@@ -218,7 +389,7 @@ func TestDeliveryStalePath(t *testing.T) {
 				}
 				f.path, f.detail = "", ""
 			}
-			f.deliver(t, matrixPayload(t, row.mime, row.size), row, tc.want)
+			f.deliver(t, row, tc.want)
 			left := time.Duration(p.left.Load())
 			t.Logf("path_probes=%d remaining=%s", p.calls.Load(), left)
 			if p.calls.Load() != tc.probes || tc.probes != 0 && (left <= 0 || left > 100*time.Millisecond) {
@@ -286,7 +457,8 @@ func newDeliveryPair(t *testing.T, column string, row deliveryRow, probe *matrix
 	peer := newToggleTransport()
 	f.receiverNet = newToggleTransport()
 	opts := engine.Options{Logger: slog.New(slog.NewJSONHandler(log, nil))}
-	formats := []string{engine.MimeText, engine.MimePNG, engine.MimeJPEG}
+	formats := []string{engine.MimeText, engine.MimeHTML, engine.MimePNG, engine.MimeJPEG, engine.MimeTIFF,
+		engine.MimeGIF, engine.MimeWebP, engine.MimeHEIC, engine.MimeHEIF}
 	opts.HostCapabilities = api.HostCapabilities{ReadFiles: true, ReadFormats: formats, Observe: api.AbilityAvailable}
 	f.sender = startRelayTestEngineWithPlugin(t, "Sender", ts.URL, true, limit, tailcat.NewOn(matrixTransport{peer, f.path, probe}), opts)
 	opts = engine.Options{}
@@ -357,28 +529,13 @@ func (f *deliveryPair) send(t *testing.T, input api.ContentInput, row deliveryRo
 	defer func() { _ = f.sender.ReleaseContent(ctx, lease.LeaseID) }()
 	var opID api.OperationID
 	limited := row.networkLimit != 0
-	if f.approved && !limited && row.mime != engine.MimeJPEG {
+	if f.approved && !limited {
 		defer holdPeerReplies(f.receiverNet)()
 	}
 	if row.manual {
 		got, err := f.sender.CommitContent(ctx, api.CommitRequest{RequestID: "route-matrix", LeaseID: lease.LeaseID, DeviceIDs: []api.DeviceID{api.DeviceID(f.receiverID)}})
 		if err != nil || got.HistoryID == "" {
 			t.Fatalf("commit failed: %v", err)
-		}
-		if f.approved && row.mime == engine.MimeJPEG {
-			var filtered, queued bool
-			for _, b := range got.BackendResults {
-				t.Logf("backend=%s disposition=%s", b.BackendID, b.Disposition)
-				switch b.BackendID {
-				case api.LANInstance:
-					filtered = b.Disposition == api.BackendPolicyFiltered
-				case api.BackendTailcat:
-					queued = b.Disposition == api.BackendQueued
-				}
-			}
-			if !filtered || !queued {
-				t.Fatal("expected LAN to filter the original and Tailcat to queue it")
-			}
 		}
 		if want == "" && !limited && got.OperationID == "" {
 			if got.SyncDisposition != api.SyncFailed || got.SyncError == nil || got.SyncError.Code != api.CodeLimitExceeded {
@@ -415,9 +572,17 @@ func (f *deliveryPair) send(t *testing.T, input api.ContentInput, row deliveryRo
 		}
 		opID = got.OperationID
 	}
+	f.verifyOperation(t, opID, row, want)
+}
+
+func (f *deliveryPair) verifyOperation(t *testing.T, opID api.OperationID, row deliveryRow, want api.TransportRoute) {
+	t.Helper()
+	ctx := t.Context()
+	limited := row.networkLimit != 0
 	if opID == "" {
 		t.Fatal("missing operation")
 	}
+	var err error
 	var op engine.Operation
 	waitUntil(t, 20*time.Second, "terminal target", func() bool {
 		op, err = f.sender.GetOperation(ctx, opID)
@@ -428,6 +593,9 @@ func (f *deliveryPair) send(t *testing.T, input api.ContentInput, row deliveryRo
 	}
 	dst := op.Targets[0]
 	t.Logf("state=%s route=%s receipt=%s", dst.State, dst.TransportRoute, dst.ReceiptStage)
+	if want == api.RouteLANDirect && dst.BackendID != api.LANInstance {
+		t.Fatal("expected the approved LAN binding to own the target")
+	}
 	if want == "" {
 		code := api.CodeLimitExceeded
 		if limited {
@@ -448,7 +616,7 @@ func (f *deliveryPair) send(t *testing.T, input api.ContentInput, row deliveryRo
 		receipt = api.ReceiptStageRelayStored
 		// One verified P2P chunk makes the result hybrid even if HTTP
 		// finishes before an authenticated whole-delivery receipt arrives.
-		if dst.TransportRoute == api.RouteHybrid && row.mime == "" && row.size == 10<<20 && f.path == rpc.LinkPathDERP {
+		if dst.TransportRoute == api.RouteHybrid && row.content == "" && row.size == 10<<20 && f.path == rpc.LinkPathDERP {
 			final = api.RouteHybrid
 			if dst.ReceiptStage == api.ReceiptStageRemoteReceived {
 				receipt = api.ReceiptStageRemoteReceived
@@ -466,14 +634,13 @@ func (f *deliveryPair) send(t *testing.T, input api.ContentInput, row deliveryRo
 	}
 }
 
-func (f *deliveryPair) verify(t *testing.T, data []byte, row deliveryRow, want api.TransportRoute) {
+func (f *deliveryPair) verify(t *testing.T, parts []matrixPart, row deliveryRow, want api.TransportRoute) {
 	t.Helper()
-	mime := row.mime
 	ctx := t.Context()
 	var count int
+	var id api.HistoryID
 	if want != "" {
 		count = 1
-		var id api.HistoryID
 		waitUntil(t, 20*time.Second, "receiver history and Relay cleanup", func() bool {
 			page, err := f.receiver.ListHistory(ctx, api.ListHistoryRequest{Limit: 2})
 			if err != nil || len(page.Items) != 1 || page.Items[0].Origin.DeviceID != api.DeviceID(f.senderID) {
@@ -487,32 +654,35 @@ func (f *deliveryPair) verify(t *testing.T, data []byte, row deliveryRow, want a
 			t.Fatal(err)
 		}
 		defer func() { _ = f.receiver.ReleaseContent(ctx, lease.LeaseID) }()
-		if len(lease.Content.Parts) != 1 {
-			t.Fatal("expected exactly one part")
+		if len(lease.Content.Parts) != len(parts) {
+			t.Fatalf("received %d parts, want %d", len(lease.Content.Parts), len(parts))
 		}
-		part := lease.Content.Parts[0]
-		if part.Size != int64(len(data)) || mime == "" && (part.Kind != api.PartFile || part.Name != "item.bin") ||
-			mime != "" && (part.Kind != api.PartRepresentation || part.MIME != mime) {
-			t.Fatal("receiver part differs from source")
-		}
-		body, err := f.receiver.ReadContent(ctx, lease.LeaseID, part.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h := sha256.New()
-		n, err := io.Copy(h, body)
-		_ = body.Close()
-		digest := sha256.Sum256(data)
-		if err != nil || n != int64(len(data)) || !bytes.Equal(h.Sum(nil), digest[:]) {
-			t.Fatal("content bytes changed")
-		}
-		if row.networkLimit != 0 {
-			saved, err := os.ReadFile(filepath.Join(f.inbox, "item.bin"))
-			if err != nil || !bytes.Equal(saved, data) {
-				t.Fatal("LAN inbox file missing or changed")
+		for i, part := range lease.Content.Parts {
+			expected := parts[i]
+			if part.Size != int64(len(expected.data)) ||
+				expected.name != "" && (part.Kind != api.PartFile || part.Name != expected.name) ||
+				expected.name == "" && (part.Kind != api.PartRepresentation || part.MIME != expected.mime) {
+				t.Fatalf("receiver part %d differs from source: kind=%s mime=%s bytes=%d", i, part.Kind, part.MIME, part.Size)
 			}
+			body, err := f.receiver.ReadContent(ctx, lease.LeaseID, part.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := sha256.New()
+			n, err := io.Copy(h, body)
+			_ = body.Close()
+			digest := sha256.Sum256(expected.data)
+			if err != nil || n != int64(len(expected.data)) || !bytes.Equal(h.Sum(nil), digest[:]) {
+				t.Fatalf("content bytes changed for part %d", i)
+			}
+			if row.networkLimit != 0 {
+				saved, err := os.ReadFile(filepath.Join(f.inbox, expected.name))
+				if err != nil || !bytes.Equal(saved, expected.data) {
+					t.Fatal("LAN inbox file missing or changed")
+				}
+			}
+			t.Logf("part=%d kind=%s mime=%s receiver_bytes=%d sha256=%x", i, part.Kind, part.MIME, n, digest)
 		}
-		t.Logf("receiver_bytes=%d sha256=%x", n, digest)
 	}
 	// Check from a fresh profile through a quiet window after completion.
 	// The receiver is subscribed even when the peer stream is disconnected.
@@ -537,15 +707,22 @@ func (f *deliveryPair) verify(t *testing.T, data []byte, row deliveryRow, want a
 	if want == api.RouteP2P && f.peerBytes.Load() == 0 {
 		t.Fatal("no peer bytes on a P2P send")
 	}
-	if want == "" {
-		if f.peerBytes.Load() != 0 {
-			t.Fatal("unexpected peer writes after refusal")
-		}
-		entries, err := os.ReadDir(f.inbox)
-		receipts, e := f.receiver.ListReceived(ctx)
-		if err != nil || e != nil || len(entries) != 0 || len(receipts) != 0 {
-			t.Fatal("unexpected file or receipt after refusal")
-		}
+	if want == "" && f.peerBytes.Load() != 0 {
+		t.Fatal("unexpected peer writes after refusal")
+	}
+	// Explicit over-limit LAN files are published to the inbox. Ordinary
+	// transfers must produce a single receipt linked to the retained history.
+	inbox, received := 0, count
+	if row.networkLimit != 0 && want == api.RouteLANDirect {
+		inbox, received = 1, 0
+	}
+	entries, err := os.ReadDir(f.inbox)
+	receipts, receiptErr := f.receiver.ListReceived(ctx)
+	if err != nil || receiptErr != nil || len(entries) != inbox || len(receipts) != received {
+		t.Fatalf("inbox=%d receipts=%d, want %d and %d", len(entries), len(receipts), inbox, received)
+	}
+	if received == 1 && (receipts[0].HistoryID != id || receipts[0].PeerID != api.DeviceID(f.senderID)) {
+		t.Fatal("receipt does not identify the received history and sender")
 	}
 	t.Logf("receiver_history=%d relay_creates=%d uploads=%d commits=%d", count, f.creates.Load(), f.uploads.Load(), f.commits.Load())
 }

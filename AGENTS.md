@@ -26,6 +26,11 @@ keep any pending release or verification steps visible in the issue or PR.
 | Open or update a PR | [Submit the change](CONTRIBUTING.md#submit-a-change), watch CI and fix failures and valid review findings on the same PR. Verify the latest revision before reporting it ready. |
 | Merge | Complete the PR steps, honor required approvals and checks, merge the verified revision and confirm the result. |
 
+Before merging a Desktop or Mobile UI change, check that the PR description
+contains [visual evidence](.agents/rules/pre-pr-ui-evidence.md) and a human
+has explicitly approved the UI shown. If the UI changes, refresh the evidence
+and obtain visual approval again.
+
 Decide routine details yourself. Only ask when a material choice remains
 unresolved, a required approval is missing (including public contract changes)
 or a necessary action exceeds your permissions. Group questions, recommend a

@@ -5,10 +5,11 @@ export default async function run(ctx) {
   if (platform === "ios") {
     await device.closeApp();
     await app.restart();
+    await expect(text(/^(Devices|设备)$/)).toBeVisible({ timeout: 30000 });
   }
   await expect(id("setup-start-clean")).toBeHidden();
   if (platform === "ios") {
-    await text(/Devices|设备/).tap();
+    await text(/^(Devices|设备)$/).tap();
   }
   if (platform === "android") {
     await id("main-tab-Devices").tap();

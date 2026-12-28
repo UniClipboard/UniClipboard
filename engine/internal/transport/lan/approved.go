@@ -183,9 +183,9 @@ func (a *Approved) roundTrip(ctx context.Context) ProbeResult {
 	return probeFailure(err)
 }
 
-func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource, authorized func() bool) (rpc.SendResult, error) {
-	result, err := a.send(ctx, msg, src)
-	if err == nil || ctx.Err() != nil || !authorized() || a.sessions == nil {
+func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource, authorized func() bool, ready func()) (rpc.SendResult, error) {
+	result, err := a.send(ctx, msg, src, ready)
+	if err == nil || errors.Is(err, ErrImageUnsupported) || ctx.Err() != nil || !authorized() || a.sessions == nil {
 		return result, err
 	}
 	if result.ReceiptStage != rpc.ReceiptLocalWritten && a.Authorized() {

@@ -3,6 +3,7 @@ paths:
   - e2e/run.py
   - e2e/runner.py
   - e2e/scenarios.py
+  - engine/delivery_route_matrix_e2e_test.go
   - app/expo/e2e/android-original-image.py
   - app/expo/e2e/android-shizuku-original-image.py
   - app/expo/e2e/android_image.py
@@ -42,6 +43,14 @@ or an ordered native group. The owning runner retains build, operation,
 timeout and teardown control. The launcher checks selection or native receipts
 and emits a per-attempt summary. The [catalog](../../e2e/CASES.md) remains the
 discovery entry for the full corpus.
+
+The [content and route matrix](../../e2e/CASES.md#delivery-route-matrix)
+is the shared acceptance check for built-in peer delivery. The Engine suite
+checks each advertised core format against standalone rows, verifies the
+first route and final receipt, and reads every part back from receiver
+history. File batches, directory snapshots and mixed content use the same
+checks. The shared runner requires a complete row on every path. A focused
+Go selector supports diagnosis without marking the full group as passed.
 
 The [dual LAN group](../../e2e/README.md#dual-lan) runs the existing Engine
 approval, file transfer, nearby and invitation tests on one authorized host.

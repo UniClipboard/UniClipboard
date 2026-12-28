@@ -119,7 +119,9 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 	case "backend", "content_kind":
 		return safeAttr(a)
 	case "stage":
-		return a, v == "queue" || v == "route" || v == "first_progress"
+		return a, v == "queue" || v == "route" || v == "first_progress" || v == "failure" || v == "submission"
+	case "code":
+		return a, v == "lan_unreachable" || (!strings.Contains(v, " ") && validCode(v))
 	case "lan_result":
 		switch v {
 		case "disabled", "unsupported", "no_listener", "no_candidate", "candidate_expired", "not_authorized",
@@ -136,7 +138,10 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 		_, err := strconv.ParseUint(v, 10, 63)
 		return a, len(v) <= 19 && err == nil
 	case "result":
-		return a, v == "started" || v == "cancelled" || v == "superseded"
+		switch v {
+		case "started", "cancelled", "superseded", "failed", "discarded", "no_targets", "disabled", "policy_filtered", "no_backend":
+			return a, true
+		}
 	case "route":
 		return a, v == "p2p" || v == "relay" || v == "hybrid" || v == "lan_direct"
 	case "reason":

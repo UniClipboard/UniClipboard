@@ -66,7 +66,7 @@ def selection(args, available, parser):
         if lab:
             keys.append("UC_WEBSITE")
             tools.append("bun")
-        if run is scenarios.dual_lan:
+        if run in (scenarios.dual_lan, scenarios.delivery_matrix):
             lab = True
             keys.append("UNIC_LAN_E2E")
         if suite != "release" and (suite != "packaging" or cases == ["archive"]):

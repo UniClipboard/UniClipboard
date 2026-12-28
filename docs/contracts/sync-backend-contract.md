@@ -318,6 +318,34 @@ An approved nearby connection carries one multiplexed session for the independen
 
 For ordinary submissions without an explicit backend selection, the Engine registers eligible nearby devices first. It excludes those devices from other peer routes, including offline relay, for the same submission. Queue once per selected verified device. Pin its LAN binding ID and authorization revision. At execution, reacquire the current primary for that exact binding and recheck permission. A changed grant cannot inherit a queued transfer. Provider-owned targets retain their own identities. A lost receipt does not authorize another body. Keep the sender’s automatic filters, manual selection and size checks. The authenticated LAN stream admits ordinary file batches and directory snapshots up to the fixed 100 MiB ordinary ceiling regardless of the receiver’s cross-network setting. Keep the file permission, resource and protocol checks, deduplication and history publication. A route claimed by a peer or plugin grants no exemption. The sender retains the target under `engine:lan` and records the actual transport route, normally `lan_direct`. Only a positive receive acknowledgement establishes `remote_received`.
 
+#### LAN original image negotiation
+
+The authenticated smux stream for a clipboard view containing any original
+image starts with one length-prefixed JSON control frame. Its type is
+`lan_clip_caps`, its `v` is 1 and its `caps` array contains
+`original_images` and `original_images_v2`. The receiver replies on the
+same stream with `lan_clip_caps_ack`, version 1 and its supported capabilities.
+These frames are bounded by `MaxLANControl`. Neither contains a transfer ID,
+an image description, a hash, a filename or a body. The sender waits up to
+three seconds within the caller's deadline. A receiver accepts at most one
+subsequent framed clip on that stream. The grant is checked again before
+the clipboard offer and receiver admission.
+
+Both ends must advertise `original_images` for JPEG and TIFF. WebP, GIF,
+HEIC and HEIF also require `original_images_v2`. All original parts must
+qualify. A receiver rejects an unnegotiated original before `clip_ready`.
+An agreement cannot be reused on another stream. PNG retains the existing
+`fmt` framing and requires no capability exchange. All image data follows the
+[original image contract](original-image-contract.md#5-peer-and-external-channel-boundary).
+
+An older peer closes the unknown stream. A live session with no compatible
+reply can fall back to an independently authorized alternative for the
+same content view before any clipboard offer. Without a compatible route,
+report `unsupported`. No image conversion or automatic downgrade is allowed.
+Once the header is offered, loss of the reply cannot authorize a resend.
+The original receipt recovery rules still apply. The pairing transcript,
+approval state and file negotiation are unchanged.
+
 For a known recent listener, ordinary sends may join an outstanding connection attempt within a shared 1.5-second ceiling or the earlier caller deadline. Without a candidate, do not wait for discovery except for the bounded automatic clipboard cases below.
 
 After suspension, only a new automatic clipboard change with no available route can wait for an independent LAN primary to authenticate again. Only live primaries at suspension qualify. Match the same binding ID and authorization revision. All changes share one deadline of 1.5 seconds from runtime activation, subject to earlier cancellation. A repeated activation does not extend it. Use the normal authentication and delivery checks. Do not open a discovery window, initiate a pairing, retain a suspended send or replay a copy after expiration or revocation. Baselines, user-initiated copies, explicit sends and catch-up do not use this exception. Echo detection and cross-network policy remain unchanged.

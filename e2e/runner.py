@@ -31,10 +31,15 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def invoke(*argv, **env):
+def invoke(*argv, failure_dir=None, **env):
     # Child output can contain private lab values. Publish only selected observations.
     result = subprocess.run(argv, capture_output=True, env={**os.environ, **env})
     if result.returncode:
+        if failure_dir is not None:
+            # Keep the first raw failure in the private run directory only.
+            logs = Path(tempfile.mkdtemp(prefix="go-failure-", dir=failure_dir))
+            (logs / "stdout.jsonl").write_bytes(result.stdout)
+            (logs / "stderr.log").write_bytes(result.stderr)
         sites = re.findall(rb"[a-zA-Z0-9_]+(?:_test)?\.(?:go|py|mjs):[0-9]+", result.stdout + result.stderr)
         detail = ", ".join(dict.fromkeys(site.decode() for site in sites[:10]))
         raise RunFailure(f"{Path(argv[0]).name} exited {result.returncode} ({detail})")
@@ -52,7 +57,7 @@ def go_case(package, case, *others, artifact_dir=None, **env):
     else:
         selector = "/".join(f"^{re.escape(part)}$" for part in (parent, *child))
     flags = ["-artifacts", "-outputdir", str(artifact_dir)] if artifact_dir else []
-    events = invoke("go", "test", "-race", "-count=1", "-json", *flags, "-run", selector, package, **env)
+    events = invoke("go", "test", "-race", "-count=1", "-json", *flags, "-run", selector, package, failure_dir=artifact_dir, **env)
     verdicts = {}
     for line in events.splitlines():
         event = json.loads(line)

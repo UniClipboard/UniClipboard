@@ -19,10 +19,10 @@ func (c *Conn) markClip(clip rpc.Clip) {
 	c.owner.mu.Unlock()
 }
 
-func (c *Conn) receiveClip(header []byte, receiver clipReceiver) {
+func (c *Conn) receiveClip(header []byte, receiver clipReceiver, negotiated imageCaps) {
 	_ = c.stream.ReceiveLANClip(c.ctx, header, func(ctx context.Context, clip rpc.Clip) (rpc.ReceiveGrant, error) {
 		c.markClip(clip)
-		if !c.Authorized() {
+		if !c.Authorized() || !negotiated.supports(clip.Parts) {
 			return rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}, nil
 		}
 		return receiver.OpenClip(ctx, c, clip)

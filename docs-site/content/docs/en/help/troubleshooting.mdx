@@ -109,8 +109,8 @@ To resend an image manually, select it in history, choose **Send to**, and pick 
 
 ## An original image does not arrive or preview
 
-- If send details ask you to update the receiving device, update Unic there first and resend the image from history.
-- Clipboard TIFF or JPEG images can be up to 128 MiB before transport compression; offline sends also need to fit within the [Hybrid Relay](../core-features/hybrid-relay) size limit.
+- **Unsupported** on the iOS keyboard or **Unsupported by device** in the share sheet. An older version of Unic may transfer text and PNG but lack support for [original images over LAN Direct](../core-features/sync#send-original-images-over-lan-direct). Update Unic on both devices, then choose **Send to** in history.
+- **Too large**. Each JPEG, TIFF, WebP, GIF, HEIC or HEIF clipboard image can be up to 128 MiB before transport compression. [Hybrid Relay](../core-features/hybrid-relay) also has its own size limit.
 - If an image arrives but cannot be previewed, export the original directly from its history entry.
 - On Windows, if a received image appears in history but cannot be pasted, export the original from history. Windows paste conversion limits images to 8,192 pixels per side, 20 million total pixels, and a 64 MiB converted PNG.
 

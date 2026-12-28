@@ -48,6 +48,7 @@
 "Stored on Relay" = "На ретрансляторе";
 "Tap Send to confirm." = "Нажмите «Отправить» для подтверждения.";
 "Too many items or too much data. Share fewer items." = "Слишком большой объём данных. Поделитесь меньшим числом объектов.";
+"Unsupported by device" = "Устройство не поддерживает";
 "Transfer failed" = "Ошибка отправки";
 "Try again" = "Повторить";
 "Unic is busy. Try again." = "Unic занят. Повторите попытку.";

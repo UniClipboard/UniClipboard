@@ -235,7 +235,9 @@ func (req *ReceiveRequest) validateParts() (fileBytes int64, originals map[strin
 		if !clip.IsOriginalImage(p.MIME) {
 			continue
 		}
-		peer := req.Backend == api.BackendTailcat && req.Channel == ""
+		// LAN original-image admission also requires the verified stream.
+		peer := req.Channel == "" && (req.Backend == api.BackendTailcat ||
+			req.Backend == api.LANInstance && req.LAN != nil)
 		if (!peer && !req.authorizedChannel) || req.Ephemeral || p.Size > clip.MaxOriginalImageBytes || originals[p.MIME] != 0 {
 			return 0, nil, false
 		}

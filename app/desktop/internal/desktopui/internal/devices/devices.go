@@ -1479,7 +1479,6 @@ func (d *Page) pairingCodeValue(k desktopkit.Kit, code string, phase desktopkit.
 }
 
 func (d *Page) Sheet(k desktopkit.Kit) {
-	d.mapBatchSheet(k)
 	d.mapAppearanceSheet(k)
 	open := ui.NewSignal(d.deviceTask != "")
 	ui.Watch(func() bool {
@@ -2107,7 +2106,6 @@ func (d *Page) Leave() {
 	if q := d.deviceMap.query; q != nil {
 		q.Set("")
 	}
-	d.mapPolicy.batch = nil
 	d.mapArt.target, d.mapArt.draft = "", nil
 	if d.deviceTask != "" {
 		d.setDeviceTask("")

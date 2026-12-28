@@ -50,7 +50,7 @@ func (d *Page) mapPopupValid(t mapGearTarget) bool {
 	if t.id == "" {
 		return true
 	}
-	if !d.host.Active() || d.deviceList.Value != deviceMapOverview || d.deviceTask != "" || d.host.Confirming() || d.mapPolicy.batch != nil || d.mapArt.target != "" {
+	if !d.host.Active() || d.deviceList.Value != deviceMapOverview || d.deviceTask != "" || d.host.Confirming() || d.mapArt.target != "" {
 		return false
 	}
 	if t.channel {
@@ -209,6 +209,41 @@ func (d *Page) mapPolicyPath(k desktopkit.Kit, key mapPolicyKey, b deviceBinding
 			status()
 		}
 	})
+}
+
+func (d *Page) mapPolicyAction(k desktopkit.Kit, key mapPolicyKey, b deviceBinding, allowed, active mapKinds) {
+	busy := d.host.ShowBusy()
+	if !b.syncEnabled {
+		k.Button(d.tr("恢复同步"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall, Disabled: busy || !d.globalSyncEnabled()}).Key("resume").OnClick(func() {
+			v, cur := d.findDeviceBinding(b.id)
+			if d.host.Busy() || !d.globalSyncEnabled() || cur == nil || v.id != key.deviceID || cur.revision != b.revision || cur.state != "authorized" || cur.syncEnabled {
+				return
+			}
+			enabled := true
+			d.editLiveBinding(b.id, b.revision, &enabled, nil, "同步路径设置已保存")
+			d.host.Publish()
+		})
+		return
+	}
+	label := d.tr("关闭此方向")
+	if active == 0 {
+		if d.deviceMap.savedDirections[key]&allowed == 0 {
+			return
+		}
+		label = d.tr("恢复此方向")
+	}
+	k.Button(label, desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall, Disabled: busy}).Key("toggle").OnClick(func() { d.toggleMapDirection(key, b, active == 0) })
+}
+
+func (d *Page) mapKindLabel(bit mapKinds) (string, desktopkit.IconName) {
+	switch bit {
+	case mapText:
+		return d.tr("文本"), desktopkit.IconText
+	case mapImages:
+		return d.tr("图片"), desktopkit.IconImage
+	default:
+		return d.tr("文件"), desktopkit.IconFile
+	}
 }
 
 func (d *Page) setMapType(key mapPolicyKey, revision int64, bit mapKinds, on *ui.Signal[bool]) {

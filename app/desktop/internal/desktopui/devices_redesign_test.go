@@ -162,7 +162,10 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			tt.Frame()
 
 			visibleDeviceControl(t, tt, ui.RoleTextField, "查找设备")
-			for _, label := range []string{"待批准请求", "批量设置", "外部渠道", "可能认识", "同步渠道运行状态"} {
+			if _, ok := tt.AccessByRole(ui.RoleButton, "批量设置"); ok {
+				t.Fatal("device map still offers bulk editing")
+			}
+			for _, label := range []string{"待批准请求", "外部渠道", "可能认识", "同步渠道运行状态"} {
 				visibleDeviceControl(t, tt, ui.RoleButton, label)
 			}
 			for _, row := range []struct {

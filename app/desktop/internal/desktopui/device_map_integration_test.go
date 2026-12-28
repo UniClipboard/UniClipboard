@@ -264,18 +264,12 @@ func TestDeviceMapInlineControls(t *testing.T) {
 	if !ok {
 		t.Fatal("missing map")
 	}
-	for _, action := range []string{"配置设备 · 工作电脑", "批量设置", "取消", "关闭", "待批准请求", "关闭", "配置设备 · " + d.live.Devices.Channels()[0].Name, "关闭", "配置设备 · MacBook Pro"} {
+	for _, action := range []string{"配置设备 · 工作电脑", "关闭", "待批准请求", "关闭", "配置设备 · " + d.live.Devices.Channels()[0].Name, "关闭", "配置设备 · MacBook Pro"} {
 		if err := tt.Click(action); err != nil {
 			t.Fatalf("%s: %v", action, err)
 		}
 		tt.Frame()
 		tt.Advance(400 * time.Millisecond)
-		if action == "批量设置" {
-			if _, ok := tt.AccessByRole(ui.RoleCheckBox, "本机自动发送 · 图片"); !ok || !d.peers.SheetOpen() {
-				t.Fatal("batch settings did not open over the selected peer")
-			}
-			continue
-		}
 		if current, ok := tt.Find("连接地图"); !ok || current != stage {
 			t.Fatalf("%s replaced or moved the map", action)
 		}

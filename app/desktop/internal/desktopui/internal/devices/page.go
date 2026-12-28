@@ -63,7 +63,6 @@ type Page struct {
 	renaming, compact, ultraNarrow                                           bool
 	expandedMapFingerprint                                                   string
 	mapArt                                                                   deviceMapArtState
-	mapPolicy                                                                deviceMapPolicyState
 	deviceMap                                                                deviceMapState
 }
 
@@ -75,7 +74,7 @@ func (d *Page) tr(text string) string { return d.host.Translate(text) }
 func (d *Page) Publish()              { d.revision.Publish() }
 func (d *Page) PublishSheet()         { d.dialogs.Publish() }
 func (d *Page) SheetOpen() bool {
-	return d.deviceTask != "" || d.mapPolicy.batch != nil || d.mapArt.target != ""
+	return d.deviceTask != "" || d.mapArt.target != ""
 }
 func (d *Page) AddingPath() bool { return d.deviceTaskForID != "" }
 func (d *Page) Deadline() time.Time {

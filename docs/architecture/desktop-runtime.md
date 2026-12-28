@@ -1757,15 +1757,14 @@ Each arrow edits one direction of the existing local binding policy. Its
 gear opens a non-modal popover beside the connection. Content toggles take
 effect immediately. External channel gears use the same placement. Clicking
 the opposite direction switches the editor in one step. Clicking outside or pressing
-Escape closes the popover. Batch edits use a separate sheet. Dragging
+Escape closes the popover. Dragging
 an arrow or gear onto blank space immediately turns off the selected
 direction across all enabled, authorized paths to that peer, including
 offline paths. No path picker opens. The reverse direction, locked types
 and paused paths keep their settings. Clicking an arrow still opens the
 per-path editor for multiple paths. A single path can restore its previous
 selection during the current session. Without a saved selection, the user
-chooses the types to enable. Batch edits affect only selected paths and
-explicitly changed types. Each write checks the binding revision. After a
+chooses the types to enable. Each write checks the binding revision. After a
 failure, successful writes stand and the remaining optimistic edits roll back.
 The channel card and its gear share the same enable and auto-apply controls.
 Both surfaces link to the installed plugin instance that

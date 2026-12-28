@@ -100,7 +100,7 @@ func TestLANInventory(t *testing.T) {
 	for _, c := range cases {
 		counts[c.Kind]++
 	}
-	if counts["check"] != 21 || counts["mutate"] != 83 || counts["probe"] != 26 {
+	if counts["check"] != 25 || counts["mutate"] != 97 || counts["probe"] != 28 {
 		t.Fatal(counts)
 	}
 	if code, err := run([]string{"check", domain, "--case", "lifecycle/noTimer"}); code != 2 || err == nil {
@@ -164,7 +164,7 @@ func TestMatrixInventory(t *testing.T) {
 			cat[physical][name] = nil
 		}
 	}
-	if len(m.Rows) != 11 || len(cat[physical]) != 25 || len(m.Selectors) != 23 {
+	if len(m.Rows) != 11 || len(cat[physical]) != 25 || len(m.Selectors) != 27 {
 		t.Fatal("missing coverage")
 	}
 	if gaps, err := inventory(m, cases, cat); err != nil || len(gaps) > 0 {

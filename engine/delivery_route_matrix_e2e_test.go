@@ -483,7 +483,10 @@ func newDeliveryPair(t *testing.T, column string, row deliveryRow, probe *matrix
 		}
 	}
 	f.senderID, f.receiverID = pairAndConnect(t, f.sender, f.receiver)
+	// The sender can receive the peer's profile while its own profile is
+	// still queued. Finish both exchanges before counting transfer writes.
 	waitFleetRoute(t, f.sender, f.receiverID, true, true)
+	waitFleetRoute(t, f.receiver, f.senderID, true, true)
 	switch column {
 	case "lan":
 		pairPolicyLAN(t, f.sender, f.receiver, f.senderID, f.receiverID)

@@ -5578,13 +5578,6 @@
     "ru": "Настроить устройство",
     "de": "Gerät konfigurieren"
   },
-  "批量设置": {
-    "en": "Bulk edit",
-    "ja": "一括設定",
-    "pt-BR": "Editar em lote",
-    "ru": "Общая правка",
-    "de": "Mehrere ändern"
-  },
   "未找到设备": {
     "en": "No devices found",
     "ja": "デバイスが見つかりません",
@@ -5759,13 +5752,6 @@
     "pt-BR": "Este caminho de sincronização está pausado. Retome-o primeiro.",
     "ru": "Этот путь синхронизации приостановлен. Сначала возобновите его работу.",
     "de": "Dieser Synchronisierungspfad ist pausiert. Setze ihn zuerst fort."
-  },
-  "横杠表示各设备设置不同。仅将你改动的项目应用到所选路径。": {
-    "en": "A dash means the settings vary by device. Only your changes apply to the selected paths.",
-    "ja": "横線はデバイスごとに設定が異なることを示します。変更した項目だけが選択したパスに適用されます。",
-    "pt-BR": "Um traço indica que a configuração varia entre os dispositivos. Apenas as alterações serão aplicadas aos caminhos selecionados.",
-    "ru": "Прочерк означает, что настройки на устройствах различаются. К выбранным путям будут применены только ваши изменения.",
-    "de": "Ein Strich zeigt an, dass die Einstellung je nach Gerät unterschiedlich ist. Für die ausgewählten Pfade werden nur deine Änderungen übernommen."
   },
   "点击任意卡片在右侧调整策略": {
     "en": "Select a device to edit sync policy",

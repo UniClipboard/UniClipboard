@@ -99,7 +99,7 @@ func (d *Page) findDeviceBinding(id string) (*device, *deviceBinding) {
 	return nil, nil
 }
 
-func (d *Page) setLiveBindingChanges(changes []devices.PolicyEdit, notice string) {
+func (d *Page) setLivePeerPolicies(id string, changes []devices.PolicyEdit) {
 	if d.host.Busy() || len(changes) == 0 {
 		return
 	}
@@ -107,17 +107,9 @@ func (d *Page) setLiveBindingChanges(changes []devices.PolicyEdit, notice string
 	if write == nil {
 		return
 	}
-	// mapBatchChanges groups paths by peer. Project each affected row once,
-	// both for the preview and after a possibly partial commit.
-	patch := func() {
-		for i, c := range changes {
-			if i == 0 || c.PeerID != changes[i-1].PeerID {
-				d.patchLivePeer(c.PeerID)
-			}
-		}
-	}
-	d.host.Write(write, notice, func(error) { patch() })
-	patch()
+	// Refresh the preview and reconcile any partially committed paths.
+	d.host.Write(write, "同步策略已保存", func(error) { d.patchLivePeer(id) })
+	d.patchLivePeer(id)
 }
 
 func (d *Page) editLiveBinding(id string, rev int64, enabled *bool, policy *engineapi.BindingSyncPolicy, notice string) {

@@ -2,7 +2,6 @@ package devices
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -27,6 +26,8 @@ type deviceMapState struct {
 	stageSize                    ui.Size
 	showCandidates, hideChannels bool
 	query                        *ui.Signal[string]
+	// Restore content types only on the path and direction that saved them.
+	savedDirections map[mapPolicyKey]mapKinds
 }
 
 func (m *deviceMapState) init() {
@@ -159,9 +160,5 @@ func (d *Page) mapTools(k desktopkit.Kit, size ui.Size) {
 		}
 		status := d.tr("同步渠道运行状态")
 		button(status, status+" · "+fmt.Sprintf(d.tr("%d 个渠道运行中"), len(d.runningSyncChannels())), desktopkit.IconPlugins, false, d.deviceList.Value == channelsOverview).OnClick(func() { d.toggleMapPanel(channelsOverview) })
-		ui.Box().Style(s.Height(16), s.Width(1), s.Margin(0, 3), s.Background(k.Color("separator-border")))
-		batch := d.tr("批量设置")
-		editable := slices.ContainsFunc(d.devices, func(v device) bool { _, ok := d.mapDirection(v, true); return ok })
-		button(batch, batch, desktopkit.IconGrid, true, false).Disabled(!editable).OnClick(d.openMapBatch)
 	})
 }

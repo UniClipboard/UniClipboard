@@ -254,18 +254,7 @@ dialog .field{width:100%;border:1px solid #d5ddea;border-radius:8px;height:38px;
 #panel .item{height:36px;display:flex;align-items:center;justify-content:space-between;font-size:13px;gap:6px}
 #panel .item .link{padding:0 4px;font-size:12px}
 #panel .small-note{padding:9px 0 0;margin:7px 0 0;border-top:1px solid var(--line);font-size:11px;color:var(--sub)}
-#modal .batch-peers{display:flex;flex-direction:column;margin:10px 0 15px;gap:2px}
-#modal .batch-peer{display:flex;gap:10px;border-radius:8px;padding:6px;align-items:center;text-align:left}
-#modal .batch-peer:hover{background:#f5f8fc}
-#modal input[type=checkbox]{height:16px;width:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}
-#modal .batch-row{display:grid;grid-template-columns:1.45fr repeat(3,1fr);align-items:center;gap:5px;min-height:40px}
-#modal label{cursor:pointer}
-#modal .batch-row label{display:flex;align-items:center;gap:4px;white-space:nowrap}
-#modal .batch-row+.batch-row{border-top:1px solid var(--line)}
-#modal .batch-grid{background:#f7f9fc;padding:8px 11px;border-radius:11px}
-#modal .batch-row small{font-size:12px;white-space:nowrap}
-#modal .note{font-size:12px;margin:9px 0 0}
-@media(max-width:500px){#modal .batch-row{font-size:12px;gap:1px}#modal{padding:14px}#modal .batch-grid{padding:5px}#modal .batch-row label{gap:1px}}
+@media(max-width:500px){#modal{padding:14px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 /* Star map and external channel */
@@ -381,7 +370,6 @@ header .refresh{padding:5px 7px}
 .peer-scroll .muted{font-size:12px;padding:8px 10px}
 .peer-scroll .peer-row{gap:7px;padding:0 7px}
 .peer-scroll .avatar{width:25px;height:25px}
-#modal .batch-peers{max-height:calc(80dvh - 260px);min-height:80px;overflow-y:auto;scrollbar-width:thin}
 @media(max-height:574px){.sidebar-content{overflow-y:auto}.group.locals{flex:0 0 auto}.peer-scroll{max-height:135px}}
 /* At high density an inactive spoke shows the current directions in one line.
    The two real lanes remain accessible on hover, selection and keyboard focus. */
@@ -764,7 +752,6 @@ Object.assign(lines,{
  eye:'M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  blind:'M3 3 21 21M9 5.5Q17 4 22 12l-3 4M6 7l-4 5q5 9 14 6',
  undo:'M9 5 3 11l6 6M3 11h10q7 0 7 8',redo:'M15 5l6 6-6 6m6-6h-10q-7 0-7 8',
- batch:'M9 3h12v12M3 8h13v13H3zM6 14l2.5 2.5 5-5',
  lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
  layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
  aim:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0zM12 1v5m0 12v5M1 12h5m12 0h5',
@@ -1003,7 +990,7 @@ function sidebar(){
    <div class="group"><div class="group-title">地图图层${icon('sources','info','关系的数据来源',14)}</div>
    ${B('direct',`<i class="sample"></i>本机直连<span class="muted">${peers().length}</span><span class="eye">${I('aim',15)}</span>`,'layer','隐藏对端连接和可能认识的设备，再次点击恢复')}
    ${layer('remote','对端连接',reports.length)}${layer('intro','可能认识',candidates.length)}</div>
-   <div class="group locals"><div class="group-title">直连设备<span class="number">${peers().filter(d=>d.connected).length} 在线</span>${peers().length?B('batch','批量设置'):''}</div><div class="peer-scroll">${list||'<p class="muted">暂无直连设备</p>'}</div></div>
+   <div class="group locals"><div class="group-title">直连设备<span class="number">${peers().filter(d=>d.connected).length} 在线</span></div><div class="peer-scroll">${list||'<p class="muted">暂无直连设备</p>'}</div></div>
    <div class="side-links">${B('pending',I('shield',17)+'待批准请求<span>0</span>','nav')}${B('external',I('chain',17)+'外部渠道<span>'+channels.length+'</span>','nav')}</div>
   </div>
   <div class="aside-foot">${B('channel',`${I('pulse',17)}<div>跨网络同步<p>渠道运行正常</p></div>${I('chevronRight',15)}`,'','同步渠道运行状态')}</div>`;
@@ -1545,41 +1532,6 @@ function openLane(key){
  world.querySelectorAll('.lock.active,.candidate.chosen,.edge.highlight').forEach(el=>el.classList.remove('active','chosen','highlight'));
  directionPanel(key);
 }
-function batchDialog(){
- const cards=peers().map(d=>`<label class="batch-peer"><input type="checkbox" name="target" value="${d.id}" ${d.enabled?'checked':'disabled'}>${avatar(d)}<b class="one">${E(d.name)}</b>${space}<small class="muted">${d.enabled?state(d):'已暂停'}</small></label>`).join('');
- const rows=['本机自动发送','本机接收'].map((label,dir)=>`<div class="batch-row"><small>${label}</small>${types.slice(1).map((t,i)=>`<label><input type="checkbox" data-bit="${dir}-${i}" aria-label="${label}${t}">${t}</label>`).join('')}</div>`).join('');
- show('批量设置',`<div class="batch-peers">${cards}</div><div class="batch-grid">${rows}</div><p class="note">横杠表示各设备设置不同。仅将你改动的项目应用到所选设备。</p><div class="row actions">${B('close','取消','btn')}${B('saveBatch','应用','primary')}</div>`);
- updateBatch();
-}
-const batchIds=()=>Array.from(modal.querySelectorAll('[name=target]:checked'),el=>+el.value);
-function updateBatch(){
- const ids=batchIds();
- for(const el of modal.querySelectorAll('[data-bit]')){
-  if(el.dataset.changed)continue;
-  const [dir,i]=el.dataset.bit.split('-').map(Number),bits=ids.map(id=>mask(get(id),dir)[i]);
-  el.checked=!!bits.length&&bits.every(Boolean);
-  el.indeterminate=bits.some(Boolean)&&!el.checked;
- }
- modal.querySelector('[data-cmd=saveBatch]').disabled=!ids.length||!modal.querySelector('[data-changed]');
-}
-modal.addEventListener('change',e=>{
- if(e.target.dataset.bit)e.target.dataset.changed='1';
- if(e.target.name==='target'||e.target.dataset.bit)updateBatch();
-});
-function saveBatch(){
- const ids=batchIds(),changes=[...modal.querySelectorAll('[data-changed]')];
- dismiss();
- remember(ids,d=>{
-  for(const dir of [0,1]){
-   const next=mask(d,dir);
-   for(const el of changes){
-    const [k,i]=el.dataset.bit.split('-').map(Number);
-    if(k===dir)next[i]=el.checked;
-   }
-   writeDir(d,dir,next);
-  }
- },`已更新 ${ids.length} 台设备的同步策略`);
-}
 function help(){
  show('编辑同步方向',`<div class="stack">
  <p>直连数量不含本机。节点较多时，悬停在设备或连线上，或者点击侧栏设备，展开两个方向的齿轮。</p>
@@ -1600,7 +1552,6 @@ function choose(kind,id,open=false){
 function action(el){
  const [cmd,a,b]=el.dataset.cmd.split(':'),id=Number(a),d=get(id);
  if(['shape','tone','autoLook'].includes(cmd)){editLook(cmd,a);return}
- if(cmd==='saveBatch'){saveBatch();return}
  if(cmd==='check'){toggleType(a,+b);return}
  if(cmd==='lane'){openLane(a);return}
  if(cmd==='off'||cmd==='on'){
@@ -1641,7 +1592,6 @@ function action(el){
   if(fromSide&&(zoom!==1||pan.x||pan.y))focusPoint(frame.nodes[id-1]);
   return;
  }
- case 'batch':batchDialog();return;
  case 'pause':case 'resume':
   remember([id],x=>x.enabled=!x.enabled,d.enabled?'已暂停路径，保留同步策略':'已恢复同步路径');return;
  case 'test':notify(!d.enabled?'路径已暂停':d.connected?'连接正常 · 跨网络同步':'对端离线，仍可修改本机策略');return;

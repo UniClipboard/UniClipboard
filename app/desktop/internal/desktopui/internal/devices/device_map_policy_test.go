@@ -145,87 +145,19 @@ func TestDeviceMapPolicyChoosePathAndCloseOnNavigation(t *testing.T) {
 	}
 }
 
-func TestDeviceMapPolicyBatchExplicitSelection(t *testing.T) {
-	data := fixtures.Desktop("dark")
-	data.Config.Sync.Files = true
-	data.Status.Peers[1].Bindings[0].Policy.Images = engineapi.SyncDirectionReceiveOnly
-	d := deviceSurfaceWithData(t, data, nil)
-	tt := ui.NewTesterWith(func() { d.view() }, 900, 650, ui.TesterOptions{Dark: true})
-	defer tt.Close()
-	tt.Frame()
-	d.openMapBatch()
-	tt.Frame()
-	tt.Advance(400 * time.Millisecond)
-	if s := d.mapPolicy.batch.selected; len(s) != 1 || s["b1"] != "windows" {
-		t.Fatalf("ambiguous or paused paths were implicitly selected: %v", s)
-	}
-	if err := tt.Click("Linux 工作站 · 跨网络同步"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Advance(350 * time.Millisecond)
-	if cell, ok := tt.AccessByRole(ui.RoleCheckBox, "本机自动发送 · 图片"); !ok || !cell.Mixed {
-		t.Fatal("batch omitted mixed state")
-	}
-	mapTestShot(t, tt, "policy-batch-dark")
-	for _, label := range []string{"本机接收 · 文本", "应用"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%s: %v", label, err)
-		}
-		tt.Frame()
-	}
-	d.settle(t, tt, nil)
-	for _, id := range []string{"b1", "b3", "b4", "b5"} {
-		_, b := d.findDeviceBinding(id)
-		want := engineapi.BindingSyncPolicy{}.Normalized()
-		if id == "b1" || id == "b3" {
-			want.Text = engineapi.SyncDirectionSendOnly
-		}
-		if id == "b3" {
-			want.Images = engineapi.SyncDirectionReceiveOnly
-		}
-		if b.policy.Normalized() != want || b.syncEnabled != (id != "b5") {
-			t.Errorf("unexpected batch result for %q: %+v", id, b)
-		}
-	}
-}
-
-func TestDeviceMapPolicyCompactLocales(t *testing.T) {
-	for _, language := range []string{"ru", "pt-BR", "de"} {
-		t.Run(language, func(t *testing.T) {
-			data := fixtures.Desktop("light")
-			data.Config.Desktop.Language = language
-			d := deviceSurfaceWithData(t, data, nil)
-			tt := mapTestView(t, d, 600, 480)
-			d.openMapBatch()
-			tt.Frame()
-			tt.Advance(450 * time.Millisecond)
-			mapTestShot(t, tt, "policy-batch-"+language)
-			for _, label := range []string{d.tr("应用"), d.tr("取消")} {
-				button, ok := tt.AccessByRole(ui.RoleButton, label)
-				if !ok || button.Offscreen || button.Bounds.Y+button.Bounds.H > 480 || button.Bounds.X+button.Bounds.W > 600 {
-					t.Errorf("button %s outside compact viewport: %+v", label, button)
-				}
-			}
-			for _, label := range []string{d.tr("本机接收"), d.tr("本机自动发送")} {
-				for _, kind := range mapPolicyKinds {
-					name, _ := d.mapKindLabel(kind.bit)
-					node, ok := tt.AccessByRole(ui.RoleCheckBox, label+" · "+name)
-					if !ok || node.Offscreen || node.Bounds.W < 94 {
-						t.Errorf("checkbox %s %s outside compact viewport: %+v", label, name, node)
-					}
-				}
-			}
-		})
-	}
-}
-
 // Block writes on an in-memory local API so the fast path cannot complete
-// before the frame checks. The batch variant fails on its second revision.
+// before the frame checks. Optionally fail the second path write.
 func gatedMapPolicyView(t *testing.T, failSecond bool) (*deviceSurface, *ui.Tester, func(), *atomic.Int32) {
 	t.Helper()
 	data := fixtures.Desktop("light")
 	data.Config.Sync.Files = true
+	if failSecond {
+		// The third path is previewed but must never be written after a conflict.
+		peer := &data.Status.Peers[1]
+		third := peer.Bindings[0]
+		third.ID, third.InstanceID = "third", "third-channel"
+		peer.Bindings = append(peer.Bindings, third)
+	}
 	server := demoapi.New(data, "")
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
@@ -331,13 +263,16 @@ func TestDeviceMapPolicyDragStopsPeerAndReconcilesConflict(t *testing.T) {
 	d, tt, release, calls := gatedMapPolicyView(t, true)
 	defer release()
 	d.stopMapDirection("linux", false)
-	if !d.busy || d.deviceMap.activeGear().id != "" || d.mapPolicy.batch != nil {
+	if !d.busy || d.deviceMap.activeGear().id != "" || d.SheetOpen() {
 		t.Fatal("dropping the arrow must apply directly without opening an editor")
 	}
 	peer := d.deviceByID("linux")
+	if len(authorizedBindings(*peer)) != 3 {
+		t.Fatal("expected three paths to exercise partial rollback")
+	}
 	for _, b := range authorizedBindings(*peer) {
 		key := mapPolicyKey{peer.id, b.id, false}
-		saved := d.mapPolicy.saved[key]
+		saved := d.deviceMap.savedDirections[key]
 		if saved != d.mapEditableKinds(b) || saved == 0 || mapDirectionKinds(b.policy, false)&saved != 0 || !b.syncEnabled {
 			t.Fatalf("incomplete optimistic edit for %q: saved=%b policy=%+v", b.id, saved, b.policy)
 		}
@@ -354,38 +289,10 @@ func TestDeviceMapPolicyDragStopsPeerAndReconcilesConflict(t *testing.T) {
 	if calls.Load() != 2 || first.policy.Text != engineapi.SyncDirectionSendOnly || second.policy.Text != engineapi.SyncDirectionBidirectional {
 		t.Fatalf("expected the committed path to stay off and the failed one to roll back: calls=%d, %v, %v", calls.Load(), first.policy, second.policy)
 	}
+	if _, third := d.findDeviceBinding("third"); third == nil || third.policy.Text != engineapi.SyncDirectionBidirectional || third.revision != 1 {
+		t.Fatal("the unattempted path must roll back after the conflict")
+	}
 	if on, _ := d.mapDirection(*d.deviceByID("linux"), false); !on {
 		t.Fatal("the aggregate arrow must show the path that is still receiving")
-	}
-}
-
-func TestDeviceMapPolicyBatchRollsBackOnlyUncommittedPaths(t *testing.T) {
-	d, tt, release, calls := gatedMapPolicyView(t, true)
-	d.openMapBatch()
-	batch := d.mapPolicy.batch
-	batch.selected["b3"], batch.selected["b4"] = "linux", "linux"
-	batch.send.changed = mapImages
-	_, changes := d.mapBatchChanges(batch, true)
-	d.setLiveBindingChanges(changes, "同步策略已保存")
-	for _, id := range []string{"b1", "b3", "b4"} {
-		_, b := d.findDeviceBinding(id)
-		if b.policy.Images != engineapi.SyncDirectionReceiveOnly {
-			t.Fatalf("missing optimistic edit for %s", id)
-		}
-	}
-	release()
-	d.settle(t, tt, nil)
-	if calls.Load() != 2 {
-		t.Fatalf("continued past conflicting binding: %d calls", calls.Load())
-	}
-	for _, id := range []string{"b1", "b3", "b4"} {
-		_, b := d.findDeviceBinding(id)
-		want := engineapi.SyncDirectionBidirectional
-		if id == "b1" {
-			want = engineapi.SyncDirectionReceiveOnly
-		}
-		if b.policy.Images != want {
-			t.Errorf("incorrect rollback for %s: %+v", id, b)
-		}
 	}
 }

@@ -5,13 +5,6 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-type deviceMapPolicyState struct {
-	batch *mapPolicyBatch
-	// The previous selection belongs to one path and one direction. Never
-	// re-enable a type on a different path just because it has the same peer.
-	saved map[mapPolicyKey]mapKinds
-}
-
 type mapPolicyKey struct {
 	deviceID, bindingID string
 	send                bool
@@ -71,8 +64,7 @@ func (d *Page) mapDirection(v device, send bool) (on, editable bool) {
 	return false, editable
 }
 
-// Compile only explicitly edited cells. The other direction, locked types
-// and mixed batch values must retain their individual per-path settings.
+// Keep the opposite direction and locked content types unchanged.
 type mapPolicyEdit struct {
 	changed, enabled mapKinds
 }
@@ -108,10 +100,10 @@ func (d *Page) rememberMapDirection(key mapPolicyKey, current, next, allowed map
 	if current&allowed == 0 || next&allowed != 0 {
 		return
 	}
-	if d.mapPolicy.saved == nil {
-		d.mapPolicy.saved = make(map[mapPolicyKey]mapKinds)
+	if d.deviceMap.savedDirections == nil {
+		d.deviceMap.savedDirections = make(map[mapPolicyKey]mapKinds)
 	}
-	d.mapPolicy.saved[key] = current & allowed
+	d.deviceMap.savedDirections[key] = current & allowed
 }
 
 func (d *Page) editMapDirection(key mapPolicyKey, rev int64, edit mapPolicyEdit) {
@@ -139,7 +131,7 @@ func (d *Page) toggleMapDirection(key mapPolicyKey, b deviceBinding, restore boo
 	allowed := d.mapEditableKinds(b)
 	edit := mapPolicyEdit{changed: allowed}
 	if restore {
-		edit.enabled = d.mapPolicy.saved[key] & allowed
+		edit.enabled = d.deviceMap.savedDirections[key] & allowed
 		if edit.enabled == 0 {
 			return
 		}
@@ -152,26 +144,23 @@ func (d *Page) stopMapDirection(id string, send bool) {
 	if v == nil || id == "" || id == "local" || d.host.Busy() {
 		return
 	}
-	// The arrow represents the entire direction for one peer. Use a local
-	// selection so dragging never picks up the batch sheet's other devices.
-	batch := mapPolicyBatch{selected: make(map[string]string, len(v.bindings))}
+	// A dropped arrow stops one direction on this peer's editable paths.
+	var changes []devices.PolicyEdit
 	for _, b := range v.bindings {
-		if b.state == "authorized" {
-			batch.selected[b.id] = id
+		allowed := d.mapEditableKinds(b)
+		active := mapDirectionKinds(b.policy, send) & allowed
+		if active == 0 {
+			continue
 		}
+		d.rememberMapDirection(mapPolicyKey{id, b.id, send}, active, 0, allowed)
+		next := mapPolicyEdit{changed: allowed}.apply(b.policy, send, allowed)
+		changes = append(changes, devices.PolicyEdit{PeerID: id, ID: b.id, Revision: b.revision, Policy: next})
 	}
-	edit := mapPolicyEdit{changed: mapText | mapImages | mapFiles}
-	if send {
-		batch.send = edit
-	} else {
-		batch.receive = edit
-	}
-	_, changes := d.mapBatchChanges(&batch, true)
 	if len(changes) == 0 {
 		return
 	}
 	d.deviceMap.showGear(mapGearTarget{})
-	d.setLiveBindingChanges(changes, "同步策略已保存")
+	d.setLivePeerPolicies(id, changes)
 	d.host.Publish()
 }
 
@@ -197,82 +186,10 @@ func (d *Page) openMapDirection(id string, send bool) {
 		key := mapPolicyKey{id, b.id, send}
 		// A disabled policy contains no information about which types the
 		// user previously allowed. Only restore a known, still-allowed mask.
-		if !on && d.mapPolicy.saved[key]&allowed != 0 {
+		if !on && d.deviceMap.savedDirections[key]&allowed != 0 {
 			d.toggleMapDirection(key, b, true)
 			return
 		}
 	}
 	d.deviceMap.showGear(target)
-}
-
-type mapPolicyBatch struct {
-	// Membership is explicit and scoped to the peer that owned the path
-	// when it was selected. Newly discovered paths never join an open edit.
-	selected      map[string]string
-	send, receive mapPolicyEdit
-}
-
-func (d *Page) openMapBatch() {
-	batch := &mapPolicyBatch{selected: make(map[string]string)}
-	for _, v := range d.devices {
-		if v.id == "local" {
-			continue
-		}
-		paths := authorizedBindings(v)
-		if len(paths) == 1 && d.mapEditableKinds(paths[0]) != 0 {
-			batch.selected[paths[0].id] = v.id
-		}
-	}
-	d.mapPolicy.batch = batch
-	d.host.Publish()
-}
-
-type mapBatchSummary struct {
-	allowed, anySend, anyReceive, missingSend, missingReceive mapKinds
-}
-
-func (s mapBatchSummary) changed(batch *mapPolicyBatch) bool {
-	changed := func(edit mapPolicyEdit, anyOn, anyOff mapKinds) bool {
-		turnOn, turnOff := edit.changed&edit.enabled, edit.changed&^edit.enabled
-		return turnOn&anyOff != 0 || turnOff&anyOn != 0
-	}
-	return changed(batch.send, s.anySend, s.missingSend) || changed(batch.receive, s.anyReceive, s.missingReceive)
-}
-
-// Re-evaluate capabilities and per-binding revisions when applying the draft.
-func (d *Page) mapBatchChanges(batch *mapPolicyBatch, apply bool) (mapBatchSummary, []devices.PolicyEdit) {
-	var summary mapBatchSummary
-	var changes []devices.PolicyEdit
-	for _, v := range d.devices {
-		if v.id == "local" || v.id == "" {
-			continue
-		}
-		for _, b := range v.bindings {
-			if batch.selected[b.id] != v.id {
-				continue
-			}
-			allowed := d.mapEditableKinds(b)
-			if allowed == 0 {
-				continue
-			}
-			out, in := mapDirectionKinds(b.policy, true), mapDirectionKinds(b.policy, false)
-			summary.allowed |= allowed
-			summary.anySend |= out & allowed
-			summary.anyReceive |= in & allowed
-			summary.missingSend |= allowed &^ out
-			summary.missingReceive |= allowed &^ in
-			if !apply {
-				continue
-			}
-			next := batch.send.apply(b.policy, true, allowed)
-			next = batch.receive.apply(next, false, allowed)
-			if next == b.policy.Normalized() {
-				continue
-			}
-			d.rememberMapDirection(mapPolicyKey{v.id, b.id, true}, out, mapDirectionKinds(next, true), allowed)
-			d.rememberMapDirection(mapPolicyKey{v.id, b.id, false}, in, mapDirectionKinds(next, false), allowed)
-			changes = append(changes, devices.PolicyEdit{PeerID: v.id, ID: b.id, Revision: b.revision, Policy: next})
-		}
-	}
-	return summary, changes
 }

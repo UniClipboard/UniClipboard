@@ -22,6 +22,30 @@ final class KeyboardWordView: UITextView {
     let display: NSRange
   }
 
+  // Materialize only the tokens requested by assistive technology.
+  private final class AccessibleToken: UIAccessibilityElement {
+    let index: Int
+    weak var owner: KeyboardWordView?
+
+    init(owner: KeyboardWordView, index: Int) {
+      self.index = index
+      self.owner = owner
+      super.init(accessibilityContainer: owner)
+    }
+
+    override func accessibilityActivate() -> Bool {
+      guard let owner, owner.elements[index] === self else { return false }
+      owner.toggleToken(index)
+      return true
+    }
+
+    override func accessibilityElementDidBecomeFocused() {
+      guard let owner, owner.elements[index] === self else { return }
+      owner.scrollRangeToVisible(owner.tokens[index].display)
+    }
+  }
+
+  private var elements: [Int: AccessibleToken] = [:]
   private let storage = NSTextStorage()
   private let source: String
   // Paginate large snapshots so character mode never materializes 64 KiB of attributed chips.
@@ -55,6 +79,7 @@ final class KeyboardWordView: UITextView {
     layout.addTextContainer(container)
     storage.addLayoutManager(layout)
     super.init(frame: .zero, textContainer: container)
+    isAccessibilityElement = false
     isEditable = false
     isSelectable = false
     backgroundColor = .clear
@@ -82,6 +107,7 @@ final class KeyboardWordView: UITextView {
     let bounds = pages[page]
     lastIndex = nil
     let output = NSMutableAttributedString()
+    elements.removeAll()
     tokens.removeAll(keepingCapacity: true)
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineSpacing = 13
@@ -128,6 +154,43 @@ final class KeyboardWordView: UITextView {
     }
   }
 
+  override func accessibilityElementCount() -> Int { tokens.count }
+
+  override func accessibilityElement(at index: Int) -> Any? {
+    guard tokens.indices.contains(index) else { return nil }
+    if let element = elements[index] { return element }
+    let token = tokens[index]
+    let element = AccessibleToken(owner: self, index: index)
+    element.accessibilityLabel = (textStorage.string as NSString).substring(with: token.display)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    element.accessibilityTraits = selection.contains(integersIn: Range(token.source)!) ? [.button, .selected] : .button
+    elements[index] = element
+    position(element)
+    return element
+  }
+
+  override func index(ofAccessibilityElement element: Any) -> Int {
+    guard let element = element as? AccessibleToken, elements[element.index] === element else { return NSNotFound }
+    return element.index
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    for element in elements.values { position(element) }
+  }
+
+  private func position(_ element: AccessibleToken) {
+    let glyphs = layoutManager.glyphRange(forCharacterRange: tokens[element.index].display, actualCharacterRange: nil)
+    let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+    element.accessibilityFrameInContainerSpace = rect.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top)
+  }
+
+  private func toggleToken(_ index: Int) {
+    lastIndex = nil
+    selectThrough(index)
+    lastIndex = nil
+  }
+
   func toggleAll() {
     excluded.removeAll()
     selection = allSelected ? [] : IndexSet(integersIn: 0..<source.utf16.count)
@@ -158,6 +221,7 @@ final class KeyboardWordView: UITextView {
       let token = tokens[index]
       let range = Range(token.source)!
       let full = selection.contains(integersIn: range)
+      elements[index]?.accessibilityTraits = full ? [.button, .selected] : .button
       textStorage.addAttributes([
         .backgroundColor: full ? KeyboardTheme.accent : KeyboardTheme.fill,
         .foregroundColor: full ? KeyboardTheme.onAccent : KeyboardTheme.accent
@@ -198,6 +262,10 @@ final class KeyboardWordView: UITextView {
     let offset = layoutManager.characterIndexForGlyph(at: glyph)
     guard let index = tokens.firstIndex(where: { NSLocationInRange(offset, $0.display) }),
           index != lastIndex else { return }
+    selectThrough(index)
+  }
+
+  private func selectThrough(_ index: Int) {
     if lastIndex == nil { adding = !selection.intersects(integersIn: Range(tokens[index].source)!) }
     let previous = lastIndex ?? index
     let indices = min(previous, index)..<(max(previous, index) + 1)

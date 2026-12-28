@@ -646,7 +646,9 @@ scrolling closes the previous one. Text rows offer word selection by swipe
 or long press. Long-pressing an image opens its preview.
 
 The picker uses the system tokenizer and preserves source offsets across
-word and character modes. A tap toggles a token, horizontal dragging paints
+word and character modes. VoiceOver exposes each token as a button with
+its selection state. Activation uses the same selection as a tap.
+A tap toggles a token, horizontal dragging paints
 a selection and vertical dragging scrolls. Long messages use pages of 1,000
 characters. Select All covers every page. The picker also checks the first
 2,000 characters for additional fields and named entities on the device.

@@ -366,6 +366,7 @@
       "checks": [
         "mobile (abandoned)"
       ]
-    }
+    },
+    "repair_issue": 3682
   }
 }

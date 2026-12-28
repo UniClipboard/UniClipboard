@@ -32,8 +32,14 @@ func (d *Page) relaySettingsGroup(k desktopkit.Kit, cfg *form.Fields, save func(
 	readyDevices, totalDevices := cloud.ReadyCounts(d.host.Peers())
 	d.syncRelayURL(cfg.Sync.Relay.URL)
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
-		Title:    d.tr("混合中转"),
-		Trailing: func() { d.relayStatusPill(k, syncPaused, cfg.Sync.Relay.Enabled, readyDevices, totalDevices) },
+		Title: d.tr("混合中转"),
+		Trailing: func() {
+			d.relayStatusPill(k, syncPaused, cfg.Sync.Relay.Enabled, readyDevices, totalDevices)
+			k.Button(d.tr("如何自部署？ ↗"), desktopkit.ButtonProps{
+				Variant: desktopkit.Link,
+				Size:    desktopkit.SizeSmall,
+			}).Key("relay-guide").OnClick(d.openRelayGuide)
+		},
 	}, func() {
 		d.relayEnabledRow(k, cfg, save, syncPaused)
 		d.relayURLRow(k, cfg, save, syncPaused)
@@ -48,6 +54,17 @@ func (d *Page) relaySettingsGroup(k desktopkit.Kit, cfg *form.Fields, save func(
 			settingsNoteRow(k, d.tr("部分设备尚未同步配置，双方在线连接一次后自动生效。"))
 		}
 	}).Key("relay")
+}
+
+func (d *Page) openRelayGuide() {
+	url := "https://docs.uniclipboard.app/core-features/self-hosting-relay"
+	if lang, _, _ := strings.Cut(d.host.Language(), "-"); strings.EqualFold(lang, "zh") {
+		url = "https://docs.uniclipboard.app/zh/core-features/self-hosting-relay"
+	}
+	if err := d.host.OpenExternal(url); err != nil {
+		d.host.Toasts.Error(d.tr("无法打开文档链接"))
+		d.host.Publish()
+	}
 }
 
 func (d *Page) relayStatusPill(k desktopkit.Kit, syncPaused, enabled bool, readyDevices, totalDevices int) {
@@ -118,7 +135,7 @@ func (d *Page) relayURLRow(k desktopkit.Kit, cfg *form.Fields, save func(), sync
 		Description: d.tr("留空使用官方服务，也可填写自建地址。"),
 		Dim:         syncPaused,
 	}, nil, func() {
-		ui.Row().Key("relay-url-controls").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Key("relay-url-controls").Style(s.Gap(8), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
 
 			submit := func() {
 				if d.host.Busy() || syncPaused {
@@ -131,7 +148,7 @@ func (d *Page) relayURLRow(k desktopkit.Kit, cfg *form.Fields, save func(), sync
 				Label: d.tr("服务地址"), Placeholder: cfg.Sync.Relay.DefaultURL, Disabled: d.host.ShowBusy() || syncPaused,
 				Error: d.relay.urlErr, OnSubmit: submit,
 			})
-			ui.Box().Key("relay-url-box").Style(s.Width(220)).Children(func() {
+			ui.Box().Key("relay-url-box").Style(s.Width(220), s.MinWidth(0), s.Shrink(1)).Children(func() {
 				k.TextField(props)
 			})
 			k.Button(d.tr("保存"), desktopkit.ButtonProps{

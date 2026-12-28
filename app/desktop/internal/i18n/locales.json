@@ -12088,6 +12088,13 @@
     "ru": "Гибридная ретрансляция",
     "de": "Hybrid-Relay"
   },
+  "如何自部署？ ↗": {
+    "en": "Self-hosting guide ↗",
+    "ja": "セルフホストの方法 ↗",
+    "pt-BR": "Como hospedar? ↗",
+    "ru": "Свой сервер ↗",
+    "de": "Relay selbst hosten ↗"
+  },
   "启用混合中转": {
     "en": "Enable Hybrid Relay",
     "ja": "ハイブリッドリレーを有効にする",

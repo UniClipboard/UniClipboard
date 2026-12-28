@@ -101,6 +101,18 @@ Verify the repository's successful `main`
 `batch-checks.yml` run against the recorded run ID, controller SHA and attempt.
 Never fall back past a failed record or borrow a newer build's result.
 
+**Limited approval for 28 December 2026.** The maintainer authorized manual
+Alpha publication of Android and iOS 3.9.0 build 268 at
+`20a4d37751ccbe2dca033b16e4a133f0d2aeac1c` and joint Desktop 2.9.0 build 3 at
+`7f58ff984dcaac6669942eae9ff19edd84cce015`. These dispatches alone may use
+[the original full verification](https://github.com/UniClipboard/UniClipboard/actions/runs/52181352118)
+at `efd032280` despite the unresolved batch. The only intervening difference
+outside release metadata is the pipeline documentation in #3636. Recheck
+the original ledger and attempt, exact sources, caller, channel and operator.
+The approval expires on 29 December 2026 at 01:19:07 UTC. It grants no
+Stable or standalone CLI authority. Preserve the failed batch, signing,
+package validation, upgrade checks and delivery verification.
+
 For an ancestor, compare the cumulative Git diff to the candidate. Allow only
 regular non-executable file additions or edits. In `release/products.toml`,
 only valid product `version` and `build_number` values may differ. Other allowed

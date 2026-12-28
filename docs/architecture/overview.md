@@ -739,6 +739,12 @@ The binding also manages Unic Cloud PKCE session exchange,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
 runtime shared with headless background services and the iOS Keyboard Extension.
+The shared Cloud manager saves a private request ID beside the old refresh
+token before dispatch. A started refresh can finish after its caller leaves
+the foreground, bounded by the original deadline and eight seconds. If the
+reply or local write fails, the next owner reloads the same operation under
+the profile lock. Cloud can return its still-current successor without
+rotating twice. See [Cloud session recovery](../contracts/hybrid-relay-contract.md#cloud-session-recovery).
 The mobile binding reports the stored Relay setting separately from the
 effective setting. The Engine uses the stored setting to distinguish profile
 withdrawal from a temporary credential hold. See the

@@ -1076,7 +1076,11 @@ default to `false`. In official fleet mode, `sync.relay.url` stays empty in
 and the credential for each origin from `cloud-session.json`. Entering a custom `sync.relay.url` reveals the write-only access key controls
 exclusively for that self-hosted server and hides the Cloud account row. Managed
 device credentials remain isolated in `cloud-session.json` and are never shown or
-written into `config.toml`. The Cloud session guards concurrent operations
+written into `config.toml`. Desktop and the daemon share the
+[pending rotation](../contracts/hybrid-relay-contract.md#cloud-session-recovery)
+in that private session file. Switching to a custom server clears managed
+device credentials while preserving any updated account tokens.
+The Cloud session guards concurrent operations
 immediately. The view delays the busy indicator by 120 ms.
 
 When Cloud sign-out leaves official Relay without a fallback key, the service

@@ -344,8 +344,9 @@ func (m *Manager) Logout(ctx context.Context) error {
 			return lerr
 		}
 		if ok && cur.EffectiveState() == SessionStateActive {
-			_ = RevokeDeviceCredentials(ctx, m.httpCli, cur)
+			// Revoke the family first, including any unacknowledged successor.
 			_ = Logout(ctx, m.httpCli, cur)
+			_ = RevokeDeviceCredentials(ctx, m.httpCli, cur)
 		}
 		return m.deleteLocked()
 	})
@@ -478,12 +479,27 @@ func (m *Manager) GetRelayUsage(ctx context.Context) (RelayUsage, Session, error
 
 func (m *Manager) ensureAccessTokenLocked(ctx context.Context, httpCli *http.Client, cur Session, force bool) (Session, bool, error) {
 	now := m.now()
-	needsRefresh := force || strings.TrimSpace(cur.AccessToken) == "" ||
+	needsRefresh := force || cur.RefreshRequestID != "" || strings.TrimSpace(cur.AccessToken) == "" ||
 		(cur.AccessExpiresAtMs > 0 && now.Add(accessRefreshSkew).UnixMilli() >= cur.AccessExpiresAtMs)
 	if !needsRefresh {
 		return cur, false, nil
 	}
-	refreshed, err := Refresh(ctx, httpCli, cur)
+	if err := ctx.Err(); err != nil {
+		return cur, false, err
+	}
+	// Keep the original token and request ID together across ambiguous failures.
+	// Every owner reloads this pair under the profile lock before retrying.
+	if cur.RefreshRequestID == "" {
+		id, err := randomBase64URL(32)
+		if err != nil {
+			return cur, false, err
+		}
+		cur.RefreshRequestID = id
+		if err := m.saveLocked(cur); err != nil {
+			return cur, false, err
+		}
+	}
+	refreshed, err := finishRefresh(ctx, httpCli, cur)
 	if err != nil {
 		if isAuthoritativeRevocation(err) {
 			if saved, serr := m.markReauthRequiredLocked(cur); serr == nil {
@@ -493,12 +509,27 @@ func (m *Manager) ensureAccessTokenLocked(ctx context.Context, httpCli *http.Cli
 		}
 		return cur, false, err
 	}
-	// Persist rotated single-use refresh_token before subsequent Cloud calls so
-	// a crash or transient failure never loses the fresh refresh token.
+	// Commit the successor and remove the pending ID in the same atomic write.
 	if serr := m.saveLocked(refreshed); serr != nil {
-		return refreshed, false, serr
+		return cur, false, serr
 	}
 	return refreshed, false, nil
+}
+
+// Once dispatched, rotation belongs to the locked session, not the originating
+// screen or relay query. Respect the caller's deadline and bound shutdown even
+// when the caller supplied no deadline.
+func finishRefresh(ctx context.Context, cli *http.Client, cur Session) (Session, error) {
+	if err := ctx.Err(); err != nil {
+		return Session{}, err
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	rotation, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	defer cancel()
+	return Refresh(rotation, cli, cur)
 }
 
 func (m *Manager) revokeDeviceCredentialLocked(ctx context.Context, sess Session) (Session, bool) {
@@ -514,27 +545,19 @@ func (m *Manager) revokeDeviceCredentialLocked(ctx context.Context, sess Session
 	if cerr != nil {
 		return cur, false
 	}
-	apiErr, derr := deleteDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken)
-	if derr != nil && apiErr != nil && apiErr.IsAuthoritativeRevocation() {
+	apiErr, _ := deleteDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken)
+	if apiErr != nil && apiErr.Status == http.StatusUnauthorized && !apiErr.IsAuthoritativeRevocation() {
+		cur, rev, err = m.ensureAccessTokenLocked(ctx, httpCli, cur, true)
+		if err != nil {
+			return cur, rev
+		}
+		apiErr, _ = deleteDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken)
+	}
+	if apiErr.IsAuthoritativeRevocation() {
 		if saved, serr := m.markReauthRequiredLocked(cur); serr == nil {
 			return saved, true
 		}
 		return cur, true
-	}
-	if derr != nil && apiErr != nil && apiErr.Status == http.StatusUnauthorized && strings.TrimSpace(cur.RefreshToken) != "" {
-		cur, rev, rerr := m.ensureAccessTokenLocked(ctx, httpCli, cur, true)
-		if rev {
-			return cur, true
-		}
-		if rerr == nil {
-			apiErr, derr = deleteDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken)
-			if derr != nil && apiErr != nil && apiErr.IsAuthoritativeRevocation() {
-				if saved, serr := m.markReauthRequiredLocked(cur); serr == nil {
-					return saved, true
-				}
-				return cur, true
-			}
-		}
 	}
 	return cur, false
 }

@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=../schema/suite.schema.json
+version: 1
+domain: cloud-refresh
+groups:
+  session:
+    modules: [Refresh]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT Protected Reloaded OnlyLive Durable RetryIdentity
+          PROPERTY Converges
+      - name: ignorePre
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Protected is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "ignorePre"
+          INVARIANT Protected
+      - name: detachLate
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Protected is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "detachLate"
+          INVARIANT Protected
+      - name: cached
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Reloaded is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "cached"
+          INVARIANT Reloaded
+      - name: unbound
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OnlyLive is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "unbound"
+          INVARIANT OnlyLive
+      - name: stale
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OnlyLive is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "stale"
+          INVARIANT OnlyLive
+      - name: revived
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OnlyLive is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "revived"
+          INVARIANT OnlyLive
+      - name: volatile
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Durable is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "volatile"
+          INVARIANT Durable
+      - name: replace
+        kind: mutate
+        allow_terminal: true
+        target: Invariant RetryIdentity is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "replace"
+          INVARIANT RetryIdentity
+      - name: rejectRetry
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "rejectRetry"
+          PROPERTY Converges
+      - name: recoverWitness
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRecovery is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "none"
+          INVARIANT NoRecovery

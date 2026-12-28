@@ -13,6 +13,14 @@ shared:
   - tools/formalcheck/
   - docs/guidelines/formal-verification.md
 domains:
+  cloud-refresh:
+    risk: F3
+    mode: model
+    inputs:
+      - internal/cloudauth/
+      - bindings/mobile/cloud_relay.go
+      - bindings/mobile/relay_settings_test.go
+      - docs/contracts/hybrid-relay-contract.md
   lan-invite:
     risk: F3
     mode: matrix

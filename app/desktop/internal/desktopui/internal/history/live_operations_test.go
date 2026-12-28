@@ -15,6 +15,42 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
+func TestDeliveryCardHiddenUntilSyncRequested(t *testing.T) {
+	d := historyFixture(t, nil)
+	entry := &browse.Entry{ID: "local"}
+	k := desktopkit.Kit{}
+	tt := ui.NewTester(func() {
+		k.Apply()
+		ui.Column().Children(func() {
+			d.DeliveryCard(k, entry, false, nil)
+			ui.Text("after")
+		})
+	}, 600, 300)
+	defer tt.Close()
+
+	assertHidden := func() {
+		t.Helper()
+		d.publish()
+		tt.Frame()
+		if after, ok := tt.Find("after"); !ok || after.Y != 0 || tt.HasText("未请求同步") {
+			t.Fatalf("unrequested delivery took up space: after=%v texts=%v", after, tt.Texts())
+		}
+	}
+	assertHidden()
+	entry.SyncState = string(engineapi.HistorySyncPending)
+	d.publish()
+	tt.Frame()
+	if !tt.HasText("正在发送") {
+		t.Fatalf("missing pending status: %v", tt.Texts())
+	}
+	entry.SyncState = string(engineapi.HistorySyncNotRequested)
+	assertHidden()
+	entry.SyncBackends = []api.HistoryBackendSync{{
+		BackendID: string(engineapi.BackendTailcat), State: entry.SyncState, Disposition: string(engineapi.BackendDisabled),
+	}}
+	assertHidden()
+}
+
 func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
 	d := historyFixture(t, nil)

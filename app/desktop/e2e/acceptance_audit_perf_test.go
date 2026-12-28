@@ -201,7 +201,7 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	if lived := time.Since(backgroundCueStarted); lived >= 5*time.Second {
 		t.Fatalf("background Cue lived %s, outside the sub-five-second scenario", lived)
 	}
-	whileClosed := normal.waitActiveBackground()
+	whileClosed := normal.snapshot()
 	snapshots["normal_gui_closed"] = whileClosed
 	assertBackgroundRoles(t, whileClosed.BackgroundWindow, "active", []string{"system.unicd", "system.helper", "system.quick_panel"}, []string{"system.cue"})
 	shortStackStarted := time.Now()

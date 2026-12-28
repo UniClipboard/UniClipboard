@@ -66,14 +66,14 @@ func scenarioTagFixedColumns(t *testing.T) {
 				if err := tt.Click("在侧边栏显示 #工作"); err != nil {
 					t.Fatal(err)
 				}
-				waitFixtureView(t, tt, func() bool { return !d.tagByID("工作").sidebar })
+				proof.WaitView(t, tt, func() bool { return !d.live.Browse.TagByID("工作").Sidebar })
 				if err := boarduiTableClick(tt, "标签", "#工作", 0, true); err != nil {
 					t.Fatal(err)
 				}
 				if err := boarduiChooseMenu(tt, "显示条目"); err != nil {
 					t.Fatal(err)
 				}
-				if d.tagsOpen || strings.Join(d.search.tags, ",") != "工作" {
+				if d.history.OwnsKeys() || strings.Join(d.live.Browse.Search.Tags, ",") != "工作" {
 					t.Fatal("row menu stopped working")
 				}
 			})

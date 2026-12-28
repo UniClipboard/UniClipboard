@@ -43,28 +43,6 @@ func TestAutomaticLANReviewFromHistory(t *testing.T) {
 	}
 }
 
-func TestRestoreLANAction(t *testing.T) {
-	source := deviceBinding{instanceID: string(engineapi.BackendTailcat), state: "authorized", syncEnabled: true}
-	v := device{revision: 7, bindings: []deviceBinding{source}}
-	a := v.lanRestoreAction()
-	if a.LANAction != "" {
-		t.Fatal("unexpected restore action")
-	}
-	v.bindings = append(v.bindings, deviceBinding{instanceID: engineapi.LANInstance, state: "authorized", syncEnabled: true})
-	if v.lanRestoreAction().LANAction != "" {
-		t.Fatal("already authorized")
-	}
-	v.lanRearmID = "old"
-	a = v.lanRestoreAction()
-	if a.LANAction != "rearm" || a.LANRequestID != "old" || !a.Valid() {
-		t.Fatal("missing rearm action")
-	}
-	v.bindings[0].syncEnabled = false
-	if v.lanRestoreAction().LANAction != "" {
-		t.Fatal("paused source")
-	}
-}
-
 func TestRestoreLANControls(t *testing.T) {
 	for _, retained := range []bool{false, true} {
 		data := fixtures.Desktop("light")
@@ -78,7 +56,7 @@ func TestRestoreLANControls(t *testing.T) {
 			label = "重新允许接收恢复请求"
 		}
 		screen := openFixtureDesktop(t, "devices", data)
-		screen.d.deviceList.Value = p.ID
+		screen.d.peers.Select(p.ID)
 		screen.d.publishView()
 		tt := ui.NewTesterWith(screen.View, 980, 680, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		tt.Frame()

@@ -13,6 +13,7 @@ type Kit struct {
 	Dark       bool
 	Colors     *boardui.ColorTheme
 	pressedBar *ui.Signal[*ui.ScrollState]
+	listBar    *scrollIndicator
 }
 
 func For(dark bool) Kit           { return Kit{Dark: dark} }

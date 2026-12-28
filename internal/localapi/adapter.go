@@ -50,6 +50,9 @@ type DesktopCommand struct {
 	HistoryID engapi.HistoryID `json:"history_id,omitempty"`
 	RequestID string           `json:"request_id,omitempty"`
 	ContentID engapi.ContentID `json:"content_id,omitempty"`
+	// Copy-image preparation can include a full decode. Never start the
+	// native write after the service has stopped waiting for this command.
+	DeadlineMs int64 `json:"deadline_ms,omitempty"`
 }
 type DesktopResult struct {
 	ID       string                   `json:"id"`

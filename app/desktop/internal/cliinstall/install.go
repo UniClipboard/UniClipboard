@@ -13,32 +13,12 @@ import (
 
 	"github.com/rogpeppe/go-internal/lockedfile"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
-var (
-	ErrConflict       = errors.New("existing CLI command")
-	ErrMissingBundle  = errors.New("bundled CLI pair unavailable")
-	ErrManagedPackage = errors.New("package cannot expose its private CLI")
-)
-
-type Problem struct {
-	Kind   error
-	Detail string
-}
-
-func (p *Problem) Error() string { return p.Kind.Error() }
-func (p *Problem) Unwrap() error { return p.Kind }
-
 type Installer struct {
 	executable string
-}
-
-type Status struct {
-	Bin string
-	// Installed includes an incomplete installation that can be removed.
-	Installed bool
-	Complete  bool
 }
 
 func New(executable string) *Installer { return &Installer{executable: executable} }
@@ -55,24 +35,24 @@ type installation struct {
 	Entries map[string]string `json:"entries"`
 }
 
-func (i *Installer) Status() (Status, error) { return i.run(false, false) }
+func (i *Installer) Status() (commands.Status, error) { return i.run(false, false) }
 
-func (i *Installer) Install() (Status, error) { return i.run(true, false) }
+func (i *Installer) Install() (commands.Status, error) { return i.run(true, false) }
 
-func (i *Installer) Remove() (Status, error) { return i.run(true, true) }
+func (i *Installer) Remove() (commands.Status, error) { return i.run(true, true) }
 
-func (i *Installer) run(write, remove bool) (Status, error) {
+func (i *Installer) run(write, remove bool) (commands.Status, error) {
 	bin, err := userBin()
-	status := Status{Bin: bin}
+	status := commands.Status{Bin: bin}
 	if err != nil {
 		return status, err
 	}
 	executable, err := paths.EvalSymlinks(i.executable)
 	if i.executable == "" || err != nil || !filepath.IsAbs(executable) {
-		return status, ErrMissingBundle
+		return status, commands.ErrMissingBundle
 	}
 	if reason := restrictedPackage(executable); reason != "" {
-		return status, &Problem{Kind: ErrManagedPackage, Detail: reason}
+		return status, &commands.Problem{Kind: commands.ErrManagedPackage, Detail: reason}
 	}
 	cli := filepath.Join(bundleDir(executable), "unic"+executableSuffix)
 	links := commandEntries(cli)
@@ -83,7 +63,7 @@ func (i *Installer) run(write, remove bool) (Status, error) {
 					status, _, _ = inspect(status, links, cli)
 					status.Complete = false
 				}
-				return status, &Problem{Kind: ErrMissingBundle, Detail: path}
+				return status, &commands.Problem{Kind: commands.ErrMissingBundle, Detail: path}
 			}
 		}
 	}
@@ -94,14 +74,20 @@ func (i *Installer) run(write, remove bool) (Status, error) {
 		}
 		return status, err
 	}
+	return changeInstallation(status, links, cli, remove)
+}
+
+func changeInstallation(status commands.Status, links []entry, cli string, remove bool) (commands.Status, error) {
+	bin := status.Bin
 	if !remove {
+		var err error
 		if status, err = checkInstallation(status, links, cli); err != nil {
 			return status, err
 		}
 		if err = os.MkdirAll(bin, 0755); err != nil {
 			return status, err
 		}
-	} else if _, err = os.Stat(bin); errors.Is(err, os.ErrNotExist) {
+	} else if _, err := os.Stat(bin); errors.Is(err, os.ErrNotExist) {
 		return status, nil
 	}
 	unlock, err := lockedfile.MutexAt(filepath.Join(bin, ".unic-cli.lock")).Lock()
@@ -109,7 +95,7 @@ func (i *Installer) run(write, remove bool) (Status, error) {
 		return status, err
 	}
 	defer unlock()
-	status, record, err := inspect(Status{Bin: bin}, links, cli)
+	status, record, err := inspect(commands.Status{Bin: bin}, links, cli)
 	if remove {
 		return removeInstallation(status, links, record, err)
 	}
@@ -154,7 +140,7 @@ func (i *Installer) run(write, remove bool) (Status, error) {
 		}
 		return status, errors.Join(err, cleanup)
 	}
-	return Status{Bin: bin, Installed: true, Complete: true}, nil
+	return commands.Status{Bin: bin, Installed: true, Complete: true}, nil
 }
 
 func isExecutable(path string) bool {
@@ -162,7 +148,7 @@ func isExecutable(path string) bool {
 	return err == nil && info.Mode().IsRegular() && (runtime.GOOS == "windows" || info.Mode()&0111 != 0)
 }
 
-func checkInstallation(status Status, links []entry, cli string) (Status, error) {
+func checkInstallation(status commands.Status, links []entry, cli string) (commands.Status, error) {
 	status, _, err := inspect(status, links, cli)
 	if err == nil {
 		err = checkPATH(status.Bin, links)
@@ -170,7 +156,7 @@ func checkInstallation(status Status, links []entry, cli string) (Status, error)
 	return status, err
 }
 
-func inspect(status Status, links []entry, cli string) (Status, *installation, error) {
+func inspect(status commands.Status, links []entry, cli string) (commands.Status, *installation, error) {
 	record, err := loadInstallation(status.Bin, cli)
 	if err != nil {
 		return status, nil, err
@@ -182,7 +168,7 @@ func inspect(status Status, links []entry, cli string) (Status, *installation, e
 		owned, err := link.registered(status.Bin, record)
 		incomplete = incomplete || !owned
 		if err != nil {
-			if !errors.Is(err, ErrConflict) {
+			if !errors.Is(err, commands.ErrConflict) {
 				return status, record, err
 			}
 			if conflictErr == nil {
@@ -194,8 +180,8 @@ func inspect(status Status, links []entry, cli string) (Status, *installation, e
 	return status, record, conflictErr
 }
 
-func removeInstallation(status Status, links []entry, record *installation, conflict error) (Status, error) {
-	if record == nil || (conflict != nil && !errors.Is(conflict, ErrConflict)) {
+func removeInstallation(status commands.Status, links []entry, record *installation, conflict error) (commands.Status, error) {
+	if record == nil || (conflict != nil && !errors.Is(conflict, commands.ErrConflict)) {
 		return status, conflict
 	}
 	bin := status.Bin
@@ -206,7 +192,7 @@ func removeInstallation(status Status, links []entry, record *installation, conf
 			err = link.remove(bin)
 		}
 		if err != nil {
-			if !errors.Is(err, ErrConflict) {
+			if !errors.Is(err, commands.ErrConflict) {
 				return status, err
 			}
 			if conflict == nil {
@@ -218,7 +204,7 @@ func removeInstallation(status Status, links []entry, record *installation, conf
 	if err := configurePath(bin, false); err != nil {
 		return status, err
 	}
-	return Status{Bin: bin}, errors.Join(conflict, os.Remove(filepath.Join(bin, installReceipt)))
+	return commands.Status{Bin: bin}, errors.Join(conflict, os.Remove(filepath.Join(bin, installReceipt)))
 }
 
 func loadInstallation(bin, cli string) (*installation, error) {
@@ -231,7 +217,7 @@ func loadInstallation(bin, cli string) (*installation, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 32*1024 {
-		return nil, &Problem{Kind: ErrConflict, Detail: path}
+		return nil, &commands.Problem{Kind: commands.ErrConflict, Detail: path}
 	}
 	data, err := readSmallFile(path, 32*1024)
 	if err != nil {
@@ -239,7 +225,7 @@ func loadInstallation(bin, cli string) (*installation, error) {
 	}
 	var record installation
 	if err = json.Unmarshal(data, &record); err != nil || !samePath(record.CLI, cli) || record.Entries == nil {
-		return nil, &Problem{Kind: ErrConflict, Detail: path}
+		return nil, &commands.Problem{Kind: commands.ErrConflict, Detail: path}
 	}
 	return &record, nil
 }
@@ -266,7 +252,7 @@ func (e entry) registered(bin string, record *installation) (bool, error) {
 			return true, nil
 		}
 	}
-	return false, &Problem{Kind: ErrConflict, Detail: path}
+	return false, &commands.Problem{Kind: commands.ErrConflict, Detail: path}
 }
 
 func (e entry) owned(path string) (bool, error) {
@@ -286,7 +272,7 @@ func (e entry) owned(path string) (bool, error) {
 			return true, nil
 		}
 	}
-	return false, &Problem{Kind: ErrConflict, Detail: path}
+	return false, &commands.Problem{Kind: commands.ErrConflict, Detail: path}
 }
 
 func (e entry) create(bin string) error {
@@ -301,7 +287,7 @@ func (e entry) create(bin string) error {
 		err = os.Symlink(e.target, path)
 	}
 	if errors.Is(err, os.ErrExist) {
-		return &Problem{Kind: ErrConflict, Detail: path}
+		return &commands.Problem{Kind: commands.ErrConflict, Detail: path}
 	}
 	return err
 }
@@ -375,7 +361,7 @@ func checkCommands(dir string, links []entry, inBin bool) error {
 		}
 		path := filepath.Join(dir, name)
 		if isExecutable(path) {
-			return &Problem{Kind: ErrConflict, Detail: path}
+			return &commands.Problem{Kind: commands.ErrConflict, Detail: path}
 		}
 	}
 	return nil

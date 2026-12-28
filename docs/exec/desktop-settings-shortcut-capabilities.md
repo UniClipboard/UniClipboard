@@ -36,9 +36,9 @@ source-inspection results, not OS execution results.
 | Permission flow | mygo `plugins/permissionflow/permissionflow.go` and platform files | Existing `Check`, `Request`, `OpenSettings`, `Wait` and `Guide` APIs support permission status and explicit guidance. No new dependency is required. |
 | Display geometry | mygo `modules.go`, `ScreenModule`; `window.go`, `SetPosition`, `Center` | Public cursor position, display bounds/work area, nearest-display selection and native positioning are available. Platform support still bounds the result. |
 | Current global owner | [`quickpanel/shortcut.go`](../../app/desktop/internal/quickpanel/shortcut.go), [`roles_native.go`](../../app/desktop/internal/helper/roles_native.go) | Tray registers the shortcut and preserves the previous effective registration when replacement fails. |
-| Current opening path | [`roles.go`](../../app/desktop/internal/helper/roles.go), `trayRuntime.openPanel`; [`process_panel.go`](../../app/desktop/internal/desktopui/process_panel.go) | Tray captures the original target; the independent panel owns no global registration or clipboard adapter. |
+| Current opening path | [`roles.go`](../../app/desktop/internal/helper/roles.go), `trayRuntime.openPanel`; [`panel/process.go`](../../app/desktop/internal/desktopui/panel/process.go) | Tray captures the original target; the independent panel owns no global registration or clipboard adapter. |
 | Current preferences | [`localconfig/config.go`](../../internal/localconfig/config.go), `Validate`; [`live_settings.go`](../../app/desktop/internal/desktopui/live_settings.go) | The service rejects choices outside the four named combinations or empty. The live UI offers those choices and registration status/retry. |
-| Current placement | [`quick_panel_window.go`](../../app/desktop/internal/desktopui/quick_panel_window.go) | The history panel uses mygo's normal initial placement; there is no saved center/follow-cursor setting. Preview placement already uses a native flyout. |
+| Current placement | [`panel/window.go`](../../app/desktop/internal/desktopui/panel/window.go) | The history panel uses mygo's normal initial placement; there is no saved center/follow-cursor setting. Preview placement already uses a native flyout. |
 
 ## Accelerator syntax and conflicts
 

@@ -393,6 +393,8 @@ export interface SubmissionResult {
   phase: string;
   sync_disposition?: string;
   sync_error?: EngineErrorPayload;
+  error?: EngineErrorPayload;
+  backend_results?: Array<{ disposition: string; error?: EngineErrorPayload }>;
   operation_id?: string;
 }
 

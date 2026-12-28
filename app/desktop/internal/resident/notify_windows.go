@@ -6,6 +6,8 @@ import (
 	"time"
 	"unsafe"
 
+	policy "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
+
 	"golang.org/x/sys/windows"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
@@ -37,8 +39,12 @@ func removeBalloon(id uint32) {
 	}
 }
 
-func (Notifier) Deliver(ctx context.Context, msg notifications.Message) error {
-	err := context.Canceled
+func (Notifier) Deliver(ctx context.Context, in policy.Message) error {
+	msg, err := notifications.Localize(in)
+	if err != nil {
+		return err
+	}
+	err = context.Canceled
 	OnMain(func() {
 		if ctx.Err() != nil {
 			err = ctx.Err()
@@ -70,13 +76,7 @@ func showNotification(msg notifications.Message) error {
 			return errors.New("notification area unavailable")
 		}
 	}
-	if msg.Silent {
-		d.infoFlags |= 0x10
-	}
 	body := msg.Body
-	if msg.Subtitle != "" {
-		body = msg.Subtitle + "\n" + body
-	}
 	setString(d.title[:], msg.Title)
 	setString(d.info[:], body)
 	b := &balloon{route: msg.ID}

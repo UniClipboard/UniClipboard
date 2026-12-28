@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	policy "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
+
 	"github.com/godbus/dbus/v5"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
@@ -85,7 +87,11 @@ func handleNotice(bus *dbus.Conn, s *dbus.Signal) {
 	}
 }
 
-func (Notifier) Deliver(ctx context.Context, msg notifications.Message) error {
+func (Notifier) Deliver(ctx context.Context, in policy.Message) error {
+	msg, err := notifications.Localize(in)
+	if err != nil {
+		return err
+	}
 	bus, err := dbus.SessionBus()
 	if err != nil {
 		return errors.ErrUnsupported
@@ -96,13 +102,7 @@ func (Notifier) Deliver(ctx context.Context, msg notifications.Message) error {
 		return err
 	}
 	body := msg.Body
-	if msg.Subtitle != "" {
-		body = msg.Subtitle + "\n" + body
-	}
 	hints := map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant(display.LinuxDesktopID)}
-	if msg.Silent {
-		hints["suppress-sound"] = dbus.MakeVariant(true)
-	}
 	var id uint32
 	err = bus.Object(notifyInterface, notifyPath).CallWithContext(ctx, notifyInterface+".Notify", 0,
 		"Unic", uint32(0), display.LinuxDesktopID, msg.Title, html.EscapeString(body), []string{"default", "Open"}, hints, int32(-1)).Store(&id)

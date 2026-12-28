@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -175,7 +176,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("owned service did not become ready")
 	}
 	start()
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	drain := func(ready func() bool) {
@@ -184,17 +185,17 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		defer deadline.Stop()
 		for !ready() {
 			select {
-			case apply := <-d.live.results:
+			case apply := <-fixtureSession(d.live).Results:
 				apply()
 			case <-deadline.C:
 				t.Fatal("storage completion timed out")
 			}
 		}
 	}
-	d.refreshStorageUsage()
-	d.refreshStorageUsage()
-	drain(func() bool { return !d.storage.loading })
-	if !d.storage.loaded || d.storage.message != "" || d.storage.storedBytes != 0 || d.storage.reservedBytes != 0 || d.storage.fileCount != 0 {
+	d.settings.RefreshStorageUsage()
+	d.settings.RefreshStorageUsage()
+	drain(func() bool { return !d.live.Storage.Loading })
+	if !d.live.Storage.Loaded || d.live.Storage.Failed || d.live.Storage.StoredBytes != 0 || d.live.Storage.ReservedBytes != 0 || d.live.Storage.FileCount != 0 {
 		t.Fatal("initial cache inventory differs from the empty ledger")
 	}
 	state, err := client.Config(ctx)
@@ -211,23 +212,25 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	checks = append(checks, "unknown files ignored and preserved; read leaves config bytes intact")
 	opened := 0
 	desktop.SetStorageDirectoryOpener(func() error { opened++; return nil })
-	d.openStorageDirectory()
-	drain(func() bool { return !d.storage.opening })
-	if opened != 1 || d.storage.openMessage != "" {
+	d.settings.OpenStorageDirectory()
+	drain(func() bool { return !d.live.Storage.Opening })
+	if opened != 1 || d.live.Toasts.Has("storage-open") {
 		t.Fatal("directory action did not invoke the host callback")
 	}
-	desktop.SetStorageDirectoryOpener(func() error { return errors.New("private /secret/profile should not appear") })
-	d.openStorageDirectory()
-	drain(func() bool { return !d.storage.opening })
-	if d.storage.openMessage == "" || strings.Contains(d.storage.openMessage, "/secret") {
+	failure := &privateHostError{}
+	desktop.SetStorageDirectoryOpener(func() error { return failure })
+	d.settings.OpenStorageDirectory()
+	drain(func() bool { return !d.live.Storage.Opening })
+	if !d.live.Toasts.Has("storage-open") || failure.formatted.Load() {
 		t.Fatal("directory failure missing or leaked private error")
 	}
 	checks = append(checks, "directory host callback and sanitized failure without file-manager launch")
-	d.live.config, d.live.loaded = state, true
+	fixtureSession(d.live).Settings.Observe(state)
+	d.live.Browse.Loaded = true
 	for _, pickErr := range []error{nil, errors.New("private picker error")} {
 		desktop.SetReceiveDirectoryPicker(func(string, string) (string, error) { return "", pickErr })
-		d.chooseReceiveDirectory()
-		drain(func() bool { return !d.storage.pickingReceiveDirectory && !d.live.busy })
+		d.settings.ChooseReceiveDirectory()
+		drain(func() bool { return !d.live.Storage.Picking && !d.live.Busy })
 		current, e := client.Config(ctx)
 		if e != nil || current.Revision != state.Revision {
 			t.Fatalf("canceled or failed selection changed configuration: %v", e)
@@ -238,19 +241,19 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		pickerStart = start
 		return custom, nil
 	})
-	d.chooseReceiveDirectory()
-	drain(func() bool { return !d.storage.pickingReceiveDirectory && !d.live.busy })
+	d.settings.ChooseReceiveDirectory()
+	drain(func() bool { return !d.live.Storage.Picking && !d.live.Busy })
 	if pickerStart != state.ResolvedInbox {
 		t.Fatal("picker did not use the active destination")
 	}
-	if saved := d.live.config; saved.Config.Storage.Inbox != custom || saved.ResolvedInbox != state.ResolvedInbox || !slices.Contains(saved.RestartRequired, "storage.inbox") {
+	if saved := fixtureSession(d.live).Settings.Current(); saved.Config.Storage.Inbox != custom || saved.ResolvedInbox != state.ResolvedInbox || !slices.Contains(saved.RestartRequired, "storage.inbox") {
 		t.Fatal("desktop did not publish the saved destination with restart pending")
 	}
 	stop()
 	start()
-	d.refreshStorageUsage()
-	drain(func() bool { return !d.storage.loading })
-	if !d.storage.loaded || d.storage.storedBytes != 0 || d.storage.fileCount != 0 {
+	d.settings.RefreshStorageUsage()
+	drain(func() bool { return !d.live.Storage.Loading })
+	if !d.live.Storage.Loaded || d.live.Storage.StoredBytes != 0 || d.live.Storage.FileCount != 0 {
 		t.Fatal("custom destination was counted as managed cache")
 	}
 	state, err = client.Config(ctx)
@@ -261,10 +264,10 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("custom user file changed")
 	}
 	checks = append(checks, "directory selection saves the custom destination for the next service generation; cancellation and picker failure do not write")
-	d.live.config = state
-	d.setReceiveDirectory("")
-	drain(func() bool { return !d.live.busy })
-	if saved := d.live.config; saved.Config.Storage.Inbox != "" || saved.ResolvedInbox != custom || !slices.Contains(saved.RestartRequired, "storage.inbox") {
+	fixtureSession(d.live).Settings.Observe(state)
+	d.settings.SetReceiveDirectory("")
+	drain(func() bool { return !d.live.Busy })
+	if saved := fixtureSession(d.live).Settings.Current(); saved.Config.Storage.Inbox != "" || saved.ResolvedInbox != custom || !slices.Contains(saved.RestartRequired, "storage.inbox") {
 		t.Fatal("desktop did not save the default destination with restart pending")
 	}
 	stop()
@@ -316,7 +319,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	if err != nil || len(blobsBefore) == 0 {
 		t.Fatalf("expected app-owned history blob before clear: %v", err)
 	}
-	deleted, total, err := clearHistorySnapshot(ctx, client)
+	deleted, total, err := historyapp.ClearSnapshot(ctx, client)
 	if err != nil || deleted != 203 || total != 203 {
 		t.Fatalf("clear result deleted=%d total=%d err=%v", deleted, total, err)
 	}
@@ -333,9 +336,9 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	}
 	checks = append(checks, "all text, image and file-reference history removed; owned image blob reclaimed; custom source preserved")
 	stop()
-	d.refreshStorageUsage()
-	drain(func() bool { return !d.storage.loading })
-	if d.storage.message == "" || !d.storage.loaded {
+	d.settings.RefreshStorageUsage()
+	drain(func() bool { return !d.live.Storage.Loading })
+	if !d.live.Storage.Failed || !d.live.Storage.Loaded {
 		t.Fatal("failed refresh lost prior sample or reported fresh success")
 	}
 	checks = append(checks, "unavailable service exposes refresh failure with previous sample retained")

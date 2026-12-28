@@ -6,67 +6,14 @@ import re
 import subprocess
 import sys
 import time
-import tomllib
+from pathlib import Path
 
 from pr_batch import WORKFLOW, git, ledger, read, release_intent
 
-PRODUCTS = "release/products.toml"
-PLATFORMS = {"cli", "desktop", "android", "ios"}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
+from release_source import check_release_base, equivalent, require_source  # noqa: E402
+
 API = f"repos/{ledger.REPO}/actions"
-
-
-def require_source(sha):
-    if not re.fullmatch("[0-9a-f]{40}", sha) or git("rev-parse", sha + "^{commit}") != sha:
-        raise ValueError("expected an immutable release commit")
-    git("merge-base", "--is-ancestor", sha, "HEAD")
-
-
-def metadata(sha):
-    data = tomllib.loads(git("show", sha + ":" + PRODUCTS))
-    allowed = {PRODUCTS}
-    for name in PLATFORMS:
-        product = data["products"][name]
-        version = product.pop("version")
-        build = product.pop("build_number")
-        if (not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
-                or type(build) is not int or not 1 <= build <= (65535 if name in {"desktop", "cli"} else 999999999)):
-            raise ValueError("invalid release version or build")
-        identity = f"v{version}-build.{build}"
-        for suffix in (".md", ".zh.md"):
-            allowed.add(f"release/changelogs/{name}/{identity}{suffix}")
-        if name == "desktop":
-            allowed.add(f"release/promotions/desktop/{identity}.md")
-        if name == "android":
-            for locale in ("en-US", "zh-CN"):
-                allowed.add(f"fastlane/metadata/android/{locale}/changelogs/{build}.txt")
-    # Canonical serialization also distinguishes true, 1 and 1.0.
-    return json.dumps(data, sort_keys=True, allow_nan=False), allowed
-
-
-def equivalent(verified, source):
-    if not re.fullmatch("[0-9a-f]{40}", verified):
-        raise ValueError("invalid verification source")
-    if verified == source:
-        return True
-    if git("merge-base", verified, source) != verified:
-        return False
-    raw = subprocess.check_output(["git", "diff", "--raw", "--no-renames", "-z", "--no-ext-diff",
-                                   "--no-textconv", "--ignore-submodules=none", verified, source, "--"])
-    if not raw:
-        return True
-    if not raw.endswith(b"\0"):
-        raise ValueError("truncated release diff")
-    changes = raw[:-1].split(b"\0")
-    if len(changes) % 2:
-        raise ValueError("incomplete release diff")
-    current, allowed = metadata(source)
-    for header, path in zip(changes[::2], changes[1::2]):
-        old, new, _, _, status = header.split()
-        if (old, new, status) not in {(b":000000", b"100644", b"A"), (b":100644", b"100644", b"M")}:
-            return False
-        if os.fsdecode(path) not in allowed:
-            return False
-    return metadata(verified)[0] == current
 
 
 def api(path, payload=None):
@@ -121,12 +68,33 @@ def latest(state, source, intent="full"):
     return None
 
 
-def green(state, source, intent="full"):
+def later_batch(batch, verified, source):
+    # Recovery moves source to a repair commit. Only the original tenth
+    # merge tells us whether the batch covers work after the accepted code.
+    boundary = batch["prs"][-1]["sha"]
+    if (not re.fullmatch("[0-9a-f]{40}", boundary) or boundary in (verified, source)
+            or batch["source"] in (verified, source)):
+        return False
+    if subprocess.run(["git", "cat-file", "-e", boundary + "^{commit}"], stderr=subprocess.DEVNULL).returncode == 0:
+        return git("merge-base", verified, boundary) == verified
+    # The batch may have started after this runner fetched main.
+    path = f"repos/{ledger.REPO}/compare/{verified}...{boundary}"
+    comparison = json.loads(subprocess.check_output(["gh", "api", path], timeout=45))
+    return comparison["status"] == "ahead" and comparison["behind_by"] == 0
+
+
+def green(state, source, intent="full", anchor=None):
     proof = latest(state, source, intent)
-    if state.get("active") or not proof or proof["status"] != "success":
+    if not proof or proof["status"] != "success":
         return False
     if not equivalent(proof["source"], source):
         return False
+    if batch := state.get("active"):
+        # An exact PR head can be outside main's history after a squash.
+        # Use its authenticated merge only to order the batch, never as code.
+        boundary = anchor if anchor and proof["source"] == source else proof["source"]
+        if intent == "full" or not later_batch(batch, boundary, source):
+            return False
     result = workflow(proof["run"])
     if (not result or result["head_sha"] != proof["controller"] or result["run_attempt"] != proof["attempt"]
             or result["status"] != "completed" or result["conclusion"] != "success"):
@@ -155,8 +123,12 @@ def wait(run):
 
 
 def ensure(source, intent):
-    require_source(source)
+    anchor = require_source(source)
+    if os.getenv("GITHUB_EVENT_NAME") == "pull_request":
+        check_release_base(source, os.environ["RELEASE_MERGE"])
     _, state = read()
+    if green(state, source, intent, anchor):
+        return
     pending = state.get("active") or latest(state, source, intent)
     if pending and pending["status"] in ("running", "recovering"):
         # A cancelled release may never have reached its finalizer. A new
@@ -165,18 +137,18 @@ def ensure(source, intent):
         if previous and previous["status"] != "completed":
             wait(pending["run"])
         _, state = read()
+        if green(state, source, intent, anchor):
+            return
     if batch := state.get("active"):
         link = f"https://github.com/{ledger.REPO}/actions/runs/{batch['run']}"
         if batch.get("repair_issue"):
             link += f" (repair https://github.com/{ledger.REPO}/issues/{batch['repair_issue']})"
         raise RuntimeError(f"Unresolved ten-PR batch {link}. Recover it on main before publishing.")
-    if green(state, source, intent):
-        return
     # The controller double-checks after acquiring its shared concurrency slot.
     inputs = {"release_source": source, "release_intent": intent}
     result = api("workflows/batch-checks.yml/dispatches", {"ref": "main", "inputs": inputs})
     wait(str(result["workflow_run_id"]))
-    if not green(read()[1], source, intent):
+    if not green(read()[1], source, intent, anchor):
         raise RuntimeError("no successful package acceptance for this release source")
 
 

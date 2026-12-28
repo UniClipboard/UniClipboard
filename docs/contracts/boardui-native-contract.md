@@ -4,11 +4,79 @@ Status: native controls and production presentation integration. Executed accept
 
 ## Scope and ownership
 
-The reusable public Go package is `github.com/uniclipboard/unic/app/desktop/boardui`. It depends on mygo and Go standard-library resources. It owns public control paint, source-bound resources and native primitive composition. `app/desktop/internal/desktopkit` owns application-only compositions and adapters. `desktopui` and the production command retain domain models, service binding, validation, persistence and async work.
+The reusable public Go package is `github.com/uniclipboard/unic/app/desktop/boardui`. It depends on mygo and Go standard-library resources. It owns public control paint, source-bound resources and native primitive composition. `app/desktop/internal/desktopkit` owns application-only compositions and adapters.
+
+`desktopmodel` defines per-feature display values and action contracts.
+The host supplies the client. Each `desktopapp/window` session owns its
+worker queue, result delivery and event subscription. The renderer borrows display values on its
+owner thread. It must never mutate a borrowed collection.
+Separate signals update appearance, shell, dialogs and the mounted workspace.
+The shell owns the single `workspace-shell` split view. Each page supplies
+its layout, content and optional overlay. The Audit page receives traces
+and sends a history ID to the shell for reveal or resend. It owns its
+filters and dialogs. It cannot import the main window or another workspace.
+Devices owns the roster, inspector and pairing sheet. It submits the
+review version, fingerprint and revision that the user saw. The application
+checks all three before admitting a decision. An invitation placeholder
+reserves the image, padding and border so the dialog keeps its height.
+The page derives display traits from the supplied device ID or pairing
+fingerprint. Rendering must not load credentials or create a device key.
+Plugins owns its workspace, form controls and icon cache. A sidebar click,
+toolbar action and external request must keep the same item selected in
+the sidebar and detail pane. A changed instance retires the old form and
+pairing input. Shared name and icon lookups never start a plugin request.
+Settings owns its sections, recording controls and local dialogs. A section
+change updates both the selected sidebar item and the visible controls.
+Changing the language keeps the current permission read. Leaving
+Notifications retires that read. Passive shortcut permission checks never
+open system settings. Each opening uses one revision-aware writer for host configuration edits.
+The shell retires the current page on a route change. A feature supplies
+the confirmation text and the action for the original target. The shell
+accepts only the active request. Escape closes the top dialog before the
+narrow sidebar. Replacing a request, leaving its route, reconnecting or
+closing the window invalidates the previous confirmation.
+History owns its toolbar, list, grid, detail drawer, tag editor, delivery
+controls and action dialogs. An Audit jump passes the original ID to History
+and requests selection and inspection of that record.
+Resend uses its ID once and keeps Audit visible. Clearing history from
+Settings keeps Settings visible. The opening admits the confirmed write.
+Leaving History releases original image entries, including any thumbnail
+stored in the same entry. Independent thumbnail entries can stay cached.
+The main list and Quick Panel have separate `browse.View` and wake owners.
+A stale query result must never move the selection. When replacing rows
+in the same query, keep the first visible record anchored unless following
+the newest item or acting on a navigation request. A panel cursor may
+differ from its preview.
+Reconnecting in either opening must preserve a valid cached preview and
+must never issue a second write.
+Repaint, resize and localization must never repeat a query or write.
+A changed viewport can request an additional page or preview.
+
+Only the main entry may bind the full Desktop workspace. Each page receives
+the feature values and actions it uses. It must not import a sibling page
+or a window entry. Keep `internal/frame` and `internal/wake` independent of `desktopmodel`.
+A route change must dismiss the History send and action menus without
+submitting a delivery. A route change alone must not change a valid selection.
+
+The main window and `desktopui/panel` each bind a browser, command guard
+and wake owner. They share implementation code in `internal/opening`,
+`internal/browse` and `internal/wake`. Only the main window binds workspaces.
+Run both window packages for DesignSpec. They share layout and hover
+rules. The main package checks the five workspaces, History popups and
+Cue. The panel package checks its own interactions and media selection.
+
+`browse.View` holds the current filters and applies edits using
+`desktopmodel/history.Filters`. The application session in
+`desktopapp/history` owns queries, counts, cursor traversal, active IDs,
+recovery, detail reads and history edits. The view owns rich text, bitmaps and paint-dependent release. The preview host supplies platform decoding and mapped storage. `desktopapp/refresh` routes service events and reads the requested metadata. `desktopapp/settings` owns revision-checked writes. `desktopapp/devices` owns device facts, discovery and reviewed approvals. `desktopapp/delivery` selects the paired targets, submits the original history ID and tracks retry receipts. The main window presents operation progress. Quick Panel hands a confirmed queued operation to Cue. Application packages and the model exclude mygo and BoardUI. `desktopui` owns the editor, interactions and render state. The production command connects the native host. Production and instrumented renderers must exclude application implementations, service clients, stored configuration and the Engine runtime. The demo uses the same bindings with isolated fixture data.
+
+Workspace bindings report navigation and control actions. Application sessions own catalog requests, installation, plugin forms, management operations, audit queries and settings tasks. Rebuilding a row or changing the theme must not repeat a request. Leaving a page retires its visit, while the opening keeps its shared event subscription. A confirmed installation can continue after leaving Plugins. Native hosts provide platform capabilities. The view owns control focus, draft editors, translated messages and decoded images.
 
 Main GUI, setup, Quick Panel, the full Desktop demo and the isolated component demo share one BoardUI content presentation on macOS, Windows and Linux. The former `internal/uikit` package, platform token snapshots and three-skin selector are removed. There is no legacy-skin fallback. System/light/dark are color-scheme choices rather than platform design systems.
 
 Core Engine and UI-free CLI/service programs must not acquire either UI dependency. The public control package does not own windows, the clipboard, OS input delivery, networking or persisted application settings. The internal application composition must not become an additional public UI library or an independent theme source.
+
+The Setup, Cue, Stack and Update renderers receive values and emit user actions. They have no service client or application session dependency. Native role hosts own window creation, focus, system access, shortcut registration and paste delivery. Setup, notification, shortcut, update, Cue, Stack and supervision decisions compile without mygo. The resident Helper must exclude the renderers and window hosts.
 
 ## Source and license identity
 
@@ -81,18 +149,13 @@ paired with primary ink and an accent leading icon, keeping tag swatches
 legible and remaining distinct from the neutral hover wash. A symmetric 12-DIP
 leading margin and 12-DIP trailing scrollbar lane keep the 4-DIP translucent
 overlay indicator clear of row content and align the 28-DIP quiet chrome toggle
-with the navigation grid. The main Desktop shell uses a unified 250-DIP
-single-column `SidebarNav` with a fixed bottom workspace footer (Devices with
-pending-approval badge, Plugins with update badge, and Settings with shortcut
-hint and warning dot) separated from the scroll viewport by a hairline divider.
-Devices, Plugins, and Settings pages place a leading Back to History row above
-their contextual sections while preserving the same fixed workspace footer.
-An optional announcement slot sits above the fixed footer on
-the same horizontal grid
-and collapses to zero height when unmounted; it displays active FlareRelease
-`/announcements` notices (opening `actionUrl` directly when present or a compact
-detail Sheet otherwise, with per-profile dismissed IDs persisted in
-`desktop-setup.json`).
+with the navigation grid. The main Desktop shell uses a 48-DIP activity
+rail and a 196-DIP contextual sidebar. The rail contains History, Devices,
+Plugins and the optional Audit Log. Settings stays at the bottom. Devices
+shows pending approvals. Plugins shows updates. Settings can show a warning.
+Active FlareRelease `/announcements` notices appear in the window's floating
+notification area. A notice opens its `actionUrl` or a compact detail Sheet.
+Desktop persists dismissed IDs for each profile in `desktop-setup.json`.
 Application rows are 30 DIP with 13-DIP `body-2` typography, 16-DIP icons (8-DIP
 circular swatches for tags), 8-DIP icon/label gaps, 2-DIP intra-section gaps and
 14-DIP section separation. Text, Images and Files appear in the sidebar by default.

@@ -10,6 +10,7 @@ name: Release checks
     paths:
       - 'release/**'
       - 'tools/release/prepare_release.py'
+      - 'tools/release/release_source.py'
       - 'tools/release/issue_notices.py'
       - 'tools/release/issue_guidance.py'
       - '.github/prompts/release-issue-guidance.md'
@@ -59,6 +60,7 @@ name: Release checks
     paths:
       - 'release/**'
       - 'tools/release/prepare_release.py'
+      - 'tools/release/release_source.py'
       - 'tools/release/issue_notices.py'
       - 'tools/release/issue_guidance.py'
       - '.github/prompts/release-issue-guidance.md'

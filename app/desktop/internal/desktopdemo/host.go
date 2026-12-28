@@ -7,8 +7,14 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
+	win "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	feed "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	panelui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
+	"github.com/uniclipboard/unic/app/desktop/internal/previewhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -39,7 +45,9 @@ func newDemoHost(ctx context.Context, opt demoOptions) (*demoHost, error) {
 }
 
 func (d *demoHost) desktop(page string) *desktopui.Desktop {
-	screen := desktopui.NewDesktopWithAudit(d.ctx, d.client, true)
+	application := win.NewDesktop(d.ctx, d.client)
+	application.Details.Originals = previewhost.Originals
+	screen := desktopui.NewDesktop(application.Bind(), true)
 	screen.SetInitialWorkspace(page, d.layout, d.selected)
 	screen.SetPreferredLanguages([]string{"zh-CN"})
 	screen.SetOpenExternal(func(string) error { return errOffline })
@@ -49,24 +57,25 @@ func (d *demoHost) desktop(page string) *desktopui.Desktop {
 	screen.SetAnnouncementFetcher(func(context.Context, string, string, string) ([]announcements.Announcement, error) {
 		return nil, nil
 	})
-	screen.SetSponsorFetcher(func(context.Context) ([]desktopui.Sponsor, error) {
-		return []desktopui.Sponsor{{ID: "demo-sponsor", Name: "Preview Sponsor", Tier: "Pro"}}, nil
-	})
-	screen.SetCloudAccount(cloudSession(), &http.Client{Transport: offlineTransport{}}, demoLogin, demoUsage)
-	d.bindUpdater(screen)
+	application.Sponsors.Fetch = func(context.Context) ([]feed.Sponsor, error) {
+		return []feed.Sponsor{{ID: "demo-sponsor", Name: "Preview Sponsor", Tier: "Pro"}}, nil
+	}
+	application.Cloud.SetAccount(cloudSession())
+	application.Cloud.HTTPClient, application.Cloud.LoginFn, application.Cloud.FetchUsage = &http.Client{Transport: offlineTransport{}}, demoLogin, demoUsage
+	d.bindUpdater(screen, application)
 	return screen
 }
 
-func (d *demoHost) bindUpdater(screen *desktopui.Desktop) {
-	read := func() desktopui.UpdateStatus {
+func (d *demoHost) bindUpdater(screen *desktopui.Desktop, application *win.Desktop) {
+	read := func() desktopmodel.UpdateStatus {
 		status, _ := d.client.DesktopUpdateStatus(d.ctx)
-		return desktopui.UpdateStatus{
+		return desktopmodel.UpdateStatus{
 			Supported: true, Owner: "direct",
 			AutoCheckUpdate: status.AutoCheckUpdate, AutoDownloadUpdate: status.AutoDownloadUpdate,
 			AvailableVersion: status.AvailableVersion,
 		}
 	}
-	screen.SetUpdater(read, func() {
+	application.Updates.Configure(read, func() {
 		_, err := d.client.CheckDesktopUpdate(d.ctx, api.DesktopUpdateRequest{})
 		screen.CompleteUpdateCheck("direct", true, err)
 	}, func(check, download *bool) {
@@ -76,14 +85,15 @@ func (d *demoHost) bindUpdater(screen *desktopui.Desktop) {
 	})
 }
 
-func (d *demoHost) panel(root func(string)) *desktopui.ProcessPanel {
-	return desktopui.NewProcessPanelWithPlatform(d.ctx, d.client, panelClipboard{}, func() config.Config {
+func (d *demoHost) panel(root func(string)) *panelui.ProcessPanel {
+	native := panelhost.New(d.ctx, d.client, panelClipboard{}, func() config.Config {
 		state, err := d.client.Config(d.ctx)
 		if err == nil {
 			return state.Config
 		}
 		return config.Default()
-	}, root, panelPlatform{})
+	}, panelPlatform{})
+	return panelui.NewProcessPanel(native, root)
 }
 
 var errOffline = errors.New("external actions are unavailable in the offline demo")

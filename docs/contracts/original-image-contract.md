@@ -46,6 +46,18 @@ explicit user request can import it as an image representation. A verified
 file MIME is retained; when verification is unavailable, use
 `application/octet-stream`. A filename extension does not establish MIME.
 
+On Windows, **Copy image** in history detail or Quick Look explicitly applies
+one image file to the local clipboard. Offer the action only after decoding
+an eligible preview. Reopen the leased original and identify the container
+from the bytes, including for `application/octet-stream`. Check the source,
+container and full-resolution decode before writing. Keep a valid PNG intact.
+Render JPEG, TIFF, GIF, WebP, HEIC or HEIF through the existing PNG codec.
+Use **Copy first frame** for GIF and animated WebP. The renderer retains its
+source limits of 128 MiB, 20 million pixels and 8,192 pixels per dimension.
+The clipboard PNG limit is 64 MiB. The preview cannot supply clipboard pixels.
+The original file, send policy, export, automatic application and ordinary
+file restore remain unchanged. No plugin projection is involved.
+
 When an Android clipboard has one item carrying a `content://` URI, a Provider
 MIME of `image/*` selects the image representation path, including when `ClipDescription` only
 advertises `text/uri-list`. This MIME establishes an offered encoded image; it

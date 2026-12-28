@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/wayland"
+	"github.com/uniclipboard/unic/internal/preferences"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
@@ -42,7 +45,7 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			}
 			data.Status.Pending = nil
 			d := openFixtureDesktop(t, "settings", data).d
-			d.settings.Value = "shortcuts"
+			d.settings.Select("shortcuts")
 			view := ui.NewTesterWith(func() { d.view() }, tc.width, 600, ui.TesterOptions{
 				Dark: tc.theme == "dark", Preferences: ui.Preferences{ReduceMotion: true},
 			})
@@ -71,8 +74,8 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			commit := func(expected ...string) {
 				t.Helper()
 				click(ui.RoleButton, d.tr("确认"))
-				waitFixtureView(t, view, func() bool { return !d.live.busy && d.shortcutEditor.id == "" })
-				state, err := d.live.client.Config(t.Context())
+				proof.WaitView(t, view, func() bool { return !d.live.Busy && !d.settings.Recording() })
+				state, err := fixtureSession(d.live).Client.Config(t.Context())
 				if err != nil || !slices.Equal(state.Config.Desktop.Shortcuts[desktopkeys.TogglePanel], expected) {
 					t.Fatalf("unexpected saved alternatives %v, error %v", state.Config.Desktop.Shortcuts[desktopkeys.TogglePanel], err)
 				}
@@ -81,7 +84,7 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			mode := d.tr("长按")
 			key, seconds := d.tr("按键"), d.tr("时长（秒）")
 			preset := data.Config.Desktop.QuickPanelShortcutForPlatform()
-			revision := d.live.config.Revision
+			revision := fixtureSession(d.live).Settings.Current().Revision
 			chip("+")
 			click(ui.RoleToggleButton, mode)
 			if got := node(ui.RoleTextField, seconds).Value; got != "0.5" {
@@ -93,7 +96,7 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			}
 			for _, name := range []string{other, ctrl} {
 				click(ui.RoleButton, fmt.Sprintf(d.tr("%s · %s 秒"), name, "0.5"))
-				if node(ui.RolePopUpButton, key).Value != name || node(ui.RoleTextField, seconds).Value != "0.5" || d.live.config.Revision != revision {
+				if node(ui.RolePopUpButton, key).Value != name || node(ui.RoleTextField, seconds).Value != "0.5" || fixtureSession(d.live).Settings.Current().Revision != revision {
 					t.Fatalf("recommendation %q did not update only the draft", name)
 				}
 			}
@@ -129,7 +132,7 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			click(ui.RoleToggleButton, mode)
 			click(ui.RoleButton, ctrl+" · 0.5 秒")
 			click(ui.RoleButton, "确认")
-			if !view.HasExactText("此快捷键与现有绑定冲突。") || d.live.busy {
+			if !view.HasExactText("此快捷键与现有绑定冲突。") || d.live.Busy {
 				t.Fatal("duplicate recommendation did not show a conflict")
 			}
 			click(ui.RoleButton, "取消")
@@ -169,14 +172,14 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			if node(ui.RoleTextField, seconds).Value != "0.75" {
 				t.Fatal("fractional seconds did not survive reopening")
 			}
-			revision = d.live.config.Revision
+			revision = fixtureSession(d.live).Settings.Current().Revision
 			edit("1,5")
 			if node(ui.RoleButton, "确认").Disabled {
 				t.Fatal("comma decimal separator was rejected")
 			}
 			view.Key(0, ui.KeyEscape)
 			view.Frame()
-			if d.shortcutEditor.id != "" || d.live.config.Revision != revision {
+			if d.settings.Recording() || fixtureSession(d.live).Settings.Current().Revision != revision {
 				t.Fatal("escape failed to discard the draft")
 			}
 			chip("+")
@@ -190,8 +193,8 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			click(ui.RoleButton, "取消")
 			chip("长按 Shift 0.75 秒")
 			click(ui.RoleButton, "移除")
-			waitFixtureView(t, view, func() bool { return !d.live.busy && d.shortcutEditor.id == "" })
-			state, err := d.live.client.Config(t.Context())
+			proof.WaitView(t, view, func() bool { return !d.live.Busy && !d.settings.Recording() })
+			state, err := fixtureSession(d.live).Client.Config(t.Context())
 			if err != nil || !slices.Equal(state.Config.Desktop.Shortcuts[desktopkeys.TogglePanel], []string{preset}) {
 				t.Fatal("removing the hold changed the original shortcut")
 			}
@@ -204,8 +207,8 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 				}
 			}
 			view.Key(0, ui.KeyEnter)
-			waitFixtureView(t, view, func() bool { return !d.live.busy && d.shortcutEditor.id == "" })
-			if !slices.Equal(d.live.config.Config.Desktop.Shortcuts[desktopkeys.TogglePanel], []string{preset, "ctrl+alt+j"}) {
+			proof.WaitView(t, view, func() bool { return !d.live.Busy && !d.settings.Recording() })
+			if !slices.Equal(fixtureSession(d.live).Settings.Current().Config.Desktop.Shortcuts[desktopkeys.TogglePanel], []string{preset, "ctrl+alt+j"}) {
 				t.Fatal("ordinary recording failed")
 			}
 			if runtime.GOOS == "darwin" {
@@ -217,10 +220,15 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 					t.Fatalf("expected a slash between independent shortcuts: %v / %v / %v", left, slash, right)
 				}
 				chip("⌃+⌥+J")
-				if d.shortcutEditor.id != desktopkeys.TogglePanel || d.shortcutEditor.index != 1 {
+				if !d.settings.Recording() || !view.HasText(d.tr("移除")) {
 					t.Fatal("second shortcut did not open its own editor")
 				}
-				click(ui.RoleButton, "取消")
+				click(ui.RoleButton, "移除")
+				proof.WaitView(t, view, func() bool { return !d.live.Busy && !d.settings.Recording() })
+				after, err := fixtureSession(d.live).Client.Config(t.Context())
+				if err != nil || !slices.Equal(after.Config.Desktop.Shortcuts[desktopkeys.TogglePanel], []string{preset}) {
+					t.Fatal("removing the second shortcut changed the original preset")
+				}
 			}
 			chip("长按 F8 2 秒")
 			if node(ui.RoleTextField, seconds).Value != "2" {
@@ -239,12 +247,12 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			}
 			click(ui.RoleButton, "取消")
 			chip("Shift+←")
-			if _, found := view.AccessByRole(ui.RoleToggleButton, mode); d.shortcutEditor.id != desktopkeys.StackPrev || found {
+			if _, found := view.AccessByRole(ui.RoleToggleButton, mode); !d.settings.Recording() || found {
 				t.Fatal("a local action offered a hold")
 			}
 			view.Key(0, ui.KeyEscape)
 			view.Frame()
-			d.shortcuts.wayland.forceShow = true
+			d.settings.SetWaylandExport(func(preferences.Desktop, wayland.Compositor) wayland.Export { return wayland.Export{} })
 			d.publishView()
 			view.Frame()
 			chip("+")
@@ -255,4 +263,84 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			click(ui.RoleButton, "取消")
 		})
 	}
+
+	t.Run("panel-copy-sequence", func(t *testing.T) {
+		d := newFixtureDesktop(t, "settings", "light")
+		d.settings.Select("shortcuts")
+		tt := ui.NewTester(func() { d.view() }, 900, 650)
+		label := d.tr("录制快捷键") + " " + keycap.Bindings([]string{"mod+c"})
+		for range 24 {
+			if b, ok := tt.AccessByRole(ui.RoleButton, label); ok && b.Bounds.Y > 80 && b.Bounds.Y < 430 {
+				break
+			}
+			tt.Scroll(ui.Point{X: 650, Y: 370}, 0, 200)
+		}
+		captureLiveFrame(t, tt, "view-shortcut-settings")
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(ui.Cmd, ui.KeyK)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if !tt.HasText(d.tr("此快捷键与现有绑定冲突。")) {
+			t.Fatal("recorder accepted the actions menu shortcut")
+		}
+		captureLiveFrame(t, tt, "view-shortcut-conflict")
+		tt.Key(0, ui.KeyEscape)
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(ui.Cmd, ui.KeyJ)
+		tt.Key(ui.Cmd, ui.KeyC)
+		tt.Key(0, ui.KeyEnter)
+		proof.WaitView(t, tt, func() bool { return !d.live.Busy && !d.settings.Recording() })
+		client := fixtureSession(d.live).Client
+		saved, err := client.Config(t.Context())
+		keys := saved.Config.Desktop.Shortcuts[desktopkeys.PanelCopy]
+		if err != nil || len(keys) != 1 || desktopkeys.Physical(keys[0]) != desktopkeys.Physical("mod+j mod+c") {
+			t.Fatal("the service did not save the recorded copy sequence")
+		}
+		panel := fixtureLiveQuick(t.Context(), client, "light")
+		t.Cleanup(panel.binding.Events.Close)
+		waitLiveService(t.Context(), t, "panel reads recorded shortcut", func() bool {
+			panel.Poll()
+			return panel.binding.Browse.Loaded && slices.Equal(panel.binding.Settings.View().Config.Desktop.Shortcuts[desktopkeys.PanelCopy], keys)
+		})
+		surface := ui.NewTester(panel.Draw, 380, 366)
+		defer surface.Close()
+		surface.Key(ui.Cmd, ui.KeyK)
+		w, h := panel.SatelliteSize()
+		menu := ui.NewTester(panel.DrawSatellite, float32(w), float32(h))
+		defer menu.Close()
+		captureLiveFrame(t, menu, "reopened-copy-sequence")
+		if runtime.GOOS == "darwin" {
+			if !menu.HasExactText("J") || !menu.HasExactText("→") || !menu.HasExactText("C") {
+				t.Fatal("missing recorded keys in the reopened panel")
+			}
+		} else if !menu.HasExactText(keycap.Bindings(keys)) {
+			t.Fatal("reopened panel lost the recorded sequence")
+		}
+		captureLiveFrame(t, tt, "view-shortcut-saved")
+	})
+	t.Run("shortcut-narrow-window", func(t *testing.T) {
+		d := localizedFixtureDesktop(t, "settings", "dark", "ru")
+		d.settings.Select("shortcuts")
+		tt := ui.NewTesterWith(func() { d.view() }, 640, 520, ui.TesterOptions{Dark: true})
+		label := d.tr("录制快捷键") + " " + keycap.Bindings([]string{"mod+c"})
+		for range 32 {
+			if b, ok := tt.AccessByRole(ui.RoleButton, label); ok && b.Bounds.Y > 70 && b.Bounds.Y < 380 {
+				captureLiveFrame(t, tt, "view-shortcut-narrow")
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if !d.settings.Recording() || !tt.HasText(d.tr("按下组合键")) {
+					t.Fatal("copy recorder is unreachable in a narrow window")
+				}
+				return
+			}
+			tt.Scroll(ui.Point{X: 435, Y: 300}, 0, 195)
+		}
+		t.Fatal("copy shortcut missing in narrow settings")
+	})
 }

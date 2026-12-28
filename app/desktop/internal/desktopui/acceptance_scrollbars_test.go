@@ -63,7 +63,9 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 						height = 520
 					}
 					tt := ui.NewTesterWith(func() { d.view() }, 1100, float32(height), ui.TesterOptions{Dark: theme == "dark"})
-					waitFixtureView(t, tt, func() bool { return !d.live.detailBusy && strings.HasPrefix(d.current().text, "长文本预览") })
+					proof.WaitView(t, tt, func() bool {
+						return !d.live.Browse.DetailBusy && strings.HasPrefix(d.live.Browse.Current().Text, "长文本预览")
+					})
 					// History preview completions can replace the scroll container
 					// after the selected entry is ready. Take bounds from the settled view.
 					waitFixtureHistoryPreviews(t, tt, d)
@@ -228,7 +230,7 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 						}
 						// A final move and release can share one frame while a preview
 						// refresh is pending. Retain the final position on remount.
-						d.live.contentSerial++
+						d.live.Browse.ContentRevision++
 						d.publishView()
 						tt.Frame()
 						last := thumbY()
@@ -263,6 +265,10 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 						if r.WheelWidth != 4 {
 							t.Errorf("wheel thumb width = %d", r.WheelWidth)
 						}
+						// A preview can arrive after the wheel stops. Rebuild the
+						// rows at the same offset without restarting the idle period.
+						d.live.Browse.ContentRevision++
+						d.publishView()
 						tt.Advance(400 * time.Millisecond)
 						if !slices.Equal(wheel, edge(box)) {
 							t.Error("wheel indicator faded before 600ms")

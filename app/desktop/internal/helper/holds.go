@@ -14,44 +14,20 @@ type holdSource interface {
 	HoldKey(key string) func() (down, available bool)
 }
 
-type activeHold struct {
-	action   string
-	duration time.Duration
-	stop     func()
-}
-
-func (g *globalShortcuts) applyHolds(handlers map[string]func()) {
-	var next map[string]activeHold
-	for _, b := range g.plan {
-		key := b.hold.Key
-		if key == "" || g.holdSource == nil || handlers[b.actionID] == nil {
-			continue
-		}
-		if next == nil {
-			next = make(map[string]activeHold)
-		}
-		if old, ok := g.holds[key]; ok {
-			delete(g.holds, key)
-			if old.action == b.actionID && old.duration == b.hold.Duration {
-				next[key] = old
-				continue
-			}
-			old.stop()
-		}
-		if read := g.holdSource.HoldKey(key); read != nil {
-			var ring *holdRing
-			switch b.actionID {
-			case desktopkeys.TogglePanel, desktopkeys.TogglePanelKeepFocus, desktopkeys.ShowFavorites:
-				ring = g.holdRing
-			}
-			stop := watchHold(g.ctx, b.hold, read, g.holdHandler(b.actionID, handlers[b.actionID]), ring)
-			next[key] = activeHold{b.actionID, b.hold.Duration, stop}
-		}
+func (g *globalShortcuts) registerHold(hold desktopkeys.Hold, id string, trigger func()) func() {
+	if g.holdSource == nil {
+		return nil
 	}
-	for _, old := range g.holds {
-		old.stop()
+	read := g.holdSource.HoldKey(hold.Key)
+	if read == nil {
+		return nil
 	}
-	g.holds = next
+	var ring *holdRing
+	switch id {
+	case desktopkeys.TogglePanel, desktopkeys.TogglePanelKeepFocus, desktopkeys.ShowFavorites:
+		ring = g.holdRing
+	}
+	return watchHold(g.ctx, hold, read, g.holdHandler(id, trigger), ring)
 }
 
 func (g *globalShortcuts) holdHandler(id string, normal func()) func() {

@@ -22,9 +22,9 @@ func scenarioDownloadProxy(t *testing.T) {
 	for _, step := range []struct{ name, previous, raw, want string }{
 		{"manual", "", endpoint, endpoint}, {"automatic", endpoint, "", "auto"},
 	} {
-		screen := NewDesktop(ctx, client)
+		screen := fixtureDesktop(ctx, client)
 		d := screen.d
-		d.page, d.settings.Value = "settings", "general"
+		d.openSettingsSection("general")
 		view := ui.NewTesterWith(func() { d.view() }, 1100, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		field := func() ui.AccessInfo {
 			node, ok := view.AccessByRole(ui.RoleTextField, "下载代理")
@@ -33,7 +33,7 @@ func scenarioDownloadProxy(t *testing.T) {
 			}
 			return node
 		}
-		wait("general settings", func() bool { view.Frame(); return d.live.loaded && !d.live.loading })
+		wait("general settings", func() bool { view.Frame(); return d.live.Browse.Loaded && !d.live.Browse.Loading })
 		view.Frame()
 		before := field()
 		if before.Value != step.previous {
@@ -56,14 +56,14 @@ func scenarioDownloadProxy(t *testing.T) {
 		}
 		if step.raw != "" {
 			edit("http://user@example.invalid:8080")
-			if d.live.busy || d.live.config.Revision != initial.Revision || field().Bounds != before.Bounds {
+			if d.live.Busy || fixtureSession(d.live).Settings.Current().Revision != initial.Revision || field().Bounds != before.Bounds {
 				t.Fatal("invalid endpoint changed settings or geometry")
 			}
 		}
 		edit(step.raw)
 		wait("proxy saved", func() bool {
 			view.Frame()
-			return !d.live.busy && d.live.config.Config.Desktop.DownloadProxy == step.want
+			return !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Desktop.DownloadProxy == step.want
 		})
 		view.Advance(250 * time.Millisecond)
 		view.Frame()

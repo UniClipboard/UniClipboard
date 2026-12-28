@@ -1,16 +1,12 @@
 package api
 
-import "context"
+import (
+	"context"
 
-// SyncBackendInfo identifies a running configured transport without addresses.
-type SyncBackendInfo struct {
-	State            string `json:"state"`
-	ID               string `json:"id"`
-	ImplementationID string `json:"implementation_id"`
-	TransportKind    string `json:"transport_kind"`
-	Pairing          bool   `json:"pairing"`
-	ExternalChannels bool   `json:"external_channels"`
-}
+	"github.com/uniclipboard/unic/internal/localdata"
+)
+
+type SyncBackendInfo = localdata.SyncBackendInfo
 
 func (c *Client) SyncBackends(ctx context.Context) (out []SyncBackendInfo, err error) {
 	err = c.do(ctx, "GET", "/v1/sync-backends", nil, &out)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -96,7 +97,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 				return response, nil
 			})
 		})
-		done := make(chan entry, 6)
+		done := make(chan browse.Entry, 6)
 		start := func(c context.Context, it api.HistoryItem, edge int) {
 			go func() { done <- loadSearchEntry(c, client, it, edge) }()
 		}
@@ -118,7 +119,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		cancel()
 		select {
 		case v := <-done:
-			if v.contentError == "" {
+			if v.ContentError == "" {
 				t.Error("cancelled queued preview succeeded")
 			}
 		case <-time.After(500 * time.Millisecond):
@@ -138,7 +139,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		}
 		for _, hit := range page.Hits {
 			if hit.Item.ID == string(textOut.HistoryID) {
-				if text := loadSearchEntry(ctx, client, hit.Item, 0); text.text != "text remains concurrent" {
+				if text := loadSearchEntry(ctx, client, hit.Item, 0); text.Text != "text remains concurrent" {
 					t.Error("text blocked by image admission")
 				}
 			}
@@ -195,7 +196,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 				return response, err
 			})
 		})
-		desktop := NewDesktop(ctx, client)
+		desktop := fixtureDesktop(ctx, client)
 		defer desktop.Close()
 		view := ui.NewTester(desktop.View, 1100, 720)
 		wait := func(label string, ready func() bool) {
@@ -210,13 +211,14 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			}
 			t.Fatal("timeout: " + label)
 		}
-		wait("metadata", func() bool { return !desktop.d.live.loading && len(desktop.d.entries) >= 8 })
+		wait("metadata", func() bool { return !desktop.d.live.Browse.Loading && len(desktop.d.live.Browse.Rows) >= 8 })
 		d, l := desktop.d, desktop.d.live
-		l.prefetchDetails(d, d.entries, 0, len(d.entries)-1)
-		wait("cached image neighbors", func() bool { return len(l.detailReads) == 0 && len(l.details) >= 8 })
+		l.Browse.Prefetch(d.live.Browse.Rows, 0, len(d.live.Browse.Rows)-1)
+		wait("cached image neighbors", func() bool { return l.Browse.Details.Pending() == 0 && l.Browse.Details.CacheSize() >= 8 })
 		target := ""
-		for id, v := range l.details {
-			if id != d.selected && l.items[id].Kind == "image" && v.picture != nil && v.picture.edge > 0 {
+		for _, v := range l.Browse.Rows {
+			id := v.ID
+			if id != d.live.Browse.Selected && l.Browse.Items[id].Kind == "image" && v.Picture != nil && v.Picture.Edge > 0 {
 				target = id
 				break
 			}
@@ -225,7 +227,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Fatal("missing cached thumbnail")
 		}
 		holding.Store(true)
-		done := make(chan entry, 1)
+		done := make(chan browse.Entry, 1)
 		go func() { done <- loadSearchEntry(ctx, client, items[0], 256) }()
 		select {
 		case <-first:
@@ -233,9 +235,10 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Fatal(ctx.Err())
 		}
 		count := 0
-		for id, v := range l.details {
-			if id != target && id != d.selected && v.picture != nil {
-				l.dropDetail(d, id)
+		for _, v := range l.Browse.Rows {
+			id := v.ID
+			if id != target && id != d.live.Browse.Selected && v.Picture != nil {
+				l.Browse.DropDetail(id)
 				count++
 				if count == 4 {
 					break
@@ -245,9 +248,9 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		if count != 4 {
 			t.Fatal("need four pending neighbors")
 		}
-		l.loadDetail(d)
-		wait("four occupied view jobs", func() bool { return len(l.detailReads) == 4 })
-		d.selectEntry(target)
+		l.Browse.LoadDetail()
+		wait("four occupied view jobs", func() bool { return l.Browse.Details.Pending() == 4 })
+		d.history.Select(target)
 		view.Frame()
 		until := time.Now().Add(150 * time.Millisecond)
 		for time.Now().Before(until) {
@@ -261,8 +264,8 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Fatal(ctx.Err())
 		}
 		wait("cached selection upgraded", func() bool {
-			v := d.current()
-			return v != nil && v.picture != nil && v.picture.edge == 0 && len(l.detailReads) == 0
+			v := d.live.Browse.Current()
+			return v != nil && v.Picture != nil && v.Picture.Edge == 0 && l.Browse.Details.Pending() == 0
 		})
 		mu.Lock()
 		defer mu.Unlock()
@@ -323,8 +326,8 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			})
 		})
 		v := loadSearchEntry(ctx, client, item, 256)
-		if v.picture == nil {
-			t.Fatal("valid streamed PNG failed", v.contentError)
+		if v.Picture == nil {
+			t.Fatal("valid streamed PNG failed", v.ContentError)
 		}
 		if n := maxRead.Load(); n > 64<<10 {
 			t.Errorf("thumbnail input buffered as a whole: largest read=%d, want<=65536", n)
@@ -365,7 +368,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Run(test.name, func(t *testing.T) {
 				inject = test.body
 				v := loadSearchEntry(ctx, client, item, 256)
-				if v.picture != nil || v.contentError == "" {
+				if v.Picture != nil || v.ContentError == "" {
 					t.Fatal("invalid stream accepted")
 				}
 			})
@@ -375,14 +378,14 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		cancel()
 		begin := time.Now()
 		v = loadSearchEntry(cancelled, client, item, 256)
-		if v.picture != nil || v.contentError == "" {
+		if v.Picture != nil || v.ContentError == "" {
 			t.Error("cancelled stream accepted")
 		}
 		if time.Since(begin) > 500*time.Millisecond {
 			t.Error("cancelled read exceeded500ms")
 		}
-		if v = loadSearchEntry(ctx, client, item, 256); v.picture == nil {
-			t.Error("slot unavailable after malformed/cancelled inputs", v.contentError)
+		if v = loadSearchEntry(ctx, client, item, 256); v.Picture == nil {
+			t.Error("slot unavailable after malformed/cancelled inputs", v.ContentError)
 		}
 	})
 	t.Run("active-cancel-error-shutdown", func(t *testing.T) {
@@ -401,7 +404,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			})
 		})
 		activeCtx, cancel := context.WithCancel(ctx)
-		done := make(chan entry, 1)
+		done := make(chan browse.Entry, 1)
 		go func() { done <- loadSearchEntry(activeCtx, client, items[0], 256) }()
 		select {
 		case <-opened:
@@ -412,7 +415,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		cancel()
 		select {
 		case v := <-done:
-			if v.picture != nil {
+			if v.Picture != nil {
 				t.Error("active cancelled response published pixels")
 			}
 		case <-time.After(500 * time.Millisecond):
@@ -422,21 +425,21 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		hold.Store(false)
 		bad := items[0]
 		bad.ID = "00000000000000000000000000000000"
-		if v := loadSearchEntry(ctx, client, bad, 256); v.picture != nil || v.contentError == "" {
+		if v := loadSearchEntry(ctx, client, bad, 256); v.Picture != nil || v.ContentError == "" {
 			t.Error("missing history unexpectedly previewed")
 		}
-		if v := loadSearchEntry(ctx, client, items[0], 256); v.picture == nil {
+		if v := loadSearchEntry(ctx, client, items[0], 256); v.Picture == nil {
 			t.Error("slot leaked after HTTP failure")
 		}
 		restart(false)
 		short, stop := context.WithTimeout(ctx, time.Second)
 		v := loadSearchEntry(short, client, items[0], 256)
 		stop()
-		if v.picture != nil || v.contentError == "" {
+		if v.Picture != nil || v.ContentError == "" {
 			t.Error("stopped service unexpectedly previewed")
 		}
 		restart(true)
-		if v := loadSearchEntry(ctx, client, items[0], 256); v.picture == nil {
+		if v := loadSearchEntry(ctx, client, items[0], 256); v.Picture == nil {
 			t.Error("slot unavailable after service restart")
 		}
 	})

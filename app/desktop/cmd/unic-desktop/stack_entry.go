@@ -13,10 +13,11 @@ import (
 	"time"
 
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
+	stackwindow "github.com/uniclipboard/unic/app/desktop/internal/stackui/window"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -32,7 +33,7 @@ func runStackEntry() error {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	var snap stackhelper.Snapshot
+	var snap stack.Snapshot
 	callErr := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "stack-toggle", nil, &snap)
 	cancel()
 	if callErr == nil {
@@ -64,16 +65,16 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 	defer cancel()
 
 	// Seed initial state from Helper if active.
-	var initial stackhelper.Snapshot
+	var initial stack.Snapshot
 	probeCtx, probeCancel := context.WithTimeout(ctx, time.Second)
 	err := desktopprocess.Call(probeCtx, dir, desktopprocess.Helper, "stack-status", nil, &initial)
 	probeCancel()
 	hasHelper := err == nil
 	if !hasHelper {
-		initial = stackhelper.Snapshot{
+		initial = stack.Snapshot{
 			Active:   true,
-			Mode:     stackhelper.ModeEmptyCollect,
-			Capacity: stackhelper.DefaultCapacity,
+			Mode:     stack.ModeEmptyCollect,
+			Capacity: stack.DefaultCapacity,
 		}
 	} else if !initial.Active {
 		return nil
@@ -86,7 +87,7 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		fallback = clipboardintegration.NewPanelClipboard(dir, newWindowBoard())
 		defer fallback.Close()
 	}
-	signals := make(chan stackui.Signal, 16)
+	signals := make(chan stackwindow.Signal, 16)
 	var registration resourcereport.Registration
 	defer registration.Close()
 	refreshAudit := func() {
@@ -127,24 +128,24 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			return nil, nil
 
 		case "sync":
-			var snap stackhelper.Snapshot
+			var snap stack.Snapshot
 			if len(raw) > 0 {
 				if err := json.Unmarshal(raw, &snap); err != nil {
 					return nil, err
 				}
 			}
 			select {
-			case signals <- stackui.Signal{Snapshot: snap}:
+			case signals <- stackwindow.Signal{Snapshot: snap}:
 			default:
 			}
 			return nil, nil
 		case "close", "quit":
-			var snap stackhelper.Snapshot
+			var snap stack.Snapshot
 			if len(raw) > 0 {
 				_ = json.Unmarshal(raw, &snap)
 			}
 			select {
-			case signals <- stackui.Signal{Snapshot: snap, Close: true}:
+			case signals <- stackwindow.Signal{Snapshot: snap, Close: true}:
 			default:
 			}
 			return nil, nil
@@ -173,16 +174,17 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		go watchStackHelper(ctx, cancel, dir, signals)
 	}
 
-	return stackui.RunWindow(ctx, settings.Current().Desktop, initial, signals, stackui.Actions{
-		Prev:  func() { callHelper("stack-prev") },
-		Next:  func() { callHelper("stack-next") },
-		Paste: func() { callHelper("stack-paste") },
-		Skip:  func() { callHelper("stack-skip") },
-		Exit:  func() { callHelper("stack-exit") },
+	cfg := settings.Current().Desktop
+	return stackwindow.RunWindow(ctx, cfg.Language, cfg.ColorMode, initial, signals, stackui.Callbacks{
+		OnPrev:  func() { callHelper("stack-prev") },
+		OnNext:  func() { callHelper("stack-next") },
+		OnPaste: func() { callHelper("stack-paste") },
+		OnSkip:  func() { callHelper("stack-skip") },
+		OnExit:  func() { callHelper("stack-exit") },
 	})
 }
 
-func watchStackHelper(ctx context.Context, cancel context.CancelFunc, dir string, signals chan<- stackui.Signal) {
+func watchStackHelper(ctx context.Context, cancel context.CancelFunc, dir string, signals chan<- stackwindow.Signal) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -191,12 +193,12 @@ func watchStackHelper(ctx context.Context, cancel context.CancelFunc, dir string
 			return
 		case <-ticker.C:
 			pctx, pcancel := context.WithTimeout(ctx, 500*time.Millisecond)
-			var st stackhelper.Snapshot
+			var st stack.Snapshot
 			perr := desktopprocess.Call(pctx, dir, desktopprocess.Helper, "stack-status", nil, &st)
 			pcancel()
 			if perr != nil || !st.Active {
 				select {
-				case signals <- stackui.Signal{Snapshot: st, Close: true}:
+				case signals <- stackwindow.Signal{Snapshot: st, Close: true}:
 				default:
 				}
 				cancel()

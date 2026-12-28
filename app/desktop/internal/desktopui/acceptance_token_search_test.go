@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -56,7 +57,7 @@ func scenarioTokenSearch(t *testing.T) {
 					}
 					tt.Advance(400 * time.Millisecond)
 					suggestion := func(label string) (ui.AccessInfo, bool) {
-						for _, option := range boarduiPopupEntries(tt) {
+						for _, option := range proof.PopupEntries(tt) {
 							if option.Role == ui.RoleListItem && option.Name == label {
 								return option, true
 							}
@@ -77,9 +78,9 @@ func scenarioTokenSearch(t *testing.T) {
 						// release. Drive that order without depending on IPC latency.
 						var count uint64
 						var scope ui.AccessInfo
-						waitFixtureView(t, tt, func() bool {
+						proof.WaitView(t, tt, func() bool {
 							var ok bool
-							count, ok = d.live.countFor(favoriteHistoryQuery())
+							count, ok = d.live.Browse.History.ScopeCount("pinned")
 							if !ok {
 								return false
 							}
@@ -88,82 +89,82 @@ func scenarioTokenSearch(t *testing.T) {
 						})
 						point := ui.Point{X: scope.Bounds.X + scope.Bounds.W/2, Y: scope.Bounds.Y + scope.Bounds.H/2}
 						tt.Press(point, 0)
-						for _, row := range d.entries {
-							if !row.pinned {
-								d.toggleFavorites([]string{row.id})
+						for _, row := range d.live.Browse.Rows {
+							if !row.Pinned {
+								d.live.ToggleFavorites([]string{row.ID})
 								break
 							}
 						}
-						waitFixtureView(t, tt, func() bool {
+						proof.WaitView(t, tt, func() bool {
 							_, ok := tt.AccessByRole(ui.RoleListItem, fmt.Sprintf("已收藏, %d", count+1))
 							return ok
 						})
 						tt.Release(point)
 						settleFixtureHistory(t, tt, d)
-						if d.nav.Value != "pinned" || uint64(len(d.entries)) != count+1 {
-							t.Fatalf("favorite scope lost click during count refresh: scope=%q hits=%d want=%d", d.nav.Value, len(d.entries), count+1)
+						if d.live.Browse.Scope.Value != "pinned" || uint64(len(d.live.Browse.Rows)) != count+1 {
+							t.Fatalf("favorite scope lost click during count refresh: scope=%q hits=%d want=%d", d.live.Browse.Scope.Value, len(d.live.Browse.Rows), count+1)
 						}
 					case "device":
 						tt.Type("@Linux")
 						choose("Linux 工作站")
-						if d.search.sourceID() != "linux" || d.search.query != "" || len(d.filtered()) != 2 {
+						if d.live.Browse.Search.SourceID() != "linux" || d.live.Browse.Search.Query != "" || len(d.live.Browse.VisibleRows()) != 2 {
 							t.Fatal("device condition not applied")
 						}
 						tt.Key(0, ui.KeyBackspace)
-						if d.search.sourceID() != "" || d.search.buffer != "" {
+						if d.live.Browse.Search.SourceID() != "" || d.live.Browse.Search.Buffer != "" {
 							t.Fatal("Backspace did not delete the whole condition")
 						}
 						tt.Type("@Linux")
 						tt.Key(0, ui.KeyTab)
-						if d.search.sourceID() != "linux" {
+						if d.live.Browse.Search.SourceID() != "linux" {
 							t.Fatal("Tab did not complete device")
 						}
 					case "tags":
 						tt.Type("#设计")
 						choose("设计")
-						if len(d.filtered()) != 2 {
+						if len(d.live.Browse.VisibleRows()) != 2 {
 							t.Fatal("tag filter not applied")
 						}
 						tt.Type("#工作")
-						waitFixtureView(t, tt, func() bool { return tt.HasText("1 项") })
+						proof.WaitView(t, tt, func() bool { return tt.HasText("1 项") })
 						choose("工作")
-						if len(d.filtered()) != 1 || d.filtered()[0].id != "files" {
+						if len(d.live.Browse.VisibleRows()) != 1 || d.live.Browse.VisibleRows()[0].ID != "files" {
 							t.Fatal("tag intersection not applied")
 						}
 						tt.Key(0, ui.KeyBackspace)
-						if len(d.search.tags) != 0 || d.search.buffer != "" {
+						if len(d.live.Browse.Search.Tags) != 0 || d.live.Browse.Search.Buffer != "" {
 							t.Fatal("Backspace did not delete the whole tag badge")
 						}
 					case "type":
 						tt.Type("/image")
 						choose("图片")
-						if d.search.kindLabel() != "图片" || len(d.filtered()) != 1 {
+						if d.live.Browse.Search.KindLabel() != "图片" || len(d.live.Browse.VisibleRows()) != 1 {
 							t.Fatal("type condition not applied")
 						}
 						if err := tt.Click("移除类型条件"); err != nil {
 							t.Fatal(err)
 						}
 						settleFixtureHistory(t, tt, d)
-						if len(d.filtered()) != 22 {
+						if len(d.live.Browse.VisibleRows()) != 22 {
 							t.Fatal("removing type chip did not reset filter")
 						}
 					case "time":
 						tt.Type("on:yesterday")
 						choose("昨天")
-						if d.search.timeRange != "yesterday" || len(d.filtered()) != 14 {
+						if d.live.Browse.Search.TimeRange != "yesterday" || len(d.live.Browse.VisibleRows()) != 14 {
 							t.Fatal("time condition not applied")
 						}
 					case "extension":
 						tt.Type("ext:png")
 						choose(".png")
-						if len(d.filtered()) != 2 {
+						if len(d.live.Browse.VisibleRows()) != 2 {
 							t.Fatal("extension condition not applied")
 						}
 						if err := tt.Click("清除搜索"); err != nil {
 							t.Fatal(err)
 						}
 						settleFixtureHistory(t, tt, d)
-						if len(d.filtered()) != 22 {
+						if len(d.live.Browse.VisibleRows()) != 22 {
 							t.Fatal("clear did not reset extension")
 						}
 					case "middle":
@@ -176,23 +177,23 @@ func scenarioTokenSearch(t *testing.T) {
 						}
 						tt.Key(0, ui.KeyTab)
 						settleFixtureHistory(t, tt, d)
-						if strings.Join(strings.Fields(d.search.query), " ") != "HTTP 服务示例" || d.search.sourceID() != "linux" || len(d.filtered()) != 1 {
+						if strings.Join(strings.Fields(d.live.Browse.Search.Query), " ") != "HTTP 服务示例" || d.live.Browse.Search.SourceID() != "linux" || len(d.live.Browse.VisibleRows()) != 1 {
 							t.Fatal("completion lost surrounding text")
 						}
 						tt.Type("X")
-						if d.search.buffer != "HTTP X 服务示例" {
-							t.Fatalf("completion lost caret position: %q", d.search.buffer)
+						if d.live.Browse.Search.Buffer != "HTTP X 服务示例" {
+							t.Fatalf("completion lost caret position: %q", d.live.Browse.Search.Buffer)
 						}
 					case "literal":
 						tt.Type("/tmp/example @nobody")
 						tt.Key(0, ui.KeyEnter)
-						if d.search.query != "/tmp/example @nobody" || d.search.sourceID() != "" || d.search.kindLabel() != "" {
+						if d.live.Browse.Search.Query != "/tmp/example @nobody" || d.live.Browse.Search.SourceID() != "" || d.live.Browse.Search.KindLabel() != "" {
 							t.Fatal("unknown syntax did not remain literal")
 						}
 					case "paste":
 						tt.Type("/image #设计 ext:png ")
 						settleFixtureHistory(t, tt, d)
-						if d.search.kindLabel() != "图片" || strings.Join(d.search.tags, ",") != "设计" || len(d.filtered()) != 1 {
+						if d.live.Browse.Search.KindLabel() != "图片" || strings.Join(d.live.Browse.Search.Tags, ",") != "设计" || len(d.live.Browse.VisibleRows()) != 1 {
 							t.Fatal("completed pasted conditions were not applied")
 						}
 					case "pointer":
@@ -202,19 +203,19 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal("source option missing")
 						}
 						tt.ClickAt(option.Bounds.Center())
-						if active, _ := tt.TextInputActive(); !active || d.search.buffer != "" {
-							t.Fatalf("completion did not retain the cleared editor: active=%v buffer=%q", active, d.search.buffer)
+						if active, _ := tt.TextInputActive(); !active || d.live.Browse.Search.Buffer != "" {
+							t.Fatalf("completion did not retain the cleared editor: active=%v buffer=%q", active, d.live.Browse.Search.Buffer)
 						}
 						tt.Type("HTTP 服务示例")
 						settleFixtureHistory(t, tt, d)
-						if d.search.sourceID() != "linux" || d.search.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
-							t.Fatalf("pointer completion: source=%q query=%q buffer=%q results=%d", d.search.sourceID(), d.search.query, d.search.buffer, len(d.filtered()))
+						if d.live.Browse.Search.SourceID() != "linux" || d.live.Browse.Search.Query != "HTTP 服务示例" || len(d.live.Browse.VisibleRows()) != 1 {
+							t.Fatalf("pointer completion: source=%q query=%q buffer=%q results=%d", d.live.Browse.Search.SourceID(), d.live.Browse.Search.Query, d.live.Browse.Search.Buffer, len(d.live.Browse.VisibleRows()))
 						}
 					case "quote":
 						text := `"@Linux" "/image" \#设计 `
 						tt.Type(text)
 						tt.Key(0, ui.KeyEnter)
-						if d.search.query != text || d.search.sourceID() != "" || d.search.kindLabel() != "" || len(d.search.tags) != 0 {
+						if d.live.Browse.Search.Query != text || d.live.Browse.Search.SourceID() != "" || d.live.Browse.Search.KindLabel() != "" || len(d.live.Browse.Search.Tags) != 0 {
 							t.Fatal("quoted or escaped words became conditions")
 						}
 					case "filters":
@@ -228,7 +229,7 @@ func scenarioTokenSearch(t *testing.T) {
 						}
 						tt.ClickAt(chip.Bounds.Center())
 						settleFixtureHistory(t, tt, d)
-						if d.search.sourceID() != "linux" || len(d.filtered()) != 2 {
+						if d.live.Browse.Search.SourceID() != "linux" || len(d.live.Browse.VisibleRows()) != 2 {
 							t.Fatal("source filter did not apply")
 						}
 						// Close the filter popover and remove the token chip directly from the omnibar.
@@ -239,16 +240,16 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal(err)
 						}
 						settleFixtureHistory(t, tt, d)
-						if d.search.sourceID() != "" || len(d.filtered()) != 22 {
+						if d.live.Browse.Search.SourceID() != "" || len(d.live.Browse.VisibleRows()) != 22 {
 							t.Fatal("chip and filter control drifted")
 						}
 					case "keyboard":
 						tt.Type("@")
-						lastSource := d.search.options[len(d.search.options)-1].value
+						lastSource := d.live.Browse.Search.Options[len(d.live.Browse.Search.Options)-1].Value
 						tt.Key(0, ui.KeyUp)
 						tt.Key(0, ui.KeyTab)
-						if d.search.sourceID() != lastSource {
-							t.Fatalf("Up did not wrap to the last candidate: source=%q want=%q", d.search.sourceID(), lastSource)
+						if d.live.Browse.Search.SourceID() != lastSource {
+							t.Fatalf("Up did not wrap to the last candidate: source=%q want=%q", d.live.Browse.Search.SourceID(), lastSource)
 						}
 						if err := tt.Click("清除搜索"); err != nil {
 							t.Fatal(err)
@@ -258,47 +259,47 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal("clearing conditions lost input focus")
 						}
 						tt.Type("@")
-						next := (d.search.highlight + 1) % len(d.search.options)
-						want := d.search.options[next].value
+						next := (d.live.Browse.Search.Highlight + 1) % len(d.live.Browse.Search.Options)
+						want := d.live.Browse.Search.Options[next].Value
 						tt.Key(0, ui.KeyDown)
 						tt.Key(0, ui.KeyEnter)
-						if d.search.sourceID() != want {
-							t.Fatalf("Down choice: source=%q buffer=%q highlight=%d", d.search.sourceID(), d.search.buffer, d.search.highlight)
+						if d.live.Browse.Search.SourceID() != want {
+							t.Fatalf("Down choice: source=%q buffer=%q highlight=%d", d.live.Browse.Search.SourceID(), d.live.Browse.Search.Buffer, d.live.Browse.Search.Highlight)
 						}
 					case "escape":
-						d.tags = append(d.tags, historyTag{id: "file-tag", name: "文件"})
+						d.live.Browse.Tags = append(d.live.Browse.Tags, browse.Tag{ID: "file-tag", Name: "文件"})
 						tt.Type("#文件")
 						if _, ok := suggestion("文件"); !ok {
 							t.Fatal("file tag candidate missing before Escape")
 						}
 						tt.Key(0, ui.KeyEscape)
-						if _, ok := suggestion("文件"); ok || d.search.open || d.search.buffer != "" || d.search.query != "" || len(d.filtered()) != 22 {
-							t.Fatalf("Escape did not exit file tag search: candidates=%v input=%q query=%q results=%d", d.search.open, d.search.buffer, d.search.query, len(d.filtered()))
+						if _, ok := suggestion("文件"); ok || d.live.Browse.Search.Open || d.live.Browse.Search.Buffer != "" || d.live.Browse.Search.Query != "" || len(d.live.Browse.VisibleRows()) != 22 {
+							t.Fatalf("Escape did not exit file tag search: candidates=%v input=%q query=%q results=%d", d.live.Browse.Search.Open, d.live.Browse.Search.Buffer, d.live.Browse.Search.Query, len(d.live.Browse.VisibleRows()))
 						}
 						tt.Type("#设计")
 						choose("设计")
 						tt.Type("@Lin")
 						tt.Key(0, ui.KeyEscape)
 						settleFixtureHistory(t, tt, d)
-						if d.search.open || d.search.query != "" || len(d.search.tags) != 0 || len(d.filtered()) != 22 {
+						if d.live.Browse.Search.Open || d.live.Browse.Search.Query != "" || len(d.live.Browse.Search.Tags) != 0 || len(d.live.Browse.VisibleRows()) != 22 {
 							t.Fatal("Escape did not clear the query and applied conditions")
 						}
 
 					case "zero":
 						tt.Type("/richtext")
 						choose("富文本")
-						if d.search.kindLabel() != "富文本" || len(d.filtered()) != 0 {
+						if d.live.Browse.Search.KindLabel() != "富文本" || len(d.live.Browse.VisibleRows()) != 0 {
 							t.Fatal("zero-count candidate did not apply")
 						}
 						if err := tt.Click("清除搜索"); err != nil {
 							t.Fatal(err)
 						}
 						settleFixtureHistory(t, tt, d)
-						if len(d.filtered()) != 22 {
+						if len(d.live.Browse.VisibleRows()) != 22 {
 							t.Fatal("zero-result search could not be cleared")
 						}
 					}
-					results = append(results, sample{skin, theme, scenario, d.search.query, d.search.sourceID(), strings.Join(d.search.tags, ","), d.search.kindLabel(), d.search.timeRange, len(d.filtered())})
+					results = append(results, sample{skin, theme, scenario, d.live.Browse.Search.Query, d.live.Browse.Search.SourceID(), strings.Join(d.live.Browse.Search.Tags, ","), d.live.Browse.Search.KindLabel(), d.live.Browse.Search.TimeRange, len(d.live.Browse.VisibleRows())})
 				})
 			}
 		}

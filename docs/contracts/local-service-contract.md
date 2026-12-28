@@ -36,6 +36,7 @@ Domain-specific local service endpoints live in focused sub-contracts that inher
 | `GET /v1/received/{receipt_id}/content?part=N` | Zero-based part, default 0 | Content stream |
 | `DELETE /v1/received/{receipt_id}` | None | Dismiss transient record |
 | `POST /v1/history/{id}/actions/{key}` | `{request_id,apply,cancel_on_context?}` | `{item,submission,applied,apply_error?}` |
+| `POST /v1/history/{id}/copy-image` | Empty body | `{"ok":true}` after verified local application |
 
 A snapshot has `Parts` with `Format` and base64 `Data`, and `Files` with absolute `Path`, `Name` and `Size`.
 File paths refer to same-user local files. Engine imports stable references, checks changes on reads, and owns no source file.
@@ -90,6 +91,17 @@ The error is an Engine error with a stable code; platform exception text is excl
 The same session also supports `retain`, `release`, `received`, `dismiss`, `reconcile`,
 `apply`, `apply-history`, `report`, `restore-sync`, `path`, and `reference`.
 These methods use the corresponding Engine DTOs and retain the Engine's single application slot.
+
+The `copy-image` adapter command carries a history ID and the local command
+deadline in `deadline_ms`. A worker must stop before the native write if
+preparation has exhausted the budget. The owner calls
+`apply-history` with `as_image=true`, checks `derive_png`, and stages the
+original under the lease. It checks the native generation before writing
+and verifies the resulting PNG before reporting the new baseline. A file
+list alone fails. Report success to the caller only when Engine accepts
+the read-back. A failed or uncertain copy never triggers an automatic retry,
+a file restore or a restore send. The [image contract](original-image-contract.md)
+specifies the formats and limits.
 
 The adapter also accepts `method="submit"`. Its `value` is a local protocol
 object defined by `localapi.AdapterSubmit`. Use these JSON field names.

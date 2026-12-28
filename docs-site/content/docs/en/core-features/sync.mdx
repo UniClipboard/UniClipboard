@@ -144,7 +144,7 @@ Notes on original-format images:
 
 - **macOS original bytes**: When the source app provides encoded data, Unic preserves original PNG (up to 64 MiB) and JPEG, TIFF, WebP, GIF, HEIC, or HEIF (up to 128 MiB) bytes; TIFF can be losslessly compressed in transit. Make sure the receiving device is updated to support those original image formats.
 - **Mobile images**: Manual clipboard upload on iOS and Android preserves encoded images; images copied as files from Finder or imported as files follow file sync settings.
-- **Windows paste compatibility**: When you receive or copy a single JPEG, TIFF, WebP, GIF, HEIC, or HEIF image from history or the [Quick Panel](./quick-panel) on Windows, Unic converts it locally to a full-resolution PNG for pasting (animated images paste as the first frame), while keeping the original in history and exports.
+- **Windows paste compatibility**: When you receive a single clipboard image (JPEG, TIFF, WebP, GIF, HEIC, or HEIF) or copy it from history or the [Quick Panel](./quick-panel), Unic converts it locally to a full-resolution PNG for pasting. Animated images paste as the first frame. History and exports keep the original. Images received automatically as files stay files. To paste the picture, choose [Copy image or Copy first frame in history](./history-and-search#browse--restore).
 
 ## Common Settings
 

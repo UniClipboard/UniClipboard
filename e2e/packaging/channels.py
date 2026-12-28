@@ -145,8 +145,11 @@ try:
         assert all(
             sha(output / name) == value for name, value in rendered["files"].items()
         )
+        spec = (output / "copr/uniclipboard.spec").read_bytes()
+        assert b"sha256sum -c -\n" in spec and b"\r" not in spec
         report["checks"] += [
             "all twelve channel definitions rendered",
+            "COPR spec contains LF-only shell commands",
             "all publication states remain pending",
             "all definition hashes verified",
         ]

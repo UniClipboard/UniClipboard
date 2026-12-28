@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,12 +14,10 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	engineapi "github.com/uniclipboard/unic/engine/api"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-func bindAuditActions(screen *desktopui.Desktop, client *api.Client, language func() string) {
-	screen.SetAuditExporter(func(ctx context.Context, format string, query engineapi.AuditListQuery) (string, error) {
+func bindAuditActions(screen *desktopui.Desktop, language func() string) {
+	screen.SetAuditExporter(func(ctx context.Context, format string, write func(io.Writer) error) (string, error) {
 		selected, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Title:       i18n.Translate(language(), "导出审计日志"),
 			DefaultPath: "unic-audit-" + time.Now().UTC().Format("20060102T150405Z") + "." + format,
@@ -27,11 +26,11 @@ func bindAuditActions(screen *desktopui.Desktop, client *api.Client, language fu
 		if err != nil || selected == "" {
 			return "", err
 		}
-		return exportAuditToPath(ctx, client, selected, format, query)
+		return exportAuditToPath(ctx, selected, write)
 	})
 }
 
-func exportAuditToPath(ctx context.Context, client *api.Client, selected, format string, query engineapi.AuditListQuery) (string, error) {
+func exportAuditToPath(ctx context.Context, selected string, write func(io.Writer) error) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -61,7 +60,7 @@ func exportAuditToPath(ctx context.Context, client *api.Client, selected, format
 		_ = file.Close()
 		_ = dir.Remove(tmp)
 	}()
-	if err := client.ExportAudit(ctx, format, query, file); err != nil {
+	if err := write(file); err != nil {
 		return "", err
 	}
 	if err := file.Sync(); err != nil {

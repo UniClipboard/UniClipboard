@@ -136,3 +136,33 @@ func readDesktopRuntimeMetrics(start time.Time, role string) desktopBenchRuntime
 		Goroutines:   goroutines,
 	}
 }
+
+// WriteOriginalReady appends only the counters and image dimensions for the selected row.
+func WriteOriginalReady(role string, seq, selSeq uint64, w, h int) {
+	dir := os.Getenv("UNIC_BENCH_METRICS_DIR")
+	if dir == "" {
+		return
+	}
+	_ = os.MkdirAll(dir, 0o700)
+	ev := map[string]any{
+		"event":         "selected-original-ready",
+		"role":          role,
+		"pid":           os.Getpid(),
+		"seq":           seq,
+		"selection_seq": selSeq,
+		"unix_millis":   time.Now().UTC().UnixMilli(),
+		"width":         w,
+		"height":        h,
+	}
+	raw, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	path := filepath.Join(dir, fmt.Sprintf("%s-%d.events.jsonl", role, os.Getpid()))
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(append(raw, '\n'))
+	_ = f.Close()
+}

@@ -28,6 +28,28 @@ Failure inventory recorded before implementation:
 Acceptance uses the real Go packager, production CLI/service, npm pack/install and a disposable HTTP npm registry fixture. It emits a sanitized replayable source/command/assertion manifest.
 No unit tests are added. GUI, production npm/OIDC, signing and Store operations remain separate.
 
+## Release source selection
+
+Run these commands from the repository root with Python 3.13 and Git 2.38
+or later. The scenarios use temporary repositories and an offline GitHub
+transport. They never submit a build.
+
+```sh
+python3 -B tools/ci/pr_batch_e2e.py
+python3 -B -m unittest -v e2e/release/prepare_release_test.py e2e/release/stable_promotion_changelog_test.py
+python3 -B e2e/release/daily_alpha.py --receipt .artifacts/release-source-lock/daily.json
+python3 -B e2e/release/joint_acceptance.py --output .artifacts/release-source-lock/joint
+```
+
+Inspect `.build/pr-batch-e2e.json` for the selected SHA, scope and dispatch
+count. Later main changes and a later failed batch must leave the accepted
+source usable. An unrelated head, an unverified change, stale evidence or
+a different merged tree must fail. The daily receipt records the release
+head, the squash commit and the following build. The next plan must still
+detect product changes merged during the prior release. The joint replay
+uses a loopback registry to verify that later accepted builds cannot replace
+the build selected by a Stable release PR.
+
 ## Android APK delivery
 
 Use Python 3.13 with `tools/release/requirements.txt`, Bash, Git, GitHub CLI

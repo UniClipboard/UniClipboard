@@ -102,6 +102,10 @@ The service also exposes stored history annotations, their assets and explicit e
 Clipboard ability does not filter headless content reception.
 An Action creates a new item and applies it only when explicitly requested.
 History restore continues to respect `sync.on_restore`.
+The explicit [image copy endpoint](../contracts/local-service-contract.md)
+requires a live clipboard adapter. It takes a history ID and applies the
+verified single file locally. Headless receipt and export stay independent
+of this command.
 
 ### Native clipboard observation
 
@@ -435,7 +439,9 @@ Historical process evidence retains its original source/binary identity. The lat
 ## Desktop view
 
 The normal desktop uses the approved mygo composition. Fresh profiles complete first-install setup or skip optional v1 migration before the normal service and clipboard adapter start. Established profiles and completed setup open history directly. There is no recurring passphrase-unlock flow. See [first-install behavior](overview.md#live-desktop-composition).
-The service remains the Engine owner; the view uses the shared local socket client.
+The service owns Engine. Desktop application sessions use the shared local
+socket client. Renderers receive display data and actions. They never link
+the client or the Engine runtime.
 The live binding and acceptance boundary are described in [repository overview](overview.md#live-desktop-composition) and the [execution receipt](../exec/desktop-live-data.md).
 
 The [Desktop demo](desktop-runtime.md#desktop-workspace-demo) uses the same

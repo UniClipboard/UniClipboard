@@ -488,8 +488,8 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 	}
 	snap, hasFiles, err := c.snapshotOf(ctx, tk)
 	defer snap.ReleaseOriginalImages()
-	if err != nil {
-		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "write_failed"})
+	if err != nil || ctx.Err() != nil {
+		_ = c.e.ReportApplyResult(context.WithoutCancel(ctx), engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "write_failed"})
 		c.release(tk.LeaseID)
 		return "", false
 	}
@@ -498,14 +498,16 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 	conflict := readErr != nil || current.ObservationHash() != c.seen || (expected != "" && expected != c.seenCopyID) ||
 		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
 	current.ReleaseOriginalImages()
-	if conflict {
+	if conflict || ctx.Err() != nil {
 		outcome, reason = engineapi.ApplyOutcomeDeferred, "prewrite_changed"
-		if readErr != nil {
+		if ctx.Err() != nil {
+			reason = "prewrite_cancelled"
+		} else if readErr != nil {
 			reason = "prewrite_read_failed"
 		}
-		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeDeferred, ErrorCode: "conflict"})
+		_ = c.e.ReportApplyResult(context.WithoutCancel(ctx), engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeDeferred, ErrorCode: "conflict"})
 		c.release(tk.LeaseID)
-		if readErr == nil {
+		if readErr == nil && ctx.Err() == nil {
 			c.tickLocked(ctx)
 		}
 		return "", false
@@ -622,74 +624,89 @@ type restoreRecord struct {
 
 // UseHistory applies an Action result locally. It never triggers restore sync.
 func (c *Clipboard) UseHistory(ctx context.Context, id engineapi.HistoryID) error {
-	_, err := c.useHistory(ctx, id, "", false)
+	_, err := c.useHistory(ctx, engineapi.ApplyHistoryRequest{HistoryID: id}, "")
+	return err
+}
+
+// CopyHistoryImage requests a local image without granting restore sync.
+func (c *Clipboard) CopyHistoryImage(ctx context.Context, id engineapi.HistoryID) error {
+	_, err := c.useHistory(ctx, engineapi.ApplyHistoryRequest{HistoryID: id, AsImage: true}, "")
 	return err
 }
 
 func (c *Clipboard) RestoreHistory(ctx context.Context, id engineapi.HistoryID, request string) (engineapi.RestoreSyncResult, error) {
-	return c.useHistory(ctx, id, request, true)
+	return c.useHistory(ctx, engineapi.ApplyHistoryRequest{HistoryID: id, UserRestore: true}, request)
 }
 
-func (c *Clipboard) useHistory(ctx context.Context, id engineapi.HistoryID, request string, syncRestore bool) (engineapi.RestoreSyncResult, error) {
+func (c *Clipboard) useHistory(ctx context.Context, req engineapi.ApplyHistoryRequest, request string) (engineapi.RestoreSyncResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !req.UserRestore {
+		return c.applyHistory(ctx, req)
+	}
+	id := req.HistoryID
 	var out engineapi.RestoreSyncResult
-	if syncRestore {
-		if request == "" || len(request) > 128 {
-			return out, &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "restore request_id is required (at most 128 bytes)"}
-		}
-		if c.restores == nil {
-			c.restores = map[string]*restoreRecord{}
-		}
-		now := time.Now()
-		for key, r := range c.restores {
-			if now.Sub(r.at) >= 30*time.Minute {
-				delete(c.restores, key)
-			}
-		}
-		if old := c.restores[request]; old != nil {
-			if old.history != id {
-				return out, &engine.Error{Code: engineapi.CodeConflict, Message: "restore request_id already names another item"}
-			}
-			return old.result, old.err
-		}
-		if len(c.restores) >= 1024 {
-			return out, &engine.Error{Code: engineapi.CodeResourceExhausted, Message: "restore request cache is full"}
+	if request == "" || len(request) > 128 {
+		return out, &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "restore request_id is required (at most 128 bytes)"}
+	}
+	if c.restores == nil {
+		c.restores = map[string]*restoreRecord{}
+	}
+	now := time.Now()
+	for key, r := range c.restores {
+		if now.Sub(r.at) >= 30*time.Minute {
+			delete(c.restores, key)
 		}
 	}
-	out, err := c.applyHistory(ctx, id, syncRestore)
-	if syncRestore {
-		c.restores[request] = &restoreRecord{history: id, at: time.Now(), result: out, err: err}
+	if old := c.restores[request]; old != nil {
+		if old.history != id {
+			return out, &engine.Error{Code: engineapi.CodeConflict, Message: "restore request_id already names another item"}
+		}
+		return old.result, old.err
 	}
+	if len(c.restores) >= 1024 {
+		return out, &engine.Error{Code: engineapi.CodeResourceExhausted, Message: "restore request cache is full"}
+	}
+	out, err := c.applyHistory(ctx, req)
+	c.restores[request] = &restoreRecord{history: id, at: time.Now(), result: out, err: err}
 	return out, err
 }
 
-func (c *Clipboard) applyHistory(ctx context.Context, id engineapi.HistoryID, syncRestore bool) (engineapi.RestoreSyncResult, error) {
+func (c *Clipboard) applyHistory(ctx context.Context, req engineapi.ApplyHistoryRequest) (engineapi.RestoreSyncResult, error) {
 	var out engineapi.RestoreSyncResult
 	c.tickLocked(ctx)
 	if c.epoch == "" || c.uncertainWrite != nil {
 		return out, &engine.Error{Code: engineapi.CodeUnavailable, Message: "the clipboard is not available"}
 	}
-	tk, err := c.e.BeginApplyHistory(ctx, engineapi.ApplyHistoryRequest{HistoryID: id, UserRestore: syncRestore, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq})
+	req.ExpectedEpoch, req.ExpectedSequence = c.epoch, c.seq
+	tk, err := c.e.BeginApplyHistory(ctx, req)
 	if err != nil {
 		if c.lost(err) {
 			c.epoch = ""
 		}
 		return out, err
 	}
-	// Hold an independent lease because writeTicket releases text-only tickets.
-	held, err := c.e.RetainContent(ctx, tk.ContentID)
-	if err != nil {
-		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed})
+	if req.AsImage && !tk.DerivePNG {
+		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "unsupported"})
 		c.release(tk.LeaseID)
-		return out, err
+		return out, &engine.Error{Code: engineapi.CodeUnsupported, Message: "image copy was not authorized"}
 	}
-	defer c.release(held.LeaseID)
+	// Only a restore needs the original beyond the local write.
+	var held engineapi.ContentHandle
+	if req.UserRestore {
+		held, err = c.e.RetainContent(ctx, tk.ContentID)
+		if err != nil {
+			_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed})
+			c.release(tk.LeaseID)
+			return out, err
+		}
+		defer c.release(held.LeaseID)
+	}
 	if _, ok := c.writeTicket(ctx, tk, "history"); !ok {
 		return out, &engine.Error{Code: engineapi.CodeUnavailable, Message: "could not write the clipboard"}
 	}
 	out.LocalApplied, out.SyncDisposition = true, engineapi.SyncNotRequested
-	if syncRestore {
+	if req.UserRestore {
 		result, serr := c.e.SyncRestoredHistory(ctx, tk.Token, held.LeaseID)
 		if serr != nil {
 			out.SyncDisposition = engineapi.SyncFailed

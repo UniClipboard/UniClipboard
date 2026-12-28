@@ -62,6 +62,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
       intent: desktop

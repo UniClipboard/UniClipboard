@@ -21,7 +21,6 @@ LABEL = "ci:pr-checks"
 SIZE = 10
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE.parents[2] / "tools/ci"))
-from unicd_memory_report import read_test_report
 
 REPORT = "Verify PR test evidence"
 DOCS = "repository_docs / Repository docs lifecycle check"
@@ -70,6 +69,8 @@ def seconds(start, end):
 
 
 def upstream_only(run, attempt, jobs):
+    from unicd_memory_report import read_test_report
+
     # Never copy error strings from the contributing workflow into the audit.
     try:
         report = read_test_report(dict(run, run_attempt=attempt), fetch)

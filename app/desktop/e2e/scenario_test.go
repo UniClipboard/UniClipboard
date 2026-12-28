@@ -307,8 +307,12 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			if s.windowWidth > 0 && bar.Bounds.X+bar.Bounds.Width != float64(s.windowWidth) {
 				return fmt.Errorf("actual window width=%v, want %d", bar.Bounds.X+bar.Bounds.Width, s.windowWidth)
 			}
-			if bar.Bounds.Height != 52 {
-				return fmt.Errorf("toolbar height=%v, want 52", bar.Bounds.Height)
+			// Pin the shell contract independently of the rendered bounds.
+			// The tallest control is the 32-DIP search field.
+			const toolbarHeight = 44
+			const minInset = (toolbarHeight - 32) / 2
+			if bar.Bounds.Height != toolbarHeight {
+				return fmt.Errorf("toolbar height=%v, want %d", bar.Bounds.Height, toolbarHeight)
 			}
 			var controls []desktopNode
 			takeover := false
@@ -316,14 +320,14 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 				if n.Role == "button" && n.Label == "收起搜索" {
 					takeover = true
 				}
-				if n.Label != "显示方式" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
+				if n.Label != "显示方式" && n.Label != "排序方式" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
 					continue
 				}
 				b := n.Bounds
 				if b.Y >= bar.Bounds.Y+bar.Bounds.Height {
 					continue
 				}
-				if b.X < bar.Bounds.X || b.X+b.Width > bar.Bounds.X+bar.Bounds.Width+.1 || b.Y < bar.Bounds.Y+8 || b.Y+b.Height > bar.Bounds.Y+bar.Bounds.Height-8+.1 {
+				if b.X < bar.Bounds.X || b.X+b.Width > bar.Bounds.X+bar.Bounds.Width+.1 || b.Y < bar.Bounds.Y+minInset || b.Y+b.Height > bar.Bounds.Y+bar.Bounds.Height-minInset+.1 {
 					return fmt.Errorf("%s outside toolbar insets: control=%+v toolbar=%+v", n.Label, b, bar.Bounds)
 				}
 				controls = append(controls, n)
@@ -374,7 +378,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			if err := os.WriteFile(filepath.Join(s.out, fmt.Sprintf("toolbar-%02d.json", len(s.result.Steps))), append(data, '\n'), 0644); err != nil {
 				return err
 			}
-			s.result.Assertions = append(s.result.Assertions, fmt.Sprintf("all toolbar controls fit without overlap in the 52-point band at %dx%d, %s", s.windowWidth, s.windowHeight, s.windowTheme))
+			s.result.Assertions = append(s.result.Assertions, fmt.Sprintf("all toolbar controls fit without overlap in the %d-DIP band at %dx%d, %s", toolbarHeight, s.windowWidth, s.windowHeight, s.windowTheme))
 			return nil
 		},
 		"ui-idle": func(s *desktopScenario, a []string) error {
@@ -527,11 +531,18 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			// an enter/layout transition (such as a Sheet scale-in) is animating.
 			s.captureMu.Lock()
 			defer s.captureMu.Unlock()
-			node, err := s.findForClick(a[0], a[1])
+			deadline := time.Now().Add(3 * time.Second)
+			node, err := s.findForClick(a[0], a[1], deadline)
 			if err != nil {
 				return err
 			}
-			return s.call(s.ctx, "input", map[string]any{"window": s.window, "events": []any{map[string]any{"type": "click", "x": node.Bounds.X + node.Bounds.Width/2, "y": node.Bounds.Y + node.Bounds.Height/2}}}, nil)
+			if node.clipped || node.sidebarOffset > 0 {
+				node, err = s.approachClickTarget(node, deadline)
+				if err != nil {
+					return err
+				}
+			}
+			return s.pointer("click", node, 0)
 		},
 		"ui-key": func(s *desktopScenario, a []string) error {
 			if len(a) != 1 {
@@ -792,10 +803,45 @@ func (s *desktopScenario) launchNative() error {
 }
 
 type desktopNode struct {
-	ID                 string
+	ID, Parent         string
 	Role, Label, Value string
 	States             []string
 	Bounds             struct{ X, Y, Width, Height float64 }
+	// Remaining travel of a sidebar row, from the same tree as Bounds.
+	sidebarOffset float64
+	clipped       bool
+}
+
+func (n desktopNode) center() (float64, float64) {
+	return n.Bounds.X + n.Bounds.Width/2, n.Bounds.Y + n.Bounds.Height/2
+}
+
+// mygo reports the transformed box even when only part of it is visible.
+// The accessibility tree emits parents before their children.
+func (n desktopNode) centerClipped(nodes []desktopNode) bool {
+	if n.Bounds.Width <= 0 || n.Bounds.Height <= 0 {
+		return true
+	}
+	x, y := n.center()
+	parent := n.Parent
+	for i := len(nodes) - 1; i >= 0 && parent != ""; i-- {
+		a := &nodes[i]
+		if a.ID != parent {
+			continue
+		}
+		parent = a.Parent
+		b := a.Bounds
+		if a.Role == "scroll" && (x < b.X || x >= b.X+b.Width || y < b.Y || y >= b.Y+b.Height) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *desktopScenario) pointer(kind string, node desktopNode, dx float64) error {
+	x, y := node.center()
+	event := map[string]any{"type": kind, "x": x + dx, "y": y}
+	return s.call(s.ctx, "input", map[string]any{"window": s.window, "events": []any{event}}, nil)
 }
 
 func (s *desktopScenario) tree() ([]desktopNode, error) {
@@ -821,15 +867,57 @@ func (s *desktopScenario) find(role, label string) (desktopNode, error) {
 	if len(found) != 1 {
 		return desktopNode{}, fmt.Errorf("expected one %s named %q; found %d", role, label, len(found))
 	}
+	found[0].clipped = found[0].centerClipped(nodes)
+	if role == "listItem" {
+		found[0].sidebarOffset = sidebarTravel(nodes, found[0])
+	}
 	return found[0], nil
 }
-func (s *desktopScenario) findForClick(role, label string) (desktopNode, error) {
+
+// A covered window can hold a frame with a steady but unreachable target.
+// Approach each new position without pressing. A dialog can rebuild a button
+// when its content arrives. Bind the click to the fresh, unique match in the
+// same parent. A sliding sidebar must also retain its row ID.
+func (s *desktopScenario) approachClickTarget(node desktopNode, deadline time.Time) (desktopNode, error) {
+	if err := s.pointer("pointerMove", node, node.sidebarOffset); err != nil {
+		return desktopNode{}, err
+	}
+	var moveErr error
+	err := s.waitFor(time.Until(deadline), func() bool {
+		fresh, findErr := s.find(node.Role, node.Label)
+		if findErr != nil || fresh.Parent != node.Parent || fresh.Label != node.Label {
+			return false
+		}
+		if node.sidebarOffset > 0 && fresh.ID != node.ID {
+			return false
+		}
+		if !fresh.clipped && fresh.sidebarOffset == 0 {
+			node = fresh
+			return true
+		}
+		if fresh.Bounds != node.Bounds && node.sidebarOffset == 0 {
+			node = fresh
+			moveErr = s.pointer("pointerMove", node, 0)
+		}
+		return moveErr != nil
+	})
+	if err != nil {
+		return desktopNode{}, fmt.Errorf("no reachable click target after pointer movement: %w", err)
+	}
+	if moveErr != nil {
+		return desktopNode{}, moveErr
+	}
+	s.result.Assertions = append(s.result.Assertions, "click target has a visible center after pointer movement")
+	return node, nil
+}
+
+func (s *desktopScenario) findForClick(role, label string, deadline time.Time) (desktopNode, error) {
 	if s.call(s.ctx, "idle", map[string]any{"window": s.window, "timeout": 15}, nil) == nil {
 		return s.find(role, label)
 	}
 	var prev, target desktopNode
 	stable := time.Time{}
-	err := s.waitFor(3*time.Second, func() bool {
+	err := s.waitFor(time.Until(deadline), func() bool {
 		if s.call(s.ctx, "idle", map[string]any{"window": s.window, "timeout": 15}, nil) == nil {
 			node, err := s.find(role, label)
 			if err != nil {
@@ -859,6 +947,27 @@ func (s *desktopScenario) findForClick(role, label string) (desktopNode, error) 
 	}
 	return target, nil
 }
+
+// The vertical rail ends where the workspace begins. A horizontal
+// workspace strip inside the narrowest drawer takes no space on the left.
+func sidebarTravel(nodes []desktopNode, row desktopNode) float64 {
+	var railRight float64
+	var sidebar *desktopNode
+	for i := range nodes {
+		n := &nodes[i]
+		switch {
+		case n.Role == "navigation" && n.Label == "工作区" && n.Bounds.Height > n.Bounds.Width:
+			railRight = n.Bounds.X + n.Bounds.Width
+		case n.Role == "dialog" && n.Label == "Sidebar":
+			sidebar = n
+		}
+	}
+	if sidebar == nil || row.Bounds.X < sidebar.Bounds.X || row.Bounds.X+row.Bounds.Width > sidebar.Bounds.X+sidebar.Bounds.Width {
+		return 0
+	}
+	return max(0, railRight-sidebar.Bounds.X)
+}
+
 func (s *desktopScenario) expect(args []string, absent bool) error {
 	if len(args) < 2 || len(args) > 3 {
 		return errors.New("ui assertion requires role, exact label and optional timeout seconds")
@@ -1263,7 +1372,7 @@ func (s *desktopScenario) acceptance(group, id string) error {
 	if s.result.Mode == "native" || id != s.name {
 		return errors.New("invalid acceptance scenario identity")
 	}
-	packages := map[string]string{"desktopui": "./app/desktop/internal/desktopui", "quickpanel": "./app/desktop/internal/quickpanel", "gui": "./app/desktop/cmd/unic-desktop", "startup": "./app/desktop/e2e", "boardui": "./app/desktop/boardui/e2e", "desktopkit": "./app/desktop/internal/desktopkit"}
+	packages := map[string]string{"desktopui": "./app/desktop/internal/desktopui", "panelui": "./app/desktop/internal/desktopui/panel", "auditui": "./app/desktop/internal/desktopui/internal/audit", "quickpanel": "./app/desktop/internal/quickpanel", "gui": "./app/desktop/cmd/unic-desktop", "startup": "./app/desktop/e2e", "boardui": "./app/desktop/boardui/e2e", "desktopkit": "./app/desktop/internal/desktopkit"}
 	pkg, ok := packages[group]
 	if !ok {
 		return errors.New("unknown acceptance package")

@@ -210,30 +210,37 @@ def inventory(plan, args, diff, token):
     if jobs["compare"]["scope"] == "run":
         selected = comparison(plan, entries, core, ui, inputs)
         expected["compare"] = {p: names[p] for p in selected}
-    design = [t for t in names[ui] if t.startswith("TestDesignSpec")]
+    # Both window entries own scenes. Keep the nested package in ordinary
+    # Go discovery and run its scenes in each dedicated design shard too.
+    design = {p: [t for t in names[p] if t.startswith("TestDesignSpec")]
+              for p in (ui, ui + "/panel")}
     if jobs["desktop_ui_race"]["scope"] == "run":
-        ordinary = set(names[ui]) - set(design)
+        ordinary = set(names[ui]) - set(design[ui])
         first = {t for t in ordinary if re.match(r"Test[A-H]", t)}
         expected["ui-A-H"] = {ui: sorted(first)}
         expected["ui-remaining"] = {ui: sorted(ordinary - first)}
     matrix = jobs["desktop_designspec"]["scope"]
-    if matrix == "full":
-        import pr_design
-        plan["design_cases"] = pr_design.expected()
-        for key in pr_design.CONTRAST:
-            expected["design-" + key] = {ui: [pr_design.TEST]}
+    if matrix in ("full", "smoke"):
         law = "TestDesignSpecLaws"
-        separate = {"popup": "TestDesignSpecPopupStability", "interactions": "TestDesignSpecInteractions",
-                    "hover": "TestDesignSpecHoverSweep"}
-        if law not in design or not set(separate.values()) <= set(design):
-            raise ValueError("missing dedicated DesignSpec test")
-        for theme in ("light", "dark"):
-            expected[f"design-laws-{theme}"] = {ui: [law]}
-        for shard, test in separate.items():
-            expected[f"design-{shard}"] = {ui: [test]}
-        expected["design-other"] = {ui: [t for t in design if t != law and t not in separate.values()]}
-    elif matrix == "smoke":
-        expected["design-smoke"] = {ui: design}
+        import pr_design
+        separate = {"interactions": pr_design.TEST, "hover": "TestDesignSpecHoverSweep"}
+        popup = "TestDesignSpecPopupStability"
+        for package, tests in design.items():
+            if not {law, *separate.values()} <= set(tests) or (package == ui and popup not in tests):
+                raise ValueError(f"incomplete design inventory for {package}")
+        if matrix == "full":
+            plan["design_cases"] = pr_design.expected()
+            for key in pr_design.CONTRAST:
+                expected["design-" + key] = {p: [pr_design.TEST] for p in design}
+            for theme in ("light", "dark"):
+                expected[f"design-laws-{theme}"] = {p: [law] for p in design}
+            for shard, test in separate.items():
+                expected[f"design-{shard}"] = {p: [test] for p in design}
+            expected["design-popup"] = {ui: [popup]}
+            dedicated = {popup, law, *separate.values()}
+            expected["design-other"] = {p: [t for t in tests if t not in dedicated] for p, tests in design.items()}
+        else:
+            expected["design-smoke"] = design
 
     sys.path.insert(0, str(ROOT))
     from app.desktop.e2e import run as desktop

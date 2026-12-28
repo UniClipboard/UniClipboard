@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,12 +64,21 @@ func scenarioSheetExitStability(t *testing.T) {
 				if !ok {
 					t.Fatal("resting sheet missing")
 				}
+				selection := func() []string {
+					var ids []string
+					for _, item := range tt.AccessAll() {
+						if item.Role == ui.RoleListItem && item.Selected && strings.HasPrefix(item.Name, "#") {
+							ids = append(ids, strings.TrimPrefix(item.Name, "#"))
+						}
+					}
+					return ids
+				}
 				read := func(ms int) sample {
 					dialog, ok := tt.AccessByRole(ui.RoleDialog, "管理标签")
 					if !ok {
 						t.Fatal("live sheet removed before exit completed")
 					}
-					r := sample{Theme: theme, Close: closeBy, Milliseconds: ms, Y: dialog.Bounds.Y, Panel: dialog.Bounds, Scale: dialog.Bounds.W / rest.Bounds.W, Selection: slices.Clone(d.tagManager.selected)}
+					r := sample{Theme: theme, Close: closeBy, Milliseconds: ms, Y: dialog.Bounds.Y, Panel: dialog.Bounds, Scale: dialog.Bounds.W / rest.Bounds.W, Selection: selection()}
 					if list, ok := tt.AccessByRole(ui.RoleList, "标签"); ok {
 						r.Widths = append(r.Widths, list.Bounds.W/r.Scale)
 					} else {
@@ -83,6 +93,9 @@ func scenarioSheetExitStability(t *testing.T) {
 					return r
 				}
 				before := read(0)
+				if !slices.Equal(before.Selection, []string{"设计"}) {
+					t.Fatalf("missing initial selection: %v", before.Selection)
+				}
 				switch closeBy {
 				case "done":
 					if err := tt.Click("完成"); err != nil {
@@ -120,8 +133,36 @@ func scenarioSheetExitStability(t *testing.T) {
 				if _, ok := tt.AccessByRole(ui.RoleDialog, "管理标签"); ok {
 					t.Fatal("sheet still present after exit")
 				}
-				if len(d.tagManager.selected) != 0 {
+				// Reopen after teardown to check that the next sheet has no selection.
+				if err := tt.Click("管理标签"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(350 * time.Millisecond)
+				if _, ok := tt.AccessByRole(ui.RoleDialog, "管理标签"); !ok || len(selection()) != 0 {
 					t.Fatal("selection not cleaned after exit")
+				}
+				if closeBy != "done" {
+					return
+				}
+				// Reopen during exit through the same request used by the action dock.
+				if err := tt.Click("完成"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(60 * time.Millisecond)
+				d.history.OpenTagManager()
+				d.publishView()
+				tt.Frame()
+				tt.Advance(350 * time.Millisecond)
+				reopened, ok := tt.AccessByRole(ui.RoleDialog, "管理标签")
+				if !ok || math.Abs(float64(rest.Bounds.W-reopened.Bounds.W)) > .5 {
+					t.Fatal("previous exit interrupted the reopened sheet")
+				}
+				if err := tt.Click("完成"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(350 * time.Millisecond)
+				if _, ok := tt.AccessByRole(ui.RoleDialog, "管理标签"); ok {
+					t.Fatal("reopened sheet retained modal input after Done")
 				}
 			})
 		}

@@ -16,9 +16,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
-	engineapi "github.com/uniclipboard/unic/engine/api"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -48,8 +49,8 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
-			d.layout = "grid"
-			d.inspector = false
+			d.live.Browse.Layout = "grid"
+			d.history.CloseDetails()
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
@@ -103,8 +104,8 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 			if drawer.Bounds.H < 743 || drawer.Bounds.H > 745 {
 				t.Errorf("drawer height=%v, want 744 (window height - 16 inset)", drawer.Bounds.H)
 			}
-			if d.selected != "link" {
-				t.Errorf("selected=%q, want link", d.selected)
+			if d.live.Browse.Selected != "link" {
+				t.Errorf("selected=%q, want link", d.live.Browse.Selected)
 			}
 			saveSnap(tt, "grid-a1-d1b-drawer-"+theme)
 
@@ -114,15 +115,15 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 			}
 			tt.Advance(60 * time.Millisecond)
 			tt.Advance(220 * time.Millisecond)
-			if d.selected == "link" {
+			if d.live.Browse.Selected == "link" {
 				t.Error("clicking next did not advance selection")
 			}
 			if err := tt.Click("上一条"); err != nil {
 				t.Fatalf("click prev in drawer: %v", err)
 			}
 			tt.Advance(260 * time.Millisecond)
-			if d.selected != "link" {
-				t.Errorf("clicking prev did not return to link, got %q", d.selected)
+			if d.live.Browse.Selected != "link" {
+				t.Errorf("clicking prev did not return to link, got %q", d.live.Browse.Selected)
 			}
 
 			// 4. Closing the drawer via Close button hides it immediately from assistive tree while playing M5 exit,
@@ -177,14 +178,14 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
-			d.layout = "list"
+			d.live.Browse.Layout = "list"
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
 				tt.SetScale(2)
 			}
 
-			// 1. U1 centered unified omnibar is present in the 52-DIP toolbar with filter funnel button,
+			// 1. U1 centered unified omnibar is present in the unified toolbar with filter funnel button,
 			// and the old separate 4-dropdown filter bar is gone.
 			search, ok := tt.AccessByRole(ui.RoleSearch, "")
 			if !ok || search.Bounds.W < 200 {
@@ -202,7 +203,7 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 			if err := tt.Click("筛选条件"); err != nil {
 				t.Fatalf("click filter funnel: %v", err)
 			}
-			if !d.filterOpen {
+			if !historyFilterVisible(tt) {
 				t.Fatal("filter popover did not open")
 			}
 			tt.Advance(220 * time.Millisecond)
@@ -212,15 +213,15 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 				t.Fatal("text chip is missing")
 			}
 			tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
-			if d.search.kindLabel() != "文本" {
-				t.Fatalf("kind=%q, want 文本", d.search.kindLabel())
+			if d.live.Browse.Search.KindLabel() != "文本" {
+				t.Fatalf("kind=%q, want 文本", d.live.Browse.Search.KindLabel())
 			}
 			// Clear all filters from inside the popover.
 			if err := tt.Click("清除全部"); err != nil {
 				t.Fatalf("click clear all: %v", err)
 			}
-			if d.search.kindLabel() != "" || d.filterOpen {
-				t.Fatalf("clear all did not reset state: kind=%q filterOpen=%v", d.search.kindLabel(), d.filterOpen)
+			if d.live.Browse.Search.KindLabel() != "" || historyFilterVisible(tt) {
+				t.Fatalf("clear all did not reset state: kind=%q filterOpen=%v", d.live.Browse.Search.KindLabel(), historyFilterVisible(tt))
 			}
 
 			// 3. Switch List -> Grid (V3 directional slide + smooth card-size slider reveal).
@@ -229,8 +230,8 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 			}
 			tt.Advance(60 * time.Millisecond)
 			tt.Advance(240 * time.Millisecond)
-			if d.layout != "grid" {
-				t.Fatalf("layout=%q, want grid", d.layout)
+			if d.live.Browse.Layout != "grid" {
+				t.Fatalf("layout=%q, want grid", d.live.Browse.Layout)
 			}
 			if _, ok := tt.AccessByRole(ui.RoleSlider, "卡片大小"); !ok {
 				t.Fatal("card size slider did not reveal in grid mode")
@@ -242,8 +243,8 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 				t.Fatalf("switch back to list: %v", err)
 			}
 			tt.Advance(260 * time.Millisecond)
-			if d.layout != "list" {
-				t.Fatalf("layout=%q, want list", d.layout)
+			if d.live.Browse.Layout != "list" {
+				t.Fatalf("layout=%q, want list", d.live.Browse.Layout)
 			}
 			if _, ok := tt.AccessByRole(ui.RoleSlider, "卡片大小"); ok {
 				t.Fatal("card size slider remained visible in list mode")
@@ -294,69 +295,9 @@ func TestOtherPagesDarkAudit(t *testing.T) {
 	}
 }
 
-func TestLiveProductionParityHelpers(t *testing.T) {
-	// 1. projectHistory formats TotalBytes with humanBytes for readable cards and facts.
-	small := projectHistory(api.HistoryItem{ID: "a", Kind: "text", TotalBytes: 42})
-	if small.size != "42 B" {
-		t.Fatalf("small size=%q, want 42 B", small.size)
-	}
-	large := projectHistory(api.HistoryItem{ID: "b", Kind: "image", TotalBytes: 286 * 1024})
-	if large.size != "286.0 KB" {
-		t.Fatalf("large size=%q, want 286.0 KB", large.size)
-	}
-
-	// 2. entryBodyText falls back to search preview before detail text is prefetched.
-	e := entry{title: "Title", preview: "Title\nSecond line preview"}
-	if got := entryBodyText(e); got != e.preview {
-		t.Fatalf("entryBodyText=%q, want preview fallback", got)
-	}
-	if got := listRowExcerpt(e, e.title); got != "Second line preview" {
-		t.Fatalf("listRowExcerpt=%q, want Second line preview", got)
-	}
-
-	// 3. Live filter popover exposes only Engine-supported types, includes catalogue sources,
-	//    and generates prospective count queries.
-	d := newFixtureDesktop(t, "history", "light")
-	d.live = &liveState{
-		catalogue: map[string][]engineapi.HistorySearchCandidate{
-			"source": {
-				{Value: "local", Label: "本机"},
-				{Value: "external", Label: "外部来源"},
-			},
-		},
-	}
-	kinds := searchTypes
-	for _, k := range kinds {
-		if k[1] == "代码" || k[1] == "链接" {
-			t.Fatalf("live filter popover must not expose unsupported kind %q", k)
-		}
-	}
-	foundRich := false
-	for _, k := range kinds {
-		if k[1] == "富文本" {
-			foundRich = true
-		}
-	}
-	if !foundRich {
-		t.Fatalf("live filter popover missing 富文本: %v", kinds)
-	}
-	foundExternal := false
-	for _, src := range d.filterPopoverSources() {
-		if src[0] == "external" {
-			foundExternal = true
-		}
-	}
-	if !foundExternal {
-		t.Fatalf("live filter popover missing catalogue source external: %v", d.filterPopoverSources())
-	}
-	if qs := d.filterPopoverProspectiveQueries(); len(qs) == 0 {
-		t.Fatal("expected prospective queries for live filter popover")
-	}
-}
-
 func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
-	d.layout = "list"
+	d.live.Browse.Layout = "list"
 	tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	waitFixtureHistoryPreviews(t, tt, d)
@@ -390,7 +331,7 @@ func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 func TestHistoryItemContextMenu(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
 	// Entry 0 ("note") is pinned; entry 1 ("code") is unpinned.
-	pinnedMenu := d.historyItemMenu([]string{"note"})
+	pinnedMenu := d.history.ItemMenu([]string{"note"})
 	if len(pinnedMenu) != 5 {
 		t.Fatalf("menu entries=%d, want 5", len(pinnedMenu))
 	}
@@ -401,7 +342,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 		t.Fatalf("expected send submenu targets, got %+v", pinnedMenu[2].Children)
 	}
 
-	unpinnedMenu := d.historyItemMenu([]string{"code"})
+	unpinnedMenu := d.history.ItemMenu([]string{"code"})
 	if unpinnedMenu[1].Label != "收藏" {
 		t.Fatalf("unpinned label=%q, want 置顶", unpinnedMenu[1].Label)
 	}
@@ -411,7 +352,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
-			d.layout = layout
+			d.live.Browse.Layout = layout
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
@@ -419,7 +360,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 			}
 			openMenu := func() {
 				var target ui.AccessInfo
-				waitFixtureView(t, tt, func() bool {
+				proof.WaitView(t, tt, func() bool {
 					var ok bool
 					target, ok = tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
 					return ok
@@ -451,18 +392,18 @@ func TestHistoryItemContextMenu(t *testing.T) {
 			}
 			clickMenu("收藏")
 			settleFixtureHistory(t, tt, d)
-			if !d.entries[1].pinned {
+			if !d.live.Browse.Rows[1].Pinned {
 				t.Fatal("context menu pin did not pin HTTP 服务示例")
 			}
 			openMenu()
 			clickMenu("复制")
 			settleFixtureHistory(t, tt, d)
-			if d.notice == "" {
+			if d.live.Notice == "" {
 				t.Fatal("context menu copy did not trigger copy notice")
 			}
 			openMenu()
 			clickMenu("删除")
-			if d.confirm == "" {
+			if d.confirm == nil {
 				t.Fatal("context menu delete did not open confirmation dialog")
 			}
 		})
@@ -502,8 +443,9 @@ func TestHistoryItemContextMenuRevealsReceivedFile(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(api.ActionOutput{HostOpen: &api.HostOpenEffect{Target: "reveal", Value: path}})
 			}))
-			desktop := NewDesktop(t.Context(), client)
+			desktop := fixtureDesktop(t.Context(), client)
 			t.Cleanup(desktop.Close)
+			desktop.SetHistoryFiles(nil, cuehelper.ExecuteOpenEffect)
 			desktop.SetInitialWorkspace("history", tc.layout, "")
 			desktop.SetPreferredLanguages([]string{"zh-CN"})
 			desktop.SetRemoteAnnouncements(nil)
@@ -515,31 +457,31 @@ func TestHistoryItemContextMenuRevealsReceivedFile(t *testing.T) {
 			d := desktop.d
 			tt := ui.NewTester(func() { d.view() }, 1180, 760)
 			var row ui.AccessInfo
-			waitFixtureView(t, tt, func() bool {
+			proof.WaitView(t, tt, func() bool {
 				var ok bool
 				row, ok = tt.AccessByRole(ui.RoleListItem, "received report.pdf")
 				return ok
 			})
 			tt.RightClickAt(row.Bounds.Center())
 			tt.Advance(200 * time.Millisecond)
-			menuItem, ok := tt.AccessByRole(ui.RoleMenuItem, d.revealInFolderLabel())
+			menuItem, ok := tt.AccessByRole(ui.RoleMenuItem, d.history.RevealLabel())
 			if !ok {
-				t.Fatalf("file menu missing %q", d.revealInFolderLabel())
+				t.Fatalf("file menu missing %q", d.history.RevealLabel())
 			}
 			tt.ClickAt(menuItem.Bounds.Center())
 			if tc.missing {
-				waitFixtureView(t, tt, func() bool { return tt.HasText("文件内容不可用。") })
+				proof.WaitView(t, tt, func() bool { return tt.HasText("文件内容不可用。") })
 				if opened.Target != "" {
 					t.Fatal("attempted to reveal an unavailable file")
 				}
 			} else {
-				waitFixtureView(t, tt, func() bool { return opened.Target != "" })
+				proof.WaitView(t, tt, func() bool { return opened.Target != "" })
 				if opened.Target != "reveal" || opened.Value != path {
 					t.Fatalf("unexpected open effect: %+v", opened)
 				}
 			}
 			for _, ids := range [][]string{{"note"}, {"received", "note"}} {
-				for _, entry := range d.historyItemMenu(ids) {
+				for _, entry := range d.history.ItemMenu(ids) {
 					if entry.ID == "reveal" {
 						t.Errorf("unexpected reveal action for %v", ids)
 					}
@@ -553,13 +495,13 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
-			d.layout = layout
+			d.live.Browse.Layout = layout
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 			waitFixtureHistoryPreviews(t, tt, d)
 			var target ui.AccessInfo
-			waitFixtureView(t, tt, func() bool {
+			proof.WaitView(t, tt, func() bool {
 				var ok bool
 				target, ok = tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
 				return ok
@@ -567,19 +509,7 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 			cx := target.Bounds.X + target.Bounds.W/2
 			cy := target.Bounds.Y + target.Bounds.H/2
 
-			hasQuickCopy := func() bool {
-				for _, node := range tt.AccessAll() {
-					if node.Role == ui.RoleButton && node.Name == "复制" {
-						b := node.Bounds
-						if b.X >= target.Bounds.X && b.Y >= target.Bounds.Y &&
-							b.X+b.W <= target.Bounds.X+target.Bounds.W+4 &&
-							b.Y+b.H <= target.Bounds.Y+target.Bounds.H+4 {
-							return true
-						}
-					}
-				}
-				return false
-			}
+			hasQuickCopy := func() bool { return historyQuickCopyIn(tt, target.Bounds) }
 			hasMenu := func() bool {
 				_, ok := tt.AccessByRole(ui.RoleMenuItem, "复制")
 				return ok
@@ -599,7 +529,7 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 				}
 				tt.MoveTo(ui.Point{X: cx, Y: cy})
 			}
-			waitFixtureView(t, tt, hasQuickCopy)
+			proof.WaitView(t, tt, hasQuickCopy)
 
 			// Right-click opens context menu and suppresses hover quick-copy across all enter frames.
 			tt.PressButton(ui.Point{X: cx, Y: cy}, 1, 1)
@@ -688,13 +618,12 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	live := &liveState{
-		ctx:         ctx,
-		client:      api.NewClient(socket),
-		jobs:        make(chan func(context.Context) func(), 4),
-		results:     make(chan func(), 4),
-		details:     map[string]entry{},
-		detailReads: map[string]*detailRead{},
+	live := fixtureBinding(&fixtureOptions{
+		ctx:     ctx,
+		client:  api.NewClient(socket),
+		jobs:    make(chan func(context.Context) func(), 4),
+		results: make(chan func(), 4),
+
 		items: map[string]api.HistoryItem{
 			"note":  {ID: "note", Kind: "text"},
 			"code":  {ID: "code", Kind: "text"},
@@ -707,14 +636,16 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			{Key: "example.qp/only", PluginID: "example.qp", Title: "仅快捷面板", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementQuickPanel}, PostActions: []string{plugin.ActionPostCopy}},
 			{Key: "unic.wenshushu/share", PluginID: "unic.wenshushu", Title: "临时分享", Accepts: []string{"text", "image", "files"}, Placements: []string{plugin.ActionPlacementHistoryItemMenu}, PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostPresent}},
 		},
-	}
-	go live.work()
+	})
+	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
+	live.Browse.History = &session
+	go fixtureSession(live).Work()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = live
+	d.attachFixture(live)
 
 	// 1. Single text item: only text + history.item_menu actions appear inside the "动作" submenu.
-	textMenu := d.historyItemMenu([]string{"note"})
+	textMenu := d.history.ItemMenu([]string{"note"})
 	if len(textMenu) != 6 || textMenu[3].ID != "actions" || textMenu[3].Label != "动作" {
 		t.Fatalf("expected actions submenu at index 3, got %+v", textMenu)
 	}
@@ -731,7 +662,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	}
 
 	// 2. ActionDock more menu filtering respects history.actionbar_more / history.toolbar placement.
-	toolbarEntries := d.historyActionsFor("note", "", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
+	toolbarEntries := d.history.ActionsFor("note", "", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
 	var toolbarIDs []string
 	for _, it := range toolbarEntries {
 		toolbarIDs = append(toolbarIDs, it.ID)
@@ -742,43 +673,43 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	}
 
 	// 3. Single image item: shows image-accepting item_menu action only.
-	imgMenu := d.historyItemMenu([]string{"photo"})
+	imgMenu := d.history.ItemMenu([]string{"photo"})
 	if len(imgMenu) != 6 || imgMenu[3].ID != "actions" || len(imgMenu[3].Children) != 1 || imgMenu[3].Children[0].ID != "action:unic.wenshushu/share" {
 		t.Fatalf("unexpected image menu: %+v", imgMenu)
 	}
 
 	// 4. Directory item with no matching actions: hides "动作" submenu.
-	dirMenu := d.historyItemMenu([]string{"dir"})
+	dirMenu := d.history.ItemMenu([]string{"dir"})
 	if len(dirMenu) != 5 {
 		t.Fatalf("expected actions submenu hidden for unmatched kind, got %+v", dirMenu)
 	}
 
 	// 5. Multi-selection: hides "动作" submenu.
-	multiMenu := d.historyItemMenu([]string{"note", "code"})
+	multiMenu := d.history.ItemMenu([]string{"note", "code"})
 	if len(multiMenu) != 5 {
 		t.Fatalf("expected actions submenu hidden for multi-selection, got %+v", multiMenu)
 	}
 
 	// 6. Busy state disables the submenu and its children.
-	live.busy = true
-	busyMenu := d.historyItemMenu([]string{"note"})
+	live.Busy = true
+	busyMenu := d.history.ItemMenu([]string{"note"})
 	if len(busyMenu) != 6 || !busyMenu[3].Disabled || !busyMenu[3].Children[0].Disabled {
 		t.Fatalf("expected busy actions submenu disabled, got %+v", busyMenu)
 	}
-	live.busy = false
+	live.Busy = false
 
 	// 7. End-to-end BoardUI right-click -> submenu -> click executes the action on the item.
 	snapDir := os.Getenv("UNIC_GRID_SNAP_DIR")
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
-			d.layout = layout
-			live.key = d.liveQueryKey()
-			live.nextRefresh = time.Now().Add(time.Hour)
-			live.catalogueKey = `["","",0]`
-			live.message = ""
-			live.readError = ""
-			d.live = live
+			d.live.Browse.Layout = layout
+			live.Browse.RequestedKey = d.live.Browse.QueryKey()
+			live.Browse.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+
+			live.Message = ""
+			live.Browse.Problem = ""
+			d.attachFixture(live)
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
@@ -819,16 +750,30 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 				t.Fatal("action endpoint was not called")
 			}
 			deadline := time.Now().Add(5 * time.Second)
-			for live.busy && time.Now().Before(deadline) {
+			for live.Busy && time.Now().Before(deadline) {
 				select {
-				case apply := <-live.results:
+				case apply := <-fixtureSession(live).Results:
 					apply()
 				case <-time.After(10 * time.Millisecond):
 				}
 			}
-			if live.busy || d.notice != "已复制" {
-				t.Fatalf("action did not complete cleanly: busy=%v notice=%q msg=%q", live.busy, d.notice, live.message)
+			if live.Busy || d.live.Notice != "已复制" {
+				t.Fatalf("action did not complete cleanly: busy=%v notice=%q msg=%q", live.Busy, d.live.Notice, live.Message)
 			}
 		})
 	}
+}
+
+func historyQuickCopyIn(tt *ui.Tester, target ui.Rect) bool {
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleButton && node.Name == "复制" {
+			b := node.Bounds
+			if b.X >= target.X && b.Y >= target.Y &&
+				b.X+b.W <= target.X+target.W+4 &&
+				b.Y+b.H <= target.Y+target.H+4 {
+				return true
+			}
+		}
+	}
+	return false
 }

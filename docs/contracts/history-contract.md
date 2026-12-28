@@ -163,6 +163,12 @@ Received 是实例内、有 TTL 的待应用视图，History 是跨重启的本�
 
 `ApplyHistoryRequest{HistoryID, ExpectedEpoch, ExpectedSequence}` 经 BeginApplyHistory 取得现有 ApplyTicket，共享 BeginApply 的唯一槽位、宿主能力校验、观察版本竞争和 ReportApplyResult 协议。仅 running/active 可调用；不要求联网、同步启用或仍信任原设备。历史已本地化，撤销配对不删除它。停止/挂起/应用能力撤销会使票据失效；仅同步暂停不使历史应用票据失效。
 
+For [explicit image copy](engine-contract.md#82-应用流程), the record remains
+a file. The history reader checks the existing private snapshot key when
+streaming a keyed file from managed storage. It withholds the final bytes on
+a mismatch. Host-managed files retain their source version checks. A successful
+copy can advance last use. It creates no record or permission to resend.
+
 历史使用写入的是已提交最终内容，不重新运行处理器、不产生新历史、不自动同步；回读用同一 token 建立基线，已知回声不触发捕获。成功报告产生只读 clipboard.pasted 通知，语义仅为宿主成功使用，不能断言其他应用已经粘贴。Use `SendHistory` to resend the existing record to selected devices. Preserve its processor sync prohibition. Do not rerun processors or insert another record.
 
 Action（插件主动变换）的结果是 origin=action 的新历史条目，由[Action 契约](clipboard-action-contract.md)定义；宿主随后对它调用 BeginApplyHistory，与普通历史使用一致，不凭时间接近判断回声。

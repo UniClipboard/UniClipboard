@@ -630,6 +630,17 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 		}
 		reply(w, 200, l)
 	})
+	mux.HandleFunc("POST /v1/history/{id}/copy-image", func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength != 0 {
+			fail(w, http.StatusBadRequest, errors.New("image copy does not accept a body"))
+			return
+		}
+		if err := b.CopyHistoryImage(r.Context(), r.PathValue("id")); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		reply(w, http.StatusOK, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("POST /v1/history/{id}/use", func(w http.ResponseWriter, r *http.Request) {
 		request := r.Header.Get("Idempotency-Key")
 		if r.ContentLength != 0 {

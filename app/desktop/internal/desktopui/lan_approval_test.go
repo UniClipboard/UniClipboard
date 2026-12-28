@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -43,45 +44,42 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 	})
 
 	d := newFixtureDesktop(t, "devices", "light")
-	d.language = "zh-CN"
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live.Browse.Language = "zh-CN"
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
-		pending: map[string]api.PendingPeer{
-			"iphone-new": {
-				ID:           "iphone-new",
-				Name:         "iPhone 16 Pro",
-				Fingerprint:  "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
-				Revision:     3,
-				LANRequestID: "req_dual_1",
-				Paths: []engineapi.DeviceBinding{
-					{ID: "b-lan", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
-					{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingPending, Revision: 2},
-				},
+	}))
+	d.bindDevices()
+	status := api.Status{Pending: []api.PendingPeer{
+		{
+			ID:           "iphone-new",
+			Name:         "iPhone 16 Pro",
+			Fingerprint:  "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
+			Revision:     3,
+			LANRequestID: "req_dual_1",
+			Paths: []engineapi.DeviceBinding{
+				{ID: "b-lan", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
+				{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingPending, Revision: 2},
 			},
-		},
-	}
-	go d.live.work()
-	d.pending = []pendingDevice{{
-		id:          "iphone-new",
-		name:        "iPhone 16 Pro",
-		fingerprint: "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
-	}}
-	d.deviceList.Value = "pending:iphone-new"
+		}}}
+	fixtureSession(d.live).Devices.Accept(status, false)
+	d.peers.Observe("")
+	go fixtureSession(d.live).Work()
+	d.peers.Select("pending:iphone-new")
 
 	drain := func() {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			select {
-			case fn := <-d.live.results:
+			case fn := <-fixtureSession(d.live).Results:
 				fn()
 			default:
 			}
-			if !d.live.busy {
+			if !d.live.Busy {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -155,30 +153,31 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 	})
 
 	d := newFixtureDesktop(t, "devices", "light")
-	d.language = "zh-CN"
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live.Browse.Language = "zh-CN"
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
-		pending: map[string]api.PendingPeer{
-			"linux": {
-				ID:           "linux",
-				Name:         "Linux Desktop",
-				Trusted:      true,
-				Revision:     4,
-				LANRequestID: "req_lan_only",
-				Paths: []engineapi.DeviceBinding{
-					{ID: "b-lan", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
-					{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingAuthorized, Revision: 2},
-				},
+	}))
+	d.bindDevices()
+	status := api.Status{Peers: fixtures.Desktop("light").Status.Peers, Pending: []api.PendingPeer{
+		{
+			ID:           "linux",
+			Name:         "Linux Desktop",
+			Trusted:      true,
+			Revision:     4,
+			LANRequestID: "req_lan_only",
+			Paths: []engineapi.DeviceBinding{
+				{ID: "b-lan", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
+				{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingAuthorized, Revision: 2},
 			},
-		},
-	}
-	go d.live.work()
-	d.pending = []pendingDevice{{id: "linux", name: "Linux Desktop"}}
-	d.deviceList.Value = "linux"
+		}}}
+	fixtureSession(d.live).Devices.Accept(status, false)
+	d.peers.Observe("")
+	go fixtureSession(d.live).Work()
+	d.peers.Select("linux")
 
 	tt := ui.NewTester(func() { d.view() }, 1120, 760)
 	if !tt.HasText("允许局域网直连") || !tt.HasText("已信任设备") {
@@ -192,30 +191,34 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 	}
 
 	// Waiting state shows cancel without destructive device removal.
-	p := d.live.pending["linux"]
+	p := &status.Pending[0]
 	p.LANRequestAutomatic = true
-	d.live.pending["linux"] = p
+	fixtureSession(d.live).Devices.Accept(status, false)
+	d.peers.Observe("")
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("Linux Desktop · 跨网络同步不变。拒绝后不会再自动邀请。") {
 		t.Fatal("automatic review lacks refusal notice")
 	}
 	p.LANRequestRestore = true
-	d.live.pending["linux"] = p
+	fixtureSession(d.live).Devices.Accept(status, false)
+	d.peers.Observe("")
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("Linux Desktop · 对端不可达，正在等待重连") || !tt.HasText("拒绝") {
 		t.Fatal("waiting card missing after interruption")
 	}
 	p.LANRequestExpiresMS = time.Now().Add(time.Minute).UnixMilli()
-	d.live.pending["linux"] = p
+	fixtureSession(d.live).Devices.Accept(status, false)
+	d.peers.Observe("")
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("Linux Desktop · 允许后将更新局域网授权，跨网络同步保持不变。") {
 		t.Fatal("missing restore guidance")
 	}
 	p.LANRequestSent = true
-	d.live.pending["linux"] = p
+	fixtureSession(d.live).Devices.Accept(status, false)
+	d.peers.Observe("")
 	d.publishView()
 	tt.Frame()
 
@@ -228,11 +231,11 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
-		case fn := <-d.live.results:
+		case fn := <-fixtureSession(d.live).Results:
 			fn()
 		default:
 		}
-		if !d.live.busy {
+		if !d.live.Busy {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

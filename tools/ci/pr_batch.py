@@ -125,7 +125,7 @@ def wait_for_recovery(oid, state):
         batch["status"] = "failure"
         batch.setdefault("first_failure", {"run": batch["run"], "source": batch["source"]})
         save(oid, state)
-    print(f"::warning::Release blocked by batch run {batch['run']}. Dispatch recovery on main after repair.")
+    print(f"::warning::Batch {batch['run']} blocks new acceptance. Dispatch recovery on main after repair.")
     if batch["status"] == "failure" and not batch.get("repair_issue"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
             print("repair=true", file=f)
@@ -157,7 +157,7 @@ def repair(oid, state):
             "body": (
                 f"{marker}\n\nMerged PRs: {prs}\n\nBatch: `{batch['base']}..{last['sha']}`\n\n"
                 f"Inspect [the failed run]({url}) and reproduce the failing checks on `{failure['source']}`.\n\n"
-                f"{failed}. Release Gate blocks publication while the batch is unresolved.\n\n"
+                f"{failed}. This batch blocks new acceptance. Earlier verified releases keep their source.\n\n"
                 "## Acceptance criteria\n\n"
                 "- Preserve the first failure and verify the fix with a regression test.\n"
                 "- Dispatch Ten merged PRs on main with release_source empty and confirm successful recovery.\n"
@@ -181,12 +181,14 @@ def claim(oid, state, run):
     release = os.getenv("RELEASE_SOURCE")
     if release:
         from release_gate import green, require_source
-        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or state.get("active"):
-            raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
-        require_source(release)
+        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
+            raise RuntimeError("release checks require manual dispatch")
+        anchor = require_source(release)
         intent = release_intent(os.environ["RELEASE_INTENT"])
-        if green(state, release, intent):
+        if green(state, release, intent, anchor):
             return
+        if state.get("active"):
+            raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
         gate = {"source": release, "base": "", "run": run, "status": "running", "intent": intent}
         scopes = state.setdefault("packages", {}).setdefault(release, {})
         if intent == "both":

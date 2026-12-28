@@ -23,6 +23,11 @@ unic doctor        # 对配置档与后台服务执行只读体检
 
 如果找不到附近设备，请在本机日志中搜索 `sync.lan_discovery`。警告中的 `reason` 为 `denied` 时，请先检查[本地网络权限](../help/troubleshooting#macos-15-上同一局域网无法直连本地网络权限)。系统提供错误码时，可在 `native_code` 或 `errno` 中查看。Unic 不会通过遥测上传这些记录。
 
+如果发送失败，请在本机日志中搜索 `sync.peer_send`，查看 `stage` 和 `code`。
+
+- `submission` 表示 iOS 键盘或分享面板未能将发送任务加入队列。
+- `failure` 表示向某台设备发送失败或内容被拒收。看到 `lan_unreachable` 时，请检查两端的网络和[局域网直连授权](../core-features/devices#为已配对设备开启局域网直连)。
+
 如果复制后没有生成历史记录，可以在桌面端本机日志中搜索 `desktop.clipboard_capture` 事件：
 
 ```bash

@@ -104,7 +104,7 @@ Incoming items write straight to the macOS system clipboard so `⌘V` pastes imm
 
 Because iOS suspends background apps and limits silent clipboard reads, choose a workflow for your iOS version (see [iOS Highlights](./mobile#ios-highlights) for full steps):
 
-- **Sync while typing ([Unic Keyboard](./mobile#ios-highlights))**: On iOS 16.4 or later, switch to the Unic keyboard to insert saved text and links. Turn on **Allow Full Access** to capture new copies and receive items from your computer live while the keyboard is open.
+- **Send from the keyboard**. On iOS 16.4 or later, turn on **Allow Full Access** for the [Unic keyboard](./mobile#send-to-a-device-from-the-keyboard). In **All**, swipe left on a card and tap the paper plane. Check the device name, then tap it to start sending the entire item immediately. Inserting or selecting text works without Full Access.
 - **Send without copying**. On iOS 16.4 or later, tap **Share → Unic** in Safari, Photos or Files. Choose the paired devices and tap the send button. Check each result in the [share sheet](./mobile#ios-highlights).
 - **Receive while locked**: Enable [Hybrid Relay](./hybrid-relay) so desktop copies stage encrypted while your iPhone is locked and pull automatically when you reconnect.
 
@@ -140,7 +140,15 @@ Open **Settings → Background → Background reading** to choose a method: **Sh
 | **Files** | Cross-network default is **100 MiB** per batch; larger batches stay in local history and can be sent explicitly over LAN Direct |
 | **Folders** | **Not synced automatically** (only a local reference is stored); send explicitly when needed, see [Folders](#folders) |
 
-Notes on original-format images:
+### Send original images over LAN Direct
+
+First [approve LAN Direct on both devices](./devices#enable-lan-direct-for-paired-devices). Before sending JPEG, TIFF, WebP, GIF, HEIC or HEIF clipboard images over LAN Direct, Unic checks that both devices support every original format in that transfer. The check sends no image data.
+
+- Older versions of Unic may support JPEG and TIFF but lack support for the other four formats. Text and PNG transfers work as before.
+- If LAN Direct lacks the required format support, Unic can switch routes only before sending the item. The other route must reach the same device, be authorized, comply with your settings and support the original format. If you allow only LAN Direct, Unic stays on the local network.
+- With no compatible route, Unic reports an [unsupported format](../help/troubleshooting#an-original-image-does-not-arrive-or-preview). It won’t automatically convert the image to PNG or send it as a file. If you don’t get a receipt after sending, check the receiving device’s history before resending.
+
+### How each platform handles images
 
 - **macOS original bytes**: When the source app provides encoded data, Unic preserves original PNG (up to 64 MiB) and JPEG, TIFF, WebP, GIF, HEIC, or HEIF (up to 128 MiB) bytes; TIFF can be losslessly compressed in transit. Make sure the receiving device is updated to support those original image formats.
 - **Mobile images**: Manual clipboard upload on iOS and Android preserves encoded images; images copied as files from Finder or imported as files follow file sync settings.

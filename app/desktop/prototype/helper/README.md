@@ -82,18 +82,13 @@ uses the configured fixture with a private pasteboard. Keep the system
 clipboard unchanged and leave the test shortcut free. Run this from the
 repository root with the prerequisites below. The local job uses the original
 Git checkout so the benchmark can freeze its inputs and record the revision.
+Confirm permission and exclusive access to the desktop before running.
 
 ```sh
-devloop resource list --json
-devloop resource run --node here --os darwin --arch arm64 --tag go --gui \
-  --out "$PWD/.build/helper-gate-$(date -u +%Y%m%dT%H%M%SZ)" -- \
-  bash -ec '
-    out=$(cd "$DEVLOOP_RESOURCE_OUT" && pwd -P)
-    cd "$1"
-    export TMPDIR=/private/tmp
-    ./bench doctor desktop.helper-memory --json
-    ./bench run desktop.helper-memory --output "$out/results" --json
-  ' bash "$PWD"
+out="$PWD/.artifacts/helper-gate-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$out"
+TMPDIR=/private/tmp UNIC_E2E_GUI=1 ./bench doctor desktop.helper-memory --json
+TMPDIR=/private/tmp UNIC_E2E_GUI=1 ./bench run desktop.helper-memory --output "$out/results" --json
 ```
 
 Check `manifest.json` for the verdict. Verify the run directory with
@@ -101,25 +96,18 @@ Check `manifest.json` for the verdict. Verify the run directory with
 
 ## Reproduce
 
-Use a logged-in macOS desktop with Go, Xcode Command Line Tools, Python 3.11 or later
-and the repository's [DevLoop resource setup](../../../../docs/guidelines/devloop.md).
-Select an available local resource. Run the following from the repository
-root in zsh. Keep each output directory unique. Include new source files in
-the resource snapshot while developing.
+Use a logged-in macOS desktop with Go, Xcode Command Line Tools and Python
+3.11 or later. Confirm permission and exclusive access to the desktop before
+setting `UNIC_E2E_GUI=1`. Run from the repository root in zsh.
 
 ```zsh
-devloop resource list --json
-root="$PWD/.build/helper-$(date -u +%Y%m%dT%H%M%SZ)"
+root="$PWD/.artifacts/helper-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$root"
-extra=()
-while IFS= read -r file; do
-  [[ -n "$file" ]] && extra+=(--include "$file")
-done < <(git ls-files --others --exclude-standard -- app/desktop internal)
 function run_helper_check() {
   local name=$1
   shift
-  devloop resource run --node here --os darwin --arch "$(uname -m)" --tag go --gui \
-    --out "$root/$name" "${extra[@]}" -- "$@"
+  mkdir "$root/$name" || return 1
+  UNIC_E2E_GUI=1 UNIC_E2E_OUT="$root/$name" "$@"
 }
 run_helper_check fixture go run ./app/desktop/prototype/helper -fixture
 bundle="$root/fixture/Unic Helper Study.app"

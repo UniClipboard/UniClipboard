@@ -274,27 +274,28 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
                 if case in args:
                     self.assertEqual(flags["desktop_e2e_extra_cases"], "data-binding")
 
-    def test_devloop_pr_checks_replay(self):
+    def test_workflow_pr_checks_replay(self):
         """Replay the classifier CLI and read the matrix consumed by PR checks."""
         import tempfile
 
         python = "e2e/release/daily_alpha.py"
-        writer = ".github/workflows/devloop.yml"
-        review = ".github/workflows/devloop-review.yml"
+        batch = ".github/workflows/batch-checks.yml"
+        audit = ".github/workflows/pr-checks-audit.yml"
         full = ["csharp", "go", "java-kotlin", "javascript-typescript", "python"]
         for paths, languages, core in (
             ([python, "tools/release/prepare_release.py"], ["python"], False),
-            ([python, writer, "docs/architecture/overview.md"], full, False),
-            ([python, review, "AGENTS.md"], full, False),
+            ([python, batch, "docs/architecture/overview.md"], full, True),
+            ([python, audit, "AGENTS.md"], full, False),
             ([python, ".github/workflows/prepare-release.yml"], full, False),
             ([python, "engine/options.go"], ["go", "python"], True),
             ([python, "tools/ci/unknown.yml"], full, True),
-            ([review, writer], full, False),
+            ([audit, batch], full, True),
             ([python, ".github/workflows/docs-check.yml"], full, False),
-            ([python, writer, "go.mod"], full, True),
+            ([python, batch, "go.mod"], full, True),
             ([python, ".github/workflows/pr-checks.yml"], full, True),
-            ([writer], full, False),
-            (["docs/guidelines/devloop.md"], [], False),
+            ([batch], full, True),
+            ([audit], full, False),
+            (["docs/guidelines/go-development.md"], [], False),
             (["--all"], full, True),
         ):
             with self.subTest(paths=paths), tempfile.TemporaryDirectory() as tmp:

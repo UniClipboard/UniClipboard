@@ -32,7 +32,7 @@ const info = `<?xml version="1.0" encoding="UTF-8"?>
 `
 
 func main() {
-	out := flag.String("out", os.Getenv("DEVLOOP_RESOURCE_OUT"), "output directory")
+	out := flag.String("out", os.Getenv("UNIC_E2E_OUT"), "output directory")
 	fixture := flag.Bool("fixture", false, "enable the named pasteboard in unicd for private E2E profiles")
 	reference := flag.Bool("reference", false, "build the ordinary single-image desktop for comparison")
 	regular := flag.Bool("also-regular", false, "also sign a regular bundle with the same Helper in the regular subdirectory")

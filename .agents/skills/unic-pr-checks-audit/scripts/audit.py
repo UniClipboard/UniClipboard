@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 import urllib.request
 import zipfile
 import zlib
@@ -278,16 +277,23 @@ def draft(batch, result):
         observations.append(f'- {item["kind"]} · #{pr["pr"]} (`{pr["head"][:12]}`) · '
                             f'[{item["job"]}]({url}) · {observed} — {item["evidence"]}')
         proposals.append("- " + item["change"])
-        checks.append(item["verify"])
+        checks.append("- " + item["verify"])
     result["findings"] = retained
     if not checks:
         return None
     marker = f"<!-- pr-checks-audit:{batch_id(batch)} -->"
     jobs = ", ".join(dict.fromkeys(item["job"] for item in result["findings"]))
-    return dict(type="enhancement", title=f'PR checks audit through #{batch["prs"][-1]["pr"]} — {jobs[:180]}',
-                context=f"AI-generated CI triage. {marker}\n\nReviewed " + ", ".join(f"#{n}" for n in prs)
-                        + "\n\n" + "\n".join(observations),
-                expected="\n".join(proposals), acceptance=checks)
+    return {
+        "title": f'PR checks audit through #{batch["prs"][-1]["pr"]} — {jobs[:180]}',
+        "body": "\n\n".join([
+            f"AI-generated CI triage. {marker}",
+            "Reviewed " + ", ".join(f"#{n}" for n in prs),
+            "\n".join(observations),
+            "## Proposed changes", "\n".join(proposals),
+            "## Verification", "\n".join(checks),
+        ]),
+        "labels": [LABEL, "status:triage", "enhancement"],
+    }
 
 
 def record(out, batch, result):
@@ -315,16 +321,10 @@ def publish(batch, report, state, confirm_missing):
         if not issue:
             if active.get("posting") and not confirm_missing:
                 raise RuntimeError("Uncertain issue submission. Verify the batch marker before --confirm-missing.")
-            # Use DevLoop for offline rendering. Do not opt into dispatch.
-            with tempfile.TemporaryDirectory() as temp:
-                path = Path(temp) / "draft.json"
-                save(path, report)
-                payload = json.loads(subprocess.check_output(["devloop", "create", str(path), "--dry-run"]))
-            payload["labels"] = [LABEL, "status:triage", report["type"]]
             active["posting"] = ledger.now()
             tip = ledger.commit(tip, state, "reserve issue submission " + batch_id(batch))
-            issue = api("issues", "POST", **payload)
-        if not {LABEL, report["type"]}.issubset({x["name"] for x in issue["labels"]}):
+            issue = api("issues", "POST", **report)
+        if not {LABEL, "enhancement"}.issubset({x["name"] for x in issue["labels"]}):
             raise RuntimeError(f'Check labels on issue #{issue["number"]}')
         print(issue["html_url"])
     prs = active["checks"]

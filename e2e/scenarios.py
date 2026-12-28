@@ -23,7 +23,7 @@ def dual_lan(out):
     # Keep the invitation runner's original receipt for offline matrix checks.
     cases = invitations.SUITES["invite-engines"]
     invoke(sys.executable, "-B", "e2e/run.py", "run", "invite-engines", *cases,
-           "--lab-ready", DEVLOOP_RESOURCE_OUT=str(out))
+           "--lab-ready", UNIC_E2E_OUT=str(out))
     paths = list(out.glob("invite-engines-*/result.json"))
     require(len(paths) == 1, "missing or duplicate invitation receipt")
     receipt = read(paths[0])

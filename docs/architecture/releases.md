@@ -100,15 +100,6 @@ paths:
 
 ## Current implementation
 
-Managed issues track publication separately from build and upload.
-For release-bound or multi-outcome work, reject PR closing references
-to the managed issue. Compare the owner, repository and issue number. The
-[delivery checks](../guidelines/devloop.md) require release source
-ancestry for each merged outcome. GitHub releases require a published tag.
-External channels rely on an administrator's explicit publication receipt.
-Closing a release-bound issue also requires a post-release receipt covering
-the published versions. These operations never publish a build.
-
 `release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent release workflows and metadata.
 
 Engine owns the baseline sync compatibility version. CLI native smoke reads it from the archived `unicd` before recording it in the target receipt, and Desktop consumes that exact CLI build. Android and iOS candidate generation reads the compiled value in the native Engine libraries inside each packaged app. The [release contract](../contracts/release-contract.md) defines artifact evidence and channel validation.
@@ -429,7 +420,9 @@ artifact names.
 The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
 Alpha runs from this repository's `main` branch. Manual preparation uses the
 Codex Action's default repository write-access check.
-The [pinned DevLoop Action](../../.github/workflows/prepare-release.yml) with `operation: daily-alpha` accepts Daily Alpha from the release workflow without human approval. It requests a merge at the exact prepared head after both
+The [release workflow](../../.github/workflows/prepare-release.yml) runs
+[`merge-daily-alpha`](../../tools/release/prepare_release.py) for Daily Alpha.
+It requests a squash merge of the prepared commit into `main` after both
 **PR checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
 CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
@@ -843,7 +836,7 @@ issue references such as `Refs #123`. It ignores contributor credits and foreign
 repositories. It reads both languages and deduplicates by issue, release ID and
 preview or stable stage. A preview invites the reporter to test. Stable comments
 use the issue's bug or enhancement label when available. These comments never
-close issues or supply DevLoop publication receipts.
+close issues.
 
 When `CODEX_API_KEY` is configured, the job checks out only the documentation
 from the release tag in a separate directory. The script and
@@ -959,7 +952,7 @@ even if later PRs have already landed.
   of older successful checks. Ordinary PRs and repair PRs can still merge.
   A separate job on `main` opens a GitHub issue with the ten PRs, failed run
   and recovery instructions. It labels the issue `ci:batch-repair`, `bug`
-  and `status:triage`. This does not request DevLoop dispatch.
+  and `status:triage`.
 - The original tenth merge identifies the issue across recovery attempts.
   The controller stores its number in the batch. If publication is interrupted,
   subsequent pushes and scheduled runs look for the marker in open and closed
@@ -1135,7 +1128,7 @@ The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) and [manual s
 
 The ledger branch contains only audit data. Each write requires its previously read branch tip. The collector reserves the PR numbers in `cursor.json` before requesting diffs. An abandoned claim expires after 30 minutes. A saved review resumes without calling the model. Issue publication requires a separate reservation and checks the batch marker across open and closed reports. An uncertain submission without a matching issue requires manual reconciliation as described in the skill. The final commit advances the cursor and adds `batches/NNNNNN.json` together, including PR numbers, head SHAs, run attempts, review time, findings and optional issue URL. Restore a missing branch from its confirmed tip before resuming. Labels carry no progress data.
 
-The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/unic-pr-checks-audit/scripts/replay.py` with DevLoop installed for an offline replay and inspect `.build/pr-audit-replay.json`.
+The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/unic-pr-checks-audit/scripts/replay.py` for an offline replay and inspect `.build/pr-audit-replay.json`.
 
 ### Package and security checks
 
@@ -1204,12 +1197,16 @@ shasum -a 256 -c SHA256SUMS
 
 The report records source hashes, process observations and assertions. Acceptance keeps no installed package or binary archive. The GitHub command fixture verifies orchestration order and exact-byte recovery; it does not verify real GitHub API behavior.
 
-Replay the daily Alpha decision and PR merge gate with a local Git repository
-and GitHub command fixture. The command writes a JSON receipt.
+### Daily Alpha replay
+
+From the repository root, replay the daily Alpha decision and PR merge gate
+with a local Git repository and GitHub command fixture. Each run saves a
+separate JSON receipt.
 
 ```sh
-# Install the pinned devloop CLI first (docs/guidelines/devloop.md).
-python3 e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json
+mkdir -p .artifacts/daily-alpha &&
+  out=$(mktemp -d .artifacts/daily-alpha/run.XXXXXX) &&
+  python3 -B e2e/release/daily_alpha.py --receipt "$out/receipt.json"
 ```
 
 ## Gaps

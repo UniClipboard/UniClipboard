@@ -54,8 +54,8 @@ func checkWork(w *workload, inventory string) {
 			w.Missing = append(w.Missing, "requires a signed-in macOS desktop")
 		}
 	}
-	if w.ID == "desktop.helper-memory" && os.Getenv("DEVLOOP_RESOURCE_NODE") != "here" && os.Getenv("GITHUB_ACTIONS") != "true" {
-		w.Missing = append(w.Missing, "requires a local DevLoop GUI reservation or a GitHub Actions macOS ARM64 runner")
+	if w.ID == "desktop.helper-memory" && os.Getenv("UNIC_E2E_GUI") != "1" && os.Getenv("GITHUB_ACTIONS") != "true" {
+		w.Missing = append(w.Missing, "requires an authorized local desktop (UNIC_E2E_GUI=1) or a GitHub Actions macOS ARM64 runner")
 	}
 	for _, tool := range w.Requires {
 		if _, err := exec.LookPath(tool); err != nil {

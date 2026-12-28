@@ -37,7 +37,7 @@ REFERENCE = re.compile(
     rf"(?<![a-z0-9_./-])(?:https://github\.com/{REPO}/(?:issues|pull)/|(?:{REPO})?#)([1-9][0-9]*)(?![a-z0-9_])",
     re.I,
 )
-# DevLoop uses Refs instead of closing keywords for release-bound issues.
+# Include non-closing references as well as closing keywords.
 LINK_LINE = re.compile(
     r"^\s*[-*+ ]*(?:ref(?:erence)?s?|fix(?:es|ed)?|close[sd]?|resolve[sd]?|"
     r"(?:related |linked |source )?issues?|related to|关联(?:问题)?|修复|解决)\b[\s*:：-]*",

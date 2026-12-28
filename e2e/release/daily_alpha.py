@@ -139,18 +139,23 @@ print(json.dumps(result))
     ]
     data["pr"] = {"headRefOid": head, "headRefName": branch, "baseRefName": "main", "state": "OPEN",
                   "isDraft": False, "isCrossRepository": False, "reviewDecision": ""}
-    env.update(GITHUB_REPOSITORY=REPO, DEFAULT_BRANCH="main", PR="42",
-               RELEASE_HEAD=head, RELEASE_BRANCH=branch)
-    merge = ("devloop", "action", "daily-alpha")
+    merge = (sys.executable, str(TOOL), "merge-daily-alpha", "--repo", REPO,
+             "--pr", "42", "--branch", branch, "--head", head)
 
-    for field, invalid, message in (("conclusion", "failure", "daily Alpha checks failed"),
-                                    ("headRefOid", base, "daily Alpha candidate changed")):
-        target = data["checks"][0] if field == "conclusion" else data["pr"]
+    for target, field, invalid, message in (
+        (data["checks"][0], "conclusion", "failure", "pr-checks.yml concluded failure"),
+        (data["checks"][1], "conclusion", "skipped", "release-checks.yml concluded skipped"),
+        (data["pr"], "headRefOid", base, "PR cannot be merged"),
+        (data["pr"], "baseRefName", "other", "PR cannot be merged"),
+        (data["pr"], "isCrossRepository", True, "PR cannot be merged"),
+        (data["pr"], "isDraft", True, "PR cannot be merged"),
+        (data["pr"], "reviewDecision", "CHANGES_REQUESTED", "PR cannot be merged"),
+    ):
         original = target[field]
         target[field] = invalid
         response.write_text(json.dumps(data), encoding="utf-8")
         result = command(*merge, check=False)
-        assert result.returncode and message == json.loads(result.stdout)["error"] and not merge_log.exists(), result.stderr
+        assert result.returncode and message in result.stderr and not merge_log.exists(), result.stderr
         target[field] = original
 
     response.write_text(json.dumps(data), encoding="utf-8")

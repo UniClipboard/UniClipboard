@@ -11,15 +11,6 @@ from pr_changes import ROOT, load_yaml, workflow_on
 
 BATCH = ".github/workflows/batch-checks.yml"
 SCRIPT = ROOT / "tools/ci/pr_batch.py"
-DEVLOOP = r'''#!/usr/bin/env python3
-import json, sys
-from pathlib import Path
-assert sys.argv[1] == "create" and sys.argv[3:] == ["--dry-run"]
-draft = json.loads(Path(sys.argv[2]).read_text())
-assert draft["type"] == "bug" and draft["acceptance"]
-body = "\n".join([draft[key] for key in ("context", "reproduction", "actual", "expected")] + draft["acceptance"])
-print(json.dumps(dict(title=draft["title"], body=body, labels=["devloop", "status:triage", "bug"])))
-'''
 GH = r'''#!/usr/bin/env python3
 import base64, json, os, subprocess, sys
 from pathlib import Path
@@ -41,6 +32,8 @@ if sys.argv[2] == "graphql":
 elif sys.argv[2].endswith("/issues"):
     assert sys.argv[3:] == ["--method", "POST", "--input", "-"]
     issue = json.load(sys.stdin)
+    assert set(issue) == {"title", "body", "labels"}
+    assert issue["title"].startswith("Repair main verification for the batch through #")
     assert issue["labels"] == ["bug", "status:triage", "ci:batch-repair"]
     issue.update(number=42, user=dict(login="github-actions[bot]"))
     with Path("issue.json").open("x") as f:
@@ -110,9 +103,8 @@ def exercise(repo):
                GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="ci@example.invalid")
     for k in ("GH_TOKEN", "GITHUB_TOKEN", "CHECK_RESULTS", "GITHUB_STEP_SUMMARY", "RELEASE_SOURCE", "RELEASE_INTENT", "DAILY"):
         env.pop(k, None)
-    for name, script in (("gh", GH), ("devloop", DEVLOOP)):
-        (repo / name).write_text(script)
-        (repo / name).chmod(0o700)
+    (repo / "gh").write_text(GH)
+    (repo / "gh").chmod(0o700)
     results = {}
 
     def git(*args):

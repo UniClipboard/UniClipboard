@@ -260,17 +260,12 @@ def main():
             export_trace(stem.with_suffix(".pftrace"), run, rows, push)
             jobs = rows
         samples.append(measure(item, rows, push))
-    required = (
-        repo.lower() == "uniclipboard/uniclipboard"
-        and run["event"] == "pull_request"
-        and run["path"] == ".github/workflows/pr-checks.yml"
-    )
     selected_run = samples[0]
     samples = [s for s in samples if s["id"] in window]
     summary = dict(
         workflow=run["name"],
         event=run["event"],
-        scope="DevLoop required workflow" if required else "single workflow",
+        scope="single workflow",
         outcomes=dict(Counter(s["conclusion"] or "pending" for s in samples)),
         **{
             key: percentiles(s[key] for s in samples)

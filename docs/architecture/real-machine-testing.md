@@ -1,6 +1,5 @@
 ---
 paths:
-  - .github/devloop.yml
   - e2e/realconfig
   - e2e/sourcecapture
   - e2e/real
@@ -43,16 +42,10 @@ The worker starts a standalone `unicd`, so CLI commands borrow its service rathe
 
 Native clock exchanges bracket each payload cell. A remote-to-remote sample combines both node clock bounds, timestamp quantization and observed drift. Raw point estimates and bounds remain distinct from controller-monotonic export-verification time. Network route remains unknown unless independently observed.
 
-## DevLoop execution resources
+## Lab access
 
-[Repository policy](../../.github/devloop.yml) declares verification profiles.
-[DevLoop](../guidelines/devloop.md#execution-resources) owns private machine
-inventory, discovery, load selection, exclusive locks per execution account on each host, source transfer and
-output collection. The CLI can run foreground commands independently of issues.
-A manual run snapshots current tracked files. Candidate verification uses the
-trusted base policy and one immutable candidate tree for all matching profiles.
-Profiles can run on different machines. Each profile needs one host with all
-its capabilities. A successful probe grants no device or desktop permission.
+Check source transfer permissions and reserve each test machine for the
+duration of the run. Keep lab inventories and device identifiers private.
 
 Windows visual checks require an authorized reservation and a matching interactive
 desktop session. SSH access alone is insufficient. The multi-host real harness
@@ -60,7 +53,7 @@ retains its own inventory, acceptance rules and evidence.
 
 The [scenario index](../../e2e/CASES.md#real-sync-scenarios) identifies the lab
 selectors and coverage limits. The [development standard](../guidelines/e2e-development.md)
-requires evidence of the observed endpoints. Separate profile successes cannot establish
+requires evidence of the observed endpoints. Separate test runs cannot establish
 a transfer. The controller records the actual participants and observations.
 
 ## iOS simulator acceptance
@@ -111,7 +104,6 @@ Exact fixtures, predeclared budgets and remaining native boundaries are in the [
 
 | Path | Responsibility |
 |---|---|
-| `.github/devloop.yml` | DevLoop verification profiles and platform requirements |
 | `e2e/real/main.go`, `config.go` | Commands, strict inventory, preflight, scenario selection and lifecycle |
 | `e2e/real/ios_latency.go`, `e2e/ios-sync-latency` | Native simulator suite dispatch, fixture setup, `@e2e-dev/mobile` flow and receipt |
 | `e2e/real/source.go` | Snapshot isolation, target builds and source/artifact identity |

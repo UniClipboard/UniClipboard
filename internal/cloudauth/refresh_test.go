@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -200,6 +201,40 @@ func TestLogoutWithUnacknowledgedRefresh(t *testing.T) {
 	if _, err := os.Stat(SessionPath(m.profileDir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("logout left a pending request on disk")
 	}
+}
+
+func TestLogoutReservesTimeForDeviceCleanup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		var calls []string
+		m := refreshProfile(t, func(req *http.Request) (*http.Response, error) {
+			calls = append(calls, req.URL.Path)
+			if req.URL.Path == "/api/auth/revoke" {
+				<-req.Context().Done()
+				return nil, req.Context().Err()
+			}
+			if req.Context().Err() != nil || req.Method != http.MethodDelete || req.Header.Get("Authorization") != "Bearer valid" {
+				t.Fatal("device cleanup needs a live request with the existing access token")
+			}
+			return cloudReply(req, 204, "")
+		})
+		s, _ := m.Current()
+		s.AccessToken = "valid"
+		s.AccessExpiresAtMs = time.Now().Add(time.Hour).UnixMilli()
+		if _, err := m.SetSession(s); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Logout(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if ctx.Err() != nil || strings.Join(calls, ",") != "/api/auth/revoke,/api/v1/device-credentials/relay" {
+			t.Fatal("stalled family revocation consumed the device cleanup budget")
+		}
+		if _, err := os.Stat(SessionPath(m.profileDir)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("logout left a local session after family revocation timed out")
+		}
+	})
 }
 
 func TestClearDeviceCredentialKeepsRotatedSession(t *testing.T) {

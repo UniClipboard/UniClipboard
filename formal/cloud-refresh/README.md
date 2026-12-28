@@ -39,7 +39,7 @@ permissions are outside the model.
 |---|---|---|
 | CR01 | `Protected` catches dispatch after cancellation (`ignorePre`) and loss of a committed response on cancellation (`detachLate`). | [finishRefresh](../../internal/cloudauth/manager.go), `TestRefreshSurvivesCallerCancellation` |
 | CR02 | `Reloaded` catches reuse of a stale snapshot (`cached`). | [Manager](../../internal/cloudauth/manager.go), `TestClearDeviceCredentialKeepsRotatedSession` |
-| CR03 | `OnlyLive` catches recovery with the wrong ID (`unbound`), after a second rotation (`stale`) or after revocation (`revived`). | Cloud checks the live successor in `rotateRefreshToken`. `TestRefreshRejectsInvalidGrant` and `TestLogoutWithUnacknowledgedRefresh` check local cleanup. |
+| CR03 | `OnlyLive` catches recovery with the wrong ID (`unbound`), after a second rotation (`stale`) or after revocation (`revived`). | Cloud checks the live successor in `rotateRefreshToken`. `TestRefreshRejectsInvalidGrant` and `TestLogoutWithUnacknowledgedRefresh` check local cleanup. `TestLogoutReservesTimeForDeviceCleanup` checks the independent device request after a timeout. |
 | CR04 | `Durable`, `RetryIdentity` and `Converges` catch sending before persistence (`volatile`), replacing the ID after restart (`replace`) and rejecting a valid retry (`rejectRetry`). | [ensureAccessTokenLocked](../../internal/cloudauth/manager.go), `TestRefreshResumesAfterRestart`, `TestMobileCloudLostRefreshResponseAcrossRestart` |
 
 Terminal states are allowed. Weak fairness requires a continuously enabled

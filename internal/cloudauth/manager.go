@@ -345,8 +345,16 @@ func (m *Manager) Logout(ctx context.Context) error {
 		}
 		if ok && cur.EffectiveState() == SessionStateActive {
 			// Revoke the family first, including any unacknowledged successor.
-			_ = Logout(ctx, m.httpCli, cur)
-			_ = RevokeDeviceCredentials(ctx, m.httpCli, cur)
+			// Reserve part of the remaining deadline for an independent DELETE
+			// if the family request stalls without reaching Cloud.
+			remote, cancel := context.WithTimeout(ctx, defaultHTTPTimeout)
+			defer cancel()
+			deadline, _ := remote.Deadline()
+			remaining := time.Until(deadline)
+			family, stop := context.WithTimeout(remote, remaining-min(remaining/3, 2*time.Second))
+			_ = Logout(family, m.httpCli, cur)
+			stop()
+			_ = RevokeDeviceCredentials(remote, m.httpCli, cur)
 		}
 		return m.deleteLocked()
 	})

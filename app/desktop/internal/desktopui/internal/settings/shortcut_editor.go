@@ -21,7 +21,7 @@ import (
 type shortcutEditor struct {
 	id, value, error       string
 	mode, holdKey, seconds string
-	index                  int // >=0 edits existing binding at index; -1 appends a new binding
+	index                  int // >=0 edits an existing binding; negative indices identify add buttons
 	confirm                bool
 }
 
@@ -268,12 +268,24 @@ func mergeShortcutBinding(existing []string, index int, value string) []string {
 func (d *Page) renderShortcutChipButton(k desktopkit.Kit, cfg *form.Fields, action desktopkeys.Action, label string, keys []string, index int, conflict bool, commit func()) {
 	editor := &d.shortcutEditor
 	props := desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Label: d.tr("录制快捷键") + " " + label, Disabled: d.host.ShowBusy()}
-	if conflict && !keycap.Mac {
+	if d.nav.Value == "quickPanel" && action.ID == desktopkeys.TogglePanel && index >= 0 {
+		props.Variant, props.Icon = desktopkit.Primary, desktopkit.IconEdit
+		if conflict {
+			props.Variant = desktopkit.Destructive
+		}
+		if !isShortcutHold(keys[index]) {
+			strokes := strings.Fields(keys[index])
+			for i, stroke := range strokes {
+				strokes[i] = keycap.Compact(keycap.Label(stroke, d.tr))
+			}
+			label = strings.Join(strokes, " → ")
+		}
+	} else if conflict && !keycap.Mac {
 		props.Variant = desktopkit.Destructive
 	} else if keycap.Mac && len(keys) > 0 {
 		props.Variant = desktopkit.Subtle
 	}
-	if keycap.Mac && index >= 0 {
+	if props.Variant == desktopkit.Subtle && index >= 0 {
 		ink := k.Color("text-primary")
 		if conflict {
 			ink = k.Color("text-error-primary")

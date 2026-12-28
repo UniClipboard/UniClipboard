@@ -51,11 +51,11 @@ func (e *privateHostError) Error() string {
 func scenarioSettingsShortcuts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	root, err := filepath.Abs("../../../..")
-	if err != nil {
-		t.Fatal(err)
+	tmp, daemon := "/tmp", "unicd"
+	if runtime.GOOS == "windows" {
+		tmp, daemon = os.TempDir(), "unicd.exe"
 	}
-	private, err := os.MkdirTemp("/tmp", "unic-permissions-")
+	private, err := os.MkdirTemp(tmp, "unic-permissions-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,12 +88,8 @@ func scenarioSettingsShortcuts(t *testing.T) {
 			}
 		}
 	}()
-	exe := filepath.Join(private, "unicd")
-	build := exec.CommandContext(ctx, "go", "build", "-race", "-o", exe, "./app/service/cmd/unicd")
-	build.Dir = root
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build service: %v\n%s", err, out)
-	}
+	exe := filepath.Join(private, daemon)
+	buildLiveDaemon(ctx, t, exe)
 	binary, err := os.ReadFile(exe)
 	if err != nil {
 		t.Fatal(err)
@@ -122,15 +118,27 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	if err := proc.Start(); err != nil {
 		t.Fatal(err)
 	}
+	client := api.NewClient(filepath.Join(home, "unic.sock"))
 	defer func() {
-		if err := proc.Process.Signal(os.Interrupt); err != nil {
-			t.Error(err)
+		// Windows cannot send os.Interrupt. Stop only the child generation
+		// on this profile's socket, bounding both the request and process exit.
+		deadline := time.AfterFunc(8*time.Second, cancel)
+		defer deadline.Stop()
+		svc, err := client.Service(ctx)
+		switch {
+		case err != nil:
+			t.Errorf("identify private service: %v", err)
+		case svc.PID != proc.Process.Pid:
+			t.Error("private service did not match the launched process")
+		default:
+			if err := client.StopService(ctx, svc.ID); err != nil {
+				t.Errorf("stop private service: %v", err)
+			}
 		}
 		if err := proc.Wait(); err != nil {
-			t.Error(err)
+			t.Errorf("wait for private service: %v", err)
 		}
 	}()
-	client := api.NewClient(filepath.Join(home, "unic.sock"))
 	var screen *Desktop
 	wait := func(label string, check func() bool) {
 		t.Helper()

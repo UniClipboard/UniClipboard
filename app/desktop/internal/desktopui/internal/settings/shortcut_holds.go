@@ -142,6 +142,7 @@ func (d *Page) globalShortcutEditor(k desktopkit.Kit, draft *ui.Signal[shortcutE
 			}
 			k.Text(d.tr("按下一组或两组组合键"), secondary)
 			ui.Box().Style(style.Padding(8), style.Radius(7), style.Background(k.SubtleCardSurface())).Children(strokes)
+			d.panelSuggestions(k, draft)
 		})
 	})
 }

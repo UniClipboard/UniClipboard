@@ -12,7 +12,7 @@ import (
 	localconfig "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
+func TestGlobalShortcutConflictScopedToOpeningActionsInQuickPanel(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
 
@@ -65,7 +65,7 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 		t.Fatalf("retried = %d, want 1", retried)
 	}
 
-	// 3. Settings -> Quick Panel no longer renders registration status / conflict / retry row.
+	// 3. Settings -> Quick Panel skips unrelated registration failures.
 	d.settings.Select("quickPanel")
 	d.publishView()
 	tt.Frame()
@@ -81,14 +81,33 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 		t.Fatal("Settings -> Quick Panel must not render '重试注册快捷键'")
 	}
 
+	conflicts = append(conflicts, desktopmodel.ShortcutConflict{ActionID: desktopkeys.TogglePanel, Binding: "ctrl+alt+v"})
+	d.publishView()
+	tt.Frame()
+	retry, ok := tt.AccessByRole(ui.RoleButton, "重试注册快捷键")
+	if !ok || retry.Offscreen || !tt.HasText("1 个全局快捷键注册冲突") {
+		t.Fatalf("Quick Panel did not isolate the panel conflict: %v", tt.Texts())
+	}
+	tt.ClickAt(retry.Bounds.Center())
+	tt.Frame()
+	if retried != 2 {
+		t.Fatalf("Quick Panel retry count = %d", retried)
+	}
+
 	// 4. Clearing conflicts removes the red dot and conflict UI.
 	conflicts = nil
+	d.publishView()
+	tt.Frame()
+	if _, found := tt.AccessByRole(ui.RoleButton, "重试注册快捷键"); found {
+		t.Fatal("retry remained after the panel conflict cleared")
+	}
 	_, bottom = d.activityRailItems()
 	if len(bottom) == 0 || bottom[0].Indicator != nil {
 		t.Fatalf("activity rail settings indicator after clearing conflicts = %+v, want nil", bottom)
 	}
 
 	d.settings.Select("shortcuts")
+	d.publishView()
 	tt.Frame()
 	tt.Frame()
 	texts = tt.Texts()

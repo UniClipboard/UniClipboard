@@ -296,9 +296,11 @@ The process case uses a private service. The two native cases use an isolated cl
 
 ### Quick-panel system commands
 
-The production host registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux by default. Change or disable it in Settings > Quick Panel. Settings > Shortcuts reports conflicts and offers retry. The tray also opens the panel. The tray owns this shortcut. In normal mode the GUI need not be open. Lightweight GUI close also stops the tray and shortcut. Open the application icon to return.
+The tray registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux by default. In normal mode the shortcut works with the main window closed. In lightweight mode, closing the main window stops the tray and releases its shortcuts. Reopen the app to restore them. Settings > Shortcuts reports conflicts and offers retry.
 
-In Settings > Shortcuts, choose **+** next to a global action to keep its existing shortcuts. Choose **Hold** and select a single key. Quick Panel suggests holding Ctrl or Cmd on macOS, or Ctrl or Alt on Windows and X11, for 0.5 seconds. You can enter a different duration in seconds, for example `0.75`. Choose **Confirm** to save. Click a saved shortcut to edit or remove it.
+In Settings > Quick Panel > Opening methods, click one or more preset combinations to enable them. Click a selected combination again to disable it. Choose **Custom** to record one or two combinations in sequence. Holds and double taps can coexist with these shortcuts. The same page lets you assign separate shortcuts to open favorites or, on Windows, keep focus in the original window.
+
+Choose **Add hold** to keep your current combinations and add a single-key hold. Quick Panel suggests holding Ctrl or Cmd on macOS, or Ctrl or Alt on Windows and X11, for 0.5 seconds. You can enter a different duration in seconds, for example `0.75`. Choose **Confirm** to save. Click a saved hold to edit or remove it. For other global actions, use **+** in Settings > Shortcuts and choose **Hold**.
 
 To toggle Quick Panel by holding Alt (Option on macOS) for half a second, you can also add this binding to `config.toml`.
 
@@ -311,7 +313,7 @@ The list replaces the preset. To keep the preset, include its key combination in
 
 When you hold a Quick Panel shortcut, a small ring beside the pointer fills clockwise. Release the key early to cancel. The ring lets clicks pass through and leaves the current application focused. If the desktop cannot display the ring, the hold still works.
 
-On Windows, choose Win+V in Settings > Quick Panel to use the Windows clipboard shortcut for Quick Panel while the tray runs. If a custom binding is active, reset the Open Quick Panel action in Settings > Shortcuts to return to the preset selector. Changing away from Win+V or stopping the tray returns the shortcut to Windows.
+On Windows, select Win+V in Settings > Quick Panel > Opening methods to use the Windows clipboard shortcut for Quick Panel while the tray runs. Deselect Win+V or stop the tray to return the shortcut to Windows.
 
 Open the panel from another application to capture its target. Enter applies history and sends paste to that target. Shift+Enter applies the stored plain-text representation before pasting. Command/Ctrl+Enter sends paste and reopens the panel. Command/Ctrl+C copies without input injection. macOS requires Accessibility permission. On Linux Wayland, automatic paste uses compositor-managed focus return with `zwp_virtual_keyboard_v1` (Niri/Hyprland/Sway) or the user-consented `org.freedesktop.portal.RemoteDesktop` portal (GNOME/KDE, storing a persistent `restore_token` in the profile), and falls back cleanly to Copy when neither is available or consent is declined.
 

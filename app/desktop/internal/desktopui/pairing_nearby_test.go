@@ -3,6 +3,7 @@ package desktopui
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -43,6 +44,12 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			if evidenceDir != "" {
 				tt.SetScale(2)
 			}
+			// Compare the same empty part of the toolbar before and after the sheet settles.
+			toolbarFill := func(img *image.RGBA) int {
+				p := img.RGBAAt(img.Bounds().Dx()/2, 8)
+				return int(p.R) + int(p.G) + int(p.B)
+			}
+			uncovered := toolbarFill(tt.Image())
 			save := func(name string) {
 				if evidenceDir == "" {
 					return
@@ -85,6 +92,14 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			}
 			save(fmt.Sprintf("desktop-scanning-%s.png", theme))
 			first := tt.Image()
+			// Keep the workspace recognizable while still dimming inactive controls.
+			minFill, maxFill := 65, 85
+			if theme == "dark" {
+				minFill, maxFill = 40, 65
+			}
+			if covered := toolbarFill(first); uncovered == 0 || 100*covered < minFill*uncovered || 100*covered > maxFill*uncovered {
+				t.Errorf("sheet backdrop left toolbar RGB sum %d of %d, want %d–%d%%", covered, uncovered, minFill, maxFill)
+			}
 			tt.Advance(300 * time.Millisecond)
 			if bytes.Equal(first.Pix, tt.Image().Pix) {
 				t.Fatal("search animation did not advance")

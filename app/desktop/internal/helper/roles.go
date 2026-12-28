@@ -285,11 +285,13 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode host.StartMode, st
 		return err
 	}
 	benchstartup.Mark(benchstartup.ServiceReady)
+	r.setClipboardUnavailable(false)
 	adapters, err := lifecycle.Attach(ctx, r.ctx, r.client(), lifecycle.Integrations{
-		DaemonClipboard:     host.UseDaemonClipboard,
-		DaemonNotifications: host.UseDaemonNotifications,
-		WatchEvents:         r.watchEvents,
-		RunClipboard:        runTrayClipboardFixture,
+		DaemonClipboard:      host.UseDaemonClipboard,
+		DaemonNotifications:  host.UseDaemonNotifications,
+		WatchEvents:          r.watchEvents,
+		RunClipboard:         runTrayClipboardFixture,
+		ClipboardUnsupported: func() { r.setClipboardUnavailable(true) },
 	})
 	if err != nil {
 		if service != nil {
@@ -300,7 +302,6 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode host.StartMode, st
 	r.service, r.adapters = service, adapters
 	r.mu.Lock()
 	r.state.Ready = true
-	r.state.ClipboardUnavailable = adapters.ClipboardUnavailable
 	r.state.SetupRequired = false
 	r.paused = false
 	r.mu.Unlock()
@@ -319,6 +320,12 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode host.StartMode, st
 		go r.shortcut(false)
 	}
 	return nil
+}
+
+func (r *trayRuntime) setClipboardUnavailable(unavailable bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.state.ClipboardUnavailable = unavailable
 }
 
 // Observe clipboard copies on the existing event stream without blocking it.

@@ -142,10 +142,10 @@ Action completion, cancellation and session shutdown. Mid-stream source failure
 closes the session; it cannot produce a successful Action result.
 
 Handshake Action declarations require non-empty unique `placements` from
-`{history.item_menu, history.toolbar, quick_panel, cue}`, optional `icon` (bundled glyph name),
-optional `effect` (`commit_text` default, `open_url`, or `notify`), optional `cue` (`{origins, priority?, match?: {required_tags?, regex?, min_bytes?, max_bytes?, mime?}}`,
+`{history.item_menu, history.context_menu, history.toolbar, history.actionbar_more, quick_panel, cue}`, optional `icon` (bundled glyph name),
+optional `effect` (`commit_text` default, `open_url`, `notify`, or `export_file`), optional `cue` (`{origins, priority?, match?: {required_tags?, regex?, min_bytes?, max_bytes?, mime?}}`,
 required iff `placements` contains `cue`), `post_actions` from `{copy, notify, present, select, none}`
-(`none` exclusive; required for `commit_text`, optional defaulting to `["none"]` and restricted to `none`/`notify` for `open_url`, or `none` only for `notify`),
+(`none` exclusive; required for `commit_text`, optional defaulting to `["none"]` and restricted to `none`/`notify` for `open_url` and `export_file`, or `none` only for `notify`),
 and optional integer `timeout_ms` in 0..300000. Zero means 10 seconds.
 The selected Action deadline also bounds the Engine and proxy. General RPC
 maximum request duration remains 300000ms. Omitting `icon`, `effect`, and `cue` preserves backward compatibility.

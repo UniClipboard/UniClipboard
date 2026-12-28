@@ -9,6 +9,15 @@ description: 使用 Docker Compose 或 Cloudflare Workers 自部署 Hyper 混合
 如果你只是想在日常使用离线同步，直接在应用内登录 [Unic Cloud](https://cloud.uniclipboard.app) 即可，无需自建服务器。请先阅读[混合中转](./hybrid-relay)。
 </Callout>
 
+## 在 Unic 中连接自建中转
+
+已有中转服务器的公网 HTTPS 地址？请在每台设备上完成以下设置。如果同步已暂停，请先恢复同步。
+
+1. 在电脑上打开 **设置 → 同步 → 混合中转**，在手机上打开 **设置 → 高级网络 → 混合中转**。
+2. 在 **服务地址** 中填入同一个自建中转地址并保存。
+3. 保存自建地址后，**接入密钥** 才会出现。如果服务器要求密钥，请在电脑上点击 **填写密钥**，或在手机上点按 **接入密钥**。输入服务器的 `RELAY_ACCESS_KEY` 并保存。请勿填写对象存储密钥。
+4. 打开 **启用混合中转**。[配对设备](./devices)时允许跨网络同步。让两台设备上的 Unic 同时在线，至少通过 P2P 连接一次，以便交换中转信息。
+
 ## 选择后端与通知协议兼容性
 
 当前版本的 Unic 在两种后端上都通过 WebSocket 接收实时信箱通知，不会回退到 SSE。
@@ -22,7 +31,6 @@ description: 使用 Docker Compose 或 Cloudflare Workers 自部署 Hyper 混合
 - **服务地址**：在 `sync.relay.url` 中填写公网 HTTPS 地址。Unic 会自动使用 `wss://` 订阅通知。
 - **启动查询和直连同步**：启动时的 HTTP 信箱查询和 P2P 直连同步不依赖 WebSocket。
 - **验证实时通知**：`/healthz` 只能检查服务状态和能力。请确认接收端通过公网地址订阅 `/v1/relay/mailboxes/{mailbox_id}/events` 时收到 `101 Switching Protocols`。
-- **前置配对要求**：使用同一自部署实例的所有设备必须填写相同地址，并先通过 P2P 连接至少一次以交换投递路由。
 
 ## 第一步：准备对象存储
 
@@ -280,7 +288,7 @@ curl --fail https://relay.example.com/healthz
 
 - **服务端设置**：在 `.env`（Docker）或 `wrangler secret put RELAY_ACCESS_KEY`（Cloudflare）填入随机密钥。可用 `openssl rand -base64 32` 生成高熵密钥。
 - **拦截机制**：所有控制面请求必须携带一致的 `X-Unic-Relay-Key` 请求头（常量时间比对），未携带或错误直接返回 `401`。
-- **客户端填写**：在桌面端或手机端填写自建**服务地址**后，在只写的**接入密钥**栏输入。也可在 `config.toml` 设置 `sync.relay.access_key`，或通过环境变量 `UNIC_RELAY_ACCESS_KEY` 传入。
+- 在客户端按[连接自建中转的步骤](#在-unic-中连接自建中转)保存密钥。应用不会显示已保存的密钥。也可在 `config.toml` 设置 `sync.relay.access_key`，或通过环境变量 `UNIC_RELAY_ACCESS_KEY` 传入。
 - **秘密隔离**：客户端直连对象存储上传或下载密文分块时，会自动移除所有 `X-Unic-*` 请求头，绝不向对象存储或日志泄露密钥。
 
 ### 2. 设备公钥白名单（`RELAY_ALLOWED_PUBKEYS`）

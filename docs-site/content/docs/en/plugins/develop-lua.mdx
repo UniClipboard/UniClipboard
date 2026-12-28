@@ -3,7 +3,7 @@ title: Lua Plugin Development
 description: Write unic processor, Action, and observer plugins in Lua—manifest format, interfaces, sandbox limits, settings schema, local debugging, and publishing.
 ---
 
-This page is self-contained: you can hand it directly to an AI agent as a complete reference for writing unic Lua plugins. Examples come from [plugins/examples/lua/](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua) in the repository.
+Use the [Lua plugin examples](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua) to learn how to write processors, Actions, and observers, test your plugin locally, and publish it.
 
 <Callout type="info" title="Quickstart with the official template repository">
 Click **Use this template** on [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) to create a `unic-plugin-<slug>` repository, then run `./scripts/init.sh --lang lua ...`. It generates:
@@ -15,7 +15,9 @@ Click **Use this template** on [UniClipboard/unic-plugin-template](https://githu
 
 ## Architecture and Constraints
 
-A Lua plugin is a directory with a `spec.toml` manifest and an entry script (usually `main.lua`) that **returns a plugin table**. Scripts run inside an enhanced Lua 5.1 sandbox (gopher-lua) within the `unicd` process, with no separate executable.
+Lua plugins run directly inside the Unic background service (`unicd`). Scripts cannot read or write files, access the network, or launch other programs.
+
+Keep the `spec.toml` manifest and the entry script (usually `main.lua`) in the same directory. The entry script must **return a plugin table**.
 
 Where the three capabilities run in the clipboard lifecycle:
 
@@ -36,7 +38,7 @@ flowchart LR
 Core constraints:
 
 - Lua cannot implement sync backends, and Lua Actions accept plain text only.
-- Callbacks run serially with no background tasks and no file, network, process, or `require` access.
+- Callbacks run serially and cannot start background tasks or load modules with `require`.
 - Tags and expiration live in local history only and are not synced to other devices.
 
 ## Manifest spec.toml
@@ -148,6 +150,8 @@ Unic emits `clipboard.committed` for a new item. When Unic verifies an exact mat
 Observer delivery is best effort. A full queue drops new events. Read history directly when you need a complete list.
 
 ## Sandbox and Resource Limits
+
+Unic uses a Lua 5.1 sandbox based on gopher-lua to limit script execution time and resource use.
 
 | Item | Default Limit |
 |---|---|

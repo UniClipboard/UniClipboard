@@ -3,7 +3,7 @@ title: Lua 插件开发
 description: 用 Lua 编写 unic 处理器、Action 和观察者插件：清单格式、接口、沙箱限制、设置 Schema、本地调试与发布。
 ---
 
-本页自成一体，可直接交给 AI agent 作为编写 unic Lua 插件的完整参考。文中示例均来自仓库的 [plugins/examples/lua/](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua)。
+通过 [Lua 插件示例](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua)，了解如何编写处理器、Action 和观察者，以及如何在本地测试和发布插件。
 
 <Callout type="info" title="从官方模板仓库快速开始">
 推荐在 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 点击 **Use this template** 创建 `unic-plugin-<slug>` 仓库。运行 `./scripts/init.sh --lang lua ...` 即可生成：
@@ -15,7 +15,9 @@ description: 用 Lua 编写 unic 处理器、Action 和观察者插件：清单�
 
 ## 架构与约束
 
-Lua 插件是一个包含 `spec.toml` 清单与入口脚本（通常为 `main.lua`）的目录，脚本运行后**返回一张插件表**。插件运行在 `unicd` 进程内的增强 Lua 5.1 沙箱（基于 gopher-lua）中，不启动独立进程。
+Lua 插件直接在 Unic 后台服务（`unicd`）中运行。脚本不能读写文件、访问网络或启动其他程序。
+
+将 `spec.toml` 清单和入口脚本（通常为 `main.lua`）放在同一目录中。入口脚本必须**返回一张插件表**。
 
 下图展示了三种能力在剪贴板生命周期中的运行位置：
 
@@ -36,7 +38,7 @@ flowchart LR
 核心约束：
 
 - Lua 不能实现同步后端；Lua Action 只接受纯文本。
-- 回调串行执行，不能创建后台任务，也没有文件、网络、进程和 `require` 权限。
+- 回调串行执行，不能创建后台任务或使用 `require` 加载模块。
 - 标签和过期时间只保存在本机历史中，不会同步到其他设备。
 
 ## 清单 spec.toml
@@ -148,6 +150,8 @@ return {
 观察者可能漏收事件。队列已满时，Unic 会丢弃新事件。需要完整列表时，请直接查询历史。
 
 ## 沙箱与资源限制
+
+Unic 使用基于 gopher-lua 的 Lua 5.1 沙箱，限制脚本的执行时间和资源用量。
 
 | 项目 | 默认上限 |
 |---|---|

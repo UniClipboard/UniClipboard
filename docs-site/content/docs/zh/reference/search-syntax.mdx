@@ -19,7 +19,7 @@ description: 桌面端历史搜索框的关键词、筛选前缀与匹配规则�
 
 - 按子串匹配并忽略大小写，单个汉字也能命中。
 - `%`、`_`、`AND` 和 `OR` 均按普通字面字符匹配。
-- 正文搜索需输入准确字词，不支持拼音搜正文（保留重音和原始 Unicode 形式）；但在下拉筛选建议中选标签、类型或设备时支持拼音匹配。
+- 搜索正文时需输入原文中的字词（保留重音和原始 Unicode 形式），不支持拼音搜索。查找标签、类型、设备或日期的筛选建议时可以输入拼音。
 
 不同类型参与搜索的范围：
 
@@ -41,8 +41,10 @@ description: 桌面端历史搜索框的关键词、筛选前缀与匹配规则�
 | `/` | 类型 | `/text`、`/richtext`、`/image`、`/file`、`/folder` |
 | `#` | 标签与收藏 | 自定义标签（如 `#Issue`）、内置标签（如 `#link`、`#code`、`#email`）及收藏 `#favorite`（或 `#收藏`） |
 | `@` | 来源设备 | `@local`（本机）、设备名（如 `@laptop`）、`@external`（外部渠道）、`@migration`（迁移导入） |
-| `on:` | 时间范围 | `on:today`、`on:yesterday`、`on:day_before_yesterday`、`on:last_7d`、`on:last_30d`、`on:this_week`、`on:last_week`、`on:this_month`、`on:last_month`（输入 `on:7d`、`on:30d`、`on:week`、`on:month` 或中文/拼音也会弹出建议） |
+| `on:` | 时间范围 | `on:today`、`on:yesterday`、`on:day_before_yesterday`、`on:last_7d`、`on:last_30d`、`on:this_week`、`on:last_week`、`on:this_month`、`on:last_month` |
 | `ext:` | 文件扩展名（小写不带点） | `ext:pdf`、`ext:png`、`ext:zip` |
+
+输入 `on:7d`、`on:30d`、`on:week` 或 `on:month` 可查看日期建议。也可以输入中文或拼音，例如输入 `on:今天` 或 `on:jintian` 都会显示 **今天** 选项。
 
 筛选规则：
 

@@ -3,17 +3,7 @@ title: Local Audit Log
 description: Review recorded clipboard activity on Desktop, check delivery receipts and security blocks, and manage local audit records.
 ---
 
-When copying across devices, you may want clear answers to everyday questions: "Did that screenshot reach my phone and PC?" "Did unic read the password I copied from my password manager?" "Which device was approved recently?"
-
-**Local Audit Log** shows the steps Desktop recorded for a clipboard item, from capture and security checks to local history and cross-device sync. The log stays on your device and excludes clipboard content.
-
-Local audit and performance sampling are **off by default**. In Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**—changes take effect immediately. From the CLI, run `unic config set audit.enabled true` to enable both, or `unic config set audit.enabled false` to disable both.
-
-While disabled, Desktop hides the shield icon and disables the Audit Log shortcut. Collection stops and performance queries are unavailable, while existing records remain on disk. Enable collection before reproducing an issue.
-
-![Desktop Audit Log workspace showing impact filters on the left, date-grouped traces in the middle, and the 6-stage timeline with per-device delivery receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
-
-The screenshots on this page use demo data. Current Desktop builds also include the **Performance** view in the sidebar and detailed route labels (such as **P2P · UDP direct** and **P2P · DERP relay**). When only some target devices confirm receipt, Desktop shows **Partial**—check each target device's receipt to confirm delivery.
+Did the screenshot you copied reach your phone? Check each device’s receipt or see why Unic blocked a transfer in the **Local Audit Log** on Desktop. Records stay on this device and exclude clipboard content.
 
 ## Trace a clipboard item in 3 steps
 
@@ -21,7 +11,9 @@ The screenshots on this page use demo data. Current Desktop builds also include 
 <Step>
 ### Open Audit Log
 
-Click the **shield icon** in the Desktop activity rail to open **Audit Log** (which defaults to the **Clipboard lifecycle** view).
+Local audit and performance sampling are **off by default**. On Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**. Recording starts immediately.
+
+If you just turned on recording, copy some sample text first. Click the **shield icon** in the left sidebar to open **Audit Log → Clipboard lifecycle**.
 </Step>
 <Step>
 ### Filter or search by scenario
@@ -39,9 +31,15 @@ Select a trace to see its timeline across six stages: **Capture → Process → 
 </Step>
 </Steps>
 
+![Desktop Audit Log with filters on the left, traces grouped by date in the middle, and a timeline with per-device receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
+
+<Callout type="info">
+Screenshots use demo data. Newer versions also show **Performance** in the sidebar and distinguish routes such as **P2P · UDP direct** and **P2P · DERP relay**.
+</Callout>
+
 ## Read delivery receipts: sent does not mean received
 
-In the **Sync** stage, unic shows results for each target device by route, including LAN Direct, P2P, and relay. A target result can also show a **Reason**, such as **Transfer error**. These receipt statuses show what the local device can confirm:
+Expand **Sync** to see the route, result, and any reason for failure for each device. If you see **Partial**, check each receipt to see which devices confirmed delivery, which are still pending, and which sends failed.
 
 | Receipt status | What it confirms |
 | --- | --- |
@@ -121,13 +119,15 @@ Select **Performance** in the left sidebar of **Audit Log** to inspect CPU, memo
 
 The **Local storage** card at the bottom-left shows disk usage and retention. Click the card to change the retention period. To clear records, click **Clear local audit log** below the card and confirm.
 
+Turning off **Local audit and performance statistics** stops collection, hides the shield icon, and disables the Audit Log shortcut and performance queries. Existing records stay on this device. Turn collection back on to manage them. You can also [toggle collection from the command line](../reference/configuration#audit).
+
 Open the **More (`···`)** menu in the top-right toolbar for full management options:
 
 | Action | What it does |
 | --- | --- |
 | **Export Audit Log…** | Export clipboard traces only: the selected trace or current filter results as **JSONL** or **CSV**. Exports exclude clipboard content and performance samples; performance history remains available in the local app. |
 | **Audit Log Retention…** | Keep clipboard traces and performance samples for **7**, **30** (default), or **90 days**. Both share the **512 MiB** storage cap. Older records are removed when they expire or the cap is reached. |
-| **Clear Audit Log…** | Permanently delete local clipboard traces and performance history, then leave a single clear receipt. This cannot be undone and **does not delete your clipboard history**. |
+| **Clear Audit Log…** | Permanently delete local clipboard traces and performance history, then leave a single record of the action (`audit.cleared`). This cannot be undone and **does not delete your clipboard history**. |
 
 Audit records and clipboard history have independent retention. An audit trace can remain after its linked history item is deleted or expires. To open the linked item or resend it from the trace, the history item must still exist.
 

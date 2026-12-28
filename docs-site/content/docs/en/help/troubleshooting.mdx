@@ -20,7 +20,7 @@ If the sender shows **Stored on relay**, the item may still be waiting for picku
 If the item is still missing, check the following in the desktop or mobile app.
 
 1. **Check device connection**: Open **Devices** on Desktop or Mobile and confirm both devices are paired and online.
-2. **Check sync switches**: Open **Settings → Sync** on Desktop (or **Settings → Clipboard sync** on Mobile) and confirm sync, automatic sync, and file sync are turned on.
+2. Open **Settings → Sync** and check that **Enable sync** and **Sync files** are on. For automatic sending, turn on **Automatic sync** on the same page on desktop or **Auto-send copied** under **Settings → Clipboard sync** on mobile.
    On desktop, also check the arrows on the [connection map](../core-features/devices#manage-devices--pause-sync). Click the device card. Check that the path is active and allows the content type in the direction you need.
 3. **Check file size and content type**:
    - Cross-network automatic sync supports up to **100 MiB** per batch by default (check **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on Mobile).
@@ -52,7 +52,10 @@ If your phone shows **Stored on relay**, check [Hybrid Relay](../core-features/h
 
 The steps below apply to Tailcat P2P connections. **LAN Direct** already keeps clipboard and file traffic strictly on your local network.
 
-**Simplest fix**: Add **Unic** to the **per-app bypass / split-tunnel exclude list** in Clash, Mihomo, or v2rayNG. Also turn on **Bypass Private Network / Bypass LAN** so `192.168.0.0/16`, `10.0.0.0/8`, and `172.16.0.0/12` stay direct.
+Open your proxy app, such as Clash, Mihomo, or v2rayNG.
+
+1. Add **Unic** to the **per-app bypass** or **split-tunneling exclusion** list.
+2. Turn on **Bypass LAN** or **Bypass Private Network**.
 
 <Callout type="info">
 Android only allows the active VPN app itself to bypass the tunnel, so Unic cannot exclude itself automatically—you must add Unic to the VPN app's bypass list.
@@ -65,7 +68,10 @@ Android only allows the active VPN app itself to bypass the tunnel, so Unic cann
 
 **Advanced setup (Clash / Mihomo rule configs)**:
 
-1. **Exclude private LAN ranges on desktop and mobile**: Make sure TUN mode bypasses `192.168.0.0/16`, `10.0.0.0/8`, and `172.16.0.0/12` so LAN UDP packets reach peers directly.
+1. If you use TUN mode, make sure it bypasses these private network ranges on both desktop and mobile.
+   - `192.168.0.0/16`
+   - `10.0.0.0/8`
+   - `172.16.0.0/12`
 2. **Direct-route bootstrap and relay domains**: Add these rules at the top of your Clash rules:
 
    ```yaml

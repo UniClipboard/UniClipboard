@@ -45,12 +45,16 @@ func (s *Service) BeginApply(ctx context.Context, req api.ApplyRequest) (api.App
 }
 
 // BeginApplyHistory starts writing a stored history record to the host clipboard.
-func (s *Service) BeginApplyHistory(ctx context.Context, historyID api.HistoryID, epoch string, sequence uint64, userRestore bool) (api.ApplyTicket, error) {
+func (s *Service) BeginApplyHistory(ctx context.Context, req api.ApplyHistoryRequest) (api.ApplyTicket, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return api.ApplyTicket{}, gerr
 	}
 	defer release()
+	if req.AsImage && req.UserRestore {
+		return api.ApplyTicket{}, fault.New(api.CodeInvalidArgument, "image copy is local only")
+	}
+	historyID := req.HistoryID
 	if historyID == "" {
 		return api.ApplyTicket{}, fault.New(api.CodeInvalidArgument, "HistoryID is required")
 	}
@@ -63,11 +67,19 @@ func (s *Service) BeginApplyHistory(ctx context.Context, historyID api.HistoryID
 	if sourceErr != nil {
 		return api.ApplyTicket{}, sourceErr
 	}
-	t := &Write{HistoryID: string(historyID), Host: ApplyDetails{UserRestore: userRestore, SourceKind: observability.ProductSource(item.OriginKind)}}
+	if req.AsImage {
+		if err := s.hist.GuardFileImage(ctx, item, c); err != nil {
+			return api.ApplyTicket{}, err
+		}
+	}
+	t := &Write{
+		HistoryID: string(historyID), fileImage: req.AsImage,
+		Host: ApplyDetails{UserRestore: req.UserRestore, SourceKind: observability.ProductSource(item.OriginKind)},
+	}
 	if item.OriginKind == string(api.OriginKindRemoteDevice) {
 		t.restoreOrigin = api.DeviceID(item.DeviceID)
 	}
-	return s.beginApply(ctx, api.ApplyRequest{ExpectedEpoch: epoch, ExpectedSequence: sequence}, c, t)
+	return s.beginApply(ctx, api.ApplyRequest{ExpectedEpoch: req.ExpectedEpoch, ExpectedSequence: req.ExpectedSequence}, c, t)
 }
 
 // beginApply serializes the same slot and lease handoff for both sources.
@@ -120,7 +132,7 @@ func (s *Service) reserveApplyLocked(req api.ApplyRequest, c *content.Object, t 
 			peer, sequence = string(rc.PeerID), rc.SendSeq
 		}
 	}
-	canApply, derivePNG := s.planApply(c, bp)
+	canApply, derivePNG := s.planApply(c, bp, t.fileImage)
 	if !canApply {
 		return api.ApplyTicket{}, fault.New(api.CodeUnsupported, "nothing in this content can be applied here")
 	}
@@ -142,14 +154,21 @@ func (s *Service) reserveApplyLocked(req api.ApplyRequest, c *content.Object, t 
 
 // AppliableLocked reports whether some part can be written by this host under sy.
 func (s *PeerState) AppliableLocked(c *content.Object, sy api.BackendSyncPolicy) bool {
-	ok, _ := s.planApply(c, sy)
+	ok, _ := s.planApply(c, sy, false)
 	return ok
 }
 
-// Use the same decision for receipt supersession and ticket issuance. Only a
-// single image may become a PNG, never a file or part of a mixed snapshot.
-func (s *PeerState) planApply(c *content.Object, sy api.BackendSyncPolicy) (allowed, derivePNG bool) {
+// Receipt supersession and ordinary restores never reinterpret a file.
+func (s *PeerState) planApply(c *content.Object, sy api.BackendSyncPolicy, fileImage bool) (allowed, derivePNG bool) {
 	host := s.pol.Host
+	if fileImage {
+		// A peer file may have lost its MIME. Only the holder of the lease
+		// can check the encoded file. Never decode under the runtime lock.
+		ok := len(c.Parts) == 1 && c.Parts[0].Desc.Kind == api.PartFile &&
+			c.Parts[0].Desc.MIME != directory.MIME && c.Parts[0].Desc.MIME != directory.ReferenceMIME &&
+			slices.Contains(host.WriteFormats, content.MimePNG)
+		return ok, ok
+	}
 	rules := policy.Rules(sy)
 	for _, part := range c.Parts {
 		p := part.Desc
@@ -246,6 +265,10 @@ func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
 		}
 		if c != nil {
 			defer s.cs.Drop(c)
+		}
+		if t.fileImage && (c == nil || len(c.Parts) != 1 ||
+			c.Parts[0].Desc.Kind != api.PartRepresentation || c.Parts[0].Desc.MIME != content.MimePNG) {
+			return applyReport{}, fault.New(api.CodeInvalidArgument, "image copy requires a PNG read-back")
 		}
 		key = content.ObservationKey(c)
 		if marker := imageWriteMarker(r.CopyID); c != nil && marker != "" {

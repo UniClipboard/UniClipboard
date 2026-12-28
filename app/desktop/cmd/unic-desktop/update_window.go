@@ -7,11 +7,14 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appupdates/installer"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/updatewindow"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
@@ -27,21 +30,14 @@ import (
 // thread and are independent of the lifetimes of the GUI and tray.
 type desktopUpdateWindow struct {
 	ctx         context.Context
-	cancel      context.CancelFunc
 	dir, socket string
 	settings    *config.Manager
 	client      *api.Client
 	identity    api.DesktopUpdateRequest
 
-	win        *mygo.Window
-	model      updatewindow.Model
-	modelUI    *ui.Signal[updatewindow.Model]
-	user       bool
-	checking   bool
-	updateDone <-chan struct{}
-	confirm    chan struct{}
-	savingPref bool
-	candidate  *appupdates.Candidate
+	win     *mygo.Window
+	modelUI *ui.Signal[desktopmodel.UpdateState]
+	session *update.Session
 
 	// Read and written only by the active installer worker.
 	restoreTray    bool
@@ -82,9 +78,14 @@ func runUpdate(settings *config.Manager) error {
 		return errors.ErrUnsupported
 	}
 	u := &desktopUpdateWindow{
-		ctx: ctx, cancel: cancel, dir: dir, socket: socket, settings: settings,
+		ctx: ctx, dir: dir, socket: socket, settings: settings,
 		client: api.NewClient(socket), identity: *identity,
 	}
+	u.session = update.New(ctx, u.client, update.Host{
+		Dispatch: mygo.RunOnMain, Check: u.checkCandidate, Show: u.show, Publish: u.present,
+		LogFailure: host.LogFailure, Quit: mygo.App.Quit,
+		Relaunch: func() { mygo.App.Relaunch("--mode", settings.Current().Desktop.Mode) },
+	})
 	ready := make(chan struct{})
 	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Update, func(ctx context.Context, command string, _ json.RawMessage) (any, error) {
 		select {
@@ -94,9 +95,9 @@ func runUpdate(settings *config.Manager) error {
 		}
 		switch command {
 		case "check":
-			return desktopprocess.ReplyAfter(nil, func() { mygo.RunOnMain(func() { u.check(true) }) }), nil
+			return desktopprocess.ReplyAfter(nil, func() { mygo.RunOnMain(func() { u.session.Check(true) }) }), nil
 		case "offer":
-			return desktopprocess.ReplyAfter(nil, func() { mygo.RunOnMain(func() { u.check(false) }) }), nil
+			return desktopprocess.ReplyAfter(nil, func() { mygo.RunOnMain(func() { u.session.Check(false) }) }), nil
 		case "raise":
 			return desktopprocess.ReplyAfter(nil, func() { mygo.RunOnMain(u.raise) }), nil
 		case "quit":
@@ -116,9 +117,7 @@ func runUpdate(settings *config.Manager) error {
 	}
 	defer func() {
 		cancel()
-		if u.updateDone != nil {
-			<-u.updateDone
-		}
+		u.session.Close()
 		_ = owner.Close()
 	}()
 	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
@@ -128,12 +127,12 @@ func runUpdate(settings *config.Manager) error {
 	mygo.App.WhenReady(func() {
 		close(ready)
 		if desktopLaunchBackground {
-			u.check(false)
+			u.session.Check(false)
 		} else {
 			// A caller that launched the role must deliver its command.
 			timer := time.AfterFunc(30*time.Second, func() {
 				mygo.RunOnMain(func() {
-					if !u.user && u.win == nil {
+					if !u.session.Manual() && u.win == nil {
 						mygo.App.Quit()
 					}
 				})
@@ -144,27 +143,7 @@ func runUpdate(settings *config.Manager) error {
 	return mygo.App.Run()
 }
 
-func (u *desktopUpdateWindow) check(user bool) {
-	u.user = u.user || user
-	if user {
-		u.show(true)
-	}
-	if u.checking || u.updateDone != nil {
-		return
-	}
-	u.model.Stage = updatewindow.StageChecking
-	u.invalidate()
-	u.checking = true
-	go func() {
-		ctx, cancel := context.WithTimeout(u.ctx, 45*time.Second)
-		defer cancel()
-		status, _ := u.client.DesktopUpdateStatus(ctx)
-		up, err := u.checkCandidate(ctx, !user)
-		mygo.RunOnMain(func() { u.checked(up, status, err) })
-	}()
-}
-
-func (u *desktopUpdateWindow) checkCandidate(ctx context.Context, cached bool) (*appupdates.Candidate, error) {
+func (u *desktopUpdateWindow) checkCandidate(ctx context.Context, cached bool, confirm func(context.Context) error) (*update.Candidate, error) {
 	source := &desktopupdate.DaemonSource{
 		// The tray-owned daemon can exit before full-archive fallback.
 		DownloadProxy: func() (string, error) {
@@ -178,53 +157,34 @@ func (u *desktopUpdateWindow) checkCandidate(ctx context.Context, cached bool) (
 	if runtime.GOOS != "darwin" {
 		source.DirectTarget = runtime.GOOS + "-" + runtime.GOARCH
 	}
-	return appupdates.Check(ctx, source)
+	up, err := installer.Check(ctx, source)
+	if errors.Is(err, mygo.ErrUpdatesDisabled) {
+		return nil, update.ErrDisabled
+	}
+	if err != nil || up == nil {
+		return nil, err
+	}
+	return &update.Candidate{
+		Version: up.Version, Notes: up.Notes,
+		Install: func(ctx context.Context) error { return u.install(ctx, up, confirm) },
+	}, nil
 }
 
-func (u *desktopUpdateWindow) checked(up *appupdates.Candidate, status api.DesktopUpdateStatus, err error) {
-	u.checking = false
-	if u.user && errors.Is(err, desktopupdate.ErrNoCandidate) {
-		u.check(true)
-		return
-	}
-	u.candidate = up
-	if !u.user && (err != nil || up == nil) {
-		mygo.App.Quit()
-		return
-	}
-	u.model = updatewindow.Model{Stage: updatewindow.StageCurrent, AutomaticDownloads: status.AutoDownloadUpdate}
-	switch {
-	case errors.Is(err, mygo.ErrUpdatesDisabled):
-		u.model.Stage = updatewindow.StageUnavailable
-	case err != nil:
-		u.model.Stage = updatewindow.StageFailed
-	case up != nil:
-		u.model.Stage = updatewindow.StageAvailable
-		u.model.Version, u.model.Notes = up.Version, up.Notes
-		if !u.user && status.AutoDownloadUpdate {
-			u.download()
-			return
-		}
-		u.show(false)
-	}
-	u.invalidate()
-}
-
-func (u *desktopUpdateWindow) show(user bool) {
+func (u *desktopUpdateWindow) show(state desktopmodel.UpdateState, user bool) {
 	if u.win == nil {
 		language := resolvedDesktopLanguage(u.settings.Current().Desktop.Language)
-		u.modelUI = ui.NewSignal(u.model)
-		width, height := u.model.ContentSize()
+		u.modelUI = ui.NewSignal(state)
+		width, height := updatewindow.ContentSize(state)
 		u.win = windowchrome.NewWindow(mygo.WindowOptions{
 			Title: updatewindow.Title(language, host.AppName), Width: width, Height: height, UseContentSize: true,
 			Hidden: true, DisableMaximize: true, DisableFullScreen: true,
-			Content: updatewindow.View(language, host.AppName, u.modelUI.Get, u.action),
+			Content: updatewindow.View(language, host.AppName, u.modelUI.Get, u.session.Handle),
 		}, true)
 		u.win.SetMenu(mygo.NewMenu(nil))
 		u.win.Center()
 		u.win.OnReadyToShow(u.raise)
 		u.win.OnClose(func(e *mygo.CloseEvent) {
-			if u.updateDone != nil && u.model.Stage == updatewindow.StageInstalling {
+			if u.session.Installing() {
 				e.PreventDefault()
 			}
 		})
@@ -238,155 +198,42 @@ func (u *desktopUpdateWindow) show(user bool) {
 	u.raise()
 }
 
-func (u *desktopUpdateWindow) invalidate() {
+func (u *desktopUpdateWindow) present(state desktopmodel.UpdateState) {
 	if u.modelUI != nil {
-		oldWidth, oldHeight := u.modelUI.Peek().ContentSize()
-		width, height := u.model.ContentSize()
-		u.modelUI.Set(u.model)
+		oldWidth, oldHeight := updatewindow.ContentSize(u.modelUI.Peek())
+		width, height := updatewindow.ContentSize(state)
+		u.modelUI.Set(state)
 		if width != oldWidth || height != oldHeight {
 			resizeContentCentered(u.win, width, height)
 		}
 	}
 }
 
-func (u *desktopUpdateWindow) action(action updatewindow.Action) {
-	switch action {
-	case updatewindow.ActionRetry:
-		u.check(true)
-	case updatewindow.ActionLater, updatewindow.ActionClose:
-		u.cancel()
-		mygo.App.Quit()
-	case updatewindow.ActionDownload:
-		u.user = true
-		u.download()
-	case updatewindow.ActionSkip:
-		version := u.model.Version
-		host.NativeAsync(func(ctx context.Context) error {
-			_, err := u.client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{SkipVersion: version})
-			if err == nil {
-				mygo.App.Quit()
-			}
-			return err
-		})
-	case updatewindow.ActionToggleAutomaticDownloads:
-		if u.savingPref {
-			return
-		}
-		u.savingPref = true
-		before := u.model.AutomaticDownloads
-		on := !before
-		u.model.AutomaticDownloads = on
-		u.invalidate()
-		host.NativeAsync(func(ctx context.Context) error {
-			status, err := u.client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{AutoDownloadUpdate: &on})
-			mygo.RunOnMain(func() {
-				u.savingPref = false
-				if err == nil {
-					u.model.AutomaticDownloads = status.AutoDownloadUpdate
-				} else {
-					u.model.AutomaticDownloads = before
-				}
-				u.invalidate()
-			})
-			return err
-		})
-	case updatewindow.ActionRestart:
-		if u.model.Stage == updatewindow.StageReady && u.ctx.Err() == nil {
-			u.user = true
-			u.model.Stage = updatewindow.StageInstalling
-			u.invalidate()
-			close(u.confirm)
-		}
-	}
-}
-
-func (u *desktopUpdateWindow) download() {
-	if u.updateDone != nil || u.savingPref || u.candidate == nil {
-		return
-	}
-	done := make(chan struct{})
-	u.updateDone = done
-	u.confirm = make(chan struct{})
-	u.model.Stage = updatewindow.StageDownloading
-	u.invalidate()
-	up, manual := u.candidate, u.user
-	go func() {
-		defer close(done)
-		u.restoreTray = false
-		if manual {
-			ctx, cancel := context.WithTimeout(u.ctx, 45*time.Second)
-			fresh, err := u.checkCandidate(ctx, false)
-			cancel()
-			if err == nil {
-				up = fresh
-			}
-		}
-		var err error
-		if up != nil {
-			err = up.Install(u.ctx, u.confirmInstall)
-		}
-		unlock := u.releaseInstall
-		u.releaseInstall = nil
-		if unlock != nil && (runtime.GOOS != "darwin" || err != nil) {
-			unlock()
-			unlock = nil
-		}
-		if err != nil && u.restoreTray {
-			u.resumeTray()
-		}
-		mygo.RunOnMain(func() {
-			if unlock != nil {
-				// On macOS the SDK stages the bundle until this process exits.
-				mygo.App.OnQuit(unlock)
-				unlock = nil
-			}
-			u.updateDone = nil
-			u.confirm = nil
-			if u.ctx.Err() != nil {
-				return
-			}
-			switch {
-			case !u.user:
-				mygo.App.Quit()
-				return
-			case err != nil:
-				u.model.Stage = updatewindow.StageFailed
-			case up == nil:
-				u.model.Stage = updatewindow.StageCurrent
-			default:
-				// Start the launcher from the new executable, outside the Update role.
-				mygo.App.Relaunch("--mode", u.settings.Current().Desktop.Mode)
-				return
-			}
-			u.invalidate()
-		})
-		if unlock != nil {
-			unlock()
-		}
-	}()
-}
-
-// The source has verified the selected download. Keep the installed files and running
-// roles in place while the user decides whether to proceed.
-func (u *desktopUpdateWindow) confirmInstall(ctx context.Context) error {
-	var confirm <-chan struct{}
-	mygo.RunOnMain(func() {
-		confirm = u.confirm
-		if ctx.Err() == nil {
-			u.model.Stage = updatewindow.StageReady
-			u.show(u.user)
-			u.invalidate()
-		}
-	})
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-confirm:
-		if err := ctx.Err(); err != nil {
+func (u *desktopUpdateWindow) install(ctx context.Context, up *installer.Candidate, confirm func(context.Context) error) error {
+	u.restoreTray = false
+	err := up.Install(ctx, func(ctx context.Context) error {
+		if err := confirm(ctx); err != nil {
 			return err
 		}
 		return u.prepareInstall(ctx)
+	})
+	unlock := u.releaseInstall
+	u.releaseInstall = nil
+	if unlock != nil && runtime.GOOS == "darwin" && err == nil {
+		// The SDK stages the bundle until this process exits. If the
+		// main loop has stopped, release the lock here instead.
+		mygo.RunOnMain(func() {
+			mygo.App.OnQuit(unlock)
+			unlock = nil
+		})
 	}
+	if unlock != nil {
+		unlock()
+	}
+	if err != nil && u.restoreTray {
+		u.resumeTray()
+	}
+	return err
 }
 
 func (u *desktopUpdateWindow) prepareInstall(ctx context.Context) error {

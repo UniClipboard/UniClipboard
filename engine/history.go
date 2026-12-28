@@ -85,7 +85,7 @@ func (e *Engine) retainHistory(ctx context.Context, id api.HistoryID, forSend bo
 // trust in the original device: the record is already local. It never reruns
 // processors, creates history or syncs.
 func (e *Engine) BeginApplyHistory(ctx context.Context, req api.ApplyHistoryRequest) (api.ApplyTicket, error) {
-	result, err := e.clip.BeginApplyHistory(ctx, req.HistoryID, req.ExpectedEpoch, req.ExpectedSequence, req.UserRestore)
+	result, err := e.clip.BeginApplyHistory(ctx, req)
 	return result, publicError(err)
 }
 

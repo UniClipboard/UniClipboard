@@ -1,0 +1,62 @@
+package devices
+
+import (
+	"testing"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
+	engineapi "github.com/uniclipboard/unic/engine/api"
+)
+
+func TestPolicyBatchValidatesAllPathsBeforePreview(t *testing.T) {
+	before := engineapi.BindingSyncPolicy{}.Normalized()
+	after := before
+	after.Images = engineapi.SyncDirectionReceiveOnly
+	first := engineapi.DeviceBinding{ID: "a", State: engineapi.BindingAuthorized, SyncEnabled: true, Revision: 3, Policy: before}
+	second := first
+	second.ID = "b"
+	changes := []port.PolicyEdit{
+		{PeerID: "left", ID: "a", Revision: 3, Policy: after},
+		{PeerID: "right", ID: "b", Revision: 3, Policy: after},
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*engineapi.DeviceBinding)
+	}{
+		{"missing", func(b *engineapi.DeviceBinding) { b.ID = "replacement" }},
+		{"pending", func(b *engineapi.DeviceBinding) { b.State = engineapi.BindingPending }},
+		{"paused", func(b *engineapi.DeviceBinding) { b.SyncEnabled = false }},
+		{"stale", func(b *engineapi.DeviceBinding) { b.Revision++ }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			other := second
+			tc.change(&other)
+			s := Session{peers: []desktopmodel.Peer{
+				{ID: "left", Bindings: []engineapi.DeviceBinding{first}},
+				{ID: "right", Bindings: []engineapi.DeviceBinding{other}},
+			}}
+			if s.EditPolicies(changes) != nil || s.binding("a").Policy != before || s.peers[1].Bindings[0].Policy != before {
+				t.Fatal("an invalid second path must prevent the whole preview and write")
+			}
+		})
+	}
+	s := Session{peers: []desktopmodel.Peer{
+		{ID: "left", Bindings: []engineapi.DeviceBinding{first, second}},
+		{ID: "right"},
+	}}
+	if s.EditPolicies(changes) != nil || s.binding("a").Policy != before || s.binding("b").Policy != before {
+		t.Fatal("a path that now belongs to a different peer must invalidate the selection")
+	}
+	s.peers[0].Bindings = s.peers[0].Bindings[:1]
+	s.peers[1].Bindings = []engineapi.DeviceBinding{second}
+	write := s.EditPolicies(changes)
+	if write == nil || s.binding("a").Policy != after || s.binding("b").Policy != after {
+		t.Fatal("expected both previews before admission")
+	}
+	s.binding("b").Revision++
+	s.binding("b").Policy.Text = engineapi.SyncDirectionSendOnly
+	write.Cancel()
+	if s.binding("a").Policy != before || s.binding("b").Policy.Text != engineapi.SyncDirectionSendOnly {
+		t.Fatal("queue refusal must roll back only paths still at the edited revision")
+	}
+}

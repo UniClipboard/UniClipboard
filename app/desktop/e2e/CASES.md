@@ -47,7 +47,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [idle-event-wakeup](cases/idle-event-wakeup.txtar) | native | isolated | Verify native service event and content completion delivery. |
 | [image-previews](cases/image-previews.txtar) | process | isolated | Exercise the shared image format policy, thumbnail ownership, original bytes, EXIF orientation, shown-pixel lifecycle and serial image reads through real service content reads. |
 | [incremental-browsing](cases/incremental-browsing.txtar) | process | isolated | Multi-page production browsing, idle request timeline, coalescing, selection and cancellation. |
-| [interaction-motion](cases/interaction-motion.txtar) | view | isolated | Fixed-source 0.98 button press/release, cancellation, selection reversal, in-window popups and Reduce Motion. |
+| [interaction-motion](cases/interaction-motion.txtar) | view | isolated | Favorite press at 0.96 scale, release during acknowledgement, cancellation, selection reversal, in-window popups and Reduce Motion. |
 | [nearby-pairing](cases/nearby-pairing.txtar) | process | local-lan | Pair two fresh local services through the real Desktop sheets in both directions. |
 | [pairing-inline-approval](cases/pairing-inline-approval.txtar) | native | isolated | Approve an incoming device from the invitation page of the real Desktop. |
 | [peer-device-info](cases/peer-device-info.txtar) | view | isolated | Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |

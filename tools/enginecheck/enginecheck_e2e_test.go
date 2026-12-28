@@ -146,6 +146,14 @@ func Send(b Batch) { _ = make(map[string]bool, len(b.IDs)) }
 	check("clipboard tag drift", clipboard, contract("", strings.Replace(newClipboard, "derive_png,", "derived,", 1)), true, "ApplyTicket")
 	check("clipboard source type drift", clipboard, contract("", strings.Replace(newClipboard, "[]string", "string", 1)), true, "HostCapabilities")
 	check("clipboard existing field drift", clipboard, contract("", strings.Replace(newClipboard, "Token string", "Token int", 1)), true, "ApplyTicket")
+	const oldApply = "type ApplyHistoryRequest struct { UserRestore bool; HistoryID string; ExpectedEpoch string; ExpectedSequence uint64 }"
+	const newApply = "type ApplyHistoryRequest struct { UserRestore bool; HistoryID string; ExpectedEpoch string; ExpectedSequence uint64; AsImage bool `json:\"as_image,omitempty\"` }"
+	applyBefore, applyAfter := contract("", oldApply), contract("", newApply)
+	check("explicit image copy", applyBefore, applyAfter, false)
+	check("image copy tag drift", applyBefore, contract("", strings.Replace(newApply, "as_image,", "image,", 1)), true, "ApplyHistoryRequest")
+	check("image copy type drift", applyBefore, contract("", strings.Replace(newApply, "AsImage bool", "AsImage int", 1)), true, "ApplyHistoryRequest")
+	check("image copy changed restore semantics", applyBefore, contract("", strings.Replace(newApply, "UserRestore bool", "Restore bool", 1)), true, "ApplyHistoryRequest")
+	check("removed image copy", applyAfter, applyBefore, true, "ApplyHistoryRequest")
 	moved := contract("", "type PluginID string")
 	check("public contract", original, moved, false)
 	legacy := contract("PluginID", "type PluginID string")

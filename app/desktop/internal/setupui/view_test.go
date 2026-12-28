@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/internal/v1migration"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 )
 
 func TestWelcomeShowcaseScenes(t *testing.T) {
@@ -109,46 +109,6 @@ func TestWelcomeMigrationPromptModal(t *testing.T) {
 	}
 }
 
-func TestScreenBeginPromptsBeforeMigration(t *testing.T) {
-	entered := 0
-	discarded := false
-	s := &Screen{
-		model: Model{Stage: "welcome", Found: true, Source: "/synthetic/v1"},
-		enter: func(discard bool) {
-			entered++
-			discarded = discard
-		},
-	}
-
-	// Found v1 -> opens confirmation modal instead of jumping straight into migration.
-	s.begin()
-	if !s.model.MigrationPromptOpen {
-		t.Fatal("expected MigrationPromptOpen=true when v1 data is found")
-	}
-	if s.model.Stage != "welcome" || entered != 0 {
-		t.Fatalf("stage=%q entered=%d, want welcome and 0", s.model.Stage, entered)
-	}
-
-	// Choosing "skip" closes modal and enters the main app directly.
-	s.skipMigration()
-	if s.model.MigrationPromptOpen {
-		t.Fatal("expected MigrationPromptOpen=false after skipMigration")
-	}
-	if entered != 1 || !discarded {
-		t.Fatalf("entered=%d discarded=%v, want 1 and true", entered, discarded)
-	}
-
-	// When no v1 data is found, begin enters the app directly without prompting.
-	sNoV1 := &Screen{
-		model: Model{Stage: "welcome", Found: false},
-		enter: func(bool) { entered++ },
-	}
-	sNoV1.begin()
-	if sNoV1.model.MigrationPromptOpen || entered != 2 {
-		t.Fatalf("prompt=%v entered=%d, want false and 2", sNoV1.model.MigrationPromptOpen, entered)
-	}
-}
-
 func TestMigrationScopeAndResponsiveLayouts(t *testing.T) {
 	for _, size := range [][2]int{{780, 540}, {640, 560}} {
 		for _, dark := range []bool{false, true} {
@@ -199,7 +159,7 @@ func TestMigrationScopeAndResponsiveLayouts(t *testing.T) {
 			}
 
 			failed := ui.NewTesterWith(func() {
-				Render(Model{Stage: "failed", Source: "/synthetic/v1", Report: v1migration.Report{Status: "failed", Imported: 2}}, &fields, actions)
+				Render(Model{Stage: "failed", Source: "/synthetic/v1", Report: desktopmodel.MigrationReport{Imported: 2}}, &fields, actions)
 			}, float32(size[0]), float32(size[1]), ui.TesterOptions{Dark: dark})
 			if err := failed.Click("选择其他目录"); err != nil {
 				t.Fatalf("click pick from failed: %v", err)
@@ -261,11 +221,13 @@ func TestWelcomeAnimationPreservesFocusedPlatform(t *testing.T) {
 }
 
 func TestMountedScreenReceivesDetection(t *testing.T) {
-	s := &Screen{
-		model:      Model{Stage: "confirm", Detecting: true},
-		detections: make(chan detection, 1),
-	}
-	view := ui.NewTesterWith(func() { s.View(nil) }, 780, 540, ui.TesterOptions{})
+	s := New("zh-CN")
+	s.Present(desktopmodel.SetupState{Stage: "confirm", Detecting: true})
+	var post func(func())
+	view := ui.NewTesterWith(func() {
+		post = ui.Current().Post
+		s.View(nil)
+	}, 780, 540, ui.TesterOptions{})
 	defer view.Close()
 	if view.HasText("/synthetic/v1") {
 		t.Fatal("the source path appeared before detection")
@@ -273,8 +235,7 @@ func TestMountedScreenReceivesDetection(t *testing.T) {
 
 	posted := make(chan struct{})
 	go func() {
-		s.detections <- detection{source: "/synthetic/v1", found: true}
-		s.wake()
+		post(func() { s.Present(desktopmodel.SetupState{Stage: "confirm", Source: "/synthetic/v1", Found: true}) })
 		close(posted)
 	}()
 	<-posted

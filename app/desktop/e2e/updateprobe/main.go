@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appupdates/installer"
+
 	"github.com/egoist/mygo"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
@@ -89,7 +91,7 @@ func main() {
 	}
 	err := func() error {
 		if *install || *notes {
-			candidate, err := appupdates.Check(ctx, source)
+			candidate, err := installer.Check(ctx, source)
 			if err != nil {
 				return err
 			}

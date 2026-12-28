@@ -25,8 +25,11 @@
     ]
   },
   "app/desktop/internal/desktopui": {
-    "inputs": ["app/desktop/internal/i18n/locales.json", "app/desktop/designspec/"],
-    "builds": ["app/service/cmd/unicd", "app/service/cmd/unic", "tools/i18ncheck"]
+    "inputs": ["app/desktop/internal/i18n/locales.json", "app/desktop/designspec/", "app/desktop/internal/desktopui/", "app/desktop/internal/stackui/view.go", "app/desktop/internal/quickpanel/native_windows.go"],
+    "builds": ["app/service/cmd/unicd", "app/service/cmd/unic", "tools/i18ncheck", "app/desktop/e2e/historydriver"]
+  },
+  "app/desktop/internal/desktopui/panel": {
+    "inputs": ["app/desktop/designspec/", "app/desktop/internal/desktopui/", "app/desktop/internal/stackui/view.go", "app/desktop/internal/quickpanel/native_windows.go", "go.mod", "go.sum"]
   },
   "app/desktop/cmd/unic-desktop": {
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
@@ -34,7 +37,7 @@
   "app/desktop/e2e": {
     "builds": [
       "app/service/cmd/unic", "app/service/cmd/unicd", "app/desktop/cmd/unic-desktop",
-      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin"
+      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "app/desktop/e2e/historydriver"
     ]
   },
   "engine": {
@@ -78,10 +81,10 @@
     ]
   },
   "job:desktop-e2e": {
-    "inputs": ["app/desktop/e2e/cases/", "app/desktop/e2e/run.py", "app/desktop/e2e/timings.json", "app/desktop/e2e/install-ubuntu-deps.sh", "plugins/examples/loopback/settings.schema.json"],
+    "inputs": ["app/desktop/e2e/cases/", "app/desktop/e2e/run.py", "app/desktop/e2e/timings.json", "app/desktop/e2e/install-ubuntu-deps.sh", "plugins/examples/loopback/settings.schema.json", "app/desktop/internal/desktopui/", "app/desktop/internal/stackui/view.go", "app/desktop/internal/quickpanel/native_windows.go"],
     "builds": [
       "app/service/cmd/unic", "app/service/cmd/unicd", "app/desktop/cmd/unic-desktop",
-      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "tools/i18ncheck"
+      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "tools/i18ncheck", "app/desktop/e2e/historydriver"
     ]
   },
   "job:headless": {

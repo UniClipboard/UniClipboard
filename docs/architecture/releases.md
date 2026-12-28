@@ -10,7 +10,9 @@ paths:
   - app/desktop/boardui/assets
   - app/desktop/internal/appupdates
   - app/desktop/internal/cliinstall
-  - app/desktop/internal/desktopui/settings_cli.go
+  - app/desktop/internal/desktopapp/commands
+  - app/desktop/internal/desktopapp/update
+  - app/desktop/internal/desktopui/internal/settings/settings_cli.go
   - internal/downloadproxy
   - internal/desktopupdate
   - app/service/cmd/unicd/update.go
@@ -365,10 +367,24 @@ Android stable tag to retry without republishing the Android release.
 
 ### Prepare Release and automatic merge dispatch
 
-**Prepare Release** calls [Release Gate](../../.github/workflows/release-gate.yml)
-on the pinned `base_sha` before changelog generation only when planning selects
-a platform. A skipped Daily Alpha does not start checks. **Release on PR Merge**
-checks the merge SHA again before dispatch. Manual publication, recovery and
+**Prepare Release** pins the triggering `main` SHA before planning.
+When a separate acceptance run has already passed, supply its full
+`release_source` SHA on `main`. The workflow checks ancestry at dispatch
+and calls [Release Gate](../../.github/workflows/release-gate.yml) on that
+exact revision. A skipped Daily Alpha does not start checks.
+Changelog jobs and PR creation use the SHA returned by the gate.
+The metadata commit records that base in its `Release-Base` trailer. The
+release PR may change only the permitted release metadata. The merge gate
+checks the first release commit's parent and the recorded base. Rebasing
+onto a different source or merging later product changes into the release
+branch stops the release before any new acceptance request.
+
+**Release on PR Merge** submits the PR head to the gate. Later merges
+on `main` stay out of the build. The [source check](../../tools/release/release_source.py)
+handles a squashed release by verifying the merged PR, the allowed
+metadata diff and the resulting Git tree. It can fetch a closed PR head
+after branch deletion. Daily planning and iOS release history use the same
+check for a previous release tag. Manual publication, recovery and
 promotion check the actual product candidate `source_sha`. Desktop binds
 the approved catalogue to the CLI manifest digest. CLI publication checks
 the CLI source separately. Package-channel publication requires a successful
@@ -423,19 +439,26 @@ Codex Action's default repository write-access check.
 Before pushing a Daily Alpha branch, the [release workflow](../../.github/workflows/prepare-release.yml)
 checks that the target is `main` and the restored checkpoint provides
 [`merge-daily-alpha`](../../tools/release/prepare_release.py).
-It requests a squash merge of the prepared commit into `main` after both
+It requests a merge commit that retains the prepared head in `main` after both
 **PR checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
 CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
 and iOS follows its TestFlight and GitHub delivery flow.
 
-When a release PR from the repository is merged into the default branch, **Release on PR Merge** (`.github/workflows/release-on-merge.yml`) validates the branch name against `release/products.toml` and the finalized changelog files on the merge commit. It runs `make relay-upgrade-e2e` on that commit before dispatch. The check compares published SQLite schema steps with release fingerprints, then verifies a fresh profile and two upgrade profiles through route exchange and offline Relay delivery. After the check passes, the workflow dispatches the matching release workflow(s) and deletes the merged release branch:
+After a same-repository release PR merges into the default branch,
+[Release on PR Merge](../../.github/workflows/release-on-merge.yml) checks out
+the exact gate output and validates the branch name, `release/products.toml`
+and finalized changelogs. It runs `make relay-upgrade-e2e` there and confirms
+the checkout still matches before passing that SHA as `expected_source` to
+each workflow. It deletes the release branch after dispatch.
 
-- `desktop` -> `release-cli.yml` (`channel`, `version`, `expected_source=<merge_commit_sha>` — joint CLI + Desktop release)
-- `cli` -> `release-cli.yml` (`channel`, `expected_source=<merge_commit_sha>` — standalone CLI release)
-- `mobile` -> `release-android.yml` (`channel`, `publish=true`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
-- `android` -> `release-android.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
-- `ios` -> `release-ios.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
+| Platform | Workflow | Other inputs |
+|---|---|---|
+| Desktop | `release-cli.yml` | `channel`, `version`, and the reviewed `accepted_build` for Stable |
+| Standalone CLI | `release-cli.yml` | `channel` |
+| Android | `release-android.yml` | `channel`, `publish=true` |
+| iOS | `release-ios.yml` | `channel`, `publish=true` |
+| Mobile | Both mobile workflows | Same SHA, `channel`, `publish=true` |
 
 Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The batch headless checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
 
@@ -444,13 +467,12 @@ Keep the existing SQLite schema fingerprints fixed. When adding a migration, run
 Run **Release CLI and Desktop** from the selected release source. Supply
 `channel` and `version`. The entry uses `release-cli.yml` to retain the npm
 trusted publishing identity. Leave `version` empty to release the CLI
-independently. When `expected_source` is supplied (for example, the release PR
-merge commit dispatched by `release-on-merge.yml` on `main`), the `plan` job
-verifies that `expected_source` is a 40-character commit SHA that is identical
-to or an ancestor of the dispatched branch HEAD, then propagates that exact
-`source_sha` across planning, CLI/Desktop builds, legacy upgrade verification,
-and Desktop publication/promotion (`desktop_release.py acquire --source-sha`
-independently re-verifies ancestry against the workflow run HEAD). This keeps
+independently. When `expected_source` is supplied, the `plan` job
+authenticates that exact 40-character commit against the dispatched revision
+under the [publication rules](../contracts/release-contract.md#publication-authority).
+For Alpha, it propagates that exact `source_sha` across planning, new CLI
+and Desktop builds, legacy upgrade verification and Desktop delivery (`desktop_release.py acquire --source-sha`
+independently checks the same source against the workflow run HEAD). This keeps
 `workflow_run.head_branch` on the default branch for npm OIDC and package
 channel dispatch while preventing concurrent merges to `main` from breaking or
 altering an in-flight release.
@@ -470,6 +492,16 @@ supplies metadata to the build jobs without editing the checkout.
 
 The planner checks the newest eligible CLI build record against all six Desktop targets. It compares the target-specific repository inputs of `unic` and `unicd` with the hashes in the CLI manifest. The inputs include the transitive Go sources, embedded files, module files, and CLI packaging command. A changed, added, or removed input triggers a new CLI build from the selected source. Allocation of a new CLI build includes the npm version inventory. Recovery verifies the pinned digest or the original source and generated metadata. Desktop preparation and staging check the CLI lock, package integrity, and shared source compatibility. The Windows installer lifecycle fixture uses the same lock as the production installer and changes only the fixture build number.
 
+**Cloud session recovery rollout.** Deploy [refresh recovery](../contracts/hybrid-relay-contract.md#cloud-session-recovery)
+in Cloud before shipping clients. The joint build includes the session manager
+in its source checks, but an independently installed `unicd` can keep running
+after Desktop quits. An older writer can drop a pending request ID or send
+the retired token without it. For a shared profile, stop all writers including
+standalone services, update Desktop, `unic` and `unicd` together, then restart
+only the updated copies. Before a downgrade, keep Cloud recovery available
+and use a current client online to finish any pending renewal or sign out.
+Stop all writers again before reverting them together.
+
 CLI native packaging and the three Linux AMD64 end-to-end suites start from the same pinned commit. Candidate assembly waits for every native package and for the required suites to pass. Once the CLI build is available, the workflow stages its immutable build record alongside Desktop construction. The CLI and Desktop publication jobs use the exact recorded manifest digest. The CLI job publishes to npm and verifies its own public availability.
 
 Desktop delivery preflights the GitHub draft and then stages its attachments alongside numbered R2 delivery. The public GitHub Alpha page waits for both results. The legacy checks verify twelve upgrade receipts. The two macOS ARM64 source versions run in sequence on one runner with separate source checkouts, test profiles and receipts. The workflow advances Desktop Alpha using the channel revision from the legacy staging receipt. It stores the verified selection under `joint-release/published/`.
@@ -481,7 +513,7 @@ result. It stores the verified receipts under `joint-release/accepted/`.
 The workflow can also register a previously published build that still
 matches the public Alpha feed and its six updater hashes.
 
-Stable chooses the highest accepted Desktop build for the requested version and pins its matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
+A Stable release PR selects one accepted Desktop build. The joint plan requires that exact build even when a newer Alpha receives acceptance before dispatch. Manual Stable runs without a selection choose the highest accepted build for the requested version. The plan pins the matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
 
 The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
 
@@ -497,7 +529,11 @@ The joint release summary records both publication results and both dispatch res
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 
-Only the COPR preparation step can use a reviewed independent Stable delivery. The [release contract](../contracts/release-contract.md#package-manager-publication) identifies the exact attempt. `tools/release/package_channel.py` reads GitHub metadata and verified files without checking out the delivery branch. It checks native results per file because a replacement job can cover only part of a platform. The default branch still controls submission. A preview neither submits an SRPM nor proves Fedora package availability.
+Manual COPR preparation accepts the independent Stable deliveries listed in the [release contract](../contracts/release-contract.md#package-manager-publication). `tools/release/package_channel.py` verifies GitHub metadata and published files without checking out the delivery branch. It checks native results for each file because a replacement job can cover only part of a platform. A preview does not submit an SRPM or prove Fedora package availability.
+
+For the 2.8.1 maintenance build alone, a submission request on `main` runs the three Desktop packaging workflows on the pinned release source. This source is outside the main history and its original delivery lacked product verification. The COPR workflow checks all three results and the batch ledger before preparing packages and again before submission. It leaves the shared release gate and batch records unchanged. Only this COPR check compares the Helper and Desktop library search paths for equality. Other Nix runs require Pango in the Helper path.
+
+The channel renderer writes the RPM spec with LF line endings on every host. This keeps shell commands generated on Windows executable by `rpmbuild` on Fedora.
 
 The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project AUR packages, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. Flatpak renders its AppStream metadata from `packaging/linux/app.uniclipboard.Unic.metainfo.xml` and validates it with `flatpak-builder-lint appstream` in `check-linux-metadata.yml` and `release-flatpak.yml`; Flathub itself still requires a human-authored submission per Flathub policy. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
 
@@ -801,19 +837,19 @@ first with fallback to `desktop-legacy-alpha`). Staging leaves the current
 offer available. Roll back the numbered channel selection to restore the
 previous offer, or remove the selected offer object to stop new offers.
 
-## v1 upgrade notice and migration
+## CLI initialization and v1 migration
 
 The [migration resilience runner](../../e2e/release/MIGRATION_RESILIENCE.md) checks the target read-only after the importer exits. When neither a WAL nor a rollback journal exists, it opens the offline database as immutable so macOS SQLite can verify it without creating a WAL. When a journal exists, normal read-only access preserves visibility of committed WAL records. The runner closes each connection before restarting the importer or service.
 
-The CLI checks known v1 paths only when stderr is a terminal and `--json` is absent. It performs directory stat calls; it does not open credentials or a database. A default v1 directory or the active `UC_PROFILE` directory triggers the warning. Missing paths and regular files remain silent. Custom and portable profiles outside these locations require explicit `--source` selection.
+CLI business commands call `climigration.Required` before service acquisition. An uninitialized profile exits **6**; JSON mode writes `reason: migration_required` to stderr. Initialize explicitly with `unic init` or import v1 history with `unic migrate`. CLI and Desktop share readiness through `cli-migration.json`. Help, version and diagnostic/management exceptions remain available; see the [initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization) for the exact rules.
 
-The warning explains v1 incompatibility and points to migration help, preflight and import commands. It does not request acknowledgement or migrate automatically. `unic migrate --help` prints a concise read-only guide before opening any profile, while bare `unic migrate` runs offline import directly using the default v1 source and active target.
+`unic migrate --help` prints a concise read-only guide before opening any profile, while bare `unic migrate` runs offline import directly using the default v1 source and active target. Custom and portable v1 sources outside the known discovery locations require explicit `--source` selection.
 
 CLI archives and npm platform packages include the migration importer within `unic`. Explicit migration runs in-process without starting the service. The importer keeps source data unchanged, verifies reopened target content and resumes by record identity. Partial migration returns 3. The importer fills unset display name, theme, anonymous usage-event, and tag presentation settings. All peers must use v2 and pair again with new device identities and trust relationships. See the [preference contract](../contracts/history-contract.md#v1-preference-preservation).
 
 The importer encodes Windows drive paths as absolute SQLite file URIs (`file:///C:/...`), retaining read-only/query-only access. A drive letter must not become the URI authority. The [unsigned Windows receipt](../exec/0018-unsigned-windows-acceptance.md) records the native replacement and frozen-history acceptance boundary.
 
-The packaged-process E2E uses a temporary home, pseudoterminals and fixed encrypted Rust fixtures. It checks fresh-install silence, directory detection, JSON output, offline help, read-only preflight, partial results, source hashes and idempotent repair/retry. It never reads a personal v1 profile or system credential.
+The packaged-process E2E uses a temporary home, pseudoterminals and fixed encrypted Rust fixtures. It checks state-free version output with or without known v1 paths, explicit-initialization guidance, JSON output, offline help, read-only preflight, partial results, source hashes and idempotent repair/retry. It never reads a personal v1 profile or system credential.
 
 ## Build, publication and promotion
 
@@ -949,8 +985,13 @@ even if later PRs have already landed.
   can reopen the restored app. The update test uses fixture keys. Distribution
   signing, notarization and publication stay on hosted runners. Set
   `UNIC_MACBOOK=off` to select hosted runners for new jobs.
-- A failed batch stays active and blocks **Release Gate**, including reuse
-  of older successful checks. Ordinary PRs and repair PRs can still merge.
+- A failed batch stays active and blocks new release acceptance.
+  [Release Gate](../../tools/ci/release_gate.py) checks existing evidence
+  before waiting on an active batch. A previously verified source can
+  proceed when the batch covers a later merge. The original tenth merge
+  remains the boundary during recovery. The gate still checks the recorded
+  workflow and attempt. It preserves the failed batch and cursor.
+  Ordinary PRs and repair PRs can still merge.
   A separate job on `main` opens a GitHub issue with the ten PRs, failed run
   and recovery instructions. It labels the issue `ci:batch-repair`, `bug`
   and `status:triage`.
@@ -965,6 +1006,10 @@ even if later PRs have already landed.
   the active batch and advances the cursor only to the original tenth merge.
   Later PRs, including the repair, count toward the next batch. Dispatching
   **Full checks** alone cannot update the ledger.
+- To confirm recovery, check the ledger revision written by the successful
+  `record` job. `last.first_failure` and `last.repair_issue` retain the original
+  failure and issue. The `gates` entry for the repaired tip identifies the
+  successful run and attempt, even when GitHub reruns only failed jobs.
 
 At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
 scheduled `main` SHA, even below ten merges. It skips all seven workflows when
@@ -988,7 +1033,9 @@ failures and cancellations leave the cursor unchanged and remain eligible
 for a later retry. Only a failed ten-PR batch opens a batch repair issue.
 
 Release workflows call **Release Gate** with the candidate SHA and packaging
-intent. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
+intent. The gate emits the exact accepted `source_sha`. An explicit
+`release_source` on **Prepare Release** can reuse that SHA after later merges.
+The gate rejects stale or superseded workflow attempts. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
 dispatches `batch-checks.yml` on `main` with `release_source` and `release_intent`.
 
 | Intent | Callers | Required workflows |
@@ -1058,6 +1105,13 @@ timeout flags, forwards every worker's output to the Go test driver and
 fails on any worker failure. The independent audit checks each worker's
 read log and combines observed inputs. Scheduled audits retain the original
 single-process execution. No selection approval follows from timing data.
+
+The [UI build](../../.github/workflows/full-checks.yml) compiles the main
+window and Quick Panel race binaries together. Their DesignSpec tests run
+in separate processes from their own package directories. The popup
+contracts belong to the main window. Core selection includes the ordinary
+Quick Panel tests. Each design receipt accounts for every participating
+package and shares one set of interaction IDs.
 
 The [DesignSpec partitioner](../../tools/ci/pr_design.py) assigns each
 registered contrast scene with both themes to one of three contrast shards.
@@ -1176,7 +1230,7 @@ CLI assembly, publication and promotion share the pinned npm download cache. Des
 |---|---|
 | `release/products.toml` | Product metadata and CLI target matrix. |
 | `internal/releaseinfo` | Early executable build identity output. |
-| `app/service/cmd/unic/upgrade.go` | Known v1 directory checks and terminal notice. |
+| `app/service/cmd/unic/main.go`, `app/service/cmd/unic/init.go` | Business-command initialization gate and explicit profile initialization. |
 | `app/service/cmd/unic/migrate.go` | Offline help and in-process history import. |
 | `internal/localpaths` | Shared v1 source location without directory creation. |
 | `tools/package` | Go CLI builds/aliases, exact Desktop staging, native formats, channel definitions and repository construction. |

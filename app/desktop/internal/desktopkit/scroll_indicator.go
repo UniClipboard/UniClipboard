@@ -14,6 +14,14 @@ func (k Kit) Scroll() ui.Element {
 	return k.scrollingIndicatorWithState(ui.ScrollView(), ui.NewScrollState())
 }
 
+// WithListScrollbar lets the surrounding pane own the indicator. Rebuilding
+// the rows at the same offset preserves the animation and its idle deadline.
+func (k Kit) WithListScrollbar(list *ListState) Kit {
+	list.init()
+	k.listBar = k.watchScrollbar(list.scroll)
+	return k
+}
+
 // WithScrollbarInput observes releases across panes, even if the pointer
 // leaves the scroll container. mygo handles thumb presses before OnPress.
 func (k Kit) WithScrollbarInput(window ui.Element) Kit {
@@ -56,9 +64,17 @@ const (
 	indicatorExpanded   = 2
 )
 
-func (k Kit) scrollbarPointer(container ui.Element, state *ui.ScrollState, pendingHide func() bool) *ui.Signal[bool] {
+type scrollIndicator struct {
+	state *ui.ScrollState
+	near  *ui.Signal[bool]
+	level *ui.Animated
+	hide  func()
+}
+
+func (k Kit) scrollbarPointer(container ui.Element, bar *scrollIndicator) {
 	const revealDistance = 16
 	c := ui.Current()
+	state, near := bar.state, bar.near
 	atEdge := func(x, y, margin float32) bool {
 		box := container.LayoutBounds()
 		trailing := box.W - x
@@ -67,7 +83,6 @@ func (k Kit) scrollbarPointer(container ui.Element, state *ui.ScrollState, pendi
 		}
 		return (state.MaxY() > 0 && trailing <= margin) || (state.MaxX() > 0 && box.H-y <= margin)
 	}
-	near := ui.NewSignal(false)
 	container.OnPointerMove(func(x, y float32) {
 		if k.pressedBar != nil && k.pressedBar.Peek() != nil {
 			k.pressedBar.Set(nil)
@@ -85,7 +100,7 @@ func (k Kit) scrollbarPointer(container ui.Element, state *ui.ScrollState, pendi
 			}
 			switch ev.Kind {
 			case ui.InputPointerDown:
-				if (near.Peek() || pendingHide()) && atEdge(ev.X, ev.Y, scrollbarTrackWidth) {
+				if (near.Peek() || bar.hide != nil) && atEdge(ev.X, ev.Y, scrollbarTrackWidth) {
 					k.pressedBar.Set(state)
 					near.Set(false)
 				}
@@ -94,25 +109,36 @@ func (k Kit) scrollbarPointer(container ui.Element, state *ui.ScrollState, pendi
 			}
 		})
 	}
-	return near
 }
 
 func (k Kit) scrollingIndicatorWithState(container ui.Element, state *ui.ScrollState) ui.Element {
-	c := ui.Current()
 	container.TrackScroll(state).Scrollbars(false)
-	var hide func()
-	near := k.scrollbarPointer(container, state, func() bool { return hide != nil })
+	bar := k.listBar
+	if bar == nil || bar.state != state {
+		bar = k.watchScrollbar(state)
+	}
+	k.scrollbarPointer(container, bar)
+	k.styleScrollbar(container, state, bar.level)
+	return container
+}
+
+func (k Kit) watchScrollbar(state *ui.ScrollState) *scrollIndicator {
+	c := ui.Current()
+	bar := &scrollIndicator{
+		state: state,
+		near:  ui.NewSignal(false),
+		level: ui.NewAnimated(indicatorHidden, snappyPressAnim),
+	}
 	ui.OnCleanup(func() {
 		if k.pressedBar != nil && k.pressedBar.Peek() == state {
 			k.pressedBar.Set(nil)
 		}
-		if hide != nil {
-			hide()
+		if bar.hide != nil {
+			bar.hide()
 		}
 	})
 	// Only subscribe to offsets while the pointer is away. A held thumb
 	// must not restart the idle timer or request an animation per scroll event.
-	level := ui.NewAnimated(indicatorHidden, snappyPressAnim)
 	type activity struct {
 		x, y       float32
 		near, held bool
@@ -121,7 +147,7 @@ func (k Kit) scrollingIndicatorWithState(container ui.Element, state *ui.ScrollS
 		if k.barHeld(state) {
 			return activity{held: true}
 		}
-		if near.Get() {
+		if bar.near.Get() {
 			return activity{near: true}
 		}
 		return activity{x: state.X(), y: state.Y()}
@@ -129,38 +155,40 @@ func (k Kit) scrollingIndicatorWithState(container ui.Element, state *ui.ScrollS
 		if now == prev {
 			return
 		}
-		if hide != nil {
-			hide()
-			hide = nil
+		if bar.hide != nil {
+			bar.hide()
+			bar.hide = nil
 		}
-		container.Scrollbars(true).KeepScrollbars(true)
 		switch {
 		case now.held:
-			level.Jump(indicatorExpanded)
+			bar.level.Jump(indicatorExpanded)
 		case now.near:
-			level.Set(indicatorExpanded)
+			bar.level.Set(indicatorExpanded)
 		default:
-			if level.Target() != indicatorScrolling {
-				level.Set(indicatorScrolling)
+			if bar.level.Target() != indicatorScrolling {
+				bar.level.Set(indicatorScrolling)
 			}
-			hide = c.After(600*time.Millisecond, func() {
-				hide = nil
-				level.Set(indicatorHidden)
+			bar.hide = c.After(600*time.Millisecond, func() {
+				bar.hide = nil
+				bar.level.Set(indicatorHidden)
 			})
 		}
 	})
-
-	k.styleScrollbar(container, state, level)
-	return container
+	return bar
 }
 
 func (k Kit) styleScrollbar(container ui.Element, state *ui.ScrollState, level *ui.Animated) {
 	ink := k.Color("text-primary")
+	visible := false
 	ui.Effect(func() {
 		v := level.Get()
 		held := k.barHeld(state)
-		if v == indicatorHidden && level.Settled() && !held {
-			container.Scrollbars(false).KeepScrollbars(false)
+		show := v != indicatorHidden || !level.Settled() || held
+		if visible != show {
+			visible = show
+			container.Scrollbars(show).KeepScrollbars(show)
+		}
+		if !show {
 			return
 		}
 		growth := max(v-indicatorScrolling, 0)

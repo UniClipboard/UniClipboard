@@ -134,3 +134,21 @@ func scenarioCompositionSidebarNavEntryStatus(t *testing.T) {
 		}
 	})
 }
+
+func TestNavPickSyncsStaleMountedSelection(t *testing.T) {
+	for _, pick := range []string{"sync", "cloud"} {
+		t.Run(pick, func(t *testing.T) {
+			st := NavState{Value: "cloud"}
+			_ = st.current()  // Mount with Cloud highlighted.
+			st.Value = "sync" // A direct write leaves the highlight on Cloud.
+			events := 0
+			onEvent := func() { events++ }
+			if !st.pick(pick, onEvent) || st.Value != pick || st.current() != pick || events != 1 {
+				t.Fatalf("pick %q: value=%q, selection=%q, events=%d", pick, st.Value, st.current(), events)
+			}
+			if st.pick(pick, onEvent) || events != 1 {
+				t.Fatalf("repeat pick %q reported a change, events=%d", pick, events)
+			}
+		})
+	}
+}

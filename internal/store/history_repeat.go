@@ -29,6 +29,14 @@ func (s *Store) HasUnkeyedHistory() (bool, error) {
 	return found, err
 }
 
+// HistoryContentKey returns the private snapshot identity for a held record.
+// Ordinary history listing and metadata reads never need it.
+func (s *Store) HistoryContentKey(ctx context.Context, seq int64) ([]byte, error) {
+	var key []byte
+	err := s.db.QueryRowContext(ctx, "SELECT content_key FROM clip_items WHERE seq=?", seq).Scan(&key)
+	return key, err
+}
+
 // MatchHistory reads only the metadata needed for reuse or file verification.
 // Publication always repeats the lookup under the history writer lock.
 func (s *Store) MatchHistory(key []byte, now, beforeTime, beforeSeq int64, withInline bool) (HistoryItem, error) {

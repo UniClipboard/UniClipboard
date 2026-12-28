@@ -101,6 +101,8 @@ func readWriteMarker(ctx context.Context) []byte {
 	return waylandwire.ReadMarker(ctx, writeMarkerFormat, clip.WriteMarkerSize)
 }
 
+func readOLEFileCopy(context.Context, uint64) *clip.OLEFileCopy { return nil }
+
 func (*fileClipboard) readFiles(ctx context.Context, _ uint64) ([]string, error) {
 	return clipboard.ReadFiles(ctx)
 }

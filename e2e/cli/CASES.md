@@ -15,6 +15,7 @@
 | [cold-start-send-response-lost](testdata/cold-start-send-response-lost.txtar) | 提交已成功但响应丢失，不重放也不回滚 | 验证大文件发送途中命令被杀后，已提交的历史条目仍然只有一份，临时服务随之退出，且重启后没有自动重发。 |
 | [cold-start-send](testdata/cold-start-send.txtar) | 冷启动 CLI 发送文本，等待本次发送完成后才停止临时服务 | 验证 unicd 未运行时 `unic send` 自动启动临时服务，等待已配对设备连接，观察本次发送的终态，然后才退出。 |
 | [content-formats](testdata/content-formats.txtar) | HTML、PNG 和文件原样同步 | 验证除纯文本外的内容类型跨设备后字节不变，且富文本的多个表示都保留。 |
+| [copy-file-image](testdata/copy-file-image.txtar) | Local image copy from a received file | Check the desktop copy-image endpoint, original file restore, read-back and echo suppression. |
 | [crash-and-suspend-recovery](testdata/crash-and-suspend-recovery.txtar) | 对端崩溃或挂起后自动恢复 | 验证一端被强杀（SIGKILL）、或被挂起再恢复（SIGSTOP/SIGCONT）后，不需要人工干预就能重新同步。 |
 | [custom-content-tags](testdata/custom-content-tags.txtar) | Custom content tagging rules | Verify regular expressions, local Lua, and stable built-in tag IDs through real services. |
 | [data-dir-single-instance](testdata/data-dir-single-instance.txtar) | 同一数据目录只允许一个 unicd，日志不泄露秘密 | 验证第二个实例不会破坏已运行实例的数据，并且配对地址、票据与剪贴板正文不会写进日志。 |

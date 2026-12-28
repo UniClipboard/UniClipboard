@@ -86,6 +86,11 @@ elif sys.argv[2].endswith("/batch-checks.yml/dispatches"):
     print(json.dumps(dict(workflow_run_id=run)))
 elif "/git/blobs/blob" in sys.argv[2]:
     print(base64.b64encode(state.read_bytes()).decode())
+elif "/compare/" in sys.argv[2]:
+    assert sys.argv[2].endswith("/compare/" + os.environ["REMOTE_RANGE"])
+    print(json.dumps(dict(status=os.environ["REMOTE_STATUS"], behind_by=0)))
+elif "/commits/" in sys.argv[2] and "/pulls" in sys.argv[2]:
+    print(json.dumps([json.loads(os.environ.get("RELEASE_PULLS", "[]"))]))
 else:
     sha = sys.argv[-1].split("/")[-2]
     number = json.load(open("merges.json")).get(sha)
@@ -121,11 +126,11 @@ def exercise(repo):
         results[label] = {"accepted": ok, "outputs": outputs}
         return outputs
 
-    def release(label, source, dispatch, ok=True, intent="both", error="", **overrides):
-        log = repo / "dispatches"
+    def release(label, source, dispatch, ok=True, intent="both", error="", checkout=repo, **overrides):
+        log = checkout / "dispatches"
         before = log.read_text() if log.exists() else ""
         result = subprocess.run([sys.executable, "-B", SCRIPT.with_name("release_gate.py"), source, intent],
-                                cwd=repo, env=dict(env, CONTROLLER=str(SCRIPT), **overrides),
+                                cwd=checkout, env=dict(env, CONTROLLER=str(SCRIPT), **overrides),
                                 capture_output=True, text=True, timeout=45, check=False)
         after = log.read_text() if log.exists() else ""
         if (result.returncode == 0) != ok or after != before + (source + "\n" if dispatch else "") or error not in result.stderr:
@@ -252,7 +257,8 @@ def exercise(repo):
     assert (repo / "ledger.json").read_bytes() == running
     assert invoke("cancelled-before-record", "claim", 3) == {"repair": "true"}
     assert json.loads((repo / "ledger.json").read_text())["active"]["status"] == "failure"
-    release("cancelled-blocks-release", tips[8], False, False, error="Unresolved ten-PR batch")
+    release("cancelled-later-batch-keeps-pin", tips[8], False)
+    release("cancelled-blocks-unverified", tips[9], False, False, error="Unresolved ten-PR batch")
     invoke("cancelled-create-repair", "repair", 3)
     assert json.loads((repo / "ledger.json").read_text())["active"]["repair_issue"] == 42
     assert "actions/runs/2" in json.loads((repo / "issue.json").read_text())["body"]
@@ -274,22 +280,57 @@ def exercise(repo):
     assert invoke("hourly-reconcile", "claim", 3, GITHUB_EVENT_NAME="schedule") == {"repair": "true"}
     invoke("reuse-closed-issue", "repair", 3)
     assert json.loads((repo / "ledger.json").read_text())["active"]["repair_issue"] == 42
+    failed_batch = (repo / "ledger.json").read_bytes()
     for intent in ("desktop", "mobile", "both"):
-        release(f"block-verified-{intent}", tips[8], False, False, intent, error="issues/42")
+        release(f"verified-before-failed-batch-{intent}", tips[8], False, intent=intent)
+        assert not invoke(f"queued-verified-{intent}", "claim", 4, GITHUB_EVENT_NAME="workflow_dispatch",
+                          RELEASE_SOURCE=tips[8], RELEASE_INTENT=intent)
+    release("unverified-before-failed-batch", tips[7], False, False, error="issues/42")
+    release("failed-batch-retains-provenance", tips[8], False, False, FIXTURE_ATTEMPT="2", error="issues/42")
+    assert (repo / "ledger.json").read_bytes() == failed_batch
+    remote = json.loads(failed_batch)
+    remote["active"]["prs"][-1]["sha"] = remote["active"]["source"] = "a" * 40
+    (repo / "ledger.json").write_text(json.dumps(remote))
+    for status in ("ahead", "identical", "diverged", "behind"):
+        release("new-batch-after-checkout-" + status, tips[8], False, status == "ahead",
+                REMOTE_RANGE=tips[8] + "..." + "a" * 40, REMOTE_STATUS=status)
+    (repo / "ledger.json").write_bytes(failed_batch)
     invoke("direct-release-blocked", "claim", 4, False, GITHUB_EVENT_NAME="workflow_dispatch",
            RELEASE_SOURCE=tips[9], RELEASE_INTENT="both")
     git("checkout", "-q", "--detach", tips[10])
     assert not invoke("no-auto-retry", "claim", 4)
     assert not invoke("daily-cannot-unblock", "claim", 4, **daily)
-    assert invoke("recovery", "claim", 5, GITHUB_EVENT_NAME="workflow_dispatch")["source"] == tips[10]
+    manual = {"GITHUB_EVENT_NAME": "workflow_dispatch", "RELEASE_SOURCE": ""}
+    recovery = {"base": start, "source": tips[10], "intent": "full"}
+    assert invoke("recovery", "claim", 5, **manual) == recovery
+    release("pin-survives-recovery", tips[8], False)
+    release("original-batch-still-blocked", tips[9], False, False, error="issues/42")
     release("recovering-blocks-release", tips[10], False, False, error="issues/42")
-    invoke("failed-recovery", "finish", 5, False, SOURCE_SHA=tips[10], SUCCESS="false")
+    invoke("failed-recovery", "finish", 5, False, SOURCE_SHA=tips[10], SUCCESS="false", **manual)
     invoke("no-duplicate-repair", "repair", 5)
     active = json.loads((repo / "ledger.json").read_text())["active"]
-    assert active["repair_issue"] == 42 and active["first_failure"]["run"] == "2"
-    assert invoke("recover-again", "claim", 6, GITHUB_EVENT_NAME="workflow_dispatch")["source"] == tips[10]
-    invoke("pass", "finish", 6, SOURCE_SHA=tips[10], SUCCESS="true")
-    release("recovered-release", tips[10], False)
+    first_failure = {"source": tips[9], "run": "2", "attempt": 3, "checks": ["formal (failure)"]}
+    assert active["repair_issue"] == 42 and active["first_failure"] == first_failure
+    assert active["prs"] == json.loads(running)["active"]["prs"]
+    assert invoke("recover-again", "claim", 6, **manual) == recovery
+    # GitHub reruns failed jobs and the finalizer without repeating the successful claim.
+    # The cancelled iOS job in #3637 reached the finalizer as an abandoned mobile workflow.
+    for attempt, result in enumerate(("failure", "abandoned"), 1):
+        invoke(f"recovery-mobile-{result}", "finish", 6, False, SOURCE_SHA=tips[10], SUCCESS="false",
+               GITHUB_RUN_ATTEMPT=str(attempt), CHECK_RESULTS=json.dumps({"mobile": {"result": result}}), **manual)
+        pending = json.loads((repo / "ledger.json").read_text())
+        assert pending["cursor"] == start and pending["completed"] == 0
+        assert pending["active"] == dict(active, run="6", status="failure")
+        proof = pending["gates"][tips[10]]
+        assert proof["run"] == "6" and proof["attempt"] == attempt and proof["status"] == "failure"
+    release("cancelled-recovery-blocks-release", tips[10], False, False, error="issues/42")
+    invoke("pass", "finish", 6, SOURCE_SHA=tips[10], SUCCESS="true", GITHUB_RUN_ATTEMPT="3", **manual)
+    recovered = json.loads((repo / "ledger.json").read_text())
+    assert "active" not in recovered and recovered["cursor"] == tips[9] and recovered["completed"] == 1
+    assert recovered["last"] == dict(active, run="6", status="success")
+    proof = recovered["gates"][tips[10]]
+    assert proof["run"] == "6" and proof["attempt"] == 3 and proof["formal"] is True
+    release("recovered-release", tips[10], False, FIXTURE_ATTEMPT="3")
     assert not invoke("eleven", "claim", 7)
     git("checkout", "-q", "--detach", tips[-1])
     assert invoke("backlog", "claim", 8) == {"base": tips[9], "source": tips[19], "intent": "full"}
@@ -303,12 +344,12 @@ def exercise(repo):
     assert state["completed"] == 2 and [r["number"] for r in state["last"]["prs"]] == list(range(11, 21))
     release("normal-batch-reuse", tips[20], False)
 
-    def edit(path, content):
+    def edit(path, content, message="release fixture"):
         target = repo / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
         git("add", "--", path)
-        git("commit", "-qm", "release fixture")
+        git("commit", "-qm", message)
         return git("rev-parse", "HEAD")
 
     import tomllib
@@ -318,12 +359,97 @@ def exercise(repo):
     start_text, rest = original.split("[products.android]", 1)
     target = start_text + "[products.android]" + rest.replace(
         f"build_number = {build - 1}", f"build_number = {build}", 1)
-    edit("release/products.toml", target)
+    edit("release/products.toml", target, f"prepare release\n\nRelease-Base: {tips[-1]}")
     stem = f"release/changelogs/android/v{android['version']}-build.{build}"
     edit(stem + ".md", "release notes")
     edit(stem + ".zh.md", "release notes")
     head = edit(f"fastlane/metadata/android/en-US/changelogs/{build}.txt", "notes")
     release("metadata-only", head, False)
+    # Release work may still be in flight when a newer main batch fails.
+    prior = (repo / "ledger.json").read_bytes()
+    git("checkout", "-q", "-b", "later-main", tips[-1])
+    later = edit("engine/core.go", "package later")
+    git("merge", "-q", "--no-ff", "-m", "merge reviewed release", head)
+    merged = git("rev-parse", "HEAD")
+    assert git("rev-parse", "HEAD^2") == head
+    assert git("show", merged + ":engine/core.go") == "package later"
+    event = dict(GITHUB_EVENT_NAME="pull_request", RELEASE_MERGE=merged)
+    release("prepared-merge", head, False, intent="mobile", **event)
+    edit("late.go", "package late")
+    release("prepared-merge-before-controller", head, False, intent="mobile", **event)
+    # Updating the PR branch itself must not silently request a new gate
+    # for the extra code, even if that code is already in main.
+    git("checkout", "-q", "--detach", head)
+    git("merge", "-q", "--no-ff", "-m", "update release branch", later)
+    updated = git("rev-parse", "HEAD")
+    git("checkout", "-q", "--detach", later)
+    git("merge", "-q", "--no-ff", "-m", "merge updated release", updated)
+    release("reject-drift-in-prepared-pr", updated, False, False, "mobile",
+            GITHUB_EVENT_NAME="pull_request", RELEASE_MERGE=git("rev-parse", "HEAD"), error="release base")
+    git("checkout", "-q", "--detach", merged)
+    ledger = json.loads(prior)
+    ledger["active"] = dict(source=later, status="running", run="910", prs=[dict(sha=later, number=99)])
+    (repo / "ledger.json").write_text(json.dumps(ledger))
+    release("pinned-during-later-batch", head, False, intent="mobile", FIXTURE_STATUS="in_progress")
+    ledger["active"]["status"] = "failure"
+    (repo / "ledger.json").write_text(json.dumps(ledger))
+    locked = (repo / "ledger.json").read_bytes()
+    release("metadata-pin-after-batch-failure", head, False, intent="mobile")
+    release("new-code-still-blocked", merged, False, False, "mobile", error="Unresolved ten-PR batch")
+    release("revoked-pin-still-blocked", head, False, False, "mobile", FIXTURE_RESULT="failure",
+            error="Unresolved ten-PR batch")
+    assert (repo / "ledger.json").read_bytes() == locked
+    # A squash keeps the accepted product content on the PR head but drops
+    # that commit from main's ancestry. Only the exact merged PR qualifies.
+    git("checkout", "-q", "--detach", later)
+    git("merge", "--squash", head)
+    git("commit", "-qm", "squash release")
+    squash = git("rev-parse", "HEAD")
+    assert git("merge-base", head, squash) != head
+    repository = dict(full_name="UniClipboard/UniClipboard")
+    pr = dict(number=101, merged_at="2026-01-02T00:00:00Z", merge_commit_sha=squash,
+              base=dict(ref="main", repo=repository),
+              head=dict(sha=head, ref=f"release/android-alpha-v{android['version']}-build.{build}", repo=repository))
+    release("squashed-pin", head, False, intent="mobile", RELEASE_PULLS=json.dumps([pr]))
+    git("update-ref", "refs/pull/101/head", head)
+    with TemporaryDirectory() as directory:
+        # The source resolver starts with a shallow checkout, without PR refs.
+        fresh = Path(directory)
+        git("init", "-q", "-b", "main", str(fresh))
+        git("-C", str(fresh), "remote", "add", "origin", repo.as_uri())
+        git("-C", str(fresh), "fetch", "-q", "--no-tags", "--depth=1", "origin", squash)
+        git("-C", str(fresh), "checkout", "-q", "--detach", squash)
+        assert not git("-C", str(fresh), "rev-parse", "--disambiguate=" + head)
+        (fresh / "ledger.json").write_bytes(locked)
+        release("squashed-after-branch-deletion", head, False, intent="mobile", checkout=fresh,
+                RELEASE_PULLS=json.dumps([pr]))
+        assert git("-C", str(fresh), "rev-parse", "FETCH_HEAD") == head
+        assert (fresh / "ledger.json").read_bytes() == locked
+    amended = edit(stem + ".md", "different release notes")
+    accepted = json.loads(locked)
+    accepted["packages"].setdefault(head, {})["mobile"] = dict(
+        source=head, intent="mobile", run="915", attempt=1, controller=squash, status="success")
+    accepted["active"]["source"] = accepted["active"]["prs"][-1]["sha"] = amended
+    (repo / "ledger.json").write_text(json.dumps(accepted))
+    release("exact-squash-proof-before-new-batch", head, False, intent="mobile", RELEASE_PULLS=json.dumps([pr]))
+    (repo / "ledger.json").write_bytes(locked)
+    release("squash-reject-different-tree", head, False, False, "mobile",
+            RELEASE_PULLS=json.dumps([dict(pr, merge_commit_sha=amended)]))
+    git("checkout", "-q", "--detach", squash)
+    release("squash-does-not-authorize-later-code", squash, False, False, "mobile", error="Unresolved ten-PR batch")
+    for reason, replacement in (
+        ("open", dict(merged_at=None)),
+        ("unrelated-ref", dict(head=dict(pr["head"], ref="fix/android"))),
+        ("fork", dict(head=dict(pr["head"], repo=dict(full_name="someone/fork")))),
+        ("changed", dict(head=dict(pr["head"], sha=later))),
+        ("other-branch", dict(base=dict(pr["base"], ref="other"))),
+        ("unreachable-merge", dict(merge_commit_sha=merged)),
+    ):
+        release("squash-reject-" + reason, head, False, False, "mobile",
+                RELEASE_PULLS=json.dumps([dict(pr, **replacement)]))
+    assert (repo / "ledger.json").read_bytes() == locked
+    (repo / "ledger.json").write_bytes(prior)
+    git("checkout", "-q", "--detach", head)
     bad = edit("engine/core.go", "package engine")
     release("desktop-only", bad, True, intent="desktop")
     release("desktop-reuse", bad, False, intent="desktop")
@@ -341,6 +467,7 @@ def exercise(repo):
     (repo / (stem + ".md")).chmod(0o755)
     git("add", "--chmod=+x", stem + ".md")
     git("commit", "-qm", "mode change")
+    assert git("ls-tree", "HEAD", "--", stem + ".md").startswith("100755 ")
     assert not git("status", "--porcelain", "--", stem + ".md")
     release("executable-changelog", git("rev-parse", "HEAD"), True)
     git("rm", "-q", stem + ".md")
@@ -447,7 +574,7 @@ def main():
     }.items():
         graph = load_yaml(workflows / (filename + ".yml"))["jobs"]
         gate, = [key for key, job in graph.items() if job.get("uses") == "./.github/workflows/release-gate.yml"]
-        assert graph[gate]["permissions"] == {"contents": "read", "actions": "write"}
+        assert graph[gate]["permissions"] == {"contents": "read", "actions": "write", "pull-requests": "read"}
         intent = graph[gate]["with"]["intent"]
         if filename in ("prepare-release", "release-on-merge"):
             assert all(word in intent for word in ("mobile", "desktop", "android", "ios"))

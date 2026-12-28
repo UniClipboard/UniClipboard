@@ -159,6 +159,13 @@ func (a *adapterState) command(ctx context.Context, c api.DesktopCommand) (api.D
 		return api.DesktopResult{}, adapterError(engineapi.CodeResourceExhausted)
 	}
 	c.ID = randomID()
+	deadline := time.Now().Add(8 * time.Second)
+	if c.Kind == "copy-image" {
+		if until, ok := ctx.Deadline(); ok && until.Before(deadline) {
+			deadline = until
+		}
+		c.DeadlineMs = deadline.UnixMilli()
+	}
 	ch := make(chan api.DesktopResult, 1)
 	a.waiting[c.ID] = ch
 	select {
@@ -169,7 +176,7 @@ func (a *adapterState) command(ctx context.Context, c api.DesktopCommand) (api.D
 		return api.DesktopResult{}, adapterError(engineapi.CodeResourceExhausted)
 	}
 	a.mu.Unlock()
-	timer := time.NewTimer(8 * time.Second)
+	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	defer func() { a.mu.Lock(); delete(a.waiting, c.ID); a.mu.Unlock() }()
 	select {
@@ -655,6 +662,10 @@ func (r *remoteDesktop) Send(ctx context.Context, s clip.Snapshot) error {
 func (r *remoteDesktop) UseHistory(ctx context.Context, id engineapi.HistoryID) error {
 	_, e := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "apply", HistoryID: id})
 	return e
+}
+func (r *remoteDesktop) CopyHistoryImage(ctx context.Context, id engineapi.HistoryID) error {
+	_, err := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "copy-image", HistoryID: id})
+	return err
 }
 func (r *remoteDesktop) RestoreHistory(ctx context.Context, id engineapi.HistoryID, request string) (engineapi.RestoreSyncResult, error) {
 	o, e := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "restore", HistoryID: id, RequestID: request})

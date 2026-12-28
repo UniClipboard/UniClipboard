@@ -56,13 +56,14 @@ export function MessageToast({ message, onMessageShown, bottomOffset }: MessageT
   useEffect(() => {
     if (!message) return;
     progress.setValue(0);
-    const animation = Animated.sequence([
-      Animated.timing(progress, {
-        toValue: 1,
-        duration: duration.base,
-        easing: easing.decelerate,
-        useNativeDriver: true,
-      }),
+    const enter = Animated.timing(progress, {
+      toValue: 1,
+      duration: duration.base,
+      easing: easing.decelerate,
+      useNativeDriver: true,
+    });
+    const animation = message.persistent ? enter : Animated.sequence([
+      enter,
       Animated.delay(getSnackbarHoldMs(message, screenReaderEnabledRef.current)),
       Animated.timing(progress, {
         toValue: 0,
@@ -74,11 +75,11 @@ export function MessageToast({ message, onMessageShown, bottomOffset }: MessageT
     animationRef.current = animation;
     animation.start(({ finished }) => {
       // 被新消息或操作按钮打断时不在这里收尾
-      if (!finished) return;
+      if (!finished || message.persistent) return;
       message.onTimeout?.();
       onMessageShown();
     });
-    return () => animation.stop();
+    return () => animationRef.current?.stop();
   }, [message, progress, onMessageShown]);
 
   if (!message) {
@@ -88,12 +89,15 @@ export function MessageToast({ message, onMessageShown, bottomOffset }: MessageT
   const handleAction = () => {
     animationRef.current?.stop();
     message.action?.onPress();
-    Animated.timing(progress, {
+    if (message.persistent) return;
+    const exit = Animated.timing(progress, {
       toValue: 0,
       duration: duration.fast,
       easing: easing.accelerate,
       useNativeDriver: true,
-    }).start(() => onMessageShown());
+    });
+    animationRef.current = exit;
+    exit.start(({ finished }) => { if (finished) onMessageShown(); });
   };
 
   const bottom = bottomOffset ?? insets.bottom + 16;
@@ -142,6 +146,8 @@ export function MessageToast({ message, onMessageShown, bottomOffset }: MessageT
 const styles = StyleSheet.create({
   host: {
     position: 'absolute',
+    // The tablet detail pane is an elevated sibling above the history grid.
+    zIndex: 3,
     left: 16,
     right: 16,
     alignItems: 'center',

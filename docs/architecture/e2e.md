@@ -10,6 +10,8 @@ paths:
   - e2e/mobile/delivery.py
   - e2e/make-pipelines.sh
   - e2e/mobile-to-desktop/run.py
+  - e2e/mobile-to-desktop/android_album.py
+  - e2e/mobile-to-desktop/desktop_guest.ps1
   - e2e/mobile-to-desktop/lan_invite.py
   - e2e/mobile-to-desktop/invite_windows.py
   - e2e/mobile/driver.py
@@ -89,6 +91,18 @@ The [mobile lab](../../e2e/mobile/lab.py) binds selected virtual devices to
 their builds. Conflict and Transfer UX share local DERP readiness and
 private desktop profiles. Their own runners set relay and pacing overrides.
 The Windows bridge has a separate DERP address and shutdown checks.
+
+The [Android photo picker](../../e2e/mobile-to-desktop/android_album.py)
+drives one system selection on an empty emulator. Windows requires an empty
+guest clipboard and a private receive folder. The resume variant observes
+suspension before reopening the picker. The Windows receiver checks one new
+file and the exact export, and the sender must have a remote receipt. After
+shutdown the driver waits for the sender to report the peer offline before
+checking the saved-only action with a second photo. The
+separate Desktop `image-previews` case drives Windows actions through the
+software renderer and an isolated directory clipboard. The CLI
+`copy-file-image` case covers paired service processes and rejected inputs.
+Neither local case establishes native Windows paste.
 
 For the Paint sample, the lab supplies a disposable simulator and VM. The
 [cross-app runner](../../e2e/mobile-to-desktop/run.py) coordinates the mobile

@@ -14,13 +14,15 @@ The standalone demo uses fabricated history and devices. The GUI and Quick Panel
 | --- | --- |
 | `boardui` | Public native controls, semantic resources, complete type records, source geometry/motion and licensed assets |
 | `internal/desktopkit` | Application lists/tables/navigation, search/tag/status/settings/modal compositions using those resources |
-| `internal/desktopui/history.go` | Sidebar, toolbar, grouped list/grid, details, filters and commands |
-| `internal/desktopui/devices.go`, `devices_sidebar.go`, `device_map*.go` | Device list, connection map, settings, invitations, fingerprints and policy controls |
-| `internal/desktopui/settings.go` | Settings navigation and product setting pages |
-| `internal/desktopui/tag_manager.go`, `tag_editor.go` | Shared tag registry, assignment, colors, table and application actions |
-| `internal/desktopui/search_model.go` | Token/filter semantics, candidate matching, counts and caret-preserving edits |
+| `internal/desktopui/internal/history/history.go` | Sidebar, toolbar, grouped list/grid, details, filters and commands |
+| `internal/desktopui/internal/devices` | Device list, connection map, settings, invitations, fingerprints and policy controls |
+| `internal/desktopui/internal/audit` | Audit filters, trace inspector, management and performance charts |
+| `internal/desktopui/internal/plugins` | Marketplace, installation and plugin editors |
+| `internal/desktopui/internal/settings` | Settings navigation, product settings, Stack previews and About |
+| `internal/desktopui/internal/history/tag_manager.go`, `internal/desktopui/internal/history/tag_editor.go` | Shared tag registry, assignment, colors, table and application actions |
+| `internal/desktopui/internal/browse` | Token/filter semantics, candidate matching, counts and caret-preserving edits |
 | `internal/windowchrome` | Native frame policy, reserved caption area and OS window actions |
-| `internal/desktopui/quick_panel_*.go` | Quick Panel model, content, image previews and native parent/satellite host |
+| `internal/desktopui/panel` | Quick Panel model, content, image previews and native parent/satellite host |
 
 ## Build and open
 

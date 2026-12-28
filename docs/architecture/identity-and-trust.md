@@ -2,6 +2,11 @@
 paths:
   - engine/internal/devices/invite.go
   - engine/internal/devices/invite_runtime.go
+  - engine/internal/devices/invite_reapproval.go
+  - internal/landirect/identity.go
+  - internal/landirect/pairing_link.go
+  - engine/internal/transport/lan/discovery/window.go
+  - engine/internal/transport/lan/discovery/presence.go
   - internal/store/lan_invite.go
   - internal/wire/invite.go
   - engine/api/transfers.go
@@ -41,14 +46,18 @@ paths:
   - app/service/internal/host/sync_backends.go
   - internal/localapi/sync_backends.go
   - internal/localconfig
-  - app/desktop/internal/desktopui/plugin_settings.go
-  - app/desktop/internal/desktopui/plugin_schema_form.go
+  - app/desktop/internal/desktopui/internal/plugins
   - app/desktop/cmd/unic-desktop/gui.go
   - app/desktop/internal/desktopui/live.go
+  - app/desktop/internal/desktopui/internal/browse/history_metadata.go
+  - app/desktop/internal/desktopapp/refresh
+  - app/desktop/internal/desktopapp/devices
+  - app/desktop/internal/desktopapp/plugins
+  - app/desktop/internal/desktopmodel/devices.go
   - app/desktop/internal/desktopui/live_devices.go
-  - app/desktop/internal/desktopui/devices.go
-  - app/desktop/internal/desktopui/fingerprint_cat.go
-  - app/desktop/internal/desktopui/pairing_qr.go
+  - app/desktop/internal/desktopui/internal/devices/devices.go
+  - app/desktop/internal/desktopui/internal/devices/fingerprint_cat.go
+  - app/desktop/internal/desktopui/internal/devices/pairing_qr.go
   - app/expo/src/screens/pairing/pairingUtils.ts
   - app/expo/src/screens/ios/devices/DevicesRootPage.tsx
   - app/expo/src/screens/ios/devices/deviceRows.tsx
@@ -105,7 +114,7 @@ does not discard the hint. On network recovery the ordinary peer handshake
 establishes the session and records the resolved address. See the
 [offline rendezvous rules](../contracts/sync-backend-contract.md#lan-direct-control-and-data).
 
-After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. Each first-contact socket retains the local window deadline used in its proof so a replacement window cannot accept an earlier review. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
+After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. One [foreground window](../../engine/internal/transport/lan/discovery/window.go) owns all eligible interfaces. Each first-contact socket retains its local scan lifetime and deadline so a replacement cannot accept a delayed handshake. The window merges observations by full temporary instance across interfaces and refuses ambiguous labels. Only the selected interface can carry the proof. Its retirement is serialized with the local approval transaction. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
 
 ## 不变量
 
@@ -146,12 +155,17 @@ In a terminal, `unic pair`, `unic device add` (code issuer, code joiner, or tick
 For noninteractive joins or `--json` mode, the CLI prints manual approval instructions where each side's command uses that side's pending request ID.
 The desktop process owns no second Engine or identity store.
 The normal desktop uses the approved mygo composition and opens history directly.
-`desktopui/live_devices.go` submits the displayed fingerprint, device revision and complete binding revision set through the shared client.
+The [device session](../../app/desktop/internal/desktopapp/devices/session.go) refreshes peers and pending requests from service status. A history-only refresh leaves them alone. The session retains a private snapshot of the reviewed fingerprint, device revision and binding revisions. An unchanged request keeps its review version. A changed or reappearing request requires fresh confirmation.
+The [Devices page](../../app/desktop/internal/desktopui/internal/devices/page.go)
+keeps fingerprint verification progress only for the displayed review version.
+Changing the invitation, opening inline approval or leaving the workspace
+discards the invitation bitmap and its payload.
+The [approval workflow](../../app/desktop/internal/desktopapp/devices/approval.go) checks the displayed identity, revision and review version before building an approval from the private snapshot. The view submits the user's choice. A pending request never admits itself. Service replacement invalidates outstanding device results.
 While an invitation or a join-wait task is open and a request is pending, the desktop shows the approval (name, fingerprint, Accept and Reject) inside that task panel. The user does not return to the device sheet. A successful `Approve` closes the task and selects the new device. Reject closes the task. The device sheet still lists pending requests as a fallback.
 The Desktop and Expo add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
 
-Inside the desktop invitation panel (`desktopui/devices.go`, `desktopui/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
-When a visible six-digit code expires, `desktopui/live.go` clears the code, its wake deadline and the QR image before requesting a replacement. If renewal fails, the user can refresh, change pairing channels or reopen the invitation. Ordinary UI updates cannot retry the expired code.
+Inside the desktop invitation panel (`desktopui/internal/devices/devices.go`, `desktopui/internal/devices/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
+When a visible six-digit code expires, `desktopapp/devices` clears the code and its wake deadline. The Devices page clears the QR image before requesting a replacement. If renewal fails, the user can refresh, change pairing channels or reopen the invitation. Ordinary UI updates cannot retry the expired code.
 The host applies the global file-sync switch when projecting backend policy; this restriction does not grant or revoke device trust.
 A newly trusted device emits the categorical `pairing_completed` product event after the trust transaction succeeds.
 The event contains no device identity, fingerprint, binding context or pairing material. See [observability](observability.md).
@@ -205,6 +219,12 @@ authorized session supplied it, including after reconnect while awaiting a
 valid report. Desktop, CLI and mobile render this guidance independently of
 connection and transfer state. See the
 [compatibility contract](../contracts/device-contract.md#peer-sync-compatibility).
+
+The [Devices renderer](../../app/desktop/internal/desktopui/internal/devices/fingerprint_cat.go)
+uses [fingerprint display functions](../../internal/identity/fingerprint/fingerprint_cat.go)
+for the pairing cat, local avatar and verification QR. These functions
+accept a fingerprint or device ID. The renderer does not import the
+[device key store](../../internal/identity/identity.go).
 
 In Desktop, trusted-device details and approval requests show the pairing cat by default. Select Verification QR to display a code with the full pairing fingerprint. Select Full fingerprint to compare all eight groups and mark each group as checked. Both views offer a copy action. The cat has a localized accessibility label that describes all six traits.
 
@@ -282,6 +302,10 @@ A scoped vote belongs to the active device and binding snapshot. On receipt of b
 ### LAN review in hosts
 
 For an existing trusted Tailcat peer, [the invitation coordinator](../../engine/internal/devices/invite_runtime.go) uses a negotiated session to find one local candidate. Only a new expected-key handshake can start a LAN-only request. Both hosts must opt in and both users must agree. [Review storage](../../internal/store/lan_invite.go) separates the durable suppression marker from proof of a final decision. After interruption only an exact current grant on the other device can complete a sealed decision. See [automatic requests](../contracts/device-contract.md#automatic-requests-for-existing-peers).
+
+The [reapproval coordinator](../../engine/internal/devices/invite_reapproval.go) keeps one interrupted automatic add in memory only. Matching retry notices on the original negotiated session permit one fresh LAN handshake after both local votes. The new request replaces the old one under the LAN lock, retains the original deadline and requires two new approvals. The suppression marker stays in place. Restarting the app cannot revive a failed request.
+
+Before binding sockets, each [invitation endpoint](../../internal/landirect/identity.go) tries one address per interface and subnet in discovery order. It then tries additional addresses on those subnets and single-host prefixes in their original order. A single-host prefix cannot match a different peer. This keeps IPv6 aliases from displacing a reachable IPv4 address while preserving distinct subnets on the same interface. The endpoint opens up to six listeners and the responder advertises the first four successful binds.
 
 For manual review, the service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. An authenticated expiry notice ends review on the other device without waiting for its local deadline. Neither the notice nor a disconnect can authorize a binding. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
 

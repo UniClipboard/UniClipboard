@@ -10,35 +10,33 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	feed "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/update"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
-func TestSponsorInitials(t *testing.T) {
-	cases := []struct {
-		name string
-		want string
-	}{
-		{"Ada Lovelace", "AL"},
-		{"Linus", "LI"},
-		{"X", "X"},
-		{"云端用户", "云"},
-		{"  ", "?"},
-		{"", "?"},
-	}
-	for _, tc := range cases {
-		if got := sponsorInitials(tc.name); got != tc.want {
-			t.Errorf("sponsorInitials(%q) = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
+// Verify targets independently of the page constants.
+const (
+	sponsorChannelURL   = "https://www.uniclipboard.app/sponsor"
+	githubRepositoryURL = "https://github.com/UniClipboard/UniClipboard"
+	websiteURL          = "https://www.uniclipboard.app"
+	privacyPolicyURL    = "https://www.uniclipboard.app/privacy"
+	termsOfServiceURL   = "https://www.uniclipboard.app/terms"
+	aboutMaintainersURL = "https://github.com/UniClipboard/UniClipboard/blob/main/ABOUT.md"
+	releaseDownloadURL  = "https://uniclipboard.app/download"
+)
 
 func TestParseAboutChannel(t *testing.T) {
 	cases := []struct {
@@ -53,8 +51,8 @@ func TestParseAboutChannel(t *testing.T) {
 		{"dev", "alpha", "alpha"},
 	}
 	for _, tc := range cases {
-		if got := parseAboutChannel(tc.ver, tc.cfg); got != tc.want {
-			t.Errorf("parseAboutChannel(%q, %q) = %q, want %q", tc.ver, tc.cfg, got, tc.want)
+		if got := update.ReleaseChannel(tc.ver, tc.cfg); got != tc.want {
+			t.Errorf("update.ReleaseChannel(%q, %q) = %q, want %q", tc.ver, tc.cfg, got, tc.want)
 		}
 	}
 }
@@ -63,50 +61,41 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	d := &viewState{
-		page:       "settings",
-		theme:      "light",
-		layout:     "list",
-		nav:        desktopkit.NavState{Value: "all"},
-		settings:   desktopkit.NavState{Value: "about"},
-		deviceList: desktopkit.SourceState{Value: "local"},
-		gridSize:   .4,
+	d := fixtureView(&viewState{page: "settings",
+		theme: "light",
 
-		about: aboutState{
-			version:     "2.0.0",
-			buildNumber: "1",
-		},
-	}
+		version: "2.0.0", buildNumber: "1",
+	})
 	cfg := config.Default()
-	d.live = &liveState{
-		ctx:         ctx,
-		cancel:      cancel,
-		client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		jobs:        make(chan func(context.Context) func(), 16),
-		results:     make(chan func(), 32),
-		changed:     make(chan struct{}, 1),
-		recovery:    make(chan struct{}, 1),
-		searchSlots: make(chan struct{}, 1),
-		loaded:      true,
-		connected:   true,
-		key:         d.liveQueryKey(),
-		nextRefresh: time.Now().Add(time.Hour),
-		config:      config.State{Config: cfg},
-	}
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		jobs:    make(chan func(context.Context) func(), 16),
+		results: make(chan func(), 32),
+
+		loaded:    true,
+		connected: true,
+		key:       d.live.Browse.QueryKey(),
+
+		config: settings.New(config.State{Config: cfg}),
+	}))
+	d.bindSettingsSessions()
+	d.settings.Select("about")
 	return &Desktop{d: d}, d
 }
 
 func TestAboutHeaderAndLinks(t *testing.T) {
 	desktop := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
 	d := desktop.d
-	d.settings.Value = "about"
+	d.settings.Select("about")
 	var opened []string
 	var copied string
 	desktop.SetOpenExternal(func(u string) error {
 		opened = append(opened, u)
 		return nil
 	})
-	d.about.copyText = func(s string) error {
+	d.live.Browse.CopyText = func(s string) error {
 		copied = s
 		return nil
 	}
@@ -125,7 +114,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		}
 		savePNG("about-light.png", tt)
 		darkDesktop := &Desktop{d: newFixtureDesktop(t, "settings", "dark")}
-		darkDesktop.d.settings.Value = "about"
+		darkDesktop.d.settings.Select("about")
 		darkTT := ui.NewTesterWith(func() { darkDesktop.d.view() }, 1100, 900, ui.TesterOptions{Dark: true})
 		savePNG("about-dark.png", darkTT)
 	}
@@ -166,8 +155,12 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 	if err := tt.Click("复制版本"); err != nil {
 		t.Fatalf("click copy-version: %v", err)
 	}
-	if copied == "" || copied != d.aboutDiagnosticVersion() {
-		t.Fatalf("copied version = %q, want %q", copied, d.aboutDiagnosticVersion())
+	expected := "Unic 2.0.0 (1) · " + runtime.GOOS + "/" + runtime.GOARCH
+	if src := strings.TrimSpace(releaseinfo.Source); src != "" && src != "unknown" {
+		expected += " (" + src[:min(7, len(src))] + ")"
+	}
+	if copied != expected {
+		t.Fatalf("copied version = %q, want %q", copied, expected)
 	}
 
 	// Click sponsor, resource tile, and footer links.
@@ -194,10 +187,10 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 
 	// Verify 10 all-gold sponsors render with unified gold header (no redundant per-chip "金牌" badges).
 	goldDesktop := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
-	goldDesktop.d.settings.Value = "about"
-	goldDesktop.d.about.sponsorsStarted = true
-	goldDesktop.d.about.sponsorsLoaded = true
-	goldDesktop.d.about.sponsors = []Sponsor{
+	goldDesktop.d.settings.Select("about")
+
+	goldDesktop.d.live.Sponsors.Loaded = true
+	goldDesktop.d.live.Sponsors.Items = []feed.Sponsor{
 		{ID: "g1", Name: "Ada Lovelace", Note: "希望 Unic 越来越好", Tier: "gold", URL: sponsorChannelURL},
 		{ID: "g2", Name: "Grace Hopper", Note: "本地优先太赞了", Tier: "gold", URL: githubRepositoryURL},
 		{ID: "g3", Name: "Linus Torvalds", Note: "Keep shipping!", Tier: "gold"},
@@ -229,10 +222,10 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		_ = f.Close()
 
 		goldDark := &Desktop{d: newFixtureDesktop(t, "settings", "dark")}
-		goldDark.d.settings.Value = "about"
-		goldDark.d.about.sponsorsStarted = true
-		goldDark.d.about.sponsorsLoaded = true
-		goldDark.d.about.sponsors = goldDesktop.d.about.sponsors
+		goldDark.d.settings.Select("about")
+
+		goldDark.d.live.Sponsors.Loaded = true
+		goldDark.d.live.Sponsors.Items = goldDesktop.d.live.Sponsors.Items
 		goldDarkTT := ui.NewTesterWith(func() { goldDark.d.view() }, 1100, 900, ui.TesterOptions{Dark: true})
 		fd, err := os.Create(filepath.Join(dir, "about-10-gold-dark.png"))
 		if err != nil {
@@ -247,10 +240,10 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 
 func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 	desktop, d := newTestAboutLive(t)
-	d.about.sponsorsStarted = true
-	d.about.sponsorsLoaded = true // hide sponsors to keep focus on update controls
 
-	status := UpdateStatus{
+	d.live.Sponsors.Loaded = true // hide sponsors to keep focus on update controls
+
+	status := desktopmodel.UpdateStatus{
 		Supported:          true,
 		Owner:              "direct",
 		AutoCheckUpdate:    true,
@@ -258,8 +251,8 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 	}
 	checkCalls := 0
 	var lastAutoCheck, lastAutoDownload *bool
-	desktop.SetUpdater(
-		func() UpdateStatus { return status },
+	fixtureUpdates(desktop.d.live).Configure(
+		func() desktopmodel.UpdateStatus { return status },
 		func() { checkCalls++ },
 		func(ac, ad *bool) {
 			if ac != nil {
@@ -320,12 +313,12 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 
 	// 4. Switching channel to Alpha in demo mode shows warning dialog first.
 	demo := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
-	demo.d.settings.Value = "about"
+	demo.d.settings.Select("about")
 	dt := ui.NewTesterWith(func() { demo.d.view() }, 1100, 900, ui.TesterOptions{})
 	if err := dt.Click("内测版"); err != nil {
 		t.Fatalf("select alpha: %v", err)
 	}
-	if !demo.d.about.alphaWarningOpen || !dt.HasText("切换到内测版？") {
+	if !demo.d.live.Updates.ConfirmingAlpha || !dt.HasText("切换到内测版？") {
 		t.Fatal("alpha warning dialog did not open")
 	}
 	if demo.d.currentUpdateChannel() != "stable" {
@@ -359,13 +352,15 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 	// 1. Package-manager owner opens manual update dialog with copyable command.
 	desktop, d := newTestAboutLive(t)
-	d.about.sponsorsStarted = true
-	d.about.sponsorsLoaded = true
+
+	d.live.Sponsors.Loaded = true
 	var copied, opened string
-	d.about.copyText = func(s string) error { copied = s; return nil }
+	d.live.Browse.CopyText = func(s string) error { copied = s; return nil }
 	desktop.SetOpenExternal(func(u string) error { opened = u; return nil })
-	desktop.SetUpdater(
-		func() UpdateStatus { return UpdateStatus{Supported: false, Owner: "Homebrew"} },
+	fixtureUpdates(desktop.d.live).Configure(
+		func() desktopmodel.UpdateStatus {
+			return desktopmodel.UpdateStatus{Supported: false, Owner: "Homebrew"}
+		},
 		nil,
 		nil,
 	)
@@ -377,7 +372,7 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 	if err := tt.Click("检查更新"); err != nil {
 		t.Fatal(err)
 	}
-	if !d.about.manualUpdateOpen || !tt.HasText("请通过系统包管理器升级") || !tt.HasText("brew upgrade --cask uniclipboard") {
+	if !tt.HasText("请通过系统包管理器升级") || !tt.HasText("brew upgrade --cask uniclipboard") {
 		t.Fatal("manual update dialog did not show Homebrew command")
 	}
 	if err := tt.Click("复制命令"); err != nil {
@@ -395,11 +390,11 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 
 	// 2. Dev build shows disabled-in-dev notice on click.
 	devDesktop, devD := newTestAboutLive(t)
-	devD.about.version = "dev"
-	devD.about.buildNumber = "0"
-	devD.about.sponsorsStarted = true
-	devD.about.sponsorsLoaded = true
-	devDesktop.SetUpdater(func() UpdateStatus { return UpdateStatus{Supported: false, Owner: "direct"} }, nil, nil)
+	devD.version = "dev"
+	devD.buildNumber = "0"
+
+	devD.live.Sponsors.Loaded = true
+	fixtureUpdates(devDesktop.d.live).Configure(func() desktopmodel.UpdateStatus { return desktopmodel.UpdateStatus{Supported: false, Owner: "direct"} }, nil, nil)
 	devTT := ui.NewTesterWith(func() { devD.view() }, 1100, 900, ui.TesterOptions{})
 	if !devTT.HasText("Dev") || !devTT.HasText("版本 dev") {
 		t.Fatal("missing Dev badge or version")
@@ -414,13 +409,13 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 
 func TestAboutPortableUpdateCheck(t *testing.T) {
 	desktop, d := newTestAboutLive(t)
-	d.about.sponsorsStarted = true
-	d.about.sponsorsLoaded = true
-	status := UpdateStatus{
+
+	d.live.Sponsors.Loaded = true
+	status := desktopmodel.UpdateStatus{
 		Owner: appupdates.PortableOwner, Supported: runtime.GOOS == "windows", AutoCheckUpdate: true,
 	}
 	checked := false
-	desktop.SetUpdater(func() UpdateStatus { return status }, func() { checked = true }, func(*bool, *bool) {})
+	fixtureUpdates(desktop.d.live).Configure(func() desktopmodel.UpdateStatus { return status }, func() { checked = true }, func(*bool, *bool) {})
 	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{})
 	autoCheck, ok := tt.AccessByRole(ui.RoleSwitch, "自动检查更新")
 	if !ok || autoCheck.Disabled == status.Supported {
@@ -429,16 +424,16 @@ func TestAboutPortableUpdateCheck(t *testing.T) {
 	if err := tt.Click("检查更新"); err != nil {
 		t.Fatal(err)
 	}
-	if checked != status.Supported || d.about.manualUpdateOpen == status.Supported {
-		t.Fatalf("check invoked = %t, manual update opened = %t", checked, d.about.manualUpdateOpen)
+	if checked != status.Supported || tt.HasText("请下载新的便携版") == status.Supported {
+		t.Fatalf("check invoked = %t, manual update opened = %t", checked, tt.HasText("请下载新的便携版"))
 	}
 }
 
 func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 	// 1. Verify JSON parsing and filtering rules.
-	parsed, err := parseSponsorsJSON([]byte(`{"items":[{"id":"s1","name":"Grace Hopper","tier":"gold","url":"https://example.com/grace","avatar":"https://example.com/avatar.png"},{"id":"","name":"  "},{"id":"s2","name":"Alan Turing","note":"Great tool","tier":"regular","url":"javascript:alert(1)"}],"count":3}`))
+	parsed, err := about.ParseSponsorsJSON([]byte(`{"items":[{"id":"s1","name":"Grace Hopper","tier":"gold","url":"https://example.com/grace","avatar":"https://example.com/avatar.png"},{"id":"","name":"  "},{"id":"s2","name":"Alan Turing","note":"Great tool","tier":"regular","url":"javascript:alert(1)"}],"count":3}`))
 	if err != nil || len(parsed) != 2 || parsed[0].Name != "Grace Hopper" || parsed[1].Name != "Alan Turing" {
-		t.Fatalf("parseSponsorsJSON unexpected: %+v, err=%v", parsed, err)
+		t.Fatalf("about.ParseSponsorsJSON unexpected: %+v, err=%v", parsed, err)
 	}
 
 	// 2. Build a tiny valid PNG for avatar decoding test.
@@ -455,7 +450,7 @@ func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 
 	release := make(chan struct{})
 	desktop, d := newTestAboutLive(t)
-	d.about.fetchSponsors = func(ctx context.Context) ([]Sponsor, error) {
+	fixtureSponsors(d.live).Fetch = func(ctx context.Context) ([]feed.Sponsor, error) {
 		select {
 		case <-release:
 			return parsed, nil
@@ -463,7 +458,7 @@ func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	}
-	d.about.fetchAvatar = func(_ context.Context, rawURL string) ([]byte, error) {
+	fixtureSponsors(d.live).FetchAvatar = func(_ context.Context, rawURL string) ([]byte, error) {
 		if rawURL == "https://example.com/avatar.png" {
 			return pngBuf.Bytes(), nil
 		}
@@ -481,19 +476,36 @@ func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 		t.Fatal("sponsors should not appear before fetch settles")
 	}
 
+	// Match the actual synthetic blue pixels inside the named sponsor.
+	decoded := func() bool {
+		chip, ok := tt.AccessByRole(ui.RoleButton, "Grace Hopper")
+		if !ok {
+			return false
+		}
+		im := tt.Image()
+		b := chip.Bounds
+		for y := int(b.Y); y < int(b.Y+b.H); y++ {
+			for x := int(b.X); x < int(b.X+b.W); x++ {
+				if im.RGBAAt(x, y) == (color.RGBA{R: 43, G: 127, B: 255, A: 255}) {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	close(release)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(20 * time.Millisecond)
-		if d.about.sponsorsLoaded && d.about.sponsorAvatars["s1"] != nil {
+		if d.live.Sponsors.Loaded && decoded() {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !d.about.sponsorsLoaded || len(d.about.sponsors) != 2 {
-		t.Fatalf("sponsors did not load: loaded=%v count=%d", d.about.sponsorsLoaded, len(d.about.sponsors))
+	if !d.live.Sponsors.Loaded || len(d.live.Sponsors.Items) != 2 {
+		t.Fatalf("sponsors did not load: loaded=%v count=%d", d.live.Sponsors.Loaded, len(d.live.Sponsors.Items))
 	}
-	if d.about.sponsorAvatars["s1"] == nil {
+	if !decoded() {
 		t.Fatal("sponsor avatar did not decode")
 	}
 	if !tt.HasText("Grace Hopper") || !tt.HasText("金牌") || !tt.HasText("Alan Turing") || !tt.HasText("Great tool") {
@@ -512,19 +524,19 @@ func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 
 	// 3. Fetch failure hides the Sponsors section completely.
 	_, errD := newTestAboutLive(t)
-	errD.about.fetchSponsors = func(context.Context) ([]Sponsor, error) {
+	fixtureSponsors(errD.live).Fetch = func(context.Context) ([]feed.Sponsor, error) {
 		return nil, errors.New("offline")
 	}
 	errTT := ui.NewTesterWith(func() { errD.view() }, 1100, 900, ui.TesterOptions{})
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		errTT.Advance(20 * time.Millisecond)
-		if errD.about.sponsorsLoaded {
+		if errD.live.Sponsors.Loaded {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !errD.about.sponsorsLoaded {
+	if !errD.live.Sponsors.Loaded {
 		t.Fatal("failed sponsors fetch did not settle")
 	}
 	if errTT.HasText("赞助者") {

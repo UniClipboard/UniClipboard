@@ -24,15 +24,16 @@ import time
 import urllib.request
 import zlib
 
-HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
-sys.path.insert(0, str(REPO / "e2e"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mobile.lab import MobileTarget
 from mobile.delivery import BASELINE_KINDS, IMAGE_FORMATS, PAINT_SAMPLES, verify_paint
 from mobile.driver import (
     APP_IDS, capture, mobile_version, pair_mobile, run_flow, sha256_bytes, sha256_file,
     sha256_tree, uninstall_shell, verify_virtual_device,
 )
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
 
 
 def run_cmd(cmd, cwd=None, env=None, timeout=300, log_path=None):
@@ -161,12 +162,30 @@ def snapshot_repo(dest: Path):
     if patch:
         subprocess.run(["git", "apply", "-"], cwd=dest, input=patch, check=True)
         diff_hash = sha256_bytes(patch)
+    # A local implementation may add a source file before the first commit.
+    # Keep its digest separate from the tracked patch used in the receipt.
+    new_go = {}
+    paths = subprocess.check_output([
+        "git", "ls-files", "--others", "--exclude-standard", "-z", "--",
+        "engine/*.go", "internal/*.go", "app/desktop/*.go", "app/service/*.go",
+    ], cwd=REPO)
+    for name in paths.split(b"\0"):
+        if not name or name.endswith(b"_test.go"):
+            continue
+        relative = Path(os.fsdecode(name))
+        src = REPO / relative
+        if src.is_symlink() or not src.resolve().is_relative_to(REPO) or not src.is_file():
+            raise RuntimeError("Expected a regular Go source in the checkout")
+        dst = dest / relative
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        new_go[relative.as_posix()] = sha256_file(dst)
     # Copy untracked e2e/mobile-to-desktop files if not yet committed.
     src_m2d = REPO / "e2e" / "mobile-to-desktop"
     dst_m2d = dest / "e2e" / "mobile-to-desktop"
     if src_m2d.exists():
         shutil.copytree(src_m2d, dst_m2d, dirs_exist_ok=True)
-    return commit, diff_hash
+    return commit, diff_hash, new_go
 
 
 def prl_exec_json(vm: str, guest_script_unc: str, action: str, params: dict, timeout=120):
@@ -260,15 +279,16 @@ def extract_history_count(hist_payload):
 CLIPBOARD_APP = "app.uniclipboard.e2e.clipboard"
 
 
-def verify_clipboard_isolation(vm):
+def verify_clipboard_isolation(vm, *, ios=True):
     try:
         machines = json.loads(capture(["prlctl", "list", "-i", "-j", vm]))
-        sync = capture(["defaults", "read", "com.apple.iphonesimulator", "PasteboardAutomaticSync"])
+        if ios:
+            sync = capture(["defaults", "read", "com.apple.iphonesimulator", "PasteboardAutomaticSync"])
     except (ValueError, subprocess.SubprocessError):
         raise RuntimeError("cannot verify host clipboard isolation") from None
     if len(machines) != 1 or machines[0]["Miscellaneous Sharing"].get("Shared clipboard mode") != "off":
         raise RuntimeError("disable Parallels clipboard sharing before testing")
-    if sync != "0":
+    if ios and sync != "0":
         raise RuntimeError("disable Simulator automatic pasteboard sync before testing")
 
 
@@ -474,12 +494,13 @@ class WindowsReceiver:
         expected_dims = row.get("fixture_dims")
         expected_rgba_sha = row.get("fixture_rgba_sha256")
         # Poll Windows receiver for exactly one new remote entry from the paired sender.
-        recv_deadline = (t0 if nearby else time.monotonic()) + delivery_timeout
+        bounded = nearby or bool(row.get("album"))
+        recv_deadline = (t0 if bounded else time.monotonic()) + delivery_timeout
         new_ids = []
         while time.monotonic() < recv_deadline:
             cur = self.history()
-            if nearby and time.monotonic() > recv_deadline:
-                raise RuntimeError("Nearby receipt exceeded the delivery deadline")
+            if bounded and time.monotonic() > recv_deadline:
+                raise RuntimeError("Receipt exceeded the delivery deadline")
             cur_ids = collect_remote_ids(cur, self.peer)
             new_ids = [hid for hid in cur_ids if hid not in before_ids]
             if new_ids:
@@ -493,7 +514,7 @@ class WindowsReceiver:
             raise RuntimeError(f"expected 1 new received entry, observed {len(new_ids)}")
 
         hist_id = new_ids[0]
-        if nearby:
+        if bounded:
             row["receipt_ms"] = int((time.monotonic() - t0) * 1000)
         export_host_dir = self.exports / row["case_id"]
         export_host_dir.mkdir(parents=True, exist_ok=True)
@@ -528,9 +549,9 @@ class WindowsReceiver:
         row["exported_bytes"] = len(exp_bytes)
         row["exported_sha256"] = exp_sha
 
-        if case_kind == "text":
+        if case_kind == "text" or row.get("album"):
             if exp_sha != expected_bytes_sha:
-                raise RuntimeError(f"text SHA-256 mismatch: got {exp_sha}, want {expected_bytes_sha}")
+                raise RuntimeError(f"Content SHA-256 mismatch: got {exp_sha}, want {expected_bytes_sha}")
         elif paint_case:
             self.paste_in_paint(row, case_dir, t0, delivery_timeout)
         else:
@@ -559,7 +580,13 @@ class WindowsReceiver:
                 or collect_remote_ids({"history": stored}, self.peer) != [hist_id]):
             raise RuntimeError("expected exactly one new Desktop history item from the paired sender")
         expected_mime = "text/plain" if case_kind == "text" else f"image/{case_kind}"
-        if not any(
+        if row.get("album"):
+            parts = stored[0].get("parts", [])
+            if (stored[0].get("kind") != "files" or len(parts) != 1 or parts[0].get("kind") != "file"
+                    or parts[0].get("size") != row["fixture_bytes"]):
+                raise RuntimeError("An album selection must remain a single original file")
+            expected_mime = parts[0].get("mime")
+        elif not any(
             part.get("mime", "").partition(";")[0].strip().lower() == expected_mime
             for part in stored[0].get("parts", [])
         ):
@@ -669,7 +696,9 @@ def main():
                     help="Copy registered images on Windows and paste into Safari on a disposable Simulator")
     ap.add_argument("--paint-formats", nargs="+", choices=IMAGE_FORMATS,
                     help="Ordered Paint cases in a single pairing session (default: tiff)")
-    ap.add_argument("--delivery-kind", choices=BASELINE_KINDS,
+    ap.add_argument("--android-album", choices=("direct", "resume"),
+                    help="Use the Android system photo picker, optionally suspending the app before selection")
+    ap.add_argument("--delivery-kind", choices=(*BASELINE_KINDS, "jpeg"),
                     help="Select one baseline delivery per pair (default: both)")
     ap.add_argument("--nearby", action="store_true",
                     help="Observe supervised Nearby approval for iOS text delivery over LAN Direct")
@@ -678,6 +707,13 @@ def main():
 
     selected_pairs = [p.strip() for p in args.pairs.split(",")]
     fixture = args.paint_ios_fixture
+    if args.android_album:
+        if selected_pairs != ["android"] or args.delivery_kind not in ("png", "jpeg"):
+            ap.error("--android-album requires --pairs android --delivery-kind png or jpeg")
+        if not 0 < args.delivery_timeout <= 45 or args.dup_window < 5:
+            ap.error("Album delivery requires a 45-second maximum and at least 5 seconds of duplicate observation")
+    elif args.delivery_kind == "jpeg":
+        ap.error("--delivery-kind jpeg requires --android-album")
     if args.nearby:
         if selected_pairs != ["ios"] or args.delivery_kind != "text":
             ap.error("--nearby requires --pairs ios --delivery-kind text")
@@ -771,18 +807,19 @@ def main():
     active_profile_dir = ""
 
     try:
-        if fixture or args.safari_formats or args.nearby:
-            verify_clipboard_isolation(args.vm)
+        if fixture or args.safari_formats or args.nearby or args.android_album:
+            verify_clipboard_isolation(args.vm, ios=not args.android_album)
             manifest["preflight"]["clipboard_sharing_disabled"] = True
         if fixture:
             baseline = prl_exec_json(args.vm, guest_script_unc, "paint-baseline", {})
             if not baseline.get("ok"):
                 raise RuntimeError("Paint requires an idle interactive Windows 11 desktop")
         # 1. Snapshot source and build unmodified production Windows ARM64 binaries + local DERP server.
-        commit, diff_hash = snapshot_repo(snap_dir)
+        commit, diff_hash, new_go = snapshot_repo(snap_dir)
         manifest["source"] = {
             "commit": commit,
             "tracked_diff_sha256": diff_hash,
+            "untracked_go_sha256": new_go,
             "go": capture(["go", "version"]),
             "e2e": mobile_version(),
             "driver_sha256": sha256_file(REPO / "e2e/mobile/driver.py"),
@@ -898,6 +935,7 @@ def main():
                     "DeviceName": desktop_name,
                     "Pairing": "nearby" if args.nearby else "ticket",
                     "AutoSend": "true" if args.safari_formats else "false",
+                    "PhotoLibrary": "true" if args.android_album else "false",
                     "TimeoutSec": args.pairing_timeout,
                 },
                 timeout=args.pairing_timeout + 30,
@@ -1040,6 +1078,25 @@ def main():
                         run_flow(pair, device_id, HERE / "flows/m2d-send-image-ios.mjs",
                                  {"TARGET_DEVICE_ID": desktop_id}, case_dir / "mobile")
                         row["stage"] = "delivery"
+                    elif args.android_album:
+                        import android_album
+
+                        verify_clipboard_isolation(args.vm, ios=False)
+                        row["case_id"] = f"android-album-{args.android_album}-{case_kind}"
+                        source = private_root / f"{run_id}.{case_kind}"
+                        if case_kind == "png":
+                            source.write_bytes(make_deterministic_png(384, 256, 8)[0])
+                        else:
+                            shutil.copyfile(PAINT_SAMPLES["jpeg"][0], source)
+                        row.update(fixture_sha256=sha256_file(source), fixture_bytes=source.stat().st_size)
+                        android_album.deliver(
+                            device_id, args.android_album, source, case_dir, row,
+                            lambda started: receiver.verify(row, case_dir, before, "", started,
+                                                            delivery_timeout=args.delivery_timeout,
+                                                            dup_window=args.dup_window),
+                        )
+                        manifest["cases"].append(row)
+                        continue
                     elif case_kind == "text":
                         token = f"UNIC-M2D-{pair.upper()}-{secrets.token_hex(6)}"
                         text_payload = f"Hello from {pair} {token} 中文校验"
@@ -1221,12 +1278,27 @@ def main():
                 args.vm,
                 guest_script_unc,
                 "stop",
-                {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"]},
+                {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"],
+                 "PhotoLibrary": "true" if args.android_album else "false"},
             )
             active_profile_dir = ""
             manifest["cleanup"][f"windows_{pair}"] = stop_res
             if not stop_res.get("ok"):
                 raise RuntimeError(f"Windows cleanup failed for {pair}")
+
+            if args.android_album:
+                # With the only receiver stopped, a saved file must remain
+                # actionable even if the list refresh loses an event race.
+                directory = pair_out / "offline"
+                directory.mkdir()
+                source = private_root / f"{run_id}-offline.png"
+                source.write_bytes(make_deterministic_png(240, 160, 17)[0])
+                offline = {"case_id": "android-album-offline", "pair": pair, "kind": "png",
+                           "status": "failed", "roles": target.roles(safari=False, paint=False),
+                           "fixture_bytes": source.stat().st_size, "fixture_sha256": sha256_file(source)}
+                manifest["cases"].append(offline)
+                android_album.deliver(device_id, "offline", source, directory, offline, None)
+                offline["status"] = "passed"
 
             uninstall_shell(pair, device_id, manifest["cleanup"])
             installed_shell = ""
@@ -1254,7 +1326,8 @@ def main():
                     args.vm,
                     guest_script_unc,
                     "stop",
-                    {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir},
+                    {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir,
+                     "PhotoLibrary": "true" if args.android_album else "false"},
                 )
                 if not manifest["cleanup"]["windows_final_stop"].get("ok"):
                     manifest["status"] = "failed"

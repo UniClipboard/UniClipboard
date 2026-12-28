@@ -40,7 +40,7 @@ type workspacePage struct {
 
 var (
 	workspaceHistory  = workspacePage{label: "History", region: "History entry"}
-	workspaceAudit    = workspacePage{label: "Audit Log"}
+	workspaceAudit    = workspacePage{label: "Audit Log", region: "Audit trace list"}
 	workspaceSettings = workspacePage{label: "Settings", region: "General"}
 )
 
@@ -405,7 +405,13 @@ func isWorkspaceAnchor(node autoNode, page workspacePage) bool {
 	case workspaceHistory:
 		return node.Role == "listItem"
 	case workspaceAudit:
-		return node.Role == "listItem" && strings.Contains(node.KeyString(), "row-trc_")
+		// mygo exposes RoleOption as a selectable list item and keeps the
+		// element key. Audit uses the stored trace ID directly.
+		if node.Role != "listItem" || !slices.Contains(node.States, "selectable") {
+			return false
+		}
+		id, ok := strings.CutPrefix(node.KeyString(), "trc_")
+		return ok && len(id) == 24 && strings.Trim(id, "0123456789abcdef") == ""
 	case workspaceSettings:
 		return node.Role == "group" && node.Label != ""
 	default:
@@ -416,7 +422,7 @@ func isWorkspaceAnchor(node autoNode, page workspacePage) bool {
 func isWorkspaceAnchorContainer(parent autoNode, page workspacePage) bool {
 	switch page {
 	case workspaceAudit:
-		return parent.Role == "scroll"
+		return parent.Role == "list" && parent.Label == page.region && workspaceVisible(parent)
 	case workspaceSettings:
 		return parent.Role == "region" && parent.Label == page.region
 	case workspaceHistory:

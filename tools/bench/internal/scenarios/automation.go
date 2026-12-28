@@ -186,7 +186,7 @@ func (c *automationClient) waitHistoryRow(ctx context.Context, label string) err
 				}
 				nodes, err := c.Tree(ctx, window.ID)
 				if err == nil {
-					if _, found := findNodeByRoleAndLabels(nodes, "listItem", label); found {
+					if row, found := findNodeByRoleAndLabels(nodes, "listItem", label); found && workspaceVisible(row) {
 						return nil
 					}
 				}

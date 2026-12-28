@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -61,7 +62,7 @@ func TestTrayRuntimeRestartCommandGuards(t *testing.T) {
 	t.Run("start-runtime fast path does not block on opening lock when already active", func(t *testing.T) {
 		r := newRuntime()
 		r.state.Ready = true
-		r.adapterCancel = func() {}
+		r.adapters = &lifecycle.Adapters{}
 		r.opening.Lock()
 		defer r.opening.Unlock()
 		if _, err := r.handler(ctx, "start-runtime", nil); err != nil {
@@ -72,7 +73,7 @@ func TestTrayRuntimeRestartCommandGuards(t *testing.T) {
 	t.Run("start-runtime respects pause and retiring barriers", func(t *testing.T) {
 		r := newRuntime()
 		r.state.Ready = true
-		r.adapterCancel = func() {}
+		r.adapters = &lifecycle.Adapters{}
 		r.paused = true
 		if r.isReadyFast() {
 			t.Fatal("paused runtime must not take start-runtime fast path")
@@ -105,7 +106,7 @@ func TestTrayRuntimeRestartCommandGuards(t *testing.T) {
 		r.mu.Lock()
 		r.state.Ready = true
 		r.mu.Unlock()
-		r.adapterCancel = func() {}
+		r.adapters = &lifecycle.Adapters{}
 		r.runtimeMu.Unlock()
 		close(attempt.done)
 

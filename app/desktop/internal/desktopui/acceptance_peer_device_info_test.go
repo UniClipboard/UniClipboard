@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,10 +23,13 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
+	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/e2e/testderp"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/identity/fingerprint"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -148,16 +152,18 @@ func checkMapDeviceList(t *testing.T, tt *ui.Tester, compact bool) {
 }
 
 // Failure inventory:
-// - The device list and map open different settings or navigate away from the map.
-// - Selecting a row hides the docked list or leaves the narrow drawer covering the map.
-// - Local device lacks a pixel-cat avatar or computer badge, or labels its avatar as a pairing fingerprint.
-// - Local avatar seed reuses a pairing fingerprint or ignores DeviceID domain separation.
-// - Paired devices miss category badges, OS chips, or inspector specs, or guess from device names.
-// - Unknown or omitted device_info fails to fall back to unknown category/OS labels.
-// - Pending requests or external channels render category badges or OS labels.
-// - Fingerprints with the same original five traits render identical coats, omit the coat name, or lose the complete fingerprint.
-// - Live "peers" events fail to update a paired device's device_info in place.
-// - Independent demo/preview fixtures fail to render cleanly in light/dark themes.
+//   - The device list and map open different settings or navigate away from the map.
+//   - Selecting a row hides the docked list or leaves the narrow drawer covering the map.
+//   - Local device lacks a pixel-cat avatar or computer badge, or labels its avatar as a pairing fingerprint.
+//   - A pairing command can be refused before enqueue, fail at the local API,
+//     or succeed without publishing the pending review.
+//   - Local avatar seed reuses a pairing fingerprint or ignores DeviceID domain separation.
+//   - Paired devices miss category badges, OS chips, or inspector specs, or guess from device names.
+//   - Unknown or omitted device_info fails to fall back to unknown category/OS labels.
+//   - Pending requests or external channels render category badges or OS labels.
+//   - Fingerprints with the same original five traits render identical coats, omit the coat name, or lose the complete fingerprint.
+//   - Live "peers" events fail to update a paired device's device_info in place.
+//   - Independent demo/preview fixtures fail to render cleanly in light/dark themes.
 func scenarioPeerDeviceInfo(t *testing.T) {
 	if err := boardui.LoadFonts(); err != nil {
 		t.Fatal(err)
@@ -243,7 +249,21 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		_, client, _ := startDaemon("local-host")
 		_, remote, _ := startDaemon("peer-host")
 
-		desktop := NewDesktop(ctx, client)
+		var submitted, status atomic.Int32
+		client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+			return historySendTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/peers" {
+					return next.RoundTrip(r)
+				}
+				submitted.Add(1)
+				res, err := next.RoundTrip(r)
+				if res != nil {
+					status.Store(int32(res.StatusCode))
+				}
+				return res, err
+			})
+		})
+		desktop := fixtureDesktop(ctx, client)
 		defer desktop.Close()
 		d := desktop.d
 		d.setWorkspace("devices")
@@ -265,12 +285,13 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
-			t.Fatalf("timed out waiting for %s (busy=%t pending=%d joined=%t)", label, d.live.busy, len(d.pending), d.live.join != nil)
+			t.Fatalf("timed out waiting for %s (submitted=%d HTTP=%d busy=%t service reviews=%d sheet=%t)",
+				label, submitted.Load(), status.Load(), d.live.Busy, len(d.live.Devices.Reviews()), d.peers.SheetOpen())
 		}
 
 		spin("local map node", func() bool {
 			home, ok := tt.AccessByRole(ui.RoleButton, "配置设备 · local-host")
-			return d.live.loaded && len(d.devices) == 1 && d.devices[0].deviceID != "" && ok && !home.Offscreen
+			return d.live.Browse.Loaded && len(d.live.Browse.Sources) == 1 && d.live.Browse.Sources[0].DeviceID != "" && ok && !home.Offscreen
 		})
 
 		clickMapSetting(t, tt, "配置设备 · local-host")
@@ -281,38 +302,45 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		if slices.ContainsFunc(settings, func(node ui.AccessInfo) bool { return strings.Contains(node.Name, "配对小猫") }) {
 			t.Fatal("local device settings must not label local avatar as 配对小猫")
 		}
-		f1, ok1 := localAvatarCatFeatures(d.devices[0].deviceID, "")
-		f1Again, ok1Again := localAvatarCatFeatures(d.devices[0].deviceID, "")
+		f1, ok1 := fingerprint.LocalAvatarCatFeatures(d.live.Browse.Sources[0].DeviceID)
+		f1Again, ok1Again := fingerprint.LocalAvatarCatFeatures(d.live.Browse.Sources[0].DeviceID)
 		if !ok1 || !ok1Again || f1 != f1Again {
-			t.Fatalf("localAvatarCatFeatures not deterministic for DeviceID %q", d.devices[0].deviceID)
+			t.Fatalf("localAvatarCatFeatures not deterministic for DeviceID %q", d.live.Browse.Sources[0].DeviceID)
 		}
-		wantOS := d.deviceOSLabel(localDeviceInfo().OS)
+		wantOS := desktopkit.DeviceOSLabel(d.tr, devmodel.LocalInfo().OS)
 		checkMapSettings(t, settings, []string{"电脑", wantOS}, nil)
 		clickMapSetting(t, tt, "关闭")
 
 		// Only the remote service issues an invitation. Desktop submits it once.
 		var ticket string
+		var exportErr error
 		deadline := time.Now().Add(15 * time.Second)
 		for time.Now().Before(deadline) {
-			var err error
-			ticket, err = remote.ExportTicket(ctx)
-			if err == nil {
+			ticket, exportErr = remote.ExportTicket(ctx)
+			if exportErr == nil {
 				break
 			}
 			time.Sleep(25 * time.Millisecond)
 		}
 		if ticket == "" {
-			t.Fatal("failed to export ticket from remote unicd")
+			t.Fatalf("remote service did not export a ticket (reason %q, error type %T)", api.ReasonOf(exportErr), exportErr)
 		}
-		d.pairLive(ticket, "")
+		backendSelected := d.live.Devices.Pairing.Backend != ""
+		d.peers.Connect(ticket, "")
+		if !d.live.Busy {
+			t.Fatal("Desktop refused the pairing request before admission")
+		}
 		spin("visible pending approval", func() bool {
-			if !d.live.busy && d.live.join == nil && d.live.message != "" {
-				t.Fatal("Desktop pairing request failed before approval")
+			if !d.live.Busy && d.live.Message != "" {
+				t.Fatalf("pairing failed before approval (submitted=%d HTTP=%d backend selected=%t)", submitted.Load(), status.Load(), backendSelected)
 			}
 			dialog, ok := tt.AccessByRole(ui.RoleDialog, "")
-			return !d.live.busy && len(d.pending) == 1 && ok && !dialog.Offscreen && tt.HasText("核对身份")
+			return !d.live.Busy && len(d.live.Devices.Reviews()) == 1 && ok && !dialog.Offscreen && tt.HasText("核对身份")
 		})
-		pend := d.pending[0]
+		if submitted.Load() != 1 || status.Load() < 200 || status.Load() >= 300 {
+			t.Fatalf("expected one successful pairing request (submitted=%d HTTP=%d)", submitted.Load(), status.Load())
+		}
+		pend := d.live.Devices.Reviews()[0]
 		tt.Advance(350 * time.Millisecond)
 		t.Run("approval", func(t *testing.T) { proof.Capture(t, tt) })
 		dialog, ok := tt.AccessByRole(ui.RoleDialog, "")
@@ -334,21 +362,25 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				t.Fatalf("pending approval dialog must omit %q", forbidden)
 			}
 		}
-		if d.deviceByID(pend.id) != nil {
+		if d.live.deviceByID(pend.ID) != nil {
 			t.Fatal("peer was trusted before explicit approval")
 		}
 
 		if err := tt.Click("确认并连接"); err != nil {
 			t.Fatal(err)
 		}
-		spin("local approval", func() bool {
-			dialog, showing := tt.AccessByRole(ui.RoleDialog, "")
-			return !d.live.busy && (!showing || dialog.Offscreen)
-		})
-		if d.deviceList.Value != pend.id || len(d.pending) != 0 || d.deviceByID(pend.id) == nil {
-			t.Fatal("local approval did not select the newly trusted peer and remove the pending request")
+		spin("local approval", func() bool { return !d.live.Busy })
+		if len(d.live.Devices.Reviews()) != 0 || d.live.deviceByID(pend.ID) == nil || d.peers.SheetOpen() {
+			t.Fatal("local approval did not replace the pending request with the trusted device")
+		}
+		// The closing sheet still owns accessibility during its exit. Advance
+		// only the software animation clock before inspecting the roster.
+		tt.Advance(350 * time.Millisecond)
+		if _, modal := tt.AccessByRole(ui.RoleDialog, ""); modal || !selectedDeviceRow(tt, pend.Name) {
+			t.Fatal("the roster did not select the newly approved device after the dialog closed")
 		}
 		checkMapSettings(t, mapSettingsNodes(t, tt), []string{"安全核对（设备指纹）"}, nil)
+		t.Run("approved", func(t *testing.T) { proof.Capture(t, tt) })
 
 		var requests []api.PendingPeer
 		deadline = time.Now().Add(15 * time.Second)
@@ -368,8 +400,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		}
 
 		spin("real peer device_info received", func() bool {
-			dev := d.deviceByID(pend.id)
-			return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engineapi.DeviceKindComputer && dev.deviceInfo.OS == localDeviceInfo().OS
+			dev := d.live.deviceByID(pend.ID)
+			return dev != nil && dev.DeviceInfo != nil && dev.DeviceInfo.Kind == engineapi.DeviceKindComputer && dev.DeviceInfo.OS == devmodel.LocalInfo().OS
 		})
 		tt.Frame()
 		checkMapOS(t, tt, "peer-host", wantOS)
@@ -539,7 +571,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
-				desktop := NewDesktop(ctx, api.NewClient(sock))
+				desktop := fixtureDesktop(ctx, api.NewClient(sock))
 				defer desktop.Close()
 				d := desktop.d
 				d.setWorkspace("devices")
@@ -564,8 +596,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				waitUI("initial device and operation reads", func() bool {
-					return d.live.loaded && !d.live.loading && !d.live.opsLoading &&
-						len(d.devices) == 6 && len(d.pending) == len(coats) && len(d.channels) == 1
+					return d.live.Browse.Loaded && !d.live.Browse.Loading && !fixtureDelivery(d.live).Busy() &&
+						len(d.live.Browse.Sources) == 6 && len(d.live.Devices.Reviews()) == len(coats) && len(d.live.Devices.Channels()) == 1
 				})
 
 				// 1. Check each node separately. "My Phone" identifies a Windows computer.
@@ -586,14 +618,14 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				checkMapSettings(t, mapSettingsNodes(t, tt), []string{"完整指纹"}, nil)
 				t.Run("computer", func(t *testing.T) { proof.Capture(t, tt) })
 				clickMapSetting(t, tt, "关闭")
-				// Verify deliveryTargetMeta uses DeviceInfo (not name) for "My Phone" (computer -> IconDesktop), "Workstation" (phone -> IconPhone), and "Studio Pad" (tablet -> IconTablet).
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
+				// Delivery icons must follow DeviceInfo even when a name suggests a different device.
+				if _, ic, _, _ := d.history.TargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
 					t.Fatalf("peer-win delivery icon = %q, want desktop (must not guess from 'My Phone')", ic)
 				}
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
+				if _, ic, _, _ := d.history.TargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
 					t.Fatalf("peer-phone delivery icon = %q, want phone (must not guess from 'Workstation')", ic)
 				}
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
+				if _, ic, _, _ := d.history.TargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
 					t.Fatalf("peer-tablet delivery icon = %q, want tablet", ic)
 				}
 
@@ -678,8 +710,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				mu.Unlock()
 				eventNotify <- api.Event{Kind: "peers", Peer: "peer-legacy", Time: time.Now().UnixMilli()}
 				waitUI("live peer device_info update", func() bool {
-					dev := d.deviceByID("peer-legacy")
-					return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engineapi.DeviceKindTablet && dev.deviceInfo.OS == engineapi.DeviceOSiOS
+					dev := d.live.deviceByID("peer-legacy")
+					return dev != nil && dev.DeviceInfo != nil && dev.DeviceInfo.Kind == engineapi.DeviceKindTablet && dev.DeviceInfo.OS == engineapi.DeviceOSiOS
 				})
 				tt.Frame()
 				checkMapOS(t, tt, "Legacy Node", "iOS")

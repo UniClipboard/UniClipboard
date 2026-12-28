@@ -19,8 +19,9 @@ type QuickLookProps struct {
 	ImageDrawOver func(*ui.Painter, ui.Rect)
 	// PreviousLabel / NextLabel name the step buttons ("" hides one); Left / Right arrows step.
 	PreviousLabel, NextLabel string
-	// PrimaryLabel names the main command, e.g. copy and close; Return runs it ("" hides it).
+	// Return runs the primary command unless the host preserves a different shortcut.
 	PrimaryLabel string
+	OnEnter      func()
 }
 
 func (k Kit) QuickLook(p QuickLookProps, actions func()) {
@@ -41,7 +42,9 @@ func (k Kit) QuickLook(p QuickLookProps, actions func()) {
 		if p.OnNext != nil {
 			panel.OnShortcut(0, ui.KeyRight, p.OnNext)
 		}
-		if p.OnPrimary != nil {
+		if p.OnEnter != nil {
+			panel.OnShortcut(0, ui.KeyEnter, p.OnEnter)
+		} else if p.OnPrimary != nil {
 			panel.OnShortcut(0, ui.KeyEnter, p.OnPrimary)
 		}
 
@@ -65,7 +68,7 @@ func (k Kit) QuickLook(p QuickLookProps, actions func()) {
 			bar.Style(s.Height(40)).Style(s.Padding(0, 12))
 		}
 		bar.Children(func() {
-			ui.Text(p.Title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.NoShrink(true))
+			ui.Text(p.Title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 			ui.Spacer()
 			if actions != nil {
 				actions()

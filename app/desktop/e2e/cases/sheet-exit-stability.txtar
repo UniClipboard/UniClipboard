@@ -2,7 +2,8 @@
 # Mode: view
 # Purpose: Sheet exit frames and input stability after dismissal.
 # Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
-# Expected: Light and dark exit rasters preserve stable content and release dismissed input.
+#   Reopen the tag manager during exit and let the old deadline pass. Complete a new dismissal.
+# Expected: Light and dark exit rasters preserve stable content and release dismissed input. A previous deadline cannot dismiss a reopened sheet.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui sheet-exit-stability

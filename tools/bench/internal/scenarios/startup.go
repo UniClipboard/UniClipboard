@@ -19,21 +19,23 @@ import (
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 )
 
+// The tray requests the GUI while service acquisition waits for native
+// readiness. Each interval starts at its own prerequisite on that branch.
 var startupMilestones = [...]struct {
-	stage  benchstartup.Stage
-	metric string
-	note   string
+	stage, from benchstartup.Stage
+	metric      string
+	note        string
 }{
-	{benchstartup.TrayEntered, "launch_to_tray_entry_ms", "Launcher preparation and tray process startup through entry to the tray role."},
-	{benchstartup.TrayReady, "tray_entry_to_native_ready_ms", "Tray role and native runtime initialization through opening the native readiness gate."},
-	{benchstartup.ServiceStart, "tray_ready_to_service_start_ms", "Startup command dispatch and profile admission before service acquisition, after the tray readiness gate."},
-	{benchstartup.ServiceReady, "service_start_to_ready_ms", "Service acquisition, including Engine startup and the readiness probe."},
-	{benchstartup.GUIRequested, "service_ready_to_gui_request_ms", "Remaining tray work before requesting the main window."},
-	{benchstartup.HistoryStart, "gui_request_to_history_start_ms", "Main window creation and initialization before the successful initial history load."},
-	{benchstartup.QueryStart, "history_start_to_query_ms", "Initial service status and history revision reads."},
-	{benchstartup.QueryReady, "history_query_ms", "First history page request and response decoding."},
-	{benchstartup.MetadataReady, "history_query_to_metadata_ready_ms", "Row projection and auxiliary configuration, tag and device reads."},
-	{benchstartup.HistoryApplied, "metadata_ready_to_history_applied_ms", "Dispatch to the UI thread and application of the history page."},
+	{benchstartup.TrayEntered, "", "launch_to_tray_entry_ms", "Launcher preparation and tray process startup through entry to the tray role."},
+	{benchstartup.TrayReady, benchstartup.TrayEntered, "tray_entry_to_native_ready_ms", "Tray role and native runtime initialization through opening the native readiness gate."},
+	{benchstartup.ServiceStart, benchstartup.TrayReady, "tray_ready_to_service_start_ms", "Startup command dispatch and profile admission before service acquisition, after the tray readiness gate."},
+	{benchstartup.ServiceReady, benchstartup.ServiceStart, "service_start_to_ready_ms", "Service acquisition, including Engine startup and the readiness probe."},
+	{benchstartup.GUIRequested, benchstartup.TrayEntered, "tray_entry_to_gui_request_ms", "Tray entry to the main window request. This branch can overlap native initialization and service acquisition."},
+	{benchstartup.HistoryStart, benchstartup.GUIRequested, "gui_request_to_history_start_ms", "Main window startup, including any wait for service readiness before the successful initial history load."},
+	{benchstartup.QueryStart, benchstartup.HistoryStart, "history_start_to_query_ms", "Initial service status and history revision reads."},
+	{benchstartup.QueryReady, benchstartup.QueryStart, "history_query_ms", "First history page request and response decoding."},
+	{benchstartup.MetadataReady, benchstartup.QueryReady, "history_query_to_metadata_ready_ms", "Row projection and auxiliary configuration, tag and device reads."},
+	{benchstartup.HistoryApplied, benchstartup.MetadataReady, "metadata_ready_to_history_applied_ms", "Dispatch to the UI thread and application of the history page."},
 }
 
 const (
@@ -189,7 +191,7 @@ func readStartupTimings(dir string, started, observed time.Time, trayPID, guiPID
 	}
 	ms := func(ns int64) float64 { return float64(ns) / float64(time.Millisecond) }
 	metrics := make(map[string]float64, len(startupMilestones)+2)
-	previous := first
+	timestamps := map[benchstartup.Stage]int64{"": first}
 	for _, milestone := range startupMilestones {
 		data, err := os.ReadFile(filepath.Join(dir, string(milestone.stage)+".json"))
 		if err != nil {
@@ -204,13 +206,21 @@ func readStartupTimings(dir string, started, observed time.Time, trayPID, guiPID
 		case benchstartup.TrayEntered, benchstartup.TrayReady, benchstartup.ServiceStart, benchstartup.ServiceReady, benchstartup.GUIRequested:
 			expectedPID = trayPID
 		}
-		if event.PID != expectedPID || event.UnixNano < previous || event.UnixNano > last {
-			return nil, fmt.Errorf("startup milestone %s has an unexpected process or timestamp", milestone.stage)
+		if event.PID != expectedPID {
+			return nil, fmt.Errorf("startup milestone %s has an unexpected process", milestone.stage)
 		}
-		metrics[milestone.metric] = ms(event.UnixNano - previous)
-		previous = event.UnixNano
+		from, ok := timestamps[milestone.from]
+		if !ok || event.UnixNano < from || event.UnixNano > last {
+			return nil, fmt.Errorf("startup milestone %s falls outside its interval after %q", milestone.stage, milestone.from)
+		}
+		metrics[milestone.metric] = ms(event.UnixNano - from)
+		timestamps[milestone.stage] = event.UnixNano
 	}
-	metrics[startupDisplayMetric] = ms(last - previous)
+	// The GUI waits for the Helper's start-runtime reply before opening History.
+	if timestamps[benchstartup.HistoryStart] < timestamps[benchstartup.ServiceReady] {
+		return nil, errors.New("startup history load preceded service readiness")
+	}
+	metrics[startupDisplayMetric] = ms(last - timestamps[benchstartup.HistoryApplied])
 	metrics[startupTotalMetric] = ms(total.Nanoseconds())
 	return metrics, nil
 }

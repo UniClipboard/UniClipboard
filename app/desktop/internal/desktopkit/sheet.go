@@ -56,7 +56,17 @@ func (k Kit) Sheet(p SheetProps, body func()) {
 			return
 		}
 		target.Set(0)
-		if prev && p.OnClose != nil {
+		if !prev {
+			return
+		}
+		// A native surface can stop delivering frames during the exit.
+		// End modal ownership on the same deadline even then. Reopening
+		// or unmounting the sheet cancels this watch's timer.
+		ui.OnCleanup(ctx.After(duration, func() {
+			progress.Jump(0)
+			scrim.Jump(0)
+		}))
+		if p.OnClose != nil {
 			p.OnClose()
 		}
 	})
@@ -94,7 +104,11 @@ func (k Kit) Sheet(p SheetProps, body func()) {
 			s.Blur(func() float32 { return 4 * (1 - progress.Get()) }),
 			// The dialog layout keeps the panel centered as its size changes.
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: duration, Ease: easeDrawerSlide}, Size: true}))
-		k.shadowed(panel, "xs")
+		// Separate the sheet from cards of a similar shade without changing its bounds.
+		panel.Style(s.Shadow([]s.BoxShadow{
+			{Y: 2, Blur: 6, Color: k.Color("drawer-shadow-edge")},
+			{Spread: 1, Inset: true, Color: k.Color("dock-border")},
+		}))
 		panel.AutoFocus().Children(func() {
 			if p.Title != "" || p.Header != nil {
 				ui.Row().Key("heading").Style(s.Gap(14), s.Align(s.Center)).Children(func() { k.sheetHeading(p) })

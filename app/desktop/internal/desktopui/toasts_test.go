@@ -10,7 +10,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -20,20 +23,20 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = &liveState{
-		ctx:         ctx,
-		cancel:      cancel,
-		client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:      true,
-		loading:     true,
-		nextRefresh: time.Now().Add(time.Hour),
-		results:     make(chan func(), 32),
-		jobs:        make(chan func(context.Context) func(), 16),
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
-		pending:     map[string]api.PendingPeer{},
-		config:      config.State{Revision: "rev-1", Config: config.Default()},
-	}
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true,
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
+	}))
+	d.bindPlugins()
 	screen := &Desktop{d: d}
 
 	tt := ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{})
@@ -70,7 +73,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	}
 
 	// Persistent restart warning respects manual dismissal until condition changes.
-	d.live.config.RestartRequired = []string{"plugins"}
+	d.live.Settings.View().RestartRequired = []string{"plugins"}
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("插件设置已保存。请退出并重新启动桌面端以生效。") {
@@ -85,10 +88,10 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	}
 
 	// Clearing and re-triggering shows the toast again.
-	d.live.config.RestartRequired = nil
+	d.live.Settings.View().RestartRequired = nil
 	d.publishView()
 	tt.Frame()
-	d.live.config.RestartRequired = []string{"plugins"}
+	d.live.Settings.View().RestartRequired = []string{"plugins"}
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("插件设置已保存。请退出并重新启动桌面端以生效。") {
@@ -104,29 +107,28 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		t.Fatal("success toast missing")
 	}
 	tt.Advance(1300 * time.Millisecond)
-	if d.toasts.Len() != 1 || tt.HasText("配置备份已导出") {
-		t.Fatalf("timed toast did not auto-dismiss (toasts=%d)", d.toasts.Len())
+	if d.live.Toasts.Len() != 1 || tt.HasText("配置备份已导出") {
+		t.Fatalf("timed toast did not auto-dismiss (toasts=%d)", d.live.Toasts.Len())
 	}
 
 	if snapDir := os.Getenv("UNIC_TOAST_SNAP_DIR"); snapDir != "" {
 		_ = os.MkdirAll(snapDir, 0755)
 		for _, theme := range []string{"light", "dark"} {
 			sd := newFixtureDesktop(t, "history", theme)
-			sd.live = &liveState{
-				ctx:         ctx,
-				cancel:      cancel,
-				client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-				loaded:      true,
-				loading:     true,
-				nextRefresh: time.Now().Add(time.Hour),
-				results:     make(chan func(), 32),
-				jobs:        make(chan func(context.Context) func(), 16),
-				items:       map[string]api.HistoryItem{},
-				details:     map[string]entry{},
-				pending:     map[string]api.PendingPeer{},
-				config:      config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
-				restartApp:  func(bool, func(error)) {},
-			}
+			sd.attachFixture(fixtureBinding(&fixtureOptions{
+				ctx: ctx,
+
+				client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+				loaded:  true,
+				loading: true,
+
+				results: make(chan func(), 32),
+				jobs:    make(chan func(context.Context) func(), 16),
+				items:   map[string]api.HistoryItem{},
+
+				config:     settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
+				restartApp: func(bool, func(error)) {},
+			}))
 			sc := &Desktop{d: sd}
 			sc.ShowToast(desktopkit.ToastSuccess, "配置已导出", desktopkit.ToastOptions{
 				Description: "偏好设置已保存至本地备份文件。",
@@ -151,22 +153,22 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 
 	d := newFixtureDesktop(t, "settings", "light")
 	d.page = "plugins"
-	d.live = &liveState{
-		ctx:               ctx,
-		cancel:            cancel,
-		client:            api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:            true,
-		loading:           true,
-		nextRefresh:       time.Now().Add(time.Hour),
-		results:           make(chan func(), 32),
-		jobs:              make(chan func(context.Context) func(), 16),
-		items:             map[string]api.HistoryItem{},
-		details:           map[string]entry{},
-		pending:           map[string]api.PendingPeer{},
-		config:            config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
-		restartApp:        func(bool, func(error)) {},
-		marketplaceLoaded: true,
-	}
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true,
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+
+		config:     settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
+		restartApp: func(bool, func(error)) {},
+		market:     marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
+	}))
+	d.bindPlugins()
 	screen := &Desktop{d: d}
 
 	rectsOverlap := func(a, b ui.Rect) bool {
@@ -198,7 +200,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	}
 
 	// 2. Plugin detail view: enable switch and failure policy select trigger must be clear.
-	d.pluginSettings.id = "builtin.classify"
+	d.plugins.Open("builtin.classify")
 	tt := ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	toastRegion, ok := tt.AccessByRole(ui.RoleRegion, "通知")
 	if !ok {
@@ -223,11 +225,13 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	// 3. Open the failure policy Select while the restart toast is visible AND a
 	// background history refresh (l.loading) starts mid-interaction; the menu
 	// options must remain clear of the toast and choosing "继续处理" must save.
-	d.live.loading = false
-	d.live.busy = false
-	d.live.config.Config.Plugins.Instances = map[string]config.Instance{
+	d.live.Browse.Loading = false
+	d.live.Busy = false
+	snapshot := *fixtureSession(d.live).Settings.Current()
+	snapshot.Config.Plugins.Instances = map[string]config.Instance{
 		"builtin.classify": {OnError: "block_sync"},
 	}
+	fixtureSession(d.live).Settings.Observe(snapshot)
 	tt = ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	tt.Frame()
 	trigger, ok := tt.AccessByRole(ui.RolePopUpButton, "处理失败时")
@@ -248,17 +252,17 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	}
 	// Simulate a background SSE refresh (e.g. config watcher reload) starting
 	// right before the user clicks an option in the already-open Select menu.
-	d.live.loading = true
+	d.live.Browse.Loading = true
 	if err := boarduiChooseMenu(tt, "继续处理"); err != nil {
 		t.Fatalf("boarduiChooseMenu: %v", err)
 	}
-	if !d.live.busy {
-		t.Fatalf("clicking 继续处理 during background loading did not trigger saveLiveConfig (toast=%+v trigger=%+v)", toastRegion.Bounds, trigger.Bounds)
+	if !d.live.Busy {
+		t.Fatalf("clicking 继续处理 during background loading did not submit the settings change (toast=%+v trigger=%+v)", toastRegion.Bounds, trigger.Bounds)
 	}
 
 	// 4. History page: bottom-center toast must stay clear of top toolbar / search box.
 	d.page = "history"
-	d.live.busy = false
+	d.live.Busy = false
 	tt = ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	tt.Frame()
 	toastRegion, ok = tt.AccessByRole(ui.RoleRegion, "通知")

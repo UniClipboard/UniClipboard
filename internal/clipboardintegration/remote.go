@@ -342,6 +342,10 @@ func (r *Remote) runCommands(ctx context.Context, cb *Clipboard) {
 			result.Sequence, err = cb.copyExternal(ctx, r, cmd)
 		case "apply":
 			err = cb.UseHistory(ctx, cmd.HistoryID)
+		case "copy-image":
+			work, cancel := context.WithDeadline(ctx, time.UnixMilli(cmd.DeadlineMs))
+			err = cb.CopyHistoryImage(work, cmd.HistoryID)
+			cancel()
 		case "restore":
 			result.Restore, err = cb.RestoreHistory(ctx, cmd.HistoryID, cmd.RequestID)
 		default:

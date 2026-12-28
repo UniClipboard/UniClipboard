@@ -45,14 +45,14 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if choice == "updated" {
-					if _, err := d.live.client.RenamePeer(t.Context(), "windows", api.PeerRename{Revision: d.deviceByID("windows").revision, Name: "办公室电脑"}); err != nil {
+					if _, err := fixtureSession(d.live).Client.RenamePeer(t.Context(), "windows", api.PeerRename{Revision: d.live.deviceByID("windows").Revision, Name: "办公室电脑"}); err != nil {
 						t.Fatal(err)
 					}
-					if err := d.live.client.UnpairAt(t.Context(), "phone", d.deviceByID("phone").revision); err != nil {
+					if err := fixtureSession(d.live).Client.UnpairAt(t.Context(), "phone", d.live.deviceByID("phone").Revision); err != nil {
 						t.Fatal(err)
 					}
-					waitFixtureView(t, tt, func() bool {
-						return d.deviceByID("windows").name == "办公室电脑" && d.deviceByID("phone") == nil
+					proof.WaitView(t, tt, func() bool {
+						return d.live.deviceByID("windows").Name == "办公室电脑" && d.live.deviceByID("phone") == nil
 					})
 				}
 				trigger, ok := tt.AccessByRole(ui.RoleMenuButton, "发送到…")
@@ -65,24 +65,24 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				if !slices.Contains(items, "所有设备") {
 					t.Fatalf("BoardUI menu missing all devices: %v", items)
 				}
-				for _, v := range d.devices {
-					if v.id != "local" && !slices.Contains(items, v.name) {
-						t.Fatalf("missing target %s: %v", v.name, items)
+				for _, v := range d.live.Browse.Sources {
+					if v.ID != "local" && !slices.Contains(items, v.Name) {
+						t.Fatalf("missing target %s: %v", v.Name, items)
 					}
-					if v.id == "local" && slices.Contains(items, v.name) {
+					if v.ID == "local" && slices.Contains(items, v.Name) {
 						t.Fatal("local device offered")
 					}
 				}
 				if len(boarduiMenuItems(tt)) == 0 {
 					t.Fatal("in-window popup has no accessible menu/listbox items")
 				}
-				if d.live.sendCancel != nil {
+				if d.live.Delivery.Sending() {
 					t.Fatal("opening menu performed send")
 				}
 				var targets []string
 				if choice == "cancel" {
 					tt.Key(0, ui.KeyEscape)
-					if d.live.sendCancel != nil {
+					if d.live.Delivery.Sending() {
 						t.Fatal("cancelling performed send")
 					}
 				} else {
@@ -96,8 +96,8 @@ func scenarioSendDeviceMenu(t *testing.T) {
 					if err := boarduiChooseMenu(tt, target); err != nil {
 						t.Fatal(err)
 					}
-					waitFixtureView(t, tt, func() bool { return d.live.sendCancel == nil })
-					ops, err := d.live.client.Operations(t.Context(), api.OperationsFilter{HistoryID: d.selected})
+					proof.WaitView(t, tt, func() bool { return !d.live.Delivery.Sending() })
+					ops, err := fixtureSession(d.live).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: d.live.Browse.Selected})
 					if err != nil || len(ops) != 1 {
 						t.Fatalf("expected one send operation: %v, %v", ops, err)
 					}
@@ -105,9 +105,9 @@ func scenarioSendDeviceMenu(t *testing.T) {
 						targets = append(targets, status.TargetID)
 					}
 					var want []string
-					for _, device := range d.devices {
-						if device.id != "local" && (target == "所有设备" || device.name == target) {
-							want = append(want, device.id)
+					for _, device := range d.live.Browse.Sources {
+						if device.ID != "local" && (target == "所有设备" || device.Name == target) {
+							want = append(want, device.ID)
 						}
 					}
 					if !slices.Equal(targets, want) {

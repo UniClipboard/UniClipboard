@@ -42,7 +42,7 @@ compatibility checks during staging.
 
 Stage the exact CLI build record before either product publishes a new Alpha build. Desktop construction can run while the build record is staged. Serialize record staging to reject builds with conflicting bytes. CLI publication and channel verification use npm. Desktop publication and promotion use the locked CLI artifact identity, the Desktop catalogue and the Desktop delivery evidence. Each product can publish while the other product is pending or failed. A failed-jobs rerun reuses the other product’s success. The joint result reports both outcomes. Serialize npm mutations in the CLI writer group and preserve the Desktop channel revision check.
 
-Joint Stable pins the highest accepted Desktop Alpha build for the requested version and its exact CLI manifest. The CLI branch promotes the existing npm packages. The Desktop branch verifies the original Alpha publication, three native acceptance receipts covering the exact catalogue and the Desktop channel state. It promotes the existing signed Desktop bytes. A failure in either destination leaves the other branch free to finish.
+Joint Stable pins the accepted Desktop Alpha build selected in the release PR and its exact CLI manifest. Without an explicit selection, use the highest accepted build for the requested version. Reject a missing selection or a retry that changes the saved build. The CLI branch promotes the existing npm packages. The Desktop branch verifies the original Alpha publication, three native acceptance receipts covering the exact catalogue and the Desktop channel state. It promotes the existing signed Desktop bytes. A failure in either destination leaves the other branch free to finish.
 
 ### Package-manager publication
 
@@ -50,7 +50,9 @@ After verified Desktop promotion on the repository default branch, dispatch Desk
 
 For manual COPR preparation only, accept independent Stable delivery [49728111263, attempt 1](https://github.com/UniClipboard/UniClipboard/actions/runs/49728111263/attempts/1) for `desktop/v2.5.2-build.1` at `6e8d79cabbcc42341d42a7ecab176f19248ab399`. Require the reviewed repository, workflow revision, branch, event, verification and delivery jobs. Pin both the catalogue and the Stable acceptance receipt by SHA-256 in the trusted checkout. Check the published CLI manifest digest and every catalogued asset. Match each file to a successful native job from attempt 1 of run 49726288705, 49726789973 (RPM) or 49727270546 (Windows ARM64). The first run failed overall. Its failed jobs cannot count as acceptance.
 
-Require the current Stable identity and updater hashes even for this preview. Recheck Stable before submission from the default branch. Reject any other independent run or attempt. Keep automatic dispatch, Alpha and all other destinations on the default-branch path. New independent deliveries require separate review of the source, workflow, published bytes and native reports.
+For `desktop/v2.8.1-build.1`, accept only [52071877294, attempt 1](https://github.com/UniClipboard/UniClipboard/actions/runs/52071877294/attempts/1) from `ci/desktop-281-stable` at `c68f5002dc974161f35d681316b22888058c553e`. Require successful selection, CLI publication, Desktop delivery and joint verification. Match the release tag to source `4406d82e2a01e5eab45fab4ea343422c76b35cc5`. Pin the catalogue and Stable receipt hashes, verify the published CLI manifest and every catalogued asset, and match each file to its successful target and format job in [52071153608, attempt 1](https://github.com/UniClipboard/UniClipboard/actions/runs/52071153608/attempts/1). This run records the evidence URL per platform.
+
+Both independent previews require the current Stable identity and updater hashes. Recheck Stable before submission from the default branch. Reject any other independent run or attempt. Keep automatic dispatch, Alpha and all other destinations on the default-branch path. New independent deliveries require separate review of the source, workflow, published bytes and native reports.
 
 The Homebrew Tap Cask follows Desktop promotion. The Homebrew Tap Formula follows the joint run's CLI publication job and its receipt. It verifies the released CLI build tag and the exact manifest and two macOS archive hashes. Before updating the Formula for Stable, verify that npm still selects that build. The Cask and Formula update separate files in the Tap.
 
@@ -85,21 +87,40 @@ Single-target device-test construction is a separate, nonpublishing operation. I
 
 Test packages explicitly preserve unsigned/not-notarized states, have disabled automatic updates, and retain the existing installation identity. Their downloadable bundle has one `test-<source>-` package plus exact input manifests, a test-purpose receipt and full SHA-256 inventory. The test workflow has no publication credentials or write/OIDC permissions. A successful test package is not release, installer-lifecycle, GUI or public-availability evidence. Existing production signing, source, CLI-lock and complete-catalogue gates remain unchanged.
 
-Public publication requires a clean source SHA and required native/process acceptance.
-The [release gate](../architecture/releases.md#ten-merged-prs) requires each
-candidate commit to equal or precede the trusted `main` workflow commit in Git
-history. Signing, notarization and product-specific acceptance still apply.
+Public publication requires a clean source SHA and product acceptance.
+The [release gate](../architecture/releases.md#ten-merged-prs) pins the
+accepted source. Prepare release metadata on that commit. After the release
+PR merges, use its exact checked head for upgrades, new builds, tags and delivery.
+Check the metadata commit's `Release-Base` trailer against the original
+branch point. Reject product edits in the release PR. A Stable promotion
+keeps the previously accepted product bytes and source identity.
+Later changes to `main` belong to a subsequent release. Keep signing,
+notarization, native checks and promotion requirements in force.
 
-An unresolved ten-PR batch blocks release. In `full-checks.json`, select the
+Require the source to be the trusted workflow commit or its ancestor. For
+a squash merge, require exactly one merged release PR from this repository
+to `main` with that head SHA. Verify the merge commit is reachable from the
+trusted revision. Require a metadata-only diff from the common base and
+reproduce the committed tree by merging the head into the first parent.
+Reject an unmerged head, an ambiguous association or a changed tree.
+
+In `full-checks.json`, select the
 exact source or the nearest first-parent ancestor with applicable evidence.
 For each revision, prefer a matching `packages` intent, then a joint `both`
-record, then a six-check `gates` record. Require the selected record to pass.
+record, then a full `gates` record. Require the selected record to pass.
 A joint request requires one joint or full result. A single-product result
 cannot cover the other product or advance the ten-PR cursor. Require every
 selected workflow to succeed and every omitted workflow to be skipped.
 Verify the repository's successful `main`
 `batch-checks.yml` run against the recorded run ID, controller SHA and attempt.
 Never fall back past a failed record or borrow a newer build's result.
+
+An unresolved ten-PR batch blocks new acceptance. A verified release may
+continue when the original tenth merge strictly descends from its verified
+revision. Neither that merge nor the current batch source may equal the
+candidate or the verified revision. For an exact squash-head receipt, use
+the authenticated merge commit only for ordering. Recheck the successful run even during
+recovery. Reusing a result must leave the active batch and cursor unchanged.
 
 For an ancestor, compare the cumulative Git diff to the candidate. Allow only
 regular non-executable file additions or edits. In `release/products.toml`,
@@ -111,6 +132,15 @@ Desktop delivery binds the verified Desktop revision to the immutable CLI
 manifest digest. A separate CLI publication verifies its own build source.
 Package-channel publication requires the corresponding successful product
 gate on the selected upstream release run. Preview-only rendering remains available.
+
+The sole exception to main ancestry and the upstream product gate is manual
+COPR submission of the reviewed 2.8.1 build above. Its maintenance branch
+lacked that gate. For a publication request, `release-copr.yml` on `main` must
+run all three Desktop checks on the pinned source in that workflow. Package
+process acceptance, Nix flake and Nix vendor checks must all succeed. Require
+the verified catalogue and a readable batch ledger with no active batch at
+preparation and again before submission. These checks grant no other
+publication authority and do not advance the batch cursor.
 
 CLI release and promotion use npm OIDC trusted publishing. Workflow identities must be authorized per package, with dist-tag management enabled for promotion.
 Local orchestration acceptance uses only a loopback npm registry fixture; fixture acceptance cannot establish npm OIDC/provenance or public availability.
@@ -145,9 +175,9 @@ A publication receipt records `product`, `version`, `build_number`, `manifest_sh
 
 Durable record staging creates or verifies the exact Git tag, then uploads immutable assets without replacement. A complete record can resume release without rebuilding. A source/metadata mismatch fails. A partially staged record fails before npm mutation and requires recovery from the original candidate artifacts. Promotion needs the accepted manifest and existing npm versions; it does not need to reconstruct the package files.
 
-## CLI v1 upgrade notice and migration
+## CLI initialization and v1 migration
 
-Interactive CLI invocations display a v1 incompatibility warning on stderr only if the known v1 data directory exists. Detection checks the default directory and the active UC_PROFILE directory without reading their contents, credentials or database. Missing directories, non-directory paths and fresh installations remain silent. Noninteractive stderr and commands with `--json` omit the warning. Custom/portable sources outside these known locations are selected explicitly with `--source`. The warning does not require acknowledgement and does not start migration. Normal stdout and command exit codes remain unchanged.
+CLI business commands require explicit profile initialization. An uninitialized profile returns exit code **6** before contacting or starting a service, sync, or clipboard adapter; JSON mode reports `reason: migration_required` on stderr. Use `unic init` for initialization or `unic migrate` for explicit v1 history import. Help, version and the diagnostic/management exceptions remain available before initialization. CLI and Desktop share readiness through `cli-migration.json`; see the [initialization contract](local-service-config-contract.md#explicit-cli-migration-initialization) for completion, pending-import and command-exemption rules. Custom/portable v1 sources outside the known discovery locations require explicit `--source` selection.
 
 `unic migrate` (with no arguments) runs offline v1-to-v2 history migration directly from the default local v1 source into the active target profile, printing human-readable progress and a grouped summary (or JSON with `--json`). `unic migrate --help` (and `-h` / `unic help migrate`) shows a concise offline migration guide without opening a profile, credentials or the service, covering backup, stopping v1 and the target service, `--dry-run`, `--passphrase-stdin`, `--initialize-empty`, `unic init --fresh`, and exit codes (`0` complete/ready, `3` partial, `1` failed, `2` usage). Users may specify `--source` and `--target`. All devices must use v2 and establish new pairings. Persisted v1 favorites (`is_favorited` -> `favorite` tag; older sources without that column count `favorited` index rows under `unsupported_tags` and report `partial`) and unset display name, theme, analytics, favorite retention exclusion, tag layout/colors, and supported shortcuts migrate per the [history contract](history-contract.md#v1-tag-migration-and-automatic-recovery-issue-2252); device identities, trust, network/sync settings, and other settings do not migrate.
 

@@ -19,7 +19,10 @@ import (
 // listener. Neither failure authorizes pairing or content.
 var ErrPeerProof = errors.New("LAN peer proof failed")
 
-const peerProtocol = "unic-lan-identity/1"
+const (
+	peerProtocol   = "unic-lan-identity/1"
+	inviteProtocol = "unic-lan-invite/1"
+)
 
 // PeerEndpoint deliberately hides the pin-only Dial and Serve methods.
 // TLS authenticates the ephemeral keys. Neither caller receives a socket
@@ -36,6 +39,7 @@ type PeerEndpoint struct {
 type PeerAccess struct {
 	Local     netip.Addr // optional address of the discovery interface
 	PairUntil time.Time
+	PairScope <-chan struct{} // Local scan lifetime, never transmitted.
 	Trusted   [][]byte
 	Recognize []Relationship
 }
@@ -48,6 +52,7 @@ type PeerConn struct {
 	Expires        time.Time
 	FirstContact   bool
 	PairUntil      time.Time // Local access snapshot, never transmitted.
+	PairScope      <-chan struct{}
 	recognized     *[32]byte
 	LocalListener  uint16
 	RemoteListener uint16
@@ -57,9 +62,9 @@ func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
 	return newPeerEndpoint(local, peerProtocol)
 }
 func NewInviteEndpoint(local *identity.Identity, id, purpose string) (*PeerEndpoint, error) {
-	e, err := newPeerEndpoint(local, "unic-lan-invite/1")
+	e, err := newPeerEndpoint(local, inviteProtocol)
 	if err == nil {
-		e.inviteContext = []byte("unic-lan-invite/1:" + purpose + ":" + id)
+		e.inviteContext = []byte(inviteProtocol + ":" + purpose + ":" + id)
 	}
 	return e, err
 }
@@ -67,11 +72,38 @@ func newPeerEndpoint(local *identity.Identity, protocol string) (*PeerEndpoint, 
 	if local == nil {
 		return nil, ErrEndpointUnavailable
 	}
-	ep, err := NewControlEndpoint(protocol)
+	addrs := localLANAddresses()
+	if protocol == inviteProtocol {
+		addrs = inviteAddresses(addrs)
+	}
+	ep, err := controlOn(protocol, addrs)
 	if err != nil {
 		return nil, err
 	}
 	return &PeerEndpoint{ep: ep, local: local}, nil
+}
+
+// Invitations advertise only the first four of up to six listeners. Try one
+// address per interface and subnet first. A host prefix cannot match a
+// different peer in DirectLANPeer, even when its socket binds successfully.
+func inviteAddresses(addrs []lanAddress) []lanAddress {
+	type group struct {
+		name   string
+		subnet netip.Prefix
+	}
+	seen := make(map[group]bool)
+	ordered := make([]lanAddress, 0, len(addrs))
+	var extra []lanAddress
+	for _, a := range addrs {
+		key := group{a.name, a.prefix.Masked()}
+		if a.prefix.IsSingleIP() || seen[key] {
+			extra = append(extra, a)
+			continue
+		}
+		seen[key] = true
+		ordered = append(ordered, a)
+	}
+	return append(ordered, extra...)
 }
 
 // NewPeerEndpointOn binds one eligible local IP. Retiring its permission or
@@ -226,7 +258,7 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 		for _, listener := range e.ep.socket.listeners {
 			localAddr := listener.tcp.Addr().(*net.TCPAddr).AddrPort()
 			if localAddr.Addr() == addr {
-				return &PeerConn{Conn: c, Key: append([]byte(nil), key...), Transcript: t, Expires: expires, FirstContact: own[2] == 1, PairUntil: access.PairUntil, recognized: recognized, LocalListener: localAddr.Port()}, nil
+				return &PeerConn{Conn: c, Key: append([]byte(nil), key...), Transcript: t, Expires: expires, FirstContact: own[2] == 1, PairUntil: access.PairUntil, PairScope: access.PairScope, recognized: recognized, LocalListener: localAddr.Port()}, nil
 			}
 		}
 		return nil, ErrUnreachable

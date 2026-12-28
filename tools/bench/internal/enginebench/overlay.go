@@ -44,12 +44,17 @@ func (r run) overlay(id string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	// Adapt only fixture calls to the signatures before decision 0068.
+	// Adapt only the probe when comparing historical source revisions.
 	probe := string(data)
 	if id == "engine.retention" {
+		if strings.Contains(string(api), "func (r Retention) CommitLocked(") {
+			// Older writers took the history and shared shortfalls directly.
+			probe = strings.ReplaceAll(probe, "r.commitLocked(context.Background(), &next, nil, &content.Object{})",
+				"r.CommitLocked(context.Background(), &next, nil, 0, 1)")
+		}
 		if strings.Contains(string(api), "plan(incoming *store.HistoryItem,") {
 			probe = strings.NewReplacer(
-				`Prepared{Item: store.HistoryItem{ID: "next", CreatedMs: 123}}`, `store.HistoryItem{ID: "next", CreatedMs: 123}`,
+				`Prepared{Item: store.HistoryItem{ID: "next", CreatedMs: 123}, Stored: 1}`, `store.HistoryItem{ID: "next", CreatedMs: 123}`,
 				"Background(), &next,", "Background(), next,").Replace(probe)
 		}
 	} else if !strings.Contains(string(api), "func ContentParts(") {

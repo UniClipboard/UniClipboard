@@ -5,6 +5,8 @@
 - 基线：fb52df068308fe3fff586b3b3ce42418a03b1179
 - 落点：[身份与信任](../../architecture/identity-and-trust.md)、[传输流水线](../../architecture/pipeline.md)、[契约评审与验证矩阵](../../exec/0078-lan-invite-review.md)
 
+> Follow-up (2026-12-28): The original manual-initiation rule for one-sided LAN authorization loss below has been superseded by [M7 automatic recovery and pending approval](../../exec/0078-lan-invite-review.md#m7-自动恢复与待批准) and the current [one-sided LAN restore contract](../../contracts/device-contract.md#one-sided-lan-restore). The missing side checks automatically and shows pending state without a restore button or approval to initiate. Restoring the grant still requires a fresh explicit approval on each side. The approved text and rationale below are preserved as the historical decision.
+
 ## 问题和选择
 
 两端只在跨网路径上互信。升级后，即使同处局域网且都打开直连，也要进入附近设备流程才能追加授权。基线[后端契约](../../contracts/sync-backend-contract.md#lan-direct-control-and-data)明确移除了旧 LAN 控制与公告处理器。[Engine 契约](../../contracts/engine-contract.md#scoped-lan-decisions)只允许前台选择或开放窗口内的已证明接触触发审批。

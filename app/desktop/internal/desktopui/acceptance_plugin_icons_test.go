@@ -8,11 +8,16 @@ import (
 	"image/draw"
 	"image/png"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -47,7 +52,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 	}
 	source := api.HistoryItem{ID: recordID, Kind: "text", Origin: "external", PluginID: instanceID, CreatedAt: 1796025600000}
 	liveResult := func(d *viewState, target engine.TargetStatus) {
-		d.live.opsByHistory = map[string]engine.Operation{recordID: {ID: "fixture-send", Targets: []engine.TargetStatus{target}}}
+		fixtureDelivery(d.live).Observe([]engine.Operation{{ID: "fixture-send", Kind: engineapi.OperationSend, HistoryID: recordID, Targets: []engine.TargetStatus{target}}})
 	}
 
 	for _, sample := range []struct {
@@ -59,67 +64,69 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		draw          func(*viewState, desktopkit.Kit)
 	}{
 		{"market-card", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceCard(k, d.live.marketplace.Plugins[0], false)
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"market-detail", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceDetailInspector(k, d.live.marketplace.Plugins[0])
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"sidebar-external-plugin-enabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.live.externalPlugins[0].Configured = true
-			ws := d.pluginsWorkspace(k)
-			ws.props.Sidebar()
+			d.live.Market.Installed[0].Configured = true
+			ws := d.plugins.Workspace(k, d.pageLayout(nil, nil))
+			ws.Props.Sidebar()
 		}},
 		{"sidebar-external-plugin-disabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			ws := d.pluginsWorkspace(k)
-			ws.props.Sidebar()
+			ws := d.plugins.Workspace(k, d.pageLayout(nil, nil))
+			ws.Props.Sidebar()
 		}},
 		{"order-stage-row", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.live.externalPlugins[0].Configured = true
-			d.pluginsOrderView(k, cfg)
+			d.live.Market.Installed[0].Configured = true
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"installed-detail", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalPluginDetail(k, d.live.externalPlugins[0], cfg)
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"missing-image-fallback", pluginName, false, false, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalPluginDetail(k, d.live.externalPlugins[0], cfg)
+			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.deviceList.Value = "channel:" + channelID
-			d.mapPanel(k, &mapScene{}, ui.Size{Width: 760, Height: 600})
+			d.peers.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.layout = "list"
-			d.historyList(k, []entry{projectHistory(source)}, 0)
+			d.live.Browse.Layout = "list"
+			d.history.List(k, []browse.Entry{browse.ProjectHistory(source)}, 0)
 		}},
 		{"history-grid-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.layout = "grid"
-			d.historyList(k, []entry{projectHistory(source)}, 0)
+			d.live.Browse.Layout = "grid"
+			d.history.List(k, []browse.Entry{browse.ProjectHistory(source)}, 0)
 		}},
 		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: channelID, TargetKind: engineapi.TargetGroup, State: engineapi.TargetSending})
-			d.renderDeliverySection(k, &entry{id: recordID}, false, nil)
+			d.history.DeliveryCard(k, &browse.Entry{ID: recordID}, false, nil)
 		}},
 		{"native-device-result", deviceName, false, false, "正在传输到 1 台设备", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: deviceID, TargetKind: engineapi.TargetDevice, State: engineapi.TargetSending})
-			d.renderDeliverySection(k, &entry{id: recordID}, false, nil)
+			d.history.DeliveryCard(k, &browse.Entry{ID: recordID}, false, nil)
 		}},
 		{"stored-sync-result", "已发送", false, true, "同步状态：已发送", func(d *viewState, k desktopkit.Kit) {
 			stored := source
 			stored.SyncState = string(engineapi.HistorySyncSent)
 			stored.Backends = []api.HistoryBackendSync{{BackendID: instanceID, State: stored.SyncState, Disposition: string(engineapi.BackendQueued)}}
-			v := projectHistory(stored)
-			d.renderDeliverySection(k, &v, true, nil)
+			v := browse.ProjectHistory(stored)
+			d.history.DeliveryCard(k, &v, true, nil)
 		}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
-			d.language = "zh-CN"
-			d.devices = []device{{id: deviceID, deviceID: deviceID, name: deviceName}}
-			d.channels = []externalChannel{{id: channelID, name: channelName, backendID: instanceID, enabled: true}}
-			d.live = &liveState{
-				ctx: context.Background(), loaded: true, config: config.State{Config: cfg}, marketplaceLoaded: true,
+			d.live.Browse.Language = "zh-CN"
+			d.live.Browse.Sources = []browse.Source{{ID: deviceID, DeviceID: deviceID, Name: deviceName}}
+
+			d.attachFixture(fixtureBinding(&fixtureOptions{
+				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
 				syncBackends: []api.SyncBackendInfo{{ID: instanceID, ImplementationID: pluginID, State: "running", ExternalChannels: true}},
-			}
+			}))
+			fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: channelID, Kind: "external", Name: channelName, BackendID: instanceID, Enabled: true}}}, false)
+			d.bindPlugins()
+			d.bindDevices()
 			marketEntry, item := market, installed
 			if sample.inMarket {
 				marketEntry.IconPNG = fixtureIcon
@@ -127,16 +134,60 @@ func scenarioSharedPluginIcons(t *testing.T) {
 				if sample.name != "missing-image-fallback" {
 					item.IconPNG = fixtureIcon
 				}
-				d.live.externalPlugins = []api.PluginInfo{item}
+				d.live.Market.Installed = []api.PluginInfo{item}
 			}
-			d.live.marketplace = api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{marketEntry}}
+			d.live.Market.Catalog = api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{marketEntry}}
 			d.projectLiveSyncChannels()
 			k := desktopkit.Kit{}
+			switch sample.name {
+			case "channel-detail":
+				d.page = "devices"
+				d.peers.Observe("")
+				d.peers.Select("channel:" + channelID)
+			case "market-card", "market-detail":
+				d.page = "plugins"
+			case "order-stage-row":
+				d.page = "plugins"
+				sidebar := ui.NewTester(func() { k.Apply(); d.plugins.Workspace(k, d.pageLayout(nil, nil)).Props.Sidebar() }, 320, 800)
+				if err := sidebar.Click("执行顺序"); err != nil {
+					t.Fatal(err)
+				}
+				sidebar.Frame()
+				if !pluginRowSelected(sidebar, "执行顺序") {
+					t.Fatal("expected the order view")
+				}
+				sidebar.Close()
+			case "installed-detail", "missing-image-fallback":
+				d.page = "plugins"
+				d.plugins.Open(pluginID)
+			}
 			view := ui.NewTester(func() {
 				k.Apply()
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Background(s.RGB(255, 255, 255))).
 					Children(func() { sample.draw(d, k) })
 			}, 800, 640)
+			if sample.name == "channel-detail" {
+				// The fitted map and its settings need the measured canvas size.
+				proof.WaitView(t, view, func() bool {
+					panel, ok := view.AccessByRole(ui.RoleGroup, "设备设置")
+					return ok && !panel.Offscreen
+				})
+				checkMapSettings(t, mapSettingsNodes(t, view), []string{channelName}, nil)
+			}
+			if sample.name == "market-detail" {
+				if err := view.Click(pluginName); err != nil {
+					t.Fatal(err)
+				}
+				view.Frame()
+				if _, ok := view.AccessByRole(ui.RoleRegion, pluginName); !ok {
+					t.Fatal("plugin detail is not visible")
+				}
+			}
+			if sample.name == "order-stage-row" {
+				// SettingsContent scrolls the sync stage below the overview and processors.
+				view.Scroll(ui.Point{X: 400, Y: 320}, 0, 640)
+				view.Advance(350 * time.Millisecond)
+			}
 			proof.Capture(t, view)
 			view.Frame()
 			if sample.expandSummary != "" {

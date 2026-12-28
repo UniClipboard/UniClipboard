@@ -16,7 +16,8 @@ export function ConnectedMessageToast({
   topOffset?: number;
   bottomOffset?: number;
 }) {
-  const message = useMessageStore((s) => s.message);
+  // A transient message may cover a pending action without ending it.
+  const message = useMessageStore((s) => s.message ?? s.pending);
   const clearMessage = useMessageStore((s) => s.clearMessage);
   return (
     <MessageToast

@@ -1,28 +1,27 @@
 package desktopui
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
+	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -42,308 +41,84 @@ func loadDesktopDesignSpec(t *testing.T) *designspec.CompiledSpec {
 }
 
 func TestDesignSpecLaws(t *testing.T) {
-	spec := loadDesktopDesignSpec(t)
-	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
-	var failures []string
-	matrix := spec.Laws.Matrix
-	if os.Getenv("UNIC_DESIGNSPEC_FULL") == "1" && len(spec.Laws.FullMatrix.Themes) > 0 {
-		matrix = spec.Laws.FullMatrix
-	}
-
-	for _, sc := range spec.Scenes {
-		viewports := matrix.Viewports
-		if sc.CustomViewport != nil {
-			viewports = []designspec.Viewport{*sc.CustomViewport}
-		}
-		for _, theme := range matrix.Themes {
-			var sharedDesktop *viewState
-			if sc.ID != "quick-panel" && !strings.HasPrefix(sc.ID, "quick-panel:") {
-				sharedDesktop = newDesignSpecDesktopFixture(t, sc.ID, theme)
-			}
-			for _, locale := range matrix.Locales {
-				for _, vp := range viewports {
-					for _, scale := range matrix.Scales {
-						scaleTag := fmt.Sprintf("%.0fx", scale)
-						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name + "/" + scaleTag
-						stage := "render"
-						passed := t.Run(name, func(t *testing.T) {
-							tt, translate := renderDesignSpecSceneWithDesktop(t, sharedDesktop, sc.ID, theme, locale, vp, scale)
-							stage = "accessibility"
-							// A fixture assertion can stop the case before an annotated image exists.
-							if shotDir != "" {
-								t.Cleanup(func() {
-									if t.Failed() && stage != "laws" {
-										file := strings.NewReplacer(":", "_", "/", "-").Replace(name)
-										saveDesignSpecShot(t, shotDir, file+"-failure.png", tt.Image())
-									}
-								})
-							}
-
-							ctx := designspec.EvalContext{
-								Scene:    sc.ID,
-								Theme:    theme,
-								Locale:   locale,
-								Viewport: vp,
-								Scale:    scale,
-							}
-							nodes := tt.AccessAll()
-							geometryNodes := designSpecLayoutBounds(t, tt, nodes)
-							img := tt.Image()
-							if sc.ID == "quick-panel:link-satellite" {
-								ctx.Viewport.Height = img.Bounds().Dy() / int(scale)
-							}
-							stage = "laws"
-							vs := designspec.EvaluateGeometry(spec, ctx, geometryNodes, translate)
-							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, img, geometryNodes)...)
-							vs = append(vs, designspec.EvaluateVerticalTextBleed(spec, ctx, img, geometryNodes)...)
-							vs = append(vs, designspec.EvaluateControlTextFit(designspec.ControlTextFitInput{
-								Spec:        spec,
-								Context:     ctx,
-								Nodes:       nodes,
-								Translate:   translate,
-								Texts:       tt.Texts(),
-								FindText:    tt.Find,
-								MeasureText: measureSingleLineTextWidth,
-							})...)
-							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, contrastNodes(nodes, geometryNodes, ctx.Viewport))...)
-							vs = append(vs, designspec.EvaluateIconSize(spec, ctx, img, nodes)...)
-							vs = append(vs, designspec.EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
-							if sc.ID == "quick-panel:link-satellite" {
-								vs = append(vs, designspec.EvaluateLinkSatellite(ctx, img, tt.Find, translate, satelliteLinkURL)...)
-							}
-							if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
-								safeID := strings.ReplaceAll(sc.ID, ":", "_")
-								outImg := img
-								if len(vs) > 0 {
-									outImg = designspec.AnnotateImage(img, vs, scale)
-								}
-								saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-"+vp.Name+"-"+scaleTag+".png", outImg)
-							}
-							if len(vs) > 0 {
-								t.Fatalf("designspec violations:\n%s", designspec.FormatViolations(vs))
-							}
-							if sc.ID == "history" {
-								stage = "quick-copy hover"
-								checkQuickCopyHover(t, tt, spec, ctx, translate("复制"), shotDir)
-							}
-						})
-						if !passed {
-							failures = append(failures, name+" ("+stage+")")
-						}
-					}
-				}
-			}
-		}
-	}
-	// CI keeps only the tail of the package output. Report static matrix IDs here.
-	if len(failures) != 0 {
-		t.Logf("Failed DesignSpec cases: %s", strings.Join(failures, ", "))
-	}
+	loadDesktopDesignSpec(t).RunLaws(t, false, renderDesignSpecScene)
 }
 
-// The copy button only exists after row hover. Hover it again to exercise
-// the accent fill, which used to leave both glyphs in secondary gray.
-func checkQuickCopyHover(t *testing.T, tt *ui.Tester, spec *designspec.CompiledSpec, ctx designspec.EvalContext, label, shotDir string) {
-	t.Helper()
-	center := func(b ui.Rect) ui.Point { return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2} }
-	row, ok := tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
-	if !ok {
-		t.Fatal("missing history row for quick-copy hover")
-	}
-	tt.MoveTo(center(row.Bounds))
-	find := func() (ui.AccessInfo, bool) {
-		for _, n := range tt.AccessAll() {
-			if n.Role == ui.RoleButton && n.Name == label && row.Bounds.Contains(center(n.Bounds)) {
-				return n, true
-			}
-		}
-		return ui.AccessInfo{}, false
-	}
-	waitFixtureView(t, tt, func() bool { _, found := find(); return found })
-	button, _ := find()
-	tt.MoveTo(center(button.Bounds))
-	img := settleIdleFrame(tt)
-	button, ok = find()
-	if !ok || button.Bounds.W < 36 || button.Bounds.H < 20 {
-		t.Fatalf("quick-copy unavailable for contrast measurement: %+v", button.Bounds)
-	}
-	// Exclude the leading icon so a bright icon cannot mask a dim label.
-	// RGBA subimages retain the original screen coordinates.
-	labelArea := img.Bounds()
-	labelArea.Min.X = int((button.Bounds.X + 6.5 + 10.5 + 3.5) * ctx.Scale)
-	labelImg := img.SubImage(labelArea).(*image.RGBA)
-	vs := designspec.EvaluateContrast(spec, ctx, labelImg, []ui.AccessInfo{button})
-	if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
-		saveDesignSpecShot(t, shotDir, fmt.Sprintf("quick-copy-%s-%s-%s-%.0fx.png", ctx.Theme, ctx.Locale, ctx.Viewport.Name, ctx.Scale), img)
-	}
-	if len(vs) > 0 {
-		t.Fatal(designspec.FormatViolations(vs))
-	}
+func TestDesignSpecHoverSweep(t *testing.T) {
+	loadDesktopDesignSpec(t).RunHoverSweep(t, false, func(t *testing.T, id, theme string, vp designspec.Viewport) *ui.Tester {
+		tt, _ := renderDesignSpecScene(t, id, theme, "zh-CN", vp, 1)
+		return tt
+	})
 }
 
-// Keep scroll clipping for pixel sampling. A card crossing the window edge
-// may expose only its illustration, with the entire label below the fold.
-func contrastNodes(visible, layout []ui.AccessInfo, vp designspec.Viewport) []ui.AccessInfo {
-	nodes := append([]ui.AccessInfo(nil), visible...)
-	for i, n := range layout {
-		if n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > float32(vp.Height) {
-			nodes[i].Offscreen = true
-		}
-	}
-	return nodes
-}
-
-// Geometry and edge sampling use each control's full box. The visible part
-// from AccessAll gives the bounds for on-screen interaction checks.
-func designSpecLayoutBounds(t *testing.T, tt *ui.Tester, visible []ui.AccessInfo) []ui.AccessInfo {
-	t.Helper()
-	tree := tt.Access()
-	if len(tree.Nodes) != len(visible) {
-		t.Fatalf("accessibility snapshots disagree on node count: %d != %d", len(tree.Nodes), len(visible))
-	}
-	nodes := append([]ui.AccessInfo(nil), visible...)
-	for i, node := range tree.Nodes {
-		if node.Role != nodes[i].Role || node.Label != nodes[i].Name {
-			t.Fatalf("accessibility snapshots disagree at node %d: %q != %q", i, node.Label, nodes[i].Name)
-		}
-		b := node.Bounds
-		nodes[i].Bounds = ui.Rect{X: float32(b.X), Y: float32(b.Y), W: float32(b.W), H: float32(b.H)}
-	}
-	return nodes
-}
-
-func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState {
+func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme, locale string) *viewState {
 	t.Helper()
 	page, subTab, hasSub := strings.Cut(sceneID, ":")
-	d := newFixtureDesktop(t, page, theme)
+	d := localizedFixtureDesktop(t, page, theme, locale)
+	if sceneID == "devices" {
+		// Cover peer settings as well as the bare map and local settings.
+		d.peers.Select("windows")
+	}
 	if hasSub {
 		switch {
 		case sceneID == "devices:map":
-			d.selectDeviceDetail(deviceMapOverview)
+			d.peers.ResetNavigation()
 		case sceneID == "devices:local":
-			d.selectDeviceDetail("local")
+			d.peers.Select("local")
 		case sceneID == "plugins:preview":
-			d.pluginSettings.id = builtinpreview.ID
+			d.plugins.Open(builtinpreview.ID)
 		case sceneID == "plugins:market":
-			d.pluginSettings.view = "marketplace"
-			d.live.marketplaceLoaded = true
-			d.live.marketplace.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
+			d.plugins.Open("")
+			d.live.Market.Loaded = true
+			d.live.Market.Catalog.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
 		case page == "settings":
-			d.settings.Value = subTab
+			d.settings.Select(subTab)
 			if subTab == "shortcuts" {
-				if d.live.config.Config.Desktop.Shortcuts == nil {
-					d.live.config.Config.Desktop.Shortcuts = map[string][]string{}
+				if fixtureSession(d.live).Settings.Current().Config.Desktop.Shortcuts == nil {
+					d.live.Settings.View().Config.Desktop.Shortcuts = map[string][]string{}
 				}
-				d.live.config.Config.Desktop.Shortcuts[desktopkeys.ShowFavorites] = []string{"ctrl+backquote"}
+				d.live.Settings.View().Config.Desktop.Shortcuts[desktopkeys.ShowFavorites] = []string{"ctrl+backquote"}
 			}
 			if subTab == "diagnostics" {
 				seedFixtureDiagnostics(d)
 			}
 		case page == "history" && subTab == "tag-editor":
-			d.openTagEditor()
+			d.history.OpenTagEditor()
 		case page == "history" && subTab == "send-picker":
-			d.dockPickerOpen = true
+			d.runKeyboardAction(desktopkeys.Send)
 		case page == "history" && subTab == "multi-select":
-			d.layout = "list"
-			if len(d.entries) >= 3 {
-				ids := []string{d.entries[0].id, d.entries[1].id, d.entries[2].id}
-				d.list.Select(ids...)
-				d.selected = ids[0]
-				d.detailOpen, d.inspector = true, true
+			d.live.Browse.Layout = "list"
+			if len(d.live.Browse.Rows) >= 3 {
+				ids := []string{d.live.Browse.Rows[0].ID, d.live.Browse.Rows[1].ID, d.live.Browse.Rows[2].ID}
+				d.history.SelectGroup(ids)
+				d.live.Browse.Selected = ids[0]
+				d.history.OpenDetails()
 			}
 		case page == "audit" && subTab == "perf":
 			base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
-			perf, bg := sampleAuditPerfSeededData(base)
-			d.audit.nav.Value = "perf"
-			d.audit.perf.window = "24h"
-			d.live.cancel()
-			d.audit.perf.loaded = true
-			d.audit.perf.data = perf
-			d.audit.perf.backgroundLoaded = true
-			d.audit.perf.background = bg
-			d.audit.perf.backgroundSelection = "summary"
+			perf, bg := fixtures.AuditPerfSeededData(base)
+			d.live.Events.Close()
+			d.audit.SelectPerformance("24h")
+			d.audit.Observe(desktopmodel.AuditPage{Performance: desktopmodel.AuditPerformance{
+				Loaded: true, Data: perf, BackgroundLoaded: true, Background: bg,
+			}})
+
 		}
 	}
 	return d
 }
 
 func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
-	return renderDesignSpecSceneWithDesktop(t, nil, sceneID, theme, locale, vp, scale)
-}
-
-const satelliteLinkURL = "https://example.com/projects/clipboard/desktop/pull/3285"
-
-func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
+	d := newDesignSpecDesktopFixture(t, sceneID, theme, locale)
 	opts := ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},
 	}
-	if sceneID == "quick-panel" {
-		p := newFixtureQuick(t, theme, "history")
-		setFixtureLanguage(p.live.d, locale)
-		p.live.d.live.cancel()
-		tt := ui.NewTesterWith(p.panel, float32(vp.Width), float32(vp.Height), opts)
-		t.Cleanup(tt.Close)
-		if scale != 1 {
-			tt.SetScale(scale)
-		}
-		tt.Frame()
-		return tt, p.tr
-	}
-	if sceneID == "quick-panel:link-satellite" {
-		const url = satelliteLinkURL
-		cover := syntheticBitmap(t, 640, 360, color.RGBA{R: 70, G: 90, B: 125, A: 255})
-		v := entry{id: "link", kind: desktopkit.KindText, text: url, tags: []string{plugin.TagLink, plugin.TagText}, linkPreview: &linkPreviewInfo{
-			siteName: "Example", title: "Verify independent desktop package delivery across supported Linux distributions and release channels",
-			description: "The original build stopped before preparing the desktop package. Verify the selected release and submit the package for each supported platform after the checks complete.",
-			thumbnail:   &historyImage{bitmap: cover, width: 640, height: 360},
-		}}
-		p, _, _ := newSmartPreviewQuickPanel(t, v, qpEntry{id: v.id, kind: "文本", text: url, sourceAppName: "Google Chrome", age: "19:34", source: "本机", tags: v.tags})
-		p.theme = theme
-		setFixtureLanguage(p.live.d, locale)
-		width, height := measureDesignSpecSatellite(p, opts, scale)
-		if width != vp.Width || height > vp.Height {
-			t.Fatalf("satellite size %dx%d outside viewport %+v", width, height, vp)
-		}
-		tt := ui.NewTesterWith(p.satellite, float32(width), float32(height), opts)
-		t.Cleanup(tt.Close)
-		tt.SetScale(scale)
-		tt.Frame()
-
-		return tt, p.tr
-	}
-	if sceneID == "quick-panel:multi-satellite" {
-		p := newFixtureQuick(t, theme, "history")
-		setFixtureLanguage(p.live.d, locale)
-		p.commandLabelOverride = "Ctrl+"
-		if len(p.entries) >= 2 {
-			p.toggleMultiSelect(p.entries[0])
-			p.toggleMultiSelect(p.entries[1])
-		}
-		tt := ui.NewTesterWith(p.satellite, float32(vp.Width), float32(vp.Height), opts)
-		t.Cleanup(tt.Close)
-		if scale != 1 {
-			tt.SetScale(scale)
-		}
-		tt.Frame()
-		return tt, func(key string) string {
-			if key == "合并粘贴 (%d)" {
-				return fmt.Sprintf(p.tr(key), len(p.multiIDs))
-			}
-			return p.tr(key)
-		}
-	}
-
-	d := sharedDesktop
-	if d == nil {
-		d = newDesignSpecDesktopFixture(t, sceneID, theme)
-	}
 	d.compact = false
 	d.sidebarHidden = false
-	setFixtureLanguage(d, locale)
 	if sceneID == "audit:timeline" {
 		k := desktopkit.Kit{Dark: opts.Dark}
-		pal := newAuditPalette(k)
+		pal := auditui.NewPalette(k)
 		label := d.tr("① Receive · 远端接收")
 		const bytesReceived = 5_452_595
 		chunks, ms := 6, int64(3990)
@@ -357,8 +132,8 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 			}},
 		}
 		tt := ui.NewTesterWith(func() {
-			ui.Column().Style(s.Padding(16), s.Background(pal.workspaceBg)).Children(func() {
-				d.renderAuditTimelineStage(k, pal, "capture", label, "ok", det, true, false)
+			ui.Column().Style(s.Padding(16), s.Background(k.WorkspaceSurface())).Children(func() {
+				d.audit.TimelineStage(k, pal, "capture", label, "ok", det, true, false)
 			})
 		}, float32(vp.Width), float32(vp.Height), opts)
 		t.Cleanup(tt.Close)
@@ -382,77 +157,33 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 		tt.SetScale(scale)
 	}
 	tt.Frame()
-	if sceneID == "audit" {
+	switch sceneID {
+	case "history", "history:tag-editor", "history:send-picker", "history:multi-select":
+		waitFixtureHistoryPreviews(t, tt, d)
+	case "audit":
 		// The hover and geometry baselines include the selected trace's details.
-		waitFixtureView(t, tt, func() bool {
-			a := d.audit
-			return a.loaded && !a.loading && !a.detailLoading && a.selectedID != "" &&
-				a.detail != nil && a.detailLoadedID == a.selectedID
+		proof.WaitView(t, tt, func() bool {
+			a := fixtureAudit(d.live).Page
+			return a.Loaded && !a.Loading && !a.DetailLoading && a.SelectedID != "" &&
+				a.Detail != nil && a.Detail.Trace.TraceID == a.SelectedID
 		})
 		// The toolbar progress line can still be fading out after the requests finish.
 		tt.Advance(200 * time.Millisecond)
 	}
-	return tt, d.tr
-}
-
-type textMeasureKey struct {
-	text   string
-	size   float32
-	weight int
-}
-
-var (
-	textMeasureMu    sync.Mutex
-	textMeasureCache = map[textMeasureKey]float32{}
-)
-
-func measureSingleLineTextWidth(text string, fontSize float32, weight int) float32 {
-	key := textMeasureKey{text: text, size: fontSize, weight: weight}
-	textMeasureMu.Lock()
-	if w, ok := textMeasureCache[key]; ok {
-		textMeasureMu.Unlock()
-		return w
+	if got := d.live.Browse.CurrentLanguage(); got != locale {
+		t.Errorf("rendered language %q, want %q", got, locale)
 	}
-	textMeasureMu.Unlock()
-
-	var measured float32
-	tt := ui.NewTesterWith(func() {
-		k := desktopkit.Kit{}
-		k.Apply()
-		attrs := s.Of(s.Font(boardui.FontFamily), s.FontSize(fontSize), s.FontWeight(s.Weight(weight)))
-		measured = ui.ShapeText(text, attrs, 10000).Width
-	}, 100, 40, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	defer tt.Close()
-	tt.Frame()
-
-	textMeasureMu.Lock()
-	textMeasureCache[key] = measured
-	textMeasureMu.Unlock()
-	return measured
-}
-
-func saveDesignSpecShot(t *testing.T, dir, filename string, img *image.RGBA) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", dir, err)
-	}
-	f, err := os.Create(filepath.Join(dir, filename))
-	if err != nil {
-		t.Fatalf("create %s: %v", filename, err)
-	}
-	defer func() {
-		if cerr := f.Close(); cerr != nil {
-			t.Fatalf("close %s: %v", filename, cerr)
+	if sceneID == "history" || sceneID == "plugins:market" {
+		if rail, ok := tt.AccessByRole(ui.RoleNavigation, d.tr("工作区")); !ok || rail.Offscreen {
+			t.Errorf("missing visible workspace navigation in %s", locale)
 		}
-	}()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatalf("encode %s: %v", filename, err)
 	}
+	return tt, d.tr
 }
 
 func TestDesignSpecInteractions(t *testing.T) {
 	spec := loadDesktopDesignSpec(t)
-	t.Run("contrast", func(t *testing.T) { runContrastSweep(t, spec) })
+	t.Run("contrast", func(t *testing.T) { spec.RunContrastSweep(t, false, renderDesignSpecScene) })
 
 	for _, contract := range spec.Interactions {
 		t.Run(contract.ID, func(t *testing.T) {
@@ -462,15 +193,15 @@ func TestDesignSpecInteractions(t *testing.T) {
 			case "history_copy":
 				runHistoryCopyInteractionSpec(t, contract)
 			case "devices_sync_toggle":
-				runFastMutationSpec(t, contract, "devices", func(d *viewState, live *liveState) {
-					live.busy = true
-					live.busySince = time.Now().Add(30 * time.Second)
+				runFastMutationSpec(t, contract, "devices", func(d *viewState, live *viewBinding) {
+					live.Busy = true
+					live.BusySince = time.Now().Add(30 * time.Second)
 					_ = d
 				})
 			case "settings_sound_toggle":
-				runFastMutationSpec(t, contract, "settings", func(d *viewState, live *liveState) {
-					live.busy = true
-					live.busySince = time.Now().Add(30 * time.Second)
+				runFastMutationSpec(t, contract, "settings", func(d *viewState, live *viewBinding) {
+					live.Busy = true
+					live.BusySince = time.Now().Add(30 * time.Second)
 					_ = d
 				})
 			case "settings_diagnostics_override":
@@ -492,18 +223,6 @@ func TestDesignSpecInteractions(t *testing.T) {
 		})
 	}
 
-	for _, mediaContract := range spec.SelectionMediaInteractions {
-		t.Run(mediaContract.ID, func(t *testing.T) {
-			switch mediaContract.Action {
-			case "quick_panel_image_grid_switch":
-				runQuickPanelSelectionMediaSpec(t, spec, mediaContract, true)
-			case "quick_panel_list_thumb_switch":
-				runQuickPanelSelectionMediaSpec(t, spec, mediaContract, false)
-			default:
-				t.Fatalf("unhandled selection media interaction action %q in %s", mediaContract.Action, mediaContract.ID)
-			}
-		})
-	}
 }
 
 func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, contract designspec.HoverInteractionSpec) {
@@ -525,7 +244,7 @@ func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, 
 						tt, translate := renderDesignSpecScene(t, contract.Scene, theme, locale, vp, scale)
 						// Ensure neutral pointer position for the idle baseline.
 						tt.MoveTo(ui.Point{X: 1, Y: 1})
-						idleImg := settleIdleFrame(tt)
+						idleImg := designspec.SettleIdleFrame(tt)
 						idleNodes := tt.AccessAll()
 
 						// Locate a visible completed (blue) session block on the background timeline.
@@ -538,13 +257,13 @@ func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, 
 						// Hover the timeline segment.
 						tt.MoveTo(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 						tt.Frame()
-						hoverImg := cloneRGBA(tt.Image())
+						hoverImg := designspec.CloneRGBA(tt.Image())
 						hoverNodes := tt.AccessAll()
 
 						// Unhover back to neutral position.
 						tt.MoveTo(ui.Point{X: 1, Y: 1})
 						tt.Frame()
-						restoredImg := cloneRGBA(tt.Image())
+						restoredImg := designspec.CloneRGBA(tt.Image())
 						restoredNodes := tt.AccessAll()
 
 						evalCtx := designspec.EvalContext{
@@ -570,12 +289,12 @@ func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, 
 							ExpectedOverlayRole:   expectedOverlayRole,
 							RequireUnhoverRestore: contract.RequireUnhoverRestore,
 						})
-						if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+						if designspec.ShouldSaveShot(shotDir, len(vs) > 0) {
 							outImg := hoverImg
 							if len(vs) > 0 {
 								outImg = designspec.AnnotateImage(hoverImg, vs, scale)
 							}
-							saveDesignSpecShot(t, shotDir, "hover-"+strings.ToLower(contract.ID)+"-"+theme+"-"+locale+"-"+vp.Name+"-"+scaleTag+".png", outImg)
+							designspec.SaveShot(t, shotDir, "hover-"+strings.ToLower(contract.ID)+"-"+theme+"-"+locale+"-"+vp.Name+"-"+scaleTag+".png", outImg)
 						}
 						if len(vs) > 0 {
 							t.Fatalf("hover stability violations:\n%s", designspec.FormatViolations(vs))
@@ -587,205 +306,62 @@ func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, 
 	}
 }
 
-func TestDesignSpecHoverSweep(t *testing.T) {
-	spec := loadDesktopDesignSpec(t)
-	if !spec.Laws.Hover.Enabled {
-		t.Fatal("hover stability law must be enabled")
-	}
-	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
-	fullMatrix := os.Getenv("UNIC_DESIGNSPEC_FULL") == "1"
-	themes := []string{"light"}
-	if fullMatrix {
-		themes = []string{"light", "dark"}
-	}
+func designFixtureBinding(ctx context.Context, d *viewState, client *api.Client, results chan func()) *viewBinding {
+	return fixtureBinding(&fixtureOptions{
+		client: client,
+		ctx:    ctx,
 
-	type shapeKey struct {
-		role ui.AccessRole
-		x    int
-		w    int
-		h    int
-	}
+		jobs:    make(chan func(context.Context) func(), 4),
+		results: results,
 
-	for _, sc := range spec.Scenes {
-		vp := spec.Laws.Matrix.Viewports[0]
-		if sc.CustomViewport != nil {
-			vp = *sc.CustomViewport
-		}
-		for _, theme := range themes {
-			t.Run(sc.ID+"/"+theme, func(t *testing.T) {
-				var history *viewState
-				switch sc.ID {
-				case "history", "history:tag-editor", "history:send-picker", "history:multi-select":
-					history = newDesignSpecDesktopFixture(t, sc.ID, theme)
-				}
-				tt, _ := renderDesignSpecSceneWithDesktop(t, history, sc.ID, theme, "zh-CN", vp, 1)
-				if history != nil {
-					waitFixtureHistoryPreviews(t, tt, history)
-				}
-				tt.MoveTo(ui.Point{X: 1, Y: 1})
-				idleImg := settleIdleFrame(tt)
-				idleNodes := tt.AccessAll()
+		items: map[string]api.HistoryItem{},
 
-				evalCtx := designspec.EvalContext{
-					Scene:    sc.ID,
-					Theme:    theme,
-					Locale:   "zh-CN",
-					Viewport: vp,
-					Scale:    1,
-				}
-				var allVs []designspec.Violation
-				var firstFailImg *image.RGBA
-				var lastTarget ui.AccessInfo
-				hoveredAny := false
-				seenShapes := make(map[shapeKey]int)
-
-				for _, node := range idleNodes {
-					if node.Offscreen || node.Disabled || !designspec.IsLeafInteractive(node.Role) {
-						continue
-					}
-					if node.Bounds.W <= 2 || node.Bounds.H <= 2 {
-						continue
-					}
-					cx := node.Bounds.X + node.Bounds.W/2
-					cy := node.Bounds.Y + node.Bounds.H/2
-					if cx <= 1 || cy <= 1 || cx >= float32(vp.Width)-1 || cy >= float32(vp.Height)-1 {
-						continue
-					}
-					if !fullMatrix {
-						// In default fast mode, sweep up to 2 representatives per
-						// identical stacked column shape (e.g., 15 repeated list rows
-						// or sidebar items) while sweeping every unique control.
-						sk := shapeKey{
-							role: node.Role,
-							x:    int(node.Bounds.X),
-							w:    int(node.Bounds.W),
-							h:    int(node.Bounds.H),
-						}
-						seenShapes[sk]++
-						if seenShapes[sk] > 2 {
-							continue
-						}
-					}
-
-					tt.MoveTo(ui.Point{X: cx, Y: cy})
-					hoverNodes := tt.AccessAll()
-					lastTarget = node
-					hoveredAny = true
-
-					vs := designspec.EvaluateHoverStability(designspec.HoverStabilityInput{
-						SpecID:                "SPEC-HOVER-LAYOUT-SHIFT",
-						HoverLaws:             spec.Laws.Hover,
-						Context:               evalCtx,
-						Target:                node,
-						IdleNodes:             idleNodes,
-						HoverNodes:            hoverNodes,
-						CheckPixelIsolation:   false,
-						RequireUnhoverRestore: false,
-					})
-					if len(vs) > 0 {
-						if firstFailImg == nil {
-							firstFailImg = cloneRGBA(tt.Image())
-						}
-						allVs = append(allVs, vs...)
-						break
-					}
-				}
-				if len(allVs) == 0 && hoveredAny && spec.Laws.Hover.RequireUnhoverRestore {
-					tt.MoveTo(ui.Point{X: 1, Y: 1})
-					restoredNodes := tt.AccessAll()
-					restoredImg := tt.Image()
-					vs := designspec.EvaluateHoverStability(designspec.HoverStabilityInput{
-						SpecID:                "SPEC-HOVER-LAYOUT-SHIFT",
-						HoverLaws:             spec.Laws.Hover,
-						Context:               evalCtx,
-						Target:                lastTarget,
-						IdleImg:               idleImg,
-						RestoredImg:           restoredImg,
-						IdleNodes:             idleNodes,
-						HoverNodes:            idleNodes,
-						RestoredNodes:         restoredNodes,
-						CheckPixelIsolation:   false,
-						RequireUnhoverRestore: true,
-					})
-					if len(vs) > 0 {
-						firstFailImg = cloneRGBA(restoredImg)
-						allVs = append(allVs, vs...)
-					}
-				}
-				if shouldSaveDesignSpecShot(shotDir, len(allVs) > 0) && firstFailImg != nil {
-					safeID := strings.ReplaceAll(sc.ID, ":", "_")
-					saveDesignSpecShot(t, shotDir, "hover-sweep-"+safeID+"-"+theme+".png", designspec.AnnotateImage(firstFailImg, allVs, 1))
-				}
-				if len(allVs) > 0 {
-					t.Fatalf("global hover sweep violations:\n%s", designspec.FormatViolations(allVs))
-				}
-			})
-		}
-	}
+		loaded: true,
+		key:    d.live.Browse.QueryKey(),
+	})
 }
 
-func settleIdleFrame(tt *ui.Tester) *image.RGBA {
-	tt.Frame()
-	prev := cloneRGBA(tt.Image())
-	// Allow one-shot async fixture thumbnails/images to settle before taking the
-	// pixel-exact idle baseline.
-	for range 4 {
-		tt.Frame()
-		cur := cloneRGBA(tt.Image())
-		if bytes.Equal(prev.Pix, cur.Pix) {
-			return cur
-		}
-		prev = cur
-	}
-	return prev
-}
-
-func newMockLiveState(ctx context.Context, cancel context.CancelFunc, d *viewState) *liveState {
-	return &liveState{
-		client:      api.NewClient("/nonexistent-test-sock"),
-		ctx:         ctx,
-		cancel:      cancel,
-		jobs:        make(chan func(context.Context) func(), 4),
-		results:     nil,
-		changed:     make(chan struct{}, 1),
-		recovery:    make(chan struct{}, 1),
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
-		detailReads: map[string]*detailRead{},
-		loaded:      true,
-		key:         d.liveQueryKey(),
-		nextRefresh: time.Now().Add(time.Hour),
-	}
-}
-
-func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page string, trigger func(*viewState, *liveState)) {
+func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page string, trigger func(*viewState, *viewBinding)) {
 	t.Helper()
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, page, theme)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			live := newMockLiveState(ctx, cancel, d)
-			d.live = live
-			defer live.stopWake()
+			if page == "devices" {
+				// The map captures the workspace's busy state when its host is bound.
+				// Keep that binding and freeze service updates for the measured frames.
+				d.live.Events.Close()
+				d.peers.Select("windows")
+			} else {
+				section := d.settings.Section()
+				d.attachFixture(designFixtureBinding(t.Context(), d, api.NewClient("/nonexistent-test-sock"), nil))
+				d.bindSettingsSessions()
+				d.settings.Select(section)
+			}
+			live := d.live
+			defer live.Owner.Close()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
 			tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 				Dark:        theme == "dark",
 				Preferences: ui.Preferences{ReduceMotion: true},
 			})
-			beforeImg := settleIdleFrame(tt)
+			t.Cleanup(tt.Close)
+			beforeImg := designspec.SettleIdleFrame(tt)
+			if page == "devices" {
+				visibleDeviceControl(t, tt, ui.RoleSwitch, "同步 跨网络同步")
+			}
 			beforeNodes := tt.AccessAll()
 
 			trigger(d, live)
+			d.publishView()
 			tt.Frame()
-			afterImg := cloneRGBA(tt.Image())
+			afterImg := designspec.CloneRGBA(tt.Image())
 			afterNodes := tt.AccessAll()
 
 			evalCtx := designspec.EvalContext{
 				Scene:    page,
 				Theme:    theme,
-				Locale:   d.currentLanguage(),
+				Locale:   d.live.Browse.CurrentLanguage(),
 				Viewport: vp,
 				Scale:    1,
 			}
@@ -799,14 +375,16 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 				AfterTexts:  tt.Texts(),
 			})
 			// Slow-window phase (>=120ms): busy cues allowed, zero bounds shift or unmount.
-			live.busySince = time.Now().Add(-250 * time.Millisecond)
+			live.BusySince = time.Now().Add(-250 * time.Millisecond)
+			d.publishView()
 			tt.Frame()
 			vs = append(vs, designspec.EvaluateSlowWindowStability(contract, evalCtx, beforeNodes, tt.AccessAll())...)
 			// Resolved first frame: clear busy and verify immediate clean state.
-			live.busy = false
-			live.busySince = time.Time{}
+			live.Busy = false
+			live.BusySince = time.Time{}
+			d.publishView()
 			tt.Frame()
-			vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), !live.showBusy(), "busy cleared")...)
+			vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), !live.ShowBusy(), "busy cleared")...)
 			if len(vs) > 0 {
 				t.Fatalf("interaction stability violations:\n%s", designspec.FormatViolations(vs))
 			}
@@ -819,17 +397,17 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
-			d.notice = "已复制"
-			selected := d.current()
+			d.live.Notice = "已复制"
+			selected := d.live.Browse.Current()
 			if selected == nil {
 				t.Fatal("expected selected demo entry")
 			}
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			live := newMockLiveState(ctx, cancel, d)
-			live.items[selected.id] = api.HistoryItem{ID: selected.id, Kind: "text"}
-			live.details[selected.id] = *selected
+			live := designFixtureBinding(ctx, d, api.NewClient("/nonexistent-test-sock"), nil)
+			live.Browse.Items[selected.ID] = api.HistoryItem{ID: selected.ID, Kind: "text"}
+			seedFixtureDetail(live, *selected)
 			live.actions = []api.Action{{
 				Key:         "example.texttools/upper",
 				PluginID:    "example.texttools",
@@ -838,28 +416,31 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 				Placements:  []string{plugin.ActionPlacementHistoryToolbar},
 				PostActions: []string{plugin.ActionPostCopy},
 			}}
-			d.live = live
-			defer live.stopWake()
+			section := d.settings.Section()
+			d.attachFixture(live)
+			d.bindSettingsSessions()
+			d.settings.Select(section)
+			defer live.Owner.Close()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
 			tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 				Dark:        theme == "dark",
 				Preferences: ui.Preferences{ReduceMotion: true},
 			})
-			beforeImg := settleIdleFrame(tt)
+			beforeImg := designspec.SettleIdleFrame(tt)
 			beforeNodes := tt.AccessAll()
 
 			// Trigger fast-path copy mutation (< 120ms window).
-			d.useEntry()
-			live.busySince = time.Now().Add(30 * time.Second)
+			d.history.Copy()
+			live.BusySince = time.Now().Add(30 * time.Second)
 			tt.Frame()
-			afterImg := cloneRGBA(tt.Image())
+			afterImg := designspec.CloneRGBA(tt.Image())
 			afterNodes := tt.AccessAll()
 
 			evalCtx := designspec.EvalContext{
 				Scene:    "history",
 				Theme:    theme,
-				Locale:   d.currentLanguage(),
+				Locale:   d.live.Browse.CurrentLanguage(),
 				Viewport: vp,
 				Scale:    1,
 			}
@@ -873,14 +454,14 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 				AfterTexts:  tt.Texts(),
 			})
 			// Slow-window phase (>=120ms): busy cues allowed, zero bounds shift or unmount.
-			live.busySince = time.Now().Add(-250 * time.Millisecond)
+			live.BusySince = time.Now().Add(-250 * time.Millisecond)
 			tt.Frame()
 			vs = append(vs, designspec.EvaluateSlowWindowStability(contract, evalCtx, beforeNodes, tt.AccessAll())...)
 			// Resolved first frame: clear busy and confirm immediate state.
-			live.busy = false
-			live.busySince = time.Time{}
+			live.Busy = false
+			live.BusySince = time.Time{}
 			tt.Frame()
-			vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), !live.showBusy(), "copy completed")...)
+			vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), !live.ShowBusy(), "copy completed")...)
 			if len(vs) > 0 {
 				t.Fatalf("interaction stability violations:\n%s", designspec.FormatViolations(vs))
 			}
@@ -890,31 +471,30 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 
 func seedFixtureDiagnostics(d *viewState) {
 	if d.live != nil {
-		d.live.config.Config.Telemetry.Enabled = true
-		d.live.config.Config.Telemetry.Logs.Enabled = true
-		d.live.config.Config.Telemetry.Metrics.Enabled = true
-		d.live.config.Config.Telemetry.Traces.Enabled = true
-		d.live.config.Config.Telemetry.Analytics.Enabled = true
-		d.live.config.Config.Logging.Level = "info"
-		d.live.config.Config.Telemetry.Logs.Level = "warn"
+		d.live.Settings.View().Config.Telemetry.Enabled = true
+		d.live.Settings.View().Config.Telemetry.Logs.Enabled = true
+		d.live.Settings.View().Config.Telemetry.Metrics.Enabled = true
+		d.live.Settings.View().Config.Telemetry.Traces.Enabled = true
+		d.live.Settings.View().Config.Telemetry.Analytics.Enabled = true
+		d.live.Settings.View().Config.Logging.Level = "info"
+		d.live.Settings.View().Config.Telemetry.Logs.Level = "warn"
 	}
-	d.diagnostics.loaded = true
-	d.diagnostics.nextRead = time.Now().Add(time.Hour)
-	d.diagnostics.err = ""
-	d.diagnostics.notice = ""
-	d.diagnostics.levels = observability.LogLevelState{
+	d.live.Diagnostics.Loaded = true
+	d.live.Diagnostics.NextRead = time.Now().Add(time.Hour)
+	d.live.Diagnostics.Failed = false
+	d.live.Diagnostics.Levels = observability.LogLevelState{
 		Local:  observability.LevelState{Effective: "info"},
 		Remote: observability.LevelState{Effective: "warn"},
 	}
-	d.diagnostics.telemetry = observability.TelemetryState{
+	d.live.Diagnostics.Telemetry = observability.TelemetryState{
 		Effective: true,
 		Logs:      observability.SignalState{State: "degraded", Dropped: 0},
 		Metrics:   observability.SignalState{State: "degraded", Dropped: 0},
 		Traces:    observability.SignalState{State: "degraded", Dropped: 0},
 		Analytics: observability.AnalyticsState{SignalState: observability.SignalState{State: "degraded", Dropped: 0}},
 	}
-	d.diagnostics.export = func(context.Context) (string, error) { return "/tmp/unic-diag.zip", nil }
-	d.diagnostics.openLogs = func(context.Context) error { return nil }
+	d.live.Diagnostics.Export = func(context.Context) (string, error) { return "/tmp/unic-diag.zip", nil }
+	d.live.Diagnostics.OpenLogs = func(context.Context) error { return nil }
 }
 
 func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.InteractionSpec) {
@@ -950,15 +530,14 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				})
 
 				d := newFixtureDesktop(t, "settings", theme)
-				d.settings.Value = "diagnostics"
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
-				live := newMockLiveState(ctx, cancel, d)
-				live.client = api.NewClientWithHandler(mux)
-				live.results = make(chan func(), 1)
-				live.config = d.live.config
-				d.live = live
-				defer live.stopWake()
+				live := designFixtureBinding(ctx, d, api.NewClientWithHandler(mux), make(chan func(), 1))
+				fixtureSession(live).Settings.Observe(*fixtureSession(d.live).Settings.Current())
+				d.attachFixture(live)
+				d.bindSettingsSessions()
+				d.settings.Select("diagnostics")
+				defer live.Owner.Close()
 				seedFixtureDiagnostics(d)
 
 				vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
@@ -975,7 +554,7 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 					tt.SetScale(scale)
 				}
 				tt.MoveTo(ui.Point{X: 1, Y: 1})
-				beforeImg := settleIdleFrame(tt)
+				beforeImg := designspec.SettleIdleFrame(tt)
 				beforeNodes := tt.AccessAll()
 
 				// Locate the local log-level row's "临时调试 15m" button (topmost match).
@@ -1013,18 +592,18 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				evalCtx := designspec.EvalContext{
 					Scene:    contract.Scene,
 					Theme:    theme,
-					Locale:   d.currentLanguage(),
+					Locale:   d.live.Browse.CurrentLanguage(),
 					Viewport: vp,
 					Scale:    scale,
 				}
 
 				// Trigger the localized log-level override mutation.
-				d.setDiagnosticsOverrideAt(view.Now(), "local", false)
+				d.settings.SetDiagnosticsOverrideAt(view.Now(), "local", false)
 				d.publishView()
 
 				// 1. Fast-window (<120ms): zero flicker, zero unrelated Disabled flips, zero spinner.
 				tt.Frame()
-				fastImg := cloneRGBA(tt.Image())
+				fastImg := designspec.CloneRGBA(tt.Image())
 				fastNodes := tt.AccessAll()
 				vs := designspec.EvaluateFastWindowStability(designspec.FastWindowInput{
 					Contract:     contract,
@@ -1044,7 +623,7 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				// unrelated switches, refresh button, other log row, and file buttons must stay untouched.
 				tt.Advance(250 * time.Millisecond)
 				tt.Frame()
-				slowImg := cloneRGBA(tt.Image())
+				slowImg := designspec.CloneRGBA(tt.Image())
 				slowNodes := tt.AccessAll()
 				// Allow only targetBtn's own elevation shadow halo (4 DIP) in slow-window;
 				// the adjacent Select dropdown sits 8 DIP to the left and stays strictly outside.
@@ -1071,17 +650,17 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				// 3. Resolved frame: execute the real queued worker job + apply callback,
 				// then render two frames to also catch any cascading refreshDiagnostics().
 				select {
-				case job := <-live.jobs:
+				case job := <-fixtureSession(live).Jobs:
 					if apply := job(ctx); apply != nil {
-						live.results <- apply
-						live.wake()
+						fixtureSession(live).Results <- apply
+						live.Owner.Post()
 					}
 				default:
 					t.Fatal("expected setDiagnosticsOverride to enqueue a worker job")
 				}
 				tt.Frame()
 				tt.Frame()
-				resolvedImg := cloneRGBA(tt.Image())
+				resolvedImg := designspec.CloneRGBA(tt.Image())
 				resolvedNodes := tt.AccessAll()
 				_, hasResetBtn := tt.AccessByRole(ui.RoleButton, d.tr("恢复默认"))
 				vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), hasResetBtn, "local debug override applied")...)
@@ -1115,18 +694,15 @@ func TestDesignSpecStateStability(t *testing.T) {
 	}
 
 	for _, contract := range spec.StateInteractions {
+		if designspec.PanelScene(contract.Scene) {
+			continue
+		}
 		for _, theme := range matrix.Themes {
 			for _, locale := range matrix.Locales {
 				for _, vp := range matrix.Viewports {
 					name := contract.ID + "/" + theme + "/" + locale + "/" + vp.Name
 					t.Run(name, func(t *testing.T) {
 						switch contract.Action {
-						case "quick_panel_merge_separator":
-							for _, scale := range matrix.Scales {
-								t.Run(fmt.Sprintf("%gx", scale), func(t *testing.T) {
-									runMergeSeparatorStability(t, spec, contract, designspec.EvalContext{Scene: contract.Scene, Theme: theme, Locale: locale, Viewport: vp, Scale: scale}, shotDir)
-								})
-							}
 						case "devices_peer_update_notice":
 							runDevicesPeerUpdateStateStability(t, spec, contract, theme, locale, vp, shotDir)
 						default:
@@ -1135,67 +711,6 @@ func TestDesignSpecStateStability(t *testing.T) {
 					})
 				}
 			}
-		}
-	}
-}
-
-func measureDesignSpecSatellite(p *quickPanelState, opts ui.TesterOptions, scale float32) (width, height int) {
-
-	measure := ui.NewTesterWith(func() {
-		desktopkit.Kit{Dark: opts.Dark}.Apply()
-		p.withPanelTextMeasure(ui.Current(), func() { width, height = p.satelliteSize() })
-	}, qpPanelWidth, qpPanelHeight, opts)
-	measure.SetScale(scale)
-	measure.Frame()
-	measure.Close()
-	return width, height
-}
-
-func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, contract designspec.StateInteractionSpec, ctx designspec.EvalContext, shotDir string) {
-	p := newFixtureQuick(t, ctx.Theme, "history")
-	setFixtureLanguage(p.live.d, ctx.Locale)
-	p.live.d.live.cancel()
-	// Exercise both a growing satellite and a capped, scrolling queue.
-	count := 3
-	if ctx.Viewport.Name == "narrow" {
-		count = 10
-	}
-	for i := range count {
-		id := fmt.Sprintf("Row %d", i+1)
-		p.toggleMultiSelect(qpEntry{id: id, title: id, text: id, kind: "文本"})
-	}
-	opts := ui.TesterOptions{Dark: ctx.Theme == "dark", Preferences: ui.Preferences{ReduceMotion: true}}
-	w, h := measureDesignSpecSatellite(p, opts, ctx.Scale)
-	tt := ui.NewTesterWith(p.satellite, float32(w), float32(h), opts)
-	defer tt.Close()
-	tt.SetScale(ctx.Scale)
-	tt.Frame()
-	before := designSpecLayoutBounds(t, tt, tt.AccessAll())
-	for i := range qpMergeSeparators {
-		sep := qpMergeSeparators[(i+1)%len(qpMergeSeparators)]
-		if err := tt.Click(p.tr(sep.label)); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if p.mergeSeparator().id != sep.id || !tt.HasExactText(p.mergedPreviewText()) {
-			t.Fatalf("missing preview for %s", sep.id)
-		}
-		// Check the callback path before refreshing the host's text measurement.
-		if sw, sh := p.satelliteSize(); sw != w || sh != h {
-			t.Errorf("%s %s: cached satellite %dx%d -> %dx%d", contract.ID, sep.id, w, h, sw, sh)
-		}
-		if sw, sh := measureDesignSpecSatellite(p, opts, ctx.Scale); sw != w || sh != h {
-			t.Errorf("%s %s: satellite %dx%d -> %dx%d", contract.ID, sep.id, w, h, sw, sh)
-		}
-		vs := designspec.EvaluateStateHeightStability(designspec.StateStabilityInput{
-			SpecID: contract.ID, StateLaws: spec.Laws.StateStability, Context: ctx, Transition: sep.id,
-			BaselineNodes: before, StatefulNodes: designSpecLayoutBounds(t, tt, tt.AccessAll()),
-		})
-		if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
-			saveDesignSpecShot(t, shotDir, strings.ReplaceAll(t.Name(), "/", "-")+"-"+sep.id+".png", tt.Image())
-		}
-		if len(vs) > 0 {
-			t.Errorf("%s", designspec.FormatViolations(vs))
 		}
 	}
 }
@@ -1209,25 +724,14 @@ func runDevicesPeerUpdateStateStability(
 	shotDir string,
 ) {
 	t.Helper()
-	d := newFixtureDesktop(t, "devices", theme)
-	setFixtureLanguage(d, locale)
-	d.live.cancel()
+	d := localizedFixtureDesktop(t, "devices", theme, locale)
+	d.live.Events.Close()
 
 	// Select the first remote peer device (non-local).
-	peerIdx := -1
-	for i := range d.devices {
-		if d.devices[i].id != "local" {
-			peerIdx = i
-			break
-		}
-	}
-	if peerIdx < 0 {
-		t.Fatal("devices fixture must contain at least one remote peer")
-	}
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+
+	d.peers.Select(setPeerCompatibility(t, d, &engineapi.SyncCompatibility{
 		Status: engineapi.SyncCompatibilityMatch,
-	}
-	d.selectDeviceDetail(d.devices[peerIdx].id)
+	}))
 
 	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 		Dark:        theme == "dark",
@@ -1235,15 +739,15 @@ func runDevicesPeerUpdateStateStability(
 	})
 	t.Cleanup(tt.Close)
 	tt.Frame()
-	baselineNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+	baselineNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
 
 	// Transition peer into SyncCompatibilityUpdatePeer (needs peer update).
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+	setPeerCompatibility(t, d, &engineapi.SyncCompatibility{
 		Status: engineapi.SyncCompatibilityUpdatePeer,
-	}
+	})
 	d.publishView()
 	tt.Frame()
-	statefulNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+	statefulNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
 
 	evalCtx := designspec.EvalContext{
 		Scene:    contract.Scene,
@@ -1260,12 +764,12 @@ func runDevicesPeerUpdateStateStability(
 		BaselineNodes: baselineNodes,
 		StatefulNodes: statefulNodes,
 	})
-	if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+	if designspec.ShouldSaveShot(shotDir, len(vs) > 0) {
 		outImg := tt.Image()
 		if len(vs) > 0 {
 			outImg = designspec.AnnotateImage(outImg, vs, 1)
 		}
-		saveDesignSpecShot(t, shotDir, "state-"+strings.ToLower(contract.ID)+"-"+theme+"-"+locale+"-"+vp.Name+".png", outImg)
+		designspec.SaveShot(t, shotDir, "state-"+strings.ToLower(contract.ID)+"-"+theme+"-"+locale+"-"+vp.Name+".png", outImg)
 	}
 	if len(vs) > 0 {
 		t.Fatalf("state height stability violations:\n%s", designspec.FormatViolations(vs))
@@ -1311,9 +815,8 @@ func TestDesignSpecPopupStability(t *testing.T) {
 }
 
 func runSelectReclick(t *testing.T, contract designspec.PopupInteractionSpec, ctx designspec.EvalContext, shotDir string) {
-	d := newDesignSpecDesktopFixture(t, ctx.Scene, ctx.Theme)
-	d.live.cancel()
-	setFixtureLanguage(d, ctx.Locale)
+	d := newDesignSpecDesktopFixture(t, ctx.Scene, ctx.Theme, ctx.Locale)
+	d.live.Events.Close()
 	tt := ui.NewTesterWith(func() { d.view() }, float32(ctx.Viewport.Width), float32(ctx.Viewport.Height), ui.TesterOptions{Dark: ctx.Theme == "dark"})
 	t.Cleanup(tt.Close)
 	tt.SetScale(ctx.Scale)
@@ -1350,7 +853,7 @@ func runSelectReclick(t *testing.T, contract designspec.PopupInteractionSpec, ct
 	tt.ClickAt(point)
 	tt.Advance(settle)
 	list := control(ui.RoleList, label)
-	if initial.Expanded || !trigger().Expanded || !list.Selectable || len(boarduiPopupEntries(tt)) == 0 {
+	if initial.Expanded || !trigger().Expanded || !list.Selectable || len(proof.PopupEntries(tt)) == 0 {
 		t.Fatalf("[%s] first click did not expand a visible listbox", contract.ID)
 	}
 	opened := tt.Image()
@@ -1375,13 +878,13 @@ func runSelectReclick(t *testing.T, contract designspec.PopupInteractionSpec, ct
 			Hint:    "Keep the trigger and its listbox in the same focus scope so one click toggles only once.",
 		})
 	}
-	if shouldSaveDesignSpecShot(shotDir, len(vs) != 0) {
+	if designspec.ShouldSaveShot(shotDir, len(vs) != 0) {
 		base := fmt.Sprintf("%s-%s-%s-%s-%gx", contract.ID, ctx.Theme, ctx.Locale, ctx.Viewport.Name, ctx.Scale)
-		saveDesignSpecShot(t, shotDir, base+"-before.png", before)
-		saveDesignSpecShot(t, shotDir, base+"-open.png", opened)
-		saveDesignSpecShot(t, shotDir, base+"-closed.png", closed)
+		designspec.SaveShot(t, shotDir, base+"-before.png", before)
+		designspec.SaveShot(t, shotDir, base+"-open.png", opened)
+		designspec.SaveShot(t, shotDir, base+"-closed.png", closed)
 		if len(vs) != 0 {
-			saveDesignSpecShot(t, shotDir, base+"-failure.png", designspec.AnnotateImage(closed, vs, ctx.Scale))
+			designspec.SaveShot(t, shotDir, base+"-failure.png", designspec.AnnotateImage(closed, vs, ctx.Scale))
 		}
 	}
 	if len(vs) != 0 {
@@ -1396,32 +899,31 @@ func runSelectReclick(t *testing.T, contract designspec.PopupInteractionSpec, ct
 
 func newScrollableHistory(t *testing.T, layout, theme, locale string) *viewState {
 	t.Helper()
-	d := newFixtureDesktop(t, "history", theme)
-	setFixtureLanguage(d, locale)
-	d.live.cancel()
-	d.layout = layout
+	d := localizedFixtureDesktop(t, "history", theme, locale)
+	d.live.Events.Close()
+	d.live.Browse.Layout = layout
 	// Populate enough entries across two groups so the list/grid is genuinely scrollable.
-	base := d.entries[0]
+	base := d.live.Browse.Rows[0]
 	now := time.Now()
-	entries := make([]entry, 0, 24)
+	entries := make([]browse.Entry, 0, 24)
 	for i := range 24 {
 		e := base
-		e.id = fmt.Sprintf("scroll-item-%02d", i+1)
-		e.title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
-		e.preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
+		e.ID = fmt.Sprintf("scroll-item-%02d", i+1)
+		e.Title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
+		e.Preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
 		if i < 4 {
-			e.lastSeenAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
-			e.date = "今天 09:00"
+			e.LastSeenAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
+			e.Date = "今天 09:00"
 		} else {
-			e.lastSeenAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
-			e.date = "昨天 18:00"
+			e.LastSeenAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
+			e.Date = "昨天 18:00"
 		}
-		e.pinned = i == 0
+		e.Pinned = i == 0
 		entries = append(entries, e)
 	}
-	d.entries = entries
-	d.selected = entries[0].id
-	d.list.Select(entries[0].id)
+	d.live.Browse.Rows = entries
+	d.live.Browse.Selected = entries[0].ID
+	d.history.Select(entries[0].ID)
 	return d
 }
 
@@ -1446,8 +948,8 @@ func runHistoryContextMenuScrollStability(
 	}
 	tt.Frame()
 
-	baselineImg := cloneRGBA(tt.Image())
-	baselineNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+	baselineImg := designspec.CloneRGBA(tt.Image())
+	baselineNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
 	itemNode, listRect := findHistoryScrollTarget(t, baselineNodes, layout)
 	anchor := itemNode.Bounds.Center()
 
@@ -1455,8 +957,8 @@ func runHistoryContextMenuScrollStability(
 	tt.RightClickAt(anchor)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	openedImg := cloneRGBA(tt.Image())
-	openedNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+	openedImg := designspec.CloneRGBA(tt.Image())
+	openedNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
 
 	// Scroll the list/grid down from an uncovered point inside the list viewport
 	// while the context menu is open, then simulate a real-world scroll prefetch
@@ -1464,11 +966,11 @@ func runHistoryContextMenuScrollStability(
 	scrollPt := ui.Point{X: listRect.X + 24, Y: listRect.Y + listRect.H - 40}
 	tt.Scroll(scrollPt, 0, 180)
 	tt.Frame()
-	d.live.contentSerial++
+	d.live.Browse.ContentRevision++
 	d.publishView()
 	tt.Frame()
-	afterScrollImg := cloneRGBA(tt.Image())
-	afterScrollNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+	afterScrollImg := designspec.CloneRGBA(tt.Image())
+	afterScrollNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
 
 	// Also verify pure background rebuild without scrolling on a fresh instance
 	// so baseline pixels align 1:1 with the un-scrolled frame.
@@ -1485,11 +987,11 @@ func runHistoryContextMenuScrollStability(
 	tt2.RightClickAt(anchor)
 	tt2.Advance(200 * time.Millisecond)
 	tt2.Frame()
-	d2.live.contentSerial++
+	d2.live.Browse.ContentRevision++
 	d2.publishView()
 	tt2.Frame()
-	afterRebuildImg := cloneRGBA(tt2.Image())
-	afterRebuildNodes := designSpecLayoutBounds(t, tt2, tt2.AccessAll())
+	afterRebuildImg := designspec.CloneRGBA(tt2.Image())
+	afterRebuildNodes := designspec.LayoutBounds(t, tt2, tt2.AccessAll())
 
 	evalCtx := designspec.EvalContext{
 		Scene:    contract.Scene,
@@ -1512,12 +1014,12 @@ func runHistoryContextMenuScrollStability(
 		AfterRebuildImg:    afterRebuildImg,
 		AfterRebuildNodes:  afterRebuildNodes,
 	})
-	if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+	if designspec.ShouldSaveShot(shotDir, len(vs) > 0) {
 		outImg := afterScrollImg
 		if len(vs) > 0 {
 			outImg = designspec.AnnotateImage(outImg, vs, scale)
 		}
-		saveDesignSpecShot(t, shotDir, fmt.Sprintf("popup-%s-%s-%s-%s-%gx.png", strings.ToLower(contract.ID), theme, locale, vp.Name, scale), outImg)
+		designspec.SaveShot(t, shotDir, fmt.Sprintf("popup-%s-%s-%s-%s-%gx.png", strings.ToLower(contract.ID), theme, locale, vp.Name, scale), outImg)
 	}
 	if len(vs) > 0 {
 		t.Fatalf("popup scroll/rebuild stability violations:\n%s", designspec.FormatViolations(vs))

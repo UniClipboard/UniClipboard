@@ -70,10 +70,11 @@ def exercise(repo, results):
     put("docs/architecture/link.md", "regular")
     desktop = Path("app/desktop")
     shutil.copytree(ROOT / desktop / "e2e/cases", repo / desktop / "e2e/cases")
-    for path in ("e2e/run.py", "e2e/CASES.md", "e2e/acceptance_test.go", "internal/desktopui/acceptance_test.go",
-                 "internal/quickpanel/acceptance_test.go", "cmd/unic-desktop/acceptance_test.go",
-                 "boardui/e2e/acceptance_test.go", "internal/desktopkit/acceptance_test.go"):
+    for path in ("e2e/run.py", "e2e/CASES.md"):
         put(str(desktop / path), (ROOT / desktop / path).read_bytes())
+    # The Desktop runner checks every registry, including nested workspace packages.
+    for source in (ROOT / desktop).rglob("acceptance_test.go"):
+        put(str(source.relative_to(ROOT)), source.read_bytes())
     put("tools/ci/pr_changes.py", (ROOT / "tools/ci/pr_changes.py").read_bytes())
     for name in ("full-checks.yml", "docs-check.yml", "check-linux-metadata.yml", "release-checks.yml"):
         put(".github/workflows/" + name, (WORKFLOW.parent / name).read_bytes())

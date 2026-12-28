@@ -26,31 +26,24 @@ concurrency:
 
 jobs:
   resolve-source:
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.source_sha }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: tools/release
+          persist-credentials: false
       - name: Resolve release source
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SOURCE: ${{ inputs.expected_source }}
-        shell: bash
-        run: |
-          source="${EXPECTED_SOURCE:-$GITHUB_SHA}"
-          if [[ ! "$source" =~ ^[0-9a-f]{40}$ ]]; then
-            echo 'error: expected_source must be a 40-character lowercase commit SHA' >&2
-            exit 1
-          fi
-          if [[ "$source" != "$GITHUB_SHA" ]]; then
-            ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source...$GITHUB_SHA" \
-              --jq '.behind_by == 0 and (.status == "identical" or .status == "ahead")')
-            if [[ "$ancestor" != true ]]; then
-              echo 'error: expected_source is not an ancestor of the dispatched commit' >&2
-              exit 1
-            fi
-          fi
-          printf 'source_sha=%s\n' "$source" >> "$GITHUB_OUTPUT"
+        run: python3 -B tools/release/release_source.py
 
   publisher-access:
     needs: resolve-source
@@ -76,6 +69,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
       intent: mobile

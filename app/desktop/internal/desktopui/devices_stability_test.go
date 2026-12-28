@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -172,14 +173,22 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	live := d.live
-	d.page = "devices"
-	d.deviceList.Value = "peer-1"
+	peerBinding := func() engineapi.DeviceBinding {
+		t.Helper()
+		peer, ok := live.Devices.Peer("peer-1")
+		if !ok || len(peer.Bindings) != 1 {
+			t.Fatal("missing peer binding")
+		}
+		return peer.Bindings[0]
+	}
+	d.setWorkspace("devices")
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	waitFor := func(desc string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -194,8 +203,12 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	}
 
 	waitFor("initial devices loaded", func() bool {
-		return live.loaded && !live.loading && d.deviceByID("peer-1") != nil
+		return live.Browse.Loaded && !live.Browse.Loading && d.live.deviceByID("peer-1") != nil
 	})
+	tt.Frame()
+	if err := tt.Click("配置设备 · Mac mini"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if err := tt.Click("展开或收起同步策略 跨网络同步"); err != nil {
 		t.Fatal(err)
@@ -212,7 +225,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		{ui.RoleButton, "移除设备"},
 	}
 
-	baselineImg := cloneRGBA(tt.Image())
+	baselineImg := designspec.CloneRGBA(tt.Image())
 	baselineBounds := map[string]ui.Rect{}
 	for _, c := range unrelatedControls {
 		n, ok := tt.AccessByRole(c.role, c.label)
@@ -232,19 +245,19 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Pin busySince slightly ahead so slow -race software frames stay deterministically within <120ms.
-	live.busySince = time.Now().Add(5 * time.Second)
+	live.BusySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
-	inflightImg := cloneRGBA(tt.Image())
+	inflightImg := designspec.CloneRGBA(tt.Image())
 
-	if !live.busy || live.showBusy() {
-		t.Fatalf("expected fast busy window (busy=true, showBusy=false), got busy=%v showBusy=%v", live.busy, live.showBusy())
+	if !live.Busy || live.ShowBusy() {
+		t.Fatalf("expected fast busy window (busy=true, showBusy=false), got busy=%v showBusy=%v", live.Busy, live.ShowBusy())
 	}
 	wantSendOnly := engineapi.BindingSyncPolicy{
 		Text:   engineapi.SyncDirectionSendOnly,
 		Images: engineapi.SyncDirectionSendOnly,
 		Files:  engineapi.SyncDirectionSendOnly,
 	}
-	if got := d.deviceByID("peer-1").bindings[0].policy; got != wantSendOnly {
+	if got := peerBinding().Policy.Normalized(); got != wantSendOnly {
 		t.Fatalf("policy during in-flight = %+v, want immediate %+v", got, wantSendOnly)
 	}
 	for _, c := range unrelatedControls {
@@ -267,15 +280,15 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	if err := tt.Click("仅接收"); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.deviceByID("peer-1").bindings[0].policy; got != wantSendOnly {
+	if got := peerBinding().Policy.Normalized(); got != wantSendOnly {
 		t.Fatalf("concurrent click bypassed busy guard: policy=%+v", got)
 	}
 
 	// 2. If the write exceeds 120ms, busy visual state appears without shifting layout.
-	live.busySince = time.Now().Add(-250 * time.Millisecond)
+	live.BusySince = time.Now().Add(-250 * time.Millisecond)
 	d.publishView()
 	tt.Frame()
-	if !live.showBusy() {
+	if !live.ShowBusy() {
 		t.Fatal("expected showBusy() after 120ms threshold")
 	}
 	for _, c := range unrelatedControls {
@@ -290,11 +303,11 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 
 	// 3. Complete PATCH while GET /v1/status is still paused: no stale-value gap frame.
 	close(patchGate)
-	waitFor("PATCH completed", func() bool { return !live.busy })
+	waitFor("PATCH completed", func() bool { return !live.Busy })
 	tt.Frame()
-	postPatchImg := cloneRGBA(tt.Image())
-	if got := d.deviceByID("peer-1").bindings[0]; got.policy != wantSendOnly || got.revision != 2 {
-		t.Fatalf("post-PATCH state = (policy=%+v rev=%d), want SendOnly rev=2 before Status refresh", got.policy, got.revision)
+	postPatchImg := designspec.CloneRGBA(tt.Image())
+	if got := peerBinding(); got.Policy.Normalized() != wantSendOnly || got.Revision != 2 {
+		t.Fatalf("post-PATCH state = (policy=%+v rev=%d), want SendOnly rev=2 before Status refresh", got.Policy.Normalized(), got.Revision)
 	}
 	if patchCalls.Load() != 1 {
 		t.Fatalf("expected exactly 1 PATCH call (concurrent click blocked), got %d", patchCalls.Load())
@@ -302,9 +315,9 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 
 	// 4. Release Status refresh: settled frame matches post-PATCH frame pixel-for-pixel (no second-wave flicker).
 	close(statusGate)
-	waitFor("Status refresh settled", func() bool { return !live.loading })
+	waitFor("Status refresh settled", func() bool { return !live.Browse.Loading })
 	tt.Frame()
-	settledImg := cloneRGBA(tt.Image())
+	settledImg := designspec.CloneRGBA(tt.Image())
 	if !imagesEqual(postPatchImg, settledImg) {
 		t.Fatal("Status reconciliation caused a second-wave visual flicker after PATCH already applied")
 	}
@@ -318,21 +331,21 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	if err := tt.Click("同步 跨网络同步"); err != nil {
 		t.Fatal(err)
 	}
-	live.busySince = time.Now().Add(5 * time.Second)
+	live.BusySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
 	swInflight, ok := tt.AccessByRole(ui.RoleSwitch, "同步 跨网络同步")
 	if !ok || swInflight.Checked || swInflight.Disabled {
 		t.Fatalf("Switch in-flight frame = (ok=%v checked=%v disabled=%v), want checked=false disabled=false", ok, swInflight.Checked, swInflight.Disabled)
 	}
 	close(patchGate)
-	waitFor("Switch PATCH completed", func() bool { return !live.busy })
+	waitFor("Switch PATCH completed", func() bool { return !live.Busy })
 	tt.Frame()
 	swPostPatch, _ := tt.AccessByRole(ui.RoleSwitch, "同步 跨网络同步")
-	if swPostPatch.Checked || swPostPatch.Disabled || d.deviceByID("peer-1").bindings[0].revision != 3 {
-		t.Fatalf("Switch post-PATCH frame bounced: checked=%v disabled=%v rev=%d", swPostPatch.Checked, swPostPatch.Disabled, d.deviceByID("peer-1").bindings[0].revision)
+	if swPostPatch.Checked || swPostPatch.Disabled || peerBinding().Revision != 3 {
+		t.Fatalf("Switch post-PATCH frame bounced: checked=%v disabled=%v rev=%d", swPostPatch.Checked, swPostPatch.Disabled, peerBinding().Revision)
 	}
 	close(statusGate)
-	waitFor("Switch Status settled", func() bool { return !live.loading })
+	waitFor("Switch Status settled", func() bool { return !live.Browse.Loading })
 	tt.Frame()
 	swSettled, _ := tt.AccessByRole(ui.RoleSwitch, "同步 跨网络同步")
 	if swSettled.Checked {
@@ -358,8 +371,8 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor("path resumed", func() bool {
-		b := d.deviceByID("peer-1").bindings[0]
-		return !live.busy && !live.loading && b.syncEnabled && b.revision == 4
+		b := peerBinding()
+		return !live.Busy && !live.Browse.Loading && b.SyncEnabled && b.Revision == 4
 	})
 	mu.Lock()
 	failNextPatch = true
@@ -369,9 +382,9 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor("failed PATCH rolled back", func() bool {
-		return !live.busy && !live.loading && d.deviceByID("peer-1").bindings[0].policy == wantSendOnly
+		return patchCalls.Load() == 4 && !live.Busy && !live.Browse.Loading && peerBinding().Policy.Normalized() == wantSendOnly
 	})
-	if got := d.deviceByID("peer-1").bindings[0].policy; got != wantSendOnly {
+	if got := peerBinding().Policy.Normalized(); got != wantSendOnly {
 		t.Fatalf("failed PATCH did not roll back policy: got %+v, want %+v", got, wantSendOnly)
 	}
 }

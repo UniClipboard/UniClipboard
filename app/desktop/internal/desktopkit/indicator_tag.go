@@ -112,3 +112,6 @@ func (k Kit) Disclosure(label string, open *ui.Signal[bool], body func()) ui.Ele
 		ui.Show(open.Get, func() { ui.Column().Key("body").Children(body) })
 	})
 }
+
+// LiveMessage identifies the single replaceable service status toast.
+const LiveMessage = "live-message"

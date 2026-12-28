@@ -44,6 +44,11 @@ on:
         required: false
         type: string
         default: 'main'
+      release_source:
+        description: 'Exact main commit from prior acceptance. Defaults to the dispatch SHA on main.'
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group: prepare-release-${{ inputs.platform }}-${{ inputs.base_branch || 'main' }}
@@ -64,6 +69,8 @@ jobs:
     name: Prepare release plan and metadata
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
     permissions:
       contents: read
     outputs:
@@ -88,7 +95,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.base_branch || 'main' }}
+          ref: ${{ inputs.base_branch && inputs.base_branch != 'main' && inputs.base_branch || github.sha }}
           token: ${{ secrets.REPO_BOT_TOKEN }}
           fetch-depth: 0
 
@@ -99,9 +106,36 @@ jobs:
 
       - name: Pin release base
         id: base
+        env:
+          RELEASE_SOURCE: ${{ inputs.release_source }}
         run: |
+          if [[ "$BASE_BRANCH" == main ]]; then
+            source="${RELEASE_SOURCE:-$GITHUB_SHA}"
+            if [[ ! "$source" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git rev-parse --verify "$source^{commit}")" != "$source" ]] ||
+              ! git merge-base --is-ancestor "$source" "$GITHUB_SHA"; then
+              echo '::error::release_source must be a full commit SHA on main at dispatch.'
+              exit 1
+            fi
+            git checkout --detach "$source"
+          elif [[ -n "$RELEASE_SOURCE" ]]; then
+            echo '::error::An explicit release_source requires main.'
+            exit 1
+          fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout trusted preparation tools for an earlier source
+        if: steps.base.outputs.sha != github.sha
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: tools/release
+          persist-credentials: false
+
+      - name: Select preparation tools
+        if: steps.base.outputs.sha != github.sha
+        run: echo 'PREPARE_RELEASE=.release-tools/tools/release/prepare_release.py' >> "$GITHUB_ENV"
 
       - name: Resolve release version, build number, and changelog range
         id: plan
@@ -116,7 +150,7 @@ jobs:
           if [ "$DAILY_ALPHA" = true ]; then
             args+=(--daily-alpha)
           fi
-          python3 tools/release/prepare_release.py plan \
+          python3 "${PREPARE_RELEASE:-tools/release/prepare_release.py}" plan \
             --platform "$PLATFORM" \
             --channel "$CHANNEL" \
             --version "$EXACT_VERSION" \
@@ -154,7 +188,7 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
           BUILD_NUMBER: ${{ steps.plan.outputs.build_number }}
         run: |
-          python3 tools/release/prepare_release.py bump \
+          python3 "${PREPARE_RELEASE:-tools/release/prepare_release.py}" bump \
             --platform "$PLATFORM" \
             --channel "$CHANNEL" \
             --version "$VERSION" \
@@ -168,7 +202,7 @@ jobs:
           BUILD_NUMBER: ${{ steps.plan.outputs.build_number }}
           RELEASE_DATE: ${{ steps.base.outputs.date }}
         run: |
-          python3 tools/release/prepare_release.py init-changelog \
+          python3 "${PREPARE_RELEASE:-tools/release/prepare_release.py}" init-changelog \
             --platform "$PLATFORM" \
             --version "$VERSION" \
             --build-number "$BUILD_NUMBER" \
@@ -204,7 +238,8 @@ jobs:
             git add "$request"
             echo "promotion_request=$request" >> "$GITHUB_OUTPUT"
           fi
-          git commit -m "chore(release): prepare ${PLATFORM} ${CHANNEL} ${IDENTITY}"
+          git commit -m "chore(release): prepare ${PLATFORM} ${CHANNEL} ${IDENTITY}" \
+            -m "Release-Base: $(git rev-parse HEAD)"
 
       - name: Save release checkpoint
         if: steps.plan.outputs.platform != ''
@@ -228,6 +263,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
       intent: >-
@@ -253,7 +289,7 @@ jobs:
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
       IDENTITY: ${{ needs.prepare.outputs.identity }}
       BRANCH: ${{ needs.prepare.outputs.branch }}
-      BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+      BASE_SHA: ${{ needs.release_gate.outputs.source_sha }}
       RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
       CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
       PROMOTION_REQUEST: ${{ needs.prepare.outputs.promotion_request }}
@@ -261,7 +297,7 @@ jobs:
       - name: Checkout pinned base
         uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.base_sha }}
+          ref: ${{ needs.release_gate.outputs.source_sha }}
           fetch-depth: 0
           path: source
           persist-credentials: false
@@ -284,7 +320,9 @@ jobs:
 
       - name: Restore release branch
         run: |
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
           git fetch "$RUNNER_TEMP/release-checkpoint/release.bundle" HEAD
+          git merge-base --is-ancestor "$BASE_SHA" FETCH_HEAD
           git checkout -B "$BRANCH" FETCH_HEAD
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -368,7 +406,7 @@ jobs:
       - name: Generate F-Droid changelogs
         if: needs.prepare.outputs.channel == 'stable' && (needs.prepare.outputs.platform == 'android' || needs.prepare.outputs.platform == 'mobile')
         run: |
-          python3 tools/release/prepare_release.py write-fdroid-changelog \
+          UNIC_RELEASE_SOURCE_ROOT="$PWD" python3 ../workflow-source/tools/release/prepare_release.py write-fdroid-changelog \
             --version "$VERSION" \
             --build-number "$BUILD_NUMBER"
           git add "fastlane/metadata/android/en-US/changelogs/${BUILD_NUMBER}.txt" \
@@ -394,7 +432,7 @@ jobs:
 
   ios_changelog:
     name: Generate iOS changelog with Codex
-    needs: [prepare, changelog]
+    needs: [prepare, release_gate, changelog]
     if: needs.prepare.outputs.platform == 'mobile'
     # codex-action drop-sudo can only run once per job, so a joint mobile
     # release finalizes the Android and iOS changelogs in separate jobs.
@@ -411,14 +449,14 @@ jobs:
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
       IDENTITY: ${{ needs.prepare.outputs.identity }}
       BRANCH: ${{ needs.prepare.outputs.branch }}
-      BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+      BASE_SHA: ${{ needs.release_gate.outputs.source_sha }}
       RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
       CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
     steps:
       - name: Checkout pinned base
         uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.base_sha }}
+          ref: ${{ needs.release_gate.outputs.source_sha }}
           fetch-depth: 0
           path: source
           persist-credentials: false
@@ -441,7 +479,9 @@ jobs:
 
       - name: Restore release branch
         run: |
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
           git fetch "$RUNNER_TEMP/release-checkpoint/release.bundle" HEAD
+          git merge-base --is-ancestor "$BASE_SHA" FETCH_HEAD
           git checkout -B "$BRANCH" FETCH_HEAD
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -540,6 +580,7 @@ jobs:
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
       IDENTITY: ${{ needs.prepare.outputs.identity }}
       BRANCH: ${{ needs.prepare.outputs.branch }}
+      BASE_SHA: ${{ needs.release_gate.outputs.source_sha }}
       CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
       PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
       IOS_PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
@@ -549,7 +590,7 @@ jobs:
       - name: Checkout pinned base
         uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.base_sha }}
+          ref: ${{ needs.release_gate.outputs.source_sha }}
           token: ${{ secrets.REPO_BOT_TOKEN }}
           fetch-depth: 0
 
@@ -561,7 +602,9 @@ jobs:
 
       - name: Restore release branch
         run: |
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
           git fetch "$RUNNER_TEMP/release-checkpoint/release.bundle" HEAD
+          git merge-base --is-ancestor "$BASE_SHA" FETCH_HEAD
           git checkout -B "$BRANCH" FETCH_HEAD
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -606,10 +649,10 @@ jobs:
 
           case "$PLATFORM" in
             desktop)
-              TRIGGER_DESC="Dispatches **Release CLI and Desktop** (\`release-cli.yml\`) with \`channel=${CHANNEL}\`, \`version=${VERSION}\`, and \`expected_source=<merge_commit_sha>\`."
+              TRIGGER_DESC="Dispatches **Release CLI and Desktop** (\`release-cli.yml\`) with \`channel=${CHANNEL}\` and \`version=${VERSION}\`."
               ;;
             cli)
-              TRIGGER_DESC="Dispatches **Release CLI and Desktop** (\`release-cli.yml\`) in standalone CLI mode with \`channel=${CHANNEL}\` and \`expected_source=<merge_commit_sha>\`."
+              TRIGGER_DESC="Dispatches **Release CLI and Desktop** (\`release-cli.yml\`) in standalone CLI mode with \`channel=${CHANNEL}\`."
               ;;
             mobile)
               TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`) with Google Play internal and closed Alpha testing and **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
@@ -621,9 +664,6 @@ jobs:
               TRIGGER_DESC="Dispatches **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
               ;;
           esac
-          if [[ "$PLATFORM" == mobile || "$PLATFORM" == android || "$PLATFORM" == ios ]]; then
-            TRIGGER_DESC="$TRIGGER_DESC Each workflow uses the validated merge commit."
-          fi
 
           ACCEPTANCE_NOTE=""
           if [ "$NEEDS_ACCEPTANCE" = "true" ]; then
@@ -640,6 +680,7 @@ jobs:
           ## Release ${PLATFORM} ${IDENTITY} (${CHANNEL})
 
           This PR prepares the **${PLATFORM}** **${CHANNEL}** release \`${IDENTITY}\` on \`${BASE_BRANCH}\`. ${COMPARISON}
+          The accepted product source is \`${BASE_SHA}\`. Keep this base when editing release notes.
           ${ACCEPTANCE_NOTE}
           ### Changes
           EOF
@@ -666,8 +707,8 @@ jobs:
             cat <<EOF
 
           ### What happens when this PR is merged
-          1. **Release on PR Merge** (\`release-on-merge.yml\`) validates \`release/products.toml\` and finalized changelog files on the merge commit.
-          2. ${TRIGGER_DESC}
+          1. **Release on PR Merge** checks the approved source and finalized metadata at \`$(git rev-parse HEAD)\`. Use a merge commit to preserve this revision.
+          2. ${TRIGGER_DESC} Each workflow receives the verified release source as \`expected_source\`.
           3. The release branch \`${BRANCH}\` is deleted automatically.
 
           > Do not manually dispatch the release workflow before merging this PR.

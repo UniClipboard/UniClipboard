@@ -12,8 +12,8 @@ import (
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
-// Failure cases: missing source 0.98 press/return; canceled press activating;
-// selection losing state after reversal; a legacy system-menu request.
+// Failure cases: an early favorite reply replaces the pressed button, a canceled press activates,
+// a selection loses state after reversal, or a legacy system menu opens.
 // Exercise the complete view through pointer events without a native window.
 func scenarioInteractionMotion(t *testing.T) {
 	results := map[string]any{}
@@ -47,27 +47,40 @@ func scenarioInteractionMotion(t *testing.T) {
 			return ui.Rect{}
 		}
 		r := read()
-		initialPinned := d.current().pinned
+		initialPinned := d.live.Browse.Current().Pinned
 		center := r.Center()
 		tt.Press(center, 0)
 		tt.Advance(220 * time.Millisecond)
 		pressed := read()
 		tt.Release(center)
+		// Apply the real reply before advancing the animation clock. Replacing
+		// the dock on acknowledgement would discard the release transition.
+		for deadline := time.Now().Add(4 * time.Second); d.live.Busy && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+			d.applyLive()
+		}
+		if d.live.Busy || d.live.Browse.Current().Pinned == initialPinned {
+			t.Fatal("favorite write did not settle")
+		}
 		tt.Advance(40 * time.Millisecond)
 		returning := read()
 		if returning.W <= pressed.W || returning.W >= r.W {
-			t.Error("release does not interpolate back to the resting size")
+			t.Errorf("release did not interpolate: pressed=%g returning=%g resting=%g", pressed.W, returning.W, r.W)
 		}
-		waitFixtureView(t, tt, func() bool {
-			return !d.live.busy && d.current().pinned != initialPinned
-		})
+		label := "收藏"
+		if !initialPinned {
+			label = "取消收藏"
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, label); !ok {
+			t.Errorf("missing updated favorite action %q", label)
+		}
 		// Start another press after the first write has settled, then cancel outside.
 		tt.Press(center, 0)
 		tt.Advance(220 * time.Millisecond)
 		tt.MoveTo(ui.Point{})
 		tt.Release(ui.Point{})
 		tt.Advance(500 * time.Millisecond)
-		if d.live.busy || d.current().pinned == initialPinned {
+		if d.live.Busy || d.live.Browse.Current().Pinned == initialPinned {
 			t.Error("cancelled press activated the button")
 		}
 		released := read()
@@ -102,7 +115,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		tt.Advance(350 * time.Millisecond)
 		last := pixel()
 		results["selection"] = []any{before, first, last}
-		if d.layout != "grid" {
+		if d.live.Browse.Layout != "grid" {
 			t.Error("selection click did not change the layout")
 		}
 		if before == last {
@@ -117,7 +130,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		tt.Advance(40 * time.Millisecond)
 		tt.ClickAt(r.Bounds.Center())
 		tt.Advance(500 * time.Millisecond)
-		if d.layout != "grid" || pixel() != last {
+		if d.live.Browse.Layout != "grid" || pixel() != last {
 			t.Error("selection did not settle after rapid reversal")
 		}
 	})

@@ -275,7 +275,8 @@ func commands() map[string]func(*testscript.TestScript, bool, []string) {
 			st := stateOf(ts)
 			pairLANServices(ts, st.node(ts, args[0]).sock, st.node(ts, args[1]).sock)
 		},
-		"genfile": cmdGenfile,
+		"genfile":    cmdGenfile,
+		"copy-image": cmdCopyImage,
 		"sleep": func(ts *testscript.TestScript, _ bool, a []string) {
 			d, err := time.ParseDuration(a[0])
 			ts.Check(err)
@@ -578,16 +579,18 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 	}
 }
 
-// genfile text|png|rand <path> [bytes]: create a file the case can compare
+// genfile <kind> <path> [bytes]: create a file the case can compare
 // with. rand is deterministic, so a failure reproduces.
 func cmdGenfile(ts *testscript.TestScript, _ bool, args []string) {
 	if len(args) < 2 {
-		ts.Fatalf("usage: genfile png|rand path [bytes]")
+		ts.Fatalf("usage: genfile kind path [bytes]")
 	}
 	path := ts.MkAbs(args[1])
 	switch args[0] {
 	case "png":
 		ts.Check(os.WriteFile(path, makePNG(), 0o600))
+	case "jpeg", "jpeg-alternate", "truncated-png", "oversized-png":
+		generatePhoto(ts, path, args[0])
 	case "rand":
 		n := 1000
 		if len(args) > 2 {

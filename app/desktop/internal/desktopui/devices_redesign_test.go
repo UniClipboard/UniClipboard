@@ -5,11 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image/png"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -20,130 +18,11 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
-
-func TestFormatSeenSecondsVsLastActiveMs(t *testing.T) {
-	loc := time.FixedZone("CST", 8*3600)
-	now := time.Date(2026, 11, 21, 15, 30, 0, 0, loc)
-
-	if got := formatSeen(0); got != "" {
-		t.Fatalf("formatSeen(0) = %q, want empty", got)
-	}
-	if got := formatLastActiveMs(0); got != "" {
-		t.Fatalf("formatLastActiveMs(0) = %q, want empty", got)
-	}
-
-	cases := []struct {
-		name string
-		at   time.Time
-		want string
-	}{
-		{"just now", now.Add(-20 * time.Second), "刚刚"},
-		{"minutes ago", now.Add(-12 * time.Minute), "12 分钟前"},
-		{"earlier today", time.Date(2026, 11, 21, 9, 5, 0, 0, loc), "今天 09:05"},
-		{"yesterday", time.Date(2026, 11, 20, 18, 2, 0, 0, loc), "昨天 18:02"},
-		{"older", time.Date(2026, 11, 10, 8, 15, 0, 0, loc), "2026-11-10 08:15"},
-	}
-	for _, tc := range cases {
-		if got := formatRelativeAt(tc.at, now); got != tc.want {
-			t.Errorf("%s: formatRelativeAt = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-
-	// Verify seconds vs milliseconds units never produce 1970 dates.
-	sec := time.Now().Add(-5 * time.Minute).Unix()
-	if got := formatSeen(sec); got != "5 分钟前" && got != "4 分钟前" && got != "6 分钟前" {
-		t.Fatalf("formatSeen(Unix seconds) = %q, want ~5 分钟前 (must not treat seconds as ms)", got)
-	}
-	ms := time.Now().Add(-5 * time.Minute).UnixMilli()
-	if got := formatLastActiveMs(ms); got != "5 分钟前" && got != "4 分钟前" && got != "6 分钟前" {
-		t.Fatalf("formatLastActiveMs(Unix ms) = %q, want ~5 分钟前", got)
-	}
-}
-
-func TestDeviceAggregateStatus(t *testing.T) {
-	d := &viewState{language: "zh-CN", live: &liveState{}}
-	cases := []struct {
-		name   string
-		dev    device
-		text   string
-		tone   desktopkit.StatusTone
-		online bool
-	}{
-		{
-			name:   "local",
-			dev:    device{id: "local", name: "MacBook"},
-			text:   "本机",
-			tone:   desktopkit.StatusPositive,
-			online: true,
-		},
-		{
-			name:   "no paths",
-			dev:    device{id: "spare", name: "备机"},
-			text:   "无路径",
-			tone:   desktopkit.StatusNeutral,
-			online: false,
-		},
-		{
-			name: "only pending path counts as no authorized path",
-			dev: device{id: "p", bindings: []deviceBinding{
-				{id: "b1", instanceID: "builtin.tailcat", state: "pending", syncEnabled: true, connection: "disconnected"},
-			}},
-			text:   "无路径",
-			tone:   desktopkit.StatusNeutral,
-			online: false,
-		},
-		{
-			name: "all paused",
-			dev: device{id: "phone", bindings: []deviceBinding{
-				{id: "b1", instanceID: "builtin.tailcat", state: "authorized", syncEnabled: false, connection: "connected"},
-			}},
-			text:   "已暂停",
-			tone:   desktopkit.StatusNeutral,
-			online: false,
-		},
-		{
-			name: "partial online 1/2",
-			dev: device{id: "linux", bindings: []deviceBinding{
-				{id: "b1", instanceID: "builtin.tailcat", state: "authorized", syncEnabled: true, connection: "connected"},
-				{id: "b2", instanceID: "e2e.work", state: "authorized", syncEnabled: true, connection: "disconnected"},
-			}},
-			text:   "在线 · 1/2",
-			tone:   desktopkit.StatusPositive,
-			online: true,
-		},
-		{
-			name: "all online 2/2",
-			dev: device{id: "linux2", bindings: []deviceBinding{
-				{id: "b1", instanceID: "builtin.tailcat", state: "authorized", syncEnabled: true, connection: "connected"},
-				{id: "b2", instanceID: "e2e.work", state: "authorized", syncEnabled: true, connection: "connected"},
-			}},
-			text:   "在线",
-			tone:   desktopkit.StatusPositive,
-			online: true,
-		},
-		{
-			name: "offline",
-			dev: device{id: "win", bindings: []deviceBinding{
-				{id: "b1", instanceID: "builtin.tailcat", state: "authorized", syncEnabled: true, connection: "disconnected"},
-			}},
-			text:   "离线",
-			tone:   desktopkit.StatusNeutral,
-			online: false,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			text, tone, online := d.deviceAggregateStatus(tc.dev)
-			if text != tc.text || tone != tc.tone || online != tc.online {
-				t.Fatalf("got (%q, %v, %v), want (%q, %v, %v)", text, tone, online, tc.text, tc.tone, tc.online)
-			}
-		})
-	}
-}
 
 func TestBatchPauseButtonVisibility(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
@@ -152,32 +31,28 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 
 			// 0 authorized paths ("spare"): no batch pause button.
-			d.deviceList.Value = "spare"
-			d.publishView()
+			d.peers.Select("spare")
 			tt.Frame()
 			if tt.HasText("暂停全部路径") || tt.HasText("恢复全部路径") {
 				t.Fatal("0-path device must not show batch pause/resume button")
 			}
 
 			// 1 authorized path ("phone"): no batch pause button.
-			d.deviceList.Value = "phone"
-			d.publishView()
+			d.peers.Select("phone")
 			tt.Frame()
 			if tt.HasText("暂停全部路径") || tt.HasText("恢复全部路径") {
 				t.Fatal("1-path device must not show batch pause/resume button")
 			}
 
 			// 1 authorized + 1 pending path ("windows"): still only 1 authorized path -> no batch button.
-			d.deviceList.Value = "windows"
-			d.publishView()
+			d.peers.Select("windows")
 			tt.Frame()
 			if tt.HasText("暂停全部路径") || tt.HasText("恢复全部路径") {
 				t.Fatal("device with 1 authorized + 1 pending path must not show batch pause/resume button")
 			}
 
 			// 2 authorized paths ("linux"): must show batch pause button and toggle cleanly.
-			d.deviceList.Value = "linux"
-			d.publishView()
+			d.peers.Select("linux")
 			tt.Frame()
 			if !tt.HasText("暂停全部路径") {
 				t.Fatal("2-path device missing batch pause button")
@@ -190,53 +65,6 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 				t.Fatal("clicking batch pause did not switch to batch resume")
 			}
 		})
-	}
-}
-
-func TestPreciseInlineApprovalFiltering(t *testing.T) {
-	d := &viewState{
-		deviceTask: "invite",
-		live: &liveState{
-			pairingBackend: "e2e.work",
-			taskKnownPending: map[string]int64{
-				"old-peer": 3,
-			},
-		},
-		pending: []pendingDevice{
-			{id: "old-peer", name: "Old", revision: 3, byCode: true, paths: []pendingPath{{id: "b0", instanceID: "e2e.work", state: "pending"}}},
-		},
-	}
-
-	// Pre-existing pending request must NOT hijack the pairing sheet.
-	if got := d.matchingInlinePending(); got != nil {
-		t.Fatalf("pre-existing pending hijacked inline approval: %+v", got)
-	}
-
-	// Unrelated new pending on a different backend (not byCode) must NOT hijack either.
-	d.pending = append(d.pending, pendingDevice{
-		id: "other-be", name: "Other", revision: 1, byCode: false,
-		paths: []pendingPath{{id: "b1", instanceID: "builtin.tailcat", state: "pending"}},
-	})
-	if got := d.matchingInlinePending(); got != nil {
-		t.Fatalf("different-backend pending hijacked inline approval: %+v", got)
-	}
-
-	// New pending matching active pairing backend MUST match.
-	d.pending = append(d.pending, pendingDevice{
-		id: "new-peer", name: "New", revision: 1, byCode: false,
-		paths: []pendingPath{{id: "b2", instanceID: "e2e.work", state: "pending"}},
-	})
-	got := d.matchingInlinePending()
-	if got == nil || got.id != "new-peer" {
-		t.Fatalf("expected new-peer match, got %+v", got)
-	}
-
-	// When waiting on join.ID, ONLY join.ID matches.
-	d.deviceTask = "wait"
-	d.live.join = &api.PairResult{PeerStatus: api.PeerStatus{ID: "other-be"}}
-	got = d.matchingInlinePending()
-	if got == nil || got.id != "other-be" {
-		t.Fatalf("wait mode expected join.ID match (other-be), got %+v", got)
 	}
 }
 
@@ -259,49 +87,40 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 			}, nil
 		})
 	})
-	d := &viewState{
-		devices: []device{
-			{id: "local", name: "Local"},
-			{id: "trusted-1", name: "Work PC", revision: 5, bindings: []deviceBinding{
-				{id: "b-auth", instanceID: "builtin.tailcat", state: "authorized", syncEnabled: true, revision: 2},
-				{id: "b-pend", instanceID: "e2e.work", state: "pending", syncEnabled: true, revision: 7},
-			}},
-		},
-		live: &liveState{
-			ctx:     ctx,
-			cancel:  cancel,
-			client:  client,
-			jobs:    make(chan func(context.Context) func(), 4),
-			results: make(chan func(), 8),
-			pending: map[string]api.PendingPeer{
-				"trusted-1": {
-					ID: "trusted-1", Name: "Work PC", Revision: 5,
-					Paths: []engineapi.DeviceBinding{
-						{ID: "b-auth", InstanceID: "builtin.tailcat", State: "authorized", Revision: 2},
-						{ID: "b-pend", InstanceID: "e2e.work", State: "pending", Revision: 7},
-					},
-				},
-				"brand-new": {
-					ID: "brand-new", Name: "New Laptop", Revision: 1,
-					Paths: []engineapi.DeviceBinding{
-						{ID: "b-new", InstanceID: "builtin.tailcat", State: "pending", Revision: 1},
-					},
-				},
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
+		client:  client,
+		jobs:    make(chan func(context.Context) func(), 4),
+		results: make(chan func(), 8),
+	})})
+	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "trusted-1", Name: "Work PC", Revision: 5}}, Pending: []api.PendingPeer{
+		{
+			ID: "trusted-1", Name: "Work PC", Revision: 5,
+			Paths: []engineapi.DeviceBinding{
+				{ID: "b-auth", InstanceID: "builtin.tailcat", State: "authorized", Revision: 2},
+				{ID: "b-pend", InstanceID: "e2e.work", State: "pending", Revision: 7},
 			},
 		},
-	}
-	go d.live.work()
+		{
+			ID: "brand-new", Name: "New Laptop", Revision: 1,
+			Paths: []engineapi.DeviceBinding{
+				{ID: "b-new", InstanceID: "builtin.tailcat", State: "pending", Revision: 1},
+			},
+		}}}, false)
+	d.peers.Observe("")
+	go fixtureSession(d.live).Work()
 
 	drain := func(label string) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			select {
-			case f := <-d.live.results:
+			case f := <-fixtureSession(d.live).Results:
 				f()
 			default:
 			}
-			if !d.live.busy {
+			if !d.live.Busy {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -310,7 +129,7 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 	}
 
 	// 1. Rejecting pending path on trusted device MUST call DELETE /v1/bindings/b-pend?revision=7, NEVER Reject or Unpair.
-	d.approveLive("trusted-1", false)
+	d.peers.DecidePairing(d.live.Devices.Review("trusted-1"), desktopmodel.RejectPairing, false, "")
 	drain("reject pending path")
 
 	mu.Lock()
@@ -322,7 +141,7 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 	}
 
 	// 2. Rejecting brand-new pending device MUST call POST /v1/pending/brand-new/reject.
-	d.approveLive("brand-new", false)
+	d.peers.DecidePairing(d.live.Devices.Review("brand-new"), desktopmodel.RejectPairing, false, "")
 	drain("reject brand new")
 
 	mu.Lock()
@@ -347,37 +166,42 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 				visibleDeviceControl(t, tt, ui.RoleButton, label)
 			}
 			for _, row := range []struct {
-				name, id, detail string
+				action, selected, detail string
 			}{
-				{"配置设备 · MacBook Pro", "local", "本机设备 ID"},
-				{"配置设备 · Linux 工作站", "linux", "安全核对（设备指纹）"},
-				{"可能认识", deviceMapOverview, "书房 iMac"},
-				{"配置设备 · 书房 iMac", "candidate:c1\x00builtin.tailcat", "发起连接"},
-				{"配置设备 · 微信输入法 · 个人组", "channel:ch-wx", "收到时自动写入剪贴板"},
-				{"同步渠道运行状态", channelsOverview, "同步渠道管理"},
+				{"配置设备 · MacBook Pro", "MacBook Pro", "本机设备 ID"},
+				{"配置设备 · Linux 工作站", "Linux 工作站", "安全核对（设备指纹）"},
+				{"可能认识", "可能认识", "书房 iMac"},
+				{"配置设备 · 书房 iMac", "", "发起连接"},
+				{"配置设备 · 微信输入法 · 个人组", "微信输入法 · 个人组", "收到时自动写入剪贴板"},
+				{"同步渠道运行状态", "同步渠道运行状态", "同步渠道管理"},
 			} {
-				if err := tt.Click(row.name); err != nil {
+				if err := tt.Click(row.action); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
-				if _, ok := tt.AccessByRole(ui.RoleRegion, "连接地图"); !ok {
-					t.Fatalf("%s replaced the device map", row.name)
+				visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图")
+				if row.selected != "" && !selectedDeviceRow(tt, row.selected) {
+					t.Fatalf("click %q did not select %q", row.action, row.selected)
 				}
-				if d.deviceList.Value != row.id {
-					t.Fatalf("click %q selected %q, want %q", row.name, d.deviceList.Value, row.id)
-				}
-				if row.id == "linux" {
+				if row.selected == "Linux 工作站" {
 					visibleDeviceControl(t, tt, ui.RoleButton, row.detail)
 				} else if !tt.HasText(row.detail) {
-					t.Fatalf("click %q missing %q", row.name, row.detail)
+					t.Fatalf("click %q missing %q", row.action, row.detail)
 				}
-				if row.id != deviceMapOverview && row.id != channelsOverview {
+				if row.action == "可能认识" {
+					if _, open := tt.AccessByRole(ui.RoleGroup, "设备设置"); open {
+						t.Fatal("showing candidate devices opened settings")
+					}
+					continue
+				}
+				visibleDeviceControl(t, tt, ui.RoleGroup, "设备设置")
+				if row.action != "同步渠道运行状态" {
 					if err := tt.Click("关闭"); err != nil {
 						t.Fatal(err)
 					}
 					tt.Frame()
-					if d.deviceList.Value != deviceMapOverview {
-						t.Fatalf("closing %q left %q selected", row.name, d.deviceList.Value)
+					if _, open := tt.AccessByRole(ui.RoleGroup, "设备设置"); open || row.selected != "" && selectedDeviceRow(tt, row.selected) {
+						t.Fatalf("closing %q left the settings open or the device selected", row.action)
 					}
 				}
 			}
@@ -388,13 +212,13 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if d.page != "plugins" || d.pluginSettings.id != "builtin.tailcat" {
-				t.Fatalf("channel card jump failed: page=%q plugin=%q", d.page, d.pluginSettings.id)
+			if d.page != "plugins" || !pluginRowSelected(tt, "跨网络同步") || !tt.HasText("同步策略") {
+				t.Fatalf("channel card jump failed: page=%q", d.page)
 			}
 
 			// Return to devices and check global sync disabled warning + one-click re-enable.
 			d.setWorkspace("devices")
-			d.live.config.Config.Sync.Enabled = false
+			d.live.Settings.View().Config.Sync.Enabled = false
 			d.publishView()
 			tt.Frame()
 			if !tt.HasText("全局同步已关闭") || !tt.HasText("开启同步") {
@@ -403,14 +227,13 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			if err := tt.Click("开启同步"); err != nil {
 				t.Fatal(err)
 			}
-			waitFixtureView(t, tt, func() bool { return d.live.config.Config.Sync.Enabled && !d.live.busy })
-			if !d.live.config.Config.Sync.Enabled {
+			proof.WaitView(t, tt, func() bool { return fixtureSession(d.live).Settings.Current().Config.Sync.Enabled && !d.live.Busy })
+			if !fixtureSession(d.live).Settings.Current().Config.Sync.Enabled {
 				t.Fatal("one-click 开启同步 did not re-enable global sync")
 			}
 
 			// External channel inspector renders without fingerprint.
-			d.deviceList.Value = "channel:ch-wx"
-			d.publishView()
+			d.peers.Select("channel:ch-wx")
 			tt.Frame()
 			if !tt.HasText("外部渠道") || !tt.HasText("收到时自动写入剪贴板") {
 				t.Fatal("external channel inspector missing expected controls")
@@ -420,11 +243,14 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			}
 
 			// Freeze service refreshes while simulating zero running pairing channels.
-			d.live.cancel()
-			for i := range d.syncChannels {
-				d.syncChannels[i].state = "disabled"
+			d.live.Events.Close()
+			for i := range d.live.Devices.Pairing.Channels {
+				d.live.Devices.Pairing.Channels[i].State = "disabled"
 			}
-			d.openPairingSheet("", "")
+			if err := tt.Click("添加设备"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(350 * time.Millisecond)
 			tt.Frame()
 			if !tt.HasText("附近的设备") {
 				t.Fatal("nearby pairing sheet should remain available without peer plugins")
@@ -440,8 +266,8 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if d.page != "plugins" || d.deviceTask != "" {
-				t.Fatalf("zero-channel CTA did not navigate to plugins: page=%q task=%q", d.page, d.deviceTask)
+			if d.page != "plugins" || d.peers.SheetOpen() {
+				t.Fatalf("zero-channel CTA did not navigate to plugins: page=%q sheet=%v", d.page, d.peers.SheetOpen())
 			}
 		})
 	}
@@ -463,7 +289,7 @@ func TestLiveErrorMessageMappingAndI18n(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, reason := range reasons {
-		msg := liveErrorMessage(&api.Error{Reason: reason, Message: "raw"})
+		msg := fixtureErrorMessage(&api.Error{Reason: reason, Message: "raw"})
 		if strings.TrimSpace(msg) == "" {
 			t.Fatalf("empty message for reason %q", reason)
 		}
@@ -519,12 +345,12 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if _, ok := tt.AccessByRole(ui.RoleButton, "安全核对（设备指纹）"); !ok || d.deviceList.Value != "linux" {
-				t.Fatalf("clicking the card did not open peer settings: selection=%q", d.deviceList.Value)
+			if _, ok := tt.AccessByRole(ui.RoleButton, "安全核对（设备指纹）"); !ok || !tt.HasText("Linux 工作站") {
+				t.Fatal("clicking the card did not open Linux settings")
 			}
 			tt.Key(0, ui.KeyEscape)
-			if _, ok := tt.AccessByRole(ui.RoleRegion, "连接地图"); !ok || d.page != "devices" || d.deviceList.Value != deviceMapOverview {
-				t.Fatalf("first Escape did not restore the map: page=%q selection=%q", d.page, d.deviceList.Value)
+			if _, ok := tt.AccessByRole(ui.RoleRegion, "连接地图"); !ok || d.page != "devices" || selectedDeviceRow(tt, "Linux 工作站") {
+				t.Fatalf("first Escape did not restore the map: page=%q", d.page)
 			}
 			if _, ok := tt.AccessByRole(ui.RoleGroup, "设备设置"); ok {
 				t.Fatal("first Escape left device settings visible")
@@ -539,19 +365,18 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	t.Run("inline rename cancels before leaving devices", func(t *testing.T) {
 		d := newFixtureDesktop(t, "devices", "light")
 		tt := ui.NewTester(func() { d.view() }, 1120, 760)
-		d.deviceList.Value = "linux"
-		d.publishView()
+		d.peers.Select("linux")
 		tt.Frame()
 		if err := tt.Click("重命名"); err != nil {
 			t.Fatal(err)
 		}
-		if !d.renaming {
+		if !tt.HasText("保存") {
 			t.Fatal("rename did not open")
 		}
 		// Escape while input is focused cancels rename only.
 		tt.Key(0, ui.KeyEscape)
-		if d.renaming || d.page != "devices" || d.deviceList.Value != "linux" {
-			t.Fatalf("Escape with focused rename input: renaming=%v page=%q", d.renaming, d.page)
+		if tt.HasText("保存") || d.page != "devices" || !selectedDeviceRow(tt, "Linux 工作站") {
+			t.Fatalf("Escape with focused rename input: renaming=%v page=%q", tt.HasText("保存"), d.page)
 		}
 		// Reopen rename and move focus away from input; Escape still cancels rename only.
 		if err := tt.Click("重命名"); err != nil {
@@ -559,11 +384,11 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyTab) // focus moves off the text input
 		tt.Key(0, ui.KeyEscape)
-		if d.renaming || d.page != "devices" || d.deviceList.Value != "linux" {
-			t.Fatalf("Escape with unfocused rename box: renaming=%v page=%q", d.renaming, d.page)
+		if tt.HasText("保存") || d.page != "devices" || !selectedDeviceRow(tt, "Linux 工作站") {
+			t.Fatalf("Escape with unfocused rename box: renaming=%v page=%q", tt.HasText("保存"), d.page)
 		}
 		tt.Key(0, ui.KeyEscape)
-		if d.page != "devices" || d.deviceList.Value != deviceMapOverview {
+		if _, open := tt.AccessByRole(ui.RoleGroup, "设备设置"); open || d.page != "devices" || selectedDeviceRow(tt, "Linux 工作站") {
 			t.Fatal("Escape after cancelling rename should first close settings")
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -575,8 +400,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	t.Run("path menu and dialogs dismiss before leaving devices", func(t *testing.T) {
 		d := newFixtureDesktop(t, "devices", "light")
 		tt := ui.NewTester(func() { d.view() }, 1120, 760)
-		d.deviceList.Value = "linux"
-		d.publishView()
+		d.peers.Select("linux")
 		tt.Frame()
 
 		// Path overflow menu
@@ -587,7 +411,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 			t.Fatal("path menu did not open")
 		}
 		tt.Key(0, ui.KeyEscape)
-		if d.page != "devices" || d.deviceList.Value != "linux" || tt.HasText("移除此路径") {
+		if d.page != "devices" || !selectedDeviceRow(tt, "Linux 工作站") || tt.HasText("移除此路径") {
 			t.Fatalf("Escape with menu open: page=%q menuOpen=%v", d.page, tt.HasText("移除此路径"))
 		}
 
@@ -595,12 +419,12 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 		if err := tt.Click("移除设备"); err != nil {
 			t.Fatal(err)
 		}
-		if d.confirm == "" {
+		if d.confirm == nil {
 			t.Fatal("confirm dialog did not open")
 		}
 		tt.Key(0, ui.KeyEscape)
-		if d.page != "devices" || d.deviceList.Value != "linux" || d.confirm != "" {
-			t.Fatalf("Escape with confirm dialog open: page=%q confirm=%q", d.page, d.confirm)
+		if d.page != "devices" || d.confirm != nil || !selectedDeviceRow(tt, "Linux 工作站") {
+			t.Fatalf("Escape with confirm dialog open: page=%q confirmOpen=%t", d.page, d.confirm != nil)
 		}
 
 		// Pairing sheet
@@ -608,17 +432,17 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Advance(350 * time.Millisecond)
-		if d.deviceTask == "" {
+		if !d.peers.SheetOpen() {
 			t.Fatal("pairing sheet did not open")
 		}
 		tt.Key(0, ui.KeyEscape)
 		tt.Advance(350 * time.Millisecond)
-		if d.page != "devices" || d.deviceTask != "" || d.deviceList.Value != "linux" {
-			t.Fatalf("Escape with pairing sheet open: page=%q task=%q", d.page, d.deviceTask)
+		if d.page != "devices" || d.peers.SheetOpen() || !selectedDeviceRow(tt, "Linux 工作站") {
+			t.Fatalf("Escape with pairing sheet open: page=%q sheet=%v", d.page, d.peers.SheetOpen())
 		}
 
 		tt.Key(0, ui.KeyEscape)
-		if d.page != "devices" || d.deviceList.Value != deviceMapOverview {
+		if _, open := tt.AccessByRole(ui.RoleGroup, "设备设置"); open || d.page != "devices" || selectedDeviceRow(tt, "Linux 工作站") {
 			t.Fatal("Escape after the pairing sheet should close the underlying settings")
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -632,21 +456,21 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 	data := fixtures.Desktop("light")
 	data.Status.Pending = data.Status.Pending[1:]
 	d := openFixtureDesktop(t, "devices", data).d
-	request := d.pending[0]
+	request := d.live.Devices.Reviews()[0]
 	tt := mapTestView(t, d, 1120, 760)
 	if err := tt.Click("待批准请求"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if d.deviceList.Value != pendingQueue || !tt.HasText(request.name) || !tt.HasText("新设备请求加入") {
-		t.Fatalf("pending queue did not show the request: selection=%q", d.deviceList.Value)
+	if !selectedDeviceRow(tt, "待批准请求") || !tt.HasText(request.Name) || !tt.HasText("新设备请求加入") {
+		t.Fatal("pending queue did not show the request")
 	}
 	if err := tt.Click("确认并连接"); err != nil {
 		t.Fatal(err)
 	}
-	waitFixtureView(t, tt, func() bool { return len(d.pending) == 0 && !d.live.busy })
-	if len(d.pending) != 0 || d.deviceList.Value != request.id || d.deviceByID(d.deviceList.Value) == nil {
-		t.Fatalf("approval did not select the newly trusted device: selection=%q pending=%d", d.deviceList.Value, len(d.pending))
+	proof.WaitView(t, tt, func() bool { return len(d.live.Devices.Reviews()) == 0 && !d.live.Busy })
+	if len(d.live.Devices.Reviews()) != 0 || !selectedDeviceRow(tt, request.Name) || d.live.deviceByID(request.ID) == nil {
+		t.Fatalf("approval did not select the newly trusted device: pending=%d", len(d.live.Devices.Reviews()))
 	}
 	visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图")
 	visibleDeviceControl(t, tt, ui.RoleButton, "安全核对（设备指纹）")
@@ -654,7 +478,7 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if d.deviceList.Value != pendingQueue || !tt.HasText("暂无待批准请求") || tt.HasText("接受") {
+	if !selectedDeviceRow(tt, "待批准请求") || !tt.HasText("暂无待批准请求") || tt.HasText("接受") {
 		t.Fatal("zero pending requests did not open the empty queue")
 	}
 }
@@ -673,7 +497,7 @@ func TestDevicesMapUsesRemainingWorkspaceWidth(t *testing.T) {
 	for _, width := range []int{640, 1540} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", "light")
-			d.candidates = nil
+			d.peers.Candidates(nil)
 			tt := mapTestView(t, d, width, 760)
 			visibleDeviceControl(t, tt, ui.RoleButton, "切换侧栏")
 			wantX := chrome.ActivityRailWidth
@@ -697,6 +521,11 @@ func TestDevicesMapUsesRemainingWorkspaceWidth(t *testing.T) {
 				}
 				tt.Advance(400 * time.Millisecond)
 			}
+			localRow := visibleDeviceControl(t, tt, ui.RoleButton, "MacBook Pro")
+			peerRow := visibleDeviceControl(t, tt, ui.RoleButton, "Linux 工作站")
+			if localRow.X != peerRow.X || localRow.W != peerRow.W || localRow.Y >= peerRow.Y {
+				t.Fatalf("device rows are not in a vertical list: local=%+v peer=%+v", localRow, peerRow)
+			}
 			if _, ok := tt.AccessByRole(ui.RoleButton, "可能认识"); ok {
 				t.Fatal("empty discovery layer is visible")
 			}
@@ -704,8 +533,8 @@ func TestDevicesMapUsesRemainingWorkspaceWidth(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Advance(400 * time.Millisecond)
-			if d.deviceList.Value != "linux" || d.sidebarHidden != (width < desktopkit.SidebarOverlayWidth) {
-				t.Fatalf("sidebar selection=%q hidden=%v", d.deviceList.Value, d.sidebarHidden)
+			if d.sidebarHidden != (width < desktopkit.SidebarOverlayWidth) || !tt.HasText("Linux 工作站") || !d.sidebarHidden && !selectedDeviceRow(tt, "Linux 工作站") {
+				t.Fatalf("sidebar did not select Linux or collapse at width %d, hidden=%v", width, d.sidebarHidden)
 			}
 			visibleDeviceControl(t, tt, ui.RoleButton, "安全核对（设备指纹）")
 			if err := tt.Click("关闭"); err != nil {
@@ -761,22 +590,18 @@ func TestDevicesMapMatchesWorkspaceSidebarGrid(t *testing.T) {
 				t.Fatalf("device map does not align with the standard sidebar: %v", stage)
 			}
 			visibleDeviceControl(t, tt, ui.RoleNavigation, "设备管理")
-			for _, target := range []struct{ label, id string }{
-				{"MacBook Pro", "local"},
-				{"Linux 工作站", "linux"},
-				{"微信输入法 · 个人组", "channel:ch-wx"},
-			} {
-				row := visibleDeviceControl(t, tt, ui.RoleButton, target.label)
+			for _, label := range []string{"MacBook Pro", "Linux 工作站", "微信输入法 · 个人组"} {
+				row := visibleDeviceControl(t, tt, ui.RoleButton, label)
 				if row.X != history.X || row.W != history.W {
-					t.Errorf("device sidebar grid for %q = %v, want same X and width as history %v", target.label, row, history)
+					t.Errorf("device sidebar grid for %q = %v, want same X and width as history %v", label, row, history)
 				}
-				if err := tt.Click(target.label); err != nil {
+				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
 				}
 				tt.Frame()
 				visibleDeviceControl(t, tt, ui.RoleGroup, "设备设置")
-				if d.deviceList.Value != target.id || visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图") != stage {
-					t.Fatalf("selecting %q should open %q on the same map, selected %q", target.label, target.id, d.deviceList.Value)
+				if !selectedDeviceRow(tt, label) || visibleDeviceControl(t, tt, ui.RoleRegion, "连接地图") != stage {
+					t.Fatalf("selecting %q did not open settings on the same map", label)
 				}
 			}
 
@@ -804,7 +629,7 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 					}
 				}
 				d := openFixtureDesktop(t, "devices", data).d
-				d.deviceList.Value = "phone"
+				d.peers.Select("phone")
 				tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 				tt.Frame()
 
@@ -847,23 +672,23 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				settleFixtureHistory(t, tt, d)
 				tt.Frame()
 
-				dev := d.deviceByID("phone")
+				dev, _ := d.live.Devices.Peer("phone")
 				want := engineapi.BindingSyncPolicy{
 					Text:   engineapi.SyncDirectionSendOnly,
 					Images: engineapi.SyncDirectionReceiveOnly,
 					Files:  engineapi.SyncDirectionDisabled,
 				}
-				if dev.bindings[0].policy != want {
-					t.Fatalf("policy = %+v, want %+v", dev.bindings[0].policy, want)
+				if dev.Bindings[0].Policy.Normalized() != want {
+					t.Fatalf("policy = %+v, want %+v", dev.Bindings[0].Policy.Normalized(), want)
 				}
 				if !tt.HasText("自定义") {
 					t.Fatal("customized badge not shown")
 				}
 
 				// Upper-layer channel ceiling locks Files when channel disables files.
-				for i := range d.syncChannels {
-					if d.syncChannels[i].id == "builtin.tailcat" {
-						d.syncChannels[i].noFiles = true
+				for i := range d.live.Devices.Pairing.Channels {
+					if d.live.Devices.Pairing.Channels[i].ID == "builtin.tailcat" {
+						d.live.Devices.Pairing.Channels[i].NoFiles = true
 					}
 				}
 				d.publishView()
@@ -871,9 +696,9 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				if !tt.HasText("渠道已关闭") {
 					t.Fatal("upper-layer channel lock badge not shown")
 				}
-				for i := range d.syncChannels {
-					if d.syncChannels[i].id == "builtin.tailcat" {
-						d.syncChannels[i].noFiles = false
+				for i := range d.live.Devices.Pairing.Channels {
+					if d.live.Devices.Pairing.Channels[i].ID == "builtin.tailcat" {
+						d.live.Devices.Pairing.Channels[i].NoFiles = false
 					}
 				}
 				d.publishView()
@@ -898,9 +723,9 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 					Images: engineapi.SyncDirectionSendOnly,
 					Files:  engineapi.SyncDirectionSendOnly,
 				}
-				dev = d.deviceByID("phone")
-				if dev.bindings[0].policy != wantSend {
-					t.Fatalf("after 仅发送 preset: %+v, want %+v", dev.bindings[0].policy, wantSend)
+				dev, _ = d.live.Devices.Peer("phone")
+				if dev.Bindings[0].Policy.Normalized() != wantSend {
+					t.Fatalf("after 仅发送 preset: %+v, want %+v", dev.Bindings[0].Policy.Normalized(), wantSend)
 				}
 				checkPresets("仅发送")
 			})
@@ -929,32 +754,31 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				}, nil
 			})
 		})
-		d := &viewState{
-			live: &liveState{
-				ctx:     ctx,
-				cancel:  cancel,
-				client:  client,
-				jobs:    make(chan func(context.Context) func(), 4),
-				results: make(chan func(), 8),
-			},
-		}
-		go d.live.work()
+		d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{
+			ctx: ctx,
+
+			client:  client,
+			jobs:    make(chan func(context.Context) func(), 4),
+			results: make(chan func(), 8),
+		}),
+		})
+		go fixtureSession(d.live).Work()
 
 		pol := engineapi.BindingSyncPolicy{
 			Text:   engineapi.SyncDirectionBidirectional,
 			Images: engineapi.SyncDirectionSendOnly,
 			Files:  engineapi.SyncDirectionDisabled,
 		}
-		d.setLiveBindingPolicy("b-42", 7, nil, pol)
+		d.writeDevice(deviceFields, d.live.Devices.EditBinding("b-42", 7, nil, &pol), "同步策略已保存", nil)
 
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			select {
-			case f := <-d.live.results:
+			case f := <-fixtureSession(d.live).Results:
 				f()
 			default:
 			}
-			if !d.live.busy {
+			if !d.live.Busy {
 				break
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -973,163 +797,4 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 			t.Fatalf("payload = %+v, want rev=7 enabled=nil policy=%+v", edit, pol)
 		}
 	})
-}
-
-func TestCaptureDevicePolicyEvidence(t *testing.T) {
-	outDir := os.Getenv("UNIC_DEVICE_POLICY_EVIDENCE_DIR")
-	if outDir == "" {
-		t.Skip("set UNIC_DEVICE_POLICY_EVIDENCE_DIR to export screenshots")
-	}
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	save := func(name string, tt *ui.Tester) {
-		t.Helper()
-		f, err := os.Create(filepath.Join(outDir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = f.Close() }()
-		if err := png.Encode(f, tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	makeScreenshotState := func(theme string) *viewState {
-		d := newFixtureDesktop(t, "devices", theme)
-		d.pending = nil
-		d.syncChannels = []syncChannel{
-			{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "running", pairing: true},
-			{id: "unic.wxime", implementationID: "unic.wxime", state: "running", externalChannels: true},
-		}
-		d.devices = []device{
-			{id: "local", name: "LNG-8XN9C54", icon: desktopkit.IconDesktop},
-			{
-				id: "peer-1", name: "Mac-mini.local", icon: desktopkit.IconDesktop, lastSeen: "今天 10:57",
-				fingerprint: "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
-				bindings: []deviceBinding{{
-					id: "b1", instanceID: "builtin.tailcat", implementationID: "builtin.tailcat",
-					state: "authorized", syncEnabled: true, connection: "disconnected",
-					lastActive: "今天 10:57", policy: engine.DefaultBindingSyncPolicy(),
-				}},
-			},
-			{
-				id: "peer-2", name: "M02 Physical", icon: desktopkit.IconDesktop, lastSeen: "今天 13:18",
-				fingerprint: "BE67 5F51 6005 18C8 1D3B BFEE DA2E 8F2B",
-				bindings: []deviceBinding{{
-					id: "b2", instanceID: "builtin.tailcat", implementationID: "builtin.tailcat",
-					state: "authorized", syncEnabled: true, connection: "disconnected",
-					lastActive: "今天 13:18",
-					policy: engineapi.BindingSyncPolicy{
-						Text:   engineapi.SyncDirectionBidirectional,
-						Images: engineapi.SyncDirectionSendOnly,
-						Files:  engineapi.SyncDirectionDisabled,
-					},
-				}},
-			},
-		}
-		d.channels = []externalChannel{
-			{id: "ch-wetype", name: "WeType", backendID: "unic.wxime", enabled: true, autoApply: true},
-		}
-		d.candidates = []deviceCandidate{
-			{id: "cand-1", name: "MARKEA46", introducers: []string{"Mac-mini.local"}, backendID: "builtin.tailcat", icon: desktopkit.IconDesktop},
-		}
-		d.deviceList.Value = "peer-2"
-		d.expandedBindings = map[string]bool{"b2": true}
-		return d
-	}
-
-	// 1. Light mode: three devices on the map and one expanded policy.
-	dLight := makeScreenshotState("light")
-	ttLight := ui.NewTesterWith(func() { dLight.view() }, 1120, 760, ui.TesterOptions{Dark: false})
-	ttLight.SetScale(2)
-	ttLight.Frame()
-	save("01-devices-light-aligned-and-policy.png", ttLight)
-
-	// 2. Dark mode: upper-layer channel ceiling lock on Files + custom policy.
-	dDark := makeScreenshotState("dark")
-	dDark.syncChannels[0].noFiles = true
-	dDark.devices[2].bindings[0].policy = engineapi.BindingSyncPolicy{
-		Text:   engineapi.SyncDirectionReceiveOnly,
-		Images: engineapi.SyncDirectionBidirectional,
-		Files:  engineapi.SyncDirectionBidirectional,
-	}
-	ttDark := ui.NewTesterWith(func() { dDark.view() }, 1120, 760, ui.TesterOptions{Dark: true})
-	ttDark.SetScale(2)
-	ttDark.Frame()
-	save("02-devices-dark-channel-ceiling.png", ttDark)
-
-	// 3. Multi-channel device: 2 independent channels on one device (one expanded, one collapsed with summary).
-	dMulti := newFixtureDesktop(t, "devices", "light")
-	dMulti.deviceList.Value = "linux"
-	for i := range dMulti.devices {
-		if dMulti.devices[i].id == "linux" && len(dMulti.devices[i].bindings) >= 2 {
-			dMulti.devices[i].bindings[0].policy = engineapi.BindingSyncPolicy{
-				Text:   engineapi.SyncDirectionSendOnly,
-				Images: engineapi.SyncDirectionSendOnly,
-				Files:  engineapi.SyncDirectionSendOnly,
-			}
-			dMulti.devices[i].bindings[1].policy = engineapi.BindingSyncPolicy{
-				Text:   engineapi.SyncDirectionBidirectional,
-				Images: engineapi.SyncDirectionReceiveOnly,
-				Files:  engineapi.SyncDirectionDisabled,
-			}
-			dMulti.expandedBindings = map[string]bool{
-				dMulti.devices[i].bindings[0].id: true,
-				dMulti.devices[i].bindings[1].id: false,
-			}
-		}
-	}
-	ttMulti := ui.NewTesterWith(func() { dMulti.view() }, 1120, 760, ui.TesterOptions{Dark: false})
-	ttMulti.SetScale(2)
-	ttMulti.Frame()
-	save("03-devices-multi-channel-policy.png", ttMulti)
-}
-
-func TestPairingUnavailableErrorVisual(t *testing.T) {
-	outDir := os.Getenv("UNIC_SAVE_PAIRING_ERROR_SHOTS")
-	if outDir != "" {
-		if err := os.MkdirAll(outDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	errMsg := liveErrorMessage(&api.Error{Reason: "unavailable", Message: "raw"})
-	cases := []struct {
-		name  string
-		lang  string
-		theme string
-		task  string
-	}{
-		{name: "01-pairing-connect-unavailable-en-dark.png", lang: "en", theme: "dark", task: "connect"},
-		{name: "02-pairing-connect-unavailable-zh-light.png", lang: "zh-CN", theme: "light", task: "connect"},
-		{name: "03-pairing-connect-unavailable-de-dark.png", lang: "de", theme: "dark", task: "connect"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			d := newFixtureDesktop(t, "devices", tc.theme)
-			setFixtureLanguage(d, tc.lang)
-			d.deviceList.Value = "local"
-			d.deviceTask = tc.task
-			d.connectInput = "123-456"
-			d.fieldError = errMsg
-			d.live.pairingBackend = "builtin.tailcat"
-			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: tc.theme == "dark"})
-			tt.SetScale(2)
-			tt.Frame()
-			tt.Advance(400 * time.Millisecond)
-			tt.Frame()
-			translated := d.tr(errMsg)
-			if !tt.HasText(translated) {
-				t.Fatalf("missing translated unavailable error text %q in rendered pairing modal", translated)
-			}
-			if outDir != "" {
-				var buf bytes.Buffer
-				if err := png.Encode(&buf, tt.Image()); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(outDir, tc.name), buf.Bytes(), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-		})
-	}
 }

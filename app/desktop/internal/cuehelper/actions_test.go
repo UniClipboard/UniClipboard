@@ -3,6 +3,7 @@ package cuehelper
 import (
 	"testing"
 
+	cueapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cue"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/quickopen"
 )
@@ -38,31 +39,31 @@ func TestExecuteOpenEffectValidation(t *testing.T) {
 }
 
 func TestShouldShowReceiveCueThreshold(t *testing.T) {
-	if ShouldShowReceiveCue(nil) {
+	if cueapp.ShouldShowReceiveCue(nil) {
 		t.Fatal("nil receive should not show")
 	}
-	if ShouldShowReceiveCue(&engineapi.ReceiveOperation{
+	if cueapp.ShouldShowReceiveCue(&engineapi.ReceiveOperation{
 		State:       engineapi.ReceiveCommitted,
 		ContentKind: "file",
 		FileCount:   1,
 	}) {
 		t.Fatal("non-receiving op should not trigger initial cue")
 	}
-	if ShouldShowReceiveCue(&engineapi.ReceiveOperation{
+	if cueapp.ShouldShowReceiveCue(&engineapi.ReceiveOperation{
 		State:       engineapi.ReceiveReceiving,
 		ContentKind: "text",
-		Progress:    engineapi.ReceiveProgress{TotalBytes: ReceiveCueMinBytes - 1},
+		Progress:    engineapi.ReceiveProgress{TotalBytes: cueapp.ReceiveCueMinBytes - 1},
 	}) {
 		t.Fatal("small text payload below threshold should not show")
 	}
-	if !ShouldShowReceiveCue(&engineapi.ReceiveOperation{
+	if !cueapp.ShouldShowReceiveCue(&engineapi.ReceiveOperation{
 		State:       engineapi.ReceiveReceiving,
 		ContentKind: "image",
-		Progress:    engineapi.ReceiveProgress{TotalBytes: ReceiveCueMinBytes},
+		Progress:    engineapi.ReceiveProgress{TotalBytes: cueapp.ReceiveCueMinBytes},
 	}) {
 		t.Fatal("image payload at threshold should show")
 	}
-	if !ShouldShowReceiveCue(&engineapi.ReceiveOperation{
+	if !cueapp.ShouldShowReceiveCue(&engineapi.ReceiveOperation{
 		State:       engineapi.ReceiveReceiving,
 		ContentKind: "file",
 		FileCount:   1,

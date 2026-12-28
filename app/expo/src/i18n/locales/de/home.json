@@ -91,6 +91,8 @@
     "syncFailed": "Synchronisierung fehlgeschlagen",
     "sentToPeers": "An deine anderen Geräte gesendet",
     "uploadFailed": "Upload fehlgeschlagen",
+    "waitingForDevice": "Auf diesem Gerät gespeichert. Warte auf Verbindung…",
+    "photoSavedOnly": "Auf diesem Gerät gespeichert. Noch nicht gesendet.",
     "savedLocally": "Lokal gespeichert",
     "p2pDelivery": {
       "delivered": "An deine anderen Geräte zugestellt",

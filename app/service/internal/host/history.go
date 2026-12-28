@@ -128,6 +128,11 @@ func (n *Node) UseHistory(ctx context.Context, id string) error {
 	return err
 }
 
+// CopyHistoryImage uses the active desktop adapter. It never starts a restore send.
+func (n *Node) CopyHistoryImage(ctx context.Context, id string) error {
+	return apiErr0(n.clip.CopyHistoryImage(ctx, engineapi.HistoryID(id)))
+}
+
 func (n *Node) UpdateHistory(ctx context.Context, id string, u api.HistoryUpdate) (api.HistoryItem, error) {
 	it, err := n.e.UpdateItem(ctx, engineapi.UpdateItemRequest{ID: engineapi.HistoryID(id), ExpectedRevision: u.Revision, Tags: u.Tags, ExpiresAtMs: u.ExpiresAtMs})
 	if err != nil {

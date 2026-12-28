@@ -121,11 +121,11 @@ func (e *Service) requestRestore(ctx context.Context, l wire.InviteLink, dial bo
 		if !l.Send(m) {
 			return
 		}
-		if e.awaitEndpoint(ctx, l, m, access, "") != retryStream {
+		if e.awaitEndpoint(ctx, inviteRound{InviteLink: l}, m, access, "") != retryStream {
 			return
 		}
 	} else {
-		e.answerInvite(ctx, l, m, true)
+		e.answerInvite(ctx, inviteRound{InviteLink: l}, m, true)
 	}
 	// The automatic review already consumed the first stream. Only its own
 	// durable seal can wake the second stream. Never repeat user intent.
@@ -289,6 +289,24 @@ func (e *Service) restoreStatus(network context.Context, l wire.InviteLink, outg
 		}
 	}
 }
+
+// A replacement must share the response budget with ordinary offers.
+func (e *Service) admitProbe(w *inviteWatch, l wire.InviteLink, m wire.Invite) bool {
+	if time.Since(w.since) >= 5*time.Minute {
+		w.since = time.Now()
+		w.served = nil
+	}
+	if slices.Contains(w.served, m.ID) {
+		return false
+	}
+	if len(w.served) >= 4 || (m.Purpose == "restore" && (len(w.served) >= 3 || e.st.LANRearmID(l.Peer) != "")) {
+		l.Send(wire.Invite{Op: "close", ID: m.ID})
+		return false
+	}
+	w.served = append(w.served, m.ID)
+	return true
+}
+
 func (e *Service) handleOffer(network context.Context, l wire.InviteLink, outgoing bool, m wire.Invite, w *inviteWatch) {
 	if m.Purpose == "restore" && !l.Restore {
 		return
@@ -299,30 +317,19 @@ func (e *Service) handleOffer(network context.Context, l wire.InviteLink, outgoi
 	if !reverse && (outgoing || m.Op != "probe") {
 		return
 	}
-	if time.Since(w.since) >= 5*time.Minute {
-		w.since = time.Now()
-		w.served = nil
-	}
-	if slices.Contains(w.served, m.ID) {
-		return
-	}
-	// A blocked offer does not allocate a setup slot. Leave one slot
-	// for proof recovery even after several reviews.
-	if len(w.served) >= 4 || (m.Purpose == "restore" && (len(w.served) >= 3 || e.st.LANRearmID(l.Peer) != "")) {
-		l.Send(wire.Invite{Op: "close", ID: m.ID})
+	if !e.admitProbe(w, l, m) {
 		return
 	}
 
-	w.served = append(w.served, m.ID)
 	if reverse {
 		state := invitePurpose(m.Purpose, false)
 		if access, review, ok := e.inviteAccess(l, state); ok {
-			e.dialInvite(network, l, m, access, review, false)
+			e.dialInvite(network, inviteRound{InviteLink: l}, m, access, review, false)
 		} else {
 			l.Send(wire.Invite{Op: "close", ID: m.ID})
 		}
 	} else {
-		e.answerInvite(network, l, m, false)
+		e.answerInvite(network, inviteRound{InviteLink: l, watch: w}, m, false)
 	}
 	if m.Purpose == "restore" {
 		w.announce = true
@@ -349,6 +356,10 @@ func (e *Service) claimCycle(peer, review string) bool {
 }
 
 func (e *Service) inviteAccess(l wire.InviteLink, purpose string) (landirect.PeerAccess, string, bool) {
+	return e.roundAccess(inviteRound{InviteLink: l}, purpose)
+}
+
+func (e *Service) roundAccess(l inviteRound, purpose string) (landirect.PeerAccess, string, bool) {
 	select {
 	case <-l.Done:
 		return landirect.PeerAccess{}, "", false
@@ -362,6 +373,14 @@ func (e *Service) inviteAccess(l wire.InviteLink, purpose string) (landirect.Pee
 	peer, err := e.st.Device(l.Peer)
 	if err != nil || Revision(peer, src) != rev {
 		return no, "", false
+	}
+	if r := l.previous; r != nil {
+		e.lanMu.Lock()
+		defer e.lanMu.Unlock()
+		if purpose != "add" || peer.Revision != r.device.Revision || !e.canReapprove(r) {
+			return no, "", false
+		}
+		return landirect.PeerAccess{Trusted: [][]byte{peer.PublicKey}}, "", true
 	}
 	if purpose == "restore" || purpose == "replace" {
 		if !l.Restore {
@@ -455,7 +474,7 @@ func (e *Service) probeInvite(network context.Context, l wire.InviteLink) invite
 	m := newProbe(purpose)
 	if e.ident.DeviceID() > l.Peer {
 		if purpose == "recover" && l.Restore {
-			e.answerInvite(network, l, m, true)
+			e.answerInvite(network, inviteRound{InviteLink: l}, m, true)
 			if state, _ := e.st.AutoLANState(l.Peer); state == "recover" {
 				return retryStream
 			}
@@ -468,7 +487,7 @@ func (e *Service) probeInvite(network context.Context, l wire.InviteLink) invite
 	if purpose == "add" && e.invite.lab.duplicate() && l.Send(m) {
 		e.invite.lab.record("duplicate")
 	}
-	return e.awaitEndpoint(network, l, m, access, review)
+	return e.awaitEndpoint(network, inviteRound{InviteLink: l}, m, access, review)
 }
 
 func newProbe(purpose string) wire.Invite {
@@ -488,7 +507,7 @@ func invitePurpose(purpose string, initiator bool) string {
 	return purpose
 }
 
-func (e *Service) awaitEndpoint(ctx context.Context, l wire.InviteLink, probe wire.Invite, access landirect.PeerAccess, review string) inviteResult {
+func (e *Service) awaitEndpoint(ctx context.Context, l inviteRound, probe wire.Invite, access landirect.PeerAccess, review string) inviteResult {
 	timeout, stop := context.WithTimeout(ctx, landirect.DialTimeout)
 	defer stop()
 	for {
@@ -512,8 +531,8 @@ func (e *Service) awaitEndpoint(ctx context.Context, l wire.InviteLink, probe wi
 	}
 }
 
-func (e *Service) dialInvite(ctx context.Context, l wire.InviteLink, m wire.Invite, access landirect.PeerAccess, review string, initiator bool) inviteResult {
-	if _, current, ok := e.inviteAccess(l, invitePurpose(m.Purpose, initiator)); !ok || current != review {
+func (e *Service) dialInvite(ctx context.Context, l inviteRound, m wire.Invite, access landirect.PeerAccess, review string, initiator bool) inviteResult {
+	if _, current, ok := e.roundAccess(l, invitePurpose(m.Purpose, initiator)); !ok || current != review {
 		return inviteFinished
 	}
 	select {
@@ -545,9 +564,9 @@ func (e *Service) dialInvite(ctx context.Context, l wire.InviteLink, m wire.Invi
 	return inviteFinished
 }
 
-func (e *Service) answerInvite(ctx context.Context, l wire.InviteLink, m wire.Invite, initiator bool) {
+func (e *Service) answerInvite(ctx context.Context, l inviteRound, m wire.Invite, initiator bool) {
 	state := invitePurpose(m.Purpose, initiator)
-	access, review, ok := e.inviteAccess(l, state)
+	access, review, ok := e.roundAccess(l, state)
 	if !ok {
 		l.Send(wire.Invite{Op: "close", ID: m.ID})
 		return
@@ -608,17 +627,21 @@ func (e *Service) answerInvite(ctx context.Context, l wire.InviteLink, m wire.In
 	}
 }
 
-func (e *Service) runInvite(ctx context.Context, l wire.InviteLink, c *landirect.PeerConn, dial, out bool, m wire.Invite, review string) bool {
-	if n, _ := e.inviteStatus(); n != ctx || ctx.Err() != nil {
+func (e *Service) runInvite(ctx context.Context, l inviteRound, c *landirect.PeerConn, dial, out bool, m wire.Invite, review string) bool {
+	network, _ := e.inviteStatus()
+	if network == nil || ctx.Err() != nil || (l.previous == nil && network != ctx) {
 		return true
 	}
 	state := invitePurpose(m.Purpose, out)
-	if _, current, ok := e.inviteAccess(l, state); !ok || current != review {
+	if _, current, ok := e.roundAccess(l, state); !ok || current != review {
 		return true
 	}
+	// Retry setup is bounded by the old request. Its replacement owns a
+	// separate deadline, and the approved data session belongs to the network.
+	ctx = network
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
-	session, err := e.automaticLAN(ctx, c, dial, out, m.ID, review, m.Purpose == "restore")
+	session, err := e.automaticLAN(ctx, c, dial, out, m.ID, review, m.Purpose == "restore", l)
 	if err != nil {
 		return false
 	}

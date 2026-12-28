@@ -2,10 +2,14 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +39,8 @@ type pathRace struct {
 	probes                    atomic.Int32
 	left                      atomic.Int64
 	lan, peer                 chan struct{}
+	resumeLAN                 chan struct{}
+	replied                   atomic.Bool
 	once                      sync.Once
 }
 
@@ -105,7 +111,21 @@ func (c silentLANConn) Write(p []byte) (int, error) {
 	if c.silent.Load() {
 		if r := c.race; r != nil {
 			r.once.Do(func() { close(r.lan) })
+			if r.mode == "relay-stale-direct" {
+				// The socket stays healthy. Deliver the delayed reply only after P2P wins.
+				select {
+				case <-r.resumeLAN:
+					n, err := c.Conn.Write(p)
+					r.replied.Store(err == nil)
+					return n, err
+				case <-time.After(2 * time.Second):
+					return 0, net.ErrClosed
+				}
+			}
 			if r.mode == "relay-stale-lost" {
+				// A local writer error alone can leave the sender waiting until
+				// its deadline. Close the socket so the sender observes loss.
+				_ = c.Close()
 				return 0, net.ErrClosed
 			}
 			if r.mode == "relay-stale-lan" {
@@ -124,6 +144,7 @@ func (c silentLANConn) Write(p []byte) (int, error) {
 // lossLab uses the same approved LAN socket, authenticated peer sessions
 // and HTTP relay for the healthy control and the single targeted send.
 type lossLab struct {
+	logPath  string
 	race     *pathRace
 	hold     atomic.Bool
 	resume   func()
@@ -135,6 +156,9 @@ type lossLab struct {
 func (l *lossLab) start(t *testing.T, withRelay bool) (a, b node) {
 	t.Helper()
 	release := make(chan struct{})
+	if l.race != nil && l.race.mode == "relay-stale-direct" {
+		l.race.resumeLAN = make(chan struct{})
+	}
 	l.resume = sync.OnceFunc(func() { l.hold.Store(false); close(release) })
 	t.Cleanup(l.resume)
 	var url string
@@ -150,9 +174,18 @@ func (l *lossLab) start(t *testing.T, withRelay bool) (a, b node) {
 		t.Cleanup(func() { relay.Close(); ts.Close() })
 		url = ts.URL
 	}
+	logFile, err := os.CreateTemp(t.TempDir(), "route-*.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = logFile.Close() })
+	l.logPath = logFile.Name()
 	for i, target := range []*node{&a, &b} {
 		l.networks[i] = newDeviceInfoTestTransport(t)
 		*target = newContentNode(t, func(o *Options) {
+			if i == 0 {
+				o.Logger = slog.New(slog.NewJSONHandler(logFile, nil))
+			}
 			if withRelay {
 				o.Settings = DefaultSettings()
 				o.Settings.Sync.Relay = api.RelaySyncSettings{Enabled: true, URL: url, MaxBytes: 10 << 20}
@@ -234,6 +267,14 @@ func (l *lossLab) exercise(ctx context.Context, t *testing.T, a, b node, mode st
 	}()
 	op := waitSend(t, a.e, r.OperationID)
 	elapsed := time.Since(begin)
+	if mode == "relay-stale-direct" {
+		close(l.race.resumeLAN)
+		eventually(t, "delayed LAN reply", l.race.replied.Load)
+		if !lanUp() {
+			t.Fatal("faster P2P retired a healthy LAN connection")
+		}
+		evidence["lan_still_connected"] = true
+	}
 	l.resume()
 	var first time.Duration
 	select {
@@ -245,6 +286,7 @@ func (l *lossLab) exercise(ctx context.Context, t *testing.T, a, b node, mode st
 		t.Fatal("fallback changed the target or history")
 	}
 	dst := op.Targets[0]
+	l.checkLANLog(t, mode, dst.TransportRoute, evidence)
 	evidence["next_route"], evidence["receipt"], evidence["state"] = dst.TransportRoute, dst.ReceiptStage, dst.State
 	evidence["elapsed_ms"], evidence["first_upload_ms"] = elapsed.Milliseconds(), first.Milliseconds()
 	t.Logf("route=%s receipt=%s first_upload=%s elapsed=%s", dst.TransportRoute, dst.ReceiptStage, first, elapsed)
@@ -313,5 +355,61 @@ func (l *lossLab) exercise(ctx context.Context, t *testing.T, a, b node, mode st
 		}
 	} else if elapsed >= 500*time.Millisecond {
 		t.Fatal("ready loopback peer waited for the LAN timeout")
+	}
+}
+
+// Compare the diagnostic with the controlled probe order and the actual
+// route. The first send on this same session always selects healthy LAN.
+func (l *lossLab) checkLANLog(t *testing.T, mode string, route api.TransportRoute, evidence map[string]any) {
+	t.Helper()
+	data, err := os.ReadFile(l.logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type decision struct {
+		Msg, Stage string
+		Route      api.TransportRoute
+		Result     string `json:"lan_result"`
+		MS         string `json:"lan_ms"`
+	}
+	var routes []decision
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		var rec decision
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatal("invalid log record")
+		}
+		if rec.Msg == "sync.peer_send" && rec.Stage == "route" {
+			routes = append(routes, rec)
+		}
+	}
+	if len(routes) != 2 {
+		t.Fatalf("expected two route records, got %d", len(routes))
+	}
+	first, second := routes[0], routes[1]
+	t.Logf("control=%s result=%s lan_ms=%s", first.Result, second.Result, second.MS)
+	evidence["lan_result"], evidence["lan_ms"] = second.Result, second.MS
+	if first.Route != api.RouteLANDirect || first.Result != "connected" {
+		t.Error("missing successful LAN probe")
+	}
+	if _, err := strconv.ParseUint(first.MS, 10, 64); err != nil {
+		t.Error("invalid successful probe duration")
+	}
+	ms, err := strconv.ParseUint(second.MS, 10, 64)
+	if err != nil || second.Route != route {
+		t.Fatal("missing duration or wrong selected route")
+	}
+	want := "probe_timeout"
+	switch mode {
+	case "relay-only":
+		want = "disabled"
+	case "silent", "relay-direct", "relay-stale-direct":
+		want = "peer_faster"
+	case "relay-stale-lan":
+		want = "connected"
+	case "relay-stale-lost":
+		want = "connection_lost"
+	}
+	if second.Result != want || want == "probe_timeout" && ms < 90 {
+		t.Fatalf("expected %s with a measured LAN duration", want)
 	}
 }

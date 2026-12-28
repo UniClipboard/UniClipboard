@@ -14,6 +14,10 @@ var androidInterfaceGetter atomic.Pointer[func() []AndroidLANInterface]
 
 // RegisterAndroidLANInterfaces installs the native Android LAN link query.
 func RegisterAndroidLANInterfaces(get func() []AndroidLANInterface) {
+	if get == nil {
+		androidInterfaceGetter.Store(nil)
+		return
+	}
 	androidInterfaceGetter.Store(&get)
 }
 

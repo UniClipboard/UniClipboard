@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/update"
 	"github.com/uniclipboard/unic/internal/desktopupdate"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
@@ -20,7 +21,7 @@ var PublicKey string
 
 const FeedBase = desktopupdate.FeedBase
 
-const PortableOwner = "portable archive"
+const PortableOwner = port.PortableOwner
 
 type Source = desktopupdate.Source
 

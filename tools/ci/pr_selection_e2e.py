@@ -146,13 +146,22 @@ def exercise(repo):
     approval.write_text("")
     evaluate("missing-audit", schema, level="L2")
     approval.write_text(valid)
-    about = "app/desktop/internal/desktopui/about.go"
+    about = "app/desktop/internal/desktopui/internal/settings/about.go"
     renamed = about.replace("about", "about_dialog")
     evaluate("desktop-move", about, level="L1", move=renamed)
     moved = json.loads(plan.read_text())
     if (moved["jobs"]["test_core"]["scope"] != "desktop" or moved["outputs"]["desktop_e2e"] != "true"
             or moved["jobs"]["desktop_ui_race"]["scope"] == "off"):
         raise AssertionError("incomplete Desktop coverage after source move")
+    ui = next(p for p in moved["inventory"] if p.endswith("/app/desktop/internal/desktopui"))
+    for shard in ("design-laws-light", "design-laws-dark", "design-other", "design-interactions",
+                  "design-hover", "design-contrast-1", "design-contrast-2", "design-contrast-3"):
+        tests = moved["expected"][shard]
+        if set(tests) != {ui, ui + "/panel"} or not all(tests.values()):
+            raise AssertionError(f"{shard} lost one of the two window entries")
+    panel = "app/desktop/internal/desktopui/panel"
+    evaluate("panel-move", panel + "/keys.go", [panel, "app/desktop/internal/desktopui", "job:desktop-e2e"],
+             level="L1", move=panel + "/routed_keys.go")
     approval.write_text("")
     evaluate("move-no-audit", about, level="L2", move=renamed)
     approval.write_text(valid)

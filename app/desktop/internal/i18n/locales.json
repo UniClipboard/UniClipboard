@@ -4024,12 +4024,40 @@
     "ru": "Копировать изображение",
     "de": "Bild kopieren"
   },
+  "复制首帧": {
+    "en": "Copy first frame",
+    "ja": "最初のフレームをコピー",
+    "pt-BR": "Copiar primeiro quadro",
+    "ru": "Копировать первый кадр",
+    "de": "Erstes Bild kopieren"
+  },
+  "已复制图片": {
+    "en": "Image copied",
+    "ja": "画像をコピーしました",
+    "pt-BR": "Imagem copiada",
+    "ru": "Изображение скопировано",
+    "de": "Bild kopiert"
+  },
+  "无法确认图片已复制。请检查剪贴板，或选择“复制文件”。": {
+    "en": "Couldn’t confirm the image was copied. Check the clipboard or choose “Copy file”.",
+    "ja": "画像のコピーを確認できませんでした。クリップボードを確認するか、「ファイルをコピー」を選択してください。",
+    "pt-BR": "Não foi possível confirmar a cópia da imagem. Verifique a área de transferência ou selecione “Copiar arquivo”.",
+    "ru": "Не удалось подтвердить копирование изображения. Проверьте буфер обмена или выберите «Копировать файл».",
+    "de": "Das Kopieren des Bildes konnte nicht bestätigt werden. Prüfen Sie die Zwischenablage oder wählen Sie „Datei kopieren“."
+  },
+  "已复制文件": {
+    "en": "File copied",
+    "ja": "ファイルをコピーしました",
+    "pt-BR": "Arquivo copiado",
+    "ru": "Файл скопирован",
+    "de": "Datei kopiert"
+  },
   "复制文件": {
-    "en": "Copy files",
+    "en": "Copy file",
     "ja": "ファイルをコピー",
-    "pt-BR": "Copiar arquivos",
-    "ru": "Копировать файлы",
-    "de": "Dateien kopieren"
+    "pt-BR": "Copiar arquivo",
+    "ru": "Копировать файл",
+    "de": "Datei kopieren"
   },
   "请选择类型、设备、标签或时间筛选。": {
     "en": "Choose a type, device, tag or time filter.",
@@ -12829,6 +12857,20 @@
     "pt-BR": "Escolha se o item ainda pode ser sincronizado caso este plugin falhe ou exceda o tempo limite. Entra em vigor após reiniciar.",
     "ru": "Определяет, разрешена ли синхронизация элемента при ошибке или тайм-ауте этого плагина. Вступит в силу после перезапуска.",
     "de": "Lege fest, ob ein Eintrag weiterhin synchronisiert werden darf, wenn dieses Plugin fehlschlägt oder eine Zeitüberschreitung auftritt. Wird nach einem Neustart wirksam."
+  },
+  "插件设置超过大小限制。": {
+    "en": "Plugin settings exceed the size limit.",
+    "ja": "プラグイン設定がサイズの上限を超えています。",
+    "pt-BR": "As configurações do plugin excedem o limite de tamanho.",
+    "ru": "Размер настроек плагина превышает допустимый предел.",
+    "de": "Die Plugin-Einstellungen überschreiten die zulässige Größe."
+  },
+  "无法应用插件设置。请检查字段后重试。": {
+    "en": "Could not apply plugin settings. Check the fields and try again.",
+    "ja": "プラグイン設定を適用できませんでした。入力内容を確認して、もう一度お試しください。",
+    "pt-BR": "Não foi possível aplicar as configurações do plugin. Confira os campos e tente novamente.",
+    "ru": "Не удалось применить настройки плагина. Проверьте поля и повторите попытку.",
+    "de": "Die Plugin-Einstellungen konnten nicht angewendet werden. Prüfen Sie die Felder und versuchen Sie es erneut."
   },
   "未能加载插件设置": {
     "en": "Couldn't load plugin settings",

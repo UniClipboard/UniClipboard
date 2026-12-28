@@ -17,14 +17,15 @@ import (
 // MDNS owns one interface and the current anonymous service. The host chooses the
 // permitted interface and cancels the source on loss of permission.
 type MDNS struct {
-	Interface   *net.Interface
-	Endpoint    netip.AddrPort
-	PairUntil   time.Time
-	Authorized  bool
-	logger      *slog.Logger
-	mu          sync.Mutex
-	current     announcement
-	advertising bool
+	Interface       *net.Interface
+	Endpoint        netip.AddrPort
+	PairUntil       time.Time
+	pairingInstance string
+	Authorized      bool
+	logger          *slog.Logger
+	mu              sync.Mutex
+	current         announcement
+	advertising     bool
 }
 
 func (m *MDNS) Instance() string {
@@ -36,7 +37,11 @@ func (m *MDNS) Instance() string {
 func (m *MDNS) rotate(pair bool) announcement {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.current = announcement{randomName(), randomName(), m.Endpoint, pair}
+	instance := m.pairingInstance
+	if !pair || instance == "" {
+		instance = randomName()
+	}
+	m.current = announcement{instance, randomName(), m.Endpoint, pair}
 	return m.current
 }
 

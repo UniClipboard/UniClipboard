@@ -148,7 +148,8 @@ func (st *NavState) current() string {
 
 func (st *NavState) pick(id string, onEvent func()) bool {
 	st.cmd, st.cmdSec = NavNoCommand, ""
-	st.changed = st.Value != id
+	// A direct write to Value after mount can leave a different row highlighted.
+	st.changed = st.Value != id || st.current() != id
 	if st.changed {
 		st.SetValue(id)
 		if onEvent != nil {

@@ -168,6 +168,7 @@ func (r *clipboardReader) read(unc uint64) (clip.Snapshot, error) {
 // Only metadata is JSON. Text and image representations are streamed as raw
 // bytes to avoid base64 expansion and a second full-size message buffer.
 type readerReply struct {
+	OLEFile    *clip.OLEFileCopy `json:",omitempty"`
 	Snapshot   clip.Snapshot
 	Sizes      []int
 	ImageError imagecapture.Code
@@ -181,6 +182,7 @@ func (reply readerReply) snapshot() (clip.Snapshot, error) {
 	if reply.Failed {
 		return clip.Snapshot{}, errors.New("clipboard read unavailable")
 	}
+	reply.Snapshot.OLEFile = reply.OLEFile
 	return reply.Snapshot, nil
 }
 
@@ -222,6 +224,7 @@ func sendReaderReply(out io.Writer, s clip.Snapshot, readErr error) error {
 	}
 	if readErr == nil {
 		reply.Snapshot = s
+		reply.OLEFile = s.OLEFile
 		reply.Snapshot.Parts = make([]clip.Part, len(s.Parts))
 		for i, part := range s.Parts {
 			reply.Snapshot.Parts[i].Format = part.Format

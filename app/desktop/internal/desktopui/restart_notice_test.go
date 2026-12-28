@@ -5,11 +5,13 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -17,28 +19,23 @@ import (
 func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &viewState{
-		page:       "settings",
-		theme:      "light",
-		layout:     "list",
-		settings:   desktopkit.NavState{Value: "plugins"},
-		deviceList: desktopkit.SourceState{Value: "local"},
-	}
-	d.live = &liveState{
-		ctx:               ctx,
-		cancel:            cancel,
-		client:            api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:            true,
-		loading:           true, // suppress background refresh in unit test
-		nextRefresh:       time.Now().Add(time.Hour),
-		results:           make(chan func(), 32),
-		jobs:              make(chan func(context.Context) func(), 16),
-		items:             map[string]api.HistoryItem{},
-		details:           map[string]entry{},
-		pending:           map[string]api.PendingPeer{},
-		config:            config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
-		marketplaceLoaded: true,
-	}
+	d := fixtureView(&viewState{page: "settings",
+		theme: "light",
+	})
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true, // suppress background refresh in unit test
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
+		market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
+	}))
 	return &Desktop{d: d}, cancel
 }
 
@@ -133,9 +130,11 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	// 1. Settings -> Appearance with windowFrame mismatch (host-only restart).
 	frame := false
 	screen.d.windowFrame = &frame
-	screen.d.live.config.RestartRequired = nil
-	screen.d.live.config.Config.Desktop.SystemWindowFrame = true
-	screen.d.settings.Value = "appearance"
+	snapshot := *fixtureSession(screen.d.live).Settings.Current()
+	snapshot.RestartRequired = nil
+	snapshot.Config.Desktop.SystemWindowFrame = true
+	fixtureSession(screen.d.live).Settings.Observe(snapshot)
+	screen.d.settings.Select("appearance")
 
 	tt := ui.NewTester(screen.View, 1100, 720)
 	if !tt.HasText("部分设置将在下次启动时生效。") {
@@ -151,8 +150,8 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 
 	// 2. Devices view sync-channel strip (both running and zero-channel states).
 	screen.d.page = "devices"
-	screen.d.restartPending = true
-	screen.d.syncChannels = []syncChannel{{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "running", restart: true}}
+	screen.d.live.Devices.Pairing.RestartPending = true
+	screen.d.live.Devices.Pairing.Channels = []desktopmodel.SyncChannel{{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "running", Restart: true}}
 	screen.d.publishView()
 	tt.Frame()
 	if !tt.HasText("同步渠道设置已保存，请退出并重新启动桌面端以生效。") {
@@ -166,7 +165,7 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	}
 	tt.Frame()
 
-	screen.d.syncChannels = []syncChannel{{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "disabled", restart: true}}
+	screen.d.live.Devices.Pairing.Channels = []desktopmodel.SyncChannel{{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "disabled", Restart: true}}
 	screen.d.publishView()
 	tt.Frame()
 	if !tt.HasText("同步渠道配置已更改，请退出并重新启动桌面端以生效。") {

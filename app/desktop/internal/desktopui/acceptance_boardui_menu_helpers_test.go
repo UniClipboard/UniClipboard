@@ -6,43 +6,16 @@ import (
 	"strings"
 	"time"
 
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+
 	"github.com/egoist/mygo/ui"
 )
-
-func boarduiPopupEntries(tt *ui.Tester) []ui.AccessInfo {
-	tree, all := tt.Access(), tt.AccessAll()
-	var items []ui.AccessInfo
-	for i, node := range all {
-		if node.Offscreen || node.Name == "" {
-			continue
-		}
-		switch node.Role {
-		case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio:
-			items = append(items, node)
-		case ui.RoleListItem:
-			if !node.Selectable {
-				continue
-			}
-			// SelectBase exposes a top-level list and the dock places its
-			// options inside the toolbar or picker sheet.
-			for parent := tree.Nodes[i].Parent; parent >= 0; parent = tree.Nodes[parent].Parent {
-				owner := tree.Nodes[parent]
-				listPopup := owner.Role == ui.RoleList && owner.Parent < 0 && all[parent].Selectable
-				if owner.Role == ui.RolePopup || owner.Role == ui.RoleToolbar || listPopup {
-					items = append(items, node)
-					break
-				}
-			}
-		}
-	}
-	return items
-}
 
 // boarduiMenuItems reads the actual in-window accessible menu/listbox. It does
 // not fabricate a system-menu request or invoke a command behind the view.
 func boarduiMenuItems(tt *ui.Tester) []string {
 	var items []string
-	for _, node := range boarduiPopupEntries(tt) {
+	for _, node := range proof.PopupEntries(tt) {
 		if !slices.Contains(items, node.Name) {
 			items = append(items, node.Name)
 		}
@@ -64,7 +37,7 @@ func boarduiChooseMenu(tt *ui.Tester, path ...string) error {
 	// label. Resolve a real visible option/menu-item role and use its bounds.
 	entry := func(label string) (ui.AccessInfo, error) {
 		var matches []ui.AccessInfo
-		for _, node := range boarduiPopupEntries(tt) {
+		for _, node := range proof.PopupEntries(tt) {
 			if node.Name == label {
 				matches = append(matches, node)
 			}

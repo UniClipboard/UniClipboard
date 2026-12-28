@@ -42,6 +42,9 @@ func TestInviteNegotiation(t *testing.T) {
 				if res.h.sess == nil || (res.h.sess.invite != nil) != (mode == "new-new") {
 					t.Fatal("incorrect negotiation")
 				}
+				if res.h.sess.reapproval != (mode == "new-new") {
+					t.Fatal("retry negotiation")
+				}
 				if res.h.sess.restore != (mode == "new-new") {
 					t.Fatal("restore negotiation")
 				}

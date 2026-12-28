@@ -142,7 +142,7 @@ func TestInviteWriteBoundary(t *testing.T) {
 					c.LocalListener++
 				}
 				go func() {
-					_, err := s.automaticLAN(ctx, c, i == 0, i == 0, "proposal", "", false)
+					_, err := s.automaticLAN(ctx, c, i == 0, i == 0, "proposal", "", false, inviteRound{})
 					_ = c.Close()
 					results <- err
 				}()

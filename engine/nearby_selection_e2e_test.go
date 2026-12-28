@@ -31,9 +31,11 @@ func TestNearbySelectionEndToEnd(t *testing.T) {
 			t.Fatal("fixture operation failed")
 		}
 	}
-	_, prefix, err := landirect.PairingLink()
-	check(err)
-	endpoint := func() netip.AddrPort {
+	links := landirect.PairingLinks()
+	if len(links) == 0 {
+		t.Fatal("no LAN interface")
+	}
+	endpoint := func(prefix netip.Prefix) netip.AddrPort {
 		l, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(netip.AddrPortFrom(prefix.Addr(), 0)))
 		check(err)
 		t.Cleanup(func() {
@@ -50,9 +52,17 @@ func TestNearbySelectionEndToEnd(t *testing.T) {
 		})
 		return l.Addr().(*net.TCPAddr).AddrPort()
 	}
-	sinks := make(chan func(landirect.NativeService), 2)
-	landirect.RegisterNativeBrowser(func(run context.Context, _ string, emit func(landirect.NativeService)) error {
-		sinks <- emit
+	type sink struct {
+		name string
+		emit func(landirect.NativeService)
+	}
+	sinks := make(chan sink, len(links))
+	landirect.RegisterNativeBrowser(func(run context.Context, name string, emit func(landirect.NativeService)) error {
+		select {
+		case sinks <- sink{name, emit}:
+		case <-run.Done():
+			return run.Err()
+		}
 		<-run.Done()
 		return run.Err()
 	})
@@ -66,18 +76,27 @@ func TestNearbySelectionEndToEnd(t *testing.T) {
 		check(err)
 		return s
 	}
-	open := func() (api.NearbyState, func(landirect.NativeService)) {
-		s := call("open", "")
-		select {
-		case emit := <-sinks:
-			for range 200 {
-				s = call("status", s.Window)
-				if s.Label != "" {
-					return s, emit
-				}
-				time.Sleep(20 * time.Millisecond)
+	scan := func(s api.NearbyState, active []landirect.PairingInterface) (api.NearbyState, map[string]func(landirect.NativeService)) {
+		browsers := make(map[string]func(landirect.NativeService))
+		for range active {
+			select {
+			case item := <-sinks:
+				browsers[item.name] = item.emit
+			case <-time.After(5 * time.Second):
+				t.Fatal("missing parallel browser")
 			}
-		case <-time.After(5 * time.Second):
+		}
+		for _, link := range active {
+			if browsers[link.Name] == nil {
+				t.Fatal("missing interface")
+			}
+		}
+		for range 200 {
+			s = call("status", s.Window)
+			if s.Label != "" {
+				return s, browsers
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 		t.Fatal("discovery unavailable")
 		return s, nil
@@ -88,13 +107,70 @@ func TestNearbySelectionEndToEnd(t *testing.T) {
 			t.Fatal("selection not rejected as stale")
 		}
 	}
-	s, emit := open()
+	s, browsers := scan(call("open", ""), links)
+	emit := browsers[links[0].Name]
 	label, err := strconv.Atoi(s.Label)
 	check(err)
-	a := landirect.NativeService{Instance: fmt.Sprintf("%08x%024x", label+1, 1), Pairing: true, Address: endpoint(), Lifetime: time.Minute}
+	a := landirect.NativeService{Instance: fmt.Sprintf("%08x%024x", label+1, 1), Pairing: true, Address: endpoint(links[0].Prefix), Lifetime: time.Minute}
 	b := a
 	b.Instance = fmt.Sprintf("%08x%024x", label+1, 2)
-	b.Address = endpoint()
+	b.Address = endpoint(links[0].Prefix)
+	if len(links) > 1 {
+		second := browsers[links[1].Name]
+		alias := a
+		alias.Address = endpoint(links[1].Prefix)
+		emit(a)
+		second(alias)
+		both := call("status", s.Window)
+		if both.Status != "ready" || len(both.Peers) != 1 {
+			t.Fatal("duplicate route displayed as another device")
+		}
+		lost := a
+		lost.Lost = true
+		emit(lost)
+		reject(s.Window, both.Peers[0].Handle)
+		other := call("status", s.Window)
+		if other.Status != "ready" || len(other.Peers) != 1 || other.Peers[0].Handle == both.Peers[0].Handle {
+			t.Fatal("withdrawal lost other interface or reused handle")
+		}
+		emit(b)
+		if call("status", s.Window).Status != "duplicate" {
+			t.Fatal("cross-interface label conflict missed")
+		}
+		reject(s.Window, other.Peers[0].Handle)
+		alias.Lost = true
+		second(alias)
+		lost = b
+		lost.Lost = true
+		emit(lost)
+		// Change only the fixture's host snapshot, never the machine's adapters.
+		landirect.RegisterAndroidLANInterfaces(func() []landirect.AndroidLANInterface {
+			return []landirect.AndroidLANInterface{{Name: links[1].Name, Index: links[1].Index, Addresses: []string{links[1].Prefix.String()}}}
+		})
+		defer landirect.RegisterAndroidLANInterfaces(nil)
+		check(e.NotifyNetworkChanged(ctx))
+		remaining, one := scan(s, links[1:2])
+		alias.Lost = false
+		one[links[1].Name](alias)
+		active := call("status", remaining.Window)
+		if len(active.Peers) != 1 || active.ExpiresAtMS != s.ExpiresAtMS {
+			t.Fatal("lost remaining link or changed deadline")
+		}
+		reject(s.Window, both.Peers[0].Handle)
+		landirect.RegisterAndroidLANInterfaces(nil)
+		check(e.NotifyNetworkChanged(ctx))
+		refreshed, current := scan(s, links)
+		if refreshed.Window != s.Window || refreshed.ExpiresAtMS != s.ExpiresAtMS {
+			t.Fatal("refresh replaced pairing window")
+		}
+		one[links[1].Name](alias)
+		if len(call("status", s.Window).Peers) != 0 {
+			t.Fatal("retired browser published a stale peer")
+		}
+		reject(s.Window, active.Peers[0].Handle)
+		emit = current[links[0].Name]
+		t.Logf("validated %d interface browsers, deduplication, withdrawal, collision and hotplug", len(links))
+	}
 	emit(a)
 	emit(b)
 	pair := call("status", s.Window)
@@ -125,7 +201,7 @@ func TestNearbySelectionEndToEnd(t *testing.T) {
 	reject(s.Window, live.Peers[0].Handle)
 	call("close", s.Window)
 	reject(s.Window, live.Peers[0].Handle)
-	next, _ := open()
+	next, _ := scan(call("open", ""), links)
 	emit(a)
 	if next.Window == s.Window || len(call("status", next.Window).Peers) != 0 {
 		t.Fatal("retired callback reused")

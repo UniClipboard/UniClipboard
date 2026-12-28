@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/shortcuts"
+
 	"github.com/godbus/dbus/v5"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
@@ -102,13 +104,13 @@ type portalBindings struct {
 
 var portal *portalBindings
 
-func registerPortal(key string, spec portalShortcutSpec, press func(), bound func(string)) (func(), error) {
+func registerPortal(key string, spec shortcuts.Spec, press func(), bound func(string)) (func(), error) {
 	p := portal
 	if p == nil {
 		return nil, errors.New("global shortcut portal unavailable")
 	}
-	v := &portalKey{portalItem{spec.id, map[string]dbus.Variant{
-		"description":       dbus.MakeVariant(spec.description),
+	v := &portalKey{portalItem{spec.ID, map[string]dbus.Variant{
+		"description":       dbus.MakeVariant(spec.Description),
 		"preferred_trigger": dbus.MakeVariant(portalTrigger(key)),
 	}}, press, bound}
 	p.keys = append(p.keys, v)

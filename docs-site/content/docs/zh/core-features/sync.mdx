@@ -144,7 +144,7 @@ flowchart LR
 
 - **macOS 原图保留**：复制图片时，若来源应用提供了编码数据，Unic 可保留 PNG（上限 64 MiB）以及 JPEG、TIFF、WebP、GIF、HEIC、HEIF（上限 128 MiB）的原始字节。TIFF 传输时可无损压缩；接收端需更新到支持对应原图能力的版本。
 - **移动端图片**：iOS 和 Android 手动上传剪贴板时会保留原编码图片；从「访达」复制或按文件导入的图片遵循文件同步设置。
-- **Windows 粘贴兼容**：在 Windows 上收到或从历史/[快捷面板](./quick-panel)复制单张 JPEG、TIFF、WebP、GIF、HEIC、HEIF 图片时，Unic 会本机转为原分辨率 PNG 方便粘贴。动图仅粘贴首帧，历史记录和导出仍保留原图。
+- **Windows 粘贴兼容**：收到单张剪贴板图片（JPEG、TIFF、WebP、GIF、HEIC 或 HEIF），或从历史记录、[快捷面板](./quick-panel)复制这类图片时，Unic 会在本机将图片转为原分辨率 PNG，方便粘贴。动图只粘贴首帧。历史记录和导出仍保留原图。以文件形式自动接收的图片仍是文件。要粘贴图片内容，请[在历史记录中选择「复制图片」或「复制首帧」](./history-and-search#浏览与恢复)。
 
 ## 常用同步开关
 

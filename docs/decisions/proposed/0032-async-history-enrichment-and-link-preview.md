@@ -209,7 +209,7 @@ type EnrichmentAsset struct {
 
 直接复用并升级既有组件，不引入新的独立窗口或插件专用页面：
 
-- **详情页语义卡片**（[app/desktop/internal/desktopui/history.go](../../../app/desktop/internal/desktopui/history.go)）：
+- **详情页语义卡片**（[app/desktop/internal/desktopui/internal/history/history.go](../../../app/desktop/internal/desktopui/internal/history/history.go)）：
   - 当存在 `link_preview.v1` 注解时：顶部展示有界比例的网页封面图（若存在 `thumbnail` 附件，无封面图则自然折叠不占空白），站点栏用真实 `favicon` 替换通用 `IconLink` 并优先展示 `site_name`（回退为域名），正文突出展示网页 `title` 与两行有界 `description` 摘要，底部保留原有等宽 `url-box` 与显式打开按钮；
   - While the annotation is unavailable, the detail shows the original text.
 - **网格模式卡片**（[app/desktop/internal/desktopkit/grid_grouped.go](../../../app/desktop/internal/desktopkit/grid_grouped.go)）：
@@ -226,7 +226,7 @@ type EnrichmentAsset struct {
 1. **阶段 A（本决策范围 — 闭环验证）**：落地 Engine `enricher` 调度、派生搜索/注解存储、RPC 扩展、本地服务 API、桌面链接卡片渲染与首个外部插件 `unic.linkpreview`。
 2. **阶段 B（图片 OCR 骨架与原生预览选字）**：
    - 新增标准注解 Schema `text_overlay.v1`（归一化多边形/文本框）；
-   - 在桌面端 [QuickLook](../../../app/desktop/internal/desktopkit/quicklook.go)、详情页图片预览与 [Quick Panel 图片预览](../../../app/desktop/internal/desktopui/quick_panel_image.go) 中实现宿主内置的文本叠加划选层（I-beam 指针、跨行选区、双击选词、全选、`Cmd/Ctrl+C` 复制选区、与 `actualSize` 平移手势消歧）。
+   - 在桌面端 [QuickLook](../../../app/desktop/internal/desktopkit/quicklook.go)、详情页图片预览与 [Quick Panel 图片预览](../../../app/desktop/internal/desktopui/panel/image.go) 中实现宿主内置的文本叠加划选层（I-beam 指针、跨行选区、双击选词、全选、`Cmd/Ctrl+C` 复制选区、与 `actualSize` 平移手势消歧）。
 3. **阶段 C（开箱即用原生引擎 + 社区扩展）**：
    - 新增进程内 `builtin.ocr`（macOS/iOS 接 Apple Vision、Windows 接 WinRT OCR、Android 接 ML Kit），沿用同一 `enricher` 契约注册；
    - 面向 Linux 与高阶用户通过插件市场提供独立外部 Go OCR 插件（如 `unic.rapidocr`、`unic.vlm-ocr`），可与 `builtin.ocr` 按优先级切换或同时注册 `action`（一键整图转文字）。

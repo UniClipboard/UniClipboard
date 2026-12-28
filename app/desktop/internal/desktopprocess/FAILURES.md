@@ -13,6 +13,9 @@ Written before implementation. These process scenarios are the verification boun
 - RPC cancellation and deadlines must release the connection.
 - Launch errors must preserve existing roles and return an actionable failure.
 - Closing an owner must stop admission and release its listener and lock.
+- A GUI or Quick Panel owner can exit between the PID and executable lookups.
+  A fresh read-only probe must still verify the new peer. Never repeat the
+  close command or treat an identity lookup error as proof of exit.
 
 The real-process fixture records OS PID, process start receipt, executable identity,
 profile, role, IPC commands, shutdown and crash recovery. It opens no GUI and does

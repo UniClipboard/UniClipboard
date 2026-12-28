@@ -17,38 +17,57 @@ import (
 // browser restarts. A new network generation never inherits the old Link.
 type Presence struct {
 	*Link
+	Interface            landirect.PairingInterface
+	retire               context.CancelFunc
 	Endpoint             *landirect.PeerEndpoint
 	mdns                 *MDNS
-	window               atomic.Pointer[Window]
+	window               atomic.Pointer[scanGate]
 	access               atomic.Pointer[landirect.PeerAccess]
 	retryAd, retryBrowse chan struct{}
 }
 
-func Listen(ctx context.Context, local *identity.Identity, logger *slog.Logger) (*Presence, error) {
-	iface, prefix, err := landirect.PairingLink()
-	if err != nil {
-		logFailure(ctx, logger, "link", netip.Addr{}, err)
-		return nil, err
-	}
+func Listen(ctx context.Context, local *identity.Identity, logger *slog.Logger, nic landirect.PairingInterface) (*Presence, error) {
+	iface, prefix := nic.Interface(), nic.Prefix
+	ctx, retire := context.WithCancel(ctx)
 	ep, err := landirect.NewPeerEndpointOn(ctx, local, prefix.Addr())
 	if err != nil {
 		logFailure(ctx, logger, "listener", prefix.Addr(), err)
+		retire()
 		return nil, err
 	}
 	addr, err := netip.ParseAddrPort(ep.Addrs()[0])
 	if err != nil {
 		_ = ep.Close()
 		logFailure(ctx, logger, "listener", prefix.Addr(), err)
+		retire()
 		return nil, err
 	}
 	link := New(ctx, prefix)
 	link.logger = logger
-	return &Presence{Link: link, Endpoint: ep, retryAd: make(chan struct{}), retryBrowse: make(chan struct{}), mdns: &MDNS{Interface: iface, Endpoint: addr, Authorized: true, logger: logger}}, nil
+	return &Presence{Link: link, Interface: nic, retire: retire, Endpoint: ep, retryAd: make(chan struct{}), retryBrowse: make(chan struct{}), mdns: &MDNS{Interface: iface, Endpoint: addr, Authorized: true, logger: logger}}, nil
 }
 
-func (p *Presence) Current() bool {
-	iface, prefix, err := landirect.PairingLink()
-	return err == nil && prefix == p.prefix && iface.Index == p.mdns.Interface.Index && iface.Name == p.mdns.Interface.Name
+func (p *Presence) Active() bool { return p.ctx.Err() == nil }
+
+func (p *Presence) Close() {
+	p.mu.Lock()
+	p.retire()
+	p.mu.Unlock()
+	_ = p.Endpoint.Close()
+}
+
+// An old window can finish starting after its replacement. Only replace an
+// inactive owner, checking our own lifetime after reading the current owner.
+func (p *Presence) install(w *scanGate) bool {
+	for {
+		old := p.window.Load()
+		if !w.Open() || !p.Active() || (old != nil && old.Open()) {
+			return false
+		}
+		if p.window.CompareAndSwap(old, w) {
+			return true
+		}
+	}
 }
 
 func (p *Presence) SetAccess(a landirect.PeerAccess) { p.access.Store(&a) }
@@ -61,6 +80,7 @@ func (p *Presence) Serve(admitted func(*landirect.PeerConn)) {
 		}
 		if w := p.window.Load(); w != nil && w.review.Err() == nil {
 			a.PairUntil = w.until
+			a.PairScope = w.done
 		}
 		return a
 	}, func(c *landirect.PeerConn) {
@@ -72,12 +92,14 @@ func (p *Presence) Serve(admitted func(*landirect.PeerConn)) {
 			return
 		}
 		w := p.window.Load()
-		if w == nil || !c.PairUntil.Equal(w.until) {
+		if w == nil || !c.PairUntil.Equal(w.until) || c.PairScope != w.done || !p.Active() {
 			return
 		}
 		select {
-		case w.accept <- c:
+		case w.accept <- incoming{p, c}:
 			<-w.finished
+		case <-p.ctx.Done():
+		case <-w.done:
 		case <-w.review.Done():
 		}
 	})

@@ -4,6 +4,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"regexp"
@@ -62,28 +65,60 @@ func checkTranslations(translations map[string]map[string]string) error {
 }
 
 func checkSourceKeys(source fs.FS, translations map[string]map[string]string) error {
-	paths, err := fs.Glob(source, "app/desktop/internal/desktopui/*.go")
-	if err != nil {
-		return err
-	}
-	literals := regexp.MustCompile(`\.tr\(("(?:[^"\\]|\\.)*")\)`)
-	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
+	const root = "app/desktop/internal/desktopui"
+	return fs.WalkDir(source, root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if name == "testdata" || path == root+"/designspec" || strings.HasPrefix(name, ".") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, ".") {
+			return nil
 		}
 		data, err := fs.ReadFile(source, path)
 		if err != nil {
 			return err
 		}
-		for _, match := range literals.FindAllSubmatch(data, -1) {
-			key, err := strconv.Unquote(string(match[1]))
-			if err != nil {
-				return fmt.Errorf("%s: %w", path, err)
-			}
-			if translations[key] == nil {
-				return fmt.Errorf("uncatalogued source in %s: %s", path, key)
-			}
+		return checkFile(path, data, translations)
+	})
+}
+
+func checkFile(path string, data []byte, translations map[string]map[string]string) error {
+	file, err := parser.ParseFile(token.NewFileSet(), path, data, parser.SkipObjectResolution)
+	if err != nil {
+		return err
+	}
+	for node := range ast.Preorder(file) {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 || !translationCall(call.Fun) {
+			continue
+		}
+		lit, ok := call.Args[0].(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			continue
+		}
+		key, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if translations[key] == nil {
+			return fmt.Errorf("uncatalogued source in %s: %s", path, key)
 		}
 	}
 	return nil
+}
+
+func translationCall(fn ast.Expr) bool {
+	switch name := fn.(type) {
+	case *ast.SelectorExpr:
+		return name.Sel.Name == "tr" || name.Sel.Name == "Tr"
+	case *ast.Ident:
+		return name.Name == "translate" || name.Name == "tr"
+	}
+	return false
 }

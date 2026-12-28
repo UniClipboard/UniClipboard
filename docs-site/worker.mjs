@@ -1,8 +1,33 @@
 import { isMarkdownPreferred } from 'fumadocs-core/negotiation'
 import pages from './.open-next/pages.json'
 
-// Only serve known, fully prerendered representations. OpenNext owns all
-// dynamic routes, redirects, query-dependent rendering and unknown segments.
+// Assets-first routing already handled public files. Preserve Next.js redirects,
+// image optimization, encoded paths and router-specific error responses.
+async function missingPage(request, assets, url) {
+  const path = url.pathname
+  if (
+    path.endsWith('/') ||
+    path.includes('%') ||
+    path.includes('//') ||
+    /^\/en(?:\/|$)/.test(path) ||
+    path === '/api/chat' ||
+    path === '/_next/image' ||
+    request.headers.has('rsc') ||
+    request.headers.has('next-action')
+  ) {
+    return
+  }
+
+  const asset = await assets.fetch(new URL('/_next/docs/404.html.txt', url), {
+    method: request.method,
+  })
+  if (!asset.ok) return
+  return new Response(asset.body, {
+    status: 404,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+  })
+}
+
 async function prerendered(request, assets) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return
   const url = new URL(request.url)
@@ -18,7 +43,7 @@ async function prerendered(request, assets) {
 
   const mdx = pathname.endsWith('.mdx')
   const page = pages[mdx ? pathname.slice(0, -4) : pathname]
-  if (!page) return
+  if (!page) return missingPage(request, assets, url)
 
   const { headers } = request
   const rsc = headers.get('rsc') === '1'

@@ -11,6 +11,7 @@ function publish(file, path) {
   copyFileSync(file, assets + path)
 }
 
+publish('.next/server/app/_not-found.html', '/_next/docs/404.html.txt')
 const index = readJSON('.next/server/app/search-index.json.body')
 mkdirSync(assets + '/_next/search', { recursive: true })
 for (const locale of ['en', 'zh']) {
@@ -23,7 +24,7 @@ for (const [route, entry] of Object.entries(routes)) {
   if (entry.initialRevalidateSeconds !== false || entry.compute !== 'static') continue
   const file = '.next/server/app' + route
   if (entry.routeType === 'route') {
-    if (/^\/(og\/|llms\.mdx\/|llms(-full)?\.txt$|sitemap\.xml$)/.test(route)) {
+    if (/^\/(og\/|llms\.mdx\/|llms(-full)?\.txt$|robots\.txt$|sitemap\.xml$)/.test(route)) {
       publish(file + '.body', route)
     }
     continue

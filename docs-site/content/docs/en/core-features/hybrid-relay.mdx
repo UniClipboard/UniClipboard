@@ -128,6 +128,8 @@ On headless Linux servers or scripts without a browser, you can authenticate aga
 
 ### Config File & CLI
 
+If Desktop and a separately installed CLI share a profile, quit Desktop and stop the background service (`unicd`) before updating both installations. An older service can interrupt sign-in recovery. Before downgrading, connect the current version to Unic Cloud and let it finish renewing your session or sign out first.
+
 Edit `$UNIC_HOME/config.toml` (takes effect on save) or run `unic config set`:
 
 ```toml

@@ -1080,6 +1080,9 @@ written into `config.toml`. Desktop and the daemon share the
 [pending rotation](../contracts/hybrid-relay-contract.md#cloud-session-recovery)
 in that private session file. Switching to a custom server clears managed
 device credentials while preserving any updated account tokens.
+When reusing a standalone daemon, follow the
+[shared profile rollout](releases.md#joint-cli-and-desktop-delivery).
+An older daemon can lose the pending operation even under the profile lock.
 The Cloud session guards concurrent operations
 immediately. The view delays the busy indicator by 120 ms.
 

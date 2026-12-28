@@ -492,6 +492,16 @@ supplies metadata to the build jobs without editing the checkout.
 
 The planner checks the newest eligible CLI build record against all six Desktop targets. It compares the target-specific repository inputs of `unic` and `unicd` with the hashes in the CLI manifest. The inputs include the transitive Go sources, embedded files, module files, and CLI packaging command. A changed, added, or removed input triggers a new CLI build from the selected source. Allocation of a new CLI build includes the npm version inventory. Recovery verifies the pinned digest or the original source and generated metadata. Desktop preparation and staging check the CLI lock, package integrity, and shared source compatibility. The Windows installer lifecycle fixture uses the same lock as the production installer and changes only the fixture build number.
 
+**Cloud session recovery rollout.** Deploy [refresh recovery](../contracts/hybrid-relay-contract.md#cloud-session-recovery)
+in Cloud before shipping clients. The joint build includes the session manager
+in its source checks, but an independently installed `unicd` can keep running
+after Desktop quits. An older writer can drop a pending request ID or send
+the retired token without it. For a shared profile, stop all writers including
+standalone services, update Desktop, `unic` and `unicd` together, then restart
+only the updated copies. Before a downgrade, keep Cloud recovery available
+and use a current client online to finish any pending renewal or sign out.
+Stop all writers again before reverting them together.
+
 CLI native packaging and the three Linux AMD64 end-to-end suites start from the same pinned commit. Candidate assembly waits for every native package and for the required suites to pass. Once the CLI build is available, the workflow stages its immutable build record alongside Desktop construction. The CLI and Desktop publication jobs use the exact recorded manifest digest. The CLI job publishes to npm and verifies its own public availability.
 
 Desktop delivery preflights the GitHub draft and then stages its attachments alongside numbered R2 delivery. The public GitHub Alpha page waits for both results. The legacy checks verify twelve upgrade receipts. The two macOS ARM64 source versions run in sequence on one runner with separate source checkouts, test profiles and receipts. The workflow advances Desktop Alpha using the channel revision from the legacy staging receipt. It stores the verified selection under `joint-release/published/`.

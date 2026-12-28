@@ -6,16 +6,17 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 
 func TestUpdateWindowFollowsModelAndReportsActions(t *testing.T) {
-	model := ui.NewSignal(Model{Stage: StageChecking})
-	var actions []Action
+	model := ui.NewSignal(desktopmodel.UpdateState{Stage: desktopmodel.UpdateChecking})
+	var actions []desktopmodel.UpdateAction
 	tt := ui.NewTester(func() {
-		render("zh-CN", "Unic", model.Get, func(action Action) {
+		render("zh-CN", "Unic", model.Get, func(action desktopmodel.UpdateAction) {
 			actions = append(actions, action)
-			if action == ActionToggleAutomaticDownloads {
+			if action == desktopmodel.UpdateToggleAutomaticDownloads {
 				current := model.Peek()
 				current.AutomaticDownloads = !current.AutomaticDownloads
 				model.Set(current)
@@ -25,7 +26,7 @@ func TestUpdateWindowFollowsModelAndReportsActions(t *testing.T) {
 	if !tt.HasText("正在检查更新…") {
 		t.Fatal("initial check message is missing")
 	}
-	model.Set(Model{Stage: StageAvailable, Version: "2.0.0", Notes: "Release notes"})
+	model.Set(desktopmodel.UpdateState{Stage: desktopmodel.UpdateAvailable, Version: "2.0.0", Notes: "Release notes"})
 	tt.Frame()
 	if !tt.HasText("新版本 2.0.0 可用") || !tt.HasText("Release notes") {
 		t.Fatalf("update offer did not appear: %v", tt.Texts())
@@ -33,15 +34,15 @@ func TestUpdateWindowFollowsModelAndReportsActions(t *testing.T) {
 	if err := tt.Click("后台下载更新"); err != nil {
 		t.Fatal(err)
 	}
-	if !model.Peek().AutomaticDownloads || len(actions) != 1 || actions[0] != ActionToggleAutomaticDownloads {
+	if !model.Peek().AutomaticDownloads || len(actions) != 1 || actions[0] != desktopmodel.UpdateToggleAutomaticDownloads {
 		t.Fatalf("preference callback did not update the model: actions=%v model=%+v", actions, model.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if len(actions) != 2 || actions[1] != ActionLater {
+	if len(actions) != 2 || actions[1] != desktopmodel.UpdateLater {
 		t.Fatalf("Escape did not defer the update: %v", actions)
 	}
 
-	model.Set(Model{Stage: StageInstalling})
+	model.Set(desktopmodel.UpdateState{Stage: desktopmodel.UpdateInstalling})
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	if len(actions) != 2 || !tt.HasText("正在安装…") {
@@ -52,19 +53,19 @@ func TestUpdateWindowFollowsModelAndReportsActions(t *testing.T) {
 func TestUpdateDialogSizesAndIdentity(t *testing.T) {
 	for _, lang := range []string{"zh-CN", "en", "ja", "de", "ru", "pt-BR"} {
 		for _, dark := range []bool{false, true} {
-			model := ui.NewSignal(Model{Stage: StageChecking})
-			w, h := model.Peek().ContentSize()
+			model := ui.NewSignal(desktopmodel.UpdateState{Stage: desktopmodel.UpdateChecking})
+			w, h := ContentSize(model.Peek())
 			tt := ui.NewTesterWith(func() {
-				render(lang, "Unic", model.Get, func(Action) {})
+				render(lang, "Unic", model.Get, func(desktopmodel.UpdateAction) {})
 			}, float32(w), float32(h), ui.TesterOptions{Dark: dark})
-			for _, m := range []Model{
-				{Stage: StageAvailable, Version: "2.4.0-build.123"},
-				{Stage: StageAvailable, Version: "2.4.0-build.123", Notes: strings.Repeat("Release notes\n", 60)},
-				{Stage: StageDownloading}, {Stage: StageReady}, {Stage: StageInstalling},
-				{Stage: StageFailed}, {Stage: StageCurrent}, {Stage: StageUnavailable},
+			for _, m := range []desktopmodel.UpdateState{
+				{Stage: desktopmodel.UpdateAvailable, Version: "2.4.0-build.123"},
+				{Stage: desktopmodel.UpdateAvailable, Version: "2.4.0-build.123", Notes: strings.Repeat("Release notes\n", 60)},
+				{Stage: desktopmodel.UpdateDownloading}, {Stage: desktopmodel.UpdateReady}, {Stage: desktopmodel.UpdateInstalling},
+				{Stage: desktopmodel.UpdateFailed}, {Stage: desktopmodel.UpdateCurrent}, {Stage: desktopmodel.UpdateUnavailable},
 			} {
 				model.Set(m)
-				w, h = m.ContentSize()
+				w, h = ContentSize(m)
 				tt.Resize(float32(w), float32(h))
 				tt.Frame()
 				if !tt.HasText("Unic") || !strings.Contains(Title(lang, "Unic"), "Unic") {

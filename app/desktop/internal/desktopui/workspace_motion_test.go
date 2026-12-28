@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,7 +58,7 @@ func TestFavoriteReleaseSurvivesWriteback(t *testing.T) {
 	t.Cleanup(tt.Close)
 	waitFixtureHistoryPreviews(t, tt, d)
 	before, after := "收藏", "取消收藏"
-	if d.current().pinned {
+	if d.live.Browse.Current().Pinned {
 		before, after = after, before
 	}
 	btn, ok := tt.AccessByRole(ui.RoleButton, before)
@@ -76,7 +78,7 @@ func TestFavoriteReleaseSurvivesWriteback(t *testing.T) {
 	if returning.Bounds.W <= down.Bounds.W || returning.Bounds.W >= btn.Bounds.W {
 		t.Fatalf("release snapped: %v -> %v -> %v", btn.Bounds, down.Bounds, returning.Bounds)
 	}
-	waitFixtureView(t, tt, func() bool { _, ok := tt.AccessByRole(ui.RoleButton, after); return ok && !d.live.busy })
+	proof.WaitView(t, tt, func() bool { _, ok := tt.AccessByRole(ui.RoleButton, after); return ok && !d.live.Busy })
 	tt.Advance(200 * time.Millisecond)
 	settled, _ := tt.AccessByRole(ui.RoleButton, after)
 	if settled.Bounds != btn.Bounds {

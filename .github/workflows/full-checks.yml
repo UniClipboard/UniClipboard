@@ -366,7 +366,7 @@ jobs:
           retention-days: 14
 
   build_ui:
-    name: Build Desktop UI race binary
+    name: Build Desktop UI race binaries
     needs: changes
     if: >-
       ${{ needs.changes.outputs.integration == 'true' &&
@@ -382,11 +382,13 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Compile the UI tests once for this candidate
-        run: go test -race -c -o "$RUNNER_TEMP/desktopui.test" ./app/desktop/internal/desktopui
+        run: go test -race -c -o "$RUNNER_TEMP/" ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel
       - uses: actions/upload-artifact@v4
         with:
           name: desktopui-race-${{ inputs.source_sha || github.sha }}
-          path: ${{ runner.temp }}/desktopui.test
+          path: |
+            ${{ runner.temp }}/desktopui.test
+            ${{ runner.temp }}/panel.test
           if-no-files-found: error
           overwrite: true
           retention-days: 14

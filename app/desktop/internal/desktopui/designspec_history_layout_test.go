@@ -35,8 +35,8 @@ func runHistoryLayoutSpec(t *testing.T, spec *designspec.CompiledSpec, contract 
 func checkHistoryLayoutSwitch(t *testing.T, contract designspec.InteractionSpec, ctx designspec.EvalContext) {
 	t.Helper()
 	d := newScrollableHistory(t, "list", ctx.Theme, ctx.Locale)
-	d.entries[1].kind = desktopkit.KindImage
-	d.entries[1].image = testBitmap(160, 100)
+	d.live.Browse.Rows[1].Kind = desktopkit.KindImage
+	d.live.Browse.Rows[1].Image = testBitmap(160, 100)
 	vp := ctx.Viewport
 	// Keep motion enabled so an unintended entry fade or slide is visible.
 	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{Dark: ctx.Theme == "dark"})
@@ -53,7 +53,7 @@ func checkHistoryLayoutSwitch(t *testing.T, contract designspec.InteractionSpec,
 			t.Fatalf("missing %s toggle", target.mode)
 		}
 		tt.ClickAt(button.Bounds.Center())
-		if d.layout != target.mode {
+		if d.live.Browse.Layout != target.mode {
 			t.Fatalf("click did not switch to %s", target.mode)
 		}
 		capture := func() designspec.LayoutFrame {
@@ -79,11 +79,11 @@ func checkHistoryLayoutSwitch(t *testing.T, contract designspec.InteractionSpec,
 		}
 		for i, frame := range []designspec.LayoutFrame{first, next, mid} {
 			vs := designspec.EvaluateLayoutFrame(contract, ctx, bar.Bounds, frame, settled)
-			if dir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR"); shouldSaveDesignSpecShot(dir, len(vs) > 0) {
+			if dir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR"); designspec.ShouldSaveShot(dir, len(vs) > 0) {
 				name := fmt.Sprintf("%s-%s-%s-%s-%.0fx", target.mode, ctx.Theme, ctx.Locale, vp.Name, ctx.Scale)
-				saveDesignSpecShot(t, dir, fmt.Sprintf("%s-%d.png", name, i), frame.Image)
+				designspec.SaveShot(t, dir, fmt.Sprintf("%s-%d.png", name, i), frame.Image)
 				if i == 0 {
-					saveDesignSpecShot(t, dir, name+"-settled.png", settled.Image)
+					designspec.SaveShot(t, dir, name+"-settled.png", settled.Image)
 				}
 			}
 			if len(vs) > 0 {

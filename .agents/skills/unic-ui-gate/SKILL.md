@@ -22,7 +22,7 @@ Turn a concrete Desktop UI counterexample (screenshot, screen recording, or desc
 | `app/desktop/internal/desktopui/designspec/icon_size.go` | Icon-to-button fill ratio (`SPEC-PIX-ICON-FILL`) and sibling icon parity (`SPEC-PIX-ICON-PARITY`) |
 | `app/desktop/internal/desktopui/designspec/cue.go` & `cue_dynamic.go` | Unified Cue capsule pixel-alignment, backdrop, shadow tail, and morph continuity checks |
 | `app/desktop/internal/desktopui/designspec/compiler_test.go` | Anti-tamper fault-injection tests and synthetic pixel/geometry unit tests |
-| `app/desktop/internal/desktopui/designspec_test.go` | Scene fixture renderer (`renderDesignSpecScene`) and `TestDesignSpecLaws` / `TestDesignSpecInteractions` |
+| `app/desktop/internal/desktopui/designspec_test.go` and `panel/designspec_test.go` | Each window owns its scenes and interaction fixtures. Both use the shared matrix in `designspec/matrix.go`. |
 
 ## Procedure
 
@@ -53,7 +53,7 @@ When designing a pixel probe:
 Run the new gate against existing scenes before touching business UI:
 
 ```sh
-TMPDIR=/private/tmp go test ./app/desktop/internal/desktopui -run TestDesignSpecLaws
+TMPDIR=/private/tmp go test ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel -run TestDesignSpecLaws
 ```
 
 - If an existing scene triggers a violation, inspect whether it is a **genuine latent UI bug** (fix it) or a **probe geometry edge case** (refine the measurement cleanly — never weaken legal meta-invariants).
@@ -63,7 +63,7 @@ TMPDIR=/private/tmp go test ./app/desktop/internal/desktopui -run TestDesignSpec
 1. If the counterexample state is not yet covered by `scenes.toml` (or `cues.toml` / `interactions.toml`), register a dedicated deterministic scene (e.g. `history:transfer-done`, `quick-panel:multi-satellite`) and wire its fixture in `app/desktop/internal/desktopui/designspec_test.go`.
 2. Run the targeted scene **before fixing the UI**:
    ```sh
-   TMPDIR=/private/tmp go test -v ./app/desktop/internal/desktopui -run "TestDesignSpecLaws/<scene-id>"
+   TMPDIR=/private/tmp go test -v ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel -run "TestDesignSpecLaws/<scene-id>"
    ```
    Confirm the test **FAILS** with the exact new `SPEC-*` violation ID, accurate measured numbers, and `Highlight` bounds pointing to the offending control.
 3. Add synthetic unit tests (passing case + counterexample failing case + edge cases) and `SPEC_TAMPERED` fault-injection cases in `app/desktop/internal/desktopui/designspec/compiler_test.go`.
@@ -82,7 +82,7 @@ Run all mandatory gates:
 TMPDIR=/private/tmp go test -race ./app/desktop/internal/desktopui/designspec/... ./app/desktop/internal/desktopkit/...
 
 # 2. Full CI matrix (light+dark, 1x+2x HiDPI, 6 locales, default+narrow)
-TMPDIR=/private/tmp UNIC_DESIGNSPEC_FULL=1 go test ./app/desktop/internal/desktopui -run "TestDesignSpecLaws|TestDesignSpecInteractions"
+TMPDIR=/private/tmp UNIC_DESIGNSPEC_FULL=1 go test ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel -run "TestDesignSpecLaws|TestDesignSpecInteractions"
 
 # 3. Strict pre-commit lint on changed lines
 golangci-lint run --config .golangci-strict.yml --new-from-rev=HEAD \
@@ -100,7 +100,7 @@ Capture a 2x screenshot of the fixed scene to visually confirm the fix and uploa
 TMPDIR=/private/tmp UNIC_DESIGNSPEC_FULL=1 \
   UNIC_DESIGNSPEC_SHOT_DIR=/tmp/ui-gate-verify \
   UNIC_DESIGNSPEC_SHOT_ALL=1 \
-  go test ./app/desktop/internal/desktopui -run "TestDesignSpecLaws/<scene-id>/light/zh-CN/default/2x"
+  go test ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel -run "TestDesignSpecLaws/<scene-id>/light/zh-CN/default/2x"
 ```
 
 ## Guardrails

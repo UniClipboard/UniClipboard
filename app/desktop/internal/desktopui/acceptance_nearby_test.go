@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -85,7 +86,7 @@ func startNearbyNode(ctx context.Context, t *testing.T, exe, home string) (*near
 		n.id = status.ID
 		return err == nil && n.id != ""
 	})
-	n.screen = NewDesktop(ctx, n.client)
+	n.screen = fixtureDesktop(ctx, n.client)
 	n.screen.SetInitialWorkspace("devices", "list", "")
 	waitLiveService(ctx, t, "desktop ready", func() bool { n.screen.Prewarm(); return n.screen.HistoryReady() })
 	n.window = ui.NewTesterWith(n.screen.View, 1120, 760, ui.TesterOptions{})
@@ -129,7 +130,7 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 		w.Advance(400 * time.Millisecond)
 		if err := w.Click(label); err != nil {
 			captureLiveFrame(t, w, fmt.Sprintf("failure-%d-%d", initiator, i))
-			t.Fatalf("cannot click %s on node %d (visible=%t, state=%s)", label, i, w.HasExactText(label), nodes[i].screen.d.nearby.status)
+			t.Fatalf("cannot click %s on node %d (visible=%t, state=%s)", label, i, w.HasExactText(label), nodes[i].screen.d.live.Devices.Discovery.State.Status)
 		}
 	}
 	click(0, "添加设备")
@@ -137,8 +138,8 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 	click(initiator, "刷新临时标识")
 	step("mutual discovery", func() bool {
 		for i, n := range nodes {
-			state := n.screen.d.nearby
-			if state.status != "ready" || len(state.peers) != 1 || state.peers[0].label == "" || state.peers[0].label != nodes[1-i].screen.d.nearby.localLabel {
+			state := n.screen.d.live.Devices.Discovery.State
+			if state.Status != "ready" || len(state.Peers) != 1 || state.Peers[0].Label == "" || state.Peers[0].Label != nodes[1-i].screen.d.live.Devices.Discovery.State.Label {
 				return false
 			}
 		}
@@ -147,14 +148,18 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 	click(initiator, "连接")
 	step("both review the other local identity", func() bool {
 		for i, n := range nodes {
-			if !n.window.HasExactText("自动同步") || !n.window.HasExactText("高级设置") || !n.window.HasExactText("两台设备上的小猫一致吗？") || n.screen.d.nearby.peerID != nodes[1-i].id {
+			if !n.window.HasExactText("自动同步") || !n.window.HasExactText("高级设置") || !n.window.HasExactText("两台设备上的小猫一致吗？") || n.screen.d.live.Devices.Discovery.State.PeerID != nodes[1-i].id {
 				return false
 			}
 		}
 		return true
 	})
-	a, b := nodes[0].screen.d.matchingInlinePending(), nodes[1].screen.d.matchingInlinePending()
-	if a == nil || b == nil || a.fingerprint == "" || a.fingerprint != b.fingerprint {
+	review := func(n *nearbyTestNode) desktopmodel.DeviceReview {
+		state := n.screen.d.live.Devices
+		return state.Review(state.Discovery.State.PeerID)
+	}
+	a, b := review(nodes[0]), review(nodes[1])
+	if a.Fingerprint == "" || a.Fingerprint != b.Fingerprint {
 		t.Fatal("fingerprints do not match")
 	}
 	for i, n := range nodes {
@@ -162,12 +167,12 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 	}
 	click(0, "确认并连接")
 	step("one approval waits", func() bool {
-		return nodes[0].window.HasExactText("等待对方批准") && nodes[0].screen.d.nearby.status == "review" && nodes[1].window.HasExactText("确认并连接")
+		return nodes[0].window.HasExactText("等待对方批准") && nodes[0].screen.d.live.Devices.Discovery.State.Status == "review" && nodes[1].window.HasExactText("确认并连接")
 	})
 	click(1, "确认并连接")
 	step("bilateral connection", func() bool {
 		for _, n := range nodes {
-			if n.screen.d.nearby.status != "connected" || !n.window.HasExactText("完成") {
+			if n.screen.d.live.Devices.Discovery.State.Status != "connected" || !n.window.HasExactText("完成") {
 				return false
 			}
 		}
@@ -177,7 +182,7 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 		captureNearbySheet(t, n.window, "完成", fmt.Sprintf("connected-%d-%d", initiator, i))
 		click(i, "完成")
 	}
-	step("sheets closed", func() bool { return nodes[0].screen.d.deviceTask == "" && nodes[1].screen.d.deviceTask == "" })
+	step("sheets closed", func() bool { return !nodes[0].screen.d.peers.SheetOpen() && !nodes[1].screen.d.peers.SheetOpen() })
 	before := [2]int32{nodes[0].calls.Load(), nodes[1].calls.Load()}
 	time.Sleep(time.Second)
 	for i, n := range nodes {

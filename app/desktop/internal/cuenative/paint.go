@@ -5,7 +5,8 @@ import (
 	"runtime"
 	"strings"
 
-	cue "github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/cueview"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 )
 
 // Straight RGBA, independent of the native bitmap's byte order.
@@ -25,7 +26,7 @@ func (w *surface) paint(g canvas, countdown bool) {
 	recv := s.Receive
 	if s.IsMorphing() {
 		recv = s.PrevRecv
-		transfer = 1 - cue.EaseOutMorph(s.MorphT/.68)
+		transfer = 1 - cuemodel.EaseOutMorph(s.MorphT/.68)
 	}
 	if transfer > 0 && (recv != nil || s.Send != nil) {
 		w.paintTransfer(g, recv, transfer)
@@ -39,7 +40,7 @@ func (w *surface) paint(g canvas, countdown bool) {
 
 func (w *surface) paintActions(g canvas, alpha float32) {
 	p := w.colors
-	if float64(w.state.TargetWidth()) > w.width {
+	if float64(cueview.TargetWidth(w.state)) > w.width {
 		g.clipActions(w.controls[dismiss].x - 6)
 		defer g.endClip()
 	}
@@ -57,20 +58,20 @@ func (w *surface) paintActions(g canvas, alpha float32) {
 				bg = p.Accent600
 			}
 			g.box(r.x, 6, r.w, button, button/2, 0, bg.fade(alpha))
-			if key := cue.FormatShortcutBadge(w.state.Shortcut); key != "" {
+			if key := cueview.FormatShortcutBadge(w.state.Shortcut); key != "" {
 				r.w -= w.paintKey(g, r, key, alpha)
 			}
 		} else {
 			if i == 1 {
-				g.box(r.x-9, 14, 1, cue.DividerHeight, 0, 0, p.BorderStrong.fade(alpha))
+				g.box(r.x-9, 14, 1, cueview.DividerHeight, 0, 0, p.BorderStrong.fade(alpha))
 			}
 			if w.hot == i {
 				g.box(r.x, 6, r.w, button, button/2, 0, p.SubtleHover.fade(alpha))
 			}
 		}
 		color = color.fade(alpha)
-		title := cue.ActionTitle(w.state.Language, act)
-		labelWidth := float64(cue.EstimateTextWidth(title, 13, 7))
+		title := cueview.ActionTitle(w.state.Language, act)
+		labelWidth := float64(cueview.EstimateTextWidth(title, 13, 7))
 		left := max(9.0, (r.w-labelWidth-20)/2)
 		if r.w >= 60 {
 			paintIcon(g, act.Icon, r.x+left+7, 22, color)
@@ -82,7 +83,7 @@ func (w *surface) paintActions(g canvas, alpha float32) {
 }
 
 func (w *surface) paintKey(g canvas, r control, key string, alpha float32) float64 {
-	width := float64(cue.ShortcutWidth(key))
+	width := float64(cueview.ShortcutWidth(key))
 	if r.w-width < 65 {
 		return 0
 	}
@@ -104,7 +105,7 @@ func (w *surface) paintDismiss(g canvas, alpha float32) {
 	if w.hot == dismiss {
 		bg := p.SubtleHover
 		cross = p.TextPrimary
-		if (s.IsReceiveMode() && s.Receive.Phase == cue.ReceivePhaseReceiving) || (s.IsSendMode() && s.Send.Phase == cue.SendPhaseSending) {
+		if (s.IsReceiveMode() && s.Receive.Phase == cuemodel.ReceivePhaseReceiving) || (s.IsSendMode() && s.Send.Phase == cuemodel.SendPhaseSending) {
 			bg, cross = p.ErrBg, p.ErrFg
 		}
 		g.box(x-15, 7, 30, 30, 15, 0, bg)
@@ -123,22 +124,22 @@ type transferLabel struct {
 	indeterminate, done, failed bool
 }
 
-func (w *surface) transfer(recv *cue.ReceiveSnapshot) transferLabel {
+func (w *surface) transfer(recv *cuemodel.ReceiveSnapshot) transferLabel {
 	lang := w.state.Language
 	if recv != nil {
 		return transferLabel{
-			title: cue.FormatReceiveTitle(lang, recv), detail: cue.FormatReceiveBytesText(lang, recv), badge: cue.FormatReceiveBadgeText(lang, recv), icon: "download",
-			fraction: float64(recv.Fraction), indeterminate: recv.Indeterminate, done: recv.Phase == cue.ReceivePhaseCompleted, failed: recv.Phase == cue.ReceivePhaseFailed,
+			title: cueview.FormatReceiveTitle(lang, recv), detail: cueview.FormatReceiveBytesText(lang, recv), badge: cueview.FormatReceiveBadgeText(lang, recv), icon: "download",
+			fraction: float64(recv.Fraction), indeterminate: recv.Indeterminate, done: recv.Phase == cuemodel.ReceivePhaseCompleted, failed: recv.Phase == cuemodel.ReceivePhaseFailed,
 		}
 	}
 	send := w.state.Send
 	return transferLabel{
-		title: cue.FormatSendTitle(lang, send), detail: cue.FormatSendBytesText(lang, send), badge: cue.FormatSendBadgeText(lang, send), icon: "upload",
-		fraction: float64(send.Fraction), indeterminate: send.Indeterminate, done: send.Phase == cue.SendPhaseCompleted, failed: send.Phase == cue.SendPhaseFailed || send.Phase == cue.SendPhasePartial,
+		title: cueview.FormatSendTitle(lang, send), detail: cueview.FormatSendBytesText(lang, send), badge: cueview.FormatSendBadgeText(lang, send), icon: "upload",
+		fraction: float64(send.Fraction), indeterminate: send.Indeterminate, done: send.Phase == cuemodel.SendPhaseCompleted, failed: send.Phase == cuemodel.SendPhaseFailed || send.Phase == cuemodel.SendPhasePartial,
 	}
 }
 
-func (w *surface) paintTransfer(g canvas, recv *cue.ReceiveSnapshot, alpha float32) {
+func (w *surface) paintTransfer(g canvas, recv *cuemodel.ReceiveSnapshot, alpha float32) {
 	p := w.colors
 	t := w.transfer(recv)
 	bg, fg, wash := p.AccentSoft, p.Accent500, p.AccentWashEnd
@@ -158,7 +159,7 @@ func (w *surface) paintTransfer(g canvas, recv *cue.ReceiveSnapshot, alpha float
 	g.box(6, 7, closeSize, closeSize, closeSize/2, 0, bg.fade(alpha))
 	paintIcon(g, t.icon, 21, 22, fg.fade(alpha))
 	available := w.width - 45 - 46
-	badge := min(available*.45, float64(cue.EstimateTextWidth(t.badge, 12, 7)+4))
+	badge := min(available*.45, float64(cueview.EstimateTextWidth(t.badge, 12, 7)+4))
 	g.label(t.title, 45, 14, available-badge-5, 12.5, p.TextPrimary.fade(alpha), false)
 	g.label(t.badge, 45+available-badge, 14, badge, 11, fg.fade(alpha), true)
 	bar := min(96.0, available*.48)

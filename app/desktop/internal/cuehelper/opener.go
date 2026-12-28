@@ -1,3 +1,4 @@
+// Package cuehelper hosts the bounded native open executor.
 package cuehelper
 
 import (

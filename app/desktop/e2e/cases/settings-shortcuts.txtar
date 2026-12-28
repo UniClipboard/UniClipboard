@@ -3,6 +3,9 @@
 # Purpose: Verify shortcut persistence, global key holds, platform-specific key names and permission guidance against a private service.
 # Steps: Save a global sequence with modifier and function-key holds. Reopen it and try invalid hold bindings.
 #   Dispatch the default main-window navigation and Favorites shortcuts. Save a two-step shortcut and a disabled binding. Reopen and dispatch the saved sequence. Reject a conflicting prefix. Read denied/granted/unsupported/error states. Explicitly request settings guidance without granting permission. Overlap an outstanding read with opening settings. Replace callbacks and cancel a late completion.
+#   Observe the Wayland export callback after saving and after a configuration refresh. Leave the section and check that refresh no longer exports.
+#   Hold one writer completion. Submit from a second window with the old revision. Check the 409, a saved application error and the next revision.
+#   Toggle the Quick Panel stack mode twice before reading the first reply. Check both immediate labels and the two serial writes.
 # Expected: Command/Ctrl+1/2/3/4 open History, Devices, Plugins, and Audit; Command/Ctrl+Shift+F opens Favorites; bindings survive reopening and rejected conflicts preserve the revision; reads never request permission or open settings; opening settings never grants permission; operations do not block each other; stale or cancelled results do not replace current state.
 #   Reopening preserves the two-step Quick Panel copy binding and disabled preview.
 #   The reopened shortcut hint shows ⌃+⌥ on macOS and Ctrl+Alt elsewhere in both steps.

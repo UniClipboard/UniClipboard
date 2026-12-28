@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/uniclipboard/unic/internal/desktopkeys"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -71,4 +73,12 @@ func Inline(format, key, duration string, ink s.Color) {
 		Draw(key, ink)
 		ui.Text(strings.TrimSpace(strings.Replace(after, "%s", duration, 1))).Style(s.FontSize(12), s.TextColor(ink), s.SingleLine(true))
 	})
+}
+
+func Binding(binding string, ink s.Color, tr func(string) string) {
+	if hold, _ := desktopkeys.ParseHold(binding); hold.Key != "" {
+		Inline(tr("长按 %s %s 秒"), HoldKey(hold.Key), Seconds(hold.Duration), ink)
+		return
+	}
+	Draw(Bindings([]string{binding}), ink)
 }

@@ -10,7 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -20,33 +21,26 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.pending = []pendingDevice{
-		{
-			id:          "dev-m02",
-			name:        "M02 Physical",
-			byCode:      true,
-			fingerprint: "8F18 D856 C0E4 D7DF",
-			revision:    1,
-			icon:        desktopkit.IconDesktop,
-			paths:       []pendingPath{{id: "bp-1", instanceID: "builtin.tailcat", state: "pending", revision: 1}},
-		},
-	}
-	d.live = &liveState{
-		ctx:         ctx,
-		cancel:      cancel,
-		client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:      true,
-		loading:     true,
-		nextRefresh: time.Now().Add(time.Hour),
-		results:     make(chan func(), 32),
-		jobs:        make(chan func(context.Context) func(), 16),
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
-		pending: map[string]api.PendingPeer{
-			"dev-m02": {ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1},
-		},
-		config: config.State{Revision: "rev-1", Config: config.Default()},
-	}
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true,
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
+	}))
+	fixtureSession(d.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{
+		{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
+	}}, false)
+	d.bindDevices()
+	d.peers.Observe("")
+
+	d.bindSettingsSessions()
 	screen := &Desktop{d: d}
 
 	var badgeCounts []int
@@ -86,8 +80,8 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	if d.page != "devices" {
 		t.Fatalf("page = %q, want devices", d.page)
 	}
-	if d.deviceList.Value != "pending:dev-m02" || !d.deviceDetailOpen {
-		t.Fatalf("device selection = (%q, detailOpen=%v), want (pending:dev-m02, true)", d.deviceList.Value, d.deviceDetailOpen)
+	if !selectedDeviceRow(tt, "待批准请求") || !tt.HasText("M02 Physical") {
+		t.Fatal("notification did not focus the requested peer")
 	}
 	if !tt.HasText("新设备请求加入") || !tt.HasText("查看所有请求") {
 		t.Fatal("notification did not show the individual approval workspace")
@@ -98,11 +92,11 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	}
 
 	// Clearing pending items updates badge count to 0.
-	d.live.results <- func() {
-		d.pending = nil
-		d.live.pending = map[string]api.PendingPeer{}
+	fixtureSession(d.live).Results <- func() {
+		fixtureSession(d.live).Devices.Accept(api.Status{}, false)
+		d.peers.Observe("")
 	}
-	d.live.wake()
+	d.live.Owner.Post()
 	tt.Frame()
 	if badgeCounts[len(badgeCounts)-1] != 0 {
 		t.Fatalf("badgeCounts after clear = %v, want last=0", badgeCounts)
@@ -114,21 +108,20 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.pending = nil
-	d.live = &liveState{
-		ctx:         ctx,
-		cancel:      cancel,
-		client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:      true,
-		loading:     true,
-		nextRefresh: time.Now().Add(time.Hour),
-		results:     make(chan func(), 32),
-		jobs:        make(chan func(context.Context) func(), 16),
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
-		pending:     map[string]api.PendingPeer{},
-		config:      config.State{Revision: "rev-1", Config: config.Default()},
-	}
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true,
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
+	}))
+	d.bindSettingsSessions()
 	screen := &Desktop{d: d}
 
 	readCalled := make(chan struct{}, 4)
@@ -169,7 +162,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 		t.Fatal("timed out waiting for passive notification status read")
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for !d.notifications.loaded && time.Now().Before(deadline) {
+	for !d.live.Notifications.Loaded && time.Now().Before(deadline) {
 		tt.Frame()
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -212,33 +205,25 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 
 		// 1. History page (dark) with red badge on 管理设备… and pending guidance toast.
 		sd := newFixtureDesktop(t, "history", "dark")
-		sd.pending = []pendingDevice{
-			{
-				id:          "dev-m02",
-				name:        "M02 Physical",
-				byCode:      true,
-				fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C",
-				revision:    1,
-				icon:        desktopkit.IconDesktop,
-				paths:       []pendingPath{{id: "bp-1", instanceID: "builtin.tailcat", state: "pending", revision: 1}},
-			},
-		}
-		sd.live = &liveState{
-			ctx:         ctx,
-			cancel:      cancel,
-			client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-			loaded:      true,
-			loading:     true,
-			nextRefresh: time.Now().Add(time.Hour),
-			results:     make(chan func(), 32),
-			jobs:        make(chan func(context.Context) func(), 16),
-			items:       map[string]api.HistoryItem{},
-			details:     map[string]entry{},
-			pending: map[string]api.PendingPeer{
-				"dev-m02": {ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1},
-			},
-			config: config.State{Revision: "rev-1", Config: config.Default()},
-		}
+		sd.attachFixture(fixtureBinding(&fixtureOptions{
+			ctx: ctx,
+
+			client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+			loaded:  true,
+			loading: true,
+
+			results: make(chan func(), 32),
+			jobs:    make(chan func(context.Context) func(), 16),
+			items:   map[string]api.HistoryItem{},
+
+			config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
+		}))
+		fixtureSession(sd.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{
+			{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
+		}}, false)
+		sd.bindDevices()
+		sd.peers.Observe("")
+
 		sc := &Desktop{d: sd}
 		st := ui.NewTesterWith(sc.View, 1100, 720, ui.TesterOptions{Dark: true})
 		st.SetScale(2)
@@ -273,22 +258,21 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			{"05-settings-notifications-light-denied.png", "light", false, "denied"},
 		} {
 			nd := newFixtureDesktop(t, "settings", tc.theme)
-			nd.pending = nil
-			nd.settings.Value = "notifications"
-			nd.live = &liveState{
-				ctx:         ctx,
-				cancel:      cancel,
-				client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-				loaded:      true,
-				loading:     true,
-				nextRefresh: time.Now().Add(time.Hour),
-				results:     make(chan func(), 32),
-				jobs:        make(chan func(context.Context) func(), 16),
-				items:       map[string]api.HistoryItem{},
-				details:     map[string]entry{},
-				pending:     map[string]api.PendingPeer{},
-				config:      config.State{Revision: "rev-1", Config: config.Default()},
-			}
+			nd.attachFixture(fixtureBinding(&fixtureOptions{
+				ctx: ctx,
+
+				client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+				loaded:  true,
+				loading: true,
+
+				results: make(chan func(), 32),
+				jobs:    make(chan func(context.Context) func(), 16),
+				items:   map[string]api.HistoryItem{},
+
+				config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
+			}))
+			nd.bindSettingsSessions()
+			nd.settings.Select("notifications")
 			nsc := &Desktop{d: nd}
 			nsc.SetNotificationActions(
 				func(context.Context) (string, error) { return tc.status, nil },
@@ -299,7 +283,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			nt.SetScale(2)
 			nt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			waitUntil := time.Now().Add(2 * time.Second)
-			for !nd.notifications.loaded && time.Now().Before(waitUntil) {
+			for !nd.live.Notifications.Loaded && time.Now().Before(waitUntil) {
 				nt.Frame()
 				time.Sleep(10 * time.Millisecond)
 			}

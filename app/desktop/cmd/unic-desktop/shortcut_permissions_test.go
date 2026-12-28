@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/permissionflow"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/setupui"
+	"github.com/uniclipboard/unic/app/desktop/internal/setuphost"
 )
 
 func TestBindDesktopShortcutPermissionsOpensGuideWhenDenied(t *testing.T) {
@@ -22,7 +22,7 @@ func TestBindDesktopShortcutPermissionsOpensGuideWhenDenied(t *testing.T) {
 		guideCloses   atomic.Int32
 		refreshCalls  atomic.Int32
 		focusCalls    atomic.Int32
-		lastCfg       setupui.AccessibilityGuideConfig
+		lastCfg       setuphost.AccessibilityGuideConfig
 		closedCh      = make(chan struct{}, 4)
 	)
 	status.Store(int32(permissionflow.Denied))
@@ -36,7 +36,7 @@ func TestBindDesktopShortcutPermissionsOpensGuideWhenDenied(t *testing.T) {
 			settingsOpens.Add(1)
 			return nil
 		},
-		openGuide: func(cfg setupui.AccessibilityGuideConfig) (func(), error) {
+		openGuide: func(cfg setuphost.AccessibilityGuideConfig) (func(), error) {
 			guideOpens.Add(1)
 			lastCfg = cfg
 			return func() {

@@ -10,7 +10,9 @@ paths:
   - app/desktop/boardui/assets
   - app/desktop/internal/appupdates
   - app/desktop/internal/cliinstall
-  - app/desktop/internal/desktopui/settings_cli.go
+  - app/desktop/internal/desktopapp/commands
+  - app/desktop/internal/desktopapp/update
+  - app/desktop/internal/desktopui/internal/settings/settings_cli.go
   - internal/downloadproxy
   - internal/desktopupdate
   - app/service/cmd/unicd/update.go
@@ -1093,6 +1095,13 @@ timeout flags, forwards every worker's output to the Go test driver and
 fails on any worker failure. The independent audit checks each worker's
 read log and combines observed inputs. Scheduled audits retain the original
 single-process execution. No selection approval follows from timing data.
+
+The [UI build](../../.github/workflows/full-checks.yml) compiles the main
+window and Quick Panel race binaries together. Their DesignSpec tests run
+in separate processes from their own package directories. The popup
+contracts belong to the main window. Core selection includes the ordinary
+Quick Panel tests. Each design receipt accounts for every participating
+package and shares one set of interaction IDs.
 
 The [DesignSpec partitioner](../../tools/ci/pr_design.py) assigns each
 registered contrast scene with both themes to one of three contrast shards.

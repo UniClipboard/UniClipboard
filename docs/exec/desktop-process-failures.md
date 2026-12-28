@@ -35,6 +35,18 @@ Specified before the process-role implementation. The acceptance entry is
 28. A malformed external TOML edit strands a lightweight tray instead of closing under the last valid saved mode.
 29. A cold background/manual launch loses activation while ownership is transient. Four real-process attempts did not reproduce this hypothesis; this is not proof that all scheduler interleavings were exercised.
 
+The update role may install before confirmation, keep a deferred installer
+blocked, or relaunch twice on repeated confirmation. A display-only preference
+change may leave the service value unchanged. Exercise the production session
+with the private daemon. Substitute the archive and native installer. Observe
+installation and relaunch counts after the session stops. Keep the original
+Helper and service running throughout the check.
+
+The Quick Panel fixture can reject a valid file restore if it hides the file
+list generation assigned by the directory clipboard. A replacement during
+target activation must still block paste. Check both outcomes through the
+real adapter and keep the system clipboard outside this case.
+
 ## Evidence boundary
 
 The process case must execute actual OS processes and the production local service,

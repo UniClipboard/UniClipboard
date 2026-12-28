@@ -35,7 +35,9 @@ import "C"
 import (
 	"runtime"
 
-	cue "github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/cueview"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 
@@ -152,13 +154,13 @@ func goCueButton(panel C.uintptr_t, index C.int, x, width *C.double) *C.char {
 		if s.Slot == nil || i >= len(s.Slot.Actions) {
 			return nil
 		}
-		return C.CString(cue.ActionTitle(s.Language, s.Slot.Actions[i]))
+		return C.CString(cueview.ActionTitle(s.Language, s.Slot.Actions[i]))
 	}
 	label := "关闭"
-	if s.IsReceiveMode() && s.Receive.Phase == cue.ReceivePhaseReceiving {
+	if s.IsReceiveMode() && s.Receive.Phase == cuemodel.ReceivePhaseReceiving {
 		label = "放弃接收"
 	}
-	if s.IsSendMode() && s.Send.Phase == cue.SendPhaseSending {
+	if s.IsSendMode() && s.Send.Phase == cuemodel.SendPhaseSending {
 		label = "取消发送"
 	}
 	return C.CString(i18n.Translate(s.Language, label))

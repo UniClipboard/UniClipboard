@@ -1,8 +1,8 @@
 # Case: Unified scrollbars
 # Mode: view
 # Purpose: Reveal idle scrollbars near the edge and drag through preview updates and pauses.
-# Steps: Wait for history previews and their layout updates, then approach each edge without wheel input in both themes. Grab the list and grid thumbs from either side of the lane. Pause, reverse off the track and release. Move away and scroll with the wheel.
-# Expected: Edge hover reveals and retains a wider thumb. Pressing changes color without moving or widening the 6-DIP thumb. Wheel scrolling shows a 4-DIP thumb with a delayed fade. Dragging survives preview refreshes and stops on release. Away from the edge, scrolling shows the indicator until idle. Preview interaction leaves the parent indicator hidden.
+# Steps: Wait for history previews and their layout updates, then approach each edge without wheel input in both themes. Grab the list and grid thumbs from either side of the lane. Pause, reverse off the track and release. Move away, scroll with the wheel and publish a preview update without changing the scroll position.
+# Expected: Edge hover reveals and retains a wider thumb. Pressing changes color without moving or widening the 6-DIP thumb. The 4-DIP wheel indicator starts fading 600 ms after scrolling stops, even when rows refresh. Dragging survives preview refreshes and stops on release. Preview interaction leaves the parent indicator hidden.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui unified-scrollbars

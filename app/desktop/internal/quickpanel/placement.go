@@ -1,12 +1,15 @@
 package quickpanel
 
-import "math"
+import (
+	"math"
 
-// Quick Panel placement modes.
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
+)
+
 const (
-	PositionCenter = "center"
-	PositionCursor = "cursor"
-	PositionCaret  = "caret"
+	PositionCenter = panelmodel.PositionCenter
+	PositionCursor = panelmodel.PositionCursor
+	PositionCaret  = panelmodel.PositionCaret
 )
 
 // NormalizePosition returns a supported placement mode, defaulting to center.

@@ -17,8 +17,10 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 // Failure inventory: hovered and selected rows paint identically; a hover
@@ -28,15 +30,21 @@ import (
 // Footer buttons can diverge in width, move with the scroll, or open the wrong page.
 // Back can stay in the scrolling rows, overlap caption controls, lose its Esc hint,
 // or fail to return to history by click or by Escape with no control focused.
+// A host navigation can leave a stale confirmation or menu, submit a
+// delivery, or change the selected record without a user action.
 // Drive the complete history fixture, including its actual sidebar and scroll.
 func scenarioSidebarNavigation(t *testing.T) {
+	t.Run("confirmation ownership", checkNavigationConfirmation)
+	for _, trigger := range []string{"发送到…", "更多动作"} {
+		t.Run(trigger, func(t *testing.T) { checkHistoryMenuExit(t, trigger) })
+	}
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme+"/devices", func(t *testing.T) { checkSidebarDevices(t, theme) })
 		for _, scale := range []float32{1, 2} {
 			t.Run(fmt.Sprintf("%s/scale%.0f", theme, scale), func(t *testing.T) {
 				d := openFixtureDesktop(t, "history", fixtures.Desktop(theme)).d
 				for i := 0; i < 24; i++ {
-					d.devices = append(d.devices, device{id: fmt.Sprintf("overflow-%d", i), name: fmt.Sprintf("Sidebar overflow device %d", i)})
+					d.live.Browse.Sources = append(d.live.Browse.Sources, browse.Source{ID: fmt.Sprintf("overflow-%d", i), Name: fmt.Sprintf("Sidebar overflow device %d", i)})
 				}
 				tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(scale)
@@ -101,7 +109,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 						tagLabel = a.Bounds
 					}
 				}
-				more, ok := tt.AccessByRole(ui.RoleButton, fmt.Sprintf("全部标签 · %d", len(d.tags)))
+				more, ok := tt.AccessByRole(ui.RoleButton, fmt.Sprintf("全部标签 · %d", len(d.live.Browse.Tags)))
 				if !ok || more.Bounds.Y+more.Bounds.H > 900 {
 					t.Fatal("More must be visible for text alignment capture")
 				}
@@ -196,7 +204,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				tt.Resize(1100, 480)
 				tt.MoveTo(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				tt.Frame()
-				if d.nav.Value != "all" || len(d.search.tags) != 0 {
+				if d.live.Browse.Scope.Value != "all" || len(d.live.Browse.Search.Tags) != 0 {
 					t.Fatal("hover changed history filter")
 				}
 				image := tt.Image()
@@ -240,8 +248,8 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				tt.ClickAt(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				settleFixtureHistory(t, tt, d)
-				if d.nav.Value != "tag:工作" || strings.Join(d.search.tags, ",") != "工作" || len(d.filtered()) != 3 {
-					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.nav.Value, strings.Join(d.search.tags, ","), len(d.filtered()))
+				if d.live.Browse.Scope.Value != "tag:工作" || strings.Join(d.live.Browse.Search.Tags, ",") != "工作" || len(d.live.Browse.VisibleRows()) != 3 {
+					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.live.Browse.Scope.Value, strings.Join(d.live.Browse.Search.Tags, ","), len(d.live.Browse.VisibleRows()))
 				}
 				a, _ := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
 				b, _ := tt.AccessByRole(ui.RoleListItem, "工作, 3")
@@ -251,7 +259,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				all = row("全部项目, 22")
 				tt.ClickAt(ui.Point{X: all.X + all.W/2, Y: all.Y + all.H/2})
 				settleFixtureHistory(t, tt, d)
-				if d.nav.Value != "all" || len(d.search.tags) != 0 || len(d.filtered()) != 22 {
+				if d.live.Browse.Scope.Value != "all" || len(d.live.Browse.Search.Tags) != 0 || len(d.live.Browse.VisibleRows()) != 22 {
 					t.Fatal("all-items navigation did not clear the tag filter")
 				}
 				tt.Scroll(ui.Point{X: scroll.X + scroll.W - 18, Y: scroll.Y + scroll.H/2}, 0, 120)
@@ -315,17 +323,17 @@ func scenarioSidebarNavigation(t *testing.T) {
 // status after an update, or route the header command to the tag manager.
 func checkSidebarDevices(t *testing.T, theme string) {
 	d := newFixtureDesktop(t, "history", theme)
-	connecting := deviceBinding{state: engineapi.BindingAuthorized, syncEnabled: true, connection: string(engineapi.Connecting)}
-	d.devices = []device{
-		{id: "local", name: "This computer"},
-		{id: "win", name: "Workstation", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}, online: true, bindings: []deviceBinding{connecting}},
-		{id: "mac", name: "Laptop", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}, bindings: []deviceBinding{connecting}},
-		{id: "linux", name: "Server", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}},
-		{id: "phone", name: "Mobile", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
-		{id: "legacy", name: "Older peer", bindings: []deviceBinding{
-			{state: engineapi.BindingAuthorized, connection: string(engineapi.Connecting)},
-			{state: engineapi.BindingPending, syncEnabled: true, connection: string(engineapi.Connecting)},
-		}},
+	connecting := engineapi.DeviceBinding{State: engineapi.BindingAuthorized, SyncEnabled: true, Connection: engineapi.Connecting}
+	d.live.Browse.Sources = []browse.Source{
+		{ID: "local", Name: "This computer"},
+		{ID: "win", Name: "Workstation", DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}, Online: true, Connecting: browse.SourceConnecting([]engineapi.DeviceBinding{connecting})},
+		{ID: "mac", Name: "Laptop", DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}, Connecting: browse.SourceConnecting([]engineapi.DeviceBinding{connecting})},
+		{ID: "linux", Name: "Server", DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}},
+		{ID: "phone", Name: "Mobile", DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
+		{ID: "legacy", Name: "Older peer", Connecting: browse.SourceConnecting([]engineapi.DeviceBinding{
+			{State: engineapi.BindingAuthorized, Connection: engineapi.Connecting},
+			{State: engineapi.BindingPending, SyncEnabled: true, Connection: engineapi.Connecting},
+		})},
 	}
 	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
 	proof.Capture(t, tt)
@@ -374,29 +382,118 @@ func checkSidebarDevices(t *testing.T, theme string) {
 		t.Error("connection icon did not show its tooltip on hover")
 	}
 	tt.MoveTo(ui.Point{X: 500, Y: 400})
-	d.devices[2].bindings = nil
+	d.live.Browse.Sources[2].Connecting = false
 	// Publish the fixture change through the retained sidebar's view revision.
 	d.publishView()
 	tt.Frame()
 	if updated := deviceRow("Laptop", "macOS", "离线"); updated != laptop {
 		t.Errorf("status change moved the device row: before=%+v after=%+v", laptop, updated)
 	}
-	d.devices[2].bindings = []deviceBinding{connecting}
+	d.live.Browse.Sources[2].Connecting = browse.SourceConnecting([]engineapi.DeviceBinding{connecting})
 	d.publishView()
 	tt.Frame()
-	if err := tt.Click("Laptop"); err != nil || d.search.sourceID() != "mac" {
-		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.search.sourceID())
+	if err := tt.Click("Laptop"); err != nil || d.live.Browse.Search.SourceID() != "mac" {
+		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.live.Browse.Search.SourceID())
 	}
 	manage, ok := tt.AccessByRole(ui.RoleButton, "设备管理")
 	if !ok || manage.Bounds.W != 24 || manage.Bounds.H != 24 || manage.Bounds.X+manage.Bounds.W != first.X+first.W-4 || manage.Bounds.Y+manage.Bounds.H > first.Y {
 		t.Fatalf("device management button is missing or outside the section header: %+v", manage.Bounds)
 	}
-	if err := tt.Click("设备管理"); err != nil || d.page != "devices" || d.tagsOpen {
-		t.Fatalf("device section action did not open Device Management: %v, page=%q, tags=%v", err, d.page, d.tagsOpen)
+	if err := tt.Click("设备管理"); err != nil || d.page != "devices" || d.history.OwnsKeys() {
+		t.Fatalf("device section action did not open Device Management: %v, page=%q, tags=%v", err, d.page, d.history.OwnsKeys())
 	}
 	if err := tt.Click("历史"); err != nil || d.page != "history" {
 		t.Fatalf("could not return to the history sidebar via ActivityRail: %v, page=%q", err, d.page)
 	}
 	tt.MoveTo(ui.Point{X: 500, Y: 400})
 	tt.Advance(time.Second)
+}
+
+// A stale modal must not delete a record from a replacement page. Escape
+// cancels only the top layer and leaves the sidebar and selection intact.
+func checkNavigationConfirmation(t *testing.T) {
+	desktop := openFixtureDesktop(t, "history", fixtures.Desktop("light"))
+	d := desktop.d
+	tt := ui.NewTester(desktop.View, 820, 720)
+	t.Cleanup(tt.Close)
+	tt.Advance(300 * time.Millisecond)
+	if !d.compact || !d.sidebarHidden || d.live.Browse.Current() == nil {
+		t.Fatal("expected a narrow history view with a current entry")
+	}
+	id, count := d.live.Browse.Selected, len(d.live.Browse.Rows)
+	if err := tt.Click("切换侧栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(350 * time.Millisecond)
+	if d.sidebarHidden {
+		t.Fatal("narrow sidebar did not open")
+	}
+	open := func() {
+		t.Helper()
+		d.history.RequestEntryDelete(id)
+		tt.Advance(300 * time.Millisecond)
+		if !tt.HasText("删除 1 条历史？") {
+			t.Fatal("delete confirmation did not open")
+		}
+	}
+	open()
+	proof.Capture(t, tt)
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(350 * time.Millisecond)
+	if tt.HasText("删除 1 条历史？") || d.sidebarHidden || d.page != "history" || d.live.Browse.Selected != id || d.live.Busy || len(d.live.Browse.Rows) != count {
+		t.Fatal("one Escape must dismiss only the confirmation")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(350 * time.Millisecond)
+	if !d.sidebarHidden || d.page != "history" {
+		t.Fatal("second Escape must dismiss the sidebar")
+	}
+	open()
+	desktop.OpenFromPanel("settings")
+	desktop.PublishHostState()
+	tt.Advance(350 * time.Millisecond)
+	proof.Capture(t, tt)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "移除"); ok || tt.HasText("删除 1 条历史？") || d.page != "settings" {
+		t.Fatal("external navigation retained a stale deletion")
+	}
+	desktop.OpenFromPanel("main")
+	desktop.PublishHostState()
+	tt.Advance(350 * time.Millisecond)
+	if d.live.Busy || d.page != "history" || d.live.Browse.Selected != id || len(d.live.Browse.Rows) != count || tt.HasText("删除 1 条历史？") {
+		t.Fatal("returning to history revived the old action or changed the original entry")
+	}
+	proof.Capture(t, tt)
+}
+
+// A host navigation can replace History while a menu still owns the pointer.
+// A detached popup must neither execute a command nor return with the page.
+func checkHistoryMenuExit(t *testing.T, trigger string) {
+	desktop := openFixtureDesktop(t, "history", fixtures.Desktop("light"))
+	d := desktop.d
+	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{})
+	settleFixtureHistory(t, tt, d)
+	id := d.live.Browse.Selected
+	button, ok := tt.AccessByRole(ui.RoleMenuButton, trigger)
+	if !ok || button.Offscreen || button.Disabled || id == "" {
+		t.Fatalf("missing active History menu %q or selection", trigger)
+	}
+	tt.ClickAt(button.Bounds.Center())
+	if len(boarduiMenuItems(tt)) == 0 {
+		t.Fatalf("empty menu for %q", trigger)
+	}
+	proof.Capture(t, tt)
+	for _, step := range []struct{ action, page string }{{"settings", "settings"}, {"main", "history"}} {
+		desktop.OpenFromPanel(step.action)
+		desktop.PublishHostState()
+		tt.Advance(350 * time.Millisecond)
+		proof.Capture(t, tt)
+		if d.page != step.page || len(boarduiMenuItems(tt)) != 0 || d.history.OwnsKeys() ||
+			d.live.Browse.Selected != id || d.live.Delivery.Sending() || d.live.Busy {
+			t.Fatalf("leaving %q for %s retained a popup or changed the active entry", trigger, step.page)
+		}
+	}
+	ops, err := fixtureSession(d.live).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: id})
+	if err != nil || len(ops) != 0 {
+		t.Fatalf("leaving %q submitted a delivery or failed to read operations: count=%d err=%v", trigger, len(ops), err)
+	}
 }

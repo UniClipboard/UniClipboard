@@ -10,7 +10,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
-	localconfig "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/preferences"
 )
 
 var shortcutModReplacer = newShortcutModReplacer()
@@ -42,7 +42,7 @@ func Bindings(values []string) string {
 	return strings.Join(labels, " / ")
 }
 
-func PanelBindings(desktop *localconfig.Desktop) []string {
+func PanelBindings(desktop *preferences.Desktop) []string {
 	if keys, ok := desktop.Shortcuts[desktopkeys.TogglePanel]; ok {
 		return keys
 	}
@@ -98,7 +98,7 @@ func Compact(label string) string {
 
 // PanelHint displays the first configured alternative. Explicitly disabled
 // bindings stay empty. A hold must retain its duration.
-func PanelHint(desktop *localconfig.Desktop, tr func(string) string) string {
+func PanelHint(desktop *preferences.Desktop, tr func(string) string) string {
 	keys := PanelBindings(desktop)
 	if len(keys) == 0 {
 		return ""
@@ -151,4 +151,18 @@ func First(overrides map[string][]string, id string) string {
 		}
 	}
 	return ""
+}
+
+func Label(binding string, tr func(string) string) string {
+	if hold, _ := desktopkeys.ParseHold(binding); hold.Key != "" {
+		return fmt.Sprintf(tr("长按 %s %s 秒"), HoldKey(hold.Key), Seconds(hold.Duration))
+	}
+	return Bindings([]string{binding})
+}
+
+func PlatformLabel(mac, other string) string {
+	if runtime.GOOS == "darwin" {
+		return mac
+	}
+	return other
 }

@@ -10,8 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cliinstall"
-	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -19,18 +19,17 @@ func newCLIInstallTestDesktop(t *testing.T, lang string) (*Desktop, *viewState, 
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	d := newFixtureDesktop(t, "settings", "light")
-	d.pending = nil
 	cfg := config.Default()
 	cfg.Desktop.Language = lang
-	d.live = &liveState{
-		ctx:           ctx,
-		loaded:        true,
-		loading:       true,
-		key:           d.liveQueryKey(),
-		config:        config.State{Config: cfg},
-		results:       make(chan func(), 16),
-		catalogueBase: map[string][]engineapi.HistorySearchCandidate{},
-	}
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx:     ctx,
+		loaded:  true,
+		loading: true,
+		key:     d.live.Browse.QueryKey(),
+		config:  settings.New(config.State{Config: cfg}),
+		results: make(chan func(), 16),
+	}))
+	d.bindSettingsSessions()
 	screen := &Desktop{d: d}
 	screen.OpenFromPanel("settings:general")
 	return screen, d, cancel
@@ -38,7 +37,7 @@ func newCLIInstallTestDesktop(t *testing.T, lang string) (*Desktop, *viewState, 
 
 func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 	type reply struct {
-		status cliinstall.Status
+		status commands.Status
 		err    error
 	}
 	for _, tc := range []struct {
@@ -57,37 +56,37 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			removeGate := make(chan reply, 1)
 			var readCalls, installCalls, removeCalls atomic.Int32
 			var copied string
-			d.about.copyText = func(text string) error {
+			d.live.Browse.CopyText = func(text string) error {
 				copied = text
 				return nil
 			}
 
 			screen.SetCLIInstallActions(
-				func(ctx context.Context) (cliinstall.Status, error) {
+				func(ctx context.Context) (commands.Status, error) {
 					readCalls.Add(1)
 					select {
 					case r := <-readGate:
 						return r.status, r.err
 					case <-ctx.Done():
-						return cliinstall.Status{}, ctx.Err()
+						return commands.Status{}, ctx.Err()
 					}
 				},
-				func(ctx context.Context) (cliinstall.Status, error) {
+				func(ctx context.Context) (commands.Status, error) {
 					installCalls.Add(1)
 					select {
 					case r := <-installGate:
 						return r.status, r.err
 					case <-ctx.Done():
-						return cliinstall.Status{}, ctx.Err()
+						return commands.Status{}, ctx.Err()
 					}
 				},
-				func(ctx context.Context) (cliinstall.Status, error) {
+				func(ctx context.Context) (commands.Status, error) {
 					removeCalls.Add(1)
 					select {
 					case r := <-removeGate:
 						return r.status, r.err
 					case <-ctx.Done():
-						return cliinstall.Status{}, ctx.Err()
+						return commands.Status{}, ctx.Err()
 					}
 				},
 			)
@@ -117,7 +116,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 					if view.FrameRequested() {
 						view.Frame()
 					}
-					return !d.cli.loading && !d.cli.mutating
+					return !d.live.CLI.Loading && !d.live.CLI.Mutating
 				})
 			}
 			button := func(name string) ui.AccessInfo {
@@ -149,7 +148,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			}
 
 			wait(func() bool { return readCalls.Load() == 1 })
-			readGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin"}}
+			readGate <- reply{status: commands.Status{Bin: "/tmp/user/.local/bin"}}
 			waitForCLIUpdate()
 			if !view.HasText(d.tr("未安装")) {
 				t.Fatalf("expected not-installed pill, got %v", view.Texts())
@@ -162,12 +161,12 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			refreshPixels := regionHash(refreshBounds)
 
 			// 1. Entry guard blocks activation while l.busy is true.
-			d.live.busy = true
+			d.live.Busy = true
 			clickButton(installName)
 			if installCalls.Load() != 0 {
 				t.Fatalf("install bypassed l.busy entry guard: %d", installCalls.Load())
 			}
-			d.live.busy = false
+			d.live.Busy = false
 
 			// 2. Slow install obeys 120ms busy threshold, absorbs repeat clicks, and does not flicker refresh button.
 			clickButton(installName)
@@ -189,7 +188,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 				t.Fatalf("duplicate install click bypassed guard: %d", installCalls.Load())
 			}
 
-			installGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin", Installed: true, Complete: true}}
+			installGate <- reply{status: commands.Status{Bin: "/tmp/user/.local/bin", Installed: true, Complete: true}}
 			waitForCLIUpdate()
 			if !view.HasText(d.tr("已安装")) {
 				t.Fatalf("expected installed pill after install, got %v", view.Texts())
@@ -215,7 +214,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			if node := button(removeName); node.Disabled || node.Busy {
 				t.Fatalf("remove button flashed disabled=%v busy=%v below 120ms", node.Disabled, node.Busy)
 			}
-			removeGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin"}}
+			removeGate <- reply{status: commands.Status{Bin: "/tmp/user/.local/bin"}}
 			waitForCLIUpdate()
 			if !view.HasText(d.tr("未安装")) {
 				t.Fatalf("expected not-installed pill after remove, got %v", view.Texts())
@@ -224,7 +223,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			// 5. Write/PATH failure shows persistent inline hint and npm CLI fallback.
 			clickButton(installName)
 			wait(func() bool { return installCalls.Load() == 2 })
-			installGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin"}, err: errors.New("permission denied")}
+			installGate <- reply{status: commands.Status{Bin: "/tmp/user/.local/bin"}, err: errors.New("permission denied")}
 			waitForCLIUpdate()
 			if !view.HasText(d.tr("无法写入用户命令行目录或 PATH，请检查目录权限后重试，或改用 npm 全局安装：")) {
 				t.Fatalf("expected persistent write failure guidance, got %v", view.Texts())
@@ -237,8 +236,8 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			clickButton(refreshName)
 			wait(func() bool { return readCalls.Load() == 3 })
 			readGate <- reply{
-				status: cliinstall.Status{Bin: "/tmp/user/.local/bin", Installed: true},
-				err:    &cliinstall.Problem{Kind: cliinstall.ErrMissingBundle, Detail: "/app/unic"},
+				status: commands.Status{Bin: "/tmp/user/.local/bin", Installed: true},
+				err:    &commands.Problem{Kind: commands.ErrMissingBundle, Detail: "/app/unic"},
 			}
 			waitForCLIUpdate()
 			if !button(installName).Disabled {
@@ -249,15 +248,15 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			}
 			clickButton(removeName)
 			wait(func() bool { return removeCalls.Load() == 2 })
-			removeGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin"}}
+			removeGate <- reply{status: commands.Status{Bin: "/tmp/user/.local/bin"}}
 			waitForCLIUpdate()
 
 			// 7. Conflict displays conflicting path.
 			clickButton(refreshName)
 			wait(func() bool { return readCalls.Load() == 4 })
 			readGate <- reply{
-				status: cliinstall.Status{Bin: "/tmp/user/.local/bin"},
-				err:    &cliinstall.Problem{Kind: cliinstall.ErrConflict, Detail: "/usr/local/bin/unic"},
+				status: commands.Status{Bin: "/tmp/user/.local/bin"},
+				err:    &commands.Problem{Kind: commands.ErrConflict, Detail: "/usr/local/bin/unic"},
 			}
 			waitForCLIUpdate()
 			if !view.HasText(d.tr("检测到命令冲突")) {
@@ -270,7 +269,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			// 8. Sandboxed package shows npm fallback and disables install.
 			clickButton(refreshName)
 			wait(func() bool { return readCalls.Load() == 5 })
-			readGate <- reply{err: &cliinstall.Problem{Kind: cliinstall.ErrManagedPackage, Detail: "Flatpak"}}
+			readGate <- reply{err: &commands.Problem{Kind: commands.ErrManagedPackage, Detail: "Flatpak"}}
 			waitForCLIUpdate()
 			if !view.HasText(d.tr("不支持自动安装")) || !button(installName).Disabled {
 				t.Fatalf("expected disabled install for Flatpak: texts=%v", view.Texts())
@@ -292,7 +291,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			// 9. macOS temporary mount prompts moving app to Applications.
 			clickButton(refreshName)
 			wait(func() bool { return readCalls.Load() == 6 })
-			readGate <- reply{err: &cliinstall.Problem{Kind: cliinstall.ErrManagedPackage, Detail: "macOS"}}
+			readGate <- reply{err: &commands.Problem{Kind: commands.ErrManagedPackage, Detail: "macOS"}}
 			waitForCLIUpdate()
 			if !view.HasText(d.tr("需移至应用程序")) || !button(installName).Disabled {
 				t.Fatalf("expected macOS Applications prompt and disabled install: %v", view.Texts())

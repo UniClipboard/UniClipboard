@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cliinstall"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 )
 
 // Exercise the installed commands in a temporary home through the same
@@ -48,7 +49,7 @@ func scenarioCLIInstall(t *testing.T) {
 	}
 	if runtime.GOOS == "windows" {
 		installer := cliinstall.New(desktop)
-		if _, err := installer.Install(); !errors.Is(err, cliinstall.ErrMissingBundle) {
+		if _, err := installer.Install(); !errors.Is(err, commands.ErrMissingBundle) {
 			t.Fatalf("missing CLI must fail before touching Windows PATH: %v", err)
 		}
 		checks = append(checks, "missing bundle refused before registry access", "Windows link and PATH integration NOT_RUN")
@@ -65,7 +66,7 @@ func scenarioCLIInstall(t *testing.T) {
 	t.Setenv("SNAP", "")
 	t.Setenv("UNIC_INSTALL_FORMAT", "")
 	installer := cliinstall.New(desktop)
-	if _, err := installer.Install(); !errors.Is(err, cliinstall.ErrMissingBundle) {
+	if _, err := installer.Install(); !errors.Is(err, commands.ErrMissingBundle) {
 		t.Fatalf("missing CLI must fail before creating bin: %v", err)
 	}
 	if _, err := os.Stat(bin); !os.IsNotExist(err) {
@@ -97,7 +98,7 @@ func scenarioCLIInstall(t *testing.T) {
 	if err := os.Symlink(foreign, alias); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := installer.Install(); !errors.Is(err, cliinstall.ErrConflict) {
+	if _, err := installer.Install(); !errors.Is(err, commands.ErrConflict) {
 		t.Fatalf("dangling alias must conflict: %v", err)
 	} else if strings.Contains(err.Error(), root) {
 		t.Fatal("conflict error exposed a private path outside its detail field")
@@ -120,7 +121,7 @@ func scenarioCLIInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", external+string(os.PathListSeparator)+bin)
-	if _, err := installer.Install(); !errors.Is(err, cliinstall.ErrConflict) {
+	if _, err := installer.Install(); !errors.Is(err, commands.ErrConflict) {
 		t.Fatalf("command on PATH must conflict: %v", err)
 	}
 	if _, err := os.Lstat(unic); !os.IsNotExist(err) {
@@ -135,10 +136,10 @@ func scenarioCLIInstall(t *testing.T) {
 	if err := os.Symlink(manualTarget, unic); err != nil {
 		t.Fatal(err)
 	}
-	if status, err := installer.Status(); !errors.Is(err, cliinstall.ErrConflict) || status.Installed {
+	if status, err := installer.Status(); !errors.Is(err, commands.ErrConflict) || status.Installed {
 		t.Fatalf("registered a link created outside Desktop: %+v, %v", status, err)
 	}
-	if _, err := installer.Remove(); !errors.Is(err, cliinstall.ErrConflict) {
+	if _, err := installer.Remove(); !errors.Is(err, commands.ErrConflict) {
 		t.Fatalf("unregistered link must conflict: %v", err)
 	}
 	if target, err := os.Readlink(unic); err != nil || target != manualTarget {
@@ -185,7 +186,7 @@ func scenarioCLIInstall(t *testing.T) {
 	if err := os.WriteFile(alias, []byte("unrelated replacement"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if status, err := installer.Remove(); !errors.Is(err, cliinstall.ErrConflict) || status.Installed {
+	if status, err := installer.Remove(); !errors.Is(err, commands.ErrConflict) || status.Installed {
 		t.Fatalf("remove must report the preserved alias and clear the owned installation: %+v, %v", status, err)
 	}
 	if data, err := os.ReadFile(alias); err != nil || string(data) != "unrelated replacement" {
@@ -218,7 +219,7 @@ func scenarioCLIInstall(t *testing.T) {
 	if err := os.Symlink(manualTarget, alias); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := installer.Remove(); !errors.Is(err, cliinstall.ErrConflict) {
+	if _, err := installer.Remove(); !errors.Is(err, commands.ErrConflict) {
 		t.Fatalf("manually recreated alias must conflict: %v", err)
 	}
 	if target, err := os.Readlink(alias); err != nil || target != manualTarget {
@@ -236,7 +237,7 @@ func scenarioCLIInstall(t *testing.T) {
 		for _, name := range []string{"APPIMAGE", "FLATPAK_ID", "SNAP", "UNIC_INSTALL_FORMAT"} {
 			t.Run(name, func(t *testing.T) {
 				t.Setenv(name, "appimage")
-				if _, err := cliinstall.New(desktop).Install(); !errors.Is(err, cliinstall.ErrManagedPackage) {
+				if _, err := cliinstall.New(desktop).Install(); !errors.Is(err, commands.ErrManagedPackage) {
 					t.Fatalf("managed package must fail before installation: %v", err)
 				}
 				checks = append(checks, name+" left bin untouched")

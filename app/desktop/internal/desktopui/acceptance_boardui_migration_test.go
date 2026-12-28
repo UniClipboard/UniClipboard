@@ -140,10 +140,10 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				// longer choose a skin on any host. They are not native OS acceptance.
 				t.Setenv("UNIC_UI_SKIN", override)
 				d := newFixtureDesktop(t, "history", theme)
-				selected := d.selected
-				titles := make([]string, len(d.entries))
-				for i := range d.entries {
-					titles[i] = d.entries[i].title
+				selected := d.live.Browse.Selected
+				titles := make([]string, len(d.live.Browse.Rows))
+				for i := range d.live.Browse.Rows {
+					titles[i] = d.live.Browse.Rows[i].Title
 				}
 				var observed ui.Theme
 				view := func() { c := ui.Current(); d.view(); observed = *c.Theme() }
@@ -173,8 +173,8 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				tt.ClickAt(field.Bounds.Center())
 				tt.Command("selectAll")
 				tt.Type("BoardUI 中文 🙂")
-				if d.deviceName != "BoardUI 中文 🙂" {
-					t.Fatalf("native editor value=%q", d.deviceName)
+				if field, ok := tt.AccessByRole(ui.RoleTextField, d.tr("设备名称")); !ok || field.Value != "BoardUI 中文 🙂" {
+					t.Fatal("native editor did not reflect the typed name")
 				}
 				if e := tt.Click(d.tr("历史")); e != nil {
 					t.Fatal(e)
@@ -183,23 +183,27 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				if d.page != "history" || !tt.HasText(d.tr("资料库")) {
 					t.Fatal("return to history failed")
 				}
-				if d.selected != selected {
+				if d.live.Browse.Selected != selected {
 					t.Fatal("settings navigation lost history selection")
 				}
-				for i := range d.entries {
-					if d.entries[i].title != titles[i] {
+				for i := range d.live.Browse.Rows {
+					if d.live.Browse.Rows[i].Title != titles[i] {
 						t.Fatal("settings changed history data")
 					}
 				}
-				if d.deviceName != "BoardUI 中文 🙂" {
+				capture(tt, label+"-returned")
+				if err := tt.Click(d.tr("设置")); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(500 * time.Millisecond)
+				if field, ok := tt.AccessByRole(ui.RoleTextField, d.tr("设备名称")); !ok || field.Value != "BoardUI 中文 🙂" {
 					t.Fatal("settings value did not survive return")
 				}
-				capture(tt, label+"-returned")
-				p := newFixtureQuick(t, theme, "history")
+				p := newFixtureQuick(t, theme)
 				var quickTheme ui.Theme
-				qt := ui.NewTesterWith(func() { c := ui.Current(); p.panel(); quickTheme = *c.Theme() }, 380, 366, ui.TesterOptions{Dark: dark})
+				qt := ui.NewTesterWith(func() { c := ui.Current(); p.Draw(); quickTheme = *c.Theme() }, 380, 366, ui.TesterOptions{Dark: dark})
 				validateTheme(t, quickTheme, dark, label+" quick panel")
-				if _, ok := qt.AccessByRole(ui.RoleTextField, p.tr("搜索快捷面板")); !ok {
+				if _, ok := qt.AccessByRole(ui.RoleTextField, p.binding.Browse.Tr("搜索快捷面板")); !ok {
 					t.Fatal("quick panel search missing")
 				}
 				capture(qt, label+"-quick-panel")

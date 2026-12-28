@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/sourceapp"
@@ -83,33 +84,33 @@ func scenarioSourceApplication(t *testing.T) {
 					}
 					t.Run(fmt.Sprintf("%s-%s-%s-%d", skin, theme, sample.name, width), func(t *testing.T) {
 						d := newFixtureDesktop(t, "history", theme)
-						d.language = "zh-CN"
+						d.live.Browse.Language = "zh-CN"
 						item := api.HistoryItem{ID: "source-record", Kind: "text", Origin: "remote_device", DeviceID: "remote-workstation", CreatedAt: time.Now().UnixMilli(), SourceApplication: sample.app}
-						v := projectHistory(item)
-						v.title = "Source metadata fixture"
-						v.text = "Synthetic clipboard content"
-						legacy := projectHistory(api.HistoryItem{ID: "legacy-record", Kind: "text", Origin: "explicit", CreatedAt: item.CreatedAt})
-						legacy.title = "No application metadata"
-						legacy.text = "Legacy content"
-						d.entries = []entry{v, legacy}
-						d.devices = append(d.devices, device{id: item.DeviceID, name: "Workstation", online: true})
-						d.selectEntry(v.id)
-						d.detailOpen = true
+						v := browse.ProjectHistory(item)
+						v.Title = "Source metadata fixture"
+						v.Text = "Synthetic clipboard content"
+						legacy := browse.ProjectHistory(api.HistoryItem{ID: "legacy-record", Kind: "text", Origin: "explicit", CreatedAt: item.CreatedAt})
+						legacy.Title = "No application metadata"
+						legacy.Text = "Legacy content"
+						d.live.Browse.Rows = []browse.Entry{v, legacy}
+						d.live.Browse.Sources = append(d.live.Browse.Sources, browse.Source{ID: item.DeviceID, Name: "Workstation", Online: true})
+						d.history.Select(v.ID)
+						d.history.OpenDetails()
 						tt := ui.NewTesterWith(func() { d.view() }, float32(width), 720, ui.TesterOptions{Dark: theme == "dark"})
 						proof.Capture(t, tt)
 						var normalTimeWidth float32
 						if sample.name == "long" {
 							brief := item
 							brief.SourceApplication = application("Example Editor", encoded.Bytes())
-							short := projectHistory(brief)
-							short.title = v.title
-							short.text = v.text
-							d.entries[0] = short
+							short := browse.ProjectHistory(brief)
+							short.Title = v.Title
+							short.Text = v.Text
+							d.live.Browse.Rows[0] = short
 							tt.Frame()
-							timeText := d.sourceName(v.source) + " · " + d.displayDate(v.date)
+							timeText := d.live.Browse.SourceName(v.Source) + " · " + d.live.Browse.DisplayDate(v.Date)
 							normal, _ := tt.AccessByRole(ui.RoleText, timeText)
 							normalTimeWidth = normal.Bounds.W
-							d.entries[0] = v
+							d.live.Browse.Rows[0] = v
 							tt.Frame()
 						}
 						group, exists := tt.AccessByRole(ui.RoleGroup, "来源应用")
@@ -130,7 +131,7 @@ func scenarioSourceApplication(t *testing.T) {
 						if !ok {
 							t.Fatal("source icon or generic fallback is missing")
 						}
-						stamp, ok := tt.AccessByRole(ui.RoleText, d.sourceName(v.source)+" · "+d.displayDate(v.date))
+						stamp, ok := tt.AccessByRole(ui.RoleText, d.live.Browse.SourceName(v.Source)+" · "+d.live.Browse.DisplayDate(v.Date))
 						if !ok {
 							t.Fatal("device/time missing")
 						}
@@ -167,15 +168,15 @@ func scenarioSourceApplication(t *testing.T) {
 			}
 			t.Run(skin+"-"+theme+"-selection", func(t *testing.T) {
 				d := newFixtureDesktop(t, "history", theme)
-				d.language = "zh-CN"
-				a := projectHistory(api.HistoryItem{ID: "first", Kind: "text", SourceApplication: application("Example Editor", encoded.Bytes()), CreatedAt: time.Now().UnixMilli()})
-				a.title = "With application"
-				a.text = "First fixture"
-				b := projectHistory(api.HistoryItem{ID: "second", Kind: "text", CreatedAt: time.Now().UnixMilli()})
-				b.title = "Without application"
-				b.text = "Second fixture"
-				d.entries = []entry{a, b}
-				d.selectEntry(a.id)
+				d.live.Browse.Language = "zh-CN"
+				a := browse.ProjectHistory(api.HistoryItem{ID: "first", Kind: "text", SourceApplication: application("Example Editor", encoded.Bytes()), CreatedAt: time.Now().UnixMilli()})
+				a.Title = "With application"
+				a.Text = "First fixture"
+				b := browse.ProjectHistory(api.HistoryItem{ID: "second", Kind: "text", CreatedAt: time.Now().UnixMilli()})
+				b.Title = "Without application"
+				b.Text = "Second fixture"
+				d.live.Browse.Rows = []browse.Entry{a, b}
+				d.history.Select(a.ID)
 				tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if _, ok := tt.AccessByRole(ui.RoleGroup, "来源应用"); !ok {
@@ -185,7 +186,7 @@ func scenarioSourceApplication(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.Advance(200 * time.Millisecond)
-				if d.selected != b.id {
+				if d.live.Browse.Selected != b.ID {
 					t.Fatal("record selection did not change")
 				}
 				if _, ok := tt.AccessByRole(ui.RoleGroup, "来源应用"); ok {

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
+	shortcutpolicy "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/shortcuts"
+
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
@@ -67,7 +69,10 @@ func runProcessFixture(settings *config.Manager, _ bool) error {
 	shortcuts := globalShortcuts{
 		ctx: ctx, holdSource: fixtureHoldSource(dir),
 		holdRing: &holdRing{onMain: func(f func()) { f() }, open: fixtureHoldSource(dir).OpenHoldSurface},
-		register: func(context.Context, string, func()) (func(), error) {
+	}
+	shortcuts.policy = shortcutpolicy.Session{
+		RegisterHold: shortcuts.registerHold,
+		Register: func(string, shortcutpolicy.Spec, func(), func(string)) (func(), error) {
 			return nil, errors.New("no native accelerators in the process fixture")
 		},
 	}
@@ -75,7 +80,7 @@ func runProcessFixture(settings *config.Manager, _ bool) error {
 	settings.OnChange = func(previous, current config.Config, err error) {
 		if err == nil {
 			if os.Getenv("UNIC_DESKTOP_E2E_HOLDS") == "1" {
-				result := shortcuts.apply(current.Desktop, false, handlers)
+				result := shortcuts.policy.Apply(current.Desktop, false, handlers)
 				r.mu.Lock()
 				r.state.Shortcut = host.ShortcutStatus{Effective: result.EffectiveQuickPanel, Conflicts: result.Conflicts}
 				r.mu.Unlock()

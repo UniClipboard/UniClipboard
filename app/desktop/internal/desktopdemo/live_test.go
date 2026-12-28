@@ -64,7 +64,7 @@ func TestDemoProductionWorkspaces(t *testing.T) {
 	panel := demo.panel(nil)
 	quickView, done := panel.BeginView(false)
 	defer done()
-	quick := ui.NewTesterWith(quickView, 440, 500, ui.TesterOptions{})
+	quick := ui.NewTesterWith(quickView.Draw, 440, 500, ui.TesterOptions{})
 	assertViewText(t, quick, "周一产品讨论")
 
 	if misses := demo.server.Misses(); len(misses) != 0 {
@@ -260,7 +260,7 @@ func TestDemoSeedWorkspaces(t *testing.T) {
 			panel := demo.panel(nil)
 			view, done := panel.BeginView(false)
 			defer done()
-			assertViewText(t, ui.NewTesterWith(view, 440, 500, ui.TesterOptions{Dark: true}), scenario.text)
+			assertViewText(t, ui.NewTesterWith(view.Draw, 440, 500, ui.TesterOptions{Dark: true}), scenario.text)
 			if misses := demo.server.Misses(); len(misses) > 0 {
 				t.Fatalf("unimplemented routes: %v", misses)
 			}

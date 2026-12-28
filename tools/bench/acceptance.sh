@@ -49,10 +49,10 @@ jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.dev
     cd "$out/fixture"
     git init -q
     git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgSign=false commit -q --allow-empty -m baseline
-    mkdir -p engine/internal/history app/desktop/internal/desktopui
+    mkdir -p engine/internal/history app/desktop/internal/desktopui/internal/settings
     touch engine/internal/history/retention.go
     git add engine/internal/history/retention.go
-    touch app/desktop/internal/desktopui/live_settings.go unknown.go
+    touch app/desktop/internal/desktopui/live_settings.go app/desktop/internal/desktopui/internal/settings/about.go unknown.go
     check automatic 0 affected --base HEAD
     jq -e '
       .unmatched == ["unknown.go"] and

@@ -169,7 +169,7 @@ func matrixInput(t *testing.T, row deliveryRow) (api.ContentInput, []matrixPart)
 	}
 	file := func(name string, data []byte) {
 		source := filepath.Join(t.TempDir(), name)
-		if err := os.WriteFile(source, data, 0600); err != nil {
+		if err := os.WriteFile(source, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		input.Files = append(input.Files, api.FileInput{Name: name, Size: int64(len(data)), Source: localcontent.PathSource{Path: source}})
@@ -208,14 +208,14 @@ func matrixDirectory(t *testing.T, size int) (api.ContentInput, []matrixPart) {
 		Roots:   []directory.Root{{Name: "tree", Directory: true}},
 		Entries: []directory.Entry{{Directory: true}},
 	}
-	if err := os.Mkdir(filepath.Join(root, "nested"), 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(root, "nested"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	want.Entries = append(want.Entries, directory.Entry{Path: "nested", Directory: true})
 	parts := make([]matrixPart, 1)
 	if size > 0 {
 		data := nearbyPayload("directory", size)
-		if err := os.WriteFile(filepath.Join(root, "nested", "child.bin"), data, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "nested", "child.bin"), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		want.Entries = append(want.Entries, directory.Entry{

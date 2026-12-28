@@ -169,8 +169,10 @@ def approved_december_alpha(source, intent):
         return False
     run_id = os.environ["GITHUB_RUN_ID"]
     run = api(f"runs/{run_id}")
-    if (not run or run["event"] != "workflow_dispatch" or run["head_branch"] != "main"
-            or run["head_sha"] != git("rev-parse", "HEAD") or run["actor"]["id"] != 56359329):
+    if (not run or str(run["id"]) != run_id or run["repository"]["full_name"] != ledger.REPO
+            or run["event"] != "workflow_dispatch" or run["head_branch"] != "main"
+            or run["head_sha"] != git("rev-parse", "HEAD") or run["actor"]["id"] != 56359329
+            or (run.get("triggering_actor") or {}).get("id") != 56359329):
         return False
     if source == mobile:
         if (run["path"] not in {".github/workflows/release-android.yml", ".github/workflows/release-ios.yml"}

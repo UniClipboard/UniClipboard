@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -18,7 +19,8 @@ sys.path.insert(0, str(ROOT / "tools/release"))
 
 import ios_profiles  # noqa: E402
 import prepare_release  # noqa: E402
-from mobile import METADATA, mobile_metadata  # noqa: E402
+from mobile import mobile_metadata  # noqa: E402
+from release_source import require_source  # noqa: E402
 
 PROMPT_TEMPLATE = ROOT / ".github/prompts/ios-appstore-changelog.codex.md"
 APPSTORE_LOCALES = ("en-US", "zh-Hans")
@@ -182,7 +184,7 @@ def discover_ios_builds_in_range(
     is_initial = after_version_build == ("0.0.0", 0)
     if not is_initial:
         resolved_prev_tag = prev_tag or f"ios/v{after_version_build[0]}-build.{after_version_build[1]}"
-        prev_tag_sha = verify_tag_is_ancestor(repo_root, resolved_prev_tag, target_sha)
+        prev_tag_sha = verify_release_baseline(repo_root, resolved_prev_tag, target_sha)
         rev_range = f"{prev_tag_sha}..{target_sha}"
     else:
         rev_range = target_sha
@@ -485,8 +487,8 @@ def verify_target_live_on_appstore(
     return record
 
 
-def verify_tag_is_ancestor(repo_root: Path, tag: str, target_source_sha: str) -> str:
-    """Verify tag resolves to a commit that is an ancestor of target_source_sha."""
+def verify_release_baseline(repo_root: Path, tag: str, target_source_sha: str) -> str:
+    """Require a reachable release or the verified metadata head of its merged PR."""
     probe = subprocess.run(
         ["git", "-C", str(repo_root), "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
         capture_output=True,
@@ -495,15 +497,12 @@ def verify_tag_is_ancestor(repo_root: Path, tag: str, target_source_sha: str) ->
     if probe.returncode != 0:
         raise ValueError(f"baseline git tag {tag!r} does not exist in {repo_root}")
     tag_sha = probe.stdout.strip()
-    ancestry = subprocess.run(
-        ["git", "-C", str(repo_root), "merge-base", "--is-ancestor", tag_sha, target_source_sha],
-        capture_output=True,
-        text=True,
-    )
-    if ancestry.returncode != 0:
+    try:
+        require_source(tag_sha, target_source_sha, repo_root, offline=not os.getenv("GH_TOKEN"))
+    except (ValueError, subprocess.CalledProcessError) as error:
         raise ValueError(
-            f"baseline git tag {tag!r} ({tag_sha}) is not an ancestor of {target_source_sha}"
-        )
+            f"baseline git tag {tag!r} ({tag_sha}) is not an ancestor or merged release of {target_source_sha}"
+        ) from error
     return tag_sha
 
 
@@ -575,7 +574,7 @@ def resolve_previous_live_baseline(
         )
     prev = best_items[0]
     prev_tag = f"ios/v{prev['version']}-build.{prev['build_number']}"
-    verify_tag_is_ancestor(repo_root, prev_tag, target_source_sha)
+    verify_release_baseline(repo_root, prev_tag, target_source_sha)
     return prev_tag, prev["version"], prev["build_number"]
 
 
@@ -625,7 +624,7 @@ def build_plan(
         if semver_tuple(prev_ver) >= semver_tuple(version):
             raise ValueError(f"previous version {prev_ver} must be older than target version {version}")
         prev_tag = f"ios/v{prev_ver}-build.{previous_build}"
-        verify_tag_is_ancestor(repo_root, prev_tag, head_sha)
+        verify_release_baseline(repo_root, prev_tag, head_sha)
         baseline = (prev_tag, prev_ver, previous_build)
     elif allow_initial:
         baseline = None
@@ -715,7 +714,7 @@ def render_appstore_prompt(
     resolved_prev_ver = "" if previous_version in ("", "none") else previous_version
     resolved_prev_tag = None
     if previous_tag not in ("", "none"):
-        verify_tag_is_ancestor(repo_root, previous_tag, head_sha)
+        verify_release_baseline(repo_root, previous_tag, head_sha)
         resolved_prev_tag = previous_tag
         tag_match = IOS_TAG_RE.match(previous_tag)
         if tag_match:

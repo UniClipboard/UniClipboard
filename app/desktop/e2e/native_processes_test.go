@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -703,7 +703,7 @@ func (s *desktopScenario) queueNativeCue() error {
 	if err != nil {
 		return err
 	}
-	var frame cuehelper.Status
+	var frame cuemodel.Status
 	if err := json.Unmarshal(raw, &frame); err != nil {
 		return fmt.Errorf("decode Cue status: %w", err)
 	}
@@ -718,7 +718,7 @@ func (s *desktopScenario) dismissNativeCue() error {
 	waitFrame := func(id string) error {
 		return s.waitFor(5*time.Second, func() bool {
 			raw, err := s.roleCommand("helper", "cue-status")
-			var frame cuehelper.Status
+			var frame cuemodel.Status
 			return err == nil && json.Unmarshal(raw, &frame) == nil && frame.Visible == (id != "") && frame.CueID == id
 		})
 	}

@@ -87,9 +87,9 @@ def selection(args, available, parser):
         if windows and os.getenv("INVITE_AVD"):
             platform = "windows-android-emulator"
         keys.extend(["UNIC_HOME", "INVITE_BIN", "ANDROID_DEVICE", "ANDROID_PACKAGE",
-                     "INVITE_NODE" if windows else "INVITE_BOARD"])
+                     "UNIC_E2E_GUI" if windows else "INVITE_BOARD"])
         tools.extend(["adb", "node"])
-        tools.extend(["powershell.exe", "devloop"] if windows else ["lsof"])
+        tools.append("powershell.exe" if windows else "lsof")
         def run(out):
             return invitations.supervised(out, cases[0])
     elif suite == "cli":

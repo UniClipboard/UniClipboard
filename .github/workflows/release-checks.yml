@@ -10,6 +10,7 @@ name: Release checks
     paths:
       - 'release/**'
       - 'tools/release/prepare_release.py'
+      - 'tools/release/release_source.py'
       - 'tools/release/issue_notices.py'
       - 'tools/release/issue_guidance.py'
       - '.github/prompts/release-issue-guidance.md'
@@ -59,6 +60,7 @@ name: Release checks
     paths:
       - 'release/**'
       - 'tools/release/prepare_release.py'
+      - 'tools/release/release_source.py'
       - 'tools/release/issue_notices.py'
       - 'tools/release/issue_guidance.py'
       - '.github/prompts/release-issue-guidance.md'
@@ -195,20 +197,8 @@ jobs:
         run: python3 -B e2e/release/issue_notices.py --receipt "$RUNNER_TEMP/release-issue-notices.json"
       - name: Test prepare-release and merge-dispatch workflows
         run: python3 -m unittest e2e/release/prepare_release_test.py
-      - uses: actions/checkout@v6
-        with:
-          repository: UniClipboard/devloop
-          ref: main
-          path: .devloop
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: .devloop/go.mod
-          cache: false
       - name: Replay daily Alpha release decisions and merge gate
-        run: |
-          GOWORK=off go -C .devloop build -trimpath -o "$RUNNER_TEMP/devloop" ./cmd/devloop
-          PATH="$RUNNER_TEMP:$PATH" python3 e2e/release/daily_alpha.py --receipt "$RUNNER_TEMP/daily-alpha-e2e.json"
+        run: python3 e2e/release/daily_alpha.py --receipt "$RUNNER_TEMP/daily-alpha-e2e.json"
       - name: Test stable promotion changelog generation and verification
         run: python3 -m unittest e2e/release/stable_promotion_changelog_test.py
       - name: Test mobile delivery tooling

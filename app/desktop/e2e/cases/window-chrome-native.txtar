@@ -1,9 +1,9 @@
 # Case: Native main-window frame persistence and GUI recreation
 # Mode: native
 # Purpose: Verify the shared frame switch and pending state against GUI lifetime rather than daemon lifetime.
-# Steps: Save the frame preference through General settings, retain the existing window, close GUI, reopen through tray, and repeat in the opposite direction with the same service and history.
+# Steps: Open the Settings sidebar and wait for it to clear the activity rail. Save the frame preference in Appearance, retain the existing window, close GUI, reopen through tray, and repeat in the opposite direction with the same service and history.
 # Expected: The same boolean persists; the service has no host-only restart entry; a new GUI clears pending; Windows shows exactly one set of caption buttons for its mode.
-# Forbidden: Service restart, second caption row, system clipboard access, physical-input claims, or using window-content screenshots as proof of OS decorations.
+# Forbidden: A click reaching the activity rail through a moving sidebar, service restart, second caption row, system clipboard access, physical-input claims, or using window-content screenshots as proof of OS decorations.
 
 start 640 720 light native
 submit chrome-native 'Windows chrome synthetic history'

@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -26,8 +27,29 @@ func (k Kit) shadowed(e ui.Element, name string) ui.Element {
 	}
 	return e.Style(style.Shadow(boxShadows))
 }
+
+// Dim inactive controls without hiding the workspace. Dark surfaces need
+// more separation from the panel. Share this override only across modals.
+var defaultDialogColors = sync.OnceValue(func() *boardui.ColorTheme {
+	colors, err := boardui.NewColorTheme(
+		map[string]style.Color{"dialog-backdrop": style.RGBA(100, 108, 120, .36)},
+		map[string]style.Color{"dialog-backdrop": style.RGBA(0, 0, 0, .48)},
+	)
+	if err != nil {
+		panic(err)
+	}
+	return colors
+})
+
+func (k Kit) modalKit() boardui.Kit {
+	if k.Colors == nil {
+		k.Colors = defaultDialogColors()
+	}
+	return k.native()
+}
+
 func (k Kit) scrim() style.Color {
-	return k.Color("dialog-backdrop")
+	return k.modalKit().Color("dialog-backdrop")
 }
 func (k Kit) fgTone() (style.Color, style.Color, style.Color) {
 	return k.Color("text-primary"), k.Color("text-secondary"), k.Color("text-tertiary")

@@ -3,6 +3,7 @@ package desktopui
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -26,16 +28,16 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", theme)
-			d.language = "zh-CN"
+			d.live.Browse.Language = "zh-CN"
 			// Freeze service refreshes while stepping through the rendered snapshots.
-			d.live.cancel()
-			ready := nearbyPairingState{
-				status:     "ready",
-				localLabel: "4821",
-				expiresAt:  time.Now().Add(2 * time.Minute),
-				peers: []nearbyPeer{
-					{handle: "peer-1", instance: "0123456789abcdef0123456789abcdef", label: "9263"},
-					{handle: "peer-2", instance: "fedcba9876543210fedcba9876543210", label: "7352"},
+			d.live.Events.Close()
+			ready := desktopmodel.Nearby{
+				Status:  "ready",
+				Label:   "4821",
+				Expires: time.Now().Add(2 * time.Minute),
+				Peers: []engineapi.NearbyPeer{
+					{Handle: "peer-1", Instance: "0123456789abcdef0123456789abcdef", Label: "9263"},
+					{Handle: "peer-2", Instance: "fedcba9876543210fedcba9876543210", Label: "7352"},
 				},
 			}
 
@@ -43,6 +45,12 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			if evidenceDir != "" {
 				tt.SetScale(2)
 			}
+			// Compare the same empty part of the toolbar before and after the sheet settles.
+			toolbarFill := func(img *image.RGBA) int {
+				p := img.RGBAAt(img.Bounds().Dx()/2, 8)
+				return int(p.R) + int(p.G) + int(p.B)
+			}
+			uncovered := toolbarFill(tt.Image())
 			save := func(name string) {
 				if evidenceDir == "" {
 					return
@@ -59,7 +67,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 
 			// Opening must not flash the empty search state. A slow open must
 			// reserve the eventual action positions without exposing a fake label.
-			d.nearby = nearbyPairingState{status: "scanning"}
+			d.live.Devices.Discovery.State = desktopmodel.Nearby{Status: "scanning"}
 			// 1. Open Add Device -> 640px Nearby Devices modal (no top 3-tab switcher).
 			if err := tt.Click("添加设备"); err != nil {
 				t.Fatal(err)
@@ -77,7 +85,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			if !ok || action.Disabled {
 				t.Fatal("alternate pairing should remain available during discovery")
 			}
-			d.nearby.localLabel, d.nearby.expiresAt = ready.localLabel, ready.expiresAt
+			d.live.Devices.Discovery.State.Label, d.live.Devices.Discovery.State.Expires = ready.Label, ready.Expires
 			d.publishView()
 			tt.Advance(350 * time.Millisecond)
 			if !tt.HasText("正在查找附近的设备…") {
@@ -85,6 +93,14 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			}
 			save(fmt.Sprintf("desktop-scanning-%s.png", theme))
 			first := tt.Image()
+			// Keep the workspace recognizable while still dimming inactive controls.
+			minFill, maxFill := 65, 85
+			if theme == "dark" {
+				minFill, maxFill = 40, 65
+			}
+			if covered := toolbarFill(first); uncovered == 0 || 100*covered < minFill*uncovered || 100*covered > maxFill*uncovered {
+				t.Errorf("sheet backdrop left toolbar RGB sum %d of %d, want %d–%d%%", covered, uncovered, minFill, maxFill)
+			}
 			tt.Advance(300 * time.Millisecond)
 			if bytes.Equal(first.Pix, tt.Image().Pix) {
 				t.Fatal("search animation did not advance")
@@ -92,7 +108,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			if scan, ok := tt.AccessByRole(ui.RoleButton, "显示本机配对码"); !ok || scan.Bounds != action.Bounds {
 				t.Fatal("alternate pairing moved when the search started")
 			}
-			d.nearby = ready
+			d.live.Devices.Discovery.State = ready
 			d.publishView()
 			tt.Advance(350 * time.Millisecond)
 			if found, ok := tt.AccessByRole(ui.RoleButton, "显示本机配对码"); !ok || found.Bounds != action.Bounds || tt.HasText("正在查找附近的设备…") {
@@ -111,10 +127,10 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			save(fmt.Sprintf("desktop-nearby-%s.png", theme))
 
 			// 2. Duplicate temporary labels disable Connect and show collision banner.
-			d.nearby.status = "duplicate"
-			d.nearby.peers = []nearbyPeer{
-				{handle: "dup-1", instance: "00000000000000000000000000000001", label: "9263"},
-				{handle: "dup-2", instance: "00000000000000000000000000000002", label: "9263"},
+			d.live.Devices.Discovery.State.Status = "duplicate"
+			d.live.Devices.Discovery.State.Peers = []engineapi.NearbyPeer{
+				{Handle: "dup-1", Instance: "00000000000000000000000000000001", Label: "9263"},
+				{Handle: "dup-2", Instance: "00000000000000000000000000000002", Label: "9263"},
 			}
 			d.publishView()
 			tt.Advance(350 * time.Millisecond)
@@ -126,20 +142,23 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			}
 
 			// 3. Connect sub-view rejects 4-digit temporary numeric labels.
-			d.nearby.status = "ready"
-			d.setDeviceTask("connect")
+			d.live.Devices.Discovery.State.Status = "ready"
+			if err := tt.Click("输入对方配对码"); err != nil {
+				t.Fatal(err)
+			}
 			tt.Advance(250 * time.Millisecond)
-			d.connectInput = "4821"
-			d.publishView()
+			tt.Type("4821")
 			tt.Frame()
 			if !tt.HasText("这是 4 位临时标识，不能作为配对码输入。请返回「附近的设备」直接点击连接。") {
 				t.Fatalf("missing 4-digit temp label guard message: %v", tt.Texts())
 			}
 
 			// 4. Inline spacious 3-beat LAN approval modal.
-			d.setDeviceTask("nearby")
-			d.nearby.status, d.nearby.peerID = "review", "iphone-nearby"
-			d.live.pending["iphone-nearby"] = api.PendingPeer{
+			if err := tt.Click("附近设备"); err != nil {
+				t.Fatal(err)
+			}
+			d.live.Devices.Discovery.State.Status, d.live.Devices.Discovery.State.PeerID = "review", "iphone-nearby"
+			fixtureSession(d.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{{
 				ID:           "iphone-nearby",
 				Name:         "Mark 的 iPhone",
 				Fingerprint:  "A72C 09BF 83D1 E564 72A8 F9C0 16BE 4D35",
@@ -148,13 +167,8 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 				Paths: []engineapi.DeviceBinding{
 					{ID: "b-lan-1", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
 				},
-			}
-			d.pending = append(d.pending, pendingDevice{
-				id:          "iphone-nearby",
-				name:        "Mark 的 iPhone",
-				fingerprint: "A72C 09BF 83D1 E564 72A8 F9C0 16BE 4D35",
-				revision:    2,
-			})
+			}}}, false)
+			d.peers.Observe("")
 			d.publishView()
 			tt.Advance(250 * time.Millisecond)
 			if !tt.HasText("两台设备上的小猫一致吗？") || !tt.HasText("允许局域网直连") {
@@ -163,9 +177,9 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			save(fmt.Sprintf("desktop-verify-%s.png", theme))
 
 			// 5. Compact 432px Outcome Modals: Cancelled, Expired, Connected.
-			delete(d.live.pending, "iphone-nearby")
-			d.nearby.outcome = "deny"
-			d.nearby.outcomePeer = "Mark 的 iPhone"
+			fixtureSession(d.live).Devices.Accept(api.Status{}, false)
+			d.live.Devices.Discovery.State.Outcome = "deny"
+			d.live.Devices.Discovery.State.PeerName = "Mark 的 iPhone"
 
 			d.publishView()
 			tt.Advance(350 * time.Millisecond)
@@ -181,7 +195,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			}
 			save(fmt.Sprintf("desktop-outcome-deny-%s.png", theme))
 
-			d.nearby.outcome = "expired"
+			d.live.Devices.Discovery.State.Outcome = "expired"
 			d.publishView()
 			tt.Advance(200 * time.Millisecond)
 			if !tt.HasText("配对窗口已超时") || !tt.HasText("刷新并继续") {
@@ -191,7 +205,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 				save("desktop-outcome-expired-light.png")
 			}
 
-			d.nearby.outcome = "ok"
+			d.live.Devices.Discovery.State.Outcome = "ok"
 			d.publishView()
 			tt.Advance(200 * time.Millisecond)
 			if !tt.HasText("已连接 Mark 的 iPhone") || !tt.HasText("完成") {

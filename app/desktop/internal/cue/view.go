@@ -3,23 +3,24 @@ package cue
 import (
 	"math"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cueview"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 const (
-	PillHeight          = cuehelper.PillHeight
-	PrimaryButtonHeight = cuehelper.PrimaryButtonHeight
-	CircularButtonSize  = cuehelper.CircularButtonSize
-	DividerHeight       = cuehelper.DividerHeight
-	ShadowPadX          = cuehelper.ShadowPadX
-	ShadowPadTop        = cuehelper.ShadowPadTop
-	ShadowPadBottom     = cuehelper.ShadowPadBottom
+	PillHeight          = cueview.PillHeight
+	PrimaryButtonHeight = cueview.PrimaryButtonHeight
+	CircularButtonSize  = cueview.CircularButtonSize
+	DividerHeight       = cueview.DividerHeight
+	ShadowPadX          = cueview.ShadowPadX
+	ShadowPadTop        = cueview.ShadowPadTop
+	ShadowPadBottom     = cueview.ShadowPadBottom
 )
 
 // PillCallbacks receives user interactions from the Floating Pill UI.
@@ -29,14 +30,14 @@ type PillCallbacks struct {
 	OnCancelReceive func(opID string)
 	OnCancelSend    func(opID, reqID string)
 	OnHover         func(hovered bool)
-	onLayout        func(cueID string, bounds ui.Rect)
+	OnLayout        func(cueID string, bounds ui.Rect)
 }
 
 // Palette uses the same tokens for native, standalone and preview surfaces.
-type Palette = cuehelper.Palette[style.Color]
+type Palette = cueview.Palette[style.Color]
 
 func PaletteFor(dark bool) Palette {
-	return cuehelper.PaletteFor(dark, style.RGBA)
+	return cueview.PaletteFor(dark, style.RGBA)
 }
 
 var cueColorTokenNames = []string{
@@ -109,12 +110,12 @@ func CompositeColorToken(dark bool, name string, backdrop style.Color) (style.Co
 }
 
 // RenderPill renders the shadow-padded Floating Pill for a fixed snapshot.
-func RenderPill(state cuehelper.PillState, cb PillCallbacks) {
+func RenderPill(state cuemodel.PillState, cb PillCallbacks) {
 	RenderLivePill(ui.NewSignal(state), cb)
 }
 
 // RenderLivePill binds the mounted capsule to Action and Receive snapshots.
-func RenderLivePill(state *ui.Signal[cuehelper.PillState], cb PillCallbacks) {
+func RenderLivePill(state *ui.Signal[cuemodel.PillState], cb PillCallbacks) {
 	c := ui.Current()
 	th := *c.Theme()
 	th.Background = style.Transparent
@@ -126,39 +127,28 @@ func RenderLivePill(state *ui.Signal[cuehelper.PillState], cb PillCallbacks) {
 		Children(func() {
 			ui.Show(func() bool {
 				snap := state.Get()
-				return actionVisible(snap) || snap.Receive != nil || snap.Send != nil
+				return snap.ActionVisible() || snap.Receive != nil || snap.Send != nil
 			}, func() {
 				renderCapsule(state, pal, cb)
 			})
 		})
 }
 
-func actionVisible(state cuehelper.PillState) bool {
-	return state.Slot != nil && len(state.Slot.Actions) > 0
-}
-
-func paintedActionID(state cuehelper.PillState) string {
-	if state.ActionOpacity() > 0 {
-		return state.Slot.CueID
-	}
-	return ""
-}
-
-func activeWash(snap cuehelper.PillState) pillWashState {
+func activeWash(snap cuemodel.PillState) pillWashState {
 	if snap.IsMorphing() {
-		alpha := 1 - cuehelper.EaseOutMorph(clamp01(snap.MorphT/0.78))
+		alpha := 1 - cuemodel.EaseOutMorph(clamp01(snap.MorphT/0.78))
 		return washStateFromReceive(snap.PrevRecv, alpha, snap.AnimTime)
 	}
-	if !actionVisible(snap) && snap.Receive != nil {
+	if !snap.ActionVisible() && snap.Receive != nil {
 		return washStateFromReceive(snap.Receive, 1, snap.AnimTime)
 	}
-	if !actionVisible(snap) && snap.Send != nil {
+	if !snap.ActionVisible() && snap.Send != nil {
 		return washStateFromSend(snap.Send, 1, snap.AnimTime)
 	}
 	return pillWashState{}
 }
 
-func renderCapsule(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCallbacks) {
+func renderCapsule(state *ui.Signal[cuemodel.PillState], pal Palette, cb PillCallbacks) {
 	pill := ui.Row().Key("cue-pill").
 		Role(ui.RoleToolbar).
 		Label(func() string { return i18n.Translate(state.Get().Language, "快捷操作") }).
@@ -170,7 +160,7 @@ func renderCapsule(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCa
 				style.BoxShadow{Y: pal.ShadowNearY, Blur: pal.ShadowNearBlur, Color: pal.ShadowNear},
 			),
 			style.Width(func() style.Length {
-				return style.Px(float32(state.Get().Width()))
+				return style.Px(float32(cueview.Width(state.Get())))
 			}),
 		).
 		OnHover(cb.OnHover)
@@ -184,9 +174,9 @@ func renderCapsule(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCa
 	})
 	ui.Watch(wash.Get, func(_, _ pillWashState) { pill.Repaint() })
 
-	if cb.onLayout != nil {
+	if cb.OnLayout != nil {
 		c := ui.Current()
-		id := func() string { return paintedActionID(state.Get()) }
+		id := func() string { return state.Get().PaintedActionID() }
 		var posted bool
 		var bounds ui.Rect
 		var layoutID string
@@ -202,7 +192,7 @@ func renderCapsule(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCa
 			posted = true
 			c.Post(func() {
 				posted = false
-				cb.onLayout(layoutID, bounds)
+				cb.OnLayout(layoutID, bounds)
 			})
 		})
 		// A new action can occupy the same rectangle as its predecessor.
@@ -213,9 +203,9 @@ func renderCapsule(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCa
 		ui.DynamicOn(func() int {
 			snap := state.Get()
 			switch {
-			case actionVisible(snap) && snap.IsMorphing():
+			case snap.ActionVisible() && snap.IsMorphing():
 				return 2
-			case actionVisible(snap):
+			case snap.ActionVisible():
 				return 1
 			case snap.Receive == nil && snap.Send != nil:
 				return 3
@@ -237,7 +227,7 @@ func renderCapsule(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCa
 			case 3:
 				renderPillSend(state, pal)
 			default:
-				renderPillReceive(state, func(s cuehelper.PillState) *cuehelper.ReceiveSnapshot { return s.Receive }, pal)
+				renderPillReceive(state, func(s cuemodel.PillState) *cuemodel.ReceiveSnapshot { return s.Receive }, pal)
 			}
 		})
 		renderPillDismiss(state, pal, cb)
@@ -245,15 +235,15 @@ func renderCapsule(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCa
 }
 
 // Keep the entering controls at their final width inside the moving clip.
-func actionLayerWidth(state *ui.Signal[cuehelper.PillState]) func() style.Length {
+func actionLayerWidth(state *ui.Signal[cuemodel.PillState]) func() style.Length {
 	const chrome = 2*(6+1) + 6 + CircularButtonSize // padding, border, gap and close button
 	return func() style.Length {
-		return style.Px(float32(state.Get().TargetWidth() - chrome))
+		return style.Px(float32(cueview.TargetWidth(state.Get()) - chrome))
 	}
 }
 
-func renderPillMorph(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCallbacks) {
-	out := func() float32 { return cuehelper.EaseOutMorph(clamp01(state.Get().MorphT / 0.68)) }
+func renderPillMorph(state *ui.Signal[cuemodel.PillState], pal Palette, cb PillCallbacks) {
+	out := func() float32 { return cuemodel.EaseOutMorph(clamp01(state.Get().MorphT / 0.68)) }
 	in := func() float32 { return state.Get().ActionOpacity() }
 	ui.Box().Key("cue-morph-body").
 		Style(style.Grow(1), style.Height(32), style.Overflow(style.Clip)).
@@ -265,7 +255,7 @@ func renderPillMorph(state *ui.Signal[cuehelper.PillState], pal Palette, cb Pill
 						style.Y(func() float32 { return -6 * out() }),
 						style.Scale(func() float32 { return 1 - 0.02*out() })).
 					Children(func() {
-						renderPillReceive(state, func(s cuehelper.PillState) *cuehelper.ReceiveSnapshot { return s.PrevRecv }, pal)
+						renderPillReceive(state, func(s cuemodel.PillState) *cuemodel.ReceiveSnapshot { return s.PrevRecv }, pal)
 					})
 			})
 			ui.Show(func() bool { return in() > 0 }, func() {
@@ -279,14 +269,14 @@ func renderPillMorph(state *ui.Signal[cuehelper.PillState], pal Palette, cb Pill
 		})
 }
 
-func renderPillDismiss(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCallbacks) {
+func renderPillDismiss(state *ui.Signal[cuemodel.PillState], pal Palette, cb PillCallbacks) {
 	cancelReceive := func() bool {
 		snap := state.Get()
-		return !actionVisible(snap) && snap.Receive != nil && snap.Receive.Phase == cuehelper.ReceivePhaseReceiving
+		return !snap.ActionVisible() && snap.Receive != nil && snap.Receive.Phase == cuemodel.ReceivePhaseReceiving
 	}
 	cancelSend := func() bool {
 		snap := state.Get()
-		return !actionVisible(snap) && snap.Receive == nil && snap.Send != nil && snap.Send.Phase == cuehelper.SendPhaseSending
+		return !snap.ActionVisible() && snap.Receive == nil && snap.Send != nil && snap.Send.Phase == cuemodel.SendPhaseSending
 	}
 	cancel := func() bool { return cancelReceive() || cancelSend() }
 	closeHover := ui.NewSignal(false)
@@ -321,12 +311,12 @@ func renderPillDismiss(state *ui.Signal[cuehelper.PillState], pal Palette, cb Pi
 	}
 	ring := ui.NewMemo(func() ringState {
 		snap := state.Get()
-		if !actionVisible(snap) {
+		if !snap.ActionVisible() {
 			return ringState{}
 		}
 		alpha := float32(1)
 		if snap.IsMorphing() {
-			alpha = cuehelper.EaseOutMorph(clamp01((snap.MorphT - 0.1) / 0.7))
+			alpha = cuemodel.EaseOutMorph(clamp01((snap.MorphT - 0.1) / 0.7))
 		}
 		return ringState{progress: snap.Progress, alpha: alpha}
 	})
@@ -353,22 +343,22 @@ func renderPillDismiss(state *ui.Signal[cuehelper.PillState], pal Palette, cb Pi
 	})
 }
 
-func dismissPill(state *ui.Signal[cuehelper.PillState], cb PillCallbacks) {
+func dismissPill(state *ui.Signal[cuemodel.PillState], cb PillCallbacks) {
 	snap := state.Peek()
 	switch {
-	case (snap.Receive != nil && snap.Receive.Phase == cuehelper.ReceivePhaseReceiving) && !actionVisible(snap):
+	case (snap.Receive != nil && snap.Receive.Phase == cuemodel.ReceivePhaseReceiving) && !snap.ActionVisible():
 		if cb.OnCancelReceive != nil {
 			cb.OnCancelReceive(snap.Receive.OperationID)
 		} else if cb.OnDismiss != nil {
 			cb.OnDismiss("")
 		}
-	case (snap.Receive == nil && snap.Send != nil && snap.Send.Phase == cuehelper.SendPhaseSending) && !actionVisible(snap):
+	case (snap.Receive == nil && snap.Send != nil && snap.Send.Phase == cuemodel.SendPhaseSending) && !snap.ActionVisible():
 		if cb.OnCancelSend != nil {
 			cb.OnCancelSend(snap.Send.OperationID, snap.Send.RequestID)
 		} else if cb.OnDismiss != nil {
 			cb.OnDismiss("")
 		}
-	case actionVisible(snap):
+	case snap.ActionVisible():
 		if cb.OnDismiss != nil {
 			cb.OnDismiss(snap.Slot.CueID)
 		}
@@ -379,22 +369,22 @@ func dismissPill(state *ui.Signal[cuehelper.PillState], cb PillCallbacks) {
 	}
 }
 
-func renderPillActions(state *ui.Signal[cuehelper.PillState], pal Palette, cb PillCallbacks) {
+func renderPillActions(state *ui.Signal[cuemodel.PillState], pal Palette, cb PillCallbacks) {
 	type actionContent struct {
 		id       string
 		shortcut string
 		count    int
-		actions  [3]api.CueActionItem
+		actions  [3]cuemodel.Action
 	}
 	ui.DynamicOn(func() actionContent {
 		snap := state.Get()
-		if !actionVisible(snap) {
+		if !snap.ActionVisible() {
 			return actionContent{}
 		}
 		content := actionContent{id: snap.Slot.CueID, shortcut: snap.Shortcut}
 		content.count = copy(content.actions[:], snap.Slot.Actions)
 		for i := range content.actions[:content.count] {
-			content.actions[i].Title = cuehelper.ActionTitle(snap.Language, content.actions[i])
+			content.actions[i].Title = cueview.ActionTitle(snap.Language, content.actions[i])
 		}
 		return content
 	}, func(content actionContent) {
@@ -423,7 +413,7 @@ func renderPillActions(state *ui.Signal[cuehelper.PillState], pal Palette, cb Pi
 	})
 }
 
-func renderPrimaryAction(primary api.CueActionItem, shortcut string, pal Palette, trigger func(string)) {
+func renderPrimaryAction(primary cuemodel.Action, shortcut string, pal Palette, trigger func(string)) {
 	white := style.RGB(255, 255, 255)
 	rightPad := float32(12)
 	if shortcut != "" {
@@ -437,7 +427,7 @@ func renderPrimaryAction(primary api.CueActionItem, shortcut string, pal Palette
 		OnClick(func() { trigger(primary.Key) }).
 		Children(func() {
 			renderActionLabel(primary, white, 500)
-			if badge := cuehelper.FormatShortcutBadge(shortcut); badge != "" {
+			if badge := cueview.FormatShortcutBadge(shortcut); badge != "" {
 				if keycap.Mac {
 					ui.Text(badge).Key("keycap-txt").Style(style.FontSize(11), style.TextColor(white.Alpha(.88)), style.SingleLine(true))
 				} else {
@@ -453,7 +443,7 @@ func renderPrimaryAction(primary api.CueActionItem, shortcut string, pal Palette
 		})
 }
 
-func renderActionLabel(action api.CueActionItem, ink style.Color, weight int) {
+func renderActionLabel(action cuemodel.Action, ink style.Color, weight int) {
 	ui.Icon(actionIconSVG(action.Icon)).Key("ico").
 		Style(style.Width(14), style.Height(14), style.TextColor(ink), style.NoShrink(true)).
 		AccessHidden(true)
@@ -461,39 +451,39 @@ func renderActionLabel(action api.CueActionItem, ink style.Color, weight int) {
 		Style(style.FontSize(12.5), style.FontWeight(weight), style.TextColor(ink), style.SingleLine(true))
 }
 
-func renderPillReceive(state *ui.Signal[cuehelper.PillState], receive func(cuehelper.PillState) *cuehelper.ReceiveSnapshot, pal Palette) {
-	ui.DynamicOn(func() cuehelper.ReceivePhase {
+func renderPillReceive(state *ui.Signal[cuemodel.PillState], receive func(cuemodel.PillState) *cuemodel.ReceiveSnapshot, pal Palette) {
+	ui.DynamicOn(func() cuemodel.ReceivePhase {
 		if recv := receive(state.Get()); recv != nil {
 			return recv.Phase
 		}
 		return 0
-	}, func(phase cuehelper.ReceivePhase) {
+	}, func(phase cuemodel.ReceivePhase) {
 		badge, ink := pal.AccentSoft, pal.Accent500
 		switch phase {
-		case cuehelper.ReceivePhaseCompleted:
+		case cuemodel.ReceivePhaseCompleted:
 			badge, ink = pal.OkBg, pal.OkFg
-		case cuehelper.ReceivePhaseFailed:
+		case cuemodel.ReceivePhaseFailed:
 			badge, ink = pal.ErrBg, pal.ErrFg
 		}
 		renderReceiveLayer(state, receive, phase, badge, ink, pal)
 	})
 }
 
-func renderReceiveLayer(state *ui.Signal[cuehelper.PillState], receive func(cuehelper.PillState) *cuehelper.ReceiveSnapshot, phase cuehelper.ReceivePhase, badgeBG, ink style.Color, pal Palette) {
-	snapshot := ui.NewMemo(func() cuehelper.ReceiveSnapshot {
+func renderReceiveLayer(state *ui.Signal[cuemodel.PillState], receive func(cuemodel.PillState) *cuemodel.ReceiveSnapshot, phase cuemodel.ReceivePhase, badgeBG, ink style.Color, pal Palette) {
+	snapshot := ui.NewMemo(func() cuemodel.ReceiveSnapshot {
 		if recv := receive(state.Get()); recv != nil {
 			return *recv
 		}
-		return cuehelper.ReceiveSnapshot{}
+		return cuemodel.ReceiveSnapshot{}
 	})
-	receiving := phase == cuehelper.ReceivePhaseReceiving
+	receiving := phase == cuemodel.ReceivePhaseReceiving
 	ui.Row().Key("cue-recv-layer").
 		Style(style.Height(PrimaryButtonHeight), style.Gap(9), style.Padding(0, 4, 0, 0), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).
 		Children(func() {
 			badge := ui.Row().Key("cue-recv-badge").
 				Style(style.Width(CircularButtonSize), style.Height(CircularButtonSize), style.Radius(CircularButtonSize/2),
 					style.Background(badgeBG), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
-			if phase == cuehelper.ReceivePhaseCompleted {
+			if phase == cuemodel.ReceivePhaseCompleted {
 				badge.Style(style.Scale(1.04))
 			}
 			badge.Children(func() {
@@ -516,12 +506,12 @@ func renderReceiveLayer(state *ui.Signal[cuehelper.PillState], receive func(cueh
 						Children(func() {
 							ui.Text(func() string {
 								r := snapshot.Get()
-								return cuehelper.FormatReceiveTitle(language.Get(), &r)
+								return cueview.FormatReceiveTitle(language.Get(), &r)
 							}).Key("cue-recv-title").
 								Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(pal.TextPrimary), style.SingleLine(true), style.MinWidth(0))
 							ui.Text(func() string {
 								r := snapshot.Get()
-								return cuehelper.FormatReceiveBadgeText(language.Get(), &r)
+								return cueview.FormatReceiveBadgeText(language.Get(), &r)
 							}).Key("cue-recv-pct").
 								Style(style.Font("monospace"), style.FontSize(11), style.FontWeight(600), style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
 						})
@@ -551,7 +541,7 @@ func renderReceiveLayer(state *ui.Signal[cuehelper.PillState], receive func(cueh
 							ui.Watch(progress.Get, func(_, _ progressState) { track.Repaint() })
 							bytes := ui.NewMemo(func() string {
 								r := snapshot.Get()
-								return cuehelper.FormatReceiveBytesText(language.Get(), &r)
+								return cueview.FormatReceiveBytesText(language.Get(), &r)
 							})
 							ui.Show(func() bool { return bytes.Get() != "" }, func() {
 								ui.Text(bytes).Key("cue-recv-bytes").
@@ -562,39 +552,39 @@ func renderReceiveLayer(state *ui.Signal[cuehelper.PillState], receive func(cueh
 		})
 }
 
-func renderPillSend(state *ui.Signal[cuehelper.PillState], pal Palette) {
-	ui.DynamicOn(func() cuehelper.SendPhase {
+func renderPillSend(state *ui.Signal[cuemodel.PillState], pal Palette) {
+	ui.DynamicOn(func() cuemodel.SendPhase {
 		if send := state.Get().Send; send != nil {
 			return send.Phase
 		}
 		return 0
-	}, func(phase cuehelper.SendPhase) {
+	}, func(phase cuemodel.SendPhase) {
 		badge, ink := pal.AccentSoft, pal.Accent500
 		switch phase {
-		case cuehelper.SendPhaseCompleted:
+		case cuemodel.SendPhaseCompleted:
 			badge, ink = pal.OkBg, pal.OkFg
-		case cuehelper.SendPhasePartial, cuehelper.SendPhaseFailed:
+		case cuemodel.SendPhasePartial, cuemodel.SendPhaseFailed:
 			badge, ink = pal.ErrBg, pal.ErrFg
 		}
 		renderSendLayer(state, phase, badge, ink, pal)
 	})
 }
 
-func renderSendLayer(state *ui.Signal[cuehelper.PillState], phase cuehelper.SendPhase, badgeBG, ink style.Color, pal Palette) {
-	snapshot := ui.NewMemo(func() cuehelper.SendSnapshot {
+func renderSendLayer(state *ui.Signal[cuemodel.PillState], phase cuemodel.SendPhase, badgeBG, ink style.Color, pal Palette) {
+	snapshot := ui.NewMemo(func() cuemodel.SendSnapshot {
 		if send := state.Get().Send; send != nil {
 			return *send
 		}
-		return cuehelper.SendSnapshot{}
+		return cuemodel.SendSnapshot{}
 	})
-	sending := phase == cuehelper.SendPhaseSending
+	sending := phase == cuemodel.SendPhaseSending
 	ui.Row().Key("cue-send-layer").
 		Style(style.Height(PrimaryButtonHeight), style.Gap(9), style.Padding(0, 4, 0, 0), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).
 		Children(func() {
 			badge := ui.Row().Key("cue-send-badge").
 				Style(style.Width(CircularButtonSize), style.Height(CircularButtonSize), style.Radius(CircularButtonSize/2),
 					style.Background(badgeBG), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
-			if phase == cuehelper.SendPhaseCompleted {
+			if phase == cuemodel.SendPhaseCompleted {
 				badge.Style(style.Scale(1.04))
 			}
 			badge.Children(func() {
@@ -617,12 +607,12 @@ func renderSendLayer(state *ui.Signal[cuehelper.PillState], phase cuehelper.Send
 						Children(func() {
 							ui.Text(func() string {
 								s := snapshot.Get()
-								return cuehelper.FormatSendTitle(language.Get(), &s)
+								return cueview.FormatSendTitle(language.Get(), &s)
 							}).Key("cue-send-title").
 								Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(pal.TextPrimary), style.SingleLine(true), style.MinWidth(0))
 							ui.Text(func() string {
 								s := snapshot.Get()
-								return cuehelper.FormatSendBadgeText(language.Get(), &s)
+								return cueview.FormatSendBadgeText(language.Get(), &s)
 							}).Key("cue-send-pct").
 								Style(style.Font("monospace"), style.FontSize(11), style.FontWeight(600), style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
 						})
@@ -652,7 +642,7 @@ func renderSendLayer(state *ui.Signal[cuehelper.PillState], phase cuehelper.Send
 							ui.Watch(progress.Get, func(_, _ progressState) { track.Repaint() })
 							bytes := ui.NewMemo(func() string {
 								s := snapshot.Get()
-								return cuehelper.FormatSendBytesText(language.Get(), &s)
+								return cueview.FormatSendBytesText(language.Get(), &s)
 							})
 							ui.Show(func() bool { return bytes.Get() != "" }, func() {
 								ui.Text(bytes).Key("cue-send-bytes").
@@ -680,15 +670,15 @@ type pillWashState struct {
 	time          float64
 }
 
-func washStateFromReceive(recv *cuehelper.ReceiveSnapshot, alpha float32, animTime float64) pillWashState {
+func washStateFromReceive(recv *cuemodel.ReceiveSnapshot, alpha float32, animTime float64) pillWashState {
 	if recv == nil {
 		return pillWashState{}
 	}
 	w := pillWashState{fraction: recv.Fraction, indeterminate: recv.Indeterminate, alpha: alpha}
 	switch recv.Phase {
-	case cuehelper.ReceivePhaseCompleted:
+	case cuemodel.ReceivePhaseCompleted:
 		w.kind = pillWashCompleted
-	case cuehelper.ReceivePhaseFailed:
+	case cuemodel.ReceivePhaseFailed:
 		w.kind = pillWashFailed
 	default:
 		w.kind = pillWashProgress
@@ -699,15 +689,15 @@ func washStateFromReceive(recv *cuehelper.ReceiveSnapshot, alpha float32, animTi
 	return w
 }
 
-func washStateFromSend(send *cuehelper.SendSnapshot, alpha float32, animTime float64) pillWashState {
+func washStateFromSend(send *cuemodel.SendSnapshot, alpha float32, animTime float64) pillWashState {
 	if send == nil {
 		return pillWashState{}
 	}
 	w := pillWashState{fraction: send.Fraction, indeterminate: send.Indeterminate, alpha: alpha}
 	switch send.Phase {
-	case cuehelper.SendPhaseCompleted:
+	case cuemodel.SendPhaseCompleted:
 		w.kind = pillWashCompleted
-	case cuehelper.SendPhasePartial, cuehelper.SendPhaseFailed:
+	case cuemodel.SendPhasePartial, cuemodel.SendPhaseFailed:
 		w.kind = pillWashFailed
 	default:
 		w.kind = pillWashProgress
@@ -856,6 +846,6 @@ func withAlphaMul(c style.Color, mul float32) style.Color {
 }
 
 // WindowSize returns the shadow-padded transparent window dimensions in DIPs.
-func WindowSize(state cuehelper.PillState) (width, height int) {
-	return cuehelper.EstimatePillWidth(state) + 2*ShadowPadX, PillHeight + ShadowPadTop + ShadowPadBottom
+func WindowSize(state cuemodel.PillState) (width, height int) {
+	return cueview.EstimatePillWidth(state) + 2*ShadowPadX, PillHeight + ShadowPadTop + ShadowPadBottom
 }

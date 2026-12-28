@@ -148,7 +148,7 @@ desktop-e2e-list:
 desktop-e2e-doctor:
 	python3 app/desktop/e2e/run.py doctor $(if $(SUITE),--suite "$(SUITE)") $(if $(CASE),--case "$(CASE)")
 desktop-designspec-full:
-	UNIC_DESIGNSPEC_FULL=1 TMPDIR=/private/tmp go test -race -count=1 -run '^TestDesignSpec' ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/designspec
+	UNIC_DESIGNSPEC_FULL=1 TMPDIR=/private/tmp go test -race -count=1 -run '^TestDesignSpec' ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel ./app/desktop/internal/desktopui/designspec
 desktop-cue-gate:
 	UNIC_DESIGNSPEC_FULL=1 TMPDIR=/private/tmp go test -race -count=1 -v -run '^TestDesignSpecCue' ./app/desktop/internal/desktopui
 desktop-cue-shots:

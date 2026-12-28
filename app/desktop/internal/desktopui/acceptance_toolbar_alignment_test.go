@@ -38,11 +38,58 @@ func scenarioToolbarAlignment(t *testing.T) {
 			}
 		}
 	}()
+	// A moving search field can cross the close button before reaching
+	// its final position. Check the entry frames with a compact caption.
+	t.Run("narrow-search-motion", func(t *testing.T) {
+		d := newFixtureDesktop(t, "history", "light")
+		if runtime.GOOS != "darwin" {
+			attachWindowsControls(d)
+		}
+		tt := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{})
+		t.Cleanup(tt.Close)
+		const scale = 2
+		tt.SetScale(scale)
+		if runtime.GOOS == "darwin" {
+			tt.SetTitleBar(ui.TitleBar{Height: desktopkit.DefaultShellChrome().TitleBarHeight, Left: 74})
+		}
+		tt.Frame()
+		if err := tt.Click("搜索历史"); err != nil {
+			t.Fatal(err)
+		}
+		var fixed ui.Rect
+		for frame := range 11 {
+			if frame > 0 {
+				tt.Frame()
+			}
+			field, found := tt.AccessByRole(ui.RoleSearch, "")
+			closeButton, shown := tt.AccessByRole(ui.RoleButton, "收起搜索")
+			if !found || !shown || field.Offscreen || closeButton.Offscreen {
+				t.Fatal("narrow search or close button missing during entry")
+			}
+			if frame == 0 {
+				fixed = closeButton.Bounds
+			}
+			if closeButton.Bounds != fixed {
+				t.Errorf("close button moved on frame %d: %v to %v", frame, fixed, closeButton.Bounds)
+			}
+			// The first software frame is already 16 ms into the slide.
+			// Retain a visible pixel even between adjacent hit targets.
+			if gap := closeButton.Bounds.X - field.Bounds.X - field.Bounds.W; gap*scale < 1 {
+				t.Errorf("frame %d leaves %.3f pixels between search and close", frame, gap*scale)
+			}
+			results[fmt.Sprintf("narrow-search-motion/%d", frame)] = map[string]ui.Rect{"search": field.Bounds, "close": closeButton.Bounds}
+			assertToolbarNoOverlap(t, tt, "工具栏", 600)
+			if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" && (frame == 0 || frame == 10) {
+				proof.SavePNG(t, filepath.Join(dir, fmt.Sprintf("narrow-search-%02d.png", frame)), tt.Image())
+			}
+		}
+	})
+
 	// The inline editor can become too narrow when the heading, grid slider,
 	// and caption buttons all share the toolbar. Typing must leave space to edit.
 	t.Run("inline-search-with-caption-controls", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
-		d.layout = "grid"
+		d.live.Browse.Layout = "grid"
 		attachWindowsControls(d)
 		tt := ui.NewTesterWith(func() { d.view() }, 1080, 600, ui.TesterOptions{})
 		modifier := ui.Ctrl
@@ -56,8 +103,8 @@ func scenarioToolbarAlignment(t *testing.T) {
 		proof.Capture(t, tt)
 		input, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史")
 		results["inline-search-with-caption-controls"] = map[string]ui.Rect{"input": input.Bounds}
-		if !ok || input.Bounds.W < 120 || d.search.query != query {
-			t.Errorf("inline search after typing: input=%+v query=%q", input.Bounds, d.search.query)
+		if !ok || input.Bounds.W < 120 || d.live.Browse.Search.Query != query {
+			t.Errorf("inline search after typing: input=%+v query=%q", input.Bounds, d.live.Browse.Search.Query)
 		}
 		assertToolbarNoOverlap(t, tt, "工具栏", 1080)
 	})
@@ -77,7 +124,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 					name := fmt.Sprintf("%s/%dx%d/scale%.0f/%s/search%t", theme, width, height, scale, layout, expanded)
 					t.Run(name, func(t *testing.T) {
 						d := newFixtureDesktop(t, "history", theme)
-						d.layout = layout
+						d.live.Browse.Layout = layout
 						tt := ui.NewTesterWith(func() { d.view() }, float32(width), float32(height), ui.TesterOptions{Dark: theme == "dark"})
 						tt.SetScale(scale)
 						if expanded {

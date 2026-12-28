@@ -34,9 +34,9 @@ Use the existing SQLite dependency. Do not add an external search engine or a se
 
 Primary evidence:
 
-- [Main search model](../../app/desktop/internal/desktopui/search_model.go) and [token-search acceptance cases](../../app/desktop/internal/desktopui/acceptance_token_search_test.go).
+- [Main search model](../../app/desktop/internal/desktopui/internal/history/search_model.go) and [token-search acceptance cases](../../app/desktop/internal/desktopui/acceptance_token_search_test.go).
 - [Badge-removal acceptance](../../app/desktop/internal/desktopui/acceptance_search_badge_delete_test.go).
-- [Quick-panel model](../../app/desktop/internal/desktopui/quick_panel_model.go), [view](../../app/desktop/internal/desktopui/quick_panel_view.go) and [acceptance cases](../../app/desktop/internal/desktopui/acceptance_quick_panel_test.go).
+- [Quick-panel model](../../app/desktop/internal/desktopui/panel/model.go), [view](../../app/desktop/internal/desktopui/panel/view.go) and [acceptance cases](../../app/desktop/internal/desktopui/panel/acceptance_panel_test.go).
 
 Important fixture limits:
 

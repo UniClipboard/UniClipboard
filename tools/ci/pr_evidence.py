@@ -28,21 +28,28 @@ def identity():
 
 
 def record_ui(shard, file, skip, run):
-    binary = Path(os.environ["RUNNER_TEMP"]) / "desktopui.test"
-    binary.chmod(0o700)
-    directory = "app/desktop/internal/desktopui"
-    package = subprocess.check_output(["go", "list", "-race", "."], cwd=directory, text=True).strip()
-    # Match go test's package working directory and JSON event stream.
-    return record_events(shard, file, ["go", "tool", "test2json", "-t", "-p", package, str(binary),
-                     "-test.v=test2json", "-test.timeout=15m", "-test.count=1",
-                     "-test.skip=" + skip, "-test.run=" + run], cwd=directory)
+    directory = Path("app/desktop/internal/desktopui")
+    # Ordinary panel tests still run in core. Only the main window has popup contracts.
+    targets = [directory]
+    if shard.startswith("design-") and shard != "design-popup":
+        targets.append(directory / "panel")
+    commands = []
+    for cwd in targets:
+        binary = Path(os.environ["RUNNER_TEMP"]) / (cwd.name + ".test")
+        binary.chmod(0o700)
+        package = subprocess.check_output(["go", "list", "-race", "."], cwd=cwd, text=True).strip()
+        commands.append((cwd, ["go", "tool", "test2json", "-t", "-p", package, str(binary),
+                               "-test.v=test2json", "-test.timeout=15m", "-test.count=1",
+                               "-test.skip=" + skip, "-test.run=" + run]))
+    return record_events(shard, file, commands)
 
 
 def record_go(shard, file, *args):
-    return record_events(shard, file, ["go", "test", "-race", "-count=1", "-timeout", "15m", "-json", *args])
+    cmd = ["go", "test", "-race", "-count=1", "-timeout", "15m", "-json", *args]
+    return record_events(shard, file, [(None, cmd)])
 
 
-def record_events(shard, file, cmd, cwd=None):
+def record_events(shard, file, commands):
     toolchain = target()
     started = time.monotonic()
     packages, tests, details = {}, defaultdict(dict), Counter()
@@ -53,50 +60,53 @@ def record_events(shard, file, cmd, cwd=None):
         design_cases = set(pr_design.expected()[shard])
     tails = defaultdict(lambda: deque(maxlen=36))
     errors = []
-    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
-        for line in proc.stdout:
-            event = json.loads(line)
-            package, test = event.get("Package"), event.get("Test", "")
-            action = event["Action"]
-            if action in ("output", "build-output"):
-                tails[package].append(event["Output"])
-                if action == "build-output":
-                    print(event["Output"], end="", file=sys.stderr)
-            if action not in ("pass", "fail", "skip") or not package:
-                continue
-            if "/" in test:
-                # Dynamic subtest names can contain private data. Keep only counts.
-                details[action] += 1
-                parts = test.split("/")
-                # Only DesignSpec registry identifiers are stable timing keys.
-                if design_cases is not None and parts[0] == "TestDesignSpecInteractions" and (
-                        (len(parts) == 2 and parts[1] != "contrast") or (len(parts) == 4 and parts[1] == "contrast")):
-                    if test not in design_cases or test in design_seconds or action != "pass":
-                        errors.append("unexpected, repeated or unsuccessful interaction scenario")
-                    else:
-                        design_seconds[test] = event.get("Elapsed", 0)
-                if parts[0] == "TestDesignSpecLaws" and len(parts) == 6 and action == "pass":
-                    if parts[2] in ("light", "dark"):
-                        details[parts[2]] += 1
-                continue
-            bucket, name = (tests[package], test) if test else (packages, package)
-            if name in bucket:
-                errors.append(f"duplicate result {package} {name}")
-            bucket[name] = action
-            if test:
-                test_seconds[package][test] = event.get("Elapsed", 0)
-            else:
-                durations[package] = event.get("Elapsed", 0)
-            if action == "fail":
-                print(f"FAIL {package} {test}", file=sys.stderr)
-                print("".join(tails.pop(package, ())), file=sys.stderr)
-            elif not test:
-                print(action, package, flush=True)
+    exit_code = 0
+    for cwd, cmd in commands:
+        with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
+            for line in proc.stdout:
+                event = json.loads(line)
+                package, test = event.get("Package"), event.get("Test", "")
+                action = event["Action"]
+                if action in ("output", "build-output"):
+                    tails[package].append(event["Output"])
+                    if action == "build-output":
+                        print(event["Output"], end="", file=sys.stderr)
+                if action not in ("pass", "fail", "skip") or not package:
+                    continue
+                if "/" in test:
+                    # Dynamic subtest names can contain private data. Keep only counts.
+                    details[action] += 1
+                    parts = test.split("/")
+                    # Only DesignSpec registry identifiers are stable timing keys.
+                    if design_cases is not None and parts[0] == "TestDesignSpecInteractions" and (
+                            (len(parts) == 2 and parts[1] != "contrast") or (len(parts) == 4 and parts[1] == "contrast")):
+                        if test not in design_cases or test in design_seconds or action != "pass":
+                            errors.append("unexpected, repeated or unsuccessful interaction scenario")
+                        else:
+                            design_seconds[test] = event.get("Elapsed", 0)
+                    if parts[0] == "TestDesignSpecLaws" and len(parts) == 6 and action == "pass":
+                        if parts[2] in ("light", "dark"):
+                            details[parts[2]] += 1
+                    continue
+                bucket, name = (tests[package], test) if test else (packages, package)
+                if name in bucket:
+                    errors.append(f"duplicate result {package} {name}")
+                bucket[name] = action
+                if test:
+                    test_seconds[package][test] = event.get("Elapsed", 0)
+                else:
+                    durations[package] = event.get("Elapsed", 0)
+                if action == "fail":
+                    print(f"FAIL {package} {test}", file=sys.stderr)
+                    print("".join(tails.pop(package, ())), file=sys.stderr)
+                elif not test:
+                    print(action, package, flush=True)
+        exit_code = exit_code or proc.returncode
     save(Path(file), dict(identity(), shard=shard, target=toolchain, packages=packages, tests=tests,
                           test_seconds=test_seconds, design_seconds=design_seconds,
-                          subtests=details, durations=durations, errors=errors, exit=proc.returncode,
+                          subtests=details, durations=durations, errors=errors, exit=exit_code,
                           seconds=round(time.monotonic() - started, 2)))
-    return proc.returncode or int(bool(errors))
+    return exit_code or int(bool(errors))
 
 
 def record_smoke(shard, file, directory):

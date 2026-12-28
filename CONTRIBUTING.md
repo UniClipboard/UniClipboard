@@ -4,6 +4,9 @@
 
 Use `main` for active development. The retired implementation is preserved on `v1`.
 Target pull requests at `main`.
+For agent-assisted work, give the desired outcome and how far to take it
+in [one request](AGENTS.md#development-workflow). For example, “Fix the
+crash in #123 and open a PR” includes testing and following up on CI.
 Read [AGENTS.md](AGENTS.md) and the relevant
 [architecture pages](docs/architecture/README.md) before editing.
 Application-specific instructions live under `app/<platform>/`.
@@ -95,11 +98,12 @@ The hooks run in Bash and require the Go toolchain:
   Run `lefthook install` to update an existing installation. Inspect
   `$(git rev-parse --absolute-git-dir)/unic-push.failed` for the last
   failed background check.
-  The hook also runs [affected formal checks](formal/README.md#pr-ci)
-  on each distinct base and tip, even when background checks were cached.
-  Install Java 17 and set `TLA2TOOLS_JAR` to an absolute path for affected
-  models. The invitation protocol tests require Python and a race-enabled
-  Go toolchain. LAN and physical device tests are separate acceptance steps.
+
+Run [risk-based formal checks](formal/README.md#pr-ci) during development for
+modeled F1 changes and all F2 and F3 changes. Git hooks and PR checks do
+not require TLC. The full batch verifies every registered model, replays
+traces and runs local protocol regressions. LAN and physical device tests
+are separate acceptance steps.
 
 GitHub runs [Linux fast checks](docs/architecture/releases.md#pr-check-trigger-boundaries)
 on pull requests. Run affected suites locally. The [ten-PR batch](docs/architecture/releases.md#ten-merged-prs)
@@ -107,32 +111,35 @@ runs repository-wide lint, strict lint across the batch and full integration che
 
 ## Submit a change
 
-Before opening a pull request, fetch the target branch and run
-`git merge-tree --write-tree --name-only origin/main HEAD`. Resolve any reported
-content conflicts in the PR branch. Before merging into `main`, wait for
-the applicable PR checks. Update the PR branch when
-GitHub reports a conflict or when the documentation review scope changes.
+Before pushing, run `make docs-check` from a clean checkout or use the PR
+preflight below, which includes the same checks. Fix any errors first.
+Before opening any PR, including a draft, agents run the
+[user documentation check](.agents/rules/pre-pr-docs-site-check.md).
+For UI changes, [attach screenshots or video](.agents/rules/pre-pr-ui-evidence.md)
+in the PR description.
 
-Run `make docs-check` from a clean checkout of the branch you intend to push
-or use as the pull request head. Fix errors before proceeding. Run this
-preflight before opening a pull request even if the branch is already on
-GitHub. The release preparation workflow checks the finalized release branch
-before it pushes the branch and opens the pull request.
-
-Save the final PR description in a file outside the checkout. Set `body` to
-its path. For each [reviewed architecture page](docs/architecture/README.md#verification),
-put the same `Docs-Verified` trailer at the end of the description and the
-branch tip commit message. Leave a blank line before the trailers.
+Save the [final description](.github/pull_request_template.md) outside the
+checkout and set `body` to its path. For each [reviewed architecture page](docs/architecture/README.md#verification),
+put the same `Docs-Verified` trailer at the end of the description and the tip
+commit message after a blank line. Run the preflight from the repository root
+even if the branch is already on GitHub.
 
 ```sh
-git fetch origin main
-DOCSCHECK_PR_BODY="$(cat "$body")" go run ./tools/docscheck -pr-tip-base origin/main
+bash tools/docscheck/pr-preflight.sh "$body"
 ```
 
-Use that exact description when opening the PR. Repeat the check after
-editing the description or updating either branch. If the merge preview
-changes a reviewed path, update the branch and review the page again.
-GitHub checks the actual merge preview on the server.
+The [preflight](tools/docscheck/pr-preflight.sh) checks for a clean checkout,
+fetches `main`, checks changed lines for whitespace errors and runs docscheck
+against the proposed body, tip and merge preview. Use that exact description.
+Repeat after editing it or updating either branch. Resolve conflicts on the
+PR branch and review affected pages again if the preview changes tracked paths.
+
+Follow the PR with `gh pr checks --watch` on its branch and inspect review
+threads. Check that the expected jobs ran for the latest head. Fix failures
+and valid findings on the same branch, rerun affected checks and follow the
+new revision. Report any required human decision or unavailable check explicitly.
+When authorized to merge, verify the current head and target, required approvals
+and CI results. Preserve the review trailers and confirm the PR was merged.
 
 Keep changes focused. Describe the problem, resulting behavior and checks run.
 State checks that were not run. Update architecture pages or contracts when

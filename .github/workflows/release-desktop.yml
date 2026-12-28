@@ -138,6 +138,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
       intent: desktop
@@ -148,6 +149,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      pull-requests: read
     runs-on: ubuntu-24.04
     environment: Production
     timeout-minutes: 180

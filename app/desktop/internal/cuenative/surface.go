@@ -5,16 +5,19 @@ package cuenative
 import (
 	"math"
 
-	cue "github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/cueview"
+	cueapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cue"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 )
 
 const (
-	height     = cue.PillHeight
+	height     = cueview.PillHeight
 	radius     = height / 2
-	closeSize  = cue.CircularButtonSize
-	button     = cue.PrimaryButtonHeight
+	closeSize  = cueview.CircularButtonSize
+	button     = cueview.PrimaryButtonHeight
 	outside    = -2
 	background = -1
 	dismiss    = 3
@@ -38,9 +41,9 @@ type surface struct {
 	platform
 	changed, countdown bool
 	mode               string
-	input              cue.Input
-	state              cue.PillState
-	colors             cue.Palette[ink]
+	input              cueapp.Input
+	state              cuemodel.PillState
+	colors             cueview.Palette[ink]
 	width              float64
 	controls           [4]control
 	hot, pressed       int
@@ -50,7 +53,7 @@ type surface struct {
 
 // Open allocates only a visible session. The first presentation creates the
 // native window using its final size, content and hit regions.
-func Open(input cue.Input) cue.Surface {
+func Open(input cueapp.Input) cueapp.Surface {
 	return &surface{input: input, pressed: outside, hot: outside}
 }
 
@@ -61,11 +64,11 @@ func (w *surface) DefaultLanguage() string {
 	return w.language
 }
 
-func (w *surface) Present(state cue.PillState, mode string) bool {
+func (w *surface) Present(state cuemodel.PillState, mode string) bool {
 	if w.closed {
 		return false
 	}
-	width := float64(state.Width())
+	width := float64(cueview.Width(state))
 	w.changed = !sameContent(state, w.state) || (state.ActionOpacity() > 0) != (w.state.ActionOpacity() > 0)
 	// While counting down, the close control is the only animated region.
 	w.countdown = width == w.width && !w.changed && state.Slot != nil && !state.IsMorphing() && !w.state.IsMorphing() &&
@@ -78,7 +81,7 @@ func (w *surface) Present(state cue.PillState, mode string) bool {
 	return w.present(width, mode)
 }
 
-func sameContent(a, b cue.PillState) bool {
+func sameContent(a, b cuemodel.PillState) bool {
 	switch {
 	case a.Slot != nil:
 		return b.Slot != nil && a.Slot.CueID == b.Slot.CueID
@@ -96,12 +99,12 @@ func (w *surface) Close() {
 	}
 	w.closed = true
 	w.close()
-	w.state = cue.PillState{}
-	w.input = cue.Input{}
+	w.state = cuemodel.PillState{}
+	w.input = cueapp.Input{}
 }
 
 func (w *surface) layout(width float64, dark bool) {
-	w.colors = cue.PaletteFor(dark, rgba)
+	w.colors = cueview.PaletteFor(dark, rgba)
 	w.width = width
 	w.controls = [4]control{dismiss: {x: width - 6 - closeSize, w: closeSize}}
 	if w.state.ActionOpacity() == 0 {
@@ -114,8 +117,8 @@ func (w *surface) layout(width float64, dark bool) {
 	// During an expansion the incoming labels already have their final
 	// widths. A screen constraint still limits all of the controls.
 	layoutWidth := width
-	if width >= float64(w.state.Width()) {
-		layoutWidth = float64(w.state.TargetWidth())
+	if width >= float64(cueview.Width(w.state)) {
+		layoutWidth = float64(cueview.TargetWidth(w.state))
 	}
 	room := layoutWidth - 12 - closeSize - 6
 	if n > 1 {
@@ -127,7 +130,7 @@ func (w *surface) layout(width float64, dark bool) {
 	extra := room - minimum*float64(n)
 	total := float64(0)
 	for i, a := range actions[:n] {
-		weight := max(0, float64(cue.ActionWidth(cue.ActionTitle(w.state.Language, a), w.state.Shortcut, i == 0))-minimum)
+		weight := max(0, float64(cueview.ActionWidth(cueview.ActionTitle(w.state.Language, a), w.state.Shortcut, i == 0))-minimum)
 		w.controls[i].w = weight
 		total += weight
 	}

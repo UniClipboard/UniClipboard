@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -41,16 +43,18 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	live := &liveState{ctx: ctx, client: api.NewClient(socket), jobs: make(chan func(context.Context) func(), 2), results: make(chan func(), 2)}
+	live := fixtureBinding(&fixtureOptions{ctx: ctx, client: api.NewClient(socket), jobs: make(chan func(context.Context) func(), 2), results: make(chan func(), 2)})
 	budgets := make(chan time.Duration, 1)
-	live.client.WrapTransport(func(base http.RoundTripper) http.RoundTripper {
+	fixtureSession(live).Client.WrapTransport(func(base http.RoundTripper) http.RoundTripper {
 		return actionBudgetTransport{base: base, budgets: budgets}
 	})
-	d := &viewState{live: live}
-	go live.work()
-	d.runHistoryAction("synthetic-history", "example.content/share")
+	d := fixtureView(&viewState{live: live})
+	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
+	live.Browse.History = &session
+	go fixtureSession(live).Work()
+	d.history.RunAction("synthetic-history", "example.content/share")
 	select {
-	case apply := <-live.results:
+	case apply := <-fixtureSession(live).Results:
 		apply()
 	case <-time.After(25 * time.Second):
 		t.Fatal("worker did not complete")
@@ -58,11 +62,11 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 	if budget := <-budgets; budget < 5*time.Minute+5*time.Second || budget > 5*time.Minute+30*time.Second {
 		t.Fatalf("Action budget is insufficient or unbounded: %v", budget)
 	}
-	if live.message != "" || d.notice != "已复制" {
-		t.Fatalf("long Action did not complete: %s", live.message)
+	if live.Message != "" || d.live.Notice != "已复制" {
+		t.Fatalf("long Action did not complete: %s", live.Message)
 	}
 	observed := make(chan time.Duration, 1)
-	d.mutate(func(ctx context.Context) error {
+	d.live.Mutate(refresh.History, func(ctx context.Context) error {
 		deadline, ok := ctx.Deadline()
 		if !ok {
 			t.Error("mutation has no deadline")
@@ -71,7 +75,7 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 		return nil
 	}, "done")
 	select {
-	case apply := <-live.results:
+	case apply := <-fixtureSession(live).Results:
 		apply()
 	case <-time.After(25 * time.Second):
 		t.Fatal("worker did not complete")

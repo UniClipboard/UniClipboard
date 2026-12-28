@@ -9,7 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 )
 
 const (
@@ -42,17 +42,17 @@ type CatFrame struct {
 
 // CatAnimator drives the pixel cat micro-interaction timeline in pure Go.
 type CatAnimator struct {
-	activeEvent stackhelper.EventKind
+	activeEvent stack.EventKind
 	eventAt     time.Time
 }
 
 // Trigger starts the micro-interaction corresponding to a Floating Stack event.
-func (a *CatAnimator) Trigger(ev stackhelper.EventKind, now time.Time) {
+func (a *CatAnimator) Trigger(ev stack.EventKind, now time.Time) {
 	switch ev {
-	case stackhelper.EventEnqueued,
-		stackhelper.EventDuplicateIgnored,
-		stackhelper.EventFull,
-		stackhelper.EventPasted:
+	case stack.EventEnqueued,
+		stack.EventDuplicateIgnored,
+		stack.EventFull,
+		stack.EventPasted:
 		a.activeEvent = ev
 		a.eventAt = now
 	}
@@ -66,7 +66,7 @@ func (a *CatAnimator) Frame(now time.Time, reducedMotion bool) CatFrame {
 	elapsed := now.Sub(a.eventAt)
 	if !a.eventAt.IsZero() && elapsed >= 0 {
 		switch a.activeEvent {
-		case stackhelper.EventEnqueued:
+		case stack.EventEnqueued:
 			switch {
 			case elapsed < 180*time.Millisecond:
 				return CatFrame{Mood: CatCatch, SubStep: int(elapsed / (60 * time.Millisecond))}
@@ -75,11 +75,11 @@ func (a *CatAnimator) Frame(now time.Time, reducedMotion bool) CatFrame {
 			case elapsed < 1050*time.Millisecond:
 				return CatFrame{Mood: CatHappy, SubStep: int(elapsed/(200*time.Millisecond)) % 2, TailUp: true}
 			}
-		case stackhelper.EventDuplicateIgnored, stackhelper.EventFull:
+		case stack.EventDuplicateIgnored, stack.EventFull:
 			if elapsed < 850*time.Millisecond {
 				return CatFrame{Mood: CatConfused, SubStep: int(elapsed/(220*time.Millisecond)) % 2}
 			}
-		case stackhelper.EventPasted:
+		case stack.EventPasted:
 			if elapsed < 420*time.Millisecond {
 				return CatFrame{Mood: CatPat, SubStep: int(elapsed/(140*time.Millisecond)) % 2}
 			}
@@ -97,11 +97,11 @@ func (a *CatAnimator) reducedFrame(now time.Time) CatFrame {
 	elapsed := now.Sub(a.eventAt)
 	if !a.eventAt.IsZero() && elapsed >= 0 && elapsed < 700*time.Millisecond {
 		switch a.activeEvent {
-		case stackhelper.EventEnqueued:
+		case stack.EventEnqueued:
 			return CatFrame{Mood: CatHappy}
-		case stackhelper.EventDuplicateIgnored, stackhelper.EventFull:
+		case stack.EventDuplicateIgnored, stack.EventFull:
 			return CatFrame{Mood: CatConfused}
-		case stackhelper.EventPasted:
+		case stack.EventPasted:
 			return CatFrame{Mood: CatPat}
 		}
 	}
@@ -119,11 +119,11 @@ func (a *CatAnimator) NeedsFastTick(now time.Time, reducedMotion bool) bool {
 		return false
 	}
 	switch a.activeEvent {
-	case stackhelper.EventEnqueued:
+	case stack.EventEnqueued:
 		return elapsed < 1100*time.Millisecond
-	case stackhelper.EventDuplicateIgnored, stackhelper.EventFull:
+	case stack.EventDuplicateIgnored, stack.EventFull:
 		return elapsed < 900*time.Millisecond
-	case stackhelper.EventPasted:
+	case stack.EventPasted:
 		return elapsed < 460*time.Millisecond
 	default:
 		return false

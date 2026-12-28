@@ -19,37 +19,38 @@ File location and diff size alone do not determine risk.
 | F2 | Multiple owners, paths or durable steps, such as P2P and Relay racing to commit one receipt | Model safety and progress, run TLC and targeted mutations, inject faults in Go, replay the integration path and verify device-dependent claims on the required endpoints |
 | F3 | A mistake can authorize a device, restore revoked access or corrupt a critical durable decision, such as LAN approval after a crash | All F2 evidence plus explicit trust boundaries, lifecycle and crash cuts, independent protocol review and real-device acceptance for device claims |
 
-F describes model obligations. [DevLoop L0–L4](devloop.md) controls ownership,
-approval and delivery. [E2E levels](e2e-development.md) describe observations.
-Keep all three classifications. A copy edit on an approval screen can be F0
-and still require visual review. An F3 label grants no device access. If the
-assigned mode cannot supply required review, report the gap to the coordinator.
+F describes model obligations. [E2E levels](e2e-development.md) describe
+observations. A copy edit on an approval screen can be F0 and still require
+visual review. An F3 label grants no device access.
 
 ## Workflow
 
-Use the [existing four gates](devloop.md#ci-and-delivery-gates) and their
-assigned roles. Keep short plans short. Follow any narrower scope requested
-by the user, including model-only work.
+Follow the requested scope, including model-only work.
 
-1. **Gate 1 — Define the claim.** The read-only planner identifies the owner,
-   current behavior, failure sequence, forbidden outcome and observable success.
+1. **Define the claim.** Identify the owner, current behavior, failure
+   sequence, forbidden outcome and observable success.
    Search existing models, counterexamples and [E2E cases](../../e2e/CASES.md).
    Name the F level, properties, bounds, fault cuts and test owners. For public
    changes present reproduction evidence, affected clauses and the proposed
    behavior. Wait for the required approval before changing the contract or
    implementing it.
-2. **Gate 2 — Check the design, then implement.** The implementer reuses or
-   extends the model before changing protocol behavior. Follow the checks below.
+2. **Check the design, then implement.** Reuse or extend the model before
+   changing protocol behavior. Follow the checks below.
    Resolve unexpected counterexamples first. Map the verified transitions to
    Go ownership, transactions, callback guards and cancellation. Exercise the
    same failures through Go tests with race detection and the owning E2E suite.
+   For modeled F1, F2 and F3 changes run the [development command](../../formal/README.md#pr-ci)
+   against the starting commit. Verify that the selected models cover each
+   affected guarantee. Register missing inputs and rerun before handoff.
+   Skip TLC for F0 and unmodeled F1.
    Update affected live docs and run the normal preflight.
-3. **Gate 3 — Verify the candidate.** Follow the assigned verification mode.
+3. **Verify the candidate.**
    For independent review, challenge omitted interleavings, unrealizable atomic
    steps, fairness, unreachable success and weak test oracles. Replay selected
-   cases at the candidate revision and inspect actual assertions and skips.
+   cases when the evidence is missing or stale at the candidate revision.
+   Inspect actual assertions and skips.
    Capture the F3 protocol review in the existing verification record.
-4. **Gate 4 — Reconcile evidence.** Report each required layer as PASS, FAIL or
+4. **Reconcile evidence.** Report each required layer as PASS, FAIL or
    NOT_RUN with revision, evidence and remaining limitations. Keep mandatory
    gaps open. Apply the existing human, visual and merge rules. Recheck affected
    claims when the candidate changes.

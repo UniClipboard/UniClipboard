@@ -11,7 +11,7 @@ type DialogProps = boardui.DialogProps
 
 // Dialog uses the BoardUI settings shell and its native modal focus scope.
 func (k Kit) Dialog(p DialogProps, body func()) {
-	k.native().Dialog(p, body)
+	k.modalKit().Dialog(p, body)
 }
 
 type AlertSuppression struct {
@@ -70,7 +70,7 @@ func (k Kit) AlertDialog(p AlertDialogProps, body func()) {
 	if p.Destructive {
 		variant = "danger"
 	}
-	native := k.native()
+	native := k.modalKit()
 	native.Dialog(boardui.DialogProps{Open: p.Open, Title: p.Title, Description: p.Description, Width: 480}, func() {
 		if body != nil {
 			ui.Column().Key("body").Style(s.Gap(8)).Children(body)

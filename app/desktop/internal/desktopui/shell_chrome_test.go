@@ -88,8 +88,7 @@ func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
 					for _, vp := range viewports {
 						name := fmt.Sprintf("%s/%s/%s/%s/%s", mode.name, sc.id, theme, locale, vp.Name)
 						t.Run(name, func(t *testing.T) {
-							d := newDesignSpecDesktopFixture(t, sc.id, theme)
-							setFixtureLanguage(d, locale)
+							d := newDesignSpecDesktopFixture(t, sc.id, theme, locale)
 							d.windowCornerRadius = func() float32 { return mode.cornerRadius }
 							if mode.windowsControls {
 								attachWindowsControls(d)
@@ -139,7 +138,7 @@ func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
 								Scale:    scale,
 							}
 							nodes := tt.AccessAll()
-							geometryNodes := designSpecLayoutBounds(t, tt, nodes)
+							geometryNodes := designspec.LayoutBounds(t, tt, nodes)
 							img := tt.Image()
 
 							vs := designspec.EvaluateGeometry(spec, ctx, geometryNodes, tr)
@@ -152,7 +151,7 @@ func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
 								Translate:   tr,
 								Texts:       tt.Texts(),
 								FindText:    tt.Find,
-								MeasureText: measureSingleLineTextWidth,
+								MeasureText: designspec.MeasureSingleLineTextWidth,
 							})...)
 							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateIconSize(spec, ctx, img, nodes)...)
@@ -175,9 +174,9 @@ func TestPluginSidebarClickSurvivesMarketplaceLoadBetweenPressAndRelease(t *test
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "plugins", theme)
-			d.live.cancel()
-			d.live.marketplace.Plugins = nil
-			d.live.externalPlugins = []api.PluginInfo{
+			d.live.Events.Close()
+			d.live.Market.Catalog.Plugins = nil
+			d.live.Market.Installed = []api.PluginInfo{
 				{
 					ID:           "e2e.tcp",
 					Name:         "e2e.tcp",
@@ -199,7 +198,7 @@ func TestPluginSidebarClickSurvivesMarketplaceLoadBetweenPressAndRelease(t *test
 			tt.Press(pt, 0)
 
 			// Simulate async marketplace catalog arrival while the pointer is pressed.
-			d.live.marketplace.Plugins = []api.MarketplaceEntry{
+			d.live.Market.Catalog.Plugins = []api.MarketplaceEntry{
 				{ID: "demo.one", Name: "Demo One", Version: "1.0.0"},
 				{ID: "demo.two", Name: "Demo Two", Version: "1.0.0"},
 			}
@@ -209,8 +208,8 @@ func TestPluginSidebarClickSurvivesMarketplaceLoadBetweenPressAndRelease(t *test
 			tt.Release(pt)
 			tt.Frame()
 
-			if d.pluginSettings.id != "e2e.tcp" {
-				t.Fatalf("plugin click lost across marketplace refresh: pluginSettings.id=%q, want %q", d.pluginSettings.id, "e2e.tcp")
+			if !pluginRowSelected(tt, "e2e.tcp") {
+				t.Fatal("e2e.tcp lost selection across marketplace refresh")
 			}
 		})
 	}

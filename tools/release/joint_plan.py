@@ -472,7 +472,7 @@ def register_acceptance(args, github):
     )
 
 
-def stable_plan(github, source, version, run_id, output):
+def stable_plan(github, source, version, run_id, output, accepted_build=None):
     name = f"{RECORDS}/stable/v{version}/{run_id}"
     plan = read_record(github, name)
     if plan is None:
@@ -482,6 +482,8 @@ def stable_plan(github, source, version, run_id, output):
             for tag in refs(prefix)
             if re.fullmatch(BUILD, tag.removeprefix(prefix))
         ]
+        if accepted_build is not None:
+            eligible = [entry for entry in eligible if entry[0] == accepted_build]
         if not eligible:
             raise ValueError(f"no accepted Alpha candidate for {version}")
         build, tag = max(eligible)
@@ -496,6 +498,8 @@ def stable_plan(github, source, version, run_id, output):
             "channel": "stable",
             "accepted": accepted,
         }
+    if (accepted_build is not None and plan["accepted"]["build_number"] != accepted_build):
+        raise ValueError("saved Stable plan identity conflict")
     if (plan["source_sha"], plan["version"], plan["run_id"], plan["channel"]) != (
         source,
         version,
@@ -636,6 +640,7 @@ def main():
     p.add_argument("--github-output", type=Path, required=True)
     p = sub.add_parser("plan")
     p.add_argument("--channel", required=True, choices=["alpha", "stable"])
+    p.add_argument("--accepted-build", type=int)
     p.add_argument("--version", required=True)
     p.add_argument("--run-id", required=True)
     p.add_argument("--source", required=True)
@@ -675,6 +680,8 @@ def main():
         args.output.mkdir(parents=True, exist_ok=True)
         base = (github, args.source, args.version, args.run_id)
         if args.channel == "alpha":
+            if args.accepted_build is not None:
+                raise ValueError("accepted build applies only to Stable promotion")
             with tempfile.TemporaryDirectory(prefix="unic-plan-") as work:
                 plan = build_plan(*base, args.metadata, Path(work))
             planned_metadata(args.output / "products.toml", args.metadata, plan)
@@ -682,7 +689,7 @@ def main():
                 print(f"desktop_build={plan['desktop_build']}", file=output)
                 print(f"reused_cli_sha256={plan['reused_cli_sha256']}", file=output)
         else:
-            plan = stable_plan(*base, args.output)
+            plan = stable_plan(*base, args.output, args.accepted_build)
             with args.github_output.open("a") as output:
                 print(f"desktop_build={plan['accepted']['build_number']}", file=output)
                 print(

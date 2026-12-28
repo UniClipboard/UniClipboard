@@ -22,9 +22,9 @@ the owner, what to reuse or remove and how to prove any replacement equivalent.
 1. Search the [suite index](../../../e2e/CASES.md) by behavior and both endpoint roles.
    Read the owning runner instructions and platform rules. Report existing coverage
    and the exact missing observation before writing a new case.
-2. Fill the [handoff row](../../../docs/guidelines/e2e-development.md#handoff-template) in the existing DevLoop plan. Select REUSE,
+2. Fill the [handoff row](../../../docs/guidelines/e2e-development.md#handoff-template) in the test plan. Select REUSE,
    EXTEND, NEW or EXEMPT. Include a negative assertion and a bounded observation.
-   Preserve the current role, approval and [resource limits](../../../docs/guidelines/devloop.md#execution-resources).
+   Confirm permissions and exclusive access for each device.
 3. As implementer capture the baseline, exercise the focused case and related
    regressions, then update the owning catalog. Run `go run ./tools/docscheck`.
    Preserve the first failure, fresh-run evidence and cleanup status.

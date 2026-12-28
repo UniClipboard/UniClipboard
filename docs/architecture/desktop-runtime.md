@@ -10,10 +10,19 @@ paths:
   - app/desktop/internal/desktopprocess
   - app/desktop/internal/setupflow
   - app/desktop/internal/setupui
+  - app/desktop/internal/setuphost
   - app/desktop/internal/windowchrome
   - app/desktop/internal/display
   - app/desktop/e2e
   - app/desktop/internal/desktopui
+  - app/desktop/internal/desktopapp
+  - app/desktop/internal/desktopmodel
+  - app/desktop/internal/previewhost
+  - app/desktop/internal/panelhost
+  - app/desktop/internal/waylandbinds
+  - internal/localdata
+  - internal/preferences
+  - internal/diagnostics
   - app/desktop/internal/desktopdemo
   - app/desktop/cmd/unic-desktop-demo
   - internal/localapi
@@ -23,6 +32,7 @@ paths:
   - app/desktop/internal/notifications
   - app/desktop/internal/cue
   - app/desktop/internal/cuehelper
+  - app/desktop/internal/cueview
   - app/desktop/internal/cuenative
   - internal/waylandwire
   - app/desktop/internal/quickpanel
@@ -135,6 +145,9 @@ Startup, recovery, and delayed loading indicators use deadlines.
 The workspace border draws the two straight edges as rectangles and rasterizes
 only the rounded corner. An unchanged device snapshot preserves the device
 identities used by the History action dock, including on scheduled recovery.
+For a single selection, a favorite reply updates the mounted button's color
+and accessible label. The same button finishes its release animation even if
+the service confirms the write before the next frame.
 Desktop reads sync compatibility from the local service. The Devices
 navigation indicator gives pending approvals priority over update reminders.
 Affected device rows show an update badge beside the connection indicator.
@@ -232,11 +245,11 @@ follow-up Action Cue slot arrives, the same pill briefly shows completion and
 morphs in place (width + cross-fade) into the Action Cue; otherwise it holds the
 completed status briefly and dismisses. Cue translates host open actions into the
 Desktop language and preserves plugin titles verbatim. Both pill width estimation
-and rendering use the title returned by `cuehelper.ActionTitle`.
+and rendering use the title returned by `cueview.ActionTitle`.
 
 When the Quick Panel queues an explicit
 outbound **Send to** request (`quickPanel.send`, `POST /v1/submissions` with
-`async=true`), it hands off a `cuehelper.SendNotice` to Helper (`send-cue`, with
+`async=true`), it hands off a `desktopmodel/cue.SendNotice` to Helper (`send-cue`, with
 a standalone fallback that refreshes an existing Cue or starts `--role cue`)
 and hides the panel. Helper keeps the latest pending notice for up to
 15 seconds. Cue reconciles the send operation over `/v1/events` and
@@ -310,9 +323,10 @@ resident event thread and check the binding and hook identities there.
 Wayland uses a portal session for persistent bindings. The Helper identifies
 Wayland from `WAYLAND_DISPLAY` or `XDG_SESSION_TYPE`.
 
-Cue admission and host actions live in `internal/cuehelper`. The shared
-controller, layout and palette serve both the standalone view and the
-native renderer in `internal/cuenative`. Helper uses an AppKit panel and
+`internal/desktopapp/cue` manages admission, the controller, shortcuts and
+the active transfer. `internal/cuehelper` executes confirmed open effects.
+`internal/cueview` shares layout, localized text and palette calculations
+between the standalone renderer and `internal/cuenative`. Helper uses an AppKit panel and
 Core Graphics with Core Text on macOS, a layered Win32 window with GDI
 on Windows, and Cairo with Pango on Linux. Linux uses a shaped X11 window
 on a local display or a non-keyboard Wayland layer surface where supported.
@@ -333,10 +347,23 @@ to retain update registration without linking the MyGo installer.
 The Update role in the launcher owns installation.
 The Helper retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
-The Helper's `unic_client` build shares update ownership checks but excludes
-the MyGo installer in `appupdates/install.go`. The launcher handles installation.
-It honors explicit runtime settings. The default Helper uses one Go execution
+The Helper honors explicit runtime settings. The default Helper uses one Go execution
 slot and a smaller heap growth target. Only macOS applies allocator hints.
+
+The [launcher](../../app/desktop/cmd/unic-desktop/history_files.go)
+owns the native history export dialog and hands the window entries
+their external-link actions. The shared host package remains free of MyGo.
+
+The launcher composes the independent role sessions. Each session owns one
+operation or window lifetime. Host callbacks deliver worker results on that
+role's owner thread. The renderers take values and return actions.
+
+- [Setup](../../app/desktop/internal/setupflow/session.go) drives source detection, migration, access and dismissal. `setuphost` owns source access, credentials and the native guide. `setupui` renders the current step and retains local input and animation state.
+- Each history window and Quick Panel opening owns a [delivery session](../../app/desktop/internal/desktopapp/delivery/send.go). It snapshots explicit paired device IDs, including offline peers, and submits the existing history ID. An empty selection sends nothing. A lost response triggers one admission lookup by the original request ID. Processing submissions use normal result polling. The client never resubmits that request.
+- The main window follows the operation. An early cancel waits for service admission. A retry addresses one paired device. Matching backend and target pairs update in place. Other receipts remain visible. Unpairing disables retry. Quick Panel stays open on rejection or paused sync. It hands the operation to Cue once after `SyncQueued`. Changing the selection or closing the panel detaches its callback.
+- [Cue](../../app/desktop/internal/desktopapp/cue/session.go) reconciles the current action and transfer slots. [Stack](../../app/desktop/internal/desktopapp/stack/coordinator.go) owns queue order and shortcut outcomes. Their private messages and display values live in `desktopmodel/cue` and `desktopmodel/stack`. The `cue` and `stackui` renderers do not open windows. Their `window` subpackages own native placement and window lifetime. `stackhelper` owns paste delivery.
+- [Global shortcuts](../../app/desktop/internal/desktopapp/shortcuts/session.go) plan and match bindings. [Notifications](../../app/desktop/internal/desktopapp/notifications/notifications.go) apply preferences, suppress duplicates and route clicks. Helper supplies registration, delivery and tray adapters. The [service supervisor](../../app/desktop/internal/lifecycle/supervise.go) distinguishes borrowed and owned services.
+- The [update session](../../app/desktop/internal/desktopapp/update/session.go) binds each selection to the verified download and releases workers on close. The [installer](../../app/desktop/internal/appupdates/installer/install.go) keeps approval within one attempt, including a verified full download after a delta failure. `desktopui/updatewindow` renders status and emits user decisions. The launcher handles the installer and process handoff.
 
 The launcher remains the login target. On Linux and Windows the native API
 registers the calling executable, so the Helper asks the verified launcher to
@@ -354,7 +381,10 @@ fields on macOS and Windows. A missing, replaced or inconsistent member fails
 verification. The live IPC checks still use the complete file digest, OS peer
 PID, expected executable path, role and canonical profile. Only the installed
 Helper owns the Helper lock. The launcher image owns the role locks for GUI, Quick Panel, standalone Cue,
-Stack and Update. A matching installation suffices for standalone Quick Panel
+Stack and Update. During shutdown, a GUI or Quick Panel process can exit
+between the PID and executable lookups. The read-only probe then tries one
+new connection with full peer verification. It never repeats a quit command.
+A matching installation suffices for standalone Quick Panel
 with an existing service, without a running Helper. See the
 [macOS sampling procedure](../../app/desktop/prototype/helper/README.md)
 and [Helper memory check](desktop-benchmark.md#macos-helper-memory-gate).
@@ -387,12 +417,12 @@ only removes the owned socket while the original lock still matches.
 See [Unix listener](../../app/desktop/internal/desktopprocess/listener_unix.go)
 and [endpoint selection](../../app/desktop/internal/desktopprocess/platform_unix.go).
 
-Helper also coordinates Floating Stack sessions (`app/desktop/internal/stackhelper`)
+Helper also coordinates Floating Stack sessions (`app/desktop/internal/desktopapp/stack`)
 and launches an ephemeral `--role stack` overlay (`desktopprocess.Stack`, rendered by
 `app/desktop/internal/stackui`) when a session is active. Settings changes to
 `desktop.stack` (`display_mode` and `intercept_paste`, edited in Settings > Quick Panel
 or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
-`stackhelper` coordinator without restarting Desktop. See
+`desktopapp/stack` coordinator without restarting Desktop. See
 [Floating Stack contract](../contracts/desktop-quick-panel-contract.md#floating-stack-desktopstack).
 
 ### Helper UI idle memory
@@ -424,6 +454,99 @@ A late callback must not recreate a dismissed surface.
 
 Verify the [idle memory delta](desktop-benchmark.md#helper-ui-idle-memory-checks)
 separately from the total Helper memory limit.
+
+## Window ownership
+
+The [GUI host](../../app/desktop/cmd/unic-desktop/session_gui.go) creates
+the main window session. The [panel host](../../app/desktop/internal/panelhost/host.go)
+creates a session for each opening. The host supplies the client and can
+reuse it. Each [session](../../app/desktop/internal/desktopapp/window/session.go)
+owns its cancellation context, work queue, results and event subscription.
+Cancelling a session only stops its work. Host policy can close other
+roles as well, for example when the main window closes in lightweight mode.
+
+```text
+desktopui (main) ───┐
+desktopui/panel ────┴→ desktopmodel/window ← desktopapp/window → localapi
+    Production     cmd/unic-desktop → host adapters → unicd
+    Demo           desktopdemo → in-process demoapi
+```
+
+The [main window](../../app/desktop/internal/desktopui/view.go) selects
+History, Devices, Plugins, Settings or Audit. Each page supplies a
+[layout](../../app/desktop/internal/desktopui/internal/frame/workspace.go)
+to the same split view. Only the main window allocates
+[workspace sessions](../../app/desktop/internal/desktopapp/window/desktop.go).
+It can prewarm History before mounting any page.
+
+The [production boundary check](../../app/desktop/e2e/acceptance_boundary_test.go)
+checks transitive imports. Pages cannot import each other or a window entry.
+The [main entry](../../app/desktop/internal/desktopui/live.go) receives
+`window.Desktop`. The [panel entry](../../app/desktop/internal/desktopui/panel/process.go)
+receives `window.Panel`. Both pass their own `window.Browser` to
+[opening.New](../../app/desktop/internal/desktopui/internal/opening/binding.go).
+The `frame` and `wake` packages do not depend on `desktopmodel`.
+The shared toolbar reserves the same space while a refresh is pending.
+The main window owns the rail animation and routes scrollbar input across
+workspace changes. History holds its list while the scrollbar is pressed.
+The History results pane watches the scroll position across row updates.
+Rebuilt rows bind to the current indicator. The pane releases its timer
+and animation when it closes.
+
+The [window contracts](../../app/desktop/internal/desktopmodel/window/ports.go)
+expose feature actions and borrowed display values. The ordinary settings
+snapshot carries editable fields, revision and status. It excludes the
+full configuration, relay secrets and plugin credentials. The dedicated
+[external API session](../../app/desktop/internal/desktopapp/settings/external.go)
+can provide the token for display and copying. It clears the token on exit.
+The service validates and persists changes. Shared history and plugin
+records live in `internal/localdata`. Display settings and diagnostics use
+`internal/preferences` and `internal/diagnostics`.
+
+The Devices page shows whether a trusted peer can restore its LAN path.
+The [device session](../../app/desktop/internal/desktopapp/devices/approval.go)
+checks the active source and revision and prepares the rearm request. Rearming
+permits another request. It never approves the next invitation.
+
+Each opening owns a [browse.View](../../app/desktop/internal/desktopui/internal/browse/view.go)
+for search editing, projected rows, labels and bitmap lifetime. The
+application admits queries and schedules content reads. The
+[panel view](../../app/desktop/internal/desktopui/panel/live.go) can render
+supplied rows before starting its observer. Its keyboard cursor, merge
+selection and satellite belong to that opening.
+
+Each live opening starts one event observer. Workers queue replies and
+wake the owner. On recovery the owner invalidates pending history page
+reads before applying queued replies. A [detail result](../../app/desktop/internal/desktopapp/history/details.go)
+must still match the active query, requested item, revision and preview
+level. Only the main window has workspace visits to retire.
+The [wake owner](../../app/desktop/internal/desktopui/internal/wake/owner.go)
+coalesces posts to a weakly held UI context. The
+[opening](../../app/desktop/internal/desktopui/internal/opening/deadlines.go)
+arms the owner's timer for the earliest pending deadline. A zero deadline
+or session cancellation disarms it. Panel interactions and permission
+refreshes can have separate timers.
+
+The [retained view](../../app/desktop/internal/desktopui/retained.go)
+tracks appearance, shell, dialogs and the visible page separately.
+The panel has its own render signal. Repainting must never resubmit an
+action. The view owns focus, selection display and bitmap release.
+History restore normally uses the service. The host supplies standalone
+text copying, clipboard fallback, Wayland shortcut files and probe output.
+
+## Workspace lifetimes
+
+A route change retires the previous visit. Window subscriptions and shared
+history updates continue across visits. Rebuilding a control never starts
+a second visit.
+
+- [History](../../app/desktop/internal/desktopui/internal/history/page.go) owns the list, grid, scroll anchor, search controls, inspector and dialogs. Leaving dismisses transient menus and releases original previews. An [Audit jump](../../app/desktop/internal/desktopui/live_audit.go) selects the trace's history ID and requests the inspector. [Resend](../../app/desktop/internal/desktopapp/delivery/send.go) uses the same ID through the delivery session while Audit stays visible. Confirming a clear request in Settings queues the [storage operation](../../app/desktop/internal/desktopapp/storage/session.go) without leaving Settings.
+- [Devices](../../app/desktop/internal/desktopui/internal/devices/devices.go) owns the pairing task, nearby discovery and invitation image. Leaving stops discovery and clears the task and image. Hiding the window also dismisses Nearby. The opening keeps the device snapshot used by other pages.
+- [Plugins](../../app/desktop/internal/desktopapp/plugins/management.go) retires form reads and management actions when the instance, version or service changes. [Form reads](../../app/desktop/internal/desktopapp/plugins/form.go) leave the write queue available. The [marketplace](../../app/desktop/internal/desktopapp/marketplace/catalog.go) uses the disk cache on first automatic load. Explicit refresh and revalidation request remote data. Leaving cancels catalog reads. An explicit [installation](../../app/desktop/internal/desktopapp/marketplace/install.go) can continue. If the inventory reload fails after installation, only the returned plugin is updated.
+- [Audit](../../app/desktop/internal/desktopapp/audit/session.go) starts reads only on a mounted visit. Leaving cancels queries and stops performance polling. The service keeps sampling while `audit.enabled` is true. Returning starts a fresh visit. The host supplies the export destination.
+- [Settings](../../app/desktop/internal/desktopui/internal/settings/page.go) owns the selected section, drafts, shortcut recording, About and both Stack previews. Section changes update the selected row and body together. [Visits](../../app/desktop/internal/desktopui/internal/settings/live_settings_pages.go) follow section and host generation. A language or theme change keeps the current visit. [Notification permission](../../app/desktop/internal/desktopapp/notifications/permission.go) refreshes five seconds after a completed read while visible. Leaving cancels the read. A passive [shortcut check](../../app/desktop/internal/desktopapp/settings/shortcut_permission.go) cannot open system settings.
+- The [window writer](../../app/desktop/internal/desktopui/live_settings_binding.go) admits revision-checked host configuration edits even while Settings is hidden. Update preferences use Helper. Audit retention and plugin forms have dedicated save operations. The host installs CLI tools, supplies local network addresses and opens file dialogs.
+- The [cloud session](../../app/desktop/internal/desktopapp/cloud/session.go) handles login and relay configuration. Leaving Cloud and Sync stops usage reads. About loads sponsors while visible. [Announcements](../../app/desktop/internal/desktopapp/about/announcements.go) use the current version, release channel and language. The main window owns the refresh deadline. The [update workspace](../../app/desktop/internal/desktopapp/update/workspace.go) evaluates status and confirmation. The Update process installs and restarts.
 
 ## Built-in plugin management
 
@@ -487,7 +610,16 @@ Resident roles follow profile changes. Helper notifies running standalone Cue an
 instances to reread the same setting. Disabled roles stop PID lease renewal.
 Remote resource telemetry has its own switches.
 
-When enabled, open Audit Log from the Activity Rail. The view queries the service for local
+The [Audit page](../../app/desktop/internal/desktopui/internal/audit/workspace.go)
+owns filters, selection presentation, dialogs and performance controls. The
+[window](../../app/desktop/internal/desktopui/live_audit.go) binds the export
+destination and routes history jumps and resends using the displayed record ID.
+The main window mounts one split view using the page's layout. The page observes
+the current projection and starts a visit only while mounted. The
+[application session](../../app/desktop/internal/desktopapp/audit/session.go)
+cancels reads on exit and controls the next refresh.
+
+When enabled, open Audit Log from the Activity Rail. The session queries the service for local
 trace details, related Action traces and collection availability. Workspace,
 timeline, and management labels follow the selected Desktop interface language.
 The sidebar keeps **Clipboard traces** and **System & diagnostics** visible
@@ -648,8 +780,11 @@ lights over the application-owned window top. History and Settings use one
 44-DIP top band across macOS, Windows, and Linux. There is no separate
 application-name row. The full-height sidebar reserves the native control band;
 its persistent toggle remains outside the hidden/inert sidebar. The content
-heading leads its toolbar, and view/search/actions trail. Collapsed/overlay
-layouts continuously clear the native control area reported by mygo. Traffic
+heading leads its toolbar, and view/search/actions trail. The 32-DIP search
+field has 6 DIP of vertical clearance on each side. In a narrow window it
+slides no farther than half the 6-DIP gap to the stationary close button.
+Both hit targets remain separate throughout the transition. Collapsed and
+overlay layouts clear the native control area reported by mygo. Traffic
 lights use a (14,14)-DIP native inset; no replacement buttons are drawn.
 Setup extends its panel backgrounds behind the traffic lights and reserves a
 draggable area. Loading and startup-error views fill the client area, including
@@ -744,6 +879,12 @@ Creation filters still use the first creation time.
 Desktop loads history in 50-entry cursor pages as the list or grid approaches its loaded end. It retains a 500-entry sliding window, bounded cursor checkpoints and one selected detail outside that window. Scrolling toward an evicted newer page reloads it automatically. Stable item keys retain surviving scroll anchors.
 
 When a replacement query publishes results, the main history list or grid scrolls to the first group header. If the results contain an item that Desktop has requested to reveal, Desktop scrolls that item into view instead.
+
+The [tag manager sheet](../../app/desktop/internal/desktopkit/sheet.go)
+keeps its modal scope and selection through the exit animation. The native
+owner schedules the end of that animation at the BoardUI deadline so input
+returns to history even if the host stops delivering frames. Reopening the
+sheet cancels the previous deadline.
 
 ### Interactive control contrast
 
@@ -864,7 +1005,7 @@ Quick-panel reopening invalidates its cleared row projection even when the
 service reuses an unchanged query/revision. It preserves the service cache and
 reconstructs the real result list and satellite instead of an empty panel.
 
-Service events trigger metadata revision checks. A 30-second bounded recovery probe detects missed notifications. An unchanged revision does not reload search results. Stream failure renews cursors, while query changes cancel stale generations. When the first result remains visible and singly selected in the main history list or grid, Desktop follows incoming results from the first page, selects the new first result, scrolls to the top and updates its detail. Otherwise, background reconciliation preserves the selection and scroll anchor. Filters and open detail state persist. Deleting the selected item closes its detail and preview. See the [search contract](../contracts/history-search-contract.md#incremental-desktop-browsing) and [execution receipt](../exec/desktop-incremental-browsing.md).
+History events trigger revision checks. Configuration, peer, candidate and operation events wake their own readers. A 30-second bounded recovery probe detects missed notifications. An unchanged revision does not reload search results. Stream failure renews cursors, while query changes cancel stale generations. When the first result remains visible and singly selected in the main history list or grid, Desktop follows incoming results from the first page, selects the new first result, scrolls to the top and updates its detail. Otherwise, background reconciliation preserves the selection and scroll anchor. Filters and open detail state persist. Deleting the selected item closes its detail and preview. See the [search contract](../contracts/history-search-contract.md#incremental-desktop-browsing) and [execution receipt](../exec/desktop-incremental-browsing.md).
 
 ## History source application
 
@@ -885,7 +1026,7 @@ The [Desktop source application receipt](../exec/desktop-source-application.md) 
 Settings organizes active categories into three grouped sidebar sections:
 General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notifications`), Sync & Data
 (`cloud`, `sync`, `external-api`, `storage`), and Diagnostics & System (`diagnostics`,
-`about`), removing unimplemented placeholder categories from the navigation.
+`developer`, `about`).
 
 Settings > Sync preserves the cross-network file limit menu and keyboard focus
 when unrelated settings refresh. Selecting a limit updates the latest configuration
@@ -931,9 +1072,8 @@ default to `false`. In official fleet mode, `sync.relay.url` stays empty in
 and the credential for each origin from `cloud-session.json`. Entering a custom `sync.relay.url` reveals the write-only access key controls
 exclusively for that self-hosted server and hides the Cloud account row. Managed
 device credentials remain isolated in `cloud-session.json` and are never shown or
-written into `config.toml`; visual disabled/busy states across both `liveState` and
-`cloudAccountState` follow the `120ms` `showBusy()` threshold while write handlers
-guard concurrency via `busy`.
+written into `config.toml`. The Cloud session guards concurrent operations
+immediately. The view delays the busy indicator by 120 ms.
 
 When Cloud sign-out leaves official Relay without a fallback key, the service
 saves Relay as disabled and notifies the Engine. A temporary credential hold
@@ -969,8 +1109,8 @@ per-signal telemetry switches with inline runtime/dropped status pills,
 effective diagnostic state and bounded fifteen-minute debug overrides with live
 countdown badges. Overrides use existing diagnostic operations without editing
 the saved configuration. The view schedules status refreshes while this page is
-open. Native Desktop callbacks select an archive destination and run the private
-sibling CLI against the current profile. Export safety follows the offline log
+open. The Desktop host selects the archive destination and calls
+`logarchive.Export` in the current process for the active profile. Export safety follows the offline log
 archive contract. Opening the logs directory remains host-owned. See the
 [diagnostic receipt](../exec/desktop-settings-diagnostics.md).
 
@@ -1063,6 +1203,12 @@ The existing backend automatic-size filter remains a separate backend policy.
 
 ## Configuration writes
 
+Each Desktop window owns one [settings session](../../app/desktop/internal/desktopapp/settings/session.go). Appearance, sort, panel, shortcut, backup, tag color and host plugin configuration changes share a serialized writer. Each instance form submits its own schema revision through `SavePluginSettings`. The session applies the pending edit to a display snapshot. It rejects reentry and checks the reviewed revision or plugin draft before submission. A queue rejection clears only that edit. Quick Panel shows the latest stack mode while a write is pending. It saves a remaining change only after the previous write succeeds. Rejection or reconnection clears that intent.
+
+The owner accepts the returned revision before it admits another edit. A conflict or uncertain response triggers a read without repeating the PUT. An unsuccessful read blocks further edits until authoritative metadata arrives. A saved configuration with an application error retains its revision and restart notice. It does not start a dependent history write. A late result cannot replace newer state.
+
+The [device session](../../app/desktop/internal/desktopapp/devices/session.go) owns discovery, invitations, channel and binding edits. Each action uses a captured request and a completion tied to its service generation. The UI owns input fields, modal selection, QR bitmaps and the visible busy delay. See [identity and trust](identity-and-trust.md) for approval requirements.
+
 `GET /v1/config` returns the saved typed configuration, its raw-file hash revision, errors, and restart requirements.
 `PUT /v1/config` accepts `{revision,toml}` and rejects stale or observed external edits with HTTP 409.
 The daemon validates the whole document and replaces the file from a private temporary file in the same directory.
@@ -1144,7 +1290,7 @@ When the service reports the retry operation, the existing delivery card shows p
 The history detail action dock stays in place during Retry and after completion.
 Send To can open the device picker during Retry. The picker disables device selections until the retry completes.
 History delivery details show LAN Direct when Engine uses that route, and Audit records the selected route for each target.
-Desktop does not render a sidebar transfer activity center or popup; per-item delivery status and Retry live in History detail and Audit Log.
+History detail shows per-item delivery status and offers Retry. Audit Log records retries. Desktop has no sidebar transfer center or popup.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership
@@ -1229,6 +1375,20 @@ Cleanup does not enumerate unknown default-cache directories merely because thei
 
 ## Code map and validation
 
+Use `make desktop-e2e CASE=production-boundary` to check the installed tags,
+the instrumented launcher and the dependencies of the Helper and demo.
+The `search-contract` case uses a [window-free driver](../../app/desktop/e2e/historydriver/windows.go)
+to page through real history and reconcile a rejected configuration write.
+It replays the rows with a disconnected software list. The `data-binding`
+case also drives the owner against two isolated services. It checks that one
+paused submission retains the original history ID and the approved peer.
+
+- [History session](../../app/desktop/internal/desktopapp/history/session.go) owns per-window admission, paging, selection and recovery.
+- [History reads](../../app/desktop/internal/desktopapp/history/browse.go) probe the service revision and traverse the bounded window.
+- [Service events](../../app/desktop/internal/desktopapp/refresh/events.go) select the affected readers. [Metadata reads](../../app/desktop/internal/desktopapp/refresh/metadata.go) fetch only the requested fields after startup. The [operation reader](../../app/desktop/internal/desktopapp/delivery/operations.go) tracks transfers and retries independently of history.
+- [Search values](../../app/desktop/internal/desktopmodel/history.go) carry criteria, preview facts and selected IDs without a renderer or service client.
+- [Browsing](../../app/desktop/internal/desktopui/internal/browse/results.go) projects accepted pages for one opening. The [main list](../../app/desktop/internal/desktopui/internal/history/live_history.go) restores its scroll anchor. Quick Panel keeps the keyboard cursor independent of the delayed preview.
+
 - `internal/localconfig/manager.go`: serialized saves, raw-file revision, watcher, and restart status.
 - `app/service/cmd/unic/cli.go`: configuration commands and cache inventory.
 - `app/desktop/internal/lifecycle/service.go`: tray acquisition policy (borrow a standalone service, start an owned service when absent, refuse another desktop owner or CLI-temporary service); process primitives are in `internal/servicelaunch`.
@@ -1248,6 +1408,11 @@ CLI E2E uses real paired daemons and directory clipboards.
 See the [execution receipt](../exec/0016-sync-and-file-settings.md) for exact verification and remaining limits.
 
 ## Gaps
+
+The Audit jump selects a record in the current History projection. It does
+not fetch a record outside the loaded pages or change active filters.
+The [jump scenario](../../app/desktop/internal/desktopui/acceptance_audit_test.go)
+covers an already loaded record and an unavailable record.
 
 Release signing, installation, update and rollback require native acceptance
 with both executables and the receipt in the installed application.
@@ -1284,13 +1449,25 @@ The startup acceptance manifest binds the current source and executable hashes.
 
 ## Search reads
 
-The main window and Quick Panel search persisted history through the service. Each window owns a `historySearchState` in `desktopui/search_model.go`. It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
+The main window and Quick Panel search persisted history through the service. Each opening owns a [browse.Editor](../../app/desktop/internal/desktopui/internal/browse/editor.go). It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
 
-`searchSnapshot` combines the accepted conditions, free text, sidebar scope, selection policy and sort order. `buildQuery` in `desktopui/live_search.go` constructs the service query for results, pagination and counts. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
+The editor projects accepted filters, free text, sidebar scope and sort order into `desktopmodel.HistoryCriteria`. Both windows use the tokenizer and query builder in `desktopmodel/history/query.go` for results, pagination and empty-result suggestions. Main-window filter previews use the same builder. The sidebar constructs separate scope queries. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
+
+Each window constructs its own `history.Session`. The session accepts one active traversal. A new query cancels that traversal and keeps the latest edit until the old worker releases its slot. Returning a result checks the generation, window lifetime and requested query. The owner processes each completion on its serial queue. The view supplies stable visible IDs and the current selection. The session resolves activation, selection after removal and whether to follow a new head row. Explicit activation takes priority. A main-window refinement retains an existing match in the same scope. Quick Panel resets its active row for a new query. A delayed hover preview does not change that row.
+
+A service event marks only the affected readers. History changes schedule a revision probe. A new revision renews the tag list, counts and candidate catalogues. A peer change updates device facts. A configuration event also covers plugin and backend changes. A sort change yields a new query key. Color changes reuse the current page. The operation reader retains its own schedule. A broken event stream invalidates pending work before the owner applies queued results. The next reconciliation starts with fresh cursors.
+
+On first open, the main window publishes the rows after the auxiliary reads. A failed device candidate read can still prevent that first page from appearing. Quick Panel publishes the rows first and keeps them if the auxiliary read fails. Its metadata reader admits only settings, paired device status and tags. It skips pairing candidates, plugin lists, actions and sync backends. The binding retains raw record references for existing detail and action handlers. The panel uses a separate binding for these controls and opens no main window.
+
+The `search-contract` process runs both sessions without a renderer. It holds a result while closing and reopening a panel and checks the main selection after recovery. The software list replays pages without a service client. See the [execution record](../exec/desktop-history-search.md).
 
 In the main window, the toolbar owns focus, grouped badges, the filter menu and the narrow layout. The sidebar updates scope counts and their accessible labels in place. A count update between pointer press and release preserves the click.
 Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.
-Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
+The [detail scheduler](../../app/desktop/internal/desktopapp/history/details.go) owns one bounded cache per window. It gives the selection first access to four read slots. Cancelled jobs hold their slots until the owner receives their completions. A process-wide queue admits one main image or single-file read before opening its stream. Thumbnail sizing and encoded preview bytes have separate 32 MiB bounds. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
+
+The [reader](../../app/desktop/internal/desktopapp/history/content.go) selects representations, validates annotation payloads and closes streams. Only confirmed missing, expired or changed content marks an item lost. A busy service pauses prefetch after bounded backoff. The renderer prepares rich text and bitmaps on the worker and installs them on the serial owner after the ID, revision, query and viewport checks. The [native adapter](../../app/desktop/internal/previewhost/original.go) supplies optional mapped storage and platform decoding. A successful bitmap owns its mapping until the renderer drops it. Software paint retains CPU pixels.
+
+History owns favorites, tag edits, accepted deletions, restore, action results and original-byte export. The binding keeps selection gestures, prompts and visual progress. The main window supplies file pickers and external open actions. Quick Panel uses its own open action. These writes retain the existing request identity and use the same local service as the read session.
 Quick Panel keeps its compact field, horizontally scrollable filters, separate suggestion flyout and 300 ms typing delay. It supports multiple types and sources. It can display its first results before device and settings metadata arrives. It skips sidebar counts. Both windows require every selected tag and every text term in one item.
 Search edits that cancel a request keep the latest query pending until a search slot is available, even when trimming whitespace leaves the query key unchanged.
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
@@ -1383,9 +1560,11 @@ Image previews show available QR details below the image. A wrapping tag bar
 shows the selected entry's tags, and the satellite sizes itself to fit the
 preview and tags within its height cap.
 
-Quick Panel ordered multi-select and built-in text merge live in `app/desktop/internal/desktopui/quick_panel_multi.go` and `live_quick.go`. Selection state survives search/filter edits (`Escape` clears suggestions and filters before selection), `Space` adapts between list-browsing toggle and search-input space outside IME/text selection (`Shift+Space` toggles outside menus/suggestions/IME; `Cmd/Ctrl+1–9` toggles visible items in multi-select), and the top-aligned satellite window auto-expands up to the height cap with a pinned merge footer and drag-to-reorder queue. The merge footer reserves four lines at the current text zoom. Switching separators updates the preview and selected button without resizing the satellite or shifting the queue and controls. The satellite size cache excludes the merged text. Single-entry preview text that exceeds the measurement line or rune limit uses the satellite height cap, avoiding a partial text measurement. Live merge resolves `text/plain` parts (fetching metadata via `/v1/history/{id}` for filtered-out entries), enforces the 16 MiB total cap including separators, commits one local-only item via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (reusing `request_id` on retry), and applies that `HistoryID` with `plain=false` and `local_only=true` so no second history, restore-sync, or Cue is triggered; selection is cleared only after confirmed copy/paste and stale completions are cancelled across blur or edits.
+Each Quick Panel opening creates a history view and its own history session. It never constructs the main window or its workspaces. A keyboard selection and a delayed hover preview may identify different records. The [ordered selection](../../app/desktop/internal/desktopapp/panel/queue.go) uses content types, availability and MIME facts. The [merge reader](../../app/desktop/internal/desktopapp/panel/merge.go) resolves missing parts and reconciles an uncertain commit by request ID. The native controller owns target capture, focus, clipboard validation and paste. After a hidden paste fails, [the host](../../app/desktop/internal/desktopui/panel/process.go) retains only ordered IDs, content facts, input byte counts, the separator and request and commit identities for a deliberate retry. It discards the old target and all preview data. The new opening reads the committed text once to reconstruct selected rows outside the active filter. Byte counts preserve empty separators and separators that also occur in an input.
 
-Floating Stack session coordination (`app/desktop/internal/stackhelper`) runs inside the resident Desktop Helper alongside `cuehelper.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `cuehelper.Coordinator.SetSuppressed`). The global Floating Stack toggle defaults to `⌘⌃C` (`super+ctrl+c`) on macOS and `Ctrl+Alt+C` on Windows and Linux; saved shortcut overrides remain in effect. When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
+Selection state survives search/filter edits (`Escape` clears suggestions and filters before selection), `Space` adapts between list-browsing toggle and search-input space outside IME/text selection (`Shift+Space` toggles outside menus/suggestions/IME; `Cmd/Ctrl+1–9` toggles visible items in multi-select), and the top-aligned satellite window auto-expands up to the height cap with a pinned merge footer and drag-to-reorder queue. The merge footer reserves four lines at the current text zoom. Switching separators updates the preview and selected button without resizing the satellite or shifting the queue and controls. The satellite size cache excludes the merged text. Single-entry preview text that exceeds the measurement line or rune limit uses the satellite height cap, avoiding a partial text measurement. Live merge resolves `text/plain` parts (fetching metadata via `/v1/history/{id}` for filtered-out entries), enforces the 16 MiB total cap including separators, commits one local-only item via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (reusing `request_id` on retry), and applies that `HistoryID` with `plain=false` and `local_only=true` so no second history, restore-sync, or Cue is triggered; selection is cleared only after confirmed copy/paste and stale completions are cancelled across blur or edits.
+
+Floating Stack session coordination (`app/desktop/internal/desktopapp/stack`) runs inside the resident Desktop Helper alongside `desktopapp/cue.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `desktopapp/cue.Coordinator.SetSuppressed`). The global Floating Stack toggle defaults to `⌘⌃C` (`super+ctrl+c`) on macOS and `Ctrl+Alt+C` on Windows and Linux; saved shortcut overrides remain in effect. When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
 
 Stack requests a local-only write from `unicd`. If Linux reports
 `clipboard_unsupported` while enabling background access, the active Stack
@@ -1419,6 +1598,14 @@ Windows ARM64 native hotkey delivery, panel foreground ownership and Escape targ
 `make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. Batch smoke shards verify the shared build against the frozen source and keep per-case installations private. The owned service recovery case runs separately from the external service and panel lifecycle checks. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. For Desktop changes, PR checks validate the catalogue. [Full checks](releases.md#ten-merged-prs) runs the curated smoke suite and affected isolated cases across four duration-balanced shards with a twenty-minute limit per job. Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
 
 The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
+
+Each DesignSpec cell owns its window fixture. For service-backed scenes,
+set the requested language in the demo service before opening the window.
+A history refresh can reapply that configuration during rendering.
+History and the plugin marketplace also check the visible workspace
+navigation label in the requested language. History layout and hover captures
+wait until each entry in the current viewport has a cached detail and no
+preview request remains pending.
 
 The `boardui-surfaces` view case captures its idle baseline after entrance motion settles. It requires exact pixel restoration after pointer exit in both themes and checks that the Send to picker can be cancelled without sending.
 
@@ -1476,6 +1663,16 @@ The service and Desktop start with the other plugins. The Plugins page shows
 **Setup required** and keeps the settings available. Saving the required values
 allows the plugin to activate on the next service start.
 
+The [Devices page](../../app/desktop/internal/desktopui/internal/devices/page.go)
+owns selection, rename drafts, the pairing sheet and fingerprint controls.
+The [window](../../app/desktop/internal/desktopui/live_devices.go) supplies
+write admission, navigation, notices and the host clipboard action.
+The [device session](../../app/desktop/internal/desktopapp/devices/session.go)
+publishes the roster, external channels and immutable reviews. The same
+observations supply History source labels, Audit targets and the pending
+badge. The pairing session combines channel capabilities and the restart
+notice in one update. Repainting the roster never issues a service read.
+
 Device management renders service responses with BoardUI and uses "sync channel" terminology. The sync channel overview surfaces running, restarting, unavailable, and disabled channels plus pending-restart notices and links to plugin settings. A global-sync-off warning banner in the detail workspace offers one-click re-enablement. Pending requests distinguish brand-new device joins from new-path requests on already-trusted devices. External channels (`kind == "external"`) appear in their own section without device fingerprints.
 
 The centered detail workspace manages the selected item: the local device displays inline rename (`config.DeviceName`), the local `DeviceID` (never a fabricated pairing fingerprint), and a clickable channel status overview; a trusted device supports revision-checked inline rename (`PATCH /v1/peers/{id}`, clearing to revert to `reported_name`), a top inline pending-path approval card whose rejection removes only the pending binding via `DELETE /v1/bindings/{id}` without unpairing the device, per-path sync switches (`PATCH /v1/bindings/{id}`) and overflow actions (channel policy jump and confirmed path removal), a pairing cat and the full fingerprint, a batch pause/resume button shown only when two or more authorized paths exist, and confirmed device removal (`DELETE /v1/peers/{id}?revision=N`); external channels expose name/enable/auto-apply controls (`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal (`DELETE /v1/channels/{id}?revision=N`). A removed plugin default stays absent after restarting the daemon or plugin; a disabled channel stays disabled, and users can explicitly add the channel again.
@@ -1527,6 +1724,21 @@ Action declaration's execution deadline.
 
 ## Online plugin marketplace
 
+The [Plugins page](../../app/desktop/internal/desktopui/internal/plugins/page.go)
+owns sidebar selection, the marketplace detail view, form controls, built-in
+editors and management dialogs. Toolbar actions, external navigation and an
+installation notice all update the retained sidebar selection. The page
+looks up names and images in the existing installation and channel snapshots.
+Devices and History receive those lookups through the main window. Using a
+lookup never starts a catalogue visit.
+
+The window passes the active service identity and visibility to the page.
+The application retires the previous instance read when the target changes.
+An install can continue after leaving the page. The result can offer a
+return to setup without replacing the current page. Policy controls build
+edits through `settings.PluginEditor`. The window admits the write and the
+application checks the reviewed revision.
+
 The Plugins workspace opens in the Plugin Marketplace. Its sidebar also links
 to the built-in plugins, installed third-party plugins, Execution Order and
 Advanced Settings. The service owns release selection and admission.
@@ -1540,12 +1752,13 @@ from the official mirror by default and falls back
 to GitHub. `UNIC_PLUGIN_REGISTRY_URL` overrides the registry and accepts `off`
 for offline bundled mode. The service caches
 validated entries locally under `$UNIC_HOME/plugins/marketplace-cache.json`,
-and falls back to the cached or bundled official catalog when offline. On every
-visit to the Plugin Marketplace, Desktop displays the persisted disk cache
-immediately via `cache_only=1` (or the already-loaded catalog on revisits) and
-silently triggers `refresh=1` in the background to replace the disk cache and
-update the view when fresh remote metadata arrives, suppressing failure toasts
-while cached content is displayed. Cold visits without a persisted cache show
+and falls back to the cached or bundled official catalog when offline. On the first automatic load, Desktop requests
+`cache_only=1`. A valid cached result appears immediately while Desktop
+requests `refresh=1`. A valid result from another source completes the visit.
+An empty cache or failed cache read also leads to a remote request. Subsequent
+visits keep the loaded catalog visible during revalidation. Silent revalidation
+preserves it on failure. Explicit refresh skips the disk lookup.
+Cold visits without a persisted cache show
 the reusable `desktopkit.LazyLoad` / `SkeletonCardGrid` shimmer placeholder
 after the 120 ms anti-flash delay instead of an empty state. The
 bundled catalog includes the zero-configuration [Wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)

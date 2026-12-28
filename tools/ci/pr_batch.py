@@ -3,9 +3,9 @@
 import base64
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".agents/skills/unic-pr-checks-audit/scripts"))
 import ledger
@@ -43,9 +43,12 @@ def read():
 def save(snapshot, state):
     oid, previous = snapshot
     content = base64.b64encode((json.dumps(state, indent=2) + "\n").encode()).decode()
-    change = dict(branch=dict(repositoryNameWithOwner=ledger.REPO, branchName=ledger.BRANCH),
-                  expectedHeadOid=oid, message=dict(headline="ci(shared): record full checks batch"),
-                  fileChanges=dict(additions=[dict(path=STATE, contents=content)]))
+    change = {
+        "branch": {"repositoryNameWithOwner": ledger.REPO, "branchName": ledger.BRANCH},
+        "expectedHeadOid": oid,
+        "message": {"headline": "ci(shared): record full checks batch"},
+        "fileChanges": {"additions": [{"path": STATE, "contents": content}]},
+    }
     mutation = """mutation($change: CreateCommitOnBranchInput!) {
         createCommitOnBranch(input: $change) { commit { oid } }
     }"""
@@ -84,7 +87,7 @@ def next_batch(cursor, head):
             raise ValueError("ambiguous merge identity")
         if not records:
             continue
-        batch.append(dict(number=records[0]["number"], sha=sha))
+        batch.append({"number": records[0]["number"], "sha": sha})
         if len(batch) == SIZE:
             if len({r["number"] for r in batch}) != SIZE:
                 raise ValueError("duplicate merged PR")
@@ -111,28 +114,92 @@ def emit(batch):
     print("Verification", batch["intent"], batch["source"], [pr["number"] for pr in batch["prs"]])
 
 
+def wait_for_recovery(oid, state):
+    batch = state["active"]
+    if batch["status"] in ("running", "recovering"):
+        # A cancelled run may never have started its always() finalizer.
+        from release_gate import workflow
+        previous = workflow(batch["run"])
+        if previous and previous["status"] != "completed":
+            return
+        batch["status"] = "failure"
+        batch.setdefault("first_failure", {"run": batch["run"], "source": batch["source"]})
+        save(oid, state)
+    print(f"::warning::Batch {batch['run']} blocks new acceptance. Dispatch recovery on main after repair.")
+    if batch["status"] == "failure" and not batch.get("repair_issue"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            print("repair=true", file=f)
+
+
+def repair(oid, state):
+    batch = state.get("active")
+    if not batch or batch["status"] != "failure" or batch.get("repair_issue"):
+        return
+    # Recovery changes the run and source, but never the original tenth merge.
+    last = batch["prs"][-1]
+    marker = f"<!-- ten-merged-prs:{last['sha']} -->"
+    issues = f"repos/{ledger.REPO}/issues"
+    # Reconcile a lost POST response or ledger write, even for a closed issue.
+    pages = json.loads(subprocess.check_output([
+        "gh", "api", "--paginate", "--slurp", f"{issues}?state=all&creator=github-actions%5Bbot%5D&per_page=100",
+    ]))
+    issue = next((item for page in pages for item in page if "pull_request" not in item
+                  and item["user"]["login"] == "github-actions[bot]" and marker in (item["body"] or "")), None)
+    if not issue:
+        failure = batch.get("first_failure", batch)
+        url = f"https://github.com/{ledger.REPO}/actions/runs/{failure['run']}"
+        if failure.get("attempt"):
+            url += f"/attempts/{failure['attempt']}"
+        prs = ", ".join(f"#{pr['number']}" for pr in batch["prs"])
+        failed = ", ".join(failure.get("checks", [])) or "No successful final result"
+        payload = {
+            "title": f"Repair main verification for the batch through #{last['number']}",
+            "body": (
+                f"{marker}\n\nMerged PRs: {prs}\n\nBatch: `{batch['base']}..{last['sha']}`\n\n"
+                f"Inspect [the failed run]({url}) and reproduce the failing checks on `{failure['source']}`.\n\n"
+                f"{failed}. This batch blocks new acceptance. Earlier verified releases keep their source.\n\n"
+                "## Acceptance criteria\n\n"
+                "- Preserve the first failure and verify the fix with a regression test.\n"
+                "- Dispatch Ten merged PRs on main with release_source empty and confirm successful recovery.\n"
+                "- All seven checks pass on repaired main. Ordinary PRs continue to run their own checks."
+            ),
+            "labels": ["bug", "status:triage", "ci:batch-repair"],
+        }
+        issue = json.loads(subprocess.check_output(["gh", "api", issues, "--method", "POST", "--input", "-"],
+                                                   input=json.dumps(payload).encode()))
+    batch["repair_issue"] = issue["number"]
+    save(oid, state)
+    print(f"Batch repair: https://github.com/{ledger.REPO}/issues/{issue['number']}")
+
+
 def claim(oid, state, run):
     # Even if pending push events were collapsed, replay every unseen first parent.
     head = git("rev-parse", "HEAD")
     if not state:
         first = git("log", "--first-parent", "--diff-filter=A", "--format=%H", "--", WORKFLOW).splitlines()[-1]
-        state = dict(cursor=git("rev-parse", first + "^1"), completed=0)
+        state = {"cursor": git("rev-parse", first + "^1"), "completed": 0}
     release = os.getenv("RELEASE_SOURCE")
     if release:
         from release_gate import green, require_source
-        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or state.get("active"):
-            raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
-        require_source(release)
+        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
+            raise RuntimeError("release checks require manual dispatch")
+        anchor = require_source(release)
         intent = release_intent(os.environ["RELEASE_INTENT"])
-        if green(state, release, intent):
+        if green(state, release, intent, anchor):
             return
-        gate = dict(source=release, base="", run=run, status="running", intent=intent)
+        if state.get("active"):
+            raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
+        gate = {"source": release, "base": "", "run": run, "status": "running", "intent": intent}
         scopes = state.setdefault("packages", {}).setdefault(release, {})
         if intent == "both":
             scopes.clear()
         scopes[intent] = gate
         save(oid, state)
         emit(dict(gate, prs=[]))
+        return
+    batch = state.get("active")
+    if batch and batch["run"] != run and os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
+        wait_for_recovery(oid, state)
         return
     if daily_check():
         from release_gate import green
@@ -145,12 +212,12 @@ def claim(oid, state, run):
             return
         # Daily coverage requires the exact tip, even for a metadata-only change.
         gates = state.setdefault("gates", {})
-        if head in gates and green(state, head):
+        if gates.get(head, {}).get("formal") is True and green(state, head):
             if base:
                 state["cursor"] = head
                 save(oid, state)
             return
-        gate = dict(source=head, base=base, run=run, status="running")
+        gate = {"source": head, "base": base, "run": run, "status": "running"}
         gates[head] = gate
         save(oid, state)
         emit(dict(gate, prs=[]))
@@ -158,13 +225,10 @@ def claim(oid, state, run):
     if state.get("last", {}).get("run") == run:
         print("Batch already completed")
         return
-    batch = state.get("active")
     if batch:
         if batch["run"] == run:
             emit(batch)
             return
-        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
-            raise RuntimeError(f"Resolve batch run {batch['run']} before dispatching recovery on main")
         # Revalidate the repaired main tip, but never absorb subsequent PRs into this batch.
         git("merge-base", "--is-ancestor", batch["prs"][-1]["sha"], head)
         batch.update(source=head, run=run, status="recovering")
@@ -172,11 +236,11 @@ def claim(oid, state, run):
         prs = next_batch(state["cursor"], head)
         if not prs:
             return
-        batch = dict(base=state["cursor"], source=prs[-1]["sha"], prs=prs, run=run, status="running")
+        batch = {"base": state["cursor"], "source": prs[-1]["sha"], "prs": prs, "run": run, "status": "running"}
         # Reuse prior full coverage only when the batch boundaries match.
         from release_gate import green, latest
         proof = latest(state, batch["source"])
-        if proof and proof["base"] == batch["base"] and green(state, batch["source"]):
+        if proof and proof.get("formal") is True and proof["base"] == batch["base"] and green(state, batch["source"]):
             batch.update(status="success", verified_by=proof["run"], verified_source=proof["source"])
             state.update(cursor=batch["source"], completed=state["completed"] + 1, last=batch)
             save(oid, state)
@@ -205,13 +269,21 @@ def finish(oid, state, run, success):
     if batch["run"] != run or batch["source"] != os.environ["SOURCE_SHA"]:
         raise ValueError("refusing to finalize a different batch")
     batch["status"] = "success" if success else "failure"
+    if not success and not daily and not release:
+        checks = json.loads(os.getenv("CHECK_RESULTS", "{}"))
+        batch.setdefault("first_failure", {
+            "source": batch["source"], "run": run, "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+            "checks": [f"{name} ({job['result']})" for name, job in checks.items() if job["result"] != "success"],
+        })
     if release:
         batch.update(controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
     else:
         state.get("packages", {}).pop(batch["source"], None)
-        state.setdefault("gates", {})[batch["source"]] = dict(
-            source=batch["source"], base=batch["base"], run=run, status=batch["status"],
-            controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
+        state.setdefault("gates", {})[batch["source"]] = {
+            "source": batch["source"], "base": batch["base"], "run": run, "status": batch["status"],
+            "formal": success,
+            "controller": git("rev-parse", "HEAD"), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+        }
     if success and daily:
         # Count only merges after the checked commit. Keep the ten-PR audit intact.
         state["cursor"] = batch["source"]
@@ -227,25 +299,16 @@ def finish(oid, state, run, success):
 def main():
     if os.environ["GITHUB_REPOSITORY"] != ledger.REPO:
         raise ValueError("unexpected repository")
-    oid, state = read()
-    run = os.environ["GITHUB_RUN_ID"]
-    if sys.argv[1] == "guard":
-        batch = state.get("active")
-        if not batch or os.getenv("REPAIR") == "true":
-            return
-        if batch["status"] == "running":
-            # Cancellation may prevent even an always() finalizer from starting.
-            status = subprocess.check_output(["gh", "api", f"repos/{ledger.REPO}/actions/runs/{batch['run']}",
-                                              "--jq", ".status"], text=True).strip()
-            if status in {"queued", "in_progress", "waiting", "pending", "requested"}:
-                return
-        raise RuntimeError(f"Full checks failed: https://github.com/{ledger.REPO}/actions/runs/{batch['run']}")
     if os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("only main can advance a batch")
+    oid, state = read()
+    run = os.environ["GITHUB_RUN_ID"]
     if sys.argv[1] == "claim":
         claim(oid, state, run)
     elif sys.argv[1] == "finish":
         finish(oid, state, run, os.environ["SUCCESS"] == "true")
+    elif sys.argv[1] == "repair":
+        repair(oid, state)
     else:
         raise ValueError("unknown operation")
 

@@ -97,12 +97,12 @@ def desktop_cases(out, cases, *options):
 
 
 def output_root():
-    return Path(os.getenv("DEVLOOP_RESOURCE_OUT", ROOT / ".cache/e2e-samples")).resolve()
+    return Path(os.getenv("UNIC_E2E_OUT", ROOT / ".cache/e2e-samples")).resolve()
 
 
 def missing_inputs(keys, tools):
     missing = [key for key in keys if not os.environ.get(key) or
-               (key == "UNIC_LAN_E2E" and os.environ[key] != "1")]
+               (key in {"UNIC_LAN_E2E", "UNIC_E2E_GUI"} and os.environ[key] != "1")]
     missing.extend(tool for tool in tools if not shutil.which(tool))
     if "WINDOWS_VM" in keys and not output_root().is_relative_to(Path.home().resolve()):
         missing.append("output under macOS home")

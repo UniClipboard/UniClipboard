@@ -12578,6 +12578,20 @@
     "ru": "Определяет, разрешена ли синхронизация элемента при ошибке или тайм-ауте этого плагина. Вступит в силу после перезапуска.",
     "de": "Lege fest, ob ein Eintrag weiterhin synchronisiert werden darf, wenn dieses Plugin fehlschlägt oder eine Zeitüberschreitung auftritt. Wird nach einem Neustart wirksam."
   },
+  "插件设置超过大小限制。": {
+    "en": "Plugin settings exceed the size limit.",
+    "ja": "プラグイン設定がサイズの上限を超えています。",
+    "pt-BR": "As configurações do plugin excedem o limite de tamanho.",
+    "ru": "Размер настроек плагина превышает допустимый предел.",
+    "de": "Die Plugin-Einstellungen überschreiten die zulässige Größe."
+  },
+  "无法应用插件设置。请检查字段后重试。": {
+    "en": "Could not apply plugin settings. Check the fields and try again.",
+    "ja": "プラグイン設定を適用できませんでした。入力内容を確認して、もう一度お試しください。",
+    "pt-BR": "Não foi possível aplicar as configurações do plugin. Confira os campos e tente novamente.",
+    "ru": "Не удалось применить настройки плагина. Проверьте поля и повторите попытку.",
+    "de": "Die Plugin-Einstellungen konnten nicht angewendet werden. Prüfen Sie die Felder und versuchen Sie es erneut."
+  },
   "未能加载插件设置": {
     "en": "Couldn't load plugin settings",
     "ja": "プラグイン設定を読み込めませんでした",

@@ -8,7 +8,7 @@ id=${UC_MDNS_SIMULATOR_ID:?Select a shutdown simulator by UDID}
 export PATH=/opt/homebrew/bin:$PATH GOMAXPROCS=4
 [[ $id =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]
 xcrun simctl list devices available | grep -F "($id) (Shutdown)" >/dev/null
-out=${DEVLOOP_RESOURCE_OUT:-$(mktemp -d /private/tmp/nearby-evidence.XXXXXXXX)}
+out=${UNIC_E2E_OUT:-$(mktemp -d /private/tmp/nearby-evidence.XXXXXXXX)}
 mkdir -p "$out"
 echo "Evidence directory: $out"
 work=$(mktemp -d /private/tmp/nearby.XXXXXXXX)

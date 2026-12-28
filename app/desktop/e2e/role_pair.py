@@ -1,6 +1,6 @@
 """Verify a desktop_e2e pair and unic_e2e service in a disposable profile.
 
-Run role_pair.py BIN_DIR with DEVLOOP_RESOURCE_OUT set to a private results
+Run role_pair.py BIN_DIR with UNIC_E2E_OUT set to a private results
 directory. The only persistent output is smoke.json. This covers real role
 and service processes with test event loops and directory clipboards.
 """
@@ -17,7 +17,7 @@ import shutil
 from pathlib import Path
 
 src = Path(sys.argv[1]).resolve()
-out = Path(os.environ["DEVLOOP_RESOURCE_OUT"])
+out = Path(os.environ["UNIC_E2E_OUT"])
 suffix = ".exe" if os.name == "nt" else ""
 report = {
     "target": platform.system(),

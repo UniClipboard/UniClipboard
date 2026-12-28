@@ -10,14 +10,16 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 func scenarioSettingsNotificationRefresh(t *testing.T) {
 	// ClickAt and Advance each add a 16 ms frame to the test clock.
-	const justBeforeBusy = foregroundLoadingIndicatorDelay - 2*16*time.Millisecond - time.Millisecond
+	const justBeforeBusy = desktopkit.LazyLoadDelay - 2*16*time.Millisecond - time.Millisecond
 	for _, tc := range []struct {
 		language string
 		width    int
@@ -29,14 +31,13 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			d := newFixtureDesktop(t, "settings", "light")
-			d.pending = nil
 			cfg := config.Default()
 			cfg.Desktop.Language = tc.language
-			d.live = &liveState{
-				ctx: ctx, loaded: true, loading: true, key: d.liveQueryKey(),
-				config: config.State{Config: cfg}, results: make(chan func(), 8),
-				catalogueBase: map[string][]engineapi.HistorySearchCandidate{},
-			}
+			d.attachFixture(fixtureBinding(&fixtureOptions{
+				ctx: ctx, loaded: true, loading: true, key: d.live.Browse.QueryKey(),
+				config: settings.New(config.State{Config: cfg}), results: make(chan func(), 8),
+			}))
+			d.bindSettingsSessions()
 			screen := &Desktop{d: d}
 			type result struct {
 				status string
@@ -45,6 +46,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			responses := make(chan result, 1)
 			openGate := make(chan error, 1)
 			sendGate := make(chan error, 1)
+			cancelled := make(chan struct{}, 1)
 			var reads atomic.Int32
 			var openCalls atomic.Int32
 			var sendCalls atomic.Int32
@@ -55,6 +57,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 					case reply := <-responses:
 						return reply.status, reply.err
 					case <-ctx.Done():
+						cancelled <- struct{}{}
 						return "", ctx.Err()
 					}
 				},
@@ -79,6 +82,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			)
 			screen.OpenFromPanel("settings:notifications")
 			view := ui.NewTesterWith(screen.View, float32(tc.width), 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			t.Cleanup(view.Close)
 			proof.Capture(t, view)
 
 			// Initial fast load must not flash "状态未知" before the first permission arrives.
@@ -106,7 +110,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			complete := func(reply result) {
 				t.Helper()
 				responses <- reply
-				settle(func() bool { return d.notifications.loading })
+				settle(func() bool { return d.live.Notifications.Loading })
 			}
 			complete(result{status: "denied"})
 
@@ -171,8 +175,8 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 
 			// 1. Passive background refresh after TTL leaves the rendered frame byte-identical.
 			initialFrame := sha256.Sum256(view.Image().Pix)
-			view.Advance(notificationPermissionRefreshInterval - time.Second)
-			if d.notifications.loading || reads.Load() != 1 {
+			view.Advance(notifications.PermissionRefreshInterval - time.Second)
+			if d.live.Notifications.Loading || reads.Load() != 1 {
 				t.Fatal("passive permission read started before the refresh deadline")
 			}
 			view.Advance(time.Second)
@@ -243,7 +247,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 				t.Errorf("slow open-settings busy/bounds mismatch: disabled=%v busy=%v bounds=%v", node.Disabled, node.Busy, bounds())
 			}
 			openGate <- nil
-			settle(func() bool { return d.notifications.opening })
+			settle(func() bool { return d.live.Notifications.Opening })
 			if node := button(open); node.Disabled || node.Busy || openCalls.Load() != 1 {
 				t.Errorf("open-settings did not settle cleanly: disabled=%v busy=%v calls=%d", node.Disabled, node.Busy, openCalls.Load())
 			}
@@ -259,7 +263,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 				t.Errorf("slow send-test busy/bounds mismatch: disabled=%v busy=%v bounds=%v", node.Disabled, node.Busy, bounds())
 			}
 			sendGate <- nil
-			settle(func() bool { return d.notifications.testing })
+			settle(func() bool { return d.live.Notifications.Testing })
 			// Sending a test notification schedules an immediate passive re-read.
 			wait(func() bool { return reads.Load() == 5 })
 			complete(result{status: "unsupported"})
@@ -272,6 +276,45 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			if reads.Load() != 5 || openCalls.Load() != 1 || sendCalls.Load() != 1 {
 				t.Errorf("host calls: %d reads, %d open, %d send", reads.Load(), openCalls.Load(), sendCalls.Load())
 			}
+			// Switching locale may rebuild all controls. It must not replace
+			// the current visit or issue a second host read. Leaving must
+			// cancel it and returning must acquire exactly one new read.
+			view.Advance(notifications.PermissionRefreshInterval)
+			wait(func() bool { return reads.Load() == 6 })
+			language := "en"
+			if tc.language == "en" {
+				language = "zh-CN"
+			}
+			setFixtureLanguage(d.live, language)
+			d.publishView()
+			view.Frame()
+			button(d.tr("刷新权限状态"))
+			if reads.Load() != 6 || len(cancelled) != 0 {
+				t.Fatal("language change renewed the notification visit")
+			}
+			proof.Capture(t, view)
+			d.openSettingsSection("appearance")
+			view.Frame()
+			wait(func() bool { return len(cancelled) == 1 })
+			<-cancelled
+			if tc.width == 1100 {
+				item, ok := view.AccessByRole(ui.RoleListItem, d.tr("外观"))
+				if !ok || !item.Selected {
+					t.Errorf("appearance visit did not update the sidebar: present=%t selected=%t", ok, item.Selected)
+				}
+			}
+			view.Advance(2 * notifications.PermissionRefreshInterval)
+			if reads.Load() != 6 {
+				t.Fatal("a hidden permission refresh ran after leaving Notifications")
+			}
+			screen.OpenFromPanel("settings:notifications")
+			view.Frame()
+			wait(func() bool { return reads.Load() == 7 })
+			complete(result{status: "granted"})
+			if reads.Load() != 7 || !view.HasText(d.tr("已授权")) {
+				t.Fatal("reopening Notifications did not apply a fresh permission result")
+			}
+			proof.Capture(t, view)
 		})
 	}
 }

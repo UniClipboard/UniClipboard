@@ -20,12 +20,12 @@ SH
 cat >bin/go <<'SH'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == run && $2 == ./tools/formalcheck ]]; then
-    [[ $3 == verify && $4 == --affected && $5 == --base && $7 == --jobs && $8 == 4 ]]
+if [[ $1 == run && $2 == ./tools/docscheck ]]; then
     [[ $(cat tracked) == pushed && ! -e dirty ]]
-    mkdir -p "$UNIC_FORMAL_OUT"
-    echo "$6 $(git rev-parse HEAD)" >>"$UNIC_FORMAL_OUT/log"
-    exit "${FAIL_FORMAL:-0}"
+    git rev-parse HEAD >>"$LINT_LOG.docs"
+elif [[ $* == *formalcheck* ]]; then
+    echo "$*" >>"$LINT_LOG.formal"
+    exit 1
 fi
 SH
 chmod +x bin/go
@@ -54,8 +54,7 @@ HEAD $tip refs/heads/third $tip
 HEAD $tip refs/tags/test $zero
 (delete) $zero refs/heads/deleted $base
 EOF
-log=.artifacts/formalcheck/log
-printf '%s %s\n' "$base" "$tip" "$tip" "$tip" | diff - "$log"
+printf '%s\n' "$tip" "$tip" | diff - "$LINT_LOG.docs"
 [[ $(wc -l <"$LINT_LOG") == 3 ]]
 grep -F 'fmt --diff --diff-colored=false ./nested/sub/new name.go ./pkg/new.go' "$LINT_LOG"
 grep -F -- "--new-from-rev=$base ./pkg" "$LINT_LOG"
@@ -77,10 +76,11 @@ bash tools/hooks/pre-push.sh --prepare "$tip"
 bash tools/hooks/pre-push.sh <<<"HEAD $tip refs/heads/new $base"
 [[ $(wc -l <"$LINT_LOG") == 6 ]]
 git update-ref -d refs/remotes/origin/main
-if FAIL_FORMAL=1 bash tools/hooks/pre-push.sh <<<"HEAD $tip refs/heads/new $zero"; then
+if bash tools/hooks/pre-push.sh <<<"HEAD $tip refs/heads/new $zero" 2>missing-base; then
     exit 1
 fi
-[[ $(tail -1 "$log") == " $tip" ]]
+grep -F 'fetch the remote branch or origin/main' missing-base
+[[ ! -e "$LINT_LOG.formal" ]]
 [[ $(git worktree list --porcelain | grep -c '^worktree ') == 1 ]]
 
 # A non-Go push must not even resolve or install the pinned Go linter.
@@ -125,3 +125,4 @@ export -f type
 bash tools/hooks/lint-files.sh "$tip" HEAD check 2>warning
 grep -F 'swiftlint not found' warning
 [[ $(wc -l <"$LINT_LOG.files") == 4 ]]
+[[ ! -e "$LINT_LOG.formal" ]]

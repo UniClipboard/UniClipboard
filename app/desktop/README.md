@@ -20,20 +20,66 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `build` | Build the launcher, private Helper and pairing receipt together |
 | `cmd/unic-desktop` | Public launcher, GUI, Quick Panel, standalone Cue, Stack and Update roles |
 | `cmd/unic-helper` | Private entry point for the installed resident process |
-| `internal/helper` | Tray actions, shortcut policy, service supervision and session lifecycle |
-| `internal/cuehelper` | Cue admission, countdown, transfer state, temporary shortcut and host actions |
+| `internal/helper` | Resident tray and native registration, delivery and role adapters |
+| `internal/lifecycle` | Service ownership and supervision |
+| `internal/setupflow`, `internal/setuphost`, `internal/setupui` | Setup decisions, platform operations and rendering respectively |
+| `internal/desktopapp/{cue,stack,notifications,shortcuts,update}` | Role decisions and service operations without window dependencies |
+| `internal/cue`, `internal/stackui`, `internal/desktopui/updatewindow` | Role renderers. Cue and Stack use separate native window subpackages |
+| `internal/cuehelper` | Bounded native open effects for confirmed actions |
+| `internal/cueview` | Geometry, translated labels and palette for native and standalone Cue |
 | `internal/cuenative` | Helper's native Cue window, drawing, input and teardown |
 | `internal/resident` | Native event loop, tray, hotkeys, notifications and receive sound |
 | `internal/nativekey` | Platform key mapping for shortcut registration, opening-key capture and hold sampling |
+| `internal/keycap` | Platform shortcut labels and keycap rendering |
+| `internal/appupdates/installer` | Verify a selected download and ask for consent once per installation attempt |
 | `internal/desktophost` | Shared role startup, activation payloads, clipboard adapters and resource reporting |
 | `internal/display` | Desktop entry ID and live display backend detection for window decoration |
 | `internal/desktopprocess` | Profile role locks, private activation IPC and OS peer executable verification |
 | `internal/board` | Native clipboard access |
 | `boardui` | Public native BoardUI controls and source-bound resources |
 | `internal/desktopkit` | Application-only compositions using the shared BoardUI presentation |
-| `internal/desktopui` | Shared desktop renderer and production service binding |
+| `internal/desktopui` | Main window composition, route changes, shared confirmations, host bindings and retained views |
+| `internal/desktopui/panel` | Independent Quick Panel entry, keyboard handling, selection, merge controls and satellites |
+| `internal/desktopui/internal/opening` | Per-opening command admission, feedback, write handling and deadlines |
+| `internal/desktopui/internal/browse` | Search editing, result projections, tags, source labels and preview resources for one opening |
+| `internal/desktopui/internal/wake` | Coalesced posts and one wake timer for one opening |
+| `internal/desktopui/internal/frame` | Split-view layout and scoped view revisions |
+| `internal/desktopui/internal/audit` | Audit presentation, local filters, timeline, performance charts and dialogs |
+| `internal/desktopui/internal/devices` | Device roster and detail, pending reviews, sync channels, nearby discovery controls, invitation codes and fingerprints |
+| `internal/desktopui/internal/history` | Main history sidebar, search controls, list and grid, detail drawer, tag assignment, delivery and action dialogs |
+| `internal/desktopui/internal/plugins` | Marketplace, compatibility display, installed plugin selection, management dialogs, schema controls, built-in editors and shared icon lookup |
+| `internal/desktopui/internal/settings` | Settings navigation, control drafts, permission views, backup review, About and Stack previews |
+| `internal/desktopapp/window` | Per-opening work queue, event subscription, cancellation, results and workspace assembly |
+| `internal/desktopapp/history` | Search requests, counts, paging, active row, preview scheduling, history edits and event recovery |
+| `internal/desktopapp/panel` | Ordered multi-selection, merge submission and failure recovery |
+| `internal/panelhost` | Panel session and controller assembly, native adapters, keyboard routing and placement |
+| `internal/quickpanel` | Target session, focus checks and paste ordering |
+| `internal/previewhost` | Optional native image decoding and private mapped files |
+| `internal/desktopapp/settings` | Revision checks, pending edits and saved configuration |
+| `internal/desktopapp/delivery` | History sends, retries, operation progress, receipts and Quick Panel queue confirmation |
+| `internal/desktopapp/devices` | Peer snapshots, invitations, approval and channel changes |
+| `internal/desktopapp/marketplace` | Catalog visits, update eligibility, installation and installed plugin inventory |
+| `internal/desktopapp/plugins` | Form reads and saves, management sessions, enablement and pairing decisions |
+| `internal/desktopapp/audit` | Visible trace queries, details, performance samples, retention, clear and export |
+| `internal/desktopapp/{cloud,about}` | Accounts, relay usage, announcements and sponsor data |
+| `internal/desktopapp/{commands,storage}` | CLI actions and storage operations. The host supplies installation and file dialogs |
+| `internal/desktopapp/refresh` | Service event routing and scoped reads of configuration, tags, devices and plugins |
+| `internal/desktopmodel` | Per-feature display values and action contracts shared by views and application sessions |
+| `internal/desktopmodel/window` | Browser, Panel, Workspace and Desktop contracts |
+| `internal/desktopmodel/history`, `internal/desktopmodel/plugins` | Filter edits and plugin form drafts with validation |
 | `internal/i18n` | Embedded translation catalogue and lookup |
 | `internal/desktopdemo` | Independent preview launcher and synthetic fixtures |
+
+For a page change, edit its package under `internal/desktopui/internal`.
+The [main window](internal/desktopui/view.go) switches workspaces for the
+[activity rail](internal/desktopui/activity_rail.go),
+[host requests](internal/desktopui/panel_navigation.go) and
+[keyboard commands](internal/desktopui/keyboard_bindings.go).
+Use [the panel entry](internal/desktopui/panel/process.go) for Quick Panel.
+The [production boundary case](e2e/cases/production-boundary.txtar) checks
+the installed programs and the dependencies of renderers and application
+packages with the launcher tags and again with `bench_probe`.
+Run `make desktop-e2e CASE=production-boundary` from the repository root.
 
 Opening the application icon always shows GUI, including saved lightweight mode and a running unicd. In normal mode, closing GUI keeps tray integration and unicd running. In lightweight mode, closing GUI closes GUI, the Helper and Quick Panel. It releases shortcuts and keeps the same unicd generation with its clipboard adapter. Open the application icon to return to settings. Explicit application Quit closes all UI roles and stops only a still-owned service. An independently started or explicitly detached service remains running.
 Pairing requires explicit mutual approval with verified fingerprints. See [identity and trust](../../docs/architecture/identity-and-trust.md).
@@ -236,7 +282,8 @@ See the [test guide](e2e/README.md) for requirements, evidence boundaries and ad
 
 The main window and Quick Panel search all persisted history through the service.
 Text, HTML fallback, file basenames, extensions, tags, source and calendar filters use the [Engine search contract](../../docs/contracts/history-search-contract.md).
-Both windows use the history editor in `internal/desktopui/search_model.go`. Each window keeps its own input, filters, selection and read generation. `Hi 你好` finds both terms in one item in either order. `"Hi 你好"` requires a contiguous phrase. `Hi and 你好` also requires the literal substring `and`. Both windows require every selected tag.
+Both windows use the history editor in `internal/desktopui/internal/browse/editor.go`. Each window keeps its own input, filters, selection and read generation. `Hi 你好` finds both terms in one item in either order. `"Hi 你好"` requires a contiguous phrase. `Hi and 你好` also requires the literal substring `and`. Both windows require every selected tag.
+Each main window and Quick Panel opening owns an independent `internal/desktopapp/history` session. Quick Panel can display its first page before settings and devices arrive. The main window waits for those reads. The `search-contract` case also runs both roles without a window and replays the accepted pages through a software list without a service client.
 Open Quick Panel from Settings or the history menu. Its Copy/Delete actions use the service. OS paste and global activation preferences remain separate.
 
 Run `make desktop-e2e CASE=search-contract` to check both editors against the same service. The `history-search-copy` and `standalone-quick-panel-native` cases verify visible results in native windows. See the [test guide](e2e/README.md).

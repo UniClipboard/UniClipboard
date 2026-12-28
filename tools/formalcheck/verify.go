@@ -36,15 +36,23 @@ func command(args []string) (int, error) {
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	base := f.String("base", "", "Git base for local selection")
-	event := f.String("event", "", "verified event paths")
-	affected := f.Bool("affected", false, "verify affected domains")
+	dev := args[0] == "dev"
+	var risk, event, part, join string
+	var modeled, affected bool
+	if dev {
+		f.StringVar(&risk, "risk", "", "highest risk of the changed guarantees (F0-F3)")
+		f.BoolVar(&modeled, "modeled", false, "use a model for an F1 change")
+	} else {
+		f.StringVar(&event, "event", "", "verified event paths")
+		f.BoolVar(&affected, "affected", false, "verify affected domains")
+		f.StringVar(&part, "part", "", "CI partition to execute")
+		f.StringVar(&join, "join", "", "directory of CI partitions to audit")
+	}
 	o := Options{Op: "all"}
 	f.StringVar(&o.Jar, "jar", os.Getenv("TLA2TOOLS_JAR"), "pinned JAR")
 	f.StringVar(&o.Java, "java", os.Getenv("TLC_JAVA"), "Java executable")
 	f.IntVar(&o.Timeout, "timeout", 240, "seconds per TLC case")
 	f.IntVar(&o.Jobs, "jobs", 2, "maximum concurrent TLC processes (1-4)")
-	part := f.String("part", "", "CI partition to execute")
-	join := f.String("join", "", "directory of CI partitions to audit")
 	rest := args[1:]
 	id := ""
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
@@ -54,29 +62,48 @@ func command(args []string) (int, error) {
 	if err := f.Parse(rest); err != nil {
 		return 2, err
 	}
-	if f.NArg() != 0 || o.Jobs < 1 || o.Jobs > 4 {
+	if f.NArg() != 0 || o.Jobs < 1 || o.Jobs > 4 || dev && id != "" {
 		return 2, errors.New(usage)
 	}
-	names, layout, err := r.commandPlan(id, *base, *event, args[0] == "affected" || *affected)
+	if dev {
+		if !slices.Contains([]string{"F0", "F1", "F2", "F3"}, risk) || modeled && risk != "F1" {
+			return 2, errors.New("dev requires --risk F0, F1, F2 or F3. Use --modeled only with F1")
+		}
+		if risk == "F0" || risk == "F1" && !modeled {
+			fmt.Printf("%s: no model requested, skipping TLC\n", risk)
+			return 0, nil
+		}
+		if *base == "" {
+			return 2, errors.New("dev requires --base for model verification")
+		}
+	}
+	names, layout, err := r.commandPlan(id, *base, event, dev || args[0] == "affected" || affected)
 	if err != nil {
 		return 2, err
 	}
 	if args[0] == "affected" {
 		return 0, nil
 	}
+	if dev && len(names) == 0 {
+		return 1, fmt.Errorf("%s: no affected model found, check the base and register the missing inputs", risk)
+	}
 	o.Layout = layout
-	if *part != "" && !slices.Contains(o.Layout.Parts, *part) {
+	return r.verifyDomains(o, names, part, join)
+}
+
+func (r Registry) verifyDomains(o Options, names []string, part, join string) (int, error) {
+	if part != "" && join != "" {
+		return 2, errors.New("choose --part or --join")
+	}
+	if part != "" && !slices.Contains(o.Layout.Parts, part) {
 		return 2, errors.New("unknown partition")
 	}
 	for _, domain := range names {
-		if !o.Layout.runs(domain, *part, r.Domains[domain]) {
+		if !o.Layout.runs(domain, part, r.Domains[domain]) {
 			continue
 		}
 		o.Domain, o.Config = domain, r.Domains[domain]
-		if *part != "" && *join != "" {
-			return 2, errors.New("choose --part or --join")
-		}
-		if err := verify(o, *part, *join); err != nil {
+		if err := verify(o, part, join); err != nil {
 			return 1, fmt.Errorf("%s: %w", domain, err)
 		}
 	}
@@ -352,7 +379,7 @@ func regressions(o *Options, m Matrix, dir string) error {
 		return err
 	}
 	cmd := exec.Command(python(), args...)
-	cmd.Env = append(os.Environ(), "DEVLOOP_RESOURCE_OUT="+abs)
+	cmd.Env = append(os.Environ(), "UNIC_E2E_OUT="+abs)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s: %w", id, err)

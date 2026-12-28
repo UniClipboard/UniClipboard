@@ -15,6 +15,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -121,12 +123,12 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	live := d.live
 	d.page = "settings"
-	d.settings.Value = "sync"
+	d.settings.Select("sync")
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 720, ui.TesterOptions{})
 	waitFor := func(desc string, cond func() bool) {
@@ -143,7 +145,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	waitFor("initial settings loaded", func() bool {
-		return live.loaded && !live.loading
+		return live.Browse.Loaded && !live.Browse.Loading
 	})
 	tt.Frame()
 
@@ -158,7 +160,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	// Sync writes can flash or move sibling controls, undo an optimistic change,
 	// accept duplicate input, or put the LAN Direct switch below the fold.
-	baselineImg := cloneRGBA(tt.Image())
+	baselineImg := designspec.CloneRGBA(tt.Image())
 	siblingBefore, ok := tt.AccessByRole(ui.RoleSwitch, "使用历史时同步")
 	if !ok {
 		t.Fatal("missing sibling switch 使用历史时同步")
@@ -177,12 +179,12 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	mu.Unlock()
 
 	clickSwitch("自动同步")
-	live.busySince = time.Now().Add(5 * time.Second)
+	live.BusySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
-	inflightImg := cloneRGBA(tt.Image())
+	inflightImg := designspec.CloneRGBA(tt.Image())
 
-	if !live.busy || live.showBusy() {
-		t.Fatalf("expected fast busy window, got busy=%v showBusy=%v", live.busy, live.showBusy())
+	if !live.Busy || live.ShowBusy() {
+		t.Fatalf("expected fast busy window, got busy=%v showBusy=%v", live.Busy, live.ShowBusy())
 	}
 	autoSw, _ := tt.AccessByRole(ui.RoleSwitch, "自动同步")
 	if autoSw.Checked || autoSw.Disabled {
@@ -208,15 +210,15 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	// Concurrent toggle of sibling while busy must be ignored.
 	clickSwitch("同步文件")
 	clickSwitch("局域网直传")
-	if !live.config.Config.Sync.Files {
+	if !fixtureSession(live).Settings.Current().Config.Sync.Files {
 		t.Fatal("concurrent sibling switch click bypassed busy guard")
 	}
-	if !live.config.Config.Sync.LanDirect.Enabled {
+	if !fixtureSession(live).Settings.Current().Config.Sync.LanDirect.Enabled {
 		t.Fatal("concurrent LAN Direct switch click bypassed busy guard")
 	}
 
 	close(saveGate)
-	waitFor("sync config save completed", func() bool { return !live.busy && !live.loading })
+	waitFor("sync config save completed", func() bool { return !live.Busy && !live.Browse.Loading })
 	if saveCalls.Load() != 1 {
 		t.Fatalf("expected 1 PUT /v1/config call, got %d", saveCalls.Load())
 	}
@@ -227,7 +229,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !ok {
 		t.Fatal("missing sibling file sync switch")
 	}
-	limitBaseline := cloneRGBA(tt.Image())
+	limitBaseline := designspec.CloneRGBA(tt.Image())
 	limit, ok := tt.AccessByRole(ui.RolePopUpButton, "跨网文件同步上限")
 	if !ok || limit.Value != "100 MiB（默认）" {
 		t.Fatalf("default file limit control = %+v", limit)
@@ -238,8 +240,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Press(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2})
 	// A refresh can dismiss the list, reset keyboard focus, or leave a stale save callback.
-	refreshedRestore := !live.config.Config.Sync.OnRestore
-	live.config.Config.Sync.OnRestore = refreshedRestore
+	snapshot := *fixtureSession(live).Settings.Current()
+	refreshedRestore := !snapshot.Config.Sync.OnRestore
+	snapshot.Config.Sync.OnRestore = refreshedRestore
+	fixtureSession(live).Settings.Observe(snapshot)
 	d.applyLive()
 	tt.Frame()
 	for range 6 {
@@ -252,10 +256,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatal("keyboard navigation did not reach 禁用（0）")
 	}
 	tt.Key(0, ui.KeyEnter)
-	live.busySince = time.Now().Add(5 * time.Second)
+	live.BusySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
 	limit, ok = tt.AccessByRole(ui.RolePopUpButton, "跨网文件同步上限")
-	if !ok || limit.Value != "禁用（0）" || limit.Disabled || live.config.Config.Sync.CrossNetworkFileMaxBytes != 0 {
+	if !ok || limit.Value != "禁用（0）" || limit.Disabled || fixtureSession(live).Settings.Current().Config.Sync.CrossNetworkFileMaxBytes != 0 {
 		t.Fatalf("disabled cross-network files did not update in place: %+v", limit)
 	}
 	// The exiting listbox overlaps this switch in the retained renderer.
@@ -267,7 +271,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatalf("file sync switch flickered during file-limit save: %+v", sibling)
 	}
 	close(saveGate)
-	waitFor("disabled cross-network files saved", func() bool { return !live.busy })
+	waitFor("disabled cross-network files saved", func() bool { return !live.Busy })
 	mu.Lock()
 	savedFileLimit := curCfg.Sync.CrossNetworkFileMaxBytes
 	savedRestore := curCfg.Sync.OnRestore
@@ -280,10 +284,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	// 2. Plugins: toggling a built-in plugin switch in the header must not flash unrelated "检查更新" toolbar button.
-	d.page = "plugins"
-	d.pluginSettings.id = "builtin.classify"
-	d.pluginSettings.view = ""
-	d.live.marketplaceLoaded = true
+	d.openPluginSettings("builtin.classify")
+	d.live.Market.Loaded = true
 	d.publishView()
 	tt.Frame()
 	// Compare saves against the settled workspace, outside the entry motion.
@@ -296,7 +298,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !emailOK || !otherOK || !email.Checked || other.Checked {
 		t.Fatalf("expected email on and JSON off by default: email=%+v JSON=%+v", email, other)
 	}
-	optionalBaseline := cloneRGBA(tt.Image())
+	optionalBaseline := designspec.CloneRGBA(tt.Image())
 	mu.Lock()
 	saveGate = make(chan struct{})
 	optionalGate := saveGate
@@ -309,11 +311,11 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		}
 	}()
 	clickSwitch("邮箱地址")
-	live.busySince = time.Now().Add(5 * time.Second)
+	live.BusySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
 	email, emailOK = tt.AccessByRole(ui.RoleSwitch, "邮箱地址")
 	otherAfter, otherOK := tt.AccessByRole(ui.RoleSwitch, "JSON")
-	if !live.busy || !emailOK || email.Checked || email.Disabled {
+	if !live.Busy || !emailOK || email.Checked || email.Disabled {
 		t.Fatalf("email rule did not update in place while saving: %+v", email)
 	}
 	if !otherOK || otherAfter.Disabled || otherAfter.Bounds != other.Bounds ||
@@ -322,7 +324,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 	clickSwitch("JSON")
 	close(optionalGate)
-	waitFor("email rule saved", func() bool { return !live.busy })
+	waitFor("email rule saved", func() bool { return !live.Busy })
 	email, emailOK = tt.AccessByRole(ui.RoleSwitch, "邮箱地址")
 	mu.Lock()
 	savedDisabled := curCfg.Plugins.Instances["builtin.classify"].DisabledDefaultTags
@@ -335,16 +337,16 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !ok {
 		t.Fatal("missing 检查更新 button")
 	}
-	pluginsBaseline := cloneRGBA(tt.Image())
+	pluginsBaseline := designspec.CloneRGBA(tt.Image())
 
 	mu.Lock()
 	saveGate = make(chan struct{})
 	mu.Unlock()
 
 	clickSwitch("启用内容分类")
-	live.busySince = time.Now().Add(5 * time.Second)
+	live.BusySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
-	pluginsInflight := cloneRGBA(tt.Image())
+	pluginsInflight := designspec.CloneRGBA(tt.Image())
 
 	marketInflight, ok := tt.AccessByRole(ui.RoleButton, "检查更新")
 	if !ok || marketInflight.Disabled || marketInflight.Bounds != marketBefore.Bounds {
@@ -354,17 +356,15 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatal("检查更新 button pixels flickered during <120ms plugin toggle")
 	}
 	close(saveGate)
-	waitFor("plugin config save completed", func() bool { return !live.busy && !live.loading })
+	waitFor("plugin config save completed", func() bool { return !live.Busy && !live.Browse.Loading })
 
 	// 3. Settings > Quick Panel: changing "弹出位置" writes back in-place without flickering sibling controls.
-	prevShowPos := showQuickPanelPositionSetting
-	showQuickPanelPositionSetting = true
-	defer func() { showQuickPanelPositionSetting = prevShowPos }()
+	d.nativeSettings.CaretPosition = true
 
 	// Defer periodic background refreshes while interacting with the transient Select popup.
-	live.nextRefresh = time.Now().Add(time.Minute)
+	live.Browse.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
 	d.page = "settings"
-	d.settings.Value = "quickPanel"
+	d.settings.Select("quickPanel")
 	d.publishView()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -377,7 +377,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !ok {
 		t.Fatal("missing sibling select 双击修饰键打开快捷面板")
 	}
-	qpBaseline := cloneRGBA(tt.Image())
+	qpBaseline := designspec.CloneRGBA(tt.Image())
 
 	mu.Lock()
 	saveGate = make(chan struct{})
@@ -387,18 +387,20 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Press(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2})
 	// Publish an unrelated config change while the position menu is open.
-	live.config.Config.Sync.Automatic = true
+	snapshot = *fixtureSession(live).Settings.Current()
+	snapshot.Config.Sync.Automatic = true
+	fixtureSession(live).Settings.Observe(snapshot)
 	d.applyLive()
 	tt.Frame()
 	if err := tt.Click("跟随输入框"); err != nil {
 		t.Fatalf("select 跟随输入框 (posSel=%+v): %v", posSel.Bounds, err)
 	}
-	live.busySince = time.Now().Add(5 * time.Second)
+	live.BusySince = time.Now().Add(5 * time.Second)
 	tt.Advance(300 * time.Millisecond)
-	qpInflight := cloneRGBA(tt.Image())
+	qpInflight := designspec.CloneRGBA(tt.Image())
 
-	if live.config.Config.Desktop.QuickPanelPosition != "caret" {
-		t.Fatalf("quick_panel_position not written back in-place: got %q", live.config.Config.Desktop.QuickPanelPosition)
+	if fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelPosition != "caret" {
+		t.Fatalf("quick_panel_position not written back in-place: got %q", fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelPosition)
 	}
 	dtInflight, ok := tt.AccessByRole(ui.RolePopUpButton, "双击修饰键打开快捷面板")
 	if !ok || dtInflight.Disabled || dtInflight.Bounds != doubleTapBefore.Bounds {
@@ -410,7 +412,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	clickSwitch("向上弹出时反转布局")
 	close(saveGate)
-	waitFor("quick_panel_position config save completed", func() bool { return !live.busy && !live.loading })
+	waitFor("quick_panel_position config save completed", func() bool { return !live.Busy && !live.Browse.Loading })
 	mu.Lock()
 	savedAutomaticSync := curCfg.Sync.Automatic
 	mu.Unlock()
@@ -419,7 +421,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	// 4. Settings > Quick Panel: toggling "向上弹出时反转布局" writes back in-place.
-	live.nextRefresh = time.Now().Add(time.Minute)
+	live.Browse.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
 	tt.Frame()
 	flipSw, ok := tt.AccessByRole(ui.RoleSwitch, "向上弹出时反转布局")
 	if !ok {
@@ -430,10 +432,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 	tt.Press(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2})
-	if live.config.Config.Desktop.QuickPanelFlipAbove == nil || live.config.Config.Desktop.QuickPanelFlipAboveOrDefault() {
-		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, live.config.Config.Desktop.QuickPanelFlipAboveOrDefault())
+	if fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAbove == nil || fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAboveOrDefault() {
+		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAboveOrDefault())
 	}
-	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy && !live.loading })
+	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.Busy && !live.Browse.Loading })
 
 	// An unrelated refresh must not close the menu, overwrite newer settings,
 	// move adjacent controls or allow a second save while the first is pending.
@@ -446,9 +448,11 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !ok {
 		t.Fatal("missing position selector")
 	}
-	imageBefore := cloneRGBA(tt.Image())
+	imageBefore := designspec.CloneRGBA(tt.Image())
 	tt.ClickAt(action.Bounds.Center())
-	live.config.Config.Sync.Automatic = false
+	snapshot = *fixtureSession(live).Settings.Current()
+	snapshot.Config.Sync.Automatic = false
+	fixtureSession(live).Settings.Observe(snapshot)
 	d.applyLive()
 	tt.Frame()
 	gate := make(chan struct{})
@@ -460,7 +464,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		if err := tt.Click("粘贴后重新打开面板"); err != nil {
 			t.Fatal(err)
 		}
-		live.busySince = time.Now().Add(5 * time.Second)
+		live.BusySince = time.Now().Add(5 * time.Second)
 		tt.Advance(300 * time.Millisecond)
 		after, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
 		if !ok || after.Disabled || before.Bounds != after.Bounds || !regionPixelsEqual(imageBefore, tt.Image(), before.Bounds) {
@@ -471,7 +475,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		}
 		clickSwitch("向上弹出时反转布局")
 	}()
-	waitFor("double-click action persisted", func() bool { return !live.busy && !live.loading })
+	waitFor("double-click action persisted", func() bool { return !live.Busy && !live.Browse.Loading })
 	mu.Lock()
 	saved := curCfg
 	mu.Unlock()

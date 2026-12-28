@@ -22,6 +22,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -78,11 +82,11 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if e := os.RemoveAll(private); e != nil {
 			t.Error(e)
 		}
-	}()
+	})
 	hash := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 	sources := map[string]string{}
 	for _, dir := range []string{"engine", "internal/store", "internal/localapi", "app/service", "app/desktop"} {
@@ -176,7 +180,9 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 			proc = nil
 		}
 	}
-	defer stop()
+	// A panic in a nested panel test unwinds the testing cleanups before
+	// it reaches this function's stack. Stop the active generation first.
+	t.Cleanup(stop)
 	start()
 	client := api.NewClient(filepath.Join(home, "unic.sock"))
 	wait := func(label string, f func() bool) {
@@ -218,14 +224,14 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		})
 	})
 	defer func() { mu.Lock(); receipt["request_timeline"] = slices.Clone(timeline); mu.Unlock() }()
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	spin := func(label string, ready func() bool) {
 		t.Helper()
 		wait(label, func() bool { d.applyLive(); return ready() })
 	}
-	spin("initial page", func() bool { return d.live.loaded && !d.live.loading && len(d.entries) == 50 })
+	spin("initial page", func() bool { return d.live.Browse.Loaded && !d.live.Browse.Loading && len(d.live.Browse.Rows) == 50 })
 	tt := ui.NewTester(func() { d.view() }, 1100, 720)
 	tt.Frame()
 	for n := range 2 {
@@ -238,19 +244,19 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		ids = append(ids, id)
 		spin("follow new first row and detail", func() bool {
 			tt.Frame()
-			first, _ := d.list.VisibleRange()
-			return !d.live.loading && first == 0 && d.entries[0].id == id && d.selected == id &&
-				slices.Equal(d.list.Selection(), []string{id}) && d.current().text == text
+			first := d.live.Browse.Viewport().First
+			return !d.live.Browse.Loading && first == 0 && d.live.Browse.Rows[0].ID == id && d.live.Browse.Selected == id &&
+				d.live.Browse.Viewport().Single && d.live.Browse.Current().Text == text
 		})
 	}
 	proof.Capture(t, tt)
 	checks = append(checks, "two consecutive insertions keep the first row selected and update its detail")
-	selected := d.entries[20].id
-	d.selectEntry(selected)
-	d.detailOpen, d.inspector = true, true
-	spin("selected detail", func() bool { return d.current() != nil && d.current().text != "" })
-	selectedText := d.current().text
-	serial := d.live.appliedSerial
+	selected := d.live.Browse.Rows[20].ID
+	d.history.Select(selected)
+	d.history.OpenDetails()
+	spin("selected detail", func() bool { return d.live.Browse.Current() != nil && d.live.Browse.Current().Text != "" })
+	selectedText := d.live.Browse.Current().Text
+	serial := d.live.Browse.Revision
 	searches := func() int {
 		mu.Lock()
 		defer mu.Unlock()
@@ -268,7 +274,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		d.applyLive()
 		time.Sleep(20 * time.Millisecond)
 	}
-	if d.live.appliedSerial != serial || searches() != idleSearches {
+	if d.live.Browse.Revision != serial || searches() != idleSearches {
 		t.Fatal("unchanged idle history reloaded on the five-second schedule")
 	}
 	checks = append(checks, "unchanged idle list: no search reapplication across 11.5 seconds")
@@ -282,31 +288,31 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	box := list.Bounds
 	tt.Scroll(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 0, 100000)
 	tt.Frame()
-	spin("automatic page", func() bool { tt.Frame(); return !d.live.loading && len(d.entries) > 50 })
+	spin("automatic page", func() bool { tt.Frame(); return !d.live.Browse.Loading && len(d.live.Browse.Rows) > 50 })
 	if _, ok := tt.AccessByRole(ui.RoleButton, "加载更早的历史"); ok {
 		t.Fatal("manual pager remains")
 	}
 	checks = append(checks, "software renderer scroll requests the next page without a manual button")
 	seen := map[string]bool{}
-	for _, v := range d.entries {
-		seen[v.id] = true
+	for _, v := range d.live.Browse.Rows {
+		seen[v.ID] = true
 	}
 	for attempts := 0; len(seen) < 621 && attempts < 20; attempts++ {
-		serial := d.live.appliedSerial
+		serial := d.live.Browse.Revision
 		for n := 0; n < 20; n++ {
-			d.live.loadHistory(d, true)
+			d.live.Browse.Browse(history.Older)
 		}
-		spin("coalesced page", func() bool { return !d.live.loading && d.live.appliedSerial > serial })
+		spin("coalesced page", func() bool { return !d.live.Browse.Loading && d.live.Browse.Revision > serial })
 		window := map[string]bool{}
-		for _, v := range d.entries {
-			if window[v.id] {
-				t.Fatal("duplicate history", v.id)
+		for _, v := range d.live.Browse.Rows {
+			if window[v.ID] {
+				t.Fatal("duplicate history", v.ID)
 			}
-			window[v.id] = true
-			seen[v.id] = true
+			window[v.ID] = true
+			seen[v.ID] = true
 		}
-		if len(d.entries) > 500 || len(d.live.items) > 501 {
-			t.Fatal("unbounded history window", len(d.entries), len(d.live.items))
+		if len(d.live.Browse.Rows) > 500 || len(d.live.Browse.Items) > 501 {
+			t.Fatal("unbounded history window", len(d.live.Browse.Rows), len(d.live.Browse.Items))
 		}
 	}
 	for _, id := range ids {
@@ -314,67 +320,70 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 			t.Fatal("missing history", id)
 		}
 	}
-	if d.selected != selected || d.current() == nil || d.current().text != selectedText || !d.detailOpen || !d.inspector {
+	tt.Frame()
+	_, detailShown := tt.AccessByRole(ui.RoleRegion, "历史详情")
+	if d.live.Browse.Selected != selected || d.live.Browse.Current() == nil || d.live.Browse.Current().Text != selectedText || !detailShown {
 		t.Fatal("paging lost selected detail")
 	}
 	checks = append(checks, "621 fixture records traversed exactly once per window; at most 500 rows plus one selected detail")
-	d.live.loadPrevious(d)
-	spin("newer window", func() bool { return !d.live.loading })
-	if d.current() == nil || d.current().text != selectedText {
+	d.live.Browse.Browse(history.Newer)
+	spin("newer window", func() bool { return !d.live.Browse.Loading })
+	if d.live.Browse.Current() == nil || d.live.Browse.Current().Text != selectedText {
 		t.Fatal("backward paging lost selected detail")
 	}
 	checks = append(checks, "newer browsing reloads evicted rows while retaining selection")
 	// Reconciliation must retain a surviving middle row after insertion.
-	scrollID := d.entries[200].id
-	d.list.ScrollTo(scrollID)
+	scrollID := d.live.Browse.Rows[200].ID
+	d.history.ScrollTo(scrollID)
 	first := 0
 	spin("scroll to middle of history", func() bool {
 		tt.Frame()
-		var last int
-		first, last = d.list.VisibleRange()
-		return first > 0 && first <= 200 && last >= 200 && d.entries[200].id == scrollID
+		first = d.live.Browse.Viewport().First
+		title, _ := d.history.RowText(d.live.Browse.Rows[200])
+		row, found := tt.AccessByRole(ui.RoleListItem, title)
+		return first > 0 && first <= 200 && found && !row.Offscreen && row.Bounds.H > 0 && d.live.Browse.Rows[200].ID == scrollID
 	})
-	anchor := d.entries[first].id
+	anchor := d.live.Browse.Rows[first].ID
 	for n := range 60 {
 		_, e := client.Submit(ctx, api.SubmitInput{RequestID: fmt.Sprintf("browse-new-%d", n), Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte(fmt.Sprintf("new browsing row %d", n))}}}})
 		if e != nil {
 			t.Fatal(e)
 		}
 	}
-	serial = d.live.appliedSerial
+	serial = d.live.Browse.Revision
 	spin("insert reconciliation", func() bool {
 		tt.Frame()
-		return !d.live.loading && d.live.appliedSerial > serial
+		return !d.live.Browse.Loading && d.live.Browse.Revision > serial
 	})
 	spin("restore keyed scroll anchor", func() bool {
 		tt.Frame()
-		now, _ := d.list.VisibleRange()
-		return now >= 0 && now < len(d.entries) && d.entries[now].id == anchor
+		now := d.live.Browse.Viewport().First
+		return now >= 0 && now < len(d.live.Browse.Rows) && d.live.Browse.Rows[now].ID == anchor
 	})
 	checks = append(checks, "sixty new history entries preserve the visible keyed scroll anchor")
 
 	// Drop a real history notification and advance only the recovery deadline.
 	suppress.Store(true)
-	lost := d.entries[100].id
+	lost := d.live.Browse.Rows[100].ID
 	lostItem, e := client.GetHistory(ctx, lost)
 	if e != nil {
 		t.Fatal(e)
 	}
-	serial = d.live.appliedSerial
+	serial = d.live.Browse.Revision
 	beforeDropped := dropped.Load()
 	if e = client.DeleteHistory(ctx, lost, lostItem.Revision); e != nil {
 		t.Fatal(e)
 	}
 	wait("suppressed history event", func() bool { return dropped.Load() > beforeDropped })
-	if d.live.appliedSerial != serial {
+	if d.live.Browse.Revision != serial {
 		t.Fatal("missed-event test refreshed before recovery")
 	}
-	d.live.nextRefresh = time.Time{}
+	d.live.Browse.History.(*historyapp.Session).Schedule(time.Time{})
 	spin("missed-event revision recovery", func() bool {
-		_, ok := d.live.items[lost]
-		return !ok && !d.live.loading && d.live.appliedSerial > serial
+		_, ok := d.live.Browse.Items[lost]
+		return !ok && !d.live.Browse.Loading && d.live.Browse.Revision > serial
 	})
-	if d.selected != selected || d.current() == nil || d.current().text != selectedText {
+	if d.live.Browse.Selected != selected || d.live.Browse.Current() == nil || d.live.Browse.Current().Text != selectedText {
 		t.Fatal("recovery lost selection")
 	}
 	suppress.Store(false)
@@ -386,8 +395,8 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	if err = client.DeleteHistory(ctx, selected, item.Revision); err != nil {
 		t.Fatal(err)
 	}
-	spin("selected deletion", func() bool { _, ok := d.live.items[selected]; return !ok && !d.live.loading })
-	if d.selected == selected || d.quickLook {
+	spin("selected deletion", func() bool { _, ok := d.live.Browse.Items[selected]; return !ok && !d.live.Browse.Loading })
+	if d.live.Browse.Selected == selected || d.history.OwnsKeys() {
 		t.Fatal("deleted selection remains active")
 	}
 	checks = append(checks, "history event removes deleted selection explicitly")
@@ -398,31 +407,28 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	d.applyLive()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("row 001")
-	if d.search.query != "row 001" {
-		t.Fatalf("search input did not change query: %q", d.search.query)
+	if d.live.Browse.Search.Query != "row 001" {
+		t.Fatalf("search input did not change query: %q", d.live.Browse.Search.Query)
 	}
 	spin("query cancellation", func() bool {
-		return !d.live.loading && len(d.entries) == 1 && strings.Contains(d.entries[0].preview, "row 001")
+		return !d.live.Browse.Loading && len(d.live.Browse.Rows) == 1 && strings.Contains(d.live.Browse.Rows[0].Preview, "row 001")
 	})
 	checks = append(checks, "query generation cancels obsolete searches")
-	selected = d.selected
+	selected = d.live.Browse.Selected
 	stop()
 	start()
 	spin("service restart", func() bool {
-		return d.live.connected && !d.live.loading && len(d.entries) == 1 && d.selected == selected
+		return d.live.Browse.Connected && !d.live.Browse.Loading && len(d.live.Browse.Rows) == 1 && d.live.Browse.Selected == selected
 	})
 	// Force a post-disconnect recovery, including cursor instance renewal.
-	serial = d.live.appliedSerial
-	select {
-	case d.live.recovery <- struct{}{}:
-	default:
-	}
-	spin("reconnect reconciliation", func() bool { return !d.live.loading && d.live.appliedSerial > serial })
-	if d.search.query != "row 001" || len(d.entries) != 1 || d.selected != selected {
+	serial = d.live.Browse.Revision
+	fixtureSession(d.live).Changes.Notify(refresh.Recovery)
+	spin("reconnect reconciliation", func() bool { return !d.live.Browse.Loading && d.live.Browse.Revision > serial })
+	if d.live.Browse.Search.Query != "row 001" || len(d.live.Browse.Rows) != 1 || d.live.Browse.Selected != selected {
 		t.Fatal("restart lost query or selection")
 	}
 	checks = append(checks, "real service restart and reconnect retain the query and selected result")
-	d.live.cancel()
+	d.live.Events.Close()
 	if !t.Run("quick-panel-busy-content", func(t *testing.T) {
 		checkQuickPanelBusyContent(ctx, t, client, private, selected, receipt)
 	}) {
@@ -491,48 +497,64 @@ func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Cl
 			return resp, err
 		})
 	})
-	p := newLiveQuick(ctx, panelClient, "dark", nil)
+	p := fixtureLiveQuick(ctx, panelClient, "dark")
 	query := `"row 001"`
 	if sustained {
 		query = `"row 00"`
 	}
-	editFixtureSearch(p.live.d, query)
-	l := p.live.d.live
-	defer l.cancel()
-	view := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
+	editFixtureSearch(p.binding.Browse, query)
+	l := p.binding
+	defer l.Events.Close()
+	view := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: true})
 	proof.Capture(t, view)
 	if sustained {
 		waitLiveService(ctx, t, "neighbor reads paused", func() bool {
 			view.Advance(20 * time.Millisecond)
-			return len(p.rows) == 10 && rejected.Load() > 0 && len(l.detailReads) == 0
+			return len(l.Browse.Rows) == 10 && rejected.Load() > 0 && l.Browse.Details.Pending() == 0
 		})
 		// At most four jobs with one initial attempt and three retries each.
 		receipt["quick_panel_busy_rejections"] = rejected.Load()
-		if rejected.Load() > 16 || opened.Load() != 0 || slices.ContainsFunc(p.rows, func(row qpEntry) bool { return row.lost }) {
+		if rejected.Load() > 16 || opened.Load() != 0 || slices.ContainsFunc(l.Browse.Rows, func(row browse.Entry) bool { return row.ContentLost }) {
 			t.Fatalf("unexpected paused state (429=%d, 200=%d)", rejected.Load(), opened.Load())
 		}
 		release()
 		view.Key(0, ui.KeyDown)
 		waitLiveService(ctx, t, "selection resumes paused previews", func() bool {
 			view.Advance(20 * time.Millisecond)
-			return p.selected == 1 && len(p.rows) == 10 && !slices.ContainsFunc(p.rows, func(row qpEntry) bool {
-				return row.lost || l.details[row.id].text == ""
+			return p.ActiveIndex() == 1 && len(l.Browse.Rows) == 10 && !slices.ContainsFunc(l.Browse.Rows, func(row browse.Entry) bool {
+				return row.ContentLost || l.Browse.Details.(*historyapp.Details).Content[row.ID].Text == ""
 			})
 		})
 		return
 	}
 	waitLiveService(ctx, t, "Quick Panel preview after reader contention", func() bool {
 		view.Advance(20 * time.Millisecond)
-		if len(p.rows) != 1 || p.rows[0].id != selected {
+		if len(l.Browse.Rows) != 1 || l.Browse.Rows[0].ID != selected {
 			return false
 		}
-		if p.rows[0].lost {
+		if l.Browse.Rows[0].ContentLost {
 			t.Fatalf("temporary contention marked a readable row lost (429=%d, 200=%d)", rejected.Load(), opened.Load())
 		}
-		return l.details[selected].text == "browsing row 001" && len(l.detailReads) == 0
+		return l.Browse.Details.(*historyapp.Details).Content[selected].Text == "browsing row 001" && l.Browse.Details.Pending() == 0
 	})
 	receipt["quick_panel_preview"] = map[string]int32{"rejected": rejected.Load(), "opened": opened.Load()}
 	if rejected.Load() == 0 || rejected.Load() > 3 || opened.Load() != 1 {
 		t.Fatalf("unexpected preview reads (429=%d, 200=%d)", rejected.Load(), opened.Load())
 	}
+
+	// Deliver the same recovery indication as a reconnected event stream.
+	// A new result revision must preserve this panel's query and cursor.
+	revision := l.Browse.Revision
+	p.session.Changes.Notify(refresh.Recovery)
+	p.session.Observer.Wake()
+	waitLiveService(ctx, t, "Quick Panel reconnect", func() bool {
+		view.Advance(20 * time.Millisecond)
+		return l.Browse.Revision > revision && !l.Browse.Loading && l.Browse.Details.Pending() == 0 && p.displayedPreview() == selected
+	})
+	view.Frame()
+	if len(l.Browse.Rows) != 1 || l.Browse.Rows[0].ID != selected || p.ActiveIndex() != 0 || l.Browse.History.ActiveID() != selected || l.Browse.Search.Buffer != query ||
+		l.Browse.Rows[0].ContentLost || opened.Load() != 1 || l.Browse.Details.(*historyapp.Details).Content[selected].Text != "browsing row 001" {
+		t.Fatalf("panel recovery lost the query, cursor or cached preview (rows=%d, reads=%d)", len(l.Browse.Rows), opened.Load())
+	}
+	receipt["quick_panel_recovery_content_reads"] = opened.Load()
 }

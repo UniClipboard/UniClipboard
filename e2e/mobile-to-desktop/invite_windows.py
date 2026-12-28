@@ -1,7 +1,7 @@
 """Windows host adapter for supervised invitation acceptance on isolated profiles."""
+from contextlib import contextmanager
 import ctypes
 import ipaddress
-import json
 import os
 from pathlib import Path
 import platform
@@ -11,6 +11,27 @@ import time
 
 from invite_driver import Lab, paste
 from runner import Blocked, require
+
+
+@contextmanager
+def desktop_session():
+    """Keep a single invitation driver per interactive Windows session."""
+    if os.getenv("UNIC_E2E_GUI") != "1":
+        raise Blocked("Windows desktop permission required")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    kernel.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    # The named object exists until the last handle closes, including on process exit.
+    handle = kernel.CreateMutexW(None, False, r"Local\UniClipboard-LAN-invite-E2E")
+    if not handle:
+        raise Blocked("Windows desktop lock unavailable")
+    try:
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            raise Blocked("another Windows invitation run is active")
+        yield
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def service_socket(path, expected_pid):
@@ -106,16 +127,8 @@ class WindowsLab(Lab):
             raise Blocked("no shared private LAN prefix for Windows and AVD")
 
     def check_devices(self, report):
-        try:
-            hosts = json.loads(paste.command("devloop", "resource", "list", "--json"))
-        except (paste.Failure, ValueError, OSError):
-            raise Blocked("Windows resource inventory unavailable") from None
-        node = hosts.get(os.environ["INVITE_NODE"], {})
-        # The operator holds reserve in a separate terminal. Busy alone is
-        # never permission. --lab-ready confirms ownership of that reservation.
-        if node.get("os") != "windows" or node.get("computer_use_authorized") is not True or (
-                node.get("state") != "busy" or not self.args.authorized):
-            raise Blocked("authorized Windows reservation required")
+        if not self.args.authorized or os.getenv("UNIC_E2E_GUI") != "1":
+            raise Blocked("Windows desktop permission required")
         require((self.home / "e2e-owner").read_bytes() == b"desktop-e2e", "missing isolated home marker")
         folder = self.args.bin.resolve()
         # Do not write a system clipboard while a second, daily client can observe it.

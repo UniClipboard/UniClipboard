@@ -87,7 +87,7 @@ UNIC_E2E=1 go test ./e2e/cli -run '^TestCLI$/^content-formats$' -count=1 -v
 make desktop-e2e CASE=history-search-copy
 ```
 
-For multi-device runs select a private lab and follow the [resource procedure](../docs/guidelines/devloop.md#execution-resources).
+For multi-device runs select a private lab and follow the [lab access rules](../docs/architecture/real-machine-testing.md#lab-access).
 Do not deploy example addresses or use personal devices. Some flows reinstall apps or
 replace clipboards. Confirm isolation, permission and ownership before any such step.
 Use a fresh output directory for each run. Verify the selected case count, final assertions,

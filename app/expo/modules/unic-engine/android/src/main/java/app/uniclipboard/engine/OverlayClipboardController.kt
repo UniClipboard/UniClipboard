@@ -63,6 +63,12 @@ internal class OverlayClipboardController(
     private const val LOGCAT_INITIAL_BACKOFF_MS = 1000L
     private const val LOGCAT_MAX_BACKOFF_MS = 30_000L
     private const val SELF_WRITE_SUPPRESS_MS = 1200L
+    // A read from an unfocused window logs the same ClipboardService denial line that the event
+    // monitor triggers on, so a denied read used to trigger the next read without end. Ignore lines
+    // logged during and just after our own read, and retry a denied read a bounded number of times.
+    private const val SELF_READ_LOGCAT_GRACE_MS = 500L
+    private const val DENIED_READ_RETRY_INITIAL_MS = 1000L
+    private const val DENIED_READ_MAX_RETRIES = 5
     private const val SYNC_OP_TIMEOUT_MS = 3000L
   }
 
@@ -97,7 +103,7 @@ internal class OverlayClipboardController(
       if (!shouldRunPollTick()) return
       if (!pollReadInFlight && hasOverlayPermission() && canReadAutomatically()) {
         pollReadInFlight = true
-        readSnapshotAsync("poll") { snapshot ->
+        readSnapshotAsync("poll") { snapshot, _ ->
           pollReadInFlight = false
           if (snapshot != null && snapshot !is AndroidClipSnapshot.Empty) {
             onBackgroundClipCaptured(snapshot)
@@ -116,16 +122,40 @@ internal class OverlayClipboardController(
   @Volatile private var logcatProcess: Process? = null
   private var logcatThread: Thread? = null
   @Volatile private var suppressLogcatUntilElapsedMs = 0L
+  @Volatile private var selfReadInFlight = false
+  @Volatile private var selfReadQuietUntilElapsedMs = 0L
+  // Main thread only.
+  private var deniedReadRetries = 0
+  // Bumped when monitoring stops or the app comes forward, so a read still in flight
+  // cannot schedule a retry for an older monitor session.
+  private var deniedReadGeneration = 0
 
   // Trailing-edge coalescing debounce for logcat triggers (accessed on main thread).
   private var burstStartElapsedMs = 0L
   private val logcatTriggerRunnable = Runnable {
     burstStartElapsedMs = 0L
-    if (!eventMonitorDesired || appInForeground) return@Runnable
-    if (!hasOverlayPermission() || !canReadAutomatically()) return@Runnable
-    readSnapshotAsync("logcat") { snapshot ->
+    mainHandler.removeCallbacks(deniedReadRetryRunnable)
+    deniedReadRetries = 0
+    readFromLogcatTrigger()
+  }
+  private val deniedReadRetryRunnable = Runnable { readFromLogcatTrigger() }
+
+  private fun readFromLogcatTrigger() {
+    if (!eventMonitorDesired || appInForeground) return
+    if (!hasOverlayPermission() || !canReadAutomatically()) return
+    val generation = deniedReadGeneration
+    readSnapshotAsync("logcat") { snapshot, denied ->
       if (snapshot != null && snapshot !is AndroidClipSnapshot.Empty) {
+        deniedReadRetries = 0
         onBackgroundClipCaptured(snapshot)
+      } else if (denied && generation == deniedReadGeneration &&
+        deniedReadRetries < DENIED_READ_MAX_RETRIES
+      ) {
+        // The overlay could not take focus (for example another Android window holds it on
+        // ChromeOS). Try again later instead of reacting to our own denial lines.
+        val delay = DENIED_READ_RETRY_INITIAL_MS shl deniedReadRetries
+        deniedReadRetries += 1
+        mainHandler.postDelayed(deniedReadRetryRunnable, delay)
       }
     }
   }
@@ -160,6 +190,8 @@ internal class OverlayClipboardController(
       if (inForeground) {
         mainHandler.removeCallbacks(pollRunnable)
         mainHandler.removeCallbacks(logcatTriggerRunnable)
+        mainHandler.removeCallbacks(deniedReadRetryRunnable)
+        deniedReadGeneration += 1
         burstStartElapsedMs = 0L
         removePersistentOverlay()
       } else {
@@ -218,6 +250,8 @@ internal class OverlayClipboardController(
     }
     mainHandler.post {
       mainHandler.removeCallbacks(logcatTriggerRunnable)
+      mainHandler.removeCallbacks(deniedReadRetryRunnable)
+      deniedReadGeneration += 1
       burstStartElapsedMs = 0L
       if (!pollingDesired) {
         removePersistentOverlay()
@@ -236,6 +270,8 @@ internal class OverlayClipboardController(
     mainHandler.post {
       mainHandler.removeCallbacks(pollRunnable)
       mainHandler.removeCallbacks(logcatTriggerRunnable)
+      mainHandler.removeCallbacks(deniedReadRetryRunnable)
+      deniedReadGeneration += 1
       burstStartElapsedMs = 0L
       pollReadInFlight = false
       focusQueue.clear()
@@ -327,15 +363,21 @@ internal class OverlayClipboardController(
     mainHandler.postDelayed(pollRunnable, if (immediate) 200L else POLL_INTERVAL_MS)
   }
 
-  private fun readSnapshotAsync(tag: String, callback: (AndroidClipSnapshot?) -> Unit) {
+  // `denied` is true only when the read ran without overlay focus and got nothing, which is
+  // when ClipboardService denies it. An empty clipboard read with focus is not a denial.
+  private fun readSnapshotAsync(tag: String, callback: (AndroidClipSnapshot?, Boolean) -> Unit) {
     enqueueFocusTask(
       tag = tag,
-      onError = { callback(null) },
+      onError = { callback(null, false) },
       op = { context, done ->
+        selfReadInFlight = true
         readClipWithRetry(context, 0) { clip ->
+          selfReadQuietUntilElapsedMs = SystemClock.elapsedRealtime() + SELF_READ_LOGCAT_GRACE_MS
+          selfReadInFlight = false
+          val denied = clip == null && persistentView?.hasWindowFocus() != true
           val snapshot = extractSnapshot(context, clip)
           done()
-          callback(snapshot)
+          callback(snapshot, denied)
         }
       },
     )
@@ -687,6 +729,7 @@ internal class OverlayClipboardController(
               val now = SystemClock.elapsedRealtime()
               if (now - startedAt < LOGCAT_STARTUP_IGNORE_MS) continue
               if (now < suppressLogcatUntilElapsedMs) continue
+              if (selfReadInFlight || now < selfReadQuietUntilElapsedMs) continue
               if (line.contains(pkg)) {
                 scheduleCoalescedLogcatRead()
               }
@@ -759,6 +802,7 @@ internal class OverlayClipboardController(
       val remainingMax = (LOGCAT_MAX_COALESCE_MS - elapsed).coerceAtLeast(0L)
       val delay = minOf(LOGCAT_DEBOUNCE_MS, remainingMax)
       mainHandler.removeCallbacks(logcatTriggerRunnable)
+      mainHandler.removeCallbacks(deniedReadRetryRunnable)
       mainHandler.postDelayed(logcatTriggerRunnable, delay)
     }
   }

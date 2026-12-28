@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -129,7 +130,7 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 		deadline := time.Now().Add(20 * time.Second)
 		for time.Now().Before(deadline) {
 			if screen != nil {
-				screen.d.live.poll(screen.d)
+				screen.d.live.advance(screen.d)
 			}
 			if f() {
 				return
@@ -140,59 +141,63 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	}
 	start()
 	wait("service", func() bool { _, err := client.Status(ctx); return err == nil })
-	screen = NewDesktop(ctx, client)
+	screen = fixtureDesktop(ctx, client)
 	defer screen.Close()
-	wait("loaded", func() bool { return screen.d.live.loaded })
-	screen.d.refreshDiagnostics()
-	wait("diagnostic status", func() bool { return screen.d.diagnostics.loaded && !screen.d.diagnostics.busy })
-	if screen.d.diagnostics.err != "" {
-		t.Fatal(screen.d.diagnostics.err)
+	wait("loaded", func() bool { return screen.d.live.Browse.Loaded })
+	screen.d.settings.RefreshDiagnosticsAt(time.Now())
+	wait("diagnostic status", func() bool { return screen.d.live.Diagnostics.Loaded && screen.d.live.Diagnostics.BusyKind == "" })
+	if screen.d.live.Diagnostics.Failed {
+		t.Fatal("effective diagnostic status unavailable")
 	}
-	if screen.d.diagnostics.telemetry.Effective {
+	if screen.d.live.Diagnostics.Telemetry.Effective {
 		t.Fatal("telemetry unexpectedly active")
 	}
 	checks = append(checks, "read actual effective diagnostic state")
-	cfg := screen.d.live.config.Config
+	cfg := fixtureSession(screen.d.live).Settings.Current().Config
 	cfg.Logging.Level = "warn"
 	cfg.Telemetry.Logs.Level = "error"
 	cfg.Telemetry.Logs.Enabled = false
 	cfg.Telemetry.Traces.Enabled = false
 	cfg.Telemetry.Analytics.Enabled = false
-	screen.d.saveLiveConfig(cfg)
-	wait("saved logging", func() bool { return !screen.d.live.busy && screen.d.live.config.Config.Logging.Level == "warn" })
-	screen.d.refreshDiagnostics()
-	wait("effective logging", func() bool {
-		return !screen.d.diagnostics.busy && screen.d.diagnostics.levels.Local.Configured == "warn"
+	screen.d.editSettings(settings.Editor{}.Diagnostics(cfg.Audit.Enabled, cfg.Logging, cfg.Telemetry))
+	wait("saved logging", func() bool {
+		return !screen.d.live.Busy && fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level == "warn"
 	})
-	if screen.d.diagnostics.levels.Local.Effective != "warn" || screen.d.diagnostics.levels.Remote.Configured != "error" {
+	screen.d.settings.RefreshDiagnosticsAt(time.Now())
+	wait("effective logging", func() bool {
+		return screen.d.live.Diagnostics.BusyKind == "" && screen.d.live.Diagnostics.Levels.Local.Configured == "warn"
+	})
+	if screen.d.live.Diagnostics.Levels.Local.Effective != "warn" || screen.d.live.Diagnostics.Levels.Remote.Configured != "error" {
 		t.Fatal("saved/effective levels disagree")
 	}
 	checks = append(checks, "persistent local and remote settings apply")
-	screen.d.setDiagnosticsOverride("local", false)
+	screen.d.settings.SetDiagnosticsOverrideAt(time.Now(), "local", false)
 	wait("override", func() bool {
-		return !screen.d.diagnostics.busy && screen.d.diagnostics.levels.Local.Source == "override"
+		return screen.d.live.Diagnostics.BusyKind == "" && screen.d.live.Diagnostics.Levels.Local.Source == "override"
 	})
-	if screen.d.diagnostics.levels.Local.Effective != "debug" || screen.d.diagnostics.levels.Local.Expires == nil {
+	if screen.d.live.Diagnostics.Levels.Local.Effective != "debug" || screen.d.live.Diagnostics.Levels.Local.Expires == nil {
 		t.Fatal("override not bounded")
 	}
-	if screen.d.diagnostics.levels.Remote.Effective != "error" || screen.d.live.config.Config.Logging.Level != "warn" {
+	if screen.d.live.Diagnostics.Levels.Remote.Effective != "error" || fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level != "warn" {
 		t.Fatal("override changed unrelated saved/remote level")
 	}
-	screen.d.setDiagnosticsOverride("local", true)
-	wait("override reset", func() bool { return !screen.d.diagnostics.busy && screen.d.diagnostics.levels.Local.Source == "config" })
+	screen.d.settings.SetDiagnosticsOverrideAt(time.Now(), "local", true)
+	wait("override reset", func() bool {
+		return screen.d.live.Diagnostics.BusyKind == "" && screen.d.live.Diagnostics.Levels.Local.Source == "config"
+	})
 	checks = append(checks, "bounded local override and reset preserve remote/saved levels")
-	before := screen.d.live.config
+	before := *fixtureSession(screen.d.live).Settings.Current()
 	external := exec.CommandContext(ctx, cli, "config", "set", "device_name", "\"external edit\"")
 	external.Env = env
 	if b, err := external.CombinedOutput(); err != nil {
 		t.Fatalf("external edit: %v %s", err, b)
 	}
-	screen.d.live.config = before
+	fixtureSession(screen.d.live).Settings.Observe(before)
 	cfg = before.Config
 	cfg.Logging.Level = "debug"
-	screen.d.saveLiveConfig(cfg)
-	wait("revision refusal", func() bool { return !screen.d.live.busy })
-	if screen.d.live.message == "" {
+	screen.d.editSettings(settings.Editor{}.Diagnostics(cfg.Audit.Enabled, cfg.Logging, cfg.Telemetry))
+	wait("revision refusal", func() bool { return !screen.d.live.Busy })
+	if screen.d.live.Message == "" {
 		t.Fatal("conflict was silent")
 	}
 	current, err := client.Config(ctx)

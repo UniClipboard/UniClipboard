@@ -12,6 +12,8 @@ paths:
   - e2e/mobile-to-desktop/run.py
   - e2e/mobile-to-desktop/android_album.py
   - e2e/mobile-to-desktop/desktop_guest.ps1
+  - e2e/mobile-to-desktop/lan_invite.py
+  - e2e/mobile-to-desktop/invite_windows.py
   - e2e/mobile/driver.py
   - e2e/mobile/lab.py
   - tools/directorye2e/run.py
@@ -126,8 +128,8 @@ the same LAN grant. The lab owns pairing, system access and restoration.
   acceptance boundaries for Engine, service, native UI and external consumers.
 - Reuse existing capabilities. Introduce no universal device interface, second
   scheduler, mirrored case registry or permanent parallel controller.
-- Let [DevLoop](../guidelines/devloop.md#execution-resources) own resource
-  allocation. A lab describes requirements. A matching device grants no permission.
+- Check permission and exclusive access for each participant before running.
+  A lab describes requirements. A matching device grants no permission.
 - Require explicit pairing approval. Never publish device addresses, tickets,
   credentials or clipboard bodies. Keep private reports local.
 - Follow the [evidence standard](../guidelines/e2e-development.md#review-and-retain).
@@ -171,7 +173,10 @@ the [suite selectors](../../e2e/scenarios.py). It dispatches
 one selection to one owner. Discovery and prerequisite checks never
 allocate resources or execute scenarios. Restricted selections require `--lab-ready`
 before device interaction. The caller verifies permission and holds the
-resource lock. The flag only records that confirmation. The sample map contains ordinary selections.
+resource lock. The flag only records that confirmation. The
+[Windows invitation driver](../../e2e/mobile-to-desktop/invite_windows.py)
+also requires `UNIC_E2E_GUI=1` and excludes concurrent invitation runs
+in the same desktop session. The sample map contains ordinary selections.
 Real sync follows the supplied lab plan. Its narrow pairwise selection
 requires one verified delivery in each direction. The iOS latency
 selection checks the simulator plan and receipts in the requested order.

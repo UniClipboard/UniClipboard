@@ -2,7 +2,7 @@
 set -euo pipefail
 
 catalogue=app/desktop/internal/i18n/locales.json
-sources=':(glob)app/desktop/internal/desktopui/*.go'
+sources=':(glob)app/desktop/internal/desktopui/**/*.go'
 if git diff --cached --quiet -- "$catalogue" "$sources" tools/i18ncheck tools/hooks/pre-commit-i18n.sh lefthook.yml; then
     exit 0
 fi

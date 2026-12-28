@@ -1,0 +1,268 @@
+package history
+
+import (
+	"context"
+	"image"
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/skip2/go-qrcode"
+
+	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+)
+
+const (
+	actionQRMediumCutoff = 512
+	actionQRMinPixels    = 512
+)
+
+type actionResultState struct {
+	open        bool
+	title       string
+	plugin      string
+	historyID   string
+	text        string
+	url         string
+	qr          *ui.Bitmap
+	copied      bool
+	applyFailed bool
+	truncated   bool
+}
+
+// encodeActionQRImage renders a local, integer-scaled QR code with the standard
+// four-module white quiet zone. It never performs network I/O or logs the URL.
+func encodeActionQRImage(raw string) *image.NRGBA {
+	target := history.QRScannableURL(raw)
+	if target == "" {
+		return nil
+	}
+	level := qrcode.Medium
+	if len(target) > actionQRMediumCutoff {
+		level = qrcode.Low
+	}
+	return desktopkit.EncodeQRMatrixImage(target, level, actionQRMinPixels)
+}
+
+func newActionResultQR(img *image.NRGBA) *ui.Bitmap {
+	if img == nil {
+		return nil
+	}
+	return ui.NewBitmap(img)
+}
+
+func (d *Page) copyHistoryID(id string, onApplied func()) {
+	if id == "" {
+		return
+	}
+	if d.browser.Busy() {
+		return
+	}
+	restore := d.host.PrepareRestore(id)
+	d.host.Writer.StartBusy("")
+	d.host.Message("")
+	if !d.host.Writer.Enqueue(func(ctx context.Context) func() {
+		err := restore(ctx)
+		return func() {
+			d.host.Writer.StopBusy()
+			d.browser.History.Changed()
+			if err != nil {
+				message := d.host.Writer.ErrorMessage(err)
+				d.host.Message(message)
+				d.host.Notice("操作失败")
+				d.browser.Toasts.Error(d.tr(message), desktopkit.ToastOptions{ID: desktopkit.LiveMessage})
+				return
+			}
+			d.host.Message("")
+			d.host.Notice("已复制")
+			if onApplied != nil {
+				onApplied()
+			}
+		}
+	}) {
+		d.host.Writer.StopBusy()
+	}
+	d.host.Post()
+}
+
+func (d *Page) focusHistoryItem(id string) {
+	if id == "" {
+		return
+	}
+	if slices.ContainsFunc(d.browser.Rows, func(e browse.Entry) bool { return e.ID == id }) {
+		d.Select(id)
+		d.OpenDetails()
+		d.ScrollTo(id)
+		d.host.Post()
+		return
+	}
+
+	d.browser.History.RevealOnLoad(id)
+	d.browser.History.Changed()
+	d.host.Post()
+}
+
+func (d *Page) actionResultDialog(k desktopkit.Kit) {
+	c := ui.Current()
+	revision := d.dialogs.Signal()
+	open := ui.NewSignal(false)
+	presented := ui.NewSignal(actionResultState{})
+	copied := ui.NewSignal(false)
+	ui.Watch(func() actionResultState {
+		revision.Get()
+		return d.actionResult
+	}, func(result, _ actionResultState) {
+		if !result.open {
+			open.Set(false)
+			return
+		}
+		copied.Set(result.copied)
+		result.copied, result.applyFailed = false, false
+		presented.Set(result)
+		open.Set(true)
+	})
+	ui.Watch(open.Get, func(shown, wasShown bool) {
+		if shown || !wasShown {
+			return
+		}
+		d.actionResult = actionResultState{}
+		d.host.Publish()
+		// Let the dialog's backdrop and panel exit before releasing its content.
+		delay := time.Duration(boardui.Number("dialog-ms")) * time.Millisecond
+		if c.Preferences().ReduceMotion {
+			delay = 0
+		}
+		ui.OnCleanup(c.After(delay, func() { presented.Set(actionResultState{}) }))
+	})
+	ui.DynamicOn(presented.Get, func(result actionResultState) {
+		if result.open {
+			d.mountActionResult(k, result, open, copied.Get)
+		}
+	})
+}
+
+func (d *Page) mountActionResult(k desktopkit.Kit, result actionResultState, open *ui.Signal[bool], copied func() bool) {
+	dismiss := func() { open.Set(false) }
+	border := k.Color("separator-border")
+	k.Dialog(desktopkit.DialogProps{
+		Open: open, Title: result.title, Description: result.plugin, Width: 480,
+	}, func() {
+		ui.Show(copied, func() {
+			bg, fg := k.TagTint("green")
+			ui.Row().Key("copied-badge").Style(style.Padding(6, 10), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Background(bg)).Children(func() {
+				k.Icon(desktopkit.IconCopy, 13).Key("ico").Style(style.TextColor(fg))
+				ui.Text(d.tr("已自动复制到剪贴板")).Key("txt").Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(fg))
+			})
+		})
+		d.renderActionResultText(k, result, border)
+		if result.qr != nil {
+			ui.Column().Key("qr-card").Style(style.Padding(14, 16), style.Radius(10), style.Background(k.DrawerInnerSurface()), style.BorderWidth(1), style.BorderColor(border), style.Gap(10), style.Align(style.Center)).Children(func() {
+				ui.Box().Key("qr-frame").Style(style.Padding(6), style.Radius(10), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(1), style.BorderColor(border)).Children(func() {
+					ui.Image(result.qr).Fit(ui.Contain).Key("qr-image").Style(style.Width(168), style.Height(168)).Role(ui.RoleImage).Label(d.tr("链接二维码"))
+				})
+				k.Text(d.tr("使用手机扫码打开链接"), desktopkit.TextProps{
+					Role: desktopkit.RoleCaption,
+					Tone: desktopkit.ToneSecondary,
+				}).Key("qr-hint")
+			})
+		}
+		ui.Row().Key("footer").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			if result.historyID != "" {
+				k.Button(d.tr("查看条目"), desktopkit.ButtonProps{Variant: desktopkit.Link}).Key("view-item").OnClick(func() {
+					dismiss()
+					d.focusHistoryItem(result.historyID)
+					d.host.Publish()
+				})
+			}
+			ui.Spacer().Key("spacer")
+			k.Button(d.tr("关闭"), desktopkit.ButtonProps{}).Key("close").OnClick(dismiss)
+			native := boardui.Kit{Dark: k.Dark, Colors: k.Colors}
+			d.renderActionResultCopy(k, native, result.historyID, copied)
+			d.renderActionResultLink(k, native, result.url, copied)
+		})
+	})
+}
+
+func (d *Page) renderActionResultText(k desktopkit.Kit, result actionResultState, border style.Color) {
+	content := result.text
+	if content == "" {
+		content = d.tr("结果已保存到历史。")
+	}
+	cardMaxHeight := float32(220)
+	scrollMaxHeight := float32(196)
+	if result.qr != nil {
+		cardMaxHeight = 120
+		scrollMaxHeight = 96
+	}
+	ui.Box().Key("result-card").Style(style.Padding(12, 14), style.Radius(10), style.Background(k.DrawerInnerSurface()), style.BorderWidth(1), style.BorderColor(border), style.MaxHeight(cardMaxHeight)).Children(func() {
+		scroll := k.Scroll().Key("result-scroll").Style(style.MaxHeight(scrollMaxHeight))
+		scroll.Children(func() {
+			txt := ui.Text(content).Key("result-text").Style(style.FontSize(13))
+			if result.url != "" {
+				txt.Style(style.Font("monospace")).Style(style.TextColor(k.Color("accent-500")))
+			} else {
+				txt.Style(style.TextColor(k.Color("text-primary")))
+			}
+		})
+	})
+	if result.truncated {
+		k.Text(d.tr("内容较长，仅展示前段，完整内容已保存到历史。"), desktopkit.TextProps{
+			Role: desktopkit.RoleCaption,
+			Tone: desktopkit.ToneTertiary,
+		}).Key("trunc")
+	}
+}
+
+func (d *Page) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit, historyID string, copied func() bool) {
+	if historyID != "" {
+		native.DressButtonLive(ui.ButtonBase().Key("copy-result"), func() string {
+			if copied() {
+				return d.tr("再次复制")
+			}
+			return d.tr("复制")
+		}, func() boardui.ButtonProps {
+			d.dialogs.Signal().Get()
+			variant := "primary"
+			if copied() {
+				variant = "secondary"
+			}
+			return boardui.ButtonProps{
+				Variant: variant, Disabled: d.host.Writer.ShowBusy(),
+				Leading: func(size float32) { k.Icon(desktopkit.IconCopy, size).AccessHidden(true) },
+			}
+		}).OnClick(func() {
+			d.copyHistoryID(historyID, func() {
+				if d.actionResult.open && d.actionResult.historyID == historyID {
+					d.actionResult.copied = true
+					d.actionResult.applyFailed = false
+				}
+			})
+			d.host.Publish()
+		})
+	}
+}
+
+func (d *Page) renderActionResultLink(k desktopkit.Kit, native boardui.Kit, link string, copied func() bool) {
+	if link != "" {
+		native.DressButtonLive(ui.ButtonBase().Key("open-link"), func() string {
+			return d.tr("打开链接")
+		}, func() boardui.ButtonProps {
+			variant := "secondary"
+			if copied() {
+				variant = "primary"
+			}
+			return boardui.ButtonProps{
+				Variant: variant,
+				Leading: func(size float32) { k.Icon(desktopkit.IconLink, size).AccessHidden(true) },
+			}
+		}).OnClick(func() {
+			if err := d.browser.OpenExternalURL(link); err != nil {
+				d.browser.Toasts.Error(d.tr("无法打开链接。"))
+			}
+		})
+	}
+}

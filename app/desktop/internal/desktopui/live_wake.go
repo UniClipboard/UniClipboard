@@ -2,155 +2,25 @@ package desktopui
 
 import (
 	"time"
-	"weak"
 
-	"github.com/egoist/mygo/ui"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 )
 
-// Bind moves background completions onto the window's retained UI thread.
-// Keep the context weak, and coalesce completions that arrive before the post.
-func (l *liveState) bindWake(apply func()) {
-	c := weak.Make(ui.Current())
-	l.wakeMu.Lock()
-	if l.ctx.Err() == nil {
-		l.wakeContext = c
-		l.wakeApply = apply
-		l.wakePosted = false
+func (d *viewState) workspaceDeadline(due time.Time) time.Time {
+	l := d.live
+	if l.Market.Loading() {
+		due = opening.IndicatorDeadline(due, l.Market.LoadingSince)
 	}
-	l.wakeMu.Unlock()
-	ui.OnCleanup(func() {
-		l.wakeMu.Lock()
-		defer l.wakeMu.Unlock()
-		if l.wakeContext == c {
-			l.wakeContext = weak.Pointer[ui.Context]{}
-			l.wakeApply = nil
-			l.wakePosted = false
-		}
-	})
-}
-
-func (l *liveState) wake() {
-	l.wakeMu.Lock()
-	owner := l.wakeContext
-	c := owner.Value()
-	if c == nil || l.wakePosted || l.ctx.Err() != nil {
-		l.wakeMu.Unlock()
-		return
+	due = opening.IndicatorDeadline(due, l.Plugins.FormReadSince)
+	if l.Cloud.Busy() {
+		due = opening.IndicatorDeadline(due, l.Cloud.BusySince)
 	}
-	l.wakePosted = true
-	l.wakeMu.Unlock()
-	c.Post(func() {
-		l.wakeMu.Lock()
-		if l.wakeContext != owner {
-			l.wakeMu.Unlock()
-			return
-		}
-		l.wakePosted = false
-		apply := l.wakeApply
-		l.wakeMu.Unlock()
-		if apply != nil && l.ctx.Err() == nil {
-			apply()
-		}
-	})
-}
-
-func (l *liveState) stopWake() {
-	l.wakeMu.Lock()
-	defer l.wakeMu.Unlock()
-	if l.wakeTimer != nil {
-		l.wakeTimer.Stop()
+	if d.audit != nil {
+		due = opening.Earlier(due, d.audit.Deadline())
 	}
-	l.wakeContext = weak.Pointer[ui.Context]{}
-	l.wakeApply = nil
-	l.wakePosted = false
-}
-
-// Recovery, failed-page retry and invitation expiry are model deadlines, not
-// frame heartbeats. Completions and events wake the window independently.
-func (l *liveState) scheduleWake(d *viewState) {
-	var due time.Time
-	if !l.loading && !l.busy {
-		due = l.nextRefresh
-		if l.pageRetry.After(due) {
-			due = l.pageRetry
-		}
+	due = opening.Earlier(due, d.peers.Deadline())
+	if d.workspaceLayout != nil && d.page == "settings" {
+		due = opening.Earlier(due, d.settings.Deadline())
 	}
-	if len(l.detailReads) == 0 && !l.previewHeapDue.IsZero() && (due.IsZero() || l.previewHeapDue.Before(due)) {
-		due = l.previewHeapDue
-	}
-	if l.foregroundLoading && !l.loadingSince.IsZero() {
-		showAt := l.loadingSince.Add(foregroundLoadingIndicatorDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
-	}
-	if l.marketplaceLoading && !l.marketplaceLoadingSince.IsZero() {
-		showAt := l.marketplaceLoadingSince.Add(desktopkit.LazyLoadDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
-	}
-	if !l.detailLoadingSince.IsZero() {
-		showAt := l.detailLoadingSince.Add(foregroundLoadingIndicatorDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
-	}
-	if l.busy && !l.busySince.IsZero() {
-		showAt := l.busySince.Add(foregroundLoadingIndicatorDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
-	}
-	if d.cloud.busy && !d.cloud.busySince.IsZero() {
-		showAt := d.cloud.busySince.Add(foregroundLoadingIndicatorDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
-	}
-	if d.page == "audit" {
-		for _, started := range []time.Time{d.audit.management.writeSince, d.audit.management.exportSince, d.audit.detailLoadingSince} {
-			showAt := started.Add(foregroundLoadingIndicatorDelay)
-			if !started.IsZero() && time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-				due = showAt
-			}
-		}
-	}
-	if d.page == "devices" && d.deviceTask == "invite" && d.inviteMode != "ticket" && !l.busy && l.code.ExpiresAtMs > 0 {
-		expires := time.UnixMilli(l.code.ExpiresAtMs)
-		if due.IsZero() || expires.Before(due) {
-			due = expires
-		}
-	}
-	if d.page == "settings" && d.settings.Value == "diagnostics" && !d.diagnostics.busy {
-		if !d.diagnostics.nextRead.IsZero() && (due.IsZero() || d.diagnostics.nextRead.Before(due)) {
-			due = d.diagnostics.nextRead
-		}
-		if d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil) {
-			tick := time.Now().Add(time.Second)
-			if due.IsZero() || tick.Before(due) {
-				due = tick
-			}
-		}
-	}
-	if d.page == "settings" && d.settings.Value == "quickPanel" && !d.shortcuts.loading && !d.shortcuts.nextRead.IsZero() && (due.IsZero() || d.shortcuts.nextRead.Before(due)) {
-		due = d.shortcuts.nextRead
-	}
-	if !l.opsLoading && !l.opsNextRefresh.IsZero() && (due.IsZero() || l.opsNextRefresh.Before(due)) {
-		due = l.opsNextRefresh
-	}
-	l.wakeMu.Lock()
-	defer l.wakeMu.Unlock()
-	if l.ctx.Err() != nil || due.Equal(l.wakeDue) {
-		return
-	}
-	if l.wakeTimer != nil {
-		l.wakeTimer.Stop()
-	}
-	l.wakeDue = due
-	if !due.IsZero() {
-		l.wakeTimer = time.AfterFunc(max(time.Millisecond, time.Until(due)), l.wake)
-	}
+	return opening.Earlier(due, l.Announcements.Deadline())
 }

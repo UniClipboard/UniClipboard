@@ -4,7 +4,6 @@
 import argparse
 import datetime as dt
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -15,13 +14,11 @@ import tomllib
 sys.dont_write_bytecode = True
 import mobile as mobile_release  # noqa: E402
 import release as cli_release  # noqa: E402
+from release_source import BRANCH_RE, BUILD_RE, CHANNELS, PLATFORMS, REPO, require_source  # noqa: E402
 
 ROOT = cli_release.ROOT
-REPO = "UniClipboard/UniClipboard"
 NPM = "https://registry.npmjs.org"
-PLATFORMS = ("desktop", "cli", "mobile", "android", "ios")
 CHANGELOG_PLATFORMS = ("desktop", "cli", "android", "ios")
-CHANNELS = ("alpha", "stable")
 DAILY_ALPHA_WORKFLOWS = {
     "desktop": "release-cli.yml",
     "android": "release-android.yml",
@@ -35,13 +32,6 @@ DESKTOP_INTERNAL = {
 }
 CLI_EXCLUDED_DESKTOP_INTERNAL = {"desktopupdate", "quickopen", "pairnotice"}
 MOBILE_PLATFORMS = {"android", "ios"}
-BUILD_RE = r"[1-9][0-9]{0,8}"
-BRANCH_RE = re.compile(
-    rf"release/(?P<platform>{'|'.join(PLATFORMS)})-"
-    rf"(?P<channel>{'|'.join(CHANNELS)})-"
-    rf"v(?P<version>(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))-"
-    rf"build\.(?P<build>{BUILD_RE})\Z"
-)
 PLACEHOLDER_MARKERS = (
     "<!--",
     "Release notes are not available yet.",
@@ -528,7 +518,7 @@ def daily_alpha_version(args, current_version, releases):
         # Publication can complete between checkout and the Releases API read.
         run_git(["fetch", "--no-tags", "origin", f"{ref}:{ref}"], cwd=args.repo_root)
     base = run_git(["rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=args.repo_root)
-    run_git(["merge-base", "--is-ancestor", base, "HEAD"], cwd=args.repo_root)
+    require_source(base, root=args.repo_root, offline=bool(args.offline_inventory))
     changed = run_git(["diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"], cwd=args.repo_root)
     if not any(args.platform in release_platforms(path) for path in changed.split("\0")):
         return None, f"No release inputs changed since {tag}."
@@ -619,7 +609,7 @@ def cmd_plan(args):
     print(json.dumps(plan, indent=2, sort_keys=True))
 
 
-def check_daily_alpha(args):
+def cmd_merge_daily_alpha(args):
     branch = BRANCH_RE.fullmatch(args.branch)
     if not branch or branch["channel"] != "alpha" or branch["platform"] not in DAILY_ALPHA_WORKFLOWS:
         raise ValueError("expected a Desktop, iOS, or Android Alpha release branch")
@@ -652,10 +642,14 @@ def check_daily_alpha(args):
     ]))
     if (
         (pr["headRefOid"], pr["headRefName"], pr["baseRefName"], pr["state"])
-        != (args.head, args.branch, args.base, "OPEN")
+        != (args.head, args.branch, "main", "OPEN")
         or pr["isDraft"] or pr["isCrossRepository"] or pr["reviewDecision"] == "CHANGES_REQUESTED"
     ):
         raise ValueError(f"PR cannot be merged at the checked head {args.head}: {args.pr}")
+    cli_release.run([
+        "gh", "pr", "merge", args.pr, "--repo", args.repo,
+        "--auto", "--merge", "--match-head-commit", args.head,
+    ])
 
 
 def update_toml_section(text, product, version, build_number):
@@ -1245,6 +1239,12 @@ def main():
     p.add_argument("--github-output", default="")
     p.add_argument("--json-output", default="")
 
+    p = sub.add_parser("merge-daily-alpha")
+    p.add_argument("--repo", required=True)
+    p.add_argument("--pr", required=True)
+    p.add_argument("--branch", required=True)
+    p.add_argument("--head", required=True)
+
     p = sub.add_parser("bump")
     p.add_argument("--platform", choices=PLATFORMS, required=True)
     p.add_argument("--channel", choices=CHANNELS, default="alpha")
@@ -1309,6 +1309,7 @@ def main():
     args = parser.parse_args()
     handlers = {
         "plan": cmd_plan,
+        "merge-daily-alpha": cmd_merge_daily_alpha,
         "bump": cmd_bump,
         "init-changelog": cmd_init_changelog,
         "validate-changelog": cmd_validate_changelog,

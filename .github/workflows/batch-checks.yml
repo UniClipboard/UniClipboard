@@ -43,6 +43,7 @@ jobs:
       intent: ${{ steps.batch.outputs.intent }}
       source: ${{ steps.batch.outputs.source }}
       base: ${{ steps.batch.outputs.base }}
+      repair: ${{ steps.batch.outputs.repair }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -67,6 +68,13 @@ jobs:
     with:
       source_sha: ${{ needs.claim.outputs.source }}
       base_sha: ${{ needs.claim.outputs.base }}
+
+  formal:
+    needs: claim
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent == 'full'
+    uses: ./.github/workflows/formal-checks.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
 
   packages:
     needs: claim
@@ -105,7 +113,7 @@ jobs:
       source_sha: ${{ needs.claim.outputs.source }}
 
   record:
-    needs: [claim, full, packages, mobile, nix, vendor, react]
+    needs: [claim, full, formal, packages, mobile, nix, vendor, react]
     if: always() && needs.claim.result == 'success' && needs.claim.outputs.source != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -121,10 +129,32 @@ jobs:
           RELEASE_INTENT: ${{ inputs.release_intent }}
           RELEASE_SOURCE: ${{ inputs.release_source }}
           SOURCE_SHA: ${{ needs.claim.outputs.source }}
+          CHECK_RESULTS: ${{ toJSON(needs) }}
           SUCCESS: >-
             ${{ needs.full.result == (needs.claim.outputs.intent == 'full' && 'success' || 'skipped') &&
+                needs.formal.result == needs.full.result &&
                 needs.react.result == (needs.claim.outputs.intent == 'full' && 'success' || 'skipped') &&
                 needs.mobile.result == (needs.claim.outputs.intent == 'desktop' && 'skipped' || 'success') &&
                 needs.packages.result == (needs.claim.outputs.intent == 'mobile' && 'skipped' || 'success') &&
                 needs.nix.result == needs.packages.result && needs.vendor.result == needs.packages.result }}
         run: python3 -B tools/ci/pr_batch.py finish
+
+  repair:
+    needs: [claim, record]
+    if: >-
+      always() && github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main' &&
+      (needs.claim.outputs.repair == 'true' ||
+       (needs.record.result == 'failure' && needs.claim.outputs.intent == 'full' && github.event.schedule != '0 16 * * *'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Track the failed batch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/ci/pr_batch.py repair

@@ -61,6 +61,10 @@ func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, ed
 		return picture, message, ""
 	case previewStage:
 		picture, message := readStagedImagePreview(ctx, content, edge, maxBytes)
+		if picture != nil && file && content.MIME == clip.WebP {
+			// Only animated WebP files use the staged preview decoder.
+			picture.animatedWebP = true
+		}
 		return picture, "", message
 	default:
 		return nil, "此内容没有可显示的预览。", ""

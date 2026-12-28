@@ -39,6 +39,7 @@ type historyImage struct {
 	width, height int
 	edge          int
 	mediaType     string
+	animatedWebP  bool
 	reduced       bool
 	firstFrame    time.Time
 	released      bool

@@ -19,6 +19,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/quickopen"
 	"github.com/uniclipboard/unic/plugin"
@@ -268,6 +269,27 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 	}
 }
 
+// Use the decoded preview only to choose the action. The adapter reads the
+// original again under the apply lease, including for a reduced thumbnail.
+func (d *viewState) fileImageLabel(v *entry) string {
+	if !d.fileImageCopy || v == nil || v.kind != desktopkit.KindFile || v.picture == nil || d.live == nil {
+		return ""
+	}
+	parts := d.live.items[v.id].Parts
+	if len(parts) != 1 || parts[0].Kind != "file" || !parts[0].Available {
+		return ""
+	}
+	mediaType := v.picture.mediaType
+	switch {
+	case mediaType == clip.GIF || v.picture.animatedWebP:
+		return "复制首帧"
+	case mediaType == clip.PNG || clip.IsOriginalImage(mediaType):
+		return "复制图片"
+	default:
+		return ""
+	}
+}
+
 func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
 	revision := d.viewRevision()
 	ui.Show(func() bool { revision.Get(); return d.quickLook && d.current() != nil }, func() {
@@ -284,11 +306,27 @@ func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
 				d.publishView()
 			}
 		})
+		id := v.id
+		restore := func() {
+			if d.selected == id {
+				d.useEntry()
+			}
+			open.Set(false)
+		}
+		primary := restore
+		var actions func()
+		if label := d.fileImageLabel(v); label != "" {
+			copyLabel = label
+			primary = func() { d.copyFileImage(id); open.Set(false) }
+			actions = func() {
+				k.Button(d.tr("复制文件"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).OnClick(restore)
+			}
+		}
 		k.QuickLook(desktopkit.QuickLookProps{
 			Open: open, Title: desktopkit.SingleLineText(d.entryTitle(*v)), CloseLabel: d.tr("关闭预览"),
 			Src: image.source, Alt: v.title, ImageDrawOver: image.drawOver(), PrimaryLabel: d.tr(copyLabel),
-			OnPrimary: func() { d.useEntry(); open.Set(false) },
-		}, nil)
+			OnPrimary: primary, OnEnter: restore,
+		}, actions)
 	})
 }
 
@@ -1255,6 +1293,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 	type dockState struct {
 		mode                 string
 		id, lastTarget, lang string
+		imageLabel           string
 		allPinned            bool
 		busy, sending        bool
 		firstDevice          *device
@@ -1280,7 +1319,8 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 		}
 		state := dockState{
 			mode: "single", id: v.id, lang: d.currentLanguage(),
-			busy: d.live.showBusy(), sending: d.live.sendCancel != nil,
+			imageLabel: d.fileImageLabel(v),
+			busy:       d.live.showBusy(), sending: d.live.sendCancel != nil,
 			lastTarget: d.lastSendTarget, devices: len(d.devices),
 		}
 		if len(d.devices) != 0 {
@@ -1292,7 +1332,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 		case "multi":
 			d.renderMultiSelectActionDock(k, state.allPinned, state.busy)
 		case "single":
-			d.renderDetailActionDock(k, d.current())
+			d.renderDetailActionDock(k, d.current(), state.imageLabel)
 		}
 	})
 }
@@ -1677,8 +1717,61 @@ func (d *viewState) renderHistoryDrawerActions(k desktopkit.Kit, v *entry, itemC
 	})
 }
 
-func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
+func (d *viewState) dockCopyFeedback(k desktopkit.Kit, id string, imageAction bool, picker *ui.Signal[bool]) func() bool {
 	c := ui.Current()
+	revision := d.viewRevision()
+	copied := ui.NewSignal(false)
+	var cancelCopyExpiry func()
+	ui.Watch(func() time.Time {
+		revision.Get()
+		if d.dockCopiedID != id {
+			return time.Time{}
+		}
+		return d.dockCopiedUntil
+	}, func(expires, _ time.Time) {
+		if cancelCopyExpiry != nil {
+			cancelCopyExpiry()
+			cancelCopyExpiry = nil
+		}
+		remaining := expires.Sub(c.Now())
+		copied.Set(remaining > 0)
+		if remaining > 0 {
+			cancelCopyExpiry = c.After(remaining, func() { copied.Set(false) })
+		}
+	})
+	ui.OnCleanup(func() {
+		if cancelCopyExpiry != nil {
+			cancelCopyExpiry()
+		}
+	})
+	// A file restore must not light up the image button. Show the actual
+	// result once, above the dock, without covering controls on narrow windows.
+	if imageAction {
+		ui.DynamicOn(func() string {
+			revision.Get()
+			if !copied.Get() || picker.Get() {
+				return ""
+			}
+			if d.dockCopiedImage {
+				return d.tr("已复制图片")
+			}
+			return d.tr("已复制文件")
+		}, func(label string) {
+			if label != "" {
+				ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0),
+					style.Bottom(68), style.Justify(style.Center)).PassThrough(true).Children(func() {
+					k.Tag(label, desktopkit.TagProps{Color: "green"}).Role(ui.RoleStatus).Label(label)
+				})
+			}
+		})
+	}
+	return func() bool {
+		revision.Get()
+		return copied.Get() && d.dockCopiedImage == imageAction
+	}
+}
+
+func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry, imageLabel string) {
 	if v == nil {
 		return
 	}
@@ -1708,6 +1801,14 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 	}
 
 	moreItems := make([]desktopkit.MenuEntry, 0, 6)
+	copyLabel, copiedLabel, shortcut := d.tr("复制"), d.tr("已复制"), "↩"
+	if imageLabel != "" {
+		// The checkmark replaces the icon. Keep the same label and width.
+		copyLabel, copiedLabel, shortcut = d.tr(imageLabel), d.tr(imageLabel), ""
+		moreItems = append(moreItems, desktopkit.MenuEntry{
+			ID: "copy-file", Label: d.tr("复制文件"), Icon: desktopkit.IconCopy, Shortcut: "↩",
+		})
+	}
 
 	if acts := d.historyActionsFor(v.id, "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar); len(acts) > 0 {
 		moreItems = append(moreItems, acts...)
@@ -1720,30 +1821,6 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 	)
 
 	revision := d.viewRevision()
-	copied := ui.NewSignal(false)
-	var cancelCopyExpiry func()
-	ui.Watch(func() time.Time {
-		revision.Get()
-		if d.dockCopiedID != v.id {
-			return time.Time{}
-		}
-		return d.dockCopiedUntil
-	}, func(expires, _ time.Time) {
-		if cancelCopyExpiry != nil {
-			cancelCopyExpiry()
-			cancelCopyExpiry = nil
-		}
-		remaining := expires.Sub(c.Now())
-		copied.Set(remaining > 0)
-		if remaining > 0 {
-			cancelCopyExpiry = c.After(remaining, func() { copied.Set(false) })
-		}
-	})
-	ui.OnCleanup(func() {
-		if cancelCopyExpiry != nil {
-			cancelCopyExpiry()
-		}
-	})
 	picker := ui.NewSignal(d.dockPickerOpen)
 	ui.Watch(picker.Get, func(open, _ bool) { d.dockPickerOpen = open })
 	// Keep the pressed button mounted through the metadata write.
@@ -1754,10 +1831,10 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 	})
 	k.ActionDock(desktopkit.ActionDockProps{
 		Floating:      true,
-		CopyLabel:     d.tr("复制"),
-		CopiedLabel:   d.tr("已复制"),
-		CopyShortcut:  "↩",
-		ReadCopied:    copied.Get,
+		CopyLabel:     copyLabel,
+		CopiedLabel:   copiedLabel,
+		CopyShortcut:  shortcut,
+		ReadCopied:    d.dockCopyFeedback(k, v.id, imageLabel != "", picker),
 		SendMenuLabel: d.tr("发送到…"),
 		QuickSendPref: d.tr("发给 "),
 		AllLabel:      d.tr("所有设备"),
@@ -1783,6 +1860,11 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 			return d.actionDockTransfer(v.id)
 		},
 		OnAction: func(res desktopkit.ActionDockResult) {
+			if res.Copied && imageLabel != "" {
+				d.copyFileImage(v.id)
+				d.publishView()
+				return
+			}
 			d.handleHistoryDockAction(v.id, res)
 		},
 	})
@@ -1790,7 +1872,7 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 
 func (d *viewState) handleHistoryDockAction(id string, res desktopkit.ActionDockResult) {
 	defer d.publishView()
-	if res.Copied {
+	if (res.Copied || res.MoreCommand == "copy-file") && d.selected == id {
 		d.useEntry()
 	}
 	if res.SendTargetID != "" {

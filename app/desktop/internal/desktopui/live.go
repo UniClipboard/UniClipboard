@@ -52,6 +52,7 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 // NewDesktopWithAudit applies the initial audit setting before starting event delivery.
 func NewDesktopWithAudit(ctx context.Context, client *api.Client, enabled bool) *Desktop {
 	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4}
+	d.fileImageCopy = runtime.GOOS == "windows"
 	ctx, cancel := context.WithCancel(ctx)
 	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), searchSlots: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, pluginInstalls: map[string]*pluginInstallTask{}}
 	d.setAuditEnabled(enabled)
@@ -1152,9 +1153,13 @@ func formatRelativeAt(t, now time.Time) string {
 var (
 	errHistoryCopy            = errors.New("history copy failed")
 	errHistoryCopyUnsupported = errors.New("history copy unsupported")
+	errImageCopyUnconfirmed   = errors.New("image copy unconfirmed")
 )
 
 func liveErrorMessage(err error) string {
+	if errors.Is(err, errImageCopyUnconfirmed) {
+		return "无法确认图片已复制。请检查剪贴板，或选择“复制文件”。"
+	}
 	if errors.Is(err, errHistoryCopyUnsupported) {
 		return "此设备不支持复制该内容。"
 	}
@@ -1408,8 +1413,8 @@ func (d *viewState) mutateWithinOnSuccess(work func(context.Context) error, succ
 	}
 	l.scheduleWake(d)
 }
-func (d *viewState) markDockCopied(id string) {
-	d.dockCopiedID = id
+func (d *viewState) markDockCopied(id string, asImage bool) {
+	d.dockCopiedID, d.dockCopiedImage = id, asImage
 	now := time.Now()
 	d.live.wakeMu.Lock()
 	window := d.live.wakeContext.Value()
@@ -1428,7 +1433,22 @@ func (d *viewState) useEntry() {
 	id := d.selected
 	request := "desktop-" + newRequestID()
 	d.mutateWithinOnSuccess(d.live.copyHistory(id, request), "已复制", 15*time.Second, func() {
-		d.markDockCopied(id)
+		d.markDockCopied(id, false)
+	})
+}
+
+func (d *viewState) copyFileImage(id string) {
+	if d.selected != id || d.fileImageLabel(d.current()) == "" {
+		return
+	}
+	client := d.live.client
+	d.mutateWithinOnSuccess(func(ctx context.Context) error {
+		if err := client.CopyHistoryImage(ctx, id); err != nil {
+			return errImageCopyUnconfirmed
+		}
+		return nil
+	}, "已复制图片", 15*time.Second, func() {
+		d.markDockCopied(id, true)
 	})
 }
 func (l *liveState) copyHistory(id, request string) func(context.Context) error {
@@ -1805,7 +1825,7 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 				continue
 			}
 			names = append(names, r.Name)
-			// Preview a single image file without changing its file/copy semantics.
+			// Previewing a file never changes the stored part or its default restore.
 			// Damaged or oversized images retain the ordinary file preview.
 			if fileCount == 1 && p.Size <= streamPreviewBytes {
 				v.picture, _, _ = readHistoryImagePreview(ctx, r, edge, true)

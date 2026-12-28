@@ -845,6 +845,15 @@ accelerated painting. Software previews reuse their decoded pixels while the
 view owns them. The bitmap keeps the encoded preview or original image for
 texture recovery.
 
+Windows history detail and Quick Look offer **Copy image** for a single file
+with a supported, decoded image preview. GIF and animated WebP use **Copy
+first frame**. The detail menu and Quick Look retain **Copy file**. Enter,
+list actions, Quick Panel and automatic receive use ordinary restore semantics.
+The GUI sends only a history ID to the [local service](../contracts/local-service-contract.md).
+The adapter reads the leased original and verifies the native clipboard
+before showing success. The [image contract](../contracts/original-image-contract.md)
+defines the supported formats, limits and preservation rules.
+
 The Quick Panel keeps an available row thumbnail while loading the selected
 image preview. When selection moves, it can restore that thumbnail immediately
 and release the larger preview without fetching the thumbnail again.

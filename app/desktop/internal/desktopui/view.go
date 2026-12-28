@@ -269,6 +269,7 @@ type viewState struct {
 	historySendMenu, historyActionsMenu                                                 bool
 	dockPickerOpen                                                                      bool
 	lastSendTarget, dockCopiedID                                                        string
+	fileImageCopy, dockCopiedImage                                                      bool
 	dockCopiedUntil                                                                     time.Time
 	compact, ultraNarrow                                                                bool
 	gridSize                                                                            float64

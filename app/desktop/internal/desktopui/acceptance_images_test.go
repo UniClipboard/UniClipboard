@@ -32,7 +32,9 @@ import (
 	"golang.org/x/image/tiff"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/testboard"
 )
 
 // Count overlapping image-body consumption in the real service transport.
@@ -232,14 +234,10 @@ func scenarioImagePreviews(t *testing.T) {
 	})
 	for i, row := range quick.rows {
 		if row.id == selected {
-			quick.selected = i
+			quick.selectRow(i)
+			break
 		}
 	}
-	quick.hovered = -1
-	quick.keyboard = true
-	quick.previewID = selected
-	quick.pendingPreview = selected
-	quick.previewDue = time.Time{}
 	panel.Frame()
 	wait("quick original", func() bool {
 		panel.Advance(20 * time.Millisecond)
@@ -407,6 +405,7 @@ func scenarioImagePreviews(t *testing.T) {
 	imageFormatPreviewAcceptance(ctx, t, client, root, private, wait)
 	if !t.Failed() {
 		checks = append(checks, "GUI and Quick Panel preview all seven image representations and single-image files, including BMP; animated previews show the first frame; export preserves original bytes")
+		checks = append(checks, "Windows history controls in the software renderer copy PNG pixels or the original file through the real service and a directory clipboard. Enter retains file semantics. A competing copy wins during image preparation.")
 	}
 }
 
@@ -419,6 +418,8 @@ func imageFormatPreviewAcceptance(ctx context.Context, t *testing.T, client *api
 	defer quick.live.d.live.cancel()
 	panel := ui.NewTester(quick.panel, 380, 366)
 
+	var pngID string
+	var original []byte
 	for _, fixture := range imageFormatPreviewFixtures(t, root) {
 		path := filepath.Join(output, fixture.name)
 		if err := os.WriteFile(path, fixture.data, 0o600); err != nil {
@@ -429,8 +430,24 @@ func imageFormatPreviewAcceptance(ctx context.Context, t *testing.T, client *api
 			checkImageFormatPreview(ctx, t, client, desktop, quick, view, panel, wait, path, fixture, snapshot)
 		}
 		snapshot := clip.Snapshot{Files: []clip.File{{Name: fixture.name, Path: path, Size: int64(len(fixture.data))}}}
-		checkImageFormatPreview(ctx, t, client, desktop, quick, view, panel, wait, path, fixture, snapshot)
+		id := checkImageFormatPreview(ctx, t, client, desktop, quick, view, panel, wait, path, fixture, snapshot)
+		if fixture.mime == clip.PNG {
+			pngID, original = id, fixture.data
+		}
 	}
+	// Copying changes recent-use order. Finish both preview consumers before
+	// exercising the write side, then select the same file by its stable ID.
+	d := desktop.d
+	d.fileImageCopy = true
+	desktop.SetPreferredLanguages([]string{"zh-CN"})
+	d.selectEntry(pngID)
+	d.live.loadDetail(d)
+	d.publishView()
+	wait("single image file action", func() bool {
+		view.Advance(20 * time.Millisecond)
+		return view.HasText(d.tr("复制图片")) && d.selected == pngID
+	})
+	checkFileImageCopy(ctx, t, client, d, view, original, wait)
 }
 
 type imageFormatFixture struct {
@@ -508,7 +525,7 @@ func imageFormatPreviewFixtures(t *testing.T, root string) []imageFormatFixture 
 	)
 }
 
-func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Client, desktop *Desktop, quick *quickPanelState, view, panel *ui.Tester, wait func(string, func() bool), path string, fixture imageFormatFixture, snap clip.Snapshot) {
+func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Client, desktop *Desktop, quick *quickPanelState, view, panel *ui.Tester, wait func(string, func() bool), path string, fixture imageFormatFixture, snap clip.Snapshot) string {
 	t.Helper()
 	kind := "image"
 	if len(snap.Files) != 0 {
@@ -536,17 +553,14 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 		panel.Advance(20 * time.Millisecond)
 		for i, row := range quick.rows {
 			if row.id == id {
-				quick.selected = i
+				// Schedule the actual preview transition. Assigning previewID
+				// directly leaves the view asleep when all reads are cached.
+				quick.selectRow(i)
 				return true
 			}
 		}
 		return false
 	})
-	quick.hovered = -1
-	quick.keyboard = true
-	quick.previewID = id
-	quick.pendingPreview = id
-	quick.previewDue = time.Time{}
 	for _, surface := range []struct {
 		name   string
 		state  *viewState
@@ -588,5 +602,141 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 	exported, err := os.ReadFile(exportPath)
 	if err != nil || !bytes.Equal(exported, fixture.data) {
 		t.Fatalf("%s original export changed: %v", name, err)
+	}
+	return id
+}
+
+func checkFileImageCopy(ctx context.Context, t *testing.T, client *api.Client, d *viewState, view *ui.Tester, original []byte, wait func(string, func() bool)) {
+	t.Helper()
+	board := testboard.Dir(t.TempDir())
+	adapter := api.NewClient(client.Path)
+	var compete atomic.Bool
+	// Change the board after BeginApplyHistory and before decoding completes.
+	// Only the adapter's leased content read can trigger the competing copy.
+	adapter.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+		return browsingTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/v1/adapter/content" && compete.Swap(false) {
+				if err := board.Write(clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte("newer")}}}); err != nil {
+					return nil, err
+				}
+			}
+			return next.RoundTrip(r)
+		})
+	})
+	ready, done := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() { cancel(); <-done }()
+	go func() {
+		defer close(done)
+		_ = clipboardintegration.RunRemoteReady(ctx, adapter, board, ready, nil, nil, false)
+	}()
+	select {
+	case <-ready:
+	case <-done:
+		t.Fatal("directory clipboard adapter exited")
+	case <-time.After(10 * time.Second):
+		t.Fatal("directory clipboard adapter did not become ready")
+	}
+	click := func(label string) {
+		t.Helper()
+		view.Advance(350 * time.Millisecond)
+		if err := view.Click(d.tr(label)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(image bool) {
+		t.Helper()
+		wait("verified copy", func() bool {
+			view.Advance(20 * time.Millisecond)
+			if d.live.message != "" {
+				t.Fatalf("copy failed: %s", d.live.message)
+			}
+			if d.live.busy || d.quickLook {
+				return false
+			}
+			s, err := board.Read()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if image {
+				return len(s.Files) == 0 && len(s.Parts) == 1 && s.Parts[0].Format == clip.PNG &&
+					bytes.Equal(s.Parts[0].Data, original) && d.dockCopiedID == d.selected
+			}
+			if len(s.Files) != 1 || len(s.Parts) != 0 {
+				return false
+			}
+			data, err := os.ReadFile(s.Files[0].Path)
+			return err == nil && bytes.Equal(data, original)
+		})
+	}
+	preview := func() {
+		click("快速查看")
+		view.Advance(400 * time.Millisecond)
+		if _, ok := view.AccessByRole(ui.RoleDialog, ""); !ok || !d.quickLook {
+			t.Fatal("Quick Look dialog did not open")
+		}
+	}
+	view.Advance(400 * time.Millisecond)
+	captureLiveFrame(t, view, "file-image-detail")
+	before, ok := view.Find(d.tr("复制图片"))
+	if !ok {
+		t.Fatal("missing Copy image")
+	}
+	click("复制图片")
+	check(true)
+	view.Advance(200 * time.Millisecond)
+	captureLiveFrame(t, view, "file-image-copied")
+	if after, ok := view.Find(d.tr("复制图片")); !ok || before != after {
+		t.Fatalf("copy feedback moved the primary button: %v -> %v", before, after)
+	}
+	click("更多动作")
+	click("复制文件")
+	check(false)
+	view.Advance(200 * time.Millisecond)
+	captureLiveFrame(t, view, "file-copied")
+	preview()
+	captureLiveFrame(t, view, "file-image-quick-look")
+	click("复制图片")
+	check(true)
+	preview()
+	view.Key(0, ui.KeyEnter)
+	check(false)
+	click("复制图片")
+	check(true)
+	preview()
+	click("复制文件")
+	check(false)
+	view.Advance(2 * time.Second)
+	view.Resize(600, 480)
+	for _, lang := range []string{"de", "ru"} {
+		cfg := d.live.config.Config
+		cfg.Desktop.Language = lang
+		d.saveLiveConfig(cfg)
+		wait("language "+lang, func() bool {
+			view.Advance(20 * time.Millisecond)
+			return !d.live.busy && d.currentLanguage() == lang
+		})
+		d.detailOpen = true
+		d.publishView()
+		view.Advance(500 * time.Millisecond)
+		captureLiveFrame(t, view, "file-image-detail-"+lang)
+		for _, label := range []string{"复制图片", "更多动作"} {
+			role := ui.RoleButton
+			if label == "更多动作" {
+				role = ui.RoleMenuButton
+			}
+			button, ok := view.AccessByRole(role, d.tr(label))
+			if !ok || button.Offscreen || button.Bounds.X < 0 || button.Bounds.X+button.Bounds.W > 600 {
+				t.Fatalf("unreachable %s in %s at minimum size", label, lang)
+			}
+		}
+	}
+	compete.Store(true)
+	if err := client.CopyHistoryImage(ctx, d.selected); err == nil || compete.Load() {
+		t.Fatal("copy must encounter and reject the intervening clipboard change")
+	}
+	current, err := board.Read()
+	if err != nil || len(current.Parts) != 1 || current.Parts[0].Format != clip.Text || string(current.Parts[0].Data) != "newer" {
+		t.Fatal("copy replaced the newer clipboard")
 	}
 }

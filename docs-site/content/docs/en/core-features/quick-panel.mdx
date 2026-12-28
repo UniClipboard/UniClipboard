@@ -108,7 +108,8 @@ In single-select mode, press `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows / 
 - **Device list & online indicators**: Lists **All devices** at the top, followed by each paired remote peer with an online/offline status dot (offline peers remain selectable, for example when using [Hybrid Relay](./hybrid-relay)). The local device is never listed.
 - **Full keyboard navigation**: Press `→` or `Enter` on **Send to…** in the **Actions** menu to open the submenu; use `↑`/`↓` and `Enter` to send, or press `←`, `Backspace`, or `Esc` to step back to the **Actions** menu (or close the picker when opened via shortcut).
 - Once Unic queues the send, Quick Panel closes and returns you to your previous app. If Unic can’t queue it, the panel stays open. Check the **send status** in the [Action Cue](./action-cue) at the bottom of the screen.
-  - A brief green notice confirms success. A red notice means the send failed for some or all devices.
+  - Green means Unic finished sending. If the other device is offline, [Hybrid Relay](./hybrid-relay) may still be holding the item. Check the [delivery receipt](./audit-log#read-delivery-receipts-sent-does-not-mean-received) to confirm the device received it.
+  - Red means the send failed for some or all devices.
   - For large files, you can track the number of bytes sent and click `×` to cancel.
 - **Availability**: Available in single-select mode only; disabled when no remote peer is paired or the item's content is unavailable.
 

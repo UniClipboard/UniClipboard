@@ -1204,7 +1204,7 @@ final class KeyboardEngineSession: ExtensionSendHost {
         kind: classified.kind,
         title: classified.title,
         insertText: classified.insertText,
-        fullText: String(rawText.prefix(Self.maxFullTextChars)),
+        fullText: classified.kind == .otp ? rawText : String(rawText.prefix(Self.maxFullTextChars)),
         subtitle: classified.subtitle,
         domain: classified.domain,
         imageMeta: nil,

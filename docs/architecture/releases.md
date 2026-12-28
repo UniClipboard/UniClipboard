@@ -420,8 +420,9 @@ artifact names.
 The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
 Alpha runs from this repository's `main` branch. Manual preparation uses the
 Codex Action's default repository write-access check.
-The [release workflow](../../.github/workflows/prepare-release.yml) runs
-[`merge-daily-alpha`](../../tools/release/prepare_release.py) for Daily Alpha.
+Before pushing a Daily Alpha branch, the [release workflow](../../.github/workflows/prepare-release.yml)
+checks that the target is `main` and the restored checkpoint provides
+[`merge-daily-alpha`](../../tools/release/prepare_release.py).
 It requests a squash merge of the prepared commit into `main` after both
 **PR checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint

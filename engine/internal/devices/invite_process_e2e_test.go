@@ -231,7 +231,7 @@ func inviteWorker(t *testing.T, home string, out bool, round string) {
 	conn := &landirect.PeerConn{Conn: raw, Expires: time.Now().Add(time.Minute), Key: other.Public(), LocalListener: uint16(raw.LocalAddr().(*net.TCPAddr).Port)}
 	copy(conn.Transcript[:], round)
 	result := make(chan error, 1)
-	go func() { _, e := s.automaticLAN(ctx, conn, out, out, round, review, false); result <- e }()
+	go func() { _, e := s.automaticLAN(ctx, conn, out, out, round, review, false, inviteRound{}); result <- e }()
 	if round == "initial" {
 		select {
 		case <-changed:

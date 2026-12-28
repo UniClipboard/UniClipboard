@@ -2,6 +2,7 @@
 paths:
   - engine/internal/devices/invite.go
   - engine/internal/devices/invite_runtime.go
+  - engine/internal/devices/invite_reapproval.go
   - internal/landirect/identity.go
   - internal/store/lan_invite.go
   - internal/wire/invite.go
@@ -283,6 +284,8 @@ A scoped vote belongs to the active device and binding snapshot. On receipt of b
 ### LAN review in hosts
 
 For an existing trusted Tailcat peer, [the invitation coordinator](../../engine/internal/devices/invite_runtime.go) uses a negotiated session to find one local candidate. Only a new expected-key handshake can start a LAN-only request. Both hosts must opt in and both users must agree. [Review storage](../../internal/store/lan_invite.go) separates the durable suppression marker from proof of a final decision. After interruption only an exact current grant on the other device can complete a sealed decision. See [automatic requests](../contracts/device-contract.md#automatic-requests-for-existing-peers).
+
+The [reapproval coordinator](../../engine/internal/devices/invite_reapproval.go) keeps one interrupted automatic add in memory only. Matching retry notices on the original negotiated session permit one fresh LAN handshake after both local votes. The new request replaces the old one under the LAN lock, retains the original deadline and requires two new approvals. The suppression marker stays in place. Restarting the app cannot revive a failed request.
 
 Before binding sockets, each [invitation endpoint](../../internal/landirect/identity.go) tries one address per interface and subnet in discovery order. It then tries additional addresses on those subnets and single-host prefixes in their original order. A single-host prefix cannot match a different peer. This keeps IPv6 aliases from displacing a reachable IPv4 address while preserving distinct subnets on the same interface. The endpoint opens up to six listeners and the responder advertises the first four successful binds.
 

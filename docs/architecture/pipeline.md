@@ -349,7 +349,7 @@ See [desktop runtime](desktop-runtime.md) for host storage boundaries.
 
 ## LAN Direct
 
-[Automatic invitations](../contracts/sync-backend-contract.md#endpoint-exchange-and-authentication) carry candidate addresses on an existing authenticated Tailcat session. The [review and recovery exchange](../../engine/internal/devices/invite.go) runs on a separate LAN socket. Once both peers confirm readiness, the Engine hands the LAN socket to the nearby transport. The invitation does not enqueue content or change routing priorities.
+[Automatic invitations](../contracts/sync-backend-contract.md#endpoint-exchange-and-authentication) carry candidate addresses on an existing authenticated Tailcat session. The [review and recovery exchange](../../engine/internal/devices/invite.go) runs on a separate LAN socket. Once both peers confirm readiness, the Engine hands the LAN socket to the nearby transport. A pre-seal interruption can trigger [one fresh review](identity-and-trust.md#lan-review-in-hosts) after both peers have voted. The invitation does not enqueue content or change routing priorities.
 
 Each [authenticated socket](../../engine/internal/transport/lan/approved.go) owns its multiplexed streams, expiry and binding revision. Admission checks the active session. Losing a primary fences new streams while admitted work can drain. Expiry or revocation cancels that work. The runtime keeps no second table of introduced endpoints.
 

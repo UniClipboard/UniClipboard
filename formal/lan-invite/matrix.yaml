@@ -19,6 +19,10 @@ selectors:
   invite-protocol/promoted: ["./engine/internal/devices", "TestInviteProcesses/promoted"]
   invite-protocol/drop-proof: ["./engine/internal/devices", "TestInviteProcesses/drop-proof"]
   invite-protocol/drop-proofs: ["./engine/internal/devices", "TestInviteProcesses/drop-proofs"]
+  invite-engines/reapprove: ["./engine", "TestInviteFaultEndToEnd/reapprove"]
+  invite-engines/late-vote: ["./engine", "TestInviteFaultEndToEnd/late-vote"]
+  invite-engines/cancel-retry: ["./engine", "TestInviteFaultEndToEnd/cancel-retry"]
+  invite-engines/cut-again: ["./engine", "TestInviteFaultEndToEnd/cut-again"]
   invite-engines/duplicate: ["./engine", "TestInviteFaultEndToEnd/duplicate"]
   invite-engines/drop-proof: ["./engine", "TestInviteFaultEndToEnd/drop-proof"]
   invite-engines/drop-proofs: ["./engine", "TestInviteFaultEndToEnd/drop-proofs"]
@@ -117,12 +121,20 @@ rows:
     claim: "须双方明确同意，单票不得扩大授权"
     contract: "docs/contracts/identity-protocol.md#known-peer-invitation"
     checks:
+      reapproval/safety: ["Both", "Once", "Terminal", "Fresh", "Frozen"]
+      reapproval/progress: ["Reprompt"]
       pending/safety: ["BothClicked"]
       asymmetric/safety: ["BothClicked"]
       basic/safety: ["NoImplicitAuthorization", "MutualApproval"]
       distributed/safety: ["BothClicked"]
       lifecycle/safety: ["Evidence"]
     mutations:
+      - reapproval/one
+      - reapproval/loop
+      - reapproval/late
+      - reapproval/delayed
+      - reapproval/reuse
+      - reapproval/stall
       - pending/oldGrant
       - asymmetric/oldConsent
       - basic/implicit
@@ -133,16 +145,25 @@ rows:
       - distributed/oldAck
       - lifecycle/skipClick
       - lifecycle/premature
-    probes: []
+    probes:
+      - reapproval/success
     actions:
+      - reapproval/safety:Reconnect
+      - reapproval/safety:Prove
       - pending/safety:Allow
       - pending/safety:Echo
     implementation:
+      - engine/internal/devices/invite_reapproval.go#(*Service).retryInterrupted
+      - engine/internal/devices/invite_reapproval.go#(*Service).replaceReview
       - engine/internal/devices/lan.go#(*Service).DecideLAN
       - engine/internal/devices/invite.go#(*Service).reviewAutomatic
       - internal/store/lan_invite.go#(*Store).SaveLANReview
       - engine/internal/devices/lan.go#(*Service).beginLAN
     calls:
+      - from: (*Service).reviewAutomatic
+        to: (*Service).retryInterrupted
+      - from: (*Service).reviewAutomatic
+        to: (*Service).replaceReview
       - from: (*Service).reviewAutomatic
         to: (*Service).beginLAN
       - from: (*Service).reviewAutomatic
@@ -151,6 +172,10 @@ rows:
       - boundary
       - store
     engines:
+      - reapprove
+      - cut-again
+      - cancel-retry
+      - late-vote
       - restore-low
       - restore-high
       - restore-restart
@@ -420,13 +445,19 @@ rows:
       - internal/store/lan_binding.go#(*Store).LANGrantCurrent
       - internal/store/lan_invite.go#(*Store).SaveLANReview
       - engine/internal/devices/invite_runtime.go#(*Service).inviteAccess
+      - engine/internal/devices/invite_runtime.go#(*Service).roundAccess
+      - engine/internal/devices/authority.go#TrustedBinding
       - engine/internal/devices/lan.go#(*LANSession).Current
       - engine/internal/devices/invite_runtime.go#(*Service).runInvite
     calls:
       - from: (*LANSession).Current
         to: (*Store).LANGrantCurrent
       - from: (*Service).runInvite
-        to: (*Service).inviteAccess
+        to: (*Service).roundAccess
+      - from: (*Service).inviteAccess
+        to: (*Service).roundAccess
+      - from: (*Service).roundAccess
+        to: TrustedBinding
     regression:
       - restore-store
       - store

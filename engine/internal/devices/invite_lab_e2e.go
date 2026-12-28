@@ -32,7 +32,7 @@ func (s *Service) ConfigureInviteLab(home string) {
 	}
 	mode := strings.TrimSpace(string(data))
 	switch mode {
-	case "observe", "duplicate", "before-seal", "sealed", "grant", "promoted", "drop-proof", "drop-proofs":
+	case "late-vote", "cancel-retry", "reapprove", "cut-again", "observe", "duplicate", "before-seal", "sealed", "grant", "promoted", "drop-proof", "drop-proofs":
 	default:
 		return
 	}
@@ -81,7 +81,7 @@ func (l inviteLab) checkpoint(ctx context.Context, point string) bool {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if point == "start" {
+		if point == "start" || point == "late-vote" {
 			if _, err := os.Stat(filepath.Join(dir, "release")); err == nil {
 				return ctx.Err() == nil
 			}
@@ -124,3 +124,19 @@ func (l inviteLab) drop(kind string, attempt int) bool {
 func (l inviteLab) duplicate() bool { return l.state != nil && l.state.mode == "duplicate" }
 
 func (l inviteLab) enabled() bool { return l.state != nil }
+
+func (l inviteLab) cutEcho() bool {
+	if l.state == nil || (l.state.mode != "cancel-retry" && l.state.mode != "reapprove" && l.state.mode != "cut-again") {
+		return false
+	}
+	l.state.mu.Lock()
+	cut := l.state.drops == 0 || l.state.mode == "cut-again"
+	l.state.drops++
+	l.state.mu.Unlock()
+	if cut {
+		l.record("cut")
+	}
+	return cut
+}
+
+func (l inviteLab) cutBeforeVote() bool { return l.state != nil && l.state.mode == "late-vote" }

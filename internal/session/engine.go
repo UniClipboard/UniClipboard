@@ -923,7 +923,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		}
 	}
 	if invite != nil {
-		localCaps = append(localCaps, wire.InviteCap, wire.RestoreCap)
+		localCaps = append(localCaps, wire.InviteCap, wire.RestoreCap, wire.ReapprovalCap)
 	}
 	if hasDeviceInfo {
 		localCaps = append(localCaps, wire.CapDeviceInfo)
@@ -1030,6 +1030,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			relayHandoffCap:  relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
+			reapproval:       invite != nil && slices.Contains(h.Caps, wire.ReapprovalCap),
 			restore:          invite != nil && slices.Contains(h.Caps, wire.RestoreCap), invite: invite, deviceInfoCap: deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
 			catchup:             newCatchupSession(catchup, slices.Contains(h.Caps, wire.CapClipboardCatchup)),
 			originalImagesCap:   slices.Contains(h.Caps, wire.CapOriginalImages),
@@ -1180,6 +1181,8 @@ type session struct {
 	chunkAckQueue       chan wire.RelayChunkAck
 	invite              func(wire.InviteLink)
 	restore             bool
+	reapproval          bool
+	reviewSignals       chan wire.Invite
 	invites             chan wire.Invite
 	deviceInfoCap       bool
 	catchup             *catchupSession
@@ -1354,7 +1357,10 @@ func (b *Backend) establish(r *runState, s *session) bool {
 func (b *Backend) serve(s *session) {
 	if s.invite != nil {
 		s.invites = make(chan wire.Invite, 4)
-		s.invite(wire.InviteLink{Restore: s.restore, Peer: s.peerID, Conn: s.connID, Token: s.token, Done: s.done, In: s.invites, Send: s.sendInvite})
+		if s.reapproval {
+			s.reviewSignals = make(chan wire.Invite, 2)
+		}
+		s.invite(wire.InviteLink{Reapproval: s.reviewSignals, Restore: s.restore, Peer: s.peerID, Conn: s.connID, Token: s.token, Done: s.done, In: s.invites, Send: s.sendInvite})
 	}
 	introDone := make(chan struct{})
 	go func() {
@@ -1978,6 +1984,9 @@ func (b *Backend) SetInviteHandler(f func(wire.InviteLink)) {
 	b.invite = f
 }
 func (s *session) sendInvite(m wire.Invite) bool {
+	if (m.Op == "retry" || m.Op == "withdraw") && !s.reapproval {
+		return false
+	}
 	m.T = "lan_invite"
 	m.V = 1
 	ctx, cancel := context.WithTimeout(s.r.ctx, clipstream.EventTimeout)
@@ -2472,8 +2481,13 @@ func (b *Backend) recvLoop(s *session) error {
 		if typ == "lan_invite" {
 			if s.invites != nil {
 				if m, ok := wire.ParseInvite(raw); ok {
+					// A review owns the LAN stream while its setup loop can still read candidates.
+					inbox := s.invites
+					if m.Op == "retry" || m.Op == "withdraw" {
+						inbox = s.reviewSignals
+					}
 					select {
-					case s.invites <- m:
+					case inbox <- m:
 					default:
 					}
 				}

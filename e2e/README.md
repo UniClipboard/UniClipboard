@@ -39,7 +39,7 @@ The Expo `native` group runs live, v1 and migration in order.
 | webinterop | `browser` | UC_WEBSITE and permission for public network tests |
 | invite-protocol | `hello frames store restore-store proof boundary loss retry before-seal sealed grant both promoted drop-proof drop-proofs` | Go race toolchain, loopback only, no physical lab |
 | engine | [dual-lan](#dual-lan) | All four LAN test families on one authorized host |
-| invite-engines | `duplicate drop-proof drop-proofs restore-low restore-high restore-restart restore-wake restore-peer` | Go race toolchain, LAN interface, UNIC_LAN_E2E=1 and --lab-ready. Two local Engines |
+| invite-engines | `duplicate reapprove cut-again cancel-retry late-vote drop-proof drop-proofs restore-low restore-high restore-restart restore-wake restore-peer` | Go race toolchain, LAN interface, UNIC_LAN_E2E=1 and --lab-ready. Two local Engines |
 | lan-invite | `automatic` | One [Windows](mobile-to-desktop/README.md#windows-and-android-invitations) or [Mac](mobile-to-desktop/README.md#automatic-lan-invitations) and Android selection per fresh pair |
 | cli | `content-formats pair-and-sync-text` | Directory clipboards. Explicit LAN scripts require UNIC_LAN_E2E=1 and permission |
 | desktop | `audit-management sidebar-collapse` | Native cases require recording permission. Guest cases also require GUEST and disposable clipboard cases need CONTROL_DIR |
@@ -123,7 +123,7 @@ source tree ID, accepted and rejected reports and SHA256SUMS.
 
 ## Dual LAN
 
-Use the shared Engine group for same-host LAN acceptance. It runs the eight
+Use the shared Engine group for same-host LAN acceptance. It runs the twelve
 invitation fault and recovery cases once, then all bilateral approval subtests,
 explicit LAN file transfers and both nearby initiators. Each uses Go race
 checks. The host needs a private LAN interface with multicast. Only run after

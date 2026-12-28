@@ -1109,3 +1109,76 @@ groups:
           CONSTANT Fault = "stall"
           SPECIFICATION Accept
           PROPERTY Handoff
+  reapproval:
+    modules: ["Reapproval"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safe
+          INVARIANT Both Once Terminal Fresh Frozen
+      - name: progress
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Progress
+          PROPERTY Reprompt
+      - name: one
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Both is violated
+        config: |
+          CONSTANT Fault = "one"
+          SPECIFICATION Safe
+          INVARIANT Both
+      - name: loop
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Once is violated
+        config: |
+          CONSTANT Fault = "loop"
+          SPECIFICATION Safe
+          INVARIANT Once
+      - name: late
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Terminal is violated
+        config: |
+          CONSTANT Fault = "late"
+          SPECIFICATION Safe
+          INVARIANT Terminal
+      - name: reuse
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Fresh is violated
+        config: |
+          CONSTANT Fault = "reuse"
+          SPECIFICATION Safe
+          INVARIANT Fresh
+      - name: success
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoSecondGrant is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safe
+          INVARIANT NoSecondGrant
+      - name: stall
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "stall"
+          SPECIFICATION Progress
+          PROPERTY Reprompt
+      - name: delayed
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Frozen is violated
+        config: |
+          CONSTANT Fault = "delayed"
+          SPECIFICATION Safe
+          INVARIANT Frozen

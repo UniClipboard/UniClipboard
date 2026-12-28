@@ -14,3 +14,7 @@ func (inviteLab) drop(string, int) bool                   { return false }
 
 func (inviteLab) duplicate() bool { return false }
 func (inviteLab) enabled() bool   { return false }
+
+func (inviteLab) cutEcho() bool { return false }
+
+func (inviteLab) cutBeforeVote() bool { return false }

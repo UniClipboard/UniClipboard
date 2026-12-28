@@ -574,6 +574,17 @@ jobs:
       - name: Check repository documentation
         run: go run ./tools/docscheck
 
+      - uses: actions/setup-python@v6
+        if: inputs.daily_alpha
+        with:
+          python-version: '3.13'
+
+      - name: Check daily Alpha merge command
+        if: inputs.daily_alpha
+        run: |
+          test "$BASE_BRANCH" = main
+          python3 -B tools/release/prepare_release.py merge-daily-alpha --help >/dev/null
+
       - name: Push release branch
         run: |
           REMOTE_SHA=$(git ls-remote --heads origin "refs/heads/$BRANCH" | cut -f1)
@@ -672,17 +683,11 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "PR_URL=$PR_URL" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-python@v6
-        if: inputs.daily_alpha
-        with:
-          python-version: '3.13'
-
       - name: Merge the checked daily Alpha PR
         if: inputs.daily_alpha
         env:
           GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
         run: |
-          test "$BASE_BRANCH" = main
           python3 -B tools/release/prepare_release.py merge-daily-alpha \
             --repo "$GITHUB_REPOSITORY" --pr "${PR_URL##*/}" \
             --branch "$BRANCH" --head "$(git rev-parse HEAD)"

@@ -979,6 +979,29 @@ class WorkflowExecutionTests(unittest.TestCase):
         )["with"]
         self.assertNotIn("allow-users", ios_codex)
 
+    def test_daily_alpha_checks_the_restored_merge_command_before_push(self):
+        steps = self.prepare_wf["jobs"]["publish"]["steps"]
+        names = [step.get("name") for step in steps]
+        check = workflow_step(self.prepare_wf, "publish", "Check daily Alpha merge command")
+        self.assertEqual(check["if"], "inputs.daily_alpha")
+        self.assertLess(names.index("Restore release branch"), steps.index(check))
+        self.assertLess(steps.index(check), names.index("Push release branch"))
+        run_bash(ROOT, check["run"], {"BASE_BRANCH": "main"})
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_bash(ROOT, check["run"], {"BASE_BRANCH": "other"})
+
+        # A rolled-back checkpoint can plan a release but lack the merge command.
+        tool = self.tmp / "tools/release/prepare_release.py"
+        tool.parent.mkdir(parents=True)
+        tool.write_text(
+            "import argparse\np = argparse.ArgumentParser()\n"
+            "p.add_subparsers().add_parser('plan')\np.parse_args()\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            run_bash(self.tmp, check["run"], {"BASE_BRANCH": "main"})
+        self.assertIn("merge-daily-alpha", error.exception.stderr)
+
     def test_workflows_declare_expected_triggers_and_codex_reuse(self):
         # PyYAML parses bare `on` as boolean True; Ruby Psych + JSON stringifies it as "true".
         on_cfg = workflow_on(self.prepare_wf)

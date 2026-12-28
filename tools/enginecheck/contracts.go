@@ -517,10 +517,14 @@ func checkDataType(before, after types.Object) {
 		return dataShape(n.Underlying()) + " " + strings.Join(methods, " ")
 	}
 	want := shape(before)
-	// Project only the two opt-in clipboard additions onto older SDKs.
+	// Project only the approved opt-in clipboard additions onto older SDKs.
 	// All previous fields, methods and tags must match exactly.
 	if want != "" && want != shape(after) && (before.Pkg().Path() == contractPath || before.Pkg().Path() == root) {
 		switch before.Name() {
+		case "ApplyHistoryRequest":
+			if !strings.Contains(want, ";AsImage ") {
+				want = strings.Replace(want, "}", `;AsImage bool "json:\"as_image,omitempty\""}`, 1)
+			}
 		case "ApplyTicket":
 			want = strings.Replace(want, "}", `;DerivePNG bool "json:\"derive_png,omitempty\""}`, 1)
 		case "HostCapabilities":

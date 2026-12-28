@@ -488,6 +488,14 @@ original. Restore sync uses this original lease. Receipt supersession uses
 the same eligibility decision. Omitted capability and ticket fields disable
 derivation.
 
+`ApplyHistoryRequest.AsImage` authorizes a separate local copy from a single
+regular file. The host must support writing PNG. Combining this request with
+`UserRestore` returns `invalid_argument`. The ticket sets `DerivePNG` and keeps
+the original file lease. The host must verify the encoded source and the
+resulting PNG before reporting success. Engine requires a single PNG
+representation in the read-back lease. This token cannot authorize
+`SyncRestoredHistory`. Ordinary restores and receipt eligibility are unchanged.
+
 The approved image write-back target requires matching MIME and original bytes in a native clipboard read-back before a host declares byte-preserving `WriteFormats` support. The native macOS Board passed this check for WebP, GIF, HEIC, and HEIF on an isolated named pasteboard. Other native routes have not completed this acceptance. Unsupported formats preserve received/history content and original export; see the [original clipboard image contract](original-image-contract.md).
 
 Automatic callers set `BeginApply.Automatic=true`. For a receipt with a

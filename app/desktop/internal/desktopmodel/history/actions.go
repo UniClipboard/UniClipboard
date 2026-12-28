@@ -68,8 +68,9 @@ func CanReveal(item localdata.HistoryItem, enabled bool) bool {
 }
 
 var (
-	ErrCopy            = errors.New("history copy failed")
-	ErrCopyUnsupported = errors.New("history copy unsupported")
+	ErrImageCopyUnconfirmed = errors.New("image copy unconfirmed")
+	ErrCopy                 = errors.New("history copy failed")
+	ErrCopyUnsupported      = errors.New("history copy unsupported")
 )
 
 // Action is one accepted operation. Only its label, completion and explicit

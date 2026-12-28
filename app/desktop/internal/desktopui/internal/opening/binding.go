@@ -76,6 +76,9 @@ func (l *Binding) EnqueueWithin(job func(context.Context) func(), budget time.Du
 }
 
 func (l *Binding) ErrorMessage(err error) string {
+	if errors.Is(err, history.ErrImageCopyUnconfirmed) {
+		return "无法确认图片已复制。请检查剪贴板，或选择“复制文件”。"
+	}
 	if errors.Is(err, history.ErrCopyUnsupported) {
 		return "此设备不支持复制该内容。"
 	}

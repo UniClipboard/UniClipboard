@@ -83,8 +83,8 @@ func (d *Page) Select(id string) {
 	}
 }
 
-func (d *Page) markDockCopied(id string) {
-	d.dockCopiedID = id
+func (d *Page) markDockCopied(id string, asImage bool) {
+	d.dockCopiedID, d.dockCopiedImage = id, asImage
 	now := d.host.Now()
 	d.dockCopiedUntil = now.Add(1500 * time.Millisecond)
 }
@@ -97,7 +97,17 @@ func (d *Page) Copy() {
 	id := d.browser.Selected
 	restore := d.host.PrepareRestore(id)
 	d.host.Writer.MutateOnSuccess(refresh.History, restore, "已复制", func() {
-		d.markDockCopied(id)
+		d.markDockCopied(id, false)
+	})
+}
+
+func (d *Page) copyFileImage(id string) {
+	if d.browser.Busy() || d.browser.Selected != id || d.fileImageLabel(d.browser.Current()) == "" {
+		return
+	}
+	copyImage := d.browser.History.PrepareImageCopy(id)
+	d.host.Writer.MutateOnSuccess(refresh.History, copyImage, "已复制图片", func() {
+		d.markDockCopied(id, true)
 	})
 }
 

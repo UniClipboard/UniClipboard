@@ -58,6 +58,7 @@ type Edits interface {
 	ConfirmDeleted([]string)
 	CopySample(string, func(error))
 	PrepareAction([]localdata.Action, string, string) Action
+	PrepareImageCopy(string) func(context.Context) error
 	PrepareRestore(string, func() bool, func(context.Context, string) error) func(context.Context) error
 	ResolveReveal(context.Context, string) (string, bool)
 }

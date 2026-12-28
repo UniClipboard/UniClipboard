@@ -201,6 +201,9 @@ type ApplyHistoryRequest struct {
 	HistoryID        HistoryID
 	ExpectedEpoch    string
 	ExpectedSequence uint64
+	// AsImage requests a local PNG from one image file. It cannot be combined
+	// with UserRestore or authorize a subsequent restore send.
+	AsImage bool `json:"as_image,omitempty"`
 }
 
 // HistoryImportRequest is one immutable record from a local archive. Source

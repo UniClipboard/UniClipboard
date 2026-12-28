@@ -1,0 +1,89 @@
+# yaml-language-server: $schema=../schema/suite.schema.json
+version: 1
+domain: photo-delivery
+groups:
+  picker:
+    modules: [Picker]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT CurrentAttempt OriginalScope AtMostOnce KnownOutcome
+          PROPERTY ReadyProgress
+      - name: delayedCallback
+        kind: mutate
+        allow_terminal: true
+        target: Invariant CurrentAttempt is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "late"
+          INVARIANT CurrentAttempt
+      - name: newRecipient
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OriginalScope is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "widen"
+          INVARIANT OriginalScope
+      - name: queuedReplay
+        kind: mutate
+        allow_terminal: true
+        target: Invariant AtMostOnce is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "replay"
+          INVARIANT AtMostOnce
+      - name: guessedOutcome
+        kind: mutate
+        allow_terminal: true
+        target: Invariant KnownOutcome is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "guess"
+          INVARIANT KnownOutcome
+  copy:
+    modules: [ImageCopy]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT VerifiedImage KeepNewCopy ValidSource
+          PROPERTY CopyProgress
+      - name: competingCopy
+        kind: mutate
+        allow_terminal: true
+        target: Invariant KeepNewCopy is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "overwrite"
+          INVARIANT KeepNewCopy
+      - name: missingReadback
+        kind: mutate
+        allow_terminal: true
+        target: Invariant VerifiedImage is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "assume"
+          INVARIANT VerifiedImage
+      - name: changedSource
+        kind: mutate
+        allow_terminal: true
+        target: Invariant ValidSource is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "replace"
+          INVARIANT ValidSource

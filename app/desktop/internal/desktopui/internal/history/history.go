@@ -233,6 +233,29 @@ func (d *Page) Workspace(k desktopkit.Kit, dims frame.Layout) frame.Workspace {
 	}
 }
 
+// A preview enables the action. The service always reads the leased original.
+func (d *Page) fileImageLabel(v *browse.Entry) string {
+	if !d.FileImageCopy || v == nil || v.Kind != desktopkit.KindFile || v.Picture == nil {
+		return ""
+	}
+	parts := d.browser.Items[v.ID].Parts
+	if len(parts) != 1 || parts[0].Kind != "file" || !parts[0].Available {
+		return ""
+	}
+	detail, ok := d.browser.Details.Cached(v.ID)
+	if !ok || detail.Picture == nil {
+		return ""
+	}
+	switch detail.Picture.FileCopy {
+	case history.CopyImage:
+		return "复制图片"
+	case history.CopyFirstFrame:
+		return "复制首帧"
+	default:
+		return ""
+	}
+}
+
 func (d *Page) renderHistoryQuickLook(k desktopkit.Kit) {
 	revision := d.revision.Signal()
 	ui.Show(func() bool { revision.Get(); return d.quickLook && d.browser.Current() != nil }, func() {
@@ -249,11 +272,27 @@ func (d *Page) renderHistoryQuickLook(k desktopkit.Kit) {
 				d.host.Publish()
 			}
 		})
+		id := v.ID
+		restore := func() {
+			if d.browser.Selected == id {
+				d.Copy()
+			}
+			open.Set(false)
+		}
+		primary := restore
+		var actions func()
+		if label := d.fileImageLabel(v); label != "" {
+			copyLabel = label
+			primary = func() { d.copyFileImage(id); open.Set(false) }
+			actions = func() {
+				k.Button(d.tr("复制文件"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).OnClick(restore)
+			}
+		}
 		k.QuickLook(desktopkit.QuickLookProps{
 			Open: open, Title: desktopkit.SingleLineText(d.browser.EntryTitle(*v)), CloseLabel: d.tr("关闭预览"),
 			Src: image.Source, Alt: v.Title, ImageDrawOver: image.DrawOver(), PrimaryLabel: d.tr(copyLabel),
-			OnPrimary: func() { d.Copy(); open.Set(false) },
-		}, nil)
+			OnPrimary: primary, OnEnter: restore,
+		}, actions)
 	})
 }
 
@@ -1137,6 +1176,7 @@ func (d *Page) detailDock(k desktopkit.Kit, allowMulti bool) {
 	type dockState struct {
 		mode                 string
 		id, lastTarget, lang string
+		imageLabel           string
 		allPinned            bool
 		busy, sending        bool
 		firstDevice          *browse.Source
@@ -1162,7 +1202,8 @@ func (d *Page) detailDock(k desktopkit.Kit, allowMulti bool) {
 		}
 		state := dockState{
 			mode: "single", id: v.ID, lang: d.browser.CurrentLanguage(),
-			busy: d.host.Writer.ShowBusy(), sending: d.host.Delivery.Sending(),
+			imageLabel: d.fileImageLabel(v),
+			busy:       d.host.Writer.ShowBusy(), sending: d.host.Delivery.Sending(),
 			lastTarget: d.lastSendTarget, devices: len(d.browser.Sources),
 		}
 		if len(d.browser.Sources) != 0 {
@@ -1174,7 +1215,7 @@ func (d *Page) detailDock(k desktopkit.Kit, allowMulti bool) {
 		case "multi":
 			d.renderMultiSelectActionDock(k, state.allPinned, state.busy)
 		case "single":
-			d.renderDetailActionDock(k, d.browser.Current())
+			d.renderDetailActionDock(k, d.browser.Current(), state.imageLabel)
 		}
 	})
 }
@@ -1559,8 +1600,53 @@ func (d *Page) renderHistoryDrawerActions(k desktopkit.Kit, v *browse.Entry, ite
 	})
 }
 
-func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry) {
+func (d *Page) dockCopyFeedback(k desktopkit.Kit, id string, imageAction bool, picker *ui.Signal[bool]) func() bool {
 	c := ui.Current()
+	revision := d.revision.Signal()
+	copied := ui.NewSignal(false)
+	ui.Watch(func() time.Time {
+		revision.Get()
+		if d.dockCopiedID != id {
+			return time.Time{}
+		}
+		return d.dockCopiedUntil
+	}, func(expires, _ time.Time) {
+		remaining := expires.Sub(c.Now())
+		copied.Set(remaining > 0)
+		if remaining > 0 {
+			// The watch cancels the previous timer on a new copy or dock disposal.
+			ui.OnCleanup(c.After(remaining, func() { copied.Set(false) }))
+		}
+	})
+	primaryCopied := func() bool {
+		revision.Get()
+		return copied.Get() && d.dockCopiedImage == imageAction
+	}
+	if !imageAction {
+		return primaryCopied
+	}
+	// A file restore gets its own label without lighting up Copy image.
+	ui.DynamicOn(func() string {
+		if !copied.Get() || picker.Get() {
+			return ""
+		}
+		if primaryCopied() {
+			return d.tr("已复制图片")
+		}
+		return d.tr("已复制文件")
+	}, func(label string) {
+		if label == "" {
+			return
+		}
+		ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0),
+			style.Bottom(68), style.Justify(style.Center)).PassThrough(true).Children(func() {
+			k.Tag(label, desktopkit.TagProps{Color: "green"}).Role(ui.RoleStatus).Label(label)
+		})
+	})
+	return primaryCopied
+}
+
+func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry, imageLabel string) {
 	if v == nil {
 		return
 	}
@@ -1589,6 +1675,14 @@ func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry) {
 	}
 
 	moreItems := make([]desktopkit.MenuEntry, 0, 6)
+	copyLabel, copiedLabel, shortcut := d.tr("复制"), d.tr("已复制"), "↩"
+	if imageLabel != "" {
+		// The checkmark replaces the icon. Keep the same label and width.
+		copyLabel, copiedLabel, shortcut = d.tr(imageLabel), d.tr(imageLabel), ""
+		moreItems = append(moreItems, desktopkit.MenuEntry{
+			ID: "copy-file", Label: d.tr("复制文件"), Icon: desktopkit.IconCopy, Shortcut: "↩",
+		})
+	}
 
 	if acts := d.ActionsFor(entryID, "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar); len(acts) > 0 {
 		moreItems = append(moreItems, acts...)
@@ -1601,30 +1695,6 @@ func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry) {
 	)
 
 	revision := d.revision.Signal()
-	copied := ui.NewSignal(false)
-	var cancelCopyExpiry func()
-	ui.Watch(func() time.Time {
-		revision.Get()
-		if d.dockCopiedID != entryID {
-			return time.Time{}
-		}
-		return d.dockCopiedUntil
-	}, func(expires, _ time.Time) {
-		if cancelCopyExpiry != nil {
-			cancelCopyExpiry()
-			cancelCopyExpiry = nil
-		}
-		remaining := expires.Sub(c.Now())
-		copied.Set(remaining > 0)
-		if remaining > 0 {
-			cancelCopyExpiry = c.After(remaining, func() { copied.Set(false) })
-		}
-	})
-	ui.OnCleanup(func() {
-		if cancelCopyExpiry != nil {
-			cancelCopyExpiry()
-		}
-	})
 	picker := ui.NewSignal(d.dockPickerOpen)
 	ui.Watch(picker.Get, func(open, _ bool) { d.dockPickerOpen = open })
 	// Keep the pressed button mounted through the metadata write.
@@ -1635,10 +1705,10 @@ func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry) {
 	})
 	k.ActionDock(desktopkit.ActionDockProps{
 		Floating:      true,
-		CopyLabel:     d.tr("复制"),
-		CopiedLabel:   d.tr("已复制"),
-		CopyShortcut:  "↩",
-		ReadCopied:    copied.Get,
+		CopyLabel:     copyLabel,
+		CopiedLabel:   copiedLabel,
+		CopyShortcut:  shortcut,
+		ReadCopied:    d.dockCopyFeedback(k, entryID, imageLabel != "", picker),
 		SendMenuLabel: d.tr("发送到…"),
 		QuickSendPref: d.tr("发给 "),
 		AllLabel:      d.tr("所有设备"),
@@ -1664,14 +1734,18 @@ func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry) {
 			return d.actionDockTransfer(entryID)
 		},
 		OnAction: func(res desktopkit.ActionDockResult) {
-			d.handleHistoryDockAction(entryID, res)
+			d.handleHistoryDockAction(entryID, imageLabel != "", res)
 		},
 	})
 }
 
-func (d *Page) handleHistoryDockAction(id string, res desktopkit.ActionDockResult) {
+func (d *Page) handleHistoryDockAction(id string, imageAction bool, res desktopkit.ActionDockResult) {
 	defer d.host.Publish()
-	if res.Copied {
+	if res.Copied && imageAction {
+		d.copyFileImage(id)
+		return
+	}
+	if (res.Copied || res.MoreCommand == "copy-file") && d.browser.Selected == id {
 		d.Copy()
 	}
 	if res.SendTargetID != "" {

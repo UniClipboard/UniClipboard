@@ -53,22 +53,25 @@ func (c *Conn) negotiateImages(ctx context.Context, parts []rpc.ClipPart) error 
 	}) {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
+	probe, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
+	// Only caller cancellation closes the stream during the read. The probe
+	// deadline must leave the authorization check intact for fallback.
 	stop := context.AfterFunc(ctx, c.close)
 	defer stop()
-	deadline, _ := ctx.Deadline()
+	deadline, _ := probe.Deadline()
 	_ = c.stream.SetReadDeadline(deadline)
 	defer func() { _ = c.stream.SetReadDeadline(time.Time{}) }()
-	if !c.Authorized() || c.writeFrame(ctx, localImageCaps(imageHello)) != nil {
+	if !c.Authorized() || c.writeFrame(probe, localImageCaps(imageHello)) != nil {
 		return landirect.ErrUnreachable
 	}
 	_, raw, err := c.stream.Wire.ReadLANControl()
-	if ctx.Err() != nil || !c.Authorized() || c.owner.mux.IsClosed() {
+	callerDeadline, bounded := ctx.Deadline()
+	if ctx.Err() != nil || bounded && !time.Now().Before(callerDeadline) || !c.Authorized() || c.owner.mux.IsClosed() {
 		return landirect.ErrUnreachable
 	}
 	var reply imageCaps
-	if err != nil || json.Unmarshal(raw, &reply) != nil || reply.T != imageAck || reply.V != wire.Version || !reply.supports(parts) {
+	if err != nil || probe.Err() != nil || json.Unmarshal(raw, &reply) != nil || reply.T != imageAck || reply.V != wire.Version || !reply.supports(parts) {
 		return ErrImageUnsupported
 	}
 	return nil

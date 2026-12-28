@@ -17,9 +17,9 @@ import (
 // The transport fixture starts after identity verification. The peer reads
 // the actual smux frames, including the legacy close-on-unknown behavior.
 func TestLANImageStreamCompatibility(t *testing.T) {
-	for _, mode := range []string{"legacy", "missing-v1", "v1-only", "bad-version", "unsolicited", "lost-reply"} {
+	for _, mode := range []string{"legacy", "silent", "cancelled", "missing-v1", "v1-only", "bad-version", "unsolicited", "lost-reply"} {
 		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
 			defer cancel()
 			left, right := net.Pipe()
 			defer func() { _ = left.Close() }()
@@ -38,9 +38,11 @@ func TestLANImageStreamCompatibility(t *testing.T) {
 			id := fixtureID("private-transfer")
 			m := rpc.Clip{WireID: id, Origin: "fixture", Hash: fixtureID("hash"),
 				Parts: []rpc.ClipPart{{Kind: "representation", MIME: clip.HEIC, Size: rpc.U64(len(payload.data))}}}
+			attempt, abort := context.WithCancel(ctx)
+			defer abort()
 			result := make(chan error, 1)
 			go func() {
-				_, err := out.send(ctx, rpc.Send{DispatchID: id, Clip: m}, payload, nil)
+				_, err := out.send(attempt, rpc.Send{DispatchID: id, Clip: m}, payload, nil)
 				result <- err
 			}()
 			stream, err := in.mux.AcceptStream()
@@ -56,9 +58,18 @@ func TestLANImageStreamCompatibility(t *testing.T) {
 				string(probe["v"]) != "1" || string(probe["caps"]) != `["original_images","original_images_v2"]` {
 				t.Fatal("expected only a generic capability probe")
 			}
-			if mode == "legacy" {
+			switch mode {
+			case "legacy":
 				_ = stream.Close()
-			} else {
+			case "silent", "cancelled":
+				if mode == "cancelled" {
+					abort()
+				}
+				_ = stream.SetReadDeadline(time.Now().Add(controlTimeout + 2*time.Second))
+				if _, _, err := w.ReadRaw(); !errors.Is(err, io.EOF) {
+					t.Fatal("expected stream closure without an offer", err)
+				}
+			default:
 				reply := map[string]any{"t": "lan_clip_caps_ack", "v": 1, "caps": []string{wire.CapOriginalImages, wire.CapOriginalImagesV2}}
 				switch mode {
 				case "missing-v1":
@@ -84,7 +95,7 @@ func TestLANImageStreamCompatibility(t *testing.T) {
 			}
 			select {
 			case err := <-result:
-				if err == nil || errors.Is(err, ErrImageUnsupported) != (mode != "lost-reply") {
+				if err == nil || errors.Is(err, ErrImageUnsupported) != (mode != "lost-reply" && mode != "cancelled") {
 					t.Fatal("wrong fallback classification", err)
 				}
 			case <-ctx.Done():

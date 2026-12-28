@@ -50,8 +50,13 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 		t.Fatalf("expected toggle_sort action for switching back to recent_use, got %+v", p.actions())
 	}
 
-	// Toggling via action menu flips back to recent_use.
+	// SubmitSettings rejects a second edit while the footer save is pending.
+	waitFixtureQuick(t, p, func() bool { return !p.live.binding.Busy })
+	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortCreatedAt {
+		t.Fatalf("saved footer sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
+	}
 	p.RunAction("toggle_sort")
+	waitFixtureQuick(t, p, func() bool { return !p.live.binding.Busy })
 	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortRecentUse {
 		t.Fatalf("after action toggle_sort, quick panel sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}

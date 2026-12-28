@@ -364,6 +364,19 @@ role's owner thread. The renderers take values and return actions.
 - [Cue](../../app/desktop/internal/desktopapp/cue/session.go) reconciles the current action and transfer slots. [Stack](../../app/desktop/internal/desktopapp/stack/coordinator.go) owns queue order and shortcut outcomes. Their private messages and display values live in `desktopmodel/cue` and `desktopmodel/stack`. The `cue` and `stackui` renderers do not open windows. Their `window` subpackages own native placement and window lifetime. `stackhelper` owns paste delivery.
 - [Global shortcuts](../../app/desktop/internal/desktopapp/shortcuts/session.go) plan and match bindings. [Notifications](../../app/desktop/internal/desktopapp/notifications/notifications.go) apply preferences, suppress duplicates and route clicks. Helper supplies registration, delivery and tray adapters. The [service supervisor](../../app/desktop/internal/lifecycle/supervise.go) distinguishes borrowed and owned services.
 - The [update session](../../app/desktop/internal/desktopapp/update/session.go) binds each selection to the verified download and releases workers on close. The [installer](../../app/desktop/internal/appupdates/installer/install.go) keeps approval within one attempt, including a verified full download after a delta failure. `desktopui/updatewindow` renders status and emits user decisions. The launcher handles the installer and process handoff.
+- The Update role appends one `desktop_update_install` JSON line to
+  `<profile>/desktop-runtime/update.log` when an installation attempt returns.
+  `from` and `to` identify numbered builds. `selected` and `last` identify the
+  first and last requested payloads (`delta` or `full`). Both are empty if
+  installation fails before requesting a payload. A change from `delta` to
+  `full` records a `fallbackReason` of `delta_download_or_verification`,
+  `delta_index` or `delta_apply`. `verifiedBytes` counts complete authenticated
+  payloads, including a patch rejected during index validation or application.
+  It excludes probes, partial transfers and retry overhead. `fullBytes` is the
+  signed archive size. `result` distinguishes `cancelled`, `failed`,
+  `installed` and macOS `staged` (replacement after exit). This record does
+  not confirm the next startup. It omits addresses, paths and raw errors.
+
 
 The launcher remains the login target. On Linux and Windows the native API
 registers the calling executable, so the Helper asks the verified launcher to

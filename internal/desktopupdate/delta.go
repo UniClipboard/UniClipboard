@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"encoding/binary"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"path"
 	"strings"
@@ -85,6 +86,9 @@ func (d signedDelta) verifyIndex(file io.Reader, version string) bool {
 	return found
 }
 
+// ErrDeltaIndex identifies a verified payload rejected before reconstruction.
+var ErrDeltaIndex = fmt.Errorf("invalid delta index: %w", errArchiveVerification)
+
 func verifiedDelta(body io.ReadCloser, err error, d *signedDelta, version string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
@@ -96,5 +100,27 @@ func verifiedDelta(body io.ReadCloser, err error, d *signedDelta, version string
 		}
 	}
 	_ = body.Close()
-	return nil, errArchiveVerification
+	return nil, ErrDeltaIndex
+}
+
+// TransferSizes reports signed payload sizes for the installer's request.
+// A zero patch size identifies the full archive. Never log the address.
+func (s *Source) TransferSizes(address string) (patch, full int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d := s.sources.delta; d != nil && d.DownloadURL == address {
+		return d.Size, s.selected.Size
+	}
+	return 0, s.selected.Size
+}
+
+// TransferSizes uses the same authenticated selection for both download owners.
+func (s *DaemonSource) TransferSizes(address string) (patch, full int64) {
+	s.mu.Lock()
+	direct := s.direct
+	s.mu.Unlock()
+	if direct == nil {
+		return 0, 0
+	}
+	return direct.TransferSizes(address)
 }

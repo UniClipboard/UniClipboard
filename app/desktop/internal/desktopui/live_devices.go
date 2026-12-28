@@ -245,6 +245,8 @@ func (d *viewState) renameLivePeer(id string, rev int64, name string) {
 	}, msg)
 }
 
+// A request deadline can expire before a rollback reaches the UI. Queue
+// device updates until the window closes, even on a timed-out request.
 func (d *viewState) setLiveBindingSync(bindingID string, rev int64, enabled bool) {
 	if d.live.busy {
 		return
@@ -265,8 +267,8 @@ func (d *viewState) setLiveBindingSync(bindingID string, rev int64, enabled bool
 				select {
 				case d.live.results <- func() { d.applyLiveBindingUpdate(updated) }:
 					d.live.wake()
-				case <-ctx.Done():
-					return ctx.Err()
+				case <-d.live.ctx.Done():
+					return d.live.ctx.Err()
 				}
 			}
 			return nil
@@ -279,8 +281,8 @@ func (d *viewState) setLiveBindingSync(bindingID string, rev int64, enabled bool
 				}
 			}:
 				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-d.live.ctx.Done():
+				return d.live.ctx.Err()
 			}
 		}
 		return err
@@ -317,8 +319,8 @@ func (d *viewState) setLiveBindingPolicy(bindingID string, rev int64, enabled *b
 				select {
 				case d.live.results <- func() { d.applyLiveBindingUpdate(updated) }:
 					d.live.wake()
-				case <-ctx.Done():
-					return ctx.Err()
+				case <-d.live.ctx.Done():
+					return d.live.ctx.Err()
 				}
 			}
 			return nil
@@ -332,8 +334,8 @@ func (d *viewState) setLiveBindingPolicy(bindingID string, rev int64, enabled *b
 				}
 			}:
 				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-d.live.ctx.Done():
+				return d.live.ctx.Err()
 			}
 		}
 		return err
@@ -350,38 +352,70 @@ func (d *viewState) setLiveAllBindingsSync(bindings []deviceBinding, enabled boo
 	if d.live.busy {
 		return
 	}
-	type target struct {
-		id          string
-		rev         int64
-		prevEnabled bool
-	}
-	var targets []target
+	var targets []bindingChange
 	for _, b := range bindings {
 		if b.state == "authorized" && b.syncEnabled != enabled {
-			targets = append(targets, target{id: b.id, rev: b.revision, prevEnabled: b.syncEnabled})
+			targets = append(targets, bindingChange{b, api.BindingEdit{Revision: b.revision, Enabled: &enabled}})
 		}
 	}
-	if len(targets) == 0 {
-		return
-	}
-	for _, t := range targets {
-		if _, b := d.findDeviceBinding(t.id); b != nil {
-			b.syncEnabled = enabled
-		}
-	}
-	client := d.live.client
-	en := enabled
 	msg := "已暂停全部路径"
 	if enabled {
 		msg = "已恢复全部路径"
 	}
+	d.setLiveBindingChanges(targets, msg)
+}
+
+// Retain the pre-edit values until each serial, revision-checked write succeeds.
+type bindingChange struct {
+	before deviceBinding
+	edit   api.BindingEdit
+}
+
+func (d *viewState) previewBindingChanges(targets []bindingChange) bool {
+	for _, t := range targets {
+		if _, b := d.findDeviceBinding(t.before.id); b == nil || b.state != "authorized" || b.revision != t.edit.Revision {
+			return false
+		}
+	}
+	for _, t := range targets {
+		_, b := d.findDeviceBinding(t.before.id)
+		if t.edit.Enabled != nil {
+			b.syncEnabled = *t.edit.Enabled
+		}
+		if t.edit.Policy != nil {
+			b.policy = *t.edit.Policy
+		}
+	}
+	return true
+}
+
+func (d *viewState) rollbackBindingChanges(failed []bindingChange) {
+	for _, t := range failed {
+		if _, b := d.findDeviceBinding(t.before.id); b != nil && b.revision == t.edit.Revision {
+			if t.edit.Enabled != nil {
+				b.syncEnabled = t.before.syncEnabled
+			}
+			if t.edit.Policy != nil {
+				b.policy = t.before.policy
+			}
+		}
+	}
+}
+
+func (d *viewState) setLiveBindingChanges(targets []bindingChange, msg string) {
+	if d.live.busy || len(targets) == 0 || !d.previewBindingChanges(targets) {
+		return
+	}
+	client := d.live.client
 	d.mutate(func(ctx context.Context) error {
 		var updatedList []engineapi.DeviceBinding
 		var firstErr error
-		for _, t := range targets {
-			updated, err := client.SetBindingSync(ctx, t.id, api.BindingEdit{Revision: t.rev, Enabled: &en})
+		var failed []bindingChange
+		for i, t := range targets {
+			updated, err := client.SetBindingSync(ctx, t.before.id, t.edit)
 			if err != nil {
 				firstErr = err
+				failed = targets[i:]
 				break
 			}
 			if updated.ID != "" {
@@ -389,39 +423,22 @@ func (d *viewState) setLiveAllBindingsSync(bindings []deviceBinding, enabled boo
 			}
 		}
 		if len(updatedList) > 0 || firstErr != nil {
-			done := make(map[string]bool, len(updatedList))
-			for _, u := range updatedList {
-				done[u.ID] = true
-			}
 			select {
 			case d.live.results <- func() {
 				for _, u := range updatedList {
 					d.applyLiveBindingUpdate(u)
 				}
-				if firstErr != nil {
-					for _, t := range targets {
-						if done[t.id] {
-							continue
-						}
-						if _, b := d.findDeviceBinding(t.id); b != nil && b.revision == t.rev {
-							b.syncEnabled = t.prevEnabled
-						}
-					}
-				}
+				d.rollbackBindingChanges(failed)
 			}:
 				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-d.live.ctx.Done():
+				return d.live.ctx.Err()
 			}
 		}
 		return firstErr
 	}, msg)
 	if !d.live.busy {
-		for _, t := range targets {
-			if _, b := d.findDeviceBinding(t.id); b != nil && b.revision == t.rev {
-				b.syncEnabled = t.prevEnabled
-			}
-		}
+		d.rollbackBindingChanges(targets)
 	}
 }
 
@@ -452,8 +469,8 @@ func (d *viewState) updateLiveChannel(id string, u api.ChannelUpdate) {
 				select {
 				case d.live.results <- func() { d.applyLiveChannelUpdate(updated) }:
 					d.live.wake()
-				case <-ctx.Done():
-					return ctx.Err()
+				case <-d.live.ctx.Done():
+					return d.live.ctx.Err()
 				}
 			}
 			return nil
@@ -468,8 +485,8 @@ func (d *viewState) updateLiveChannel(id string, u api.ChannelUpdate) {
 				}
 			}:
 				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-d.live.ctx.Done():
+				return d.live.ctx.Err()
 			}
 		}
 		return err

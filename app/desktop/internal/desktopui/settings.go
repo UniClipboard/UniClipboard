@@ -122,7 +122,6 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.confirm = ""
 	d.page = "plugins"
 	d.renaming = false
-	d.deviceDetailOpen = false
 	done := d.pluginSettings.managementDone
 	if old := d.pluginSettings.management; old != nil {
 		old.stop()

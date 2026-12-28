@@ -86,7 +86,6 @@ func (d *viewState) switchWorkspace(target string) {
 	d.notice = ""
 	d.shortcutEditor = shortcutEditor{}
 	d.renaming = false
-	d.deviceDetailOpen = false
 	if prevPage != target {
 		switch prevPage {
 		case "history":
@@ -112,11 +111,7 @@ func (d *viewState) switchWorkspace(target string) {
 	case "history":
 		d.setWorkspace("history")
 	case "devices":
-		if len(d.pending) > 0 && d.page != "devices" {
-			d.openPendingDevice("")
-		} else {
-			d.setWorkspace("devices")
-		}
+		d.setWorkspace("devices")
 	case "plugins":
 		d.openPluginSettings("")
 	case "audit":

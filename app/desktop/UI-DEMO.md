@@ -15,7 +15,7 @@ The standalone demo uses fabricated history and devices. The GUI and Quick Panel
 | `boardui` | Public native controls, semantic resources, complete type records, source geometry/motion and licensed assets |
 | `internal/desktopkit` | Application lists/tables/navigation, search/tag/status/settings/modal compositions using those resources |
 | `internal/desktopui/history.go` | Sidebar, toolbar, grouped list/grid, details, filters and commands |
-| `internal/desktopui/devices.go` | Device list/detail, invitations, connection tasks, fingerprints and policy controls |
+| `internal/desktopui/devices.go`, `devices_sidebar.go`, `device_map*.go` | Device list, connection map, settings, invitations, fingerprints and policy controls |
 | `internal/desktopui/settings.go` | Settings navigation and product setting pages |
 | `internal/desktopui/tag_manager.go`, `tag_editor.go` | Shared tag registry, assignment, colors, table and application actions |
 | `internal/desktopui/search_model.go` | Token/filter semantics, candidate matching, counts and caret-preserving edits |
@@ -24,7 +24,27 @@ The standalone demo uses fabricated history and devices. The GUI and Quick Panel
 
 ## Build and open
 
-From the repository root:
+From the repository root, run the native device map with the bundled samples.
+
+```sh
+make run-desktop-demo
+make run-desktop-demo DEVICES=10
+make run-desktop-demo DEVICES=20 ARGS="--theme dark"
+```
+
+The default sample has five paired devices and one external channel. The
+larger samples have two and three channels respectively. The samples include
+pairing cats, LAN and cross-network paths, pending approvals and suggested
+devices. History and Quick Panel entries come from the built-in fixtures.
+Close the window to end the demo. Each launch reloads the sample.
+
+Use `SEED` for a different JSON file and `ARGS` to override the demo options.
+
+```sh
+make run-desktop-demo SEED="path/to/seed.json" ARGS="--page history"
+```
+
+To keep a standalone executable, build it directly.
 
 ```sh
 go build -o .build/unic-desktop-demo ./app/desktop/cmd/unic-desktop-demo
@@ -54,12 +74,13 @@ Run visual/native work only in an explicitly authorized, coordinated environment
 4. Combine filters. Verify OR inside a dimension and AND across dimensions. Remove a badge and use Backspace from an empty query. Verify other dimensions remain active and the caret is retained.
 5. Change list/grid presentation and card size. Select an item, open its detail and return. Resize narrow enough to use one pane without losing the selected record.
 6. Select multiple records. Verify summary, pin, delete confirmation and safe cancellation. Confirm deletion only after the explicit action.
-7. Open Devices. Inspect pending/local/linked/suggested devices. Review latency and policy. Pause a link and verify content switches and summary. Toggle the global sync fixture and inspect the notice.
+7. Open Devices at wide and narrow widths. Filter the sidebar and select a device. The narrow drawer should close. Click the corresponding map card and verify that both entry points show the same settings. Check the cat and device badge against the list. Change a path direction directly, then use By type to adjust just images and check the arrows. Select another device without clearing the filter. Dismiss its settings with Escape or a click on the background. Inspect pending requests, this computer, suggestions, external channels and batch settings. Toggle the global sync fixture and inspect the notice.
+   With the five-device sample, drag the outgoing arrow to ThinkPad X1 onto blank space. Check that both cross-network and LAN paths stop sending immediately, receiving stays on and no picker opens. Click the arrow to inspect or restore individual paths.
 8. Open Invite Device. Inspect the six-digit code and regeneration. Simulate a join. Review its fingerprint before Accept/Reject. Never treat a matching pairing code as automatic trust.
 9. Open Connect Device. Verify unknown input stays disabled. Try the error fixture `000-000`, then `482-913`. Exercise approval and rejection. Confirm local-device removal remains blocked.
 10. Open the tag editor. Use arrows, Return, Tab/Shift+Tab color selection and Escape. Verify creation, duplicate-name handling, custom-tag detach and protected built-in tags. Open the manager and inspect filtering/sorting, fixed columns and context actions. Preview-only actions must stay distinct from real-service capabilities.
 11. Open all settings categories. Change light/dark, language and available controls. Verify disabled/busy state and error/hint layout. The preview retains values only for the session; production persistence is tested separately.
-12. Resize to 860 and 700 DIP widths. Exercise overlay sidebar, one-pane history navigation and narrow device details. Check clipped focus rings, long translated labels, command hit targets and scrolling.
+12. Resize to 860 and 700 DIP widths. Exercise the History sidebar, one-pane history navigation and device map controls. Check clipped focus rings, long translated labels, command hit targets and scrolling.
 13. Exercise nested Select/menu/dialog controls with pointer, Tab/Shift+Tab, arrows/Home/End, Enter/Space and Escape. One outside Cancel action must reach the underlying control. Closing restores the opener.
 14. Open the Quick Panel fixture and perform its [ordered checks](QUICK-PANEL-DEMO.md#ordered-interaction-checks).
 15. Verify rejected `--page setup` and `--page unlock` arguments fail before opening mygo.

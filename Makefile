@@ -7,7 +7,7 @@ build:
 # Build and run Desktop with a persistent, isolated development profile.
 # Logs stay in the terminal and Ctrl-C stops the whole session (tray, GUI,
 # Quick Panel and the unicd generation the tray owns).
-.PHONY: run-desktop run-ios
+.PHONY: run-desktop run-desktop-demo run-ios
 run-desktop:
 ifeq ($(OS),Windows_NT)
 	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/dev/run-desktop.ps1
@@ -16,6 +16,13 @@ else
 	go run ./app/desktop/build -out dist
 	@bash tools/dev/run-desktop.sh
 endif
+
+# Native Desktop with an in-memory demo service. Try DEVICES=10 or DEVICES=20.
+run-desktop-demo: DEVICES ?= 5
+run-desktop-demo: SEED ?= app/desktop/internal/desktopdemo/testdata/devices-$(DEVICES).json
+run-desktop-demo:
+	go run ./app/desktop/cmd/unic-desktop-demo --page devices --theme light --seed "$(SEED)" \
+		$(if $(filter 20,$(DEVICES)),--width 1360 --height 860,--width 1176 --height 752) $(ARGS)
 
 .PHONY: trigger-cue
 trigger-cue:

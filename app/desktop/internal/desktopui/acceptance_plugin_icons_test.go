@@ -84,7 +84,8 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.externalPluginDetail(k, d.live.externalPlugins[0], cfg)
 		}},
 		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalChannelDetail(k, channelID)
+			d.deviceList.Value = "channel:" + channelID
+			d.mapPanel(k, &mapScene{}, ui.Size{Width: 760, Height: 600})
 		}},
 		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.layout = "list"

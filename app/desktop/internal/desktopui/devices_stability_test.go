@@ -197,6 +197,10 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		return live.loaded && !live.loading && d.deviceByID("peer-1") != nil
 	})
 	tt.Frame()
+	if err := tt.Click("展开或收起同步策略 跨网络同步"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 
 	unrelatedControls := []struct {
 		role  ui.AccessRole
@@ -335,16 +339,31 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		t.Fatal("Switch checked unexpectedly returned to true after Status refresh")
 	}
 
-	// 6. Server error cleanly rolls back optimistic policy change.
+	// 6. A pause locks the presets. Resume through the switch before
+	// exercising a failed optimistic policy update.
+	if option, ok := tt.AccessByRole(ui.RoleButton, "仅接收"); !ok || !option.Disabled {
+		t.Fatal("paused path must disable direction changes in place")
+	}
+	for _, c := range unrelatedControls {
+		n, ok := tt.AccessByRole(c.role, c.label)
+		if !ok || n.Bounds != baselineBounds[c.label] {
+			t.Fatalf("pausing moved %q: before=%+v after=%+v", c.label, baselineBounds[c.label], n.Bounds)
+		}
+	}
 	mu.Lock()
 	patchGate = nil
 	statusGate = nil
-	failNextPatch = true
-	// Re-enable binding on mock + local so quick preset is active.
-	binding.SyncEnabled = true
 	mu.Unlock()
-	d.deviceByID("peer-1").bindings[0].syncEnabled = true
-	tt.Frame()
+	if err := tt.Click("同步 跨网络同步"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("path resumed", func() bool {
+		b := d.deviceByID("peer-1").bindings[0]
+		return !live.busy && !live.loading && b.syncEnabled && b.revision == 4
+	})
+	mu.Lock()
+	failNextPatch = true
+	mu.Unlock()
 
 	if err := tt.Click("仅接收"); err != nil {
 		t.Fatal(err)

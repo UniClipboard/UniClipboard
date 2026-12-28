@@ -960,7 +960,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				d.candidates = nil
 				for _, c := range candidates {
 					if !c.Ignored {
-						d.candidates = append(d.candidates, deviceCandidate{id: c.ID, name: c.Name, introducer: strings.Join(c.IntroducedBy, "、"), backendID: c.BackendID, icon: desktopkit.IconDesktop})
+						d.candidates = append(d.candidates, deviceCandidate{id: c.ID, name: c.Name, introducers: slices.Clone(c.IntroducedBy), backendID: c.BackendID, icon: desktopkit.IconDesktop})
 					}
 				}
 				if l.join != nil {
@@ -972,6 +972,9 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						d.deviceList.Value = l.join.ID
 						l.join = nil
 					}
+				}
+				if d.page == "devices" {
+					d.ensureDeviceSelection()
 				}
 				if d.selected == "" && len(d.entries) > 0 {
 					d.selectEntry(d.entries[0].id)

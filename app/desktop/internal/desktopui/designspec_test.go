@@ -218,6 +218,8 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 	d := newFixtureDesktop(t, page, theme)
 	if hasSub {
 		switch {
+		case sceneID == "devices:map":
+			d.selectDeviceDetail(deviceMapOverview)
 		case sceneID == "devices:local":
 			d.selectDeviceDetail("local")
 		case sceneID == "plugins:preview":

@@ -11,54 +11,22 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
-func (d *viewState) syncChannelOverview(k desktopkit.Kit, width float32, local bool) {
-	title := d.tr("同步渠道管理")
-	if local {
-		title = d.tr("同步渠道运行概览")
-	}
-	subtitle := fmt.Sprintf(d.tr("%d 个渠道运行中"), len(d.runningSyncChannels()))
-	deviceSectionCard(k).Style(s.Gap(14)).Children(func() {
-
-		deviceSectionHeader(k, title, subtitle, func() {
-			var variant desktopkit.ButtonVariant
-			if local {
-				variant = desktopkit.Link
-			}
-
-			k.Button(d.tr("前往插件设置"), desktopkit.ButtonProps{Variant: variant, Size: desktopkit.SizeSmall}).Key("plugins").OnClick(func() {
-				d.openPluginSettings("")
-			})
-		})
-		if len(d.syncChannels) == 0 {
-			k.ContentUnavailable(desktopkit.ContentUnavailableProps{
-				Icon: desktopkit.IconPackage, Title: d.tr("当前没有运行中的同步渠道（仅本地历史模式）"),
-			}, nil).Key("empty")
-			return
-		}
-
-		columns := 1
-		if width >= 580 {
-			columns = 2
-		}
-		ui.Column().Key("grid").Style(s.Gap(12)).Children(func() {
-
-			for start := 0; start < len(d.syncChannels); start += columns {
-				items := d.syncChannels[start:min(start+columns, len(d.syncChannels))]
-				ui.Row().Key(items[0].id).Style(s.Gap(12), s.Align(s.Stretch)).Children(func() {
-					for _, ch := range items {
-
-						d.syncChannelCard(k, ch, local)
-					}
-					if len(items) < columns {
-						ui.Box().Key("space").Style(s.Grow(1), s.Basis(0))
-					}
-				})
-			}
-		})
+func (d *viewState) syncChannelOverview(k desktopkit.Kit) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+		k.Text(fmt.Sprintf(d.tr("%d 个渠道运行中"), len(d.runningSyncChannels())), footnote).Style(s.Grow(1), s.MinWidth(0))
+		k.Button(d.tr("前往插件设置"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Key("plugins").OnClick(func() { d.openPluginSettings("") })
 	})
+	if len(d.syncChannels) == 0 {
+		k.ContentUnavailable(desktopkit.ContentUnavailableProps{
+			Icon: desktopkit.IconPackage, Title: d.tr("当前没有运行中的同步渠道（仅本地历史模式）"),
+		}, nil).Key("empty")
+	}
+	for _, ch := range d.syncChannels {
+		d.syncChannelCard(k, ch)
+	}
 }
 
-func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool) {
+func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel) {
 	tone := desktopkit.StatusNeutral
 	switch ch.state {
 	case "running":
@@ -82,7 +50,7 @@ func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool
 		kinds = append(kinds, d.tr("无"))
 	}
 
-	deviceSubCard(k).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(10)).Children(func() {
+	deviceSubCard(k).Key(ch.id).Style(s.MinWidth(0), s.Gap(10), s.NoShrink(true)).Children(func() {
 		ui.Row().Key("top").Style(s.Gap(8), s.Align(s.Start)).Children(func() {
 			ui.Column().Key("meta").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Row().Key("title-row").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -105,9 +73,6 @@ func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool
 		if ch.restart {
 
 			d.inlineBadge(k, d.tr("需重启"), desktopkit.StatusWarning).Style(s.AlignSelf(s.Start))
-		}
-		if local {
-			return
 		}
 
 		ui.Box().Key("sep").Style(s.Height(1), s.Background(k.Color("separator-border")))

@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -341,13 +342,18 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 	t.Run("devices-windows-600", func(t *testing.T) {
 		for _, theme := range []string{"dark", "light"} {
 			d := newFixtureDesktop(t, "devices", theme)
+			d.setWorkspace("devices")
 			attachWindowsControls(d)
 			tt := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{Dark: theme == "dark"})
+			t.Cleanup(tt.Close)
 			tt.SetScale(2)
 			assertToolbarNoOverlap(t, tt, "设备管理", 600)
 			saveOptionalCapture(t, tt, "devices-win-600-"+theme)
 			if _, ok := tt.AccessByRole(ui.RoleButton, "切换侧栏"); !ok {
 				t.Fatal("sidebar toggle missing in narrow devices toolbar")
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, "历史"); !ok {
+				t.Fatal("narrow device map lost workspace navigation")
 			}
 			if _, ok := tt.AccessByRole(ui.RoleButton, "刷新状态"); !ok {
 				t.Fatal("refresh button missing in narrow devices toolbar")
@@ -383,6 +389,128 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 				t.Fatal("unexpected threshold")
 			}
 		})
+	}
+}
+
+func TestDeviceCanvasTitlebarKeepsCommandsClearOfCaption(t *testing.T) {
+	for _, locale := range []string{"ru", "de"} {
+		t.Run(locale, func(t *testing.T) {
+			d := newFixtureDesktop(t, "devices", "light")
+			d.setWorkspace("devices")
+			setFixtureLanguage(d, locale)
+			attachWindowsControls(d)
+			tt := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			t.Cleanup(tt.Close)
+			for _, width := range []float32{600, 400, 800} {
+				tt.Resize(width, 480)
+				tt.Frame()
+				var right float32
+				for _, key := range []string{"刷新状态", "添加设备", "最小化"} {
+					control, ok := tt.AccessByRole(ui.RoleButton, d.tr(key))
+					if !ok || control.Bounds.W <= 0 || control.Bounds.X < right {
+						t.Fatalf("%g DIP: missing or overlapping %s: %+v (previous right edge %g)", width, key, control.Bounds, right)
+					}
+					right = control.Bounds.X + control.Bounds.W
+				}
+			}
+		})
+	}
+}
+
+func TestDeviceCanvasWorkspaceNavigation(t *testing.T) {
+	d := newFixtureDesktop(t, "devices", "light")
+	d.setWorkspace("devices")
+	attachWindowsControls(d)
+	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(tt.Close)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(350 * time.Millisecond)
+	}
+	chrome := desktopkit.DefaultShellChrome()
+	checkCanvas := func(left, width float32) {
+		t.Helper()
+		canvas, ok := tt.AccessByRole(ui.RoleRegion, "连接地图")
+		if !ok || canvas.Bounds.X != left || canvas.Bounds.X+canvas.Bounds.W != width {
+			t.Fatalf("map should span [%v,%v]: %+v", left, width, canvas.Bounds)
+		}
+	}
+	rail := "设备"
+	if n := len(d.pending); n > 0 {
+		rail = fmt.Sprintf("设备, %d", n)
+	}
+	checkCanvas(chrome.ActivityRailWidth+chrome.SidebarWidth, 1120)
+	click(rail)
+	checkCanvas(chrome.ActivityRailWidth, 1120)
+	click(rail)
+	checkCanvas(chrome.ActivityRailWidth+chrome.SidebarWidth, 1120)
+
+	tt.Resize(480, 480)
+	tt.Frame()
+	assertToolbarNoOverlap(t, tt, "设备管理", 480)
+	checkCanvas(0, 480)
+	click("配置设备 · MacBook Pro")
+	click("切换侧栏")
+	saveOptionalCapture(t, tt, "devices-win-480-drawer")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "历史"); !ok {
+		t.Fatal("ultra-narrow sidebar did not include workspace navigation")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(350 * time.Millisecond)
+	if !d.sidebarHidden || d.page != "devices" || d.deviceList.Value != "local" {
+		t.Fatal("Escape should close only the sidebar drawer")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if d.page != "devices" || d.deviceList.Value != deviceMapOverview {
+		t.Fatal("Escape should return to the map")
+	}
+	click("切换侧栏")
+	click("历史")
+	if d.page != "history" || !d.sidebarHidden {
+		t.Fatalf("workspace navigation returned to %q with sidebar hidden=%v", d.page, d.sidebarHidden)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "切换侧栏"); !ok {
+		t.Fatal("history lost its sidebar toggle")
+	}
+}
+
+func TestDeviceSidebarFilterFollowsWorkspace(t *testing.T) {
+	d := newFixtureDesktop(t, "devices", "light")
+	tt := mapTestView(t, d, 1120, 688)
+	search := func() {
+		t.Helper()
+		if err := tt.Click("查找设备"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type("Linux")
+		tt.Frame()
+		if _, ok := tt.AccessByRole(ui.RoleButton, "工作电脑"); ok {
+			t.Fatal("unrelated device in filtered list")
+		}
+	}
+	search()
+	tt.Key(0, ui.KeyEscape)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "工作电脑"); !ok || d.page != "devices" {
+		t.Fatal("Escape in the search field should clear the filter without leaving the map")
+	}
+	search()
+	tt.Resize(640, 688)
+	tt.Frame()
+	if err := tt.Click("切换侧栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(350 * time.Millisecond)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "工作电脑"); ok || d.deviceMap.query.Peek() != "Linux" {
+		t.Fatal("switching from docked sidebar to drawer discarded the filter")
+	}
+	if err := tt.Click("历史"); err != nil {
+		t.Fatal(err)
+	}
+	if d.page != "history" || d.deviceMap.query.Peek() != "" {
+		t.Fatal("leaving Device Management retained its filter")
 	}
 }
 

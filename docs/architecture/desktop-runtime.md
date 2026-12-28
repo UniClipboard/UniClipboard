@@ -137,11 +137,11 @@ only the rounded corner. An unchanged device snapshot preserves the device
 identities used by the History action dock, including on scheduled recovery.
 Desktop reads sync compatibility from the local service. The Devices
 navigation indicator gives pending approvals priority over update reminders.
-Affected device rows show an update badge beside the connection indicator.
-The device header shows which device needs an update in an inline pill. Its
+Affected map cards show an update badge. The device settings panel
+shows which device needs an update in an inline pill. Its
 popover displays the report acceptance time for cached guidance and offers to
 recheck the peer or check for a local update. The badges and popover preserve
-the height of the device rows and header.
+the height of the device cards and header.
 On macOS, the main window returns unused Go heap pages when no detail reads
 remain, ten seconds have passed since the last History paint or image preview
 read, and the backed heap reaches 32 MiB. The existing wake scheduler handles
@@ -569,14 +569,15 @@ See the [performance API](../contracts/local-audit-contract.md#local-audit-perfo
 
 ## Desktop workspace styling
 
-History, Devices and Plugins share the selected sidebar surface in
-`desktopkit.SidebarSelection`. History and Marketplace keep their search fields
+History and Plugins share the selected sidebar surface in
+`desktopkit.SidebarSelection`. Devices uses the map accent to highlight
+the selected row. History and Marketplace keep their search fields
 in their existing locations and share a 32 DIP surface with the same focus and
 hover feedback. Device refresh and plugin update checks use a 28 DIP toolbar
 button that switches to an icon in compact windows.
 
-Device details use dividers inside the device ID, sync path and trusted
-fingerprint sections. Approval panels retain their separate emphasis.
+Device settings use dividers between sync paths and above the device
+actions. Approval panels retain their separate emphasis.
 Device and plugin status badges share semantic colors. Green indicates a
 positive state, blue indicates information or an available update, and
 installed plugins without configuration use a neutral label. Category and
@@ -941,7 +942,7 @@ usage result keeps sign-in and sign-out controls in place.
 
 Settings > Notifications exposes `desktop.notifications.enabled` and `desktop.notifications.device_pairing` (both defaulting on and applying immediately without a restart), passive system notification status reading, an explicit test notification trigger, and an Open System Settings action. While this page is open, the next passive permission read starts five seconds after the previous result is applied, even when the page is idle. The view cancels its scheduled wake when it is replaced.
 
-When pending device or sync-path approval requests exist, the GUI highlights the Manage Devices sidebar entry with a red numeric badge (and a red dot on the collapsed sidebar toggle and compact navigation rail), updates the Dock/app badge count, shows a dismissible actionable guidance toast with a direct jump to fingerprint verification when viewing other pages, and surfaces a top tray menu shortcut.
+Pending device and sync-path approvals appear on the Devices navigation icon and the map's approval button. The GUI also updates the Dock/app badge count, shows a dismissible toast with a direct link to fingerprint verification when viewing other pages, and offers a tray menu shortcut.
 
 Settings > Appearance exposes `desktop.color_mode` as `system`, `light` or
 `dark` (default `system`) via visual theme cards, alongside `desktop.tray_icon`
@@ -1467,12 +1468,89 @@ allows the plugin to activate on the next service start.
 
 Device management renders service responses with BoardUI and uses "sync channel" terminology. The sync channel overview surfaces running, restarting, unavailable, and disabled channels plus pending-restart notices and links to plugin settings. A global-sync-off warning banner in the detail workspace offers one-click re-enablement. Pending requests distinguish brand-new device joins from new-path requests on already-trusted devices. External channels (`kind == "external"`) appear in their own section without device fingerprints.
 
-The centered detail workspace manages the selected item: the local device displays inline rename (`config.DeviceName`), the local `DeviceID` (never a fabricated pairing fingerprint), and a clickable channel status overview; a trusted device supports revision-checked inline rename (`PATCH /v1/peers/{id}`, clearing to revert to `reported_name`), a top inline pending-path approval card whose rejection removes only the pending binding via `DELETE /v1/bindings/{id}` without unpairing the device, per-path sync switches (`PATCH /v1/bindings/{id}`) and overflow actions (channel policy jump and confirmed path removal), a pairing cat and the full fingerprint, a batch pause/resume button shown only when two or more authorized paths exist, and confirmed device removal (`DELETE /v1/peers/{id}?revision=N`); external channels expose name/enable/auto-apply controls (`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal (`DELETE /v1/channels/{id}?revision=N`). A removed plugin default stays absent after restarting the daemon or plugin; a disabled channel stays disabled, and users can explicitly add the channel again.
+Device Management pairs a searchable sidebar with the connection map.
+The sidebar lists this computer, paired devices and external channels.
+It uses the same width and collapse controls as History. Below 900 DIP
+the list opens as a drawer and closes on selection. Below 540 DIP the
+drawer also includes workspace navigation. The search filter persists
+while switching devices and clears when leaving the workspace.
+Selecting a row reveals the target layer and fits the map if the card
+is outside the viewport. Selecting a row or a map card opens the same
+settings panel. Another selection switches the panel in place. A background
+click or Escape closes it. The approval button opens the queue, and a
+notification can open a specific request on the same canvas.
 
-In the split workspace, Device Management uses the shared 196-DIP activity
-sidebar width and the same horizontal insets as the other workspace sidebars.
-The roster scrolls with the compact pending-request row at the top. The sync
-channel status card stays in the footer and opens the channel overview.
+The sidebar and settings header keep the pairing cat and device category
+badge when the user changes a map illustration. The header combines type,
+operating system and connection status. This computer exposes its name
+(`config.DeviceName`), its actual `DeviceID` and a link to channel status.
+A trusted device supports revision-checked rename (`PATCH /v1/peers/{id}`,
+clear to restore `reported_name`), connection checks and path switches
+(`PATCH /v1/bindings/{id}`). Each authorized path has a switch and direction
+presets. Pausing locks the saved direction in place until the user resumes
+the path. **By type** (**Custom** for mixed directions)
+shows separate controls for text, images and files, plus the file limit
+when available. The path menu opens channel policy
+or asks for confirmation before removing the path.
+Pause or resume all paths appears for two or more authorized paths.
+Fingerprint verification expands on demand. A pending path always shows
+its review controls. Rejecting a request for additional paths removes
+its pending bindings through `DELETE /v1/bindings/{id}` and keeps authorized
+paths. LAN requests use the explicit LAN approval flow. Confirmed removal of the device uses
+`DELETE /v1/peers/{id}?revision=N`.
+
+External channels support rename, enable and auto-apply
+(`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal
+(`DELETE /v1/channels/{id}?revision=N`). A removed default stays absent
+across daemon or plugin restarts. Disabled channels stay disabled.
+Users can explicitly add a channel again.
+
+The map centers this computer and arranges devices and visible external
+channels around it. The resting map shows the links without gear or pencil
+buttons. Hovering a card or link reveals only that connection's
+controls. Keyboard focus on a card reveals the same controls in Tab order.
+An open popover keeps the selected connection visible. Above seven surrounding
+nodes, focusing a peer expands its two directions. On smaller maps a single
+pulse follows each enabled peer arrow on entry. Focusing a peer on any map
+plays two passes on its enabled arrows only. This illustrates the configured
+directions without indicating live transfers. An open settings panel, reduced
+motion, hidden windows and inactive windows suppress the pulses.
+
+The wheel zooms around the pointer, a background drag
+pans and Fit recenters the map. The optional discovery layer draws read-only
+links for unambiguous introducer names from the local service. A suggestion
+retains its device ID and sync instance when opened. Introductions do not
+establish trust or imply an active connection between other peers.
+
+Peer cards show the cross-network and LAN path switches separately from
+online status. The card tooltip and accessible description give the full
+state of each path, including additional plugin instances. The path identity
+comes from the binding instance. A direct cross-network connection still
+belongs to the cross-network binding. Pending paths and LAN restoration
+requests require review in the existing device workflow.
+
+Each arrow edits one direction of the existing local binding policy. Its
+gear opens a non-modal popover beside the connection. Content toggles take
+effect immediately. External channel gears use the same placement. Clicking
+another gear switches targets in one step. Clicking outside or pressing
+Escape closes the popover. Batch edits use a separate sheet. Dragging
+an arrow or gear onto blank space immediately turns off the selected
+direction across all enabled, authorized paths to that peer, including
+offline paths. No path picker opens. The reverse direction, locked types
+and paused paths keep their settings. Clicking an arrow still opens the
+per-path editor for multiple paths. A single path can restore its previous
+selection during the current session. Without a saved selection, the user
+chooses the types to enable. Batch edits affect only selected paths and
+explicitly changed types. Each write checks the binding revision. After a
+failure, successful writes stand and the remaining optimistic edits roll back.
+The channel card and its gear share the same enable and auto-apply controls.
+Both surfaces link to the installed plugin instance that
+owns the channel. The link is disabled when the instance is unavailable.
+
+Device illustrations use shared SVG templates. Shape and color overrides
+are stored in `desktop-device-appearance.json` alongside the local profile
+configuration. They do not change the reported device information, pairing
+identity or the fingerprint. Previews without a profile keep them in memory.
 
 Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests.
 
@@ -1482,7 +1560,7 @@ The invitation sheet places the QR code beside the six-digit code or full ticket
 
 History detail shows a collapsed delivery summary when an entry is selected. The list detail pane and grid drawer preserve the user's expansion choice when background history or preview updates refresh that same entry. Live operations show device and external-channel rows with progress, failure details and eligible retry actions. When the live operation is unavailable, the view uses stored backend outcomes or the overall sync state. See [delivery status and disclosure](overview.md#live-desktop-composition).
 
-The device list offers **Refresh Status** for all devices. The selected device offers **Check Connection** where it supports that operation. A binding can show the connection state, transport category, measured round-trip time and last check time when the backend supplies them. On macOS, the active tray also notifies the service when the system wakes. See [device connection refresh](identity-and-trust.md#device-connection-refresh).
+The Device Management toolbar offers **Refresh Status** for all devices. The selected device offers **Check Connection** where it supports that operation. A binding can show the connection state, transport category, measured round-trip time and last check time when the backend supplies them. On macOS, the active tray also notifies the service when the system wakes. See [device connection refresh](identity-and-trust.md#device-connection-refresh).
 
 `make desktop-e2e CASE=external-sync-workflow` drives the real mygo composition, production service and real external Go fixture processes. It seeds only the verified fixture installation; installation itself is covered by the real CLI GitHub-fixture workflow. It creates/enables a runtime instance through UI, restarts, changes policy, approves a cross-instance pair and checks exact bidirectional text plus per-instance results. Its recording is native application content, not OS clipboard, cross-application paste or user visual approval. See the [workflow receipt](../exec/sync-plugin-workflow.md).
 
@@ -1491,6 +1569,11 @@ The device list offers **Refresh Status** for all devices. The selected device o
 Main GUI, first-install setup, Quick Panel and demos use the same native BoardUI content resources through the public `boardui` controls and application-only `desktopkit` compositions. The former skin engine, platform token snapshots and selector are removed. System/light/dark remain scheme choices. OS frame policy, modifiers, tray/system menus, file and credential prompts, updater, clipboard ownership and focus/paste dispatch remain native host integration.
 
 ### Desktop workspace demo
+
+From the repository root, `make run-desktop-demo` runs the native device map
+with the five-peer sample in `app/desktop/internal/desktopdemo/testdata/`.
+`DEVICES=10` and `DEVICES=20` select larger samples. `SEED` overrides the
+sample path and `ARGS` passes additional options to the demo.
 
 Desktop workspaces and Quick Panel each have one service-backed renderer. `unic-desktop-demo` opens these views with the production local API client and serves its `/v1` requests from an in-process HTTP handler. The demo stores changes in memory and publishes local API events through `GET /v1/events`. Restarting the demo restores the initial state from the built-in fixtures or the supplied seed. The production executable connects to `unicd` over a socket. Its dependency graph excludes the demo handler and its fixtures.
 

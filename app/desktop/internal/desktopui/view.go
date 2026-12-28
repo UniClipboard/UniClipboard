@@ -190,12 +190,22 @@ type pendingDevice struct {
 }
 
 type deviceCandidate struct {
-	id, name, introducer string
-	backendID            string
-	icon                 desktopkit.IconName
+	id, name    string
+	introducers []string
+	backendID   string
+	icon        desktopkit.IconName
+}
+
+// The same candidate can arrive via several sync instances. Keep its route
+// with the selection so joining uses the instance the user inspected.
+func (c deviceCandidate) selectionID() string {
+	return "candidate:" + c.id + "\x00" + c.backendID
 }
 
 type viewState struct {
+	mapArt             deviceMapArtState
+	mapPolicy          deviceMapPolicyState
+	deviceMap          deviceMapState
 	workspaceLayout    *ui.Signal[workspaceLayout]
 	revision           *ui.Signal[uint64]
 	jsonDetail         jsonDetailState
@@ -253,6 +263,7 @@ type viewState struct {
 	syncChannels                                                                        []syncChannel
 	devices                                                                             []device
 	expandedBindings                                                                    map[string]bool
+	expandedMapFingerprint                                                              string
 	lanScopeReqID, lanScope                                                             string
 	refreshingDevices                                                                   bool
 	refreshingDeviceID                                                                  string
@@ -281,7 +292,7 @@ type viewState struct {
 	compatPopoverDeviceID                                                               string
 	pairingQR                                                                           pairingQRCache
 	nearby                                                                              nearbyPairingState
-	renaming, deviceDetailOpen, restartPending                                          bool
+	renaming, restartPending                                                            bool
 }
 
 // SetPendingCountChanged registers a host callback notified whenever the number
@@ -303,11 +314,18 @@ func (d *viewState) publishViewState() {
 		d.deviceTask = ""
 	}
 	if d.workspaceLayout != nil {
+		// Rebuilding the sidebar on resize keeps the current filter.
+		if d.page != "devices" && d.deviceMap.query != nil && d.workspaceLayout.Peek().page == "devices" {
+			d.deviceMap.query.Set("")
+		}
 		d.workspaceLayout.Set(workspaceLayout{d.page, d.compact, d.ultraNarrow})
 	}
 }
 
 func (d *viewState) setWorkspace(page string) {
+	if page == "devices" {
+		d.setMapSelection(deviceMapOverview)
+	}
 	d.page = page
 	d.publishViewState()
 }
@@ -369,9 +387,11 @@ func (d *viewState) view() ui.Element {
 				ui.DynamicOn(workspace.Get, func(current workspaceLayout) {
 					enter := previous != current.page
 					previous = current.page
-					d.renderWorkspace(k, theme.scale, rail, enter)
+					d.renderWorkspace(k, rail, enter)
 				})
 				d.deviceTaskSheet(k)
+				d.mapBatchSheet(k)
+				d.mapAppearanceSheet(k)
 				d.waylandShortcutSheet(k)
 				d.backupImportDialog(k)
 				type confirmation struct{ title, description, label, id string }
@@ -392,9 +412,9 @@ func (d *viewState) view() ui.Element {
 	})
 }
 
-func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32, rail *ui.Animated, enter bool) {
+func (d *viewState) renderWorkspace(k desktopkit.Kit, rail *ui.Animated, enter bool) {
 
-	d.bindWorkspaceKeys(scale)
+	d.bindWorkspaceKeys()
 	d.renderWorkspaceShell(k, rail, enter)
 	d.tagSheet(k)
 	d.actionResultDialog(k)
@@ -404,7 +424,7 @@ func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32, rail *ui.An
 	d.toasterOverlay(k)
 }
 
-func (d *viewState) bindWorkspaceKeys(scale float32) {
+func (d *viewState) bindWorkspaceKeys() {
 	c := ui.Current()
 	type shortcuts struct {
 		page, configRevision                                   string
@@ -413,6 +433,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	ui.DynamicOn(func() shortcuts {
 		d.viewRevision().Get()
 		if d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open || d.announcement.detailOpen || d.deviceTask != "" || d.confirm != "" ||
+			d.mapPolicy.batch != nil || d.mapArt.target != "" ||
 			d.about.alphaWarningOpen || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.audit != nil && d.audit.management.dialogOpen()) || d.lightweightClose.open {
 			return shortcuts{}
 		}
@@ -449,7 +470,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 				if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
 					return
 				}
-				d.devicesBack(c.Size().Peek().Width/scale < desktopkit.SinglePaneWidth)
+				d.devicesBack()
 				d.publishView()
 			})
 		}

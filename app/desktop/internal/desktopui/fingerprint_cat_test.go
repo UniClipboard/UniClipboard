@@ -53,6 +53,13 @@ func TestFingerprintPanelSwitchesModesAndChecksGroups(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt := ui.NewTester(func() { d.view() }, 1120, 920)
+			tt.Frame()
+			if d.deviceByID(selection) != nil {
+				if err := tt.Click("安全核对（设备指纹）"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
 			group := fingerprint[:4]
 			catName := d.catAccessibilityLabel(features)
 			if cat, ok := tt.AccessByRole(ui.RoleImage, catName); !ok || cat.Offscreen || tt.HasText(group) {
@@ -176,6 +183,10 @@ func TestCaptureFingerprintCatScreenshots(t *testing.T) {
 		}
 	}
 	ttDark := ui.NewTesterWith(func() { dDark.view() }, 1120, 760, ui.TesterOptions{Dark: true})
+	ttDark.Frame()
+	if err := ttDark.Click("安全核对（设备指纹）"); err != nil {
+		t.Fatal(err)
+	}
 	ttDark.Frame()
 	save(ttDark, "desktop-trusted-dark")
 }

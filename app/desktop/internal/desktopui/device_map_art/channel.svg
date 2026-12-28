@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 132">
+<defs>
+<radialGradient id="shade" ><stop offset="0" stop-color="#16254484"/><stop offset="0.53" stop-color="#14284437"/><stop offset="1" stop-color="#3e567500"/>
+</radialGradient>
+<linearGradient id="tray" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#ffde8a"/><stop offset="0.43" stop-color="#ffaa29"/><stop offset="1" stop-color="#f07412"/>
+</linearGradient>
+<linearGradient id="inner" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#ffb32d"/><stop offset="0.62" stop-color="#df6505"/><stop offset="1" stop-color="#bd4805"/>
+</linearGradient>
+<linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#ffebad"/><stop offset="0.57" stop-color="#ffa923"/><stop offset="1" stop-color="#e97812"/>
+</linearGradient>
+<linearGradient id="cloud" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#fff"/><stop offset="0.27" stop-color="#fff"/><stop offset="0.65" stop-color="#e1f2ff"/><stop offset="1" stop-color="#a6d3fd"/>
+</linearGradient>
+<linearGradient id="lining" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#bfddff"/><stop offset="0.36" stop-color="#96c1f8"/><stop offset="1" stop-color="#4584dd"/>
+</linearGradient>
+<linearGradient id="arrow" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#69baff"/><stop offset="1" stop-color="#2168e2"/>
+</linearGradient>
+</defs>
+<ellipse cx="100" cy="114" rx="88" ry="13" fill="url(#shade)" opacity="0.62"/>
+<ellipse cx="100" cy="115" rx="65" ry="7" fill="url(#shade)" opacity="1"/>
+<path d="M24 83L40 53Q43 47 51 47H149Q157 47 160 53L176 83V103Q176 116 163 116H37Q24 116 24 103Z" fill="url(#rim)"/>
+<path d="M32 81L45 56Q46 53 52 53H148Q154 53 155 56L168 81V98H32Z" fill="url(#inner)"/>
+<path d="M69 80C38 80 32 42 60 34C62 8 98-4 116 18C129 15 141 23 143 36C171 41 167 80 140 80Z" fill="url(#lining)" transform="translate(0 3)"/>
+<path d="M69 80C38 80 32 42 60 34C62 8 98-4 116 18C129 15 141 23 143 36C171 41 167 80 140 80Z" fill="url(#cloud)" stroke="#99c7fc" stroke-width="1"/>
+<path d="M69 42L84 26Q86 24 88 26L103 42Q105 45 101 45H92V61H80V45H71Q67 45 69 42Z" fill="url(#arrow)"/>
+<path d="M98 53L113 69Q115 71 117 69L132 53Q134 50 130 50H121V34H109V50H100Q96 50 98 53Z" fill="url(#arrow)"/>
+<path d="M24 81H70Q74 81 76 86L78 91Q80 95 86 95H114Q120 95 122 91L124 86Q126 81 130 81H176V103Q176 116 163 116H37Q24 116 24 103Z" fill="url(#tray)" stroke="#f59b19" stroke-width=".6"/>
+<path d="M25 82H70Q74 82 76 87L78 92Q80 96 86 96H114Q120 96 122 92L124 87Q126 82 130 82H175" fill="#fff0" stroke="#ffeebf" stroke-width="1.6"/>
+</svg>

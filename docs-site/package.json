@@ -11,7 +11,7 @@
     "cf:typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "dev": "next dev",
     "start": "next start",
-    "types:check": "fumadocs-mdx && next typegen && tsc --noEmit",
+    "types:check": "next typegen && fumadocs-mdx && tsc --noEmit",
     "check:docs": "node scripts/check-docs.mjs",
     "test:config": "node --test test/next-config.test.mjs",
     "postinstall": "fumadocs-mdx",

@@ -11,6 +11,14 @@ function publish(file, path) {
   copyFileSync(file, assets + path)
 }
 
+const index = readJSON('.next/server/app/search-index.json.body')
+mkdirSync(assets + '/_next/search', { recursive: true })
+for (const locale of ['en', 'zh']) {
+  const data = index.data[locale]
+  if (data.type !== 'advanced') throw new Error('Unexpected search index for ' + locale)
+  writeFileSync(assets + '/_next/search/' + locale + '.json', JSON.stringify(data))
+}
+
 for (const [route, entry] of Object.entries(routes)) {
   if (entry.initialRevalidateSeconds !== false || entry.compute !== 'static') continue
   const file = '.next/server/app' + route

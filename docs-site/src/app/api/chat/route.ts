@@ -9,7 +9,8 @@ import {
   type UIMessage,
 } from 'ai'
 import { z } from 'zod'
-import { docsSearchServer } from '@/lib/docs-search'
+import { getCloudflareContext } from '@opennextjs/cloudflare'
+import { indexedSearch } from '@/lib/search-index'
 
 type DocsLocale = 'en' | 'zh'
 type AIProvider = 'openai' | 'anthropic'
@@ -76,6 +77,18 @@ function getClientLocale(messages: ChatUIMessage[]): DocsLocale {
   return 'en'
 }
 
+async function searchServer(locale: DocsLocale) {
+  let assets
+  try {
+    assets = getCloudflareContext().env.ASSETS
+  } catch {
+    // Standalone Next.js has no Cloudflare bindings.
+    return (await import('@/lib/docs-search')).docsSearchServer
+  }
+  if (!assets) throw new Error('Missing ASSETS binding')
+  return indexedSearch(assets, locale)
+}
+
 function createSearchTool(defaultLocale: DocsLocale) {
   return tool({
     description: 'Search Unic documentation and return matching sections.',
@@ -85,14 +98,9 @@ function createSearchTool(defaultLocale: DocsLocale) {
       limit: z.number().int().min(1).max(20).default(8),
     }),
     async execute({ query, limit, locale }) {
-      const results = await docsSearchServer.search(query, {
-        limit,
-        locale: locale ?? defaultLocale,
-      })
-      return results.map(result => ({
-        ...result,
-        url: result.url,
-      }))
+      const language = locale ?? defaultLocale
+      const server = await searchServer(language)
+      return server.search(query, { limit, locale: language })
     },
   })
 }

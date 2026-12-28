@@ -7,6 +7,15 @@ async function prerendered(request, assets) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return
   const url = new URL(request.url)
   const { pathname } = url
+  if (pathname === '/api/search') {
+    const locale = url.searchParams.get('locale') ?? 'en'
+    if (!url.searchParams.get('query') || (locale !== 'en' && locale !== 'zh')) {
+      return Response.json([])
+    }
+    const { indexedSearch } = await import('./src/lib/search-index.ts')
+    return (await indexedSearch(assets, locale)).GET(request)
+  }
+
   const mdx = pathname.endsWith('.mdx')
   const page = pages[mdx ? pathname.slice(0, -4) : pathname]
   if (!page) return

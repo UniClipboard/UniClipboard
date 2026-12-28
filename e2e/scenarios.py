@@ -14,7 +14,7 @@ def engine(out):
 
 
 def delivery_matrix(out):
-    result = go_case("./engine", "TestDeliveryRouteMatrix", GOFLAGS="-tags=unic_e2e -timeout=15m")
+    result = go_case("./engine", "TestDeliveryRouteMatrix", artifact_dir=out, GOFLAGS="-tags=unic_e2e -timeout=15m")
     # The native test owns content, route and receipt assertions. Require every
     # selected row to finish on all five paths, including the opt-in LAN cells.
     columns = {"lan", "direct", "derp-relay", "derp-only", "offline"}

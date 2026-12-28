@@ -139,7 +139,8 @@ UNIC_LAN_E2E=1 python3 -B e2e/run.py run engine delivery-matrix --lab-ready
 ```
 
 Check the printed `result.json` for PASS, 26 rows, 130 cells and scratch
-cleanup. A skipped case or missing LAN permission is NOT_RUN. The Engine
+cleanup. On a failed Go process, inspect the private `go-failure-*/stdout.jsonl`
+and `stderr.log` beside the receipt. A skipped case or missing LAN permission is NOT_RUN. The Engine
 requires the expected first route and final receipt, one history item from
 the sender and one linked receive record for ordinary transfers. Check each
 part's kind, MIME or filename, size and SHA-256, including the directory

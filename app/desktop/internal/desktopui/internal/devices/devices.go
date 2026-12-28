@@ -54,20 +54,6 @@ func deviceSubCard(k desktopkit.Kit) ui.Element {
 	return ui.Column().Style(style.Padding(14, 16), style.Radius(12), style.Gap(12), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
 }
 
-func deviceSectionHeader(k desktopkit.Kit, title, subtitle string, trailing func()) {
-	ui.Row().Style(style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
-		ui.Column().Key("head-meta").Style(style.Grow(1), style.MinWidth(160), style.Gap(2)).Children(func() {
-			ui.Text(title).Key("title").Style(style.FontSize(14), style.FontWeight(650), style.TextColor(k.Color("text-primary")))
-			if subtitle != "" {
-				k.Text(subtitle, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("hint")
-			}
-		})
-		if trailing != nil {
-			trailing()
-		}
-	})
-}
-
 func deviceSpecChip(k desktopkit.Kit, icon desktopkit.IconName, prefix, value string, unknown bool) {
 	prefixFg := k.Color("text-secondary")
 	valueFg := k.Color("text-primary")

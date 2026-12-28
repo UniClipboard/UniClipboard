@@ -94,7 +94,7 @@ When a send uses Hybrid Relay, the sending device encrypts everything locally be
 ```mermaid
 flowchart LR
   S["Sender Device (Encrypts Locally)"] -->|1. Upload ciphertext| R["Hybrid Relay Control Plane"]
-  R -->|2. Stage encrypted data (10 min default)| O["Temporary Encrypted Storage"]
+  R -->|"2. Stage encrypted data (10 min default)"| O["Temporary Encrypted Storage"]
   R -->|3. Notify online peer| D["Receiver Device (Decrypts Locally)"]
   D -->|4. Download ciphertext| O
   D -->|5. Confirm saved to history| R

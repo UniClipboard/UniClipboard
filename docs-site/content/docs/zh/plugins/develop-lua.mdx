@@ -17,7 +17,7 @@ description: 用 Lua 编写 unic 处理器、Action 和观察者插件：清单�
 
 Lua 插件直接在 Unic 后台服务（`unicd`）中运行。脚本不能读写文件、访问网络或启动其他程序。
 
-将 `spec.toml` 清单和入口脚本（通常为 `main.lua`）放在同一目录中。入口脚本必须**返回一张插件表**。
+在 `spec.toml` 中用 `entry` 指定入口脚本相对于插件目录的路径，如 `main.lua` 或 `src/main.lua`。入口脚本必须**返回一张插件表**。
 
 下图展示了三种能力在剪贴板生命周期中的运行位置：
 
@@ -326,7 +326,7 @@ capabilities = ["action"]
 <Steps>
 <Step>
 
-**放置插件目录**。运行 `unic plugin list` 查看插件路径，并将包含 `spec.toml` 和 `main.lua` 的目录放到 [`$UNIC_HOME`](../reference/environment) 下的 `plugins/lua/<名称>/`。
+运行 `unic plugin list` 查看插件路径。将整个插件目录复制到 [`$UNIC_HOME`](../reference/environment) 下的 `plugins/lua/<名称>/`，保留 `spec.toml` 中指定的相对路径。
 
 </Step>
 <Step>
@@ -364,7 +364,7 @@ unic plugin enable yourname.demo
 ## 发布与上架
 
 1. **创建公开仓库**：命名为 `unic-plugin-<slug>`（如 `unic-plugin-urltag`），仓库名仅为分发约定，不替代插件 ID。基于 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 初始化后，自带 `CI` 与 `Release` workflow（`workflow_dispatch` 可自动更新版本、打 tag、发布 Release 并输出目录条目）。
-2. **组织目录结构**：把 `spec.toml`、入口脚本和 Schema 放在仓库根目录，或放在子目录并在安装时用 `--path` 指定。一个目录只放一个插件，不支持依赖其他插件或安装脚本。
+2. 将 `spec.toml` 放在**插件目录**的顶层，按清单中的相对路径存放入口脚本和可选的 Schema 文件。如果插件目录是仓库的子目录，安装时用 `--path` 指定该目录。每个目录只放一个插件，不支持依赖其他插件或安装脚本。
 3. **打 tag 发布**：
 
    ```sh

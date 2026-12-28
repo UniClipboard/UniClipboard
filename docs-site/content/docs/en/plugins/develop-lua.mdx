@@ -17,7 +17,7 @@ Click **Use this template** on [UniClipboard/unic-plugin-template](https://githu
 
 Lua plugins run directly inside the Unic background service (`unicd`). Scripts cannot read or write files, access the network, or launch other programs.
 
-Keep the `spec.toml` manifest and the entry script (usually `main.lua`) in the same directory. The entry script must **return a plugin table**.
+Set `entry` in `spec.toml` to the script’s path relative to the plugin directory, such as `main.lua` or `src/main.lua`. The script must **return a plugin table**.
 
 Where the three capabilities run in the clipboard lifecycle:
 
@@ -326,7 +326,7 @@ Runtime rules:
 <Steps>
 <Step>
 
-**Place the plugin directory**. Run `unic plugin list` to locate the plugin folder, then put your directory (with `spec.toml` and `main.lua`) in `plugins/lua/<name>/` under [`$UNIC_HOME`](../reference/environment).
+Run `unic plugin list` to locate the plugin folder. Copy the entire plugin directory to `plugins/lua/<name>/` under [`$UNIC_HOME`](../reference/environment), keeping the relative paths in `spec.toml` intact.
 
 </Step>
 <Step>
@@ -364,7 +364,7 @@ unic plugin enable yourname.demo
 ## Publishing and Listing
 
 1. **Create a public repository**: Name it `unic-plugin-<slug>` (e.g., `unic-plugin-urltag`); the repo name is a distribution convention and does not replace the plugin ID. Starting from [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) includes `CI` and `Release` workflows (`workflow_dispatch` bumps versions, tags, publishes a GitHub Release, and prints a registry snippet).
-2. **Organize files**: Put `spec.toml`, the entry script, and any schema at the repo root—or in a subdirectory specified via `--path` during install. Keep one plugin per directory; dependencies on other plugins or install scripts are not supported.
+2. Put `spec.toml` at the root of the **plugin directory**. Keep the script and any schema inside that directory at the paths listed in the manifest. If the plugin directory is below the repository root, specify it with `--path` during installation. Use one directory per plugin. Plugins cannot depend on other plugins or install scripts.
 3. **Tag a release**:
 
    ```sh

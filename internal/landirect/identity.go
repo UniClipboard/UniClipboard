@@ -19,7 +19,10 @@ import (
 // listener. Neither failure authorizes pairing or content.
 var ErrPeerProof = errors.New("LAN peer proof failed")
 
-const peerProtocol = "unic-lan-identity/1"
+const (
+	peerProtocol   = "unic-lan-identity/1"
+	inviteProtocol = "unic-lan-invite/1"
+)
 
 // PeerEndpoint deliberately hides the pin-only Dial and Serve methods.
 // TLS authenticates the ephemeral keys. Neither caller receives a socket
@@ -57,9 +60,9 @@ func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
 	return newPeerEndpoint(local, peerProtocol)
 }
 func NewInviteEndpoint(local *identity.Identity, id, purpose string) (*PeerEndpoint, error) {
-	e, err := newPeerEndpoint(local, "unic-lan-invite/1")
+	e, err := newPeerEndpoint(local, inviteProtocol)
 	if err == nil {
-		e.inviteContext = []byte("unic-lan-invite/1:" + purpose + ":" + id)
+		e.inviteContext = []byte(inviteProtocol + ":" + purpose + ":" + id)
 	}
 	return e, err
 }
@@ -67,11 +70,37 @@ func newPeerEndpoint(local *identity.Identity, protocol string) (*PeerEndpoint, 
 	if local == nil {
 		return nil, ErrEndpointUnavailable
 	}
-	ep, err := NewControlEndpoint(protocol)
+	addrs := localLANAddresses()
+	if protocol == inviteProtocol {
+		addrs = inviteAddresses(addrs)
+	}
+	ep, err := controlOn(protocol, addrs)
 	if err != nil {
 		return nil, err
 	}
 	return &PeerEndpoint{ep: ep, local: local}, nil
+}
+
+// Invitations advertise only the first four of up to six listeners. Try one
+// address per interface and family before aliases can fill either limit.
+func inviteAddresses(addrs []lanAddress) []lanAddress {
+	type group struct {
+		name string
+		v4   bool
+	}
+	seen := make(map[group]bool)
+	ordered := make([]lanAddress, 0, len(addrs))
+	var extra []lanAddress
+	for _, a := range addrs {
+		key := group{a.name, a.prefix.Addr().Is4()}
+		if seen[key] {
+			extra = append(extra, a)
+			continue
+		}
+		seen[key] = true
+		ordered = append(ordered, a)
+	}
+	return append(ordered, extra...)
 }
 
 // NewPeerEndpointOn binds one eligible local IP. Retiring its permission or

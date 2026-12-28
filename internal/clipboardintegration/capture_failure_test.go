@@ -47,14 +47,14 @@ func (*failingCaptureBoard) Write(clip.Snapshot) error { return nil }
 
 func (b *failingCaptureBoard) ClipboardGeneration() string { return b.snapshot.CopyID }
 
-func TestFailedImageCaptureDoesNotAdvanceBaselineOrRereadVersion(t *testing.T) {
+func TestFailedImageImportStartsWithoutItOrRereadingVersion(t *testing.T) {
 	t.Parallel()
 	board := &failingCaptureBoard{snapshot: clip.Snapshot{CopyID: "bad-1", Parts: []clip.Part{{Format: clip.PNG, Data: []byte("fixture")}}}}
 	eng := &failingCaptureEngine{failImport: true}
 	c := New(eng, board, 0, nil)
 	c.tick(context.Background())
-	if c.epoch != "" || c.seq != 0 || len(eng.observed) != 0 {
-		t.Fatalf("failed baseline advanced: epoch=%q seq=%d observations=%d", c.epoch, c.seq, len(eng.observed))
+	if c.epoch == "" || len(eng.observed) != 1 || eng.observed[0].Mode != engineapi.ObserveBaseline || eng.observed[0].LeaseID != "" {
+		t.Fatalf("want one empty baseline: epoch=%q observations=%+v", c.epoch, eng.observed)
 	}
 	c.tick(context.Background())
 	if board.reads != 1 {
@@ -63,8 +63,8 @@ func TestFailedImageCaptureDoesNotAdvanceBaselineOrRereadVersion(t *testing.T) {
 	eng.failImport = false
 	board.snapshot.CopyID = "good-2"
 	c.tick(context.Background())
-	if board.reads != 2 || c.epoch == "" || c.seq != 1 || len(eng.observed) != 1 {
-		t.Fatalf("new version did not recover: reads=%d epoch=%q seq=%d observations=%d", board.reads, c.epoch, c.seq, len(eng.observed))
+	if board.reads != 2 || len(eng.observed) != 2 || eng.observed[1].Mode != engineapi.ObserveChange || eng.observed[1].LeaseID == "" {
+		t.Fatalf("new version was not observed as a change: reads=%d observations=%+v", board.reads, eng.observed)
 	}
 }
 

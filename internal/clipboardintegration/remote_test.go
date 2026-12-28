@@ -25,6 +25,7 @@ type fakeAdapterServer struct {
 	capabilities     int
 	failCapabilities bool
 	nextBlock        chan struct{}
+	observed         chan engineapi.Observation
 }
 
 func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *fakeAdapterServer) {
@@ -37,6 +38,7 @@ func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *
 	srv := &fakeAdapterServer{
 		failCapabilities: failCapabilities,
 		nextBlock:        make(chan struct{}),
+		observed:         make(chan engineapi.Observation, 8),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/adapter", func(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +73,12 @@ func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *
 			writeVal(engineapi.ContentHandle{LeaseID: "lease-1"})
 		case "release":
 		case "observe":
+			var o engineapi.Observation
+			_ = json.Unmarshal(req.Value, &o)
+			select {
+			case srv.observed <- o:
+			default:
+			}
 			writeVal(engineapi.ObservationResult{})
 		case "ready":
 			writeVal([]engineapi.ReceiptID{})
@@ -151,7 +159,7 @@ func withFastRemoteTimings(t *testing.T, poll, retryBase, retryMax time.Duration
 	})
 }
 
-func TestRunRemoteDoesNotSpinOnTerminalBaselineImageFailure(t *testing.T) {
+func TestRunRemoteStartsWithoutUnreadableImage(t *testing.T) {
 	withFastRemoteTimings(t, 20*time.Millisecond, 20*time.Millisecond, 80*time.Millisecond)
 	client, srv := startFakeAdapterServer(t, false)
 	board := &remoteTestBoard{
@@ -169,13 +177,16 @@ func TestRunRemoteDoesNotSpinOnTerminalBaselineImageFailure(t *testing.T) {
 		_ = RunRemoteReady(ctx, client, board, ready, nil, nil, false)
 	}()
 
-	time.Sleep(120 * time.Millisecond)
 	select {
 	case <-ready:
-		t.Fatal("ready closed while baseline image capture failed")
-	default:
+	case <-time.After(time.Second):
+		t.Fatal("an unreadable image kept the clipboard from becoming ready")
+	}
+	if o := <-srv.observed; o.Mode != engineapi.ObserveBaseline || o.LeaseID != "" {
+		t.Fatalf("first observation = %+v, want an empty baseline", o)
 	}
 
+	time.Sleep(120 * time.Millisecond)
 	if reads := board.reads.Load(); reads != 1 {
 		t.Fatalf("board.Read called %d times for same terminal failed generation, want 1", reads)
 	}
@@ -183,10 +194,10 @@ func TestRunRemoteDoesNotSpinOnTerminalBaselineImageFailure(t *testing.T) {
 	regs := srv.registers
 	srv.mu.Unlock()
 	if regs != 1 {
-		t.Fatalf("register called %d times while waiting for baseline, want 1", regs)
+		t.Fatalf("register called %d times, want 1", regs)
 	}
 
-	// Copy a valid snapshot under a new generation; baseline should recover without reconnect.
+	// The next copy is a change, not another baseline.
 	board.mu.Lock()
 	board.gen = "good-gen-2"
 	board.err = nil
@@ -195,9 +206,12 @@ func TestRunRemoteDoesNotSpinOnTerminalBaselineImageFailure(t *testing.T) {
 	board.changes <- struct{}{}
 
 	select {
-	case <-ready:
+	case o := <-srv.observed:
+		if o.Mode != engineapi.ObserveChange || o.LeaseID == "" {
+			t.Fatalf("next observation = %+v, want the new copy as a change", o)
+		}
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for ready after clipboard recovered")
+		t.Fatal("the next copy was not observed")
 	}
 
 	cancel()

@@ -125,6 +125,17 @@ read after 25 ms. Two empty reads of the same generation confirm it.
 Before writing, the adapter still checks the live contents and privacy
 markers. A confirmed empty generation needs no second delay.
 
+An item the adapter cannot read never keeps it from becoming ready. If that
+item is on the clipboard at startup, the adapter skips it and establishes an
+empty baseline. A failed image read or import is final, so the adapter skips
+the item at once. It retries any other failure for two seconds first. One read
+that blocks can take longer. A baseline is never saved or sent, so skipping
+the item loses nothing. X11 has no copy identity, so the first content that can
+be read after a skip becomes the baseline.
+Once a baseline exists, a failed read does not advance it. Received content
+can replace the item skipped at startup. A history restore can replace any
+item that cannot be read.
+
 On Windows, the adapter checks the sequence before and after a read. A new
 stable sequence can represent another copy of the same bytes. Verified writes
 and Quick Panel read-backs establish the corresponding baseline to prevent echo.

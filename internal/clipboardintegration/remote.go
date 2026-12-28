@@ -93,6 +93,10 @@ var (
 	remotePoll      = defaultRemotePoll
 )
 
+// An item that cannot be read at startup gets this long before it is skipped.
+// It leaves room in the ten seconds the service has to become ready.
+var startReadLimit = 2 * time.Second
+
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
 	return runRemote(ctx, c, b, emit, nil, nil, nil, false)

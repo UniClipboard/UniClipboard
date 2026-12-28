@@ -81,7 +81,8 @@ func desktopReadImage(ctx context.Context, format clipboard.Format, limit int64)
 			return nil, err
 		}
 		if dib != nil {
-			return encodeDIB(dib)
+			data, err := encodeDIB(dib)
+			return data, dibError(err)
 		}
 		// FmtImage is the explicitly chosen bitmap-derived PNG path.
 		return clipboard.Read(ctx, format)
@@ -171,7 +172,8 @@ func preflightBitmap(ctx context.Context, limit int64) ([]byte, error) {
 		}
 		handle, _, _ := getClipboardData.Call(id)
 		if handle == 0 {
-			return readBoundedGlobal(8, limit)
+			dib, err := readBoundedGlobal(8, limit)
+			return dib, dibError(err)
 		}
 		size, _, _ := globalSize.Call(handle)
 		if size < 16 {

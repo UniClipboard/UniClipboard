@@ -143,9 +143,11 @@ it after 30 seconds idle. A kill-on-close Windows job covers daemon exit.
 Shell icon extraction has one separate slot and a 50 ms
 budget. Windows lists `CF_DIBV5` for every `CF_DIB` image, but has no data for
 it when the `CF_DIB` header is longer than 40 bytes. The reader then decodes
-`CF_DIB` from the same clipboard open. A busy clipboard or an image
-with no available handle is retryable within the same generation. Invalid
-image data still ends the attempt without partial capture.
+`CF_DIB` from the same clipboard open. If it cannot decode that data, the
+image stays retryable because `CF_DIBV5` may become available. A size over the
+limit is final. A busy clipboard or an image with no available handle is
+retryable within the same generation. Invalid image data in any other format
+still ends the attempt without partial capture.
 See [local capture diagnostics](observability.md).
 
 ### External clipboard API

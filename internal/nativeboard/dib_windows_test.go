@@ -180,6 +180,40 @@ func TestNativeDIBWithLongHeader(t *testing.T) {
 	defer runtime.UnlockOSThread()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	defer func() { // Later tests start from an empty clipboard.
+		if openClipboardUntil(ctx, 0) == nil {
+			_, _, _ = emptyClipboard.Call()
+			_, _, _ = closeClipboard.Call()
+		}
+	}()
+	copyNativeDIB(ctx, t, dibFixture{124, true, 32, 3, 0xff0000, 0xff000000, 255}.bytes())
+	part, err := readDesktopImagePart(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if part == nil {
+		t.Fatal("no image part")
+	}
+	checkFixturePNG(t, part.Data, 255)
+
+	// CF_DIBV5 may come back, so an image this code cannot decode stays
+	// retryable. A size over the limit is final.
+	copyNativeDIB(ctx, t, dibFixture{124, false, 32, 4, 0, 0, 0}.bytes())
+	if _, err := readDesktopImagePart(ctx); !errors.Is(err, errImageUnavailable) {
+		t.Fatalf("unsupported image: %v, want %v", err, errImageUnavailable)
+	}
+	huge := dibFixture{124, true, 32, 3, 0xff0000, 0xff000000, 255}.bytes()
+	binary.LittleEndian.PutUint32(huge[4:], 1<<20)
+	binary.LittleEndian.PutUint32(huge[8:], 1<<20)
+	copyNativeDIB(ctx, t, huge)
+	_, err = readDesktopImagePart(ctx)
+	if failure, ok := errors.AsType[*imagecapture.Error](err); !ok || failure.Code != imagecapture.LimitExceeded {
+		t.Fatalf("huge image: %v, want %s", err, imagecapture.LimitExceeded)
+	}
+}
+
+func copyNativeDIB(ctx context.Context, t *testing.T, dib []byte) {
+	t.Helper()
 	class, err := windows.UTF16PtrFromString("STATIC")
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +224,6 @@ func TestNativeDIBWithLongHeader(t *testing.T) {
 	}
 	defer func() { _, _, _ = destroyClipboardWindow.Call(hwnd) }()
 
-	dib := dibFixture{124, true, 32, 3, 0xff0000, 0xff000000, 255}.bytes()
 	mem, _, err := globalAlloc.Call(2, uintptr(len(dib))) // GMEM_MOVEABLE
 	if mem == 0 {
 		t.Fatal(err)
@@ -213,13 +246,4 @@ func TestNativeDIBWithLongHeader(t *testing.T) {
 	if ok, _, _ := isClipboardFormat.Call(17); ok == 0 {
 		t.Fatal("Windows does not list CF_DIBV5")
 	}
-
-	part, err := readDesktopImagePart(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if part == nil {
-		t.Fatal("no image part")
-	}
-	checkFixturePNG(t, part.Data, 255)
 }

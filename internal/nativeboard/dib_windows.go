@@ -68,3 +68,13 @@ func encodeDIB(dib []byte) ([]byte, error) {
 	}
 	return out.Bytes(), nil
 }
+
+// dibError keeps a failed CF_DIB read retryable, because CF_DIBV5 may only be
+// missing for a moment. An image that is too large is too large in both.
+func dibError(err error) error {
+	failure, ok := errors.AsType[*imagecapture.Error](err)
+	if err == nil || ok && failure.Code == imagecapture.LimitExceeded {
+		return err
+	}
+	return errImageUnavailable
+}

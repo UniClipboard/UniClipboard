@@ -47,7 +47,15 @@ jobs:
           readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH' | grep -q 'gtk4'
           readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH' | grep -q 'libxkbcommon'
           readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH' | grep -q 'gtk4-layer-shell'
-          readelf -d ./result-desktop/lib/uniclipboard/unic-helper | grep -E 'RUNPATH|RPATH' | grep -q -- '-pango-'
+          helper_path=$(readelf -d ./result-desktop/lib/uniclipboard/unic-helper | grep -E 'RUNPATH|RPATH')
+          if [[ "$GITHUB_WORKFLOW_REF" == 'UniClipboard/UniClipboard/.github/workflows/release-copr.yml@refs/heads/main' &&
+                "$(git rev-parse HEAD)" == '4406d82e2a01e5eab45fab4ea343422c76b35cc5' ]]; then
+            # The 2.8.1 build uses the same library path for both binaries,
+            # before Pango was added as a direct Helper dependency.
+            test "$helper_path" = "$(readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH')"
+          else
+            grep -q -- '-pango-' <<< "$helper_path"
+          fi
           grep -Fq 'gtk4-layer-shell' ./result-desktop/bin/uniclipboard
           test -x ./result-desktop/lib/uniclipboard/unic-desktop
           test -x ./result-desktop/lib/uniclipboard/unic

@@ -4,11 +4,13 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
+from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +20,122 @@ RUN_ID = "321"
 SOURCE = "a" * 40
 DESKTOP = "Advance and verify Desktop channel / deliver"
 CLI = "Publish CLI to npm"
+
+
+def copr_cases(work):
+    sys.path[:0] = [str(ROOT / "tools/release"), str(ROOT / "tools/ci")]
+    import package_channel as channel
+    import pr_batch
+    from pr_changes import load_yaml
+
+    jobs = load_yaml(ROOT / ".github/workflows/release-copr.yml")["jobs"]
+    hotfix = channel.COPR_HOTFIXES["52071877294"]
+    checks = {
+        "packages": "package-acceptance",
+        "nix": "check-nix",
+        "vendor": "check-nix-vendor",
+    }
+    release = jobs["release"]
+    assert set(release["needs"]) == set(checks)
+    for key, workflow in checks.items():
+        assert jobs[key]["uses"] == f"./.github/workflows/{workflow}.yml"
+        assert jobs[key]["with"] == {"source_sha": hotfix.source}
+        assert jobs[key]["if"] == (
+            "inputs.publish && inputs.release_run_id == '52071877294' && "
+            "inputs.release_run_attempt == '1' && github.repository == "
+            "'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'"
+        )
+    assert release["env"]["COPR_CHECK_SOURCE"] == hotfix.source
+    assert release["env"]["COPR_CHECK_RESULTS"] == " ".join(
+        "${{ needs." + key + ".result }}" for key in checks
+    )
+    steps = release["steps"]
+    [submit] = [
+        i for i, step in enumerate(steps) if "copr-cli build" in step.get("run", "")
+    ]
+    before = steps[submit - 1]
+    assert (
+        before["if"] == steps[submit]["if"] == "steps.release.outputs.publish == 'true'"
+    )
+    assert 'check-current --track "$RELEASE_TRACK"' in before["run"]
+    assert '--channel copr --run-id "$RELEASE_RUN"' in before["run"]
+    assert before["env"]["RELEASE_RUN"] == "${{ inputs.release_run_id }}"
+    yield {
+        "case": "COPR checks bind source and recheck before submission",
+        "passed": True,
+    }
+
+    # Use the disposable catalogue and ledger. No workflow or registry writes.
+    manifest = work / "desktop-delivery-promote-1/catalogue/release-manifest.json"
+    fixture = replace(hotfix, manifest=channel.cli.digest(manifest))
+    env = {
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/release-copr.yml@refs/heads/main",
+        "COPR_CHECK_SOURCE": hotfix.source,
+        "COPR_CHECK_RESULTS": "success success success",
+    }
+    clear = {"completed": 1}
+    recheck = [
+        "package_channel.py",
+        "check-current",
+        "--channel",
+        "copr",
+        "--run-id",
+        "52071877294",
+        "--track",
+        "stable",
+        "--manifest",
+        str(manifest),
+    ]
+    with (
+        patch.dict(os.environ, env),
+        patch.object(sys, "argv", recheck),
+        patch.object(pr_batch, "read", return_value=(None, clear)),
+        patch.object(channel, "check_current") as feed,
+    ):
+        try:
+            channel.main()
+        except ValueError as exc:
+            assert "missing verified 2.8.1" in str(exc)
+        else:
+            raise AssertionError("unreviewed COPR catalogue reached submission")
+        feed.assert_not_called()
+    yield {"case": "COPR pre-submit rejects a different catalogue", "passed": True}
+
+    for case, change, state, expected in (
+        ("all three passed", {}, clear, True),
+        ("missing ledger", {}, {}, False),
+        ("unresolved batch", {}, {"active": {"status": "failure"}}, False),
+        ("wrong source", {"COPR_CHECK_SOURCE": SOURCE}, clear, False),
+        ("wrong workflow", {"GITHUB_WORKFLOW_REF": "other"}, clear, False),
+        ("wrong branch", {"GITHUB_REF": "refs/heads/topic"}, clear, False),
+        (
+            "package skipped",
+            {"COPR_CHECK_RESULTS": "skipped success success"},
+            clear,
+            False,
+        ),
+        ("Nix failed", {"COPR_CHECK_RESULTS": "success failure success"}, clear, False),
+        (
+            "vendor cancelled",
+            {"COPR_CHECK_RESULTS": "success success cancelled"},
+            clear,
+            False,
+        ),
+    ):
+        with (
+            patch.dict(os.environ, env | change),
+            patch.dict(channel.COPR_HOTFIXES, {"52071877294": fixture}),
+            patch.object(pr_batch, "read", return_value=(None, state)),
+        ):
+            try:
+                channel.require_copr_281_gate("stable", manifest)
+                accepted = True
+            except ValueError:
+                accepted = False
+        yield {"case": "COPR maintenance gate " + case, "passed": accepted == expected}
 
 
 def aur_cases(work):
@@ -483,6 +601,10 @@ def main():
             ("prepare", "copr", hotfix, "1", "untrusted COPR hotfix run"),
             ("prepare", "snap", hotfix, "1", "default branch"),
             ("select", "copr", hotfix, "1", "default branch"),
+            ("prepare", "copr", "52071877294", "2", "unreviewed COPR hotfix attempt"),
+            ("prepare", "copr", "52071877294", "1", "untrusted COPR hotfix run"),
+            ("prepare", "snap", "52071877294", "1", "default branch"),
+            ("select", "copr", "52071877294", "1", "default branch"),
         ):
             save(
                 work / "scenario.json",
@@ -590,6 +712,7 @@ def main():
                 )
             )
         results.extend(dispatch_cases(work))
+        results.extend(copr_cases(work))
         results.extend(aur_cases(work))
         from aur_recovery import cases, resume_cases, preparation_cases, proposal_cases
 

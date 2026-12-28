@@ -11,7 +11,7 @@ import sys
 from urllib.parse import quote, urlparse
 
 sys.dont_write_bytecode = True
-from desktop import APP_ID, APP_NAME, LINUX_APP_ID, cli, fresh_output, sha  # noqa: E402
+from desktop import APP_NAME, LINUX_APP_ID, cli, fresh_output, sha  # noqa: E402
 
 CHANNELS = [
     "homebrew-tap",
@@ -682,7 +682,8 @@ package() {{
     for name, value in files.items():
         path = output / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(value)
+        # RPM executes the spec's shell fragments verbatim, including any CR.
+        path.write_text(value, newline="\n" if path.suffix == ".spec" else None)
     cli.save(
         output / "channels.json",
         {

@@ -50,7 +50,9 @@ After verified Desktop promotion on the repository default branch, dispatch Desk
 
 For manual COPR preparation only, accept independent Stable delivery [49728111263, attempt 1](https://github.com/UniClipboard/UniClipboard/actions/runs/49728111263/attempts/1) for `desktop/v2.5.2-build.1` at `6e8d79cabbcc42341d42a7ecab176f19248ab399`. Require the reviewed repository, workflow revision, branch, event, verification and delivery jobs. Pin both the catalogue and the Stable acceptance receipt by SHA-256 in the trusted checkout. Check the published CLI manifest digest and every catalogued asset. Match each file to a successful native job from attempt 1 of run 49726288705, 49726789973 (RPM) or 49727270546 (Windows ARM64). The first run failed overall. Its failed jobs cannot count as acceptance.
 
-Require the current Stable identity and updater hashes even for this preview. Recheck Stable before submission from the default branch. Reject any other independent run or attempt. Keep automatic dispatch, Alpha and all other destinations on the default-branch path. New independent deliveries require separate review of the source, workflow, published bytes and native reports.
+For `desktop/v2.8.1-build.1`, accept only [52071877294, attempt 1](https://github.com/UniClipboard/UniClipboard/actions/runs/52071877294/attempts/1) from `ci/desktop-281-stable` at `c68f5002dc974161f35d681316b22888058c553e`. Require successful selection, CLI publication, Desktop delivery and joint verification. Match the release tag to source `4406d82e2a01e5eab45fab4ea343422c76b35cc5`. Pin the catalogue and Stable receipt hashes, verify the published CLI manifest and every catalogued asset, and match each file to its successful target and format job in [52071153608, attempt 1](https://github.com/UniClipboard/UniClipboard/actions/runs/52071153608/attempts/1). This run records the evidence URL per platform.
+
+Both independent previews require the current Stable identity and updater hashes. Recheck Stable before submission from the default branch. Reject any other independent run or attempt. Keep automatic dispatch, Alpha and all other destinations on the default-branch path. New independent deliveries require separate review of the source, workflow, published bytes and native reports.
 
 The Homebrew Tap Cask follows Desktop promotion. The Homebrew Tap Formula follows the joint run's CLI publication job and its receipt. It verifies the released CLI build tag and the exact manifest and two macOS archive hashes. Before updating the Formula for Stable, verify that npm still selects that build. The Cask and Formula update separate files in the Tap.
 
@@ -130,6 +132,15 @@ Desktop delivery binds the verified Desktop revision to the immutable CLI
 manifest digest. A separate CLI publication verifies its own build source.
 Package-channel publication requires the corresponding successful product
 gate on the selected upstream release run. Preview-only rendering remains available.
+
+The sole exception to main ancestry and the upstream product gate is manual
+COPR submission of the reviewed 2.8.1 build above. Its maintenance branch
+lacked that gate. For a publication request, `release-copr.yml` on `main` must
+run all three Desktop checks on the pinned source in that workflow. Package
+process acceptance, Nix flake and Nix vendor checks must all succeed. Require
+the verified catalogue and a readable batch ledger with no active batch at
+preparation and again before submission. These checks grant no other
+publication authority and do not advance the batch cursor.
 
 CLI release and promotion use npm OIDC trusted publishing. Workflow identities must be authorized per package, with dist-tag management enabled for promotion.
 Local orchestration acceptance uses only a loopback npm registry fixture; fixture acceptance cannot establish npm OIDC/provenance or public availability.

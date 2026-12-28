@@ -30,6 +30,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ios-stable-promote
@@ -92,6 +93,7 @@ jobs:
       - name: Verify target build is live on App Store Connect
         id: live
         env:
+          GH_TOKEN: ${{ github.token }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -138,6 +140,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
       intent: mobile
@@ -150,6 +153,7 @@ jobs:
     environment: Production
     permissions:
       contents: read
+      pull-requests: read
     timeout-minutes: 20
     env:
       UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}/candidate-source
@@ -205,6 +209,7 @@ jobs:
 
       - name: Promote iOS build to FlareRelease ios/stable
         env:
+          GH_TOKEN: ${{ github.token }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL || 'https://release-admin.uniclipboard.app' }}

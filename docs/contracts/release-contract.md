@@ -42,7 +42,7 @@ compatibility checks during staging.
 
 Stage the exact CLI build record before either product publishes a new Alpha build. Desktop construction can run while the build record is staged. Serialize record staging to reject builds with conflicting bytes. CLI publication and channel verification use npm. Desktop publication and promotion use the locked CLI artifact identity, the Desktop catalogue and the Desktop delivery evidence. Each product can publish while the other product is pending or failed. A failed-jobs rerun reuses the other product’s success. The joint result reports both outcomes. Serialize npm mutations in the CLI writer group and preserve the Desktop channel revision check.
 
-Joint Stable pins the highest accepted Desktop Alpha build for the requested version and its exact CLI manifest. The CLI branch promotes the existing npm packages. The Desktop branch verifies the original Alpha publication, three native acceptance receipts covering the exact catalogue and the Desktop channel state. It promotes the existing signed Desktop bytes. A failure in either destination leaves the other branch free to finish.
+Joint Stable pins the accepted Desktop Alpha build selected in the release PR and its exact CLI manifest. Without an explicit selection, use the highest accepted build for the requested version. Reject a missing selection or a retry that changes the saved build. The CLI branch promotes the existing npm packages. The Desktop branch verifies the original Alpha publication, three native acceptance receipts covering the exact catalogue and the Desktop channel state. It promotes the existing signed Desktop bytes. A failure in either destination leaves the other branch free to finish.
 
 ### Package-manager publication
 
@@ -85,21 +85,40 @@ Single-target device-test construction is a separate, nonpublishing operation. I
 
 Test packages explicitly preserve unsigned/not-notarized states, have disabled automatic updates, and retain the existing installation identity. Their downloadable bundle has one `test-<source>-` package plus exact input manifests, a test-purpose receipt and full SHA-256 inventory. The test workflow has no publication credentials or write/OIDC permissions. A successful test package is not release, installer-lifecycle, GUI or public-availability evidence. Existing production signing, source, CLI-lock and complete-catalogue gates remain unchanged.
 
-Public publication requires a clean source SHA and required native/process acceptance.
-The [release gate](../architecture/releases.md#ten-merged-prs) requires each
-candidate commit to equal or precede the trusted `main` workflow commit in Git
-history. Signing, notarization and product-specific acceptance still apply.
+Public publication requires a clean source SHA and product acceptance.
+The [release gate](../architecture/releases.md#ten-merged-prs) pins the
+accepted source. Prepare release metadata on that commit. After the release
+PR merges, use its exact checked head for upgrades, new builds, tags and delivery.
+Check the metadata commit's `Release-Base` trailer against the original
+branch point. Reject product edits in the release PR. A Stable promotion
+keeps the previously accepted product bytes and source identity.
+Later changes to `main` belong to a subsequent release. Keep signing,
+notarization, native checks and promotion requirements in force.
 
-An unresolved ten-PR batch blocks release. In `full-checks.json`, select the
+Require the source to be the trusted workflow commit or its ancestor. For
+a squash merge, require exactly one merged release PR from this repository
+to `main` with that head SHA. Verify the merge commit is reachable from the
+trusted revision. Require a metadata-only diff from the common base and
+reproduce the committed tree by merging the head into the first parent.
+Reject an unmerged head, an ambiguous association or a changed tree.
+
+In `full-checks.json`, select the
 exact source or the nearest first-parent ancestor with applicable evidence.
 For each revision, prefer a matching `packages` intent, then a joint `both`
-record, then a six-check `gates` record. Require the selected record to pass.
+record, then a full `gates` record. Require the selected record to pass.
 A joint request requires one joint or full result. A single-product result
 cannot cover the other product or advance the ten-PR cursor. Require every
 selected workflow to succeed and every omitted workflow to be skipped.
 Verify the repository's successful `main`
 `batch-checks.yml` run against the recorded run ID, controller SHA and attempt.
 Never fall back past a failed record or borrow a newer build's result.
+
+An unresolved ten-PR batch blocks new acceptance. A verified release may
+continue when the original tenth merge strictly descends from its verified
+revision. Neither that merge nor the current batch source may equal the
+candidate or the verified revision. For an exact squash-head receipt, use
+the authenticated merge commit only for ordering. Recheck the successful run even during
+recovery. Reusing a result must leave the active batch and cursor unchanged.
 
 For an ancestor, compare the cumulative Git diff to the candidate. Allow only
 regular non-executable file additions or edits. In `release/products.toml`,

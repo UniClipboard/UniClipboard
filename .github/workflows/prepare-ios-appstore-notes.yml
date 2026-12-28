@@ -48,6 +48,7 @@ jobs:
     environment: mobile-ios
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       branch: ${{ steps.plan.outputs.branch }}
@@ -82,6 +83,7 @@ jobs:
       - name: Resolve version, baseline tag, and build changelogs
         id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
           TARGET_VERSION: ${{ inputs.version }}
           PREVIOUS_VERSION: ${{ inputs.previous_version }}
           PREVIOUS_BUILD: ${{ inputs.previous_build }}
@@ -154,6 +156,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      pull-requests: read
     defaults:
       run:
         working-directory: source
@@ -206,6 +209,8 @@ jobs:
       - name: Render Codex App Store synthesis prompt
         if: env.CODEX_API_KEY != ''
         id: render-prompt
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 -B ../workflow-source/tools/release/ios_appstore_changelog.py render-prompt \
             --repo-root "$PWD" \
@@ -351,7 +356,7 @@ jobs:
 
           EOF
             tail -n +2 "$CHANGELOG_EN"
-            printf '\n\n### 中文预览 (\`zh-Hans\`)\n\n'
+            printf "\n\n### 中文预览 (\`zh-Hans\`)\n\n"
             tail -n +2 "$CHANGELOG_ZH"
             cat <<EOF
 

@@ -156,20 +156,8 @@ def acquire(args):
         raise ValueError("candidate is not a successful canonical repository build")
     expected_source = run["head_sha"]
     if args.source_sha:
-        if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
-            raise ValueError("invalid source SHA")
-        if args.source_sha != run["head_sha"]:
-            compare = json.loads(
-                gh("api", f"repos/{repo}/compare/{args.source_sha}...{run['head_sha']}")
-            )
-            if (
-                compare.get("status") not in ("identical", "ahead")
-                or compare.get("behind_by") != 0
-            ):
-                raise ValueError(
-                    "candidate source is not an ancestor of workflow head"
-                )
-        expected_source = args.source_sha
+        from release_source import resolve
+        expected_source = resolve(args.source_sha, run["head_sha"], ROOT)
     output = package.fresh_output(args.output)
     import tempfile
 

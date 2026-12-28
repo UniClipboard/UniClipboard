@@ -1006,7 +1006,7 @@ class WorkflowExecutionTests(unittest.TestCase):
         # PyYAML parses bare `on` as boolean True; Ruby Psych + JSON stringifies it as "true".
         on_cfg = workflow_on(self.prepare_wf)
         inputs = on_cfg["workflow_dispatch"]["inputs"]
-        self.assertEqual(set(inputs.keys()), {"platform", "channel", "version", "base_branch"})
+        self.assertEqual(set(inputs.keys()), {"platform", "channel", "version", "base_branch", "release_source"})
         self.assertEqual(inputs["platform"]["options"], ["desktop", "cli", "mobile", "android", "ios"])
         self.assertEqual(inputs["channel"]["options"], ["alpha", "stable"])
 
@@ -1062,6 +1062,52 @@ class WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(merge_on["pull_request"]["types"], ["closed"])
         self.assertEqual(merge_on["pull_request"]["branches"], ["main"])
 
+    def test_release_uses_checked_commit_when_main_moves(self):
+        branch = "release/desktop-alpha-v2.0.0-build.13"
+        _, repo, accepted = self.make_sandbox(branch)
+        candidate = run_git(repo, "rev-parse", "HEAD")
+        run_git(repo, "checkout", "-b", "moving-main", accepted)
+        (repo / "later.go").write_text("package later\n")
+        run_git(repo, "add", "later.go")
+        run_git(repo, "commit", "-m", "unrelated product work")
+        moved = run_git(repo, "rev-parse", "HEAD")
+        step = workflow_step(self.prepare_wf, "prepare", "Pin release base")
+        output = self.tmp / "selected-base"
+        env = {
+            "GITHUB_SHA": moved, "BASE_BRANCH": "main", "GITHUB_OUTPUT": str(output),
+            "RELEASE_SOURCE": accepted,
+        }
+        run_git(repo, "tag", "-a", "tag-object", "-m", "not a commit", accepted)
+        for bad in ("main", accepted[:10], candidate, run_git(repo, "rev-parse", "tag-object")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                run_bash(repo, step["run"], {**env, "RELEASE_SOURCE": bad})
+        run_bash(repo, step["run"], env)
+        self.assertIn("sha=" + accepted, output.read_text().splitlines())
+        self.assertEqual(run_git(repo, "rev-parse", "HEAD"), accepted)
+
+        # A dispatch without an explicit earlier approval still belongs to
+        # the triggering SHA, even if the runner observes a later main.
+        run_git(repo, "checkout", "moving-main")
+        output.unlink()
+        run_bash(repo, step["run"], {**env, "GITHUB_SHA": accepted, "RELEASE_SOURCE": ""})
+        self.assertEqual(run_git(repo, "rev-parse", "HEAD"), accepted)
+        self.assertFalse((repo / "later.go").exists())
+        run_git(repo, "checkout", "moving-main")
+        run_git(repo, "merge", "--no-ff", "-m", "merge release", candidate)
+        merged = run_git(repo, "rev-parse", "HEAD")
+        self.assertNotEqual(merged, candidate)
+        self.assertTrue((repo / "later.go").exists())
+        jobs = self.merge_wf["jobs"]
+        self.assertEqual(jobs["release_gate"]["with"]["source_sha"], "${{ github.event.pull_request.head.sha }}")
+        locked = "${{ needs.release_gate.outputs.source_sha }}"
+        checkout = workflow_step(self.merge_wf, "dispatch", "Checkout verified release source")
+        self.assertEqual(checkout["with"]["ref"], locked)
+        dispatch = workflow_step(self.merge_wf, "dispatch", "Dispatch build and release workflow")
+        self.assertEqual(dispatch["env"]["SOURCE_SHA"], locked)
+        run_git(repo, "checkout", "--detach", candidate)
+        self.assertFalse((repo / "later.go").exists())
+        self.assertTrue((repo / "release/changelogs/desktop/v2.0.0-build.13.md").is_file())
+
     def test_checkpoint_bundle_push_idempotency_and_pr_creation(self):
         branch = "release/desktop-alpha-v2.0.0-build.13"
         origin, repo, base_sha = self.make_sandbox(branch)
@@ -1081,10 +1127,17 @@ class WorkflowExecutionTests(unittest.TestCase):
         next_repo = self.tmp / "changelog-work"
         run_git(self.tmp, "clone", str(origin), str(next_repo))
         run_git(next_repo, "checkout", base_sha)
+        restore_env = {"BRANCH": branch, "RUNNER_TEMP": str(runner_temp), "BASE_SHA": base_sha}
+        for job in ("changelog", "ios_changelog", "publish"):
+            self.assertEqual(self.prepare_wf["jobs"][job]["env"]["BASE_SHA"],
+                             "${{ needs.release_gate.outputs.source_sha }}")
+            with self.assertRaises(subprocess.CalledProcessError):
+                run_bash(next_repo, workflow_step(self.prepare_wf, job, "Restore release branch")["run"],
+                         {**restore_env, "BASE_SHA": "0" * 40})
         run_bash(
             next_repo,
             workflow_step(self.prepare_wf, "changelog", "Restore release branch")["run"],
-            {"BRANCH": branch, "RUNNER_TEMP": str(runner_temp)},
+            restore_env,
         )
         self.assertEqual(run_git(next_repo, "rev-parse", "HEAD"), run_git(repo, "rev-parse", "HEAD"))
         self.assertEqual(run_git(next_repo, "branch", "--show-current"), branch)
@@ -1131,6 +1184,7 @@ esac
         pr_script = workflow_step(self.prepare_wf, "publish", "Create pull request")["run"]
         pr_env = {
             "BASE_BRANCH": "main",
+            "BASE_SHA": base_sha,
             "PLATFORM": "desktop",
             "CHANNEL": "alpha",
             "VERSION": "2.0.0",
@@ -1188,6 +1242,7 @@ esac
 
         for step in ("Commit release metadata", "Save release checkpoint"):
             run_bash(repo, workflow_step(self.prepare_wf, "prepare", step)["run"], env)
+        self.assertEqual(run_git(repo, "log", "-1", "--format=%(trailers:key=Release-Base,valueonly)"), base_sha)
         request = f"release/promotions/desktop/{identity}.md"
         self.assertEqual(run_git(repo, "diff", "--name-only", base_sha, "HEAD"), request)
         self.assertIn(f"promotion_request={request}\n", output.read_text(encoding="utf-8"))
@@ -1228,56 +1283,66 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
         dispatch_script = workflow_step(
             self.merge_wf, "dispatch", "Dispatch build and release workflow"
         )["run"]
+        source = run_git(ROOT, "rev-parse", "HEAD")
+        env = {
+            "GITHUB_REPOSITORY": "example/repo",
+            "BASE_REF": "main",
+            "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+        }
+        for wrong in ("", source[:10], "0" * 40):
+            with self.assertRaises(subprocess.CalledProcessError):
+                run_bash(ROOT, dispatch_script, {**env, "PLATFORM": "mobile", "CHANNEL": "alpha", "SOURCE_SHA": wrong})
+            self.assertFalse(log_file.exists())
 
         cases = [
             (
                 {"PLATFORM": "desktop", "CHANNEL": "alpha", "VERSION": "2.0.0"},
                 [
-                    "workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f version=2.0.0 -f expected_source=deadbeef"
+                    f"workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f version=2.0.0 -f expected_source={source}"
                 ],
             ),
             (
-                {"PLATFORM": "desktop", "CHANNEL": "stable", "VERSION": "2.0.0"},
+                {"PLATFORM": "desktop", "CHANNEL": "stable", "VERSION": "2.0.0", "BUILD_NUMBER": "13"},
                 [
-                    "workflow run release-cli.yml --repo example/repo --ref main -f channel=stable -f version=2.0.0 -f expected_source=deadbeef"
+                    f"workflow run release-cli.yml --repo example/repo --ref main -f channel=stable -f version=2.0.0 -f expected_source={source} -f accepted_build=13"
                 ],
             ),
             (
                 {"PLATFORM": "cli", "CHANNEL": "alpha", "VERSION": "2.0.0"},
                 [
-                    "workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f expected_source=deadbeef"
+                    f"workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f expected_source={source}"
                 ],
             ),
             (
                 {"PLATFORM": "mobile", "CHANNEL": "alpha", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef",
-                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=alpha -f expected_source=deadbeef -f publish=true",
+                    f"workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source={source}",
+                    f"workflow run release-ios.yml --repo example/repo --ref main -f channel=alpha -f expected_source={source} -f publish=true",
                 ],
             ),
             (
                 {"PLATFORM": "mobile", "CHANNEL": "stable", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef",
-                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true",
+                    f"workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source={source}",
+                    f"workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source={source} -f publish=true",
                 ],
             ),
             (
                 {"PLATFORM": "android", "CHANNEL": "alpha", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef"
+                    f"workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source={source}"
                 ],
             ),
             (
                 {"PLATFORM": "android", "CHANNEL": "stable", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef"
+                    f"workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source={source}"
                 ],
             ),
             (
                 {"PLATFORM": "ios", "CHANNEL": "stable", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true"
+                    f"workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source={source} -f publish=true"
                 ],
             ),
         ]
@@ -1285,17 +1350,7 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
         for extra_env, expected_calls in cases:
             if log_file.exists():
                 log_file.unlink()
-            run_bash(
-                ROOT,
-                dispatch_script,
-                {
-                    "GITHUB_REPOSITORY": "example/repo",
-                    "BASE_REF": "main",
-                    "MERGE_SHA": "deadbeef",
-                    "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
-                    **extra_env,
-                },
-            )
+            run_bash(ROOT, dispatch_script, {**env, "SOURCE_SHA": source, **extra_env})
             actual = log_file.read_text(encoding="utf-8").strip().splitlines()
             self.assertEqual(actual, expected_calls)
 
@@ -1407,6 +1462,13 @@ printf '%s\\n' {json.dumps(body_json)}
 
     def test_release_workflows_propagate_resolved_source_sha(self):
         jobs = self.release_cli_wf["jobs"]
+        for product in ("android", "ios"):
+            workflow = load_yaml(ROOT / f".github/workflows/release-{product}.yml")
+            resolver = workflow_step(workflow, "resolve-source", "Resolve release source")
+            self.assertEqual(resolver["run"], self.resolve_script)
+            self.assertEqual(resolver["env"]["EXPECTED_SOURCE"], "${{ inputs.expected_source }}")
+            for job in ("release-gate", "build"):
+                self.assertIn("needs.resolve-source.outputs.source_sha", json.dumps(workflow["jobs"][job]))
         self.assertEqual(
             jobs["plan"]["outputs"]["source_sha"], "${{ steps.source.outputs.source_sha }}"
         )

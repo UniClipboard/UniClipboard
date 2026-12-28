@@ -1202,11 +1202,16 @@ shasum -a 256 -c SHA256SUMS
 
 The report records source hashes, process observations and assertions. Acceptance keeps no installed package or binary archive. The GitHub command fixture verifies orchestration order and exact-byte recovery; it does not verify real GitHub API behavior.
 
-Replay the daily Alpha decision and PR merge gate with a local Git repository
-and GitHub command fixture. The command writes a JSON receipt.
+### Daily Alpha replay
+
+From the repository root, replay the daily Alpha decision and PR merge gate
+with a local Git repository and GitHub command fixture. Each run saves a
+separate JSON receipt.
 
 ```sh
-python3 e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json
+mkdir -p .artifacts/daily-alpha &&
+  out=$(mktemp -d .artifacts/daily-alpha/run.XXXXXX) &&
+  python3 -B e2e/release/daily_alpha.py --receipt "$out/receipt.json"
 ```
 
 ## Gaps

@@ -280,7 +280,8 @@ and its accessibility value must clear after signing out.
   have separate build prerequisites. A passing check grants no release authorization.
 - [Daily Alpha](release/daily_alpha.py) uses a temporary repository and a local GitHub
   fixture to check release selection, required checks and the exact PR commit.
-  Run `python3 -B e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json`.
+  The [replay command](../docs/architecture/releases.md#daily-alpha-replay) saves
+  each receipt in a fresh directory under `.artifacts/daily-alpha/`.
 - [Android APK delivery](release/README.md#android-apk-delivery) covers build target
   selection, isolated Play prebuild, Play internal upload and closed Alpha promotion and a single update feed for ARM64, ARMv7 and x86_64.
 - [PostHog](posthogcloud/main.go) and [trace acceptance](tracecloud/README.md)

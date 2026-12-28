@@ -82,18 +82,19 @@ func newPeerEndpoint(local *identity.Identity, protocol string) (*PeerEndpoint, 
 }
 
 // Invitations advertise only the first four of up to six listeners. Try one
-// address per interface and family before aliases can fill either limit.
+// address per interface and subnet first. A host prefix cannot match a
+// different peer in DirectLANPeer, even when its socket binds successfully.
 func inviteAddresses(addrs []lanAddress) []lanAddress {
 	type group struct {
-		name string
-		v4   bool
+		name   string
+		subnet netip.Prefix
 	}
 	seen := make(map[group]bool)
 	ordered := make([]lanAddress, 0, len(addrs))
 	var extra []lanAddress
 	for _, a := range addrs {
-		key := group{a.name, a.prefix.Addr().Is4()}
-		if seen[key] {
+		key := group{a.name, a.prefix.Masked()}
+		if a.prefix.IsSingleIP() || seen[key] {
 			extra = append(extra, a)
 			continue
 		}

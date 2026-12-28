@@ -990,6 +990,10 @@ even if later PRs have already landed.
   the active batch and advances the cursor only to the original tenth merge.
   Later PRs, including the repair, count toward the next batch. Dispatching
   **Full checks** alone cannot update the ledger.
+- To confirm recovery, check the ledger revision written by the successful
+  `record` job. `last.first_failure` and `last.repair_issue` retain the original
+  failure and issue. The `gates` entry for the repaired tip identifies the
+  successful run and attempt, even when GitHub reruns only failed jobs.
 
 At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
 scheduled `main` SHA, even below ten merges. It skips all seven workflows when

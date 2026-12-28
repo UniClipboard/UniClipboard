@@ -54,24 +54,11 @@ func deviceSubCard(k desktopkit.Kit) ui.Element {
 	return ui.Column().Style(style.Padding(14, 16), style.Radius(12), style.Gap(12), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
 }
 
-func deviceSpecChip(k desktopkit.Kit, icon desktopkit.IconName, prefix, value string, unknown bool) {
+func deviceSpecChip(k desktopkit.Kit, icon desktopkit.IconName, prefix, value string) {
 	prefixFg := k.Color("text-secondary")
-	valueFg := k.Color("text-primary")
-	valueWeight := 600
-	if unknown {
-		prefixFg = k.Color("text-tertiary")
-		valueFg = k.Color("text-tertiary")
-		valueWeight = 400
-	}
 
 	pill := ui.Row().Style(style.Height(22), style.Padding(0, 8), style.Radius(7), style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.Background(k.SubtleCardSurface()))
-	if unknown {
-		pill.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-			pt.StrokeDashed(rc, k.Color("border-button-hover"), 7, 1)
-		})
-	} else {
-		pill.Style(style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
-	}
+	pill.Style(style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
 	pill.Children(func() {
 		if icon != "" {
 			k.Icon(icon, 11).Key("ic").Style(style.TextColor(prefixFg)).AccessHidden(true)
@@ -80,7 +67,7 @@ func deviceSpecChip(k desktopkit.Kit, icon desktopkit.IconName, prefix, value st
 			ui.Text(prefix).Key("k").Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(prefixFg), style.SingleLine(true))
 		}
 
-		ui.Text(value).Key("v").Style(style.FontSize(11.5), style.FontWeight(style.Weight(valueWeight)), style.TextColor(valueFg), style.SingleLine(true))
+		ui.Text(value).Key("v").Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 	})
 }
 
@@ -681,7 +668,7 @@ func (d *Page) deviceSyncWarning(k desktopkit.Kit) {
 }
 
 func (d *Page) mapLocalSettings(k desktopkit.Kit, v *device) {
-	deviceSpecChip(k, desktopkit.IconShield, d.tr("端到端加密"), d.tr("已启用"), false)
+	deviceSpecChip(k, desktopkit.IconShield, d.tr("端到端加密"), d.tr("已启用"))
 	if d.renaming {
 		d.inlineRenameBox(k, d.tr("本机名称"), "", d.tr("其他设备在配对与列表中将看到此自报名。"), false, d.host.RenameLocal)
 	}
@@ -1336,10 +1323,10 @@ func (d *Page) pendingDetail(k desktopkit.Kit, p pendingDevice) {
 							viaText = d.tr("通过配对码")
 						}
 						if viaText != "" {
-							deviceSpecChip(k, "", "", viaText, false)
+							deviceSpecChip(k, "", "", viaText)
 						}
 						if pathNames := d.pendingPathNames(p); pathNames != "" {
-							deviceSpecChip(k, "", d.tr("同步路径"), pathNames, false)
+							deviceSpecChip(k, "", d.tr("同步路径"), pathNames)
 						}
 					})
 				})
@@ -1392,9 +1379,9 @@ func (d *Page) candidateDetail(k desktopkit.Kit, id string) {
 							k.InlineBadge(d.tr("可能认识"), desktopkit.StatusNeutral)
 						})
 						ui.Row().Key("specs").Style(style.Wrap(true), style.Gap(7), style.Align(style.Center)).Children(func() {
-							deviceSpecChip(k, "", "", d.candidateIntroduction(cd), false)
+							deviceSpecChip(k, "", "", d.candidateIntroduction(cd))
 							if cd.BackendID != "" {
-								deviceSpecChip(k, "", d.tr("同步路径"), d.host.ChannelName(cd.BackendID), false)
+								deviceSpecChip(k, "", d.tr("同步路径"), d.host.ChannelName(cd.BackendID))
 							}
 						})
 					})

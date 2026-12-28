@@ -3,10 +3,12 @@
 
 import argparse
 import json
-from pathlib import Path
+import os
 import re
 import shutil
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
@@ -95,11 +97,53 @@ def download_receipt(run_id, prefix, attempt, path):
 
 # Reviewed independently of the delivery branch. Never read trust anchors from
 # dispatch inputs, a downloaded receipt or the candidate checkout.
-COPR_HOTFIX_RUN = "49728111263"
-COPR_NATIVE_RUNS = {
-    49726288705: "faadd34dd7991fdf7b19e86be042432129ffef48",
-    49726789973: "7bfa56f5417045d93ad778553aad39d7b34b7e3b",
-    49727270546: "2de186b9d2844945ecfb484fe65c828f4d28b842",
+@dataclass(frozen=True)
+class CoprHotfix:
+    tag: str
+    source: str
+    branch: str
+    revision: str
+    required_jobs: tuple[str, ...]
+    manifest: str
+    acceptance: str
+    native_workflow: str
+    native_runs: tuple[tuple[int, str, str], ...]
+
+
+COPR_281_RUN = "52071877294"
+COPR_HOTFIXES = {
+    "49728111263": CoprHotfix(
+        tag="desktop/v2.5.2-build.1",
+        source="6e8d79cabbcc42341d42a7ecab176f19248ab399",
+        branch="ci/desktop-252-independent",
+        revision="a31131bba0d88eb8dc1ae406ca8954aca2ecc183",
+        required_jobs=("verify_desktop",),
+        manifest="e29b10d3118058d1aca30103e57776a8886996a45d740097719e504475a6cb62",
+        acceptance="8a051b2d63c6657c0663f539c3119773991e8daa47aa19878dc9bf6f860458d4",
+        native_workflow="desktop-252-build-1-native-acceptance",
+        native_runs=(
+            (49726288705, "faadd34dd7991fdf7b19e86be042432129ffef48", "failure"),
+            (49726789973, "7bfa56f5417045d93ad778553aad39d7b34b7e3b", "success"),
+            (49727270546, "2de186b9d2844945ecfb484fe65c828f4d28b842", "success"),
+        ),
+    ),
+    COPR_281_RUN: CoprHotfix(
+        tag="desktop/v2.8.1-build.1",
+        source="4406d82e2a01e5eab45fab4ea343422c76b35cc5",
+        branch="ci/desktop-281-stable",
+        revision="c68f5002dc974161f35d681316b22888058c553e",
+        required_jobs=(
+            "Select product builds",
+            "Publish CLI to npm",
+            "Verify joint release and dispatch",
+        ),
+        manifest="2e913b5c7da843089d59becbbdfb9ee2e93cba66348e2b40bb77868335aa4324",
+        acceptance="64bf7934e8f8f8ef52855da062b6af1b7bd25070493a5991a30cf952c462daec",
+        native_workflow="desktop-281-build-1-native-acceptance",
+        native_runs=(
+            (52071153608, "73fe850c384c1b8deaa3fbd09f2bae129f06414e", "success"),
+        ),
+    ),
 }
 
 
@@ -127,36 +171,34 @@ def reviewed_jobs(gh, run_id, sha, branch, workflow, event, conclusion):
     return {job["name"] for job in jobs if job["conclusion"] == "success"}
 
 
-def verify_copr_hotfix(gh, manifest, catalogue, release):
+def verify_copr_hotfix(gh, hotfix, manifest, catalogue, release):
     acceptance = manifest.parent.parent / "stable-acceptance.json"
     if (
-        catalogue["source_sha"] != "6e8d79cabbcc42341d42a7ecab176f19248ab399"
-        or release["tag_name"] != "desktop/v2.5.2-build.1"
-        or cli.digest(manifest)
-        != "e29b10d3118058d1aca30103e57776a8886996a45d740097719e504475a6cb62"
-        or cli.digest(acceptance)
-        != "8a051b2d63c6657c0663f539c3119773991e8daa47aa19878dc9bf6f860458d4"
+        catalogue["source_sha"] != hotfix.source
+        or release["tag_name"] != hotfix.tag
+        or cli.digest(manifest) != hotfix.manifest
+        or cli.digest(acceptance) != hotfix.acceptance
     ):
         raise ValueError("unreviewed COPR hotfix catalogue or acceptance")
     verify_asset(release, "desktop-cli-manifest.json", catalogue["cli_manifest_sha256"])
-    # The first matrix failed three jobs. Each file must point at a successful
-    # job, including the RPM and Windows ARM64 replacements on the same build.
+    # The 2.5.2 receipt names replacement jobs per file. The 2.8.1 matrix
+    # succeeded in a single run and records its evidence per platform.
     passed = set()
-    for run_id, sha in COPR_NATIVE_RUNS.items():
+    for run_id, sha, conclusion in hotfix.native_runs:
         jobs = reviewed_jobs(
             gh,
             run_id,
             sha,
-            "ci/desktop-252-build-1-native-acceptance",
-            "desktop-252-build-1-native-acceptance",
+            "ci/" + hotfix.native_workflow,
+            hotfix.native_workflow,
             "push",
-            "failure" if run_id == 49726288705 else "success",
+            conclusion,
         )
         passed.update(
             (f"https://github.com/{REPO}/actions/runs/{run_id}", name) for name in jobs
         )
     evidence = {
-        a["file"]: a["evidence"]
+        a["file"]: a.get("evidence", receipt["evidence"])
         for receipt in cli.read_json(acceptance).values()
         for a in receipt["artifacts"]
     }
@@ -171,20 +213,20 @@ def verify_copr_hotfix(gh, manifest, catalogue, release):
 
 def selection(gh, run_id, attempt, path, *, copr=False):
     delivery = "Advance and verify Desktop channel / deliver"
-    hotfix = copr and run_id == COPR_HOTFIX_RUN
+    hotfix = COPR_HOTFIXES.get(run_id) if copr else None
     if hotfix:
         if attempt != "1":
             raise ValueError("unreviewed COPR hotfix attempt")
         jobs = reviewed_jobs(
             gh,
             int(run_id),
-            "a31131bba0d88eb8dc1ae406ca8954aca2ecc183",
-            "ci/desktop-252-independent",
+            hotfix.revision,
+            hotfix.branch,
             "release-cli",
             "workflow_dispatch",
             "success",
         )
-        if not {delivery, "verify_desktop"} <= jobs:
+        if not {delivery, *hotfix.required_jobs} <= jobs:
             raise ValueError("missing successful COPR hotfix delivery")
         success = 1
     else:
@@ -220,7 +262,7 @@ def selection(gh, run_id, attempt, path, *, copr=False):
     if hotfix:
         if channel != "stable":
             raise ValueError("independent COPR delivery requires Stable")
-        verify_copr_hotfix(gh, manifest, m, release)
+        verify_copr_hotfix(gh, hotfix, manifest, m, release)
     return channel, tag, manifest, m, release
 
 
@@ -253,13 +295,40 @@ def require_release_gate(gh, args, *, desktop):
         raise ValueError("missing successful release gate in the selected product run")
 
 
+def require_copr_281_gate(channel, manifest):
+    # Only the trusted COPR workflow supplies the results of its three
+    # dependencies. No dispatch input or delivery artifact can assert success.
+    hotfix = COPR_HOTFIXES[COPR_281_RUN]
+    if (
+        channel != "stable"
+        or cli.digest(manifest) != hotfix.manifest
+        or os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch"
+        or os.getenv("GITHUB_REPOSITORY") != REPO
+        or os.getenv("GITHUB_REF") != "refs/heads/main"
+        or os.getenv("GITHUB_WORKFLOW_REF")
+        != f"{REPO}/.github/workflows/release-copr.yml@refs/heads/main"
+        or os.getenv("COPR_CHECK_SOURCE") != hotfix.source
+        or os.getenv("COPR_CHECK_RESULTS") != "success success success"
+    ):
+        raise ValueError("missing verified 2.8.1 COPR package checks on main")
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+    import pr_batch
+
+    _, state = pr_batch.read()
+    if not state or state.get("active"):
+        raise ValueError("missing verification ledger or unresolved ten-PR batch")
+
+
 def prepare(gh, args, work, selected):
     channel, tag, manifest, m, release = selected
     kind, platform = INPUTS[args.channel]
     live = args.publish and (channel == "stable" or args.channel == "copr")
-    if live:
+    if live and args.channel == "copr" and args.run_id == COPR_281_RUN:
+        require_copr_281_gate(channel, manifest)
+    elif live:
         require_release_gate(gh, args, desktop=True)
-    if live or (args.channel == "copr" and args.run_id == COPR_HOTFIX_RUN):
+    if live or (args.channel == "copr" and args.run_id in COPR_HOTFIXES):
         check_current(channel, m)
     if channel == "stable":
         desktop.verify_stable_acceptance(
@@ -395,6 +464,8 @@ def main():
     p.add_argument("--github-output", type=Path)
     args = p.parse_args()
     if args.operation == "check-current":
+        if args.channel == "copr" and args.run_id == COPR_281_RUN:
+            require_copr_281_gate(args.track, args.manifest)
         check_current(args.track, cli.read_json(args.manifest))
         return
     if args.operation == "check-cli-current":

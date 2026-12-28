@@ -417,6 +417,114 @@ func TestMobileCloudSessionManagedRelayNonDefaultOriginAndLogout(t *testing.T) {
 	}
 }
 
+func TestMobileCloudLostRefreshResponseAcrossRestart(t *testing.T) {
+	dataDir := tempDirReal(t)
+	var firstID atomic.Value
+	var revoked atomic.Bool
+	cloud := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/refresh":
+			var req struct {
+				Token string `json:"refresh_token"`
+				ID    string `json:"refresh_request_id"`
+			}
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Token != "fixture-original" {
+				t.Error("unexpected refresh request")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if firstID.Load() == nil {
+				// Cloud rotated the credential, but the response body never reached the phone.
+				firstID.Store(req.ID)
+				w.Header().Set("Content-Length", "1")
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			if req.ID == "" || req.ID != firstID.Load() {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"access_token":"fixture-access","refresh_token":"fixture-next","expires_in":900}`))
+		case "/api/relay/v2/usage":
+			if r.Header.Get("Authorization") != "Bearer fixture-access" {
+				t.Error("usage request did not use the recovered access token")
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_, _ = w.Write([]byte(`{"used_bytes":42}`))
+		case "/api/v1/device-credentials/relay":
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/auth/revoke":
+			var req map[string]string
+			revoked.Store(json.NewDecoder(r.Body).Decode(&req) == nil && req["refresh_token"] == "fixture-next")
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer cloud.Close()
+
+	if err := cloudauth.SaveSession(dataDir, cloudauth.Session{
+		CloudURL: cloud.URL, SignedInAtMs: 123, RefreshToken: "fixture-original",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := json.Marshal(engineConfigDTO{DataDir: dataDir, DeviceName: "TestPhone"})
+	open := func() *Engine {
+		t.Helper()
+		eng, err := newEngineWithOptions(string(cfg), tailcat.New(), cloud.Client(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Start the normal mobile lifecycle without starting peer networking.
+		if err := eng.SetRuntimeState("suspended"); err != nil {
+			_ = eng.Close(nil)
+			t.Fatal(err)
+		}
+		if err := eng.Start(nil); err != nil {
+			_ = eng.Close(nil)
+			t.Fatal(err)
+		}
+		return eng
+	}
+	checkActive := func(eng *Engine) {
+		t.Helper()
+		raw, err := eng.GetCloudStatus()
+		var status cloudauth.StatusSnapshot
+		if err != nil || json.Unmarshal([]byte(raw), &status) != nil || !status.SignedIn ||
+			status.ReauthRequired || status.SignedInAtMs != 123 {
+			t.Fatal("mobile lost its original sign-in")
+		}
+		if strings.Contains(raw, "fixture-") || strings.Contains(raw, "refresh_request_id") {
+			t.Fatal("mobile status exposed refresh state")
+		}
+	}
+
+	func() {
+		eng := open()
+		defer func() { _ = eng.Close(nil) }()
+		if _, err := eng.GetCloudRelayUsage(); err == nil || firstID.Load() == nil {
+			t.Fatal("expected an interrupted refresh while loading usage")
+		}
+		checkActive(eng)
+	}()
+	reopened := open()
+	defer func() { _ = reopened.Close(nil) }()
+	raw, err := reopened.GetCloudRelayUsage()
+	var usage cloudauth.RelayUsage
+	if err != nil || json.Unmarshal([]byte(raw), &usage) != nil || usage.UsedBytes != 42 {
+		t.Fatal("mobile could not resume the same refresh after restart")
+	}
+	checkActive(reopened)
+	if _, err := reopened.LogoutCloud(); err != nil || !revoked.Load() {
+		t.Fatal("logout did not revoke the recovered credential")
+	}
+	if _, err := os.Stat(cloudauth.SessionPath(dataDir)); !os.IsNotExist(err) {
+		t.Fatal("logout retained the Cloud session")
+	}
+}
+
 func TestMobileCloudOutageHoldNonBlockingRotationAndRevocation(t *testing.T) {
 	dataDir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

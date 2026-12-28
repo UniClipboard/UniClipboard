@@ -31,7 +31,7 @@ In official mode, sign in to [Unic Cloud](https://cloud.uniclipboard.app) and le
 2. Official Hybrid Relay turns on automatically once sign-in completes.
 3. To toggle it later or enter a custom server URL, go to **Settings → Advanced Network → Hybrid Relay**.
 
-On iOS, if a yellow dot appears on the **Settings** icon, go to **Settings → Cloud Services** and tap the account marked **Sign in again**. Tap **Sign in again** to resume official Hybrid Relay. Choosing **Sign out** also clears the dot, but stops this device from using official Hybrid Relay.
+If your session expires or you revoke access, open **Settings → Cloud Services** and tap the account marked **Sign in again**. Tap **Sign in again** to resume official Hybrid Relay. On iOS, a yellow dot on **Settings** also alerts you. Choosing **Sign out** clears the dot and stops official Hybrid Relay on this device.
 
 </Tab>
 <Tab value="CLI">
@@ -57,7 +57,9 @@ unic cloud logout
 </Tabs>
 
 <Callout>
-When you sign out, the client asks Unic Cloud to revoke the current device session and removes your local `cloud-session.json` file. Even if you are offline, it still attempts to clean up the local file.
+If Unic loses its connection while renewing your session, it retries automatically the next time it needs to contact Unic Cloud. You can close and reopen the app without losing that progress.
+
+When you sign out, Unic asks Unic Cloud to revoke this device’s session, even if renewal was interrupted. It also tries to clear the sign-in details on this device, even when offline.
 
 You can also revoke any device remotely at [Unic Cloud Device Management](https://cloud.uniclipboard.app/account/devices). Revocation only ends that single sign-in session—other signed-in devices, manual API keys, and self-hosted configurations are unaffected.
 </Callout>
@@ -125,6 +127,8 @@ On headless Linux servers or scripts without a browser, you can authenticate aga
 2. Set it in `config.toml` under `sync.relay.access_key`, or pass it via the `UNIC_RELAY_ACCESS_KEY` environment variable on the service host.
 
 ### Config File & CLI
+
+If Desktop and a separately installed CLI share a profile, quit Desktop and stop the background service (`unicd`) before updating both installations. An older service can interrupt sign-in recovery. Before downgrading, connect the current version to Unic Cloud and let it finish renewing your session or sign out first.
 
 Edit `$UNIC_HOME/config.toml` (takes effect on save) or run `unic config set`:
 

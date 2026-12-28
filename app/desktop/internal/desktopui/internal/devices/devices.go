@@ -18,6 +18,8 @@ import (
 	"github.com/uniclipboard/unic/internal/identity/fingerprint"
 )
 
+var footnote = desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}
+
 func connectKind(s string) string {
 	switch devices.Classify(s) {
 	case devices.Code:
@@ -305,20 +307,15 @@ func (d *Page) bindingPolicySummary(b deviceBinding) string {
 	)
 }
 
-func (d *Page) bindingExpanded(b deviceBinding, total int) bool {
-	if d.expandedBindings != nil {
-		if open, ok := d.expandedBindings[b.id]; ok {
-			return open
-		}
-	}
-	return total == 1
+func (d *Page) bindingExpanded(b deviceBinding) bool {
+	return d.expandedBindings[b.id]
 }
 
-func (d *Page) toggleBindingExpanded(b deviceBinding, total int) {
+func (d *Page) toggleBindingExpanded(b deviceBinding) {
 	if d.expandedBindings == nil {
 		d.expandedBindings = map[string]bool{}
 	}
-	d.expandedBindings[b.id] = !d.bindingExpanded(b, total)
+	d.expandedBindings[b.id] = !d.bindingExpanded(b)
 }
 
 func (d *Page) globalFilesEnabled() bool {
@@ -498,7 +495,7 @@ func (d *Page) matchingInlinePending() *pendingDevice {
 func (d *Page) ensureDeviceSelection() {
 	id := d.deviceList.Value
 	switch {
-	case id == pendingQueue || id == channelsOverview:
+	case id == pendingQueue || id == channelsOverview || id == deviceMapOverview:
 		return
 	case strings.HasPrefix(id, "pending:"):
 		if !d.host.Loaded() {
@@ -506,7 +503,7 @@ func (d *Page) ensureDeviceSelection() {
 		}
 		pid := strings.TrimPrefix(id, "pending:")
 		if !slices.ContainsFunc(d.pending, func(p pendingDevice) bool { return p.ID == pid }) {
-			d.deviceList.Value = pendingQueue
+			d.setMapSelection(pendingQueue)
 		}
 		return
 	case strings.HasPrefix(id, "channel:"):
@@ -514,8 +511,7 @@ func (d *Page) ensureDeviceSelection() {
 			return
 		}
 	case strings.HasPrefix(id, "candidate:"):
-		cid := strings.TrimPrefix(id, "candidate:")
-		if slices.ContainsFunc(d.candidates, func(candidate desktopmodel.DeviceCandidate) bool { return candidate.ID == cid }) {
+		if slices.ContainsFunc(d.candidates, func(candidate desktopmodel.DeviceCandidate) bool { return candidateSelectionID(candidate) == id }) {
 			return
 		}
 	default:
@@ -523,9 +519,7 @@ func (d *Page) ensureDeviceSelection() {
 			return
 		}
 	}
-	if len(d.devices) != 0 {
-		d.deviceList.Value = "local"
-	}
+	d.setMapSelection(deviceMapOverview)
 }
 
 func (d *Page) statusPill(k desktopkit.Kit, text string, tone desktopkit.StatusTone) ui.Element {
@@ -615,111 +609,49 @@ func (d *Page) renderPendingAvatar(k desktopkit.Kit, p pendingDevice, size float
 	d.deviceIconTile(k, desktopkit.IconDesktop, size, true, size >= 48)
 }
 
-func (d *Page) heroDeviceSpecs(k desktopkit.Kit, v device, extras ...func()) {
-	kind, osKind := deviceCategoryAndOS(v)
-	ui.Row().Style(style.Wrap(true), style.Gap(7), style.Align(style.Center)).Children(func() {
-		deviceSpecChip(k, desktopkit.DeviceCategoryIcon(kind), d.tr("类别"), desktopkit.DeviceCategoryLabel(d.tr, kind), kind == "" || kind == engineapi.DeviceKindUnknown)
-
-		deviceSpecChip(k, desktopkit.DeviceOSIcon(osKind), d.tr("系统"), desktopkit.DeviceOSLabel(d.tr, osKind), osKind == "" || osKind == engineapi.DeviceOSUnknown)
-		for _, fn := range extras {
-			if fn != nil {
-				fn()
-			}
-		}
-	})
-}
-
-func (d *Page) Back(singlePane bool) {
+// The settings panel floats over the map at all window sizes.
+func (d *Page) Back() {
 	d.host.ResetKeys()
-	if d.renaming {
+	switch {
+	case d.renaming:
 		d.renaming = false
-		return
+	case d.deviceMap.activeGear().id != "":
+		d.deviceMap.showGear(mapGearTarget{})
+	case d.deviceList.Value != deviceMapOverview:
+		d.Select(deviceMapOverview)
+	default:
+		d.host.Back()
 	}
-	if singlePane && d.deviceDetailOpen {
-		d.deviceDetailOpen = false
-		return
-	}
-	d.host.Back()
 }
 
 // Workspace builds the Device Management workspace for the unified shell.
 func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace {
-	c := ui.Current()
+	d.compact, d.ultraNarrow = layout.Compact, layout.UltraNarrow
 	d.ensureDeviceSelection()
-
-	scale := layout.Scale
-	logicalWidth := func() float32 { return c.Size().Get().Width / scale }
-	detailOpen := func() bool {
-		d.revision.Signal().Get()
-		return d.deviceDetailOpen
-	}
-	showRoster := func() bool { return logicalWidth() < desktopkit.SinglePaneWidth && !detailOpen() }
-
-	summaryText := d.deviceWorkspaceSubtitle
-
 	return frame.Workspace{
 		Props: desktopkit.SplitViewProps{
 			Title:        d.tr("设备管理"),
-			ReadSubtitle: summaryText,
+			ReadSubtitle: d.deviceWorkspaceSubtitle,
+			Sidebar:      func() { d.devicesSidebar(k) },
 			ToolbarLabel: d.tr("设备管理"),
-			DetailOpen:   detailOpen,
-			OnDetailBack: func() {
-				d.Back(true)
-				d.host.Publish()
-			},
-			BackLabel: d.tr("设备"),
-			Sidebar: func() {
-				d.devicesSidebar(k, true)
-			},
 			Toolbar: func() {
 				layout.RefreshButton(k, &d.revision, "refresh-devices", d.tr("刷新状态"), func() (bool, bool) {
 					return d.actions.Refreshing && d.actions.RefreshingID == "", d.actions.Refreshing || d.host.ShowBusy()
 				}, func() { defer d.host.Publish(); d.host.Refresh("") })
-				k.Button(d.tr("添加设备"), desktopkit.ButtonProps{
-					Variant: desktopkit.Primary,
-					Size:    desktopkit.SizeSmall,
-					Icon:    desktopkit.IconAdd,
+				label := d.tr("添加设备")
+				text, tip := label, ""
+				if d.ultraNarrow {
+					text, tip = "", label
+				}
+				k.Button(text, desktopkit.ButtonProps{
+					Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Icon: desktopkit.IconAdd,
+					Label: label, Tooltip: tip,
 				}).Key("add-device").OnClick(func() {
-					defer d.host.Publish()
 					d.openPairingSheet("", "")
 				})
 			},
 		},
-		Body: func() {
-			ui.Show(showRoster, func() {
-				d.devicesSidebar(k, false)
-			}, func() {
-				ui.DynamicOn(func() string {
-					d.revision.Signal().Get()
-					return d.deviceList.Value
-				}, func(id string) {
-					k.Scroll().Key("device-detail-scroll:"+id).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0),
-						style.Padding(20, desktopkit.WorkspaceInset, 32, desktopkit.WorkspaceInset), style.Align(style.Center), style.Background(deviceCanvasBg(k))).
-						Role(ui.RoleRegion).Label(d.tr("设备详情")).Children(func() {
-						ui.Column().Key("detail-content").Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(16)).Children(func() {
-							type sections struct {
-								revision uint64
-								width    float32
-							}
-							ui.DynamicOn(func() sections {
-								chrome := k.ShellChrome()
-								width := logicalWidth() - 2*desktopkit.WorkspaceInset
-								if !layout.UltraNarrow {
-									width -= chrome.ActivityRailWidth
-								}
-								if !layout.SidebarHidden() && !layout.Compact {
-									width -= chrome.SidebarWidth
-								}
-								return sections{d.revision.Signal().Get(), width}
-							}, func(s sections) {
-								d.deviceSyncWarning(k)
-								d.deviceDetail(k, s.width)
-							})
-						})
-					})
-				})
-			})
-		},
+		Body: func() { d.deviceMapBody(k) },
 	}
 }
 
@@ -762,101 +694,27 @@ func (d *Page) deviceSyncWarning(k desktopkit.Kit) {
 	}
 }
 
-func (d *Page) deviceDetail(k desktopkit.Kit, width float32) {
-	id := d.deviceList.Value
-	switch {
-	case strings.HasPrefix(id, "pending:"):
-		d.pendingWorkspace(k, id)
-		return
-	case id == channelsOverview:
-		d.syncChannelOverview(k, width, false)
-		return
-	case strings.HasPrefix(id, "channel:"):
-		d.externalChannelDetail(k, strings.TrimPrefix(id, "channel:"))
-		return
-	case strings.HasPrefix(id, "candidate:"):
-		d.candidateDetail(k, strings.TrimPrefix(id, "candidate:"))
-		return
+func (d *Page) mapLocalSettings(k desktopkit.Kit, v *device) {
+	deviceSpecChip(k, desktopkit.IconShield, d.tr("端到端加密"), d.tr("已启用"), false)
+	if d.renaming {
+		d.inlineRenameBox(k, d.tr("本机名称"), "", d.tr("其他设备在配对与列表中将看到此自报名。"), false, d.host.RenameLocal)
 	}
-	v := d.deviceByID(id)
-	if v == nil {
-		k.ContentUnavailable(desktopkit.ContentUnavailableProps{Icon: desktopkit.IconDevices, Title: d.tr("还没有关联设备"), Description: d.tr("邀请或连接另一台设备，开始同步剪贴板。")}, func() {
-			k.Button(d.tr("邀请设备"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).OnClick(func() {
-				defer d.host.Publish()
-				d.openPairingSheet("", "")
+	if v.deviceID != "" {
+		ui.Row().Key("local-id").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			k.Text(d.tr("本机设备 ID"), desktopkit.TextProps{Emphasized: true})
+			ui.Spacer()
+			k.InlineBadge("Ed25519", desktopkit.StatusNeutral)
+			k.Button(d.tr("复制"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Key("copy-id").OnClick(func() {
+				d.copyDeviceText(v.deviceID, "已复制本机设备 ID")
+				d.host.Publish()
 			})
 		})
-		return
-	}
-	if v.id == "local" {
-		d.localDeviceDetail(k, v, width)
-		return
-	}
-	d.trustedDeviceDetail(k, v)
-}
-
-func (d *Page) localDeviceDetail(k desktopkit.Kit, v *device, width float32) {
-	ui.Column().Key("local-detail").Style(style.Gap(16)).Children(func() {
-		// Hero Card
-
-		deviceSectionCard(k).Role(ui.RoleGroup).Label(d.tr("本机")).Children(func() {
-			ui.Row().Key("hero-row").Style(style.Gap(14), style.Align(style.Center)).Children(func() {
-				d.renderDeviceAvatar(k, *v, 54, k.CardSurface)
-				ui.Column().Key("meta").Style(style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
-					ui.Row().Key("name-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-						k.Text(v.displayName(), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true, Truncate: true}).Key("name").Style(style.MinWidth(0))
-						rb := ui.ButtonBase().Key("rename").Label(d.tr("重命名")).Tooltip(d.tr("重命名")).Style(style.Width(26), style.Height(26), style.Radius(7), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
-
-						rb.Style(style.Hover(style.Background(k.Color("background-secondary-hover"))))
-						rb.Children(func() { k.Icon(desktopkit.IconEdit, 13).Style(style.TextColor(k.Color("foreground-icon-secondary"))) })
-
-						rb.OnClick(func() {
-							defer d.host.Publish()
-							d.renaming, d.renameValue = true, v.displayName()
-						})
-
-						d.statusPill(k, d.tr("本机"), desktopkit.StatusPositive)
-					})
-
-					d.heroDeviceSpecs(k, *v, func() {
-						deviceSpecChip(k, desktopkit.IconShield, d.tr("端到端加密"), d.tr("已启用"), false)
-					})
-				})
-			})
-		})
-
-		if d.renaming {
-			d.inlineRenameBox(k, d.tr("本机名称"), "", d.tr("其他设备在配对与列表中将看到此自报名。"), false, func(val string) {
-				if val == "" {
-					return
-				}
-
-				d.host.RenameLocal(val)
-			})
+		k.Text(v.deviceID, desktopkit.TextProps{Role: desktopkit.RoleCallout, Monospace: true}).Key("id").Style(style.MinWidth(0), style.Wrap(true))
+		if d.deviceNote != "" {
+			k.Text(d.tr(d.deviceNote), footnote)
 		}
-
-		if v.deviceID != "" {
-			deviceSectionCard(k).Style(style.Gap(12)).Children(func() {
-				deviceSectionHeader(k, d.tr("本机设备 ID"), d.tr("配对安全指纹由双方公钥共同派生，请在具体远端设备详情中核对。"), func() {
-					k.Button(d.tr("复制"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Key("copy-id").OnClick(func() {
-						defer d.host.Publish()
-						d.copyDeviceText(v.deviceID, "已复制本机设备 ID")
-					})
-				})
-
-				ui.Row().Key("id-box").Style(style.Padding(10, 0), style.Gap(10), style.Align(style.Center), deviceRowDivider(k)).Children(func() {
-					k.Text(v.deviceID, desktopkit.TextProps{Role: desktopkit.RoleCallout, Monospace: true, Truncate: true}).Key("id").Style(style.Grow(1)).Style(style.MinWidth(0))
-
-					k.InlineBadge("Ed25519", desktopkit.StatusNeutral)
-				})
-				if d.deviceNote != "" {
-					k.Text(d.tr(d.deviceNote), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-				}
-			})
-		}
-
-		d.syncChannelOverview(k, width, true)
-	})
+	}
+	k.Button(d.tr("管理同步渠道"), desktopkit.ButtonProps{Icon: desktopkit.IconPlugins, Size: desktopkit.SizeSmall}).Key("local-channels").OnClick(func() { d.Select(channelsOverview) })
 }
 
 func (d *Page) lanRearmButton(k desktopkit.Kit, v *device, busy bool) {
@@ -878,14 +736,8 @@ func (d *Page) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 	pendEntry := d.pendingForDevice(v.id)
 	unbound := d.unboundRunningPairingChannels(*v)
 	busy := d.host.ShowBusy()
-	ui.Column().Key("trusted-detail").Style(style.Gap(16)).Children(func() {
-		// 1. Hero Card
 
-		deviceSectionCard(k).Children(func() {
-			d.trustedDeviceHeader(k, v, auth, busy)
-		})
-
-		// Inline Rename Box
+	ui.Column().Key("peer-config").Style(style.Gap(7), style.MinWidth(0)).Children(func() {
 		if d.renaming {
 			hint := d.tr("只修改本机显示的名称；留空则恢复使用对方自报名。")
 			if v.reportedName != "" {
@@ -897,12 +749,25 @@ func (d *Page) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 			})
 		}
 
-		// Pending paths still require approval for trusted devices.
+		if pendEntry == nil {
+			d.lanRearmButton(k, v, busy)
+		}
+		if len(auth) == 0 {
+			deviceSubCard(k).Style(style.Align(style.Center), style.Gap(8)).Children(func() { d.trustedDeviceEmptyPaths(k, busy, unbound, v) })
+		} else {
+			ui.Column().Key("paths-box").Children(func() {
+				for _, b := range auth {
+					d.trustedDeviceBinding(b, k, busy, v)
+				}
+			})
+		}
+		d.trustedDeviceActions(k, v, auth, unbound, busy)
 
+		// Pending paths still require approval for trusted devices.
 		if pendEntry != nil {
 			bg, edge := desktopkit.AccentSurface(k)
 
-			ui.Column().Key("inline-approve").Style(style.Padding(16, 18), style.Radius(14), style.Gap(12), style.Background(bg), style.BorderWidth(1.5), style.BorderColor(edge)).Children(func() {
+			ui.Column().Key("inline-approve").Style(style.Padding(10), style.Radius(10), style.Gap(8), style.Background(bg), style.BorderWidth(1.5), style.BorderColor(edge)).Children(func() {
 				if d.pairingApproval(k, *pendEntry, false) {
 					return
 				}
@@ -910,7 +775,7 @@ func (d *Page) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 					k.Icon(desktopkit.IconShield, 16).Key("ic").Style(style.TextColor(k.Color("accent-500"))).Style(style.Shrink(0))
 					ui.Column().Key("txt").Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
 						k.Text(d.tr("待批准新同步路径：")+d.pendingPathNames(*pendEntry), desktopkit.TextProps{Emphasized: true}).Key("t")
-						k.Text(d.tr("此设备已受信任，但新增同步路径仍需核对指纹并显式批准。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("s")
+						k.Text(d.tr("此设备已受信任，但新增同步路径仍需核对指纹并显式批准。"), footnote).Key("s")
 					})
 				})
 
@@ -926,213 +791,131 @@ func (d *Page) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 				})
 			})
 		}
-
-		// 3. Sync Paths (Bindings) Card
-
-		deviceSectionCard(k).Style(style.Gap(12)).Children(func() {
-			deviceSectionHeader(k, fmt.Sprintf(d.tr("同步路径 (%d)"), len(auth)), d.tr("单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。"), func() { d.trustedDevicePathsHeader(auth, v, k, busy, unbound) })
-
-			if pendEntry == nil {
-				d.lanRearmButton(k, v, busy)
-			}
-			if len(auth) == 0 {
-				deviceSubCard(k).Style(style.Align(style.Center), style.Gap(8)).Children(func() { d.trustedDeviceEmptyPaths(k, busy, unbound, v) })
-			} else {
-				ui.Column().Key("paths-box").Style(style.Gap(10)).Children(func() {
-					for _, b := range auth {
-						d.trustedDeviceBinding(b, auth, k, busy, v)
-					}
-				})
-			}
-		})
-
-		// 4. Security Fingerprint Card
-		if v.fingerprint != "" {
-			d.fingerprintSectionCard(k, "trusted-"+v.id, d.tr("安全核对（设备指纹）"), d.tr("由双方公钥共同派生，两端应完全一致"), v.fingerprint, fpVisualTrusted)
-		}
 	})
 }
 
-func (d *Page) trustedDeviceBinding(b deviceBinding, auth []deviceBinding, k desktopkit.Kit, busy bool, v *device) {
+func (d *Page) trustedDeviceBinding(b deviceBinding, k desktopkit.Kit, busy bool, v *device) {
 	chInfo := d.actions.Pairing.Channel(b.instanceID)
-	beStopped := chInfo != nil && chInfo.State != "running"
-	connText := d.tr("未连接")
-	connTone := desktopkit.StatusNeutral
-	switch {
-	case !b.syncEnabled:
-		connText = d.tr("已暂停")
-	case b.connection == "connected":
-		connTone = desktopkit.StatusPositive
-		parts := []string{d.tr("已连接")}
-		if pLabel := d.bindingPathLabel(b.connectionPath); pLabel != "" {
-			parts = append(parts, pLabel)
-		}
-		if b.latencyMs > 0 {
-			parts = append(parts, fmt.Sprintf("%d ms", b.latencyMs))
-		}
-		connText = strings.Join(parts, " · ")
-	case b.connection == "connecting":
-		connTone = desktopkit.StatusWarning
-		connText = d.tr("正在重连…")
-	}
-	var metaParts []string
+	expanded := d.bindingExpanded(b)
+	customized := !isDefaultBindingPolicy(b.policy)
+	var meta []string
 	if showImplementationID(b.implementationID) {
-		metaParts = append(metaParts, b.implementationID)
+		meta = append(meta, b.implementationID)
 	}
 	if checked := d.displayRelativeTime(b.lastChecked); checked != "" {
-		metaParts = append(metaParts, d.tr("上次检测 ")+checked)
+		meta = append(meta, d.tr("上次检测 ")+checked)
 	}
 	if act := d.displayRelativeTime(b.lastActive); act != "" {
-		metaParts = append(metaParts, d.tr("最近活动 ")+act)
+		meta = append(meta, d.tr("最近活动 ")+act)
 	}
-	expanded := d.bindingExpanded(b, len(auth))
-	customized := !isDefaultBindingPolicy(b.policy)
+	details := strings.Join(meta, " · ")
+	name := d.host.ChannelName(b.instanceID)
+	tooltip := name + " · " + d.bindingPolicySummary(b)
+	if details != "" {
+		tooltip += "\n" + details
+	}
 
-	ui.Column().Key("path-"+b.id).Style(deviceRowDivider(k), style.Overflow(style.Clip)).Children(func() {
-		ui.Row().Key("head").Style(style.Padding(12, 2), style.Gap(8), style.Align(style.Center)).Children(func() {
-			toggle := ui.ButtonBase().Key("toggle-expand").Label(d.tr("展开或收起同步策略")+" "+d.host.ChannelName(b.instanceID)).
-				Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Start)).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-			toggle.Children(func() {
-				d.trustedBindingHeading(k, b, len(auth), expanded, connText, connTone, customized, beStopped, chInfo, strings.Join(metaParts, " · "))
-			})
-
-			toggle.OnClick(func() {
-				if len(auth) <= 1 {
-					return
-				}
-				defer d.host.Publish()
-				d.toggleBindingExpanded(b, len(auth))
-			})
-			ui.Row().Key("acts").Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() { d.trustedBindingActions(b, k, busy, customized, v) })
+	ui.Column().Key("path-"+b.id).Style(deviceRowDivider(k), style.Padding(10, 0, 4, 0), style.Gap(8)).Children(func() {
+		ui.Row().Key("head").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			d.trustedBindingHeading(k, b, chInfo, tooltip)
+			d.trustedBindingActions(b, k, busy, customized, v)
 		})
+		if chInfo != nil && chInfo.State != "running" {
+			ui.Row().Key("warn-row").Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
+				k.Text(d.tr("对应同步渠道未运行"), footnote).Key("w").Style(style.TextColor(k.Color("status-yellow-text")))
+				k.Button(d.tr("前往插件设置"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Key("jump").OnClick(func() {
+					defer d.host.Publish()
+					d.host.OpenPlugin(b.instanceID)
+				})
+			})
+		} else if b.lastError != "" && b.syncEnabled {
+			k.Text(d.bindingErrorLabel(b.lastError), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneCritical}).Key("err")
+		}
+		d.bindingPolicyPresets(k, b, busy, expanded)
 		if expanded {
 			d.bindingPolicyPanel(k, b, chInfo, busy)
 		}
 	})
 }
 
-func (d *Page) trustedDeviceHeader(k desktopkit.Kit, v *device, auth []deviceBinding, busy bool) {
-	statusText, tone, _ := d.bindingStatus(auth)
-	allPaused := len(auth) > 0 && !slices.ContainsFunc(auth, func(b deviceBinding) bool { return b.syncEnabled })
-	showBatchPause := len(auth) >= 2
-
-	var connBadgeText string
-	for _, b := range auth {
-		if b.connection == "connected" && b.syncEnabled {
-			connBadgeText = d.connectionSummaryText(b)
-			break
-		}
-	}
-	if connBadgeText == "" {
-		for _, b := range auth {
-			if b.lastChecked != "" {
-				connBadgeText = d.connectionSummaryText(b)
-				break
-			}
-		}
-	}
-
-	ui.Row().Key("hero-row").Style(style.Wrap(true), style.Gap(14), style.Align(style.Center)).Children(func() {
-		ui.Row().Key("left").Style(style.Gap(14), style.Align(style.Center), style.Grow(1), style.MinWidth(220)).Children(func() { d.trustedDeviceIdentity(k, v, statusText, tone, connBadgeText) })
-		ui.Row().Key("hero-acts").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			if showBatchPause {
-				pauseLabel := d.tr("暂停全部路径")
-				if allPaused {
-					pauseLabel = d.tr("恢复全部路径")
-				}
-				k.Button(pauseLabel, desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: busy}).Key("toggle-all-paths").OnClick(func() {
-					defer d.host.Publish()
-					d.setLiveAllBindingsSync(v.id, allPaused)
-				})
-			}
-
-			deviceOutlineDangerButton(k, d.tr("移除设备"), busy).OnClick(func() {
-				if d.host.Busy() {
-					return
-				}
-				d.confirmDeviceEdit(d.actions.Unpair(v.id), "设备已移除",
-					fmt.Sprintf(d.tr("移除「%s」？"), v.displayName()),
-					d.tr("将撤销此设备的信任并移除全部同步路径。对方需要重新配对并批准。已同步到对方的内容无法撤回。"),
-					d.tr("移除设备"))
-			})
-		})
-	})
-}
-
-func (d *Page) trustedDeviceIdentity(k desktopkit.Kit, v *device, statusText string, tone desktopkit.StatusTone, connBadgeText string) {
-	d.renderDeviceAvatar(k, *v, 54, k.CardSurface)
-	ui.Column().Key("meta").Style(style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
-		ui.Row().Key("name-row").Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-			k.Text(v.displayName(), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true, Truncate: true}).Key("name").Style(style.MinWidth(0), style.Shrink(1))
-			rb := ui.ButtonBase().Key("rename").Label(d.tr("重命名")).Tooltip(d.tr("重命名")).Style(style.Width(26), style.Height(26), style.Radius(7), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
-
-			rb.Style(style.Hover(style.Background(k.Color("background-secondary-hover"))))
-			rb.Children(func() { k.Icon(desktopkit.IconEdit, 13).Style(style.TextColor(k.Color("foreground-icon-secondary"))) })
-
-			rb.OnClick(func() {
-				defer d.host.Publish()
-				d.renaming = true
-				if v.userName != "" {
-					d.renameValue = v.userName
+func (d *Page) trustedDeviceActions(k desktopkit.Kit, v *device, auth []deviceBinding, unbound []desktopmodel.SyncChannel, busy bool) {
+	expanded := v.fingerprint != "" && d.expandedMapFingerprint == v.id
+	ui.Row().Key("peer-actions").Style(deviceRowDivider(k), style.Wrap(true), style.Padding(7, 0, 0, 0), style.Gap(5), style.Align(style.Center)).Children(func() {
+		if v.fingerprint != "" {
+			label := d.tr("安全核对（设备指纹）")
+			k.Button(d.tr("核对指纹"), desktopkit.ButtonProps{
+				Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconShield, Label: label, Tooltip: label,
+			}).Key("verify-peer").Expanded(expanded).OnClick(func() {
+				if expanded {
+					d.expandedMapFingerprint = ""
 				} else {
-					d.renameValue = v.displayName()
+					d.expandedMapFingerprint = v.id
 				}
+				d.host.Publish()
 			})
-
-			d.statusPill(k, statusText, tone)
-			d.deviceCompatPillAndPopover(k, v)
-		})
-		if v.userName != "" && v.reportedName != "" && v.userName != v.reportedName {
-			k.Text(d.tr("对方自报：")+v.reportedName, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("reported")
 		}
-
-		d.heroDeviceSpecs(k, *v, func() {
-			if seen := d.displayRelativeTime(v.lastSeen); seen != "" {
-				deviceSpecChip(k, "", d.tr("最近活动"), seen, false)
+		ui.Spacer()
+		if len(auth) >= 2 {
+			allPaused := !slices.ContainsFunc(auth, func(b deviceBinding) bool { return b.syncEnabled })
+			pauseLabel := d.tr("暂停全部路径")
+			if allPaused {
+				pauseLabel = d.tr("恢复全部路径")
 			}
-			if connBadgeText != "" {
-				deviceSpecChip(k, "", "", connBadgeText, false)
-			}
-		})
-	})
-}
-
-func (d *Page) trustedDevicePathsHeader(auth []deviceBinding, v *device, k desktopkit.Kit, busy bool, unbound []desktopmodel.SyncChannel) {
-	ui.Row().Key("head-acts").Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-		if len(auth) > 0 {
-			probeLabel := d.tr("检测连接")
-			if d.actions.Refreshing && (d.actions.RefreshingID == "" || d.actions.RefreshingID == v.id) {
-				probeLabel = d.tr("检测中…")
-			}
-			k.Button(probeLabel, desktopkit.ButtonProps{
-				Variant:  desktopkit.Subtle,
-				Size:     desktopkit.SizeSmall,
-				Icon:     desktopkit.IconRetry,
-				Disabled: d.actions.Refreshing || busy,
-			}).Key("probe-device").OnClick(func() {
+			k.Button(pauseLabel, desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: busy}).Key("toggle-all-paths").OnClick(func() {
 				defer d.host.Publish()
-				d.host.Refresh(v.id)
+				d.setLiveAllBindingsSync(v.id, allPaused)
 			})
 		}
-		addTip := ""
-		if len(unbound) == 0 {
-			addTip = d.tr("所有运行中的可配对同步渠道均已关联")
-		}
-		k.Button(d.tr("添加路径"), desktopkit.ButtonProps{
-			Variant:  desktopkit.Link,
-			Size:     desktopkit.SizeSmall,
-			Icon:     desktopkit.IconAdd,
-			Tooltip:  addTip,
-			Disabled: len(unbound) == 0 || busy,
-		}).Key("add-path").OnClick(func() {
+		d.trustedPathActions(k, v, len(auth), unbound, busy)
+		remove := d.tr("移除设备")
+		k.Button("", desktopkit.ButtonProps{Label: remove, Tooltip: remove, Icon: desktopkit.IconDelete, Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: busy}).Key("remove-peer").OnClick(func() {
 			if d.host.Busy() {
 				return
 			}
-			defer d.host.Publish()
-			d.openPairingSheet(v.id, unbound[0].ID)
+			d.confirmDeviceEdit(d.actions.Unpair(v.id), "设备已移除",
+				fmt.Sprintf(d.tr("移除「%s」？"), v.displayName()),
+				d.tr("将撤销此设备的信任并移除全部同步路径。对方需要重新配对并批准。已同步到对方的内容无法撤回。"),
+				remove)
 		})
 	})
+	if expanded {
+		k.Text(d.tr("由双方公钥共同派生，两端应完全一致"), footnote)
+		d.fingerprintVisualPanel(k, "trusted-"+v.id, v.fingerprint, true, fpVisualTrusted)
+	}
+}
+
+func (d *Page) trustedPathActions(k desktopkit.Kit, v *device, count int, unbound []desktopmodel.SyncChannel, busy bool) {
+	if count == 0 {
+		return // The empty state already offers an action to add the first path.
+	}
+	probe := d.tr("检测连接")
+	if d.actions.Refreshing && (d.actions.RefreshingID == "" || d.actions.RefreshingID == v.id) {
+		probe = d.tr("检测中…")
+	}
+	k.Button("", desktopkit.ButtonProps{
+		Label: probe, Tooltip: probe, Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall,
+		Icon: desktopkit.IconRetry, Disabled: d.actions.Refreshing || busy,
+	}).Key("probe-device").OnClick(func() {
+		defer d.host.Publish()
+		d.host.Refresh(v.id)
+	})
+	if len(unbound) > 0 {
+		add := d.tr("添加路径")
+		label := add
+		if count > 1 {
+			// Multi-path devices already show a pause/resume action here.
+			label = ""
+		}
+		k.Button(label, desktopkit.ButtonProps{
+			Label: add, Tooltip: add, Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall,
+			Icon: desktopkit.IconAdd, Disabled: busy,
+		}).Key("add-path").OnClick(func() {
+			if !d.host.Busy() {
+				defer d.host.Publish()
+				d.openPairingSheet(v.id, unbound[0].ID)
+			}
+		})
+	}
 }
 
 func (d *Page) trustedDeviceEmptyPaths(k desktopkit.Kit, busy bool, unbound []desktopmodel.SyncChannel, v *device) {
@@ -1158,47 +941,28 @@ func (d *Page) trustedDeviceEmptyPaths(k desktopkit.Kit, busy bool, unbound []de
 	}
 }
 
-func (d *Page) trustedBindingHeading(k desktopkit.Kit, b deviceBinding, bindingCount int, expanded bool, connText string, connTone desktopkit.StatusTone, customized, beStopped bool, chInfo *desktopmodel.SyncChannel, meta string) {
-	if bindingCount > 1 {
-		chev := desktopkit.IconChevronRight
-		if expanded {
-			chev = desktopkit.IconChevronDown
-		}
-		ui.Box().Key("chev").Style(style.Padding(3, 0, 0, 0), style.NoShrink(true)).Children(func() {
-			k.Icon(chev, 12).Style(style.TextColor(k.Color("foreground-icon-tertiary"))).AccessHidden(true)
-		})
+func (d *Page) trustedBindingHeading(k desktopkit.Kit, b deviceBinding, chInfo *desktopmodel.SyncChannel, tooltip string) {
+	if image := d.host.PluginImage(b.instanceID); image != nil {
+		ui.Image(func() ui.ImageSource { return image }).Fit(ui.Contain).Key("plugin-icon").Style(style.Width(18), style.Height(18), style.NoShrink(true)).AccessHidden(true)
 	}
-	ui.Column().Key("info").Style(style.Gap(3), style.Grow(1), style.MinWidth(0)).Children(func() {
-		ui.Row().Key("trow").Style(style.Wrap(true), style.Gap(7), style.Align(style.Center)).Children(func() {
-			if image := d.host.PluginImage(b.instanceID); image != nil {
-				ui.Image(func() ui.ImageSource { return image }).Fit(ui.Contain).Key("plugin-icon").Style(style.Width(15), style.Height(15), style.NoShrink(true)).AccessHidden(true)
-			}
-			k.Text(d.host.ChannelName(b.instanceID), desktopkit.TextProps{Emphasized: true}).Key("name")
-
-			d.statusPill(k, connText, connTone)
-			if customized && b.syncEnabled {
-				k.InlineBadge(d.tr("自定义"), desktopkit.StatusInfo)
-			}
-			if beStopped {
-				k.InlineBadge(d.channelStateLabel(chInfo.State), desktopkit.StatusWarning)
-			}
-		})
-		k.Text(meta, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("meta-line")
-		if !expanded {
-			k.Text(d.bindingPolicySummary(b), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary, Truncate: true}).Key("pol-sum")
+	line := d.connectionSummaryText(b)
+	switch {
+	case chInfo != nil && chInfo.State != "running":
+		line = d.channelStateLabel(chInfo.State)
+	case !b.syncEnabled:
+		line = d.tr("已暂停")
+	case b.connection == "connected":
+		if line == "" {
+			line = d.tr("已连接")
 		}
-		if b.lastError != "" && b.syncEnabled && !beStopped {
-			k.Text(d.bindingErrorLabel(b.lastError), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneCritical}).Key("err")
-		}
-		if beStopped {
-			ui.Row().Key("warn-row").Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-				k.Text(d.tr("对应同步渠道未运行"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("w").Style(style.TextColor(k.Color("status-yellow-text")))
-				k.Button(d.tr("前往插件设置"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Key("jump").OnClick(func() {
-					defer d.host.Publish()
-					d.host.OpenPlugin(b.instanceID)
-				})
-			})
-		}
+	case b.connection == "connecting":
+		line = d.tr("正在重连…")
+	default:
+		line = d.tr("未连接")
+	}
+	ui.Column().Key("info").Tooltip(tooltip).Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+		k.Text(d.host.ChannelName(b.instanceID), desktopkit.TextProps{Emphasized: true, Truncate: true}).Key("name").Style(style.MinWidth(0))
+		k.Text(line, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("summary").Style(style.MinHeight(15))
 	})
 }
 
@@ -1216,7 +980,7 @@ func (d *Page) trustedBindingActions(b deviceBinding, k desktopkit.Kit, busy, cu
 			ID:       "reset-policy",
 			Label:    d.tr("恢复默认策略"),
 			Icon:     desktopkit.IconRetry,
-			Disabled: busy,
+			Disabled: busy || d.bindingPolicyPaused(b),
 		})
 	}
 	menuItems = append(menuItems,
@@ -1275,27 +1039,14 @@ type bindingPolicyRow struct {
 
 func (d *Page) bindingPolicyPanel(k desktopkit.Kit, b deviceBinding, chInfo *desktopmodel.SyncChannel, busy bool) {
 	pol := b.policy.Normalized()
-	globalOn := d.globalSyncEnabled()
-	paused := !b.syncEnabled || !globalOn
-	segTrackBg := k.Color("background-tertiary-default")
-	segActiveBg := k.CardSurface()
+	paused := d.bindingPolicyPaused(b)
+	segTrackBg, segActiveBg := bindingControlColors(k)
 
-	activePreset := engineapi.SyncDirection("")
-	if b.syncEnabled && pol.Text == pol.Images && pol.Images == pol.Files {
-		activePreset = pol.Text
-	}
-
-	ui.Box().Key("div").Style(style.Height(1), style.Background(k.Color("separator-border")))
-
-	panel := ui.Column().Key("body").Style(style.Padding(9, 12, 10, 12), style.Gap(8), style.Background(desktopkit.InsetSurface(k, true)))
+	panel := ui.Column().Key("body").Style(style.Padding(4, 0), style.Gap(9))
 	if paused {
 		panel.Style(ui.LiveOpacity(0.62))
 	}
 	panel.Children(func() {
-		// Quick presets row
-		ui.Row().Key("presets").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() { d.bindingPolicyPresets(k, segTrackBg, activePreset, busy, globalOn, segActiveBg, b) })
-
-		// Per-type direction rows (Plan A)
 		rows := []bindingPolicyRow{
 			{"text", d.tr("文本"), desktopkit.IconText, pol.Text},
 			{"images", d.tr("图片"), desktopkit.IconImage, pol.Images},
@@ -1312,38 +1063,6 @@ func (d *Page) bindingPolicyPanel(k desktopkit.Kit, b deviceBinding, chInfo *des
 			d.renderBindingPolicyRows(rows, chInfo, k, b, segTrackBg, dirs, busy, paused, segActiveBg)
 		})
 
-		// Effective send/receive flow summary
-		var sendLabels, recvLabels []string
-		for _, tr := range rows {
-			_, locked := d.bindingTypeLockedReason(chInfo, tr.kind)
-			if locked != devices.Unrestricted || !b.syncEnabled {
-				continue
-			}
-			if tr.cur.AllowsSend() {
-				sendLabels = append(sendLabels, tr.label)
-			}
-			if tr.cur.AllowsReceive() {
-				recvLabels = append(recvLabels, tr.label)
-			}
-		}
-		formatKinds := func(items []string) string {
-			if len(items) == 0 {
-				return d.tr("无")
-			}
-			return strings.Join(items, " · ")
-		}
-
-		ui.Column().Key("flow").Style(style.Padding(7, 9), style.Radius(8), style.Gap(3), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
-			ui.Row().Key("out").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				k.Text(d.tr("本机 → 对端"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("d").Style(style.Grow(1))
-				k.Text(formatKinds(sendLabels), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: len(sendLabels) > 0, Tone: desktopkit.TonePrimary}).Key("v")
-			})
-			ui.Row().Key("in").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				k.Text(d.tr("对端 → 本机"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("d").Style(style.Grow(1))
-				k.Text(formatKinds(recvLabels), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: len(recvLabels) > 0, Tone: desktopkit.TonePrimary}).Key("v")
-			})
-		})
-
 		d.bindingFileLimit(chInfo, k, b)
 	})
 }
@@ -1353,11 +1072,12 @@ func (d *Page) renderBindingPolicyRows(rows []bindingPolicyRow, chInfo *desktopm
 	for _, tr := range rows {
 		reason, restriction := d.bindingTypeLockedReason(chInfo, tr.kind)
 		ui.Row().Key("row-"+tr.kind).Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Row().Key("meta").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			// Keep the type visible when longer labels wrap below it.
+			ui.Row().Key("meta").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(78)).Children(func() {
 				ui.Row().Key("ic").Style(style.Width(22), style.Height(22), style.Radius(6), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 					k.Icon(tr.icon, 12).Style(style.TextColor(k.Color("foreground-icon-secondary"))).AccessHidden(true)
 				})
-				k.Text(tr.label, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true}).Key("lbl")
+				k.Text(tr.label, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true}).Key("lbl").Style(style.SingleLine(true))
 			})
 			if restriction != devices.Unrestricted {
 				bg, edge, fg := desktopkit.WarningSurface(k)
@@ -1378,41 +1098,75 @@ func (d *Page) renderBindingPolicyRows(rows []bindingPolicyRow, chInfo *desktopm
 	}
 }
 
-func (d *Page) bindingPolicyPresets(k desktopkit.Kit, segTrackBg style.Color, activePreset engineapi.SyncDirection, busy, globalOn bool, segActiveBg style.Color, b deviceBinding) {
-	k.Text(d.tr("快捷模式"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Key("lbl").Style(style.Shrink(0))
-	ui.Spacer()
+func bindingControlColors(k desktopkit.Kit) (track, selected style.Color) {
+	if k.Dark {
+		return k.WorkspaceSurface(), k.CardSurface().MixOklab(mapAccent(k), .2)
+	}
+	return k.Color("background-tertiary-default"), k.CardSurface()
+}
 
-	ui.Row().Key("track").Style(style.Wrap(true), style.Padding(2), style.Radius(7), style.Gap(2), style.Background(segTrackBg)).Children(func() {
-		presets := []struct {
-			dir   engineapi.SyncDirection
-			label string
-		}{
-			{engineapi.SyncDirectionBidirectional, d.tr("全部双向")},
-			{engineapi.SyncDirectionSendOnly, d.tr("仅发送")},
-			{engineapi.SyncDirectionReceiveOnly, d.tr("仅接收")},
-			{engineapi.SyncDirectionDisabled, d.tr("不同步")},
-		}
-
-		for _, p := range presets {
-			selected := activePreset == p.dir
-			btn := ui.ButtonBase().Key("pre-"+string(p.dir)).Label(p.label).Style(style.Height(22), style.Padding(0, 7), style.Radius(5), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).Disabled(busy || !globalOn).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-			fg := k.Color("text-secondary")
-
-			if selected {
-				btn.Style(style.Background(segActiveBg))
-				fg = k.Color("text-primary")
-				if p.dir == engineapi.SyncDirectionBidirectional {
-					fg = k.Color("accent-500")
-				}
+func (d *Page) bindingPolicyPresets(k desktopkit.Kit, b deviceBinding, busy, expanded bool) {
+	pol := b.policy.Normalized()
+	uniform := pol.Text == pol.Images && pol.Images == pol.Files
+	track, active := bindingControlColors(k)
+	// Pausing keeps the saved choice visible, without letting a preset
+	// re-enable the path or move the next path under the pointer.
+	disabled := busy || d.bindingPolicyPaused(b)
+	help := d.tr("单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。")
+	ui.Row().Key("presets").Style(style.Wrap(true), style.Gap(5), style.Align(style.Center)).Children(func() {
+		ui.Row().Key("track").Tooltip(help).Style(style.Grow(1), style.Basis(style.Auto), style.Wrap(true), style.Padding(3), style.Radius(8), style.Gap(2), style.Background(track)).Children(func() {
+			presets := []struct {
+				dir   engineapi.SyncDirection
+				label string
+			}{
+				{engineapi.SyncDirectionBidirectional, d.tr("全部双向")},
+				{engineapi.SyncDirectionSendOnly, d.tr("仅发送")},
+				{engineapi.SyncDirectionReceiveOnly, d.tr("仅接收")},
+				{engineapi.SyncDirectionDisabled, d.tr("不同步")},
 			}
-			btn.Children(func() {
-				k.Text(p.label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: selected}).Style(style.TextColor(fg), style.GroupHover(style.TextColor(k.Color("text-primary"))))
-			})
-			btn.OnClick(func() {
-				d.setBindingDirection(b, "", p.dir)
-			})
+
+			for _, p := range presets {
+				selected := uniform && pol.Text == p.dir
+				btn := ui.ButtonBase().Key("pre-"+string(p.dir)).Label(p.label).Tooltip(p.label).AccessSelected(selected).
+					Style(style.Height(24), style.Grow(1), style.Basis(style.Auto), style.Padding(0, 4), style.Radius(6), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
+					Disabled(disabled).
+					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+				fg := k.Color("text-secondary")
+				if selected {
+					btn.Style(style.Background(active))
+					fg = mapAccent(k)
+					if k.Dark {
+						fg = k.Color("text-primary")
+					}
+				}
+				btn.Children(func() {
+					title := p.label
+					if p.dir == engineapi.SyncDirectionBidirectional {
+						title = d.tr("双向")
+					}
+					k.Text(title, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: selected, Truncate: true}).Style(style.TextColor(fg), style.GroupHover(style.TextColor(k.Color("text-primary"))))
+				})
+				btn.OnClick(func() {
+					if selected {
+						return
+					}
+					d.setBindingDirection(b, "", p.dir)
+				})
+			}
+		})
+		label := d.tr("展开或收起同步策略") + " " + d.host.ChannelName(b.instanceID)
+		text := d.tr("按类型")
+		if !uniform {
+			text = d.tr("自定义")
 		}
+		icon := desktopkit.IconChevronRight
+		if expanded {
+			icon = desktopkit.IconChevronDown
+		}
+		k.Button(text, desktopkit.ButtonProps{Label: label, Tooltip: d.bindingPolicySummary(b), Variant: desktopkit.Subtle, Icon: icon, Size: desktopkit.SizeSmall}).Key("toggle-expand").Expanded(expanded).OnClick(func() {
+			d.toggleBindingExpanded(b)
+			d.host.Publish()
+		})
 	})
 }
 
@@ -1423,28 +1177,19 @@ type bindingDirectionOption struct {
 
 func (d *Page) bindingDirectionChoices(dirs []bindingDirectionOption, b deviceBinding, tr bindingPolicyRow, busy, paused bool, k desktopkit.Kit, segActiveBg style.Color) {
 	for _, opt := range dirs {
-		active := b.syncEnabled && tr.cur == opt.dir
+		active := tr.cur == opt.dir
 		btn := ui.ButtonBase().Key("opt-"+string(opt.dir)).
-			Label(tr.label+"："+opt.label).
-			Style(style.Height(22), style.Padding(0, 7), style.Radius(5), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
+			Label(tr.label+"："+opt.label).AccessSelected(active).
+			Style(style.Height(22), style.Padding(0, 5), style.Radius(5), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
 			Disabled(busy || paused).
 			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 		fg := k.Color("text-secondary")
 
 		if active {
 			btn.Style(style.Background(segActiveBg))
-			switch opt.dir {
-			case engineapi.SyncDirectionBidirectional:
-				fg = k.Color("accent-500")
-			case engineapi.SyncDirectionSendOnly:
-				fg = k.Color("state-success-text")
-				if k.Dark {
-					fg = k.Color("notification-success-foreground")
-				}
-			case engineapi.SyncDirectionReceiveOnly:
+			fg = mapAccent(k)
+			if k.Dark {
 				fg = k.Color("text-primary")
-			default:
-				fg = k.Color("text-secondary")
 			}
 		}
 		btn.Children(func() {
@@ -1546,24 +1291,9 @@ func (d *Page) copyDeviceText(val, note string) {
 
 func (d *Page) pendingWorkspace(k desktopkit.Kit, selection string) {
 	ui.Column().Key("approval-workspace").Style(style.Gap(16)).Children(func() {
-		ui.Row().Key("heading").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Column().Key("title-col").Style(style.Grow(1), style.MinWidth(180), style.Gap(3)).Children(func() {
-				ui.Row().Key("title-row").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					k.Text(d.tr("待批准请求"), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).Key("title")
-					if len(d.pending) > 0 {
-						d.sideCountPill(k, strconv.Itoa(len(d.pending)), desktopkit.StatusWarning)
-					}
-				})
-			})
-			if selection != pendingQueue {
-				k.Button(d.tr("查看所有请求"), desktopkit.ButtonProps{
-					Size: desktopkit.SizeSmall,
-				}).Key("queue").OnClick(func() {
-					defer d.host.Publish()
-					d.Select(pendingQueue)
-				})
-			}
-		})
+		if selection != pendingQueue {
+			k.Button(d.tr("查看所有请求"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Key("queue").OnClick(func() { d.Select(pendingQueue) })
+		}
 		if len(d.pending) == 0 {
 			deviceSectionCard(k).Style(style.Padding(36, 24), style.Align(style.Center)).Children(func() {
 				k.ContentUnavailable(desktopkit.ContentUnavailableProps{
@@ -1658,7 +1388,7 @@ func (d *Page) pendingDetail(k desktopkit.Kit, p pendingDevice) {
 }
 
 func (d *Page) candidateDetail(k desktopkit.Kit, id string) {
-	i := slices.IndexFunc(d.candidates, func(cd desktopmodel.DeviceCandidate) bool { return cd.ID == id })
+	i := slices.IndexFunc(d.candidates, func(cd desktopmodel.DeviceCandidate) bool { return candidateSelectionID(cd) == id })
 	if i < 0 {
 		return
 	}
@@ -1676,7 +1406,7 @@ func (d *Page) candidateDetail(k desktopkit.Kit, id string) {
 							k.InlineBadge(d.tr("可能认识"), desktopkit.StatusNeutral)
 						})
 						ui.Row().Key("specs").Style(style.Wrap(true), style.Gap(7), style.Align(style.Center)).Children(func() {
-							deviceSpecChip(k, "", "", fmt.Sprintf(d.tr("由 %s 介绍"), strings.Join(cd.IntroducedBy, "、")), false)
+							deviceSpecChip(k, "", "", d.candidateIntroduction(cd), false)
 							if cd.BackendID != "" {
 								deviceSpecChip(k, "", d.tr("同步路径"), d.host.ChannelName(cd.BackendID), false)
 							}
@@ -1749,6 +1479,8 @@ func (d *Page) pairingCodeValue(k desktopkit.Kit, code string, phase desktopkit.
 }
 
 func (d *Page) Sheet(k desktopkit.Kit) {
+	d.mapBatchSheet(k)
+	d.mapAppearanceSheet(k)
 	open := ui.NewSignal(d.deviceTask != "")
 	ui.Watch(func() bool {
 		d.dialogs.Signal().Get()
@@ -2367,12 +2099,16 @@ func (d *Page) pairingApproval(k desktopkit.Kit, p pendingDevice, inModal bool) 
 }
 
 func (d *Page) ResetNavigation() {
-	d.renaming = false
-	d.deviceDetailOpen = false
+	d.setMapSelection(deviceMapOverview)
 }
 
 func (d *Page) Leave() {
 	d.ResetNavigation()
+	if q := d.deviceMap.query; q != nil {
+		q.Set("")
+	}
+	d.mapPolicy.batch = nil
+	d.mapArt.target, d.mapArt.draft = "", nil
 	if d.deviceTask != "" {
 		d.setDeviceTask("")
 	} else {

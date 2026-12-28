@@ -106,7 +106,11 @@ Run the command again after changing code.
 
 ### Native layout demo
 
-Build `unic-desktop-demo` with `go build -o .build/unic-desktop-demo ./app/desktop/cmd/unic-desktop-demo`, then run it to open the production workspaces with synthetic data.
+Run `make run-desktop-demo` from the repository root to open the device map
+with five paired devices and one external channel. Use `DEVICES=10` or
+`DEVICES=20` to preview a larger map. Closing the window ends the demo.
+
+To build a standalone demo executable, run `go build -o .build/unic-desktop-demo ./app/desktop/cmd/unic-desktop-demo`.
 The demo uses the same BoardUI content presentation on every OS. There is no platform-skin selector.
 Use `--theme light|dark|system` to select a color mode.
 Use `--page history|devices|audit|plugins|settings|quick-panel` to choose the initial page.

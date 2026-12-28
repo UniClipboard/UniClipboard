@@ -55,6 +55,15 @@ vertical_scroll = true
 min_interactive_controls = 2
 
 [[scenes]]
+id = "devices:map"
+min_interactive_controls = 5
+
+[[scenes.anchors]]
+id = "map_fit"
+role = "button"
+name_key = "适应画布"
+
+[[scenes]]
 id = "devices:local"
 vertical_scroll = true
 min_interactive_controls = 2

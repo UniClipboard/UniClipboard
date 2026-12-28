@@ -89,6 +89,10 @@ func TestDevicesCompatPillPopoverZeroShift(t *testing.T) {
 	t.Cleanup(tt.Close)
 	tt.Frame()
 
+	if err := tt.Click("安全核对（设备指纹）"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	beforeCat, ok := tt.AccessByRole(ui.RoleButton, "像素猫")
 	if !ok {
 		t.Fatal("expected 像素猫 button before opening popover")

@@ -1,6 +1,7 @@
 package desktopdemo
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,35 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
+
+func TestDeviceMapSeeds(t *testing.T) {
+	for _, tc := range []struct{ peers, channels int }{{5, 1}, {10, 2}, {20, 3}} {
+		t.Run(fmt.Sprintf("devices-%d", tc.peers), func(t *testing.T) {
+			path := filepath.Join("testdata", fmt.Sprintf("devices-%d.json", tc.peers))
+			data, err := loadSeed(path, "light")
+			if err != nil {
+				t.Fatal(err)
+			}
+			peers, channels := 0, 0
+			for _, peer := range data.Status.Peers {
+				if peer.Kind == "external" {
+					channels++
+					continue
+				}
+				peers++
+				if peer.Fingerprint == "" || peer.DeviceInfo == nil || len(peer.Bindings) == 0 {
+					t.Errorf("missing avatar, device info or bindings for %q", peer.ID)
+				}
+			}
+			if peers != tc.peers || channels != tc.channels {
+				t.Errorf("got %d peers and %d channels, want %d and %d", peers, channels, tc.peers, tc.channels)
+			}
+			if len(data.Status.Pending) == 0 || len(data.Candidates) == 0 || len(data.Entries) == 0 {
+				t.Error("expected pending approvals, suggested devices and built-in history")
+			}
+		})
+	}
+}
 
 func TestLoadDesktopSeedOverlaysEntriesAndTags(t *testing.T) {
 	t.Parallel()

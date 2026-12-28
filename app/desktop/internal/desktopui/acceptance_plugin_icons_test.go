@@ -89,7 +89,6 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.plugins.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.peers.Select("channel:" + channelID)
 			d.peers.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
@@ -141,6 +140,10 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.projectLiveSyncChannels()
 			k := desktopkit.Kit{}
 			switch sample.name {
+			case "channel-detail":
+				d.page = "devices"
+				d.peers.Observe("")
+				d.peers.Select("channel:" + channelID)
 			case "market-card", "market-detail":
 				d.page = "plugins"
 			case "order-stage-row":
@@ -163,6 +166,14 @@ func scenarioSharedPluginIcons(t *testing.T) {
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Background(s.RGB(255, 255, 255))).
 					Children(func() { sample.draw(d, k) })
 			}, 800, 640)
+			if sample.name == "channel-detail" {
+				// The fitted map and its settings need the measured canvas size.
+				proof.WaitView(t, view, func() bool {
+					panel, ok := view.AccessByRole(ui.RoleGroup, "设备设置")
+					return ok && !panel.Offscreen
+				})
+				checkMapSettings(t, mapSettingsNodes(t, view), []string{channelName}, nil)
+			}
 			if sample.name == "market-detail" {
 				if err := view.Click(pluginName); err != nil {
 					t.Fatal(err)

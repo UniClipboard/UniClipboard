@@ -24,6 +24,10 @@ type Host struct {
 	Active, Loaded, Busy, ShowBusy func() bool
 
 	PluginImage                               func(string) ui.ImageSource
+	PluginName                                func(string) (string, bool)
+	AppearancePath                            func() string
+	Confirming                                func() bool
+	ShowError                                 func(string)
 	Publish, ResetKeys, CollapseSidebar, Back func()
 	OpenPlugin                                func(string)
 	OpenSync, CheckUpdate                     func()
@@ -56,18 +60,24 @@ type Page struct {
 	deviceTask, deviceTaskForID, fieldError                                  string
 	inviteMode, connectInput, renameValue, deviceNote, compatPopoverDeviceID string
 	pairingQR                                                                pairingQRCache
-	renaming, deviceDetailOpen                                               bool
+	renaming, compact, ultraNarrow                                           bool
+	expandedMapFingerprint                                                   string
+	mapArt                                                                   deviceMapArtState
+	mapPolicy                                                                deviceMapPolicyState
+	deviceMap                                                                deviceMapState
 }
 
 func New(actions *devices.Session, host Host) *Page {
-	return &Page{actions: actions, host: host, deviceList: desktopkit.SourceState{Value: "local"}}
+	return &Page{actions: actions, host: host, deviceList: desktopkit.SourceState{Value: deviceMapOverview}}
 }
 
 func (d *Page) tr(text string) string { return d.host.Translate(text) }
 func (d *Page) Publish()              { d.revision.Publish() }
 func (d *Page) PublishSheet()         { d.dialogs.Publish() }
-func (d *Page) SheetOpen() bool       { return d.deviceTask != "" }
-func (d *Page) AddingPath() bool      { return d.deviceTaskForID != "" }
+func (d *Page) SheetOpen() bool {
+	return d.deviceTask != "" || d.mapPolicy.batch != nil || d.mapArt.target != ""
+}
+func (d *Page) AddingPath() bool { return d.deviceTaskForID != "" }
 func (d *Page) Deadline() time.Time {
 	return d.actions.Pairing.Deadline(d.invitationVisible(), d.inviteMode == "ticket")
 }
@@ -91,8 +101,15 @@ func (d *Page) Observe(joined string) {
 	d.observeReviews()
 	if joined != "" {
 		d.deviceTask, d.deviceTaskForID = "", ""
-		d.deviceList.Value = joined
+		d.setMapSelection(joined)
+	} else if d.host.Active() {
+		d.ensureDeviceSelection()
 	}
+}
+
+// Include the introducing instance so pairing uses the route the user inspected.
+func candidateSelectionID(c desktopmodel.DeviceCandidate) string {
+	return "candidate:" + c.ID + "\x00" + c.BackendID
 }
 
 func (d *Page) projectDevices() {

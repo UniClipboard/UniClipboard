@@ -751,6 +751,10 @@ func (l *splitLayout) renderToolbarHeading(mode splitToolbarMode) {
 		} else {
 			title(p.Title)
 		}
+		if mode.narrow && p.Search == nil && p.Toolbar != nil {
+			// Leave space for the title and fixed commands before a secondary count.
+			return
+		}
 
 		makeSubtitle := func(text string) {
 			if text == "" {
@@ -948,7 +952,8 @@ func renderToolbarCommands(p SplitViewProps, gap float32, opacity style.Attr, se
 func renderTrailingToolbarSearch(p SplitViewProps, drawer bool, opacity style.Attr, controls func()) {
 	ui.Box().Key("split-spacer").Style(style.Grow(1), style.MinWidth(0))
 	if !drawer && (p.ToolbarLeading != nil || p.Search != nil || p.Toolbar != nil) {
-		ui.Row().Key("split-trailing").Style(style.Gap(8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), opacity).
+		// Only a search field can shrink. Fixed commands must clear the caption buttons.
+		ui.Row().Key("split-trailing").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(p.Search == nil), style.MinWidth(0), opacity).
 			Children(controls)
 	}
 }

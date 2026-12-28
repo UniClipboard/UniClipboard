@@ -12,6 +12,7 @@ func TestTrustedDeviceShowsConnectionAndCrossNetworkLimit(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
 	d.peers.Select("linux")
 	tt := ui.NewTester(func() { d.view() }, 1120, 760)
+	tt.Frame()
 	if !tt.HasText("中继 · 42 ms · 检测于 刚刚") {
 		t.Fatalf("trusted hero is missing the connection path, latency or check time: %v", tt.Texts())
 	}

@@ -185,10 +185,10 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		}
 		return peer.Bindings[0]
 	}
-	d.page = "devices"
-	d.peers.Select("peer-1")
+	d.setWorkspace("devices")
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	waitFor := func(desc string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -205,6 +205,14 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	waitFor("initial devices loaded", func() bool {
 		return live.Browse.Loaded && !live.Browse.Loading && d.live.deviceByID("peer-1") != nil
 	})
+	tt.Frame()
+	if err := tt.Click("配置设备 · Mac mini"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("展开或收起同步策略 跨网络同步"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 
 	unrelatedControls := []struct {
@@ -344,25 +352,37 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		t.Fatal("Switch checked unexpectedly returned to true after Status refresh")
 	}
 
-	// 6. Server error cleanly rolls back optimistic policy change.
+	// 6. A pause locks the presets. Resume through the switch before
+	// exercising a failed optimistic policy update.
+	if option, ok := tt.AccessByRole(ui.RoleButton, "仅接收"); !ok || !option.Disabled {
+		t.Fatal("paused path must disable direction changes in place")
+	}
+	for _, c := range unrelatedControls {
+		n, ok := tt.AccessByRole(c.role, c.label)
+		if !ok || n.Bounds != baselineBounds[c.label] {
+			t.Fatalf("pausing moved %q: before=%+v after=%+v", c.label, baselineBounds[c.label], n.Bounds)
+		}
+	}
 	mu.Lock()
 	patchGate = nil
 	statusGate = nil
-	failNextPatch = true
-	// Re-enable binding on mock + local so quick preset is active.
-	binding.SyncEnabled = true
 	mu.Unlock()
-	peer, _ := live.Devices.Peer("peer-1")
-	fixtureSession(live).Devices.Accept(api.Status{ID: live.Devices.LocalID, Name: live.Devices.LocalName, Peers: []api.PeerStatus{{ID: peer.ID, Name: peer.Name, Bindings: []engineapi.DeviceBinding{binding}}}}, false)
-	d.applyWorkspaceDevices("")
-	d.publishView()
-	tt.Frame()
+	if err := tt.Click("同步 跨网络同步"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("path resumed", func() bool {
+		b := peerBinding()
+		return !live.Busy && !live.Browse.Loading && b.SyncEnabled && b.Revision == 4
+	})
+	mu.Lock()
+	failNextPatch = true
+	mu.Unlock()
 
 	if err := tt.Click("仅接收"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor("failed PATCH rolled back", func() bool {
-		return !live.Busy && !live.Browse.Loading && peerBinding().Policy.Normalized() == wantSendOnly
+		return patchCalls.Load() == 4 && !live.Busy && !live.Browse.Loading && peerBinding().Policy.Normalized() == wantSendOnly
 	})
 	if got := peerBinding().Policy.Normalized(); got != wantSendOnly {
 		t.Fatalf("failed PATCH did not roll back policy: got %+v, want %+v", got, wantSendOnly)

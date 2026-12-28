@@ -241,10 +241,11 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 			{ID: "cand-1", Name: "MARKEA46", IntroducedBy: []string{"Mac-mini.local"}, BackendID: "builtin.tailcat"},
 		}
 		d.deviceList.Value = "peer-2"
+		d.expandedBindings = map[string]bool{"b2": true}
 		return d
 	}
 
-	// 1. Light mode: exact 3-device scenario with aligned 2-col cards + expanded Plan A policy.
+	// 1. Light mode: three devices on the map and one expanded policy.
 	dLight := makeScreenshotState("light")
 	ttLight := ui.NewTesterWith(func() { dLight.view() }, 1120, 760, ui.TesterOptions{Dark: false})
 	ttLight.SetScale(2)

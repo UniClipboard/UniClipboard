@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 132">
+<defs>
+<radialGradient id="shade" ><stop offset="0" stop-color="#16254484"/><stop offset="0.53" stop-color="#14284437"/><stop offset="1" stop-color="#3e567500"/>
+</radialGradient>
+<linearGradient id="edge" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0" stop-color="#676f7d"/><stop offset="0.032" stop-color="#cdd4e0"/><stop offset="0.102" stop-color="#f9fbff"/><stop offset="0.62" stop-color="#a4abb7"/><stop offset="0.91" stop-color="#dee4ef"/><stop offset="0.98" stop-color="#7b8492"/><stop offset="1" stop-color="#616976"/>
+</linearGradient>
+<linearGradient id="back" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#929cac"/><stop offset="0.3" stop-color="#e7ebf1"/><stop offset="0.53" stop-color="#c8ced8"/><stop offset="1" stop-color="#99a3b1"/>
+</linearGradient>
+<linearGradient id="sky" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#c9f5ff"/><stop offset="0.26" stop-color="#78bcff"/><stop offset="0.66" stop-color="#4235e8"/><stop offset="1" stop-color="#1f146d"/>
+</linearGradient>
+<linearGradient id="flare" x1="65%" y1="0%" x2="43%" y2="100%"><stop offset="0" stop-color="#e3c4ff"/><stop offset="0.21" stop-color="#ac87ff"/><stop offset="0.49" stop-color="#6252f6"/><stop offset="0.64" stop-color="#3225c2"/><stop offset="1" stop-color="#0a114e"/>
+</linearGradient>
+<linearGradient id="mist" x1="12%" y1="5%" x2="70%" y2="71%"><stop offset="0" stop-color="#e1faff"/><stop offset="0.25" stop-color="#58deff"/><stop offset="0.52" stop-color="#1791f7"/><stop offset="0.8" stop-color="#0e46bf"/><stop offset="1" stop-color="#0e2180"/>
+</linearGradient>
+<linearGradient id="tide" x1="19%" y1="100%" x2="73%" y2="0%"><stop offset="0" stop-color="#1a197c"/><stop offset="0.23" stop-color="#0936eb"/><stop offset="0.57" stop-color="#3b90fb"/><stop offset="0.87" stop-color="#75ecff"/><stop offset="1" stop-color="#d3fdff"/>
+</linearGradient>
+<linearGradient id="iris" x1="86%" y1="12%" x2="61%" y2="100%"><stop offset="0" stop-color="#d6ceff"/><stop offset="0.19" stop-color="#948aff"/><stop offset="0.36" stop-color="#5b36f7"/><stop offset="0.58" stop-color="#2510a0"/><stop offset="0.86" stop-color="#160f73"/><stop offset="1" stop-color="#3a60ee"/>
+</linearGradient>
+<linearGradient id="velvet" x1="42%" y1="36%" x2="97%" y2="95%"><stop offset="0" stop-color="#2922ab"/><stop offset="0.29" stop-color="#4635ff"/><stop offset="0.57" stop-color="#16147a"/><stop offset="0.86" stop-color="#2995fb"/><stop offset="1" stop-color="#57dfff"/>
+</linearGradient>
+<linearGradient id="deck" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#606775"/><stop offset="0.23" stop-color="#bec4d0"/><stop offset="0.65" stop-color="#e8ecf4"/><stop offset="1" stop-color="#cfd5df"/>
+</linearGradient>
+<linearGradient id="keys" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#30343d"/><stop offset="1" stop-color="#171922"/>
+</linearGradient>
+<clipPath id="screen">
+<rect x="26.6" y="13.5" width="146.8" height="83.4" rx="3.7" fill="#fff"/>
+</clipPath>
+</defs>
+<ellipse cx="100" cy="119" rx="95" ry="8" fill="url(#shade)" opacity="0.68"/>
+<ellipse cx="100" cy="118" rx="83" ry="5" fill="url(#shade)" opacity="1"/>
+<rect x="22" y="9" width="156" height="94" rx="6.8" fill="url(#edge)"/>
+<rect x="23.1" y="10" width="153.8" height="92" rx="6" fill="#101118"/>
+<g clip-path="url(#screen)">
+<svg x="26.6" y="13.5" width="146.8" height="83.4" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice">
+<rect x="0" y="0" width="160" height="100" rx="0" fill="url(#sky)"/>
+<path d="M-4 42C48 41 66-4 98-1C116 1 150 32 180 17V106H-4Z" fill="url(#flare)"/>
+<path d="M-2 18C34 11 33 58 65 53C94 49 92 3 149 0C116 11 119 54 105 76L42 110H-2Z" fill="url(#mist)"/>
+<path d="M-4 91C9 39 38 70 77 50C107 34 104-8 165-3L171 8C131 10 127 62 90 82C68 95 23 80 23 109H-4Z" fill="url(#tide)"/>
+<path d="M26 108C62 56 92 94 115 41C131 5 149 4 169 3V108Z" fill="url(#iris)"/>
+<path d="M83 102C112 85 144 96 165 53V106H76Z" fill="url(#velvet)"/>
+</svg>
+<svg x="26.6" y="13.5" width="146.8" height="83.4"><!--wallpaper--></svg>
+</g>
+<ellipse cx="100" cy="11.9" rx="0.85" ry="0.85" fill="#505568" opacity="1"/>
+<path d="M6 114H194V116Q192 119 182 119H18Q8 119 6 116Z" fill="url(#edge)"/>
+<path d="M22 99H178L194 114.4H6Z" fill="url(#deck)" stroke="#979eaa" stroke-width=".42"/>
+<rect x="30" y="98.2" width="140" height="2.6" rx="1" fill="#14171e"/>
+<rect x="36.5" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="46.3" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="56.0" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="65.8" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="75.6" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="85.3" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="95.1" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="104.9" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="114.7" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="124.4" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="134.2" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="144.0" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="153.7" y="101.50" width="9.07" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="35.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="45.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="55.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="65.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="75.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="85.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="95.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="105.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="115.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="125.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="135.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="145.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="155.0" y="103.65" width="9.30" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="33.5" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="44.6" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="55.7" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="66.8" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="77.8" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="88.9" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="100.0" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="111.1" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="122.2" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="133.3" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="144.3" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="155.4" y="105.80" width="10.38" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="32.0" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="45.6" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="59.2" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="72.8" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="86.4" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="100.0" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="113.6" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="127.2" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="140.8" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<rect x="154.4" y="107.95" width="12.90" height="1.65" rx="0.55" fill="url(#keys)"/>
+<path d="M77 110H123L124 113H76Z" fill="#d5dae3" stroke="#969eaa" stroke-width=".55"/>
+<rect x="6.2" y="114.1" width="187.6" height="0.55" rx="0.25" fill="#fafcff"/>
+<path d="M84 114.2H116Q115 116.5 112 116.5H88Q85 116.5 84 114.2Z" fill="#848b98"/>
+</svg>

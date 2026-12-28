@@ -303,6 +303,7 @@
       "checks": [
         "full (failure)"
       ]
-    }
+    },
+    "repair_issue": 3637
   }
 }

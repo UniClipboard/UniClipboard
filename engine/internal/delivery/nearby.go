@@ -253,6 +253,7 @@ func (d *peerTarget) preferLAN(ctx context.Context, link *lan.Approved) bool {
 	defer cancel()
 	rt := d.b.s.rt
 	if !rt.AdmitWorkers(1) {
+		d.log.LANResult = string(lan.ProbeCancelled)
 		return false
 	}
 	ready, done := make(chan struct{}), make(chan struct{})
@@ -267,7 +268,11 @@ func (d *peerTarget) preferLAN(ctx context.Context, link *lan.Approved) bool {
 			}
 		}
 	}()
-	if link.Reachable(ctx, setup, ready) {
+	started := time.Now()
+	result := link.Reachable(ctx, setup, ready)
+	d.log.LANTime = time.Since(started)
+	d.log.LANResult = string(result)
+	if result == lan.ProbeConnected {
 		return true
 	}
 	if relay != nil {

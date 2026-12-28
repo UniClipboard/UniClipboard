@@ -328,7 +328,11 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 				link = b.s.Nearby.Current(peer, d.nearby)
 			}
 		}
-		if link == nil || len(d.alternatives) > 0 && !d.preferLAN(ctx, link) {
+		if link == nil {
+			d.log.LANResult = string(lan.ProbeConnectionLost)
+			return d.fallback(ctx)
+		}
+		if len(d.alternatives) > 0 && !d.preferLAN(ctx, link) {
 			return d.fallback(ctx)
 		}
 		return d.sendClip(ctx, link)
@@ -480,10 +484,13 @@ func (d *peerTarget) selectPeerRoute(ctx context.Context) (Fact, error) {
 	allowCloud := syncpolicy.OutboundCloud(syncSettings)
 	allowLAN := syncpolicy.OutboundLanDirect(syncSettings)
 
-	if !allowLAN {
-		d.log.LANResult = "disabled"
-	} else if d.log.LANResult == "" {
+	// A fallback shares the original target log. Only classify an absent
+	// candidate when there was no earlier LAN decision for this target.
+	if d.log.LANResult == "" {
 		d.log.LANResult = "no_candidate"
+		if !allowLAN {
+			d.log.LANResult = "disabled"
+		}
 	}
 	if ctx.Err() != nil {
 		return Fact{}, context.Cause(ctx)

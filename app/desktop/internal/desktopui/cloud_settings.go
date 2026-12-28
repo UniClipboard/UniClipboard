@@ -546,7 +546,7 @@ func (d *viewState) cloudServicesGroup(k desktopkit.Kit, cfg *config.Config) {
 					Size: desktopkit.SizeSmall,
 				}).Key("cloud-svc-relay-open").OnClick(func() {
 					defer d.publishView()
-					d.settings.Value = "sync"
+					d.settings.SetValue("sync")
 				})
 			}).Key("cloud-svc-relay")
 		case officialReady:
@@ -612,7 +612,7 @@ func (d *viewState) cloudReadyRelayRow(k desktopkit.Kit) {
 				Size: desktopkit.SizeSmall,
 			}).Key("cloud-svc-relay-open").OnClick(func() {
 				defer d.publishView()
-				d.settings.Value = "sync"
+				d.settings.SetValue("sync")
 			})
 		})
 	}).Key("cloud-svc-relay")
@@ -719,7 +719,7 @@ func (d *viewState) cloudQuotaNotices(k desktopkit.Kit, cfg *config.Config, m re
 				Size: desktopkit.SizeSmall,
 			}).Key("switch-self").OnClick(func() {
 				defer d.publishView()
-				d.settings.Value = "sync"
+				d.settings.SetValue("sync")
 			})
 		})
 	} else if !d.cloud.reauthRequired && m.level == "warn" {

@@ -435,10 +435,10 @@ func (s *Desktop) OpenFromPanel(action string) {
 		s.d.switchWorkspace("settings")
 	case action == "settings":
 		s.d.setWorkspace("settings")
-		s.d.settings.Value = "quickPanel"
+		s.d.settings.SetValue("quickPanel")
 	case action == "settings:notifications":
 		s.d.setWorkspace("settings")
-		s.d.settings.Value = "notifications"
+		s.d.settings.SetValue("notifications")
 	case action == "devices":
 		s.d.openPendingDevice("")
 	case strings.HasPrefix(action, "devices:"):

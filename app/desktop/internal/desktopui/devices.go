@@ -1753,7 +1753,7 @@ func (d *viewState) bindingFileLimit(chInfo *syncChannel, k desktopkit.Kit, b de
 			defer d.publishView()
 			if builtInPeer {
 				d.switchWorkspace("settings")
-				d.settings.Value = "sync"
+				d.settings.SetValue("sync")
 			} else {
 				d.openPluginSettings(b.instanceID)
 			}

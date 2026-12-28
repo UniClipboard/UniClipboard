@@ -924,7 +924,7 @@ func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Co
 		if _, custom := cfg.Desktop.Shortcuts[desktopkeys.TogglePanel]; custom {
 			k.Button(d.tr("编辑快捷键"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Key("shortcut-settings").OnClick(func() {
 				defer d.publishView()
-				d.settings.Value = "shortcuts"
+				d.settings.SetValue("shortcuts")
 			})
 			return
 		}

@@ -134,3 +134,17 @@ func scenarioCompositionSidebarNavEntryStatus(t *testing.T) {
 		}
 	})
 }
+
+func TestNavPickSyncsStaleMountedSelection(t *testing.T) {
+	st := NavState{Value: "cloud"}
+	_ = st.current()  // mount: selection initialised from Value
+	st.Value = "sync" // legacy direct write after mount
+	fired := false
+	st.pick("sync", func() { fired = true })
+	if got := st.current(); got != "sync" {
+		t.Fatalf("selection = %q, want %q after picking the same item", got, "sync")
+	}
+	if !fired {
+		t.Fatalf("onEvent not called although the highlighted item changed")
+	}
+}

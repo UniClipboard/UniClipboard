@@ -221,7 +221,7 @@ func (d *viewState) renderDeviceCompatPopover(
 }
 
 func (d *viewState) openLocalUpdateCheck() {
-	d.settings.Value = "about"
+	d.settings.SetValue("about")
 	d.switchWorkspace("settings")
 	var status UpdateStatus
 	if d.about.updateRead != nil {

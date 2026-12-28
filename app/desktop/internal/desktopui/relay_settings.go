@@ -506,7 +506,7 @@ func (d *viewState) relayQuotaSummary(k desktopkit.Kit, cfg *config.Config, sync
 				Size: desktopkit.SizeSmall,
 			}).Key("detail").OnClick(func() {
 				defer d.publishView()
-				d.settings.Value = "cloud"
+				d.settings.SetValue("cloud")
 			})
 		})
 	}).Key("relay-quota-summary")

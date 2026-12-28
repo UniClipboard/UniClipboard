@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -132,8 +133,9 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: incBtn.Bounds.X + incBtn.Bounds.W/2, Y: incBtn.Bounds.Y + incBtn.Bounds.H/2})
 	tt.Frame()
-	if len(copied) != 1 || copied[0] != `include "`+managedPath+`"` {
-		t.Fatalf("copied include = %q, want %q", copied, `include "`+managedPath+`"`)
+	wantInclude := "include " + strconv.Quote(managedPath)
+	if len(copied) != 1 || copied[0] != wantInclude {
+		t.Fatalf("copied include = %q, want %q", copied, wantInclude)
 	}
 
 	// Open the on-demand Sheet via "配置详情".

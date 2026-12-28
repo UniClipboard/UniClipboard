@@ -11269,6 +11269,83 @@
     "ru": "Восстановить все сочетания по умолчанию",
     "de": "Alle auf Standardwerte zurücksetzen"
   },
+  "打开方式": {
+    "en": "Opening methods",
+    "ja": "開き方",
+    "pt-BR": "Formas de abrir",
+    "ru": "Способы открытия",
+    "de": "Öffnungsmethoden"
+  },
+  "可多选，再次点击取消。": {
+    "en": "Select one or more. Click again to deselect.",
+    "ja": "複数選択できます。もう一度クリックすると解除します。",
+    "pt-BR": "Escolha uma ou mais. Clique de novo para desmarcar.",
+    "ru": "Можно выбрать несколько. Нажмите ещё раз, чтобы отменить выбор.",
+    "de": "Mehrfachauswahl möglich. Zum Abwählen erneut klicken."
+  },
+  "长按单键": {
+    "en": "Hold a key",
+    "ja": "キーの長押し",
+    "pt-BR": "Manter uma tecla pressionada",
+    "ru": "Удержание клавиши",
+    "de": "Taste gedrückt halten"
+  },
+  "例如，长按 %s %s 秒。": {
+    "en": "For example, hold %s for %s seconds.",
+    "ja": "例：%s を %s 秒間長押しします。",
+    "pt-BR": "Por exemplo, mantenha %s pressionada por %s s.",
+    "ru": "Например, удерживайте %s в течение %s с.",
+    "de": "Zum Beispiel %s für %s Sekunden gedrückt halten."
+  },
+  "点击已设置的按键可调整时长或移除。": {
+    "en": "Click a hold to change its duration or remove it.",
+    "ja": "設定したキーをクリックして長押し時間の変更や削除ができます。",
+    "pt-BR": "Clique na tecla para ajustar a duração ou remover o atalho.",
+    "ru": "Нажмите на клавишу, чтобы изменить время удержания или удалить назначение.",
+    "de": "Auf die Taste klicken, um die Dauer zu ändern oder die Belegung zu entfernen."
+  },
+  "添加长按": {
+    "en": "Add hold",
+    "ja": "長押しを追加",
+    "pt-BR": "Adicionar toque longo",
+    "ru": "Добавить удержание",
+    "de": "Langes Drücken hinzufügen"
+  },
+  "双击修饰键": {
+    "en": "Double-tap a modifier",
+    "ja": "修飾キーの2回押し",
+    "pt-BR": "Pressionar modificador duas vezes",
+    "ru": "Двойное нажатие модификатора",
+    "de": "Modifikatortaste zweimal drücken"
+  },
+  "快速连按两次同一个键。": {
+    "en": "Press the same key twice quickly.",
+    "ja": "同じキーをすばやく2回押します。",
+    "pt-BR": "Pressione a mesma tecla duas vezes rapidamente.",
+    "ru": "Быстро нажмите одну и ту же клавишу дважды.",
+    "de": "Dieselbe Taste zweimal kurz hintereinander drücken."
+  },
+  "Wayland 不支持双击修饰键。": {
+    "en": "Wayland can’t detect double taps on modifier keys.",
+    "ja": "Wayland では修飾キーの2回押しを検出できません。",
+    "pt-BR": "O Wayland não detecta o toque duplo em teclas modificadoras.",
+    "ru": "Wayland не распознаёт двойное нажатие клавиш-модификаторов.",
+    "de": "Wayland erkennt doppeltes Drücken von Modifikatortasten nicht."
+  },
+  "其他打开方式": {
+    "en": "Other ways to open",
+    "ja": "その他の開き方",
+    "pt-BR": "Outras formas de abrir",
+    "ru": "Другие способы открытия",
+    "de": "Weitere Öffnungsmöglichkeiten"
+  },
+  "添加快捷键": {
+    "en": "Add shortcut",
+    "ja": "ショートカットを追加",
+    "pt-BR": "Adicionar atalho",
+    "ru": "Добавить сочетание",
+    "de": "Tastenkürzel hinzufügen"
+  },
   "双击修饰键打开快捷面板": {
     "en": "Double-Press a Modifier to Open Quick Panel",
     "ja": "修飾キーを2回押してクイックパネルを開く",

@@ -1540,8 +1540,11 @@ only handles keys delivered by the existing listener.
 The Helper registers ordinary system-wide keys independently. Wayland
 submits a single set to the portal. Settings reports failed bindings per action and per key
 chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
-the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
-Quick Panel no longer displays a shortcut registration status or conflict row.
+the Shortcuts sidebar entry and Activity Rail settings icon). Settings >
+Quick Panel edits the same bindings for opening the panel, opening favorites
+and keeping focus on Windows. It shows conflicts and a retry action only for
+these shortcuts. Presets, custom sequences and holds can be combined, with
+double-tap configured independently.
 
 Helper also accepts single-key holds on global actions through
 `desktop.shortcuts`. It resolves each configured key in the native platform

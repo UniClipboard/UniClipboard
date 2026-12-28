@@ -3,6 +3,7 @@ package settings
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"maps"
 	"net"
 	"slices"
@@ -33,6 +34,23 @@ func WithShortcut(desktop preferences.Desktop, id string, keys []string) (map[st
 	}
 	if err := desktopkeys.Validate(check, desktop.QuickPanelShortcutForPlatform()); err != nil {
 		return nil, err
+	}
+	// The global dispatcher consumes the first matching stroke. The shared
+	// validator checks different actions, but a preset and a sequence on
+	// the same action must not shadow one another either.
+	if id == desktopkeys.TogglePanel || id == desktopkeys.ShowFavorites || id == desktopkeys.TogglePanelKeepFocus {
+		sequences := make(map[string]bool, len(keys))
+		for _, key := range keys {
+			stroke, err := desktopkeys.Normalize(key)
+			if err != nil {
+				continue // Holds have already been validated above.
+			}
+			first, _, sequence := strings.Cut(desktopkeys.Physical(stroke), " ")
+			if prev, ok := sequences[first]; ok && prev != sequence {
+				return nil, errors.New("shortcut also starts a sequence")
+			}
+			sequences[first] = sequence
+		}
 	}
 	return next, nil
 }

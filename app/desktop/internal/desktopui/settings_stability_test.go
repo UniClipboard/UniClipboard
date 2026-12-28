@@ -17,7 +17,9 @@ import (
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
@@ -373,9 +375,9 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !ok {
 		t.Fatal("missing 弹出位置 select")
 	}
-	doubleTapBefore, ok := tt.AccessByRole(ui.RolePopUpButton, "双击修饰键打开快捷面板")
+	doubleTapBefore, ok := tt.AccessByRole(ui.RoleToggleButton, "双击修饰键 关闭")
 	if !ok {
-		t.Fatal("missing sibling select 双击修饰键打开快捷面板")
+		t.Fatal("missing double-tap off button")
 	}
 	qpBaseline := designspec.CloneRGBA(tt.Image())
 
@@ -402,12 +404,12 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelPosition != "caret" {
 		t.Fatalf("quick_panel_position not written back in-place: got %q", fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelPosition)
 	}
-	dtInflight, ok := tt.AccessByRole(ui.RolePopUpButton, "双击修饰键打开快捷面板")
+	dtInflight, ok := tt.AccessByRole(ui.RoleToggleButton, "双击修饰键 关闭")
 	if !ok || dtInflight.Disabled || dtInflight.Bounds != doubleTapBefore.Bounds {
-		t.Fatalf("sibling select flickered during quick_panel_position save: ok=%v disabled=%v bounds=%+v", ok, dtInflight.Disabled, dtInflight.Bounds)
+		t.Fatalf("double-tap button flickered during quick_panel_position save: ok=%v disabled=%v bounds=%+v", ok, dtInflight.Disabled, dtInflight.Bounds)
 	}
 	if !regionPixelsEqual(qpBaseline, qpInflight, doubleTapBefore.Bounds) {
-		t.Fatal("sibling select pixels flickered during <120ms quick_panel_position save")
+		t.Fatal("double-tap button pixels flickered during <120ms quick_panel_position save")
 	}
 
 	clickSwitch("向上弹出时反转布局")
@@ -484,5 +486,47 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 	if current, ok := tt.AccessByRole(ui.RolePopUpButton, "双击行为"); !ok || current.Value != "粘贴后重新打开面板" {
 		t.Fatal("saved action reverted")
+	}
+
+	// Saving a preset must leave the independent gesture visibly stable
+	// and reject a second change while the first request is in flight.
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	tt.Advance(300 * time.Millisecond)
+	name := "组合键 " + keycap.Compact(keycap.Bindings([]string{"Ctrl+`"}))
+	preset, ok := tt.AccessByRole(ui.RoleToggleButton, name)
+	if !ok || preset.Checked || preset.Offscreen {
+		t.Fatalf("missing unused preset: %+v", preset)
+	}
+	off, ok := tt.AccessByRole(ui.RoleToggleButton, "双击修饰键 关闭")
+	if !ok || !off.Checked {
+		t.Fatal("missing double-tap control")
+	}
+	initial := designspec.CloneRGBA(tt.Image())
+	gate = make(chan struct{})
+	mu.Lock()
+	saveGate = gate
+	mu.Unlock()
+	func() {
+		defer close(gate)
+		tt.ClickAt(preset.Bounds.Center())
+		live.BusySince = time.Now().Add(5 * time.Second)
+		tt.Frame()
+		if now, ok := tt.AccessByRole(ui.RoleToggleButton, name); !ok || !live.Busy || !now.Checked || now.Bounds != preset.Bounds {
+			t.Fatalf("preset did not update in place: %+v", now)
+		}
+		if now, ok := tt.AccessByRole(ui.RoleToggleButton, "双击修饰键 关闭"); !ok || now.Disabled || now.Bounds != off.Bounds || !regionPixelsEqual(initial, tt.Image(), off.Bounds) {
+			t.Fatal("unrelated gesture flickered during preset save")
+		}
+		tt.ClickAt(preset.Bounds.Center())
+	}()
+	waitFor("preset persisted", func() bool { return !live.Busy })
+	mu.Lock()
+	bindings := curCfg.Desktop.Shortcuts[desktopkeys.TogglePanel]
+	mu.Unlock()
+	if len(bindings) != 2 || bindings[1] != "Ctrl+`" || saveCalls.Load() != 8 {
+		t.Fatalf("lost preset or accepted concurrent change: %v, writes %d", bindings, saveCalls.Load())
+	}
+	if now, ok := tt.AccessByRole(ui.RoleToggleButton, name); !ok || !now.Checked {
+		t.Fatal("preset reverted after save")
 	}
 }

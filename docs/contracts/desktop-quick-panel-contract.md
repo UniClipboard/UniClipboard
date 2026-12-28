@@ -68,6 +68,13 @@ in Quick Panel actions are unbound by default. Opening favorites on a visible
 panel changes its filter without recapturing the target. The normal panel
 shortcut still dismisses an already visible panel.
 
+Settings > Quick Panel > Opening methods shows the active preset combinations,
+custom sequences, single-key holds and independent double-tap preference.
+Clicking a preset adds or removes that combination while preserving the other
+bindings. Custom and Add hold open the shortcut editor on the same page.
+The page also exposes the separate favorites and Windows keep-focus actions.
+Settings > Shortcuts edits the same global bindings.
+
 On Windows, Settings > Quick Panel offers an opt-in Win+V preset. The tray
 uses a session-local low-level keyboard hook for the exact Win+V combination.
 Either Windows key works. The hook passes combinations that include Ctrl, Alt,
@@ -141,8 +148,8 @@ hold labels as Settings. Clearing the bindings hides this hint.
 
 Unmodified Enter confirms a recorded sequence or submits the duration field.
 Pressing Enter without a recorded combination leaves the binding unchanged.
-Escape dismisses the editor without saving. The row menu provides clear and
-reset actions.
+Escape dismisses the editor without saving. The row menu in Settings >
+Shortcuts provides clear and reset actions.
 
 The tray retains unchanged registrations, releases superseded registrations
 and reports failures for individual bindings. A saved preference can differ

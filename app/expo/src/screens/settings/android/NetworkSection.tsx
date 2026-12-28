@@ -22,9 +22,11 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
+import { openWebLink } from '@/engine/historyActions';
 import { useEngineStore } from '@/engine/store';
 import { useTheme } from '@/hooks/useTheme';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import { getRelaySelfHostingDocsUrl } from '@/lib/docsLinks';
 import {
   computeRelayQuotaMetrics,
   formatRelayBytes,
@@ -95,6 +97,12 @@ export const NetworkSection = memo(function NetworkSection({
         error instanceof Error ? error.message : undefined
       )
     );
+  };
+
+  const openRelayGuide = () => {
+    void openWebLink(getRelaySelfHostingDocsUrl(i18n.language)).catch(() => {
+      if (navigation.isFocused()) Alert.alert(t('settings:live.openGuideFailed'));
+    });
   };
 
   const handleCloudAction = (autoEnableRelay = true) => {
@@ -326,6 +334,13 @@ export const NetworkSection = memo(function NetworkSection({
                 }
               />
             ) : null}
+            <SettingsListRow
+              key="relay-self-hosting"
+              testID="relay-self-hosting"
+              title={t('settings:live.relaySelfHosting')}
+              trailing="external"
+              onPress={openRelayGuide}
+            />
             <SettingsSelectRow
               key="relay-max-bytes"
               testID="relay-max-bytes"

@@ -1063,6 +1063,11 @@ Settings > Quick Panel keeps the double-click and position menus open through
 unrelated background refreshes. Both controls save against the latest configuration
 snapshot. Only macOS and Windows show the position controls.
 
+In Settings > Sync > Hybrid Relay, the **Self-hosting guide** link opens the
+system browser even when sync is paused or Relay is off. A Chinese interface
+opens the [Chinese guide](https://docs.uniclipboard.app/zh/core-features/self-hosting-relay).
+All other languages open the [English guide](https://docs.uniclipboard.app/core-features/self-hosting-relay).
+
 Settings > Cloud and Settings > Sync > Hybrid Relay separate managed Cloud sign-in
 from self-hosted relay keys: when `sync.relay.url` is empty (official hosted relay),
 the UI hides the `sync.relay.access_key` input, replacement/clear buttons, and any

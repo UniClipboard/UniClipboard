@@ -29,7 +29,7 @@ In official mode, sign in to [Unic Cloud](https://cloud.uniclipboard.app) and le
 
 1. Open **Cloud Services** at the top of **Settings** and tap **Sign In**.
 2. Official Hybrid Relay turns on automatically once sign-in completes.
-3. To toggle it later or enter a custom server URL, go to **Settings → Advanced Network → Hybrid Relay**.
+3. To toggle it later or enter a custom server URL, go to **Settings → Advanced network → Hybrid Relay**.
 
 If your session expires or you revoke access, open **Settings → Cloud Services** and tap the account marked **Sign in again**. Tap **Sign in again** to resume official Hybrid Relay. On iOS, a yellow dot on **Settings** also alerts you. Choosing **Sign out** clears the dot and stops official Hybrid Relay on this device.
 
@@ -158,9 +158,14 @@ Good to know when switching servers:
 
 ## Want to Self-Host Your Own Relay?
 
-If you want to run the relay control plane and temporary storage on your own Cloudflare account, VPS, or NAS, follow our step-by-step operations guide:
+The [self-hosting guide](./self-hosting-relay) covers Cloudflare Workers with Durable Objects and Docker Compose on a VPS or NAS. Both options support R2, Tencent Cloud COS, AWS S3, Aliyun OSS, and MinIO.
 
-- 👉 **[Self-Hosting Hybrid Relay](./self-hosting-relay)** (Cloudflare Workers + Durable Objects or Docker Compose with R2, Tencent Cloud COS, AWS S3, Aliyun OSS, or MinIO)
+You can open the guide in your browser without signing in or turning on Hybrid Relay.
+
+- On desktop, go to **Settings → Sync → Hybrid Relay** and click **Self-hosting guide ↗** next to the relay status.
+- On iOS or Android, go to **Settings → Advanced network → Hybrid Relay** and tap **Self-hosting guide** below **Server URL**.
+
+The guide opens in Chinese if you use Unic in Chinese. For all other app languages, it opens in English.
 
 <Callout type="warn">
 Every device using a self-hosted relay must configure the exact same relay URL and connect over P2P at least once to exchange delivery routes. Always use HTTPS on public networks.

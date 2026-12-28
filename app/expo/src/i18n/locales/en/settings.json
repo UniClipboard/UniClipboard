@@ -205,6 +205,8 @@
     "relayUrl": "Server URL",
     "relayDefault": "Official default",
     "relayResetUrl": "Use default URL",
+    "relaySelfHosting": "Self-hosting guide",
+    "openGuideFailed": "Couldn’t open the guide",
     "relayMaxSize": "Size limit per item",
     "relayMaxSizeInvalid": "Enter a whole number between 1 and 100 MiB.",
     "relayAccessKey": "Access key",

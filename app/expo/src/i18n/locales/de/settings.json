@@ -205,6 +205,8 @@
     "relayUrl": "Server-URL",
     "relayDefault": "Offizieller Standard",
     "relayResetUrl": "Standard-URL verwenden",
+    "relaySelfHosting": "Relay selbst hosten",
+    "openGuideFailed": "Die Anleitung konnte nicht geöffnet werden",
     "relayMaxSize": "Größenlimit pro Eintrag",
     "relayMaxSizeInvalid": "Gib eine ganze Zahl zwischen 1 und 100 MiB ein.",
     "relayAccessKey": "Zugriffsschlüssel",

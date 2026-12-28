@@ -5,6 +5,8 @@ import (
 	"sync"
 	"time"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 )
 
@@ -86,12 +88,7 @@ func (o *OpeningKeys) Take(token string, target Target) ([]PanelKey, error) {
 	return o.keys, nil
 }
 
-// PanelKey is one key press routed to a panel that does not hold keyboard focus.
-// Name is a command such as "enter". Text holds typed characters.
-type PanelKey struct {
-	Name, Text string
-	Shift      bool
-}
+type PanelKey = panelmodel.PanelKey
 
 // KeyListener is implemented by platforms that can route keys to the panel
 // while the target keeps keyboard focus. It cannot compose IME input.

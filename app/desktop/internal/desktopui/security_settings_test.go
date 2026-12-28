@@ -46,7 +46,7 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	}
 
 	// 2. Detail page in default block mode hides mode-specific expire/tag rows cleanly.
-	desk.d.pluginSettings.id = builtinsecurity.ID
+	desk.d.plugins.Open(builtinsecurity.ID)
 	ttDefault := ui.NewTesterWith(desk.View, 1100, 1280, ui.TesterOptions{})
 	for _, want := range []string{
 		"敏感内容拦截", "启用敏感内容拦截", "处理失败时",
@@ -93,21 +93,23 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	}
 
 	// 3. Expire mode reveals both expire_seconds and tag rows.
-	desk.d.live.config.Revision = "rev-2"
-	desk.d.live.config.Config.Plugins.Instances = map[string]config.Instance{
+	next := *fixtureSession(desk.d.live).Settings.Current()
+	next.Revision = "rev-2"
+	next.Config.Plugins.Instances = map[string]config.Instance{
 		builtinsecurity.ID: {
 			Security: &builtinsecurity.Settings{
 				Mode: builtinsecurity.ModeExpire,
 			},
 		},
 	}
+	fixtureSession(desk.d.live).Settings.Observe(next)
 	ttExpire := ui.NewTesterWith(desk.View, 1100, 1360, ui.TesterOptions{})
 	if !ttExpire.HasText("自动过期时长（秒）") || !ttExpire.HasText("敏感标签") {
 		t.Fatalf("expire mode should show expire_seconds and tag rows; texts=%v", ttExpire.Texts())
 	}
 
 	// 4. Advanced view places builtin.security in Guard stage ahead of Annotate and Sync even with third-party sync installed.
-	desk.d.live.externalPlugins = []api.PluginInfo{{
+	desk.d.live.Market.Installed = []api.PluginInfo{{
 		ID:               "thirdparty.sync",
 		ImplementationID: "thirdparty.sync",
 		Name:             "第三方同步插件",
@@ -118,9 +120,11 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 		ExternalChannels: true,
 		Configured:       true,
 	}}
-	desk.d.live.config.Config.Plugins.Order = []string{"thirdparty.sync"}
-	desk.d.pluginSettings.id = ""
-	desk.d.pluginSettings.view = "order"
+	next.Config.Plugins.Order = []string{"thirdparty.sync"}
+	fixtureSession(desk.d.live).Settings.Observe(next)
+	if err := ttExpire.Click("执行顺序"); err != nil {
+		t.Fatal(err)
+	}
 	ttAdv := ui.NewTesterWith(desk.View, 1100, 960, ui.TesterOptions{})
 	for _, want := range []string{"前置拦截顺序（Guard）", "敏感内容拦截", "builtin.security", "内容处理顺序（Annotate）", "同步后端（本地保存后并发派发）", "第三方同步插件"} {
 		if !ttAdv.HasText(want) {

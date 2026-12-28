@@ -6,8 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 )
 
 func TestCatAnimatorTimelineAndReducedMotion(t *testing.T) {
@@ -15,7 +14,7 @@ func TestCatAnimatorTimelineAndReducedMotion(t *testing.T) {
 	var anim CatAnimator
 
 	// Enqueue plays Catch -> Chew -> Happy -> Idle.
-	anim.Trigger(stackhelper.EventEnqueued, base)
+	anim.Trigger(stack.EventEnqueued, base)
 	if f := anim.Frame(base.Add(50*time.Millisecond), false); f.Mood != CatCatch {
 		t.Fatalf("at 50ms: mood=%v, want CatCatch", f.Mood)
 	}
@@ -38,73 +37,26 @@ func TestCatAnimatorTimelineAndReducedMotion(t *testing.T) {
 	}
 
 	// Duplicate triggers Confused; Paste triggers Pat.
-	anim.Trigger(stackhelper.EventDuplicateIgnored, base)
+	anim.Trigger(stack.EventDuplicateIgnored, base)
 	if f := anim.Frame(base.Add(100*time.Millisecond), false); f.Mood != CatConfused {
 		t.Fatalf("duplicate mood=%v, want CatConfused", f.Mood)
 	}
-	anim.Trigger(stackhelper.EventPasted, base)
+	anim.Trigger(stack.EventPasted, base)
 	if f := anim.Frame(base.Add(100*time.Millisecond), false); f.Mood != CatPat {
 		t.Fatalf("paste mood=%v, want CatPat", f.Mood)
 	}
 }
 
-func TestDisplayModeSelectionAndThreeTierFallbackPlacement(t *testing.T) {
-	displays := []quickpanel.Display{
-		{ID: 1, Bounds: quickpanel.Rect{X: 0, Y: 0, Width: 1440, Height: 900}, WorkArea: quickpanel.Rect{X: 0, Y: 25, Width: 1440, Height: 840}, Primary: true},
-		{ID: 2, Bounds: quickpanel.Rect{X: 1440, Y: 0, Width: 1920, Height: 1080}, WorkArea: quickpanel.Rect{X: 1440, Y: 0, Width: 1920, Height: 1040}},
-	}
-
-	activeWithKeys := stackhelper.Snapshot{Active: true, ShortcutsActive: true}
-	if got := SelectDisplayMode(activeWithKeys, true, true); got != DisplayCursorStack {
-		t.Fatalf("mode = %v, want DisplayCursorStack", got)
-	}
-	cuePref := stackhelper.Snapshot{Active: true, ShortcutsActive: true, DisplayModePref: "cue"}
-	if got := SelectDisplayMode(cuePref, true, true); got != DisplayControlBar {
-		t.Fatalf("cue pref: mode = %v, want DisplayControlBar", got)
-	}
-	if got := SelectDisplayMode(stackhelper.Snapshot{Active: true, ShortcutsActive: false}, true, true); got != DisplayControlBar {
-		t.Fatalf("without shortcuts: mode = %v, want DisplayControlBar", got)
-	}
-	if got := SelectDisplayMode(activeWithKeys, false, true); got != DisplayControlBar {
-		t.Fatalf("without cursor: mode = %v, want DisplayControlBar", got)
-	}
-
-	// Cursor near right/bottom edge flips inside work area.
-	x, y, ok := ResolveCursorStackPosition(quickpanel.Point{X: 1430, Y: 855}, 296, 178, displays)
-	if !ok || x+296 > 1440 || y+178 > 865 {
-		t.Fatalf("cursor stack overflowed display 1 work area: x=%d y=%d ok=%v", x, y, ok)
-	}
-
-	// Tier 1: target window on secondary display.
-	targetOn2 := &quickpanel.Rect{X: 1600, Y: 200, Width: 800, Height: 600}
-	bx, _, ok := ResolveControlBarPosition(552, 100, targetOn2, 1, displays)
-	if !ok || bx < 1440 {
-		t.Fatalf("tier 1 expected secondary display (x>=1440), got x=%d ok=%v", bx, ok)
-	}
-
-	// Tier 2: no target rect -> last Quick Panel display (ID 2).
-	bx, _, ok = ResolveControlBarPosition(552, 100, nil, 2, displays)
-	if !ok || bx < 1440 {
-		t.Fatalf("tier 2 expected last panel display 2 (x>=1440), got x=%d ok=%v", bx, ok)
-	}
-
-	// Tier 3: no target, no last display -> primary display (ID 1).
-	bx, _, ok = ResolveControlBarPosition(552, 100, nil, 0, displays)
-	if !ok || bx >= 1440 {
-		t.Fatalf("tier 3 expected primary display 1 (x<1440), got x=%d ok=%v", bx, ok)
-	}
-}
-
 func TestStackUIRenderCursorCardsAndControlBar(t *testing.T) {
-	emptySnap := stackhelper.Snapshot{
+	emptySnap := stack.Snapshot{
 		Active:          true,
-		Mode:            stackhelper.ModeEmptyCollect,
+		Mode:            stack.ModeEmptyCollect,
 		Capacity:        50,
 		ShortcutsActive: true,
 	}
-	w, h := WindowSize(DisplayCursorStack, emptySnap)
+	w, h := WindowSize(stack.DisplayCursorStack, emptySnap)
 	tt := ui.NewTester(func() {
-		Render(DisplayCursorStack, emptySnap, CatFrame{Mood: CatIdle, TailUp: true}, "zh", Callbacks{})
+		Render(stack.DisplayCursorStack, emptySnap, CatFrame{Mood: CatIdle, TailUp: true}, "zh", Callbacks{})
 	}, float32(w), float32(h))
 	tt.Frame()
 	if !tt.HasText("等待复制…") {
@@ -116,10 +68,10 @@ func TestStackUIRenderCursorCardsAndControlBar(t *testing.T) {
 		t.Fatalf("expected transparent outer corner around floating card, got alpha=%d", cornerAlpha)
 	}
 
-	filledSnap := stackhelper.Snapshot{
+	filledSnap := stack.Snapshot{
 		Active: true,
-		Mode:   stackhelper.ModeMultiSelect,
-		Items: []stackhelper.Entry{
+		Mode:   stack.ModeMultiSelect,
+		Items: []stack.Entry{
 			{HistoryID: "h1", Kind: "text", Title: "alice@example.com"},
 			{HistoryID: "h2", Kind: "link", Title: "https://unic.app"},
 			{HistoryID: "h3", Kind: "text", Title: "third item"},
@@ -129,9 +81,9 @@ func TestStackUIRenderCursorCardsAndControlBar(t *testing.T) {
 		ShortcutsActive: false,
 	}
 	var pasted, skipped, exited bool
-	bw, bh := WindowSize(DisplayControlBar, filledSnap)
+	bw, bh := WindowSize(stack.DisplayControlBar, filledSnap)
 	barTester := ui.NewTester(func() {
-		Render(DisplayControlBar, filledSnap, CatFrame{Mood: CatHappy}, "zh", Callbacks{
+		Render(stack.DisplayControlBar, filledSnap, CatFrame{Mood: CatHappy}, "zh", Callbacks{
 			OnPaste: func() { pasted = true },
 			OnSkip:  func() { skipped = true },
 			OnExit:  func() { exited = true },

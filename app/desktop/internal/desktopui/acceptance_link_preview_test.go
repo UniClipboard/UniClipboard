@@ -25,6 +25,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -153,20 +154,20 @@ enabled=false
 			return next.RoundTrip(r)
 		})
 	})
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	view := ui.NewTester(desktop.View, 1100, 720)
 	proof.Capture(t, view)
-	advance := func() *entry {
+	advance := func() *browse.Entry {
 		view.Advance(20 * time.Millisecond)
-		return d.current()
+		return d.live.Browse.Current()
 	}
 	wait("load selected URL", func() bool {
 		v := advance()
-		return v != nil && v.id == id && v.text == rawURL && !d.live.detailBusy
+		return v != nil && v.ID == id && v.Text == rawURL && !d.live.Browse.DetailBusy
 	})
-	fallback := d.current().kind == desktopkit.KindText && d.current().linkPreview == nil && view.HasText(rawURL)
+	fallback := d.live.Browse.Current().Kind == desktopkit.KindText && d.live.Browse.Current().LinkPreview == nil && view.HasText(rawURL)
 	before := contentReads.Load()
 	close(release)
 
@@ -177,8 +178,8 @@ enabled=false
 	checks = append(checks, "production service stored the Smart Preview annotation and cover")
 	wait("render generated title, summary and cover in the selected link card", func() bool {
 		v := advance()
-		return v != nil && v.id == id && v.kind == desktopkit.KindText &&
-			v.linkPreview != nil && v.linkPreview.thumbnail != nil && view.HasText(summary)
+		return v != nil && v.ID == id && v.Kind == desktopkit.KindText &&
+			v.LinkPreview != nil && v.LinkPreview.Thumbnail != nil && view.HasText(summary)
 	})
 	if !fallback || !view.HasText(title) || contentReads.Load() != before {
 		t.Fatalf("fallback=%t, title=%t, original content reads before=%d after=%d",
@@ -186,28 +187,29 @@ enabled=false
 	}
 	checks = append(checks, "selected text item gained a link card without rereading original content")
 	t.Run("list-with-preview", func(t *testing.T) { proof.Capture(t, view) })
-	d.layout, d.detailOpen, d.inspector = "grid", false, false
+	d.live.Browse.Layout = "grid"
+	d.history.CloseDetails()
 	wait("grid link card", func() bool {
 		v := advance()
-		return v != nil && v.id == id && view.HasText(title) && view.HasText(summary)
+		return v != nil && v.ID == id && view.HasText(title) && view.HasText(summary)
 	})
 	t.Run("grid-with-preview", func(t *testing.T) { proof.Capture(t, view) })
-	d.detailOpen, d.inspector = true, true
+	d.history.OpenDetails()
 	wait("grid detail drawer", func() bool {
 		advance()
 		return view.HasText(rawURL)
 	})
 	checks = append(checks, "grid card and detail drawer show the enriched link")
 
-	d.layout = "list"
+	d.live.Browse.Layout = "list"
 	mixed := "Read the guide at " + rawURL
 	mixedID := submit("link-preview-mixed", mixed)
-	wait("mixed entry reaches the history", func() bool { advance(); return d.live.items[mixedID].ID == mixedID })
-	d.selectEntry(mixedID)
+	wait("mixed entry reaches the history", func() bool { advance(); return d.live.Browse.Items[mixedID].ID == mixedID })
+	d.history.Select(mixedID)
 	wait("mixed entry retains text preview", func() bool {
 		v := advance()
-		return v != nil && v.id == mixedID && v.text == mixed && v.kind == desktopkit.KindText &&
-			v.linkPreview == nil && view.HasText(mixed)
+		return v != nil && v.ID == mixedID && v.Text == mixed && v.Kind == desktopkit.KindText &&
+			v.LinkPreview == nil && view.HasText(mixed)
 	})
 	checks = append(checks, "ordinary text containing a URL stays text")
 }

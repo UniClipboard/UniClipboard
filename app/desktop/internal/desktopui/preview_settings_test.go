@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -20,29 +22,24 @@ import (
 func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &viewState{
-		page:       "plugins",
-		theme:      "light",
-		layout:     "list",
-		settings:   desktopkit.NavState{Value: "general"},
-		deviceList: desktopkit.SourceState{Value: "local"},
+	d := &viewState{page: "plugins",
+		theme: "light",
 	}
-	d.live = &liveState{
-		ctx:               ctx,
-		cancel:            cancel,
-		client:            api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:            true,
-		loading:           true, // suppress background refresh in unit test
-		nextRefresh:       time.Now().Add(time.Hour),
-		results:           make(chan func(), 32),
-		jobs:              make(chan func(context.Context) func(), 16),
-		items:             map[string]api.HistoryItem{},
-		details:           map[string]entry{},
-		pending:           map[string]api.PendingPeer{},
-		config:            config.State{Revision: "rev-1", Config: config.Default()},
-		marketplaceLoaded: true,
-	}
-	return &Desktop{d: d}, cancel
+	d.attachFixture(fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true, // suppress background refresh in unit test
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
+		market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
+	}))
+	return &Desktop{d: fixtureView(d)}, cancel
 }
 
 func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
@@ -77,15 +74,15 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 	}
 	saveSnap("smart-preview-list-light.png", tt)
 
-	desk.d.live.config.Config.Desktop.Language = "en"
+	desk.d.live.Settings.View().Config.Desktop.Language = "en"
 	ttEn := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	if !ttEn.HasText("Smart Preview") {
 		t.Fatalf("expected Smart Preview entry in en built-in plugin list; texts=%v", ttEn.Texts())
 	}
 
 	// Open Smart Preview detail page in zh-CN (light & dark) and en (light) and verify dedicated controls.
-	desk.d.live.config.Config.Desktop.Language = "zh-CN"
-	desk.d.pluginSettings.id = builtinpreview.ID
+	desk.d.live.Settings.View().Config.Desktop.Language = "zh-CN"
+	desk.d.plugins.Open(builtinpreview.ID)
 	ttDetail := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	for _, want := range []string{
 		"智能预览", "启用智能预览",
@@ -114,7 +111,7 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 	saveSnap("smart-preview-detail-dark.png", ttDetailDark)
 
 	desk.d.theme = "light"
-	desk.d.live.config.Config.Desktop.Language = "en"
+	desk.d.live.Settings.View().Config.Desktop.Language = "en"
 	ttDetailEn := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	for _, want := range []string{
 		"Smart Preview", "Enable Smart Preview",
@@ -130,7 +127,7 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 }
 
 func TestParseExcludedDomainsDraft(t *testing.T) {
-	got := parseExcludedDomainsDraft(" intranet.example , corp.local，, internal.test ")
+	got := plugins.ExcludedDomains(" intranet.example , corp.local，, internal.test ")
 	want := []string{"intranet.example", "corp.local", "internal.test"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)

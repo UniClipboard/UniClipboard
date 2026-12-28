@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -21,7 +22,7 @@ func TestTrayRuntimeUpdateCommands(t *testing.T) {
 	}
 
 	checked := 0
-	current := host.UpdateStatus{
+	current := desktopmodel.UpdateStatus{
 		Supported:          true,
 		Owner:              "direct",
 		AutoCheckUpdate:    true,
@@ -35,11 +36,11 @@ func TestTrayRuntimeUpdateCommands(t *testing.T) {
 		settings:    mgr,
 		nativeReady: make(chan struct{}),
 		state:       host.RoleStatus{Updates: current},
-		checkUpdates: func(context.Context) (host.UpdateStatus, error) {
+		checkUpdates: func(context.Context) (desktopmodel.UpdateStatus, error) {
 			checked++
 			return current, nil
 		},
-		updatePrefs: func(req host.UpdatePrefsRequest) host.UpdateStatus {
+		updatePrefs: func(req desktopmodel.UpdatePrefsRequest) desktopmodel.UpdateStatus {
 			if req.AutoCheckUpdate != nil {
 				current.AutoCheckUpdate = *req.AutoCheckUpdate
 			}
@@ -60,7 +61,7 @@ func TestTrayRuntimeUpdateCommands(t *testing.T) {
 
 	off := false
 	on := true
-	raw, err := json.Marshal(host.UpdatePrefsRequest{AutoCheckUpdate: &off, AutoDownloadUpdate: &on})
+	raw, err := json.Marshal(desktopmodel.UpdatePrefsRequest{AutoCheckUpdate: &off, AutoDownloadUpdate: &on})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestTrayRuntimeUpdateCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("set-update-prefs failed: %v", err)
 	}
-	got, ok := reply.(host.UpdateStatus)
+	got, ok := reply.(desktopmodel.UpdateStatus)
 	if !ok {
 		t.Fatalf("unexpected reply type %T", reply)
 	}

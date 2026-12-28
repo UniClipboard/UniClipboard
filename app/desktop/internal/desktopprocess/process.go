@@ -710,8 +710,9 @@ func Probe(ctx context.Context, dir string, role Role) (Info, error) {
 		if err == nil {
 			return result, nil
 		}
-		// A retiring panel may exit before its executable can be identified.
-		recheck := attempt == 0 && role == QuickPanel && errors.Is(err, errPeerExecutableUnavailable)
+		// A closing window can exit between the PID and executable lookups.
+		// Reconnect once for a fully verified probe. Never replay the quit.
+		recheck := attempt == 0 && (role == GUI || role == QuickPanel) && errors.Is(err, errPeerExecutableUnavailable)
 		if ctx.Err() != nil || (!recheck && (!verified || !isPeerClosed(err))) {
 			return Info{}, err
 		}

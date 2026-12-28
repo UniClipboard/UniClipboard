@@ -1,5 +1,6 @@
 ---
 paths:
+  - internal/diagnostics
   - engine/api/observability.go
   - engine/observability.go
   - engine/internal/observability/
@@ -34,7 +35,7 @@ paths:
   - app/service/internal/server/diagnostics.go
   - app/desktop/internal/resourcereport
   - app/desktop/internal/quickpanelreport
-  - app/desktop/internal/desktopui/quick_panel_telemetry.go
+  - app/desktop/internal/desktopui/panel/telemetry.go
   - app/desktop/internal/desktophost/roles.go
   - app/desktop/internal/helper/roles.go
   - app/desktop/internal/helper/roles_native.go
@@ -345,6 +346,7 @@ The exact settings and public hook are defined in the [observability contract](.
 | `internal/observability/metrics.go` | Instrument catalog, validation, histogram and health counters |
 | `internal/observability/export.go`, `privacy.go` | Official SDK/exporter assembly, bounded workers, cancellation, final Resource filtering |
 | `app/service/internal/server/diagnostics.go` | Socket routes and strict flat JSON validation |
+| `internal/diagnostics` | Shared display values for logging, telemetry status and Quick Panel samples. Collection and billing stay in the existing service paths. |
 | `internal/localapi/diagnostics.go` | Shared diagnostics client methods |
 | `app/service/cmd/unic/diagnostics.go`, `requirements.go`, `session.go`, `sendwait.go` | Level/telemetry commands, service acquisition and temporary override lifetime |
 | `app/service/cmd/unic/logs_export.go` | Offline rooted archive and SHA-256 manifest |

@@ -6,50 +6,66 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
+
+func setPeerCompatibility(t *testing.T, d *viewState, compat *engineapi.SyncCompatibility) string {
+	t.Helper()
+	status := fixtures.Desktop("light").Status
+	status.Pending = nil
+	for i, p := range status.Peers {
+		if p.Kind != "external" {
+			status.Peers[i].SyncCompatibility = compat
+			fixtureSession(d.live).Devices.Accept(status, false)
+			d.applyWorkspaceDevices("")
+			return p.ID
+		}
+	}
+	t.Fatal("devices fixture has no paired peer")
+	return ""
+}
+
+func selectedDeviceRow(tt *ui.Tester, name string) bool {
+	row, ok := tt.AccessByRole(ui.RoleButton, name)
+	return ok && row.Selected
+}
 
 func TestDevicesActivityRailUpdateIndicator(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
-	d.live.cancel()
-	d.pending = nil
+	d.live.Events.Close()
 
-	peerIdx := -1
-	for i := range d.devices {
-		if d.devices[i].id != "local" {
-			peerIdx = i
-			break
-		}
-	}
-	if peerIdx < 0 {
-		t.Fatal("expected at least one remote peer in fixture")
-	}
-
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityMatch}
-	if tone := d.devicesUpdateIndicatorTone(); tone != nil {
+	setPeerCompatibility(t, d, &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityMatch})
+	if tone := d.peers.UpdateIndicator(); tone != nil {
 		t.Fatalf("match status should not show rail dot, got %v", *tone)
 	}
 
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUnknown}
-	if tone := d.devicesUpdateIndicatorTone(); tone != nil {
+	setPeerCompatibility(t, d, &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUnknown})
+	if tone := d.peers.UpdateIndicator(); tone != nil {
 		t.Fatalf("unknown status should not show rail dot, got %v", *tone)
 	}
 
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUpdatePeer}
+	setPeerCompatibility(t, d, &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUpdatePeer})
 	top, _ := d.activityRailItems()
 	if top[1].Indicator == nil || *top[1].Indicator != desktopkit.StatusWarning {
 		t.Fatalf("expected StatusWarning yellow dot on devices rail item, got %+v", top[1].Indicator)
 	}
 
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUpdateLocal}
+	setPeerCompatibility(t, d, &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUpdateLocal})
 	top, _ = d.activityRailItems()
 	if top[1].Indicator == nil || *top[1].Indicator != desktopkit.StatusInfo {
 		t.Fatalf("expected StatusInfo dot on devices rail item for local update, got %+v", top[1].Indicator)
 	}
 
 	// Pending approval badge must take precedence over update dot.
-	d.pending = []pendingDevice{{id: "p1", name: "New Device"}}
+	status := fixtures.Desktop("light").Status
+	status.Pending = []api.PendingPeer{{ID: "p1", Name: "New Device"}}
+	status.Peers[0].SyncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUpdateLocal}
+	fixtureSession(d.live).Devices.Accept(status, false)
+	d.applyWorkspaceDevices("")
 	top, _ = d.activityRailItems()
 	if top[1].Badge != "1" || top[1].Indicator != nil {
 		t.Fatalf("expected pending badge to take precedence over indicator, got badge=%q indicator=%v", top[1].Badge, top[1].Indicator)
@@ -58,25 +74,14 @@ func TestDevicesActivityRailUpdateIndicator(t *testing.T) {
 
 func TestDevicesCompatPillPopoverZeroShift(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
-	setFixtureLanguage(d, "zh-CN")
-	d.live.cancel()
+	setFixtureLanguage(d.live, "zh-CN")
+	d.live.Events.Close()
 
-	peerIdx := -1
-	for i := range d.devices {
-		if d.devices[i].id != "local" {
-			peerIdx = i
-			break
-		}
-	}
-	if peerIdx < 0 {
-		t.Fatal("expected at least one remote peer in fixture")
-	}
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+	d.peers.Select(setPeerCompatibility(t, d, &engineapi.SyncCompatibility{
 		Status:                engineapi.SyncCompatibilityUpdatePeer,
 		PeerVersionCached:     true,
 		PeerVersionObservedMS: time.Date(2026, 12, 12, 10, 52, 0, 0, time.Local).UnixMilli(),
-	}
-	d.selectDeviceDetail(d.devices[peerIdx].id)
+	}))
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceMotion: true},
@@ -119,24 +124,16 @@ func TestDevicesCompatPillPopoverZeroShift(t *testing.T) {
 
 func TestDevicesCompatUpdateLocalOpensAbout(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
-	setFixtureLanguage(d, "zh-CN")
-	d.live.cancel()
+	setFixtureLanguage(d.live, "zh-CN")
+	d.live.Events.Close()
 
 	checked := false
-	d.about.updateRead = func() UpdateStatus { return UpdateStatus{Supported: true, Owner: "direct"} }
-	d.about.updateCheck = func() { checked = true }
+	fixtureUpdates(d.live).Read = func() desktopmodel.UpdateStatus { return desktopmodel.UpdateStatus{Supported: true, Owner: "direct"} }
+	fixtureUpdates(d.live).Check = func() { checked = true }
 
-	peerIdx := -1
-	for i := range d.devices {
-		if d.devices[i].id != "local" {
-			peerIdx = i
-			break
-		}
-	}
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+	d.peers.Select(setPeerCompatibility(t, d, &engineapi.SyncCompatibility{
 		Status: engineapi.SyncCompatibilityUpdateLocal,
-	}
-	d.selectDeviceDetail(d.devices[peerIdx].id)
+	}))
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceMotion: true},
@@ -153,8 +150,8 @@ func TestDevicesCompatUpdateLocalOpensAbout(t *testing.T) {
 	}
 	tt.Frame()
 
-	if d.page != "settings" || d.settings.Value != "about" {
-		t.Fatalf("expected navigation to settings:about, got page=%q settings=%q", d.page, d.settings.Value)
+	if d.page != "settings" || d.settings.Section() != "about" {
+		t.Fatalf("expected navigation to settings:about, got page=%q settings=%q", d.page, d.settings.Section())
 	}
 	if !checked {
 		t.Fatal("expected local update check callback to be triggered")

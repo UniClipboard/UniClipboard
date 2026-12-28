@@ -15,7 +15,7 @@ import (
 func init() { host.StartBenchProbe(benchCacheSampler) }
 
 func benchCacheSampler(role string) func() any {
-	desktopui.SetBenchRole(role)
+	desktopui.ObserveBenchOriginal(func(seq, selSeq uint64, w, h int) { host.WriteOriginalReady(role, seq, selSeq, w, h) })
 	if role == "gui" || role == "quick-panel" {
 		return sampleCacheOnMain
 	}

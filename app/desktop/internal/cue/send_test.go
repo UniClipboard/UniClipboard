@@ -6,26 +6,27 @@ import (
 	"path/filepath"
 	"testing"
 
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 
 func TestRenderLivePillSendProgressAndCancel(t *testing.T) {
 	const lang = "en"
-	send := cuehelper.SendSnapshot{
+	send := cuemodel.SendSnapshot{
 		OperationID: "op-live",
 		RequestID:   "req-live",
-		Phase:       cuehelper.SendPhaseSending,
+		Phase:       cuemodel.SendPhaseSending,
 		TargetName:  "Work PC",
 		TargetCount: 1,
 		BytesSent:   25 << 20,
 		TotalBytes:  100 << 20,
 		Fraction:    0.25,
 	}
-	state := ui.NewSignal(cuehelper.PillState{Send: &send, Language: lang})
+	state := ui.NewSignal(cuemodel.PillState{Send: &send, Language: lang})
 	var cancelOp, cancelReq string
 	tt := ui.NewTester(func() {
 		RenderLivePill(state, PillCallbacks{
@@ -46,7 +47,7 @@ func TestRenderLivePillSendProgressAndCancel(t *testing.T) {
 	next := send
 	next.BytesSent = 80 << 20
 	next.Fraction = 0.8
-	state.Set(cuehelper.PillState{Send: &next, Language: lang})
+	state.Set(cuemodel.PillState{Send: &next, Language: lang})
 	tt.Frame()
 	if _, ok := tt.Find("80%"); !ok {
 		t.Fatalf("send progress did not update, texts=%v", tt.Texts())
@@ -60,15 +61,15 @@ func TestRenderLivePillSendProgressAndCancel(t *testing.T) {
 	}
 
 	// Short completed send pill displays completion title and close button.
-	done := cuehelper.SendSnapshot{
+	done := cuemodel.SendSnapshot{
 		OperationID: "op-short",
-		Phase:       cuehelper.SendPhaseCompleted,
+		Phase:       cuemodel.SendPhaseCompleted,
 		TargetName:  "Work PC",
 		TargetCount: 1,
 		SentCount:   1,
 		Fraction:    1,
 	}
-	state.Set(cuehelper.PillState{Send: &done, Language: lang})
+	state.Set(cuemodel.PillState{Send: &done, Language: lang})
 	tt.Frame()
 	if _, ok := tt.Find("Sent to Work PC"); !ok {
 		t.Fatalf("missing completed title, texts=%v", tt.Texts())
@@ -88,16 +89,16 @@ func TestSendCueScreenshots(t *testing.T) {
 	}
 	scenarios := []struct {
 		name  string
-		state cuehelper.PillState
+		state cuemodel.PillState
 	}{
 		{
 			name: "send-cue-progress",
-			state: cuehelper.PillState{
+			state: cuemodel.PillState{
 				AnimTime: 0.4,
-				Send: &cuehelper.SendSnapshot{
+				Send: &cuemodel.SendSnapshot{
 					OperationID: "op-prog",
 					RequestID:   "req-prog",
-					Phase:       cuehelper.SendPhaseSending,
+					Phase:       cuemodel.SendPhaseSending,
 					TargetName:  "工作电脑",
 					TargetCount: 1,
 					BytesSent:   30 << 20,
@@ -108,10 +109,10 @@ func TestSendCueScreenshots(t *testing.T) {
 		},
 		{
 			name: "send-cue-completed-short",
-			state: cuehelper.PillState{
-				Send: &cuehelper.SendSnapshot{
+			state: cuemodel.PillState{
+				Send: &cuemodel.SendSnapshot{
 					OperationID: "op-done",
-					Phase:       cuehelper.SendPhaseCompleted,
+					Phase:       cuemodel.SendPhaseCompleted,
 					TargetName:  "工作电脑",
 					TargetCount: 1,
 					SentCount:   1,
@@ -121,10 +122,10 @@ func TestSendCueScreenshots(t *testing.T) {
 		},
 		{
 			name: "send-cue-completed-multi",
-			state: cuehelper.PillState{
-				Send: &cuehelper.SendSnapshot{
+			state: cuemodel.PillState{
+				Send: &cuemodel.SendSnapshot{
 					OperationID: "op-done-all",
-					Phase:       cuehelper.SendPhaseCompleted,
+					Phase:       cuemodel.SendPhaseCompleted,
 					TargetCount: 3,
 					SentCount:   3,
 					Fraction:    1,
@@ -133,10 +134,10 @@ func TestSendCueScreenshots(t *testing.T) {
 		},
 		{
 			name: "send-cue-failed",
-			state: cuehelper.PillState{
-				Send: &cuehelper.SendSnapshot{
+			state: cuemodel.PillState{
+				Send: &cuemodel.SendSnapshot{
 					OperationID: "op-fail",
-					Phase:       cuehelper.SendPhaseFailed,
+					Phase:       cuemodel.SendPhaseFailed,
 					TargetName:  "工作电脑",
 					TargetCount: 1,
 					FailedCount: 1,

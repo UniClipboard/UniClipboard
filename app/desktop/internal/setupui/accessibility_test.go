@@ -5,7 +5,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 )
 
@@ -81,8 +80,8 @@ func TestFloatingGuideHUDRenderAndActions(t *testing.T) {
 
 		model := ui.NewSignal(GuideModel{DockSide: GuideDockRight, AppPath: "/Applications/Unic.app"})
 		view := ui.NewTesterWith(func() {
-			renderAccessibilityGuide(model.Get, actions)
-		}, guidePanelWidth, guidePanelHeight, ui.TesterOptions{Dark: dark})
+			RenderAccessibilityGuide(model.Get, actions)
+		}, GuidePanelWidth, GuidePanelHeight, ui.TesterOptions{Dark: dark})
 		t.Cleanup(view.Close)
 
 		if _, ok := view.AccessByRole(ui.RoleText, "拖入左侧列表"); !ok {
@@ -132,24 +131,24 @@ func TestComputeGuidePlacementDockAndFlip(t *testing.T) {
 
 	// Centered System Settings → docks to the right with 14px gap.
 	centered := GuideRect{X: 280, Y: 180, W: 620, H: 468}
-	p := computeGuidePlacement(centered, workArea, guidePanelWidth, guidePanelHeight)
+	p := ComputeGuidePlacement(centered, workArea, GuidePanelWidth, GuidePanelHeight)
 	if p.DockSide != GuideDockRight {
 		t.Fatalf("centered DockSide = %q, want %q", p.DockSide, GuideDockRight)
 	}
 	if wantX := centered.X + centered.W + guidePanelGap; p.X != wantX {
 		t.Fatalf("centered X = %d, want %d", p.X, wantX)
 	}
-	if wantY := centered.Y + (centered.H-guidePanelHeight)/2; p.Y != wantY {
+	if wantY := centered.Y + (centered.H-GuidePanelHeight)/2; p.Y != wantY {
 		t.Fatalf("centered Y = %d, want %d", p.Y, wantY)
 	}
 
 	// System Settings pushed near right screen edge → auto-flips to the left.
 	nearRight := GuideRect{X: 780, Y: 180, W: 620, H: 468}
-	flipped := computeGuidePlacement(nearRight, workArea, guidePanelWidth, guidePanelHeight)
+	flipped := ComputeGuidePlacement(nearRight, workArea, GuidePanelWidth, GuidePanelHeight)
 	if flipped.DockSide != GuideDockLeft {
 		t.Fatalf("nearRight DockSide = %q, want %q", flipped.DockSide, GuideDockLeft)
 	}
-	if wantX := nearRight.X - guidePanelWidth - guidePanelGap; flipped.X != wantX {
+	if wantX := nearRight.X - GuidePanelWidth - guidePanelGap; flipped.X != wantX {
 		t.Fatalf("nearRight X = %d, want %d", flipped.X, wantX)
 	}
 }
@@ -162,21 +161,14 @@ func TestScreenAccessibilityStepFlow(t *testing.T) {
 
 	entered := 0
 	var lastDiscard bool
-	screen := New(flow, "zh-CN", false, func(discard bool) {
-		entered++
-		lastDiscard = discard
-	})
-	// Simulate detection finished with no v1 data.
-	screen.model.Detecting = false
-	screen.model.Found = false
-
 	granted := false
 	focused := 0
 	closedGuide := 0
 	var fireGranted func()
-	screen.SetAccessibilityHooks(AccessibilityHooks{
-		Check: func() bool { return granted },
-		OpenGuide: func(_ string, _ *boardui.ColorTheme, onGranted, _ func()) (func(), error) {
+	screen := setupflow.NewSession(flow, false, setupflow.Host{
+		Enter:       func(discard bool) { entered++; lastDiscard = discard },
+		CheckAccess: func() bool { return granted },
+		OpenGuide: func(onGranted, _ func()) (func(), error) {
 			fireGranted = onGranted
 			return func() { closedGuide++ }, nil
 		},
@@ -184,23 +176,22 @@ func TestScreenAccessibilityStepFlow(t *testing.T) {
 	})
 
 	// Beginning from Welcome with Accessibility not yet granted enters the optional stage.
-	screen.begin()
-	if screen.model.Stage != "accessibility" {
-		t.Fatalf("stage after begin = %q, want accessibility", screen.model.Stage)
+	screen.Begin()
+	if screen.State().Stage != "accessibility" {
+		t.Fatalf("stage after begin = %q, want accessibility", screen.State().Stage)
 	}
 	if entered != 0 {
 		t.Fatalf("entered = %d before accessibility step, want 0", entered)
 	}
 
 	// Starting the guide opens the companion window; granting transitions to ready and focuses host.
-	screen.startAccessibilityGuide()
-	if !screen.model.AccessibilityGuiding {
+	screen.StartAccessibilityGuide()
+	if !screen.State().AccessibilityGuiding {
 		t.Fatal("expected AccessibilityGuiding = true")
 	}
 	granted = true
 	fireGranted()
-	screen.poll()
-	if !screen.model.AccessibilityGranted {
+	if !screen.State().AccessibilityGranted {
 		t.Fatal("expected AccessibilityGranted = true after grant event")
 	}
 	if focused != 1 {
@@ -208,7 +199,7 @@ func TestScreenAccessibilityStepFlow(t *testing.T) {
 	}
 
 	// Completing from granted stage dismisses guide and enters the app.
-	screen.finishEnter(screen.pendingDiscard)
+	screen.Enter()
 	if entered != 1 || lastDiscard {
 		t.Fatalf("entered=%d discard=%v, want entered=1 discard=false", entered, lastDiscard)
 	}
@@ -222,41 +213,38 @@ func TestScreenAccessibilityDismissedAllowsRetry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open setupflow: %v", err)
 	}
-	screen := New(flow, "zh-CN", false, func(bool) {})
-	screen.model.Detecting = false
-	screen.model.Found = false
-
 	opens := 0
 	var fireClosed func()
-	screen.SetAccessibilityHooks(AccessibilityHooks{
-		Check: func() bool { return false },
-		OpenGuide: func(_ string, _ *boardui.ColorTheme, _, onClosed func()) (func(), error) {
+	screen := setupflow.NewSession(flow, false, setupflow.Host{
+		CheckAccess: func() bool { return false },
+		OpenGuide: func(_, onClosed func()) (func(), error) {
 			opens++
 			fireClosed = onClosed
 			return func() {}, nil
 		},
 	})
 
-	screen.begin()
-	screen.startAccessibilityGuide()
+	screen.Begin()
+	screen.StartAccessibilityGuide()
 	if opens != 1 {
 		t.Fatalf("opens = %d, want 1", opens)
 	}
 
 	// Closing the floating guide without granting marks it not enabled and allows retry.
 	fireClosed()
-	screen.poll()
-	if screen.model.AccessibilityGuiding {
+	if screen.State().AccessibilityGuiding {
 		t.Fatal("expected AccessibilityGuiding = false after close")
 	}
-	if !screen.model.AccessibilityDismissed {
+	if !screen.State().AccessibilityDismissed {
 		t.Fatal("expected AccessibilityDismissed = true after close without grant")
 	}
 
 	fields := Fields{}
+	presentation := New("zh-CN")
+	presentation.Present(screen.State())
 	retried := 0
 	view := ui.NewTesterWith(func() {
-		Render(screen.model, &fields, Actions{StartAccessibilityGuide: func() { retried++ }, SkipAccessibility: func() {}})
+		Render(presentation.model, &fields, Actions{StartAccessibilityGuide: func() { retried++ }, SkipAccessibility: func() {}})
 	}, 780, 540, ui.TesterOptions{})
 	if _, ok := view.AccessByRole(ui.RoleText, "未开启"); !ok {
 		t.Fatal("expected 未开启 status pill after closing guide without grant")
@@ -269,9 +257,9 @@ func TestScreenAccessibilityDismissedAllowsRetry(t *testing.T) {
 	}
 
 	// Calling startAccessibilityGuide again opens a fresh guide session.
-	screen.startAccessibilityGuide()
-	if opens != 2 || screen.model.AccessibilityDismissed {
-		t.Fatalf("opens=%d dismissed=%v, want opens=2 dismissed=false", opens, screen.model.AccessibilityDismissed)
+	screen.StartAccessibilityGuide()
+	if opens != 2 || screen.State().AccessibilityDismissed {
+		t.Fatalf("opens=%d dismissed=%v, want opens=2 dismissed=false", opens, screen.State().AccessibilityDismissed)
 	}
 }
 
@@ -281,14 +269,12 @@ func TestScreenAccessibilityStepSkippedWhenAlreadyGranted(t *testing.T) {
 		t.Fatalf("open setupflow: %v", err)
 	}
 	entered := 0
-	screen := New(flow, "zh-CN", false, func(bool) { entered++ })
-	screen.model.Detecting = false
-	screen.model.Found = false
-	screen.SetAccessibilityHooks(AccessibilityHooks{
-		Check: func() bool { return true },
+	screen := setupflow.NewSession(flow, false, setupflow.Host{
+		Enter:       func(bool) { entered++ },
+		CheckAccess: func() bool { return true },
 	})
 
-	screen.begin()
+	screen.Begin()
 	if entered != 1 {
 		t.Fatalf("entered = %d when already granted, want 1", entered)
 	}

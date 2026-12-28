@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"context"
 	"encoding/json"
 	"image/png"
 	"os"
@@ -10,6 +11,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	desktopsettings "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -347,6 +351,27 @@ const unicSecurityDefaultValuesJSON = `{
   "custom_keywords": []
 }`
 
+type securityFormFixture struct {
+	plugins.SessionActions
+	form *plugins.Form
+	t    *testing.T
+}
+
+func (s *securityFormFixture) ReadForm(_ context.Context, _ func(func()), f *plugins.Form, done func(plugins.FormResult)) {
+	s.t.Helper()
+	if f.InstanceID() != "unic.security" || s.form != nil {
+		s.t.Fatal("unexpected security schema read")
+	}
+	if err := f.Load(api.PluginSettings{
+		Revision: "rev-sec-1", Schema: json.RawMessage(unicSecuritySchemaJSON),
+		Values: json.RawMessage(unicSecurityDefaultValuesJSON), Secrets: map[string]bool{},
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+	s.form = f
+	done(plugins.FormOK)
+}
+
 func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	desk, cancel := newSmartPreviewTestDesktop(t)
 	defer cancel()
@@ -397,20 +422,15 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 		RunningVersion:   "1.0.0",
 	}
 
-	desk.d.live.externalPlugins = []api.PluginInfo{thirdPartySync, thirdPartyAnnotator, secPlugin}
+	desk.d.live.Market.Installed = []api.PluginInfo{thirdPartySync, thirdPartyAnnotator, secPlugin}
 	// Simulate user installing third-party sync & annotator first, then unic.security last.
-	desk.d.live.config.Config.Plugins.Order = []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
-	desk.d.live.config.Config.Desktop.Language = "zh-CN"
+	snapshot := *fixtureSession(desk.d.live).Settings.Current()
+	snapshot.Config.Plugins.Order = []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
+	snapshot.Config.Desktop.Language = "zh-CN"
+	fixtureSession(desk.d.live).Settings.Observe(snapshot)
 
-	form := &pluginSettingsForm{}
-	if err := form.load(api.PluginSettings{
-		Revision: "rev-sec-1",
-		Schema:   json.RawMessage(unicSecuritySchemaJSON),
-		Values:   json.RawMessage(unicSecurityDefaultValuesJSON),
-		Secrets:  map[string]bool{},
-	}); err != nil {
-		t.Fatalf("load unic.security schema: %v", err)
-	}
+	source := &securityFormFixture{SessionActions: desk.d.live.Plugins.SessionActions, t: t}
+	desk.d.live.Plugins.SessionActions = source
 
 	snapDir := os.Getenv("UNIC_PLUGIN_UI_SNAP_DIR")
 	saveSnap := func(name string, tt *ui.Tester) {
@@ -433,10 +453,13 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	}
 
 	// 1. Render unic.security detail form in zh-CN.
-	desk.d.pluginSettings.id = "unic.security"
-	desk.d.pluginSettings.form = form
+	desk.d.plugins.Open("unic.security")
 	tt := ui.NewTesterWith(desk.View, 1100, 1400, ui.TesterOptions{})
 	defer tt.Close()
+	form := source.form
+	if form == nil {
+		t.Fatal("missing security schema read")
+	}
 	for _, want := range []string{
 		"敏感内容拦截", "前置拦截", "处理失败时",
 		"拦截策略", "拦截模式", "自动过期时长（秒）", "敏感标签", "同时拦截远端接收内容", "拦截时显示通知",
@@ -456,19 +479,19 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	if !tt.HasText("请输入 10 到 86400 之间的数值。") || !tt.HasText("请修正无效配置项后再保存。") {
 		t.Fatalf("expected live range error for expire_seconds=5; texts=%v", tt.Texts())
 	}
-	if got := form.values["expire_seconds"]; got != json.Number("5") {
+	if got, _ := form.Root().Property("expire_seconds").Value(); got != json.Number("5") {
 		t.Fatalf("numeric editor wrote %v, want 5", got)
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("300")
-	if tt.HasText("请输入 10 到 86400 之间的数值。") || !form.lastValid {
+	if tt.HasText("请输入 10 到 86400 之间的数值。") || !form.Valid() {
 		t.Fatalf("corrected value did not clear the error; texts=%v", tt.Texts())
 	}
 
 	// 3. Render staged execution order view: guard appears in its own stage ahead of annotate & sync.
-	desk.d.pluginSettings.id = ""
-	desk.d.pluginSettings.form = nil
-	desk.d.pluginSettings.view = "order"
+	if err := tt.Click("执行顺序"); err != nil {
+		t.Fatal(err)
+	}
 	ttAdv := ui.NewTesterWith(desk.View, 1100, 960, ui.TesterOptions{})
 	defer ttAdv.Close()
 	for _, want := range []string{
@@ -492,7 +515,7 @@ func TestReorderPluginStagePreservesSyncBackendsAndOtherStages(t *testing.T) {
 	configured := []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
 	annotateStage := []string{"builtin.classify", "example.texttools", "thirdparty.tagger"}
 
-	next := reorderPluginStage(configured, annotateStage, 2, -1)
+	next := desktopsettings.ReorderPluginStage(configured, annotateStage, 2, -1)
 	// Sync backend and guard plugin must remain enabled in plugins.order.
 	for _, mustKeep := range []string{"thirdparty.sync", "unic.security", "thirdparty.tagger"} {
 		if !slices.Contains(next, mustKeep) {
@@ -500,7 +523,7 @@ func TestReorderPluginStagePreservesSyncBackendsAndOtherStages(t *testing.T) {
 		}
 	}
 	// Within annotateStage, thirdparty.tagger moved ahead of example.texttools.
-	eff := stageEffectiveOrder(next, annotateStage)
+	eff := marketplace.StageEffectiveOrder(next, annotateStage)
 	want := []string{"builtin.classify", "thirdparty.tagger", "example.texttools"}
 	if !slices.Equal(eff, want) {
 		t.Fatalf("effective annotate order = %v, want %v", eff, want)

@@ -437,7 +437,9 @@ Historical process evidence retains its original source/binary identity. The lat
 ## Desktop view
 
 The normal desktop uses the approved mygo composition. Fresh profiles complete first-install setup or skip optional v1 migration before the normal service and clipboard adapter start. Established profiles and completed setup open history directly. There is no recurring passphrase-unlock flow. See [first-install behavior](overview.md#live-desktop-composition).
-The service remains the Engine owner; the view uses the shared local socket client.
+The service owns Engine. Desktop application sessions use the shared local
+socket client. Renderers receive display data and actions. They never link
+the client or the Engine runtime.
 The live binding and acceptance boundary are described in [repository overview](overview.md#live-desktop-composition) and the [execution receipt](../exec/desktop-live-data.md).
 
 The [Desktop demo](desktop-runtime.md#desktop-workspace-demo) uses the same

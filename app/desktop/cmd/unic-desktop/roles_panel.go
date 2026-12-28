@@ -13,13 +13,14 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	panelui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -29,11 +30,12 @@ import (
 // The owner starts accepting requests before AppKit can create the panel.
 // Wait for ready before reading panel, then serialize commands with retirement.
 type panelCommands struct {
-	dir   string
-	ctx   context.Context
-	ready chan struct{}
-	panel *desktopui.ProcessPanel
-	idle  panelIdleLifetime
+	dir    string
+	ctx    context.Context
+	ready  chan struct{}
+	panel  *panelui.ProcessPanel
+	native *panelhost.Host
+	idle   panelIdleLifetime
 }
 
 func (p *panelCommands) handle(requestCtx context.Context, command string, raw json.RawMessage) (any, error) {
@@ -103,11 +105,11 @@ func (p *panelCommands) activate(requestCtx context.Context, activation host.Pan
 		return nil
 	}
 	keepFocus := activation.Action == host.PanelKeepFocus
-	p.panel.SetKeepFocus(keepFocus)
+	p.native.SetKeepFocus(keepFocus)
 	if keepFocus {
 		activation.Action = host.PanelToggle // Both shortcuts count as toggles in telemetry.
 	}
-	p.panel.OpenWithTelemetry(activation.Target, activation.Error, activation.Favorites, desktopui.OpenTelemetryMeta{
+	p.panel.Present(func() { p.native.Prepare(activation.Target, activation.Error) }, activation.Favorites, panelui.OpenTelemetryMeta{
 		Trigger:         activation.Trigger,
 		Warmth:          activation.Warmth,
 		Action:          string(activation.Action),
@@ -225,7 +227,7 @@ func runPanel(settings *config.Manager) error {
 		}
 	})
 	mygo.App.WhenReady(func() {
-		var clipboard desktopui.PanelClipboard
+		var clipboard panelhost.PanelClipboard
 		if host.UseDaemonClipboard {
 			adapter := host.DaemonClipboard{Daemon: c}
 			if runtime.GOOS == "linux" {
@@ -237,13 +239,16 @@ func runPanel(settings *config.Manager) error {
 			localClipboard = clipboardintegration.NewPanelClipboard(dir, newWindowBoard())
 			clipboard = localClipboard
 		}
-		p.panel = desktopui.NewProcessPanel(ctx, c, clipboard, settings.Current, func(action string) {
+		p.native = panelhost.New(ctx, c, clipboard, settings.Current, quickpanel.NewNative())
+		p.panel = panelui.NewProcessPanel(p.native, func(action string) {
 			host.NativeAsync(func(ctx context.Context) error {
 				return openMainFromPanel(ctx, dir, socket, action)
 			})
 		})
+		p.panel.SetTextClipboard(func(text string) error { mygo.Clipboard.WriteText(text); return nil })
 		p.panel.SetPreferredLanguages(mygo.App.PreferredLanguages())
-		p.panel.SetProfileDir(dir)
+		p.panel.SetOpenExternal(openHTTPURL)
+		p.native.SetProfileDir(dir)
 		notifyVisibility := panelVisibility(ctx, dir)
 		p.panel.SetVisibilityCallback(func(visible bool) {
 			if visible {
@@ -257,26 +262,26 @@ func runPanel(settings *config.Manager) error {
 			go func(selected []string) {
 				callCtx, callCancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer callCancel()
-				mode := stackhelper.ModeMultiSelect
+				mode := stack.ModeMultiSelect
 				if len(selected) == 0 {
-					mode = stackhelper.ModeEmptyCollect
+					mode = stack.ModeEmptyCollect
 				}
-				_ = desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "stack-start", stackhelper.StartRequest{
+				_ = desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "stack-start", stack.StartRequest{
 					Mode:       mode,
 					HistoryIDs: selected,
 				}, nil)
 			}(slices.Clone(ids))
 		})
-		p.panel.SetSendQueuedCallback(func(notice cuehelper.SendNotice) {
-			go func(n cuehelper.SendNotice) {
+		p.panel.SetSendQueuedCallback(func(notice cuemodel.SendNotice) {
+			go func(n cuemodel.SendNotice) {
 				callCtx, callCancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer callCancel()
 				err := desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "send-cue", n, nil)
 				if !errors.Is(err, desktopprocess.ErrUnavailable) || !settings.Current().Desktop.Cue.EnabledOrDefault() {
 					return
 				}
-				var visible cuehelper.Visibility
-				cueErr := desktopprocess.Call(callCtx, dir, desktopprocess.Cue, "refresh", cuehelper.Visibility{Send: &n}, &visible)
+				var visible cuemodel.Visibility
+				cueErr := desktopprocess.Call(callCtx, dir, desktopprocess.Cue, "refresh", cuemodel.Visibility{Send: &n}, &visible)
 				if errors.Is(cueErr, desktopprocess.ErrUnavailable) {
 					_, _ = desktopprocess.LaunchEnv(callCtx, dir, socket, desktopprocess.Cue, []string{
 						"UNIC_CUE_SEND_OP=" + n.OperationID,

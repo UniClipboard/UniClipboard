@@ -140,7 +140,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	ws := cat.Plugins[0]
 
 	// 2. Render fresh Desktop Plugins + live Marketplace views.
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	d := desktop.d
 	d.page = "plugins"
 	tt := ui.NewTesterWith(desktop.View, 1120, 820, ui.TesterOptions{})
@@ -160,7 +160,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	}
 
 	wait("fresh plugins page", func() bool {
-		return d.live.loaded && d.live.marketplaceLoaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
+		return d.live.Browse.Loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
 	})
 	saveShot(tt, "01-plugins-main-fresh.png")
 
@@ -168,7 +168,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("live marketplace view", func() bool {
-		return d.pluginSettings.view == "marketplace" && tt.HasText("如何使用") && tt.HasText("隐私与安全")
+		return tt.HasText("返回列表") && tt.HasText("如何使用") && tt.HasText("隐私与安全")
 	})
 	saveShot(tt, "02-marketplace-live.png")
 
@@ -214,7 +214,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	}
 
 	// 5. Reconnect Desktop and capture installed main page + running Wenshushu detail.
-	desktop2 := NewDesktop(ctx, client)
+	desktop2 := fixtureDesktop(ctx, client)
 	defer desktop2.Close()
 	d2 := desktop2.d
 	d2.page = "plugins"
@@ -235,7 +235,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	}
 
 	wait2("installed plugins list", func() bool {
-		return d2.live.loaded && d2.live.marketplaceLoaded && len(d2.live.externalPlugins) == 1 && tt2.HasText("文叔叔临时分享")
+		return d2.live.Browse.Loaded && d2.live.Market.Loaded && len(d2.live.Market.Installed) == 1 && tt2.HasText("文叔叔临时分享")
 	})
 	saveShot(tt2, "03-plugins-main-installed.png")
 
@@ -243,7 +243,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 		t.Fatalf("click unic.wenshushu detail button: %v", err)
 	}
 	wait2("running Wenshushu detail", func() bool {
-		return d2.pluginSettings.id == "unic.wenshushu" && tt2.HasText("运行中") && tt2.HasText("通过文叔叔临时分享")
+		return pluginRowSelected(tt2, "unic.wenshushu") && tt2.HasText("运行中") && tt2.HasText("通过文叔叔临时分享")
 	})
 	if tt2.HasText("插件设置") {
 		t.Fatalf("zero-config plugin must not show 插件设置: %v", tt2.Texts())

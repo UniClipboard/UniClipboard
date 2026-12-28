@@ -1,0 +1,423 @@
+package history
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+)
+
+type tagManagerState struct {
+	filter, sort *ui.Signal[string]
+	colorPop     string
+	selected     []string
+}
+
+func (d *Page) entryHasTag(e browse.Entry, id string) bool {
+	return slices.Contains(e.Tags, id)
+}
+func (d *Page) TagCount(id string) int {
+	if n, ok := d.browser.History.ScopeCount("tag:" + id); ok {
+		return int(n)
+	}
+
+	n := 0
+	for _, e := range d.browser.Rows {
+		if d.entryHasTag(e, id) {
+			n++
+		}
+	}
+	return n
+}
+func (d *Page) tagMenu(ids []string) []desktopkit.MenuEntry {
+	var out []desktopkit.MenuEntry
+	var single *browse.Tag
+	if len(ids) == 1 {
+		single = d.browser.TagByID(ids[0])
+	}
+
+	if single != nil {
+		out = append(out, desktopkit.MenuEntry{ID: "show", Label: d.tr("显示条目"), Icon: desktopkit.IconSearch}, desktopkit.MenuSeparator("colors"))
+		for _, v := range [][2]string{{"orange", "橙色"}, {"blue", "蓝色"}, {"green", "绿色"}, {"purple", "紫色"}, {"gray", "灰色"}} {
+			out = append(out, desktopkit.MenuEntry{ID: "color:" + v[0], Label: d.tr(v[1]), Swatch: desktopkit.TagColor(v[0]), Checked: single.Color == desktopkit.TagColor(v[0]), Disabled: d.host.Writer.ShowBusy()})
+		}
+	}
+
+	return out
+}
+
+func (d *Page) TagAction(action string, ids []string) {
+	if len(ids) != 1 {
+		return
+	}
+	switch {
+	case action == "show":
+		d.browser.Search.Tags = []string{ids[0]}
+		d.browser.Scope.Value = "all"
+		d.tagsOpen = false
+		d.host.Post()
+	case strings.HasPrefix(action, "color:"):
+		d.setTagColor(ids[0], desktopkit.TagColor(strings.TrimPrefix(action, "color:")))
+		d.host.Post()
+	}
+	d.host.Publish()
+}
+
+var tagColorPalette = [][2]string{{"blue", "蓝色"}, {"purple", "紫色"}, {"green", "绿色"}, {"orange", "橙色"}, {"gray", "灰色"}}
+
+func (d *Page) tagSheet(k desktopkit.Kit) {
+	m := &d.tagManager
+	if m.filter == nil {
+		m.filter = ui.NewSignal("")
+		m.sort = ui.NewSignal("")
+	}
+	revision := d.dialogs.Signal()
+	open := ui.NewSignal(d.tagsOpen)
+	ui.Watch(func() bool {
+		revision.Get()
+		return d.tagsOpen
+	}, func(shown, _ bool) { open.Set(shown) })
+	k.Sheet(desktopkit.SheetProps{
+		Variant: desktopkit.SheetTask,
+		Open:    open,
+		Title:   d.tr("管理标签"),
+		Done:    d.tr("完成"),
+		Footer: func() {
+			ui.DynamicOn(func() [3]int {
+				revision.Get()
+				total, sidebar, unused := len(d.browser.Tags), 0, 0
+				for _, tag := range d.browser.Tags {
+					if tag.Sidebar {
+						sidebar++
+					}
+					if !tag.Builtin && d.TagCount(tag.ID) == 0 {
+						unused++
+					}
+				}
+				return [3]int{total, sidebar, unused}
+			}, func(counts [3]int) {
+				k.Text(fmt.Sprintf(d.tr("%d 个标签 · %d 个在侧边栏 · %d 个未使用"), counts[0], counts[1], counts[2]),
+					desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("summary").Style(style.MinWidth(0))
+			})
+		},
+		OnClose: func() {
+			d.tagsOpen = false
+			d.host.Publish()
+		},
+		OnClosed: func() {
+			m.selected = nil
+			m.colorPop = ""
+		},
+	}, func() {
+		ui.Column().Key("tag-manager-body").Style(style.Gap(12)).Children(func() {
+			ui.Row().Key("controls").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				k.SearchField(desktopkit.SearchFieldProps{
+					Label: d.tr("筛选标签"), Value: m.filter,
+					Placeholder: fmt.Sprintf(d.tr("在 %d 个标签中筛选"), len(d.browser.Tags)),
+				}).Element.Key("filter").Style(style.Grow(1), style.MinWidth(120))
+				k.Select(desktopkit.SelectProps{
+					Label: d.tr("标签排序"), Value: m.sort,
+					Items: []desktopkit.SelectItem{
+						{Value: "mostUsed", Label: d.tr("最常用")},
+						{Value: "name", Label: d.tr("名称")},
+						{Value: "newest", Label: d.tr("最新")},
+					},
+				}).Key("sort").Style(style.NoShrink(true))
+			})
+			k.Scroll().Key("tag-list").Style(style.Height(360), style.MinHeight(120), style.Gap(14), style.Padding(0, 12, 0, 0)).
+				Role(ui.RoleList).Label(d.tr("标签")).Children(func() {
+				custom := ui.NewMemoFunc(func() []string { return d.tagSheetIDs(false) }, slices.Equal)
+				builtin := ui.NewMemoFunc(func() []string { return d.tagSheetIDs(true) }, slices.Equal)
+				ui.Show(func() bool { return len(custom.Get()) == 0 && len(builtin.Get()) == 0 }, func() {
+					ui.Row().Key("empty").Style(style.Height(120), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+						k.Text(d.tr("没有匹配的标签"), desktopkit.TextProps{Tone: desktopkit.ToneSecondary})
+					})
+				})
+				d.tagSheetGroup(k, "custom", d.tr("我的标签"), d.tr("点击色点改色 · 悬停或右键编辑"), custom.Get)
+				d.tagSheetGroup(k, "builtin", d.tr("系统类型"), d.tr("自动分类 · 可按需固定到侧边栏"), builtin.Get)
+			})
+		})
+	})
+}
+
+func (d *Page) tagSheetIDs(builtin bool) []string {
+	d.dialogs.Signal().Get()
+	m := &d.tagManager
+	filter := strings.ToLower(strings.TrimSpace(m.filter.Get()))
+	sort := m.sort.Get()
+	type match struct {
+		id, name     string
+		index, count int
+	}
+	var matches []match
+	for index, tag := range d.browser.Tags {
+		label := strings.ToLower(d.browser.TagLabel(tag.ID))
+		if tag.Builtin != builtin || !strings.Contains(label, filter) {
+			continue
+		}
+		record := match{id: tag.ID, name: label, index: index}
+		if !builtin && sort == "mostUsed" {
+			record.count = d.TagCount(tag.ID)
+		}
+		matches = append(matches, record)
+	}
+	if !builtin {
+		slices.SortStableFunc(matches, func(a, b match) int {
+			switch sort {
+			case "mostUsed":
+				if n := b.count - a.count; n != 0 {
+					return n
+				}
+			case "newest":
+				return b.index - a.index
+			}
+			return strings.Compare(a.name, b.name)
+		})
+	}
+	ids := make([]string, 0, len(matches))
+	for _, record := range matches {
+		ids = append(ids, record.id)
+	}
+	return ids
+}
+
+func (d *Page) tagSheetGroup(k desktopkit.Kit, key, title, hint string, ids func() []string) {
+	ui.Show(func() bool { return len(ids()) > 0 }, func() {
+		ui.Column().Key("sec-"+key).Style(style.Gap(2), style.NoShrink(true)).Children(func() {
+			ui.Row().Key("head-"+key).Style(style.Padding(0, 10, 4, 10), style.Align(style.Center)).Children(func() {
+				ui.DynamicOn(func() int { return len(ids()) }, func(count int) {
+					k.Text(fmt.Sprintf("%s · %d", title, count), desktopkit.TextProps{
+						Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true,
+					}).Style(style.Grow(1))
+				})
+				k.Text(hint, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
+			})
+			ui.For(ids, func(id string) string { return id }, func(id string) {
+				d.tagSheetRow(k, id)
+			})
+		})
+	})
+}
+
+func (d *Page) tagSheetRow(k desktopkit.Kit, id string) {
+	c := ui.Current()
+	m := &d.tagManager
+	revision := d.dialogs.Signal()
+	tag := d.browser.TagByID(id)
+	if tag == nil {
+		return
+	}
+	label := "#" + d.browser.TagLabel(id)
+	builtin := tag.Builtin
+	hovered := ui.NewSignal(false)
+	selected := func() bool {
+		revision.Get()
+		return slices.Contains(m.selected, id)
+	}
+	showPalette := func() bool {
+		revision.Get()
+		return m.colorPop == id
+	}
+	showBusy := func() bool {
+		revision.Get()
+		return d.host.Writer.ShowBusy()
+	}
+	color := func() desktopkit.TagColor {
+		revision.Get()
+		return d.browser.TagColor(id)
+	}
+	menuIDs := func() []string {
+		if slices.Contains(m.selected, id) && len(m.selected) > 1 {
+			return slices.Clone(m.selected)
+		}
+		return []string{id}
+	}
+	row := ui.Row().Key("row-"+id).Style(style.Height(40), style.Padding(0, 10), style.Radius(9), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).
+		Role(ui.RoleListItem).Label(label).AccessSelected(selected).OnHover(hovered.Set)
+	row.Style(style.Background(func() style.Color {
+		if selected() {
+			if k.Dark {
+				return k.Color("accent-500").Alpha(.18)
+			}
+			return k.Color("accent-500").Alpha(.10)
+		}
+		if hovered.Get() {
+			if k.Dark {
+				return k.Color("text-primary").Alpha(.05)
+			}
+			return k.Color("background-secondary-hover")
+		}
+		return style.Transparent
+	}))
+	k.AttachContextMenu(row, func() []desktopkit.MenuEntry { return d.tagMenu(menuIDs()) }, func(action string) {
+		d.TagAction(action, menuIDs())
+	})
+	row.OnClick(func() {
+		m.colorPop = ""
+		if c.Modifiers()&(ui.Cmd|ui.Ctrl) == 0 {
+			m.selected = []string{id}
+		} else if slices.Contains(m.selected, id) {
+			m.selected = slices.DeleteFunc(m.selected, func(tagID string) bool { return tagID == id })
+		} else {
+			m.selected = append(m.selected, id)
+		}
+		d.host.Publish()
+	})
+	row.Children(func() {
+		sw := ui.ButtonBase().Key("swatch").Label(d.tr("修改颜色")+" "+label).Disabled(showBusy).
+			Style(style.Width(22), style.Height(22), style.Radius(11), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
+		edge := style.Of(style.BorderWidth(1.5), style.BorderColor(k.Color("border-button-hover")))
+		sw.Style(style.Hover(edge), style.Dynamic(func() style.Attr {
+			if showPalette() {
+				return edge
+			}
+			return style.Of()
+		})).Children(func() {
+			ui.Box().Style(style.Width(9), style.Height(9), style.Radius(4.5), style.Background(func() style.Color { return k.SwatchColor(color()) }))
+		}).OnClick(func() {
+			if d.browser.Busy() {
+				return
+			}
+			if m.colorPop == id {
+				m.colorPop = ""
+			} else {
+				m.colorPop = id
+			}
+			d.host.Publish()
+		})
+		ui.Show(showPalette, func() {
+			d.tagSheetPalette(k, id, color, showBusy)
+		})
+		count := d.tagSheetName(k, id, label, builtin)
+		d.tagSheetShowAction(k, id, func() bool { return !showPalette() && (hovered.Get() || selected()) })
+		ui.DynamicOn(count.Get, func(count int) {
+			k.Text(fmt.Sprintf(d.tr("%d 项"), count), desktopkit.TextProps{
+				Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary,
+			}).Key("count").Style(style.NoShrink(true))
+		})
+		d.tagSheetSidebarSwitch(k, id, showBusy)
+	})
+}
+
+func (d *Page) tagSheetSidebarSwitch(k desktopkit.Kit, id string, showBusy func() bool) {
+	revision := d.dialogs.Signal()
+	visibilityKey := form.TagKey(id)
+	inSidebar := func() bool {
+		if saved, ok := d.browser.Settings.View().Config.Desktop.TagSidebar[visibilityKey]; ok {
+			return saved
+		}
+		if tag := d.browser.TagByID(id); tag != nil {
+			return tag.Sidebar
+		}
+		return false
+	}
+	visible := ui.NewSignal(inSidebar())
+	ui.Watch(func() bool {
+		revision.Get()
+		return inSidebar()
+	}, func(on, _ bool) { visible.Set(on) })
+	k.Switch(visible, desktopkit.SwitchProps{Label: d.tr("在侧边栏显示 #") + d.browser.TagLabel(id)}).Key("sb").Disabled(showBusy).
+		Style(style.Disabled(style.Opacity(.5))).OnChange(func() {
+		if d.browser.Busy() {
+			if tag := d.browser.TagByID(id); tag != nil {
+				visible.Set(tag.Sidebar)
+			}
+			return
+		}
+		d.SetTagSidebar(id, visible.Peek())
+		d.host.Publish()
+	})
+}
+
+func (d *Page) tagSheetShowAction(k desktopkit.Kit, id string, visible func() bool) {
+	ui.Row().Key("inline-acts").Style(style.Width(24), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Show(visible, func() {
+			action := d.tr("显示条目")
+			buttonHover := ui.NewSignal(false)
+			ui.ButtonBase().Key("act-show").Label(action).Tooltip(action).OnHover(buttonHover.Set).
+				Style(style.Width(24), style.Height(24), style.Radius(6), style.Justify(style.Center), style.Align(style.Center),
+					style.Hover(style.Background(k.Color("background-secondary-hover")))).
+				Children(func() {
+					k.Icon(desktopkit.IconSearch, 14).Style(style.TextColor(func() style.Color {
+						if buttonHover.Get() {
+							return k.Color("foreground-icon-primary")
+						}
+						return k.Color("foreground-icon-secondary")
+					})).AccessHidden(true)
+				}).OnClick(func() { d.TagAction("show", []string{id}) })
+		})
+	})
+}
+
+func (d *Page) tagSheetName(k desktopkit.Kit, id, label string, builtin bool) *ui.Memo[int] {
+	revision := d.dialogs.Signal()
+	count := ui.NewMemo(func() int {
+		revision.Get()
+		return d.TagCount(id)
+	})
+	ui.Row().Key("name-col").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+		k.Text(label, desktopkit.TextProps{Emphasized: !builtin, Truncate: true}).Key("name").Style(style.MinWidth(0))
+		ui.Show(func() bool { return builtin || count.Get() == 0 }, func() {
+			badge := "未使用"
+			if builtin {
+				badge = "内置"
+			}
+			ui.Row().Key("badge").Style(style.Height(18), style.Padding(0, 6), style.Radius(5), style.Justify(style.Center), style.Align(style.Center),
+				style.NoShrink(true), style.Background(k.Color("background-tertiary-default"))).Children(func() {
+				k.Text(d.tr(badge), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+			})
+		})
+	})
+	return count
+}
+
+func (d *Page) tagSheetPalette(k desktopkit.Kit, id string, color func() desktopkit.TagColor, showBusy func() bool) {
+	ui.Row().Key("color-pop").Style(style.Gap(2), style.Padding(2, 4), style.Radius(999), style.Align(style.Center), style.NoShrink(true),
+		style.Background(k.Color("background-primary-default")), style.BorderWidth(1), style.BorderColor(k.Color("separator-border"))).Children(func() {
+		for _, choice := range tagColorPalette {
+			col := desktopkit.TagColor(choice[0])
+			ui.ButtonBase().Key("cp-"+choice[0]).Label(d.tr(choice[1])).Disabled(showBusy).
+				Style(style.Width(20), style.Height(20), style.Radius(10), style.Justify(style.Center), style.Align(style.Center),
+					style.BorderWidth(func() float32 {
+						if color() == col {
+							return 1.5
+						}
+						return 0
+					}), style.BorderColor(k.Color("text-primary"))).
+				Children(func() {
+					ui.Box().Style(style.Width(9), style.Height(9), style.Radius(4.5), style.Background(k.SwatchColor(col)))
+				}).OnClick(func() {
+				if !d.browser.Busy() {
+					d.setTagColor(id, col)
+					d.tagManager.colorPop = ""
+					d.host.Publish()
+				}
+			})
+		}
+	})
+}
+
+func (d *Page) SetTagSidebar(id string, visible bool) {
+	d.host.Edit(d.host.Policy.TagSidebar(id, visible), func() {
+		d.browser.SetTagSidebar(id, visible)
+	})
+}
+
+func (d *Page) setTagColor(id string, color desktopkit.TagColor) {
+	tag := d.browser.TagByID(id)
+	if tag == nil || d.browser.Busy() {
+		return
+	}
+
+	d.host.Edit(d.host.Policy.TagColor(id, string(color)), func() {
+		d.browser.RefreshTagColor(id)
+	})
+}
+
+func (d *Page) OpenTagManager() { d.tagsOpen = true }

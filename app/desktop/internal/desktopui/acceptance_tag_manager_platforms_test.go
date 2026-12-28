@@ -44,13 +44,14 @@ func scenarioTagManagerPlatforms(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.Advance(350 * time.Millisecond)
-				if _, ok := tt.AccessByRole(ui.RoleComboBox, "标签名"); !ok || d.tagsOpen {
+				_, managing := tt.AccessByRole(ui.RoleDialog, "管理标签")
+				if _, ok := tt.AccessByRole(ui.RoleComboBox, "标签名"); !ok || managing {
 					t.Fatal("entry assignment did not open inline ComboField")
 				}
 				tt.Type("自定义标签")
 				tt.Key(0, ui.KeyEnter)
-				waitFixtureView(t, tt, func() bool {
-					return d.tagCount("自定义标签") == 1 && len(d.entries) == 22
+				proof.WaitView(t, tt, func() bool {
+					return d.history.TagCount("自定义标签") == 1 && len(d.live.Browse.Rows) == 22
 				})
 			})
 		}

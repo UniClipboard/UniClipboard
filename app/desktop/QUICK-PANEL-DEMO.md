@@ -10,15 +10,15 @@ The main Desktop composition keeps its separate historical reference. Current pr
 
 | GPUI source at the reference | mygo fixture |
 | --- | --- |
-| `crates/quick-panel-core/src/geometry/window_pair.rs`, `apps/quick-panel/src/app/window.rs` | `quick_panel_window.go`: history and parent-owned satellite windows |
-| `apps/quick-panel/src/ui/history/{mod,row,search_row,footer,suggestions,empty_page}.rs` | `quick_panel_view.go`: compact history, search, suggestions, result rows and empty states |
-| `crates/quick-panel-core/src/state/{keys,search,suggest,menu,preview,session}.rs` | `quick_panel_model.go`: shared panel state, delayed search and preview, focus zones and actions |
-| `crates/quick-panel-core/src/{actions,selection,grid,empty_page}.rs` | `quick_panel_model.go`, `quick_panel_view.go`: enabled action traversal, bounded selection, image paging and relaxation proposals |
-| `apps/quick-panel/src/ui/{view,image_preview}.rs` | `quick_panel_view.go`, `quick_panel_image.go`: typed preview and image fit/actual-size/pan |
-| `apps/quick-panel/assets/themes.json` | Historical geometry/color lineage only; current `quick_panel_view.go` palette uses native BoardUI semantic resources |
+| `crates/quick-panel-core/src/geometry/window_pair.rs`, `apps/quick-panel/src/app/window.rs` | `desktopui/panel/window.go`: history and parent-owned satellite windows |
+| `apps/quick-panel/src/ui/history/{mod,row,search_row,footer,suggestions,empty_page}.rs` | `desktopui/panel/view.go`: compact history, search, suggestions, result rows and empty states |
+| `crates/quick-panel-core/src/state/{keys,search,suggest,menu,preview,session}.rs` | `desktopui/panel/model.go`: shared panel state, delayed search and preview, focus zones and actions |
+| `crates/quick-panel-core/src/{actions,selection,grid,empty_page}.rs` | `desktopui/panel/model.go`, `desktopui/panel/view.go`: enabled action traversal, bounded selection, image paging and relaxation proposals |
+| `apps/quick-panel/src/ui/{view,image_preview}.rs` | `desktopui/panel/view.go`, `desktopui/panel/image.go`: typed preview and image fit/actual-size/pan |
+| `apps/quick-panel/assets/themes.json` | Historical geometry/color lineage only; current `desktopui/panel/view.go` palette uses native BoardUI semantic resources |
 
 These reference paths belong to the other branch. Inspect them with `git show 885546c7:<path>`.
-See the [architecture](../../docs/architecture/overview.md#gpui-quick-panel-fixture) for the implementation boundary.
+See the [architecture](../../docs/architecture/overview.md#desktop-quick-panel-demo) for the implementation boundary.
 
 ## Build and run manually
 
@@ -99,7 +99,9 @@ It demonstrates the current view rendering. It does not establish native window 
 ## Normal desktop binding
 
 Both `unic-desktop-demo --page quick-panel` and normal Desktop open the same Quick Panel renderer. The demo serves fabricated history from memory and normal Desktop reads history from the local service.
-`live_quick.go` projects literal phrases, type/source alternatives and any-match tags into the shared service query.
+The [panel view](internal/desktopui/panel/live.go) projects accepted results.
+The [shared editor](internal/desktopui/internal/browse/editor.go) edits search terms and filters.
+The [history session](internal/desktopmodel/history/query.go) builds the service query for both windows.
 Candidates come from persisted catalogues; empty-state relaxation counts come from exact prospective queries.
 Punctuation-only input remains literal in the production binding.
 Full selected content is separately cancellable. The preview uses the dimensions of the image returned by the API.

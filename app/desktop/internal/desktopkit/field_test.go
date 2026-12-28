@@ -1,6 +1,7 @@
 package desktopkit
 
 import (
+	"runtime"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -64,8 +65,12 @@ func scenarioCompositionSearchField(t *testing.T) {
 			})
 		}
 		tt := compositionTester(t, view, 400, 200)
-		if !tt.HasText("Ctrl+F") {
-			t.Fatal("shortcut hint missing")
+		hint := "Ctrl+F"
+		if runtime.GOOS == "darwin" {
+			hint = "⌃F"
+		}
+		if !tt.HasExactText(hint) {
+			t.Fatalf("missing search shortcut %q in %q", hint, tt.Texts())
 		}
 		if err := tt.Click("Search"); err != nil {
 			t.Fatal(err)
@@ -75,7 +80,7 @@ func scenarioCompositionSearchField(t *testing.T) {
 		if q.Peek() != "abc" || submits != 1 {
 			t.Fatalf("q=%q submits=%d", q.Peek(), submits)
 		}
-		if tt.HasText("Ctrl+F") {
+		if tt.HasText("Ctrl+F") || tt.HasText("⌃F") {
 			t.Fatal("hint should hide while there is text")
 		}
 		if _, ok := tt.AccessByRole(ui.RoleSearch, ""); !ok {

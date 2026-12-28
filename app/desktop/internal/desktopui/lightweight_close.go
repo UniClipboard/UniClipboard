@@ -28,7 +28,7 @@ func (s *Desktop) RequestLightweightClose() bool {
 	}
 	s.d.lightweightClose.open = true
 
-	s.d.live.wake()
+	s.d.live.Owner.Post()
 
 	return false
 }
@@ -38,7 +38,7 @@ func (d *viewState) lightweightCloseDialog(k desktopkit.Kit) {
 	open := ui.NewSignal(state.open)
 	suppressed := ui.NewSignal(false)
 	ui.Watch(func() bool {
-		d.viewRevision().Get()
+		d.updates.dialogs.Signal().Get()
 		return state.open
 	}, func(requested, _ bool) {
 		open.Set(requested)
@@ -74,10 +74,8 @@ func (d *viewState) lightweightCloseDialog(k desktopkit.Kit) {
 		},
 		OnCancel: func() {
 			state.open = false
-			cfg := d.live.config.Config
-			cfg.Desktop.Mode = "normal"
-			d.saveLiveConfig(cfg)
-			d.live.wake()
+			d.editSettings(d.live.Settings.Mode("normal"))
+			d.live.Owner.Post()
 			d.publishView()
 		},
 	}, nil)

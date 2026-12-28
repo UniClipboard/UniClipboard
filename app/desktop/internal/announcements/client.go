@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
@@ -25,17 +26,7 @@ const (
 	maxActionURLLen  = 2048
 )
 
-// Announcement is one public release announcement from FlareRelease.
-type Announcement struct {
-	ID                     string  `json:"id"`
-	Severity               string  `json:"severity"`
-	Title                  string  `json:"title"`
-	Content                string  `json:"content"`
-	ActionURL              string  `json:"actionUrl,omitempty"`
-	RequireAcknowledgement bool    `json:"requireAcknowledgement"`
-	PublishedAt            string  `json:"publishedAt"`
-	EndsAt                 *string `json:"endsAt"`
-}
+type Announcement = port.Announcement
 
 // DefaultEndpoint returns UNIC_ANNOUNCEMENTS_URL when set, otherwise Endpoint.
 func DefaultEndpoint() string {

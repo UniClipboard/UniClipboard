@@ -10,14 +10,14 @@ import (
 	"github.com/egoist/mygo/plugins/permissionflow"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
-	"github.com/uniclipboard/unic/app/desktop/internal/setupui"
+	"github.com/uniclipboard/unic/app/desktop/internal/setuphost"
 )
 
 type shortcutPermissionDeps struct {
 	goos         string
 	check        func() (permissionflow.Status, error)
 	openSettings func() error
-	openGuide    func(setupui.AccessibilityGuideConfig) (func(), error)
+	openGuide    func(setuphost.AccessibilityGuideConfig) (func(), error)
 	language     func() string
 	refresh      func()
 	focusHost    func()
@@ -35,8 +35,8 @@ func bindDesktopShortcutPermissions(ctx context.Context, screen *desktopui.Deskt
 		openSettings: func() error {
 			return permissionflow.OpenSettings(permissionflow.Accessibility)
 		},
-		openGuide: func(cfg setupui.AccessibilityGuideConfig) (func(), error) {
-			guide, err := setupui.OpenAccessibilityGuide(cfg)
+		openGuide: func(cfg setuphost.AccessibilityGuideConfig) (func(), error) {
+			guide, err := setuphost.OpenAccessibilityGuide(cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -161,7 +161,7 @@ func (c *darwinAccessibilityGuideController) open(callCtx context.Context) error
 	}
 	var closed atomic.Bool
 	// This action opens guidance only. Never request or imply a grant.
-	closeFn, err := c.deps.openGuide(setupui.AccessibilityGuideConfig{
+	closeFn, err := c.deps.openGuide(setuphost.AccessibilityGuideConfig{
 		Language: lang,
 		OnGranted: func() {
 			if c.isCurrent(gen) {

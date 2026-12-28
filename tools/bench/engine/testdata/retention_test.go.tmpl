@@ -24,7 +24,10 @@ func TestRetentionProbe(t *testing.T) {
 			t.Fatal(err)
 		}
 		b := content.NewBlobs(dir)
-		h := &Records{db: db, content: &content.Store{Blobs: b}}
+		// The incoming byte fits in History but needs one byte of shared
+		// storage. The writer calculates both shortfalls before committing.
+		h := &Records{db: db, MaxBytes: 1}
+		h.AttachContent(content.NewStore("retention", dir, b, &h.Bytes, 0, 0))
 		r := Retention{Records: h, Cache: sampleCache{}}
 		r.AutoCleanup = true
 		r.ExcludedTags = []string{"favorite"}
@@ -46,7 +49,7 @@ func TestRetentionProbe(t *testing.T) {
 		if _, _, err := db.InsertHistory(store.HistoryItem{ID: "pin", CreatedMs: 123, Tags: []string{"favorite"}, Parts: []store.HistoryPart{p}}); err != nil {
 			t.Fatal(err)
 		}
-		next := Prepared{Item: store.HistoryItem{ID: "next", CreatedMs: 123}}
+		next := Prepared{Item: store.HistoryItem{ID: "next", CreatedMs: 123}, Stored: 1}
 		for _, need := range []int64{0, 1, 2} {
 			for run := 0; run < 4; run++ {
 				store.QueryCount = 0
@@ -75,7 +78,7 @@ func TestRetentionProbe(t *testing.T) {
 		if err := db.Inject(); err != nil {
 			t.Fatal(err)
 		}
-		if _, e := r.CommitLocked(context.Background(), &next, nil, 0, 1); e == nil {
+		if _, e := r.commitLocked(context.Background(), &next, nil, &content.Object{}); e == nil {
 			t.Fatal("expected abort")
 		}
 		if err := db.Close(); err != nil {
@@ -98,7 +101,7 @@ func TestRetentionProbe(t *testing.T) {
 		if err := db.ClearInject(); err != nil {
 			t.Fatal(err)
 		}
-		if v, e := r.CommitLocked(context.Background(), &next, nil, 0, 1); e != nil || len(v) != n || b.RetiredBytes() != int64(n) {
+		if v, e := r.commitLocked(context.Background(), &next, nil, &content.Object{}); e != nil || len(v) != n || b.RetiredBytes() != int64(n) {
 			t.Fatal("transfer", e, len(v), b.RetiredBytes())
 		}
 		for i := range n {

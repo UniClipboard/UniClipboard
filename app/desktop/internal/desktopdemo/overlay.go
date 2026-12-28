@@ -5,11 +5,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func runOverlayPreview(page string) error {
@@ -40,11 +39,11 @@ func runOverlayPreview(page string) error {
 }
 
 func cuePreview(receiving bool) (int, int, func()) {
-	state := cuehelper.PillState{Language: "zh-CN", Shortcut: "Space", Progress: 0.7}
+	state := cuemodel.PillState{Language: "zh-CN", Shortcut: "Space", Progress: 0.7}
 	if receiving {
-		state.Receive = &cuehelper.ReceiveSnapshot{
+		state.Receive = &cuemodel.ReceiveSnapshot{
 			OperationID:   "preview-transfer",
-			Phase:         cuehelper.ReceivePhaseReceiving,
+			Phase:         cuemodel.ReceivePhaseReceiving,
 			PeerName:      "MacBook Pro",
 			ContentKind:   "file",
 			FileCount:     3,
@@ -53,9 +52,9 @@ func cuePreview(receiving bool) (int, int, func()) {
 			Fraction:      0.6,
 		}
 	} else {
-		state.Slot = &api.CueSlot{
+		state.Slot = &cuemodel.Slot{
 			CueID: "preview-action",
-			Actions: []api.CueActionItem{
+			Actions: []cuemodel.Action{
 				{Key: "open", Title: "打开链接", Icon: "globe"},
 				{Key: "qr", Title: "生成二维码", Icon: "qr"},
 				{Key: "text", Title: "转纯文本", Icon: "text"},
@@ -69,16 +68,16 @@ func cuePreview(receiving bool) (int, int, func()) {
 }
 
 func stackPreview(cursor bool) (int, int, func()) {
-	mode := stackui.DisplayControlBar
+	mode := stack.DisplayControlBar
 	if cursor {
-		mode = stackui.DisplayCursorStack
+		mode = stack.DisplayCursorStack
 	}
-	snapshot := stackhelper.Snapshot{
+	snapshot := stack.Snapshot{
 		Active:          true,
-		Mode:            stackhelper.ModeMultiSelect,
+		Mode:            stack.ModeMultiSelect,
 		Capacity:        8,
 		ShortcutsActive: true,
-		Items: []stackhelper.Entry{
+		Items: []stack.Entry{
 			{Kind: "text", Title: "下周发布清单"},
 			{Kind: "text", Title: "项目会议纪要"},
 			{Kind: "text", Title: "设计评审待办"},

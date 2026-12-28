@@ -197,3 +197,37 @@ func (k Kit) KindBadge(p KindBadgeProps) ui.Element {
 		k.Icon(kindIcon(p.Kind), 16).AccessHidden(true)
 	})
 }
+
+func (k Kit) StatusPillColors(tone StatusTone) (bg, fg, dot s.Color) {
+	switch tone {
+	case StatusPositive:
+		fg = k.Color("state-success-text")
+		if k.Dark {
+			fg = k.Color("notification-success-foreground")
+		}
+		return k.Color("notification-success-background"), fg, k.Color("notification-success-foreground")
+	case StatusWarning:
+		bg = k.Color("status-yellow-background")
+		if !k.Dark {
+			bg = k.Color("background-primary-default").MixOklab(bg, 0.55)
+		}
+		return bg, k.Color("status-yellow-text"), k.Color("status-yellow-text")
+	case StatusInfo:
+		if k.Dark {
+			return k.Color("accent-500").Alpha(0.20), k.Color("accent-300"), k.Color("accent-500")
+		}
+		return k.Color("badge-new-background"), k.Color("badge-new-text"), k.Color("accent-500")
+	case StatusCritical:
+		return k.Color("notification-error-background"), k.Color("notification-error-foreground"), k.Color("notification-error-foreground")
+	default:
+		return k.Color("background-tertiary-default"), k.ControlInk(), k.Color("text-tertiary")
+	}
+}
+
+func (k Kit) InlineBadge(text string, tone StatusTone) ui.Element {
+	bg, fg, _ := k.StatusPillColors(tone)
+
+	return ui.Row().Style(s.Height(19), s.Padding(0, 6), s.Radius(5), s.Align(s.Center), s.NoShrink(true), s.Background(bg)).Children(func() {
+		k.Text(text, TextProps{Role: RoleCaption, Emphasized: true}).Key("lbl").Style(s.TextColor(fg))
+	})
+}

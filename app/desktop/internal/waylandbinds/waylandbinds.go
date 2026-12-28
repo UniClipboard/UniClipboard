@@ -10,18 +10,18 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/wayland"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
-// Compositor identifies a target Wayland compositor configuration format.
-type Compositor string
+type Compositor = wayland.Compositor
 
 const (
-	CompositorNiri     Compositor = "niri"
-	CompositorHyprland Compositor = "hyprland"
-	CompositorSway     Compositor = "sway"
-	CompositorGeneric  Compositor = "generic"
+	CompositorNiri     = wayland.CompositorNiri
+	CompositorHyprland = wayland.CompositorHyprland
+	CompositorSway     = wayland.CompositorSway
+	CompositorGeneric  = wayland.CompositorGeneric
 )
 
 // AllCompositors lists the selectable compositor formats in UI order.
@@ -38,17 +38,7 @@ type CommandSpec struct {
 	UnicHome   string
 }
 
-// RenderResult holds the generated compositor snippet, include directive, and metadata.
-type RenderResult struct {
-	Compositor         Compositor
-	TargetConfigHint   string
-	ManagedPath        string
-	IncludeLine        string
-	Content            string
-	BindingCount       int
-	SkippedTwoStep     int
-	SkippedUnsupported int
-}
+type RenderResult = wayland.RenderResult
 
 // IsWaylandSession reports whether the host is running on Linux inside a Wayland session.
 // It always returns false on non-Linux operating systems (macOS, Windows, etc.).
@@ -119,9 +109,7 @@ func DefaultConfigDir() string {
 }
 
 // SupportsInclude reports whether the compositor supports an external managed include file.
-func SupportsInclude(c Compositor) bool {
-	return c == CompositorNiri || c == CompositorHyprland || c == CompositorSway
-}
+func SupportsInclude(c Compositor) bool { return wayland.SupportsInclude(c) }
 
 // ManagedFilePath returns the absolute path of the unic-managed compositor binds file.
 func ManagedFilePath(configDir string, c Compositor) string {
@@ -568,5 +556,31 @@ func xkbKeyName(key string, upperLetter bool) (string, bool) {
 		return "grave", true
 	default:
 		return "", false
+	}
+}
+
+// Exporter runs only on a settings visit, a config change or an explicit
+// compositor selection. Never rewrite a file for a repeated projection.
+func Exporter(defaultFormat Compositor, spec CommandSpec, dir string) wayland.Sync {
+	var published string
+	return func(desktop config.Desktop, format Compositor) wayland.Export {
+		if format == "" {
+			format = defaultFormat
+		}
+		res := Render(desktop, format, spec, dir)
+		out := wayland.Export{RenderResult: res}
+		if !SupportsInclude(format) || res.ManagedPath == "" {
+			return out
+		}
+		key := res.ManagedPath + "\x00" + res.Content
+		if key != published {
+			if _, err := SyncManagedFile(res.ManagedPath, res.Content); err != nil {
+				out.Failed = true
+				return out
+			}
+			published = key
+		}
+		out.Synced = true
+		return out
 	}
 }

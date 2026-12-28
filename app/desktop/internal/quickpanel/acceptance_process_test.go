@@ -289,6 +289,26 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		if key == "file" && (len(got.Files) != 1 || got.Files[0].Path != file || got.CopyID == "" || got.CopyID != tracked.ClipboardGeneration()) {
 			t.Fatal("file restore lost its path or clipboard generation")
 		}
+		if key == "file" {
+			before := native.pastes
+			replaced := false
+			native.onActivate = func() {
+				if err := fileBoard.Write(rich); err != nil {
+					t.Fatal(err)
+				}
+				replaced = true
+			}
+			open()
+			if err := controller.Start(item, false, true, false); err != nil {
+				t.Fatal(err)
+			}
+			wait("replacement after file restore", func() bool { return !controller.Busy })
+			native.onActivate = nil
+			if !replaced || controller.Sent || native.pastes != before || controller.Message == "" {
+				t.Fatal("a file replacement during activation must fail without paste")
+			}
+			checks = append(checks, "replacing a restored file during activation blocks paste")
+		}
 	}
 	checks = append(checks, "image and file history restore through the same real IPC adapter before paste")
 

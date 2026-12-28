@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,32 +16,6 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
-
-func TestExternalAPIHelpers(t *testing.T) {
-	if h, p := splitExternalListen("0.0.0.0:18080"); h != "0.0.0.0" || p != "18080" {
-		t.Fatalf("splitExternalListen = (%q, %q), want (0.0.0.0, 18080)", h, p)
-	}
-	if h, p := splitExternalListen("invalid"); h != "127.0.0.1" || p != externalAPIDefaultPort {
-		t.Fatalf("splitExternalListen(invalid) = (%q, %q)", h, p)
-	}
-
-	if num, errMsg, warnMsg := validateExternalPort("17420"); num != 17420 || errMsg != "" || warnMsg != "" {
-		t.Fatalf("validateExternalPort(17420) = (%d, %q, %q)", num, errMsg, warnMsg)
-	}
-	if num, errMsg, warnMsg := validateExternalPort("80"); num != 80 || errMsg != "" || warnMsg == "" {
-		t.Fatalf("validateExternalPort(80) = (%d, %q, %q), want privileged warning", num, errMsg, warnMsg)
-	}
-	for _, bad := range []string{"", "0", "65536", "abc", "08080"} {
-		if _, errMsg, _ := validateExternalPort(bad); errMsg == "" {
-			t.Errorf("validateExternalPort(%q) expected error", bad)
-		}
-	}
-
-	masked := maskExternalAPIToken("unic_ext_1234567890abcdef1234567890abcdef")
-	if !strings.HasPrefix(masked, "unic_ext_") || !strings.HasSuffix(masked, "cdef") || strings.Contains(masked, "1234567890") {
-		t.Fatalf("unexpected masked token: %q", masked)
-	}
-}
 
 func TestExternalAPISettingsUI(t *testing.T) {
 	var mu sync.Mutex
@@ -84,7 +57,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	defer cancel()
 
 	client := api.NewClient(sock)
-	desk := NewDesktop(ctx, client)
+	desk := fixtureDesktop(ctx, client)
 	defer desk.Close()
 	d := desk.d
 
@@ -92,14 +65,14 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	cfg.ExternalAPI.Enabled = true
 	cfg.ExternalAPI.Listen = "127.0.0.1:17420"
 	cfg.ExternalAPI.Listening = true
-	d.live.loaded = true
-	d.live.config = config.State{Config: cfg, Revision: "rev-1"}
+	d.live.Browse.Loaded = true
+	fixtureSession(d.live).Settings.Observe(config.State{Config: cfg, Revision: "rev-1"})
 	d.page = "settings"
-	d.settings.Value = "external-api"
+	d.settings.Select("external-api")
 
 	var openedURL, copiedText string
-	d.openURL = func(u string) error { openedURL = u; return nil }
-	d.copyText = func(s string) error { copiedText = s; return nil }
+	d.live.Browse.OpenURL = func(u string) error { openedURL = u; return nil }
+	d.live.Browse.CopyText = func(s string) error { copiedText = s; return nil }
 
 	view := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	wait := func(desc string, cond func() bool) {
@@ -117,7 +90,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 
 	// Token starts empty -> shows 生成令牌 button.
 	wait("initial empty token loaded", func() bool {
-		return d.extAPI.tokenLoaded && view.HasText("生成令牌") && view.HasText("http://127.0.0.1:17420")
+		return d.live.External.Loaded && view.HasText("生成令牌") && view.HasText("http://127.0.0.1:17420")
 	})
 
 	// Click 生成令牌 -> calls POST /v1/external-api/token and reveals generated token.
@@ -125,7 +98,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click generate token: %v", err)
 	}
 	wait("token generated", func() bool {
-		return d.extAPI.token != "" && view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234")
+		return d.live.External.Token != "" && view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234")
 	})
 	if ensureCalls != 1 {
 		t.Fatalf("ensureCalls = %d, want 1", ensureCalls)
@@ -145,7 +118,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click hide token: %v", err)
 	}
 	view.Frame()
-	if d.extAPI.tokenVisible || view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234") {
+	if view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234") {
 		t.Fatal("expected token to be masked after clicking 隐藏")
 	}
 
@@ -154,14 +127,14 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click rotate: %v", err)
 	}
 	view.Frame()
-	if !d.extAPI.rotateDialogOpen || !view.HasText("重新生成访问令牌？") {
+	if !view.HasText("重新生成访问令牌？") {
 		t.Fatal("expected rotate confirmation dialog to open")
 	}
 	if err := view.Click("确认重新生成"); err != nil {
 		t.Fatalf("click confirm rotate: %v", err)
 	}
 	wait("token rotated", func() bool {
-		return d.extAPI.token == "unic_ext_rotatedtokenvalue1234567890abcdef9999"
+		return d.live.External.Token == "unic_ext_rotatedtokenvalue1234567890abcdef9999"
 	})
 	if rotateCalls != 1 {
 		t.Fatalf("rotateCalls = %d, want 1", rotateCalls)
@@ -172,12 +145,12 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click docs link: %v", err)
 	}
 	view.Frame()
-	if openedURL != externalAPIDocsURLZH {
-		t.Fatalf("openedURL = %q, want %q", openedURL, externalAPIDocsURLZH)
+	if openedURL != "https://docs.uniclipboard.app/zh/cli/external-clipboard-api" {
+		t.Fatalf("openedURL = %q, want %q", openedURL, "https://docs.uniclipboard.app/zh/cli/external-clipboard-api")
 	}
 
 	// Bind 0.0.0.0 shows security warning and LAN pill.
-	d.live.config.Config.ExternalAPI.Listen = "0.0.0.0:18080"
+	d.live.Settings.View().Config.ExternalAPI.Listen = "0.0.0.0:18080"
 	d.publishView()
 	view.Frame()
 	if !view.HasText("局域网可访问") || !view.HasText("http://0.0.0.0:18080") {
@@ -185,7 +158,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	}
 
 	// Port conflict state shows 监听失败 pill.
-	d.live.config.Config.ExternalAPI.ListenError = "cannot bind external API listener"
+	d.live.Settings.View().Config.ExternalAPI.ListenError = "cannot bind external API listener"
 	d.publishView()
 	view.Frame()
 	if !view.HasText("监听失败") {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )

@@ -11,13 +11,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	cueapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/stack"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/internal/benchstartup"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -51,21 +53,20 @@ type trayRuntime struct {
 	dir, socket, executable string
 	settings                *config.Manager
 	serviceClient           *api.Client
-	cue                     *cuehelper.Coordinator
+	cue                     *cueapp.Coordinator
 	cueStarted              bool // runtimeMu
-	stack                   *stackhelper.Coordinator
+	stack                   *stack.Coordinator
 	runtimeMu               sync.Mutex
 	service                 *lifecycle.Process
 	watchEvents             func(context.Context)
-	adapterCancel           context.CancelFunc
-	adapterDone             chan struct{}
+	adapters                *lifecycle.Adapters
 	mu                      sync.Mutex
 	state                   host.RoleStatus
 	capture                 func() host.PanelActivation
 	shortcut                func(bool) host.ShortcutStatus
 	login                   func(bool) (bool, string)
-	checkUpdates            func(context.Context) (host.UpdateStatus, error)
-	updatePrefs             func(host.UpdatePrefsRequest) host.UpdateStatus
+	checkUpdates            func(context.Context) (desktopmodel.UpdateStatus, error)
+	updatePrefs             func(desktopmodel.UpdatePrefsRequest) desktopmodel.UpdateStatus
 	updateProbe             *desktopUpdateProbe
 	updateOwnerChanged      func()
 	testNotification        func(context.Context) error
@@ -128,7 +129,7 @@ func (r *trayRuntime) status() host.RoleStatus {
 	if v, err := r.client().Service(ctx); err == nil && v.Directory == r.dir {
 		state.ServicePID = v.PID
 		if state.Updates.Supported {
-			state.Updates = desktopUpdateStatus(ctx, r.socket, state.Updates)
+			state.Updates = update.RefreshStatus(ctx, r.client(), state.Updates)
 		}
 	}
 	return state
@@ -142,13 +143,27 @@ func (r *trayRuntime) isReadyFast() bool {
 	r.mu.Lock()
 	ready := r.state.Ready && !r.paused
 	r.mu.Unlock()
-	return ready && r.adapterCancel != nil
+	return ready && r.adapters != nil
 }
 
 func (r *trayRuntime) isRetiring() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.retiring || r.ctx.Err() != nil
+}
+
+func (r *trayRuntime) supervise() {
+	supervisor := lifecycle.Supervisor{
+		Client: r.client(),
+		Current: func() (*lifecycle.Process, bool, bool) {
+			r.runtimeMu.Lock()
+			defer r.runtimeMu.Unlock()
+			return r.service, r.adapters != nil, r.wanted
+		},
+		Pause: func() { _ = r.pause(false) },
+		Start: func(ctx context.Context) error { return r.start(ctx, host.StartNormally) },
+	}
+	supervisor.Run(r.ctx)
 }
 
 func (r *trayRuntime) start(ctx context.Context, mode host.StartMode) error {
@@ -249,7 +264,7 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode host.StartMode, st
 		return errors.New("desktop integration is paused")
 	}
 	r.wanted = true
-	if r.adapterCancel != nil {
+	if r.adapters != nil {
 		startup.serviceReady(true)
 		return nil
 	}
@@ -268,45 +283,22 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode host.StartMode, st
 		return err
 	}
 	benchstartup.Mark(benchstartup.ServiceReady)
-	// Attach the existing SSE stream to this service generation. Starting it
-	// before acquisition can put the first copy inside the reconnect delay.
-	adapterCtx, cancel := context.WithCancel(r.ctx)
-	if r.watchEvents != nil {
-		go r.watchEvents(adapterCtx)
-	}
-	var clipboardUnavailable bool
-	if host.UseDaemonClipboard {
-		endClipboard := observability.StartupPhase(ctx, "clipboard_enable")
-		err := r.client().EnableDesktopClipboard(ctx)
-		endClipboard(err)
-		clipboardUnavailable = api.ReasonOf(err) == api.ReasonClipboardUnsupported
-		if err != nil && !clipboardUnavailable {
-			cancel()
-			if service != nil {
-				_ = service.Stop()
-			}
-			return err
+	adapters, err := lifecycle.Attach(ctx, r.ctx, r.client(), lifecycle.Integrations{
+		DaemonClipboard:     host.UseDaemonClipboard,
+		DaemonNotifications: host.UseDaemonNotifications,
+		WatchEvents:         r.watchEvents,
+		RunClipboard:        runTrayClipboardFixture,
+	})
+	if err != nil {
+		if service != nil {
+			_ = service.Stop()
 		}
+		return err
 	}
-	r.service = service
-	r.adapterCancel = cancel
-	r.adapterDone = make(chan struct{})
-	if host.UseDaemonNotifications {
-		// The running tray owns macOS notifications and click-to-navigate.
-		_ = r.client().DisableDesktopNotifications(ctx)
-	}
-	if runTrayClipboardFixture == nil {
-		close(r.adapterDone)
-	} else {
-		done := r.adapterDone
-		go func() {
-			defer close(done)
-			runTrayClipboardFixture(adapterCtx, r.client())
-		}()
-	}
+	r.service, r.adapters = service, adapters
 	r.mu.Lock()
 	r.state.Ready = true
-	r.state.ClipboardUnavailable = clipboardUnavailable
+	r.state.ClipboardUnavailable = adapters.ClipboardUnavailable
 	r.state.SetupRequired = false
 	r.paused = false
 	r.mu.Unlock()
@@ -319,7 +311,7 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode host.StartMode, st
 		}
 	}
 	if r.checkUpdates != nil {
-		go r.registerRuntimeUpdates(adapterCtx)
+		go r.registerRuntimeUpdates(adapters.Context)
 	}
 	if r.shortcut != nil {
 		go r.shortcut(false)
@@ -418,10 +410,9 @@ func (r *trayRuntime) stopRuntime(migration bool, stopService func(*lifecycle.Pr
 		}
 	}
 	r.wanted = false
-	if r.adapterCancel != nil {
-		r.adapterCancel()
-		<-r.adapterDone
-		r.adapterCancel = nil
+	if r.adapters != nil {
+		r.adapters.Stop()
+		r.adapters = nil
 	}
 	var err error
 	if r.service != nil {
@@ -760,7 +751,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		var in host.UpdatePrefsRequest
+		var in desktopmodel.UpdatePrefsRequest
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return nil, err
 		}

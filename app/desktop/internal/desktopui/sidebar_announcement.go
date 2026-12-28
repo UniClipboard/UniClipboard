@@ -1,186 +1,54 @@
 package desktopui
 
 import (
-	"context"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
 )
 
-const (
-	announcementRefreshPeriod  = 5 * time.Minute
-	announcementSummaryMaxRune = 84
-)
-
-type announcementFetcher func(ctx context.Context, version, channel, locale string) ([]announcements.Announcement, error)
+const announcementSummaryMaxRune = 84
 
 type announcementState struct {
-	remote          []announcements.Announcement
-	remoteLoaded    bool
-	dismissedIDs    map[string]bool
-	onDismissRemote func(string)
-	fetchRemote     announcementFetcher
-	fetchInFlight   bool
-	fetchLocale     string
-	fetchChannel    string
-	lastFetch       time.Time
-
 	detailOpen bool
-	detailItem announcements.Announcement
+	detailItem about.Announcement
 }
 
-// SetDismissedAnnouncements restores previously dismissed FlareRelease
-// announcement IDs and binds the persistence callback for future dismissals.
+// SetDismissedAnnouncements restores the host's persisted dismissal list.
 func (s *Desktop) SetDismissedAnnouncements(ids []string, onDismiss func(id string)) {
-	m := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		if id = strings.TrimSpace(id); id != "" {
-			m[id] = true
-		}
-	}
-	s.d.announcement.dismissedIDs = m
-	s.d.announcement.onDismissRemote = onDismiss
+	s.d.live.Announcements.Restore(ids, onDismiss)
 	s.d.publishView()
 }
 
-// SetRemoteAnnouncements supplies FlareRelease announcements directly (used by
-// previews and deterministic tests). Live sessions fetch via FlareRelease HTTP.
-func (s *Desktop) SetRemoteAnnouncements(items []announcements.Announcement) {
-	s.d.announcement.remote = slices.Clone(items)
-	s.d.announcement.remoteLoaded = true
+func (s *Desktop) SetRemoteAnnouncements(items []about.Announcement) {
+	s.d.live.Announcements.Supply(items)
 	s.d.publishView()
 }
 
-// SetAnnouncementFetcher overrides how live desktop sessions fetch FlareRelease
-// announcements. Nil uses the production HTTPS FlareRelease endpoint.
-func (s *Desktop) SetAnnouncementFetcher(fetch func(ctx context.Context, version, channel, locale string) ([]announcements.Announcement, error)) {
-	s.d.announcement.fetchRemote = fetch
+func (s *Desktop) SetAnnouncementFetcher(fetch about.AnnouncementSource) {
+	s.d.live.Announcements.SetSource(fetch)
 	s.d.publishView()
-}
-
-func (d *viewState) persistRemoteAnnouncementDismissed(id string) {
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return
-	}
-	if d.announcement.dismissedIDs == nil {
-		d.announcement.dismissedIDs = map[string]bool{}
-	}
-	if d.announcement.dismissedIDs[id] {
-		return
-	}
-	d.announcement.dismissedIDs[id] = true
-	if d.announcement.onDismissRemote != nil {
-		d.announcement.onDismissRemote(id)
-	}
-}
-
-func (d *viewState) isRemoteDismissed(id string) bool {
-	return d.announcement.dismissedIDs != nil && d.announcement.dismissedIDs[id]
-}
-
-func (d *viewState) findRemoteAnnouncement(id string) (announcements.Announcement, bool) {
-	for _, item := range d.announcement.remote {
-		if item.ID == id {
-			return item, true
-		}
-	}
-	return announcements.Announcement{}, false
-}
-
-// nextSidebarAnnouncement picks the highest-priority undismissed FlareRelease
-// announcement (critical/warning ahead of info, preserving server order within
-// each tier).
-func (d *viewState) nextSidebarAnnouncement() (announcements.Announcement, bool) {
-	var first *announcements.Announcement
-	for i := range d.announcement.remote {
-		item := &d.announcement.remote[i]
-		if d.isRemoteDismissed(item.ID) {
-			continue
-		}
-		if item.Severity == "critical" || item.Severity == "warning" {
-			return *item, true
-		}
-		if first == nil {
-			first = item
-		}
-	}
-	if first != nil {
-		return *first, true
-	}
-	return announcements.Announcement{}, false
-}
-
-func (d *viewState) ensureRemoteAnnouncementsLoaded() {
-	if !d.live.loaded || d.announcement.fetchInFlight {
-		return
-	}
-	locale := d.currentLanguage()
-	ver, _ := d.aboutVersionParts()
-	channel := parseAboutChannel(ver, d.currentUpdateChannel())
-	needsFetch := !d.announcement.remoteLoaded ||
-		d.announcement.fetchLocale != locale ||
-		d.announcement.fetchChannel != channel ||
-		time.Since(d.announcement.lastFetch) >= announcementRefreshPeriod
-	if !needsFetch {
-		return
-	}
-	d.announcement.fetchInFlight = true
-	d.announcement.fetchLocale = locale
-	d.announcement.fetchChannel = channel
-	d.announcement.lastFetch = time.Now()
-
-	fetcher := d.announcement.fetchRemote
-	if fetcher == nil {
-		fetcher = func(ctx context.Context, version, ch, loc string) ([]announcements.Announcement, error) {
-			return announcements.Fetch(ctx, nil, "", version, ch, loc)
-		}
-	}
-	l := d.live
-	go func() {
-		items, err := fetcher(l.ctx, ver, channel, locale)
-		apply := func() {
-			d.announcement.fetchInFlight = false
-			currentVersion, _ := d.aboutVersionParts()
-			if d.currentLanguage() != locale || parseAboutChannel(currentVersion, d.currentUpdateChannel()) != channel {
-				return
-			}
-			d.announcement.remoteLoaded = true
-			if err == nil {
-				d.announcement.remote = items
-			}
-		}
-		select {
-		case l.results <- apply:
-			l.wake()
-		case <-l.ctx.Done():
-		}
-	}()
 }
 
 func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
-	c := ui.Current()
-	revision := d.viewRevision()
+	revision := d.updates.shell.Signal()
 	a := &d.announcement
 
 	// Hold this card through its exit before choosing another announcement.
-	displayed := ui.NewSignal(announcements.Announcement{})
+	displayed := ui.NewSignal(about.Announcement{})
 	open := ui.NewSignal(false)
 	pickNext := func() {
-		if item, ok := d.nextSidebarAnnouncement(); ok {
+		if item, ok := d.live.Announcements.Next(); ok {
 			displayed.Set(item)
 			open.Set(true)
 		}
 	}
 	ui.Watch(revision.Get, func(_, _ uint64) {
-		d.ensureRemoteAnnouncementsLoaded()
 		current := displayed.Peek()
 		if current.ID == "" {
 			pickNext()
@@ -189,8 +57,8 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 		if !open.Peek() {
 			return
 		}
-		item, ok := d.findRemoteAnnouncement(current.ID)
-		if !ok || d.isRemoteDismissed(current.ID) {
+		item, ok := d.live.Announcements.Find(current.ID)
+		if !ok {
 			open.Set(false)
 			return
 		}
@@ -200,15 +68,7 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 			displayed.Set(item)
 		}
 	})
-	var refresh func()
-	var cancelRefresh func()
-	refresh = func() {
-		d.ensureRemoteAnnouncementsLoaded()
-		cancelRefresh = c.After(announcementRefreshPeriod, refresh)
-	}
-	cancelRefresh = c.After(announcementRefreshPeriod, refresh)
-	ui.OnCleanup(func() { cancelRefresh() })
-	ui.DynamicOn(displayed.Get, func(item announcements.Announcement) {
+	ui.DynamicOn(displayed.Get, func(item about.Announcement) {
 		if item.ID == "" {
 			return
 		}
@@ -225,26 +85,26 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 			Dismissible: true, CloseLabel: d.tr("关闭"), IntroDelay: 300 * time.Millisecond, Floating: true,
 			OnAction: func() {
 				if item.ActionURL != "" {
-					if err := d.openExternalURL(item.ActionURL); err != nil {
+					if err := d.live.Browse.OpenExternalURL(item.ActionURL); err != nil {
 						msg := d.tr("无法打开链接。")
-						d.notice = msg
-						d.toastError(msg)
+						d.live.Notice = msg
+						d.live.ToastError(msg)
 						d.publishView()
 						return
 					}
 					open.Set(false)
-					d.persistRemoteAnnouncementDismissed(item.ID)
+					d.live.Announcements.Dismiss(item.ID)
 				} else {
 					a.detailItem, a.detailOpen = item, true
 				}
 				d.publishView()
 			},
 			OnDismiss: func() {
-				d.persistRemoteAnnouncementDismissed(item.ID)
+				d.live.Announcements.Dismiss(item.ID)
 				d.publishView()
 			},
 			OnClosed: func() {
-				displayed.Set(announcements.Announcement{})
+				displayed.Set(about.Announcement{})
 				pickNext()
 			},
 		})
@@ -253,11 +113,11 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 
 func (d *viewState) announcementDetailSheet(k desktopkit.Kit) {
 	a := &d.announcement
-	revision := d.viewRevision()
-	ui.DynamicOn(func() announcements.Announcement {
+	revision := d.updates.shell.Signal()
+	ui.DynamicOn(func() about.Announcement {
 		revision.Get()
 		return a.detailItem
-	}, func(item announcements.Announcement) {
+	}, func(item about.Announcement) {
 		if item.ID == "" {
 			return
 		}
@@ -273,7 +133,7 @@ func (d *viewState) announcementDetailSheet(k desktopkit.Kit) {
 			Done:    d.tr("完成"),
 			Footer: func() {
 				k.Button(d.tr("不再显示"), desktopkit.ButtonProps{Variant: desktopkit.Subtle}).Key("dismiss").OnClick(func() {
-					d.persistRemoteAnnouncementDismissed(item.ID)
+					d.live.Announcements.Dismiss(item.ID)
 					open.Set(false)
 					d.publishView()
 				})
@@ -283,7 +143,7 @@ func (d *viewState) announcementDetailSheet(k desktopkit.Kit) {
 				d.publishView()
 			},
 			OnClosed: func() {
-				a.detailItem = announcements.Announcement{}
+				a.detailItem = about.Announcement{}
 				d.publishView()
 			},
 		}, func() {

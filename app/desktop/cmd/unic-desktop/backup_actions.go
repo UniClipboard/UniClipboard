@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
@@ -36,7 +37,7 @@ func bindBackupActions(screen *desktopui.Desktop, language func() string) {
 // Exclusive creation never replaces an existing destination, including a link.
 // Roll back only the inode created by this operation if a write fails.
 func writePortableSettingsBackup(ctx context.Context, path string, data []byte) (string, error) {
-	if len(data) == 0 || len(data) > desktopui.MaxSettingsBackupBytes {
+	if len(data) == 0 || len(data) > settings.MaxSettingsBackupBytes {
 		return "", errors.New("invalid settings backup size")
 	}
 	if err := ctx.Err(); err != nil {
@@ -91,7 +92,7 @@ func readPortableSettingsBackup(ctx context.Context, path string) ([]byte, error
 		return nil, err
 	}
 	before, err := os.Lstat(path)
-	if err != nil || !before.Mode().IsRegular() || before.Size() > desktopui.MaxSettingsBackupBytes {
+	if err != nil || !before.Mode().IsRegular() || before.Size() > settings.MaxSettingsBackupBytes {
 		return nil, errors.New("settings backup must be a bounded regular file")
 	}
 	file, err := os.Open(path)
@@ -103,8 +104,8 @@ func readPortableSettingsBackup(ctx context.Context, path string) ([]byte, error
 	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(before, actual) {
 		return nil, errors.New("settings backup changed while opening")
 	}
-	data, err := io.ReadAll(io.LimitReader(file, desktopui.MaxSettingsBackupBytes+1))
-	if err != nil || len(data) == 0 || len(data) > desktopui.MaxSettingsBackupBytes {
+	data, err := io.ReadAll(io.LimitReader(file, settings.MaxSettingsBackupBytes+1))
+	if err != nil || len(data) == 0 || len(data) > settings.MaxSettingsBackupBytes {
 		return nil, errors.New("settings backup is empty or exceeds the size limit")
 	}
 	if err = ctx.Err(); err != nil {

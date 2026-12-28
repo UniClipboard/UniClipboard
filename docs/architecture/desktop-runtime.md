@@ -852,7 +852,9 @@ list actions, Quick Panel and automatic receive use ordinary restore semantics.
 The GUI sends only a history ID to the [local service](../contracts/local-service-contract.md).
 The adapter reads the leased original and verifies the native clipboard
 before showing success. The [image contract](../contracts/original-image-contract.md)
-defines the supported formats, limits and preservation rules.
+defines the supported formats, limits and preservation rules. The dock shows
+the completed action for 1.5 seconds. Copying the file leaves the image
+button unchanged.
 
 The Quick Panel keeps an available row thumbnail while loading the selected
 image preview. When selection moves, it can restore that thumbnail immediately

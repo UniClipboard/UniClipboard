@@ -1721,7 +1721,6 @@ func (d *viewState) dockCopyFeedback(k desktopkit.Kit, id string, imageAction bo
 	c := ui.Current()
 	revision := d.viewRevision()
 	copied := ui.NewSignal(false)
-	var cancelCopyExpiry func()
 	ui.Watch(func() time.Time {
 		revision.Get()
 		if d.dockCopiedID != id {
@@ -1729,46 +1728,39 @@ func (d *viewState) dockCopyFeedback(k desktopkit.Kit, id string, imageAction bo
 		}
 		return d.dockCopiedUntil
 	}, func(expires, _ time.Time) {
-		if cancelCopyExpiry != nil {
-			cancelCopyExpiry()
-			cancelCopyExpiry = nil
-		}
 		remaining := expires.Sub(c.Now())
 		copied.Set(remaining > 0)
 		if remaining > 0 {
-			cancelCopyExpiry = c.After(remaining, func() { copied.Set(false) })
+			// The watch cancels the previous timer on a new copy or dock disposal.
+			ui.OnCleanup(c.After(remaining, func() { copied.Set(false) }))
 		}
 	})
-	ui.OnCleanup(func() {
-		if cancelCopyExpiry != nil {
-			cancelCopyExpiry()
-		}
-	})
-	// A file restore must not light up the image button. Show the actual
-	// result once, above the dock, without covering controls on narrow windows.
-	if imageAction {
-		ui.DynamicOn(func() string {
-			revision.Get()
-			if !copied.Get() || picker.Get() {
-				return ""
-			}
-			if d.dockCopiedImage {
-				return d.tr("已复制图片")
-			}
-			return d.tr("已复制文件")
-		}, func(label string) {
-			if label != "" {
-				ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0),
-					style.Bottom(68), style.Justify(style.Center)).PassThrough(true).Children(func() {
-					k.Tag(label, desktopkit.TagProps{Color: "green"}).Role(ui.RoleStatus).Label(label)
-				})
-			}
-		})
-	}
-	return func() bool {
+	primaryCopied := func() bool {
 		revision.Get()
 		return copied.Get() && d.dockCopiedImage == imageAction
 	}
+	if !imageAction {
+		return primaryCopied
+	}
+	// A file restore gets its own label without lighting up Copy image.
+	ui.DynamicOn(func() string {
+		if !copied.Get() || picker.Get() {
+			return ""
+		}
+		if primaryCopied() {
+			return d.tr("已复制图片")
+		}
+		return d.tr("已复制文件")
+	}, func(label string) {
+		if label == "" {
+			return
+		}
+		ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0),
+			style.Bottom(68), style.Justify(style.Center)).PassThrough(true).Children(func() {
+			k.Tag(label, desktopkit.TagProps{Color: "green"}).Role(ui.RoleStatus).Label(label)
+		})
+	})
+	return primaryCopied
 }
 
 func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry, imageLabel string) {
@@ -1860,18 +1852,17 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry, imageLabe
 			return d.actionDockTransfer(v.id)
 		},
 		OnAction: func(res desktopkit.ActionDockResult) {
-			if res.Copied && imageLabel != "" {
-				d.copyFileImage(v.id)
-				d.publishView()
-				return
-			}
-			d.handleHistoryDockAction(v.id, res)
+			d.handleHistoryDockAction(v.id, imageLabel != "", res)
 		},
 	})
 }
 
-func (d *viewState) handleHistoryDockAction(id string, res desktopkit.ActionDockResult) {
+func (d *viewState) handleHistoryDockAction(id string, imageAction bool, res desktopkit.ActionDockResult) {
 	defer d.publishView()
+	if res.Copied && imageAction {
+		d.copyFileImage(id)
+		return
+	}
 	if (res.Copied || res.MoreCommand == "copy-file") && d.selected == id {
 		d.useEntry()
 	}

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -20,7 +21,8 @@ type nearbyRuntime struct {
 	network     context.Context
 	retire      context.CancelFunc
 	window      *discovery.Window
-	presence    *discovery.Presence
+	presence    []*discovery.Presence
+	refresh     bool
 	changed     chan struct{}
 	pairingLink func() bool
 }
@@ -98,7 +100,7 @@ func (e *Engine) Nearby(ctx context.Context, req api.NearbyRequest) (api.NearbyS
 	})
 }
 
-func (e *Engine) runNearby(network context.Context, p *discovery.Presence, w *discovery.Window) {
+func (e *Engine) runNearby(network context.Context, p []*discovery.Presence, w *discovery.Window) {
 	w.Run(p, func(review context.Context, c *landirect.PeerConn, outgoing bool, ready func()) error {
 		session, err := e.dev.NegotiateLAN(review, c, outgoing)
 		if err != nil || review.Err() != nil {
@@ -144,29 +146,49 @@ func (e *Engine) startNearbyLocked() {
 // demand. A WAN-only notification must not invalidate a healthy LAN session.
 func (e *Engine) networkChangedLocked() bool {
 	n := &e.nearby
-	if n.presence != nil && n.presence.Current() {
-		n.presence.RetryDiscovery()
-		return true
+	if len(n.presence) > 0 {
+		links := landirect.PairingLinks()
+		remaining := 0
+		for _, p := range n.presence {
+			if p.Active() && slices.Contains(links, p.Interface) {
+				p.RetryDiscovery()
+				remaining++
+			}
+		}
+		if remaining == len(n.presence) && remaining == len(links) {
+			return true
+		}
+		if remaining > 0 {
+			// Reconcile changes without canceling sessions on unchanged links.
+			for _, p := range n.presence {
+				if !slices.Contains(links, p.Interface) {
+					p.Close()
+				}
+			}
+			n.refresh = true
+			n.wake()
+			return true
+		}
 	}
 	e.dev.ResetInvitesLocked()
-	active := n.presence != nil || n.window != nil
+	active := len(n.presence) > 0 || n.window != nil
 	n.reset()
 	e.startNearbyLocked()
 	return active
 }
 
-// One worker serializes pairing, discovery and reconnect demand on this link.
-// There is no idle timer or browser when all authorized peers are reachable.
+// One worker owns the set of links. Publish immutable snapshots for each
+// window, and keep each authorized listener alive across browser restarts.
 func (e *Engine) maintainNearby(ctx context.Context, changed <-chan struct{}) {
-	var p *discovery.Presence
+	var links []*discovery.Presence
 	var stopAd func()
 	var listenRetry discovery.Backoff
 	defer func() {
 		if stopAd != nil {
 			stopAd()
 		}
-		if p != nil {
-			_ = p.Endpoint.Close()
+		for _, p := range links {
+			p.Close()
 		}
 	}()
 	for ctx.Err() == nil {
@@ -178,31 +200,72 @@ func (e *Engine) maintainNearby(ctx context.Context, changed <-chan struct{}) {
 		if window == nil && len(access.Recognize) == 0 {
 			continue
 		}
-		if p == nil {
-			p = e.listenNearby(ctx, window, changed, &listenRetry)
-			if p == nil {
-				continue
-			}
+		e.rt.Lock()
+		refresh := e.nearby.refresh
+		if ctx.Err() == nil {
+			e.nearby.refresh = false
 		}
-		p.SetAccess(access)
-		if window != nil {
+		e.rt.Unlock()
+		if window != nil || refresh || len(links) == 0 {
 			if stopAd != nil {
 				stopAd()
 				stopAd = nil
 			}
-			node, w := p, window
-			e.rt.Workers.Go(func() { e.runNearby(ctx, node, w) })
-			select {
-			case <-ctx.Done():
-				return
-			case <-window.Done():
+			var err error
+			links, err = e.listenNearby(ctx, links)
+			if len(links) == 0 {
+				if window != nil {
+					window.Deny()
+				}
+				listenRetry.Wait(ctx, changed, err)
 				continue
 			}
 		}
-		if stopAd == nil {
-			stopAd = runSource(ctx, p.AdvertiseAuthorized)
+		for _, p := range links {
+			p.SetAccess(access)
 		}
-		e.awaitDemand(ctx, changed, p, access, outbound)
+		if window != nil {
+			nodes := links
+			e.rt.Workers.Go(func() { e.runNearby(ctx, nodes, window) })
+			for window.Open() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-window.Done():
+				case <-changed:
+					e.rt.Lock()
+					rebuild := e.nearby.refresh && ctx.Err() == nil
+					if rebuild {
+						e.nearby.refresh = false
+					}
+					e.rt.Unlock()
+					if rebuild {
+						links, _ = e.listenNearby(ctx, links)
+						for _, p := range links {
+							p.SetAccess(access)
+						}
+						window.Refresh(links)
+					}
+				}
+			}
+			continue
+		}
+		if stopAd == nil {
+			stopAd = runOnLinks(ctx, links, (*discovery.Presence).AdvertiseAuthorized)
+		}
+		e.awaitDemand(ctx, changed, links, access, outbound)
+	}
+}
+
+func runOnLinks(ctx context.Context, links []*discovery.Presence, run func(*discovery.Presence, context.Context)) func() {
+	stops := make([]func(), 0, len(links))
+	for _, p := range links {
+		stops = append(stops, runSource(ctx, func(active context.Context) { run(p, active) }))
+	}
+	return func() {
+		for _, stop := range stops {
+			stop()
+		}
 	}
 }
 
@@ -231,33 +294,70 @@ func (e *Engine) nearbyDemand(ctx context.Context, changed <-chan struct{}, auth
 	return w, syncpolicy.OutboundLanDirect(e.pol.Settings.Sync), true
 }
 
-func (e *Engine) listenNearby(ctx context.Context, window *discovery.Window, changed <-chan struct{}, retry *discovery.Backoff) *discovery.Presence {
-	p, err := discovery.Listen(ctx, e.ident, e.obs.Logger())
-	if err != nil {
-		if window != nil {
-			window.Deny()
+func (e *Engine) listenNearby(ctx context.Context, previous []*discovery.Presence) ([]*discovery.Presence, error) {
+	// Network notifications can arrive while binding outside the runtime
+	// lock. Never publish a listener from a superseded interface snapshot.
+	for ctx.Err() == nil {
+		e.rt.Lock()
+		generation := e.rt.NetworkGeneration()
+		e.rt.Unlock()
+		links, err := e.bindNearby(ctx, previous)
+		e.rt.Lock()
+		current := ctx.Err() == nil && generation == e.rt.NetworkGeneration()
+		if current {
+			e.nearby.presence = links
 		}
-		retry.Wait(ctx, changed, err)
-		return nil
-	}
-	e.rt.Lock()
-	defer e.rt.Unlock()
-	if ctx.Err() != nil {
-		_ = p.Endpoint.Close()
-		return nil
-	}
-	e.nearby.presence = p
-	p.Serve(func(c *landirect.PeerConn) {
-		if !e.rt.AdmitWorkers(1) {
-			return
+		e.rt.Unlock()
+		if current {
+			return links, err
 		}
-		defer e.rt.Workers.Done()
-		e.resumeNearby(ctx, c, false)
-	})
-	return p
+		for _, p := range links {
+			if !slices.Contains(previous, p) {
+				p.Close()
+			}
+		}
+	}
+	return nil, ctx.Err()
 }
 
-func (e *Engine) awaitDemand(ctx context.Context, changed <-chan struct{}, p *discovery.Presence, access landirect.PeerAccess, outbound bool) {
+func (e *Engine) bindNearby(ctx context.Context, previous []*discovery.Presence) ([]*discovery.Presence, error) {
+	available := landirect.PairingLinks()
+	keep := make(map[landirect.PairingInterface]*discovery.Presence)
+	for _, p := range previous {
+		if slices.Contains(available, p.Interface) && p.Active() {
+			keep[p.Interface] = p
+		} else {
+			p.Close()
+		}
+	}
+	var links []*discovery.Presence
+	failure := landirect.ErrEndpointUnavailable
+	for _, nic := range available {
+		if p := keep[nic]; p != nil {
+			links = append(links, p)
+			continue
+		}
+		p, err := discovery.Listen(ctx, e.ident, e.obs.Logger(), nic)
+		if err != nil {
+			failure = err
+			continue
+		}
+		p.Serve(func(c *landirect.PeerConn) {
+			if !e.rt.AdmitWorkers(1) {
+				return
+			}
+			defer e.rt.Workers.Done()
+			e.resumeNearby(ctx, c, false)
+		})
+		links = append(links, p)
+	}
+	if len(links) > 0 {
+		return links, nil
+	}
+	return nil, failure
+}
+
+func (e *Engine) awaitDemand(ctx context.Context, changed <-chan struct{}, links []*discovery.Presence, access landirect.PeerAccess, outbound bool) {
 	pending := landirect.PeerAccess{}
 	if outbound {
 		for _, rel := range access.Recognize {
@@ -267,7 +367,7 @@ func (e *Engine) awaitDemand(ctx context.Context, changed <-chan struct{}, p *di
 		}
 	}
 	if len(pending.Recognize) > 0 {
-		stop := runSource(ctx, func(run context.Context) {
+		stop := runOnLinks(ctx, links, func(p *discovery.Presence, run context.Context) {
 			e.reconnectNearby(ctx, run, p, pending)
 		})
 		defer stop()

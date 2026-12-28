@@ -4,6 +4,9 @@ paths:
   - engine/internal/devices/invite_runtime.go
   - engine/internal/devices/invite_reapproval.go
   - internal/landirect/identity.go
+  - internal/landirect/pairing_link.go
+  - engine/internal/transport/lan/discovery/window.go
+  - engine/internal/transport/lan/discovery/presence.go
   - internal/store/lan_invite.go
   - internal/wire/invite.go
   - engine/api/transfers.go
@@ -107,7 +110,7 @@ does not discard the hint. On network recovery the ordinary peer handshake
 establishes the session and records the resolved address. See the
 [offline rendezvous rules](../contracts/sync-backend-contract.md#lan-direct-control-and-data).
 
-After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. Each first-contact socket retains the local window deadline used in its proof so a replacement window cannot accept an earlier review. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
+After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. One [foreground window](../../engine/internal/transport/lan/discovery/window.go) owns all eligible interfaces. Each first-contact socket retains its local scan lifetime and deadline so a replacement cannot accept a delayed handshake. The window merges observations by full temporary instance across interfaces and refuses ambiguous labels. Only the selected interface can carry the proof. Its retirement is serialized with the local approval transaction. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
 
 ## 不变量
 

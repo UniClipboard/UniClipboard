@@ -285,7 +285,12 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 	if s.lanPending[id] != r || live.Err() != nil || !time.Now().Before(r.until) {
 		err = store.ErrDeviceConflict
 	} else {
-		err = s.st.ApproveLANSelection(peer, selected, common, c.Transcript, r.proposal.ID)
+		err = discovery.CommitOnLink(c, func() error {
+			if live.Err() != nil || !time.Now().Before(r.until) {
+				return store.ErrDeviceConflict
+			}
+			return s.st.ApproveLANSelection(peer, selected, common, c.Transcript, r.proposal.ID)
+		})
 		if err == nil {
 			if common&1 == 0 {
 				_ = s.st.DiscardPendingLAN(r.binding.ID)

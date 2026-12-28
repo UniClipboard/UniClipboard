@@ -79,12 +79,22 @@ rows:
     claim: "重复提议不得新建设备或重复展示审批"
     contract: "docs/contracts/device-contract.md#automatic-requests-for-existing-peers"
     checks:
+      nearby/safety: ["Single", "Scoped", "Current", "Unique", "Owner", "Published"]
+      nearby/progress: ["Available"]
       pending/safety: ["OneReview", "InlineOnly"]
       pending/auto: ["Visible"]
       asymmetric/safety: ["OneReview"]
       basic/safety: ["NoDuplicateInvitation", "NoDuplicateDevice"]
       distributed/safety: ["OnePrompt"]
     mutations:
+      - nearby/double
+      - nearby/switch
+      - nearby/late
+      - nearby/retire
+      - nearby/snapshot
+      - nearby/overwrite
+      - nearby/hide
+      - nearby/stall
       - pending/append
       - pending/popup
       - pending/manual
@@ -92,16 +102,31 @@ rows:
       - basic/parallel
       - basic/newRecord
       - distributed/replay
-    probes: []
+    probes:
+      - nearby/contact
     actions:
+      - nearby/safety:Proof
+      - nearby/safety:Commit
       - pending/safety:Show
       - pending/safety:Duplicate
     implementation:
+      - engine/internal/transport/lan/discovery/window.go#(*Window).Select
+      - engine/internal/transport/lan/discovery/window.go#(*Window).candidates
+      - engine/internal/transport/lan/discovery/window.go#(*Window).contact
+      - engine/internal/transport/lan/discovery/link.go#Hint.Dial
+      - engine/internal/transport/lan/discovery/link.go#CommitOnLink
+      - engine/internal/devices/lan.go#(*Service).NegotiateLAN
       - engine/internal/devices/service.go#(*Service).projectDevice
       - internal/store/lan_invite.go#(*Store).StageLANRestore
       - engine/internal/devices/lan.go#(*Service).beginLAN
       - internal/store/lan_binding.go#(*Store).StageAutomaticLAN
     calls:
+      - from: (*Window).Select
+        to: (*Window).candidates
+      - from: (*Window).contact
+        to: Hint.Dial
+      - from: (*Service).NegotiateLAN
+        to: CommitOnLink
       - from: (*Service).beginLAN
         to: (*Store).StageAutomaticLAN
       - from: invite-protocol/store

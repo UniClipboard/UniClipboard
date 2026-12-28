@@ -302,7 +302,7 @@ A discovery source contributes short-lived hints. The Engine restricts dialing t
 
 Both devices approve the LAN binding separately. The Engine checks the current binding ID and authorization revision before admitting an exchange. A new connection proves identity again. The file capability is optional and leaves the mandatory identity handshake unchanged.
 
-The listener and discovery hints live only in memory. On a network notification, retain the LAN network only if the selected interface is still available with the same name, index and address prefix. A WAN-only change preserves that network. Suspension, shutdown and disabling sync or LAN Direct close the listener and its connections. Removing a LAN binding ends its sessions. Removing only a cross-network binding preserves the independent LAN grant. Keep all addresses and credentials out of logs, audit, public errors and diagnostics.
+Listeners and discovery hints live only in memory. On network notification, retain each link only if its interface name, index and address prefix are unchanged. Refresh the eligible set while scanning. Discard superseded listener snapshots before publication. Network changes on an unrelated interface preserve admitted sessions on the remaining links. Suspension, shutdown and disabling sync or LAN Direct close the listener and its connections. Removing a LAN binding ends its sessions. Removing only a cross-network binding preserves the independent LAN grant. Keep all addresses and credentials out of logs, audit, public errors and diagnostics.
 
 For active authorized discovery, retry transient listener, advertisement
 and browser failures independently. Use exponential backoff from one to

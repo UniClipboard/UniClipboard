@@ -39,6 +39,7 @@ type PeerEndpoint struct {
 type PeerAccess struct {
 	Local     netip.Addr // optional address of the discovery interface
 	PairUntil time.Time
+	PairScope <-chan struct{} // Local scan lifetime, never transmitted.
 	Trusted   [][]byte
 	Recognize []Relationship
 }
@@ -51,6 +52,7 @@ type PeerConn struct {
 	Expires        time.Time
 	FirstContact   bool
 	PairUntil      time.Time // Local access snapshot, never transmitted.
+	PairScope      <-chan struct{}
 	recognized     *[32]byte
 	LocalListener  uint16
 	RemoteListener uint16
@@ -256,7 +258,7 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 		for _, listener := range e.ep.socket.listeners {
 			localAddr := listener.tcp.Addr().(*net.TCPAddr).AddrPort()
 			if localAddr.Addr() == addr {
-				return &PeerConn{Conn: c, Key: append([]byte(nil), key...), Transcript: t, Expires: expires, FirstContact: own[2] == 1, PairUntil: access.PairUntil, recognized: recognized, LocalListener: localAddr.Port()}, nil
+				return &PeerConn{Conn: c, Key: append([]byte(nil), key...), Transcript: t, Expires: expires, FirstContact: own[2] == 1, PairUntil: access.PairUntil, PairScope: access.PairScope, recognized: recognized, LocalListener: localAddr.Port()}, nil
 			}
 		}
 		return nil, ErrUnreachable

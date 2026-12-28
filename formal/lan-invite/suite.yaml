@@ -1182,3 +1182,92 @@ groups:
           CONSTANT Fault = "delayed"
           SPECIFICATION Safe
           INVARIANT Frozen
+  nearby:
+    modules: ["NearbyLinks"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safe
+          INVARIANT Single Scoped Current Unique Owner Published
+      - name: progress
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Progress
+          PROPERTY Available
+      - name: double
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Single is violated
+        config: |
+          CONSTANT Fault = "double"
+          SPECIFICATION Safe
+          INVARIANT Single
+      - name: switch
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Scoped is violated
+        config: |
+          CONSTANT Fault = "switch"
+          SPECIFICATION Safe
+          INVARIANT Scoped
+      - name: late
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Current is violated
+        config: |
+          CONSTANT Fault = "late"
+          SPECIFICATION Safe
+          INVARIANT Current
+      - name: stall
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "stall"
+          SPECIFICATION Progress
+          PROPERTY Available
+      - name: contact
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoContact is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safe
+          INVARIANT NoContact
+      - name: retire
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Current is violated
+        config: |
+          CONSTANT Fault = "retire"
+          SPECIFICATION Safe
+          INVARIANT Current
+      - name: overwrite
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Owner is violated
+        config: |
+          CONSTANT Fault = "overwrite"
+          SPECIFICATION Safe
+          INVARIANT Owner
+      - name: hide
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Unique is violated
+        config: |
+          CONSTANT Fault = "hide"
+          SPECIFICATION Safe
+          INVARIANT Unique
+      - name: snapshot
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Published is violated
+        config: |
+          CONSTANT Fault = "snapshot"
+          SPECIFICATION Safe
+          INVARIANT Published

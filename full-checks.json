@@ -1,6 +1,6 @@
 {
-  "cursor": "11c0e55f6703f6e6c68c27b4a54050b4865db57c",
-  "completed": 6,
+  "cursor": "70dd93bc3b4eaa1e35505967608f00b32409dd26",
+  "completed": 7,
   "gates": {
     "488c6812478453e845c596ab613340bc2abca789": {
       "source": "488c6812478453e845c596ab613340bc2abca789",
@@ -231,70 +231,13 @@
       "source": "b1b2f86cf10a487fa98d4847d3f0c024e7f31657",
       "base": "11c0e55f6703f6e6c68c27b4a54050b4865db57c",
       "run": "52335677280",
-      "status": "failure",
-      "formal": false,
+      "status": "success",
+      "formal": true,
       "controller": "b1b2f86cf10a487fa98d4847d3f0c024e7f31657",
-      "attempt": 1
+      "attempt": 2
     }
   },
   "last": {
-    "base": "64cab48c83a7495f0bedef6bcb9d7d9a0b3847a9",
-    "source": "11c0e55f6703f6e6c68c27b4a54050b4865db57c",
-    "prs": [
-      {
-        "number": 3629,
-        "sha": "98e7c4e4fff567733b719e7cf046d886c79b1973"
-      },
-      {
-        "number": 3633,
-        "sha": "bda2493544942582fc456e7812824f30eb86cf6c"
-      },
-      {
-        "number": 3634,
-        "sha": "e18ddd8ceb3993491f64e7bc565b82a429135727"
-      },
-      {
-        "number": 3635,
-        "sha": "efd03228041f587c6e9bbfdbd7c04b3a9bce0c2a"
-      },
-      {
-        "number": 3636,
-        "sha": "b1a93bc0ca4b6dc25b739e04bfc57d4714532ed3"
-      },
-      {
-        "number": 3638,
-        "sha": "20a4d37751ccbe2dca033b16e4a133f0d2aeac1c"
-      },
-      {
-        "number": 3639,
-        "sha": "7f58ff984dcaac6669942eae9ff19edd84cce015"
-      },
-      {
-        "number": 3640,
-        "sha": "434cd31615fa6635fa15fd2fe0c9d8bb599c0aa5"
-      },
-      {
-        "number": 3631,
-        "sha": "4b31fbb6bfc8399475f764c7228a8b78cf0e94b7"
-      },
-      {
-        "number": 3642,
-        "sha": "11c0e55f6703f6e6c68c27b4a54050b4865db57c"
-      }
-    ],
-    "run": "52216243144",
-    "status": "success",
-    "first_failure": {
-      "source": "11c0e55f6703f6e6c68c27b4a54050b4865db57c",
-      "run": "52216243144",
-      "attempt": 1,
-      "checks": [
-        "full (cancelled)"
-      ]
-    },
-    "repair_issue": 3645
-  },
-  "active": {
     "base": "11c0e55f6703f6e6c68c27b4a54050b4865db57c",
     "source": "b1b2f86cf10a487fa98d4847d3f0c024e7f31657",
     "prs": [
@@ -340,7 +283,7 @@
       }
     ],
     "run": "52335677280",
-    "status": "failure",
+    "status": "success",
     "first_failure": {
       "source": "70dd93bc3b4eaa1e35505967608f00b32409dd26",
       "run": "52284854191",

@@ -57,6 +57,10 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 						data.Layout = "grid"
 					}
 					data.Entries[0].Text = strings.Repeat("长文本预览，用于验证独立滚动。\n", 80)
+					if area == "detail" {
+						// Wrap tags so the outer pane overflows even without a delivery card.
+						data.Entries[0].Tags = strings.Fields("产品需求 设计评审 进度跟踪 会议纪要 项目计划 版本管理 质量检查 用户反馈 测试记录 开发文档 发布准备 验收结果")
+					}
 					d := openFixtureDesktop(t, "history", data).d
 					height := 720
 					if area == "detail" {

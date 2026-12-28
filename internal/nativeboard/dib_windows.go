@@ -27,7 +27,15 @@ func encodeDIB(dib []byte) ([]byte, error) {
 	if max(height, -height) > (16<<20)/width {
 		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 	}
-	header := bytes.Clone(dib[:size])
+	header, pixels := bytes.Clone(dib[:size]), dib[size:]
+	if binary.LittleEndian.Uint16(dib[14:]) >= 24 {
+		// These images can list suggested palette colors before the pixels.
+		colors := 4 * int64(word(32))
+		if colors > int64(len(pixels)) {
+			return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
+		}
+		pixels = pixels[colors:]
+	}
 	if size > 40 && size < 108 {
 		// The decoder knows 40, 108 and 124 bytes. Shorter headers with color
 		// masks start like the 108-byte one.
@@ -47,7 +55,7 @@ func encodeDIB(dib []byte) ([]byte, error) {
 	file := make([]byte, 14) // BMP file header
 	copy(file, "BM")
 	binary.LittleEndian.PutUint32(file[10:], uint32(len(file)+len(header)))
-	img, err := bmp.Decode(io.MultiReader(bytes.NewReader(file), bytes.NewReader(header), bytes.NewReader(dib[size:])))
+	img, err := bmp.Decode(io.MultiReader(bytes.NewReader(file), bytes.NewReader(header), bytes.NewReader(pixels)))
 	if errors.Is(err, bmp.ErrUnsupported) {
 		return nil, &imagecapture.Error{Code: imagecapture.Unsupported}
 	}

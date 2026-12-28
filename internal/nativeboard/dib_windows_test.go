@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 	"unsafe"
@@ -110,9 +111,36 @@ func TestEncodeDIB(t *testing.T) {
 	}
 }
 
+// withColors adds a table of suggested palette colors before the pixels.
+func (f dibFixture) withColors(count int) []byte {
+	dib := f.bytes()
+	binary.LittleEndian.PutUint32(dib[32:], uint32(count))
+	return slices.Insert(dib, f.infoSize, bytes.Repeat([]byte{255, 0, 0, 0}, count)...)
+}
+
+func TestEncodeDIBSkipsSuggestedColors(t *testing.T) {
+	t.Parallel()
+	for name, dib := range map[string]dibFixture{
+		"24-bit":           {124, false, 24, 0, 0, 0, 0},
+		"32-bit":           {124, true, 32, 3, 0xff0000, 0xff000000, 255},
+		"32-bit, no alpha": {124, true, 32, 3, 0xff0000, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			data, err := encodeDIB(dib.withColors(3))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkFixturePNG(t, data, 255)
+		})
+	}
+}
+
 func TestEncodeDIBRejectsInvalidData(t *testing.T) {
 	t.Parallel()
 	valid := dibFixture{124, true, 32, 3, 0xff0000, 0xff000000, 255}.bytes()
+	missingColors := bytes.Clone(valid)
+	binary.LittleEndian.PutUint32(missingColors[32:], 1<<31)
 	oversizedHeader := bytes.Clone(valid)
 	binary.LittleEndian.PutUint32(oversizedHeader, uint32(len(valid)+1))
 	huge := bytes.Clone(valid)
@@ -125,6 +153,7 @@ func TestEncodeDIBRejectsInvalidData(t *testing.T) {
 		"short header":     {valid[:39], imagecapture.InvalidArgument},
 		"oversized header": {oversizedHeader, imagecapture.InvalidArgument},
 		"too many pixels":  {huge, imagecapture.LimitExceeded},
+		"missing colors":   {missingColors, imagecapture.InvalidArgument},
 		"truncated pixels": {valid[:len(valid)-1], imagecapture.InvalidArgument},
 		"other masks":      {dibFixture{124, true, 32, 3, 0xff, 0xff000000, 255}.bytes(), imagecapture.Unsupported},
 		"other, no alpha":  {dibFixture{124, true, 32, 3, 0xff, 0, 0}.bytes(), imagecapture.Unsupported},

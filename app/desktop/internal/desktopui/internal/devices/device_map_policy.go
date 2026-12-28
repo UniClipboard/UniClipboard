@@ -131,7 +131,7 @@ func (d *Page) editMapDirection(key mapPolicyKey, rev int64, edit mapPolicyEdit)
 		return
 	}
 	d.rememberMapDirection(key, mapDirectionKinds(b.policy, key.send), mapDirectionKinds(next, key.send), allowed)
-	d.setLiveBindingPolicy(b.id, b.revision, nil, next)
+	d.setLiveBindingPolicy(b.id, b.revision, next)
 	d.host.Publish()
 }
 

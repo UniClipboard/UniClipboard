@@ -980,7 +980,7 @@ func (d *Page) trustedBindingActions(b deviceBinding, k desktopkit.Kit, busy, cu
 			ID:       "reset-policy",
 			Label:    d.tr("恢复默认策略"),
 			Icon:     desktopkit.IconRetry,
-			Disabled: busy,
+			Disabled: busy || d.bindingPolicyPaused(b),
 		})
 	}
 	menuItems = append(menuItems,
@@ -1039,7 +1039,7 @@ type bindingPolicyRow struct {
 
 func (d *Page) bindingPolicyPanel(k desktopkit.Kit, b deviceBinding, chInfo *desktopmodel.SyncChannel, busy bool) {
 	pol := b.policy.Normalized()
-	paused := !b.syncEnabled || !d.globalSyncEnabled()
+	paused := d.bindingPolicyPaused(b)
 	segTrackBg, segActiveBg := bindingControlColors(k)
 
 	panel := ui.Column().Key("body").Style(style.Padding(4, 0), style.Gap(9))
@@ -1111,7 +1111,7 @@ func (d *Page) bindingPolicyPresets(k desktopkit.Kit, b deviceBinding, busy, exp
 	track, active := bindingControlColors(k)
 	// Pausing keeps the saved choice visible, without letting a preset
 	// re-enable the path or move the next path under the pointer.
-	disabled := busy || !b.syncEnabled || !d.globalSyncEnabled()
+	disabled := busy || d.bindingPolicyPaused(b)
 	help := d.tr("单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。")
 	ui.Row().Key("presets").Style(style.Wrap(true), style.Gap(5), style.Align(style.Center)).Children(func() {
 		ui.Row().Key("track").Tooltip(help).Style(style.Grow(1), style.Basis(style.Auto), style.Wrap(true), style.Padding(3), style.Radius(8), style.Gap(2), style.Background(track)).Children(func() {

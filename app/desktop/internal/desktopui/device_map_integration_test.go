@@ -240,10 +240,21 @@ func TestDeviceMapPathPauseKeepsDirection(t *testing.T) {
 	if dir, ok := tt.AccessByRole(ui.RoleButton, "仅接收"); !ok || !dir.Disabled || !dir.Selected || dir.Bounds != before.Bounds || !tt.HasText("已暂停") {
 		t.Fatal("pause should lock the saved choice in place")
 	}
+	checkReset := func(paused bool) {
+		t.Helper()
+		click("更多操作")
+		if reset, ok := tt.AccessByRole(ui.RoleMenuItem, "恢复默认策略"); !ok || reset.Disabled != paused {
+			t.Fatalf("reset policy present=%t disabled=%t while paused=%t", ok, reset.Disabled, paused)
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+	}
+	checkReset(true)
 	click(path)
 	if dir, ok := tt.AccessByRole(ui.RoleButton, "仅接收"); !ok || !dir.Selected || dir.Disabled {
 		t.Fatal("resume did not restore the saved direction")
 	}
+	checkReset(false)
 }
 
 func TestDeviceMapInlineControls(t *testing.T) {

@@ -131,16 +131,19 @@ func (d *Page) editLiveBinding(id string, rev int64, enabled *bool, policy *engi
 	d.patchLivePeer(peerID)
 }
 
-func (d *Page) setBindingDirection(b deviceBinding, kind string, dir engineapi.SyncDirection) {
-	if d.host.Busy() {
-		return
-	}
-	enabled, policy := devices.WithDirection(b.syncEnabled, b.policy, kind, dir)
-	d.setLiveBindingPolicy(b.id, b.revision, enabled, policy)
+func (d *Page) bindingPolicyPaused(b deviceBinding) bool {
+	return !b.syncEnabled || !d.globalSyncEnabled()
 }
 
-func (d *Page) setLiveBindingPolicy(id string, rev int64, enabled *bool, policy engineapi.BindingSyncPolicy) {
-	d.editLiveBinding(id, rev, enabled, &policy, "同步策略已保存")
+func (d *Page) setBindingDirection(b deviceBinding, kind string, dir engineapi.SyncDirection) {
+	if d.host.Busy() || d.bindingPolicyPaused(b) {
+		return
+	}
+	d.setLiveBindingPolicy(b.id, b.revision, devices.WithDirection(b.policy, kind, dir))
+}
+
+func (d *Page) setLiveBindingPolicy(id string, rev int64, policy engineapi.BindingSyncPolicy) {
+	d.editLiveBinding(id, rev, nil, &policy, "同步策略已保存")
 }
 
 func (d *Page) setLiveAllBindingsSync(id string, enabled bool) {

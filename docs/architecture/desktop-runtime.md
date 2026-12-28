@@ -1690,7 +1690,7 @@ observations supply History source labels, Audit targets and the pending
 badge. The pairing session combines channel capabilities and the restart
 notice in one update. Repainting the roster never issues a service read.
 
-Device management renders service responses with BoardUI and uses "sync channel" terminology. The sync channel overview surfaces running, restarting, unavailable, and disabled channels plus pending-restart notices and links to plugin settings. A global-sync-off warning banner in the detail workspace offers one-click re-enablement. Pending requests distinguish brand-new device joins from new-path requests on already-trusted devices. External channels (`kind == "external"`) appear in their own section without device fingerprints.
+Device management renders service responses with BoardUI and uses "sync channel" terminology. The sync channel overview surfaces running, restarting, unavailable, and disabled channels plus pending-restart notices and links to plugin settings. When global sync is off, a banner above the map offers to turn it back on. Pending requests distinguish brand-new device joins from new-path requests on already-trusted devices. External channels (`kind == "external"`) appear in their own section without device fingerprints.
 
 Device Management pairs a searchable sidebar with the connection map.
 The sidebar lists this computer, paired devices and external channels.
@@ -1711,8 +1711,8 @@ operating system and connection status. This computer exposes its name
 A trusted device supports revision-checked rename (`PATCH /v1/peers/{id}`,
 clear to restore `reported_name`), connection checks and path switches
 (`PATCH /v1/bindings/{id}`). Each authorized path has a switch and direction
-presets. Pausing locks the saved direction in place until the user resumes
-the path. **By type** (**Custom** for mixed directions)
+presets. While a path is paused, its direction controls and the reset action stay
+disabled. Resuming the path keeps the saved direction. **By type** (**Custom** for mixed directions)
 shows separate controls for text, images and files, plus the file limit
 when available. The path menu opens channel policy
 or asks for confirmation before removing the path.
@@ -1746,8 +1746,8 @@ links for unambiguous introducer names from the local service. A suggestion
 retains its device ID and sync instance when opened. Introductions do not
 establish trust or imply an active connection between other peers.
 
-Peer cards show the cross-network and LAN path switches separately from
-online status. The card tooltip and accessible description give the full
+Peer cards show cross-network and LAN status badges separately from
+online status. The path switches are in the settings panel. The card tooltip and accessible description give the full
 state of each path, including additional plugin instances. The path identity
 comes from the binding instance. A direct cross-network connection still
 belongs to the cross-network binding. Pending paths and LAN restoration
@@ -1756,7 +1756,7 @@ requests require review in the existing device workflow.
 Each arrow edits one direction of the existing local binding policy. Its
 gear opens a non-modal popover beside the connection. Content toggles take
 effect immediately. External channel gears use the same placement. Clicking
-another gear switches targets in one step. Clicking outside or pressing
+the opposite direction switches the editor in one step. Clicking outside or pressing
 Escape closes the popover. Batch edits use a separate sheet. Dragging
 an arrow or gear onto blank space immediately turns off the selected
 direction across all enabled, authorized paths to that peer, including

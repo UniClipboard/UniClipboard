@@ -24,15 +24,16 @@ import time
 import urllib.request
 import zlib
 
-HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
-sys.path.insert(0, str(REPO / "e2e"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mobile.lab import MobileTarget
 from mobile.delivery import BASELINE_KINDS, IMAGE_FORMATS, PAINT_SAMPLES, verify_paint
 from mobile.driver import (
     APP_IDS, capture, mobile_version, pair_mobile, run_flow, sha256_bytes, sha256_file,
     sha256_tree, uninstall_shell, verify_virtual_device,
 )
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
 
 
 def run_cmd(cmd, cwd=None, env=None, timeout=300, log_path=None):

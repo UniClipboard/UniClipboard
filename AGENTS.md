@@ -8,6 +8,10 @@ One agent owns the request through delivery. Start from the conversation, issue 
 existing PR. Reuse prior authorization. Routine work needs no separate issue,
 plan document, handoff or approval between steps.
 
+When resuming an issue, check its owner and linked PRs before starting work.
+Continue on the existing branch where possible. Honor outstanding holds and
+keep any pending release or verification steps visible in the issue or PR.
+
 1. Read [LESSONS.md](LESSONS.md) and the relevant rules below. Check the starting
    commit and local edits. Identify the observable outcome and how to verify it.
 2. Implement, test the affected paths and review the diff. Apply the relevant

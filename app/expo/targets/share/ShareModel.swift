@@ -8,7 +8,7 @@ final class ShareModel: ObservableObject {
   @Published private(set) var phase = Phase.picking {
     didSet { setLocked?(locked) }
   }
-  @Published private(set) var devices = [ShareDevice]()
+  @Published private(set) var devices = [ExtensionDevice]()
   @Published private(set) var selection = Set<String>()
   @Published private(set) var preparingDevices = true
   @Published private(set) var problem: Problem?
@@ -115,7 +115,7 @@ final class ShareModel: ObservableObject {
     }
   }
 
-  private func refresh(_ list: [ShareDevice]) {
+  private func refresh(_ list: [ExtensionDevice]) {
     if !selection.isSubset(of: Set(list.map(\.id))) {
       selection.removeAll()
       problem = .trustChanged
@@ -124,7 +124,7 @@ final class ShareModel: ObservableObject {
     devices = old.compactMap { id in list.first { $0.id == id } } + list.filter { !old.contains($0.id) }
   }
 
-  func toggle(_ device: ShareDevice) {
+  func toggle(_ device: ExtensionDevice) {
     guard phase == .picking, !preparingDevices, devices.contains(where: { $0.id == device.id }) else { return }
     if problem == .trustChanged { problem = nil }
     if !selection.insert(device.id).inserted { selection.remove(device.id) }
@@ -213,7 +213,7 @@ final class ShareModel: ObservableObject {
       }
     } catch is CancellationError {
       result = .stopped
-    } catch ShareEngine.Failure.trustChanged {
+    } catch ExtensionSender.Failure.trustChanged {
       result = .blocked
     } catch {
       result = .unavailable

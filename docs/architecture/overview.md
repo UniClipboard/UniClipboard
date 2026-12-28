@@ -636,6 +636,54 @@ The app and keyboard both fetch up to 50 recent records and 25 pinned records
 independently. The snapshot keeps their union in recent-first order, storing
 each ID once. Both windows share the 20-image limit. The pinned tab and its
 badge show at most 25 pins after local changes.
+
+Each keyboard history row shows a single tail-truncated line. Tapping a text
+row inserts its message, including the surrounding message for a verification
+code. Up to two local suggestions insert just the selected field. The keyboard
+uses contextual patterns on the first 320 characters for these shortcuts.
+A left swipe or the More button reveals row actions. Opening another row or
+scrolling closes the previous one. Text rows offer word selection by swipe
+or long press. Long-pressing an image opens its preview.
+
+The picker uses the system tokenizer and preserves source offsets across
+word and character modes. A tap toggles a token, horizontal dragging paints
+a selection and vertical dragging scrolls. Long messages use pages of 1,000
+characters. Select All covers every page. The picker also checks the first
+2,000 characters for additional fields and named entities on the device.
+Insertion uses the same undo checks as a text row.
+
+With Full Access, Send To lists trusted devices in two columns. Icons use
+the reported device kind. The keyboard updates the status on existing peer
+refreshes. The status reflects connections on enabled, authorized bindings.
+A tap selects a retained history ID and one trusted device. A sync summary
+can advance the revision of the same record. It must not block a second
+recipient or a retry. The panel checks that the history row still exists.
+Engine validates the retained content on submission.
+The panel stays open. Each device button tracks its own attempt. Other
+devices remain selectable. Only a retryable result allows a retry on that
+button. An attempt can update only its original row and device. Closing the
+panel clears completed results but keeps active attempts until the keyboard
+session ends. Closing the panel does not cancel a transfer.
+
+Both extensions use the Swift sender in
+`app/expo/modules/unic-engine/ios/Extensions/`. It reads the selected device's
+enabled routes and submits the existing history ID on the host's Engine
+queue or actor. If that device has an approved LAN binding but no usable
+connection or Relay route, the picker waits before the first submission.
+It checks readiness every 500 ms for at most 30 seconds. A changed LAN grant
+or loss of trust ends the wait. Only a committed `no_targets` without an
+operation can trigger another submission after a route becomes available.
+No queued or ambiguous request is replayed.
+
+Each active operation has its own event observer with a 750 ms fallback.
+Observations expire after 30 seconds without progress. The sender matches
+the request, operation, history when present, and target before applying a
+result. The ring uses reported byte counts. Finishing a write or entering
+the queue does not establish delivery. Only a remote receipt confirms
+delivery. Relay storage means waiting for reception. A discarded target,
+an unconfirmed result and a retryable failure have separate labels.
+Manual sends never enter the automatic capture batch or its retry queue.
+
 The iOS main app and keyboard take turns holding the Engine's App Group data
 directory lock. The main app admits its normal Engine startup when iOS reports
 the app active. It defers a pending initialization until the app becomes active
@@ -932,11 +980,9 @@ The Engine sets `send_intent` to `share` for every content type on this path,
 including images shared from Photos or a file manager. The receiver decides
 whether to save a file. Later history sends use `explicit`.
 Each recipient has a separate ordered queue. The extension reuses one local
-history entry per item. It tries each recipient immediately so that LAN
-Direct and Relay can work independently of P2P. Only a committed
-`no_targets` result without an operation permits waiting for a route when
-P2P is allowed. A live route triggers a new request after a trust check.
-The extension waits up to 30 seconds for a connection. A waiting arc shows
+history entry per item. The shared extension sender handles readiness and
+submission for each recipient. A ready LAN or Relay route can send
+independently of P2P. A waiting arc shows
 no percentage. Transfer percentages use only Engine byte counts. Only `remote_received` confirms a
 remote commit. Relay storage and refusal have separate outcomes. A local
 write waits for a receipt and remains unconfirmed if none arrives. Only
@@ -1129,5 +1175,8 @@ The mobile hosts register passive Android NSD and iOS Bonjour factories through
 `bindings/mobile`. The [browser contract](../contracts/identity-protocol.md#isolated-mobile-browser)
 routes transient observations through `internal/landirect` to the Engine discovery
 link. Registration does not start a browser, advertise a service or prompt for
-permission. The main iOS app declares `_uniclip._tcp`. A native browser reports
+permission. The iOS app, keyboard and Share Extension declare
+`_uniclip._tcp` and include the local network usage description. The main app
+and keyboard request the multicast entitlement. Both extensions register the
+native Bonjour browser before opening their own Engine. A native browser reports
 its first terminal status through the sink for [local diagnosis](../contracts/observability-contract.md#41-结构与筛选).

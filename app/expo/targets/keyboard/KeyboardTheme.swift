@@ -174,14 +174,46 @@ struct KeyboardStrings {
   var globeLabel: String { isChinese ? "切换键盘" : "Next Keyboard" }
   var dismissKeyboardLabel: String { isChinese ? "收起键盘" : "Dismiss Keyboard" }
 
+  var online: String { isChinese ? "在线" : "Online" }
+  var connecting: String { isChinese ? "连接中" : "Connecting" }
+  var offline: String { isChinese ? "离线" : "Offline" }
+  var sendTo: String { isChinese ? "发送到" : "Send to" }
+  var more: String { isChinese ? "更多操作" : "More actions" }
+  var words: String { isChinese ? "分词" : "Words" }
+  var characters: String { isChinese ? "逐字" : "Characters" }
+  var previousPage: String { isChinese ? "上一页" : "Previous page" }
+  var nextPage: String { isChinese ? "下一页" : "Next page" }
+  var selectAll: String { isChinese ? "全选" : "Select All" }
+  var deselect: String { isChinese ? "取消全选" : "Deselect" }
+  var insertAll: String { isChinese ? "插入全文" : "Insert All" }
+  var insertSelected: String { isChinese ? "插入所选" : "Insert Selection" }
+  var noDevices: String { isChinese ? "暂无已配对设备" : "No paired devices" }
+  var unavailable: String { isChinese ? "设备列表不可用，请稍后重试" : "Devices unavailable. Try again later." }
+  var sending: String { isChinese ? "正在提交…" : "Submitting…" }
+  var queued: String { isChinese ? "排队中" : "Queued" }
+  var confirming: String { isChinese ? "等待确认" : "Confirming" }
+  var received: String { isChinese ? "已送达" : "Delivered" }
+  var stored: String { isChinese ? "等待接收" : "Awaiting receipt" }
+  var failedRetry: String { isChinese ? "发送失败 · 重试" : "Failed · Retry" }
+  var unavailableRetry: String { isChinese ? "不可用 · 重试" : "Unavailable · Retry" }
+  var unconfirmed: String { isChinese ? "未确认送达" : "Unconfirmed" }
+  var unsupported: String { isChinese ? "对端不支持" : "Unsupported" }
+  var tooLarge: String { isChinese ? "超出大小限制" : "Too large" }
+  var declined: String { isChinese ? "对方未接收" : "Not accepted" }
+
+  func transferProgress(_ fraction: Double?) -> String {
+    let label = isChinese ? "发送中" : "Sending"
+    guard let fraction else { return label }
+    return "\(label) \(min(99, Int(fraction * 100)))%"
+  }
+  var notStarted: String { isChinese ? "未能开始发送" : "Send could not start" }
+
   var pin: String { isChinese ? "置顶" : "Pin" }
   var unpin: String { isChinese ? "取消置顶" : "Unpin" }
   var pinnedTag: String { isChinese ? "已置顶" : "Pinned" }
-  var insertIntoInput: String { isChinese ? "插入输入框" : "Insert" }
   var copyImage: String { isChinese ? "复制图片" : "Copy Image" }
 
   var toastInserted: String { isChinese ? "已插入" : "Inserted" }
-  var toastOTPInserted: String { isChinese ? "已填入验证码" : "Code inserted" }
   var toastImageCopied: String { isChinese ? "图片已复制 · 点按输入框粘贴" : "Image copied · Tap field to paste" }
   var toastImageUnavailable: String { isChinese ? "图片未缓存，请在主 App 打开查看" : "Image unavailable" }
   var toastUndone: String { isChinese ? "已撤回上次插入" : "Undid last insert" }
@@ -240,7 +272,7 @@ struct KeyboardStrings {
       if let pct, pct > 0 { return "\(pct)%" }
       return isChinese ? "发送中…" : "Sending…"
     case .delivered: return isChinese ? "已送达 ✓" : "Delivered ✓"
-    case .offline: return isChinese ? "离线" : "Offline"
+    case .offline: return offline
     case .failed: return isChinese ? "发送失败" : "Failed"
     }
   }
@@ -308,5 +340,79 @@ struct KeyboardStrings {
     if hours < 24 { return isChinese ? "\(hours)小时前" : "\(hours)h" }
     let days = hours / 24
     return isChinese ? "\(days)天前" : "\(days)d"
+  }
+}
+
+/// Shared surface for the image preview, word picker and device list.
+@MainActor
+final class KeyboardSheet: UIView {
+  static func styleButton(_ button: UIButton, primary: Bool) {
+    button.translatesAutoresizingMaskIntoConstraints = false
+    button.backgroundColor = primary ? KeyboardTheme.accent : KeyboardTheme.fill
+    button.tintColor = primary ? KeyboardTheme.onAccent : .label
+    button.setTitleColor(button.tintColor, for: .normal)
+    button.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
+    button.titleLabel?.adjustsFontSizeToFitWidth = true
+    button.setPreferredSymbolConfiguration(.init(pointSize: 12.5, weight: .semibold), forImageIn: .normal)
+    button.layer.cornerRadius = 11
+    button.layer.cornerCurve = .continuous
+  }
+
+  func install(in host: UIView, content: UIView) {
+    translatesAutoresizingMaskIntoConstraints = false
+    backgroundColor = KeyboardTheme.glassOverlayBackground
+    layer.cornerRadius = 18
+    layer.cornerCurve = .continuous
+    layer.borderWidth = 0.5
+    layer.borderColor = KeyboardTheme.cardBorder.cgColor
+    clipsToBounds = true
+    host.addSubview(self)
+
+    let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+    blur.frame = bounds
+    blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(blur)
+    content.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(content)
+    NSLayoutConstraint.activate([
+      leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 6),
+      trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -6),
+      topAnchor.constraint(equalTo: host.topAnchor, constant: 6),
+      bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -6),
+      content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+      content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+      content.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+      content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
+    ])
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    layer.borderColor = KeyboardTheme.cardBorder.cgColor
+  }
+}
+
+extension KeyboardSuggestion {
+  @MainActor
+  func button(insert: @escaping () -> Void) -> UIButton {
+    var config = UIButton.Configuration.plain()
+    config.title = value
+    config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12))
+    config.imagePadding = 4
+    config.baseForegroundColor = KeyboardTheme.accent
+    config.background.backgroundColor = KeyboardTheme.fill
+    config.cornerStyle = .capsule
+    config.imageColorTransformer = UIConfigurationColorTransformer { _ in KeyboardTheme.tintText }
+    config.titleLineBreakMode = .byTruncatingTail
+    config.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 6, bottom: 7, trailing: 6)
+    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+      var result = attributes
+      result.font = .systemFont(ofSize: 13, weight: .medium)
+      return result
+    }
+    let button = UIButton(configuration: config, primaryAction: UIAction { _ in insert() })
+    button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    button.accessibilityLabel = value
+    return button
   }
 }

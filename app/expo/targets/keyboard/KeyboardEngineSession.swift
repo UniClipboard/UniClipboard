@@ -5,26 +5,6 @@ import os
 import UIKit
 import UnicCore
 
-private final class KeyboardEngineEventBridge: NSObject, MobileEventSinkProtocol, @unchecked Sendable {
-  private let onEventCb: (String) -> Void
-  private let onResyncCb: (String) -> Void
-
-  init(onEvent: @escaping (String) -> Void, onResync: @escaping (String) -> Void) {
-    self.onEventCb = onEvent
-    self.onResyncCb = onResync
-  }
-
-  func onEvent(_ eventJSON: String?) {
-    if let json = eventJSON {
-      onEventCb(json)
-    }
-  }
-
-  func onResyncRequired(_ reason: String?) {
-    onResyncCb(reason ?? "overflow")
-  }
-}
-
 /// Manages the iOS Keyboard Extension's time-sliced Go Engine instance (0035):
 /// - Opens the shared App Group DataDir with memory-constrained GC (`GOGC=25, GOMEMLIMIT=18MB`)
 ///   and `extension_mode: true` (skipping external link preview fetches).
@@ -33,7 +13,7 @@ private final class KeyboardEngineEventBridge: NSObject, MobileEventSinkProtocol
 ///   as soon as trusted peers transition to `connected`.
 /// - Receives remote items in real time, refreshes the keyboard card list, and automatically
 ///   writes received content to `UIPasteboard.general` with cross-process anti-loopback.
-final class KeyboardEngineSession {
+final class KeyboardEngineSession: ExtensionSendHost {
   enum ConnectionState: Equatable {
     case idle
     case connecting
@@ -94,6 +74,8 @@ final class KeyboardEngineSession {
   private var seenReceiptIDs = Set<String>()
   private var pendingFlushes: [PendingFlush] = []
   private var activeSendBatch: ActiveSendBatch?
+  private var sender: ExtensionSender?
+  private var manualSends: [UUID: Task<Void, Never>] = [:]
   private var trustedDeviceOrder: [String] = []
   private var clipboardObservation = IOSClipboardObservation()
   private var lastClipboardVersion: IOSClipboard.Version?
@@ -102,7 +84,7 @@ final class KeyboardEngineSession {
   private var selfDeviceName = "iPhone"
   private var deviceNames: [String: String] = [:]
 
-  var onStateChanged: (@MainActor (ConnectionState) -> Void)?
+  var onStateChanged: (@MainActor (ConnectionState, [ExtensionDevice]?) -> Void)?
   var onItemsUpdated: (@MainActor ([KeyboardClipItem]) -> Void)?
   var onToast: (@MainActor (String) -> Void)?
   var onSendBatchUpdated: (@MainActor (KeyboardSendBatchState?) -> Void)?
@@ -178,11 +160,11 @@ final class KeyboardEngineSession {
       self.sendGraceWorkItem = nil
       self.seedExistingReceipts(eng)
 
-      let sink = KeyboardEngineEventBridge(
+      let sink = ExtensionSender(.keyboard,
         onEvent: { [weak self] eventJSON in
           self?.handleEngineEvent(eventJSON, generation: gen)
         },
-        onResync: { [weak self] _ in
+        onResync: { [weak self] in
           self?.queue.async(execute: DispatchWorkItem { [weak self] in
             guard let self, self.activeGeneration == gen, self.isVisible(gen) else { return }
             self.scheduleHistoryRefresh(delay: 0.1)
@@ -232,6 +214,7 @@ final class KeyboardEngineSession {
         self.closeOwnedEngine()
         return
       }
+      self.sender = sink
       self.activeGeneration = gen
       self.startNetworkMonitor(generation: gen)
       self.emitState(.connecting)
@@ -268,6 +251,9 @@ final class KeyboardEngineSession {
       self.refreshWorkItem = nil
       self.sendGraceWorkItem?.cancel()
       self.sendGraceWorkItem = nil
+      self.sender = nil
+      for task in self.manualSends.values { task.cancel() }
+      self.manualSends.removeAll()
       self.stopNetworkMonitor()
       self.pendingFlushes.removeAll()
       self.clipboardObservation = IOSClipboardObservation()
@@ -307,39 +293,16 @@ final class KeyboardEngineSession {
       self.activeSendBatch = batch
       self.emitActiveSendBatchLocked()
 
-      let req: [String: Any] = [
-        "request_id": "ios-kb-retry-\(UUID().uuidString)",
-        "history_id": historyID,
-        "device_ids": [deviceID],
-      ]
-      guard let reqData = try? JSONSerialization.data(withJSONObject: req),
-            let reqJSON = String(data: reqData, encoding: .utf8) else { return }
-
-      var sendErr: NSError?
-      let resJSON = eng.resendHistoryItem(nil, reqJSON: reqJSON, error: &sendErr)
+      let result = try? ExtensionSender.submit(eng, history: historyID, device: deviceID,
+        request: "ios-kb-retry-\(UUID().uuidString)", token: nil, source: .keyboard)
       guard var updated = self.activeSendBatch, updated.historyID == historyID else { return }
-      if sendErr != nil {
-        updated.deviceStates[deviceID] = .failed
-        self.activeSendBatch = updated
-        self.emitActiveSendBatchLocked()
-        return
-      }
-
-      var opID = ""
-      var disposition = ""
-      if let data = resJSON.data(using: .utf8),
-         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-        opID = (obj["operation_id"] as? String) ?? ""
-        disposition = (obj["sync_disposition"] as? String) ?? ""
-      }
-
-      if !opID.isEmpty {
+      if let opID = result?.operationId, !opID.isEmpty {
         if !updated.operationIDs.contains(opID) {
           updated.operationIDs.append(opID)
         }
         self.activeSendBatch = updated
         self.pollActiveSendOperationsLocked()
-      } else if disposition == "no_targets" {
+      } else if result?.syncDisposition == "no_targets" {
         updated.deviceStates[deviceID] = .offline
         self.activeSendBatch = updated
         self.emitActiveSendBatchLocked()
@@ -808,30 +771,66 @@ final class KeyboardEngineSession {
     }
   }
 
-  private func refreshPeersAndFlush() {
-    guard let eng = self.engine else { return }
-    var err: NSError?
-    let raw = eng.listDevices(&err)
-    guard err == nil,
-          let data = raw.data(using: .utf8),
-          let devs = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+  func listSendTargets(completion: @escaping @MainActor ([ExtensionDevice]?) -> Void) {
+    queue.async { [weak self] in
+      let targets = self?.trustedTargets()
+      DispatchQueue.main.async { completion(targets) }
+    }
+  }
 
-    var trustedIDs: [String] = []
-    var connectedIDs: [String] = []
-    for d in devs {
-      guard let id = d["id"] as? String else { continue }
-      let name = (d["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        ?? (d["reported_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        ?? String(id.prefix(8))
-      deviceNames[id] = name
-      if (d["trust"] as? String) == "trusted" {
-        trustedIDs.append(id)
-        if let bindings = d["bindings"] as? [[String: Any]],
-           bindings.contains(where: { ($0["connection"] as? String) == "connected" }) {
-          connectedIDs.append(id)
+  // Keep Go calls serialized with stop(). A task from an old keyboard cannot
+  // access a replacement Engine, even if the same history row is still visible.
+  func withSendEngine<T: Sendable>(_ sender: ExtensionSender,
+    _ body: @escaping @Sendable (MobileEngine) throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+      queue.async(execute: DispatchWorkItem { [weak self] in
+        guard let self, self.sender === sender, let engine = self.engine else {
+          continuation.resume(throwing: CancellationError())
+          return
+        }
+        continuation.resume(with: Result { try body(engine) })
+      })
+    }
+  }
+
+  func send(historyID: String, deviceID: String, report: @escaping KeyboardSendProgress.Report) {
+    queue.async { [weak self] in
+      guard let self, let sender = self.sender, let generation = self.activeGeneration, self.isVisible(generation) else {
+        DispatchQueue.main.async { report(.unavailable) }
+        return
+      }
+      let id = UUID()
+      self.manualSends[id] = Task {
+        defer { self.queue.async(execute: DispatchWorkItem { self.manualSends[id] = nil }) }
+        let result: ShareDelivery
+        do {
+          result = try await sender.send(using: self, history: historyID, to: deviceID) { state in
+            if self.isVisible(generation) { report(state) }
+          }
+        } catch is CancellationError {
+          return
+        } catch ExtensionSender.Failure.trustChanged {
+          result = .blocked
+        } catch {
+          result = .unavailable
+        }
+        await MainActor.run {
+          if self.isVisible(generation) { report(result) }
         }
       }
     }
+  }
+
+  private func trustedTargets() -> [ExtensionDevice]? {
+    guard let eng = engine, let targets = try? ExtensionDevice.list(eng) else { return nil }
+    for target in targets { deviceNames[target.id] = target.name }
+    return targets
+  }
+
+  private func refreshPeersAndFlush() {
+    guard let eng = engine, let targets = trustedTargets() else { return }
+    let trustedIDs = targets.map(\.id)
+    let connectedIDs = targets.filter { $0.connection == .online }.map(\.id)
     trustedDeviceOrder = trustedIDs
 
     // Ensure active batch reflects newly discovered trusted devices.
@@ -849,10 +848,10 @@ final class KeyboardEngineSession {
     }
 
     if connectedIDs.isEmpty {
-      emitState(.connecting)
+      emitState(.connecting, targets: targets)
       return
     }
-    emitState(.connected(peerCount: connectedIDs.count))
+    emitState(.connected(peerCount: connectedIDs.count), targets: targets)
 
     guard !pendingFlushes.isEmpty else { return }
     guard allowsAutomaticFlush(eng) else {
@@ -1366,11 +1365,11 @@ final class KeyboardEngineSession {
 
   // MARK: - MainActor Emitters
 
-  private func emitState(_ state: ConnectionState, generation: UInt64? = nil) {
+  private func emitState(_ state: ConnectionState, generation: UInt64? = nil, targets: [ExtensionDevice]? = nil) {
     let gen = generation ?? activeGeneration
     Task { @MainActor [weak self] in
       guard let self, self.visibilityLock.withLock({ self.visibleGeneration == gen }) else { return }
-      self.onStateChanged?(state)
+      self.onStateChanged?(state, targets)
     }
   }
 

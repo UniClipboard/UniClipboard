@@ -1,10 +1,7 @@
 import { create } from 'zustand';
-import type { Message, MessageAction, MessageType } from '@/components/MessageToast.types';
+import type { Message, MessageType } from '@/components/MessageToast.types';
 
-export interface ShowMessageOptions {
-  action?: MessageAction;
-  onTimeout?: () => void;
-}
+export type ShowMessageOptions = Pick<Message, 'action' | 'onTimeout' | 'holdMs'>;
 
 interface MessageState {
   message: Message | null;

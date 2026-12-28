@@ -819,6 +819,20 @@ document exporters stream the saved parts with their original bytes. System
 sharing uses native share sheets. Directory details show up to 200 entries from
 the stored snapshot or the direct children of a live reference.
 
+The Android [photo library action](../../app/expo/src/screens/usePhotoLibrary.android.ts)
+records the connected, trusted bindings before opening the picker. The native
+host resumes the pending selection and commits the supplied file once.
+A queued operation uses the existing transfer view. Only a committed
+`no_targets` result with a history ID, no operation or error and exclusively
+`no_targets` backend results can start a foreground wait of up to 30 seconds.
+Device events prompt a fresh Engine read. The host checks the Engine instance,
+file policy, original binding IDs and revisions, connection state and the
+unsent file record. It can submit one targeted `SendHistory` with a fresh
+request ID to the original peers that are ready. Engine owns route selection.
+A cancelled or superseded action, leaving Home, a manual send or expiry
+ends recovery. This never enables background sync. Only `remote_received`
+confirms remote commit. A local-only result offers **Send to** for the saved item.
+
 The client coalesces Engine events by kind. History, device and status reads
 run independently. Startup, foreground reconciliation and resync refresh all
 collections. Pulling to refresh on the clipboard home screen also requests a

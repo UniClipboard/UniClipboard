@@ -22,6 +22,7 @@ import {
   type HistorySourceFilter,
 } from "@/utils/historyFilters";
 import { HANDS_OFF_TRANSFER_ON_CLOSE } from "./sendSheetClosePolicy";
+import { usePhotoLibrary } from "./usePhotoLibrary";
 import { useSendSheetStore } from "./sendSheetStore";
 
 function filterLiveItems(
@@ -96,6 +97,7 @@ export function useHomeController(
     useState<HistoryDateFilter>("all");
   const [selectedSourceFilter, setSelectedSourceFilter] =
     useState<HistorySourceFilter>("all");
+  const pickPhoto = usePhotoLibrary();
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [contextTarget, setContextTarget] = useState<{
@@ -557,17 +559,7 @@ export function useHomeController(
     },
     handleUploadImage: () => {
       setShowAddMenu(false);
-      runHistoryAction(async () => {
-        const res = await unicEngineNative.pickAndCommitImage(false);
-        if (!res.cancelled) {
-          await useEngineStore.getState().refreshHistory();
-          if (HANDS_OFF_TRANSFER_ON_CLOSE && res.submission?.operation_id) {
-            useTransferProgressStore
-              .getState()
-              .trackUploadSubmission(res.submission, "Image", t("fab.pickImage"));
-          }
-        }
-      });
+      runHistoryAction(pickPhoto);
     },
     handleUploadFile: () => {
       setShowAddMenu(false);

@@ -330,6 +330,7 @@ interface TransferProgressStore {
     submission: SubmissionResult | undefined,
     kind: TransferContentKind,
     fallbackTitle: string,
+    deviceIds?: string[],
   ) => void;
   applyOperationSnapshot: (opID: string, op: EngineOperation) => void;
   markOperationUnconfirmed: (opID: string) => void;
@@ -441,7 +442,7 @@ export const useTransferProgressStore = create<TransferProgressStore>((set, get)
     ensureWatcher();
   },
 
-  trackUploadSubmission: (submission, kind, fallbackTitle) => {
+  trackUploadSubmission: (submission, kind, fallbackTitle, deviceIds = []) => {
     if (!submission?.operation_id) return;
     const engineState = useEngineStore.getState();
     const matchedItem = submission.history_id
@@ -450,7 +451,7 @@ export const useTransferProgressStore = create<TransferProgressStore>((set, get)
     const title = matchedItem?.dataName || matchedItem?.text?.trim() || fallbackTitle;
     get().trackOperation({
       opID: submission.operation_id,
-      deviceIds: [], // No explicit selection. Let trackOperation infer the initial slots.
+      deviceIds,
       title,
       kind,
       size: matchedItem?.size,

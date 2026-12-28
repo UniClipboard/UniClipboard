@@ -432,6 +432,14 @@ async function hydrateHistoryItems(
   return out;
 }
 
+// A selection, filter or concurrent refresh can keep the newly committed
+// item out of the visible page. Resolve the exact record for Send to.
+export async function loadHistoryRecord(historyID: string): Promise<ClipboardItem> {
+  const item = await unicEngineNative.getHistoryItem(historyID);
+  const [record] = await hydrateHistoryItems([item], useEngineStore.getState().devices);
+  return record;
+}
+
 async function startLiveEngineAndSubscribe(
   set: (partial: Partial<EngineStoreState>) => void,
   get: () => EngineStoreState,
@@ -1227,9 +1235,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     const { history_id: historyID } = result;
     if (!historyID) return;
     void get().refreshHistory();
-    const item = await unicEngineNative.getHistoryItem(historyID);
-    const [record] = await hydrateHistoryItems([item], get().devices);
-    return record;
+    return loadHistoryRecord(historyID);
   },
 
   commitText: async (text, deviceIds, sessionID) => {
@@ -1249,9 +1255,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       submission?.sync_error?.code === "limit_exceeded" &&
       submission.history_id
     ) {
-      const item = await unicEngineNative.getHistoryItem(submission.history_id);
-      const [selectDeviceFor] = await hydrateHistoryItems([item], get().devices);
-      return { ...res, selectDeviceFor };
+      return { ...res, selectDeviceFor: await loadHistoryRecord(submission.history_id) };
     }
     return res;
   },

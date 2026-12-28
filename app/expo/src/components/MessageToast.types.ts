@@ -10,6 +10,8 @@ export interface Message {
   text: string;
   type: MessageType;
   action?: MessageAction;
+  /** Keep a cancellable wait visible until its owner expires it. */
+  holdMs?: number;
   /** 消息自然消失(未点操作)时回调——撤销类操作据此提交真正的删除 */
   onTimeout?: () => void;
 }

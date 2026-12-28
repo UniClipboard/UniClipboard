@@ -26,7 +26,7 @@ const ACTION_HOLD_MS = 6000;
 const SCREEN_READER_HOLD_MS = 10000;
 
 function getSnackbarHoldMs(message: Message, screenReaderEnabled: boolean): number {
-  const base = message.action ? ACTION_HOLD_MS : HOLD_MS[message.type];
+  const base = message.holdMs ?? (message.action ? ACTION_HOLD_MS : HOLD_MS[message.type]);
   return screenReaderEnabled ? Math.max(base, SCREEN_READER_HOLD_MS) : base;
 }
 
@@ -78,7 +78,7 @@ export function MessageToast({ message, onMessageShown, bottomOffset }: MessageT
       message.onTimeout?.();
       onMessageShown();
     });
-    return () => animation.stop();
+    return () => animationRef.current?.stop();
   }, [message, progress, onMessageShown]);
 
   if (!message) {
@@ -88,12 +88,14 @@ export function MessageToast({ message, onMessageShown, bottomOffset }: MessageT
   const handleAction = () => {
     animationRef.current?.stop();
     message.action?.onPress();
-    Animated.timing(progress, {
+    const exit = Animated.timing(progress, {
       toValue: 0,
       duration: duration.fast,
       easing: easing.accelerate,
       useNativeDriver: true,
-    }).start(() => onMessageShown());
+    });
+    animationRef.current = exit;
+    exit.start(({ finished }) => { if (finished) onMessageShown(); });
   };
 
   const bottom = bottomOffset ?? insets.bottom + 16;
@@ -142,6 +144,8 @@ export function MessageToast({ message, onMessageShown, bottomOffset }: MessageT
 const styles = StyleSheet.create({
   host: {
     position: 'absolute',
+    // The tablet detail pane is an elevated sibling above the history grid.
+    zIndex: 3,
     left: 16,
     right: 16,
     alignItems: 'center',

@@ -5,13 +5,13 @@ description: Assess UniClipboard state-machine risk and verify TLA+ properties a
 
 # UniClipboard formal verification
 
-Read the [project standard](../../../docs/guidelines/formal-verification.md) and the affected contract. Follow the current DevLoop assignment and user scope. For model-only work, stop at the requested design evidence. Keep production changes and device execution out of that scope.
+Read the [project standard](../../../docs/guidelines/formal-verification.md) and the affected contract. Stay within the requested scope. For model-only work, stop at the requested design evidence. Keep production changes and device execution out of that scope.
 
 ## Decide what needs checking
 
-- Describe one concrete event order and its forbidden effect. Classify each guarantee F0–F3 by impact. Use the highest applicable level. Keep the existing DevLoop tier and E2E observation level.
+- Describe one concrete event order and its forbidden effect. Classify each guarantee F0–F3 by impact. Use the highest applicable level. Record the E2E observation level separately.
 - Search `formal/`, the owning Go package, [case catalog](../../../e2e/CASES.md) and prior verification matrix for matching behavior. Reuse IDs, models, drivers and test selectors. For F0 continue the ordinary workflow. For F1 add a deterministic regression and explain the model choice.
-- In the existing plan identify affected guarantees, safety, progress assumptions, bounds and observation points. Follow [DevLoop gates](../../../docs/guidelines/devloop.md#ci-and-delivery-gates). A read-only planner reports the plan. Preserve required approvals for changes to public behavior.
+- In the existing plan identify affected guarantees, safety, progress assumptions, bounds and observation points. Preserve required approvals for changes to public behavior.
 
 ## Verify the design
 
@@ -24,9 +24,9 @@ For F2/F3 and any modeled F1 use [formalcheck](../../../formal/README.md) and th
 
 ## Hand off evidence
 
-At Gate 2 use the [development command](../../../formal/README.md#pr-ci) for F2, F3 and modeled F1. Run `go run ./tools/formalcheck dev --risk LEVEL --base BASE` with the chosen risk and starting commit. Add `--modeled` for F1. F0 and ordinary F1 skip TLC. Check that the selected domains cover every affected guarantee. Resolve omissions in `formal/registry.yaml` or the matrix and rerun. Retain the report with the tested revision and input identity.
+During development use the [development command](../../../formal/README.md#pr-ci) for F2, F3 and modeled F1. Run `go run ./tools/formalcheck dev --risk LEVEL --base BASE` with the chosen risk and starting commit. Add `--modeled` for F1. F0 and ordinary F1 skip TLC. Check that the selected domains cover every affected guarantee. Resolve omissions in `formal/registry.yaml` or the matrix and rerun. Retain the report with the tested revision and input identity.
 
-At Gate 3 check that evidence against the candidate. Repeat affected checks for missing, stale or changed inputs. Git hooks, PR checks and merge groups do not run TLC. The ten-PR batch verifies every registered domain independently. LAN acceptance remains separate. Preserve pending native observations and record the machine verdict separately.
+Before delivery check that evidence against the candidate. Repeat affected checks for missing, stale or changed inputs. Git hooks, PR checks and merge groups do not run TLC. The ten-PR batch verifies every registered domain independently. LAN acceptance remains separate. Preserve pending native observations and record the machine verdict separately.
 
 For manual evidence collection in matrix mode, run `go run ./tools/formalcheck matrix DOMAIN --snapshot` before tests. Follow the [matrix instructions](../../../formal/README.md#检查验证追踪矩阵) to join saved results. Keep the pre-change matrix report and compare Go declarations with `--baseline`. Review receiver, signature and call-order findings. Report gaps by guarantee ID and keep physical claims separate from local results.
 

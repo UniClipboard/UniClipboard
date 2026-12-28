@@ -19,7 +19,7 @@ import lan_invite
 import invite_avd
 from lan_invite import prove_fault
 from runner import Blocked, RunFailure
-from invite_windows import WindowsLab, service_socket
+from invite_windows import WindowsLab, desktop_session, service_socket
 import invitations
 
 
@@ -69,7 +69,7 @@ class Invitation(unittest.TestCase):
                     "status": "PASS", "selected": list(cases), "scratch_removed": True}):
                 scenarios.dual_lan(out)
             launch.assert_called_once_with(sys.executable, "-B", "e2e/run.py", "run", "invite-engines",
-                                           *cases, "--lab-ready", DEVLOOP_RESOURCE_OUT=tmp)
+                                           *cases, "--lab-ready", UNIC_E2E_OUT=tmp)
             check.assert_called_once_with(receipt)
             self.assertTrue(all(call.kwargs["artifact_dir"] == out for call in go.call_args_list))
             self.assertEqual([call.args[1] for call in go.call_args_list], [
@@ -306,14 +306,24 @@ class Invitation(unittest.TestCase):
             self.assertTrue(report["route_preflight"]["mutual_prefix"])
             self.assertNotIn("192.168", str(report))
 
-    def test_windows_missing_reservation_stops_before_devices(self):
+    def test_windows_missing_permission_stops_before_devices(self):
         lab = WindowsLab.__new__(WindowsLab)
-        lab.args = SimpleNamespace(authorized=True)
-        with patch.dict(os.environ, INVITE_NODE="lab"), patch("invite_windows.paste.command",
-                return_value='{"lab":{"os":"windows","state":"ready","computer_use_authorized":true}}'), \
-                patch("invite_windows.powershell") as shell, self.assertRaises(Blocked):
-            lab.check_devices({})
-        shell.assert_not_called()
+        for authorized, gui in ((True, ""), (True, "0"), (False, "1")):
+            lab.args = SimpleNamespace(authorized=authorized)
+            with patch.dict(os.environ, UNIC_E2E_GUI=gui), patch("invite_windows.powershell") as shell:
+                with self.assertRaises(Blocked):
+                    lab.check_devices({})
+                shell.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows session objects")
+    def test_windows_invitation_lock_excludes_a_second_run_and_releases_on_failure(self):
+        with patch.dict(os.environ, UNIC_E2E_GUI="1"):
+            with self.assertRaisesRegex(RuntimeError, "fixture failure"), desktop_session():
+                with self.assertRaises(Blocked), desktop_session():
+                    self.fail("overlapping Windows invitation run")
+                raise RuntimeError("fixture failure")
+            with desktop_session():
+                pass
 
     @unittest.skipUnless(sys.platform == "win32", "requires Windows AF_UNIX")
     def test_windows_private_api_checks_owner(self):

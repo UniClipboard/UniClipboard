@@ -1,4 +1,4 @@
-"""Exercise only an isolated macOS build. Use DevLoop locally or the fixed macOS CI check."""
+"""Exercise only an isolated macOS build. Requires an authorized desktop or the macOS CI check."""
 
 import argparse
 import ctypes as C
@@ -1233,8 +1233,8 @@ if __name__ == "__main__":
         and os.getenv("RUNNER_ARCH") == "ARM64"
     )
     require(
-        os.getenv("DEVLOOP_RESOURCE_NODE") == "here" or ci_gate,
-        "local DevLoop resource or macOS ARM64 CI gate required",
+        os.getenv("UNIC_E2E_GUI") == "1" or ci_gate,
+        "authorized local desktop (UNIC_E2E_GUI=1) or macOS ARM64 CI gate required",
     )
     if args.seconds < 0:
         parser.error("sampling duration must be nonnegative")
@@ -1252,7 +1252,7 @@ if __name__ == "__main__":
         )
         verify(args.bundle.resolve(), args.case, args.seconds, args.report)
         raise SystemExit(0)
-    out = Path(os.environ["DEVLOOP_RESOURCE_OUT"])
+    out = Path(os.environ["UNIC_E2E_OUT"])
     if args.case in ("acceptance", "views"):
         failed = []
         for name in CASES if args.case == "acceptance" else VIEWS:

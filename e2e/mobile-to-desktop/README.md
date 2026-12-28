@@ -115,7 +115,7 @@ input. The baseline text and PNG suites are unchanged.
 
 **Warning** — Use only a disposable simulator and Windows 11 ARM64 VM. This
 test replaces clipboard data, reinstalls test apps and sends keyboard input.
-Hold the required DevLoop reservation for the authorized interactive desktop.
+Keep exclusive access to the authorized interactive desktop through cleanup.
 Disable automatic pasteboard sync in Simulator and shared clipboard in
 Parallels. Close Paint and unrelated apps. Dismiss any first-run Paint dialogs
 before the test. Leave the desktop unlocked and idle. Do not copy anything
@@ -381,7 +381,7 @@ Use these changes to the starting state.
    ignore the fixture. Never distribute this build.
 3. Set `UNIC_HOME`, `INVITE_BIN` (directory with unicd, unic-desktop and
    unic-helper), `INVITE_BOARD` (MacPaste executable), `ANDROID_DEVICE`,
-   `ANDROID_PACKAGE` and a fresh private `DEVLOOP_RESOURCE_OUT`. Set `MODE` to
+   `ANDROID_PACKAGE` and a fresh private `UNIC_E2E_OUT`. Set `MODE` to
    the selector for `duplicate`, `before-seal`, `sealed`, `grant`, `promoted`,
    `drop-proof` and `drop-proofs`. Use `grant` for `both` and `observe` otherwise.
    Provision only a new fixture directory. Stop if either already exists.
@@ -490,11 +490,11 @@ on both sides. The [common scenario](lan_invite.py) accepts these selections.
 | `cancel` | Windows votes, then cancels before the Android vote. |
 | `remove-lan` | Both vote, complete LAN delivery, then remove only LAN on Windows. |
 
-1. Inspect `devloop resource list --json`. Select the matching authorized Windows
-   host with `computer_use_authorized` and confirm device and clipboard grants.
-   Hold `devloop resource reserve --node $env:INVITE_NODE` in a separate terminal
-   until cleanup. A busy node alone proves no ownership. Stop immediately on lock loss.
-   Verify the Windows desktop session and the authorized USB Android test device.
+1. Confirm permission for the Windows desktop, the Android test device and
+   both clipboards. Verify the interactive session and reserve both devices
+   through cleanup. Stop on loss of exclusive access. Set `$env:UNIC_E2E_GUI = "1"`
+   only in the authorized test shell. The driver blocks concurrent invitation
+   runs in the same Windows session.
 2. Follow [the existing pairing setup](#before-starting-the-two-apps) with
    the dedicated Android ID, USB debugging, native tagged Engine, physical
    Android paste fixture and `observe` mode. Keep Tailcat connected with
@@ -505,7 +505,7 @@ on both sides. The [common scenario](lan_invite.py) accepts these selections.
    `go build -tags unic_e2e -o "$env:INVITE_BIN\unicd.exe" ./app/service/cmd/unicd`.
    Set `UNIC_HOME` to a short private directory containing the exact ASCII
    marker `desktop-e2e` in `e2e-owner`. Use its default `unic.sock`.
-   Set `ANDROID_DEVICE`, `ANDROID_PACKAGE` and `DEVLOOP_RESOURCE_OUT`.
+   Set `ANDROID_DEVICE`, `ANDROID_PACKAGE` and `UNIC_E2E_OUT`.
    No MacPaste or lsof is needed. Start only the test client and private
    service in this session. Do not run another clipboard listener.
 4. Provision the gate before either tagged app starts. In PowerShell use
@@ -543,7 +543,7 @@ python -B e2e/run.py doctor lan-invite automatic --lab-ready
 ### Isolated Engine checks on Windows and an AOSP emulator
 
 Use [invite_avd.py](invite_avd.py) only with a disposable lab controller
-under a DevLoop reservation or local resource job. This is a protocol
+with permission and exclusive access to both endpoints. This is a protocol
 subset of the six invitation cases. Keep the native runs separate.
 
 Build the [worker](../../engine/invite_avd_e2e_test.go) twice with

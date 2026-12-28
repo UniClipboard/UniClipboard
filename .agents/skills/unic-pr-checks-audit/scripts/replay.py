@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Offline CLI replay. Replace gh and model output, keep the real DevLoop renderer."""
+"""Replay the audit CLI with local GitHub and model fixtures."""
 import base64
+from contextlib import chdir
 import io
 import json
 import os
@@ -126,6 +127,8 @@ def fake_gh():
     elif path == "issues" and method == "GET":
         result = state["issues"]
     elif path == "issues" and method == "POST":
+        assert set(data) == {"title", "body", "labels"}
+        assert data["title"].startswith("PR checks audit through #")
         result = dict(state="open", body=data["body"], labels=[dict(name=n) for n in data["labels"]], html_url="offline")
         state["issues"].append(result)
     else:
@@ -137,8 +140,7 @@ def fake_gh():
 def run():
     dest = Path.cwd() / ".build/pr-audit-replay.json"
     dest.parent.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        os.chdir(tmp)
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         gh = Path(tmp) / "gh"
         gh.write_text(Path(__file__).read_text())
         gh.chmod(0o700)
@@ -182,7 +184,9 @@ def run():
         cli("publish", FAIL_CHECKPOINT="1", fail=True)
         state = json.loads(STATE.read_text())
         assert len(state["issues"]) == 1
-        assert DOCS in state["issues"][0]["body"] and REPORT not in state["issues"][0]["body"]
+        body = state["issues"][0]["body"]
+        assert DOCS in body and REPORT not in body
+        assert "Scope tests" in body and "Preserve coverage" in body and "<!-- pr-checks-audit:" in body
         state["count"] = 21
         STATE.write_text(json.dumps(state))
         cli("publish", fail=True)  # Previous local claim is stale.

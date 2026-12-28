@@ -130,7 +130,7 @@ domains:
 <a id="pr-ci"></a>
 ## 开发阶段与批量验证
 
-在 Gate 1 按[风险等级](../docs/guidelines/formal-verification.md#risk-levels)记录受影响的性质。F0 和普通 F1 跳过 TLC，F1 仍需确定性的回归测试。已建模的 F1、F2 和 F3 在 Gate 2 执行受影响的验证。用任务开始时的提交或 PR 合并基点替换 `BASE`，按实际风险选择一条命令。
+制定计划时按[风险等级](../docs/guidelines/formal-verification.md#risk-levels)记录受影响的性质。F0 和普通 F1 跳过 TLC，F1 仍需确定性的回归测试。已建模的 F1、F2 和 F3 在开发时执行受影响的验证。用任务开始时的提交或 PR 合并基点替换 `BASE`，按实际风险选择一条命令。
 
 ```sh
 go run ./tools/formalcheck dev --risk F1 --modeled --base BASE
@@ -138,7 +138,7 @@ go run ./tools/formalcheck dev --risk F2 --base BASE
 go run ./tools/formalcheck dev --risk F3 --base BASE
 ```
 
-使用 `go run ./tools/formalcheck affected --base BASE` 预览选择范围。本地差异包含未跟踪且未忽略的文件，保留重命名两端。无法读取基点或差异时全选。需要模型时，`dev` 缺少基点参数或未选中任何域都会报错。核对计划是否覆盖受影响的每项性质，补齐缺失的注册或矩阵映射后重新运行。Gate 3 核对候选提交和报告，缺失或过期的证据需要补验。
+使用 `go run ./tools/formalcheck affected --base BASE` 预览选择范围。本地差异包含未跟踪且未忽略的文件，保留重命名两端。无法读取基点或差异时全选。需要模型时，`dev` 缺少基点参数或未选中任何域都会报错。核对计划是否覆盖受影响的每项性质，补齐缺失的注册或矩阵映射后重新运行。交付前核对候选提交和报告，缺失或过期的证据需要补验。
 
 只改打包、发布等无关 E2E 时，`lan-invite` 不会入选。混合改动中，这些文件也不会扩大模型或协议代码原本选中的范围。邀请清单、共享运行器和邀请驱动仍触发整个域。新增或移动邀请测试依赖时，请核对 [registry.yaml](registry.yaml) 的 `inputs` 和 `catalog`，并在 [选择测试](../tools/formalcheck/registry_test.go) 中补充路径用例。
 

@@ -5,7 +5,7 @@ id=${UC_MDNS_SIMULATOR_ID:?Select a shutdown simulator}
 export PATH=/opt/homebrew/bin:$PATH GOMAXPROCS=4
 xcrun simctl list devices available | grep -F "$id" | grep -q Shutdown
 work=$(mktemp -d "${TMPDIR:-/tmp}/mdns-restart.XXXXXXXX")
-out=${DEVLOOP_RESOURCE_OUT:-$(mktemp -d)}
+out=${UNIC_E2E_OUT:-$(mktemp -d)}
 echo "Evidence directory: $out"
 host=''
 started=0
@@ -20,7 +20,8 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-export SIMSDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+SIMSDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+export SIMSDK
 cat >"$work/ccsim" <<'CC'
 #!/bin/sh
 exec xcrun --sdk iphonesimulator clang -target arm64-apple-ios16.0-simulator -isysroot "$SIMSDK" "$@"
@@ -52,7 +53,7 @@ host=$!
 sleep 1
 kill -0 "$host"
 client pair
-for i in {1..50}; do
+for _ in {1..50}; do
   if [ -f "$work/advertising" ]; then break; fi
   sleep 0.1
 done

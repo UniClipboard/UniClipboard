@@ -18,9 +18,7 @@ selector for new cases.
 ## Isolated samples
 
 Run serially. Use a clean disposable checkout for packaging and release.
-Follow [resource policy](../../docs/guidelines/devloop.md#execution-resources)
-for heavy builds. Set up the candidate Git metadata in an isolated resource
-copy before starting suites that depend on Git. Preserve the transferred files.
+Preserve the candidate Git metadata when preparing a separate checkout.
 Use the platform and toolchain prerequisites of each owner.
 
 | Argument | Scenario and required observation | Driver | Lab |
@@ -96,7 +94,7 @@ Keep this row NOT_RUN if the original pair or approval is unavailable.
 
 ## Evidence and stop conditions
 
-Each invocation creates a fresh directory under `DEVLOOP_RESOURCE_OUT` or
+Each invocation creates a fresh directory under `UNIC_E2E_OUT` or
 `.cache/e2e-samples`. Inspect the printed `result.json`, the exact case,
 candidate SHA, dirty flag, runner digest, observations, scratch cleanup and
 the native report where available. Mobile writes native receipts directly to the private attempt directory, including failed attempts.

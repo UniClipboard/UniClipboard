@@ -619,7 +619,7 @@ def cmd_plan(args):
     print(json.dumps(plan, indent=2, sort_keys=True))
 
 
-def check_daily_alpha(args):
+def cmd_merge_daily_alpha(args):
     branch = BRANCH_RE.fullmatch(args.branch)
     if not branch or branch["channel"] != "alpha" or branch["platform"] not in DAILY_ALPHA_WORKFLOWS:
         raise ValueError("expected a Desktop, iOS, or Android Alpha release branch")
@@ -652,10 +652,14 @@ def check_daily_alpha(args):
     ]))
     if (
         (pr["headRefOid"], pr["headRefName"], pr["baseRefName"], pr["state"])
-        != (args.head, args.branch, args.base, "OPEN")
+        != (args.head, args.branch, "main", "OPEN")
         or pr["isDraft"] or pr["isCrossRepository"] or pr["reviewDecision"] == "CHANGES_REQUESTED"
     ):
         raise ValueError(f"PR cannot be merged at the checked head {args.head}: {args.pr}")
+    cli_release.run([
+        "gh", "pr", "merge", args.pr, "--repo", args.repo,
+        "--auto", "--squash", "--match-head-commit", args.head,
+    ])
 
 
 def update_toml_section(text, product, version, build_number):
@@ -1245,6 +1249,12 @@ def main():
     p.add_argument("--github-output", default="")
     p.add_argument("--json-output", default="")
 
+    p = sub.add_parser("merge-daily-alpha")
+    p.add_argument("--repo", required=True)
+    p.add_argument("--pr", required=True)
+    p.add_argument("--branch", required=True)
+    p.add_argument("--head", required=True)
+
     p = sub.add_parser("bump")
     p.add_argument("--platform", choices=PLATFORMS, required=True)
     p.add_argument("--channel", choices=CHANNELS, default="alpha")
@@ -1309,6 +1319,7 @@ def main():
     args = parser.parse_args()
     handlers = {
         "plan": cmd_plan,
+        "merge-daily-alpha": cmd_merge_daily_alpha,
         "bump": cmd_bump,
         "init-changelog": cmd_init_changelog,
         "validate-changelog": cmd_validate_changelog,

@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 umask 077
-mkdir -p "${DEVLOOP_RESOURCE_OUT:-.cache}"
-out=$(mktemp -d "${DEVLOOP_RESOURCE_OUT:-.cache}/make-pipelines.XXXXXXXX")
+mkdir -p "${UNIC_E2E_OUT:-.cache}"
+out=$(mktemp -d "${UNIC_E2E_OUT:-.cache}/make-pipelines.XXXXXXXX")
 out=$(cd "$out" && pwd)
 echo "$out"
 git rev-parse HEAD > "$out/revision"

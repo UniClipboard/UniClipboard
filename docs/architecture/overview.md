@@ -662,8 +662,9 @@ Engine validates the retained content on submission.
 The panel stays open. Each device button tracks its own attempt. Other
 devices remain selectable. Only a retryable result allows a retry on that
 button. An attempt can update only its original row and device. Closing the
-panel clears completed results but keeps active attempts until the keyboard
-session ends. Closing the panel does not cancel a transfer.
+panel clears completed results. Active attempts survive history window
+changes and continue after dismissal until completion or keyboard shutdown.
+An attempt that finishes offscreen leaves the button available on the next visit.
 
 Both extensions use the Swift sender in
 `app/expo/modules/unic-engine/ios/Extensions/`. It reads the selected device's

@@ -550,7 +550,7 @@ final class KeyboardViewController: UIInputViewController {
     closeRow()
     let valid = Set(allItems.map(\.id))
     suggestions = suggestions.filter { valid.contains($0.key) }
-    sendsByHistory = sendsByHistory.filter { valid.contains($0.key) || $0.value === panelProgress }
+    sendsByHistory = sendsByHistory.filter { $0.value === panelProgress || $0.value.hasActiveSend }
     if loadState == .unavailable {
       displayedItems = []
       itemsByID = [:]

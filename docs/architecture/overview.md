@@ -830,8 +830,10 @@ file policy, original binding IDs and revisions, connection state and the
 unsent file record. It can submit one targeted `SendHistory` with a fresh
 request ID to the original peers that are ready. Engine owns route selection.
 A cancelled or superseded action, leaving Home, a manual send or expiry
-ends recovery. This never enables background sync. Only `remote_received`
-confirms remote commit. A local-only result offers **Send to** for the saved item.
+ends recovery. The picker owns the deadline. A temporary message can
+cover the cancel action without cancelling the wait. This never enables
+background sync. Only `remote_received` confirms remote commit. A local-only
+result offers **Send to** for the saved item.
 
 The client coalesces Engine events by kind. History, device and status reads
 run independently. Startup, foreground reconciliation and resync refresh all

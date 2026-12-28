@@ -30,17 +30,26 @@ function noTargets(result: SubmissionResult) {
     result.backend_results.every((b) => !b.error && b.disposition === "no_targets");
 }
 
-// Notifications only wake this wait. Re-read the Engine before sending, and
-// never carry a route, an item or a grant over to a new Engine instance.
+// Return undefined to wait for another event, or [] to stop without sending.
+async function readyTargets(state: EngineStateSnapshot, original: ReturnType<typeof grants>, id: string) {
+  if (state.operations?.some((op) => op.history_id === id && op.kind === "send")) return [];
+  const retained = grants(state).filter(({ peer, binding }) => original.some((grant) =>
+    grant.peer === peer && grant.binding.id === binding.id &&
+    grant.binding.instance_id === binding.instance_id && grant.binding.revision === binding.revision));
+  if (!retained.length) return [];
+  const ready = retained.filter(({ binding }) => binding.connection === "connected");
+  if (state.runtime !== "active" || !ready.length) return undefined;
+
+  const item = await unicEngineNative.getHistoryItem(id);
+  if (item.id !== id || item.sync_state !== "not_requested" || item.kind !== "files" ||
+      item.parts.length !== 1 || !item.parts[0].available || item.parts[0].kind !== "file") return [];
+  return [...new Set(ready.map(({ peer }) => peer))];
+}
+
 function waitForRoute(
-  original: ReturnType<typeof grants>,
-  instance: string,
-  historyID: string,
-  signal: AbortSignal,
-  deadline: number,
+  original: ReturnType<typeof grants>, instance: string, id: string, signal: AbortSignal, deadline: number,
 ): Promise<string[]> {
   return new Promise((resolve) => {
-    let settled = false;
     let reading = false;
     let pending = false;
     const stop = () => finish([]);
@@ -51,43 +60,28 @@ function waitForRoute(
       else if (state.devices !== previous.devices || state.snapshot !== previous.snapshot) void check();
     });
     function finish(ids: string[]) {
-      if (settled) return;
-      settled = true;
+      pending = false;
       clearTimeout(timer);
       unsubscribe();
       signal.removeEventListener("abort", stop);
       resolve(ids);
     }
+    // Coalesce events during a native read. Never dispatch its stale result.
     async function check() {
-      if (settled) return;
-      if (reading) {
-        pending = true;
-        return;
-      }
+      pending = true;
+      if (reading) return;
       reading = true;
       try {
-        do {
+        while (pending) {
           pending = false;
           const state = await unicEngineNative.getState();
-          if (settled) return;
-          if (state.instance_id !== instance ||
-              state.operations?.some((op) => op.history_id === historyID && op.kind === "send")) return stop();
-          const retained = grants(state).filter(({ peer, binding }) => original.some((grant) =>
-            grant.peer === peer && grant.binding.id === binding.id &&
-            grant.binding.instance_id === binding.instance_id && grant.binding.revision === binding.revision));
-          if (!retained.length) return stop();
-          const ready = retained.filter(({ binding }) => binding.connection === "connected");
-          if (state.runtime !== "active" || !ready.length) continue;
-          const item = await unicEngineNative.getHistoryItem(historyID);
-          if (item.id !== historyID || item.sync_state !== "not_requested" ||
-              item.kind !== "files" || item.parts.length !== 1 || !item.parts[0].available ||
-              item.parts[0].kind !== "file") return stop();
-          if (!pending) finish([...new Set(ready.map((b) => b.peer))]);
-        } while (pending && !settled);
+          if (signal.aborted || performance.now() >= deadline || state.instance_id !== instance) return stop();
+          const ids = await readyTargets(state, original, id);
+          if (ids && (!ids.length || !pending)) return finish(ids);
+        }
+        reading = false;
       } catch {
         stop();
-      } finally {
-        reading = false;
       }
     }
     void check();
@@ -109,61 +103,44 @@ export function usePhotoLibrary() {
     const original = before?.runtime === "active"
       ? grants(before).filter(({ binding }) => binding.connection === "connected")
       : [];
-    const picked = await unicEngineNative.pickAndCommitImage(false);
-    if (picked.cancelled || signal.aborted) return;
-    const deadline = performance.now() + reconnectWindowMs;
-    const submission = picked.submission;
+    const { cancelled, submission } = await unicEngineNative.pickAndCommitImage(false);
+    if (cancelled || signal.aborted) return;
+
     const id = submission?.history_id;
+    const deadline = performance.now() + reconnectWindowMs;
     const cancel = () => attempt.abort();
-    const sheets = useSendSheetStore.subscribe(({ queue }) => {
-      if (id && queue.some((entry) => entry.item?.profileHash === id)) cancel();
-    });
-    const app = AppState.addEventListener("change", (state) => {
-      if (state !== "active") cancel();
-    });
-    const messages = useMessageStore.getState();
-    const progress = useTransferProgressStore.getState();
     const isCurrent = () => !signal.aborted &&
       (!before || useEngineStore.getState().snapshot?.instance_id === before.instance_id);
+    const canWait = () => AppState.currentState === "active" && performance.now() < deadline;
+    const manualSend = () => id && useSendSheetStore.getState().queue.some((e) => e.item?.profileHash === id);
+    const sheets = useSendSheetStore.subscribe(() => { if (manualSend()) cancel(); });
+    const app = AppState.addEventListener("change", (state) => { if (state !== "active") cancel(); });
+    const messages = useMessageStore.getState();
     try {
       await useEngineStore.getState().refreshHistory();
       if (!isCurrent()) return;
-      if (submission?.operation_id) {
-        progress.trackUploadSubmission(submission, "Image", t("fab.pickImage"));
+      let result = submission;
+      let targets: string[] | undefined;
+      if (before && original.length && id && result && noTargets(result) && canWait() && !manualSend()) {
+        const dismiss = messages.showPending(t("toast.waitingForDevice"), {
+          label: t("common:action.cancel"), onPress: cancel,
+        });
+        targets = await waitForRoute(original, before.instance_id, id, signal, deadline).finally(dismiss);
+        if (!isCurrent()) return;
+        if (targets.length && canWait()) {
+          const sent = await useEngineStore.getState().resendHistoryItem(id, targets).catch(() => undefined);
+          if (!isCurrent()) return;
+          result = sent && sent.history_id === id && sent.phase === "committed" ? sent : undefined;
+        }
+      }
+
+      if (result?.operation_id) {
+        useTransferProgressStore.getState().trackUploadSubmission(result, "Image", t("fab.pickImage"), targets);
         return;
       }
-      if (!id || !submission || submission.phase !== "committed" || submission.sync_disposition === "queued") {
+      if (!id || result?.phase !== "committed" || result.sync_disposition === "queued") {
         messages.showMessage(t("share:send.unconfirmed"), "info");
         return;
-      }
-      let result = submission;
-      if (before && original.length && noTargets(submission) && AppState.currentState === "active" &&
-          performance.now() < deadline && !useSendSheetStore.getState().queue.some((e) => e.item?.profileHash === id)) {
-        messages.showMessage(t("toast.waitingForDevice"), "info", {
-          holdMs: reconnectWindowMs,
-          action: { label: t("common:action.cancel"), onPress: cancel },
-          onTimeout: cancel,
-        });
-        const waiting = useMessageStore.getState().message;
-        const ids = await waitForRoute(original, before.instance_id, id, signal, deadline);
-        if (useMessageStore.getState().message === waiting) messages.clearMessage();
-        if (!isCurrent()) return;
-        if (ids.length && AppState.currentState === "active" && performance.now() < deadline) {
-          // Exactly one targeted send of the saved row. Never repeat the commit
-          // or interpret an uncertain result as permission for another send.
-          const sent = await useEngineStore.getState().resendHistoryItem(id, ids).catch(() => undefined);
-          if (!isCurrent()) return;
-          if (!sent || sent.history_id !== id || sent.phase !== "committed" ||
-              (sent.sync_disposition === "queued" && !sent.operation_id)) {
-            messages.showMessage(t("share:send.unconfirmed"), "info");
-            return;
-          }
-          if (sent.operation_id) {
-            progress.trackUploadSubmission(sent, "Image", t("fab.pickImage"), ids);
-            return;
-          }
-          result = sent;
-        }
       }
       const failed = result.sync_disposition === "failed" || result.sync_error || result.error;
       messages.showMessage(failed ? t("share:send.failed") : t("toast.photoSavedOnly"), failed ? "error" : "info", {

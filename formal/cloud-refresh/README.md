@@ -55,7 +55,7 @@ Configure Java 17 and TLA+ Tools 1.7.4 as described in the
 
 ```sh
 go run ./tools/formalcheck verify cloud-refresh
-go test -race -count=1 -run '^Test(RefreshSurvivesCallerCancellation|RefreshResumesAfterRestart|RefreshRejectsInvalidGrant|LogoutWithUnacknowledgedRefresh|ClearDeviceCredentialKeepsRotatedSession)$' ./internal/cloudauth
+go test -race -count=1 ./internal/cloudauth
 go -C bindings test -count=1 -timeout=1m -run '^TestMobileCloudLostRefreshResponseAcrossRestart$' ./mobile
 ```
 

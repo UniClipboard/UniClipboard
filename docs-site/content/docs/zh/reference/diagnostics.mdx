@@ -62,7 +62,9 @@ unic dev logs export --output ./logs.zip
 
 ### 桌面端更新日志
 
-每次应用内安装尝试结束时，Unic 都会在本机记录结果。[导出的诊断 ZIP](../help/export-diagnostic-logs) 不包含这份日志。
+如果 Unic 在后台发起更新，更新日志中可能没有这次安装的记录。缺少记录不代表安装失败。Unic 重启后，请在 **设置 → 关于** 核对版本号和构建号。
+
+更新日志保存在本机。[导出的诊断 ZIP](../help/export-diagnostic-logs) 不包含这份日志。
 
 1. 在桌面端选择 **设置 → 存储与备份 → 打开数据目录**。如果 Unic 无法启动，请直接打开[数据目录](./environment#默认数据目录)。
 2. 用文本编辑器打开 `desktop-runtime/update.log`，搜索 `desktop_update_install`。用 `from` 和 `to` 核对原版本和目标版本。

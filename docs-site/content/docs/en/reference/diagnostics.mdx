@@ -62,7 +62,9 @@ The ZIP includes retained log segments, a SHA-256 manifest, and redacted service
 
 ### Desktop Update Log
 
-Unic records the result locally at the end of each in-app installation attempt. The [exported diagnostic ZIP](../help/export-diagnostic-logs) excludes this log.
+If Unic started the update in the background, the log may have no entry for that installation. A missing entry doesn’t mean the installation failed. After Unic restarts, check the version and build number in **Settings → About**.
+
+Unic keeps the update log on your device. The [exported diagnostic ZIP](../help/export-diagnostic-logs) excludes this log.
 
 1. On Desktop, choose **Settings → Storage & Backup → Open data folder**. If Unic won’t start, open the [data directory](./environment#default-data-directory) directly.
 2. Open `desktop-runtime/update.log` in a text editor and search for `desktop_update_install`. Match `from` and `to` to the previous and target versions.

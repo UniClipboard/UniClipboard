@@ -12,7 +12,7 @@
 #   On macOS, each action menu key has its own keycap. An arrow separates consecutive strokes.
 #   Use the two-step copy sequence from the shortcut editor scenario. Verify panel hints, remapped navigation, multi-select and copy. Disabled or replaced shortcuts have no effect.
 #   The empty panel shows the configured shortcut and localized hold labels. Clearing the bindings removes the hint.
-#   Holding Command on macOS shows the remapped first result key instead of the default digit.
+#   On macOS the full remapped first result shortcut replaces the default before and during a Command key press.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance panelui quick-panel

@@ -110,8 +110,11 @@ func scenarioQuickPanel(t *testing.T) {
 			proof.SavePNG(t, filepath.Join(dir, "view-shortcut-panel.png"), panel.Image())
 		}
 		if runtime.GOOS == "darwin" {
+			if !panel.HasExactText("⌘G") || panel.HasExactText("⌘1") {
+				t.Fatal("missing remapped shortcut before Command")
+			}
 			panel.HoldModifiers(ui.Cmd)
-			if !panel.HasExactText("G") || panel.HasExactText("1") {
+			if !panel.HasExactText("⌘G") || panel.HasExactText("⌘1") {
 				t.Fatal("result hint ignored custom Command+G")
 			}
 			if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {

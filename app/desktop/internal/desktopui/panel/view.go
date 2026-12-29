@@ -71,8 +71,6 @@ func qpKeycap(text string, a qpPalette) {
 	})
 }
 
-// Reveal Command shortcuts on demand. A remapped chord without Command
-// stays explicit so holding Command never implies a different binding.
 func qpResultHint(label string, a qpPalette, grid bool, selected func() bool) {
 	if !keycap.Mac {
 		qpKeycap(label, a)
@@ -81,35 +79,16 @@ func qpResultHint(label string, a qpPalette, grid bool, selected func() bool) {
 	if label == "" {
 		return
 	}
-	c := ui.Current()
-	reveal := strings.HasPrefix(label, "⌘")
-	if reveal {
-		label = strings.TrimPrefix(label, "⌘")
-	}
-	text := keycap.Compact(label)
-	render := func() {
-		ink := func() s.Color {
-			if grid || selected() {
-				return a.white
-			}
-			return a.quiet
+	ink := func() s.Color {
+		if grid || selected() {
+			return a.white
 		}
-		hint := ui.Text(text).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
-		if grid {
-			hint.Style(s.Background(s.RGBA(0, 0, 0, .76)), s.Padding(2, 6), s.Radius(5))
-		}
+		return a.quiet
 	}
-	if !reveal {
-		render()
-		return
+	hint := ui.Text(keycap.Compact(label)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
+	if grid {
+		hint.Style(s.Background(s.RGBA(0, 0, 0, .76)), s.Padding(2, 6), s.Radius(5))
 	}
-	show := func() { ui.Show(func() bool { return c.Modifiers()&ui.Cmd != 0 }, render) }
-	if !grid && len(text) == 1 {
-		// Reserve a digit so the timestamp stays still on modifier changes.
-		ui.Row().Style(s.Width(10), s.NoShrink(true), s.Justify(s.Center)).Children(show)
-		return
-	}
-	show()
 }
 
 func qpHighlightedKeys(label string, a qpPalette, highlighted func() bool) {

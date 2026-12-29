@@ -146,18 +146,21 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 				satellitePoint := image.Pt((pad+380+gap)*scale, (pad+previewY-top)*scale)
 				panelImage, previewImage := history.Image(), satellite.Image()
 				if runtime.GOOS == "darwin" && (scenario == "history" || scenario == "images") {
-					if history.HasExactText("1") {
-						t.Fatal("result key shown before Command")
+					checkShortcuts := func(phase string) {
+						t.Helper()
+						for _, digit := range "123456789" {
+							key := "⌘" + string(digit)
+							if !history.HasExactText(key) {
+								t.Fatalf("missing result shortcut %s %s", key, phase)
+							}
+						}
 					}
+					checkShortcuts("before Command")
 					history.HoldModifiers(ui.Cmd)
-					if !history.HasExactText("1") || !history.HasExactText("2") {
-						t.Fatal("Command did not reveal numbered results")
-					}
+					checkShortcuts("while holding Command")
 					proof.SavePNG(t, filepath.Join(dir, scenario+"-command-"+theme+".png"), history.Image())
 					history.HoldModifiers(0)
-					if history.HasExactText("1") {
-						t.Fatal("result key remained after release")
-					}
+					checkShortcuts("after releasing Command")
 				}
 				if panelImage.Bounds().Dx() != 380*scale || previewImage.Bounds().Dx() != width*scale {
 					t.Fatal("unexpected raster scale")

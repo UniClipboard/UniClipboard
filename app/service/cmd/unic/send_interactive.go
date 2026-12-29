@@ -13,6 +13,7 @@ import (
 
 func chooseSendInput(ctx context.Context, c *api.Client, opts sendOptions) ([]string, error) {
 	var pos []string
+	var history bool
 	err := withSendPrompt(func(p *sendPrompt) error {
 		kind := "text"
 		if *opts.files {
@@ -30,24 +31,7 @@ func chooseSendInput(ctx context.Context, c *api.Client, opts sendOptions) ([]st
 		}
 		switch kind {
 		case "history":
-			p.draw("Loading history...")
-			page, err := c.QueryHistory(ctx, api.HistoryQuery{Limit: 50})
-			if err != nil {
-				return err
-			}
-			if len(page.Items) == 0 {
-				return errors.New("clipboard history is empty")
-			}
-			var choices []sendChoice
-			for _, it := range page.Items {
-				label := fmt.Sprintf("%s   %-10s %s", time.UnixMilli(it.OccurredAt()).Format("Jan 02 15:04:05"), it.Kind, humanBytes(it.TotalBytes))
-				choices = append(choices, sendChoice{label: label, value: it.ID})
-			}
-			picked, err := p.choose("Recent clipboard history", choices, false)
-			if err != nil {
-				return err
-			}
-			*opts.resend = picked[0]
+			history = true
 		case "file":
 			*opts.files = true
 			path, err := p.line("File or folder path", true)
@@ -65,7 +49,36 @@ func chooseSendInput(ctx context.Context, c *api.Client, opts sendOptions) ([]st
 		}
 		return nil
 	})
-	return pos, err
+	if err != nil || !history {
+		return pos, err
+	}
+	return nil, chooseSendHistory(ctx, c, opts)
+}
+
+// Restore terminal signal handling while the service request is in flight.
+func chooseSendHistory(ctx context.Context, c *api.Client, opts sendOptions) error {
+	stop := newProgressLine(errTTY, "Loading history...").Animate()
+	page, err := c.QueryHistory(ctx, api.HistoryQuery{Limit: 50})
+	stop()
+	if err != nil {
+		return err
+	}
+	if len(page.Items) == 0 {
+		return errors.New("clipboard history is empty")
+	}
+	var choices []sendChoice
+	for _, it := range page.Items {
+		label := fmt.Sprintf("%s   %-10s %s", time.UnixMilli(it.OccurredAt()).Format("Jan 02 15:04:05"), it.Kind, humanBytes(it.TotalBytes))
+		choices = append(choices, sendChoice{label: label, value: it.ID})
+	}
+	return withSendPrompt(func(p *sendPrompt) error {
+		picked, err := p.choose("Recent clipboard history", choices, false)
+		if err != nil {
+			return err
+		}
+		*opts.resend = picked[0]
+		return nil
+	})
 }
 
 func sendDestinations(peers []api.PeerStatus, items []api.HistoryItem, allowCode bool) []sendChoice {

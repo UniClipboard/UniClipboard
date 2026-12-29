@@ -75,6 +75,54 @@ Clients must reconcile authoritative state after interrupted subscriptions and m
 
 The content-free event kind `clipboard-copy` signals a new eligible observation from a ready local clipboard adapter. It includes the event timestamp and omits both `Info` and `Peer`. Copies still emit the hint when sync is disabled or no targets are selected. Baselines, stale or repeated observations, empty snapshots, external writes and known or uncertain applied echoes do not emit it. Helper uses this hint for optional Quick Panel prewarming. Missing a hint leaves on-demand opening available.
 
+### Desktop copy feedback
+
+The built-in desktop adapter can publish a separate `desktop-copy-feedback`
+hint on the existing best-effort stream. It uses the same local change
+admission as `clipboard-copy`. The old hint is unchanged. The new hint has
+an opaque correlation ID in `info` or no ID when a filtered copy should
+clear the previous presentation. No content, filenames, source paths,
+adapter sessions or Engine lease IDs enter either event. Never replay a
+missed visual hint.
+
+`POST /v1/desktop/clipboard/feedback` accepts the ID as a JSON string
+(body limit 128 bytes) on the owner-only control socket. As with other
+desktop adapter operations, the user account controls access. The ID
+correlates the observation and does not confer an additional privilege.
+The external clipboard API does not expose this endpoint.
+
+- A successful response uses `Cache-Control: no-store` and contains
+  `kind` (`text`, `image` or `files`). Optional `count` reports Unicode
+  code points for a plain text representation up to 1 MiB or the number
+  of selected files. File `bytes` is the known total, zero when omitted
+  and negative when unavailable. Text and filenames are never returned.
+- Optional `width` and `height` describe the original image. `pixels` is
+  base64-encoded, tightly packed premultiplied RGBA with dimensions
+  `preview_width` and `preview_height`. Limit the longer edge to 192 pixels
+  for pointer feedback and 512 for corner cards. Prefer the PNG part.
+  In-memory PNG, JPEG and TIFF and staged JPEG and TIFF use the bounded
+  preview decoder. A disabled, busy, oversized or unsupported preview
+  can yield an image confirmation without pixels.
+- When image feedback and thumbnails are enabled, a single copied image
+  file may provide an image confirmation. Prefer the snapshot's PNG
+  alternate or the native alternate for its unchanged copy generation.
+  Without that alternate, only a regular PNG, JPEG or TIFF file under
+  the temporary directory, `/tmp` or directly inside the current macOS
+  user’s `Library/Application Support/PixPin/Temp` qualifies for a file preview. Check
+  file identity and size on open and cap the source at 16 MiB. Keep
+  multiple files, directories and ordinary file-only copies as files.
+  This presentation choice never changes the imported content, history
+  record, sync behavior or plugin capabilities.
+- Invalid input returns 400. Absent, expired, consumed or superseded
+  identifiers return 404. Only one reader can take the current result.
+  Each eligible copy retires its predecessor. A configuration change
+  affecting feedback or adapter reset also invalidates the slot.
+- The slot expires after two seconds. Decode at most one preview at a
+  time, outside the adapter lock, with a 1.2-second cancellation budget.
+  Recheck identity after decoding. The observer releases its original
+  lease normally. Staging descriptors belong either to the slot or to
+  its active reader and close on retirement or reader completion.
+
 ## Adapter session
 
 `POST /v1/adapter` accepts `{session?,method,value?}` and returns `{value?,error?}`.

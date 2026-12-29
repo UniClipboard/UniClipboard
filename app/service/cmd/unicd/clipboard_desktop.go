@@ -82,6 +82,21 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 		defer mu.Unlock()
 		return board
 	}
+	mux.HandleFunc("POST /v1/desktop/clipboard/feedback", func(w http.ResponseWriter, r *http.Request) {
+		var id string
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128)).Decode(&id) != nil || id == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		value, ok := n.TakeCopyFeedback(r.Context(), id)
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(value)
+	})
 	mux.HandleFunc("POST /v1/desktop/clipboard/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req api.ClipboardApplicationRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || req.ID == "" {

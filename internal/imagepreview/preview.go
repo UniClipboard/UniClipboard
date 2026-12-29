@@ -2,11 +2,13 @@
 package imagepreview
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"image/png"
 	"io"
 	"os"
 
@@ -23,9 +25,11 @@ const (
 	MaxEdge        = 1024
 )
 
-// Decode reads a staged JPEG or TIFF and returns a bounded preview.
+// Decode reads a staged PNG, JPEG or TIFF and returns a bounded preview.
 func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*image.RGBA, image.Point, error) {
 	switch mediaType {
+	case clip.PNG:
+		return DecodeWith(ctx, source, edge, png.DecodeConfig, png.Decode)
 	case clip.JPEG:
 		return DecodeWith(ctx, source, edge, jpeg.DecodeConfig, jpeg.Decode)
 	case clip.TIFF:
@@ -58,6 +62,10 @@ func DecodeWith(ctx context.Context, source *os.File, edge int, decodeConfig fun
 	if err != nil {
 		return nil, image.Point{}, err
 	}
+	return downsample(img, edge)
+}
+
+func downsample(img image.Image, edge int) (*image.RGBA, image.Point, error) {
 	dimensions := img.Bounds().Size()
 	size := dimensions
 	if longest := max(size.X, size.Y); longest > edge {
@@ -78,10 +86,36 @@ func DecodeBounded(ctx context.Context, source *os.File, decodeConfig func(io.Re
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxSourceBytes {
 		return nil, errors.New("invalid image preview source")
 	}
+	return decodeReader(ctx, source, info.Size(), decodeConfig, decode)
+}
+
+// DecodeSnapshot applies the same limits to a memory-backed clipboard part.
+func DecodeSnapshot(ctx context.Context, data []byte, format string, edge int) (*image.RGBA, image.Point, error) {
+	if edge <= 0 || edge > MaxEdge || len(data) == 0 || len(data) > MaxSourceBytes {
+		return nil, image.Point{}, errors.New("invalid image preview")
+	}
+	config, decode := png.DecodeConfig, png.Decode
+	switch format {
+	case clip.PNG:
+	case clip.JPEG:
+		config, decode = jpeg.DecodeConfig, jpeg.Decode
+	case clip.TIFF:
+		config, decode = TIFFConfig, tiff.Decode
+	default:
+		return nil, image.Point{}, errors.New("unsupported image preview format")
+	}
+	img, err := decodeReader(ctx, bytes.NewReader(data), int64(len(data)), config, decode)
+	if err != nil {
+		return nil, image.Point{}, err
+	}
+	return downsample(img, edge)
+}
+
+func decodeReader(ctx context.Context, source io.ReaderAt, size int64, decodeConfig func(io.Reader) (image.Config, error), decode func(io.Reader) (image.Image, error)) (image.Image, error) {
 	// Container decoders can revisit encoded offsets. Keep the staged source
 	// seekable and cap the total number of bytes read across both passes.
-	reader := &sourceReader{ctx: ctx, reader: source, remaining: 2*info.Size() + 1<<20}
-	section := io.NewSectionReader(reader, 0, info.Size())
+	reader := &sourceReader{ctx: ctx, reader: source, remaining: 2*size + 1<<20}
+	section := io.NewSectionReader(reader, 0, size)
 	cfg, err := decodeConfig(section)
 	if err != nil {
 		return nil, err

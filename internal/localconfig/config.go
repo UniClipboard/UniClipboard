@@ -358,6 +358,7 @@ func Default() Config {
 			Mode:               "normal",
 			QuickPanelShortcut: preferences.DefaultQuickPanelShortcut(),
 			QuickPanelCache:    QuickPanelCacheLow,
+			CopyFeedback:       preferences.CopyFeedback{Position: "cursor", Text: true, Images: true, Files: true, Preview: true},
 			Cue: DesktopCue{
 				DurationMS: DefaultCueDurationMS,
 				Shortcut:   DefaultCueShortcut,
@@ -553,6 +554,16 @@ func (c Config) Validate() error {
 	default:
 		return errors.New(`desktop.quick_panel_position: must be "center", "cursor" or "caret"`)
 	}
+	switch c.Desktop.CopyFeedback.Position {
+	case "", "cursor", "left", "right":
+	default:
+		return errors.New("invalid desktop.copy_feedback.position")
+	}
+	switch c.Desktop.CopyFeedback.Duration {
+	case 0, 2, 4, 8:
+	default:
+		return errors.New("invalid desktop.copy_feedback.duration_seconds")
+	}
 	switch c.Desktop.HistorySort {
 	case "", HistorySortRecentUse, HistorySortCreatedAt:
 	default:
@@ -714,6 +725,15 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # [desktop.shortcuts]
 # "clipboard.search" = ["mod+f"]  # [] disables the binding
 # "global.toggleQuickPanel" = ["hold:alt:2s"]  # hold Alt for two seconds, replacing the preset
+# [desktop.copy_feedback]
+# enabled = false
+# position = "cursor" # cursor, left, right
+# duration_seconds = 0 # automatic, or 2, 4, 8
+# text = true
+# images = true
+# files = true
+# preview = true
+#
 # [desktop.notifications]
 # enabled = true         # master switch for desktop system notifications
 # device_pairing = true  # notify when a device requests to join or add a sync path

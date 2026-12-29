@@ -994,6 +994,11 @@ var _ api.Backend = (*Node)(nil)
 var _ = strings.TrimSpace
 
 func (n *Node) applyConfiguration() error {
+	n.adapter.mu.Lock()
+	if s := n.adapter.feedback; s != nil && s.options != n.cfg.Current().Desktop.CopyFeedback {
+		n.adapter.clearFeedbackLocked()
+	}
+	n.adapter.mu.Unlock()
 	var auditErr error
 	if !n.auditOverride {
 		auditErr = n.e.SetAuditEnabled(context.Background(), n.cfg.Current().Audit.Enabled)

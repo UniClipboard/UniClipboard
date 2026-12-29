@@ -7,6 +7,31 @@ import (
 	"slices"
 )
 
+// CopyFeedback controls local confirmations independently of system alerts.
+type CopyFeedback struct {
+	Enabled  bool   `toml:"enabled" json:"enabled"`
+	Position string `toml:"position" json:"position"`
+	Duration int    `toml:"duration_seconds" json:"duration_seconds"`
+	Text     bool   `toml:"text" json:"text"`
+	Images   bool   `toml:"images" json:"images"`
+	Files    bool   `toml:"files" json:"files"`
+	Preview  bool   `toml:"preview" json:"preview"`
+}
+
+func (c CopyFeedback) Seconds() int {
+	if c.Duration != 0 {
+		return c.Duration
+	}
+	if c.Position == "left" || c.Position == "right" {
+		return 4
+	}
+	return 2
+}
+
+func (c CopyFeedback) Allows(kind string) bool {
+	return c.Enabled && (kind == "image" && c.Images || kind == "text" && c.Text || kind == "files" && c.Files)
+}
+
 // Desktop configures the graphical launcher and profile download preferences.
 type Desktop struct {
 	DownloadProxy string `toml:"download_proxy" json:"download_proxy"`
@@ -30,6 +55,7 @@ type Desktop struct {
 	LaunchAtLogin         bool                 `toml:"launch_at_login" json:"launch_at_login"`
 	StartInBackground     bool                 `toml:"start_in_background" json:"start_in_background"`
 	SystemWindowFrame     bool                 `toml:"system_window_frame" json:"system_window_frame"`
+	CopyFeedback          CopyFeedback         `toml:"copy_feedback" json:"copy_feedback"`
 	Notifications         DesktopNotifications `toml:"notifications" json:"notifications"`
 	Cue                   DesktopCue           `toml:"cue" json:"cue"`
 	Stack                 DesktopStack         `toml:"stack" json:"stack"`

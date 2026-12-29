@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
@@ -33,4 +34,7 @@ func bindDesktopNotifications(screen *desktopui.Desktop, dir string) {
 		return err
 	}
 	screen.SetNotificationActions(read, open, sendTest)
+	screen.SetCopyPreview(func(ctx context.Context, sample desktopmodel.FeedbackSample) error {
+		return desktopprocess.Call(ctx, dir, desktopprocess.Helper, "preview-copy", sample, nil)
+	})
 }

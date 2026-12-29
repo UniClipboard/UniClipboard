@@ -1,4 +1,193 @@
 {
+  "展示方式": {
+    "en": "Display options",
+    "ja": "表示方法",
+    "pt-BR": "Exibição",
+    "ru": "Отображение",
+    "de": "Darstellung"
+  },
+  "体验效果": {
+    "en": "Try it",
+    "ja": "試す",
+    "pt-BR": "Experimentar",
+    "ru": "Попробовать",
+    "de": "Ausprobieren"
+  },
+  "在光标旁显示图片缩略图，%d 秒后消失。": {
+    "en": "A thumbnail appears by the pointer for %d seconds.",
+    "ja": "ポインタの横にサムネイルを%d秒間表示します。",
+    "pt-BR": "Uma miniatura aparece ao lado do ponteiro por %d segundos.",
+    "ru": "Миниатюра у указателя исчезнет через %d с.",
+    "de": "Das Vorschaubild erscheint für %d Sekunden am Mauszeiger."
+  },
+  "在光标旁显示绿色对勾，0.85 秒后消失。": {
+    "en": "A green check appears by the pointer for 0.85 seconds.",
+    "ja": "ポインタの横に緑のチェックを0.85秒間表示します。",
+    "pt-BR": "Uma marca verde aparece ao lado do ponteiro por 0,85 segundo.",
+    "ru": "Зелёная галочка у указателя исчезнет через 0,85 с.",
+    "de": "Das grüne Häkchen erscheint für 0,85 Sekunden am Mauszeiger."
+  },
+  "%s · %d 秒": {
+    "en": "%s · %d s",
+    "ja": "%s · %d 秒",
+    "pt-BR": "%s · %d s",
+    "ru": "%s · %d с",
+    "de": "%s · %d s"
+  },
+  "仅提示复制成功，不显示图片。": {
+    "en": "Confirms the copy without showing the image.",
+    "ja": "画像を表示せず、コピーの完了を知らせます。",
+    "pt-BR": "Confirma a cópia sem mostrar a imagem.",
+    "ru": "Подтверждение без показа изображения.",
+    "de": "Bestätigung ohne Bildvorschau."
+  },
+  "显示字符数，不显示文本内容。": {
+    "en": "Shows the character count and keeps text private.",
+    "ja": "本文を表示せず、文字数を表示します。",
+    "pt-BR": "Mostra quantos caracteres foram copiados sem exibir o texto.",
+    "ru": "Видно число символов, но не текст.",
+    "de": "Zeigt nur die Zeichenanzahl an."
+  },
+  "显示文件数量和总大小。": {
+    "en": "Shows the file count and total size.",
+    "ja": "ファイル数と合計サイズを表示します。",
+    "pt-BR": "Mostra o número de arquivos e o tamanho total.",
+    "ru": "Видны число файлов и общий размер.",
+    "de": "Zeigt Dateianzahl und Gesamtgröße an."
+  },
+  "显示图片缩略图，点击可放大。": {
+    "en": "Click the thumbnail to enlarge it.",
+    "ja": "サムネイルをクリックすると拡大します。",
+    "pt-BR": "Clique na miniatura para ampliar.",
+    "ru": "Нажмите на миниатюру для увеличения.",
+    "de": "Zum Vergrößern auf das Vorschaubild klicken."
+  },
+  "复制反馈": {
+    "en": "Copy feedback",
+    "ja": "コピーのフィードバック",
+    "pt-BR": "Feedback de cópia",
+    "ru": "Отклик при копировании",
+    "de": "Kopierfeedback"
+  },
+  "复制后显示提示": {
+    "en": "Show feedback after copying",
+    "ja": "コピー後に表示",
+    "pt-BR": "Mostrar ao copiar",
+    "ru": "Показывать после копирования",
+    "de": "Nach dem Kopieren anzeigen"
+  },
+  "仅在本机复制时显示，不使用系统通知。": {
+    "en": "Only for local copies. No system notifications.",
+    "ja": "この端末でコピーしたときだけ表示します。システム通知は使いません。",
+    "pt-BR": "Somente para cópias locais. Sem notificações do sistema.",
+    "ru": "Только для локальных копий. Без системных уведомлений.",
+    "de": "Nur beim lokalen Kopieren. Keine Systemmitteilungen."
+  },
+  "提示位置": {
+    "en": "Position",
+    "ja": "表示位置",
+    "pt-BR": "Posição",
+    "ru": "Положение",
+    "de": "Position"
+  },
+  "左下角": {
+    "en": "Bottom left",
+    "ja": "左下",
+    "pt-BR": "Inferior esquerdo",
+    "ru": "Слева внизу",
+    "de": "Unten links"
+  },
+  "右下角": {
+    "en": "Bottom right",
+    "ja": "右下",
+    "pt-BR": "Inferior direito",
+    "ru": "Справа внизу",
+    "de": "Unten rechts"
+  },
+  "停留时间": {
+    "en": "Duration",
+    "ja": "表示時間",
+    "pt-BR": "Duração",
+    "ru": "Время показа",
+    "de": "Anzeigedauer"
+  },
+  "秒": {
+    "en": "s",
+    "ja": "秒",
+    "pt-BR": "s",
+    "ru": "с",
+    "de": "s"
+  },
+  "显示图片缩略图": {
+    "en": "Show image thumbnails",
+    "ja": "画像のサムネイルを表示",
+    "pt-BR": "Mostrar miniaturas",
+    "ru": "Показывать миниатюры",
+    "de": "Vorschaubilder anzeigen"
+  },
+  "屏幕共享时，其他人也能看到图片。": {
+    "en": "People viewing your shared screen can see the image.",
+    "ja": "画面共有中は他の人にも画像が見えます。",
+    "pt-BR": "Quem vê sua tela compartilhada pode ver a imagem.",
+    "ru": "При демонстрации экрана изображение видно другим.",
+    "de": "Beim Teilen des Bildschirms ist das Bild für andere sichtbar."
+  },
+  "复制文本": {
+    "en": "Copy text",
+    "ja": "テキストをコピー",
+    "pt-BR": "Copiar texto",
+    "ru": "Скопировать текст",
+    "de": "Text kopieren"
+  },
+  "预览": {
+    "en": "Preview",
+    "ja": "プレビュー",
+    "pt-BR": "Prévia",
+    "ru": "Просмотр",
+    "de": "Vorschau"
+  },
+  "暂时无法显示复制反馈。": {
+    "en": "Copy feedback is unavailable right now.",
+    "ja": "現在コピーのフィードバックを表示できません。",
+    "pt-BR": "O feedback de cópia está indisponível.",
+    "ru": "Сейчас отклик при копировании недоступен.",
+    "de": "Kopierfeedback ist momentan nicht verfügbar."
+  },
+  "文本已复制": {
+    "en": "Text copied",
+    "ja": "テキストをコピーしました",
+    "pt-BR": "Texto copiado",
+    "ru": "Текст скопирован",
+    "de": "Text kopiert"
+  },
+  "%d 个字符": {
+    "en": "%d characters",
+    "ja": "%d 文字",
+    "pt-BR": "%d caracteres",
+    "ru": "Символов: %d",
+    "de": "%d Zeichen"
+  },
+  "文件已复制": {
+    "en": "Files copied",
+    "ja": "ファイルをコピーしました",
+    "pt-BR": "Arquivos copiados",
+    "ru": "Файлы скопированы",
+    "de": "Dateien kopiert"
+  },
+  "图片已复制": {
+    "en": "Image copied",
+    "ja": "画像をコピーしました",
+    "pt-BR": "Imagem copiada",
+    "ru": "Изображение скопировано",
+    "de": "Bild kopiert"
+  },
+  "使用示例内容，不会修改剪贴板。": {
+    "en": "Samples leave your clipboard unchanged.",
+    "ja": "サンプルはクリップボードを変更しません。",
+    "pt-BR": "Os exemplos não alteram a área de transferência.",
+    "ru": "Примеры не изменяют буфер обмена.",
+    "de": "Beispiele ändern die Zwischenablage nicht."
+  },
   "下载代理": {
     "en": "Download proxy",
     "ja": "ダウンロード用プロキシ",

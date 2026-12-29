@@ -123,6 +123,10 @@ func (Editor) PanelActions(stack config.DesktopStack, cue config.DesktopCue, ope
 	}}
 }
 
+func (Editor) CopyFeedback(options preferences.CopyFeedback) model.Edit {
+	return edit{apply: func(c *config.Config) { c.Desktop.CopyFeedback = options }}
+}
+
 func (Editor) Notifications(options config.DesktopNotifications) model.Edit {
 	return edit{apply: func(c *config.Config) { c.Desktop.Notifications = options }}
 }

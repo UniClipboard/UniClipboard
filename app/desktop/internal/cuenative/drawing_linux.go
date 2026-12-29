@@ -1,6 +1,7 @@
 package cuenative
 
 import (
+	"image"
 	"math"
 	"sync"
 	"unsafe"
@@ -12,26 +13,26 @@ import (
 // Cairo entry points only on first use. A private font map belongs to the
 // surface, so no layouts or font caches are kept by a hidden Cue.
 var cairo struct {
-	image                                                                          func(int32, int32, int32) uintptr
-	status                                                                         func(uintptr) int32
-	create                                                                         func(uintptr) uintptr
-	destroy, release, flush, save, restore, fill, stroke, clip, closePath, newPath func(uintptr)
-	data                                                                           func(uintptr) *byte
-	scale, move, line                                                              func(uintptr, float64, float64)
-	source, rectangle                                                              func(uintptr, float64, float64, float64, float64)
-	arc                                                                            func(uintptr, float64, float64, float64, float64, float64)
-	lineWidth                                                                      func(uintptr, float64)
-	lineCap, operator                                                              func(uintptr, int32)
-	paint                                                                          func(uintptr)
-	fontMap                                                                        func() uintptr
-	fontContext, newLayout                                                         func(uintptr) uintptr
-	unref, freeFont                                                                func(uintptr)
-	font                                                                           func(string) uintptr
-	fontSize                                                                       func(uintptr, float64)
-	layoutFont, showLayout, updateLayout                                           func(uintptr, uintptr)
-	setText                                                                        func(uintptr, string, int32)
-	width, ellipsize, alignment, singleParagraph                                   func(uintptr, int32)
-	size                                                                           func(uintptr, *int32, *int32)
+	image                                                                                 func(int32, int32, int32) uintptr
+	status                                                                                func(uintptr) int32
+	create                                                                                func(uintptr) uintptr
+	destroy, release, dirty, flush, save, restore, fill, stroke, clip, closePath, newPath func(uintptr)
+	data                                                                                  func(uintptr) *byte
+	scale, move, line                                                                     func(uintptr, float64, float64)
+	source, rectangle                                                                     func(uintptr, float64, float64, float64, float64)
+	arc                                                                                   func(uintptr, float64, float64, float64, float64, float64)
+	lineWidth                                                                             func(uintptr, float64)
+	lineCap, operator                                                                     func(uintptr, int32)
+	paint                                                                                 func(uintptr)
+	fontMap                                                                               func() uintptr
+	fontContext, newLayout                                                                func(uintptr) uintptr
+	unref, freeFont                                                                       func(uintptr)
+	font                                                                                  func(string) uintptr
+	fontSize                                                                              func(uintptr, float64)
+	layoutFont, showLayout, updateLayout                                                  func(uintptr, uintptr)
+	setText                                                                               func(uintptr, string, int32)
+	width, ellipsize, alignment, singleParagraph                                          func(uintptr, int32)
+	size                                                                                  func(uintptr, *int32, *int32)
 }
 
 var loadDrawing = sync.OnceValue(func() bool {
@@ -54,6 +55,7 @@ var loadDrawing = sync.OnceValue(func() bool {
 	bind(&cairo.create, "cairo_create")
 	bind(&cairo.destroy, "cairo_destroy")
 	bind(&cairo.release, "cairo_surface_destroy")
+	bind(&cairo.dirty, "cairo_surface_mark_dirty")
 	bind(&cairo.flush, "cairo_surface_flush")
 	bind(&cairo.save, "cairo_save")
 	bind(&cairo.restore, "cairo_restore")
@@ -172,7 +174,7 @@ func (g canvas) draw(w *surface) []byte {
 	cairo.operator(ctx, 0)
 	cairo.paint(ctx)
 	cairo.operator(ctx, 2)
-	g.round(0, 0, w.width, height, radius)
+	g.round(0, 0, w.width, float64(w.frameHeight()), min(radius, float64(w.frameHeight())/2))
 	cairo.clip(ctx)
 	w.paint(g, w.countdown)
 	cairo.restore(ctx)
@@ -262,4 +264,12 @@ func (g canvas) label(text string, x, y, width, size float64, c ink, center bool
 	// Pango leaves the text origin as the current point. A later arc would
 	// connect that point to the start of the next icon or rounded border.
 	cairo.newPath(g.context)
+}
+
+func (g canvas) picture(im *image.RGBA, x, y, w, h float64) {
+	cairo.flush(g.image)
+	if p := cairo.data(g.image); p != nil {
+		drawPicture(unsafe.Slice(p, g.width*g.height*4), g.width*4, float64(g.scale), im, x, y, w, h)
+		cairo.dirty(g.image)
+	}
 }

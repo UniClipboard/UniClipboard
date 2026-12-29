@@ -104,13 +104,15 @@ func representativeFrameIndex(mode string, total int) int {
 }
 
 func (p *stackGIFPlayer) frame(mode string, animate bool, now time.Time) (*ui.Bitmap, time.Duration) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	if mode != config.StackDisplayCue {
 		mode = config.StackDisplayCursor
 	}
-	anim := loadStackModeGIF(mode)
+	return p.animationFrame(mode, loadStackModeGIF(mode), animate, now)
+}
+
+func (p *stackGIFPlayer) animationFrame(mode string, anim *gif.GIF, animate bool, now time.Time) (*ui.Bitmap, time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if anim == nil || len(anim.Image) == 0 {
 		return nil, 0
 	}
@@ -121,6 +123,9 @@ func (p *stackGIFPlayer) frame(mode string, animate bool, now time.Time) (*ui.Bi
 
 	if !animate {
 		target := representativeFrameIndex(mode, len(anim.Image))
+		if mode != "cursor" && mode != "cue" {
+			target = min(13, len(anim.Image)-1)
+		}
 		if p.playing || p.frameIdx != target {
 			p.seekLocked(target)
 			p.playing = false
@@ -325,6 +330,10 @@ func (d *Page) stackModeDescription(format string) string {
 
 func (d *Page) stackModeGIF(c *ui.Context, mode string, animate func() bool) {
 	player := d.stackPreview.playerFor(mode)
+	previewGIF(c, animate, func(playing bool, now time.Time) (*ui.Bitmap, time.Duration) { return player.frame(mode, playing, now) })
+}
+
+func previewGIF(c *ui.Context, animate func() bool, frame func(bool, time.Time) (*ui.Bitmap, time.Duration)) {
 	bitmap := ui.NewSignal[*ui.Bitmap](nil)
 	preview := ui.Image(func() ui.ImageSource {
 		if image := bitmap.Get(); image != nil {
@@ -336,7 +345,7 @@ func (d *Page) stackModeGIF(c *ui.Context, mode string, animate func() bool) {
 		var cancel func()
 		var step func()
 		step = func() {
-			image, delay := player.frame(mode, playing, c.Now())
+			image, delay := frame(playing, c.Now())
 			bitmap.Set(image)
 			preview.Repaint()
 			if delay > 0 {

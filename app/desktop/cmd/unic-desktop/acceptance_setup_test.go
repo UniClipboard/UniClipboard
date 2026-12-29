@@ -19,6 +19,29 @@ import (
 // the actual renderer with semantic controls, without native windows or secrets.
 func scenarioSetupPages(t *testing.T) {
 	eachGUITheme(t, func(t *testing.T, dark bool) {
+		t.Run("welcome-resize", func(t *testing.T) {
+			view := ui.NewTesterWith(func() {
+				setupui.Render(setupui.Model{Stage: "welcome"}, &setupui.Fields{}, setupui.Actions{})
+			}, 780, 540, ui.TesterOptions{Dark: dark, ReduceMotion: true})
+			t.Cleanup(view.Close)
+			proof.Capture(t, view)
+			checkPage := func(title string) {
+				t.Helper()
+				view.Frame()
+				if !view.HasExactText(title) {
+					t.Fatalf("expected welcome page %q, got %q", title, view.Texts())
+				}
+			}
+			view.Resize(600, 480)
+			guiClick(t, view, "继续")
+			checkPage("多设备同步，跨网也可用")
+			view.Resize(780, 540)
+			checkPage("多设备同步，跨网也可用")
+			guiClick(t, view, "上一步")
+			checkPage("一切就绪")
+			guiClick(t, view, "继续")
+			checkPage("多设备同步，跨网也可用")
+		})
 		if runtime.GOOS == "darwin" {
 			for _, tc := range []struct {
 				name string

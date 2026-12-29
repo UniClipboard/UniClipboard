@@ -77,7 +77,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [settings-visual-evidence](cases/settings-visual-evidence.txtar) | native | isolated | Capture the actual settings composition for diagnostics, storage, appearance, Quick Panel double-click actions, permission guidance and portable backup. |
 | [setup-later-migration](cases/setup-later-migration.txtar) | native | isolated | Resume a later migration after cancelling and reopening the real Desktop. |
 | [setup-onboarding](cases/setup-onboarding.txtar) | native | isolated | Record the real welcome, migration confirmation, passphrase fallback, import, verification and history entry. |
-| [setup-pages](cases/setup-pages.txtar) | view | isolated | Exercise the production BoardUI setup renderer in light and dark. |
+| [setup-pages](cases/setup-pages.txtar) | view | isolated | Exercise the production BoardUI setup renderer in light and dark, including welcome navigation across layout changes. |
 | [setup-partial](cases/setup-partial.txtar) | native | isolated | Record an honest partial result and entry into usable migrated history. |
 | [shared-plugin-icons](cases/shared-plugin-icons.txtar) | view | isolated | Show one PNG for a plugin wherever Desktop identifies its implementation or external sync channel. |
 | [sheet-exit-stability](cases/sheet-exit-stability.txtar) | view | isolated | Sheet exit frames and input stability after dismissal. |

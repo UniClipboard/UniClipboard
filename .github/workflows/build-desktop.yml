@@ -32,9 +32,6 @@ on:
       source_sha:
         type: string
         required: true
-      qualify_macbook:
-        type: boolean
-        default: false
       joint:
         type: boolean
         default: false
@@ -94,9 +91,6 @@ jobs:
       - id: matrix
         run: |
           matrix=$(python3 tools/release/release.py matrix --product desktop --metadata "$DESKTOP_METADATA")
-          if [[ "${{ inputs.qualify_macbook }}" == true ]]; then
-            matrix=$(jq -ce '.include |= map(select(.target == "darwin-arm64")) | select(.include | length == 1)' <<< "$matrix")
-          fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   stage_macos:
     # release-cli calls the joint Desktop build only for Alpha. Stable promotes existing artifacts.
@@ -107,7 +101,7 @@ jobs:
       && github.ref_protected && vars.UNIC_MACBOOK != 'off'
       && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
       && github.event_name == 'workflow_dispatch'
-      && (inputs.joint || inputs.qualify_macbook) && inputs.distribution
+      && inputs.joint && inputs.distribution
     permissions:
       contents: read
     runs-on: unic-mac-${{ github.run_id }}-${{ github.run_attempt }}-alpha
@@ -125,7 +119,7 @@ jobs:
           cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.joint && 'joint-desktop-cli' || 'locked-cli-for-desktop' }}
+          name: joint-desktop-cli
           path: dist/cli-input
       - id: stage
         env:
@@ -155,8 +149,8 @@ jobs:
       ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
           && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
-          && vars.UNIC_MACBOOK != 'off' && ((inputs.joint && vars.UNIC_MACBOOK_SIGNING == 'on') || inputs.qualify_macbook)
-          && inputs.distribution && needs.stage_macos.result == 'success'
+          && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_SIGNING == 'on'
+          && inputs.distribution && inputs.joint && needs.stage_macos.result == 'success'
           && format('unic-mac-{0}-{1}-desktopsign', github.run_id, github.run_attempt)
           || matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
@@ -207,15 +201,6 @@ jobs:
         run: |
           go run ./tools/package -metadata "$DESKTOP_METADATA" -product desktop -target '${{ matrix.target }}' -cli-manifest dist/cli-input/release-manifest.json -output dist/stage
           python tools/package/desktop.py smoke --stage dist/stage
-      - name: Check isolated signing guest
-        if: inputs.qualify_macbook
-        run: |
-          test "$RUNNER_ENVIRONMENT" = self-hosted
-          test "$(uname -ms)" = "Darwin arm64"
-          test "$(id -un)" = unijob
-          test -z "${SSH_AUTH_SOCK:-}"
-          routes=$(netstat -rn -f inet | awk '$1=="default"{print $1}')
-          if sudo -n true 2>/dev/null || [[ -n "$routes" ]]; then exit 1; fi
       - name: Import Apple distribution identity
         if: matrix.goos == 'darwin' && inputs.distribution
         env:
@@ -299,18 +284,11 @@ jobs:
           $newer = (Get-ChildItem dist/windows-upgrade-fixture/packages/*.exe).FullName
           ./e2e/packaging/windows-lifecycle.ps1 -Installer $first -Newer $newer -Receipt dist/lifecycle -Target "$env:TARGET" -Version $identity.version -BuildNumber $identity.build_number
           python tools/package/desktop.py accept --packages dist/packages/setup --receipt dist/lifecycle/report.json
-      - name: Verify both production tickets
-        if: inputs.qualify_macbook
-        run: |
-          test "$RUNNER_ENVIRONMENT" = self-hosted
-          for receipt in dist/notarized/notarization.json dist/packages/dmg/dmg-notarization.json; do
-            jq -e '.status == "passed" and .stapled == true' "$receipt"
-          done
       - name: Remove temporary signing keychain
         if: always() && matrix.goos == 'darwin' && inputs.distribution
         run: security delete-keychain "$RUNNER_TEMP/unic-desktop.keychain-db"
       - uses: actions/upload-artifact@v4
-        if: always() && !inputs.qualify_macbook
+        if: always()
         with:
           name: ${{ inputs.joint && job.status != 'success' && format('joint-desktop-failure-{0}-{1}', matrix.target, github.run_attempt) || format('desktop-{0}', matrix.target) }}
           path: |

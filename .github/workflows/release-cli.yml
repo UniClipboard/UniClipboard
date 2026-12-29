@@ -2,10 +2,6 @@ name: Release CLI and Desktop
 on:
   workflow_dispatch:
     inputs:
-      qualify_macbook:
-        type: boolean
-        default: false
-        description: Verify MacBook production signing and notarization without publishing
       candidate_run_id:
         type: string
         default: ''
@@ -31,44 +27,7 @@ permissions:
   actions: read
   id-token: write
 jobs:
-  qualify_cli:
-    name: Build and sign CLI
-    if: >-
-      inputs.qualify_macbook && inputs.channel == 'alpha' && inputs.version == ''
-      && github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
-      && github.ref_protected && vars.UNIC_MACBOOK != 'off'
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/build-cli.yml
-    with:
-      qualify_macbook: true
-      source_sha: ${{ github.sha }}
-      distribution: true
-    secrets:
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-  qualify_desktop:
-    name: Build and sign Desktop
-    needs: qualify_cli
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/build-desktop.yml
-    with:
-      qualify_macbook: true
-      source_sha: ${{ github.sha }}
-      distribution: true
-    secrets:
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-      UNIC_UPDATE_PRIVATE_KEY: ${{ secrets.UNIC_UPDATE_PRIVATE_KEY }}
   plan:
-    if: '!inputs.qualify_macbook'
     name: Select product builds
     permissions:
       contents: write

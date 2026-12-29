@@ -65,9 +65,6 @@ on:
       distribution:
         type: boolean
         default: false
-      qualify_macbook:
-        type: boolean
-        default: false
       joint:
         type: boolean
         default: false
@@ -149,10 +146,6 @@ jobs:
           test -z "$EXPECTED_SHA" || test "$EXPECTED_SHA" = "$source_sha"
           matrix=$(python3 tools/release/release.py matrix --metadata "$CLI_METADATA")
           full_candidate=true
-          if [[ "${{ inputs.qualify_macbook }}" == true ]]; then
-            matrix=$(jq -ce '.include |= map(select(.target == "darwin-arm64")) | select(.include | length == 1)' <<< "$matrix")
-            full_candidate=false
-          fi
           if [[ -n "$PR_PLATFORMS" ]]; then
             filtered=$(jq -c --argjson platforms "$PR_PLATFORMS" '
               .include |= map(select(.goos as $os | $platforms | index($os)))
@@ -176,8 +169,8 @@ jobs:
       ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
           && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
-          && vars.UNIC_MACBOOK != 'off' && ((inputs.joint && vars.UNIC_MACBOOK_SIGNING == 'on') || inputs.qualify_macbook)
-          && inputs.distribution && needs.prepare.outputs.source_sha != ''
+          && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_SIGNING == 'on'
+          && inputs.distribution && inputs.joint && needs.prepare.outputs.source_sha != ''
           && format('unic-mac-{0}-{1}-clisign', github.run_id, github.run_attempt)
           || matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
@@ -206,15 +199,6 @@ jobs:
         if: runner.environment == 'github-hosted' || runner.os != 'macOS'
         with:
           python-version: '3.13'
-      - name: Check isolated signing guest
-        if: inputs.qualify_macbook
-        run: |
-          test "$RUNNER_ENVIRONMENT" = self-hosted
-          test "$(uname -ms)" = "Darwin arm64"
-          test "$(id -un)" = unijob
-          test -z "${SSH_AUTH_SOCK:-}"
-          routes=$(netstat -rn -f inet | awk '$1=="default"{print $1}')
-          if sudo -n true 2>/dev/null || [[ -n "$routes" ]]; then exit 1; fi
       - name: Import Apple distribution identity
         if: inputs.distribution && matrix.goos == 'darwin'
         env:
@@ -233,7 +217,6 @@ jobs:
       - name: Native executable identity acceptance
         run: python tools/release/release.py smoke --directory dist/cli
       - uses: actions/upload-artifact@v4
-        if: '!inputs.qualify_macbook'
         with:
           name: cli-${{ matrix.target }}
           path: dist/cli/

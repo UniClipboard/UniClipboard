@@ -422,6 +422,7 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
             item.origin.kind === "action"
           );
         }
+        if (source.kind === "remote_device") return item.origin.kind === "remote_device";
         if (source.kind === "migration") return item.origin.kind === "migration";
         if (source.kind === "external") return item.origin.kind === "external";
         if (source.kind === "device") {

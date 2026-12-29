@@ -416,16 +416,16 @@ func (d *Page) marketplaceWorkspace(k desktopkit.Kit) {
 
 func (d *Page) marketplaceInspector(k desktopkit.Kit, selected func() localdata.MarketplaceEntry) {
 	type presentation struct {
-		entry                          localdata.MarketplaceEntry
-		item                           localdata.PluginInfo
-		installing, cancelling, paired bool
+		entry                  localdata.MarketplaceEntry
+		item                   localdata.PluginInfo
+		installing, cancelling bool
 	}
 	current := ui.NewMemoFunc(func() presentation {
 		d.revision.Signal().Get()
 		entry := selected()
 		item, _ := d.market.Find(entry.ID)
 		task := d.market.Task(entry.ID)
-		return presentation{entry, item, task != nil, task != nil && task.Cancelling, d.channelForPlugin(item.ID) != nil}
+		return presentation{entry, item, task != nil, task != nil && task.Cancelling}
 	}, func(a, b presentation) bool { return reflect.DeepEqual(a, b) })
 	ui.Dynamic(func() {
 		entry := current.Get().entry
@@ -837,9 +837,6 @@ func (d *Page) marketplaceInstalledActions(k desktopkit.Kit, entry localdata.Mar
 	}
 	if marketplace.Configurable(inst) {
 		label, icon := "选项", desktopkit.IconSettings
-		if isWeType(inst) && inst.Configured && d.channelForPlugin(inst.ID) == nil {
-			label, icon = "加入共享空间", desktopkit.IconLink
-		}
 		k.Button(d.tr(label), desktopkit.ButtonProps{Icon: icon}).Key("m-options").Disabled(d.pluginBusy).OnClick(func() {
 			if d.host.Busy() {
 				return

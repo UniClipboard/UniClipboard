@@ -19,7 +19,7 @@
         "method":{"enum":["describe","start","read","submit","cancel"]},
         "run":{"$ref":"#/$defs/id"}, "operation":{"$ref":"#/$defs/id"},
         "request":{"type":"string","maxLength":128}, "step":{"type":"string","maxLength":64},
-        "revision":{"$ref":"#/$defs/uint64"}, "acknowledge":{"type":"boolean"}
+        "revision":{"$ref":"#/$defs/uint64"}, "acknowledge":{"type":"boolean"}, "input":{"type":"string","pattern":"^[0-9]{1,16}$"}
       }
     },
     "management_result": {
@@ -27,7 +27,9 @@
       "properties":{
         "available":{"type":"array","maxItems":32,"items":{"$ref":"#/$defs/id"}},
         "status":{"enum":["running","succeeded","failed","cancelled","interrupted"]},
-        "kind":{"enum":["display","wait"]}, "step":{"type":"string","maxLength":64},
+        "digits":{"type":"integer","minimum":1,"maximum":16}, "poll":{"type":"boolean"},
+        "channel":{"type":"object","additionalProperties":false,"required":["context","name"],"properties":{"context":{"type":"string","maxLength":344},"name":{"type":"string","maxLength":256}}},
+        "kind":{"enum":["display","wait","form","confirm"]}, "step":{"type":"string","maxLength":64},
         "effect":{"enum":["none","local","remote","unknown"]},
         "text":{"type":"string","maxLength":65536}, "qr":{"type":"string","maxLength":2048},
         "progress":{"type":"integer","minimum":0,"maximum":100}, "ttl_seconds":{"type":"integer","minimum":0,"maximum":1800}

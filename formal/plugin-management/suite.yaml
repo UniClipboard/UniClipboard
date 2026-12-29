@@ -1,0 +1,50 @@
+version: 1
+domain: plugin-management
+groups:
+  approval:
+    modules: [Management]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT Fresh ExplicitPeer ExplicitLocal
+          PROPERTY Terminates
+      - name: auto
+        kind: mutate
+        allow_terminal: true
+        target: Invariant ExplicitPeer is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "auto"
+          INVARIANT ExplicitPeer
+      - name: implicit
+        kind: mutate
+        allow_terminal: true
+        target: Invariant ExplicitLocal is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "implicit"
+          INVARIANT ExplicitLocal
+      - name: late
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Fresh is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "late"
+          INVARIANT Fresh
+      - name: none
+        kind: probe
+        allow_terminal: true
+        target: Invariant SuccessWitness is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "none"
+          INVARIANT SuccessWitness

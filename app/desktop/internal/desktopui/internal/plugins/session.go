@@ -19,7 +19,6 @@ func (d *Page) Recover() {
 		p.management.clear()
 		p.management = nil
 	}
-	p.channelPair = weTypePairing{}
 }
 
 // Reconcile detail ownership on navigation and service changes. A rendered
@@ -37,9 +36,7 @@ func (d *Page) syncPluginDetail(service string) {
 	if invalidated || !item.HasSettings {
 		p.form = nil
 	}
-	if invalidated {
-		p.channelPair = weTypePairing{}
-	}
+
 	if p.management != nil && !d.instances.Managing() {
 		p.management.clear()
 		p.management = nil

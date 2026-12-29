@@ -36,15 +36,22 @@ The link icon at the bottom right of the map only controls visibility. Enabled c
   <Tab value="Desktop (Recommended)">
     **SyncClipboard**:
 
-    1. Open **Plugins → Plugin Marketplace**, then install and enable **SyncClipboard Sync**.
+    1. Open **Plugins → Marketplace**, then install and enable **SyncClipboard Sync**.
     2. Select the plugin under **Third-Party Plugins** in the sidebar, enter your SyncClipboard client credentials, and save.
     3. Open **Devices → External channel**, select the created channel, and enable sync.
 
     **WeType Clipboard**:
 
-    1. Open **Plugins → Plugin Marketplace**, then install and enable **WeType Clipboard**.
-    2. Select the plugin under **Third-Party Plugins** in the sidebar, click its management button, and enter the pairing code from WeType to join the shared space.
-    3. Open **Devices → External channel**, select the shared-space channel, and enable sync.
+    1. Open **Plugins → Marketplace**, then install and enable **WeType Clipboard**.
+    2. Restart the service if prompted. Select the plugin under **Third-Party Plugins** and find **Plugin settings**.
+    3. If your plugin supports two-way pairing, choose either method.
+       - **Show the local code** (查看本机配对码). Enter the six digits shown on this computer in WeType on the other device. Check the requesting device on this computer, then select **Confirm**.
+       - **Enter a code** (输入配对码). Type the six digits shown by WeType on the other device. Select **Continue**, then approve the request on that device.
+    4. In Unic, confirm whether to sync your clipboard with the shared space. Open **Devices → External channel** and check that sync is enabled for that channel.
+
+    **Invite another device.** Once connected, show the local code again. Enter it on the new device, then verify and approve the request on this computer. The device joins the existing space with its current sync settings.
+
+    If you paired in WeType but did not confirm sync in Unic, open the plugin settings. Select **连接选项 → 恢复已有连接** (Connection options → Restore existing connection), then confirm sync.
   </Tab>
   <Tab value="CLI">
     For backends that support pairing codes, you can pair directly in the terminal:

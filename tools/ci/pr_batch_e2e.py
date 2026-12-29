@@ -537,7 +537,7 @@ def main():
     for key in set(jobs) - {"claim", "record", "repair"}:
         assert jobs[key]["with"]["source_sha"] == "${{ needs.claim.outputs.source }}"
     for keys, predicate in (
-        (("full", "formal", "react"), "== 'full'"),
+        (("full", "formal"), "== 'full'"),
         (("mobile",), "!= 'desktop'"),
         (("packages", "nix", "vendor"), "!= 'mobile'"),
     ):
@@ -545,6 +545,8 @@ def main():
             assert jobs[key]["if"] == f"needs.claim.outputs.source != '' && needs.claim.outputs.intent {predicate}"
     assert jobs["formal"]["uses"] == "./.github/workflows/formal-checks.yml"
     verdict = jobs["record"]["steps"][-1]["env"]["SUCCESS"]
+    assert jobs["full"]["with"]["acceptance"] is True
+    assert "react" not in jobs and "needs.react" not in verdict
     assert "needs.formal.result == needs.full.result" in verdict
     formal = load_yaml(workflows / "formal-checks.yml")
     assert set(workflow_on(formal)) == {"workflow_call", "workflow_dispatch"}

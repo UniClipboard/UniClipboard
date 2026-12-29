@@ -976,15 +976,15 @@ even if later PRs have already landed.
 
 - The workflow runs [Full checks](../../.github/workflows/full-checks.yml),
   [Formal checks](../../.github/workflows/formal-checks.yml), package
-  acceptance, mobile acceptance, Nix flake and vendor checks and React
-  Doctor against that source. All seven workflow calls must succeed.
+  acceptance, mobile acceptance, Nix flake and vendor checks against that
+  source. All six workflow calls must succeed.
 - Formal checks verify every registered model, replay expected traces and run
   local protocol regressions on Linux. The workflow retains reports and
   failure evidence for 14 days. A manual run of **Formal checks** verifies
   the chosen revision without advancing the batch cursor.
 - On protected upstream `main`, batch pushes, schedules and manual dispatches
-  use disposable MacBook VMs for ARM64 packaging, signed-update acceptance
-  and memory checks. Manual runs of the package and full workflows use the
+  use disposable MacBook VMs for ARM64 packaging and signed-update acceptance
+  checks. Manual runs of the package and full workflows use the
   same roles. Each job checks out the selected source. The controller admits
   one job per run, attempt and role (`pkg`, `updates` or `memory`). Packaging
   uses a headless guest. Updates use a graphical login so LaunchServices
@@ -1017,11 +1017,11 @@ even if later PRs have already landed.
   successful run and attempt, even when GitHub reruns only failed jobs.
 
 At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
-scheduled `main` SHA, even below ten merges. It skips all seven workflows when
+scheduled `main` SHA, even below ten merges. It skips all six workflows when
 `gates` has a successful record including formal checks for that exact SHA and GitHub confirms the
 trusted run, controller SHA and attempt. A packaging record, an ancestor with
 identical content or an unsuccessful run cannot satisfy this daily check.
-A standalone **Full checks** run covers only one of the seven workflows.
+A standalone **Full checks** run covers only one of the six workflows.
 Daily Alpha remains scheduled for 01:00 Asia/Shanghai. Each product reuses
 a verified full result for the same SHA without dispatching packaging again.
 Scheduling times do not guarantee that the earlier run has finished.
@@ -1049,7 +1049,7 @@ dispatches `batch-checks.yml` on `main` with `release_source` and `release_inten
 | `desktop` | Desktop and CLI releases | Package process acceptance, Nix flake and vendor checks |
 | `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows |
 
-Full checks (including lint), Formal checks, React Doctor and the standalone mobile Engine
+The acceptance subset of Full checks, Formal checks and the standalone mobile Engine
 job run in ten-PR batches and daily verification. A dispatch without a release SHA always uses
 the batch rules, including during recovery. Release checks leave the cursor
 and count unchanged. Only a full record with `formal: true`, the same batch base and
@@ -1067,11 +1067,18 @@ restore the file. Desktop smoke adds affected isolated cases to the
 curated suite. Without a verified batch range it includes all isolated
 cases. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
 
-Full checks include lint, schema validation, Go race tests, an independent
-race audit and selection comparison, headless E2E, Desktop UI and DesignSpec,
-[macOS memory and latency checks](desktop-benchmark.md#fixed-native-memory-checks),
-CodeQL, repository docs, the documentation site, Linux metadata and release
-checks. Use the [timing guide](../../tools/ci/actions-trace.md) to separate
+Ten-PR batches, recovery and daily verification call Full checks with
+`acceptance: true`. Schema validation, root Go race tests, Desktop UI race
+tests, headless and Desktop smoke E2E, Linux metadata, release checks and
+their evidence report remain required. The plan marks excluded jobs as
+skipped. Missing required receipts or failed product tests block acceptance.
+
+Standalone Full checks run nightly at 19:43 UTC and on demand. They also
+check workflow rules, test selection, lint, docs, CodeQL, DesignSpec and
+[macOS memory and latency](desktop-benchmark.md#fixed-native-memory-checks).
+Manual runs include the independent race audit. The nightly run relies on
+its separate daily schedule. These runs report failures independently and
+cannot update the batch ledger. React Doctor stays in PR checks. Use the [timing guide](../../tools/ci/actions-trace.md) to separate
 queue time from execution.
 
 Independent triggers still apply. Repository docs run on `main` pushes.

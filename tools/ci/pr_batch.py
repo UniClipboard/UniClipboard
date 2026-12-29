@@ -161,7 +161,7 @@ def repair(oid, state):
                 "## Acceptance criteria\n\n"
                 "- Preserve the first failure and verify the fix with a regression test.\n"
                 "- Dispatch Ten merged PRs on main with release_source empty and confirm successful recovery.\n"
-                "- All seven checks pass on repaired main. Ordinary PRs continue to run their own checks."
+                "- All required acceptance checks pass on repaired main. Ordinary PRs continue to run their own checks."
             ),
             "labels": ["bug", "status:triage", "ci:batch-repair"],
         }

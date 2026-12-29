@@ -24,8 +24,8 @@ def exercise(repo, results):
     workflow = load_yaml(WORKFLOW)
     jobs = workflow["jobs"]
     triggers = workflow_on(workflow)
-    if set(triggers) != {"workflow_dispatch", "workflow_call"}:
-        raise AssertionError("full checks require manual or reusable dispatch")
+    if set(triggers) != {"workflow_dispatch", "workflow_call", "schedule"}:
+        raise AssertionError("full checks require manual, nightly and reusable dispatch")
     for job in jobs.values():
         if "uses" in job and "source_sha" not in job["with"]:
             raise AssertionError("unbound reusable workflow")
@@ -259,7 +259,8 @@ def exercise(repo, results):
                                           for line in p.read_text().splitlines())))
     for name, trigger, boundary in (("manual", "workflow_dispatch", ""), ("schedule", "schedule", ""),
                                     ("push-no-base", "push", "0" * 40), ("push-bad-base", "push", "1" * 40)):
-        check(name, event, batch, EVENT_NAME=trigger, BATCH_BASE=boundary, extra=isolated)
+        expected = batch.replace(" audit", "") if trigger == "schedule" else batch
+        check(name, event, expected, EVENT_NAME=trigger, BATCH_BASE=boundary, extra=isolated)
         if results[name]["base"]:
             raise AssertionError("unverified boundary passed to lint")
     # A later merge restores the first case. Endpoint-only diffs would lose it.
@@ -272,6 +273,14 @@ def exercise(repo, results):
     for trigger in ("push", "schedule", "workflow_dispatch"):
         check(trigger + "-batch", dict(HEAD_SHA=tip), batch, EVENT_NAME=trigger,
               extra="sheet-exit-stability,sheet-motion")
+        check(trigger + "-acceptance", dict(HEAD_SHA=tip),
+              "test desktop_ui headless desktop_e2e linux_metadata release",
+              EVENT_NAME=trigger, BATCH_ACCEPTANCE="true", extra="sheet-exit-stability,sheet-motion")
+        gate = results[trigger + "-acceptance"]
+        disabled = {k for k, v in gate["jobs"].items() if v["scope"] == "off"}
+        assert disabled == {"rules", "controls", "repository_docs", "codeql", "lint_runner", "lint",
+                            "audit", "compare", "desktop_designspec", "bench_memory", "docs_site"}, disabled
+        assert gate["jobs"]["test_core"]["scope"] == "root"
         full = results[trigger + "-batch"]
         off = {k for k, v in full["jobs"].items() if v["scope"] == "off"}
         if (full["base"] != base or full["jobs"]["test_core"]["scope"] != "root"

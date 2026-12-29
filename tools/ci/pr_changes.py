@@ -648,6 +648,19 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         MERGE_WORKFLOWS, reason if args.batch or args.merge_group else ""
     )
 
+    # Standalone nightly/manual runs retain the full diagnostic matrix.
+    acceptance = args.batch and os.getenv("BATCH_ACCEPTANCE") == "true"
+    if acceptance:
+        for name in ("lint", "unicd_memory", "desktop_idle_memory"):
+            hits.pop(name, None)
+        audit = compare = False
+        design = "off"
+        languages = []
+        group["docs_site"] = ""
+    elif args.batch and event == "schedule" and args.all:
+        # The independent root audit already has its own daily schedule.
+        audit = False
+
     flags = {key: key in hits for key in ("lint", "headless", "desktop_ui", "unicd_memory", "desktop_idle_memory")}
     flags.update(audit=audit, compare=compare, test=race != "off", desktop_race_only=race == "desktop", desktop_e2e=smoke,
                  full_designspec=design == "full", preflight=args.preflight, integration=not args.preflight)
@@ -662,14 +675,16 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
             scope, reason = "off", "deferred to merge group"
         if isinstance(scope, bool):
             scope = "run" if scope else "off"
+        if acceptance and scope == "off":
+            reason = "outside release acceptance"
         jobs[name] = {"scope": scope, "reason": reason or "no matching input"}
 
     run_codeql = args.batch or args.pull_request and os.getenv("PR_BASE_REF", "main") == "main"
     job("changes", True, event)
-    job("rules", True, "workflow triggers and Desktop catalogue")
+    job("rules", not acceptance, "workflow triggers and Desktop catalogue")
     job("controls", compare, "selector and evidence verification")
     job("report", True, "compare execution with inventory")
-    job("repository_docs", args.batch or args.pull_request or args.merge_group, event)
+    job("repository_docs", (args.batch and not acceptance) or args.pull_request or args.merge_group, event)
     job("schema_check", args.batch or args.preflight and flags["test"], hits.get("test") if args.batch or args.preflight else "no preflight")
     job("lint_runner", flags["lint"] and event == "push", "protected main push only")
     job("lint", flags["lint"], hits.get("lint"))

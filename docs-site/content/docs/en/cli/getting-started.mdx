@@ -15,6 +15,18 @@ A `unicd` you started yourself or the Desktop app's service is never stopped by 
 A temporary service exists only while commands are running, so **content cannot be received between commands**. To stay online continuously, run `unicd` persistently or keep the Desktop app open. See [Headless Deployment](./headless-deployment).
 </Callout>
 
+## Send from the menu
+
+Run `unic send` in your terminal. To try it without pairing a device, follow these steps.
+
+1. Press `1` for **Text**, type a message and press Enter.
+2. Under **Send to**, press the number next to **Create a transfer code**. Press Enter to send.
+3. Keep the terminal open. On the other device, run `unic recv` followed by the code or link.
+
+You can also press `2` to enter a file or folder path (Tab completes it), or `3` to choose a recent clipboard item. Folders and history items need a paired device.
+
+Already have the text? Run `unic send -i "hello"` to go straight to **Send to**. Type part of a device name to filter the list. Use the displayed numbers to select one or more devices, then press Enter. Esc cancels the menu.
+
 ## Quick Transfer (One-Off Transfer Without Pairing)
 
 Use [Quick Transfer](../core-features/quick-transfer) (one-off transfer) to send content once without pairing devices:

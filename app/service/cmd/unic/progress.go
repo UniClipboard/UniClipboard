@@ -110,3 +110,35 @@ func (p *progressLine) Clear() {
 	_, _ = fmt.Fprint(p.w, "\r\x1b[2K")
 	p.active = false
 }
+
+func newSendProgress(interactive bool) *progressLine {
+	return newProgressLine(interactive, "Sending...")
+}
+
+// Animate keeps the line moving during blocking calls. Stop waits for the
+// renderer before clearing the line so it cannot overwrite the result.
+func (p *progressLine) Animate() func() {
+	if !p.interactive {
+		return func() {}
+	}
+	p.Update("", 0, 0) // Show the first frame before the first service call.
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		tick := time.NewTicker(100 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				p.Update("", 0, 0)
+			}
+		}
+	})
+	return sync.OnceFunc(func() {
+		close(stop)
+		wg.Wait()
+		p.Clear()
+	})
+}

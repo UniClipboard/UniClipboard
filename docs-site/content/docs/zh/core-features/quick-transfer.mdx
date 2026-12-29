@@ -13,7 +13,9 @@ description: 无需配对，用 6 位传输码或链接把一段内容一次性�
 
 ## 发送
 
-不带 `--to` 运行 `unic send`，就会发起一次临时传输：
+在终端运行 `unic send`，选择文本或文件，再选 **Create a transfer code**（创建传输码）并按回车。菜单操作见 [CLI 快速上手](../cli/getting-started#用菜单发送)。
+
+也可以直接提供内容，省略 `--to` 和 `-i`，跳过菜单。
 
 ```bash
 unic send "hello"

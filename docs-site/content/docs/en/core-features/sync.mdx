@@ -177,7 +177,8 @@ unic send --to laptop -f ./report.pdf    # Send a file to one paired device
 unic history send @1 --to laptop         # Resend the latest history item
 ```
 
-- `unic send` waits for delivery and exits with code `4` if some targets did not receive the item. Omitting `--to` starts a [Quick Transfer](./quick-transfer) and prints a 6-digit code.
+- Run `unic send` in a terminal to [choose devices from a menu](../cli/getting-started#send-from-the-menu). Sending to paired devices waits for delivery and exits with code `4` if some devices did not receive the item.
+- To start a [Quick Transfer](./quick-transfer), choose **Create a transfer code** or run `unic send "hello"`.
 - A local connection created via [nearby pairing](./devices) works without internet and reconnects automatically while both approvals remain active. During a LAN file transfer, auto-synced plain text up to 64 KiB can still arrive before the file finishes.
 
 To send a file batch larger than the cross-network limit (100 MiB):

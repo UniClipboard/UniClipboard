@@ -100,17 +100,24 @@ Some syntax and ticket-type errors currently exit with `1` instead of `2`. Do no
 ## send
 
 ```sh
+unic send
+unic send -i [TEXT|PATH]
 unic send [TEXT...] [--to all|DEVICE] [-f] [--png PATH] [--request-id KEY] [--json]
 ```
 
-Requirement: `service`. Provide content in exactly one way: text arguments, `-f` with files/directories, or `--png`. Without text arguments, input is read from stdin (up to 64 MiB).
+Requires `service`. In an interactive terminal, `unic send` opens the [send menu](./getting-started#send-from-the-menu). Piped text (up to 64 MiB) skips the menu. Supplying text or a file directly without `-i` or `--to` starts a [Quick Transfer](../core-features/quick-transfer).
+
+In the menu, keys `1`–`9` choose a visible row. Under **Send to**, use numbers or the arrow keys and Space to select or deselect devices. Recently used devices appear first. **All devices** and **Create a transfer code** each replace any previous selections. Press Enter to send. Esc or Ctrl+C cancels the menu and exits with code `4`.
+
+The terminal shows `Sending...` during connection and preparation, then shows byte progress when available. Send and receive animations use stderr and are disabled with `--json`, redirected stderr, `NO_COLOR`, or `TERM=dumb`.
 
 | Flag | Description |
 |---|---|
-| `--to all\|DEVICE` | Send to all paired devices, or one device by ID or name; omit for a [Quick Transfer](../core-features/quick-transfer) |
+| `-i`, `--interactive` | Choose a destination for supplied content. Requires terminal input and stderr. Incompatible with `--to` and `--json` |
+| `--to all\|DEVICE` | Send to all paired devices or specify a device name or ID. Repeat for multiple devices |
 | `-f` | Treat positional arguments as files or directories (regular files and directories only) |
 | `--png PATH` | Send a PNG image |
-| `--request-id KEY` | Idempotency key, used only with `--to`; auto-generated when omitted |
+| `--request-id KEY` | Identify a paired-device send for retries. Generated automatically when omitted |
 | `--json` | Output submission and network results |
 
 **Sending to paired devices (`--to`)**:
@@ -121,16 +128,17 @@ Requirement: `service`. Provide content in exactly one way: text arguments, `-f`
 - If content was committed to history but sending did not fully succeed, the exit code is `4`.
 - For files above the cross-network limit, [approve LAN Direct on both devices](../core-features/devices) and target the peer on the same LAN with `--to DEVICE`; the CLI extends its wait while bytes continue flowing.
 
-**Quick Transfer (without `--to`)**:
+**Quick Transfer**
 
 - Prints a 6-digit code and link, then waits for one receiver until delivered, failed, or expired (`Ctrl+C` cancels).
 - With `--json`, the first JSON line carries the code and link, followed by a final status line on completion.
-- Exits with `4` if undelivered or cancelled. Directories are not supported in [Quick Transfer](../core-features/quick-transfer) and require `--to`.
+- Exits with `4` if undelivered or cancelled. To send a folder or history item, select a paired device.
 
 ## recv
 
 ```sh
 unic recv CODE|LINK [--json]
+unic recv --wait [--type text|image|file] [--timeout 30s]
 unic recv [list]
 unic recv show ID [PART]
 unic recv dismiss ID
@@ -139,7 +147,8 @@ unic recv dismiss ID
 Requirement: `service`.
 
 - `recv CODE|LINK`: receive from a [Quick Transfer](../core-features/quick-transfer) (spaces or hyphens are allowed in the 6-digit code). Text writes to stdout; other content reports name and size to stderr and saves to history. Pairing codes cannot be used with `recv`.
-- `recv` / `recv list`: list recently received items as JSON.
+- `recv --wait` waits for the next matching item. Press Ctrl+C to stop waiting. The waiting message changes to `Receiving...` when byte progress is available. With a code or link, `Receiving...` appears immediately.
+- `recv` / `recv list` lists recently received items. Add `--json` for JSON output.
 - `recv show ID [PART]`: write the selected part (default `0`) of a received item to stdout.
 - `recv dismiss ID`: remove an item from the received list.
 

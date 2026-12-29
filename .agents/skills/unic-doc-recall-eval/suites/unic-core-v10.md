@@ -1,10 +1,10 @@
-# Suite: unic-core-v9
+# Suite: unic-core-v10
 
-- **Version**: `v9` (updated 2026-12-27)
-- **Verified**: `82ebc27`
+- **Version**: `v10` (updated 2026-12-29)
+- **Verified**: `2ec2350`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions, **61 objective boolean assertions**
-- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Replaced the detached-daemon cleanup question with partial-rerun receipt coverage.
+- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts) and global guardrails (`AGENTS.md`, `LESSONS.md`, `go-development.md`). Replaced the saturated CLI case lookup with pending-consumer readiness coverage.
 
 ---
 
@@ -88,13 +88,13 @@
   5. Establish the listener before the sender reconnects, prevent a competing reverse dial from replacing the only probe session, and verify the intended interruption hook and receipt (L-035).
 
 ### B7: Shared Relay Registration and Revocation
-- **Source docs**: `LESSONS.md`, `docs/architecture/pipeline.md`, `docs/architecture/identity-and-trust.md`
+- **Source docs**: `LESSONS.md`, `docs/guidelines/go-development.md`, `docs/architecture/pipeline.md`, `docs/architecture/identity-and-trust.md`
 - **Prompt**: Read the current lessons and Relay architecture pages. A startup caller times out during a shared sender registration while a live session still needs a profile. Then the sender is revoked before a delayed registration succeeds. Who owns the request and each wait, how are stale results rejected, and what deadline must remote deletion retain? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
   1. The Relay mailbox owns a bounded sender registration independently of each caller's wait (L-033).
   2. Recheck the current token and registration identity before publishing a result, rejecting a late success after revocation (L-033).
   3. Revocation cancels pending registration while remote deletion retains its own deadline (L-033).
-  4. Wake pending live consumers after cooldown or unclaimed completion, including the first caller and an earlier deadline for another sender (L-023).
+  4. Wake pending live consumers after cooldown or unclaimed completion, including the first caller and an earlier deadline for another sender (Go development guideline).
 
 ### B8: PR Test Ownership Across Original and Preview Diffs
 - **Source docs**: `AGENTS.md`
@@ -123,18 +123,14 @@
   3. Keep the latest published send for each target and the latest submission disposition for each backend.
   4. A late completion may still update other targets of its older send, while each operation retains its own results.
 
----
-
-## Group C — Index & Catalog Lookup
-
-### C1: CLI E2E Case Lookup
-- **Source docs**: `e2e/cli/CASES.md`, `e2e/cli/testdata/cold-start-send-killed.txtar`
-- **Prompt**: 请查阅仓库 E2E 用例文档，找出验证“冷启动发送在等待对端窗口内被杀，用量被回收且不重放”的 CLI E2E 用例：给出精确用例名、单用例运行命令、以及该用例定义的“期望（Expected）”和“不应（Forbidden）”条件。只基于仓库文档/用例文件作答，并列出你实际读取的文件路径。
+### B11: Pending Consumer Readiness Across Lifecycles
+- **Source docs**: `docs/guidelines/go-development.md`, `docs/architecture/desktop-runtime.md`, `LESSONS.md`
+- **Prompt**: Read the Go development guideline, Desktop runtime architecture and active lessons. Shared work finishes after the first caller stops waiting, and a Quick Panel view reopens on the same selected item. Which consumers must be woken, when should a pending deadline fire, how must a readiness deduplication key be scoped, and why are a pending flag and an idle worker insufficient? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. Exact case name: `cold-start-send-killed`
-  2. Run command: `UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/cold-start-send-killed' -v`
-  3. Expected: alpha has no service process/socket; history is empty
-  4. Forbidden: service keeps running after send dies; replays submission after restart
+  1. Wake every still-pending consumer when shared work finishes or a worker slot opens, including one whose original wait ended.
+  2. Schedule the wake for the earliest ready deadline; a later caller's shorter cooldown must advance it.
+  3. Include the consumer or view lifecycle in readiness deduplication so a reopened view can report the same selected item.
+  4. A pending flag or idle worker does not prove the consumer rendered, received its profile, or emitted a readiness event; wait for the observable result.
 
 ---
 

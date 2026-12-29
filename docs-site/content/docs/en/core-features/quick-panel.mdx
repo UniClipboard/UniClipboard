@@ -210,11 +210,11 @@ Unic also suggests 0.5 seconds for **Open Quick Panel with Favorites** and, on W
 
 Saved shortcuts keep their original duration. To change it, click the shortcut, edit **Duration (seconds)** and click **Confirm**.
 
-When you hold a Quick Panel shortcut, a small ring beside the mouse pointer fills clockwise. Release the key early to cancel the hold. The ring lets clicks pass through and leaves your current app in focus. If your desktop cannot show the ring, the shortcut still works.
+Brief taps skip the progress ring. For a 0.5-second hold, the ring appears beside the pointer after 0.2 seconds and fills clockwise. The panel still opens 0.5 seconds after you press the key. Release the key early to cancel. The ring lets clicks pass through and leaves your current app in focus. If your desktop cannot show the ring, the shortcut still works.
+
+On macOS and Windows, when Unic detects a combination such as `Command-Tab` or `Alt+Tab`, it cancels the hold and hides the ring. Keeping Command or Alt down after that won’t restart the timer. Release the key and hold it again on its own to open the panel. Unic checks the keys every 20 ms, so it can miss a very brief tap of Tab. On X11, pressing another key leaves the timer running.
 
 On Windows, keyboard focus moves to Quick Panel when a hold opens the regular panel or your favorites. Release the key, then type to search or use `↑` and `↓` to select an item without clicking the panel. Press `Esc` to clear any search or filters and then close the panel. To keep the cursor in your original text field, use **Toggle Quick Panel without taking focus**.
-
-Unic checks only the keys you set up for holds. Pressing another key does not stop the timer, and the active app still receives the keystrokes. If you often hold a modifier while typing, try a function key such as `F8`.
 
 When your history is empty, Quick Panel lists your opening shortcuts. On macOS, setup and the empty History page in the main window show only the first one. If it’s a hold, the hint includes the duration. Clearing all opening shortcuts hides the hint.
 

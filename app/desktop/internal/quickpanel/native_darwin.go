@@ -230,7 +230,7 @@ func (p *macPlatform) HoldKey(key string) func() (bool, bool) {
 	if !p.trusted() {
 		return nil
 	}
-	mask := map[string]uint64{"shift": 1 << 17, "ctrl": 1 << 18, "alt": 1 << 19, "super": 1 << 20}[key]
+	mask := holdModifierMask(key)
 	code, ok := nativekey.DarwinCode(key)
 	if mask == 0 && !ok {
 		return nil
@@ -243,6 +243,36 @@ func (p *macPlatform) HoldKey(key string) func() (bool, bool) {
 			return p.flags(0)&mask != 0, true
 		}
 		return p.keyDown(0, code), true
+	}
+}
+
+func holdModifierMask(key string) uint64 {
+	return map[string]uint64{"shift": 1 << 17, "ctrl": 1 << 18, "alt": 1 << 19, "super": 1 << 20}[key]
+}
+
+// PanelHoldChord runs only while an eligible panel key is down. Check the
+// physical Fn key because arrow and function keys can also set the Fn flag.
+func (p *macPlatform) PanelHoldChord(key string) func(bool) bool {
+	mask := holdModifierMask(key)
+	code, ordinary := nativekey.DarwinCode(key)
+	return func(down bool) bool {
+		if !down {
+			return false
+		}
+		const modifiers = 1<<17 | 1<<18 | 1<<19 | 1<<20
+		if p.flags(0)&(modifiers&^mask) != 0 {
+			return true
+		}
+		for k := uint16(0); k < 128; k++ {
+			// Flags account for both sides of each modifier. Ignore Caps Lock.
+			if (k >= 0x36 && k <= 0x3e) || (ordinary && k == code) {
+				continue
+			}
+			if p.keyDown(0, k) {
+				return true
+			}
+		}
+		return false
 	}
 }
 

@@ -498,6 +498,9 @@ A late callback must not recreate a dismissed surface.
   stops animation and transfer polling, and drops drawing buffers. The
   hot path reuses the Helper event stream without starting a Cue child.
 * **Quick Panel hold progress ring.** Reuse the configured key reader.
+  Start the redraw worker only after the [feedback delay](../contracts/desktop-quick-panel-contract.md).
+  On macOS and Windows, check for simultaneous keys only while a panel hold is eligible.
+  A combination cancels feedback and activation until the held key is released.
   Release, interruption, unbinding or activation can end a hold. When the
   last pending panel hold ends, release the surface and bitmap and stop the
   redraw worker. The reader can stay active for the next configured hold.

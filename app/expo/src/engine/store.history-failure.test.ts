@@ -169,3 +169,25 @@ test("a preview response from before cleanup cannot repopulate the cache", async
   await useEngineStore.getState().refreshHistory();
   expect(useEngineStore.getState().records[0]?.fileUri).toBe("file:///regenerated-preview.png");
 });
+
+test("remote keyword search covers the same remote origins as the unfiltered remote list", async () => {
+  let captured: any;
+  (engineCalls as any).searchHistory = async (request: unknown) => {
+    captured = request;
+    return { hits: [], history_revision: "rev-2" };
+  };
+  useEngineStore.setState({
+    mode: "live",
+    bootStage: "main",
+    devices: [],
+    queryText: "needle",
+    queryTags: [],
+    queryKinds: [],
+    queryDateFilter: "all",
+    querySourceFilter: "remote",
+  });
+
+  await useEngineStore.getState().refreshHistory();
+
+  expect(captured.query.sources).toEqual([{ kind: "remote_device" }, { kind: "external" }]);
+});

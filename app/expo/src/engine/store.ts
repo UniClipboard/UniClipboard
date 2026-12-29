@@ -349,8 +349,9 @@ function buildHistoryQueryPlan(state: EngineStoreState): {
     if (state.querySourceFilter === "local") {
       query.sources = [{ kind: "local" }, { kind: "migration" }];
     } else if (state.querySourceFilter === "remote") {
-      const deviceSources = state.devices.map((d) => ({ kind: "device", device_id: d.id }));
-      query.sources = [...deviceSources, { kind: "external" }];
+      // Same remote origins as the unfiltered list (origin_kinds remote_device/external),
+      // so revoked-device history stays searchable and matches the list view.
+      query.sources = [{ kind: "remote_device" }, { kind: "external" }];
     }
     return { useSearch: true, searchQuery: query };
   }

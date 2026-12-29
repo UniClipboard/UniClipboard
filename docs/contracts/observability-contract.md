@@ -1004,7 +1004,7 @@ Enumerations:
   - Allows only `distinct_id`, `schema_version`, `product`, `product_version`, `os`, `arch`, `process_role`, `code`, `$exception_list` (1..4 items, `<= 32` frames per item), and optional `$exception_fingerprint` (`^[A-Za-z0-9._:/-]{1,128}$`).
   - Caps serialized `$exception` event size at `16 KiB` (product events remain `<= 2 KiB`).
 - **Sanitization**:
-  - Raw `err.Error()` and arbitrary `panic(string)` text never enter `$exception_list[*].value`; only allowlisted Go runtime panic prefixes and finite `api.Code` values are preserved, with all other values mapped to `"redacted"`.
+  - Raw `err.Error()` and arbitrary `panic(string)` text never enter `$exception_list[*].value`; allowlisted Go runtime prefixes map to fixed values. Repeated filtering preserves exact canonical values (including `SIGSEGV`, `SIGBUS` and `SIGABRT`) and finite `api.Code` values. Other nonempty values become `"redacted"`.
   - Stack frame filenames strip local filesystem prefixes (`/Users/...`, `/home/...`, `C:\Users\...`) before storage or export, retaining module-relative or source-relative paths.
 - **Crash persistence and next-startup pickup**:
   - `unicd`, `unic-desktop` roles, and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private `0600` files under `<profile>/logs/crash-<role>-<pid>-<ts>.txt` (via `os.Root`, bounded to 8 retained files, removed on clean exit if 0 bytes).

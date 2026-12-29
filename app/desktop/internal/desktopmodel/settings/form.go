@@ -35,6 +35,10 @@ func WithShortcut(desktop preferences.Desktop, id string, keys []string) (map[st
 	if err := desktopkeys.Validate(check, desktop.QuickPanelShortcutForPlatform()); err != nil {
 		return nil, err
 	}
+	desktop.Shortcuts = next
+	if err := desktopkeys.ValidateLayouts(desktop); err != nil {
+		return nil, err
+	}
 	// The global dispatcher consumes the first matching stroke. The shared
 	// validator checks different actions, but a preset and a sequence on
 	// the same action must not shadow one another either.
@@ -89,4 +93,30 @@ func ExternalPort(raw string) (port uint16, privileged bool) {
 		return 0, false
 	}
 	return uint16(n), n < 1024
+}
+
+// WithPanelShortcut replaces only the selected branch of the settings snapshot.
+func WithPanelShortcut(d preferences.Desktop, mode, id string, keys []string) (map[string]preferences.PanelLayout, error) {
+	name := desktopkeys.LayoutID(d)
+	layouts := make(map[string]preferences.PanelLayout, len(d.QuickPanelLayouts)+1)
+	maps.Copy(layouts, d.QuickPanelLayouts)
+	l := layouts[name]
+	modes := make(map[string]map[string][]string, len(l.Modes)+1)
+	maps.Copy(modes, l.Modes)
+	bindings := make(map[string][]string, len(modes[mode])+1)
+	maps.Copy(bindings, modes[mode])
+	if keys == nil {
+		delete(bindings, id)
+	} else {
+		bindings[id] = slices.Clone(keys)
+	}
+	if len(bindings) == 0 {
+		delete(modes, mode)
+	} else {
+		modes[mode] = bindings
+	}
+	l.Modes = modes
+	layouts[name] = l
+	d.QuickPanelLayouts = layouts
+	return layouts, desktopkeys.ValidateLayouts(d)
 }

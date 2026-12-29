@@ -54,6 +54,7 @@ type PreferencesEditor interface {
 	CrossNetworkFileLimit(size preferences.Size) Edit
 	Relay(options Relay) Edit
 	RelayKey(key string) Edit
+	PanelLayouts(id string, layouts map[string]preferences.PanelLayout) Edit
 	Shortcuts(bindings map[string][]string) Edit
 }
 

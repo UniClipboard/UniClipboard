@@ -536,6 +536,9 @@ func (c Config) Validate() error {
 	default:
 		return errors.New(`desktop.quick_panel_double_click: must be "copy", "paste" or "paste_reopen"`)
 	}
+	if err := desktopkeys.ValidateLayouts(c.Desktop); err != nil {
+		return fmt.Errorf("desktop.quick_panel_layout: %w", err)
+	}
 	if err := desktopkeys.Validate(desktopkeys.ResolvePanelDefaults(c.Desktop.Shortcuts), c.Desktop.QuickPanelShortcutForPlatform()); err != nil {
 		return fmt.Errorf("desktop.shortcuts: %w", err)
 	}
@@ -714,6 +717,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # start_in_background = false
 # system_window_frame = false  # native title bar on all platforms; close and reopen GUI to apply
 # tray_icon = "` + DefaultTrayIcon + `"  # "cat", "amber-tabby", "tuxedo-one-bit", "pastel-calico", "voxel-siamese", "mint-lcd", "violet-arcade", "moon-dither", "tin-robot", "golden-shaded", or "glyph"; applies immediately
+# quick_panel_layout = "default" # "default", "vim" or a custom layout ID
 # quick_panel_shortcut = "Ctrl+Alt+V"
 # Windows also offers "Win+V" for the Quick Panel.
 # macOS default: "Cmd+Ctrl+V"

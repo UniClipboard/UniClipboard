@@ -92,6 +92,7 @@ type Page struct {
 	deviceName, observedName string
 	wayland                  waylandShortcutUIState
 	shortcutEditor           shortcutEditor
+	layoutMode               string
 	cliFallbackCopied        bool
 	about                    aboutState
 	backup                   backupSettingsState

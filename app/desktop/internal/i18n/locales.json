@@ -21453,5 +21453,131 @@
     "pt-BR": "Clique na linha ou use %sClique",
     "ru": "Щёлкните строку или используйте %sщелчок",
     "de": "Zeile anklicken oder %sKlick verwenden"
+  },
+  "快捷键布局": {
+    "en": "Keyboard layout",
+    "ja": "キーボード配列",
+    "pt-BR": "Layout de atalhos",
+    "ru": "Раскладка клавиш",
+    "de": "Tastenbelegung"
+  },
+  "编辑模式键位": {
+    "en": "Edit shortcuts for",
+    "ja": "編集するモード",
+    "pt-BR": "Editar atalhos do modo",
+    "ru": "Режим для настройки",
+    "de": "Tasten für Modus"
+  },
+  "恢复布局默认键位": {
+    "en": "Reset layout shortcuts",
+    "ja": "配列をリセット",
+    "pt-BR": "Restaurar atalhos do layout",
+    "ru": "Сбросить клавиши раскладки",
+    "de": "Belegung zurücksetzen"
+  },
+  "进入输入模式": {
+    "en": "Enter Insert mode",
+    "ja": "挿入モードに入る",
+    "pt-BR": "Entrar no modo de inserção",
+    "ru": "Перейти в режим ввода",
+    "de": "Einfügemodus aktivieren"
+  },
+  "在末尾搜索": {
+    "en": "Search from the end",
+    "ja": "末尾から検索を入力",
+    "pt-BR": "Pesquisar a partir do fim",
+    "ru": "Ввод в конце запроса",
+    "de": "Am Ende weitersuchen"
+  },
+  "在开头输入": {
+    "en": "Insert at the start",
+    "ja": "先頭に入力",
+    "pt-BR": "Inserir no início",
+    "ru": "Ввод в начале запроса",
+    "de": "Am Anfang einfügen"
+  },
+  "重新输入搜索": {
+    "en": "Replace search text",
+    "ja": "検索語を置き換える",
+    "pt-BR": "Substituir pesquisa",
+    "ru": "Заменить поисковый запрос",
+    "de": "Suchtext ersetzen"
+  },
+  "反转选择顺序": {
+    "en": "Reverse selection order",
+    "ja": "選択順を逆にする",
+    "pt-BR": "Inverter ordem da seleção",
+    "ru": "Обратить порядок выбора",
+    "de": "Auswahl umkehren"
+  },
+  "选择可见项": {
+    "en": "Select visible items",
+    "ja": "表示項目を選択",
+    "pt-BR": "Selecionar itens visíveis",
+    "ru": "Выбрать видимые элементы",
+    "de": "Sichtbare Einträge auswählen"
+  },
+  "向上半页": {
+    "en": "Half page up",
+    "ja": "半ページ上へ",
+    "pt-BR": "Meia página acima",
+    "ru": "На полстраницы вверх",
+    "de": "Halbe Seite nach oben"
+  },
+  "向下半页": {
+    "en": "Half page down",
+    "ja": "半ページ下へ",
+    "pt-BR": "Meia página abaixo",
+    "ru": "На полстраницы вниз",
+    "de": "Halbe Seite nach unten"
+  },
+  "快捷键帮助": {
+    "en": "Keyboard shortcuts",
+    "ja": "ショートカット一覧",
+    "pt-BR": "Atalhos de teclado",
+    "ru": "Горячие клавиши",
+    "de": "Tastenkürzel"
+  },
+  "按 %s 搜索": {
+    "en": "Press %s to search",
+    "ja": "%s で検索",
+    "pt-BR": "Pressione %s para pesquisar",
+    "ru": "Нажмите %s для поиска",
+    "de": "Mit %s suchen"
+  },
+  "搜索标签": {
+    "en": "Search tags",
+    "ja": "タグを検索",
+    "pt-BR": "Buscar etiquetas",
+    "ru": "Поиск тегов",
+    "de": "Tags suchen"
+  },
+  "搜索设备": {
+    "en": "Search devices",
+    "ja": "デバイスを検索",
+    "pt-BR": "Buscar dispositivos",
+    "ru": "Поиск устройств",
+    "de": "Geräte suchen"
+  },
+  "删除前一个单词": {
+    "en": "Delete previous word",
+    "ja": "前の単語を削除",
+    "pt-BR": "Excluir palavra anterior",
+    "ru": "Удалить предыдущее слово",
+    "de": "Vorheriges Wort löschen"
+  },
+  "删除到开头": {
+    "en": "Delete to beginning",
+    "ja": "先頭まで削除",
+    "pt-BR": "Excluir até o início",
+    "ru": "Удалить до начала",
+    "de": "Bis zum Anfang löschen"
+  },
+  "退出输入或复制选中文字": {
+    "en": "Leave Insert or copy selected text",
+    "ja": "入力終了または選択テキストをコピー",
+    "pt-BR": "Sair da inserção ou copiar seleção",
+    "ru": "Выйти из ввода или скопировать текст",
+    "de": "Eingabe beenden oder Auswahl kopieren"
   }
 }

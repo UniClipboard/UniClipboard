@@ -63,7 +63,7 @@ func (d *Page) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 		d.storageSettings(k, &cfg, func() { save(d.sessions.Policy.Storage(cfg.History, cfg.Storage.MaxBytes)) })
 
 	case "shortcuts":
-		d.editShortcuts(k, &cfg, func() { save(d.sessions.Policy.Shortcuts(cfg.Desktop.Shortcuts)) })
+		d.editShortcuts(k, &cfg, save)
 
 	case "copyFeedback":
 		d.feedbackSettings(k, &cfg.Desktop.CopyFeedback, func() { save(d.sessions.Policy.CopyFeedback(cfg.Desktop.CopyFeedback)) })
@@ -612,6 +612,7 @@ func (d *Page) groupedSettings(k desktopkit.Kit, page string) {
 			save := func() {
 				submit(d.sessions.Policy.PanelActions(cfg.Desktop.Stack, cfg.Desktop.Cue, cfg.Desktop.QuickOpen))
 			}
+			liveSettingsGroup(k, "panel-layout", d.tr("快捷键布局"), func() { d.layoutSelector(k, cfg, submit, false) })
 			d.floatingStackSettings(k, cfg, save)
 			d.actionCueSettings(k, cfg, save)
 			d.quickOpenSettings(k, cfg, save)

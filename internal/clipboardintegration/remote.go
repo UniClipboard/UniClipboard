@@ -218,6 +218,17 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 	}
 	cb := New(r, b, remotePoll, activity)
 	cb.diag = diag
+	if receiver, ok := host.(interface {
+		OfferCopyFeedback(string, engineapi.LeaseID, clip.Snapshot, func(string) []byte)
+	}); ok {
+		var alternate func(string) []byte
+		if source, ok := b.(interface{ ReadFileImage(string) []byte }); ok {
+			alternate = source.ReadFileImage
+		}
+		cb.offerCopy = func(lease engineapi.LeaseID, s clip.Snapshot) {
+			receiver.OfferCopyFeedback(session, lease, s, alternate)
+		}
+	}
 	if host != nil {
 		events, unsubscribe := host.Subscribe()
 		defer unsubscribe()

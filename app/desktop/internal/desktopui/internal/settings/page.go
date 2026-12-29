@@ -27,6 +27,7 @@ type Policy interface {
 
 // Native holds the optional host actions installed after window creation.
 type Native struct {
+	PreviewCopy                          func(context.Context, desktopmodel.FeedbackSample) error
 	CaretPosition                        bool
 	LoginStatus                          func() (bool, string)
 	RetryLogin, OpenMigration, OpenPanel func()
@@ -97,6 +98,7 @@ type Page struct {
 	relay                    relaySettingsState
 	extAPI                   externalAPISettingsState
 	stackPreview             *stackModePreviewPair
+	feedbackKind             string
 }
 
 func New(s Sessions, host Host) *Page {

@@ -20,6 +20,10 @@ func (v ink) fade(a float32) ink {
 }
 
 func (w *surface) paint(g canvas, countdown bool) {
+	if w.card != nil {
+		w.paintCard(g, countdown)
+		return
+	}
 	s, p := w.state, w.colors
 	g.box(0, 0, w.width, height, radius, 0, p.CueBg)
 	action, transfer := s.ActionOpacity(), float32(1)

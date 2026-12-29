@@ -109,6 +109,10 @@ func (s *Desktop) SetReceiveDirectoryPicker(pick func(title, start string) (stri
 // SetNotificationActions binds host-owned passive notification status reading,
 // opening OS notification settings, and sending an explicit test notification.
 // Call on the view thread. Callbacks run on independent workers.
+func (s *Desktop) SetCopyPreview(preview func(context.Context, desktopmodel.FeedbackSample) error) {
+	s.d.nativeSettings.PreviewCopy = preview
+}
+
 func (s *Desktop) SetNotificationActions(
 	read func(context.Context) (string, error),
 	open func(context.Context) error,

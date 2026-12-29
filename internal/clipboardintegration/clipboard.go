@@ -26,14 +26,15 @@ import (
 // keeps the two from echoing each other by serializing both and reporting what
 // it read back after each write.
 type Clipboard struct {
-	e      Engine
-	board  Board
-	poll   time.Duration
-	emit   func(api.Event)
-	events <-chan api.Event
-	logger *slog.Logger
-	diag   *captureLog
-	name   func(ctx context.Context, id engineapi.DeviceID) string
+	offerCopy func(engineapi.LeaseID, clip.Snapshot)
+	e         Engine
+	board     Board
+	poll      time.Duration
+	emit      func(api.Event)
+	events    <-chan api.Event
+	logger    *slog.Logger
+	diag      *captureLog
+	name      func(ctx context.Context, id engineapi.DeviceID) string
 	// channelName names an external channel for the event log.
 	channelName func(ctx context.Context, id string) string
 
@@ -320,6 +321,9 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 	})
 	if err == nil {
 		c.diag.result("observe", string(res.Disposition), nil)
+		if c.offerCopy != nil && lease != "" && !localOnly {
+			c.offerCopy(lease, s)
+		}
 		c.remember(s, h)
 		c.failedCopyID = ""
 		c.uncertainWrite = nil

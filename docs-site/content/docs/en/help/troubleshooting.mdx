@@ -13,7 +13,20 @@ If you see this message at startup, Unic waits for you to grant permission and r
 2. Allow **UniClipboard** to run in the background. You can leave Unic’s **Launch at login** setting unchanged.
 3. Return to Unic and click **Retry** on the **Could not start the app** screen.
 
+## No feedback after copying
+
+1. Keep the Unic desktop app running in the background. Open **Settings → Copy feedback**. Check that **Show feedback after copying** and the relevant option under **Content type** are on.
+2. Close [Quick Panel](../core-features/quick-panel), exit Floating Stack, and wait for [Action Cue](../core-features/action-cue) to disappear. These temporarily hide copy feedback.
+3. Click **Try it**. If the check mark disappears too quickly, set **Position** to **Bottom right**.
+4. Copy something new in another app. Receiving an item from another device does not trigger [copy feedback](../core-features/history-and-search#copy-feedback).
+
+If you see a confirmation without a thumbnail, check that **Images** and **Show image thumbnails** are both on. Unic may skip the thumbnail for large images or unsupported formats.
+
+On Linux with Wayland, if Unic can’t follow the pointer, a compact confirmation may appear in the bottom right corner of the screen.
+
 ## Content is not syncing to other devices
+
+Desktop copy feedback only confirms a local copy. To find out whether another device received the item, check the [delivery status](../core-features/sync#cross-platform-real-device-demos) in history.
 
 If the sender shows **Stored on relay**, the item may still be waiting for pickup. On the receiving phone, pull down on the Unic home screen to [check for pending items](../core-features/hybrid-relay#catch-up-after-an-outage).
 

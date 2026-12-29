@@ -11,20 +11,15 @@ import (
 	"github.com/jezek/xgb/randr"
 	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/passivewindow"
 )
 
 // OpenHoldSurface reuses the reader's X11 connection. An override-redirect window
 // with an empty input shape leaves focus and pointer routing to the desktop.
 // A circular bounding shape also works without a compositing manager.
 func (p *x11Platform) OpenHoldSurface() *HoldSurface {
-	if p.holdPixelLimit == nil {
-		p.holdPixelLimit = sync.OnceValue(p.initHoldShape)
-	}
-	c := p.conn
-	scale, _ := strconv.Atoi(os.Getenv("GDK_SCALE"))
-	if scale <= 0 || scale > 8 {
-		scale = 1
-	}
+	scale := p.overlayScale()
 	n := HoldRingSize * scale
 	if n*n > p.holdPixelLimit() {
 		return nil
@@ -33,32 +28,6 @@ func (p *x11Platform) OpenHoldSurface() *HoldSurface {
 	if !ok {
 		return nil
 	}
-	window, err := xproto.NewWindowId(c)
-	if err != nil {
-		return nil
-	}
-	gc, err := xproto.NewGcontextId(c)
-	if err != nil {
-		return nil
-	}
-	edge := uint16(n)
-	// Inherit the root window's depth and visual.
-	if err := xproto.CreateWindowChecked(c, 0, window, p.root, int16(x), int16(y), edge, edge, 0,
-		xproto.WindowClassInputOutput, 0, xproto.CwOverrideRedirect, []uint32{1}).Check(); err != nil {
-		return nil
-	}
-	drawable := xproto.Drawable(window)
-	if err := xproto.CreateGCChecked(c, gc, drawable, 0, nil).Check(); err != nil {
-		xproto.DestroyWindow(c, window)
-		return nil
-	}
-	closeWindow := func() {
-		xproto.FreeGC(c, gc)
-		xproto.DestroyWindow(c, window)
-	}
-	setShape := func(kind shape.Kind, rows []xproto.Rectangle) error {
-		return shape.RectanglesChecked(c, shape.SoSet, kind, xproto.ClipOrderingUnsorted, window, 0, 0, rows).Check()
-	}
 	rows := make([]xproto.Rectangle, 0, n)
 	radius := float64(n) / 2
 	for row := range n {
@@ -66,23 +35,7 @@ func (p *x11Platform) OpenHoldSurface() *HoldSurface {
 		left := int(math.Round(radius - math.Sqrt(radius*radius-dy*dy)))
 		rows = append(rows, xproto.Rectangle{X: int16(left), Y: int16(row), Width: uint16(n - 2*left), Height: 1})
 	}
-	if setShape(shape.SkInput, nil) != nil || setShape(shape.SkBounding, rows) != nil {
-		closeWindow()
-		return nil
-	}
-	frame := image.NewRGBA(image.Rect(0, 0, n, n))
-	shown := false
-	return &HoldSurface{
-		Frame: frame,
-		Present: func() {
-			if !shown {
-				xproto.MapWindow(c, window)
-				shown = true
-			}
-			xproto.PutImage(c, xproto.ImageFormatZPixmap, drawable, gc, edge, edge, 0, 0, 0, 24, frame.Pix)
-		},
-		Close: closeWindow,
-	}
+	return (*HoldSurface)(passivewindow.OpenX11(p.conn, p.root, image.Rect(x, y, x+n, y+n), rows))
 }
 
 // Initialize SHAPE only for a display on which the native pixels match the
@@ -118,25 +71,10 @@ func (p *x11Platform) initHoldShape() int {
 // Resolve geometry only at the start of the gesture. X11 coordinates are
 // physical pixels. Preserve the monitor origin when converting logical offsets.
 func (p *x11Platform) holdOrigin(scale int) (int, int, bool) {
-	reply, err := xproto.QueryPointer(p.conn, p.root).Reply()
-	if err != nil || reply == nil || !reply.SameScreen {
+	pt, work, ok := p.pointerWorkArea()
+	if !ok {
 		return 0, 0, false
 	}
-	pt := Point{int(reply.RootX), int(reply.RootY)}
-	screen := xproto.Setup(p.conn).DefaultScreen(p.conn)
-	work := Rect{Width: int(screen.WidthInPixels), Height: int(screen.HeightInPixels)}
-	if p.hasMonitors {
-		if monitors, e := randr.GetMonitors(p.conn, p.root, true).Reply(); e == nil && monitors != nil {
-			for _, mon := range monitors.Monitors {
-				r := Rect{int(mon.X), int(mon.Y), int(mon.Width), int(mon.Height)}
-				if pt.X >= r.X && pt.X < r.X+r.Width && pt.Y >= r.Y && pt.Y < r.Y+r.Height {
-					work = r
-					break
-				}
-			}
-		}
-	}
-	work = p.holdWorkArea(work)
 	x, y := holdPosition(Point{(pt.X - work.X) / scale, (pt.Y - work.Y) / scale}, Rect{Width: work.Width / scale, Height: work.Height / scale})
 	return work.X + x*scale, work.Y + y*scale, true
 }
@@ -163,3 +101,70 @@ func (p *x11Platform) holdWorkArea(m Rect) Rect {
 	}
 	return Rect{work.Min.X, work.Min.Y, work.Dx(), work.Dy()}
 }
+
+func (p *x11Platform) overlayScale() int {
+	if p.holdPixelLimit == nil {
+		p.holdPixelLimit = sync.OnceValue(p.initHoldShape)
+	}
+	scale, _ := strconv.Atoi(os.Getenv("GDK_SCALE"))
+	if scale <= 0 || scale > 8 {
+		scale = 1
+	}
+
+	return scale
+}
+
+func (p *x11Platform) pointerWorkArea() (Point, Rect, bool) {
+	reply, err := xproto.QueryPointer(p.conn, p.root).Reply()
+	if err != nil || reply == nil || !reply.SameScreen {
+		return Point{}, Rect{}, false
+	}
+	pt := Point{int(reply.RootX), int(reply.RootY)}
+	screen := xproto.Setup(p.conn).DefaultScreen(p.conn)
+	work := Rect{Width: int(screen.WidthInPixels), Height: int(screen.HeightInPixels)}
+	if p.hasMonitors {
+		if monitors, e := randr.GetMonitors(p.conn, p.root, true).Reply(); e == nil && monitors != nil {
+			for _, mon := range monitors.Monitors {
+				r := Rect{int(mon.X), int(mon.Y), int(mon.Width), int(mon.Height)}
+				if pt.X >= r.X && pt.X < r.X+r.Width && pt.Y >= r.Y && pt.Y < r.Y+r.Height {
+					work = r
+					break
+				}
+			}
+		}
+	}
+	work = p.holdWorkArea(work)
+
+	return pt, work, true
+}
+
+func (p *x11Platform) FeedbackBounds(w, h int) (FeedbackBounds, bool) {
+	scale := p.overlayScale()
+	if w*h*scale*scale > p.holdPixelLimit() {
+		return FeedbackBounds{}, false
+	}
+	pt, work, ok := p.pointerWorkArea()
+	if !ok {
+		return FeedbackBounds{}, false
+	}
+	b, ok := feedbackBounds(Point{(pt.X - work.X) / scale, (pt.Y - work.Y) / scale}, Rect{Width: work.Width / scale, Height: work.Height / scale}, w, h)
+	b.Rect = Rect{work.X + b.X*scale, work.Y + b.Y*scale, w * scale, h * scale}
+	return b, ok
+}
+
+func (p *x11Platform) OpenFeedback(b FeedbackBounds) *passivewindow.Surface {
+	radius := float64(b.Height) / 2
+	if b.Width != b.Height || b.Height != 26*p.overlayScale() {
+		radius = min(float64(min(b.Width, b.Height))/2, 9*float64(p.overlayScale()))
+	}
+	rows := make([]xproto.Rectangle, b.Height)
+	for i := range rows {
+		dy := max(0., radius-float64(i)-.5, float64(i)+.5-float64(b.Height)+radius)
+		pad := int(math.Round(radius - math.Sqrt(radius*radius-dy*dy)))
+		rows[i] = xproto.Rectangle{X: int16(pad), Y: int16(i), Width: uint16(b.Width - 2*pad), Height: 1}
+	}
+	return passivewindow.OpenX11(p.conn, p.root, image.Rect(b.X, b.Y, b.X+b.Width, b.Y+b.Height), rows)
+}
+
+// The X11 hold backend uses an opaque, shaped root visual.
+func (*x11Platform) StaticFeedback() bool { return true }

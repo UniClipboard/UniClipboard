@@ -66,15 +66,24 @@ func (l *layer) bind() bool {
 	}
 	// get_layer_surface, compositor-selected output, overlay, no keyboard.
 	data := append(wl.EncodeU32s(l.role, l.surface, 0, 3), wl.EncodeString("unic-cue")...)
+	anchor, gap := uint32(2), uint32(48)
+	if l.owner.card != nil {
+		gap = 20
+		if l.owner.card.Position == "left" {
+			anchor |= 4
+		} else {
+			anchor |= 8
+		}
+	}
 	return l.conn.Send(shell, 0, data, nil) == nil &&
-		l.request(l.role, 1, 2) && l.request(l.role, 3, 0, 0, 48, 0) && // bottom anchor and margin
+		l.request(l.role, 1, anchor) && l.request(l.role, 3, 0, gap, gap, gap) && // bottom anchor and margin
 		l.request(l.surface, 8, uint32(l.scale))
 }
 
 func (l *layer) available() int { return 640 * l.scale }
 
 func (l *layer) configure(w *surface, width int) bool {
-	if !l.request(l.role, 0, uint32(width), height) || !l.region(width) {
+	if !l.request(l.role, 0, uint32(width), uint32(w.frameHeight())) || !l.region(width) {
 		return false
 	}
 	if l.width != 0 {
@@ -101,8 +110,13 @@ func (l *layer) region(width int) bool {
 	if !l.request(l.compositor, 1, region) {
 		return false
 	}
-	for i := range height {
-		dy := float64(i) + .5 - radius
+	h := l.owner.frameHeight()
+	if l.owner.card != nil && l.owner.card.Compact {
+		h = 0
+	} // An empty input region passes every pointer event through.
+
+	for i := range h {
+		dy := max(0., radius-float64(i)-.5, float64(i)+.5-float64(h)+radius)
 		x := uint32(math.Round(radius - math.Sqrt(radius*radius-dy*dy)))
 		if !l.request(region, 1, x, uint32(i), uint32(width)-2*x, 1) {
 			return false
@@ -144,7 +158,7 @@ func (l *layer) submit(data []byte, width, h, left int) bool {
 	l.width = logical
 	damage := uint32(left / l.scale)
 	buf := l.buffer(data, width, h)
-	if buf == 0 || !l.request(l.surface, 1, buf, 0, 0) || !l.request(l.surface, 2, damage, 0, uint32(logical)-damage, height) || !l.request(l.surface, 6) || !l.request(buf, 0) {
+	if buf == 0 || !l.request(l.surface, 1, buf, 0, 0) || !l.request(l.surface, 2, damage, 0, uint32(logical)-damage, uint32(h/l.scale)) || !l.request(l.surface, 6) || !l.request(buf, 0) {
 		return false
 	}
 	if first {

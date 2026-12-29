@@ -36,6 +36,7 @@ paths:
   - app/desktop/internal/cuenative
   - internal/waylandwire
   - app/desktop/internal/quickpanel
+  - app/desktop/internal/passivewindow
   - app/desktop/internal/stackhelper
   - app/desktop/internal/stackui
   - app/desktop/internal/resourcereport
@@ -267,6 +268,44 @@ Settings > Quick Panel exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
+
+## Copy feedback
+
+**Settings → Copy Feedback** owns `desktop.copy_feedback`. Its `enabled`
+switch defaults to false. The independent `text`, `images`, `files` and
+`preview` switches default to true. The position is `cursor` by default,
+or `left` or `right` for bottom corners. `duration_seconds` accepts 2, 4 or
+8. Zero selects 2 seconds at the pointer and 4 seconds in a corner.
+The Display options group places a single animated example below the duration
+control. The example and its description sit side by side when space permits
+and stack on narrow screens. The description reflects the selected timeout
+or the fixed check duration. The GIF follows the selected
+content type, corner or pointer position and image preview switch. Reduced
+motion uses a representative frame. The Try it button sends only a sample
+choice to Helper and leaves the clipboard and history untouched.
+
+The service binds the accepted local observation to a
+[short-lived private response](../contracts/local-service-contract.md#desktop-copy-feedback).
+The existing Helper stream initiates a read. Only the current generation
+may use its result. Quick Panel, Floating Stack and Action Cue take
+priority. A new copy, changed preferences, suppression or shutdown retires
+the old presentation. No new watcher, system notification or independent
+window process is required. There is no background feedback without Helper.
+
+- `helper/feedback.go` paints a passive 850 ms check or an aspect-fitted
+  image and badge. The frame fits the image within 88 × 72 DIP, with a
+  narrow border and an overlapping corner badge. The window follows the pointer and flips at display
+  edges. macOS and Windows use static frames when system motion is
+  reduced. X11 uses a static shaped window. Where tracking is unavailable,
+  a supported Wayland layer can show a compact input-transparent fallback.
+- `cuenative/copy_card.go` reuses the interactive Cue backend for fixed
+  cards. Hover pauses dismissal. Selecting an image switches between
+  compact and enlarged presentations of the same bounded thumbnail.
+  A card never registers a shortcut or consumes an Action Cue slot.
+  The countdown targets 60 Hz and repaints its own region. macOS and
+  Windows fade the card during the final 180 ms. Hover pauses expiry.
+- The [Helper idle memory rule](#helper-ui-idle-memory) applies to all
+  modes. Include service-side image decoding in comparative measurements.
 
 ## Resident Helper
 
@@ -1561,8 +1600,12 @@ opens. The existing key samples drive the ring from the same start time and
 duration as the action. Overlapping holds show the earliest deadline.
 The native overlay takes no focus or pointer input. It closes on release,
 interruption, removal or activation when no other panel hold is pending.
-Drawing uses a small reusable bitmap and starts no window role or animation
-timer. A missing display capability leaves the shortcut active.
+The `quickpanel` package selects the position and paints each frame.
+The `passivewindow` package owns native window creation, bitmap presentation
+and teardown. On X11 it borrows the reader's connection. Floating Stack uses
+`quickpanel.PlaceBesideCursor` for edge flips and clamping while retaining
+its own display selection and offsets. The ring reuses one bitmap during a
+hold and starts no window role or animation timer. A missing display capability leaves the shortcut active.
 Between holds, the [Helper UI idle memory rule](#helper-ui-idle-memory) applies.
 See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 

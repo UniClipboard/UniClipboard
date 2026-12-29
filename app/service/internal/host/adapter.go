@@ -19,6 +19,9 @@ import (
 const adapterTTL = 10 * time.Second
 
 type adapterState struct {
+	feedbackLease        engineapi.LeaseID
+	feedback             *feedbackSlot
+	decodingFeedback     bool
 	mu                   sync.Mutex
 	n                    *Node
 	session              string
@@ -78,6 +81,7 @@ func (a *adapterState) resetLocked() {
 	if a.session == "" {
 		return
 	}
+	a.clearFeedbackLocked()
 	hadPanel := a.panelTx != nil
 	if hadPanel && a.panelTx.withObserver {
 		a.abortPanelTxLocked("unavailable")
@@ -395,6 +399,10 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 							mapped.LeaseID != "" && mapped.AppliedToken == "" && !mapped.LocalOnly && !mapped.UserInitiated {
 							switch result.Disposition {
 							case engineapi.DispSubmitted, engineapi.DispPreparing, engineapi.DispDisabled, engineapi.DispNoTargets, engineapi.DispTooLarge:
+								a.clearFeedbackLocked()
+								if n.cfg != nil && n.cfg.Current().Desktop.CopyFeedback.Enabled {
+									a.feedbackLease = mapped.LeaseID
+								}
 								n.hub.emit(api.Event{Kind: api.EventClipboardCopy})
 							}
 						}

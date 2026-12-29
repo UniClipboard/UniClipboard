@@ -1,6 +1,7 @@
 package cuenative
 
 import (
+	"image"
 	"math"
 	"unsafe"
 
@@ -190,4 +191,9 @@ func (g *painter) label(text string, x, y, width, size float64, c ink, center bo
 	_, _, _ = selectObject.Call(dc, old)
 	_, _, _ = deleteObject.Call(font)
 	g.blend(x, y-size, width, 2*size, c)
+}
+
+func (g *painter) picture(im *image.RGBA, x, y, w, h float64) {
+	data := g.p.frame.data
+	drawPicture(unsafe.Slice((*byte)(unsafe.Pointer(&data[0])), len(data)*4), int(g.p.size.x)*4, g.p.scale, im, x, y, w, h)
 }

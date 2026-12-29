@@ -57,6 +57,7 @@ static const CGFloat pillHeight = 44;
     return children;
 }
 - (NSView *)hitTest:(NSPoint)point {
+    if (NSHeight(self.bounds)>pillHeight) return [super hitTest:point];
     NSPoint local = [self convertPoint:point fromView:self.superview];
     CGFloat dx = MAX(0,MAX(pillHeight/2-local.x,local.x-NSWidth(self.bounds)+pillHeight/2));
     CGFloat dy = local.y-pillHeight/2;
@@ -89,22 +90,26 @@ static const CGFloat pillHeight = 44;
 - (void)mouseExited:(NSEvent *)e { [self pointer:e kind:3]; }
 @end
 
-CuePlacement cue_placement(double width) {
+CuePlacement cue_placement(double width, double h, int side) {
     @autoreleasepool {
         NSScreen *screen = NSScreen.screens.firstObject;
         NSRect visible = screen.visibleFrame;
-        if (visible.size.width < 180 || visible.size.height < pillHeight) return (CuePlacement){0};
+        if (visible.size.width < 180 || visible.size.height < h) return (CuePlacement){0};
         width = MIN(width, visible.size.width);
         NSAppearanceName name = [NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:
                                   @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
-        return (CuePlacement){floor(NSMidX(visible)-width/2), MIN(NSMinY(visible)+48,NSMaxY(visible)-pillHeight),
-                              width,screen.backingScaleFactor,[name isEqualToString:NSAppearanceNameDarkAqua]};
+        CGFloat x = floor(NSMidX(visible)-width/2);
+        CGFloat gap = MIN(20,visible.size.width-width);
+        if (side<0) x=NSMinX(visible)+gap;
+        if (side>0) x=NSMaxX(visible)-gap-width;
+        return (CuePlacement){x, MIN(NSMinY(visible)+(side?20:48),NSMaxY(visible)-h),
+                              width,screen.backingScaleFactor,h,[name isEqualToString:NSAppearanceNameDarkAqua]};
     }
 }
 
 uintptr_t cue_panel(CuePlacement p) {
     @autoreleasepool {
-        NSRect frame = NSMakeRect(p.x,p.y,p.width,pillHeight);
+        NSRect frame = NSMakeRect(p.x,p.y,p.width,p.height);
         NSPanel *panel = [[UnicCuePanel alloc] initWithContentRect:frame
                 styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                   backing:NSBackingStoreBuffered defer:YES];
@@ -120,7 +125,7 @@ uintptr_t cue_panel(CuePlacement p) {
              NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorIgnoresCycle |
              NSWindowCollectionBehaviorFullScreenAuxiliary;
         panel.acceptsMouseMovedEvents = YES;
-        UnicCueView *view = [[UnicCueView alloc] initWithFrame:NSMakeRect(0,0,p.width,pillHeight)];
+        UnicCueView *view = [[UnicCueView alloc] initWithFrame:NSMakeRect(0,0,p.width,p.height)];
         [view addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
             options:NSTrackingActiveAlways | NSTrackingInVisibleRect | NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited
             owner:view userInfo:nil]];
@@ -133,7 +138,7 @@ bool cue_present(uintptr_t ref, CuePlacement p, bool changed, bool countdown) {
     @autoreleasepool {
         NSPanel *panel = (__bridge NSPanel *)(void *)ref;
         UnicCueView *view = (UnicCueView *)panel.contentView;
-        NSRect frame = NSMakeRect(p.x,p.y,p.width,pillHeight);
+        NSRect frame = NSMakeRect(p.x,p.y,p.width,p.height);
         if (!NSEqualRects(frame, panel.frame)) [panel setFrame:frame display:NO];
         if (countdown) [view setNeedsDisplayInRect:NSMakeRect(p.width-37,6,32,32)];
         else view.needsDisplay = YES;
@@ -148,8 +153,16 @@ bool cue_present(uintptr_t ref, CuePlacement p, bool changed, bool countdown) {
     }
 }
 
+void cue_progress(uintptr_t ref, double opacity) {
+    NSPanel *panel = (__bridge NSPanel *)(void *)ref;
+    if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion && panel.alphaValue != opacity)
+        panel.alphaValue = opacity;
+    [panel.contentView setNeedsDisplayInRect:NSMakeRect(NSWidth(panel.contentView.bounds)-38, 4, 36, 36)];
+}
+
 void cue_invalidate(uintptr_t ref) {
     NSPanel *panel = (__bridge NSPanel *)(void *)ref;
+    panel.alphaValue = 1;
     panel.contentView.needsDisplay = YES;
 }
 

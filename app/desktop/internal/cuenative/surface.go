@@ -38,6 +38,7 @@ type control struct {
 }
 
 type surface struct {
+	card *CopyCard
 	platform
 	changed, countdown bool
 	mode               string
@@ -107,6 +108,12 @@ func (w *surface) layout(width float64, dark bool) {
 	w.colors = cueview.PaletteFor(dark, rgba)
 	w.width = width
 	w.controls = [4]control{dismiss: {x: width - 6 - closeSize, w: closeSize}}
+	if w.card != nil {
+		if w.card.Image != nil {
+			w.controls[0] = control{x: 0, w: width - 40}
+		}
+		return
+	}
 	if w.state.ActionOpacity() == 0 {
 		return
 	}
@@ -162,6 +169,18 @@ func inside(x, y, width, h float64) bool {
 }
 
 func (w *surface) hit(x, y float64) int {
+	if w.card != nil {
+		if x < 0 || y < 0 || x >= w.width || y >= float64(w.frameHeight()) {
+			return outside
+		}
+		if y <= height && x > w.width-40 {
+			return dismiss
+		}
+		if w.card.Image != nil {
+			return 0
+		}
+		return background
+	}
 	if !inside(x, y, w.width, height) {
 		return outside
 	}
@@ -216,6 +235,8 @@ func (w *surface) activate(index int) {
 	}
 	if index == dismiss {
 		w.input.Dismiss()
+	} else if w.card != nil {
+		w.input.Activate("", "")
 	} else if slot := w.state.Slot; w.state.ActionOpacity() > 0 && index >= 0 && index < len(slot.Actions) {
 		w.input.Activate(slot.CueID, slot.Actions[index].Key)
 	}

@@ -6,6 +6,9 @@ on:
       platform:
         type: string
         required: true
+      macbook_ios:
+        type: boolean
+        default: false
       source_sha:
         type: string
         required: true
@@ -19,7 +22,10 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ inputs.platform == 'ios' && 'xcode-27' || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ inputs.platform == 'ios' && (inputs.macbook_ios
+          && format('unic-mac-{0}-{1}-iosbuild', github.run_id, github.run_attempt)
+          || 'xcode-27') || 'ubuntu-latest' }}
     timeout-minutes: 60
     outputs:
       artifact: ${{ steps.pack.outputs.artifact }}
@@ -76,6 +82,13 @@ jobs:
         shell: bash
         run: |
           (cd ios && pod install)
+          # Precompiled Expo modules dynamically link both React Native frameworks.
+          for pod in React-Core-prebuilt ReactNativeDependencies; do
+            grep -q "^  - $pod (" ios/Pods/Manifest.lock || {
+              echo "::error::Missing $pod. Check access to React Native binary downloads."
+              exit 1
+            }
+          done
           node ../../e2e/mobile/source.mjs > "$RUNNER_TEMP/ios-build-source.json"
           xcodebuild -workspace ios/UniClipboardUIShell.xcworkspace -scheme UniClipboardUIShell \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
@@ -130,7 +143,10 @@ jobs:
       fail-fast: false
       matrix:
         suite: ${{ fromJSON(inputs.platform == 'android' && '["native","shell"]' || '["native"]') }}
-    runs-on: ${{ inputs.platform == 'ios' && 'xcode-27' || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ inputs.platform == 'ios' && (inputs.macbook_ios
+          && format('unic-mac-{0}-{1}-iostest', github.run_id, github.run_attempt)
+          || 'xcode-27') || 'ubuntu-latest' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4

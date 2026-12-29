@@ -145,4 +145,12 @@ jobs:
     uses: ./.github/workflows/mobile-native.yml
     with:
       platform: ${{ matrix.platform }}
+      macbook_ios: >-
+        ${{ matrix.platform == 'ios' && github.repository == 'UniClipboard/UniClipboard'
+            && github.ref == 'refs/heads/main' && github.ref_protected
+            && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_IOS == 'on'
+            && ((github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/check-expo.yml@refs/heads/main'
+                 && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))
+                || (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/batch-checks.yml@refs/heads/main'
+                    && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))) }}
       source_sha: ${{ inputs.source_sha || github.sha }}

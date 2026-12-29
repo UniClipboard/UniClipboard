@@ -1113,8 +1113,9 @@ Setup and empty History use the first configured Quick Panel binding, including
 a hold duration. They use the platform preset only when there is no override.
 An explicitly empty binding list suppresses the hint. Setup refreshes its
 examples on settings changes. Quick Panel resolves its hints and commands
-from the same snapshot. Holding Command reveals the remaining keys for
-Command-prefixed result shortcuts. Image tiles use a contrasting backing.
+from the same snapshot. On macOS, list rows and image tiles always show
+the complete result shortcut, including modifiers (for example, `⌘1`).
+Image tiles use a contrasting backing.
 Unbound results have no hint.
 
 The Stack coordinator publishes the first registered paste and exit

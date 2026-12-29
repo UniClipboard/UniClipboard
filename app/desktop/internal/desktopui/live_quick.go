@@ -570,9 +570,7 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 		return
 	}
 	paste = paste && !p.copyOnly()
-	if paste && !q.system.CanPaste {
-		return
-	}
+	missingTarget := paste && !q.system.CanPaste
 	ids := slices.Clone(p.multiIDs)
 	if len(ids) < 2 {
 		return
@@ -615,7 +613,19 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 		callCtx, timeoutCancel := context.WithTimeout(mergeCtx, 15*time.Second)
 		defer timeoutCancel()
 
-		historyID, nextReqID, nextUnconfirmed, mergeErr := fetchAndSubmitMergedText(callCtx, client, reqID, unconfirmed, ids, cached, sep)
+		// A stale panel may have no paste target. Check before creating
+		// history, while leaving already committed retries to the controller.
+		if missingTarget && quickpanel.RequiresCopyOnly(callCtx, client) {
+			paste = false
+		}
+		var historyID string
+		var mergeErr error
+		nextReqID, nextUnconfirmed := reqID, unconfirmed
+		if !missingTarget || !paste {
+			historyID, nextReqID, nextUnconfirmed, mergeErr = fetchAndSubmitMergedText(callCtx, client, reqID, unconfirmed, ids, cached, sep)
+		} else {
+			mergeErr = quickpanel.ErrTarget
+		}
 		if q.mergeDone == nil || mergeCtx.Err() != nil {
 			cancel()
 			return

@@ -462,6 +462,18 @@ func (s *stubQuickPanelClipboard) ApplyLocalOnly(ctx context.Context, _ *api.Cli
 func (s *stubQuickPanelClipboard) Matches(_ string) bool { return true }
 
 func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
+	testPanelMergeText(t, true, false)
+}
+
+func TestQuickPanelCopyOnlyMergeWithoutTarget(t *testing.T) {
+	testPanelMergeText(t, false, true)
+}
+
+func TestQuickPanelMergeWithoutTargetRequiresCopyOnly(t *testing.T) {
+	testPanelMergeText(t, false, false)
+}
+
+func testPanelMergeText(t *testing.T, canPaste, copyOnly bool) {
 	longA := strings.Repeat("A", 2400) + "-tailA"
 	longB := strings.Repeat("B", 2400) + "-tailB"
 
@@ -470,6 +482,11 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 	submitCh := make(chan struct{}, 1)
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, _ *http.Request) {
+		cfg := config.Default()
+		cfg.Desktop.QuickPanelCopyOnly = copyOnly
+		_ = json.NewEncoder(w).Encode(config.State{Config: cfg})
+	})
 	// h2 is intentionally omitted from l.items (simulating filtered-out entry)
 	// and has HTML at part 0, text/plain at part 1.
 	mux.HandleFunc("GET /v1/history/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -554,6 +571,7 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 		Changed: func() {},
 	})
 	ctrl.Open()
+	ctrl.CanPaste = canPaste
 	p.live.system = ctrl
 	// Only h1 is in l.items; h2 must be resolved via GET /v1/history/h2.
 	p.live.d.live.items = map[string]api.HistoryItem{
@@ -570,6 +588,16 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 	p.setMergeSeparator("blank")
 
 	p.mergeAndApply(true, false)
+	if !canPaste && !copyOnly {
+		for deadline := time.Now().Add(3 * time.Second); p.mergeBusy && time.Now().Before(deadline); {
+			p.live.poll(p)
+			time.Sleep(time.Millisecond)
+		}
+		if p.mergeBusy || ctrl.Busy || len(submitCh) != 0 || len(p.multiIDs) != 2 {
+			t.Fatal("missing target must preserve selection without submitting a merge")
+		}
+		return
+	}
 
 	select {
 	case <-submitCh:

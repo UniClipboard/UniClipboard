@@ -262,11 +262,10 @@ func (p *View) historyRows(k desktopkit.Kit, a qpPalette) {
 			}
 			return 1
 		}, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
-		body := ui.Column().Style(s.Width(s.Fill), s.Padding(6), s.Opacity(opacity.Get))
+		body := ui.Column().Style(s.Width(s.Fill), s.Padding(6), s.Opacity(opacity.Get),
+			s.MinHeight(func() float32 { return max(0, viewport.Get().Height) }))
 		if p.bottomUp {
-			body.Style(s.MinHeight(func() float32 {
-				return max(0, viewport.Get().Height)
-			}), s.Justify(s.End))
+			body.Style(s.Justify(s.End))
 		}
 		body.Children(func() { p.renderPanelHistory(k, a, rowsList, stale.Get, rememberRow) })
 	})
@@ -340,8 +339,8 @@ func (p *View) renderPanelHistory(k desktopkit.Kit, a qpPalette, rowsList func()
 	ui.DynamicOn(p.panelHistoryMode, func(mode panelHistoryMode) {
 		switch mode {
 		case panelHistoryPending:
-			ui.Row().Key("qp-loading").Style(s.Padding(24), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Spinner().Key("spin").Style(s.Width(14), s.Height(14), s.TextColor(a.quiet)).AccessHidden(true)
+			ui.Row().Key("qp-loading").Style(s.Grow(1), s.Justify(s.Center), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Spinner().Key("spin").Style(s.Width(16), s.Height(16), s.TextColor(a.primary)).AccessHidden(true)
 				ui.Text(p.tr("正在搜索…")).Style(s.FontSize(p.scaledPanelText(13)), s.TextColor(a.quiet))
 			})
 		case panelHistoryEmpty:
@@ -510,11 +509,7 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 		searchBorder = s.BorderWidth(1, 0, 0, 0)
 	}
 	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.border), searchBorder).Children(func() {
-		ui.Show(p.panelLoading, func() {
-			ui.Spinner().Key("search-spin").Style(s.Width(16), s.Height(16), s.TextColor(a.primary), s.NoShrink(true)).AccessHidden(true)
-		}, func() {
-			k.Icon(desktopkit.IconSearch, 16).Style(s.TextColor(a.foreground))
-		})
+		k.Icon(desktopkit.IconSearch, 16).Style(s.TextColor(a.foreground))
 		// Keep the editor and actions reachable even for long translated
 		// labels. Only the accepted filters scroll horizontally.
 		chips := ui.NewMemoFunc(func() []browse.Candidate {
@@ -540,14 +535,10 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 		p.bindKeys(in)
 		hasFilter := func() bool { p.observePanel(); return p.hasActiveFilter() }
 		ui.Show(hasFilter, func() {
-			opacity := ui.AnimateTo(func() float32 {
-				if p.panelSearchPending() {
-					return .45
-				}
-				return 1
-			}, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
 			ui.Text(func() string {
-				p.observePanel()
+				if p.panelSearchPending() {
+					return ""
+				}
 				if len(chips.Get()) > 0 && len(p.Suggestions()) == 0 {
 					return strconv.Itoa(len(p.rows))
 				}
@@ -555,7 +546,7 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 					return fmt.Sprintf(p.tr("%d 条文字匹配"), len(p.rows))
 				}
 				return fmt.Sprintf(p.tr("%d 条"), len(p.rows))
-			}).Key("qp-count").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.SingleLine(true), s.MinWidth(16), s.MaxWidth(80), s.Ellipsis("…"), s.Shrink(1), s.Opacity(opacity.Get))
+			}).Key("qp-count").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.SingleLine(true), s.MinWidth(16), s.MaxWidth(80), s.Ellipsis("…"), s.Shrink(1))
 		})
 		p.renderPanelFavoriteFilter(k, a, overrides)
 
@@ -579,7 +570,7 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 				ui.Text("×").Style(s.FontSize(p.scaledPanelText(16)), s.TextColor(a.quiet))
 			}).OnClick(func() { p.clear(); p.input.Focus() })
 		})
-		ui.Show(func() bool { return p.panelLoading() || !p.queryDue.IsZero() }, func() {
+		ui.Show(func() bool { return (p.panelLoading() || !p.queryDue.IsZero()) && len(p.rows) > 0 }, func() {
 			k.TopHairlineProgress(true)
 		})
 	})

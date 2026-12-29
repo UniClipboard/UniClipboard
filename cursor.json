@@ -19,6 +19,640 @@
       3718
     ],
     "claimed": "2026-12-29T18:39:52+00:00",
-    "source": "automatic"
+    "source": "automatic",
+    "review": {
+      "findings": [],
+      "reviewed": [
+        3710,
+        3711,
+        3712,
+        3713,
+        3714,
+        3620,
+        3715,
+        3716,
+        3717,
+        3718
+      ]
+    },
+    "reviewed_at": "2026-12-29T18:40:18+00:00",
+    "checks": [
+      {
+        "pr": 3710,
+        "head": "73a7e9cfc763382f4cb15f637574e5757451fc13",
+        "merged": "2026-12-29T15:37:43Z",
+        "runs": [
+          {
+            "id": 52554040677,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 48,
+                "failed_steps": []
+              },
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 37,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 9,
+                "duration_s": 62,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 32,
+                "failed_steps": []
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 55,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 22,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3711,
+        "head": "0365f216de44833e78f4c280a0553da1b39740a3",
+        "merged": "2026-12-29T15:44:25Z",
+        "runs": [
+          {
+            "id": 52555560190,
+            "attempt": 1,
+            "result": "failure",
+            "jobs": [
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 36,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 23,
+                "duration_s": 40,
+                "failed_steps": []
+              },
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 41,
+                "failed_steps": []
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "failure",
+                "start_s": 8,
+                "duration_s": 55,
+                "failed_steps": [
+                  "Verify the merge preview and run focused checks",
+                  "Run actions/upload-artifact@v4"
+                ]
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 11,
+                "duration_s": 46,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 13,
+                "duration_s": 26,
+                "failed_steps": []
+              }
+            ]
+          },
+          {
+            "id": 52555551460,
+            "attempt": 1,
+            "result": "cancelled",
+            "jobs": [
+              {
+                "name": "PR schema check",
+                "result": "cancelled",
+                "start_s": 0,
+                "duration_s": 6,
+                "failed_steps": []
+              },
+              {
+                "name": "Fast Go lint",
+                "result": "cancelled",
+                "start_s": 3,
+                "duration_s": 3,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "cancelled",
+                "start_s": 0,
+                "duration_s": 3,
+                "failed_steps": [],
+                "unassigned": true
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "cancelled",
+                "start_s": 0,
+                "duration_s": 3,
+                "failed_steps": [],
+                "unassigned": true
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "cancelled",
+                "start_s": 0,
+                "duration_s": 3,
+                "failed_steps": [],
+                "unassigned": true
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "cancelled",
+                "start_s": 0,
+                "duration_s": 3,
+                "failed_steps": [],
+                "unassigned": true
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3712,
+        "head": "39a220b4584ee204cf5db632a6fccb6626930ac3",
+        "merged": "2026-12-29T15:56:15Z",
+        "runs": [
+          {
+            "id": 52556758216,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 33,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 51,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 9,
+                "duration_s": 25,
+                "failed_steps": []
+              },
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 42,
+                "failed_steps": []
+              },
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 49,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 37,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3713,
+        "head": "674ed3c1729ba029fdc82aa908e615c83decaa4c",
+        "merged": "2026-12-29T16:02:42Z",
+        "runs": [
+          {
+            "id": 52557461135,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 40,
+                "failed_steps": []
+              },
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 42,
+                "failed_steps": []
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 48,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 54,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 39,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 22,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3714,
+        "head": "d9289503fb8b7cab32e957dc8583f2a703c44315",
+        "merged": "2026-12-29T16:06:04Z",
+        "runs": [
+          {
+            "id": 52558464854,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 47,
+                "failed_steps": []
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 98,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 54,
+                "failed_steps": []
+              },
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 37,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 37,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 21,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3620,
+        "head": "85a46075870a629d95d495bf74459ed4aeb3adfe",
+        "merged": "2026-12-29T16:11:48Z",
+        "runs": [
+          {
+            "id": 52560116345,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 39,
+                "failed_steps": []
+              },
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 41,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 61,
+                "failed_steps": []
+              },
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 55,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 22,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 36,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3715,
+        "head": "1da4eb8c1de8bd8e0e9f8a1b4e871cbf4d42c27a",
+        "merged": "2026-12-29T16:24:57Z",
+        "runs": [
+          {
+            "id": 52561436170,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 45,
+                "failed_steps": []
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 41,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 24,
+                "duration_s": 51,
+                "failed_steps": []
+              },
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 45,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 39,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 27,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3716,
+        "head": "dfc731dda453e1c73744beb3193464643e279c2e",
+        "merged": "2026-12-29T16:52:50Z",
+        "runs": [
+          {
+            "id": 52567649681,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 48,
+                "failed_steps": []
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 43,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 44,
+                "failed_steps": []
+              },
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 54,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 48,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 22,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3717,
+        "head": "75d1211ccd49c156a7aaf8ad79381c577a759034",
+        "merged": "2026-12-29T16:54:10Z",
+        "runs": [
+          {
+            "id": 52568345344,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 48,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 9,
+                "duration_s": 37,
+                "failed_steps": []
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 77,
+                "failed_steps": []
+              },
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 4,
+                "duration_s": 40,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 9,
+                "duration_s": 27,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 53,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3718,
+        "head": "13866c99f88fedd463595738e1314413df617b34",
+        "merged": "2026-12-29T17:01:28Z",
+        "runs": [
+          {
+            "id": 52569664732,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Fast Go lint",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 39,
+                "failed_steps": []
+              },
+              {
+                "name": "Linux fast checks",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 70,
+                "failed_steps": []
+              },
+              {
+                "name": "react / react-doctor",
+                "result": "success",
+                "start_s": 18,
+                "duration_s": 30,
+                "failed_steps": []
+              },
+              {
+                "name": "PR schema check",
+                "result": "success",
+                "start_s": 3,
+                "duration_s": 52,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 55,
+                "failed_steps": []
+              },
+              {
+                "name": "docs_site / docs-site",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 59,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

@@ -508,6 +508,8 @@ func scenarioQuickPanel(t *testing.T) {
 				p.live.system.(*quickpanel.Controller).CanPaste = false
 				tt.ClickCount(point, 1)
 				tt.ClickCount(point, 2)
+				// An open panel must resolve the active Copy only preference before rejecting the target.
+				waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
 			case "shift":
 				tt.Press(point, ui.Shift)
 				tt.Release(point)

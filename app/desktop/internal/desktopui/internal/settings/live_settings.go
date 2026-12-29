@@ -623,14 +623,15 @@ func (d *Page) groupedSettings(k desktopkit.Kit, page string) {
 
 func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 	type behaviorView struct {
-		doubleClick, position, language, cache string
-		flipAbove, writePending, disabled      bool
+		doubleClick, position, language, cache      string
+		copyOnly, flipAbove, writePending, disabled bool
 	}
 	// Keep the menu mounted when background updates do not change these controls.
 	ui.DynamicOn(func() behaviorView {
 		d.revision.Signal().Get()
 		desktop := d.sessions.Policy.View().Config.Desktop
 		return behaviorView{
+			copyOnly:     desktop.QuickPanelCopyOnly,
 			doubleClick:  desktop.QuickPanelDoubleClickOrDefault(),
 			cache:        desktop.QuickPanelCacheOrDefault(),
 			language:     d.host.Language(),
@@ -641,7 +642,28 @@ func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 		}
 	}, func(state behaviorView) {
 		liveSettingsGroup(k, "quick-panel-behavior", d.tr("面板行为"), func() {
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label: d.tr("仅复制"), Description: d.tr("选择条目时只更新剪贴板，由你手动粘贴。"),
+			}, nil, func() {
+				checked := ui.NewSignal(state.copyOnly)
+				ui.Watch(checked.Get, func(next, _ bool) {
+					if next == state.copyOnly {
+						return
+					}
+					if d.host.Busy() {
+						// Reject the click in the control as well as in the save callback.
+						checked.Set(state.copyOnly)
+						return
+					}
+					d.editSettings(d.sessions.Policy.PanelCopyOnly(next))
+					d.host.Publish()
+				})
+				k.Switch(checked, desktopkit.SwitchProps{Label: d.tr("仅复制"), Disabled: state.disabled}).Key("quick-panel-copy-only-switch")
+			}).Key("quick-panel-copy-only")
 			label := d.tr("双击行为")
+			if state.copyOnly {
+				state.doubleClick = config.QuickPanelDoubleClickCopy
+			}
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label: label, Description: d.tr("在单选模式下双击历史条目或图片时执行。"),
 			}, nil, func() {
@@ -654,7 +676,7 @@ func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 						d.editSettings(d.sessions.Policy.PanelDoubleClick(next))
 						d.host.Publish()
 					}),
-					Disabled: state.disabled,
+					Disabled: state.disabled || state.copyOnly,
 					Items: []desktopkit.SelectItem{
 						{Value: config.QuickPanelDoubleClickCopy, Label: d.tr("复制并关闭")},
 						{Value: config.QuickPanelDoubleClickPaste, Label: d.tr("粘贴并关闭")},

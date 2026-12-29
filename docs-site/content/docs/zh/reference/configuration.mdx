@@ -60,6 +60,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `update_channel` | `"stable"` | 更新通道：`stable` 或 `alpha`（见[安装与发布通道](../getting-started/install)）；下次检查更新生效 |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其他 `"Ctrl+Alt+V"` | [快捷面板](../core-features/quick-panel)快捷键。还支持 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"`、`"Win+V"`（仅 Windows）或 `""`（关闭） |
 | `quick_panel_double_tap` | `""`（关闭） | 双击修饰键打开快捷面板。可选 `alt`、`control` 或 `meta`。在 macOS 上分别对应 `⌥`（Option）、`⌃`（Control）和 `⌘`（Command） |
+| `quick_panel_copy_only` | `false` | 设为 `true` 后，[快捷面板](../core-features/quick-panel)只复制所选内容，不自动粘贴。关闭后恢复 `quick_panel_double_click` 的设置。 如需回退到不支持此选项的旧版本，请先从 `config.toml` 的 `[desktop]` 中删除此行。即使值为 `false`，旧版本也会拒绝加载配置。 |
 | `quick_panel_double_click` | `"copy"` | 在[快捷面板](../core-features/quick-panel)单选模式下双击条目时，`copy` 复制并关闭，`paste` 粘贴并关闭，`paste_reopen` 粘贴后重新打开面板 |
 | `quick_panel_cache` | `"low"` | `low` 在隐藏空闲后退出面板进程；`hot` 保留后台预热状态；立即生效 |
 | `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在屏幕中央、鼠标位置或输入光标处打开（macOS / Windows） |
@@ -75,6 +76,8 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `cue.allow_local_copy` | `false` | 是否允许声明支持本机复制的插件在本地复制时触发轻提示 |
 | `quick_open.url` / `reveal` / `file` | `true` | 内置「快捷打开」：网页链接、在文件夹中显示、打开安全类型文件 |
 | `quick_open.app` / `reveal_path` / `email` | `false` | 内置「快捷打开」：白名单应用深链、本机绝对路径文本、邮件地址 |
+
+直接修改 `config.toml` 时，服务重新加载文件前，快捷面板仍可能自动粘贴。选择条目前，请运行 `unic config`，确认 `[desktop]` 下显示 `quick_panel_copy_only = true`。也可以通过设置或运行 `unic config set desktop.quick_panel_copy_only true` 直接修改，等待保存成功后再操作。
 
 `tag_colors` 与 `tag_sidebar` 由桌面端自动维护（仅存标签名哈希，不保存原文），一般无需手动修改。
 

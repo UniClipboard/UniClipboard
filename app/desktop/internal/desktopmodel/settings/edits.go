@@ -38,6 +38,7 @@ type PreferencesEditor interface {
 	LaunchAtLogin(on bool) Edit
 	StartInBackground(on bool) Edit
 	DownloadProxy(value string) Edit
+	PanelCopyOnly(enabled bool) Edit
 	PanelDoubleClick(action string) Edit
 	PanelPosition(position string) Edit
 	PanelFlipAbove(flip bool) Edit

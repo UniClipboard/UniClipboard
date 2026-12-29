@@ -54,6 +54,7 @@ type Desktop struct {
 	Language              string               `toml:"language" json:"language"`
 	Shortcuts             map[string][]string  `toml:"shortcuts,omitempty" json:"shortcuts,omitempty"`
 	QuickPanelDoubleTap   string               `toml:"quick_panel_double_tap,omitempty" json:"quick_panel_double_tap,omitempty"`
+	QuickPanelCopyOnly    bool                 `toml:"quick_panel_copy_only,omitempty" json:"quick_panel_copy_only,omitempty"`
 	QuickPanelDoubleClick string               `toml:"quick_panel_double_click,omitempty" json:"quick_panel_double_click,omitempty"`
 	QuickPanelShortcut    string               `toml:"quick_panel_shortcut" json:"quick_panel_shortcut"`
 	QuickPanelCache       string               `toml:"quick_panel_cache,omitempty" json:"quick_panel_cache,omitempty"`

@@ -425,7 +425,7 @@ func (p *View) panelFooter(k desktopkit.Kit, a qpPalette) {
 		}).Style(s.FontSize(p.scaledPanelText(12)), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		ui.DynamicOn(func() string {
 			p.observePanel()
-			if p.live.system != nil && p.live.system.PasteAvailable() {
+			if p.canPaste() || p.copyOnly() {
 				return p.hint(desktopkeys.PanelPaste)
 			}
 			return p.hint(desktopkeys.PanelCopy)
@@ -1382,8 +1382,10 @@ func (p *View) bindPanelRow(b ui.Element, item *ui.Store[qpIndexedEntry]) {
 			p.restore(true, true, false)
 		} else if doubleClick {
 			action := p.live.binding.Settings.View().Config.Desktop.QuickPanelDoubleClickOrDefault()
-			reopen := action == preferences.QuickPanelDoubleClickPasteReopen
-			p.restore(action == preferences.QuickPanelDoubleClickPaste || reopen, false, reopen)
+			p.restoreSelection(restoreOptions{
+				paste:  action == preferences.QuickPanelDoubleClickPaste,
+				reopen: action == preferences.QuickPanelDoubleClickPasteReopen,
+			})
 		}
 	})
 }
@@ -1862,7 +1864,7 @@ func (p *View) renderPreviewBody(k desktopkit.Kit, a qpPalette, e qpEntry, bodyK
 }
 
 func (p *View) pasteTargetLabel() string {
-	if p.live.system != nil && p.live.system.PasteAvailable() {
+	if p.canPaste() {
 		if p.live.system.TargetLabel() == "" {
 			return p.tr("粘贴到原应用")
 		}

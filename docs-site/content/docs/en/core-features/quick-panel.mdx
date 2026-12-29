@@ -52,16 +52,34 @@ Some browser extension popups close as soon as they lose focus. You can open Qui
 1. Go to **Settings → Quick Panel → Other ways to open** and find **Toggle Quick Panel without taking focus**.
 2. Click **Add shortcut** in that row, press your preferred key combination, then press `Enter` to confirm.
 3. Place the cursor in the target field and press your new shortcut.
-4. Type in English to search, select an item with `↑` or `↓`, and press `Enter` to paste.
+4. Type in English to search (press `i` first in the Vim layout), select an item with `↑` or `↓`, and press `Enter` to paste.
 
 Use the **regular Quick Panel** if you need to compose text with a system input method (IME), such as Pinyin for Chinese.
 
 - Unic clears the search text when you use this shortcut, except when restoring a selection after a failed merge. Filters carry over while the Quick Panel process stays running.
 - The panel only handles typed characters, `Backspace`, the arrow keys, `Enter`, `Shift+Enter`, and `Esc`. The current app or Windows still handles `Tab` and combinations with `Ctrl`, `Alt`, or `Win`.
 - If you use a key remapping tool, you can also use keys mapped to `Enter`, `Esc`, `Backspace`, or the arrow keys. Release the shortcut keys before selecting an item or pasting.
-- Press the same shortcut again to close the panel. Clicking outside leaves it open. Pressing `Esc` dismisses suggestions first, then clears the search text and filters, then closes the panel.
+- Press the same shortcut again to close the panel. Clicking outside leaves it open. In the Default layout, `Esc` dismisses suggestions first, then clears the search text and filters, then closes the panel.
+
+## Vim layout
+
+With **Default**, you can type as soon as Quick Panel opens. To use Vim keys, choose **Vim** in **Settings → Quick Panel → Keyboard layout** and reopen the panel. Your global shortcuts stay the same. Switch back to **Default** to use your previous custom shortcuts again.
+
+The letter at the far left of the search bar shows the current mode. Quick Panel opens in `N` unless it restores an existing selection in `V`.
+
+| Mode | What to do |
+|---|---|
+| `N` Normal | Move down with `j` and up with `k`. Press `g` twice for the first item or `Shift+G` for the last. Press `1` through `9` alone to paste the corresponding numbered item. Use `p` or `Enter` to paste the current item, `y` to copy, and `q` to close the panel. |
+| `I` Insert | Press `i` to type at the cursor, `/` to type at the end, or click the search field. Letters and numbers now enter text. Press `Esc` to resume browsing with your search intact. If suggestions are open, the first `Esc` dismisses them. |
+| `V` Visual | Press `v` to select the current item. Move with `j` and `k`, then press Space or a number to select or deselect an item. Press `p` to merge and paste, `y` to merge and copy, or `Esc` to clear the selection. |
+
+To filter by type, press `i` and then type `/` followed by the type name. In Normal mode, `/` alone enters Insert mode without typing a slash.
+
+In Normal or Visual mode, press `:` or `Shift+L` to open the **Actions** menu. Press `l` to enter a submenu and `h` or `Shift+H` to go back one level. At the top level, `Shift+H` closes the menu and leaves Quick Panel open. Press `?` to see your current shortcuts.
 
 ## Panel Controls
+
+The shortcuts below use the **Default** layout.
 
 In single-select mode, use `↑` or `↓` to select an item, or hover over it. The first preview appears beside the list after about half a second.
 
@@ -178,6 +196,8 @@ On macOS, the floating cards and pinned capsule show `⌘V` while Unic takes ove
 
 In **Settings → Shortcuts**, scroll to the **Quick Panel** groups. You can change shortcuts for actions, navigation, previews, and multiple selection. **Paste by position** and **Paste plain text by position** let you assign a shortcut to each numbered result.
 
+With **Vim** selected, choose **NORMAL**, **INSERT**, or **VISUAL** under **Edit shortcuts for** before recording a shortcut. You can reuse a key across modes. **Reset layout shortcuts** resets every mode in the current layout.
+
 To change the shortcut for showing the preview, follow these steps.
 
 1. Find **Show or hide preview** under **Quick Panel · Preview**.
@@ -216,7 +236,7 @@ Brief taps skip the progress ring. For a 0.5-second hold, the ring appears besid
 
 On macOS and Windows, when Unic detects a combination such as `Command-Tab` or `Alt+Tab`, it cancels the hold and hides the ring. Keeping Command or Alt down after that won’t restart the timer. Release the key and hold it again on its own to open the panel. Unic checks the keys every 20 ms, so it can miss a very brief tap of Tab. On X11, pressing another key leaves the timer running.
 
-On Windows, keyboard focus moves to Quick Panel when a hold opens the regular panel or your favorites. Release the key, then type to search or use `↑` and `↓` to select an item without clicking the panel. Press `Esc` to clear any search or filters and then close the panel. To keep the cursor in your original text field, use **Toggle Quick Panel without taking focus**.
+On Windows, keyboard focus moves to Quick Panel when a hold opens the regular panel or your favorites. With the Default layout, release the key, then type to search or use `↑` and `↓` to select an item without clicking the panel. Press `Esc` to clear any search or filters and then close the panel. To keep the cursor in your original text field, use **Toggle Quick Panel without taking focus**.
 
 When your history is empty, Quick Panel lists your opening shortcuts. On macOS, setup and the empty History page in the main window show only the first one. If it’s a hold, the hint includes the duration. Clearing all opening shortcuts hides the hint.
 

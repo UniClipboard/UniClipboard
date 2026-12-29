@@ -69,6 +69,10 @@ The product has four runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
 Desktop uses `unic-helper` for the resident role and `unic-desktop` for the launcher and on-demand GUI, Quick Panel, standalone Cue, Stack and Update roles. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, `unic-stack`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, notifications and native Cue window. A standalone Cue remains available without Helper. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
+CI compiles the production race binaries, tagged CLI fixtures and test
+executables in a separate job. After checking the source, toolchain and
+SHA-256 manifest, it supplies `UNIC_HEADLESS_RACE_BIN` for private copies
+and `UNIC_E2E_BIN` for CLI fixtures. Local runs build from source by default.
 The desktop distribution includes those same binary files plus `unic-desktop`, `unic-helper` and the signed pairing receipt.
 Both archives expose `uniclip` as an alias of `unic`.
 Production Desktop staging copies an accepted exact CLI pair into an application-private directory. Its format constructors and remaining release gates are described in [releases](releases.md#desktop-staging-and-package-definitions).

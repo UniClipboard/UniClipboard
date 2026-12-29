@@ -691,6 +691,8 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     skip_reason = "outside sample" if pr_race else "no PR race to audit"
     job("audit", audit, "independent full race" if audit else skip_reason)
     job("compare", compare, "paired selector validation" if compare else "no selector comparison")
+    job("build_go", flags["test"], "race binaries for the selected packages", integration=True)
+    job("build_headless", flags["headless"], "production and CLI fixtures", integration=True)
     job("test_core", race, hits.get("test"), integration=True)
     job("build_ui", flags["desktop_ui"] or design != "off", "shared UI race binary", integration=True)
     job("desktop_ui_race", flags["desktop_ui"], hits.get("desktop_ui"), integration=True)

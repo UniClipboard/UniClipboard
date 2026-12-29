@@ -8,10 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  windows-macos:
-    env:
-      CGO_ENABLED: ${{ matrix.target == 'windows-arm64' && '0' || '1' }}
-    timeout-minutes: 45
+  native:
     strategy:
       fail-fast: false
       matrix:
@@ -24,72 +21,12 @@ jobs:
             target: windows-amd64
           - runner: windows-11-arm
             target: windows-arm64
-    runs-on: >-
-      ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
-          && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
-          && inputs.source_sha == github.sha && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-          && (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/desktop-e2e-nightly.yml@refs/heads/main'
-              || github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/build-cli.yml@refs/heads/main')
-          && format('unic-mac-{0}-{1}-native', github.run_id, github.run_attempt) || matrix.runner }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.source_sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: ${{ runner.environment == 'github-hosted' }}
-      - uses: actions/setup-python@v6
-        if: runner.environment == 'github-hosted'
-        with:
-          python-version: '3.13'
-      - uses: FedericoCarboni/setup-ffmpeg@36c6454b5a2348e7794ba2d82a21506605921e3d # v3
-        if: runner.environment == 'github-hosted'
-        with:
-          ffmpeg-version: '9.0.2'
-          architecture: x64
-      - name: Standard native-window scenario with isolated data
-        run: python app/desktop/e2e/run.py run --case history-search-copy
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-desktop-${{ matrix.target }}
-          path: .build/desktop-e2e/
-          include-hidden-files: true
-          if-no-files-found: warn
-  linux:
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
           - runner: ubuntu-24.04
             target: linux-amd64
           - runner: ubuntu-24.04-arm
             target: linux-arm64
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.source_sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-      - name: Install native display and recording dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg xvfb xauth dbus-x11 libgtk-4-1 libxext6
-      - name: Standard native GTK scenario with isolated data
-        run: xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 app/desktop/e2e/run.py run --case history-search-copy
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-desktop-${{ matrix.target }}
-          path: .build/desktop-e2e/
-          include-hidden-files: true
-          if-no-files-found: warn
+    uses: ./.github/workflows/native-desktop-target.yml
+    with:
+      runner: ${{ matrix.runner }}
+      target: ${{ matrix.target }}
+      source_sha: ${{ inputs.source_sha }}

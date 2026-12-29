@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 from pr_changes import ROOT, load_yaml, workflow_on
@@ -368,6 +369,42 @@ def exercise_packages(repo):
     return results
 
 
+def exercise_retry(repo):
+    """Retry a failing test with a frozen build, including colliding package names."""
+    tool = ROOT / "tools/ci/pr_test_build.py"
+    env = {**os.environ, "GOWORK": "off", "GOPROXY": "off", "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
+    for name in ("first/same", "second/same", "empty"):
+        path = repo / name
+        path.mkdir(parents=True)
+        (path / "app.go").write_text("package example\n")
+        if name != "empty":
+            (path / "app_test.go").write_text(
+                'package example\nimport ("os"; "testing")\n'
+                'func TestRetry(t *testing.T) { if os.Getenv("FAIL_RETRY") == "1" { t.Fatal("first") } }\n')
+    (repo / "go.mod").write_text("module example.org/retry\n\ngo 1.22\n")
+    for cmd in (["init", "-q"], ["add", "."], ["-c", "user.name=CI", "-c", "user.email=ci@example.org",
+                                            "commit", "-qm", "fixture"]):
+        subprocess.run(["git", *cmd], cwd=repo, env=env, check=True)
+    out = repo / "binaries"
+
+    def execute(action, success, **overrides):
+        result = subprocess.run([sys.executable, "-B", tool, action, out, "./..."], cwd=repo,
+                                env={**env, **overrides}, text=True, capture_output=True, timeout=120, check=False)
+        assert (result.returncode == 0) == success, result.stderr[-1000:]
+        return [json.loads(line) for line in result.stdout.splitlines()] if action == "run" else []
+
+    execute("build", True)
+    assert len(list(out.rglob("*.test"))) == 2
+    failed = execute("run", False, FAIL_RETRY="1")
+    assert any(e["Action"] == "fail" and e.get("Test") == "TestRetry" for e in failed)
+    passed = execute("run", True, GITHUB_RUN_ATTEMPT="2")
+    assert sum(e["Action"] == "pass" and e.get("Test") == "TestRetry" for e in passed) == 2
+    assert any(e["Action"] == "skip" and e["Package"].endswith("/empty") for e in passed)
+    assert not execute("run", False, GITHUB_RUN_ID="43")
+    next(out.rglob("*.test")).write_bytes(b"damaged")
+    assert not execute("run", False)
+
+
 def main():
     results = {}
     report = ROOT / ".build/pr-checks-e2e.json"
@@ -376,7 +413,9 @@ def main():
         exercise(Path(directory), results)
     with TemporaryDirectory() as directory:
         packages = exercise_packages(Path(directory))
-    files = (Path(__file__), WORKFLOW, ROOT / "tools/ci/pr_changes.py")
+    with TemporaryDirectory() as directory:
+        exercise_retry(Path(directory))
+    files = (Path(__file__), WORKFLOW, ROOT / "tools/ci/pr_changes.py", ROOT / "tools/ci/pr_test_build.py")
     evidence = {"sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
                 "cases": results, "packages": packages}
     report.write_text(json.dumps(evidence, indent=2) + "\n")

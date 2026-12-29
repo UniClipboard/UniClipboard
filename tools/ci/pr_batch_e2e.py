@@ -560,6 +560,23 @@ def main():
     assert upload["if"] == "always()" and upload["with"]["include-hidden-files"] is True
     assert jobs["mobile"]["with"]["packages_only"] == "${{ needs.claim.outputs.intent != 'full' }}"
     assert load_yaml(workflows / "check-expo.yml")["jobs"]["engine"]["if"] == "${{ !inputs.packages_only }}"
+    # Successful producers must survive a failed device job. No sibling platform dependency.
+    mobile = load_yaml(workflows / "check-expo.yml")["jobs"]
+    assert mobile["engine"]["needs"] == "build-engine"
+    assert mobile["native"]["uses"] == "./.github/workflows/mobile-native.yml"
+    assert set(mobile["native"]["strategy"]["matrix"]["platform"]) == {"ios", "android"}
+    for file in ("mobile-native", "native-desktop-target"):
+        pair = load_yaml(workflows / (file + ".yml"))["jobs"]
+        assert pair["test"]["needs"] == "build"
+        for key, action in (("build", "upload"), ("test", "download")):
+            assert any(step.get("uses", "").startswith("actions/" + action + "-artifact@")
+                       for step in pair[key]["steps"])
+        assert not any("xcodebuild " in step.get("run", "") or "gradlew " in step.get("run", "")
+                       for step in pair["test"]["steps"])
+    full = load_yaml(workflows / "full-checks.yml")["jobs"]
+    for test, build in (("test_core", "build_go"), ("compare", "build_go"), ("headless", "build_headless"),
+                        ("desktop_ui_race", "build_ui"), ("desktop-e2e", "build_smoke")):
+        assert build in full[test]["needs"] and build in full["report"]["needs"]
     # Check every writer, including the alternate trigger and candidate paths.
     for filename, consumers in {
         "prepare-release": ["changelog", "publish"],

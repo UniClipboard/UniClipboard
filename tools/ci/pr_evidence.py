@@ -46,6 +46,8 @@ def record_ui(shard, file, skip, run):
 
 def record_go(shard, file, *args):
     cmd = ["go", "test", "-race", "-count=1", "-timeout", "15m", "-json", *args]
+    if root := os.getenv("UNIC_RACE_BUILD"):
+        cmd = [sys.executable, "-B", str(Path(__file__).with_name("pr_test_build.py")), "run", root, *args]
     return record_events(shard, file, [(None, cmd)])
 
 

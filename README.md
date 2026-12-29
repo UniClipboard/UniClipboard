@@ -195,6 +195,18 @@ go test -race ./...
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture docs](docs/architecture/README.md) first. To write a plugin, see the [plugin guide](plugins/README.md).
 
+## Sponsors
+
+<p align="center">
+  <a href="https://www.uniclipboard.app/sponsor" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=light" />
+      <img alt="Unic Sponsors" src="https://www.uniclipboard.app/api/sponsors.svg?theme=light" width="820" />
+    </picture>
+  </a>
+</p>
+
 ## Contributors
 
 Thank you to everyone who helps improve Unic!
@@ -219,18 +231,6 @@ Thank you to everyone who helps improve Unic!
   <a href="https://github.com/lixiaolong19890207"><img src="https://avatars.githubusercontent.com/u/31951207?s=96" width="48" height="48" alt="@lixiaolong19890207" title="@lixiaolong19890207" /></a>
   <a href="https://github.com/luojiyin1987"><img src="https://avatars.githubusercontent.com/u/6524977?s=96" width="48" height="48" alt="@luojiyin1987" title="@luojiyin1987" /></a>
   <a href="https://github.com/thanhtrung5763"><img src="https://avatars.githubusercontent.com/u/69342146?s=96" width="48" height="48" alt="@thanhtrung5763" title="@thanhtrung5763" /></a>
-</p>
-
-## Sponsors
-
-<p align="center">
-  <a href="https://www.uniclipboard.app/sponsor" target="_blank" rel="noopener noreferrer">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=light" />
-      <img alt="Unic Sponsors" src="https://www.uniclipboard.app/api/sponsors.svg?theme=light" width="820" />
-    </picture>
-  </a>
 </p>
 
 ## Star Trends

@@ -188,15 +188,6 @@ Participe da comunidade do Unic para trocar ideias, tirar dúvidas, enviar suges
   </a>
 </p>
 
-## Contribuindo
-
-```sh
-make build            # dist/
-go test -race ./...
-```
-
-Leia primeiro o [CONTRIBUTING.md](CONTRIBUTING.md) e a [documentação de arquitetura](docs/architecture/README.md). Para criar um plugin, veja o [guia de plugins](plugins/README.md).
-
 ## Colaboradores
 
 Agradecemos a todas as pessoas que ajudam a melhorar o Unic!
@@ -222,6 +213,15 @@ Agradecemos a todas as pessoas que ajudam a melhorar o Unic!
   <a href="https://github.com/luojiyin1987"><img src="https://avatars.githubusercontent.com/u/6524977?s=96" width="48" height="48" alt="@luojiyin1987" title="@luojiyin1987" /></a>
   <a href="https://github.com/thanhtrung5763"><img src="https://avatars.githubusercontent.com/u/69342146?s=96" width="48" height="48" alt="@thanhtrung5763" title="@thanhtrung5763" /></a>
 </p>
+
+## Contribuindo
+
+```sh
+make build            # dist/
+go test -race ./...
+```
+
+Leia primeiro o [CONTRIBUTING.md](CONTRIBUTING.md) e a [documentação de arquitetura](docs/architecture/README.md). Para criar um plugin, veja o [guia de plugins](plugins/README.md).
 
 ## Licença
 

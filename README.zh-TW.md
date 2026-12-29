@@ -188,15 +188,6 @@ v2 裝置無法與 v1 裝置同步，請把所有裝置都升級到 v2 後重新
   </a>
 </p>
 
-## 參與開發
-
-```sh
-make build            # dist/
-go test -race ./...
-```
-
-開始前請先閱讀 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [架構文件](docs/architecture/README.md)。撰寫外掛請參考 [外掛開發指南](plugins/README.md)。
-
 ## 貢獻者
 
 感謝每一位為 Unic 做出貢獻的朋友！
@@ -222,6 +213,15 @@ go test -race ./...
   <a href="https://github.com/luojiyin1987"><img src="https://avatars.githubusercontent.com/u/6524977?s=96" width="48" height="48" alt="@luojiyin1987" title="@luojiyin1987" /></a>
   <a href="https://github.com/thanhtrung5763"><img src="https://avatars.githubusercontent.com/u/69342146?s=96" width="48" height="48" alt="@thanhtrung5763" title="@thanhtrung5763" /></a>
 </p>
+
+## 參與開發
+
+```sh
+make build            # dist/
+go test -race ./...
+```
+
+開始前請先閱讀 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [架構文件](docs/architecture/README.md)。撰寫外掛請參考 [外掛開發指南](plugins/README.md)。
 
 ## 授權
 

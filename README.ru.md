@@ -188,15 +188,6 @@ v2 импортирует всю историю v1: текст, изображе
   </a>
 </p>
 
-## Участие в разработке
-
-```sh
-make build            # dist/
-go test -race ./...
-```
-
-Сначала прочитайте [CONTRIBUTING.md](CONTRIBUTING.md) и [документацию по архитектуре](docs/architecture/README.md). Как написать плагин — в [руководстве по плагинам](plugins/README.md).
-
 ## Участники проекта
 
 Спасибо всем, кто помогает улучшать Unic!
@@ -222,6 +213,15 @@ go test -race ./...
   <a href="https://github.com/luojiyin1987"><img src="https://avatars.githubusercontent.com/u/6524977?s=96" width="48" height="48" alt="@luojiyin1987" title="@luojiyin1987" /></a>
   <a href="https://github.com/thanhtrung5763"><img src="https://avatars.githubusercontent.com/u/69342146?s=96" width="48" height="48" alt="@thanhtrung5763" title="@thanhtrung5763" /></a>
 </p>
+
+## Участие в разработке
+
+```sh
+make build            # dist/
+go test -race ./...
+```
+
+Сначала прочитайте [CONTRIBUTING.md](CONTRIBUTING.md) и [документацию по архитектуре](docs/architecture/README.md). Как написать плагин — в [руководстве по плагинам](plugins/README.md).
 
 ## Лицензия
 

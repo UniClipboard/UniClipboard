@@ -188,15 +188,6 @@ Unic コミュニティに参加して、他のユーザーや開発者と情報
   </a>
 </p>
 
-## 開発に参加する
-
-```sh
-make build            # dist/
-go test -race ./...
-```
-
-まず [CONTRIBUTING.md](CONTRIBUTING.md) と [アーキテクチャドキュメント](docs/architecture/README.md) をお読みください。プラグインの作り方は [プラグインガイド](plugins/README.md) を参照してください。
-
 ## 貢献者
 
 Unic に貢献してくださった皆さん、ありがとうございます！
@@ -222,6 +213,15 @@ Unic に貢献してくださった皆さん、ありがとうございます！
   <a href="https://github.com/luojiyin1987"><img src="https://avatars.githubusercontent.com/u/6524977?s=96" width="48" height="48" alt="@luojiyin1987" title="@luojiyin1987" /></a>
   <a href="https://github.com/thanhtrung5763"><img src="https://avatars.githubusercontent.com/u/69342146?s=96" width="48" height="48" alt="@thanhtrung5763" title="@thanhtrung5763" /></a>
 </p>
+
+## 開発に参加する
+
+```sh
+make build            # dist/
+go test -race ./...
+```
+
+まず [CONTRIBUTING.md](CONTRIBUTING.md) と [アーキテクチャドキュメント](docs/architecture/README.md) をお読みください。プラグインの作り方は [プラグインガイド](plugins/README.md) を参照してください。
 
 ## ライセンス
 

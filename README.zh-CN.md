@@ -197,15 +197,6 @@ v2 设备不能和 v1 设备同步，所以请把所有设备都升级到 v2，�
   </a>
 </p>
 
-## 参与开发
-
-```sh
-make build            # dist/
-go test -race ./...
-```
-
-开始之前，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [架构文档](docs/architecture/README.md)。编写插件请参考 [插件开发指南](plugins/README.md)。
-
 ## 贡献者
 
 感谢每一位为 Unic 做出贡献的朋友！
@@ -231,6 +222,15 @@ go test -race ./...
   <a href="https://github.com/luojiyin1987"><img src="https://avatars.githubusercontent.com/u/6524977?s=96" width="48" height="48" alt="@luojiyin1987" title="@luojiyin1987" /></a>
   <a href="https://github.com/thanhtrung5763"><img src="https://avatars.githubusercontent.com/u/69342146?s=96" width="48" height="48" alt="@thanhtrung5763" title="@thanhtrung5763" /></a>
 </p>
+
+## 参与开发
+
+```sh
+make build            # dist/
+go test -race ./...
+```
+
+开始之前，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [架构文档](docs/architecture/README.md)。编写插件请参考 [插件开发指南](plugins/README.md)。
 
 ## Star 趋势
 

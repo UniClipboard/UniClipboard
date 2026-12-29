@@ -333,7 +333,7 @@ func TestWatchAppliesSavesAndKeepsLastGood(t *testing.T) {
 	}
 
 	// Inbox changes wait for a restart.
-	save("[storage]\ninbox = \"" + t.TempDir() + "\"")
+	save("[storage]\ninbox = \"" + filepath.ToSlash(t.TempDir()) + "\"")
 	waitFor("inbox edit", func() bool { return reflect.DeepEqual(m.State().RestartRequired, []string{"storage.inbox"}) })
 	// Cleanup rules apply live.
 	save("[storage]\ninbox = \"\"\nmax_bytes = \"2GiB\"\n[history]\nmax_items = 5\nretention_days = 7")

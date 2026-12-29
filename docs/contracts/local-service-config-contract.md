@@ -35,6 +35,41 @@ The Desktop tray owns system-wide registration, retry and effective status.
 No target identity or OS input command enters service DTOs. See the
 [Desktop quick-panel contract](desktop-quick-panel-contract.md).
 
+`desktop.quick_panel_layout` selects the keymap for the next Quick Panel
+opening. Omitted, empty and `"default"` use the platform defaults and the
+existing `desktop.shortcuts` panel entries. Global, Stack and main-window
+bindings remain in that map for all layouts. `"vim"` opts into modal input.
+The optional `desktop.quick_panel_layouts` table stores only differences.
+For example:
+
+```toml
+[desktop]
+quick_panel_layout = "my-vim"
+
+[desktop.quick_panel_layouts.my-vim]
+extends = "vim"
+name = "My Vim"
+
+[desktop.quick_panel_layouts.my-vim.modes.normal]
+"quickPanel.copy" = ["y y"]
+"quickPanel.delete" = []
+
+[desktop.quick_panel_layouts.my-vim.modes.insert]
+"quickPanel.next" = ["ctrl+j", "arrowdown"]
+```
+
+Each custom ID requires a single built-in base (`default` or `vim`).
+The optional name is for display. The built-in `vim` table accepts mode
+overrides without an extends field. No table may redefine `default`.
+Custom layouts inherit the original base bindings independently of edits
+to other layouts. A default-derived layout has one mode named `default`.
+Vim uses `normal`, `insert`, and `visual`. Each action array replaces all
+alternatives for that mode, with the same length, sequence and disable
+rules as shortcuts. Unknown layouts, modes, unsupported actions and
+overlapping bindings within a mode or with global keys fail validation.
+All saved layouts are validated, including inactive ones. Modes may reuse keys. The same fields are available in the revision-checked
+configuration API.
+
 `desktop.quick_panel_double_click` is an optional Desktop preference in TOML
 and the `/v1/config` response. It accepts `"copy"`, `"paste"` and
 `"paste_reopen"`. An omitted or empty value selects `"copy"`. An unknown value

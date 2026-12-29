@@ -58,6 +58,19 @@ func (p *View) routedKey(key panelmodel.PanelKey) {
 			name = "space"
 		}
 	}
+	p.loadShortcuts()
+	if p.modal() {
+		switch name {
+		case "#":
+			name, key.Shift = "3", true
+		case "@":
+			name, key.Shift = "2", true
+		case "/", "?":
+			name, key.Shift = "slash", name == "?"
+		case ":", ";":
+			name, key.Shift = "semicolon", name == ":"
+		}
+	}
 	stroke := shortcutkey.ParseStroke(name)
 	if key.Shift {
 		stroke.Mods = ui.Shift
@@ -66,10 +79,29 @@ func (p *View) routedKey(key panelmodel.PanelKey) {
 		p.update()
 		return
 	}
+	if p.browsingMode() || p.menu != "" {
+		return
+	}
 	if key.Name != "backspace" && key.Text == "" {
 		return
 	}
 	s := p.search()
+	if p.modal() {
+		text := []rune(s.Buffer)
+		start, end := min(s.Start, s.End), max(s.Start, s.End)
+		if start < 0 || end > len(text) {
+			return
+		}
+		if key.Name == "backspace" && start == end && start > 0 {
+			start--
+		}
+		s.Buffer = string(text[:start]) + key.Text + string(text[end:])
+		pos := start + utf8.RuneCountInString(key.Text)
+		s.Change(p.live.binding.Browse, pos, pos)
+		s.Restore = true
+		p.queryChanged()
+		return
+	}
 	if key.Name == "backspace" {
 		_, size := utf8.DecodeLastRuneInString(s.Buffer)
 		s.Buffer = s.Buffer[:len(s.Buffer)-size]

@@ -65,6 +65,7 @@ These settings control how the desktop app looks and works. The CLI also uses th
 | `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open at screen center, mouse pointer, or text caret (macOS / Windows) |
 | `quick_panel_flip_above` | `true` | Flip Quick Panel bottom-up when `cursor` / `caret` opens above the anchor near screen bottom (macOS / Windows) |
 | `history_sort` | `"recent_use"` | Shared by the main window and Quick Panel. Choose `recent_use` (Recently Used) or `created_at` (Last Recorded). Changes apply immediately. |
+| `quick_panel_layout` | `"default"` | Choose **Default** or [Vim](../core-features/quick-panel#vim-layout) in **Settings → Quick Panel → Keyboard layout**. Use `"default"`, `"vim"`, or a custom layout ID. |
 | `[desktop.shortcuts]` | Built-in shortcuts | [Customize Quick Panel shortcuts](../core-features/quick-panel#custom-shortcuts) in **Settings → Shortcuts**. Each action has a list of bindings, such as `"quickPanel.preview" = ["ctrl+shift+j"]`. Use `[]` to disable shortcuts for that action. |
 | `stack.display_mode` | `"cursor"` | [Floating Stack](../core-features/quick-panel) style: `cursor` (stacked cards) or `cue` (bottom pill); applies immediately |
 | `stack.intercept_paste` | `true` | Temporarily bind `⌘V` / `Ctrl+V` for sequential paste while Floating Stack is non-empty (macOS / Windows); applies immediately |
@@ -89,6 +90,27 @@ This example keeps `Ctrl+Alt+V` and adds a half-second hold on `Alt` on Windows 
 ```
 
 The list replaces the `quick_panel_shortcut` preset. On macOS, use `["Cmd+Ctrl+V", "hold:cmd:500ms"]` to keep the default and add a half-second hold on `Cmd`. Each key can have only one hold. You can still use it in a combination, but it cannot also be a global shortcut on its own. Left and right modifier keys count as the same key.
+
+### Custom Quick Panel layouts
+
+To change a few keys, select the layout and mode in **Settings → Shortcuts**. `[desktop.shortcuts]` keeps your global and Default shortcuts. To save a separate set of Vim keys, define a custom layout in `config.toml`. If you already have a `[desktop]` section, add `quick_panel_layout` there.
+
+This example changes Normal mode to copy with two presses of `y` and disables the delete shortcut.
+
+```toml
+[desktop]
+quick_panel_layout = "my-vim"
+
+[desktop.quick_panel_layouts.my-vim]
+name = "My Vim"
+extends = "vim"
+
+[desktop.quick_panel_layouts.my-vim.modes.normal]
+"quickPanel.copy" = ["y y"]
+"quickPanel.delete" = []
+```
+
+Set `extends` to either `"vim"` or `"default"`. Vim supports `modes.normal`, `modes.insert`, and `modes.visual`. Default uses `modes.default`. Omitted actions inherit the built-in keys. Each list replaces all shortcuts for that action. An empty list `[]` disables them.
 
 ### `[desktop.copy_feedback]`
 

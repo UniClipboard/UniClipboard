@@ -209,3 +209,21 @@ func (Editor) TagSidebar(id string, visible bool) model.Edit {
 		c.Desktop.TagSidebar = prefs
 	}}
 }
+
+func (Editor) PanelLayouts(id string, layouts map[string]preferences.PanelLayout) model.Edit {
+	return edit{apply: func(c *config.Config) {
+		c.Desktop.QuickPanelLayout = id
+		c.Desktop.QuickPanelLayouts = maps.Clone(layouts)
+		for name, l := range layouts {
+			l.Modes = maps.Clone(l.Modes)
+			for mode, bindings := range l.Modes {
+				cloned := maps.Clone(bindings)
+				for action, keys := range bindings {
+					cloned[action] = slices.Clone(keys)
+				}
+				l.Modes[mode] = cloned
+			}
+			c.Desktop.QuickPanelLayouts[name] = l
+		}
+	}}
+}

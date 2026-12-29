@@ -665,6 +665,14 @@ func (p *quickPanelState) canPaste() bool {
 	return p.live.system != nil && p.live.system.CanPaste && !p.copyOnly()
 }
 func (p *quickPanelState) restore(paste, plain, keep bool) {
+	p.restoreSelection(restoreOptions{paste: paste, plain: plain, keep: keep})
+}
+
+type restoreOptions struct {
+	paste, plain, keep, reopen bool
+}
+
+func (p *quickPanelState) restoreSelection(action restoreOptions) {
 	if p.live.d.live.busy {
 		return
 	}
@@ -672,13 +680,17 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 	if e == nil || !p.queryDue.IsZero() {
 		return
 	}
-	if plain && e.kind != "文本" && e.kind != "富文本" {
+	if action.plain && e.kind != "文本" && e.kind != "富文本" {
 		return
 	}
 	if p.live.system == nil {
 		return
 	}
-	_ = p.live.system.Start(e.id, plain, paste && !p.copyOnly(), keep)
+	if action.reopen && !p.copyOnly() {
+		_ = p.live.system.StartPasteReopen(e.id)
+	} else {
+		_ = p.live.system.Start(e.id, action.plain, action.paste && !p.copyOnly(), action.keep)
+	}
 	p.closeMenu()
 	p.update()
 }

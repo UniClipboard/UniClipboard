@@ -467,6 +467,11 @@ func TestQuickPanelCopyOnlyNumberedResult(t *testing.T) {
 }
 
 func TestQuickPanelCopyOnlySavedAfterOpening(t *testing.T) {
+	t.Run("numbered", func(t *testing.T) { testCopyOnlySavedAfterOpening(t, false) })
+	t.Run("double-click", func(t *testing.T) { testCopyOnlySavedAfterOpening(t, true) })
+}
+
+func testCopyOnlySavedAfterOpening(t *testing.T, doubleClick bool) {
 	var prepared atomic.Bool
 	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(context.Context) error { prepared.Store(true); return nil }}
 	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
@@ -475,7 +480,7 @@ func TestQuickPanelCopyOnlySavedAfterOpening(t *testing.T) {
 		t.Fatal("expected a stale panel that still offers paste")
 	}
 	want := p.rows[0].id
-	p.selectAndPaste(0, false)
+	activateCopyOnlyResult(t, p, tt, doubleClick)
 	waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
 	if prepared.Load() || plat.pastes != 0 || p.visible || !slices.Equal(clip.applied, []string{want}) {
 		t.Fatal("saved Copy only must suppress portal preparation and paste even with a stale panel")
@@ -489,13 +494,18 @@ func savePanelCopyOnly(t *testing.T, p *quickPanelState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := client.SaveConfig(t.Context(), before.Revision, []byte("[desktop]\nquick_panel_copy_only = true\n"))
+	saved, err := client.SaveConfig(t.Context(), before.Revision, []byte("[desktop]\nquick_panel_copy_only = true\nquick_panel_double_click = \"paste_reopen\"\n"))
 	if err != nil || !saved.Config.Desktop.QuickPanelCopyOnly {
 		t.Fatalf("saving Copy only: %v", err)
 	}
 }
 
 func TestQuickPanelCopyOnlySavedDuringConsent(t *testing.T) {
+	t.Run("numbered", func(t *testing.T) { testCopyOnlySavedDuringConsent(t, false) })
+	t.Run("double-click", func(t *testing.T) { testCopyOnlySavedDuringConsent(t, true) })
+}
+
+func testCopyOnlySavedDuringConsent(t *testing.T, doubleClick bool) {
 	entered, approve := make(chan struct{}), make(chan struct{})
 	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(ctx context.Context) error {
 		quickpanel.NotifyPortalConsentWait(ctx, true)
@@ -509,12 +519,27 @@ func TestQuickPanelCopyOnlySavedDuringConsent(t *testing.T) {
 	}}
 	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
 	want := p.rows[0].id
-	p.selectAndPaste(0, false)
+	activateCopyOnlyResult(t, p, tt, doubleClick)
 	waitPanelPhase(t, tt, entered)
 	savePanelCopyOnly(t, p)
 	close(approve)
 	waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
-	if plat.pastes != 0 || p.live.system.Sent || !slices.Equal(clip.applied, []string{want}) {
+	if plat.pastes != 0 || p.visible || p.live.system.Sent || !slices.Equal(clip.applied, []string{want}) {
 		t.Fatal("enabling Copy only during consent must stop after one clipboard write")
+	}
+}
+
+func activateCopyOnlyResult(t *testing.T, p *quickPanelState, tt *ui.Tester, doubleClick bool) {
+	t.Helper()
+	if doubleClick {
+		row, ok := tt.AccessByRole(ui.RoleButton, p.tr("历史：")+p.rows[0].title)
+		if !ok {
+			t.Fatal("first result missing")
+		}
+		tt.ClickCount(row.Bounds.Center(), 1)
+		p.live.d.live.config.Config.Desktop.QuickPanelDoubleClick = "paste_reopen"
+		tt.ClickCount(row.Bounds.Center(), 2)
+	} else {
+		p.selectAndPaste(0, false)
 	}
 }

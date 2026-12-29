@@ -290,14 +290,20 @@ func (c *Controller) Dismiss(restore bool) {
 	c.changed()
 }
 func (c *Controller) Start(id string, plain, paste, keep bool) error {
-	return c.start(id, plain, paste, keep, false, nil)
+	return c.start(id, plain, paste, actionOptions{keep: keep})
+}
+
+// StartPasteReopen reopens after a paste, unlike an explicit keep-open
+// shortcut which also keeps the panel open when Copy only takes effect.
+func (c *Controller) StartPasteReopen(id string) error {
+	return c.start(id, false, true, actionOptions{reopen: true})
 }
 
 func (c *Controller) StartLocalOnly(id string, plain, paste, keep bool, onComplete func(succeeded bool)) error {
 	if plain {
 		return ErrPlain
 	}
-	return c.start(id, false, paste, keep, true, onComplete)
+	return c.start(id, false, paste, actionOptions{keep: keep, localOnly: true, onComplete: onComplete})
 }
 
 // Cancel invalidates any in-flight clipboard apply or paste dispatch without
@@ -388,7 +394,13 @@ func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark 
 	c.await(generation, mark, deadline, keep)
 }
 
-func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComplete func(bool)) error {
+type actionOptions struct {
+	keep, reopen, localOnly bool
+	onComplete              func(bool)
+}
+
+func (c *Controller) start(id string, plain, paste bool, opts actionOptions) error {
+	keep := opts.keep || opts.reopen
 	kind := actionKind(plain, paste, keep)
 	if c.Busy {
 		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: "failed", Reason: "busy"})
@@ -418,29 +430,10 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 	c.portalConsent = portalState
 	c.cancel = cancel
 	c.activeAction = &actionTelemetry{kind: kind, startedAt: time.Now()}
-	c.onComplete = onComplete
+	c.onComplete = opts.onComplete
 	c.Busy = true
 	c.changed()
-	apply := func(err error, sendPaste, restore bool, action string) {
-		mark := ""
-		if err == nil {
-			err = ctx.Err()
-		}
-		if err == nil {
-			mark, err = c.runApplyStage(ctx, action, id, plain, localOnly)
-		}
-		// Consent or clipboard work can outlive a settings change. The write
-		// already succeeded, so stop at copy without repeating it.
-		if err == nil && sendPaste && c.options.Client != nil && c.requiresCopyOnly(ctx) {
-			sendPaste, action = false, "copy"
-		}
-		c.options.Dispatch(func() {
-			if generation == c.generation && c.activeAction != nil {
-				c.activeAction.kind = action
-			}
-			c.handleApplied(ctx, generation, mark, err, sendPaste, keep, restore)
-		})
-	}
+	apply := c.clipboardAction(ctx, generation, id, plain, opts)
 	run := func() {
 		var err error
 		if paste && hasPreparer {
@@ -478,11 +471,39 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 	return nil
 }
 
-func (c *Controller) requiresCopyOnly(ctx context.Context) bool {
+func (c *Controller) clipboardAction(ctx context.Context, generation uint64, id string, plain bool, opts actionOptions) func(error, bool, bool, string) {
+	return func(err error, sendPaste, restore bool, action string) {
+		mark := ""
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			mark, err = c.runApplyStage(ctx, action, id, plain, opts.localOnly)
+		}
+		// Consent or clipboard work can outlive a settings change. The write
+		// already succeeded, so stop at copy without repeating it.
+		if err == nil && sendPaste && c.options.Client != nil && RequiresCopyOnly(ctx, c.options.Client) {
+			sendPaste, action = false, "copy"
+		}
+		c.options.Dispatch(func() {
+			if generation == c.generation && c.activeAction != nil {
+				c.activeAction.kind = action
+			}
+			// A declined portal request uses its own no-restore fallback.
+			// Only a preference fallback overrides double-click reopening.
+			keepOpen := opts.keep || (opts.reopen && (sendPaste || !restore))
+			c.handleApplied(ctx, generation, mark, err, sendPaste, keepOpen, restore)
+		})
+	}
+}
+
+// RequiresCopyOnly reads the active preference off the UI thread and
+// falls back to copy when the service cannot confirm paste is enabled.
+func RequiresCopyOnly(ctx context.Context, client *api.Client) bool {
 	// Leave time for the clipboard write if the local service stalls.
 	readCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	state, err := c.options.Client.Config(readCtx)
+	state, err := client.Config(readCtx)
 	return err != nil || state.Error != "" || state.Config.Desktop.QuickPanelCopyOnly
 }
 
@@ -490,7 +511,7 @@ func (c *Controller) requiresCopyOnly(ctx context.Context) bool {
 // off the UI thread, before validating a target or asking for paste consent.
 func (c *Controller) resolvePaste(ctx context.Context, generation uint64, begin func() error, copyOnly func()) {
 	go func() {
-		if c.requiresCopyOnly(ctx) {
+		if RequiresCopyOnly(ctx, c.options.Client) {
 			copyOnly()
 			return
 		}

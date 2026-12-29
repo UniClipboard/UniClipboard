@@ -1341,11 +1341,10 @@ func (p *quickPanelState) bindPanelRow(b ui.Element, item *ui.Store[qpIndexedEnt
 			p.restore(true, true, false)
 		} else if doubleClick {
 			action := p.live.d.live.config.Config.Desktop.QuickPanelDoubleClickOrDefault()
-			if p.copyOnly() {
-				action = config.QuickPanelDoubleClickCopy
-			}
-			reopen := action == config.QuickPanelDoubleClickPasteReopen
-			p.restore(action == config.QuickPanelDoubleClickPaste || reopen, false, reopen)
+			p.restoreSelection(restoreOptions{
+				paste:  action == config.QuickPanelDoubleClickPaste,
+				reopen: action == config.QuickPanelDoubleClickPasteReopen,
+			})
 		}
 	})
 }

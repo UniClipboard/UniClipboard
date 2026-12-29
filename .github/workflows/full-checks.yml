@@ -257,10 +257,14 @@ jobs:
           install-mode: ${{ steps.local_lint.outputs.mode || 'binary' }}
           skip-cache: ${{ runner.environment == 'self-hosted' }}
       - name: Strict Go best-practices lint (changed lines)
-        if: needs.changes.outputs.base_sha != ''
+        if: always() && !cancelled() && (needs.changes.outputs.base_sha != '' || github.event_name == 'schedule')
         env:
           BASE_SHA: ${{ needs.changes.outputs.base_sha }}
         run: |
+          if [[ -z "$BASE_SHA" ]]; then
+            # Overlap daily scans so a delayed schedule does not leave a gap.
+            BASE_SHA=$(git rev-list --first-parent --before="48 hours ago" -1 HEAD)
+          fi
           test -n "$BASE_SHA"
           golangci-lint run -c .golangci-strict.yml --new-from-rev="$BASE_SHA" ./...
       - name: Check formatting

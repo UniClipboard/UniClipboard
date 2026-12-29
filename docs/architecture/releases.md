@@ -1076,7 +1076,8 @@ skipped. Missing required receipts or failed product tests block acceptance.
 Standalone Full checks run nightly at 19:43 UTC and on demand. They also
 check workflow rules, test selection, lint, docs, CodeQL, DesignSpec and
 [macOS memory and latency](desktop-benchmark.md#fixed-native-memory-checks).
-Manual runs include the independent race audit. The nightly run relies on
+Nightly strict lint compares against the first-parent revision from 48 hours
+earlier to cover scheduling delays. Manual runs include the independent race audit. The nightly run relies on
 its separate daily schedule. These runs report failures independently and
 cannot update the batch ledger. React Doctor stays in PR checks. Use the [timing guide](../../tools/ci/actions-trace.md) to separate
 queue time from execution.

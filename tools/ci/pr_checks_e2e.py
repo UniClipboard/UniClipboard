@@ -273,7 +273,7 @@ def exercise(repo, results):
     for trigger in ("push", "schedule", "workflow_dispatch"):
         check(trigger + "-batch", dict(HEAD_SHA=tip), batch, EVENT_NAME=trigger,
               extra="sheet-exit-stability,sheet-motion")
-        check(trigger + "-acceptance", dict(HEAD_SHA=tip),
+        check(trigger + "-acceptance", {"HEAD_SHA": tip},
               "test desktop_ui headless desktop_e2e linux_metadata release",
               EVENT_NAME=trigger, BATCH_ACCEPTANCE="true", extra="sheet-exit-stability,sheet-motion")
         gate = results[trigger + "-acceptance"]

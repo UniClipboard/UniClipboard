@@ -167,3 +167,9 @@ Rules:
 - **Why**: A reverse dial can replace the only probe session before the hook fires, leaving the test waiting for a transition that its fixture prevented.
 - **Evidence**: `51f460cfc` (2026-12-27, `Review-Source: ci`, PR #3601) — competing dials replaced the Relay handoff probe while HTTP fallback was held; `b45b3e366` (2026-12-27, `Review-Source: ci`, PR #3605) — competing dials closed the probe before byte-triggered interruption and discard.
 - **Seen**: 1× (2026-12-27)
+
+### L-036: Expose custom text-selection units to assistive technology
+- **Rule**: When custom word or character selection replaces native text selection, expose each selectable unit as an accessible action with its current selected state, and verify both selection modes with the platform screen reader.
+- **Why**: Coordinate-only gestures leave partial selection unavailable to screen-reader users even when select-all remains accessible.
+- **Evidence**: `98013c8f9` (2026-12-28, `Review-Source: coderabbit`, PR #3659) — the iOS keyboard picker disabled native selection but exposed no VoiceOver action or selected state for individual tokens.
+- **Seen**: 1× (2026-12-28)

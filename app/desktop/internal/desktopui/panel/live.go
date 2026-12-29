@@ -334,7 +334,7 @@ func (p *View) startMergedApply(historyID string, paste, keep bool, gen uint64) 
 	if q == nil || q.system == nil || !p.visible || p.queue.Generation() != gen {
 		return
 	}
-	err := q.system.StartLocalOnly(historyID, false, paste, keep, func(succeeded bool) {
+	err := q.system.StartLocalOnly(historyID, false, paste && !p.copyOnly(), keep, func(succeeded bool) {
 		if succeeded && !keep && p.queue.Generation() == gen {
 			p.resetMultiSelect()
 			p.update()
@@ -353,12 +353,17 @@ func (p *View) liveMergeAndApply(paste, keep bool) {
 	if q == nil || p.queue.Busy() || q.binding.Busy || q.system == nil || q.system.IsBusy() {
 		return
 	}
-	if paste && !q.system.PasteAvailable() {
-		return
+	paste = paste && !p.copyOnly()
+	var allowSubmit func(context.Context) bool
+	if paste && !q.system.PasteAvailable() && p.queue.CommittedID() == "" {
+		// Only copy can proceed without a target. Confirm the preference
+		// in the merge worker before creating history.
+		allowSubmit = q.system.RequiresCopyOnly
+		paste = false
 	}
 
 	l := q.binding
-	p.queue.Merge(l.Context, l.Browse.Items, p.panelNow(), q.postMerge, func(id string, gen uint64) {
+	p.queue.Merge(l.Context, l.Browse.Items, p.panelNow(), allowSubmit, q.postMerge, func(id string, gen uint64) {
 		if id != "" {
 			p.startMergedApply(id, paste, keep, gen)
 		} else {

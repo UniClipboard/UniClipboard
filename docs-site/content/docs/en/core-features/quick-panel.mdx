@@ -85,6 +85,12 @@ In single-select mode, use `↑` or `↓` to select an item, or hover over it. T
 
 When you switch items on macOS or Windows, the preview pane moves smoothly to the new row and adjusts its height to fit the content. The new content fades in without stretching text or images. Unic skips this animation for the first preview, on Linux, and when your system requests reduced motion.
 
+To paste manually, turn on **Settings → Quick Panel → Panel behavior → Copy only**. It’s off by default. With it on, pressing `Enter`, using a numbered shortcut, double-clicking an item, or applying a merged selection copies the result to your clipboard. Switch to the app where you want it and press `Cmd+V` or `Ctrl+V`.
+
+While **Copy only** is on, **Double-click action** is locked to **Copy and close**. Turn **Copy only** off to restore your previous choice. Floating Stack works the same either way.
+
+If you edit `config.toml` directly, the panel can still paste until the service reloads the file. Before choosing an item, run `unic config` and check that `quick_panel_copy_only = true` appears under `[desktop]`. To apply the change directly, use Settings or run `unic config set desktop.quick_panel_copy_only true` and wait for it to succeed.
+
 To paste with the mouse, go to **Settings → Quick Panel → Panel behavior → Double-click action** and select **Paste and close**. Place the cursor where you want to paste, open the panel with its shortcut, and double-click a history row or image tile.
 
 | Double-click action | What happens in single-select mode |
@@ -259,6 +265,7 @@ Corresponding options in `config.toml`:
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # Default "Cmd+Ctrl+V" on macOS
 quick_panel_double_tap = ""           # off, alt, control, or meta
+quick_panel_copy_only = false         # Copy selections and paste manually
 quick_panel_double_click = "copy"     # copy, paste, or paste_reopen
 quick_panel_cache = "low"             # "low" low occupancy; "hot" hot cache
 

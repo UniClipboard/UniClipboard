@@ -1563,6 +1563,21 @@ Unsupported OS paste and semantic classifications remain separate from retrieval
 
 When the OS provides no application name, the platform adapter leaves `Target.Name` empty. The panel translates the entire fallback action and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
 
+`desktop.quick_panel_copy_only` defaults to false. When enabled, Quick Panel copies numbered selections, Enter actions, double-clicks and merged results without preparing or sending a paste shortcut. The saved double-click preference resumes when the switch is off. Floating Stack is independent.
+A panel opened before a save can still show its original hints. Before checking
+the paste target, the controller reads the active service configuration off
+the UI thread with a one-second timeout. Copy only, a failed read or a rejected
+reload selects copy without paste. Cancellation still stops the action. A panel
+already in Copy only mode stays that way until reopened. After a successful
+clipboard write, the controller rechecks the preference before the focus
+handoff so a save during portal consent can suppress the pending paste.
+A change after this final check cannot recall an input already in flight.
+When either check selects Copy only, a double-click copies and closes even
+if the saved action is paste and reopen. An explicit keep-open shortcut
+still keeps the panel open. With no paste target, a merged Enter action
+checks the preference before creating history. If paste is still enabled,
+the selection stays intact and no merge is submitted.
+
 The activator (either the tray or the public `unic-desktop --quick-panel` entry) captures the external foreground target before starting or activating the independent quick-panel process, rejecting any PID belonging to the profile's own Desktop roles. It sends the ephemeral target through private Desktop IPC. The quick-panel process owns the target session in `app/desktop/internal/quickpanel`, its history window and its nonfocusable preview. `--quick-panel`, tray menu, main-window button and global shortcuts share one activation path with explicit `open` (reuse the visible window without recapturing its target and focus it only in regular mode), `toggle` (global shortcut hides visible window), `toggle-keep-focus` (Windows only, toggles without taking focus from the target) and `favorites` (switch filter without recapturing target) semantics.
 
 `unic-desktop --quick-panel` borrows an existing non-temporary same-profile `unicd` after read-only setup/migration admission (`setupflow.CheckAdmission`) and online-tray pause checks; it rejects missing, mismatched, retiring or `cli-temporary` services without launching `unicd`, `tray` or `gui` or creating marker files. From a standalone panel, requesting the main window or Quick Panel settings launches `tray` + `gui` through the standard Desktop startup flow when no tray is online. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts. The service retains the enabled adapter and any independent Quick Panel remains running; explicit Quit, lightweight GUI close, service restart and migration pause retain their existing view-retirement rules.

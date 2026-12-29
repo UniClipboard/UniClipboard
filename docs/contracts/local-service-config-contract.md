@@ -35,6 +35,13 @@ The Desktop tray owns system-wide registration, retry and effective status.
 No target identity or OS input command enters service DTOs. See the
 [Desktop quick-panel contract](desktop-quick-panel-contract.md).
 
+`desktop.quick_panel_copy_only` defaults to false. When enabled, Quick Panel copies numbered selections, Enter actions, double-clicks and merged results without preparing or sending a paste shortcut. The saved double-click preference resumes when the switch is off. Floating Stack is independent.
+Settings and CLI saves publish the active preference before reporting success.
+Direct file edits take effect only after a successful service reload.
+Before starting an older service that does not recognize this setting, remove
+`quick_panel_copy_only` from `[desktop]` in `config.toml`.
+An explicit `false` still fails strict parsing on those versions.
+
 `desktop.quick_panel_layout` selects the keymap for the next Quick Panel
 opening. Omitted, empty and `"default"` use the platform defaults and the
 existing `desktop.shortcuts` panel entries. Global, Stack and main-window

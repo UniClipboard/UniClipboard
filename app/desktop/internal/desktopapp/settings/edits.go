@@ -97,6 +97,10 @@ func (Editor) DownloadProxy(value string) model.Edit {
 	return edit{apply: func(c *config.Config) { c.Desktop.DownloadProxy = value }}
 }
 
+func (Editor) PanelCopyOnly(enabled bool) model.Edit {
+	return edit{apply: func(c *config.Config) { c.Desktop.QuickPanelCopyOnly = enabled }}
+}
+
 func (Editor) PanelDoubleClick(action string) model.Edit {
 	return edit{apply: func(c *config.Config) { c.Desktop.QuickPanelDoubleClick = action }}
 }

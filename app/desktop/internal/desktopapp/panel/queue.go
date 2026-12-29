@@ -173,7 +173,7 @@ func (q *Queue) Restore(r model.Resume) {
 
 // Merge posts completion through the host's blur-aware dispatcher. A canceled
 // edit cannot hand its result to the next selection or opening.
-func (q *Queue) Merge(ctx context.Context, items map[string]api.HistoryItem, now time.Time, post func(context.Context, func()), done func(string, uint64)) {
+func (q *Queue) Merge(ctx context.Context, items map[string]api.HistoryItem, now time.Time, allowSubmit func(context.Context) bool, post func(context.Context, func()), done func(string, uint64)) {
 	client := q.client
 	if q.Busy() || q.Blocker() != model.Allowed || ctx.Err() != nil {
 		return
@@ -202,7 +202,12 @@ func (q *Queue) Merge(ctx context.Context, items map[string]api.HistoryItem, now
 	go func() {
 		callCtx, stop := context.WithTimeout(mergeCtx, 15*time.Second)
 		defer stop()
-		id, next, unknown, err := input.submit(callCtx, client, requestID, unconfirmed)
+		next, unknown := requestID, unconfirmed
+		var id string
+		var err error
+		if allowSubmit == nil || allowSubmit(callCtx) {
+			id, next, unknown, err = input.submit(callCtx, client, requestID, unconfirmed)
+		}
 		post(mergeCtx, func() {
 			defer cancel()
 			if gen != q.generation || mergeCtx.Err() != nil {
@@ -210,7 +215,7 @@ func (q *Queue) Merge(ctx context.Context, items map[string]api.HistoryItem, now
 			}
 			q.cancel, q.started = nil, time.Time{}
 			q.requestID, q.unconfirmed, q.sizes = next, unknown, input.sizes
-			if err != nil {
+			if err != nil || id == "" {
 				done("", gen)
 				return
 			}

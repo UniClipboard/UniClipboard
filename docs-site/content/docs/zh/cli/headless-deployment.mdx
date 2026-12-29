@@ -146,7 +146,7 @@ UNIC_HOME=/tmp/unicB unicd &
 ## 配置与日志
 
 - 配置文件位于数据目录中的 `config.toml`，多数设置保存即生效；需要重启的键会由 `unic config` 列出，见[配置参考](../reference/configuration)。
-- 如需关闭远程日志、指标与产品事件上传，可在 `config.toml` 中设置：
+- 如需停止所有[遥测上传](../reference/diagnostics#遥测)（包括崩溃报告），请在 `config.toml` 中使用以下设置。
 
 ```toml
 [telemetry]

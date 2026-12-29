@@ -90,18 +90,20 @@ Local audit and performance sampling are off by default and configured separatel
 
 ## Telemetry
 
-Client telemetry is enabled by default, covering remote logs (`warn` and above), metrics, product events, and 1%-sampled traces. See [Privacy and Security](../core-features/privacy-and-security) for data boundaries.
+By default, Unic sends logs (`warn` and above), metrics, a 1% sample of traces, and anonymous analytics. If Unic crashes while analytics is on, it may send a [sanitized crash report](../core-features/privacy-and-security#telemetry--diagnostics) the next time it starts.
 
-Product analytics uses a separate random identifier never attached to logs or metrics. F-Droid builds disable telemetry upload while keeping local diagnostic export.
+Unic uses a separate random identifier for analytics and excludes it from logs and metrics. F-Droid builds disable uploads by default. You can still export local diagnostic logs.
 
-Desktop users can toggle telemetry in **Settings → Diagnostics & Privacy**; from the CLI, changes apply immediately:
+On Desktop, open **Settings → Diagnostics & Privacy**. Turn off **Anonymous analytics** to stop sending usage events, error reports, and crash reports. To stop all telemetry, turn off **Send usage data and diagnostics**.
+
+Changes from the CLI take effect immediately.
 
 ```bash
 unic dev diagnostics telemetry            # View effective state of each signal
 unic config set telemetry.enabled false   # Disable all uploads
 ```
 
-You can also disable individual signals, such as `telemetry.analytics.enabled = false`.
+In [`config.toml`](./configuration#logging-and-telemetry), set `telemetry.analytics.enabled = false` to turn off anonymous analytics.
 
 ### Advanced (Developers): Local Metrics Collection
 

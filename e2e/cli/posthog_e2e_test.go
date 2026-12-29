@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,52 +50,66 @@ func TestPostHog(t *testing.T) {
 		h.assertPostHogPrivacy(t)
 	})
 	h.run(t, "error-tracking-and-crash-pickup", func(t *testing.T) {
-		beforeExc := 0
-		for _, ev := range h.analytics() {
-			if ev["event"] == "$exception" {
-				beforeExc++
+		exceptions := func() []string {
+			var values []string
+			for _, ev := range h.analytics() {
+				if ev["event"] != "$exception" {
+					continue
+				}
+				props := ev["properties"].(map[string]any)
+				for _, raw := range props["$exception_list"].([]any) {
+					item := raw.(map[string]any)
+					values = append(values, fmt.Sprintf("%s/%s", item["type"], item["value"]))
+				}
 			}
+			return values
 		}
 		status, _ := h.request(t, "POST", "/v1/diagnostics/exception", `{"type":"runtime.Panic","unknown_field":true}`)
 		if status != 400 {
 			t.Fatalf("expected 400 for unknown field, got %d", status)
 		}
-		status, _ = h.request(t, "POST", "/v1/diagnostics/exception", `{"product":"desktop","process_role":"gui","type":"runtime.Panic","value":"posthog-private-clipboard-canary","handled":true,"fingerprint":"e2e.desktop.gui","frames":[{"function":"main.runDesktop","filename":"/Users/dev/github.com/uniclipboard/unic/app/desktop/cmd/unic-desktop/main.go","lineno":42,"platform":"go","lang":"go"}]}`)
+		status, _ = h.request(t, "POST", "/v1/diagnostics/exception", `{"product":"desktop","process_role":"gui","type":"runtime.Panic","value":"SIGSEGV-posthog-private-clipboard-canary","handled":true,"fingerprint":"e2e.desktop.gui","frames":[{"function":"main.runDesktop","filename":"/Users/dev/github.com/uniclipboard/unic/app/desktop/cmd/unic-desktop/main.go","lineno":42,"platform":"go","lang":"go"}]}`)
 		if status != 204 {
 			t.Fatalf("expected 204 for valid exception, got %d", status)
 		}
-		h.eventually(t, func() bool {
-			n := 0
-			for _, ev := range h.analytics() {
-				if ev["event"] == "$exception" {
-					n++
-				}
-			}
-			return n >= beforeExc+1
-		})
+		h.eventually(t, func() bool { return len(exceptions()) >= 1 })
 		// Simulate a fatal crash file left by debug.SetCrashOutput and restart unicd.
 		h.stop(t)
 		logsDir := filepath.Join(h.home, "logs")
 		if err := os.MkdirAll(logsDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		crashPath := filepath.Join(logsDir, "crash-unicd-999999-1.txt")
-		crashBody := "panic: posthog-private-clipboard-canary\n\ngoroutine 1 [running]:\ngithub.com/uniclipboard/unic/engine.(*Engine).Start()\n\t/Users/dev/github.com/uniclipboard/unic/engine/engine.go:88 +0x10\n"
-		if err := os.WriteFile(crashPath, []byte(crashBody), 0o600); err != nil {
-			t.Fatal(err)
+		// The local receiver must see canonical names after both privacy filters.
+		crashes := []struct{ line, want string }{
+			{"panic: posthog-private-clipboard-canary", "runtime.Panic/redacted"},
+			{"SIGSEGV: fixture-private", "runtime.Signal/SIGSEGV"},
+			{"SIGBUS: fixture-private", "runtime.Signal/SIGBUS"},
+			{"SIGABRT: fixture-private", "runtime.Signal/SIGABRT"},
+			{"fatal error: all goroutines are asleep - deadlock!", "runtime.FatalError/fatal error: deadlock"},
+		}
+		want := []string{"runtime.Panic/redacted"}
+		var paths []string
+		for i, crash := range crashes {
+			path := filepath.Join(logsDir, fmt.Sprintf("crash-unicd-999999-%d.txt", i+1))
+			body := crash.line + "\n\ngoroutine 1 [running]:\ngithub.com/uniclipboard/unic/engine.(*Engine).Start()\n\t/Users/dev/github.com/uniclipboard/unic/engine/engine.go:88 +0x10\n"
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			paths = append(paths, path)
+			want = append(want, crash.want)
 		}
 		h.startConfig(t, cfg+textToolsConfig)
-		h.eventually(t, func() bool {
-			n := 0
-			for _, ev := range h.analytics() {
-				if ev["event"] == "$exception" {
-					n++
-				}
+		h.eventually(t, func() bool { return len(exceptions()) >= len(want) })
+		got := exceptions()
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Fatal("unexpected exception types or values after transport sanitization")
+		}
+		for _, path := range paths {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("expected crash file deleted after pickup, err=%v", err)
 			}
-			return n >= beforeExc+2
-		})
-		if _, err := os.Stat(crashPath); !os.IsNotExist(err) {
-			t.Fatalf("expected crash file deleted after pickup, err=%v", err)
 		}
 		h.assertPostHogPrivacy(t)
 	})

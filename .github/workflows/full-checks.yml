@@ -548,7 +548,7 @@ jobs:
           git rev-parse HEAD > "$out/source"
           go version > "$out/toolchain"
           cd "$out"
-          sha256sum source toolchain race/* fixture/* *.test > SHA256SUMS
+          sha256sum source toolchain race/* fixture/* ./*.test > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: headless-build-${{ inputs.source_sha || github.sha }}
@@ -585,7 +585,7 @@ jobs:
           test "$(go version)" = "$(cat "$out/toolchain")"
           cd "$out"
           sha256sum -c SHA256SUMS
-          chmod 700 race/* fixture/* *.test
+          chmod 700 race/* fixture/* ./*.test
           echo "UNIC_HEADLESS_RACE_BIN=$out/race" >> "$GITHUB_ENV"
       - name: Verify production binaries without a display
         working-directory: e2e/headless

@@ -1234,6 +1234,8 @@ The repository CodeQL workflow uses the `code-quality` query suite for C#, Go, J
 
 ### CLI publication and promotion
 
+CLI assembly copies the [npm README](../../tools/release/npm/README.md) into the root of `@uniclipboard/cli` before running `npm pack`. Platform packages contain the native binaries and omit this README.
+
 `release-cli.yml` supports alpha and direct stable publication. When `candidate_run_id` is supplied, the CLI record job acquires the canonical candidate directly. Otherwise the workflow checks for a durable record for the selected version/build and restores its exact package files when it exists. It awaits the reusable build when no record exists. It stages the manifest and packages in a draft GitHub release before publishing to npm. The product tag is `cli/v<version>-build.<number>` and must reference the accepted source SHA. Existing assets are compared and never overwritten. Incomplete staging fails before npm publication, and recovery requires the original candidate artifacts.
 
 Public npm operations require clean source, GitHub Actions OIDC and npm with dist-tag OIDC support. Every package must authorize the exact release and promotion workflow identities. Packages may require an initial owner-controlled bootstrap before trusted publishing can be configured. Configuration is a deployment prerequisite, not proof supplied by local acceptance.

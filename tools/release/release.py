@@ -318,6 +318,7 @@ if (require.main === module) module.exports('unic');
             },
         )
         (main / "LICENSE").write_bytes((ROOT / "LICENSE").read_bytes())
+        shutil.copyfile(ROOT / "tools/release/npm/README.md", main / "README.md")
         packages.append(pack(main, output))
     manifest = {
         "schema": 1,

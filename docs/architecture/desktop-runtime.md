@@ -1523,6 +1523,11 @@ The startup acceptance manifest binds the current source and executable hashes.
 
 ## Search reads
 
+Quick Panel hides the result count while a search is pending. With no rows,
+it centers a single spinner and search status in the results area. With
+previous results still visible, a thin progress bar in the search field
+indicates the update. The search icon stays in place in both layouts.
+
 The main window and Quick Panel search persisted history through the service. Each opening owns a [browse.Editor](../../app/desktop/internal/desktopui/internal/browse/editor.go). It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
 
 The editor projects accepted filters, free text, sidebar scope and sort order into `desktopmodel.HistoryCriteria`. Both windows use the tokenizer and query builder in `desktopmodel/history/query.go` for results, pagination and empty-result suggestions. Main-window filter previews use the same builder. The sidebar constructs separate scope queries. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.

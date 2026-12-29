@@ -4,13 +4,13 @@ import (
 	"runtime"
 	"strings"
 
-	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
-
 	"github.com/egoist/mygo/ui"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
+	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
+	"github.com/uniclipboard/unic/internal/preferences"
 )
 
 var panelKeyLabels = strings.NewReplacer("Shift+", "⇧", "Enter", "⏎", "Escape", "Esc", "Backspace", "⌫", "Tab", "⇥")
@@ -22,8 +22,21 @@ func (p *View) loadShortcuts() {
 	}
 	p.hints = make(map[string]string)
 	cfg := p.live.binding.Settings.View().Config.Desktop
-	cfg.Shortcuts = desktopkeys.ResolvePanelDefaults(cfg.Shortcuts)
-	for _, a := range desktopkeys.ActionsForPlatform() {
+	actions := desktopkeys.ActionsForPlatform()
+	if desktopkeys.LayoutID(cfg) != desktopkeys.Default {
+		p.layout = &panelLayout{config: cfg, mode: desktopkeys.LayoutModes(cfg)[0]}
+		if p.inMultiSelect() && p.modal() {
+			p.layout.mode = desktopkeys.Visual
+		}
+		actions = p.layoutActions()
+	} else {
+		cfg.Shortcuts = desktopkeys.ResolvePanelDefaults(cfg.Shortcuts)
+	}
+	p.compileBindings(actions, cfg)
+}
+
+func (p *View) compileBindings(actions []desktopkeys.Action, cfg preferences.Desktop) {
+	for _, a := range actions {
 		if a.Scope != desktopkeys.Panel && a.ID != desktopkeys.TogglePanel {
 			continue
 		}
@@ -36,10 +49,16 @@ func (p *View) loadShortcuts() {
 			p.hints[a.ID] = strings.Join(labels, " / ")
 			continue
 		}
-		keys := desktopkeys.Bindings(cfg.Shortcuts, a)
+		keys := a.Defaults
+		if p.layout == nil {
+			keys = desktopkeys.Bindings(cfg.Shortcuts, a)
+		}
 		p.bindings = shortcutkey.Append(p.bindings, a, keys, nil)
 		if len(keys) > 0 {
 			label := keycap.Bindings(keys[:1])
+			if p.modal() {
+				label = modalLabel(keys[0], label)
+			}
 			if p.commandLabelOverride != "" {
 				label = strings.ReplaceAll(label, "⌘", p.commandLabelOverride)
 			}
@@ -89,7 +108,14 @@ func (p *View) handlePanelSearchKey(in *ui.TextInputElement, ev ui.KeyEvent) boo
 		return false
 	}
 	if ev.Repeat {
-		return false
+		if !p.browsingMode() {
+			return false
+		}
+		// Holding a horizontal movement key must not traverse menu levels.
+		gridStep := (ev.Key == ui.KeyH || ev.Key == ui.KeyL) && ev.Mods == 0 && p.menu == "" && p.showsImageGrid()
+		if ev.Key != ui.KeyJ && ev.Key != ui.KeyK && !gridStep {
+			return true
+		}
 	}
 	s := p.search()
 	s.Start, s.End = in.TextSelection()
@@ -105,13 +131,22 @@ func (p *View) dispatchShortcut(stroke shortcutkey.Stroke) bool {
 	p.loadShortcuts()
 	command, taken := p.keySequence.Match(stroke, p.bindings)
 	if !taken || command.Action == "" {
-		return taken || p.menu != ""
+		return taken || p.menu != "" || p.browsingMode()
+	}
+	if p.layout != nil && p.layout.help {
+		if command.Action == desktopkeys.PanelEscape || command.Action == desktopkeys.PanelHelp {
+			p.layout.help = false
+		}
+		return true
 	}
 	if p.menu != "" {
 		p.menuShortcut(command.Action)
 		return true
 	}
-	return p.panelShortcut(command.Action, stroke)
+	if p.modal() && p.modeAction(command.Action) {
+		return true
+	}
+	return p.panelShortcut(command.Action, stroke) || p.browsingMode()
 }
 
 func (p *View) menuShortcut(id string) {
@@ -136,6 +171,9 @@ func (p *View) menuShortcut(id string) {
 	case desktopkeys.PanelLeft, desktopkeys.PanelBackspace:
 		if p.menu == "send" {
 			p.leaveSendMenu()
+		} else if id == desktopkeys.PanelLeft && p.browsingMode() {
+			p.closeMenu()
+			p.schedulePreview()
 		}
 	}
 }
@@ -210,7 +248,7 @@ func (p *View) panelSelectionShortcut(id string, stroke shortcutkey.Stroke) bool
 	case desktopkeys.PanelPaste, desktopkeys.PanelPlain, desktopkeys.PanelKeep:
 		p.activatePanelSelection(id == desktopkeys.PanelPlain, id == desktopkeys.PanelKeep)
 	case desktopkeys.PanelCopy:
-		if s.Start != s.End {
+		if s.Start != s.End && !p.browsingMode() {
 			return false
 		}
 		if p.inMultiSelect() {
@@ -227,7 +265,7 @@ func (p *View) panelSelectionShortcut(id string, stroke shortcutkey.Stroke) bool
 			return false
 		}
 	case desktopkeys.PanelSelect:
-		if len(p.Suggestions()) > 0 || (stroke == (shortcutkey.Stroke{Key: ui.KeySpace}) && (s.Start != s.End || !p.canSpaceToggleMulti())) {
+		if len(p.Suggestions()) > 0 || (!p.browsingMode() && stroke == (shortcutkey.Stroke{Key: ui.KeySpace}) && (s.Start != s.End || !p.canSpaceToggleMulti())) {
 			return false
 		}
 		if e := p.active(); e != nil {
@@ -274,6 +312,10 @@ func (p *View) panelNavigationShortcut(id string, stroke shortcutkey.Stroke) boo
 		}
 		p.SelectRow(at)
 	case desktopkeys.PanelLeft, desktopkeys.PanelRight:
+		if id == desktopkeys.PanelRight && p.browsingMode() && !p.showsImageGrid() && stroke.Key != ui.KeyRight {
+			p.openActions()
+			return true
+		}
 		if !p.showsImageGrid() || (stroke.Mods == 0 && (stroke.Key == ui.KeyLeft || stroke.Key == ui.KeyRight) && p.search().Buffer != "") {
 			return false
 		}
@@ -315,4 +357,21 @@ func (p *View) navigationHints(suggestions bool) string {
 		parts = append(parts, hint+" "+p.tr("返回"))
 	}
 	return strings.Join(parts, " · ")
+}
+
+func modalLabel(key, fallback string) string {
+	norm, err := desktopkeys.Normalize(key)
+	if err != nil {
+		return fallback
+	}
+	switch norm {
+	case "shift+semicolon":
+		return ":"
+	case "shift+slash":
+		return "?"
+	}
+	if len(norm) == 1 || len(norm) == 3 && norm[1] == ' ' {
+		return norm
+	}
+	return fallback
 }

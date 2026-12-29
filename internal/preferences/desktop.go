@@ -32,12 +32,21 @@ func (c CopyFeedback) Allows(kind string) bool {
 	return c.Enabled && (kind == "image" && c.Images || kind == "text" && c.Text || kind == "files" && c.Files)
 }
 
+// PanelLayout stores only explicit overrides of a built-in layout.
+type PanelLayout struct {
+	Name    string                         `toml:"name,omitempty" json:"name,omitempty"`
+	Extends string                         `toml:"extends,omitempty" json:"extends,omitempty"`
+	Modes   map[string]map[string][]string `toml:"modes,omitempty" json:"modes,omitempty"`
+}
+
 // Desktop configures the graphical launcher and profile download preferences.
 type Desktop struct {
-	DownloadProxy string `toml:"download_proxy" json:"download_proxy"`
-	ColorMode     string `toml:"color_mode" json:"color_mode"`
-	TrayIcon      string `toml:"tray_icon" json:"tray_icon"`
-	UpdateChannel string `toml:"update_channel" json:"update_channel"`
+	QuickPanelLayout  string                 `toml:"quick_panel_layout,omitempty" json:"quick_panel_layout,omitempty"`
+	QuickPanelLayouts map[string]PanelLayout `toml:"quick_panel_layouts,omitempty" json:"quick_panel_layouts,omitempty"`
+	DownloadProxy     string                 `toml:"download_proxy" json:"download_proxy"`
+	ColorMode         string                 `toml:"color_mode" json:"color_mode"`
+	TrayIcon          string                 `toml:"tray_icon" json:"tray_icon"`
+	UpdateChannel     string                 `toml:"update_channel" json:"update_channel"`
 	// TagColors maps SHA-256 tag identifiers to local presentation colors. It stores no tag names.
 	TagColors map[string]string `toml:"tag_colors,omitempty" json:"tag_colors,omitempty"`
 	// TagSidebar uses the same hashed identifiers as TagColors.

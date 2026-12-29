@@ -66,6 +66,7 @@ type View struct {
 	stopKeys  func() // Non-nil while the platform routes keys here.
 
 	revealSelection      bool
+	layout               *panelLayout
 	keySequence          shortcutkey.Sequence
 	bindings             []shortcutkey.Command
 	hints                map[string]string
@@ -1034,6 +1035,10 @@ func (p *View) escape() {
 		p.search().Open = false
 		p.search().Refresh(p.live.binding.Browse)
 		p.suggestFocused = false
+	case p.mode() == desktopkeys.Insert:
+		p.setMode(p.browseMode())
+	case p.mode() == desktopkeys.Visual:
+		p.exitMultiSelect()
 	case p.hasActiveFilter():
 		p.clear()
 	case len(p.queue.IDs()) > 0:

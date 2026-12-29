@@ -298,14 +298,16 @@ func Overlap(scope, key, otherScope, otherKey string) bool {
 // Validate rejects ambiguous bindings within the main window or the panel.
 // Commands in the two separate windows may intentionally share a binding.
 func Validate(overrides map[string][]string, panelDefault string) error {
-	actions := ActionsForPlatform()
+	return validateActions(ActionsForPlatform(), overrides, panelDefault)
+}
+
+func validateActions(actions []Action, overrides map[string][]string, panelDefault string) error {
 	for id, values := range overrides {
 		if !slices.ContainsFunc(actions, func(a Action) bool { return a.ID == id }) || len(values) > 8 {
 			return fmt.Errorf("unsupported shortcut action or too many bindings for %q", id)
 		}
 	}
 	holds := make(map[string]string)
-	type binding struct{ scope, key, id string }
 	var used []binding
 	for _, action := range actions {
 		values := Bindings(overrides, action)
@@ -313,34 +315,9 @@ func Validate(overrides map[string][]string, panelDefault string) error {
 			values = []string{panelDefault}
 		}
 		for _, value := range values {
-			hold, err := ParseHold(value)
-			if err != nil {
-				return fmt.Errorf("%s: %w", action.ID, err)
+			if err := validateBinding(action, value, holds, &used); err != nil {
+				return err
 			}
-			if hold.Key != "" {
-				if action.Scope != Global {
-					return fmt.Errorf("%s: holds require a global action", action.ID)
-				}
-				if other := holds[hold.Key]; other != "" {
-					return fmt.Errorf("%s: key already has a hold binding for %s", action.ID, other)
-				}
-				holds[hold.Key] = action.ID
-				continue
-			}
-			normalized, err := Normalize(value)
-			if err != nil {
-				return fmt.Errorf("%s: %w", action.ID, err)
-			}
-			key := Physical(normalized)
-			if key == "" || strings.Contains(key, "  ") || strings.HasPrefix(key, " ") || strings.HasSuffix(key, " ") {
-				return fmt.Errorf("repeated platform modifier for %s", action.ID)
-			}
-			for _, other := range used {
-				if other.id != action.ID && Overlap(action.Scope, key, other.scope, other.key) {
-					return fmt.Errorf("shortcut %q conflicts with %s", value, other.id)
-				}
-			}
-			used = append(used, binding{action.Scope, key, action.ID})
 		}
 	}
 	for _, b := range used {
@@ -352,5 +329,39 @@ func Validate(overrides map[string][]string, panelDefault string) error {
 			}
 		}
 	}
+	return nil
+}
+
+type binding struct{ scope, key, id string }
+
+func validateBinding(action Action, value string, holds map[string]string, used *[]binding) error {
+	hold, err := ParseHold(value)
+	if err != nil {
+		return fmt.Errorf("%s: %w", action.ID, err)
+	}
+	if hold.Key != "" {
+		if action.Scope != Global {
+			return fmt.Errorf("%s: holds require a global action", action.ID)
+		}
+		if other := holds[hold.Key]; other != "" {
+			return fmt.Errorf("%s: key already has a hold binding for %s", action.ID, other)
+		}
+		holds[hold.Key] = action.ID
+		return nil
+	}
+	normalized, err := Normalize(value)
+	if err != nil {
+		return fmt.Errorf("%s: %w", action.ID, err)
+	}
+	key := Physical(normalized)
+	if key == "" || strings.Contains(key, "  ") || strings.HasPrefix(key, " ") || strings.HasSuffix(key, " ") {
+		return fmt.Errorf("repeated platform modifier for %s", action.ID)
+	}
+	for _, other := range *used {
+		if other.id != action.ID && Overlap(action.Scope, key, other.scope, other.key) {
+			return fmt.Errorf("shortcut %q conflicts with %s", value, other.id)
+		}
+	}
+	*used = append(*used, binding{action.Scope, key, action.ID})
 	return nil
 }

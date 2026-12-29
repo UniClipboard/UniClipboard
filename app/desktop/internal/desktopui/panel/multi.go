@@ -131,6 +131,9 @@ func (p *View) clampGridTopForSelection() {
 
 func (p *View) enterMultiSelect() {
 	p.multiMode = true
+	if p.modal() {
+		p.setMode(desktopkeys.Visual)
+	}
 	p.listBrowsing = true
 	p.closeMenu()
 	p.invalidateSend()
@@ -140,6 +143,9 @@ func (p *View) enterMultiSelect() {
 
 func (p *View) cacheSelection(e qpEntry, selected bool) {
 	p.multiMode = true
+	if p.modal() {
+		p.setMode(desktopkeys.Visual)
+	}
 	p.listBrowsing = true
 	p.closeMenu()
 	if selected {
@@ -228,6 +234,9 @@ func (p *View) resetMultiSelect() {
 	p.queue.Clear()
 	p.cancelHandoff()
 	p.multiMode = false
+	if p.modal() {
+		p.setMode(desktopkeys.Normal)
+	}
 	p.listBrowsing = false
 	p.multiEntries = nil
 }

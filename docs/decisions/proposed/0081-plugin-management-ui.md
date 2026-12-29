@@ -1,4 +1,4 @@
-# 0080 插件声明配置界面与交互式渠道授权
+# 0081 插件声明配置界面与交互式渠道授权
 
 - 状态：已采纳，实施中
 - 关联：[管理操作](../../contracts/sync-integration-contract.md#4-management-operations)、[插件 RPC](../../contracts/plugin-rpc-contract.md#management-profile)

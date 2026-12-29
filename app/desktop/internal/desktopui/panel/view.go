@@ -17,7 +17,7 @@ import (
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	"github.com/uniclipboard/unic/internal/preferences"
@@ -166,6 +166,7 @@ func (p *View) renderPanel(win *mygo.Window) {
 	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
 	k.Apply()
 	p.bindPanel(win)
+	p.loadShortcuts()
 	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
 	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, false)
 	root.Children(func() {
@@ -178,6 +179,9 @@ func (p *View) renderPanel(win *mygo.Window) {
 				p.searchRow(k, a)
 				p.historyRows(k, a)
 				p.panelFooter(k, a)
+			}
+			if p.modal() {
+				p.layoutHelp(a)
 			}
 		}, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
@@ -419,16 +423,13 @@ func (p *View) panelFooter(k desktopkit.Kit, a qpPalette) {
 			p.observePanel()
 			return p.pasteTargetLabel()
 		}).Style(s.FontSize(p.scaledPanelText(12)), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-		ui.DynamicOn(func() bool {
+		ui.DynamicOn(func() string {
 			p.observePanel()
-			return p.live.system != nil && p.live.system.PasteAvailable()
-		}, func(canPaste bool) {
-			shortcut := p.hint(desktopkeys.PanelPaste)
-			if !canPaste {
-				shortcut = p.hint(desktopkeys.PanelCopy)
+			if p.live.system != nil && p.live.system.PasteAvailable() {
+				return p.hint(desktopkeys.PanelPaste)
 			}
-			qpKeycap(shortcut, a)
-		})
+			return p.hint(desktopkeys.PanelCopy)
+		}, func(h string) { qpKeycap(h, a) })
 		ui.Spacer()
 		sortTip := func() string {
 			p.observePanel()
@@ -472,9 +473,10 @@ func (p *View) panelFooter(k desktopkit.Kit, a qpPalette) {
 		}
 		b.Children(func() {
 			ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
-			hint := p.hint(desktopkeys.PanelActions)
-			if hint != "" {
-				qpKeycap(hint, a)
+			if p.modal() {
+				ui.Row().Style(s.MinWidth(32), s.Justify(s.Center)).Children(func() { p.modeKeycap(desktopkeys.PanelActions, a) })
+			} else {
+				qpKeycap(p.hint(desktopkeys.PanelActions), a)
 			}
 		})
 		b.OnClick(p.openActions)
@@ -501,14 +503,30 @@ func (p *View) panelToggleInk(a qpPalette, on func() bool) func() s.Color {
 	}
 }
 
+func (p *View) modeLabel() string {
+	switch p.mode() {
+	case desktopkeys.Normal:
+		return "N"
+	case desktopkeys.Insert:
+		return "I"
+	case desktopkeys.Visual:
+		return "V"
+	default:
+		return ""
+	}
+}
+
 func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 	c := ui.Current()
-	overrides := p.live.binding.Settings.View().Config.Desktop.Shortcuts
+
 	searchBorder := s.BorderWidth(0, 0, 1, 0)
 	if p.bottomUp {
 		searchBorder = s.BorderWidth(1, 0, 0, 0)
 	}
 	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.border), searchBorder).Children(func() {
+		if p.modal() {
+			ui.Text(func() string { p.observePanel(); return p.modeLabel() }).Key("layout-mode").Style(s.FontSize(11), s.TextColor(a.primary), s.Width(12), s.TextAlign(s.Center), s.SingleLine(true), s.NoShrink(true))
+		}
 		k.Icon(desktopkit.IconSearch, 16).Style(s.TextColor(a.foreground))
 		// Keep the editor and actions reachable even for long translated
 		// labels. Only the accepted filters scroll horizontally.
@@ -548,7 +566,7 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 				return fmt.Sprintf(p.tr("%d 条"), len(p.rows))
 			}).Key("qp-count").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.SingleLine(true), s.MinWidth(16), s.MaxWidth(80), s.Ellipsis("…"), s.Shrink(1))
 		})
-		p.renderPanelFavoriteFilter(k, a, overrides)
+		p.renderPanelFavoriteFilter(k, a)
 
 		b := ui.ButtonBase().Key("type").Label(p.tr("切换类型")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center), s.NoShrink(true))
 		if keycap.Mac {
@@ -562,7 +580,7 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 				}
 				return p.tr(p.search().KindLabel())
 			}).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.SingleLine(true), s.MaxWidth(66), s.Ellipsis("…"))
-			qpKeycap(p.hint(desktopkeys.PanelTab), a)
+			p.modeKeycap(desktopkeys.PanelTab, a)
 		})
 		b.OnClick(func() { p.tab(false); p.input.Focus() })
 		ui.Show(hasFilter, func() {
@@ -577,8 +595,22 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 }
 
 func (p *View) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextInputElement {
-	in := ui.TextInputBase(p.queryText).Placeholder(p.tr("搜索，或输入 # 标签  / 类型  @ 设备  on: 时间")).
-		ReadOnly(func() bool { p.observePanel(); return p.menu != "" })
+	in := ui.TextInputBase(p.queryText).ReadOnly(func() bool { p.observePanel(); return p.menu != "" || p.browsingMode() })
+	placeholder := p.tr("搜索，或输入 # 标签  / 类型  @ 设备  on: 时间")
+	if p.modal() {
+		in.Placeholder(func() string {
+			p.observePanel()
+			if p.browsingMode() {
+				keys := strings.Trim(p.hint(desktopkeys.PanelInsert)+" · "+p.hint(desktopkeys.PanelAppend), " ·")
+				if keys != "" {
+					return fmt.Sprintf(p.tr("按 %s 搜索"), keys)
+				}
+			}
+			return placeholder
+		})
+	} else {
+		in.Placeholder(placeholder)
+	}
 	in.Key("search").Label(p.tr("搜索快捷面板")).Style(s.PlaceholderColor(a.quiet), s.FontSize(p.scaledPanelText(15)), s.Height(32), s.Grow(1), s.MinWidth(66)).Ref(&p.input).AutoFocus()
 	ui.Watch(p.panelRevision().Get, func(_, _ uint64) {
 		model := p.search()
@@ -631,6 +663,9 @@ func (p *View) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextInputElement
 	}
 	in.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerRelease {
+			if p.modal() {
+				p.setMode(desktopkeys.Insert)
+			}
 			updateSelection()
 		}
 	})
@@ -647,8 +682,8 @@ func (p *View) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextInputElement
 	return in
 }
 
-func (p *View) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalette, overrides map[string][]string) {
-	favHint := shortcutkey.Hint(overrides, desktopkeys.PanelFavoritesFilter)
+func (p *View) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalette) {
+	favHint := p.hint(desktopkeys.PanelFavoritesFilter)
 	favTip := p.tr("仅看已收藏")
 	if favHint != "" {
 		favTip += " (" + favHint + ")"
@@ -660,7 +695,18 @@ func (p *View) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalette, override
 		}
 		return s.Of()
 	}))
-	k.ShortcutTooltip(favBtn, favTip, favHint)
+	if p.modal() {
+		favBtn.Tooltip(func() string {
+			p.observePanel()
+			text := p.tr("仅看已收藏")
+			if h := p.hint(desktopkeys.PanelFavoritesFilter); h != "" {
+				text += " (" + h + ")"
+			}
+			return text
+		})
+	} else {
+		k.ShortcutTooltip(favBtn, favTip, favHint)
+	}
 	favBtn.Children(func() {
 		ui.Text("★").Style(s.FontSize(p.scaledPanelText(12.5)), s.TextColor(func() s.Color {
 			if favoriteOnly() {
@@ -1205,7 +1251,7 @@ func (p *View) resultRow(k desktopkit.Kit, a qpPalette, item *ui.Store[qpIndexed
 			}
 			ui.Text(e.age).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(quiet), s.NoShrink(true))
 			if i < 9 {
-				qpResultHint(p.hint(desktopkeys.PanelResult(i, false)), a, false, selected.Get)
+				p.resultHint(i, a, false, selected.Get)
 			}
 		})
 	})
@@ -1430,7 +1476,7 @@ func (p *View) imageTile(k desktopkit.Kit, a qpPalette, item *ui.Store[qpIndexed
 					}
 				})
 			}
-			ui.Row().Style(s.Position(s.Absolute), s.Right(4), s.Bottom(4)).Children(func() { qpResultHint(p.hint(desktopkeys.PanelResult(slot, false)), a, true, nil) })
+			ui.Row().Style(s.Position(s.Absolute), s.Right(4), s.Bottom(4)).Children(func() { p.resultHint(slot, a, true, nil) })
 		})
 	})
 	p.bindPanelRow(b, item)
@@ -1823,4 +1869,44 @@ func (p *View) pasteTargetLabel() string {
 		return p.tr("粘贴到 ") + p.live.system.TargetLabel()
 	}
 	return p.tr("复制到剪贴板")
+}
+
+func (p *View) resultHint(index int, a qpPalette, grid bool, selected func() bool) {
+	if !p.modal() {
+		qpResultHint(p.hint(desktopkeys.PanelResult(index, false)), a, grid, selected)
+		return
+	}
+	ui.DynamicOn(func() string { p.observePanel(); return p.hint(desktopkeys.PanelResult(index, false)) }, func(h string) { qpResultHint(h, a, grid, selected) })
+}
+
+func (p *View) layoutHelp(a qpPalette) {
+	ui.Show(func() bool { p.observePanel(); return p.layout.help }, func() {
+		ui.Column().Key("layout-help").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.Padding(16), s.Gap(8), s.Overflow(s.Scroll)).Children(func() {
+			ui.ButtonBase().KeepFocus().Label(p.tr("返回")).OnClick(func() { p.layout.help = false; p.update() }).Children(func() {
+				ui.Text(p.tr("快捷键帮助") + " · " + p.modeLabel() + "    " + p.hint(desktopkeys.PanelEscape)).Style(s.TextColor(a.primary))
+			})
+			for _, action := range p.layoutActions() {
+				if action.Scope != desktopkeys.Panel || len(action.Defaults) == 0 {
+					continue
+				}
+				label := p.tr(action.Label)
+				if strings.Contains(label, "%d") {
+					label = fmt.Sprintf(label, action.ID[len(action.ID)-1]-'0')
+				}
+				ui.Row().Key(action.ID).Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
+					ui.Text(label).Style(s.FontSize(13), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+					ui.Spacer()
+					qpKeycap(keycap.Bindings(action.Defaults), a)
+				})
+			}
+		})
+	})
+}
+
+func (p *View) modeKeycap(id string, a qpPalette) {
+	if !p.modal() {
+		qpKeycap(p.hint(id), a)
+		return
+	}
+	ui.DynamicOn(func() string { p.observePanel(); return p.hint(id) }, func(h string) { qpKeycap(h, a) })
 }

@@ -1,3 +1,4 @@
+import { FloatingNavigationScroll } from '@/components/android/floatingNavigationScroll';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useWindowDimensions } from 'react-native';
 import {
@@ -123,11 +124,12 @@ export function MainScreen() {
   const pendingApprovalCount = useEngineStore((s) =>
     s.mode === 'live' ? s.devices.filter(needsDeviceApproval).length : 0,
   );
+  const minimized = useSharedValue(false);
   // 添加菜单展开时胶囊让位于菜单遮罩,但不改首页 inset,FAB 位置不动。FAB 点按即写入
   // 这个 shared value,胶囊在 UI 线程上直接响应,不经 React 重渲
   const homeAddMenuOpen = useSharedValue(false);
   const navigationBarShown = !useRail && !homeImmersive;
-  // 设备 / 设置页没有沉浸态,胶囊在手机上恒显示
+  // 设备 / 设置页没有沉浸态，收起时仍保留滚动内容的底部间距
   const floatingNavShown = !useRail;
 
   const renderTabBar = useCallback(
@@ -155,28 +157,30 @@ export function MainScreen() {
   );
 
   return (
-    <Tab.Navigator tabBar={renderTabBar} screenOptions={screenOptions}>
-      <Tab.Screen name="Clipboard" options={{ title: t('nav.clipboard'), headerShown: false }}>
-        {() => (
-          <ClipboardDestination
-            navigationBarShown={navigationBarShown}
-            onImmersiveModeChange={setHomeImmersive}
-            addMenuOpenSignal={homeAddMenuOpen}
-          />
-        )}
-      </Tab.Screen>
-      <Tab.Screen
-        name="Devices"
-        options={{
-          title: t('nav.devices'),
-          tabBarBadge: pendingApprovalCount > 0 ? pendingApprovalCount : undefined,
-        }}
-      >
-        {({ route }) => <DevicesDestination route={route} navigationBarShown={floatingNavShown} />}
-      </Tab.Screen>
-      <Tab.Screen name="Preferences" options={{ title: t('nav.settings') }}>
-        {() => <PreferencesDestination navigationBarShown={floatingNavShown} />}
-      </Tab.Screen>
-    </Tab.Navigator>
+    <FloatingNavigationScroll.Provider value={navigationBarShown ? minimized : null}>
+      <Tab.Navigator tabBar={renderTabBar} screenOptions={screenOptions}>
+        <Tab.Screen name="Clipboard" options={{ title: t('nav.clipboard'), headerShown: false }}>
+          {() => (
+            <ClipboardDestination
+              navigationBarShown={navigationBarShown}
+              onImmersiveModeChange={setHomeImmersive}
+              addMenuOpenSignal={homeAddMenuOpen}
+            />
+          )}
+        </Tab.Screen>
+        <Tab.Screen
+          name="Devices"
+          options={{
+            title: t('nav.devices'),
+            tabBarBadge: pendingApprovalCount > 0 ? pendingApprovalCount : undefined,
+          }}
+        >
+          {({ route }) => <DevicesDestination route={route} navigationBarShown={floatingNavShown} />}
+        </Tab.Screen>
+        <Tab.Screen name="Preferences" options={{ title: t('nav.settings') }}>
+          {() => <PreferencesDestination navigationBarShown={floatingNavShown} />}
+        </Tab.Screen>
+      </Tab.Navigator>
+    </FloatingNavigationScroll.Provider>
   );
 }

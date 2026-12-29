@@ -26,6 +26,7 @@ export function getHomeHistoryCollection(c: HomeController): RenderHomeCollectio
       paddingBottom={slot.paddingBottom}
       header={slot.header}
       refreshControl={slot.refreshControl}
+      onScrollOffsetChange={slot.onScrollOffsetChange}
       onEndReached={c.loadMoreItems}
       onPress={c.handleItemPress}
       onCopy={c.handleItemCopy}

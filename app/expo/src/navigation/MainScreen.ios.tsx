@@ -1,3 +1,4 @@
+import { floatingBarMinimized } from './floatingBarScroll';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   useNavigation,
@@ -37,12 +38,6 @@ type ClipboardNavigation = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList, 'Clipboard'>,
   NativeStackNavigationProp<RootStackParamList>
 >;
-
-/** 向下滚动收起与向上滚动展开的迟滞阈值（pt）。 */
-const SCROLL_TOP_EXPAND_Y = 18;
-const SCROLL_DOWN_MINIMIZE_Y = 44;
-const SCROLL_DOWN_DELTA = 4;
-const SCROLL_UP_DELTA = -8;
 
 function ClipboardDestination({
   onImmersiveModeChange,
@@ -106,17 +101,11 @@ export function MainScreen() {
     (tab: keyof MainTabParamList, y: number) => {
       const clampedY = Math.max(0, y);
       const prevY = lastScrollYRef.current[tab] ?? 0;
-      const dy = clampedY - prevY;
       lastScrollYRef.current[tab] = clampedY;
 
       if (tab !== activeTabRef.current) return;
-      if (clampedY <= SCROLL_TOP_EXPAND_Y) {
-        if (minimized.value) minimized.value = false;
-      } else if (dy > SCROLL_DOWN_DELTA && clampedY > SCROLL_DOWN_MINIMIZE_Y) {
-        if (!minimized.value) minimized.value = true;
-      } else if (dy < SCROLL_UP_DELTA) {
-        if (minimized.value) minimized.value = false;
-      }
+      const next = floatingBarMinimized(clampedY, prevY);
+      if (next !== undefined && minimized.value !== next) minimized.value = next;
     },
     [minimized],
   );

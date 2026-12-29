@@ -451,8 +451,14 @@ when the capsule collapses with that tab selected. Signing in again or signing
 out clears it.
 Android uses the tab navigator header. Clipboard search and selection use
 their own controls. Tab changes use a brief fade and respect the platform's
-Reduce Motion preference. On phones, opening the add menu hides the floating
-navigation bar. Choosing an add action closes the menu and clears the bar's
+Reduce Motion preference. In windows narrower than 600 dp, Android uses the
+same scroll thresholds as iPhone on Clipboard, Devices and Settings.
+Downward scrolling collapses the bar to the active tab and shrinks the idle
+Clipboard FAB to a matching 48 dp circle. Tapping the tab, scrolling up or
+returning to the tab expands the bar. The FAB still opens its menu directly.
+At 600 dp and above, the navigation rail stays fixed. In compact windows,
+opening the add menu hides the floating navigation bar.
+Choosing an add action closes the menu and clears the bar's
 hidden state before a native picker opens.
 
 On iPhone, the history detail page hides the tab bar while open. Dismissing

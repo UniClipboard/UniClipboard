@@ -305,7 +305,7 @@ and its accessibility value must clear after signing out.
 [ios-clipboard-fixture](../app/expo/e2e/flows/ios-clipboard-fixture.mjs),
 [search](../app/expo/e2e/flows/search.mjs),
 [selection](../app/expo/e2e/flows/selection.mjs),
-[shell](../app/expo/e2e/flows/shell.mjs).
+[shell](../app/expo/e2e/flows/shell.mjs) (Android phone navigation and FAB shrink on scroll and expand on tap or reverse scroll).
 
 ## Specialist checks and support code
 

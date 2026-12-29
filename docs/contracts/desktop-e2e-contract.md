@@ -33,7 +33,7 @@ Cases live in `app/desktop/e2e/cases/*.txtar` and use the existing testscript de
 
 Freeze tracked and nonignored source files before any build. Build and execute from that snapshot. Record source HEAD, dirty state, per-file SHA256, build tags, binary hashes, toolchain, OS and architecture. Recheck the snapshot before deleting it; later edits to the developer checkout cannot change the accepted run.
 
-Batch smoke may consume a build from the same workflow run. Require matching
+Isolated smoke, nightly and native target cases may consume a build from the same workflow run. Require matching
 source HEAD, frozen source digest, Go version, build settings, platform and
 race mode before use. Verify the CLI, fixture service, Desktop launcher,
 Helper and role file by SHA256. Copy each installation into its own private

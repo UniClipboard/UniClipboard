@@ -179,11 +179,7 @@ func newExternalFixture(ctx context.Context, t *testing.T) (*externalFixture, ma
 	need(t, os.Mkdir(r.bin, 0o700))
 	for _, name := range []string{"unic", "unicd"} {
 		binary := filepath.Join(r.bin, name)
-		cmd := exec.CommandContext(ctx, "go", "build", "-race", "-o", binary, "./app/service/cmd/"+name)
-		cmd.Dir = sourceDir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", name, err, out)
-		}
+		installProductionBinary(ctx, t, sourceDir, name, binary)
 		data, err := os.ReadFile(binary)
 		need(t, err)
 		identities[name] = fmt.Sprintf("%x", sha256.Sum256(data))

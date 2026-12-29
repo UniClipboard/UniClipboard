@@ -17,7 +17,32 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    if: ${{ !inputs.receipts }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -race -c -o "$RUNNER_TEMP/" ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktopui-race-${{ inputs.source_sha }}
+          path: |
+            ${{ runner.temp }}/desktopui.test
+            ${{ runner.temp }}/panel.test
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
   matrix:
+    needs: build
+    if: ${{ !cancelled() && (inputs.receipts || needs.build.result == 'success') }}
     name: Desktop design specification (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -41,7 +66,6 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: actions/download-artifact@v4
-        if: inputs.receipts
         with:
           name: desktopui-race-${{ inputs.source_sha }}
           path: ${{ runner.temp }}
@@ -72,11 +96,14 @@ jobs:
             smoke) ;;
             *) exit 1 ;;
           esac
-          args=(-skip "$skip_regex" -run "$test_regex" ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel)
           if [[ "$RECEIPTS" == true ]]; then
             python3 -B tools/ci/pr_evidence.py ui "design-$SHARD" "$RUNNER_TEMP/receipt.json" "$skip_regex" "$test_regex"
           else
-            go test -race -timeout 15m -count=1 -v "${args[@]}"
+            for pkg in app/desktop/internal/desktopui app/desktop/internal/desktopui/panel; do
+              binary="$RUNNER_TEMP/${pkg##*/}.test"
+              chmod 700 "$binary"
+              (cd "$pkg" && "$binary" -test.v -test.timeout=15m -test.count=1 -test.skip="$skip_regex" -test.run="$test_regex")
+            done
           fi
       - uses: actions/upload-artifact@v4
         if: always() && inputs.receipts

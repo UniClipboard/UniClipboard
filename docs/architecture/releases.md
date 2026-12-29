@@ -73,6 +73,8 @@ paths:
   - .github/workflows/release-winget.yml
   - .github/workflows/promote.yml
   - .github/workflows/check-expo.yml
+  - .github/workflows/mobile-native.yml
+  - .github/workflows/native-desktop-target.yml
   - .github/workflows/release-android.yml
   - bindings/scripts/build-mobile.sh
   - app/expo/scripts/build-fdroid-android.sh
@@ -123,7 +125,12 @@ Mobile release packaging also runs this workflow with the standalone Engine
 job disabled. The full workflow verifies mobile
 bindings, the Engine boundary and Expo bundles. It runs the native suite
 on iOS and Android and the demo `shell` suite on Android.
-The Android job enables transition animations for the
+Each platform calls [native acceptance](../../.github/workflows/mobile-native.yml)
+with its own build dependency. Android archives the native and demo APKs
+together. Native and shell tests use fresh emulators in independent jobs.
+iOS archives the signed Simulator app with its directory structure intact.
+Tests check the archive digest, source commit and iOS signature before use.
+The Android shell job enables transition animations for the
 demo suite and checks five paired-device sheet openings in the `shell`
 recording with [DesignSpec](../../app/expo/e2e/README.md#android-device-sheet).
 The native artifacts include the video and `device-sheet.json`.
@@ -131,8 +138,9 @@ CI uploads native receipts and Expo bundle
 verification artifacts separately.
 
 The iOS live suite gives XCTest runner preparation seven minutes for the cold
-build, connection and health check. The Android job stops the Gradle daemon
-after building the demo APK so the emulator can use the released memory.
+build, connection and health check. The emulator runs on a separate runner
+from Gradle. The Engine boundary, bindings tests and three binding scenarios
+also consume a separate Linux build.
 
 The **Android release** workflow builds one production APK per target declared
 by the selected source. The current targets are `arm64-v8a`, `armeabi-v7a`
@@ -1059,6 +1067,26 @@ An hourly or push run that exits below ten merges supplies no evidence.
 Replay the batch transitions and Linux trigger checks offline with
 `python3 -B tools/ci/pr_batch_e2e.py`. Inspect `.build/pr-batch-e2e.json`.
 
+#### Retrying a failed test
+
+Use **Re-run failed jobs** on the original run to keep successful builds.
+The test job downloads its dependencies from that run and executes the
+selected tests again. Review the original failure alongside the new evidence.
+A new run or a different source requires a fresh build. If an artifact expired,
+rerun its producer and dependent jobs. Never substitute an artifact from
+another run.
+
+The [Go test builder](../../tools/ci/pr_test_build.py) compiles the planned
+root race packages once for core and selection comparison. The independent
+audit compiles its own inventory. Each execution verifies the run, source,
+toolchain and binary hashes, starts fresh processes in the package directories
+and records test2json events. Go still handles packages without test files.
+Desktop UI and DesignSpec share test executables. Each native target and
+the six nightly isolated shards use the Desktop runner's verified build.
+Headless tests keep the production and tagged fixture programs separate.
+Tests of packaging, alternate build tags and synthetic protocol versions
+still construct their own inputs.
+
 #### Full checks and independent workflows
 
 The [planner](../../tools/ci/pr_changes.py) requests broad coverage for
@@ -1102,7 +1130,7 @@ the Desktop tree.
 Full checks compile the Desktop UI race test executable once per candidate.
 The UI and DesignSpec shards download it from the same workflow run, start
 separate processes in the package directory and stream results through
-`go tool test2json`. Standalone DesignSpec runs compile from their selected
+`go tool test2json`. Standalone DesignSpec shards share one compilation from their selected
 source. Batch smoke builds the race-enabled Desktop pair, CLI and fixture daemon
 once. Each shard verifies the source, toolchain and binary identities, then
 copies programs into private installations. Different tag sets still build

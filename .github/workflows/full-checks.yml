@@ -270,8 +270,8 @@ jobs:
       - name: Check formatting
         run: golangci-lint fmt --diff --diff-colored=false
 
-  test_core:
-    name: Go race tests
+  build_go:
+    name: Build Go race tests
     needs: changes
     if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
@@ -284,6 +284,40 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: ./tools/ci/pr_linux
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pr-checks-plan-*
+          path: ${{ runner.temp }}/plans
+      - name: Compile the verified race selection
+        run: python3 -B tools/ci/pr_test_build.py planned "$RUNNER_TEMP/race" "$RUNNER_TEMP/plans"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-race-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/race
+          compression-level: 1
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  test_core:
+    name: Go race tests
+    needs: [changes, build_go]
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: go-race-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/race
       - name: Verify dependencies
         run: go mod verify
       - &install_cjk_fonts
@@ -330,6 +364,8 @@ jobs:
           pattern: pr-checks-plan-*
           path: ${{ runner.temp }}/plans
       - name: Test with race detector
+        env:
+          UNIC_RACE_BUILD: ${{ runner.temp }}/race
         if: "!cancelled() && steps.packages.outcome == 'success'"
         run: |
           python3 -B tools/ci/pr_evidence.py planned core "$RUNNER_TEMP/plans" \
@@ -351,7 +387,7 @@ jobs:
 
   compare:
     name: Compare proposed race packages
-    needs: changes
+    needs: [changes, build_go]
     if: needs.changes.outputs.compare == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -368,7 +404,13 @@ jobs:
         with:
           pattern: pr-checks-plan-*
           path: ${{ runner.temp }}/plans
+      - uses: actions/download-artifact@v4
+        with:
+          name: go-race-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/race
       - name: Run the proposed subset without test result caching
+        env:
+          UNIC_RACE_BUILD: ${{ runner.temp }}/race
         run: python3 -B tools/ci/pr_evidence.py planned compare "$RUNNER_TEMP/plans" "$RUNNER_TEMP/receipt.json"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -477,8 +519,8 @@ jobs:
           test "$DESKTOP_UI_RESULT" = "$DESKTOP_UI_EXPECTED"
           test "$DESIGNSPEC_RESULT" = "$DESIGNSPEC_EXPECTED"
 
-  headless:
-    name: Production headless E2E
+  build_headless:
+    name: Build headless tests and production binaries
     needs: changes
     if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.headless == 'true'
     runs-on: ubuntu-latest
@@ -494,25 +536,93 @@ jobs:
           go-version-file: go.mod
       - name: Trust the checked-out repository for container builds
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Compile production, fixture and test binaries
+        run: |
+          out="$RUNNER_TEMP/headless"
+          mkdir -p "$out/race" "$out/fixture"
+          go build -race -o "$out/race/" ./app/service/cmd/unic ./app/service/cmd/unicd
+          go build -tags unic_e2e -o "$out/fixture/" ./app/service/cmd/unic ./app/service/cmd/unicd
+          go test -race -c -o "$out/race/" ./e2e/headless ./internal/store ./engine
+          go test -c -o "$out/" ./e2e/cli ./e2e/headless
+          GOWORK=off go -C plugins/examples/texttools test -mod=readonly -race -c -o "$out/texttools.test" ./...
+          git rev-parse HEAD > "$out/source"
+          go version > "$out/toolchain"
+          cd "$out"
+          sha256sum source toolchain race/* fixture/* ./*.test > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: headless-build-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/headless
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  headless:
+    name: Production headless E2E
+    needs: [changes, build_headless]
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.headless == 'true'
+    runs-on: ubuntu-latest
+    container: golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Trust the checked-out repository for container builds
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/download-artifact@v4
+        with:
+          name: headless-build-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/headless
+      - name: Verify source, toolchain and executables
+        run: |
+          out="$RUNNER_TEMP/headless"
+          test "$(git rev-parse HEAD)" = "$(cat "$out/source")"
+          test "$(go version)" = "$(cat "$out/toolchain")"
+          cd "$out"
+          sha256sum -c SHA256SUMS
+          chmod 700 race/* fixture/* ./*.test
+          echo "UNIC_HEADLESS_RACE_BIN=$out/race" >> "$GITHUB_ENV"
       - name: Verify production binaries without a display
-        run: env -u DISPLAY -u WAYLAND_DISPLAY make headless-e2e
+        working-directory: e2e/headless
+        env:
+          UNIC_HEADLESS_E2E: "1"
+        run: |
+          export UNIC_HEADLESS_ARTIFACTS="$GITHUB_WORKSPACE/.cache/0015-acceptance"
+          env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/headless/race/headless.test" -test.v -test.count=1 -test.timeout=10m
       - name: Test the Text Tools module used by headless acceptance
-        run: GOWORK=off go -C plugins/examples/texttools test -mod=readonly -race -count=1 ./...
+        working-directory: plugins/examples/texttools
+        run: GOWORK=off "$RUNNER_TEMP/headless/texttools.test" -test.count=1 -test.timeout=10m
       - name: Verify SQLite profile upgrades and offline Relay delivery
-        run: make relay-upgrade-e2e
+        run: |
+          out="$GITHUB_WORKSPACE/.cache/relay-upgrade"
+          mkdir -p "$out"
+          for package in internal/store engine; do
+            (cd "$package" && "$RUNNER_TEMP/headless/race/${package##*/}.test" -test.count=1 -test.timeout=10m -test.v \
+              -test.run='^(TestReleasedSchemaSteps|TestRelayProfileUpgradeE2E)$' -test.artifacts -test.outputdir="$out")
+          done
       - name: Verify plugin install fallback after a mirror download interruption
+        working-directory: e2e/cli
         env:
           UNIC_E2E: "1"
-        run: env -u DISPLAY -u WAYLAND_DISPLAY go test ./e2e/cli -run '^TestPluginInstallFallsBackAfterInterruptedMirrorArchive$' -count=1 -v
+        run: |
+          export UNIC_E2E_BIN="$RUNNER_TEMP/headless/fixture"
+          env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/headless/cli.test" -test.run='^TestPluginInstallFallsBackAfterInterruptedMirrorArchive$' -test.count=1 -test.v -test.timeout=10m
       - name: Verify v1 tag and color migration
+        working-directory: e2e/headless
         env:
           UNIC_MIGRATION_TAGS_E2E: "1"
-          UNIC_MIGRATION_TAGS_ARTIFACTS: ${{ github.workspace }}/.cache/0015-acceptance/migration
-        run: env -u DISPLAY -u WAYLAND_DISPLAY go test ./e2e/headless -run '^TestProductionMigrationTags$' -count=1 -v
+        run: |
+          export UNIC_MIGRATION_TAGS_ARTIFACTS="$GITHUB_WORKSPACE/.cache/0015-acceptance/migration"
+          env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/headless/headless.test" -test.run='^TestProductionMigrationTags$' -test.count=1 -test.v -test.timeout=10m
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: headless-acceptance
+          name: headless-acceptance-${{ github.run_attempt }}
           path: |
             .cache/0015-acceptance
             .cache/relay-upgrade
@@ -792,6 +902,7 @@ jobs:
       - schema_check
       - lint_runner
       - lint
+      - build_go
       - test_core
       - compare
       - audit
@@ -799,6 +910,7 @@ jobs:
       - desktop_ui_race
       - desktop_designspec
       - test
+      - build_headless
       - headless
       - bench_memory
       - build_smoke

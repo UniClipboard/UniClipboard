@@ -80,12 +80,7 @@ func TestProductionMigrationTags(t *testing.T) {
 	binaries := map[string]string{}
 	for _, name := range []string{"unic", "unicd"} {
 		bin := filepath.Join(work, name)
-		cmd := exec.CommandContext(ctx, "go", "build", "-race", "-o", bin, "./app/service/cmd/"+name)
-		cmd.Dir = root
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("build: %s %v", out, err)
-		}
+		installProductionBinary(ctx, t, root, name, bin)
 		b, err := os.ReadFile(bin)
 		need(t, err)
 		sum := sha256.Sum256(b)

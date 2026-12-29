@@ -485,6 +485,41 @@ def exercise(repo):
     return results
 
 
+def mobile_archives(jobs):
+    pack, = [step["run"] for step in jobs["build"]["steps"] if step.get("id") == "pack"]
+    verify, = [step["run"] for step in jobs["test"]["steps"] if "DIGEST" in step.get("env", {})]
+    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    for platform in ("android", "ios"):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = {**os.environ, "UNIC_MOBILE_RELEASE_PLATFORM": platform, "GITHUB_RUN_ATTEMPT": "1",
+                   "GITHUB_OUTPUT": str(root / "outputs"), "RUNNER_TEMP": tmp}
+            names = ["android-native", "android-demo"] if platform == "android" else ["ios-build"]
+            for name in names:
+                (root / (name + "-source.json")).write_text(json.dumps({"commit": source}))
+            app = "unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app/Simulator"
+            files = ["unic-native.apk", "unic-demo.apk"] if platform == "android" else [app]
+            for name in files:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(name)
+                (root / name).chmod(0o755)
+            subprocess.run(["bash", "-eo", "pipefail", "-c", pack], cwd=ROOT, env=env, check=True)
+            outputs = dict(line.split("=", 1) for line in (root / "outputs").read_text().splitlines())
+            assert outputs["artifact"] == f"mobile-build-{platform}-{source}-1"
+            for attempt in ("1", "2"):
+                dest = root / attempt
+                dest.mkdir()
+                (dest / "mobile.tar.gz").write_bytes((root / "mobile.tar.gz").read_bytes())
+                env.update(RUNNER_TEMP=str(dest), GITHUB_RUN_ATTEMPT=attempt, DIGEST=outputs["digest"])
+                subprocess.run(["bash", "-eo", "pipefail", "-c", verify], cwd=ROOT, env=env, check=True)
+                for name in files:
+                    assert (dest / name).read_text() == name and os.access(dest / name, os.X_OK)
+            env["DIGEST"] = "0" * 64
+            bad = subprocess.run(["bash", "-eo", "pipefail", "-c", verify], cwd=ROOT, env=env,
+                                 capture_output=True, check=False)
+            assert bad.returncode and b"FAILED" in bad.stdout
+
+
 def main():
     workflows = ROOT / ".github/workflows"
     for path in workflows.glob("*.yml"):
@@ -560,6 +595,25 @@ def main():
     assert upload["if"] == "always()" and upload["with"]["include-hidden-files"] is True
     assert jobs["mobile"]["with"]["packages_only"] == "${{ needs.claim.outputs.intent != 'full' }}"
     assert load_yaml(workflows / "check-expo.yml")["jobs"]["engine"]["if"] == "${{ !inputs.packages_only }}"
+    # Successful producers must survive a failed device job. No sibling platform dependency.
+    mobile = load_yaml(workflows / "check-expo.yml")["jobs"]
+    assert mobile["engine"]["needs"] == "build-engine"
+    assert mobile["native"]["uses"] == "./.github/workflows/mobile-native.yml"
+    assert set(mobile["native"]["strategy"]["matrix"]["platform"]) == {"ios", "android"}
+    mobile_archives(load_yaml(workflows / "mobile-native.yml")["jobs"])
+    for file in ("mobile-native", "native-desktop-target"):
+        pair = load_yaml(workflows / (file + ".yml"))["jobs"]
+        assert pair["test"]["needs"] == "build"
+        for key, action in (("build", "upload"), ("test", "download")):
+            assert any(step.get("uses", "").startswith("actions/" + action + "-artifact@")
+                       for step in pair[key]["steps"])
+        assert not any("xcodebuild " in step.get("run", "").replace("xcodebuild -version", "")
+                       or "gradlew " in step.get("run", "")
+                       for step in pair["test"]["steps"])
+    full = load_yaml(workflows / "full-checks.yml")["jobs"]
+    for test, build in (("test_core", "build_go"), ("compare", "build_go"), ("headless", "build_headless"),
+                        ("desktop_ui_race", "build_ui"), ("desktop-e2e", "build_smoke")):
+        assert build in full[test]["needs"] and build in full["report"]["needs"]
     # Check every writer, including the alternate trigger and candidate paths.
     for filename, consumers in {
         "prepare-release": ["changelog", "publish"],

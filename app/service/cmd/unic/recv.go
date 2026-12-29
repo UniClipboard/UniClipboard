@@ -122,6 +122,7 @@ func runReceiveTransfer(ctx context.Context, c *api.Client, args []string) error
 		return errors.New(msg)
 	}
 
+	stop := newProgressLine(errTTY && !*asJSON, "Receiving...").Animate()
 	var prevTopID string
 	if outTarget != "" {
 		if page, qerr := c.QueryHistory(ctx, api.HistoryQuery{Limit: 1}); qerr == nil && len(page.Items) > 0 {
@@ -130,6 +131,7 @@ func runReceiveTransfer(ctx context.Context, c *api.Client, args []string) error
 	}
 
 	out, err := c.Receive(ctx, api.ReceiveInput{Source: source})
+	stop()
 	if err != nil {
 		return err
 	}
@@ -312,6 +314,14 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 		}
 	}
 
+	waitLabel := "Waiting for incoming clipboard (Ctrl-C to stop)..."
+	if wantType != "" {
+		waitLabel = fmt.Sprintf("Waiting for incoming %s (Ctrl-C to stop)...", wantType)
+	}
+	prog := newProgressLine(errTTY && !*opts.asJSON, waitLabel)
+	stop := prog.Animate()
+	defer stop()
+
 	var fromID string
 	if *opts.fromRef != "" {
 		fromID, err = resolveDevice(ctx, c, *opts.fromRef)
@@ -342,24 +352,16 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 		})
 	}()
 
-	waitLabel := "Waiting for incoming clipboard (Ctrl-C to stop)..."
-	if wantType != "" {
-		waitLabel = fmt.Sprintf("Waiting for incoming %s (Ctrl-C to stop)...", wantType)
-	}
-	prog := newProgressLine(errTTY && !*opts.asJSON, waitLabel)
-	defer prog.Clear()
 	if !*opts.asJSON && !errTTY {
 		fmt.Fprintln(os.Stderr, waitLabel)
 	}
 
 	seenHistory := map[string]bool{}
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
 
 	for {
 		select {
 		case <-wctx.Done():
-			prog.Clear()
+			stop()
 			if ctx.Err() != nil {
 				if !*opts.asJSON {
 					fmt.Fprintln(os.Stderr, "Stopped")
@@ -369,7 +371,7 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 			return &incompleteError{"timed out waiting for incoming clipboard"}
 
 		case err := <-evErrCh:
-			prog.Clear()
+			stop()
 			if ctx.Err() != nil {
 				if !*opts.asJSON {
 					fmt.Fprintln(os.Stderr, "Stopped")
@@ -384,9 +386,6 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 				return err
 			}
 			return &incompleteError{"the service stopped or was replaced; the event stream ended"}
-
-		case <-tick.C:
-			prog.Update("", 0, 0)
 
 		case ev := <-evCh:
 			switch ev.Kind {
@@ -411,7 +410,7 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 				if !matchesRecvType(item.Kind, wantType) {
 					continue
 				}
-				prog.Clear()
+				stop()
 				stopEv()
 				return materializeReceivedItem(ctx, c, item, (*opts.outTarget), outDir, (*opts.copyResult), *opts.asJSON)
 			}

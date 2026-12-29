@@ -357,3 +357,95 @@ func TestRunReceiveWaitMockServer(t *testing.T) {
 		t.Fatalf("unexpected recvWaitOutcome: %+v", out)
 	}
 }
+
+func TestSendAnimation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var buf bytes.Buffer
+		p := newSendProgress(true)
+		p.w = &buf
+		stop := p.Animate()
+		defer stop()
+		p.mu.Lock()
+		first := buf.String()
+		p.mu.Unlock()
+		if !strings.HasSuffix(first, " Sending...") {
+			t.Fatalf("expected Sending immediately, got %q", first)
+		}
+		time.Sleep(250 * time.Millisecond)
+		synctest.Wait()
+		if strings.Count(buf.String(), "Sending...") != 3 || !strings.Contains(buf.String(), spinFrames[1]) || !strings.Contains(buf.String(), spinFrames[2]) {
+			t.Fatalf("expected continuing animation during a blocked request: %q", buf.String())
+		}
+
+		p.Update("Sending...", 1, 2)
+		time.Sleep(200 * time.Millisecond)
+		stop()
+		before := buf.String()
+		if !strings.Contains(before, "50%") || !strings.HasSuffix(before, "\r\x1b[2K") {
+			t.Fatalf("missing byte progress or cleanup: %q", before)
+		}
+		time.Sleep(time.Second)
+		stop()
+		if buf.String() != before {
+			t.Fatal("animation wrote after stop")
+		}
+	})
+}
+
+func TestDisabledSendAnimation(t *testing.T) {
+	var buf bytes.Buffer
+	p := newSendProgress(false)
+	p.w = &buf
+	stop := p.Animate()
+	p.Update("Sending...", 1, 2)
+	stop()
+	if buf.Len() != 0 {
+		t.Fatalf("unexpected progress output: %q", buf.String())
+	}
+}
+
+func TestReceiveAnimationBeforeRequestAndCleanup(t *testing.T) {
+	// The service can fail before returning any progress or content.
+	oldErr, oldTTY := os.Stderr, errTTY
+	f, err := os.CreateTemp(t.TempDir(), "progress")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr, errTTY = f, true
+	defer func() {
+		os.Stderr, errTTY = oldErr, oldTTY
+		_ = f.Close()
+	}()
+
+	client := api.NewClient(filepath.Join(t.TempDir(), "missing.sock"))
+	for _, tc := range []struct {
+		args  []string
+		label string
+	}{
+		{[]string{"123456"}, "Receiving..."},
+		{[]string{"--wait", "--type", "file"}, "Waiting for incoming file"},
+		{[]string{"123456", "--json"}, ""},
+		{[]string{"--wait", "--json"}, ""},
+		{[]string{"invalid"}, ""},
+	} {
+		before, err := f.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := runReceive(t.Context(), client, tc.args); err == nil {
+			t.Fatal("expected a validation or service error")
+		}
+		data, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := string(data[before.Size():])
+		if tc.label == "" {
+			if got != "" {
+				t.Errorf("%v: unexpected animation %q", tc.args, got)
+			}
+		} else if !strings.Contains(got, tc.label) || !strings.HasSuffix(got, "\r\x1b[2K") {
+			t.Errorf("%v: missing first frame or cleanup: %q", tc.args, got)
+		}
+	}
+}

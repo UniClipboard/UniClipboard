@@ -1,7 +1,7 @@
 # Suite: unic-core-v10
 
 - **Version**: `v10` (updated 2026-12-29)
-- **Verified**: `2ec2350`
+- **Verified**: `9b0d4a7`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions, **61 objective boolean assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts) and global guardrails (`AGENTS.md`, `LESSONS.md`, `go-development.md`). Replaced the saturated CLI case lookup with pending-consumer readiness coverage.

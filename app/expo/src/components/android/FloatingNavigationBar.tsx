@@ -12,6 +12,7 @@ import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  useAnimatedReaction,
   useAnimatedProps,
   useAnimatedStyle,
   useDerivedValue,
@@ -22,6 +23,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import type { EdgeInsets } from 'react-native-safe-area-context';
+import { MINI_SIZE, useFloatingNavigationMotion } from './floatingNavigationScroll';
 import { FAB_SIZE } from '@/components/AddActionsFab.types';
 import type { MainTabParamList } from '@/navigation/AppNavigator.types';
 import { m3Type } from '@/theme/m3Typography';
@@ -200,6 +202,16 @@ export function FloatingNavigationBar({
   const selectedIndex = Math.max(
     0,
     items.findIndex((item) => item.selected)
+  );
+
+  const active = items[selectedIndex];
+  const { minimized, collapse } = useFloatingNavigationMotion();
+  const [compact, setCompact] = useState(false);
+  useAnimatedReaction(
+    () => minimized?.value ?? false,
+    (next, previous) => {
+      if (next !== previous) scheduleOnRN(setCompact, next);
+    }
   );
 
   // 标签的自然宽度;长标签截到胶囊不压 FAB 为止
@@ -416,11 +428,21 @@ export function FloatingNavigationBar({
   });
   const maxPillWidth = collapsedPillWidth + EXPANDED_EXTRA + Math.max(0, ...clampedLabelWidths);
   // 胶囊主体按最宽静止态布局,平移到右缘与当前可见宽度对齐;左端藏在裁切区外
+  const pillStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - collapse.value * (1 - MINI_SIZE / FLOATING_NAV_HEIGHT) }],
+  }));
+  const destinationsStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, 1 - collapse.value * 2),
+  }));
+  const compactStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, collapse.value * 2 - 1),
+  }));
   const pillBodyStyle = useAnimatedStyle(() => ({
     transform: [
       {
         translateX:
-          visiblePillWidth(motion.value, progress.value, extras.value) -
+          (1 - collapse.value) * visiblePillWidth(motion.value, progress.value, extras.value) +
+          collapse.value * FLOATING_NAV_HEIGHT -
           maxPillWidth -
           FLOATING_NAV_HEIGHT / 2,
       },
@@ -478,11 +500,13 @@ export function FloatingNavigationBar({
         ))}
       </View>
 
-      <GestureDetector gesture={dragGesture}>
-        <View
+      <GestureDetector gesture={dragGesture.enabled(!compact)}>
+        <Animated.View
+          pointerEvents={compact ? 'none' : 'auto'}
+          importantForAccessibility={compact || hidden ? 'no-hide-descendants' : 'auto'}
           testID="main-tab-bar"
           accessibilityRole="tablist"
-          style={[styles.pill, { width: settledPillWidth }, !measured && styles.unmeasured]}
+          style={[styles.pill, pillStyle, { width: settledPillWidth }, !measured && styles.unmeasured]}
         >
           {/* 胶囊底:固定的左圆头 + 平移的主体,各自裁在圆头中线处拼接,阴影不重叠 */}
           <View pointerEvents="none" style={styles.pillStartClip}>
@@ -504,40 +528,62 @@ export function FloatingNavigationBar({
             />
           </View>
 
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.indicatorCap, { backgroundColor: colors.indicator }, indicatorStartStyle]}
-          />
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.indicatorMiddle,
-              { backgroundColor: colors.indicator },
-              indicatorMiddleStyle,
-            ]}
-          />
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.indicatorCap, { backgroundColor: colors.indicator }, indicatorEndStyle]}
-          />
-
-          {items.map((item, index) => (
-            <FloatingNavigationButton
-              key={item.key}
-              item={item}
-              index={index}
-              labelWidth={clampedLabelWidths[index]}
-              hitRect={hitRects[index]}
-              motion={motion}
-              progress={progress}
-              extras={extras}
-              tint={index === highlightedIndex ? colors.onIndicator : colors.inactive}
-              badgeColor={colors.badge}
-              onPress={activate}
+          <Animated.View style={[StyleSheet.absoluteFill, destinationsStyle]}>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.indicatorCap, { backgroundColor: colors.indicator }, indicatorStartStyle]}
             />
-          ))}
-        </View>
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.indicatorMiddle,
+                { backgroundColor: colors.indicator },
+                indicatorMiddleStyle,
+              ]}
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.indicatorCap, { backgroundColor: colors.indicator }, indicatorEndStyle]}
+            />
+
+            {items.map((item, index) => (
+              <FloatingNavigationButton
+                key={item.key}
+                item={item}
+                index={index}
+                labelWidth={clampedLabelWidths[index]}
+                hitRect={hitRects[index]}
+                motion={motion}
+                progress={progress}
+                extras={extras}
+                tint={index === highlightedIndex ? colors.onIndicator : colors.inactive}
+                badgeColor={colors.badge}
+                onPress={activate}
+              />
+            ))}
+          </Animated.View>
+        </Animated.View>
       </GestureDetector>
+      <Animated.View
+        style={[styles.compact, compactStyle]}
+        pointerEvents={compact ? 'auto' : 'none'}
+        importantForAccessibility={compact && !hidden ? 'auto' : 'no-hide-descendants'}
+      >
+        <Pressable
+          testID="main-tab-expand"
+          accessibilityRole="button"
+          accessibilityLabel={active.label}
+          onPress={() => {
+            if (minimized) minimized.value = false;
+          }}
+          style={[styles.compactButton, { backgroundColor: colors.indicator }]}
+        >
+          <View>
+            <MaterialIcons name={ICONS[active.name]} size={ICON_SIZE} color={colors.onIndicator} />
+            {active.hasBadge && <View style={[styles.badgeDot, { backgroundColor: colors.badge }]} />}
+          </View>
+        </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -628,7 +674,20 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     opacity: 0,
   },
+  compact: {
+    position: 'absolute',
+    top: (FLOATING_NAV_HEIGHT - MINI_SIZE) / 2,
+    width: MINI_SIZE,
+    height: MINI_SIZE,
+  },
+  compactButton: {
+    flex: 1,
+    borderRadius: MINI_SIZE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pill: {
+    transformOrigin: 'left center',
     height: FLOATING_NAV_HEIGHT,
   },
   unmeasured: {

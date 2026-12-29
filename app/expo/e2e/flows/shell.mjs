@@ -17,6 +17,8 @@ export async function openSettings({ platform, id, text, expect }) {
   if (platform === "ios") {
     await text(/^(设置|Settings|Einstellungen|Настройки|Configurações)$/).tap();
   } else {
+    const expand = id("main-tab-expand");
+    if (await expand.isVisible()) await expand.tap();
     await id("main-tab-Preferences").tap();
   }
   await expect(id("cloud-account")).toBeVisible();
@@ -35,7 +37,8 @@ async function revealRow({ screen, platform, id, expect }, row) {
   await screen.scrollUntilVisible(row, { direction: "down" });
   if (platform !== "android") return;
   const target = await row.boundingBox();
-  const tab = await id("main-tab-Devices").boundingBox();
+  const expand = id("main-tab-expand");
+  const tab = await (await expand.isVisible() ? expand : id("main-tab-Devices")).boundingBox();
   if (target && tab && target.y + target.height / 2 >= tab.y) {
     await screen.swipe({ from: { x: "50%", y: "72%" }, to: { x: "50%", y: "46%" }, duration: 450 });
     await expect(row).toBeVisible();
@@ -107,4 +110,47 @@ export default async function run(ctx) {
   }
   await expect(id("history-card-demo-1")).toBeVisible();
   await app.screenshot("navigation-restored");
+  if (platform === "android") await checkFloatingNavigation(ctx);
+}
+
+async function checkFloatingNavigation({ app, screen, id, expect, settle }) {
+  const expand = id("main-tab-expand");
+  const settings = id("main-tab-Preferences");
+  const fab = id("home-add-fab");
+  const full = await fab.boundingBox();
+  const down = { from: { x: "50%", y: "72%" }, to: { x: "50%", y: "40%" }, duration: 450 };
+  await screen.swipe(down);
+  await expect(expand).toBeVisible();
+  await expect(settings).toBeHidden();
+  await settle(300);
+  const small = await fab.boundingBox();
+  if (!small || !full || small.width >= full.width) throw new Error("FAB did not shrink");
+  await app.screenshot("home-minimized");
+
+  await expand.tap();
+  await expect(settings).toBeVisible();
+  await expect(expand).toBeHidden();
+  await settle(300);
+  await expect(fab).toBeVisible();
+  if ((await fab.boundingBox())?.width !== full.width) throw new Error("FAB did not expand");
+  await app.screenshot("home-tap-expanded");
+
+  await screen.scrollTo("top");
+  await expect(id("history-card-demo-1")).toBeVisible();
+  await screen.swipe(down);
+  await expect(expand).toBeVisible();
+  await screen.swipe({ from: down.to, to: down.from, duration: 350 });
+  await expect(settings).toBeVisible();
+  await expect(expand).toBeHidden();
+  await app.screenshot("home-scroll-expanded");
+
+  await settings.tap();
+  await screen.scrollTo("top");
+  await expect(id("cloud-account")).toBeVisible();
+  await screen.swipe(down);
+  await expect(expand).toBeVisible();
+  await expect(id("main-tab-Clipboard")).toBeHidden();
+  await app.screenshot("settings-minimized");
+  await expand.tap();
+  await expect(id("main-tab-Clipboard")).toBeVisible();
 }

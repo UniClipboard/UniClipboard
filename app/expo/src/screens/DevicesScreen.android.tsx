@@ -20,7 +20,6 @@ import {
   FilledTonalButton,
   Host,
   Icon,
-  LazyColumn,
   ListItem,
   RNHostView,
   Row,
@@ -32,7 +31,6 @@ import {
 } from '@expo/ui/jetpack-compose';
 import {
   clickable,
-  fillMaxSize,
   fillMaxWidth,
   height as heightModifier,
   padding,
@@ -45,6 +43,7 @@ import { ShieldCheck } from 'lucide-react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
+import { NavigationColumn } from '@/components/android/NavigationColumn';
 import { useFloatingNavigationClearance } from '@/components/android/floatingNavigationClearance';
 import { M3IconButton } from '@/components/android/M3IconButton';
 import { AppAlertDialog, AppBottomSheet, AppButton, AppHost, AppSwitch } from '@/components/ui';
@@ -492,8 +491,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         colorScheme={theme.isDark ? 'dark' : 'light'}
         seedColor={MATERIAL_SEED_COLOR}
       >
-        <LazyColumn
-          modifiers={[fillMaxSize()]}
+        <NavigationColumn
           contentPadding={contentPadding}
           verticalArrangement={{ spacedBy: 16 }}
         >
@@ -595,7 +593,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               />
             </SettingsSectionItem>
           ) : null}
-        </LazyColumn>
+        </NavigationColumn>
       </Host>
 
       {/* Unified Pairing Flow Sheet (Enter Code / This Device's Code / Connecting / Verify / Done) */}

@@ -32,6 +32,7 @@ import {
 import { m3Type } from '@/theme/m3Typography';
 import type { ColorScheme } from '@/theme/colors';
 import { formatFileSize } from '@/utils';
+import { MINI_SIZE, useFloatingNavigationMotion } from './android/floatingNavigationScroll';
 import { FAB_SIZE, type AddActionsFabProps } from './AddActionsFab.types';
 
 type Item = {
@@ -81,6 +82,7 @@ export function AddActionsFab({
   const { t } = useTranslation(['home', 'share', 'common']);
   const { colors } = theme;
   const insets = useSafeAreaInsets();
+  const { minimized, collapse } = useFloatingNavigationMotion();
   const anchorEnd = anchor === 'end';
   const anchorStyle = anchorEnd ? { right: horizontalInset } : { left: horizontalInset };
 
@@ -241,7 +243,9 @@ export function AddActionsFab({
   const fabStyle = useAnimatedStyle(() => {
     const tVal = transferProgress.value;
     const mVal = Math.min(1, progress.value);
-    const size = FAB_SIZE + (TRANSFER_FAB_SIZE - FAB_SIZE) * tVal;
+    const small = collapse.value * (1 - mVal);
+    const idleSize = FAB_SIZE + (MINI_SIZE - FAB_SIZE) * small;
+    const size = idleSize + (TRANSFER_FAB_SIZE - idleSize) * tVal;
     const baseRadius = FAB_CORNER + (FAB_SIZE / 2 - FAB_CORNER) * mVal;
     const radius = baseRadius + (TRANSFER_FAB_CORNER - baseRadius) * tVal;
     const menuBg = interpolateColor(mVal, [0, 1], [accentContainer, accent]);
@@ -249,7 +253,7 @@ export function AddActionsFab({
     return {
       width: size,
       height: size,
-      borderRadius: radius,
+      borderRadius: radius + (MINI_SIZE / 2 - radius) * small * (1 - tVal),
       backgroundColor: bg,
     };
   });
@@ -291,6 +295,7 @@ export function AddActionsFab({
   });
 
   const handleFabPress = useCallback(() => {
+    if (minimized) minimized.value = false;
     Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Virtual_Key).catch(() => {});
     if (localOpen) {
       setOpen(false);
@@ -299,7 +304,7 @@ export function AddActionsFab({
     } else {
       setOpen(true);
     }
-  }, [localOpen, setOpen, summary]);
+  }, [localOpen, minimized, setOpen, summary]);
 
   // A native picker can pause the app mid-animation. Launch after the menu
   // has actually closed so the visible icon and hit targets agree on return.

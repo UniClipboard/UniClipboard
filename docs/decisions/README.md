@@ -103,3 +103,4 @@
 | 0078-LAN | [已有跨网配对自动邀请局域网直连](proposed/0078-lan-invite.md) | 已批准，[原生双端验收待完成](../exec/0078-lan-invite-review.md#m6-实施与交接) | [身份与信任](../architecture/identity-and-trust.md)、[传输流水线](../architecture/pipeline.md) |
 | 0079 | [Desktop copy feedback](proposed/0079-desktop-copy-feedback.md) | accepted (implementation in progress, native and memory acceptance pending) | [Desktop runtime](../architecture/desktop-runtime.md), [Helper memory checks](../architecture/desktop-benchmark.md#helper-ui-idle-memory-checks), [Local service contract](../contracts/local-service-contract.md) |
 | 0080 | [Quick Panel 键位布局](archive/0080-quick-panel-layouts.md) | archive | [Desktop runtime](../architecture/desktop-runtime.md) |
+| 0081 | [插件声明配置界面与交互式渠道授权](proposed/0081-plugin-management-ui.md) | 已采纳，实施中 | [管理操作](../contracts/sync-integration-contract.md#4-management-operations) |

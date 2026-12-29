@@ -40,11 +40,12 @@ The Plugin Marketplace is currently available only on desktop; mobile is not sup
 
 When a plugin is **enabled and running** with no pending restart, **Plugin settings** can display dedicated action buttons for tasks like QR-code pairing or account authorization. These buttons appear even if the plugin has no regular settings form.
 
-For example, when setting up **WeType Clipboard**, clicking its management button opens a native dialog to join a shared space with a pairing code or QR code:
+With a two-way WeType plugin, you can show a local code or enter a code from another device. Once connected, you can still invite new devices. See [External channels](./external-channels).
 
-- **Continue**: Confirms that you have read the prompt or completed the current step.
-- **Refresh**: Restarts the current step (for example, to generate a fresh QR code).
-- **Close**: Requests cancellation. Note that changes the plugin already completed on the third-party service may still remain in effect.
+- **Continue** submits your input or advances to the next step.
+- **Confirm** approves the action shown. Check the requesting device or sync permissions first.
+- **Refresh** restarts the operation, for example to get a new pairing code.
+- **Cancel** requests cancellation. Changes already made on the third-party service may remain in effect.
 
 <Callout type="warn">
 Text and QR codes shown in management dialogs are private credentials. **Never screenshot or share them.**

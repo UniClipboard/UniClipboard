@@ -27,7 +27,6 @@ type workspace struct {
 	management                              *managementDialog
 	id, revision, threshold, thresholdError string
 	instanceName, thresholdID               string
-	channelPair                             weTypePairing
 	view                                    string // "marketplace" | "order" | "advanced" ("" defaults to marketplace)
 	marketQuery                             string
 	marketCategory                          string
@@ -580,8 +579,14 @@ func (d *Page) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Fields) {
 }
 
 func (d *Page) Leave() {
+	if m := d.state.management; m != nil {
+		m.clear()
+		d.state.management = nil
+		if d.instances.SessionActions != nil {
+			d.instances.Cancel()
+		}
+	}
 	d.state.form = nil
-	d.state.channelPair = weTypePairing{}
 	d.host.Toasts.Dismiss(toastIDPluginUnsaved)
 }
 

@@ -54,10 +54,6 @@ func Status(item localdata.PluginInfo, backends []localdata.SyncBackendInfo) Sta
 	return Disabled
 }
 
-func CanPair(item localdata.PluginInfo, backends []localdata.SyncBackendInfo) bool {
-	return item.ExternalChannels && item.Configured && !item.Restart && Status(item, backends) == Running
-}
-
 func InstanceID(implID, draft string, existing []localdata.PluginInfo) string {
 	if id := strings.TrimSpace(draft); id != "" {
 		return id

@@ -98,6 +98,12 @@ func sources() (map[string]string, error) {
 		for p := range strings.SplitSeq(raw, "\x00") {
 			if p != "" {
 				paths[p] = digest(p)
+				// A tracked deletion must differ from both an empty file and an unreadable file.
+				if paths[p] == "" {
+					if _, err := os.Lstat(p); os.IsNotExist(err) {
+						paths[p] = strings.Repeat("-", 64)
+					}
+				}
 			}
 		}
 	}

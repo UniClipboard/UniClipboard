@@ -31,7 +31,6 @@ type SessionActions interface {
 	Select(ctx context.Context, post func(func()), service string, item localdata.PluginInfo) bool
 	Retry()
 	Cancel()
-	Submit()
+	Submit(input string)
 	Start(ctx context.Context, post func(func()), id string, op plugin.ManagementOperation, show func(plugin.ManagementResult), finish func(Outcome)) bool
-	PairChannel(item localdata.PluginInfo, backends []localdata.SyncBackendInfo, code string, resume bool) func(context.Context) func() PairResult
 }

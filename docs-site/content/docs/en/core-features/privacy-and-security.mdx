@@ -19,7 +19,7 @@ flowchart TB
     E2["Hybrid Relay staging (10 min expiry default)"]
   end
   subgraph Telemetry["Optional Allowlisted Diagnostics (No Content, Toggleable)"]
-    T1["Redacted logs, performance metrics & anonymous events"]
+    T1["Redacted logs, metrics, sampled traces, anonymous events and crash reports"]
   end
   Local -->|"Only items you allow to sync"| E2EE
   Local -.->|"Disable anytime in Settings"| Telemetry
@@ -63,9 +63,10 @@ See [how to export records](./audit-log#export-retention-and-clearing-records) a
 
 ## Telemetry & Diagnostics
 
-Unic enables four redacted diagnostic upload signals by default: logs, metrics, sampled traces (fixed 1% sampling), and anonymous product events. The F-Droid build disables uploads by default.
+By default, Unic sends logs, performance metrics, a 1% sample of traces, and anonymous analytics. Analytics includes usage events and reports of errors and crashes. The F-Droid build disables uploads by default.
 
-- **Allowlist filtered**: Uploads **never include clipboard content**, device addresses, or tickets—only basic metadata such as app name, version, OS type, and CPU architecture.
+- **What stays private** — Unic excludes **clipboard content**, device addresses, and pairing tickets from telemetry.
+- **Crash reports** — Unic keeps only predefined error codes and labels, such as the signal name `SIGSEGV`. It removes any extra text from the error message. Reports can also include the sequence of calls that led to the crash, with local folder prefixes removed from source file paths.
 - **No personal tracking**: Product analytics uses a separate random ID unrelated to your device identity; toggling it off and on rotates the ID, with no user profiling or GeoIP lookup.
 - **Non-intrusive**: Failed uploads are never retried and never slow down clipboard sync.
 - **Relay quality metrics stay off by default**: Collected only when you configure a [local collector](../reference/diagnostics), grouped by category and size bucket with no node addresses, device IDs, or transfer IDs.
@@ -76,8 +77,9 @@ Unic enables four redacted diagnostic upload signals by default: logs, metrics, 
 <Tab value="Desktop">
 
 1. Open **Settings → Diagnostics & Privacy**.
-2. Under **Privacy & Telemetry**, turn off **Send usage data and diagnostics** to stop all uploads immediately.
-3. You can also keep the master switch on and turn off individual signals (logs, metrics, traces, or anonymous usage events).
+2. Under **Privacy & Telemetry**, choose which uploads to stop.
+   - **All telemetry** — Turn off **Send usage data and diagnostics**.
+   - **Usage events, error reports, and crash reports** — Turn off **Anonymous analytics**. You can keep logs, metrics, and traces enabled.
 
 </Tab>
 <Tab value="Mobile (iOS / Android)">

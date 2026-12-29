@@ -90,16 +90,20 @@ unic dev logs export --output ./logs.zip
 
 ## 遥测
 
-客户端遥测默认开启，涵盖远程日志（`warn` 及以上）、指标、产品事件与 1% 采样链路追踪（数据边界见[隐私与安全](../core-features/privacy-and-security)）。产品分析使用独立随机 ID，不关联到日志或指标。F-Droid 构建默认关闭遥测上传并保留本地诊断导出。
+Unic 默认上传日志（`warn` 及以上）、指标、采样追踪（采样率为 1%）和匿名使用统计。如果 Unic 在开启匿名使用统计时崩溃，下次启动时可能会发送[脱敏后的崩溃报告](../core-features/privacy-and-security#遥测与诊断)。
 
-桌面端可在 **设置 → 诊断与隐私** 中开关，命令行也可直接调整（修改立即生效）：
+Unic 为匿名使用统计分配独立的随机标识，不关联日志或指标。F-Droid 构建默认关闭遥测上传，仍可导出本机诊断日志。
+
+在桌面端打开 **设置 → 诊断与隐私**。关闭 **匿名使用事件**，即可停止上传使用事件、错误报告和崩溃报告。如需停止全部遥测上传，请关闭 **发送使用数据与诊断**。
+
+通过命令行修改设置后立即生效。
 
 ```bash
 unic dev diagnostics telemetry            # 查看各信号的实际状态
 unic config set telemetry.enabled false   # 关闭所有上传
 ```
 
-也可以单独关闭某类信号，例如 `telemetry.analytics.enabled = false`。
+在 [`config.toml`](./configuration#logging-与-telemetry) 中设置 `telemetry.analytics.enabled = false`，即可关闭匿名使用统计。
 
 ### 开发者进阶：本机采集指标
 

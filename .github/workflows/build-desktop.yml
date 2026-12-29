@@ -147,6 +147,12 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: >-
       ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
+          && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
+          && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_SIGNING == 'on'
+          && inputs.distribution && inputs.joint && needs.stage_macos.result == 'success'
+          && format('unic-mac-{0}-{1}-desktopsign', github.run_id, github.run_attempt)
+          || matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
           && github.event_name == 'workflow_dispatch' && !inputs.distribution
           && (!inputs.source_sha || inputs.source_sha == github.sha)

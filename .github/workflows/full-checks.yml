@@ -544,11 +544,22 @@ jobs:
           go build -tags unic_e2e -o "$out/fixture/" ./app/service/cmd/unic ./app/service/cmd/unicd
           go test -race -c -o "$out/race/" ./e2e/headless ./internal/store ./engine
           go test -c -o "$out/" ./e2e/cli ./e2e/headless
-          GOWORK=off go -C plugins/examples/texttools test -mod=readonly -race -c -o "$out/texttools.test" ./...
+          (
+            cd plugins/examples/texttools
+            export GOWORK=off
+            go list -mod=readonly -f '{{.Dir}}' ./... > "$RUNNER_TEMP/texttools-dirs"
+            while IFS= read -r dir; do
+              pkg=$(realpath --relative-to=. "$dir")
+              mkdir -p "$out/texttools/$pkg"
+              go test -mod=readonly -race -c -o "$out/texttools/$pkg/suite.test" "./$pkg"
+            done < "$RUNNER_TEMP/texttools-dirs"
+          )
           git rev-parse HEAD > "$out/source"
           go version > "$out/toolchain"
           cd "$out"
           sha256sum source toolchain race/* fixture/* ./*.test > SHA256SUMS
+          test -f texttools/suite.test
+          find texttools -name suite.test -exec sha256sum {} + >> SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: headless-build-${{ inputs.source_sha || github.sha }}
@@ -596,7 +607,16 @@ jobs:
           env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/headless/race/headless.test" -test.v -test.count=1 -test.timeout=10m
       - name: Test the Text Tools module used by headless acceptance
         working-directory: plugins/examples/texttools
-        run: GOWORK=off "$RUNNER_TEMP/headless/texttools.test" -test.count=1 -test.timeout=10m
+        run: |
+          export GOWORK=off
+          root="$RUNNER_TEMP/headless/texttools"
+          test -f "$root/suite.test"
+          find "$root" -name suite.test > "$RUNNER_TEMP/texttools-tests"
+          while IFS= read -r binary; do
+            pkg=$(realpath --relative-to="$root" "$(dirname "$binary")")
+            chmod 700 "$binary"
+            (cd "$pkg" && "$binary" -test.count=1 -test.timeout=10m)
+          done < "$RUNNER_TEMP/texttools-tests"
       - name: Verify SQLite profile upgrades and offline Relay delivery
         run: |
           out="$GITHUB_WORKSPACE/.cache/relay-upgrade"

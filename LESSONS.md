@@ -114,23 +114,11 @@ Rules:
 - **Evidence**: `42475b345` (2026-12-11, `Review-Source: ci`) — reconnect acceptance polled cached connectivity after peer shutdown until it used the existing device refresh.
 - **Seen**: 1× (2026-12-11)
 
-### L-023: Wake pending consumers when asynchronous work becomes ready
-- **Rule**: When a retained view or shared registration schedules a deadline or releases a worker slot, wake every pending consumer at the earliest ready transition, including the initiating consumer and consumers whose wait ended before the shared work completed.
-- **Why**: Recording pending work or a cooldown does not trigger another render or profile request, so a consumer can remain stale until an unrelated event.
-- **Evidence**: `addeb6c89` (2026-12-12, `Review-Source: ci`) — notification permission refresh had a deadline but no wake; `98a49d4da` (2026-12-12, `Review-Source: ci`) — a canceled Quick Panel search left its replacement pending until the worker released its slot and woke the view; `0242db8fc` (2026-12-24, `Review-Source: coderabbit`) — a Relay registration outcome left live profiles unpublished when callers stopped waiting; `2b06f6085` (2026-12-24, `Review-Source: coderabbit`) — a later sender's earlier cooldown did not advance the pending wake.
-- **Seen**: 2× (2026-12-12, 2026-12-24)
-
 ### L-024: Include the active language in retained Desktop view keys
 - **Rule**: When a retained Desktop view renders translated labels or options, include the resolved language in its view key so language changes rebuild those controls while unrelated refreshes keep them mounted.
 - **Why**: A key that tracks only control values can preserve stale translations after configuration changes the interface language.
 - **Evidence**: `0813a7c2c` (2026-12-12, `Review-Source: ci`) — the main window appearance key ignored the resolved language; `2d7ef22bd` (2026-12-12, PR #3154 CodeRabbit review) — the Quick Panel position view key still omits the current language.
 - **Seen**: 1× (2026-12-12)
-
-### L-028: Scope readiness deduplication to the view lifecycle
-- **Rule**: When a benchmark or UI probe suppresses repeated readiness events, include the view identity in its deduplication key so a newly opened view can report the same selected item.
-- **Why**: A process-wide item key can suppress the first readiness event of a new view and make warm lifecycle acceptance time out.
-- **Evidence**: `f05247c4b` (2026-12-14, `Review-Source: ci`) — a warm Quick Panel reopen selected the same image, but the benchmark probe suppressed its new readiness event.
-- **Seen**: 1× (2026-12-14)
 
 ### L-030: Keep pressed Desktop controls mounted during content refreshes
 - **Rule**: When a Desktop control receives pointer input, keep its element identity stable across metadata refreshes and update its content in place until the pointer sequence completes.
@@ -173,3 +161,15 @@ Rules:
 - **Why**: Coordinate-only gestures leave partial selection unavailable to screen-reader users even when select-all remains accessible.
 - **Evidence**: `98013c8f9` (2026-12-28, `Review-Source: coderabbit`, PR #3659) — the iOS keyboard picker disabled native selection but exposed no VoiceOver action or selected state for individual tokens.
 - **Seen**: 1× (2026-12-28)
+
+### L-037: Preserve terminal input behavior across interactive menu boundaries
+- **Rule**: In an interactive CLI menu, leave raw terminal mode before a blocking service call, and decode escape sequences across partial reads with a bounded wait that still accepts a standalone Esc.
+- **Why**: Raw mode suppresses normal Ctrl+C handling while a service call blocks, and a split arrow sequence can be mistaken for menu cancellation.
+- **Evidence**: `298807dc4` (2026-12-29, `Review-Source: coderabbit`, PR #3699) — history loading held raw mode while no input reader could handle Ctrl+C; `8cfd4633c` (2026-12-29, `Review-Source: coderabbit`, PR #3699) — an arrow sequence split across reads cancelled the send menu.
+- **Seen**: 1× (2026-12-29)
+
+### L-038: Give compiled CI test artifacts unique package paths
+- **Rule**: When a CI job compiles tests from multiple packages for reuse, write each binary under its package path, include every output in the artifact checksum, and execute it from the package's original directory.
+- **Why**: Packages can share a basename, so one output path can collide or hide a test binary, while a different working directory can change fixture resolution.
+- **Evidence**: `c8ae3a933` (2026-12-29, `Review-Source: ci`, PR #3700) — the Text Tools module root and `cmd/texttools` collided when `go test -c` wrote to a single file or flat output directory.
+- **Seen**: 1× (2026-12-29)

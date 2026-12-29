@@ -98,7 +98,7 @@ func render(read func() Model, fields *Fields, a Actions) {
 		w := c.Size().Get().Width
 		return w > 0 && w < compactBreakpoint, captionBand()
 	}
-	tour := &welcomeTourState{}
+	tour := &welcomeProgress{}
 	migration := &migVisualState{}
 	type appearance struct {
 		dark     bool

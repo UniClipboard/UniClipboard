@@ -43,6 +43,9 @@ var ErrRunning = errors.New("desktop role already running")
 var ErrUnavailable = errors.New("desktop role unavailable")
 var ErrStaleBuild = errors.New("desktop role belongs to a previous build")
 
+var roleCallTimeout = 30 * time.Second
+var dialRole = dial
+
 type Info struct {
 	Role         Role      `json:"role"`
 	PID          int       `json:"pid"`
@@ -607,6 +610,12 @@ func Call(ctx context.Context, dir string, role Role, command string, payload, r
 }
 
 func callOnce(ctx context.Context, dir string, role Role, command string, payload, result any) (bool, error) {
+	deadline := time.Now().Add(roleCallTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 	sender, err := identity(dir, role)
 	if err != nil {
 		return false, err
@@ -619,15 +628,14 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	if err != nil {
 		return false, err
 	}
-	conn, err := dial(ctx, root, role)
+	conn, err := dialRole(ctx, root, role)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return false, ctxErr
+		}
 		return false, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer func() { _ = conn.Close() }()
-	deadline := time.Now().Add(30 * time.Second)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
 	_ = conn.SetDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
@@ -643,11 +651,11 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 		return true, errors.New("desktop IPC payload too large")
 	}
 	if err := json.NewEncoder(conn).Encode(request{Identity: sender, Command: command, Payload: raw}); err != nil {
-		return true, classifyPanelDisconnect(ctx, dir, role, command, peerPID, err)
+		return true, classifyPanelDisconnect(ctx, dir, role, command, peerPID, connIOError(ctx, deadline, err))
 	}
 	var reply response
 	if err := json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&reply); err != nil {
-		return true, classifyPanelDisconnect(ctx, dir, role, command, peerPID, err)
+		return true, classifyPanelDisconnect(ctx, dir, role, command, peerPID, connIOError(ctx, deadline, err))
 	}
 	if !sameIdentity(info, reply.Identity) || reply.Identity.PID != peerPID {
 		if reply.Identity.Profile == info.Profile && reply.Identity.Role == info.Role && samePath(reply.Identity.BinaryPath, info.BinaryPath) && reply.Identity.BinarySHA256 != info.BinarySHA256 && reply.Identity.PID == peerPID {
@@ -671,6 +679,26 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 		return true, json.Unmarshal(reply.Result, result)
 	}
 	return true, nil
+}
+
+// connIOError reports the call deadline or cancellation instead of the
+// connection error it caused. The AfterFunc that closes a stalled connection
+// makes reads return net.ErrClosed; surfacing the context error prevents Probe
+// from treating that expiration as a transient peer close and retrying.
+func connIOError(ctx context.Context, deadline time.Time, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	// The connection deadline and the context deadline are equal. The timer
+	// goroutine that records context.DeadlineExceeded can lose the race against
+	// a read that observes the same deadline, so compare the clock as well.
+	// Apply the deadline mapping only to errors the deadline or the stalled
+	// connection close caused (net.ErrClosed and read timeouts). Live peer
+	// closes such as io.EOF must still reach Probe unchanged.
+	if (!isPeerClosed(err) || errors.Is(err, net.ErrClosed)) && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return err
 }
 
 // A connection still waiting in the accept queue can break when the panel

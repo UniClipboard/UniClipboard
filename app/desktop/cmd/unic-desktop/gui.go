@@ -201,7 +201,7 @@ func runGUI(settings *config.Manager) error {
 			notifyGUIClosed(dir)
 		}
 	}()
-	if _, err = host.Launch(context.Background(), dir, socket, desktopprocess.Helper, "--background"); err != nil {
+	if _, err = host.Launch(ctx, dir, socket, desktopprocess.Helper, "--background"); err != nil {
 		return err
 	}
 	reporter := host.StartResourceReporter(ctx, "gui", socket, settings, "foreground")

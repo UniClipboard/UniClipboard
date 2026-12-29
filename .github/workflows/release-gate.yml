@@ -39,14 +39,6 @@ jobs:
           RELEASE_INTENT: ${{ inputs.intent }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           RELEASE_MERGE: ${{ github.event.pull_request.merge_commit_sha }}
-          DISPATCH_CHANNEL: ${{ github.event.inputs.channel }}
-          DISPATCH_SOURCE: ${{ github.event.inputs.expected_source }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main &&
-                "$DISPATCH_CHANNEL" == alpha && "$DISPATCH_SOURCE" == "$SOURCE_SHA" &&
-                "$SOURCE_SHA" == 0cfc210d56d089768a38e9bff69946249ce24a6d ]]; then
-            echo "::warning::Package acceptance waived for Desktop Alpha 6 and Mobile Alpha 270 only. See #3682."
-          else
-            python3 -B tools/ci/release_gate.py "$SOURCE_SHA" "$RELEASE_INTENT"
-          fi
+          python3 -B tools/ci/release_gate.py "$SOURCE_SHA" "$RELEASE_INTENT"
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"

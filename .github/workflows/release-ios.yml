@@ -81,7 +81,13 @@ jobs:
       needs.resolve-source.result == 'success' && !cancelled() &&
       (needs.release-gate.result == 'success' ||
        (needs.release-gate.result == 'skipped' && !inputs.publish))
-    runs-on: xcode-27
+    runs-on: >-
+      ${{ github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
+          && github.ref_protected && github.event_name == 'workflow_dispatch'
+          && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-ios.yml@refs/heads/main'
+          && inputs.channel == 'alpha' && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_IOS_SIGNING == 'on'
+          && format('unic-mac-{0}-{1}-iossign', github.run_id, github.run_attempt)
+          || 'xcode-27' }}
     environment: mobile-ios
     timeout-minutes: 50
     outputs:
@@ -153,6 +159,13 @@ jobs:
           npm ci --no-audit --no-fund
           npx expo prebuild --platform ios --no-install
           (cd ios && pod install)
+          # Precompiled Expo modules dynamically link both React Native frameworks.
+          for pod in React-Core-prebuilt ReactNativeDependencies; do
+            grep -q "^  - $pod (" ios/Pods/Manifest.lock || {
+              echo "::error::Missing $pod. Check access to React Native binary downloads."
+              exit 1
+            }
+          done
       - name: Restore Xcode compilation cache
         if: github.ref == 'refs/heads/main' && steps.xcode-toolchain.outputs.build != ''
         uses: actions/cache@v4

@@ -137,6 +137,23 @@ The native artifacts include the video and `device-sheet.json`.
 CI uploads native receipts and Expo bundle
 verification artifacts separately.
 
+On protected upstream `main`, set `UNIC_MACBOOK_IOS=on` after verifying
+both disposable guests for iOS Simulator acceptance. Scheduled and manual
+`check-expo.yml` runs and push, scheduled and manual `batch-checks.yml` runs
+request `unic-mac-<run_id>-<run_attempt>-iosbuild` for the build and
+`unic-mac-<run_id>-<run_attempt>-iostest` for the native test. The controller
+must verify the caller, job, attempt and source. Both guests need Xcode 27.2
+at `/Applications/Xcode_27.2.app`. Verify that the test guest boots iPhone 18 Pro
+with the iOS 27.2 runtime before enabling the switch. Put Homebrew SQLite
+first on the test guest's PATH. The macOS 26 system CLI can fail with
+`SQLITE_CANTOPEN` when opening a WAL database read-only without its sidecar files.
+
+Allow Maven Central
+redirects to `repo.reactnative.dev` for both build roles. After CocoaPods
+installation, Simulator and release builds check for `React-Core-prebuilt`
+and `ReactNativeDependencies`. The precompiled Expo modules link both
+frameworks. A source fallback can produce a signed app that fails to launch.
+
 The iOS live suite gives XCTest runner preparation seven minutes for the cold
 build, connection and health check. The emulator runs on a separate runner
 from Gradle. The Engine boundary, bindings tests and three binding scenarios
@@ -249,8 +266,16 @@ tools from the dispatch commit and read candidate data from a separate checkout.
 For a write denial, correct the environment secret and rerun the failed delivery
 job against the original artifact. Keep the verified tag and IPA intact.
 
-The **iOS release** workflow
-runs on `xcode-27` (Xcode 27.2, iOS 27.2 SDK), fetches and validates the active App Store
+Manual Alpha builds in `release-ios.yml` on protected upstream `main` use
+`unic-mac-<run_id>-<run_attempt>-iossign` only with `UNIC_MACBOOK_IOS_SIGNING=on`.
+Even a non-publishing archive requires signing. Verify the dedicated guest,
+source admission, temporary keychain and App Store Connect access separately.
+Stable builds always use `xcode-27`. Unset the respective switch or set
+`UNIC_MACBOOK=off` to select `xcode-27` for new iOS jobs. A queued job
+cannot switch runners automatically if the controller is offline.
+
+The **iOS release** workflow uses Xcode 27.2 and the iOS 27.2 SDK.
+It fetches and validates the active App Store
 provisioning profiles for the main app, `.Share`, `.Keyboard`, and `.LiveActivity` targets via
 App Store Connect API (or optional static profile secrets), checks build-number
 availability on App Store Connect before archiving when `publish` is enabled,

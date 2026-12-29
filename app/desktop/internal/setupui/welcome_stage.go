@@ -15,8 +15,15 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
+// DynamicOn builds the next view before disposing the previous one.
+// Only tour progress survives a rebuild. Each view owns its signal updates.
 type welcomeTourState struct {
-	shortcuts     ShortcutHints
+	*welcomeProgress
+	shortcuts ShortcutHints
+	changed   func()
+}
+
+type welcomeProgress struct {
 	page          int
 	originAt      time.Time
 	pageAt        time.Time
@@ -31,7 +38,6 @@ type welcomeTourState struct {
 	stackOffset   float64
 	stackRotExtra int
 	privacyOffset float64
-	changed       func()
 }
 
 func (st *welcomeTourState) ensureInit(now time.Time) {
@@ -206,8 +212,8 @@ type welcomeFrame struct {
 	reduced  bool
 }
 
-func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(string) string, compact bool, topBand float32, st *welcomeTourState) {
-	st.shortcuts = read().Shortcuts
+func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(string) string, compact bool, topBand float32, progress *welcomeProgress) {
+	st := &welcomeTourState{welcomeProgress: progress, shortcuts: read().Shortcuts}
 	c := ui.Current()
 	p := paletteFor(k)
 	pal := welcomePalette(k.Dark)
@@ -216,7 +222,7 @@ func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(strin
 	clock := ui.NewSignal(welcomeFrame{now: c.Now(), reduced: c.Preferences().ReduceMotion})
 	root := ui.Box().Key("welcome-pixel-root").Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip))
 	st.changed = func() {
-		page.Set(st.page)
+		page.Set(progress.page)
 		clock.Update(func(f welcomeFrame) welcomeFrame {
 			f.now = c.Now()
 			f.revision++
@@ -224,7 +230,6 @@ func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(strin
 		})
 		root.Repaint()
 	}
-	ui.OnCleanup(func() { st.changed = nil })
 
 	loop := ui.OnFrame(func(f ui.Frame) bool {
 		st.advance(f.Now)

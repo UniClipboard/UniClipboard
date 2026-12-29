@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -89,5 +90,22 @@ func TestInteractiveSendRejectsJSON(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "interactive send requires") {
 			t.Fatalf("%s: %v", flag, err)
 		}
+	}
+}
+
+func TestSendSplitArrow(t *testing.T) {
+	for seq, want := range map[string]rune{"\x1b[B": downKey, "\x1bOA": upKey} {
+		p := testSendPrompt("")
+		p.in = bufio.NewReader(iotest.OneByteReader(strings.NewReader(seq)))
+		p.ready = func() bool { return true }
+		if got, err := p.key(); err != nil || got != want {
+			t.Fatalf("arrow: %v %v", got, err)
+		}
+	}
+	p := testSendPrompt("\x1b")
+	p.ready = func() bool { return false }
+	var cancel *incompleteError
+	if _, err := p.key(); !errors.As(err, &cancel) {
+		t.Fatal("expected Esc cancellation")
 	}
 }

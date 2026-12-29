@@ -19,6 +19,7 @@ func sendTerminal() bool {
 }
 
 type sendPrompt struct {
+	ready                 func() bool
 	writeErr              error
 	in                    *bufio.Reader
 	out                   io.Writer
@@ -40,7 +41,7 @@ func withSendPrompt(run func(*sendPrompt) error) (err error) {
 	if err != nil || w < 1 || h < 1 {
 		w, h = 80, 24
 	}
-	p := &sendPrompt{in: bufio.NewReader(os.Stdin), out: os.Stderr, width: w - 1, pageSize: max(1, min(9, h-4))}
+	p := &sendPrompt{ready: sendKeyReady, in: bufio.NewReader(os.Stdin), out: os.Stderr, width: w - 1, pageSize: max(1, min(9, h-4))}
 	defer p.clear()
 	return run(p)
 }
@@ -108,18 +109,30 @@ func (p *sendPrompt) key() (rune, error) {
 	if r != 27 {
 		return r, err
 	}
-	if p.in.Buffered() >= 2 {
-		seq, _ := p.in.Peek(2)
-		switch string(seq) {
-		case "[A", "OA":
-			_, _ = p.in.Discard(2)
-			return upKey, nil
-		case "[B", "OB":
-			_, _ = p.in.Discard(2)
-			return downKey, nil
+	first, ok := p.escapeByte()
+	if ok && (first == '[' || first == 'O') {
+		if last, ok := p.escapeByte(); ok {
+			switch last {
+			case 'A':
+				return upKey, nil
+			case 'B':
+				return downKey, nil
+			}
 		}
 	}
 	return 0, &incompleteError{"cancelled; nothing was sent"}
+}
+
+// An arrow can arrive in separate reads. Bound each wait so a lone Esc
+// still cancels without leaving a reader attached to the next prompt.
+const escapeWaitMS = 75
+
+func (p *sendPrompt) escapeByte() (byte, bool) {
+	if p.in.Buffered() == 0 && p.ready != nil && !p.ready() {
+		return 0, false
+	}
+	b, err := p.in.ReadByte()
+	return b, err == nil
 }
 
 type sendChoice struct {

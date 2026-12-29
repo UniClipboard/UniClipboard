@@ -266,18 +266,6 @@ func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(strin
 	})
 
 	root.Children(func() {
-		// Top macOS traffic-light clearance & drag band.
-		dragH := max(topBand, float32(36))
-		drag := ui.Row().Key("welcome-top-band").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(dragH), s.Padding(0, 20), s.Align(s.Center))
-		if topBand > 0 {
-			drag.DragWindow()
-		}
-		drag.Children(func() {
-			ui.Spacer()
-			ui.Text(func() string { return fmt.Sprintf("0%d / 0%d", page.Get()+1, welcomePageCount) }).
-				Key("welcome-step-meta").Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted)).AccessHidden(true)
-		})
-
 		topPad := max(topBand+12, float32(48))
 		ui.DynamicOn(page.Get, func(current int) {
 			if current == 0 {
@@ -315,6 +303,10 @@ func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(strin
 	})
 
 	renderWelcomeMigrationPrompt(k, p, read, a, tr)
+	renderSetupCaption(read(), topBand, func() {
+		ui.Text(func() string { return fmt.Sprintf("0%d / 0%d", page.Get()+1, welcomePageCount) }).
+			Key("welcome-step-meta").Style(s.MarginRight(20), s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted)).AccessHidden(true)
+	})
 }
 
 // animatedContent remounts decorative content only when a discrete cue changes.

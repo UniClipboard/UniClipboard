@@ -1,6 +1,7 @@
 package setupui
 
 import (
+	"fmt"
 	"runtime"
 	"testing"
 	"time"
@@ -8,7 +9,29 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
+
+func TestWelcomeCaption(t *testing.T) {
+	for _, size := range [][2]float32{{600, 480}, {920, 600}} {
+		view := ui.NewTesterWith(func() {
+			Render(Model{Stage: "welcome", WindowControls: func() { windowchrome.Controls(windowchrome.Actions{}, "zh-CN") }}, &Fields{}, Actions{})
+		}, size[0], size[1], ui.TesterOptions{ReduceMotion: true})
+		for page := 1; page <= welcomePageCount; page++ {
+			if page > 1 {
+				if err := view.Click("继续"); err != nil {
+					t.Fatal(err)
+				}
+				view.Frame()
+			}
+			step, ok := view.Find(fmt.Sprintf("%02d / %02d", page, welcomePageCount))
+			minimize, found := view.AccessByRole(ui.RoleButton, "最小化")
+			if !ok || !found || step.W <= 0 || step.X+step.W >= minimize.Bounds.X {
+				t.Errorf("size=%v page=%d step=%+v must precede minimize=%+v", size, page, step, minimize.Bounds)
+			}
+		}
+	}
+}
 
 func TestWelcomeShowcaseScenes(t *testing.T) {
 	fields := Fields{}

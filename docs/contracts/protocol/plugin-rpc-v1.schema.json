@@ -33,6 +33,24 @@
         "progress":{"type":"integer","minimum":0,"maximum":100}, "ttl_seconds":{"type":"integer","minimum":0,"maximum":1800}
       }
     },
+    "action_cue_match": {
+      "type":"object", "additionalProperties":false,
+      "properties":{
+        "required_tags":{"type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":64}},
+        "regex":{"type":"string","maxLength":512},
+        "min_bytes":{"type":"integer","minimum":0},
+        "max_bytes":{"type":"integer","minimum":0},
+        "mime":{"type":"array","maxItems":16,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}
+      }
+    },
+    "action_cue": {
+      "type":"object", "additionalProperties":false, "required":["origins"],
+      "properties":{
+        "origins":{"type":"array","minItems":1,"maxItems":4,"uniqueItems":true,"items":{"enum":["local_system","remote_device","explicit","external"]}},
+        "priority":{"type":"integer","minimum":-1000,"maximum":1000},
+        "match":{"$ref":"#/$defs/action_cue_match"}
+      }
+    },
     "spec": {
       "type": "object",
       "properties": {
@@ -95,6 +113,9 @@
                 "minLength": 1,
                 "maxLength": 64
               },
+              "icon": {"type":"string"},
+              "effect": {"enum":["commit_text","open_url","notify","export_file"]},
+              "cue": {"$ref":"#/$defs/action_cue"},
               "accepts": {
                 "type": "array",
                 "items": {
@@ -113,12 +134,15 @@
                 "items": {
                   "enum": [
                     "history.item_menu",
+                    "history.context_menu",
                     "history.toolbar",
-                    "quick_panel"
+                    "history.actionbar_more",
+                    "quick_panel",
+                    "cue"
                   ]
                 },
                 "minItems": 1,
-                "maxItems": 3,
+                "maxItems": 6,
                 "uniqueItems": true
               },
               "post_actions": {
@@ -146,8 +170,18 @@
               "id",
               "title",
               "accepts",
-              "placements",
-              "post_actions"
+              "placements"
+            ],
+            "allOf": [
+              {
+                "if":{"not":{"properties":{"effect":{"enum":["open_url","notify","export_file"]}},"required":["effect"]}},
+                "then":{"required":["post_actions"]}
+              },
+              {
+                "if":{"properties":{"placements":{"contains":{"const":"cue"}}}},
+                "then":{"required":["cue"]},
+                "else":{"not":{"required":["cue"]}}
+              }
             ],
             "additionalProperties": false
           }
@@ -556,11 +590,22 @@
         },
         "text": {
           "$ref": "#/$defs/stream"
+        },
+        "effect": {"enum":["commit_text","open_url","notify","export_file"]},
+        "url": {"type":"string","maxLength":8192},
+        "notice": {"type":"string","maxLength":256},
+        "export": {
+          "type":"object", "additionalProperties":false,
+          "required":["part_index","suggested_name","mime"],
+          "properties":{
+            "part_index":{"type":"integer","minimum":0},
+            "suggested_name":{"type":"string","minLength":1,"maxLength":255},
+            "mime":{"type":"string","minLength":1}
+          }
         }
       },
       "required": [
-        "generation",
-        "text"
+        "generation"
       ],
       "additionalProperties": false
     },

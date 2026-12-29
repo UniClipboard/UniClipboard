@@ -1,19 +1,16 @@
 package quickpanel
 
 import (
-	"image"
 	"math"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/passivewindow"
 )
 
 // HoldRingSize is the diameter of the shortcut indicator in display points.
 const HoldRingSize = 28
 
-// HoldSurface owns a small bitmap on the UI thread for the current press.
-type HoldSurface struct {
-	Frame   *image.RGBA
-	Present func()
-	Close   func()
-}
+// HoldSurface adds ring drawing to a passive bitmap window.
+type HoldSurface passivewindow.Surface
 
 // Work area and pointer must share the same logical origin.
 func holdPosition(cursor Point, work Rect) (int, int) {

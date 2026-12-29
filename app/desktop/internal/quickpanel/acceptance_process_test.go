@@ -100,6 +100,9 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		}
 	}()
 	exe := filepath.Join(private, "unicd")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
 	build := exec.CommandContext(ctx, "go", "build", "-race", "-o", exe, "./app/service/cmd/unicd")
 	build.Dir = root
 	if out, e := build.CombinedOutput(); e != nil {

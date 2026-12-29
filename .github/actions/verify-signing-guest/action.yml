@@ -1,0 +1,14 @@
+name: Verify isolated Apple signing guest
+description: Check the disposable guest and restricted network before importing signing credentials
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        test "$RUNNER_ENVIRONMENT" = self-hosted
+        test "$(uname -ms)" = "Darwin arm64"
+        test "$(id -un)" = unijob
+        test -z "${SSH_AUTH_SOCK:-}"
+        if sudo -n true 2>/dev/null; then exit 1; fi
+        python3 -I "$GITHUB_ACTION_PATH/network.py"

@@ -52,6 +52,21 @@ func scenarioDesktopOwnedService(t *testing.T) {
 	runDesktopProcesses(t, true)
 }
 
+// A stop response acknowledges the request. The daemon can still own log
+// handles, so observe this generation before stopping it and wait for exit.
+func stopFixtureService(ctx context.Context, client *api.Client, instance servicelifecycle.Instance) error {
+	wait, release, exitErr := observeProcessExit(instance.PID)
+	if exitErr == nil {
+		defer release()
+	}
+	// Request shutdown even if the process cannot be observed.
+	stopErr := client.StopService(ctx, instance.ID)
+	if exitErr == nil && stopErr == nil {
+		exitErr = wait(ctx)
+	}
+	return errors.Join(exitErr, stopErr)
+}
+
 func runDesktopProcesses(t *testing.T, ownedOnly bool) {
 	t.Helper()
 	root, err := filepath.Abs("../../..")
@@ -277,7 +292,10 @@ func runDesktopProcesses(t *testing.T, ownedOnly bool) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			v, err := cFor(home).Service(ctx)
 			if err == nil && v.Directory == home {
-				_ = cFor(home).StopService(ctx, v.ID)
+				if err := stopFixtureService(ctx, cFor(home), v); err != nil {
+					t.Errorf("task-owned daemon cleanup: %v", err)
+					cleanupPassed = false
+				}
 			}
 			cancel()
 		}
@@ -488,21 +506,27 @@ func runDesktopProcesses(t *testing.T, ownedOnly bool) {
 	if temporary.Mode != servicelifecycle.ModeCLITemporary {
 		t.Fatalf("watch did not create temporary generation: %+v", temporary)
 	}
-	if out, err := run(temporaryHome, "unic-desktop", "--role", "helper"); err == nil || !bytes.Contains(out, []byte("temporary")) {
+	// Unix replaces the launcher with Helper. Windows returns from the
+	// launcher at IPC readiness, before Helper decides service admission.
+	program := "unic-desktop"
+	if runtime.GOOS == "windows" {
+		program = "unic-helper"
+	}
+	if out, err := run(temporaryHome, program, "--role", "helper"); err == nil || !bytes.Contains(out, []byte("using a temporary service")) {
 		t.Fatalf("tray did not refuse active temporary service: %v %s", err, out)
 	}
-	if service(temporaryHome).ID != temporary.ID {
+	if current := service(temporaryHome); current.ID != temporary.ID || current.PID != temporary.PID || current.Mode != temporary.Mode || current.Retiring {
 		t.Fatal("tray disturbed active temporary generation")
 	}
-	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	must(t, cFor(temporaryHome).StopService(ctx, temporary.ID))
+	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+	err = stopFixtureService(ctx, cFor(temporaryHome), temporary)
 	cancel()
+	must(t, err)
 	select {
 	case <-watcher.done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("CLI watcher did not exit after service shutdown")
 	}
-	exited(t, temporary.PID)
 	services = append(services, temporary)
 	checks = append(checks, "tray refuses an active CLI-temporary generation without replacing or stopping it")
 	home := homes[0]
@@ -1030,18 +1054,7 @@ func scenarioLightweightClose(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		instance, err := c.Service(ctx)
 		if err == nil && instance.Directory == profile {
-			// The stop response acknowledges the request. The detached daemon
-			// can still write logs until it exits.
-			wait, release, exitErr := observeProcessExit(instance.PID)
-			if exitErr == nil {
-				defer release()
-			}
-			// Request shutdown even if the process cannot be observed.
-			stopErr := c.StopService(ctx, instance.ID)
-			if exitErr == nil && stopErr == nil {
-				exitErr = wait(ctx)
-			}
-			if err := errors.Join(exitErr, stopErr); err != nil {
+			if err := stopFixtureService(ctx, c, instance); err != nil {
 				t.Errorf("task-owned daemon cleanup: %v", err)
 				cleanupPassed = false
 			}

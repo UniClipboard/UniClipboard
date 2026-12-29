@@ -121,10 +121,18 @@ standalone step of a system-wide shortcut. Modified combinations remain valid.
 
 Helper samples each configured key every 20 ms. It fires once while the key
 is down and requires a release before another activation. A release before
-the threshold cancels the hold. Other keys neither cancel nor trigger it.
+the threshold cancels the hold. For all Quick Panel opening actions on macOS and Windows,
+another ordinary key or a different modifier sampled during the hold cancels
+it, even on the activation sample. Releasing only the other key cannot
+restart the hold. Other actions and platforms ignore additional keys.
 A key already down at registration or after an unavailable sample must be
 released first. Transitions between samples can be missed. No hold is enabled
 by default. Holds pass through to the foreground application.
+
+Quick Panel progress stays hidden for the first 200 ms or half the configured
+duration, whichever is shorter. The ring fills over the remaining time.
+The delay does not change the activation threshold.
+
 On Windows, when a hold opens a hidden regular or favorites panel and
 foreground authorization fails, the Helper may send one unused virtual-key
 release (`0xFF`) and retry authorization once per activation attempt. It checks

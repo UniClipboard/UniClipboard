@@ -1,9 +1,14 @@
 name: Full checks
 
 on:
+  schedule:
+    - cron: '43 19 * * *'
   workflow_dispatch:
   workflow_call:
     inputs:
+      acceptance:
+        type: boolean
+        default: false
       source_sha:
         type: string
         required: true
@@ -62,6 +67,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BATCH_ACCEPTANCE: ${{ inputs.acceptance || false }}
           BATCH_BASE: ${{ inputs.base_sha }}
           HEAD_SHA: ${{ inputs.source_sha || github.sha }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
@@ -118,6 +124,7 @@ jobs:
           if-no-files-found: error
 
   rules:
+    if: ${{ !inputs.acceptance }}
     name: Verify PR rules and Desktop catalogue
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -161,6 +168,7 @@ jobs:
           python3 -B tools/ci/pr_audit_e2e.py
 
   repository_docs:
+    if: ${{ !inputs.acceptance }}
     needs: changes
     uses: ./.github/workflows/repo-docs-check.yml
     with:
@@ -168,6 +176,7 @@ jobs:
       base_sha: ${{ needs.changes.outputs.base_sha }}
 
   codeql:
+    if: ${{ !inputs.acceptance }}
     needs: changes
     permissions:
       contents: read
@@ -196,7 +205,7 @@ jobs:
 
   lint_runner:
     needs: changes
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-latest
     permissions: {}
     timeout-minutes: 2
@@ -248,10 +257,14 @@ jobs:
           install-mode: ${{ steps.local_lint.outputs.mode || 'binary' }}
           skip-cache: ${{ runner.environment == 'self-hosted' }}
       - name: Strict Go best-practices lint (changed lines)
-        if: needs.changes.outputs.base_sha != ''
+        if: always() && !cancelled() && (needs.changes.outputs.base_sha != '' || github.event_name == 'schedule')
         env:
           BASE_SHA: ${{ needs.changes.outputs.base_sha }}
         run: |
+          if [[ -z "$BASE_SHA" ]]; then
+            # Overlap daily scans so a delayed schedule does not leave a gap.
+            BASE_SHA=$(git rev-list --first-parent --before="48 hours ago" -1 HEAD)
+          fi
           test -n "$BASE_SHA"
           golangci-lint run -c .golangci-strict.yml --new-from-rev="$BASE_SHA" ./...
       - name: Check formatting
@@ -435,7 +448,7 @@ jobs:
   desktop_designspec:
     needs: [changes, build_ui]
     if: >-
-      ${{ needs.changes.outputs.integration == 'true' &&
+      ${{ !inputs.acceptance && needs.changes.outputs.integration == 'true' &&
           (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') }}
     uses: ./.github/workflows/desktop-designspec.yml
     with:
@@ -457,7 +470,7 @@ jobs:
           CORE_RESULT: ${{ needs.test_core.result }}
           DESKTOP_UI_EXPECTED: ${{ needs.changes.outputs.desktop_ui == 'true' && 'success' || 'skipped' }}
           DESKTOP_UI_RESULT: ${{ needs.desktop_ui_race.result }}
-          DESIGNSPEC_EXPECTED: ${{ (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') && 'success' || 'skipped' }}
+          DESIGNSPEC_EXPECTED: ${{ !inputs.acceptance && (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') && 'success' || 'skipped' }}
           DESIGNSPEC_RESULT: ${{ needs.desktop_designspec.result }}
         run: |
           test "$CORE_RESULT" = "$CORE_EXPECTED"

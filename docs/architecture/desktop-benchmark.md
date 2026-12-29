@@ -43,7 +43,7 @@ paths:
 ---
 # Win/Mac 桌面资源 Benchmark
 
-Scheduled and manual `darwin-arm64` benchmarks on protected upstream `main` use a disposable macOS VM. The ARM64 memory job in full and batch checks uses a fresh graphical MacBook VM on protected upstream `main` unless `UNIC_MACBOOK=off`. It runs the same service, clipboard and Desktop measurements with unchanged limits. Intel and other platforms retain their hosted runners. Compare results from the same runner environment. Establish a new baseline when switching between hosted hardware and the VM. The separate GitHub-hosted job publishes reports.
+Scheduled and manual `darwin-arm64` benchmarks on protected upstream `main` use a disposable macOS VM. The manual Full checks ARM64 memory job uses a fresh graphical MacBook VM on protected upstream `main` unless `UNIC_MACBOOK=off`. It runs the same service, clipboard and Desktop measurements with unchanged limits. Intel and other platforms retain their hosted runners. Compare results from the same runner environment. Establish a new baseline when switching between hosted hardware and the VM. The separate GitHub-hosted job publishes reports.
 
 The `service-lifecycle-bench` Make target requires a successful Go exit,
 a successful log write and the `TestServiceLifecycleResources` pass line.
@@ -113,7 +113,7 @@ time. These include transport, so only the seven client medians determine
 the absolute verdict. Ten samples per format do not support a P95 claim.
 The fixture uses embedded adapters. It excludes service socket overhead,
 source application icon lookup, Internet latency and rendering in a paste
-target. The batch benchmark job runs this check after the service memory gate
+target. The Full checks benchmark job runs this check after the service memory gate
 and retains the checksummed evidence on failure.
 
 ## 现状
@@ -266,8 +266,8 @@ Inspect `candidate/<id>/1/report.json` for native details. Keep the system
 clipboard unchanged throughout a measurement.
 
 The [full workflow](../../.github/workflows/full-checks.yml) runs
-`Bench memory (macOS ARM64)` for [ten-PR batches and daily checks](releases.md#ten-merged-prs)
-and manual Full checks runs. The protected upstream workflow uses the
+`Bench memory (macOS ARM64)` for nightly and manual runs, outside [release acceptance](releases.md#ten-merged-prs).
+Nightly runs use hosted macOS. Manual runs on protected upstream main use the
 disposable MacBook VM described above with a hosted `macos-15` fallback.
 Release packaging requests skip this benchmark.
 It runs service memory,

@@ -90,6 +90,20 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 
 列表会替代 `quick_panel_shortcut` 预设。在 macOS 上，使用 `["Cmd+Ctrl+V", "hold:cmd:500ms"]` 可保留默认快捷键，并增加长按 `Cmd` 0.5 秒的打开方式。每个键只能设置一个长按操作。该键仍可用于组合键，但不能再单独设为全局快捷键。左右两侧的同名修饰键算同一个键。
 
+### `[desktop.copy_feedback]`
+
+在桌面端打开 **设置 → 复制反馈**，可[试用本机复制提示](../core-features/history-and-search#复制反馈)。这些设置与动作轻提示的 `cue.allow_local_copy` 相互独立。
+
+| 键 | 默认值 | 作用 |
+|---|---|---|
+| `enabled` | `false` | 开启本机复制反馈 |
+| `position` | `"cursor"` | `"cursor"` 跟随光标，`"left"` 固定在左下角，`"right"` 固定在右下角 |
+| `duration_seconds` | `0` | `0` 按位置自动选择，光标旁的缩略图显示 2 秒，角落卡片显示 4 秒。也可指定 `2`、`4` 或 `8` 秒。光标旁单独显示的对勾固定为 0.85 秒 |
+| `text` | `true` | 复制文本时显示提示 |
+| `images` | `true` | 复制图片时显示提示 |
+| `files` | `true` | 复制文件时显示提示 |
+| `preview` | `true` | 开启图片提示后，显示可用的图片缩略图。共享屏幕时可设为 `false` |
+
 ### 下载代理
 
 如果网络要求通过代理下载，请打开桌面端 **设置 → 通用 → 网络 → 下载代理**。此设置只影响[插件市场](../plugins/marketplace)刷新、插件安装与更新，以及[桌面端更新](../getting-started/install#更新桌面端)检查和下载。它不改变配对、同步传输或插件运行时的网络连接。

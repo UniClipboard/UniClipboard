@@ -450,11 +450,19 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		quick.Poll()
 		return len(ql.Browse.Rows) == 50 && !quick.binding.Browse.Loading
 	})
-	ql.Browse.Prefetch(ql.Browse.Rows, 20, 39)
+	const quickFirst, quickLast, quickNeighbors = 20, 39, 3
+	ql.Browse.Prefetch(ql.Browse.Rows, quickFirst, quickLast)
 	wait("quick prefetch", func() bool {
 		quick.Poll()
-		return ql.Browse.Details.CacheSize() >= 40 && ql.Browse.Details.Pending() == 0
+		return ql.Browse.DetailCached(ql.Browse.Rows[quickFirst].ID) && ql.Browse.Details.Pending() == 0
 	})
+	for index := range ql.Browse.Rows {
+		id := ql.Browse.Rows[index].ID
+		want := id == ql.Browse.Selected || (index >= quickFirst-quickNeighbors && index <= quickLast+quickNeighbors)
+		if cached := ql.Browse.DetailCached(id); cached != want {
+			t.Fatalf("quick prefetch row %d: cached=%t, want %t", index, cached, want)
+		}
+	}
 	quick.HoverRow(22)
 	if quick.displayedPreview() != "" {
 		quick.TogglePreview()
@@ -464,7 +472,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if ql.Browse.DetailBusy || quick.binding.Browse.Current().Text == "" || quick.ActiveIndex() != 22 || quick.displayedPreview() != ql.Browse.Rows[22].ID {
 		t.Fatal("quick prefetched preview was not immediately ready")
 	}
-	checks = append(checks, "quick-panel results use the same prefetch cache; ready previews preserve hover and avoid loading")
+	checks = append(checks, "Quick Panel caches only visible rows, three neighbors per side and the selection. Hover previews are immediately ready.")
 	// Exercise both production editors against one immutable corpus. Wait for the
 	// requested generation, then compare actual IDs in order, including misses.
 	allTerms := []string{literalAnd, reversed, apart, adjacent}

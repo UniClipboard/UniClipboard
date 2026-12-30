@@ -86,26 +86,6 @@ private func callGoString(_ body: (NSErrorPointer) -> String) throws -> String {
   return result
 }
 
-private final class EngineEventBridge: NSObject, MobileEventSinkProtocol, @unchecked Sendable {
-  private let onEventCallback: (String) -> Void
-  private let onResyncCallback: (String) -> Void
-
-  init(onEvent: @escaping (String) -> Void, onResync: @escaping (String) -> Void) {
-    self.onEventCallback = onEvent
-    self.onResyncCallback = onResync
-  }
-
-  func onEvent(_ eventJSON: String?) {
-    if let json = eventJSON {
-      onEventCallback(json)
-    }
-  }
-
-  func onResyncRequired(_ reason: String?) {
-    onResyncCallback(reason ?? "overflow")
-  }
-}
-
 private final class MigrationProgressBridge: NSObject, MobileMigrationProgressSinkProtocol, @unchecked Sendable {
   private let callback: (String, Int, Int) -> Void
 
@@ -593,6 +573,7 @@ public final class UnicEngineModule: Module {
   private func hostCapabilities(foreground: Bool) -> [String: Any] {
     let observe = clipboardReadAvailable ? "available" : "permission_required"
     return [
+      "foreground": foreground,
       "auto_lan_review_v1": foreground,
       "read_formats": IOSClipboardFormats.read,
       "write_formats": IOSClipboardFormats.write,
@@ -762,6 +743,81 @@ public final class UnicEngineModule: Module {
     guard let snapshot = candidate else { return }
     self.keyboardBridge.recordPasteboardState(snapshot.version, handling: .unconfirmed)
     _ = try? self.observePasteboardSnapshot(eng, snapshot: snapshot, explicit: false, localOnly: true)
+  }
+
+  private final class EngineEventBridge: NSObject, MobileHostSinkProtocol, @unchecked Sendable {
+    weak var owner: UnicEngineModule?
+    init(_ owner: UnicEngineModule) { self.owner = owner }
+
+    func onEvent(_ eventJSON: String?) {
+      guard let owner, let eventJSON else { return }
+      owner.sendEvent("onEngineEvent", ["event": eventJSON])
+      if eventJSON.contains("history") || eventJSON.contains("received") || eventJSON.contains("device") {
+        owner.engineQueue.async { [weak owner] in
+          owner?.scheduleKeyboardSnapshotPublish(delay: 0.35)
+        }
+      }
+    }
+
+    func onResyncRequired(_ reason: String?) {
+      guard let owner else { return }
+      owner.sendEvent("onEngineResync", ["reason": reason ?? "overflow"])
+      owner.engineQueue.async { [weak owner] in
+        owner?.scheduleKeyboardSnapshotPublish(delay: 0.35)
+      }
+    }
+
+    func clipboardAvailable() -> Bool { owner?.isForeground == true }
+    func dispatchClipboard(_ request: MobileClipboardRequest?) {
+      guard let owner, let request else { return }
+      owner.engineQueue.async { [weak owner] in
+        guard let owner, request.active(), owner.isForeground, let eng = owner.engine,
+              !owner.isShareSessionActiveLocked(),
+              (try? owner.externalClipboard(eng, request)) == true else {
+          request.complete("", text: "", html: "", png: nil)
+          return
+        }
+      }
+    }
+  }
+
+  private func externalClipboard(_ eng: MobileEngine, _ request: MobileClipboardRequest) throws -> Bool {
+    if request.lease().isEmpty {
+      guard let snapshot = DispatchQueue.main.sync(execute: {
+        request.active() && self.isForeground ? IOSClipboard.read(UIPasteboard.general) : nil
+      }) else { return false }
+      let version = snapshot.version.copyID
+      switch snapshot.content {
+      case .text(let text):
+        guard text.utf8.count <= 4_194_304,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("unic-pair:") else { return false }
+        request.complete(version, text: text, html: "", png: nil)
+      case .png(let data): request.complete(version, text: "", html: "", png: data)
+      case .image(let image): request.complete(version, text: "", html: "", png: try IOSClipboard.renderUploadPNG(image))
+      case nil:
+        guard !snapshot.hasSupportedType else { return false }
+        request.complete(version, text: "", html: "", png: nil)
+      }
+      return true
+    }
+    guard let data = request.payload() else { return false }
+    let content: IOSClipboard.Content
+    if request.format() == "image/png" {
+      guard let image = IOSClipboard.Content.receivedImage(data, mime: "image/png") else { return false }
+      content = image
+    } else {
+      content = .text(String(decoding: data, as: UTF8.self))
+    }
+    let result: IOSClipboard.WriteResult = DispatchQueue.main.sync {
+      guard request.active(), self.isForeground else { return .unavailable }
+      return IOSClipboard.write(content, to: UIPasteboard.general)
+    }
+    guard case .applied(let snapshot) = result else { return false }
+    recordLocalClipboardWrite(eng, result: result)
+    clipboardObservation = IOSClipboardObservation()
+    try clipboardObservation.begin(eng, lease: request.lease())
+    request.complete(snapshot.version.copyID, text: "", html: "", png: nil)
+    return true
   }
 
   private func recordLocalClipboardWrite(_ eng: MobileEngine, result: IOSClipboard.WriteResult) {
@@ -1329,6 +1385,7 @@ public final class UnicEngineModule: Module {
         "kind": deviceKind,
         "os": "ios",
       ],
+      "foreground": isForeground,
       "host_capabilities": hostCapabilities(foreground: true),
     ]
     if let rawDerp = mobileLaunchOverride("UNIC_TAILCAT_DERP_MAP_URL"),
@@ -1368,25 +1425,10 @@ public final class UnicEngineModule: Module {
       }
       throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"new engine failed\"}")
     }
-    let sink = EngineEventBridge(
-      onEvent: { [weak self] eventJSON in
-        self?.sendEvent("onEngineEvent", ["event": eventJSON])
-        if eventJSON.contains("history") || eventJSON.contains("received") || eventJSON.contains("device") {
-          self?.engineQueue.async {
-            self?.scheduleKeyboardSnapshotPublish(delay: 0.35)
-          }
-        }
-      },
-      onResync: { [weak self] reason in
-        self?.sendEvent("onEngineResync", ["reason": reason])
-        self?.engineQueue.async {
-          self?.scheduleKeyboardSnapshotPublish(delay: 0.35)
-        }
-      }
-    )
+    let sink = EngineEventBridge(self)
     do {
       try checkForegroundAdmission(generation)
-      let snapshotJSON = try callGoString { eng.subscribe(sink, error: $0) }
+      let snapshotJSON = try callGoString { eng.subscribeHost(sink, error: $0) }
       eng.setHostResourceProvider(self.resourceCollector)
       try eng.setRuntimeState("active")
       try checkForegroundAdmission(generation)
@@ -2889,6 +2931,11 @@ public final class UnicEngineModule: Module {
       let data = try JSONSerialization.data(withJSONObject: request)
       let result = try callGoString { eng.resendHistoryItem(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
       return self.trackSendSubmission(result)
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("externalAccess") { (command: String) -> String in
+      let eng = try self.requireEngine()
+      return try callGoString { eng.externalAccess(command, error: $0) }
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listReceived") { () -> String in

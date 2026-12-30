@@ -281,6 +281,7 @@ const DEMO_VERIFY_DEVICE: EngineDevice = {
 };
 
 export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngineRuntime {
+  let external = { enabled: false, listen: "127.0.0.1:17420", allow_read: true, allow_write: true };
   let state = buildDemoState(initialSeed);
   let nearby: NearbyState | undefined;
 
@@ -1307,6 +1308,11 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
         operation_id: op.id,
       };
     },
+    externalAccess: async (settings) => {
+      if (settings) external = { ...settings, enabled: settings.enabled };
+      return { ...external, listening: false };
+    },
+    externalToken: async () => { throw new Error("unavailable"); },
     listReceived: async () => clone(state.received),
     dismissReceived: async (receiptID) => {
       state.received = state.received.filter((r) => r.receipt_id !== receiptID);

@@ -331,3 +331,26 @@ Use `--output NEW_DIR` to write the suite receipt and native artifacts
 directly under a private attempt. Its parent must already exist. Both
 successful and failed runs retain their evidence. Omit the flag for the
 default timestamped directory.
+
+## External access
+
+Use a disposable, unpaired Google APIs emulator in headless mode without host
+clipboard integration or an iOS Simulator with pasteboard sharing disabled.
+Use a fresh development build. The suite clears only its isolated development
+profile. Reserve loopback port 17420 and keep other HTTP servers off that port.
+The Android driver forwards a temporary host port and removes it on exit.
+The suite installs a random fixture credential in the disposable profile.
+Never use a real token or a profile with existing data. Capture only the
+settings page with the token hidden. Run twice with new output directories.
+
+```sh
+node e2e/run.mjs --suite external --platform "$PLATFORM" --device "$DEVICE" \
+  --app "$APP" --output "$OUT"
+```
+
+The native case checks the default closed port, unauthenticated denial,
+authenticated access, system write and part read, suspension, return to
+foreground and disabled restart. A denied OS clipboard operation leaves
+native system acceptance open. Do not change system permissions for this test.
+Use the [binding case](../../../bindings/e2e/external-access/main.go) for
+deterministic listener failure, stream revocation and interrupted upload checks.

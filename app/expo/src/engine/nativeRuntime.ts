@@ -154,6 +154,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   commitText(text: string, deviceIdsJson: string | null, sessionID?: string): Promise<string>;
   pickAndCommitFile(deviceIdsJson: string | null, sessionID?: string): Promise<string>;
   resendHistoryItem(reqJSON: string, sessionID?: string): Promise<string>;
+  externalAccess(command: string): Promise<string>;
   listReceived(): Promise<string>;
   dismissReceived(receiptID: string): Promise<void>;
   applyReceivedToClipboard(receiptID: string, automatic?: boolean): Promise<string>;
@@ -654,6 +655,9 @@ export function createNativeEngineRuntime(): UnicEngineRuntime {
       callJSON<SubmissionResult>(() =>
         requireMod(mod).resendHistoryItem(JSON.stringify(req), sessionID),
       ),
+    externalAccess: (settings) => callJSON<import("./runtime").ExternalAccess>(() =>
+      requireMod(mod).externalAccess(settings ? JSON.stringify(settings) : "status")),
+    externalToken: (action) => callString(() => requireMod(mod).externalAccess(action)),
     listReceived: () => callJSON<ReceivedContent[]>(() => requireMod(mod).listReceived()),
     dismissReceived: (receiptID) => callVoid(() => requireMod(mod).dismissReceived(receiptID)),
     applyReceivedToClipboard: (receiptID, automatic = false) =>

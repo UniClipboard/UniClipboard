@@ -65,6 +65,26 @@ Tap **Clean up temporary files** and confirm to remove previews, expired exports
 The [Plugin Marketplace](../plugins/marketplace) is currently available on Desktop only and is not yet supported on mobile.
 </Callout>
 
+## External access
+
+Scripts and automation tools can use the [HTTP API](../cli/external-clipboard-api) to read or write your phone’s clipboard or subscribe to changes. External access is off by default. It works only while the main Unic app is in the foreground.
+
+<Callout type="warn">
+Keep the default listen address `127.0.0.1` to allow connections only from this device. Choosing `0.0.0.0` exposes the service on all network interfaces. HTTP sends the token and clipboard data without encryption. Choose this address only if another device needs access on a trusted network.
+</Callout>
+
+1. Open **Settings** in Unic. On iOS or iPadOS, tap **Extensions & permissions → External access**. On Android, tap **Extensions → External access**.
+2. Check **Allow reading** and **Allow writing**. Both are on by default. Turn off any permission your tool doesn’t need. Subscriptions require read access.
+3. Check **Listen address** and **Port**. For a tool on the same device, keep the default `127.0.0.1:17420`.
+4. Tap **Show or create token**. Enter the token in your trusted tool’s Bearer token field, then tap **Hide token**. Turning on external access alone won’t create a token.
+5. Turn on **Enable external access** and check for **Listening**. Have your tool send [`GET /ext/v1/health`](../cli/external-clipboard-api#verify-the-connection). A `200` response confirms the connection and token work.
+
+If Unic can’t listen, it keeps your settings. Tap **Port** and choose an unused port (`1–65535`). Update the port in your tool too. If the original port is free again, tap **Refresh status or retry**.
+
+Moving Unic to the background closes connections even with Android background auto-sync on. When you return, Unic tries to listen again using your saved settings. The keyboard, share extension, and Shortcuts can’t start the API.
+
+If the token leaks, tap **Rotate token** and confirm. The old token stops working immediately and existing event streams close. Update the token in your tool and reconnect.
+
 ## iOS Highlights
 
 Because iOS limits background execution and silent clipboard reads, Unic gives you five practical workflows:

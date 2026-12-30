@@ -4,6 +4,7 @@ export type IosSettingsPage =
   | 'sync'
   | 'history'
   | 'storage'
+  | 'externalAccess'
   | 'network'
   | 'clipboard'
   | 'keyboard'

@@ -390,6 +390,33 @@ Android 和 iOS 主应用通过事件订阅使用与桌面服务相同的[空闲
 设备、操作、历史、应用和接收事件会重置计时器。收发期间推迟回收，订阅结束时停止计时。
 宿主显式指定的 GC 设置优先。扩展模式沿用宿主的独立内存预算。
 
+Only the main Expo host uses `SubscribeHost` in
+[the mobile binding](../../bindings/mobile/external.go). The iOS Engine queue
+and Android private sync process dispatch foreground clipboard requests.
+The event sink also dispatches clipboard requests without a second native proxy.
+After an Engine event overflow, the same host worker replaces its retired reader.
+If snapshot creation fails, it retries with a cancellable delay from 100 ms
+up to 5 seconds. A successful registration invalidates active SSE replay and
+tells the native host to refresh. A failed explicit replacement leaves the
+current worker intact. A successful replacement or close cancels its wait.
+Healthy subscriptions need no retry timer. External access uses no separate
+reader or recovery worker. The host keeps one idle heap worker across reader
+recovery and stops it when the subscription ends.
+
+State queries and subscription creation share a cancellable snapshot slot.
+It lets a queued caller leave while another snapshot holds the publication
+lock for SQLite. The Engine interrupts snapshot reads before taking that
+lock on close. The mobile binding also cancels its snapshots on close before
+waiting for pending subscription setup, the event worker or relay shutdown.
+Cancellation does not release the data directory early. Close still drains
+admitted calls before releasing storage.
+
+The binding uses the existing host capability update to stop external access
+in the background. Extensions and shortcut Engines use ordinary startup.
+The [external clipboard contract](../contracts/external-clipboard-api-contract.md)
+defines the HTTP surface. Mobile saves the listener preference alongside
+Engine settings and keeps credentials outside that document.
+
 Mobile history displays the last persisted occurrence of each record. Content identity and the latest source device come from Engine.
 
 Mobile hosts include the native clipboard generation and available write marker in the local copy identity. Android allows explicit image reads and new image generations through its fingerprint filter. Engine checks the current verified write before admitting a capture.

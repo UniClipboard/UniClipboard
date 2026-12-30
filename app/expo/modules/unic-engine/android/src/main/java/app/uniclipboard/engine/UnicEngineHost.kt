@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import mobile.AndroidNetworkInterfaces
 import mobile.CancelToken
 import mobile.Engine
-import mobile.EventSink
+import mobile.HostSink
 import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -618,10 +618,14 @@ internal object UnicEngineHost {
     Mobile.registerAndroidNetworkInterfaces(androidNetworkInterfaces)
     Mobile.registerLANBrowser(LANBrowserHost(app))
     syncAndroidDefaultRoute(app)
+    cfg.put("foreground", isForeground)
     val eng = Mobile.newEngineWithFileResolver(cfg.toString(), AndroidFileDescriptorResolver(app))
     resourceCollector?.onEngineStarted()
     resourceCollector?.let { eng.setHostResourceProvider(it) }
-    val sink = object : EventSink {
+    val sink = object : HostSink {
+      override fun clipboardAvailable(): Boolean = UnicEngineHost.clipboardAvailable()
+      override fun dispatchClipboard(request: mobile.ClipboardRequest) = UnicEngineHost.dispatchClipboard(request)
+
       override fun onEvent(eventJSON: String?) {
         if (eventJSON == null) return
         uiListener?.onEngineEvent(eventJSON)
@@ -632,7 +636,7 @@ internal object UnicEngineHost {
         uiListener?.onEngineResync(reason ?: "overflow")
       }
     }
-    val snapshot = eng.subscribe(sink)
+    val snapshot = eng.subscribeHost(sink)
     engine = eng
     observationEpoch = ""
     observationSequence = 0L
@@ -999,6 +1003,7 @@ internal object UnicEngineHost {
     val app = ensureInitialized(context)
     val eng = engine ?: return
     val caps = JSONObject()
+      .put("foreground", isForeground)
       .put("auto_lan_review_v1", isForeground)
       .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg", "image/tiff")))
       .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
@@ -1616,6 +1621,71 @@ internal object UnicEngineHost {
       }
       try { eng.releaseContent(leaseID) } catch (_: Exception) {}
     }
+  }
+
+  private fun clipboardAvailable(): Boolean = isForeground && hasActivityWindowFocus
+
+  private fun dispatchClipboard(request: mobile.ClipboardRequest) {
+    engineScope.launch {
+      val app = appContext
+      val eng = engine
+      if (request.active() && app != null && eng != null && clipboardAvailable() &&
+        runCatching { externalClipboard(app, eng, request) }.getOrDefault(false)
+      ) return@launch
+      request.complete("", "", "", null)
+    }
+  }
+
+  private fun externalClipboard(app: Context, eng: Engine, request: mobile.ClipboardRequest): Boolean {
+    if (!onMainSync { foregroundFocusProvider?.invoke() == true } || shareSessionActive) return false
+    if (request.lease().isEmpty()) {
+      val (snapshot, version) = readAndroidClipboard(app, explicit = true)
+      if (version == null) return false
+      when (snapshot) {
+        is AndroidClipSnapshot.Text -> request.complete(version, snapshot.text, snapshot.html, null)
+        is AndroidClipSnapshot.ImageUri -> {
+          val limit = 16 * 1024 * 1024
+          val png = app.contentResolver.openInputStream(snapshot.uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(65536)
+            while (request.active()) {
+              val count = input.read(buffer)
+              if (count < 0) break
+              if (out.size() + count > limit) return false
+              out.write(buffer, 0, count)
+            }
+            out.toByteArray()
+          } ?: return false
+          if (png.size < 8 || !png.copyOf(8).contentEquals(byteArrayOf(-119,80,78,71,13,10,26,10))) return false
+          request.complete(version, "", "", png)
+        }
+        else -> request.complete(version, "", "", null)
+      }
+      return true
+    }
+    val allow: (String?) -> Boolean = { request.active() && isForeground && foregroundFocusProvider?.invoke() == true }
+    val data = request.payload()
+    val fingerprint = if (request.format() == "image/png") {
+      val dir = File(resolvedCacheDir ?: File(app.cacheDir, "unic-cache").canonicalPath, "clipboard").apply { mkdirs() }
+      val file = File(dir, "clip-${UUID.randomUUID()}.png")
+      file.writeBytes(data)
+      val uri = FileProvider.getUriForFile(app, "${app.packageName}.unic.fileprovider", file)
+      if (!writeForegroundClipboard(app, ClipData.newUri(app.contentResolver, "Unic", uri), allow)) {
+        file.delete()
+        return false
+      }
+      cleanupOldClipboardFiles(dir)
+      fileImageFingerprint(file)
+    } else {
+      if (!writeForegroundClipboard(app, ClipData.newPlainText("Unic", String(data, Charsets.UTF_8)), allow)) return false
+      "text:${sha256Hex(data)}"
+    }
+    val version = observedClipboardVersion ?: return false
+    lastAppliedFingerprint = fingerprint
+    lastObservedFingerprint = fingerprint
+    setObservationBaseline(eng, request.lease())
+    request.complete(version, "", "", null)
+    return true
   }
 
   private fun writeTextToClipboardAware(

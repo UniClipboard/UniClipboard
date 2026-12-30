@@ -39,6 +39,10 @@ func cueProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return r
 	}
 	switch msg {
+	case 0x84: // WM_NCHITTEST
+		// STATIC defaults to HTTRANSPARENT. The layered window already
+		// excludes fully transparent pixels before hit testing.
+		return 1 // HTCLIENT
 	case 0x21: // WM_MOUSEACTIVATE
 		return 3 // MA_NOACTIVATE
 	case 0x200, 0x201, 0x202: // WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP

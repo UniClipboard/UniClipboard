@@ -218,6 +218,11 @@ Helper uses the notification event stream (`cue.updated`, `cue.cleared`, and
 `operations`) to reconcile the current Cue slot and active inbound receive
 transfers with the local service. Helper draws the confirmed state in a
 non-activating 44 DIP window. It limits pointer input to the visible pill.
+On Windows, the layered window excludes transparent pixels and reports
+painted pixels as client area so the underlying STATIC control cannot
+pass button clicks through to another window.
+An action button changes its background while pressed under the pointer.
+Releasing restores its hover color. Moving off the button removes the tint.
 The same native session handles replacement, hover and progress. A new
 slot invalidates a pending click. Closing a slot releases its shortcut and
 drawing resources. An action that has already consumed its slot can finish

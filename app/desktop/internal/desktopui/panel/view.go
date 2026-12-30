@@ -1225,9 +1225,6 @@ func (p *View) resultRow(k desktopkit.Kit, a qpPalette, item *ui.Store[qpIndexed
 			if e.favorite {
 				ui.Text("★").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(k.Color("status-yellow-text")))
 			}
-			if e.source != "本机" && e.source != p.tr("本机") {
-				k.Icon(desktopkit.IconDownload, 12).Style(s.TextColor(quiet))
-			}
 			ui.Text(e.age).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(quiet), s.NoShrink(true))
 			if i < 9 {
 				p.resultHint(i, a, false, selected.Get)

@@ -399,8 +399,10 @@
         "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
         "base": "",
         "run": "52695081349",
-        "status": "running",
-        "intent": "desktop"
+        "status": "success",
+        "intent": "desktop",
+        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "attempt": 1
       }
     }
   }

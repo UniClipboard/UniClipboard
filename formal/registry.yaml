@@ -128,3 +128,10 @@ domains:
       - internal/clipstream/
       - internal/wire/
       - docs/contracts/original-image-contract.md
+  release-acceptance:
+    risk: F2
+    mode: model
+    inputs:
+      - .github/workflows/release-ios.yml
+      - tools/ci/release_gate.py
+      - tools/release/ios_release.py

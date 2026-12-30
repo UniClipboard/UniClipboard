@@ -187,12 +187,16 @@ def claim(oid, state, run):
         intent = release_intent(os.environ["RELEASE_INTENT"])
         if green(state, release, intent, anchor):
             return
-        if state.get("active"):
+        if state.get("active") and state["active"]["status"] != "running":
             raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
         gate = {"source": release, "base": "", "run": run, "status": "running", "intent": intent}
         scopes = state.setdefault("packages", {}).setdefault(release, {})
         if intent == "both":
-            scopes.clear()
+            # A joint claim takes precedence over older scopes, but their
+            # jobs still own the right to record their exact outcomes.
+            for product in ("mobile", "desktop"):
+                if product in scopes:
+                    scopes[product]["superseded_by"] = run
         scopes[intent] = gate
         save(oid, state)
         emit(dict(gate, prs=[]))
@@ -261,10 +265,12 @@ def finish(oid, state, run, success):
         if state["cursor"] not in (batch["base"], batch["source"]):
             raise ValueError("daily verification no longer matches the batch cursor")
     elif release:
-        batch = state["packages"][release][intent]
+        batch = state.get("packages", {}).get(release, {}).get(intent)
+        if not batch:
+            raise ValueError("package claim superseded by newer verification")
     else:
         batch = state["active"]
-    if release and (state.get("active") or release != batch["source"] or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"):
+    if release and (release != batch["source"] or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"):
         raise ValueError("invalid release verification")
     if batch["run"] != run or batch["source"] != os.environ["SOURCE_SHA"]:
         raise ValueError("refusing to finalize a different batch")
@@ -276,6 +282,9 @@ def finish(oid, state, run, success):
             "checks": [f"{name} ({job['result']})" for name, job in checks.items() if job["result"] != "success"],
         })
     if release:
+        # Only evidence that predates this boundary can use the earlier-pin exception.
+        if active := state.get("active"):
+            batch["overlap"] = active["prs"][-1]["sha"]
         batch.update(controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
     else:
         state.get("packages", {}).pop(batch["source"], None)

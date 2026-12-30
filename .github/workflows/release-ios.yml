@@ -92,12 +92,25 @@ jobs:
     timeout-minutes: 50
     outputs:
       source_sha: ${{ needs.resolve-source.outputs.source_sha }}
+      artifact_id: ${{ steps.candidate.outputs.artifact-id }}
+      sums_sha256: ${{ steps.archive.outputs.sums_sha256 }}
+      build_attempt: ${{ steps.archive.outputs.build_attempt }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       EXPO_NO_TELEMETRY: '1'
       UNIC_MOBILE_VARIANT: production
       UNIC_MOBILE_RELEASE_PLATFORM: ios
     steps:
+      - name: Checkout trusted signing helper
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: signing-tools
+          sparse-checkout: tools/release/ios_signing.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Keep the workflow revision of the signing helper
+        run: install -m 600 signing-tools/tools/release/ios_signing.sh "$RUNNER_TEMP/ios_signing.sh"
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.resolve-source.outputs.source_sha }}
@@ -149,6 +162,25 @@ jobs:
             python3 -B tools/release/ios_profiles.py check-build \
               --key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" --key-path "$key"
           fi
+      - name: Preflight signing and transport
+        env:
+          IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+          IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          IOS_APP_PROFILE: ${{ secrets.IOS_APP_PROFILE }}
+          IOS_SHARE_PROFILE: ${{ secrets.IOS_SHARE_PROFILE }}
+          IOS_KEYBOARD_PROFILE: ${{ secrets.IOS_KEYBOARD_PROFILE }}
+          IOS_LIVE_ACTIVITY_PROFILE: ${{ secrets.IOS_LIVE_ACTIVITY_PROFILE }}
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/ios_signing.sh"
+          gem install xcodeproj -v 1.27.0 --no-document
+          ruby -rjson -rxcodeproj -e 'abort unless Xcodeproj::VERSION == "1.27.0"'
+          if [[ "${{ inputs.publish }}" == true ]]; then
+            xcrun altool --version
+          fi
       - name: Build iOS bindings
         env:
           UNIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
@@ -174,6 +206,7 @@ jobs:
           path: ${{ runner.temp }}/unic-xcode-compile-cache
           key: ios-release-compile-v1-${{ runner.arch }}-${{ steps.xcode-toolchain.outputs.build }}-${{ hashFiles('app/expo/package-lock.json') }}
       - name: Archive and export signed IPA
+        id: archive
         env:
           EXPO_PUBLIC_IOS_CLIPBOARD_SHORTCUT_URL: ${{ vars.IOS_CLIPBOARD_SHORTCUT_URL }}
           IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
@@ -187,37 +220,7 @@ jobs:
           IOS_LIVE_ACTIVITY_PROFILE: ${{ secrets.IOS_LIVE_ACTIVITY_PROFILE }}
         shell: bash
         run: |
-          : "${IOS_DISTRIBUTION_P12:?}" "${IOS_DISTRIBUTION_PASSWORD:?}"
-          umask 077
-          signing=$(mktemp -d)
-          keychain="$signing/unic.keychain-db"
-          password=$(openssl rand -hex 24)
-          trap 'security delete-keychain "$keychain" || true; rm -rf "$signing"' EXIT
-          printf '%s' "$IOS_DISTRIBUTION_P12" | base64 -D > "$signing/distribution.p12"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$signing/distribution.p12" -P "$IOS_DISTRIBUTION_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain"
-          security find-identity -v -p codesigning "$keychain"
-          if [[ -n "$IOS_APP_PROFILE" || -n "$IOS_SHARE_PROFILE" || -n "$IOS_KEYBOARD_PROFILE" || -n "$IOS_LIVE_ACTIVITY_PROFILE" ]]; then
-            : "${IOS_APP_PROFILE:?}" "${IOS_SHARE_PROFILE:?}" "${IOS_KEYBOARD_PROFILE:?}" "${IOS_LIVE_ACTIVITY_PROFILE:?}"
-            printf '%s' "$IOS_APP_PROFILE" | base64 -D > "$signing/app.mobileprovision"
-            printf '%s' "$IOS_SHARE_PROFILE" | base64 -D > "$signing/share.mobileprovision"
-            printf '%s' "$IOS_KEYBOARD_PROFILE" | base64 -D > "$signing/keyboard.mobileprovision"
-            printf '%s' "$IOS_LIVE_ACTIVITY_PROFILE" | base64 -D > "$signing/live-activity.mobileprovision"
-            python3 -B tools/release/ios_profiles.py validate \
-              "$signing/app.mobileprovision" "$signing/share.mobileprovision" "$signing/keyboard.mobileprovision" "$signing/live-activity.mobileprovision" \
-              > "$signing/profiles.json"
-          else
-            : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
-            python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$signing/asc.p8"
-            python3 -B tools/release/ios_profiles.py fetch \
-              --key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" --key-path "$signing/asc.p8" \
-              > "$signing/profiles.json"
-          fi
-          gem install xcodeproj -v 1.27.0 --no-document
+          source "$RUNNER_TEMP/ios_signing.sh"
           ruby -rjson -rxcodeproj - "$signing/profiles.json" "$signing/export.plist" <<'RUBY'
           data = JSON.parse(File.read(ARGV[0]))
           project = Xcodeproj::Project.open('app/expo/ios/UniClipboard.xcodeproj')
@@ -259,15 +262,118 @@ jobs:
           ditto -c -k --keepParent "$archive/dSYMs" dist/mobile-ios/dSYMs.zip
           python3 -B tools/release/mobile.py record-candidate ios dist/mobile-ios/UniClipboard.ipa dist/mobile-ios/candidate.json
           (cd dist/mobile-ios && shasum -a 256 UniClipboard.ipa dSYMs.zip candidate.json > SHA256SUMS)
+          echo "build_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "sums_sha256=$(shasum -a 256 dist/mobile-ios/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        id: candidate
         with:
-          name: mobile-ios-candidate
+          name: mobile-ios-candidate-${{ github.run_attempt }}
           path: dist/mobile-ios/
           if-no-files-found: error
-      - name: Upload to App Store Connect (TestFlight)
-        if: inputs.publish
+
+  upload:
+    needs: [build, release-gate]
+    if: inputs.publish && needs.release-gate.result == 'success'
+    runs-on: >-
+      ${{ github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
+          && github.ref_protected && github.event_name == 'workflow_dispatch'
+          && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-ios.yml@refs/heads/main'
+          && inputs.channel == 'alpha' && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_IOS_SIGNING == 'on'
+          && format('unic-mac-{0}-{1}-iosupload', github.run_id, github.run_attempt)
+          || 'xcode-27' }}
+    environment: mobile-ios
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Require immutable build output
         env:
-          SOURCE_SHA: ${{ needs.resolve-source.outputs.source_sha }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+        shell: bash
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$SUMS_SHA256" =~ ^[a-f0-9]{64}$ ]]
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: dist/candidate
+      - name: Verify signed candidate
+        env:
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+          SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(shasum -a 256 dist/candidate/SHA256SUMS | cut -d' ' -f1)" = "$SUMS_SHA256"
+          (cd dist/candidate && shasum -a 256 -c SHA256SUMS)
+          PYTHONPATH="tools/release${PYTHONPATH:+:$PYTHONPATH}" python3 -B - <<'PYTHON'
+          from pathlib import Path
+          from ios_release import load_candidate
+          load_candidate(Path("dist/candidate/candidate.json"), Path.cwd())
+          PYTHON
+      - name: Check previous TestFlight attempts
+        id: history
+        env:
+          BUILD_ATTEMPT: ${{ needs.build.outputs.build_attempt }}
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          CONFIRMED_ABSENT: ${{ vars.IOS_RETRY_CONFIRMED_ABSENT }}
+        shell: bash
+        run: |
+          [[ "$BUILD_ATTEMPT" =~ ^[1-9][0-9]*$ && "$BUILD_ATTEMPT" -le "$GITHUB_RUN_ATTEMPT" ]]
+          build=$(jq -er '.build_number | tostring | select(test("^[1-9][0-9]*$"))' dist/candidate/candidate.json)
+          marker="ios-testflight-send-$build"
+          curl -fsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts?name=$marker&per_page=100" |
+            jq -e --arg run "$GITHUB_RUN_ID" '
+              .total_count == (.artifacts | length) and
+              all(.artifacts[]; (.workflow_run.id | tostring) == $run)
+            ' >/dev/null || {
+              echo "::error::Check the original TestFlight run for this build. Never replace its IPA."
+              exit 1
+            }
+          echo "marker=$marker" >> "$GITHUB_OUTPUT"
+          for ((attempt=GITHUB_RUN_ATTEMPT-1; attempt>0; attempt--)); do
+            result=$(curl -fsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$attempt/jobs?per_page=100" |
+              jq -er '
+                select(.total_count == (.jobs | length) and .total_count > 0) |
+                [.jobs[] | select(.name == "upload")] |
+                if length == 0 then "skipped"
+                else select(length == 1) | .[0] | select(.status == "completed") |
+                  if .conclusion == "skipped" then "skipped"
+                  else [.steps[] | select(.name == "Upload to App Store Connect (TestFlight)")] |
+                    select(length == 1) | .[0].conclusion
+                  end
+                end')
+            case "$result" in
+              skipped) continue ;;
+              failure|cancelled)
+                # A lost response is not evidence of non-delivery. Require
+                # reconciliation for this exact transmission and artifact.
+                if [[ "$BUILD_ATTEMPT" -le "$attempt" && "$CONFIRMED_ABSENT" == "$GITHUB_RUN_ID:$attempt:$ARTIFACT_ID" ]]; then
+                  break
+                fi ;;
+            esac
+            echo "::error::Previous TestFlight transmission in attempt $attempt. Reconcile with Apple before another submission."
+            exit 1
+          done
+      - name: Preflight upload guest and Apple build slot
+        env:
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -275,17 +381,39 @@ jobs:
         run: |
           : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
           umask 077
-          test "$(jq -er .source_sha dist/mobile-ios/candidate.json)" = "$SOURCE_SHA"
+          test "$(jq -er .source_sha dist/candidate/candidate.json)" = "$SOURCE_SHA"
           export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/unic-app-store-connect"
           mkdir -p "$API_PRIVATE_KEYS_DIR"
           key="$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_KEY_ID.p8"
           trap 'rm -f "$key"' EXIT
           python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$key"
-          xcrun altool --upload-app -f dist/mobile-ios/UniClipboard.ipa --type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          python3 -B tools/release/ios_profiles.py check-build \
+            --key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" --key-path "$key"
+          xcrun altool --version
+          xcrun altool --list-providers --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" >/dev/null
+      - name: Record TestFlight transmission owner
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.history.outputs.marker }}
+          path: dist/candidate/SHA256SUMS
+          if-no-files-found: error
+      - name: Upload to App Store Connect (TestFlight)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          umask 077
+          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/unic-app-store-connect"
+          key="$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_KEY_ID.p8"
+          trap 'rm -f "$key"' EXIT
+          python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$key"
+          xcrun altool --upload-app -f dist/candidate/UniClipboard.ipa --type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
 
   testflight-notes:
     name: Publish and verify TestFlight notes
-    needs: build
+    needs: [build, upload]
     if: inputs.publish
     runs-on: ubuntu-24.04
     environment: mobile-ios
@@ -353,6 +481,7 @@ jobs:
     environment: Production
     permissions:
       contents: read
+      actions: read
     timeout-minutes: 20
     env:
       UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}/candidate-source
@@ -372,12 +501,27 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - name: Require immutable build output
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+        shell: bash
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$SUMS_SHA256" =~ ^[a-f0-9]{64}$ ]]
       - uses: actions/download-artifact@v4
         with:
-          name: mobile-ios-candidate
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
           path: dist/candidate
       - name: Verify candidate checksums
-        run: (cd dist/candidate && sha256sum -c SHA256SUMS)
+        env:
+          SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+        run: |
+          cd dist/candidate
+          test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = "$SUMS_SHA256"
+          sha256sum -c SHA256SUMS
       - name: Register iOS build with FlareRelease
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}

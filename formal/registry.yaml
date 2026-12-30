@@ -13,6 +13,19 @@ shared:
   - tools/formalcheck/
   - docs/guidelines/formal-verification.md
 domains:
+  private-inbox:
+    risk: F2
+    mode: model
+    inputs:
+      - internal/privateinbox/
+      - internal/store/history.go
+      - engine/engine.go
+      - engine/internal/content/store.go
+      - engine/internal/history/
+      - engine/internal/receive/landirect.go
+      - bindings/mobile/
+      - docs/contracts/history-contract.md
+      - docs/contracts/engine-contract.md
   plugin-management:
     risk: F3
     mode: model

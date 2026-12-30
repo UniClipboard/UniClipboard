@@ -1061,6 +1061,11 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       return {
         stored_bytes: storedBytes,
         reserved_bytes: 0,
+        total_bytes: storedBytes + 181 * 1024 * 1024,
+        app_bytes: 95 * 1024 * 1024,
+        received_bytes: 76 * 1024 * 1024,
+        database_bytes: 4 * 1024 * 1024,
+        cache_bytes: storedBytes,
       };
     },
     setAutomaticCapture: async (enabled) => {

@@ -130,7 +130,8 @@ Unic applies new cleanup rules to existing history immediately. By default, favo
 - Unic checks for items to remove at startup, after you change cleanup settings, after it saves an item, and every 30 seconds while running. It removes the oldest eligible items first.
 - Copying or receiving the same content again restarts the retention period if it updates the item. Viewing or restoring the item leaves that period unchanged.
 - Protected items don’t count toward the item limit. If cleanup is off or protected items fill the storage budget, Unic rejects new items when it runs out of space.
-- Deleting history frees up space used by copies that Unic manages. Original files and files saved in the [receive folder](../reference/configuration#storage) stay on disk.
+- Deleting history frees up space used by copies that Unic manages. Your original files and files in the [Desktop or CLI receive folder](../reference/configuration#storage) stay on disk.
+- On Android and iOS, [save a copy of a file received over LAN](./mobile#manage-files-received-over-lan) before deleting its last history item if you want to keep it.
 - A manually set expiration time applies independently of auto-cleanup. Copying or receiving the same content again cannot extend it.
 
 ### Optional file and command-line settings

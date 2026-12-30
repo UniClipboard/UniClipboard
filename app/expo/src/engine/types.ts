@@ -515,6 +515,11 @@ export interface SettingsState {
 export interface FileCacheState {
   stored_bytes: number;
   reserved_bytes: number;
+  total_bytes: number;
+  received_bytes: number;
+  database_bytes: number;
+  cache_bytes: number;
+  app_bytes?: number;
 }
 
 export interface HistoryFolder {

@@ -94,10 +94,12 @@ func (i *lanInbox) Receive(ctx context.Context, d *lan.Download) lan.Failure {
 		ContentKind: d.Kind(), FileCount: d.FileCount(), TransportRoute: api.RouteLANDirect,
 		Progress: api.ReceiveProgress{TotalBytes: d.TotalBytes(), PartCount: d.FileCount()},
 	}, route, d.Cancel)
+	s.cs.PrivateInbox.BeginReceive()
 	roots, reason := d.Pull(ctx, func(n int64) { s.updateReceiveProgress(op, n, 0) })
 	if reason == "" && i.commit(ctx, d, route, roots) != nil {
 		reason = lan.UserCancelled
 	}
+	s.cs.PrivateInbox.EndReceive(reason != "")
 	switch {
 	case reason == "":
 		s.finishReceiveOp(op, api.ReceiveCommitted, nil)

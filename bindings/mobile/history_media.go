@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"image"
 	_ "image/jpeg"
@@ -244,24 +245,124 @@ func exportExtension(mediaType string) string {
 	return ".bin"
 }
 
+type exportMode uint8
+
+const (
+	shareCopy exportMode = iota
+	saveByDescriptor
+	saveByURL
+)
+
+// The picker can outlive the foreground Engine. Only a new app process may
+// age out a URL still owned by a picker or Photos in this process.
+var pickerSavePrefix = "save-" + rand.Text() + "-"
+
+func (mode exportMode) prefix() string {
+	switch mode {
+	case saveByURL:
+		return pickerSavePrefix
+	case saveByDescriptor:
+		return "save-"
+	default:
+		return "share-"
+	}
+}
+
 // StageHistoryExport writes the original parts to a private, short-lived staging directory.
 func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, error) {
+	return m.stageHistoryExport(historyID, imagesOnly, shareCopy)
+}
+
+// PrepareHistorySave returns native-only read inputs. When lease_id is set
+// the host must release it after opening the inputs or finishing the save.
+// Only directory belongs to the host for cleanup. Never share these paths.
+func (m *Engine) PrepareHistorySave(historyID string) (string, error) {
+	mode := saveByDescriptor
+	if defaultMobileDeviceOS() == "ios" {
+		mode = saveByURL
+	}
+	return m.stageHistoryExport(historyID, false, mode)
+}
+
+// Only mobile inbox references can be opened directly by the native picker.
+// FileReference verifies the size and version while the lease pins the file.
+func (m *Engine) receivedSavePath(ctx context.Context, lease engineapi.LeaseID, part engineapi.PartID) (string, error) {
+	ref, err := m.e.FileReference(ctx, lease, part)
+	if err != nil {
+		return "", wrapErr(err)
+	}
+	name, ok := strings.CutPrefix(ref, mobileReceivedRef)
+	if !ok {
+		return "", nil
+	}
+	file, ok := m.files.received(name).(mobileReceivedFile)
+	if !ok {
+		return "", wrapErr(errMobileFileUnavailable)
+	}
+	return file.Path, nil
+}
+
+func exportName(part engineapi.PartDescriptor, isImage bool) string {
+	if part.Name == "" {
+		return "Unic" + exportExtension(part.MIME)
+	}
+	name := wire.SafeName(part.Name)
+	if isImage && filepath.Ext(name) == "" {
+		name += exportExtension(part.MIME)
+	}
+	return name
+}
+
+func (m *Engine) stageExportPart(lease engineapi.LeaseID, part engineapi.PartDescriptor, mode exportMode, dir, name string) (string, bool, error) {
+	var source string
+	if mode != shareCopy && part.Referenced {
+		path, err := m.receivedSavePath(context.Background(), lease, part.ID)
+		if err != nil {
+			return "", false, err
+		}
+		if path != "" && mode == saveByDescriptor {
+			return path, true, nil
+		}
+		source = path
+	}
+	partDir, err := os.MkdirTemp(dir, "part-")
+	if err != nil {
+		return "", false, wrapErr(err)
+	}
+	path := filepath.Join(partDir, name)
+	if source != "" {
+		// iOS opens the URL asynchronously, possibly after background shutdown
+		// has dropped the lease. Give it a stable name for the same bytes.
+		if err := os.Link(source, path); err != nil {
+			return "", false, wrapErr(errMobileFileUnavailable)
+		}
+		return path, true, nil
+	}
+	_, err = m.ExportPartToFile(string(lease), string(part.ID), path)
+	return path, false, err
+}
+
+func (m *Engine) stageHistoryExport(historyID string, imagesOnly bool, mode exportMode) (string, error) {
 	ctx := context.Background()
 	handle, err := m.e.RetainHistoryContent(ctx, engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
-	defer m.e.ReleaseContent(ctx, handle.LeaseID)
+	var direct, keep bool
+	defer func() {
+		if !direct || !keep {
+			_ = m.e.ReleaseContent(ctx, handle.LeaseID)
+		}
+	}()
 	root := filepath.Join(m.cacheDir, "exports")
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", wrapErr(err)
 	}
 	pruneExpiredExports(root)
-	dir, err := os.MkdirTemp(root, "share-")
+	dir, err := os.MkdirTemp(root, mode.prefix())
 	if err != nil {
 		return "", wrapErr(err)
 	}
-	keep := false
 	defer func() {
 		if !keep {
 			_ = os.RemoveAll(dir)
@@ -269,46 +370,58 @@ func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, 
 	}()
 	var files []mobileExportFile
 	for _, part := range handle.Content.Parts {
-		image := strings.HasPrefix(part.MIME, "image/")
-		if (imagesOnly && !image) || (!image && part.Kind != engineapi.PartFile) {
+		isImage := strings.HasPrefix(part.MIME, "image/")
+		if !isImage && (imagesOnly || part.Kind != engineapi.PartFile) {
 			continue
 		}
-		name := "Unic" + exportExtension(part.MIME)
-		if part.Name != "" {
-			name = wire.SafeName(part.Name)
-		}
-		if filepath.Ext(name) == "" && image {
-			name += exportExtension(part.MIME)
-		}
-		partDir, err := os.MkdirTemp(dir, "part-")
+		name := exportName(part, isImage)
+		path, pinned, err := m.stageExportPart(handle.LeaseID, part, mode, dir, name)
 		if err != nil {
-			return "", wrapErr(err)
-		}
-		path := filepath.Join(partDir, name)
-		if _, err := m.ExportPartToFile(string(handle.LeaseID), string(part.ID), path); err != nil {
 			return "", err
 		}
+		direct = direct || pinned
 		files = append(files, mobileExportFile{path, name, part.MIME})
 	}
 	if len(files) == 0 {
 		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "no exportable files"})
 	}
-	out, err := marshalJSON(map[string]any{"directory": dir, "files": files})
+	result := map[string]any{"directory": dir, "files": files}
+	if direct {
+		result["lease_id"] = string(handle.LeaseID)
+	}
+	out, err := marshalJSON(result)
 	keep = err == nil
 	return out, err
 }
 
 func pruneExpiredExports(root string) {
-	entries, _ := os.ReadDir(root)
+	_ = pruneExports(root, false)
+}
+
+func pruneExports(root string, startup bool) error {
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var failures []error
+	if err != nil {
+		failures = append(failures, err)
+	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasPrefix(name, "share-") && !strings.HasPrefix(name, "diagnostics-") {
+		abandonedSave := startup && strings.HasPrefix(name, "save-") && !strings.HasPrefix(name, pickerSavePrefix)
+		if !abandonedSave && !strings.HasPrefix(name, "share-") && !strings.HasPrefix(name, "diagnostics-") {
 			continue
 		}
-		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > exportMaxAge {
-			_ = os.RemoveAll(filepath.Join(root, name))
+		info, err := entry.Info()
+		if err == nil && time.Since(info.ModTime()) > exportMaxAge {
+			err = os.RemoveAll(filepath.Join(root, name))
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = append(failures, err)
 		}
 	}
+	return errors.Join(failures...)
 }
 
 // ImagePreviewEncoder renders a bounded PNG from a host-local HEIF file. It
@@ -498,7 +611,13 @@ func (m *Engine) ReconcileHistoryPreviews() error {
 func (m *Engine) ClearHistoryPreviews() error {
 	m.previewMu.Lock()
 	defer m.previewMu.Unlock()
-	return wrapErr(os.RemoveAll(filepath.Join(m.cacheDir, "previews")))
+	var inboxErr error
+	if m.collectInbox != nil {
+		inboxErr = m.collectInbox()
+	}
+	exportErr := pruneExports(filepath.Join(m.cacheDir, "exports"), false)
+	previewErr := os.RemoveAll(filepath.Join(m.cacheDir, "previews"))
+	return wrapErr(errors.Join(inboxErr, exportErr, previewErr))
 }
 
 func (m *Engine) prunePreviews(reserved int, bytes int64, reconcile bool) error {

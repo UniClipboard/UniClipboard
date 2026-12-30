@@ -29,6 +29,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
+	"github.com/uniclipboard/unic/internal/privateinbox"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/tcnet"
@@ -49,6 +50,7 @@ type Engine struct {
 	relaySecretPath      string
 	cacheDir             string
 	files                mobileFileSources
+	collectInbox         func() error
 	extensionMode        bool
 	settingsMu           sync.Mutex
 	storedSettings       engine.Settings
@@ -549,7 +551,11 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	}
 	m.files.configure(&opts, cfg.ExtensionMode)
 
-	eng, err := engine.New(context.Background(), opts)
+	ctx := context.Background()
+	if !cfg.ExtensionMode {
+		ctx = privateinbox.With(ctx, m.files.inbox, mobileReceivedRef, &m.collectInbox)
+	}
+	eng, err := engine.New(ctx, opts)
 	if err != nil {
 		diagnostics.close(context.Background())
 		return nil, wrapErr(err)
@@ -557,6 +563,9 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	diagnostics.controller.SetSyncCollector(peer.Collect)
 	m.e = eng
 	m.diagnostics = diagnostics
+	if !cfg.ExtensionMode {
+		_ = pruneExports(filepath.Join(cacheDir, "exports"), true)
+	}
 	// Only the profile owner may repair a mismatched pair. The previous owner
 	// can finish replacing both files between our first read and engine.New.
 	if cfg.ExtensionMode || needStartupSave || (secretFilePresent && !proven) {

@@ -1722,21 +1722,74 @@ public final class UnicEngineModule: Module {
     let mime: String
   }
 
-  private func stageExport(_ id: String) throws -> (URL, [StagedExportFile]) {
+  // Count only the app's own containers. Directory enumeration does not follow
+  // symlinks. Count each file resource only once.
+  private func appStorageUsage(_ json: String) throws -> String {
+    guard var usage = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Int] else {
+      return json
+    }
+    let fm = FileManager.default
+    let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .fileResourceIdentifierKey]
+    var cachedBytesByID: [AnyHashable: Int] = [:]
+    var total = 0
+    var cache = 0
+    let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+    let bundle = Bundle.main.bundleURL
+    for root in [bundle, home, mobileSharedAppGroupContainerURL()].compactMap({ $0 }) {
+      guard let files = fm.enumerator(at: root, includingPropertiesForKeys: Array(keys)) else { return json }
+      let caches = root.appendingPathComponent("Library/Caches").path + "/"
+      for case let file as URL in files {
+        guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true,
+              let bytes = values.fileSize else { continue }
+        let isCache = file.path.hasPrefix(caches)
+        if let id = values.fileResourceIdentifier as? AnyHashable {
+          if let counted = cachedBytesByID[id] {
+            // The picker link can appear before its original in the inbox.
+            if !isCache && counted > 0 {
+              cache -= counted
+              cachedBytesByID[id] = 0
+            }
+            continue
+          }
+          cachedBytesByID[id] = isCache ? bytes : 0
+        }
+        total += bytes
+        if isCache { cache += bytes }
+      }
+      if root == bundle { usage["app_bytes"] = total }
+    }
+    usage["total_bytes"] = total
+    usage["cache_bytes"] = cache
+    return String(decoding: try JSONSerialization.data(withJSONObject: usage), as: UTF8.self)
+  }
+
+  private func stageExport(_ id: String, save: Bool = false) throws -> (URL, [StagedExportFile], () -> Void) {
     let eng = try requireEngine()
-    let json = try callGoString { eng.stageHistoryExport(id, imagesOnly: false, error: $0) }
+    let json = try callGoString { save ? eng.prepareHistorySave(id, error: $0) : eng.stageHistoryExport(id, imagesOnly: false, error: $0) }
     guard let value = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
           let dir = value["directory"] as? String,
           let files = value["files"] as? [[String: String]] else {
       throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid export\"}")
     }
+    let directory = URL(fileURLWithPath: dir)
+    let lease = value["lease_id"] as? String
+    let queue = engineQueue
+    // The document picker and Photos may open URLs asynchronously. Release
+    // on the originating engine only once the system has finished reading.
+    let cleanup = {
+      queue.async {
+        if let lease { try? eng.releaseContent(lease) }
+        try? FileManager.default.removeItem(at: directory)
+      }
+    }
     let staged = try files.map { file -> StagedExportFile in
       guard let path = file["path"], let mime = file["mime"] else {
+        cleanup()
         throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid export file\"}")
       }
       return StagedExportFile(url: URL(fileURLWithPath: path), mime: mime)
     }
-    return (URL(fileURLWithPath: dir), staged)
+    return (directory, staged, cleanup)
   }
 
   private func photoResourceType(for file: StagedExportFile) -> PHAssetResourceType? {
@@ -2569,7 +2622,8 @@ public final class UnicEngineModule: Module {
 
     AsyncFunction("getFileCacheState") { () -> String in
       let eng = try self.requireEngine()
-      return try callGoString { eng.getFileCacheState($0) }
+      let json = try callGoString { eng.getStorageUsage($0) }
+      return try self.appStorageUsage(json)
     }.runOnQueue(engineQueue)
 
     AsyncFunction("setAutomaticCapture") { (enabled: Bool) in
@@ -2642,8 +2696,7 @@ public final class UnicEngineModule: Module {
     AsyncFunction("exportHistoryMedia") { (id: String, action: String, promise: Promise) in
       self.engineQueue.async {
         do {
-          let (dir, files) = try self.stageExport(id)
-          let cleanup = { try? FileManager.default.removeItem(at: dir) }
+          let (_, files, cleanup) = try self.stageExport(id, save: true)
           if action == "photos" {
             let resourceTypes = files.compactMap { self.photoResourceType(for: $0) }
             guard resourceTypes.count == files.count else {
@@ -2700,7 +2753,7 @@ public final class UnicEngineModule: Module {
           let ids = try JSONDecoder().decode([String].self, from: Data(idsJSON.utf8))
           var files: [URL] = []
           for id in ids {
-            let (dir, parts) = try self.stageExport(id)
+            let (dir, parts, _) = try self.stageExport(id)
             directories.append(dir)
             files.append(contentsOf: parts.map(\.url))
           }

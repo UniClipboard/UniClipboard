@@ -19,7 +19,7 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
   - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).
 - Devices already paired through Tailcat can [invite you to enable LAN Direct](./devices#enable-lan-direct-for-paired-devices). Keep Unic in the foreground and check **Devices** for requests. In the device details, you can toggle automatic sync separately for the local network and Tailcat.
 - **Export & Share**: For a single image or video file (including PNG or MP4 received from another device), long-press its card or open **More** in details and choose **Save to gallery**. Use **Save file** for other files. Details also open web links and the system share sheet.
-- **Storage & Diagnostics**: Manage storage limits, clear preview caches, or [import v1 history](../migration/v1-to-v2) under **Settings → Storage**; export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
+- Open **Settings → Storage** to [check usage and free up space](#manage-files-received-over-lan), set a storage limit or [import v1 history](../migration/v1-to-v2). Export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
 - **Cloud & Hybrid Relay**
   - Sign in to Unic Cloud at the top of **Settings** to enable offline delivery through [Hybrid Relay](./hybrid-relay).
   - To run your own relay, go to **Settings → Advanced network → Hybrid Relay** and tap **[Self-hosting guide](./self-hosting-relay)**. Once your relay is ready, enter and save the **Server URL**, then turn on **Enable Hybrid Relay**.
@@ -44,6 +44,16 @@ Want to paste an image on your computer and keep the original file too? Update U
 3. Look for the original in **Downloads** on your computer. If you changed the location, check **Settings → Storage & Backup → Folder for received files** for the current path.
 
 Unic gives the file a name starting with `Photo-` and keeps the image format supplied by the source app. You can still paste the image from history after moving or deleting the file.
+
+### Manage files received over LAN
+
+On Android and iOS, Unic keeps files received through LAN Direct in the app. **To keep a file after deleting its history**, open the item, tap **Save file** and choose a destination. Wait for the save to finish. Unic copies the file directly to that destination. If you save it on the same device, both copies take up space.
+
+When you or [automatic cleanup](./history-and-search#auto-cleanup) remove the last history item linked to a file or folder, Unic removes its copy as soon as it’s no longer in use. Your saved copy stays where you put it.
+
+Open **Settings → Storage** to see estimated usage for the app, files received over LAN, database, cache and other data. **Files received over LAN** count toward the total but are outside the **App storage limit**.
+
+Tap **Clean up temporary files** and confirm to remove previews, expired exports and unused received files with no history items left. This keeps your history and saved copies.
 
 ### File and image sync notes
 

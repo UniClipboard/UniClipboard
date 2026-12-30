@@ -14,6 +14,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,12 +26,14 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/api/directory"
+	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
 const payload = "Mobile file export fixture\n"
 const heifPayload = "HEIF payload for the host decoder fixture\n"
 
 type fixture struct {
+	Received string          `json:"received"`
 	Settings engine.Settings `json:"settings"`
 	File     string          `json:"file"`
 	Image    string          `json:"image"`
@@ -58,6 +61,7 @@ type mediaFile struct {
 }
 
 type export struct {
+	LeaseID   string      `json:"lease_id"`
 	Directory string      `json:"directory"`
 	Files     []mediaFile `json:"files"`
 }
@@ -242,11 +246,19 @@ func writeProfile(dir string) {
 		"id": f.JPEGFile, "expected_revision": strconv.FormatUint(jpegItem.Revision, 10), "tags": []string{"pinned"},
 	})))
 	check(m.Close(nil))
-	f.Folder = seedDirectory(dir)
+	f.Folder, f.Received = seedFiles(dir)
 	check(os.WriteFile(filepath.Join(dir, "fixture.json"), []byte(encode(f)), 0600))
 }
 
-func seedDirectory(dir string) string {
+// Seed the post-publication reference in the writer. The reader exercises the
+// mobile resolver after restart without a live peer or a real device.
+type inboxSource struct{ localcontent.PathSource }
+
+func (s inboxSource) PersistentRef() string { return "mobile-received:" + filepath.Base(s.Path) }
+
+const receivedSize = 101 << 20
+
+func seedFiles(dir string) (string, string) {
 	ctx := context.Background()
 	core := must(engine.New(ctx, engine.Options{
 		DataDir:  filepath.Join(dir, "profile"),
@@ -273,7 +285,50 @@ func seedDirectory(dir string) string {
 	defer core.ReleaseContent(ctx, handle.LeaseID)
 	result := must(core.CommitContent(ctx, engineapi.CommitRequest{RequestID: "m2-folder", LeaseID: handle.LeaseID}))
 	require(result.HistoryID != "", "folder fixture was not persisted")
-	return string(result.HistoryID)
+	inbox := filepath.Join(dir, "profile", "received")
+	check(os.MkdirAll(inbox, 0o700))
+	path := filepath.Join(inbox, "batch.bin")
+	file := must(os.Create(path))
+	check(file.Truncate(receivedSize))
+	_, err := file.WriteAt([]byte(payload), receivedSize-int64(len(payload)))
+	check(err)
+	check(file.Close())
+	received := must(core.ImportContent(ctx, engineapi.ContentInput{Files: []engineapi.FileInput{{
+		Name: "batch.bin", Size: receivedSize, Source: inboxSource{localcontent.PathSource{Path: path}},
+	}}}))
+	r := must(core.CommitContent(ctx, engineapi.CommitRequest{RequestID: "inbox", LeaseID: received.LeaseID, LocalOnly: true}))
+	check(core.ReleaseContent(ctx, received.LeaseID))
+	require(r.HistoryID != "", "private inbox fixture was not committed")
+	return string(result.HistoryID), string(r.HistoryID)
+}
+
+func verifyInbox(dir string, m *mobile.Engine, id string) {
+	before := decode[map[string]int64](must(m.GetStorageUsage()))
+	require(before["received_bytes"] == receivedSize && before["database_bytes"] > 0 && before["total_bytes"] >= receivedSize+before["database_bytes"], "storage omitted the database or inbox")
+	original := filepath.Join(dir, "profile", "received", "batch.bin")
+	out := decode[export](must(m.PrepareHistorySave(id)))
+	require(out.LeaseID != "" && len(out.Files) == 1 && out.Files[0].Path == original &&
+		os.SameFile(must(os.Stat(original)), must(os.Stat(out.Files[0].Path))), "save copied the private payload")
+	during := decode[map[string]int64](must(m.GetStorageUsage()))
+	require(during["received_bytes"] == receivedSize && during["total_bytes"] < before["total_bytes"]+receivedSize &&
+		during["cache_bytes"] < before["cache_bytes"]+receivedSize, "storage counted the save input twice")
+	dest := filepath.Join(dir, "saved.bin")
+	src := must(os.Open(out.Files[0].Path))
+	save := must(os.Create(dest))
+	require(must(io.Copy(save, src)) == receivedSize, "incomplete save")
+	check(save.Close())
+	check(src.Close())
+	check(m.ReleaseContent(out.LeaseID))
+	check(os.RemoveAll(out.Directory))
+	item := decode[engineapi.HistoryItem](must(m.GetHistoryItem(id)))
+	check(m.DeleteHistoryItem(id, strconv.FormatUint(item.Revision, 10)))
+	after := decode[map[string]int64](must(m.GetStorageUsage()))
+	require(after["received_bytes"] == 0 && os.IsNotExist(fileError(original)), "delete retained private payload")
+	saved := must(os.Open(dest))
+	buf := make([]byte, len(payload))
+	must(saved.ReadAt(buf, receivedSize-int64(len(payload))))
+	check(saved.Close())
+	require(bytes.Equal(buf, []byte(payload)), "deleted or altered user copy")
 }
 
 func verifyProfile(dir string) {
@@ -285,6 +340,7 @@ func verifyProfile(dir string) {
 	require(current.Capabilities.Effective.Observe == engineapi.AbilityUnavailable, "clipboard capability was not reported")
 	cache := decode[engineapi.FileCacheState](must(m.GetFileCacheState()))
 	require(cache.StoredBytes == 0 && cache.ReservedBytes == 0, "fixture unexpectedly uses received file cache")
+	verifyInbox(dir, m, f.Received)
 
 	meta := decode[[]engineapi.PartDescriptor](must(m.HistoryFileMetadata(f.File)))
 	require(len(meta) == 1 && meta[0].Name == "report.txt" && meta[0].MIME == "text/plain" &&
@@ -372,6 +428,7 @@ func verifyProfile(dir string) {
 	heifHash, heifPreviewHash := verifyHEIFPreview(m, f.HEIFFile)
 	fmt.Println(encode(receipt{
 		Checks: []string{"settings-conflict", "settings-process-restart", "capabilities", "file-cache-usage",
+			"private-inbox-101MiB", "storage-breakdown", "save-same-file", "release-private-keep-saved",
 			"file-metadata", "file-export-bytes", "photo-export-bytes", "folder-listing", "folder-limit", "preview-cleanup",
 			"image-file-previews", "image-file-originals", "ineligible-preview-fallback", "keyboard-image-file-candidates",
 			"keyboard-history-order", "keyboard-pinned-image-file", "heif-preview-bounds", "heif-preview-cache", "heif-original-file",

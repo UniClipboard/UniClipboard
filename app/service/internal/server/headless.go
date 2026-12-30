@@ -1,15 +1,40 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/sizedread"
 )
+
+func decodeSubmission(w http.ResponseWriter, r *http.Request, v *api.SubmitInput) error {
+	const limit = 96 << 20
+	body := http.MaxBytesReader(w, r.Body, limit)
+	if r.ContentLength >= 64<<10 && r.ContentLength <= limit {
+		// json.NewDecoder hides bytes.Buffer from jsontext. Let jsontext
+		// borrow it directly, retaining the same first-value and v1 rules.
+		data, err := sizedread.Read(body, r.ContentLength, limit)
+		if err != nil {
+			return err
+		}
+		raw, err := jsontext.NewDecoder(bytes.NewBuffer(data), json.DefaultOptionsV1()).ReadValue()
+		if err != nil {
+			return err
+		}
+		return jsonv2.Unmarshal(raw, v, json.DefaultOptionsV1(), jsonv2.RejectUnknownMembers(true))
+	}
+	d := json.NewDecoder(body)
+	d.DisallowUnknownFields()
+	return d.Decode(v)
+}
 
 func headlessRoutes(mux *http.ServeMux, b api.Backend) {
 	h, ok := b.(api.HeadlessBackend)
@@ -26,9 +51,7 @@ func headlessRoutes(mux *http.ServeMux, b api.Backend) {
 	})
 	mux.Handle("POST /v1/submissions", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var v api.SubmitInput
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 96<<20))
-		d.DisallowUnknownFields()
-		if e := d.Decode(&v); e != nil {
+		if e := decodeSubmission(w, r, &v); e != nil {
 			fail(w, 400, &api.Error{Message: "invalid submission", Reason: "invalid_argument"})
 			return
 		}

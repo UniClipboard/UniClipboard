@@ -103,6 +103,10 @@ unic-desktop --quick-panel / --role quick-panel --+
 ```
 
 The service accepts explicit text, PNG and file-reference submissions without a clipboard observation epoch.
+For local submissions with a known body length between 64 KiB and 96 MiB,
+the JSON decoder reads the first value directly from a sized buffer. Smaller
+and chunked submissions retain streaming input. Built-in automatic clipboard
+capture imports content in process without this submission endpoint.
 The [submission cache](../../app/service/internal/host/submissions.go) includes the target `device_ids` in the request digest. While the request ID is cached, reusing it with different targets returns a conflict.
 Directory snapshot export runs in the CLI and reconstructs independently owned roots under `rN/<original-name>`. It validates manifest bounds and member hashes, preserves empty directories and rejects existing root containers. Failed exports roll back only their newly created containers. See the [directory export contract](../contracts/directory-contract.md#cli-snapshot-export).
 History metadata carries the first creation, latest occurrence and latest successful restore independently. The CLI shows the occurrence in its history time column.

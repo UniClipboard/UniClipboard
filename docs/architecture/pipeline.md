@@ -419,6 +419,12 @@ Self-hosted Relay clients learn retention from mailbox capability responses or o
 
 ## Receive boundaries and diagnostics
 
+For admitted peer streams, the receiver reads in-memory representations
+into a buffer sized for the declared payload and one excess byte. Large
+parts must deliver a 64 KiB prefix before the full allocation. The receiver
+still checks EOF and propagates stream failures before publishing a part.
+Files and original images retain their separate staging paths.
+
 Every adapter supplies part sizes before shared admission. External channels supply actual byte lengths.
 Admission requires the declared total to equal all part sizes without overflow.
 Engine holds the profile lock before removing temporary `unic-content-*` and `unic-recv` directories from InboxDir at startup.

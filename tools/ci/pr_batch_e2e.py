@@ -50,6 +50,20 @@ elif "/issues?" in sys.argv[-1]:
 elif "/actions/runs/" in sys.argv[2]:
     run = sys.argv[2].split("/")[-1]
     ledger = json.loads(state.read_text())
+    if os.getenv("PENDING_JOINT") and run in ("805", "806"):
+        source = os.environ["PENDING_JOINT"]
+        scopes = ledger["packages"][source]
+        if run == "805" and "both" not in scopes:
+            scopes["mobile"].update(status="failure", superseded_by="806")
+            scopes["both"] = dict(run="806", status="running", intent="both", source=source)
+            state.write_text(json.dumps(ledger))
+            print(json.dumps(dict(id=805, path=".github/workflows/batch-checks.yml", event="workflow_dispatch",
+                                  head_branch="main", status="in_progress",
+                                  repository=dict(full_name="UniClipboard/UniClipboard"))))
+            sys.exit(0)
+        if run == "806":
+            scopes["both"].update(status=os.environ["JOINT_RESULT"], controller=source, attempt=1)
+            state.write_text(json.dumps(ledger))
     if ledger.get("active", {}).get("run") == run:
         print(json.dumps(dict(id=int(run), path=".github/workflows/batch-checks.yml", event="push",
                               head_branch="main", status=os.getenv("FIXTURE_STATUS", "completed"),
@@ -512,6 +526,15 @@ def exercise(repo):
     superseded = edit("release-path.go", "package main")
     release("joint-success-after-single-failure", superseded, True, intent="mobile",
             FIXTURE_SUCCESS="false", JOINT_RACE="1")
+    pending = edit("pending.go", "package main")
+    invoke("pending-single", "claim", 805, GITHUB_EVENT_NAME="workflow_dispatch",
+           RELEASE_SOURCE=pending, RELEASE_INTENT="mobile")
+    original = (repo / "ledger.json").read_bytes()
+    for result in ("failure", "success"):
+        (repo / "ledger.json").write_bytes(original)
+        release("existing-replaced-" + result, pending, False, result == "success", "mobile",
+                PENDING_JOINT=pending, JOINT_RESULT=result)
+        assert json.loads((repo / "ledger.json").read_text())["packages"][pending]["both"]["status"] == result
     release("future-revision", "0"*40, False, False)
     release("historical-candidate", bad, False)
     release("cancelled-evidence", bad, True, False, FIXTURE_RESULT="cancelled")

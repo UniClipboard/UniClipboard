@@ -127,6 +127,20 @@ def wait(run, deadline):
     raise TimeoutError("verification did not complete within 110 minutes")
 
 
+def wait_for_current(run, deadline, source, intent, anchor):
+    outcome = wait(run, deadline)
+    state = read()[1]
+    # A joint claim can replace either an existing run or our own dispatch.
+    proof = latest(state, source, intent)
+    if proof and proof["status"] == "running" and proof["run"] != run:
+        run = proof["run"]
+        outcome = wait(run, deadline)
+        state = read()[1]
+    if outcome != "success" and not green(state, source, intent, anchor):
+        raise RuntimeError(f"verification {run} ended with {outcome}")
+    return state
+
+
 def ensure(source, intent):
     deadline = time.monotonic() + 110 * 60
     anchor = require_source(source)
@@ -146,10 +160,9 @@ def ensure(source, intent):
         # request can run fresh checks, but cannot clear a failed PR batch.
         previous = workflow(pending["run"])
         if previous and previous["status"] != "completed":
-            outcome = wait(pending["run"], deadline)
-            if outcome != "success" and not green(read()[1], source, intent, anchor):
-                raise RuntimeError(f"verification {pending['run']} ended with {outcome}")
-        _, state = read()
+            state = wait_for_current(pending["run"], deadline, source, intent, anchor)
+        else:
+            _, state = read()
         if green(state, source, intent, anchor):
             return
     if (batch := state.get("active")) and (batch["status"] != "running" or batch["source"] == source):
@@ -160,15 +173,7 @@ def ensure(source, intent):
     # The claim job checks again under the ledger lock.
     inputs = {"release_source": source, "release_intent": intent}
     result = api("workflows/batch-checks.yml/dispatches", {"ref": "main", "inputs": inputs})
-    outcome = wait(str(result["workflow_run_id"]), deadline)
-    state = read()[1]
-    # A concurrent joint check can supersede the request while it runs.
-    proof = latest(state, source, intent)
-    if proof and proof["status"] == "running" and proof["run"] != str(result["workflow_run_id"]):
-        wait(proof["run"], deadline)
-        state = read()[1]
-    if outcome != "success" and not green(state, source, intent, anchor):
-        raise RuntimeError(f"verification {result['workflow_run_id']} ended with {outcome}")
+    state = wait_for_current(str(result["workflow_run_id"]), deadline, source, intent, anchor)
     if (batch := state.get("active")) and batch["status"] in ("running", "recovering"):
         if green(state, source, intent, anchor):
             return

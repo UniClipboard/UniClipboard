@@ -8,9 +8,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// GDI can draw the system font immediately, but does not write the alpha
-// channel of a layered window. Draw coverage into a double-resolution DIB
-// and fold the affected rectangle into the premultiplied window bitmap.
+// GDI shapes use double-resolution coverage. DirectWrite text uses native pixels.
 type bitmap struct {
 	dc, handle, previous uintptr
 	data                 []uint32
@@ -61,15 +59,19 @@ func (b *bitmap) close() {
 
 type canvas = *painter
 type painter struct {
-	left int
-	p    *platform
-	base bool
+	lang  string
+	right int
+	left  int
+	p     *platform
+	base  bool
 }
 
 func (g *painter) clipActions(right float64) {
+	g.right = int(math.Round(right * g.p.scale))
 	_, _, _ = clipRect.Call(g.p.mask.dc, 0, 0, g.px(right), g.px(height))
 }
 func (g *painter) endClip() {
+	g.right = 0
 	_, _, _ = selectClip.Call(g.p.mask.dc, 0)
 }
 
@@ -170,12 +172,16 @@ func (g *painter) label(text string, x, y, width, size float64, c ink, center bo
 	if width <= 0 || text == "" {
 		return
 	}
-	label, err := windows.UTF16PtrFromString(text)
+	if g.drawTextMask(text, x, y, width, size, c, center) {
+		return
+	}
+	label, err := windows.UTF16FromString(text)
 	if err != nil {
 		return
 	}
-	name, _ := windows.UTF16PtrFromString("Segoe UI")
-	font, _, _ := createFont.Call(g.px(-size), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 4, 0, uintptr(unsafe.Pointer(name)))
+	// Keep labels visible if Direct2D cannot create a target.
+	name, _ := windows.UTF16PtrFromString(cueFont(g.lang))
+	font, _, _ := createFont.Call(g.px(-size), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, uintptr(unsafe.Pointer(name)))
 	if font == 0 {
 		return
 	}
@@ -187,7 +193,7 @@ func (g *painter) label(text string, x, y, width, size float64, c ink, center bo
 		flags |= 1
 	}
 	rect := [4]int32{int32(g.px(x)), int32(g.px(y - size)), int32(g.px(x + width)), int32(g.px(y + size))}
-	_, _, _ = drawText.Call(dc, uintptr(unsafe.Pointer(label)), ^uintptr(0), uintptr(unsafe.Pointer(&rect)), flags)
+	_, _, _ = drawText.Call(dc, uintptr(unsafe.Pointer(&label[0])), ^uintptr(0), uintptr(unsafe.Pointer(&rect)), flags)
 	_, _, _ = selectObject.Call(dc, old)
 	_, _, _ = deleteObject.Call(font)
 	g.blend(x, y-size, width, 2*size, c)

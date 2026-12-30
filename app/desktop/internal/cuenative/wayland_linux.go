@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 	wl "github.com/uniclipboard/unic/internal/waylandwire"
 )
 
@@ -19,9 +20,10 @@ type layer struct {
 	compositor, shm, seat, pointer, surface, role uint32
 	// New object IDs must reach the compositor in allocation order. A
 	// newly attached pointer can arrive during a frame submission.
-	write        sync.Mutex
-	scale, width int
-	x, y         float64
+	write                sync.Mutex
+	viewport, fractional uint32
+	width                int
+	x, y                 float64
 }
 
 func openLayer(w *surface) display {
@@ -29,7 +31,7 @@ func openLayer(w *surface) display {
 	if err != nil {
 		return nil
 	}
-	l := &layer{conn: c, scale: w.scale, owner: w}
+	l := &layer{conn: c, owner: w}
 	c.WriteTimeout = 250 * time.Millisecond
 	if !l.bind() {
 		c.Close()
@@ -75,14 +77,36 @@ func (l *layer) bind() bool {
 			anchor |= 8
 		}
 	}
-	return l.conn.Send(shell, 0, data, nil) == nil &&
-		l.request(l.role, 1, anchor) && l.request(l.role, 3, 0, gap, gap, gap) && // bottom anchor and margin
-		l.request(l.surface, 8, uint32(l.scale))
+	if l.conn.Send(shell, 0, data, nil) != nil ||
+		!l.request(l.role, 1, anchor) || !l.request(l.role, 3, 0, gap, gap, gap) {
+		return false
+	}
+	// A viewport maps the whole physical buffer to logical surface units.
+	// The protocol requires wl_surface.buffer_scale to stay at its default 1.
+	l.owner.scale = max(1, l.owner.scale)
+	if globals["wp_viewporter"].Version > 0 {
+		manager := bind("wp_viewporter", 1)
+		l.viewport = l.conn.AllocateID()
+		if manager == 0 || !l.request(manager, 1, l.viewport, l.surface) {
+			return false
+		}
+		if globals["wp_fractional_scale_manager_v1"].Version > 0 {
+			manager = bind("wp_fractional_scale_manager_v1", 1)
+			l.fractional = l.conn.AllocateID()
+			return manager != 0 && l.request(manager, 1, l.fractional, l.surface)
+		}
+		return true
+	}
+	l.owner.scale = math.Round(l.owner.scale)
+	return l.request(l.surface, 8, uint32(l.owner.scale))
 }
 
-func (l *layer) available() int { return 640 * l.scale }
+func (l *layer) available() int { return 640 }
 
 func (l *layer) configure(w *surface, width int) bool {
+	if l.viewport != 0 && !l.request(l.viewport, 2, uint32(width), uint32(w.frameHeight())) {
+		return false
+	}
 	if !l.request(l.role, 0, uint32(width), uint32(w.frameHeight())) || !l.region(width) {
 		return false
 	}
@@ -150,15 +174,15 @@ func (l *layer) buffer(data []byte, width, h int) uint32 {
 func (l *layer) submit(data []byte, width, h, left int) bool {
 	l.write.Lock()
 	defer l.write.Unlock()
-	logical := width / l.scale
+	logical := int(l.owner.width)
 	first := l.width == 0
 	if logical != l.width && !l.configure(l.owner, logical) {
 		return false
 	}
 	l.width = logical
-	damage := uint32(left / l.scale)
+	damage := uint32(left * logical / width)
 	buf := l.buffer(data, width, h)
-	if buf == 0 || !l.request(l.surface, 1, buf, 0, 0) || !l.request(l.surface, 2, damage, 0, uint32(logical)-damage, uint32(h/l.scale)) || !l.request(l.surface, 6) || !l.request(buf, 0) {
+	if buf == 0 || !l.request(l.surface, 1, buf, 0, 0) || !l.request(l.surface, 2, damage, 0, uint32(logical)-damage, uint32(l.owner.frameHeight())) || !l.request(l.surface, 6) || !l.request(buf, 0) {
 		return false
 	}
 	if first {
@@ -179,6 +203,11 @@ func (l *layer) read() {
 func (l *layer) handle(w *surface, id uint32, op uint16, b []byte) bool {
 	get := binary.LittleEndian.Uint32
 	switch id {
+	case l.fractional:
+		if id != 0 && op == 0 && len(b) >= 4 {
+			scale := float64(get(b)) / 120
+			resident.Post(func() { l.applyScale(scale) })
+		}
 	case l.role:
 		return op == 0 && len(b) >= 12 && l.request(l.role, 6, get(b))
 	case l.seat:
@@ -202,6 +231,20 @@ func (l *layer) handle(w *surface, id uint32, op uint16, b []byte) bool {
 		}
 	}
 	return true
+}
+
+// Preferred scale may arrive during configure or after a move to another
+// output. Only the resident thread may replace the visible surface's bitmap.
+func (l *layer) applyScale(scale float64) {
+	w := l.owner
+	if w.closed || w.display != l || scale < 1 || scale > 8 || scale == w.scale {
+		return
+	}
+	w.scale = scale
+	w.countdown = false
+	if !w.renderAtScale() {
+		w.input.Lost()
+	}
 }
 
 func (l *layer) destroy() { l.conn.Close() }

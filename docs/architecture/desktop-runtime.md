@@ -373,9 +373,21 @@ Wayland from `WAYLAND_DISPLAY` or `XDG_SESSION_TYPE`.
 the active transfer. `internal/cuehelper` executes confirmed open effects.
 `internal/cueview` shares layout, localized text and palette calculations
 between the standalone renderer and `internal/cuenative`. Helper uses an AppKit panel and
-Core Graphics with Core Text on macOS, a layered Win32 window with GDI
-on Windows, and Cairo with Pango on Linux. Linux uses a shaped X11 window
-on a local display or a non-keyboard Wayland layer surface where supported.
+Core Graphics with Core Text on macOS, a layered Win32 window on Windows,
+and Cairo with Pango on Linux. Windows draws shapes with GDI and text with
+DirectWrite and Direct2D. It selects the base font by UI language and uses
+system fallback for mixed-script labels. Grayscale text coverage is composited
+at the window DPI. The visible surface keeps only the last label mask per
+text style. It drops these masks on language changes and releases all text
+resources with the bitmap. GDI also draws labels if native text setup fails.
+Linux uses a shaped X11 window on a local display or a non-keyboard Wayland
+layer surface where supported. Pango uses regular weight and the UI language.
+Chinese and Japanese labels prefer the corresponding Noto Sans CJK family
+and fall back to installed system fonts. X11 uses an explicit `GDK_SCALE`
+or the root window's `Xft.dpi` relative to 96 DPI. Wayland uses the
+compositor's preferred fractional scale with a viewport when both protocols
+are available. Without a viewport it uses an integer buffer scale. Logical
+control bounds stay fixed as the backing bitmap changes size.
 If the display cannot present a safe surface, Helper leaves the shortcut
 unbound.
 

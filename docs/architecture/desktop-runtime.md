@@ -636,6 +636,10 @@ Content classification provides an independent switch for each default regular e
 
 The built-in settings are host forms. See the [execution receipt](../exec/desktop-builtin-plugin-settings.md) for built-in management evidence.
 
+Sensitive Content Guard invalidates pending row edits and deletions when
+the rule draft reloads or a rule is added or removed. A stale action must
+leave the current rules, validation error and unsaved state unchanged.
+
 ## External plugin settings
 
 Desktop shows each declared operation only when the selected instance lists it in `describe`. This also applies to plugins without a settings form. Opening the detail, changing instances, restarting the service or finishing an operation refreshes availability. Desktop discards superseded responses and hides pending operations. A failed lookup offers Retry.

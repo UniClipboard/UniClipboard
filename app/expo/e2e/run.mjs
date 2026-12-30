@@ -26,7 +26,7 @@ const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
 const args = process.argv.slice(2);
 const shellFlows = ["shell", "search", "selection", "developer-transport"];
 const nativeSuites = ["live", "v1", "migration"];
-const suiteNames = ["shell", "account", "transfer-demo", ...nativeSuites, "native"];
+const suiteNames = ["external", "shell", "account", "transfer-demo", ...nativeSuites, "native"];
 if (args.length === 1 && args[0] === "--list") {
   console.log(JSON.stringify({ suites: suiteNames, shellFlows, nativeSuites }));
   process.exit(0);
@@ -177,7 +177,7 @@ try {
     );
     if (actual !== appId)
       throw new SuiteError("Artifact is not the isolated UI shell");
-    if (suites.includes("live")) {
+    if (suites.includes("live") || suite === "external") {
       const installed = await command(
         "xcrun", ["simctl", "listapps", options.device], "ios-list-apps",
       );
@@ -190,7 +190,7 @@ try {
       ["simctl", "install", options.device, artifact],
       "install",
     );
-    if (suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
+    if (suite === "external" || suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
   } else {
     if (!artifact.endsWith(".apk") || !/^emulator-\d+$/.test(options.device))
       throw new SuiteError(
@@ -469,7 +469,8 @@ try {
     } else if (suite === "transfer-demo") {
       await runFlow("ios-transfer-demo-e2e");
     } else {
-      const flows = suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]
+      const flows = suite === "external" ? ["live-setup", "external-access"]
+        : suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]
         : options.flow ? [options.flow] : shellFlows;
       if (suite === "live" && options.platform === "android") {
         flows.splice(2, 0, "live-history-delete", "live-history-batch-delete", "android-pair-scan");

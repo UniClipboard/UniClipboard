@@ -22,8 +22,15 @@ export default async function run(ctx) {
   await id("devices-other-enter").tap();
   const input = id("devices-join-input");
   await expect(input).toBeVisible();
+  if (platform === "android") {
+    // The entry sheet assigns focus after mounting. Its keyboard can
+    // still move the field after it first becomes visible.
+    await expect(input).toBeFocused();
+    await ctx.settle(2000);
+  }
   await input.tap();
   await input.fill("1");
+  if (platform === "android") await expect(input).toHaveValue("1");
   await expect(id("devices-approve-confirm")).toBeHidden();
   await id(platform === "ios" ? "devices-pairing-close" : "pairing-flow-close").tap();
   await expect(input).toBeHidden();

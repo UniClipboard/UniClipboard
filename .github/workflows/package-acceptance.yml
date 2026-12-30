@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: package-acceptance-${{ inputs.source_sha || github.sha }}
-  cancel-in-progress: false
+  queue: max
 jobs:
   changes:
     name: Select packaging targets

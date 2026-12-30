@@ -14,6 +14,15 @@ The Android preflight checks package manager responsiveness, window focus,
 the keyguard and system error dialogs. Only a missing focus during startup
 gets a short wait. Inspect the health summary in the receipt if execution stops.
 The runner never dismisses a dialog or retries a failed business action.
+Android waits for the clean setup control in the active driver session
+before recording and checks it again in the live flow. Image deletion
+requires stationary bounds and a visible confirmation. Each tap uses a fresh locator's native bounds once. The driver refuses to start a confirmation tap after the three-second window.
+The flow retains failure video and screenshots across both restarts.
+
+On iOS the fixture writes a fresh launch nonce to its sandbox after seeding.
+The driver requires that nonce and exact simulator pasteboard readback.
+A missing marker, unavailable readback or wrong sample fails the scenario.
+The marker contains no clipboard data.
 The Android `v1` suite clears only the disposable shell profile once before
 the three cases. This removes legacy Expo databases left by `migration`.
 The cold restart within each case keeps its migrated data.
@@ -49,7 +58,9 @@ tool list without opening a device session. No model credentials are needed.
   `apkanalyzer` on `PATH`. Set `APKANALYZER_BIN` to override the latter.
   The driver ships snapshot and input helper APKs. Allow installation on
   the disposable emulator.
-- For migration, install `sqlite3` and `tar`. The harness sets
+- For migration, install `sqlite3` and `tar`. On macOS use
+  `export PATH="$(brew --prefix sqlite)/bin:$PATH"`. The system CLI can
+  reject read-only WAL databases without sidecar files. The harness sets
   the iOS launch overrides and Android fixture paths for each case.
 
 ## Builds and suites

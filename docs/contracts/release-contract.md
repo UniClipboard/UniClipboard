@@ -106,7 +106,9 @@ Reject an unmerged head, an ambiguous association or a changed tree.
 
 In `full-checks.json`, select the
 exact source or the nearest first-parent ancestor with applicable evidence.
-For each revision, prefer a matching `packages` intent, then a joint `both`
+A newer joint claim supersedes earlier single-product claims. Keep their
+outcomes for audit. For each revision, prefer a current matching
+`packages` intent, then a joint `both`
 record, then a full `gates` record. Require the selected record to pass.
 A joint request requires one joint or full result. A single-product result
 cannot cover the other product or advance the ten-PR cursor. Require every
@@ -115,8 +117,13 @@ Verify the repository's successful `main`
 `batch-checks.yml` run against the recorded run ID, controller SHA and attempt.
 Never fall back past a failed record or borrow a newer build's result.
 
-An unresolved ten-PR batch blocks new acceptance. A verified release may
-continue when the original tenth merge strictly descends from its verified
+An unresolved ten-PR batch blocks new acceptance. Package work may overlap
+a running batch. A result recorded during that batch cannot use the
+earlier-source exception until the original boundary clears. Only the
+full controller may advance the cursor. Serialize all writes to
+`full-checks.json` and reject stale owners.
+
+A verified release may continue when the original tenth merge strictly descends from its verified
 revision. Neither that merge nor the current batch source may equal the
 candidate or the verified revision. For an exact squash-head receipt, use
 the authenticated merge commit only for ordering. Recheck the successful run even during
@@ -127,6 +134,15 @@ regular non-executable file additions or edits. In `release/products.toml`,
 only valid product `version` and `build_number` values may differ. Other allowed
 paths are the candidate builds' English and Chinese Markdown changelogs,
 Desktop promotion request and Android Fastlane `en-US` and `zh-CN` changelogs.
+
+For iOS upload retries require the successful build job's artifact ID
+and checksum-file digest in the same run. Verify source, identity, bytes
+and slot availability before sending. An expired artifact, ambiguous upload
+or occupied slot cannot authorize a replacement or a second upload.
+Reject another run when a transmission marker for that build exists.
+If an operator confirms non-delivery after a failed or cancelled send,
+bind that confirmation to the run, sending attempt and original artifact.
+A newer build attempt cannot inherit that confirmation.
 
 Desktop delivery binds the verified Desktop revision to the immutable CLI
 manifest digest. A separate CLI publication verifies its own build source.

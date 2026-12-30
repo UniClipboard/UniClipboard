@@ -21,3 +21,8 @@ func privateBoard() (*nativeboard.Board, func(), error) {
 	b, err := nativeboard.New()
 	return b, func() {}, err
 }
+
+func driverBoard() (*nativeboard.Board, []string, func(), error) {
+	b, cleanup, err := privateBoard()
+	return b, []string{"DISPLAY=" + os.Getenv("DISPLAY"), "XAUTHORITY=" + os.Getenv("XAUTHORITY"), "WAYLAND_DISPLAY=", "XDG_RUNTIME_DIR="}, cleanup, err
+}

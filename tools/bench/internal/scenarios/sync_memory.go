@@ -21,11 +21,12 @@ type memoryPoint struct {
 	Phase            string
 	Millis           int64
 	Sender, Receiver uint64
+	Readers          [2]uint64
 }
 
 // SyncMemory keeps the same daemons alive between bursts. Each cycle uses
 // different images and request IDs so deduplication cannot hide growth.
-func SyncMemory(ctx context.Context, bins Binaries, out string, cycles int) (metrics []sample.Metric, err error) {
+func SyncMemory(ctx context.Context, bins Binaries, out string, cycles int, driver string) (metrics []sample.Metric, err error) {
 	f, err := os.Create(filepath.Join(out, "sync-memory.jsonl"))
 	if err != nil {
 		return nil, err
@@ -35,34 +36,40 @@ func SyncMemory(ctx context.Context, bins Binaries, out string, cycles int) (met
 	if err := enc.Encode(map[string]string{"basis": procmetrics.PerformanceMemoryBasis()}); err != nil {
 		return nil, err
 	}
+	var boards *clipboardPair
+	if driver != "" {
+		boards, err = startClipboardPair(ctx, driver)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { err = errors.Join(err, boards.close()) }()
+	}
 	r := runner{opts: Options{Binaries: bins}}
-	err = r.withImagePair(ctx, TrackProduction, 1, func(sender, receiver *http.Client, pids map[string]int) error {
+	err = r.withImagePair(ctx, TrackProduction, 1, boards, func(sender, receiver *http.Client, pids map[string]int) error {
+		if boards != nil {
+			if err := enableBoards(ctx, receiver, sender); err != nil {
+				return err
+			}
+		}
 		rec := pairRecorder{start: time.Now(), pids: pids, enc: enc}
+		if boards != nil && newReaderSampler != nil {
+			rec.readers = newReaderSampler()
+		}
 		for cycle := 1; cycle <= cycles; cycle++ {
 			offset := (cycle - 1) * fixture.UnicdImageCount
-			images, e := imageBatch(offset, fixture.UnicdImageCount)
+			transfer, e := batchWork(boards, sender, receiver, offset)
 			if e != nil {
 				return e
 			}
-			for _, phase := range []string{"send", "settle_0_30", "settle_30_35"} {
-				var work func(context.Context) error
-				interval := 200 * time.Millisecond
-				switch phase {
-				case "send":
-					interval = 25 * time.Millisecond
-					work = func(c context.Context) error { _, e := transferImages(c, sender, receiver, images, offset); return e }
-				case "settle_0_30":
-					work = func(c context.Context) error { return sleepWindow(c, 30*time.Second) }
-				default:
-					work = func(c context.Context) error { return sleepWindow(c, 5*time.Second) }
-				}
-				if err := rec.window(ctx, cycle, phase, interval, work); err != nil {
-					return err
-				}
+			if err := rec.burst(ctx, cycle, transfer); err != nil {
+				return err
 			}
 		}
 		metrics = rec.metrics
 		for i, role := range pairRoles {
+			if rec.readers != nil {
+				metrics = append(metrics, sample.Metric{Name: role + "_reader_peak_bytes", Unit: "bytes", Value: float64(rec.readerMax[i])})
+			}
 			metrics = append(metrics, sample.Metric{Name: role + "_growth_bytes", Unit: "bytes", Value: float64(rec.growth[i])})
 		}
 		return nil
@@ -104,7 +111,13 @@ func measureWindow(ctx context.Context, interval time.Duration, take func() erro
 
 var pairRoles = [...]string{"sender", "receiver"}
 
+type readerSample func(map[string]int) ([2]uint64, error)
+
+var newReaderSampler func() readerSample
+
 type pairRecorder struct {
+	readers       readerSample
+	readerMax     [2]uint64
 	start         time.Time
 	pids          map[string]int
 	enc           *json.Encoder
@@ -114,6 +127,7 @@ type pairRecorder struct {
 
 func (r *pairRecorder) window(ctx context.Context, cycle int, phase string, interval time.Duration, work func(context.Context) error) error {
 	var samples [2][]uint64
+	var peak [2]uint64
 	take := func() error {
 		var values [2]uint64
 		for i, role := range pairRoles {
@@ -124,12 +138,27 @@ func (r *pairRecorder) window(ctx context.Context, cycle int, phase string, inte
 			values[i] = s.MemoryFootprintBytes
 			samples[i] = append(samples[i], values[i])
 		}
-		return r.enc.Encode(memoryPoint{cycle, phase, time.Since(r.start).Milliseconds(), values[0], values[1]})
+		var readers [2]uint64
+		if r.readers != nil {
+			var err error
+			readers, err = r.readers(r.pids)
+			if err != nil {
+				return err
+			}
+			for i, v := range readers {
+				peak[i] = max(peak[i], v)
+			}
+		}
+		return r.enc.Encode(memoryPoint{cycle, phase, time.Since(r.start).Milliseconds(), values[0], values[1], readers})
 	}
 	if e := measureWindow(ctx, interval, take, work); e != nil {
 		return e
 	}
 	for i, role := range pairRoles {
+		if phase == "send" && r.readers != nil && peak[i] == 0 {
+			return fmt.Errorf("missing %s reader samples", role)
+		}
+		r.readerMax[i] = max(r.readerMax[i], peak[i])
 		vals := samples[i]
 		if len(vals) < 3 {
 			return errors.New("incomplete memory window")
@@ -143,6 +172,26 @@ func (r *pairRecorder) window(ctx context.Context, cycle int, phase string, inte
 			} else if median > r.first[i] {
 				r.growth[i] = max(r.growth[i], median-r.first[i])
 			}
+		}
+	}
+	return nil
+}
+
+func (r *pairRecorder) burst(ctx context.Context, cycle int, transfer func(context.Context) error) error {
+	for _, phase := range []string{"send", "settle_0_30", "settle_30_35"} {
+		var work func(context.Context) error
+		interval := 200 * time.Millisecond
+		switch phase {
+		case "send":
+			interval = 25 * time.Millisecond
+			work = transfer
+		case "settle_0_30":
+			work = func(c context.Context) error { return sleepWindow(c, 30*time.Second) }
+		default:
+			work = func(c context.Context) error { return sleepWindow(c, 5*time.Second) }
+		}
+		if err := r.window(ctx, cycle, phase, interval, work); err != nil {
+			return err
 		}
 	}
 	return nil

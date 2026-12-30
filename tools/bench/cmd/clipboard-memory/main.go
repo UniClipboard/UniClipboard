@@ -26,6 +26,13 @@ func main() {
 	}
 	runtime.LockOSThread()
 	debug.SetGCPercent(15)
+	if os.Args[1] == "automatic" {
+		if err := automatic(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "isolated clipboard measurement failed")
 		os.Exit(1)

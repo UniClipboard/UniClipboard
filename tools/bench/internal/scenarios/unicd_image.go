@@ -304,7 +304,7 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 	if err != nil {
 		return res, err
 	}
-	err = r.withImagePair(ctx, track, round, func(senderClient, receiverClient *http.Client, rolePIDs map[string]int) error {
+	err = r.withImagePair(ctx, track, round, nil, func(senderClient, receiverClient *http.Client, rolePIDs map[string]int) error {
 		idleDur, idleDiscard, settle030Dur, settle3050Dur := r.unicdImagePhaseDurations()
 
 		idleSamples, err := r.sampleIntervalWindow(ctx, "connected_idle", rolePIDs, res.ExpectedRoles, idleDur, unicdImageSampleInterval)
@@ -363,7 +363,7 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 	return res, err
 }
 
-func (r *runner) withImagePair(ctx context.Context, track Track, round int, run func(*http.Client, *http.Client, map[string]int) error) (err error) {
+func (r *runner) withImagePair(ctx context.Context, track Track, round int, boards *clipboardPair, run func(*http.Client, *http.Client, map[string]int) error) (err error) {
 	derp, err := fixture.StartLoopbackDERP()
 	if err != nil {
 		return fmt.Errorf("start loopback DERP: %w", err)
@@ -405,6 +405,10 @@ func (r *runner) withImagePair(ctx context.Context, track Track, round int, run 
 		}
 	}()
 
+	if boards != nil {
+		senderProf.ExtraEnv = append(senderProf.ExtraEnv, boards.sender.env...)
+		receiverProf.ExtraEnv = append(receiverProf.ExtraEnv, boards.receiver.env...)
+	}
 	senderProf.ExtraEnv = append(senderProf.ExtraEnv, "BENCH_HEAP_TIMING=1")
 	defer func() {
 		data, _ := os.ReadFile(filepath.Join(senderProf.HomeDir, "bench-unicd.log"))

@@ -78,9 +78,9 @@ func window(w *workload, profile string, t *scenarios.Timings) string {
 		return "5ms process samples during native capture"
 	case "service.alloc-memory":
 		return "worst of three runs, four operations each"
-	case "service.sync-soak":
+	case "service.sync-soak", "service.auto-soak":
 		return "52 cycles, 25ms transfer samples, 30s recovery and 5s settled per cycle"
-	case "service.sync-memory":
+	case "service.sync-memory", "service.auto-memory":
 		return "3 cycles, 25ms transfer samples, 30s recovery and 5s settled per cycle"
 	case "service.memory-gate":
 		return "startup, settled audit, paired idle, send, 0-30s and 30-50s recovery per role, 1/8 online, after search, 8/8 online"

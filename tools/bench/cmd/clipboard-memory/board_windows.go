@@ -27,9 +27,9 @@ func call(d, n string, args ...uintptr) uintptr {
 func u(n string, a ...uintptr) uintptr { return call("user32", n, a...) }
 func k(n string, a ...uintptr) uintptr { return call("kernel32", n, a...) }
 func str(s string) *uint16             { p, _ := windows.UTF16PtrFromString(s); return p }
-func prepare() (captureFixture, error) {
+func isolate(name string) {
 	orig := u("GetProcessWindowStation")
-	station := str(fmt.Sprint("clipbench", os.Getpid()))
+	station := str(name)
 	st := u("CreateWindowStationW", uintptr(unsafe.Pointer(station)), 0, 0xf037f, 0)
 	u("SetProcessWindowStation", st)
 	desktop := str("Default")
@@ -40,9 +40,45 @@ func prepare() (captureFixture, error) {
 	if st == orig || u("GetProcessWindowStation") != st {
 		panic("isolation")
 	}
+}
+func driverBoard() (*nativeboard.Board, []string, func(), error) {
+	name := fmt.Sprint("org.uniclipboard.e2e.memory.", os.Getpid())
+	isolate(name)
+	return new(nativeboard.Board), []string{"UNIC_E2E_MEMORY_STATION=" + name}, func() {}, nil
+}
+func ownerWindow() uintptr {
 	class := str("STATIC")
 	hw := u("CreateWindowExW", 0, uintptr(unsafe.Pointer(class)), 0, 0, 0, 0, 0, 0, ^uintptr(2), 0, 0, 0)
 	runtime.KeepAlive(class)
+	return hw
+}
+
+// The driver runs on one locked OS thread. Supply a real owner window and
+// prepare the registered PNG before taking the clipboard lock. This models
+// an external copying application independently of the service's writer.
+var owner uintptr
+
+func copyPNG(_ *nativeboard.Board, data []byte) error {
+	if owner == 0 {
+		owner = ownerWindow()
+	}
+	format := str("PNG")
+	id := u("RegisterClipboardFormatW", uintptr(unsafe.Pointer(format)))
+	runtime.KeepAlive(format)
+	mem := k("GlobalAlloc", 2, uintptr(len(data)))
+	dst := k("GlobalLock", mem)
+	_, _, _ = windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlMoveMemory").Call(dst, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)))
+	_, _, _ = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalUnlock").Call(mem)
+	u("OpenClipboard", owner)
+	defer u("CloseClipboard")
+	u("EmptyClipboard")
+	u("SetClipboardData", id, mem)
+	return nil
+}
+
+func prepare() (captureFixture, error) {
+	isolate(fmt.Sprint("clipbench", os.Getpid()))
+	hw := ownerWindow()
 	w, h := 5120, 2880
 	size := 40 + w*h*3
 	mem := k("GlobalAlloc", 2, uintptr(size))

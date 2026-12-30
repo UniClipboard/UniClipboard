@@ -59,3 +59,20 @@ func TestMemoryWindowsRequired(t *testing.T) {
 		}
 	}
 }
+func TestAutoMemoryRequiresSeparateWindowsReaders(t *testing.T) {
+	const id = "service.auto-memory"
+	m := map[string]Distribution{}
+	for _, key := range memoryWindows(id) {
+		m[key] = Distribution{Unit: "bytes", Rounds: 1, Count: 1, Min: 1, Median: 1, Max: 1}
+	}
+	r := Report{Environment: EnvironmentInfo{OS: "windows"}, Preset: "standard", Scenarios: []ScenarioResult{{ID: id, Rounds: 1, Metrics: m}}}
+	if _, err := MemoryFindings(&r); err == nil {
+		t.Fatal("accepted missing reader samples")
+	}
+	m["sender_reader_peak_bytes"] = Distribution{Unit: "bytes", Rounds: 1, Count: 1, Min: 1, Median: 1, Max: 1}
+	m["receiver_reader_peak_bytes"] = Distribution{Unit: "bytes", Rounds: 1, Count: 1, Min: 80_000_000, Median: 80_000_000, Max: 80_000_000}
+	findings, err := MemoryFindings(&r)
+	if err != nil || len(findings) != 1 || findings[0].Metric != "receiver_reader_peak_bytes" {
+		t.Fatalf("%v: %v", findings, err)
+	}
+}

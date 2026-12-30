@@ -85,6 +85,9 @@ func Catalog() []Workload {
 			w.Effects = []string{"private native clipboard", "local artifacts"}
 		} else if id == "service.alloc-memory" {
 			w.Effects = []string{"local artifacts"}
+		} else if id == "service.auto-memory" || id == "service.auto-soak" {
+			w.Tags = []string{"unic_e2e"}
+			w.Effects = append(w.Effects, "private native clipboards", "local peers")
 		} else if report.SyncCycles(id) > 0 {
 			w.Effects = append(w.Effects, "local peers")
 		} else if w.Limit != 0 {
@@ -104,6 +107,8 @@ func Catalog() []Workload {
 	add("engine.lifecycle", "Reopen after failed starts", "", "test", "6 failures", "heap, goroutines", true)
 	add("service.capture-memory", "Read a private native clipboard image", "", "native", "5K CF_DIB on Windows, 4K PNG on macOS and X11", "peak <192 MiB and allocated <96 MiB", false)
 	add("service.alloc-memory", "Bound allocations per image operation", "", "test", "7 MiB receive and JSON, 1536px QR", "allocated bytes and objects per operation", false)
+	add("service.auto-memory", "Check native clipboard to clipboard automatic sync", "", "unic_e2e", "3 batches of six 1536px PNGs", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
+	add("service.auto-soak", "Check sustained automatic clipboard sync", "", "unic_e2e", "52 batches of six 1536px PNGs", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
 	add("service.sync-memory", "Check repeated sync peaks and settled growth", "", "production", "3 bursts of six unique 1536px PNGs on one pair", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
 	add("service.sync-soak", "Check sustained sync on one daemon pair", "", "production", "52 bursts of six unique 1536px PNGs, at least 30 minutes", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
 	add("service.memory-gate", "Check thirteen daemon footprint windows", "", "production+probe", "audit, production paired images, search and eight peers", "13 peak footprints, search P95 and recovery time", false)

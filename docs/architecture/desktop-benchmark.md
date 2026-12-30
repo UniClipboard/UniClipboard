@@ -245,9 +245,11 @@ for commands, results, and measurement limits.
 ### Fixed native memory checks
 
 On Linux, macOS and Windows run
-`./bench run service.capture-memory,service.alloc-memory,service.sync-memory --json`.
-Full checks select these three together for daemon memory changes. Scheduled
-full checks also run `./bench run service.sync-soak --json`. All limits are
+`./bench run service.capture-memory,service.alloc-memory,service.sync-memory --json`
+and `./bench run service.auto-memory --json`. Full checks select these
+for daemon memory changes. Scheduled full checks also run
+`./bench run service.sync-soak --json` and `./bench run service.auto-soak --json`
+in independent steps so one regression does not suppress the other checks. All limits are
 strict. Initial budgets use Windows measurements and require validation on
 the other runners. Compare like platforms only. Windows measures private
 working set, Linux measures PSS and macOS measures physical footprint.
@@ -271,6 +273,23 @@ working set, Linux measures PSS and macOS measures physical footprint.
   settled median must be less than 8 MB above the first. See `sync-memory.jsonl`.
   Sampling can miss shorter spikes. Native capture and API submission are
   separate experiments.
+* `service.auto-memory` and `service.auto-soak` use the same 3 or 52 batches,
+  sampling, per-daemon limits and growth rule. They build with `unic_e2e`
+  for private clipboard selection. Two external processes hold distinct
+  named pasteboards on macOS, Xvfb displays on Linux or noninteractive
+  window stations on Windows. The Windows fixture checks the station is
+  private before admitting the daemon and its normal child reader.
+  The benchmark enables the Desktop adapter on both services. An external
+  writer copies each PNG to the sender clipboard. The controller waits for
+  new peer history and an empty received queue before probing the peer
+  clipboard. Only a matching PNG SHA-256 read from that clipboard counts.
+  There is no submissions request, explicit send or manual apply. The
+  transfer window includes the external copy and readback. Driver memory
+  is excluded. On Windows, `Readers` in the timeline holds private working
+  sets in sender and receiver order. Require both child readers in every
+  transfer batch and a separate peak below 80 MB for each. They may exit
+  after inactivity. The daemon limit includes OS memory charged to the
+  clipboard owner while the last image is available for paste.
 
 The [mobile binding case](../../e2e/CASES.md) exercises the shared Android
 and iOS observation path with two embedded Engines on a host. It checks

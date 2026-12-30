@@ -10,6 +10,7 @@ import (
 	"image/png"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/nativeboard"
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
 )
 
@@ -49,4 +50,8 @@ func screenshot(w, h int) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func copyPNG(board *nativeboard.Board, data []byte) error {
+	return board.Write(clip.Snapshot{Parts: []clip.Part{{Format: clip.PNG, Data: data}}})
 }

@@ -17,9 +17,9 @@ const (
 // SyncCycles fixes the evidence required for both short and sustained runs.
 func SyncCycles(id string) int {
 	switch id {
-	case "service.sync-memory":
+	case "service.sync-memory", "service.auto-memory":
 		return 3
-	case "service.sync-soak":
+	case "service.sync-soak", "service.auto-soak":
 		return 52
 	default:
 		return 0
@@ -32,7 +32,7 @@ func MemoryLimit(id string) uint64 {
 		return 192 << 20
 	case "service.alloc-memory":
 		return 20 << 20
-	case "service.sync-memory", "service.sync-soak", "service.memory-gate", "service.audit-memory", "service.reconnect":
+	case "service.auto-memory", "service.auto-soak", "service.sync-memory", "service.sync-soak", "service.memory-gate", "service.audit-memory", "service.reconnect":
 		return ServiceLimit
 	case "desktop.helper-memory":
 		return HelperLimit
@@ -55,7 +55,7 @@ func memoryWindows(id string) []string {
 		return []string{"capture_peak_bytes", "capture_allocated_bytes"}
 	case "service.alloc-memory":
 		return []string{"receive_bytes", "receive_allocations", "submission_bytes", "submission_allocations", "qr_bytes", "qr_allocations"}
-	case "service.sync-memory", "service.sync-soak":
+	case "service.auto-memory", "service.auto-soak", "service.sync-memory", "service.sync-soak":
 		var keys []string
 		for cycle := 1; cycle <= SyncCycles(id); cycle++ {
 			for _, phase := range []string{"send", "settle_0_30", "settle_30_35"} {
@@ -76,6 +76,9 @@ func memoryWindows(id string) []string {
 
 // memoryRule is shared by standalone runs and baseline comparisons.
 func memoryRule(id, name string, value float64) (string, bool) {
+	if (id == "service.auto-memory" || id == "service.auto-soak") && (name == "sender_reader_peak_bytes" || name == "receiver_reader_peak_bytes") {
+		return "reader footprint < 80000000 bytes", value >= 80_000_000
+	}
 	limit := MemoryLimit(id)
 	if limit == 0 || !slices.Contains(memoryWindows(id), name) {
 		return "", false
@@ -129,7 +132,11 @@ func MemoryFindings(r *Report) ([]CompareFinding, error) {
 				}
 			}
 		}
-		for _, key := range memoryWindows(s.ID) {
+		keys := memoryWindows(s.ID)
+		if r.Environment.OS == "windows" && (s.ID == "service.auto-memory" || s.ID == "service.auto-soak") {
+			keys = append(keys, "sender_reader_peak_bytes", "receiver_reader_peak_bytes")
+		}
+		for _, key := range keys {
 			unit := "bytes"
 			if strings.HasSuffix(key, "_allocations") {
 				unit = "allocations"

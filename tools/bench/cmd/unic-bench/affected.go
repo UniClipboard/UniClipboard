@@ -141,7 +141,7 @@ func affected(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	for _, path := range files {
 		group := recommend(path)
 		if strings.Contains(group, "service.memory-gate") {
-			group += ",service.sync-memory,service.capture-memory,service.alloc-memory"
+			group += ",service.sync-memory,service.capture-memory,service.alloc-memory,service.auto-memory"
 		}
 		if group == "" {
 			result.Unmatched = append(result.Unmatched, path)

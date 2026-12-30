@@ -95,6 +95,8 @@
     "inputs": [
       "engine/clipboard_latency_darwin_test.go",
       "tools/bench/cmd/clipboard-memory/",
+      "tools/bench/internal/scenarios/",
+      "app/service/cmd/unicd/",
       "internal/nativeboard/",
       "bindings/mobile/",
       "bindings/go.mod",

@@ -1007,6 +1007,20 @@
     "ru": "Загрузка настроек…",
     "de": "Einstellungen werden geladen…"
   },
+  "无法加载历史记录": {
+    "en": "Couldn’t load history",
+    "ja": "履歴を読み込めませんでした",
+    "pt-BR": "Não foi possível carregar o histórico",
+    "ru": "Не удалось загрузить историю",
+    "de": "Verlauf konnte nicht geladen werden"
+  },
+  "应用会自动重试。你也可以立即重试。": {
+    "en": "The app will try again automatically. You can also retry now.",
+    "ja": "自動的に再試行します。今すぐ再試行することもできます。",
+    "pt-BR": "O aplicativo tentará novamente. Você também pode tentar agora.",
+    "ru": "Приложение повторит попытку автоматически. Можно повторить сейчас.",
+    "de": "Die App versucht es automatisch erneut. Sie können es auch jetzt noch einmal versuchen."
+  },
   "正在读取历史…": {
     "en": "Loading history…",
     "ja": "履歴を読み込み中…",

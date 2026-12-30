@@ -162,7 +162,7 @@ func (d *Page) Workspace(k desktopkit.Kit, dims frame.Layout) frame.Workspace {
 				switch {
 				case d.isSearchUnavailableState():
 					return "—"
-				case len(items) == 0 && d.browser.ForegroundLoading && !d.browser.Loaded:
+				case len(items) == 0 && !d.browser.Loaded:
 					return ""
 				default:
 					return strconv.Itoa(len(items))
@@ -352,9 +352,11 @@ func (d *Page) historyBody(k desktopkit.Kit, stage ui.Element, mode string, scal
 	state := func() historyContentState {
 		revision.Get()
 		empty := len(d.browser.VisibleRows()) == 0
-		cold := empty && d.browser.ForegroundLoading && !d.browser.Loaded
+		// Keep the error and its action mounted across automatic retries.
+		waiting := empty && d.browser.ForegroundLoading && !d.firstPageFailed()
+		cold := waiting && !d.browser.Loaded
 		return historyContentState{empty: empty, cold: cold, coldDetail: cold && mode == "list" && !k.SinglePane(),
-			waiting: empty && d.browser.ForegroundLoading, showLoading: empty && d.browser.ShowForegroundLoading()}
+			waiting: waiting, showLoading: waiting && d.browser.ShowForegroundLoading()}
 	}
 	ui.Row().Key(mode).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		ui.DynamicOn(state, func(state historyContentState) {

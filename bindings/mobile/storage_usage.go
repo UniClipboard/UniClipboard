@@ -8,6 +8,40 @@ import (
 	"strings"
 )
 
+type storageCharge struct {
+	category string
+	size     int64
+}
+
+// A save URL can name the same file as an inbox root. Charge the inbox
+// first regardless of walk order. After unlink, only the cache owns it.
+func (m *Engine) countFile(usage map[string]int64, links storageLinks, path string, info fs.FileInfo) {
+	category := ""
+	switch {
+	case inside(path, m.files.inbox):
+		category = "received_bytes"
+	case inside(path, m.cacheDir):
+		category = "cache_bytes"
+	case databaseFile(info.Name()):
+		category = "database_bytes"
+	}
+	size := info.Size()
+	if prior := links.charge(info); prior != nil {
+		if prior.size != 0 {
+			if prior.category != "cache_bytes" || category == "cache_bytes" {
+				return
+			}
+			usage["cache_bytes"] -= prior.size
+			usage["total_bytes"] -= prior.size
+		}
+		*prior = storageCharge{category, size}
+	}
+	usage["total_bytes"] += size
+	if category != "" {
+		usage[category] += size
+	}
+}
+
 // GetStorageUsage measures the profile and cache on demand. Native hosts add
 // their app footprint. Reservations are promises, not files on disk.
 func (m *Engine) GetStorageUsage() (string, error) {
@@ -23,6 +57,7 @@ func (m *Engine) GetStorageUsage() (string, error) {
 	if !inside(m.cacheDir, m.dataDir) {
 		roots = append(roots, m.cacheDir)
 	}
+	links := make(storageLinks)
 	for _, root := range roots {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if errors.Is(err, fs.ErrNotExist) {
@@ -41,15 +76,7 @@ func (m *Engine) GetStorageUsage() (string, error) {
 			if err != nil {
 				return err
 			}
-			usage["total_bytes"] += info.Size()
-			switch {
-			case inside(path, m.files.inbox):
-				usage["received_bytes"] += info.Size()
-			case inside(path, m.cacheDir):
-				usage["cache_bytes"] += info.Size()
-			case databaseFile(d.Name()):
-				usage["database_bytes"] += info.Size()
-			}
+			m.countFile(usage, links, path, info)
 			return nil
 		})
 		if err != nil {

@@ -936,7 +936,9 @@ measures the profile and cache. Android uses per-UID storage statistics and iOS
 counts the application bundle and private containers. The managed storage
 limit excludes the private inbox. A save reads the original private file directly.
 Android holds an open descriptor during the picker. On iOS the binding creates
-a temporary hard link under the export name. The picker or Photos can open it
+a temporary hard link under the export name. The storage estimate counts these
+bytes once, under received files while the inbox entry exists and under cache
+if only the temporary link remains. The picker or Photos can open it
 even after background shutdown releases the Engine lease and the last history
 reference expires. Completion or cancellation removes the link. Sharing uses
 separate bytes.

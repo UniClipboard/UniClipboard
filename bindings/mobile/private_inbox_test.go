@@ -234,6 +234,46 @@ func TestPrivateInboxSave(t *testing.T) {
 	}
 }
 
+func TestPrivateInboxStorageLinks(t *testing.T) {
+	root := tempDirReal(t)
+	m := &Engine{cacheDir: filepath.Join(root, "cache")}
+	m.files.inbox = filepath.Join(root, "received")
+	checkInbox(t, os.Mkdir(m.cacheDir, 0o700))
+	checkInbox(t, os.Mkdir(m.files.inbox, 0o700))
+	src := filepath.Join(m.files.inbox, "a")
+	link := filepath.Join(m.cacheDir, "b")
+	other := filepath.Join(m.cacheDir, "c")
+	data := []byte("identical")
+	checkInbox(t, os.WriteFile(src, data, 0o600))
+	checkInbox(t, os.Link(src, link))
+	checkInbox(t, os.WriteFile(other, data, 0o600))
+	stamp := time.Unix(1700000000, 0)
+	checkInbox(t, os.Chtimes(src, stamp, stamp))
+	checkInbox(t, os.Chtimes(other, stamp, stamp))
+	for _, paths := range [][]string{{src, link, other}, {other, link, src}} {
+		usage := make(map[string]int64)
+		links := make(storageLinks)
+		for _, path := range paths {
+			info, err := os.Stat(path)
+			checkInbox(t, err)
+			m.countFile(usage, links, path, info)
+		}
+		n := int64(len(data))
+		if usage["received_bytes"] != n || usage["cache_bytes"] != n || usage["total_bytes"] != n*2 {
+			t.Fatalf("expected one inbox file and one independent cache file: %v", usage)
+		}
+	}
+}
+
+func inboxUsage(t *testing.T, m *Engine) map[string]int64 {
+	t.Helper()
+	raw, err := m.GetStorageUsage()
+	checkInbox(t, err)
+	var usage map[string]int64
+	checkInbox(t, json.Unmarshal([]byte(raw), &usage))
+	return usage
+}
+
 func TestPrivateInboxPickerSurvivesEngineClose(t *testing.T) {
 	dir := tempDirReal(t)
 	m := openInbox(t, dir, 100)
@@ -242,6 +282,7 @@ func TestPrivateInboxPickerSurvivesEngineClose(t *testing.T) {
 	path := filepath.Join(m.files.inbox, "report (1).pdf")
 	original, err := os.Stat(path)
 	checkInbox(t, err)
+	before := inboxUsage(t, m)
 	raw, err := m.stageHistoryExport(string(item.ID), false, saveByURL)
 	checkInbox(t, err)
 	var out struct {
@@ -262,6 +303,10 @@ func TestPrivateInboxPickerSurvivesEngineClose(t *testing.T) {
 	if !os.SameFile(original, staged) {
 		t.Fatal("picker created a second payload")
 	}
+	during := inboxUsage(t, m)
+	if during["received_bytes"] != original.Size() || during["cache_bytes"] != before["cache_bytes"] {
+		t.Fatalf("picker link miscounted: received=%d cache growth=%d", during["received_bytes"], during["cache_bytes"]-before["cache_bytes"])
+	}
 	deleteInbox(t, m, item)
 	assertInboxFile(t, path, true)
 	checkInbox(t, m.Close(nil))
@@ -280,8 +325,12 @@ func TestPrivateInboxPickerSurvivesEngineClose(t *testing.T) {
 	if string(data) != "synthetic" {
 		t.Fatal("picker lost original bytes")
 	}
+	pending := inboxUsage(t, m)
 	checkInbox(t, os.RemoveAll(out.Directory))
 	assertInboxFile(t, input, false)
+	if pending["received_bytes"] != 0 || pending["cache_bytes"]-inboxUsage(t, m)["cache_bytes"] != original.Size() {
+		t.Fatal("the last remaining link must count once until picker cleanup")
+	}
 }
 
 func TestPrivateInboxExplicitCleanup(t *testing.T) {

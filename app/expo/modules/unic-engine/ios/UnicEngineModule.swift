@@ -1730,7 +1730,7 @@ public final class UnicEngineModule: Module {
     }
     let fm = FileManager.default
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .fileResourceIdentifierKey]
-    var seen = Set<AnyHashable>()
+    var cachedBytesByID: [AnyHashable: Int] = [:]
     var total = 0
     var cache = 0
     let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
@@ -1741,9 +1741,20 @@ public final class UnicEngineModule: Module {
       for case let file as URL in files {
         guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true,
               let bytes = values.fileSize else { continue }
-        if let id = values.fileResourceIdentifier as? AnyHashable, !seen.insert(id).inserted { continue }
+        let isCache = file.path.hasPrefix(caches)
+        if let id = values.fileResourceIdentifier as? AnyHashable {
+          if let counted = cachedBytesByID[id] {
+            // The picker link can appear before its original in the inbox.
+            if !isCache && counted > 0 {
+              cache -= counted
+              cachedBytesByID[id] = 0
+            }
+            continue
+          }
+          cachedBytesByID[id] = isCache ? bytes : 0
+        }
         total += bytes
-        if file.path.hasPrefix(caches) { cache += bytes }
+        if isCache { cache += bytes }
       }
       if root == bundle { usage["app_bytes"] = total }
     }

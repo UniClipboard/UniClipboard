@@ -1128,7 +1128,11 @@ skipped. Missing required receipts or failed product tests block acceptance.
 
 Standalone Full checks run nightly at 19:43 UTC and on demand. They also
 check workflow rules, test selection, lint, docs, CodeQL, DesignSpec and
-[macOS memory and latency](desktop-benchmark.md#fixed-native-memory-checks).
+[memory and latency](desktop-benchmark.md#fixed-native-memory-checks).
+The daemon memory selection also runs a Linux, macOS and Windows matrix
+for isolated clipboard capture, allocation budgets and repeated sync.
+Scheduled runs include sustained sync. Linux also exercises the shared
+mobile bindings on the host.
 Nightly strict lint compares against the first-parent revision from 48 hours
 earlier to cover scheduling delays. Manual runs include the independent race audit. The nightly run relies on
 its separate daily schedule. These runs report failures independently and

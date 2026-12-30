@@ -751,6 +751,10 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 	if sinkB.countKind(engineapi.EventReceived) == 0 && sinkB.countKind(engineapi.EventHistory) == 0 {
 		t.Fatalf("expected EventReceived or EventHistory on B sink")
 	}
+	if os.Getenv("UNIC_MOBILE_MEMORY") == "1" {
+		t.Run("ImageMemory", func(t *testing.T) { measureMobileImages(t, engA, engB, syncedID) })
+	}
+
 }
 
 func TestSetupFlowCompleteMigrationAndEngineReadbackIntegrity(t *testing.T) {

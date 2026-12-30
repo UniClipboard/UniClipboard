@@ -80,7 +80,14 @@ func Catalog() []Workload {
 			w.Requires = append(w.Requires, "pgrep")
 		}
 		w.Limit = report.MemoryLimit(id)
-		if w.Limit != 0 {
+		if id == "service.capture-memory" {
+			w.Tags = []string{"unic_e2e"}
+			w.Effects = []string{"private native clipboard", "local artifacts"}
+		} else if id == "service.alloc-memory" {
+			w.Effects = []string{"local artifacts"}
+		} else if report.SyncCycles(id) > 0 {
+			w.Effects = append(w.Effects, "local peers")
+		} else if w.Limit != 0 {
 			w.Arch = "arm64"
 			w.Platforms = []string{"darwin"}
 			if id == "service.memory-gate" || id == "service.reconnect" {
@@ -95,7 +102,11 @@ func Catalog() []Workload {
 	add("engine.subscription", "Subscribe with multiple devices", "", "test", "device counts", "allocations", true)
 	add("engine.contention", "Profile concurrent commits", "", "pprof", "3 batches of 20", "cumulative mutex delay", true)
 	add("engine.lifecycle", "Reopen after failed starts", "", "test", "6 failures", "heap, goroutines", true)
-	add("service.memory-gate", "Check nine daemon footprint windows", "", "production+probe", "audit, production paired images, search and eight peers", "9 peak footprints, search P95 and recovery time", false)
+	add("service.capture-memory", "Read a private native clipboard image", "", "native", "5K CF_DIB on Windows, 4K PNG on macOS and X11", "peak <192 MiB and allocated <96 MiB", false)
+	add("service.alloc-memory", "Bound allocations per image operation", "", "test", "7 MiB receive and JSON, 1536px QR", "allocated bytes and objects per operation", false)
+	add("service.sync-memory", "Check repeated sync peaks and settled growth", "", "production", "3 bursts of six unique 1536px PNGs on one pair", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
+	add("service.sync-soak", "Check sustained sync on one daemon pair", "", "production", "52 bursts of six unique 1536px PNGs, at least 30 minutes", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
+	add("service.memory-gate", "Check thirteen daemon footprint windows", "", "production+probe", "audit, production paired images, search and eight peers", "13 peak footprints, search P95 and recovery time", false)
 	add(report.ClipboardLatency, "Check clipboard processing on both sides of a local Relay", "", "test", "10 copies each of 128-byte text, 1 MiB PNG and 5 MiB file", "median ms from copy to first Relay request and receive commit to clipboard write, including first writes to 5 fresh pasteboards, plus transfer and copy to readback observations", false)
 	add("service.audit-memory", "Check startup and settled audit footprint", "", "production", "12 segments, 60000 samples, 3 queries", "2 peak footprints", false)
 	add("service.reconnect", "Check offline, search and reconnect footprint", "", "production+probe", "4396 records, 3 Lua plugins, 8 peers", "3 peak footprints, search P95 and recovery time", false)

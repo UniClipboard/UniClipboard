@@ -74,8 +74,16 @@ func window(w *workload, profile string, t *scenarios.Timings) string {
 		return fmt.Sprintf("%ds warm-up, %d one-second Helper samples", scenarios.HelperWarmup, scenarios.HelperSamples)
 	case "desktop.idle-memory":
 		return "108s observation, 24s warm-up, 12s after paint, 42 consecutive quiet samples"
+	case "service.capture-memory":
+		return "5ms process samples during native capture"
+	case "service.alloc-memory":
+		return "worst of three runs, four operations each"
+	case "service.sync-soak":
+		return "52 cycles, 25ms transfer samples, 30s recovery and 5s settled per cycle"
+	case "service.sync-memory":
+		return "3 cycles, 25ms transfer samples, 30s recovery and 5s settled per cycle"
 	case "service.memory-gate":
-		return "startup, settled audit, paired idle and 30-50s recovery per role, 1/8 online, after search, 8/8 online"
+		return "startup, settled audit, paired idle, send, 0-30s and 30-50s recovery per role, 1/8 online, after search, 8/8 online"
 	case "service.audit-memory":
 		return "ready + 6s startup, 30s settle, 5 samples"
 	case "service.reconnect":

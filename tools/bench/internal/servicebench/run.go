@@ -15,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
+	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 )
 
 // Missing performs local checks only. The controller checks machine identities
@@ -42,7 +43,11 @@ func Missing(id, inventory string) []string {
 			missing = append(missing, err.Error())
 		}
 		tools = append(tools, deps...)
-	case "sync.local", "service.memory-gate", "service.audit-memory", "service.reconnect":
+	case "service.capture-memory":
+		if runtime.GOOS == "linux" {
+			tools = append(tools, "xvfb-run", "Xvfb", "xauth")
+		}
+	case "service.alloc-memory", "service.sync-memory", "service.sync-soak", "sync.local", "service.memory-gate", "service.audit-memory", "service.reconnect":
 	default:
 		return []string{"unknown service or sync scenario"}
 	}
@@ -66,6 +71,10 @@ func Run(ctx context.Context, root, out, id, profile, inventory string) ([]sampl
 	}
 	r := run{root, out, profile}
 	switch id {
+	case "service.capture-memory":
+		return r.captureMemory(ctx)
+	case "service.alloc-memory":
+		return r.allocationMemory(ctx)
 	case report.ClipboardLatency:
 		return r.clipboardLatency(ctx)
 	case "service.memory-gate", "service.audit-memory", "service.reconnect":
@@ -80,6 +89,12 @@ func Run(ctx context.Context, root, out, id, profile, inventory string) ([]sampl
 		return nil, err
 	}
 	switch id {
+	case "service.sync-memory", "service.sync-soak":
+		ext := ""
+		if runtime.GOOS == "windows" {
+			ext = ".exe"
+		}
+		return scenarios.SyncMemory(ctx, scenarios.Binaries{Unic: filepath.Join(bin, "unic"+ext), Unicd: filepath.Join(bin, "unicd"+ext)}, r.out, report.SyncCycles(id))
 	case "service.lifecycle":
 		return r.lifecycle(ctx, bin)
 	case "service.audit":

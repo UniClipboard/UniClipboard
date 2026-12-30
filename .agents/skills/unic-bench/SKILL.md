@@ -38,7 +38,8 @@ cost of a hidden interaction or memory retained after dismissal.
 
 | Situation | Action |
 |---|---|
-| Native memory limits on macOS ARM64 | Run `./bench run service.memory-gate --json` for the nine daemon windows, [`desktop.helper-memory`](../../../app/desktop/prototype/helper/README.md#pr-memory-check) for the resident Helper or `./bench run desktop.idle-memory --json` for authorized visible History checks. Use one fixed pass without profile flags. |
+| Image memory on Linux, macOS and Windows | Run `./bench run service.capture-memory,service.alloc-memory,service.sync-memory --json` and use `service.sync-soak` for 52 batches. Linux needs Xvfb and xauth. Check [mobile bindings](../../../e2e/CASES.md) separately for Android and iOS. |
+| Native memory limits on macOS ARM64 | Run `./bench run service.memory-gate --json` for the thirteen daemon windows, [`desktop.helper-memory`](../../../app/desktop/prototype/helper/README.md#pr-memory-check) for the resident Helper or `./bench run desktop.idle-memory --json` for authorized visible History checks. Use one fixed pass without profile flags. |
 | Focused daemon diagnosis | Select `service.audit-memory` or `service.reconnect` for fixed windows. Use `service.image-paired` for both image tracks. |
 | Low risk or initial diagnosis | `./bench run ID --quick --json` for a smoke check |
 | Hot path, repeated work, regression or optimization | `./bench compare ID --base "$BASE" --json` with standard repetitions |

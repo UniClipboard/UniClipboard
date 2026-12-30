@@ -27,7 +27,6 @@ import (
 const unicdImageSampleInterval = 200 * time.Millisecond
 
 type unicdImageFixture struct {
-	raw     []byte
 	sha256  [32]byte
 	payload []byte // pre-encoded JSON body for POST /v1/submissions
 }
@@ -59,8 +58,12 @@ func configureUnicdImageScenarios(opts *Options) error {
 }
 
 func buildUnicdImageFixtures(count int) ([]unicdImageFixture, error) {
+	return imageBatch(0, count)
+}
+
+func imageBatch(offset, count int) ([]unicdImageFixture, error) {
 	out := make([]unicdImageFixture, 0, count)
-	for i := 0; i < count; i++ {
+	for i := offset; i < offset+count; i++ {
 		raw, sum, err := fixture.DeterministicImagePNG(i, fixture.UnicdImageWidth, fixture.UnicdImageHeight)
 		if err != nil {
 			return nil, fmt.Errorf("generate image %d: %w", i, err)
@@ -77,7 +80,7 @@ func buildUnicdImageFixtures(count int) ([]unicdImageFixture, error) {
 		if err != nil {
 			return nil, fmt.Errorf("marshal submission %d: %w", i, err)
 		}
-		out = append(out, unicdImageFixture{raw: raw, sha256: sum, payload: body})
+		out = append(out, unicdImageFixture{sha256: sum, payload: body})
 	}
 	return out, nil
 }
@@ -301,9 +304,69 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 	if err != nil {
 		return res, err
 	}
+	err = r.withImagePair(ctx, track, round, func(senderClient, receiverClient *http.Client, rolePIDs map[string]int) error {
+		idleDur, idleDiscard, settle030Dur, settle3050Dur := r.unicdImagePhaseDurations()
+
+		idleSamples, err := r.sampleIntervalWindow(ctx, "connected_idle", rolePIDs, res.ExpectedRoles, idleDur, unicdImageSampleInterval)
+		if err != nil {
+			return err
+		}
+		idleSum := sampler.SummarizePhase("connected_idle", idleSamples, res.ExpectedRoles, idleDiscard.Seconds(), idleDiscard.Seconds())
+
+		stopSend := startLiveSampler(ctx, "send", rolePIDs, res.ExpectedRoles, 25*time.Millisecond)
+		imageMs, sendErr := transferImages(ctx, senderClient, receiverClient, images, 0)
+		sendSamples := stopSend()
+		if sendErr != nil {
+			return sendErr
+		}
+		sendSum := sampler.SummarizePhase("send", sendSamples, res.ExpectedRoles, 0, 0)
+
+		settle030Samples, err := r.sampleIntervalWindow(ctx, "settle_0_30", rolePIDs, res.ExpectedRoles, settle030Dur, unicdImageSampleInterval)
+		if err != nil {
+			return err
+		}
+		settle030Sum := sampler.SummarizePhase("settle_0_30", settle030Samples, res.ExpectedRoles, 0, 0)
+
+		settle3050Samples, err := r.sampleIntervalWindow(ctx, "settle_30_50", rolePIDs, res.ExpectedRoles, settle3050Dur, unicdImageSampleInterval)
+		if err != nil {
+			return err
+		}
+		settle3050Sum := sampler.SummarizePhase("settle_30_50", settle3050Samples, res.ExpectedRoles, 0, 0)
+		if attr, aerr := sampler.CaptureAttribution(ctx, "settle_30_50", rolePIDs); aerr == nil && attr != nil {
+			res.Attribution = append(res.Attribution, *attr)
+		}
+
+		res.Phases = []sampler.PhaseSummary{idleSum, sendSum, settle030Sum, settle3050Sum}
+		res.Latencies["paired_image_ms"] = summarizeLatency("paired_image_ms", imageMs, "Sender submit through remote_received receipt and receiver history SHA-256 verification per 1536x1536 PNG")
+		const mib = 1024 * 1024
+		if ps, ok := idleSum.ByRole["unicd-sender"]; ok {
+			res.DerivedMetrics["sender_idle_mib"] = ps.PrimaryMemoryBytes.Median / mib
+		}
+		if ps, ok := idleSum.ByRole["unicd-receiver"]; ok {
+			res.DerivedMetrics["receiver_idle_mib"] = ps.PrimaryMemoryBytes.Median / mib
+		}
+		if ps, ok := sendSum.ByRole["unicd-receiver"]; ok {
+			res.DerivedMetrics["receiver_send_peak_mib"] = float64(ps.PeakPrimaryMemory) / mib
+		}
+		if ps, ok := settle3050Sum.ByRole["unicd-sender"]; ok {
+			fmt.Fprintf(os.Stderr, "round=%d settled max=%.0f\n", round, ps.PrimaryMemoryBytes.Max)
+			res.DerivedMetrics["sender_recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
+		}
+		if ps, ok := settle3050Sum.ByRole["unicd-receiver"]; ok {
+			res.DerivedMetrics["receiver_recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
+		}
+		res.DerivedMetrics["verified_images"] = float64(len(imageMs))
+
+		return nil
+	})
+	verifyClipAfter(clipBefore, clipAvail, &res)
+	return res, err
+}
+
+func (r *runner) withImagePair(ctx context.Context, track Track, round int, run func(*http.Client, *http.Client, map[string]int) error) (err error) {
 	derp, err := fixture.StartLoopbackDERP()
 	if err != nil {
-		return res, fmt.Errorf("start loopback DERP: %w", err)
+		return fmt.Errorf("start loopback DERP: %w", err)
 	}
 	defer derp.Close()
 
@@ -315,11 +378,11 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 		DERPMapURL: derp.URL(),
 	})
 	if err != nil {
-		return res, fmt.Errorf("init sender profile: %w", err)
+		return fmt.Errorf("init sender profile: %w", err)
 	}
 	defer func() {
 		if !r.opts.KeepProfile {
-			_ = senderProf.Cleanup()
+			err = errors.Join(err, senderProf.Cleanup())
 		} else {
 			_ = senderProf.StopDaemon(context.Background())
 		}
@@ -332,11 +395,11 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 		DERPMapURL: derp.URL(),
 	})
 	if err != nil {
-		return res, fmt.Errorf("init receiver profile: %w", err)
+		return fmt.Errorf("init receiver profile: %w", err)
 	}
 	defer func() {
 		if !r.opts.KeepProfile {
-			_ = receiverProf.Cleanup()
+			err = errors.Join(err, receiverProf.Cleanup())
 		} else {
 			_ = receiverProf.StopDaemon(context.Background())
 		}
@@ -352,51 +415,49 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 	}()
 	senderPID, err := senderProf.StartDaemon(ctx)
 	if err != nil {
-		return res, fmt.Errorf("start sender unicd: %w", err)
+		return fmt.Errorf("start sender unicd: %w", err)
 	}
 	receiverPID, err := receiverProf.StartDaemon(ctx)
 	if err != nil {
-		return res, fmt.Errorf("start receiver unicd: %w", err)
+		return fmt.Errorf("start receiver unicd: %w", err)
 	}
 	senderClient := senderProf.HTTPClient(30 * time.Second)
 	receiverClient := receiverProf.HTTPClient(30 * time.Second)
 	if err := waitLocalStatus(ctx, senderClient, 25*time.Second); err != nil {
-		return res, fmt.Errorf("wait sender status: %w", err)
+		return fmt.Errorf("wait sender status: %w", err)
 	}
 	if err := waitLocalStatus(ctx, receiverClient, 25*time.Second); err != nil {
-		return res, fmt.Errorf("wait receiver status: %w", err)
+		return fmt.Errorf("wait receiver status: %w", err)
 	}
 	if err := PairLocalDaemons(ctx, senderClient, receiverClient); err != nil {
-		return res, fmt.Errorf("pair daemons: %w", err)
+		return fmt.Errorf("pair daemons: %w", err)
 	}
 
 	rolePIDs := map[string]int{
 		"unicd-sender":   senderPID,
 		"unicd-receiver": receiverPID,
 	}
-	idleDur, idleDiscard, settle030Dur, settle3050Dur := r.unicdImagePhaseDurations()
+	return run(senderClient, receiverClient, rolePIDs)
+}
 
-	idleSamples, err := r.sampleIntervalWindow(ctx, "connected_idle", rolePIDs, res.ExpectedRoles, idleDur, unicdImageSampleInterval)
-	if err != nil {
-		return res, err
-	}
-	idleSum := sampler.SummarizePhase("connected_idle", idleSamples, res.ExpectedRoles, idleDiscard.Seconds(), idleDiscard.Seconds())
-
-	stopSend := startLiveSampler(ctx, "send", rolePIDs, res.ExpectedRoles, unicdImageSampleInterval)
+func transferImages(ctx context.Context, senderClient, receiverClient *http.Client, images []unicdImageFixture, offset int) ([]float64, error) {
 	var imageMs []float64
-	for i, img := range images {
+	previousID, err := latestHistoryID(ctx, receiverClient)
+	if err != nil {
+		return nil, err
+	}
+	for index, img := range images {
+		i := offset + index
 		start := time.Now()
 		var sub struct {
 			Phase       string `json:"phase"`
 			OperationID string `json:"operation_id"`
 		}
 		if err := doUnixJSON(ctx, senderClient, http.MethodPost, "/v1/submissions", img.payload, &sub); err != nil {
-			stopSend()
-			return res, fmt.Errorf("submit paired image %d: %w", i, err)
+			return nil, fmt.Errorf("submit paired image %d: %w", i, err)
 		}
 		if sub.Phase != "committed" || sub.OperationID == "" {
-			stopSend()
-			return res, fmt.Errorf("submit paired image %d: unexpected phase=%q op=%q", i, sub.Phase, sub.OperationID)
+			return nil, fmt.Errorf("submit paired image %d: unexpected phase=%q op=%q", i, sub.Phase, sub.OperationID)
 		}
 		if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
 			raw, err := doUnixRaw(ctx, senderClient, http.MethodGet, "/v1/operations/"+sub.OperationID)
@@ -405,80 +466,44 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 			}
 			return strings.Contains(string(raw), "remote_received"), nil
 		}); err != nil {
-			stopSend()
-			return res, fmt.Errorf("wait remote_received for image %d: %w", i, err)
+			return nil, fmt.Errorf("wait remote_received for image %d: %w", i, err)
 		}
 		var newestID string
 		if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
-			var page struct {
-				Items []struct {
-					ID string `json:"id"`
-				} `json:"items"`
-			}
-			if err := doUnixJSON(ctx, receiverClient, http.MethodGet, "/v1/history?limit=20", nil, &page); err != nil {
-				return false, nil
-			}
-			if len(page.Items) < i+1 {
-				return false, nil
-			}
-			newestID = page.Items[0].ID
-			return newestID != "", nil
+			var err error
+			newestID, err = latestHistoryID(ctx, receiverClient)
+			return err == nil && newestID != "" && newestID != previousID, nil
 		}); err != nil {
-			stopSend()
-			return res, fmt.Errorf("wait receiver history for image %d: %w", i, err)
+			return nil, fmt.Errorf("wait receiver history for image %d: %w", i, err)
 		}
 		raw, err := doUnixRaw(ctx, receiverClient, http.MethodGet, "/v1/history/"+newestID+"/content?part=0")
 		if err != nil {
-			stopSend()
-			return res, fmt.Errorf("read receiver image %d: %w", i, err)
+			return nil, fmt.Errorf("read receiver image %d: %w", i, err)
 		}
 		if got := sha256.Sum256(raw); got != img.sha256 {
-			stopSend()
-			return res, fmt.Errorf("receiver image %d SHA-256 mismatch: got %x, want %x", i, got, img.sha256)
+			return nil, fmt.Errorf("receiver image %d SHA-256 mismatch: got %x, want %x", i, got, img.sha256)
 		}
+		previousID = newestID
 		imageMs = append(imageMs, float64(time.Since(start).Microseconds())/1000.0)
 	}
-	sendSamples := stopSend()
-	sendSum := sampler.SummarizePhase("send", sendSamples, res.ExpectedRoles, 0, 0)
+	return imageMs, nil
+}
 
-	settle030Samples, err := r.sampleIntervalWindow(ctx, "settle_0_30", rolePIDs, res.ExpectedRoles, settle030Dur, unicdImageSampleInterval)
-	if err != nil {
-		return res, err
+// Use identity rather than a growing page length so a long run can exceed
+// both the page size and the history retention limit.
+func latestHistoryID(ctx context.Context, client *http.Client) (string, error) {
+	var page struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
 	}
-	settle030Sum := sampler.SummarizePhase("settle_0_30", settle030Samples, res.ExpectedRoles, 0, 0)
-
-	settle3050Samples, err := r.sampleIntervalWindow(ctx, "settle_30_50", rolePIDs, res.ExpectedRoles, settle3050Dur, unicdImageSampleInterval)
-	if err != nil {
-		return res, err
+	if err := doUnixJSON(ctx, client, http.MethodGet, "/v1/history?limit=1", nil, &page); err != nil {
+		return "", err
 	}
-	settle3050Sum := sampler.SummarizePhase("settle_30_50", settle3050Samples, res.ExpectedRoles, 0, 0)
-	if attr, aerr := sampler.CaptureAttribution(ctx, "settle_30_50", rolePIDs); aerr == nil && attr != nil {
-		res.Attribution = append(res.Attribution, *attr)
+	if len(page.Items) == 0 {
+		return "", nil
 	}
-
-	res.Phases = []sampler.PhaseSummary{idleSum, sendSum, settle030Sum, settle3050Sum}
-	res.Latencies["paired_image_ms"] = summarizeLatency("paired_image_ms", imageMs, "Sender submit through remote_received receipt and receiver history SHA-256 verification per 1536x1536 PNG")
-	const mib = 1024 * 1024
-	if ps, ok := idleSum.ByRole["unicd-sender"]; ok {
-		res.DerivedMetrics["sender_idle_mib"] = ps.PrimaryMemoryBytes.Median / mib
-	}
-	if ps, ok := idleSum.ByRole["unicd-receiver"]; ok {
-		res.DerivedMetrics["receiver_idle_mib"] = ps.PrimaryMemoryBytes.Median / mib
-	}
-	if ps, ok := sendSum.ByRole["unicd-receiver"]; ok {
-		res.DerivedMetrics["receiver_send_peak_mib"] = float64(ps.PeakPrimaryMemory) / mib
-	}
-	if ps, ok := settle3050Sum.ByRole["unicd-sender"]; ok {
-		fmt.Fprintf(os.Stderr, "round=%d settled max=%.0f\n", round, ps.PrimaryMemoryBytes.Max)
-		res.DerivedMetrics["sender_recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
-	}
-	if ps, ok := settle3050Sum.ByRole["unicd-receiver"]; ok {
-		res.DerivedMetrics["receiver_recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
-	}
-	res.DerivedMetrics["verified_images"] = float64(len(imageMs))
-
-	verifyClipAfter(clipBefore, clipAvail, &res)
-	return res, nil
+	return page.Items[0].ID, nil
 }
 
 // PairLocalDaemons joins two isolated benchmark daemons and approves both ends.

@@ -44,6 +44,8 @@ func recommend(path string) string {
 		}
 	}
 	switch {
+	case strings.HasPrefix(path, "internal/sizedread/"), strings.HasPrefix(path, "internal/idleheap/"), strings.HasPrefix(path, "bindings/mobile/"):
+		return "service.memory-gate"
 	case strings.HasPrefix(path, "internal/nativeboard/"), strings.HasPrefix(path, "internal/clip"), strings.HasPrefix(path, "internal/relay"), strings.HasPrefix(path, "internal/syncdiag/"):
 		return "service.clipboard-latency,service.memory-gate"
 	case strings.HasPrefix(path, "engine/internal/history/"), strings.HasPrefix(path, "engine/history"), strings.HasPrefix(path, "internal/store/"), strings.HasPrefix(path, "internal/sqldb/"):
@@ -68,7 +70,7 @@ func recommend(path string) string {
 		return "desktop.interaction,desktop.quick-panel,service,sync.local,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "internal/localconfig/"), strings.HasPrefix(path, "internal/observability/"), strings.HasPrefix(path, "internal/pairnotice/"), strings.HasPrefix(path, "internal/plugins/builtin"):
 		return "desktop.helper-memory,service.memory-gate"
-	case path == ".github/workflows/pr-checks.yml", path == ".github/workflows/unicd-memory-report.yml", path == "tools/ci/unicd_memory_report.py", path == "tools/ci/pr_changes.py":
+	case path == ".github/workflows/full-checks.yml", path == "tools/ci/pr_owners.json", path == ".github/workflows/pr-checks.yml", path == ".github/workflows/unicd-memory-report.yml", path == "tools/ci/unicd_memory_report.py", path == "tools/ci/pr_changes.py":
 		return "service.memory-gate,desktop.helper-memory,desktop.idle-memory,service.clipboard-latency"
 	case strings.HasPrefix(path, "internal/benchstartup/"):
 		return "desktop.startup"
@@ -138,6 +140,9 @@ func affected(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	reasons := map[string][]string{}
 	for _, path := range files {
 		group := recommend(path)
+		if strings.Contains(group, "service.memory-gate") {
+			group += ",service.sync-memory,service.capture-memory,service.alloc-memory"
+		}
 		if group == "" {
 			result.Unmatched = append(result.Unmatched, path)
 			continue

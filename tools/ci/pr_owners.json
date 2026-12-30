@@ -92,7 +92,17 @@
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },
   "job:bench_memory": {
-    "inputs": ["engine/clipboard_latency_darwin_test.go"],
-    "builds": ["tools/bench/cmd/unic-bench"]
+    "inputs": [
+      "engine/clipboard_latency_darwin_test.go",
+      "tools/bench/cmd/clipboard-memory/",
+      "internal/nativeboard/",
+      "bindings/mobile/",
+      "bindings/go.mod",
+      "bindings/go.sum",
+      "engine/internal/receive/part_memory_test.go",
+      "app/service/internal/server/submission_memory_test.go",
+      "internal/plugins/builtinpreview/qr_bench_test.go"
+    ],
+    "builds": ["tools/bench/cmd/unic-bench", "app/service/cmd/unic", "app/service/cmd/unicd"]
   }
 }

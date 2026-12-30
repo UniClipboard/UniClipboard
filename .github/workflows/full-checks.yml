@@ -648,6 +648,62 @@ jobs:
             .cache/relay-upgrade
           include-hidden-files: true
 
+  memory_platforms:
+    name: Memory (${{ matrix.os }})
+    permissions:
+      contents: read
+    needs: changes
+    if: needs.changes.outputs.unicd_memory == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install isolated X server
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth
+      - name: Check clipboard capture, allocations and repeated sync
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then export TMPDIR=/private/tmp; fi
+          mkdir -p .build/memory
+          sh ./bench run service.capture-memory,service.alloc-memory,service.sync-memory --output .build/memory/run --json | tee .build/memory/result.json
+      - name: Check sustained sync on scheduled runs
+        if: github.event_name == 'schedule'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then export TMPDIR=/private/tmp; fi
+          sh ./bench run service.sync-soak --output .build/memory/soak --json | tee .build/memory/soak.json
+      - name: Check Android and iOS shared Go bindings on host
+        if: "!cancelled() && runner.os == 'Linux'"
+        env:
+          UNIC_MOBILE_MEMORY: '1'
+        shell: bash
+        run: |
+          mkdir -p .build/memory
+          go -C bindings test ./mobile -run '^TestTwoEnginesPairApproveAndSync$' -count=1 -timeout 5m -v | tee .build/memory/mobile.txt
+          grep -F -- '--- PASS: TestTwoEnginesPairApproveAndSync/ImageMemory' .build/memory/mobile.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-${{ matrix.os }}
+          include-hidden-files: true
+          path: |
+            .build/memory/**/*.json
+            .build/memory/**/*.jsonl
+            .build/memory/**/*.txt
+            .build/memory/**/SHA256SUMS
+          if-no-files-found: error
+
   bench_memory:
     name: Bench memory (macOS ARM64)
     permissions:
@@ -933,6 +989,7 @@ jobs:
       - build_headless
       - headless
       - bench_memory
+      - memory_platforms
       - build_smoke
       - desktop-e2e
       - docs_site

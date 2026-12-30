@@ -392,5 +392,16 @@
     ],
     "run": "52671901878",
     "status": "success"
+  },
+  "packages": {
+    "c349448a0fd23c8690e85f00e0477cfdfdcff4a6": {
+      "desktop": {
+        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "base": "",
+        "run": "52695081349",
+        "status": "running",
+        "intent": "desktop"
+      }
+    }
   }
 }

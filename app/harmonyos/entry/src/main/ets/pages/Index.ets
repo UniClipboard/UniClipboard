@@ -7,6 +7,7 @@ import { card, line, fade, softEdge, dockSurface, Arrow, Avatar, bg, blue, bytes
   PageBackground, peerStatus, Primary, red, soft, subtle, Tile } from '../Components';
 import { DevicesPage, FingerprintReview } from '../Devices';
 import { Introduction, PreferencesPage } from '../Preferences';
+import { RecordView } from '../RecordView';
 import { HistoryDock, tabs } from '../HistoryDock';
 import { Nearby } from '../Nearby';
 
@@ -44,7 +45,7 @@ struct Index {
   @Provide('historyChecked') checked: string[] = [];
   @State minimized: boolean = false;
   @State quickOpen: boolean = false;
-  private scroller: Scroller = new Scroller();
+  private scroller: ListScroller = new ListScroller();
   private lastY: number = 0;
   private firstVisible: number = 0;
   private history: HistoryFeed = new HistoryFeed();
@@ -75,7 +76,10 @@ struct Index {
   @State reviewSerial: number = 0;
   @State multiple: boolean = false;
   @State selection: string[] = [];
-  @State needsGrant: boolean = false;
+  @State viewing: Item | null = null;
+  @State previewing: boolean = false;
+  @State grantOnOpen: boolean = false;
+  @State recordBack: number = 0;
   private ignored: string[] = [];
   private timer: number = -1;
   private searchTimer: number = -1;
@@ -154,7 +158,7 @@ struct Index {
       if (first && nav.incoming_history_id) {
         const item = this.history.find(nav.incoming_history_id);
         if (item) {
-          if (this.active(version)) this.openItem(item, 'send');
+          if (this.active(version)) this.sendRecord(item);
         }
       }
       if (this.active(version)) this.timer = setInterval(() => { this.refresh(false); }, 1000);
@@ -207,7 +211,7 @@ struct Index {
   }
 
   private presentPending(): void {
-    if (this.busy || this.closing || this.quickOpen || (this.sheet && this.sheet !== 'pair') || this.onboarding || this.nearby ||
+    if (this.busy || this.closing || this.quickOpen || this.viewing || (this.sheet && this.sheet !== 'pair') || this.onboarding || this.nearby ||
       !this.active(this.generation)) return;
     const next = this.peers().find((d: Device) => (d.lan_request_id || pending(d).length > 0) &&
       !this.ignored.includes(d.id) && !this.ignored.includes(this.peerKey(d)));
@@ -351,7 +355,6 @@ struct Index {
     this.waitingForPeer = false;
     this.peer = null;
     this.clearSelection();
-    this.needsGrant = false;
     this.multiple = false;
     this.selection = [];
     this.code = '';
@@ -391,22 +394,10 @@ struct Index {
     if (ids.length) return result.history_id ? '记录已保留，未能发送' : '未能发送';
     return result.history_id ? '已保存到本机' : '未能保存';
   }
-  private copy(id: string, receipt: string = '', authorize: boolean = false): void {
-    if (this.selected?.kind === 'image' && !this.granted && !authorize) {
-      this.needsGrant = true;
-      return;
-    }
+  private copy(id: string, receipt: string = ''): void {
     const version = this.generation;
-    const detail = this.detailVersion;
-    const closeDetail = this.sheet === 'item' || this.sheet === 'actions';
     this.run(async () => {
-      if (authorize) {
-        await this.session.authorize();
-        if (!this.active(version)) return '';
-        this.granted = true;
-      }
       const verified = await this.session.copy(id, receipt, () => this.active(version), this.granted);
-      if (closeDetail && detail === this.detailVersion && this.active(version)) this.dismiss();
       return verified ? '已复制' : '已写入剪贴板，未回读';
     });
   }
@@ -440,10 +431,27 @@ struct Index {
     this.attachment = value;
     return '';
   }
-  private openItem(item: Item, panel: string = 'item'): void {
+  private showRecord(item: Item, preview: boolean, grant: boolean = false): void {
+    if (this.viewing || this.closing || this.sheet || this.busy || this.quickOpen) return;
+    this.previewing = preview;
+    this.grantOnOpen = grant;
+    this.viewing = item;
+  }
+
+  private closeRecord(next: string, item: Item): void {
+    if (this.viewing?.id !== item.id) return;
+    this.viewing = null;
+    if (next === 'select' && this.history.find(item.id)) {
+      this.selecting = true;
+      this.checked = [item.id];
+    } else if (next === 'send') this.sendRecord(item);
+    this.presentPending();
+  }
+
+  private sendRecord(item: Item): void {
     if (this.closing || this.busy || this.sheet) return;
     this.selected = item;
-    this.sheet = panel;
+    this.sheet = 'send';
     this.readDetail(item);
   }
 
@@ -452,7 +460,7 @@ struct Index {
     this.detailFailed = false;
     this.detailLoading = true;
     try {
-      const data = await this.previews.read(item, this.sheet === 'item' || this.sheet === 'retry');
+      const data = await this.previews.read(item, this.sheet === 'retry');
       if (this.disposed || version !== this.detailVersion || this.selected?.id !== item.id) return;
       this.selectedText = data.text;
       this.selectedImage = data.thumbnail;
@@ -587,6 +595,10 @@ struct Index {
     this.section = '';
     this.quickOpen = false;
     this.minimized = false;
+    if (tab !== 0) {
+      this.viewing = null;
+      this.exitSelection();
+    }
     this.tab = tab;
     this.searching = false;
     if (this.search) this.searchFor('');
@@ -615,6 +627,7 @@ struct Index {
     if (this.quickOpen) this.quickOpen = false;
     else if (this.nearby) this.nearby = false;
     else if (this.sheet) { if (!this.backInSheet()) this.dismiss(); }
+    else if (this.viewing) this.recordBack++;
     else if (this.onboarding) {
       if (this.introStep > 0) this.introStep--;
       else this.onboarding = false;
@@ -634,7 +647,7 @@ struct Index {
 
   private activate(item: Item, menu: boolean): void {
     if (!this.selecting) {
-      this.openItem(item, menu ? 'actions' : 'item');
+      this.showRecord(item, menu);
       return;
     }
     if (this.busy || menu) return;
@@ -812,14 +825,14 @@ struct Index {
       this.selectionButton('copy', $r('app.media.ic_copy'), '复制', () => {
         const item = this.history.find(this.checked[0]);
         if (!item) return;
-        if (item.kind === 'image' && !this.granted) { this.openItem(item); this.needsGrant = true; }
+        if (item.kind === 'image' && !this.granted) { this.showRecord(item, false, true); }
         else { this.copy(item.id); }
         this.exitSelection();
       })
       this.selectionButton('share', $r('app.media.ic_share'), '分享', () => this.shareChecked())
       this.selectionButton('send', $r('app.media.ic_send'), '发送到', () => {
         const item = this.history.find(this.checked[0]);
-        if (item) this.openItem(item, 'send');
+        if (item) this.sendRecord(item);
       })
       this.selectionButton('delete', $r('app.media.ic_trash_2'), '删除', () => this.deleteChecked())
     }.width('100%').justifyContent(FlexAlign.Center).padding({ top: 20, bottom: 14 })
@@ -833,9 +846,19 @@ struct Index {
   }
 
   @Builder
-  private quickDelete(item: Item) {
-    Button('删除').height(48).fontColor(bg).backgroundColor(red).enabled(!this.busy)
-      .onClick(() => this.deleteItem(item))
+  private trailingActions(row: HistoryRow) {
+    Column() {
+      Row() {
+        Button('更多', { type: ButtonType.Normal }).width(74).height('100%').backgroundColor('#707078')
+          .fontColor(Color.White).id('row-more').onClick(() => {
+            this.scroller.closeAllSwipeActions();
+            this.showRecord(row.item, true);
+          })
+        Button('删除', { type: ButtonType.Normal }).width(74).height('100%').fontColor(Color.White)
+          .backgroundColor('#DF2E39').onClick(() => this.deleteItem(row.item))
+      }.height(this.layout === 'compact' ? 46 : 74).borderRadius({ topRight: row.first ? 20 : 0, bottomRight: row.last ? 20 : 0 })
+        .clip(true).enabled(!this.busy)
+    }.padding({ top: row.headerHeight() })
   }
 
   private deleteItem(item: Item): void {
@@ -874,7 +897,8 @@ struct Index {
               onOpen: (item: Item, menu: boolean) => this.activate(item, menu),
               onCopy: (item: Item, receipt: string) => this.copy(item.id, receipt) })
           }.swipeAction(this.layout === 'grid' || this.selecting ? undefined : { start: row.item.kind === 'text' ? () => this.quickCopy(row.item) : undefined,
-            end: () => this.quickDelete(row.item) })
+            end: () => this.trailingActions(row),
+            onOffsetChange: (offset: number) => { if (row.first) row.headerOffset = offset; } })
         }, (row: HistoryRow) => row.item.id)
         if (this.cursor && (this.loadingMore || this.error)) {
           ListItem() {
@@ -965,23 +989,13 @@ struct Index {
   }
 
   @Builder
-  private detail(item: Item) {
+  private retryDetail(item: Item) {
     Column({ space: 12 }) {
       if (this.detailLoading) {
         LoadingProgress().height(42).width(42).color(blue)
       } else if (this.detailFailed) {
         Text('无法加载预览').fontColor(subtle)
         Button('重试').onClick(() => this.readDetail(item))
-      } else if (this.needsGrant) {
-        Column({ space: 14 }) {
-          Text('临时授权后复制图片，并核对写入结果。不会读取原剪贴板内容。').fontSize(15).fontColor(subtle)
-          PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
-            .id('authorize-image').height(42).enabled(!this.busy)
-            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
-              this.needsGrant = false;
-              if (result === PasteButtonOnClickResult.SUCCESS) this.copy(item.id, '', true);
-            })
-        }.padding(18).width('100%').height(160).justifyContent(FlexAlign.Center).backgroundColor(card).borderRadius(18)
       } else if (item.kind === 'image') {
         Image(this.selectedImage).height(160).width('100%').objectFit(ImageFit.Contain)
           .backgroundColor(card).borderRadius(18)
@@ -1003,27 +1017,6 @@ struct Index {
             this.sendTo([this.retryPeer.id]);
           }
         }, !this.busy && !this.detailFailed && !this.detailLoading && this.canRetry(this.retryFor, this.retryPeer))
-      } else {
-        Column() {
-          if (item.kind === 'text' || item.kind === 'image') {
-            this.action($r('app.media.ic_copy'), blue, '复制', () => this.copy(item.id))
-            DividerRow(54)
-          }
-          this.action($r('app.media.ic_send'), green, '发送到', () => this.openSend())
-          if (item.kind === 'image') {
-            DividerRow(54)
-            this.action($r('app.media.ic_file_down'), '#FF9500', '另存图片', () => this.run(async () =>
-              (await this.session.exportPart(item)) ? '已保存' : ''))
-          } else if (item.kind === 'files') {
-            ForEach(this.selectedParts, (file: Part) => {
-              DividerRow(54)
-              this.action($r('app.media.ic_file_down'), '#FF9500', '另存 ' + file.name, () => this.run(async () =>
-                (await this.session.exportPart(item, file)) ? '已保存' : ''))
-            }, (file: Part) => file.id)
-          }
-          DividerRow(54)
-          this.action($r('app.media.ic_trash_2'), red, '删除', () => this.deleteItem(item))
-        }.backgroundColor(card).borderRadius(20)
       }
     }
   }
@@ -1194,8 +1187,8 @@ struct Index {
       if (this.peer?.trust === 'trusted') return '已信任设备';
       return '核对配对指纹';
     }
-    const names: Record<string, string> = { 'retry': '重试传输', 'send': '发送到', 'compose': '添加内容', 'item': '记录详情',
-      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'transfers': '传输任务', 'actions': '记录操作' };
+    const names: Record<string, string> = { 'retry': '重试传输', 'send': '发送到', 'compose': '添加内容',
+      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'transfers': '传输任务' };
     return names[this.sheet] ?? '';
   }
 
@@ -1211,18 +1204,8 @@ struct Index {
       }
     } else if (this.sheet === 'peer' && this.peer) {
       this.peerDetails(this.peer)
-    } else if (this.sheet === 'actions' && this.selected) {
-      Column() {
-        if (this.selected.kind === 'text') {
-          this.action($r('app.media.ic_copy'), blue, '复制', () => this.copy(this.selected!.id))
-          DividerRow(54)
-        }
-        this.action($r('app.media.ic_send'), green, '发送到', () => this.openSend())
-        DividerRow(54)
-        this.action($r('app.media.ic_trash_2'), red, '删除', () => this.deleteItem(this.selected!))
-      }.backgroundColor(card).borderRadius(20)
-    } else if ((this.sheet === 'item' || this.sheet === 'retry') && this.selected) {
-      this.detail(this.selected)
+    } else if (this.sheet === 'retry' && this.selected) {
+      this.retryDetail(this.selected)
     } else if (this.sheet === 'transfers') {
       TransferList({ operations: this.snapshot?.operations ?? [], peers: this.peers(), busy: this.busy,
         retry: (op: Operation, peer: string) => this.reviewRetry(op, peer) })
@@ -1336,6 +1319,7 @@ struct Index {
         Nearby({ onClose: () => { this.nearby = false; this.refresh(true); } })
       } else { this.tabPages() }
     }.height('100%').width('100%').constraintSize({ maxWidth: 830 })
+      .enabled(!this.viewing).accessibilityLevel(this.viewing ? 'no-hide-descendants' : 'auto')
   }
 
   build() {
@@ -1349,7 +1333,13 @@ struct Index {
             .onClick(() => { this.quickOpen = false; }).id('quick-scrim')
             .transition(TransitionEffect.OPACITY.animation({ duration: 160 }))
         }
-        if (this.selecting) { this.selectionBar() }
+        if (this.viewing) {
+          RecordView({ item: this.viewing, preview: this.previewing, peers: this.peers(), backRequest: this.recordBack,
+            askForImage: this.grantOnOpen, granted: $granted, previews: this.previews,
+            onClose: (next: string, item: Item) => this.closeRecord(next, item),
+            onSend: (item: Item) => this.sendRecord(item),
+            onChanged: () => { this.loaded = ''; this.refresh(true); } })
+        } else if (this.selecting) { this.selectionBar() }
         else if (!this.section && !this.nearby && !this.searching && this.snapshot) {
           HistoryDock({ tab: this.tab, pending: this.peers().some((p: Device) => pending(p).length > 0),
             transfers: this.transfers, minimized: $minimized, quickOpen: $quickOpen,

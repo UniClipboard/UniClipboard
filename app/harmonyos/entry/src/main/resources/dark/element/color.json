@@ -59,6 +59,14 @@
     {
       "name": "warning",
       "value": "#FFC379"
+    },
+    {
+      "name": "deleteTint",
+      "value": "#472327"
+    },
+    {
+      "name": "previewMask",
+      "value": "#75000000"
     }
   ]
 }

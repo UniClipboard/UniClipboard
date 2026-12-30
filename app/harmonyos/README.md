@@ -52,6 +52,12 @@ Open the top-right menu to select records, open active transfer results or chang
 
 Tap Plus on the history screen to choose a quick action. The system paste button still controls clipboard access. Upload Clipboard opens the composer, where you can also enter text manually. Sync Now continues to destination selection after a successful paste into an empty draft. A pending draft takes precedence over new input. Review captured media before saving or sending it.
 
+## Record detail and preview
+
+Tap a card or row to open its full-screen detail. Use Back or swipe from the left edge to return. Hold a card or row for 350 ms, or swipe a list row to the left and choose More, to open the preview. Pull the handle down to dismiss it. The expanded action area groups export and organization commands. Preview deletion uses an inline confirmation that expires after three seconds. Deleting from the detail menu acts directly on the displayed revision.
+
+The text action selects the text with native selection handles. Links require a valid web address with no credentials. Image and file actions use system panels. Files support export and sharing. Directories list up to 200 entries and can be sent as one history record. Only text and image records can use the clipboard copy action. A successful verified copy leaves the page open and briefly changes the action label. A write without permission to read back has a separate message.
+
 ## Demo and scene capture
 
 Build the separate demo from `app/harmonyos` using the same SDK and signing tools plus Bun. This build requires no Go toolchain. It uses the same ArkUI page and controls as the native application. Install the demo alongside the native application.

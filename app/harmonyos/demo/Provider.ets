@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
-import { Attachment, Binding, Candidate, Cloud, Device, Discovery, History, Item, Navigation,
+import { Attachment, Binding, Candidate, Cloud, Device, Discovery, Folder, FolderEntry, History, Item, Navigation,
   PairCode, Part, Paste, Preferences, Preview, QRCode, Receipt, Settings, Snapshot, Submission,
   UnicEngineRuntime, Operation, pending, reviewScope } from './Engine';
 
@@ -9,6 +9,7 @@ interface FixtureItem extends Item {
   created_offset_ms: number;
   text?: string;
   files?: Part[];
+  folderEntries?: FolderEntry[];
   imageAsset?: string;
   imageUri?: string;
 }
@@ -107,6 +108,8 @@ class DemoRuntime implements UnicEngineRuntime {
   async history(query: string, cursor: string): Promise<History> {
     const matches = this.items.filter((i: FixtureItem) =>
       (i.text ?? i.files?.[0]?.name ?? '').toLowerCase().includes(query.toLowerCase()));
+    if (!query) matches.sort((a: FixtureItem, b: FixtureItem) =>
+      Number(!!b.tags?.includes('pinned')) - Number(!!a.tags?.includes('pinned')));
     const offset = Number(cursor || '0');
     return { items: matches.slice(offset, offset + 20), next_cursor: matches.length > offset + 20 ? String(offset + 20) : '' };
   }
@@ -121,6 +124,21 @@ class DemoRuntime implements UnicEngineRuntime {
     return item.imageUri;
   }
   async files(id: string): Promise<Part[]> { return this.get(id).files ?? []; }
+  async folder(id: string): Promise<Folder> {
+    const entries = this.get(id).folderEntries ?? [];
+    return { entries: entries.slice(0, 200), truncated: entries.length > 200 };
+  }
+  async updateTags(item: Item, tags: string[]): Promise<Item> {
+    const original = this.get(item.id);
+    if (original.revision !== item.revision) throw new Error('conflict');
+    original.tags = tags.slice();
+    original.revision = String(Number(item.revision) + 1);
+    this.change();
+    return original;
+  }
+  async openWeb(url: string): Promise<string> { return '演示模式，不打开外部链接'; }
+  async shareMedia(id: string, active: () => boolean): Promise<string> { return '演示模式，不调用系统分享'; }
+  async savePhoto(id: string, active: () => boolean): Promise<string> { return '演示模式，不写入相册'; }
   async remove(item: Item): Promise<void> {
     this.items = this.items.filter((h: FixtureItem) => h.id !== item.id);
     this.change();

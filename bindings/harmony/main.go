@@ -133,6 +133,12 @@ func call(method, body string) (string, error) {
 		return m.ReadHistoryFullText(body, 16<<20)
 	case "image":
 		return m.ExportHistoryImagePreview(body)
+	case "tags":
+		return m.UpdateHistoryItem(body)
+	case "folder":
+		return m.ListHistoryFolder(body, 200)
+	case "stageShare":
+		return m.StageHistoryExport(body, false)
 	case "files":
 		return m.HistoryFileMetadata(body)
 	case "send":

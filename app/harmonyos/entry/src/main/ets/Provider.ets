@@ -4,12 +4,12 @@ import { common } from '@kit.AbilityKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { util } from '@kit.ArkTS';
-import { Attachment, Binding, Device, Discovery, History, Item, Navigation, PairCode, Part, Paste, Picture,
+import { Attachment, Binding, Device, Discovery, Folder, History, Item, Navigation, PairCode, Part, Paste, Picture,
   Preview, QRCode, Settings, Snapshot, Submission, UnicEngineRuntime } from './Engine';
 import { capabilities, invoke, start } from './native/Bridge';
 import { approve, records } from './native/Requests';
 import { copyContent, discardTemp, readPaste } from './native/Clipboard';
-import { chooseFile, choosePhoto, exportPart, submit } from './native/Media';
+import { chooseFile, choosePhoto, exportPart, savePhoto, shareMedia, submit } from './native/Media';
 
 interface Selection { id: string; expected_revision: number }
 
@@ -37,6 +37,16 @@ class NativeRuntime implements UnicEngineRuntime {
     return fileUri.getUriFromPath(result.path);
   }
   files(id: string): Promise<Part[]> { return invoke<Part[]>('files', id); }
+  folder(id: string): Promise<Folder> { return invoke<Folder>('folder', id); }
+  updateTags(item: Item, tags: string[]): Promise<Item> {
+    return invoke<Item>('tags', JSON.stringify({ id: item.id, expected_revision: item.revision, tags: tags }));
+  }
+  async openWeb(url: string): Promise<string> {
+    await this.host.openLink(url);
+    return '';
+  }
+  shareMedia(id: string, active: () => boolean): Promise<string> { return shareMedia(this.host, id, active); }
+  savePhoto(id: string, active: () => boolean): Promise<string> { return savePhoto(this.host, id, active); }
   remove(item: Item): Promise<void> {
     return invoke<void>('delete', JSON.stringify({ id: item.id, revision: item.revision }));
   }

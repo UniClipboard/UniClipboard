@@ -96,6 +96,16 @@ def local_flow(library, root):
             assert result["history_id"] and result["sync_disposition"] == "not_requested"
             assert not result.get("operation_id")
         assert len(peer.items()) == 3
+        item = next(row for row in peer.items() if row["id"] == text["history_id"])
+        request = dict(id=item["id"], expected_revision=item["revision"], tags=["pinned", "starred", "review"])
+        updated = peer.call("tags", request)
+        assert set(updated["tags"]) == set(request["tags"])
+        try:
+            peer.call("tags", dict(request, tags=[]))
+        except ValueError as error:
+            assert str(error) == "tags/conflict"
+        else:
+            raise AssertionError("stale detail replaced newer tags")
         for outcome in ("deferred", "failed", "applied"):
             response = peer.call("copy", dict(id=text["history_id"]))
             assert response["preview"]["text"] == "Unic HarmonyOS 本地文本"
@@ -112,11 +122,15 @@ def local_flow(library, root):
         assert len(peer.items()) == 3 and not peer.devices()
         hits = peer.call("search", {"query": {"text_terms": ["HarmonyOS"]}})["hits"]
         assert len(hits) == 1 and hits[0]["item"]["id"] == text["history_id"]
+        assert set(hits[0]["item"]["tags"]) == {"pinned", "starred", "review"}
         for result, src in ((image, picture), (binary, document)):
+            staged = peer.call("stageShare", result["history_id"])
+            assert len(staged["files"]) == 1
+            assert Path(staged["files"][0]["path"]).read_bytes() == src.read_bytes()
             peer.export(result["history_id"], root / "saved", result == image)
             assert src.read_bytes() == (root / "saved").read_bytes()
         assert not any(x["kind"] == "send" for x in (peer.call("state").get("operations") or []))
-    return {"local_items": 3, "sent": 0, "apply_outcomes": 3, "png_copy": True, "exports_compared": 2, "reopened": True}
+    return {"local_items": 3, "sent": 0, "apply_outcomes": 3, "png_copy": True, "exports_compared": 2, "staged_shares": 2, "tags_reopened": True, "reopened": True}
 
 
 if __name__ == "__main__":

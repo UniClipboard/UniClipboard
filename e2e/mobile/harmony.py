@@ -270,9 +270,10 @@ def return_attachment(phone, peer, target, fixture, image):
     phone.element("history-image-0" if image else fixture.name, 40)
     if image:
         phone.tap("history-row-0")
-        phone.tap("复制")
+        phone.tap("detail-copy")
         phone.tap("authorize-image")
         phone.element("已复制")
+        phone.tap("detail-back")
         phone.tap("add")
         phone.tap("quick-clipboard")
         phone.tap("paste")
@@ -281,8 +282,10 @@ def return_attachment(phone, peer, target, fixture, image):
         phone.tap("dismiss")
     phone.screenshot("image" if image else "file")
     phone.tap("history-row-0")
-    phone.tap("发送到")
+    phone.tap("detail-send")
     phone.tap("send-target")
+    wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "send closes to detail")
+    phone.tap("detail-back")
     kind = "image" if image else "files"
 
     def returned():
@@ -305,8 +308,9 @@ def exchange(phone, peer, result):
     assert sent["sync_disposition"] == "queued"
     phone.element(fixture, 45)
     phone.tap("history-row-0")
-    phone.tap("复制")
+    phone.tap("detail-copy")
     phone.element("已写入剪贴板，未回读")
+    phone.tap("detail-back")
     phone.tap("add")
     phone.tap("quick-clipboard")
     phone.tap("paste")
@@ -318,8 +322,10 @@ def exchange(phone, peer, result):
     assert len(peer.items()) == 1
     result["local_save_no_echo"] = True
     phone.tap("history-row-0")
-    phone.tap("发送到")
+    phone.tap("detail-send")
     phone.tap("send-target")
+    wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "send closes to detail")
+    phone.tap("detail-back")
     phone.element("已发送", 30)
 
     def echoed():

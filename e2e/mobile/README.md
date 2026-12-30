@@ -179,6 +179,10 @@ Run the interaction replay at 1080 × 2340 and 480 dpi with the default font siz
 
 Run `python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-history` on the same 1080 × 2340 lab. Install neither package manually before the suite. The runner checks the default two-column grid, native menu choice, regular and compact row heights, layout persistence after restart, scroll collapse, tap expansion, horizontal tab drag and the five add actions. It checks that selecting two records disables single-item copy and send. The list must still support the existing swipe, nested return and automatic append of record 21. The recorder captures only the shared Demo scene. The two MP4 files have adjacent timing reports.
 
+### HarmonyOS record surfaces
+
+The standard scene replay includes detail and long-press preview for text, links, images, documents and directories in the shared home scene. It checks the native menu, tag editor, pin and star state, partial and complete return gestures, inline delete expiry, preview-to-detail transition and dismissal to the original list. A directory must offer no copy action. The regular list also exposes More by swipe. Opening Send and then returning must keep detail open. Use the normal scene replay without simultaneous video capture for these screenshots. The live replay checks text and PNG clipboard operations via the detail toolbar and compares file and image bytes on return.
+
 ### HarmonyOS approval motion
 
 Use the same disposable 480 dpi lab as the scene suite. Use a portrait phone with at least 560 vp of usable height. Install FFmpeg on the host for optional recordings.

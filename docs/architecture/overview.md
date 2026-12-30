@@ -432,6 +432,21 @@ serialized bridge one speculative read at a time. Opening details can request
 the full text or missing media immediately. The active selection and detail
 version guard late results. Backgrounding clears the preview cache.
 
+[RecordView](../../app/harmonyos/entry/src/main/ets/RecordView.ets) owns the
+full-screen destination and the long-press preview. The home tab stays mounted.
+The host suppresses background input and navigation during either presentation.
+Detail uses a leading-edge return gesture. A preview uses a vertical handle,
+an expandable action area and a timed, inline delete confirmation. Closing the
+send sheet returns to the underlying detail. A preview action that opens a send
+sheet waits for preview dismissal. A late read cannot replace a later presentation.
+
+Both views use [RecordContent](../../app/harmonyos/entry/src/main/ets/RecordContent.ets).
+The private HarmonyOS bridge reuses mobile binding calls for tag revision checks,
+directory enumeration and original-byte staging for the system share and album
+panels. Pins and stars are independent tags. The native home query combines
+the first page and pinned items only at a matching history revision. The Demo
+uses the existing Expo fixture entries and keeps changes in its in-memory provider.
+
 The same availability check controls the recipient count and taps. Disabling
 sync disables direct and group sends. Multi-select sends only the checked
 IDs and requires explicit cancellation to return to direct selection.

@@ -41,6 +41,11 @@ export interface UnicEngineRuntime {
   preview(id: string, full: boolean): Promise<Preview>;
   image(id: string): Promise<ResourceStr>;
   files(id: string): Promise<Part[]>;
+  folder(id: string): Promise<Folder>;
+  updateTags(item: Item, tags: string[]): Promise<Item>;
+  openWeb(url: string): Promise<string>;
+  shareMedia(id: string, active: () => boolean): Promise<string>;
+  savePhoto(id: string, active: () => boolean): Promise<string>;
   remove(item: Item): Promise<void>;
   submit(text: string, file: Attachment | null, targets: string[]): Promise<Submission>;
   resend(id: string, devices: string[]): Promise<Submission>;
@@ -178,12 +183,14 @@ export interface Item {
   parts: Part[];
 }
 interface Origin { kind: string; device_id?: string }
-export interface Part { id: string; mime: string; name?: string; size: number }
+export interface FolderEntry { path: string; directory: boolean; size: number }
+export interface Folder { entries: FolderEntry[]; truncated: boolean }
+export interface Part { available?: boolean; id: string; mime: string; name?: string; size: number }
 export interface Receipt { apply_state?: string; auto_apply?: boolean; receipt_id: string; history_id?: string; content: Content; received_at_ms: number }
 interface Content { parts: Part[] }
 export interface Preview { text: string; truncated: boolean }
 export interface Picture { path: string; part: Part }
-export interface History { items: Item[]; next_cursor?: string }
+export interface History { history_revision?: string; items: Item[]; next_cursor?: string }
 export interface PairCode { code: string; expires_at_ms: number }
 export interface QRCode { qr_png: string; expires_at_ms: number }
 

@@ -21,7 +21,7 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, ets), { recursive: true });
 for (const path of ["AppScope", "hvigor", "hvigorfile.ts", "build-profile.json5", "oh-package.json5",
   "entry/hvigorfile.ts", main + "/resources", ets + "/pages"]) copy(path);
-for (const name of ["Engine", "Cards", "Nearby", "Components", "Preferences", "Devices", "HistoryDock"]) copy(ets + "/" + name + ".ets");
+for (const name of ["Engine", "Cards", "Nearby", "Components", "Preferences", "Devices", "HistoryDock", "RecordContent", "RecordView"]) copy(ets + "/" + name + ".ets");
 copy("demo/Provider.ets", ets + "/Provider.ets");
 copy("demo/EntryAbility.ets", ets + "/entryability/EntryAbility.ets");
 copy("demo/Scenes.ets", ets + "/pages/Scenes.ets");

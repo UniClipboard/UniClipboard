@@ -19,7 +19,7 @@ function listTime(ms: number): string {
   return date.getHours().toString().padStart(2, '0') + ':' + date.getMinutes().toString().padStart(2, '0');
 }
 
-function when(ms: number): string {
+export function when(ms: number): string {
   const minutes = Math.max(0, Math.floor((Date.now() - ms) / 60000));
   if (minutes < 1) return '刚刚';
   if (minutes < 60) return minutes + ' 分钟前';
@@ -151,6 +151,8 @@ export class HistoryRow {
   index: number = 0;
   first: boolean = true;
   last: boolean = true;
+  headerOffset: number = 0;
+  headerHeight(): number { return !this.first ? 0 : this.index ? 43 : 29; }
   constructor(item: Item) { this.item = item; }
 }
 
@@ -408,6 +410,8 @@ export struct HistoryCard {
       if (this.row.first) {
         Text(dateGroup(this.row.item.last_seen_at_ms)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(ink)
           .padding({ left: 14, bottom: 8, top: this.row.index ? 18 : 4 }).width('100%')
+          .translate({ x: -this.row.headerOffset })
+          .height(this.row.headerHeight()).maxFontScale(1.25).maxLines(1)
       }
       Column() {
         Row({ space: this.layout === 'compact' ? 8 : 12 }) {

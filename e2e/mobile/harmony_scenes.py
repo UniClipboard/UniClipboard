@@ -252,21 +252,113 @@ def verify_home_controls(phone, record):
             "selection_scope": True, "persistent_layout": True, "navigation_drag": True}
 
 
+def verify_record_surfaces(phone):
+    def hold(index):
+        item = phone.element("history-row-" + str(index))
+        x, y, right, bottom = map(int, re.findall(r"\d+", item["bounds"]))
+        phone.shell("uitest uiInput longClick", (x + right) // 2, (y + bottom) // 2)
+        phone.element("record-preview")
+        assert not any(n.get("id") in ("sheet-surface", "record-page", "add") for n in phone.nodes())
+
+    def returned():
+        def home_visible():
+            nodes = phone.nodes()
+            return (any(n.get("id") == "add" for n in nodes)
+                    and not any(n.get("id") in ("record-preview", "record-page", "sheet-surface") for n in nodes))
+        wait(home_visible, "unobstructed history after dismissal")
+
+    def detail(kind):
+        nodes = phone.nodes()
+        assert unique(nodes, "detail-title")["text"] == kind
+        assert not any(n.get("id") in ("record-preview", "sheet-surface", "add") for n in nodes)
+        return nodes
+
+    for i, (kind, marker, name) in enumerate((
+        ("文本", "record-text", "text"), ("链接", "record-url", "link"), ("图片", "record-image", "image"),
+        ("文件", "record-filename", "file"), ("归档", "record-directory", "folder"),
+    )):
+        phone.tap("history-row-" + str(i))
+        phone.element(marker)
+        nodes = detail(kind)
+        if i == 4:
+            assert not any(n.get("id") in ("detail-copy", "detail-share") for n in nodes)
+            assert any(n.get("text") == "icons/app-icon.png" for n in nodes)
+        phone.screenshot("detail-" + name)
+        if i == 0:
+            phone.tap("detail-star")
+            assert unique(detail(kind), "detail-star")["selected"] == "true"
+            phone.screenshot("detail-starred")
+            phone.tap("detail-more")
+            phone.element("menu-tags")
+            phone.screenshot("detail-menu")
+            phone.tap("menu-tags")
+            phone.element("tag-input")
+            phone.screenshot("detail-tags")
+            phone.tap("editor-done")
+            phone.shell("uitest uiInput swipe 74 975 320 975 370")
+            detail(kind)
+            phone.shell("uitest uiInput swipe 72 972 835 972 1010")
+        else:
+            phone.tap("detail-back")
+        returned()
+        hold(i)
+        phone.screenshot("preview-" + name)
+        if i == 0:
+            phone.tap("preview-pin")
+            assert unique(phone.nodes(), "preview-pin")["selected"] == "false"
+            phone.tap("preview-pin")
+            assert unique(phone.nodes(), "preview-pin")["selected"] == "true"
+            handle = unique(phone.nodes(), "preview-handle")
+            x, y, right, bottom = map(int, re.findall(r"\d+", handle["bounds"]))
+            mid, top = (x + right) // 2, (y + bottom) // 2
+            phone.shell("uitest uiInput swipe", mid, top, mid, top + 122, 315)
+            phone.element("preview-detail")
+            phone.shell("uitest uiInput swipe", mid, top, mid, top + 505, 868)
+        elif i == 2:
+            phone.tap("preview-expand")
+            phone.element("preview-expanded")
+            phone.screenshot("preview-all")
+            phone.tap("preview-delete")
+            phone.element("delete-confirm")
+            phone.screenshot("preview-confirm")
+            phone.element("preview-delete", 7)
+            unique(phone.nodes(), "record-image")
+            phone.tap("preview-detail")
+            phone.element("detail-back")
+            detail(kind)
+            phone.tap("detail-back")
+        else:
+            phone.tap("preview-close")
+        returned()
+    phone.tap("history-row-0")
+    assert unique(detail("文本"), "detail-star")["selected"] == "true"
+    phone.tap("detail-star")
+    phone.tap("detail-back")
+    returned()
+
+
 def verify_history(phone):
     x, y, right, bottom = map(int, re.findall(r"\d+", phone.element("history-row-0")["bounds"]))
     mid = (y + bottom) // 2
     phone.shell("uitest uiInput swipe", right - 100, mid, x + 100, mid, 1300)
     phone.element("删除")
-    assert not any(n.get("id") == "sheet-surface" for n in phone.nodes())
+    assert not any(n.get("id") in ("record-page", "record-preview", "sheet-surface") for n in phone.nodes())
+    phone.tap("row-more")
+    phone.element("preview-detail")
+    phone.tap("preview-close")
+    phone.element("add")
+    phone.shell("uitest uiInput swipe", right - 100, mid, x + 100, mid, 1300)
+    phone.element("row-more")
     phone.shell("uitest uiInput swipe", x + 160, mid, right - 390, mid, 1200)
     phone.tap("history-row-0")
-    phone.element("记录详情")
-    phone.tap("发送到")
+    phone.element("record-page")
+    phone.tap("detail-send")
     phone.element("一键群发")
     phone.shell("uitest uiInput keyEvent Back")
-    phone.element("记录详情")
+    wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "send dismissal")
+    phone.element("detail-back")
     phone.shell("uitest uiInput keyEvent Back")
-    wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "detail dismissal")
+    wait(lambda: not any(n.get("id") in ("record-page", "sheet-surface") for n in phone.nodes()), "detail dismissal")
     # The shared home fixture fills one page. Add one synthetic record to cross that boundary.
     phone.tap("add")
     phone.tap("quick-clipboard")
@@ -314,7 +406,7 @@ def verify_paused_sync(phone):
     phone.element("同步已暂停")
     phone.tap("tab-0")
     phone.tap("history-row-0")
-    phone.tap("发送到")
+    phone.tap("detail-send")
     phone.element("设备同步已暂停")
     nodes = phone.nodes()
     assert not any(n.get("id") in ("broadcast", "send-target", "send-selected") for n in nodes)
@@ -415,6 +507,8 @@ def main():
                 if args.record_approvals:
                     entry["recording_sha256"] = digest(out / (key + ".mp4"))
             if entry["status"] == "PASS" and key == "home":
+                verify_record_surfaces(phone)
+                entry["record_surfaces"] = True
                 entry["history"] = verify_home_controls(phone, args.record_history)
                 if args.record_history:
                     entry["recordings"] = {name: digest(out / (name + ".mp4"))

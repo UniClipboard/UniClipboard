@@ -6,6 +6,9 @@ paths:
   - app/desktop/internal/desktophost
   - app/desktop/internal/helper
   - internal/localapi
+  - internal/engine/extapi
+  - internal/engine/exttoken
+  - internal/localcontent
   - internal/localconfig
   - internal/downloadproxy
   - internal/cloudauth
@@ -164,6 +167,19 @@ the API closes its listener and active streams and releases its event and
 request state. A disabled or CLI-temporary generation starts no external API
 listener, event subscription, timer, or staging work.
 
+The optional Engine service owns one listener generation at a time. It uses
+the existing Engine instance and the host's clipboard adapter. The public SDK
+does not import the listener or file watcher. The host supplies the profile,
+validated settings, generation eligibility and shutdown signal. It forwards
+observations and receipts from existing paths. When disabled, both publication
+paths return after an atomic pointer load. An enabled listener waits for
+connections and token file notifications without polling. Replay storage,
+subscriber queues and idempotency records are allocated on first use.
+Only connected event streams start heartbeat timers. After draining admitted
+requests, shutdown detaches the generation from its HTTP server. A retained
+server cannot pin the retired generation or dispatch into its replacement.
+
+Both HTTP interfaces resolve Received parts through `internal/localcontent`.
 With a ready adapter, system reads use the current OS clipboard and system
 writes use the adapter's serialized write and read-back path. Headless reads
 can explicitly select transient Received content. Headless writes can commit
@@ -378,8 +394,8 @@ configuration, credentials, databases or history. See section 12 of the
 | `internal/nativeboard` | Native desktop clipboard access without the desktop UI toolkit |
 | `app/desktop/internal/quickpanel` | Desktop-only target sessions, adapter-write receipts, native paste and global-shortcut ownership |
 | `app/service/internal/server` | Service-owned HTTP routes and socket listener |
-| `app/service/internal/extapi`, `app/service/internal/exttoken` | External clipboard HTTP and SSE routes, request limits, profile bearer token |
-| `app/service/internal/host/external_api.go` | External listener lifecycle, adapter dispatch, Engine imports and commits |
+| `internal/engine/extapi`, `internal/engine/exttoken` | Listener lifecycle, authentication, profile token, HTTP and SSE, request limits, imports and explicit commits |
+| `app/service/internal/host/external_api.go` | Generation eligibility, configuration, private control methods and verified OS adapter dispatch |
 | `internal/localapi` | Shared protocol DTOs, the production socket client, and the in-process HTTP transport used by the Desktop demo |
 | `internal/localconfig`, `internal/localpaths` | Shared local configuration and state paths |
 | `app/desktop/internal/lifecycle` | Serialized service acquisition, parent pipe and saved login intent |

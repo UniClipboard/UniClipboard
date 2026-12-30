@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -203,6 +204,17 @@ func scenarioEventWakeup(t *testing.T) {
 	checks = append(checks, fmt.Sprintf("real service and both production bindings completed; frames=%d quick_frames=%d", frames, quickFrames))
 }
 
+// Observe the user action separately from timer-driven page reads.
+type firstPageRetryProbe struct {
+	history.Session
+	reloads int
+}
+
+func (p *firstPageRetryProbe) Reload() {
+	p.reloads++
+	p.Session.Reload()
+}
+
 // Hold only the final ancillary request. The service has already returned
 // the real search response. The two bindings have different publication rules.
 func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string, wait func(string, func() bool), receipt map[string]any) {
@@ -298,7 +310,12 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 		if !ok || button.Offscreen {
 			t.Fatal("retry is not reachable at the narrow width")
 		}
+		probe := &firstPageRetryProbe{Session: d.Browse.History}
+		d.Browse.History = probe
 		view.ClickAt(button.Bounds.Center())
+		if probe.reloads != 1 {
+			t.Fatalf("Retry click called Reload %d times, want one", probe.reloads)
+		}
 		wait("retry reaches the held lookup", func() bool {
 			view.Advance(20 * time.Millisecond)
 			return lookups.Load() == 2 && d.Browse.ShowForegroundLoading()
@@ -313,10 +330,11 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 			view.Advance(20 * time.Millisecond)
 			return d.Browse.Loaded && len(d.Browse.Rows) == 2 && !view.HasText("无法加载历史记录")
 		})
-		if searches.Load() != 3 || lookups.Load() != 3 {
+		if probe.reloads != 1 || searches.Load() != 3 || lookups.Load() != 3 {
 			t.Fatal("expected one manual retry and one automatic retry")
 		}
 		proof.SavePNG(t, filepath.Join(dir, "history-recovered.png"), view.Image())
+		receipt["main_manual_reloads"] = probe.reloads
 		receipt["main_retry_rows"] = len(d.Browse.Rows)
 	}
 }

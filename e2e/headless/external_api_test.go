@@ -137,11 +137,20 @@ func TestProductionExternalAPI(t *testing.T) {
 
 	a.restart(t)
 	a.request(t, "GET", extHealth, nil, nil).expect(t, 200, "enabled state survives restart")
-	stream := a.events(t, "")
-	a.config(t, "external_api.enabled", "false")
-	stream.closed(t)
-	until(t, "listener closes after disabling external API", func() bool { return !externalListening(a.listen) })
-	a.assertNoStaging(t)
+	for cycle := range 3 {
+		if cycle != 0 {
+			a.enable(t)
+		}
+		stream := a.events(t, "")
+		// A new generation must accept the same key with different content.
+		externalPut(t, a, "?mode=sync&sync=false", "cycle", clip.Text, fmt.Appendf(nil, "cycle-%d", cycle)).
+			expect(t, 200, "fresh idempotency cache")
+		a.config(t, "external_api.enabled", "false")
+		stream.closed(t)
+		until(t, "listener closes after disabling external API", func() bool { return !externalListening(a.listen) })
+		a.assertNoStaging(t)
+	}
+	checks = append(checks, "three live disable cycles release streams, listener, staging and idempotency records")
 	a.restart(t)
 	if externalListening(a.listen) {
 		t.Fatal("disabled listener returned after restarting the daemon")

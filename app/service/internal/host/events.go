@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -63,9 +62,7 @@ func (n *Node) pumpEvents(ctx context.Context) {
 						if receipts[r.ReceiptID] {
 							continue
 						}
-						if h := n.external.Load(); h != nil {
-							h.Publish(extapi.Change{Source: "received", Ref: string(r.ReceiptID), Origin: "remote", Parts: r.Content.Parts})
-						}
+						n.external.PublishReceived(r)
 						info := "text"
 						files := 0
 						for _, p := range r.Content.Parts {

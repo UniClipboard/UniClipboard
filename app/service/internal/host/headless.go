@@ -11,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
 const activeOperationRecentWindow = 10 * time.Second
@@ -88,32 +89,13 @@ func (n *Node) DismissReceived(ctx context.Context, id string) error {
 	return apiErr0(n.e.DismissReceived(ctx, engineapi.ReceiptID(id)))
 }
 func (n *Node) ReceivedContent(ctx context.Context, id string, part int) (api.HistoryContent, error) {
-	rs, e := n.e.ListReceived(ctx)
-	if e != nil {
-		return api.HistoryContent{}, apiErr(e, false)
+	p, reader, err := localcontent.OpenReceived(ctx, n.e, engineapi.ReceiptID(id), part)
+	if err != nil {
+		return api.HistoryContent{}, apiErr(err, false)
 	}
-	for _, r := range rs {
-		if string(r.ReceiptID) != id {
-			continue
-		}
-		if part < 0 || part >= len(r.Content.Parts) {
-			return api.HistoryContent{}, &api.Error{Status: 404, Reason: "not_found", Message: "no such part"}
-		}
-		h, e := n.e.RetainContent(ctx, r.Content.ID)
-		if e != nil {
-			return api.HistoryContent{}, apiErr(e, false)
-		}
-		release := func() { _ = n.e.ReleaseContent(context.Background(), h.LeaseID) }
-		p := h.Content.Parts[part]
-		reader, e := n.e.ReadContent(ctx, h.LeaseID, p.ID)
-		if e != nil {
-			release()
-			return api.HistoryContent{}, apiErr(e, false)
-		}
-		return api.HistoryContent{MIME: p.MIME, Name: p.Name, Size: p.Size, ReadCloser: releasing{reader, release}}, nil
-	}
-	return api.HistoryContent{}, &api.Error{Status: 404, Reason: "not_found", Message: "receipt expired or absent"}
+	return api.HistoryContent{MIME: p.MIME, Name: p.Name, Size: p.Size, ReadCloser: reader}, nil
 }
+
 func (n *Node) ExecuteAction(ctx context.Context, id, key string, in api.ActionInput) (out api.ActionOutput, err error) {
 	if strings.HasPrefix(key, HostOpenPrefix) {
 		return n.executeHostQuickOpen(ctx, id, key)

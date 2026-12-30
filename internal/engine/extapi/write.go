@@ -410,12 +410,15 @@ func (h *Handler) claimWrite(key string, digest [32]byte) (*writeRecord, bool, f
 		return nil, false, failure{http.StatusTooManyRequests, "resource_exhausted"}
 	}
 	record := &writeRecord{digest: digest, done: make(chan struct{})}
+	if h.writes == nil {
+		h.writes = make(map[string]*writeRecord)
+	}
 	h.writes[key] = record
 	return record, true, failure{}
 }
 
 func (h *Handler) performWrite(ctx context.Context, input engineapi.ContentInput, mode string, syncEnabled bool) writeOutcome {
-	available := h.backend.ExternalSystemAvailable()
+	available := h.adapter.ExternalSystemAvailable()
 	if mode == "auto" {
 		mode = "sync"
 		if available {
@@ -427,7 +430,7 @@ func (h *Handler) performWrite(ctx context.Context, input engineapi.ContentInput
 	}
 
 	id := "ext-" + rand.Text()
-	disposition, seq, err := h.backend.ExternalWrite(ctx, input, mode, syncEnabled, engineapi.RequestID(id))
+	disposition, seq, err := h.commitWrite(ctx, input, mode, syncEnabled, engineapi.RequestID(id))
 	if err != nil {
 		failed := backendFailure(err)
 		if mode == "system" && failed.status == http.StatusServiceUnavailable {
@@ -439,4 +442,31 @@ func (h *Handler) performWrite(ctx context.Context, input engineapi.ContentInput
 		seq = h.events.current()
 	}
 	return writeOutcome{value: writeResult{OK: true, Mode: mode, Seq: seq, ClientWriteID: id, SyncDisposition: disposition}}
+}
+
+// A verified platform write establishes the observation baseline. Only the
+// explicit commit applies the requested synchronization policy.
+func (h *Handler) commitWrite(ctx context.Context, input engineapi.ContentInput, mode string, syncEnabled bool, id engineapi.RequestID) (engineapi.SyncDisposition, uint64, error) {
+	held, err := h.engine.ImportContent(ctx, input)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = h.engine.ReleaseContent(context.Background(), held.LeaseID) }()
+	var seq uint64
+	if mode == "system" {
+		seq, err = h.adapter.ExternalSystemCopy(ctx, held.Content.ID, id)
+		if err != nil {
+			return "", 0, err
+		}
+	}
+	out, err := h.engine.CommitContent(ctx, engineapi.CommitRequest{
+		RequestID: id, LeaseID: held.LeaseID, LocalOnly: !syncEnabled,
+	})
+	if mode == "system" && (err != nil || out.Phase != engineapi.SubmissionCommitted) {
+		return engineapi.SyncFailed, seq, nil
+	}
+	if err == nil && out.Error != nil {
+		err = out.Error
+	}
+	return out.SyncDisposition, seq, err
 }

@@ -19,11 +19,11 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/engine/extapi"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -99,11 +99,7 @@ type Node struct {
 	auditOverride  bool
 	heapAuditReads atomic.Int32
 
-	externalMu      sync.Mutex
-	externalClosed  bool
-	externalRuntime *externalRuntime
-	externalErr     string
-	external        atomic.Pointer[extapi.Handler]
+	external extapi.Service
 
 	dataDir          string
 	luaDir           string
@@ -313,6 +309,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		diagnostics.SetResourceCollector(newServiceResourceCollector(obsOpts.MetricsInterval))
 	}
 	n.e = e
+	n.external.Dir = o.Dir
 	if err := recoverDirectoryStages(o.Dir); err != nil {
 		_ = e.Close(context.Background())
 		return nil, err
@@ -371,9 +368,8 @@ func (n *Node) Start(ctx context.Context) error {
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
-	n.externalMu.Lock()
 	n.runCtx = runCtx
-	n.externalMu.Unlock()
+	n.external.Attach(runCtx, n.e, n)
 	n.diagnostics.StartProduct("cli")
 	if n.luaDir != "" {
 		if err := luascripts.Prune(n.luaDir, n.runningPlugins); err != nil {
@@ -404,7 +400,7 @@ func (n *Node) Start(ctx context.Context) error {
 
 // Close stops everything and releases the state directory.
 func (n *Node) Close(ctx context.Context) error {
-	n.closeExternal()
+	n.external.Close()
 	n.peer.ExpectStop()
 	n.wake.stop()
 	if n.cancel != nil {

@@ -71,7 +71,7 @@ func (h *Handler) clipboard(ctx context.Context, source, ref string) (clipboardV
 		source = "system"
 	case "auto":
 		source = "received"
-		if h.backend.ExternalSystemAvailable() {
+		if h.adapter.ExternalSystemAvailable() {
 			source = "system"
 		}
 	case "received":
@@ -94,13 +94,13 @@ func (h *Handler) systemView(ctx context.Context) (clipboardView, failure) {
 	case <-ctx.Done():
 		return clipboardView{}, backendFailure(ctx.Err())
 	}
-	if !h.backend.ExternalSystemAvailable() {
+	if !h.adapter.ExternalSystemAvailable() {
 		return clipboardView{}, failure{http.StatusServiceUnavailable, "clipboard_unavailable"}
 	}
-	snap, err := h.backend.ExternalSystemSnapshot(ctx)
+	snap, err := h.adapter.ExternalSystemSnapshot(ctx)
 	if err != nil {
 		f := backendFailure(err)
-		if f.status == http.StatusServiceUnavailable || !h.backend.ExternalSystemAvailable() {
+		if f.status == http.StatusServiceUnavailable || !h.adapter.ExternalSystemAvailable() {
 			f = failure{http.StatusServiceUnavailable, "clipboard_unavailable"}
 		}
 		return clipboardView{}, f
@@ -195,7 +195,7 @@ func sameSystemFiles(previous, current []os.FileInfo) bool {
 }
 
 func (h *Handler) receivedView(ctx context.Context, ref string) (clipboardView, failure) {
-	receipts, err := h.backend.Received(ctx)
+	receipts, err := h.engine.ListReceived(ctx)
 	if err != nil {
 		return clipboardView{}, backendFailure(err)
 	}
@@ -319,7 +319,7 @@ func (h *Handler) sendPart(w http.ResponseWriter, r *http.Request, view clipboar
 
 func (h *Handler) openPart(ctx context.Context, view clipboardView, part partView) (io.ReadCloser, failure) {
 	if view.Source == "received" {
-		stream, err := h.backend.ReceivedContent(ctx, view.Ref, part.Index)
+		_, stream, err := localcontent.OpenReceived(ctx, h.engine, engineapi.ReceiptID(view.Ref), part.Index)
 		if err != nil {
 			return nil, backendFailure(err)
 		}

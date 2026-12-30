@@ -1,4 +1,4 @@
-// Package extapi serves the opt-in loopback clipboard interface.
+// Package extapi serves the opt-in external clipboard interface.
 package extapi
 
 import (
@@ -15,25 +15,25 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 const requestTimeout = 8 * time.Second
 
-// Backend implements clipboard operations in the service host.
-type Backend interface {
+// Adapter supplies only platform operations. Copy must verify the OS write
+// and publish its observed baseline before returning the sequence.
+type Adapter interface {
 	ExternalSystemAvailable() bool
 	ExternalSystemSnapshot(context.Context) (clip.Snapshot, error)
-	Received(context.Context) ([]engineapi.ReceivedContent, error)
-	ReceivedContent(context.Context, string, int) (api.HistoryContent, error)
-	ExternalWrite(context.Context, engineapi.ContentInput, string, bool, engineapi.RequestID) (engineapi.SyncDisposition, uint64, error)
+	ExternalSystemCopy(context.Context, engineapi.ContentID, engineapi.RequestID) (uint64, error)
 }
 
 // Handler owns the TCP interface's routes and bounded per-listener state.
 type Handler struct {
-	backend      Backend
+	engine       *engine.Engine
+	adapter      Adapter
 	stagingDir   string
 	port         string
 	allowAnyHost bool
@@ -49,20 +49,19 @@ type Handler struct {
 	writes       map[string]*writeRecord
 }
 
-// New creates a handler for a single listener generation. The host must
+// newHandler creates a handler for a single listener generation. The host must
 // provide a private, existing staging directory.
-func New(backend Backend, stagingDir, port string, allowRead, allowWrite bool, authenticate func(string) (<-chan struct{}, bool)) *Handler {
+func newHandler(e *engine.Engine, adapter Adapter, stagingDir, port string, allowRead, allowWrite bool, authenticate func(string) (<-chan struct{}, bool)) *Handler {
 	// Start at a fresh 48-bit value so cursors from a retired listener are
 	// distinguishable and JSON clients can represent the sequence exactly.
 	var seed [8]byte
 	_, _ = rand.Read(seed[:6])
 	seq := binary.LittleEndian.Uint64(seed[:])
 	h := &Handler{
-		backend: backend, stagingDir: stagingDir, port: port, allowRead: allowRead, allowWrite: allowWrite,
+		engine: e, adapter: adapter, stagingDir: stagingDir, port: port, allowRead: allowRead, allowWrite: allowWrite,
 		authenticate: authenticate, routes: http.NewServeMux(),
 		readers: make(chan struct{}, 4), writers: make(chan struct{}, 4), systemReads: make(chan struct{}, 1),
-		events: eventState{seq: seq, replayFloor: seq, subscribers: make(map[*eventSubscriber]struct{})},
-		writes: make(map[string]*writeRecord),
+		events: eventState{seq: seq, replayFloor: seq},
 	}
 	h.routes.HandleFunc("GET /ext/v1/health", h.health)
 	h.routes.HandleFunc("GET /ext/v1/clipboard", h.readRequest(h.readClipboard))
@@ -185,7 +184,7 @@ type capabilities struct {
 }
 
 func (h *Handler) capabilities() capabilities {
-	return capabilities{Read: h.allowRead, Write: h.allowWrite, SystemClipboard: h.backend.ExternalSystemAvailable()}
+	return capabilities{Read: h.allowRead, Write: h.allowWrite, SystemClipboard: h.adapter.ExternalSystemAvailable()}
 }
 
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
@@ -242,7 +241,10 @@ func unauthorized(w http.ResponseWriter) {
 func fail(w http.ResponseWriter, status int, reason string) {
 	// Do not wait for an unadmitted or malformed request body to drain.
 	w.Header().Set("Connection", "close")
-	writeJSON(w, status, api.ErrorBody{Error: http.StatusText(status), Reason: reason})
+	writeJSON(w, status, struct {
+		Error  string `json:"error"`
+		Reason string `json:"reason"`
+	}{http.StatusText(status), reason})
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
@@ -260,7 +262,11 @@ func backendFailure(err error) failure {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return failure{http.StatusGatewayTimeout, "timeout"}
 	}
-	switch engineapi.Code(api.ReasonOf(err)) {
+	ee, ok := errors.AsType[*engine.Error](err)
+	if !ok || ee == nil {
+		return failure{http.StatusInternalServerError, "internal"}
+	}
+	switch ee.Code {
 	case engineapi.CodeInvalidArgument:
 		return failure{http.StatusBadRequest, "invalid_argument"}
 	case engineapi.CodeNotFound, engineapi.CodeResourceExpired:

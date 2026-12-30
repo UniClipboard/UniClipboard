@@ -1274,9 +1274,31 @@ func (s *Store) CleanupHistoryCount(excluded []string) (int, error) {
 }
 
 func (s *Store) CachedFileReferenced(id string) (bool, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM clip_item_parts WHERE ref=?`, "cache:"+id).Scan(&n)
-	return n > 0, err
+	return s.FileReferenced("cache:" + id)
+}
+
+func (s *Store) FileReferenced(ref string) (bool, error) {
+	var used bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM clip_item_parts WHERE ref<>'' AND ref=?)`, ref).Scan(&used)
+	return used, err
+}
+
+// ReferencedFiles reads only the indexed references, once per removal batch.
+func (s *Store) ReferencedFiles(prefix string) (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT ref FROM clip_item_parts WHERE ref<>'' AND ref GLOB ?`, prefix+"*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	refs := make(map[string]bool)
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		refs[ref] = true
+	}
+	return refs, rows.Err()
 }
 
 // HasOtherDedupView reports recent reuse of a sender's transfer identity with

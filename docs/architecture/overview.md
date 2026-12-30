@@ -54,11 +54,11 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
   The [merged PR audit](../../.agents/skills/unic-pr-checks-audit/SKILL.md) reviews CI evidence independently of the full matrix.
   The repository docs check compares each reviewed page and its tracked paths between the PR branch tip and the merge preview. When `main` changes a tracked path, update the PR branch, review the page again, and wait for the new check before merging, even if the page text is unchanged. After a two-parent merge, the push check accepts the branch tip's verification only if the page and its tracked paths match the merged tree. See the [architecture verification procedure](README.md#verification).
 - The [isolated macOS build](../../.github/workflows/macbook.yml) checks the guest account and network before building a temporary CLI on manual dispatch. The controller verifies the caller, event, revision, run, attempt and job before provisioning a disposable Apple silicon VM.
-- The [release workflows](releases.md) and [Desktop benchmarks](desktop-benchmark.md) use the VM for selected ARM64 jobs, including packaging and update rollback in the [batch workflow](../../.github/workflows/batch-checks.yml) and memory checks in manual Full checks runs. iOS Simulator builds and tests use dedicated guests with `UNIC_MACBOOK_IOS=on`. Alpha IPA signing requires a separate `UNIC_MACBOOK_IOS_SIGNING=on` opt-in. Joint Desktop and CLI Alpha signing requires a separate `UNIC_MACBOOK_SIGNING=on` opt-in and dedicated disposable guests. Set the repository variable `UNIC_MACBOOK=off` to send new jobs back to GitHub-hosted runners. Cancel already queued jobs separately. The manual diagnostic remains available.
+- The [release workflows](releases.md) and [Desktop benchmarks](desktop-benchmark.md) use the VM for selected ARM64 jobs, including packaging and update rollback in the [batch workflow](../../.github/workflows/batch-checks.yml) and memory checks in manual Full checks runs. iOS Simulator builds and tests use dedicated guests with `UNIC_MACBOOK_IOS=on`. Alpha IPA signing and TestFlight upload use separate guests with `UNIC_MACBOOK_IOS_SIGNING=on`. Only the signing job imports the distribution identity. Joint Desktop and CLI Alpha signing requires a separate `UNIC_MACBOOK_SIGNING=on` opt-in and dedicated disposable guests. Set the repository variable `UNIC_MACBOOK=off` to send new jobs back to GitHub-hosted runners. Cancel already queued jobs separately. The manual diagnostic remains available.
 - [Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs for each batch, weekly and on manual dispatch. It checks bindings and Expo bundles. Test jobs reuse the matching build for iOS native flows and for the separate Android native and demo suites. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes.
   The Android CI demo build isolates its Metro transform cache from the native build. The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on. With Auto-send copied off, the flow grants Paste from Other Apps in the disposable simulator's Settings and verifies that only an explicit read adds the next clipboard value to history.
   The [physical paste case](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android) uses a separate Android clipboard fixture. Its receiver accepts only a platform paste and reports a match without exporting clipboard data. The optional permission control targets the dedicated test UID.
-  The iOS controller prepares the live suite with a fresh shell installation, an empty pasteboard, and a health check of the XCTest runner before the mobile engine opens the shell. Android opens the clean shell with an initial driver snapshot before recording. Both platforms use the same device session as the single worker and leave the first assertion to the flow. The iOS live suite allows 60 seconds per driver action, including foreground requests. First-run taps are sent at most once. During the iOS transition to Settings, only the foreground request may repeat once on ACTION_FAILED. The mobile runner exports driver preparation timings, step durations, poll counts and accessibility node counts without arguments or screen text. It keeps sanitized failure traces and validated failed-attempt video for opted-in synthetic flows. It collects captures before checking JUnit counts, including separate run-level errors. Interactive stepping and MCP observation use a disposable device outside CI. The live and migration suites launch the standalone clipboard fixture with a synthetic sample or an empty pasteboard and verify the read-back before driving Unic. The fixture may repeat a failed simulator inventory check once before launch. Both the controller and the flow report fixed fixture error codes. The fixture writes from a separate app, so the history flow still exercises iOS paste permissions.
+  The iOS controller prepares the live suite with a fresh shell installation, an empty pasteboard, and a health check of the XCTest runner before the mobile engine opens the shell. Android requires an initial driver snapshot and the setup control before recording. Both platforms use the same device session as the single worker and leave the first assertion to the flow. The iOS live suite allows 60 seconds per driver action, including foreground requests. First-run taps are sent at most once. During the iOS transition to Settings, only the foreground request may repeat once on ACTION_FAILED. The mobile runner exports driver preparation timings, step durations, poll counts and accessibility node counts without arguments or screen text. It keeps sanitized failure traces and validated failed-attempt video for opted-in synthetic flows. It collects captures before checking JUnit counts, including separate run-level errors. Interactive stepping and MCP observation use a disposable device outside CI. The live and migration suites launch the standalone clipboard fixture with a synthetic sample or an empty pasteboard and verify the per-launch write marker and pasteboard read-back before driving Unic. The fixture may repeat a failed simulator inventory check once before launch. Both the controller and the flow report fixed fixture error codes. The fixture writes from a separate app, so the history flow still exercises iOS paste permissions.
 - Desktop batch smoke runs the curated suite and affected isolated cases in four duration-balanced shards. The smoke and nightly suites each verify one shared build across their shards. [Nightly Desktop acceptance](../../.github/workflows/desktop-e2e-nightly.yml) runs the full isolated catalogue in six shards, full DesignSpec and six-target native acceptance on Windows, macOS and Linux. Both Ubuntu workflows share a five-minute package bootstrap step that restricts APT to Ubuntu sources. It checks for installed dependencies and a matching package cache. On a miss it tries the Azure Ubuntu archive first, falls back to the official Ubuntu archive if the download fails, and installs from the downloaded packages without further network requests. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
   The `settings-cloud-relay` case starts its short credential expiry window after the first authenticated relay request, so daemon startup cannot consume that window.
   The case publishes simulated fixture changes to the retained view before sampling rendered controls. It checks the switch's disabled state and fixed bounds while provisioning is held.
@@ -835,7 +835,12 @@ cross-network limit. Both devices must approve LAN independently. A cross-networ
 connection cannot carry this file transfer. On Android, a seekable Storage Access Framework file with
 a persisted read grant can remain an external history reference. The Engine
 reopens its descriptor and reads chunks by offset. Both mobile hosts publish
-received LAN files in their private inbox and keep references in history.
+standalone LAN Direct files and folders in their private inbox and keep references in history.
+The mobile binding opts into `internal/privateinbox` at exclusive startup.
+It inventories completed roots before receiving new transfers. History removal
+and the last content release check remaining references before unlinking a root.
+Desktop downloads and external sources keep their original ownership.
+See the [mobile private inbox policy](../contracts/history-contract.md#mobile-private-inbox).
 Mobile shows a send state while byte counts are unavailable. Once byte counts
 arrive, the progress indicator uses the reported bytes and the total. The
 delivery state still follows the receipt.
@@ -866,8 +871,7 @@ handoff, Android background renewal, and physical-device two-peer sync remain
 separate unverified boundaries. The host stores automatic clipboard detection
 and automatic application separately. Android observes clipboard changes only
 while the app can read the clipboard. iOS offers an explicit read after
-detecting a change. Storage settings report Engine file-cache usage and clear
-only the host's image previews.
+detecting a change.
 
 The history views obtain file names through short-lived content leases. The
 Android and iOS history views display single PNG and JPEG files with image
@@ -927,6 +931,17 @@ subsequent device events use the new instance ID. The client discards device
 reads superseded by a newer request or an Engine instance change.
 Image previews use a private cache limited to 120 files and 100 MiB.
 Reconciliation removes previews for deleted or expired history.
+Opening Storage or completing cleanup refreshes the disk estimate. The binding
+measures the profile and cache. Android uses per-UID storage statistics and iOS
+counts the application bundle and private containers. The managed storage
+limit excludes the private inbox. A save reads the original private file directly.
+Android holds an open descriptor during the picker. On iOS the binding creates
+a temporary hard link under the export name. The storage estimate counts these
+bytes once, under received files while the inbox entry exists and under cache
+if only the temporary link remains. The picker or Photos can open it
+even after background shutdown releases the Engine lease and the last history
+reference expires. Completion or cancellation removes the link. Sharing uses
+separate bytes.
 The mobile history menu offers photo-library export for a single available image
 or video part. Received files can have a generic MIME; the client uses the file
 extension to offer the action, and the native host validates the staged original

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 
@@ -37,7 +38,7 @@ func performanceFixture(theme string) *performanceView {
 func (v *performanceView) view() {
 	k := desktopkit.Kit{Dark: v.dark}
 	k.ScaledUiRoot(1, func() {
-		ws := v.Workspace(k)
+		ws := v.Workspace(k, frame.Layout{Scale: 1})
 		k.SplitView(ws.Props, ws.Body).Key("workspace-shell")
 		if ws.Overlay != nil {
 			ws.Overlay()

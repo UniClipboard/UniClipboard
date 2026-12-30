@@ -599,7 +599,7 @@ func (d *Page) Back() {
 
 // Workspace builds the Device Management workspace for the unified shell.
 func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace {
-	d.compact, d.ultraNarrow = layout.Compact, layout.UltraNarrow
+	context := ui.Current()
 	d.ensureDeviceSelection()
 	return frame.Workspace{
 		Props: desktopkit.SplitViewProps{
@@ -612,13 +612,10 @@ func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace 
 					return d.actions.Refreshing && d.actions.RefreshingID == "", d.actions.Refreshing || d.host.ShowBusy()
 				}, func() { defer d.host.Publish(); d.host.Refresh("") })
 				label := d.tr("添加设备")
-				text, tip := label, ""
-				if d.ultraNarrow {
-					text, tip = "", label
-				}
+				text := layout.Toolbar(context).CommandText(label, true)
 				k.Button(text, desktopkit.ButtonProps{
 					Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Icon: desktopkit.IconAdd,
-					Label: label, Tooltip: tip,
+					Label: label, Tooltip: label,
 				}).Key("add-device").OnClick(func() {
 					d.openPairingSheet("", "")
 				})

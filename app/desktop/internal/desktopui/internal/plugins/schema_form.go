@@ -854,26 +854,16 @@ func (d *Page) pluginFormBlock(k desktopkit.Kit, property plugins.Property, row 
 }
 
 func (d *Page) pluginFormBlockHeader(k desktopkit.Kit, row desktopkit.SettingsRowProps, length *ui.Signal[int], actions func()) {
-	ui.Row().Key("head").Style(s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(12), s.MinWidth(0)).Children(func() {
-		ui.Column().Key("text").Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Row().Key("label").Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
-				k.Text(row.Label, desktopkit.TextProps{Emphasized: true}).Key("l")
-				if length != nil {
-					ui.DynamicOn(length.Get, func(n int) {
-						if n > 0 {
-							k.Tag(fmt.Sprintf(d.tr("%d 项"), n), desktopkit.TagProps{Color: "gray"}).Key("count")
-						}
-					})
+	row.Embedded = true
+	k.SettingsRow(row, func() {
+		if length != nil {
+			ui.DynamicOn(length.Get, func(count int) {
+				if count > 0 {
+					k.Tag(fmt.Sprintf(d.tr("%d 项"), count), desktopkit.TagProps{Color: "gray"}).Key("count")
 				}
 			})
-			if row.Description != "" {
-				k.Text(row.Description, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("d")
-			}
-		})
-		ui.Row().Key("actions").Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			actions()
-		})
-	})
+		}
+	}, actions).Key("head")
 }
 
 func (d *Page) pluginArrayAddButton(k desktopkit.Kit, property plugins.Property, length *ui.Signal[int], disabled func() bool) {

@@ -7,25 +7,25 @@ targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "window
 
 [products.desktop]
 version = "2.9.0"
-build_number = 7
+build_number = 8
 targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64", "windows-arm64"]
 cli_version = "2.9.0"
-cli_build_number = 7
-cli_manifest_sha256 = "1e04add232d994cd3936360914016551636c44d3e671a740ee33f53179e21ba3"
+cli_build_number = 8
+cli_manifest_sha256 = "d33b90489423b3edd3d78b265a896cb9eeb595f2df7af71279e2624fa4e9c4d2"
 
 # Configure the durable raw Ed25519 public key before enabling in-app updates.
 update_public_key = "4/pGKRfV8KGneAnMEci+DnpdrnoFLM5uVhDq0Kp/pvk="
 
 [products.android]
 version = "3.9.0"
-build_number = 271
+build_number = 272
 targets = ["android-apk-arm64", "android-apk-armv7", "android-apk-x86_64", "android-aab"]
 application_id = "app.uniclipboard.android"
 legacy_build_floor = 204
 
 [products.ios]
 version = "3.9.0"
-build_number = 270
+build_number = 272
 targets = ["ios-arm64"]
 application_id = "app.uniclipboard.UniClipboard"
 legacy_build_floor = 204

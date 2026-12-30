@@ -14,6 +14,7 @@ type Kit struct {
 	Colors     *boardui.ColorTheme
 	pressedBar *ui.Signal[*ui.ScrollState]
 	listBar    *scrollIndicator
+	workspace  *ui.Signal[WorkspaceMetrics]
 }
 
 func For(dark bool) Kit           { return Kit{Dark: dark} }

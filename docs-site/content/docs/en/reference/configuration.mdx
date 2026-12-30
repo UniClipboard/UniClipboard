@@ -246,7 +246,7 @@ History retention and automatic cleanup rules; see [History and Search](../core-
 
 On Desktop, open **Settings → Storage & Backup → App storage** to set the **App storage limit**. Under **Folder for received files**, choose a folder or restore the default. Restart the sync service after changing the folder.
 
-Received files in the inbox and references to local source files do not count toward the storage budget and are never auto-deleted. If the default Downloads directory is unavailable, receiving files reports an error.
+On Desktop and CLI, files in the receive folder and local source files referenced in history do not count toward the storage limit. Automatic cleanup leaves these files in place. If the default Downloads folder is unavailable, receiving files reports an error. On Android and iOS, see [Manage files received over LAN](../core-features/mobile#manage-files-received-over-lan).
 
 ### Legacy Configuration Key Compatibility
 

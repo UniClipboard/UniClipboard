@@ -155,6 +155,7 @@ func (m *Maintainer) sweepTick() {
 
 	expired := m.SweepExpired()
 	m.obs.RecordExpiredHistory(auditGen, expired)
+	m.hist.content.PrivateInbox.Retry()
 	m.hist.content.Cache.Reap()
 	m.Cleanup()
 	m.rt.Lock()

@@ -83,6 +83,8 @@ The shortcuts below use the **Default** layout.
 
 In single-select mode, use `↑` or `↓` to select an item, or hover over it. The first preview appears beside the list after about half a second.
 
+To see which device the item came from, check the top of the preview pane. For images, hover over the image in the preview to see the device name.
+
 When you switch items on macOS or Windows, the preview pane moves smoothly to the new row and adjusts its height to fit the content. The new content fades in without stretching text or images. Unic skips this animation for the first preview, on Linux, and when your system requests reduced motion.
 
 To paste manually, turn on **Settings → Quick Panel → Panel behavior → Copy only**. It’s off by default. With it on, pressing `Enter`, using a numbered shortcut, double-clicking an item, or applying a merged selection copies the result to your clipboard. Switch to the app where you want it and press `Cmd+V` or `Ctrl+V`.
@@ -176,7 +178,7 @@ While multi-select is active, the right-side queue panel expands automatically a
 - **Merge text items**: Available when at least 2 selected items are all text, rich text, code, or links (disabled if images or files are included).
   - Press `Alt+S` (`⌥S` on macOS) or click a **Separator** chip to switch between **Newline**, **Blank Line**, **Space**, **Comma**, **Tab**, and **None**.
   - Press `Enter` for **Merge & Paste**, or `Cmd+C` / `Ctrl+C` for **Merge & Copy**.
-- **Launch Floating Stack**: Click **Float** at the bottom of the right-side queue panel or press `Shift+Enter` (`⇧⏎`) to send the selected items (or an empty queue) straight into Floating Stack for sequential paste. In multi-select mode, press `Cmd+K` / `Ctrl+K` to toggle between **Follow cursor** and **Pinned capsule**.
+- **Launch Floating Stack**: Click **Float** at the bottom of the right-side queue panel or press `Shift+Enter` (`⇧⏎`) to send the selected items (or an empty queue) straight into Floating Stack for sequential paste.
 - **Local-only history**: The merged result is saved as a new local history entry without triggering cross-device sync or [Action Cue](./action-cue).
 
 ## Floating Stack (Sequential Paste)
@@ -187,7 +189,8 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
   - **Global shortcut**: Press `⌃⌘C` (macOS) or `Ctrl+Alt+C` (Windows / Linux) to open an empty collecting stack. Each copy enqueues in order (up to 50 items, ignoring consecutive duplicates). After pasting the final item, it stays listening; press the shortcut again or `Esc` to exit.
   - **From Quick Panel multi-select**: Select items in Quick Panel and press `Shift+Enter` (or click **Float**) to load them in selection order. The session exits automatically after the last item is pasted.
 - **Local-only sequential paste**: Each paste writes only to the local clipboard and pastes into the active app without triggering cross-device sync; [Action Cue](./action-cue) pauses automatically during Floating Stack.
-- **Two display modes** (switch visually in **Settings → Quick Panel → Floating Stack**, or toggle via `⌘K` in multi-select):
+- **Switch display modes** by clicking a card in **Settings → Quick Panel → Floating Stack**. In a narrow window, the cards stack vertically. Scroll down to see the second card.
+  - In Quick Panel multi-select mode, press `⌘K` on macOS or `Ctrl+K` on Windows or Linux to open the **Actions** menu. Choose **Floating style: switch to pinned capsule** or **Floating style: switch to follow cursor**, depending on your current mode.
   - **Follow cursor (default)**: A click-through stack of up to 3 cards with a perched pixel cat smoothly follows your pointer (falls back to the pinned bottom capsule on Wayland or when cursor coordinates are unavailable).
   - **Pinned capsule (Cue style)**: Anchored at the bottom center of the active screen for keyboard-only `Tab` + paste workflows, with clickable Previous / Next / Paste / Skip / Exit controls.
 - **How pasting works**:

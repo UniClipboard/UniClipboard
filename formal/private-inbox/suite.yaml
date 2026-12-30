@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=../schema/suite.schema.json
+version: 1
+domain: private-inbox
+groups:
+  lifetime:
+    modules: [Inbox]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT KeepPublication KeepRows KeepHolder
+          PROPERTY Reclaimed
+      - name: early
+        kind: mutate
+        allow_terminal: true
+        target: Invariant KeepPublication is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "early"
+          INVARIANT KeepPublication
+      - name: shared
+        kind: mutate
+        allow_terminal: true
+        target: Invariant KeepRows is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "shared"
+          INVARIANT KeepRows
+      - name: busy
+        kind: mutate
+        allow_terminal: true
+        target: Invariant KeepHolder is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "busy"
+          INVARIANT KeepHolder
+      - name: stuck
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "stuck"
+          PROPERTY Reclaimed
+      - name: pendingReadWitness
+        kind: probe
+        allow_terminal: true
+        target: Invariant InputAfterCleanup is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT InputAfterCleanup
+      - name: saveWitness
+        kind: probe
+        allow_terminal: true
+        target: Invariant SavedAfterCleanup is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT SavedAfterCleanup

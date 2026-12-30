@@ -796,6 +796,47 @@ See the [performance API](../contracts/local-audit-contract.md#local-audit-perfo
 
 ## Desktop workspace styling
 
+### Adaptive layout
+
+`desktopui/view.go` mounts one `SplitView` per workspace. At a fixed
+application zoom, resizing preserves the workspace root. Chrome, toolbar
+groups and panes can change independently. A change to application zoom
+rebuilds the scaled root. `desktopkit.ShellChrome.Measure` divides the
+client width by application zoom once. Display scale determines the raster
+resolution. It does not change the layout thresholds in DIP.
+
+The sidebar docks when the viewport can fit the rail, sidebar and requested
+workspace minimum, with a floor of 900 DIP. Below 540 DIP the drawer also
+contains navigation. The shell remembers a manual hide across automatic
+transitions. Opening or dismissing a temporary drawer leaves that preference
+alone. A change of docking mode immediately ends the old width animation.
+Manual toggles within a mode keep their normal motion.
+
+`WorkspaceMetrics.Width` describes the target body after visible chrome.
+Flex rows wrap inside their measured parent. A layout that needs a minimum
+for its first row declares it through `frame.Workspace.MinimumWidth`.
+For optional density changes such as adding another virtual grid column,
+`Kit.ReflowWidth` caps the measured width at the capacity just before
+automatic collapse. This prevents a narrower viewport from promoting
+content because chrome returned space. Explicit hiding releases that space.
+The unified toolbar spans the client width and accounts for host controls
+separately. Its controls never subtract the docked sidebar a second time.
+
+| Consumer | Shared layout and ownership | Content-specific constraint |
+| --- | --- | --- |
+| Settings → Copy Feedback | `SettingsPreview` supplies one wrapping media and controls row. The selected example owns its GIF player. | Only this section requests the 674 DIP preview minimum. With the default rail and sidebar it docks at 918 DIP and stacks below 722 DIP. |
+| Settings → Floating Stack | `CardGrid` wraps two selectable cards without replacing the players. | A card needs 240 DIP for the illustrated gesture and caption. The 12 DIP gap belongs to the grid. |
+| Devices | `ToolbarMetrics.CommandText` keeps Add Device ahead of the refresh label. Map tools use the measured canvas. | Map tools reserve the opposite zoom cluster. Node coordinates and popover placement depend on the map pose. |
+| Audit | `ToolbarGroup` moves filters with their focus below the toolbar when they cannot fit. `SplitDensity` selects list/detail and performance layouts. A pane that stays visible keeps its scroll container. | The 300 DIP list and 400 DIP inspector need 700 DIP together. Wider inspector tiers at 420, 460 and 540 DIP fit trace-specific fields. Process pairs and trend charts require different plot widths. |
+| History | `Pane` owns single-pane navigation. `GroupedGrid` uses `CardGrid` capacity after padding. `ToolbarMetrics.Fits` budgets the card-size slider. | Card size follows the user setting. The virtual grid needs an integer column count for row indexing. |
+| Plugins | The marketplace header, artwork, skeletons and cards use the same two-card capacity on direct entry and on return from an instance. Only settings routes add `SettingsContent`. Schema and security form headers reuse `SettingsRow`. | Marketplace cards reserve 300 DIP and a 14 DIP gap. Nested fields provide their own outer padding. |
+
+The [component guide](../../app/desktop/internal/desktopkit/README.md#adaptive-layout)
+shows how to add a preview. The [Desktop replay](../../app/desktop/e2e/README.md#resize-replay)
+checks the whole shell at the transitions.
+
+### Workspace surfaces
+
 History and Plugins share the selected sidebar surface in
 `desktopkit.SidebarSelection`. Devices uses the map accent to highlight
 the selected row. History and Marketplace keep their search fields

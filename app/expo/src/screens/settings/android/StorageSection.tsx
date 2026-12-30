@@ -1,6 +1,5 @@
 import { memo, useCallback, useState } from 'react';
 import { Alert } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
 import {
   AlertDialog,
   Box,
@@ -18,6 +17,7 @@ import {
   fillMaxWidth,
   height as heightModifier,
   Shapes,
+  testID as testIDModifier,
   size,
   weight,
 } from '@expo/ui/jetpack-compose/modifiers';
@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useEngineStore } from '@/engine/store';
-import { useMessageStore } from '@/stores/messageStore';
+import { useStorageUsage } from '../useStorageUsage';
 import { SettingsSectionItem } from '../SettingsSectionItem';
 import {
   CROSS_NETWORK_FILE_LIMIT_OPTIONS,
@@ -46,39 +46,17 @@ const LEGEND_STYLE = { typography: 'labelMedium' } as const;
 const BAR_HEIGHT = 12;
 const BAR_GAP = 3;
 
-function StorageOverviewCard({
-  storedBytes,
-  reservedBytes,
-  maxBytes,
-}: {
-  storedBytes: number | null;
-  reservedBytes: number | null;
-  maxBytes: number;
-}) {
-  const { t } = useTranslation();
+function StorageOverviewCard({ total, totalTitle, rows }: ReturnType<typeof useStorageUsage>) {
   const colors = useMaterialColors();
-  const loading = storedBytes === null || reservedBytes === null;
-  const used = loading ? 0 : storedBytes + reservedBytes;
-  const remaining = Math.max(0, maxBytes - used);
-
-  const segments = loading
-    ? []
-    : [
-        { key: 'stored', bytes: storedBytes, color: colors.primary },
-        { key: 'reserved', bytes: reservedBytes, color: colors.tertiary },
-        { key: 'free', bytes: remaining, color: colors.surfaceContainerHighest },
-      ].filter((s) => s.bytes > 0);
-  const totalBar = segments.reduce((sum, s) => sum + s.bytes, 0);
+  const palette = [colors.primary, colors.tertiary, colors.secondary, colors.primaryContainer, colors.outline];
+  const segments = rows.map((row, i) => ({ ...row, color: palette[i] }));
+  const totalBytes = rows.reduce((sum, row) => sum + row.bytes, 0);
 
   return (
     <SettingsHeroCard>
-      <Column>
-        <ComposeText style={TOTAL_STYLE}>
-          {loading ? t('common:state.loading') : formatStorageBytes(used)}
-        </ComposeText>
-        <ComposeText color={colors.onSurfaceVariant}>
-          {`${t('settingsStorage:cache.usageLabel')} · ${t('settings:live.appStorageLimit')} ${formatStorageBytes(maxBytes)}`}
-        </ComposeText>
+      <Column modifiers={[testIDModifier('storage-total')]}>
+        <ComposeText style={TOTAL_STYLE}>{total}</ComposeText>
+        <ComposeText color={colors.onSurfaceVariant}>{totalTitle}</ComposeText>
       </Column>
       <Row
         horizontalArrangement={{ spacedBy: BAR_GAP }}
@@ -86,46 +64,30 @@ function StorageOverviewCard({
           fillMaxWidth(),
           heightModifier(BAR_HEIGHT),
           clip(Shapes.RoundedCorner(BAR_HEIGHT / 2)),
-          ...(segments.length === 0 || used === 0
-            ? [background(colors.surfaceContainerHighest)]
-            : []),
+          ...(totalBytes ? [] : [background(colors.surfaceContainerHighest)]),
         ]}
       >
-        {used > 0 && totalBar > 0
-          ? segments.map((segment) => (
-              <Box
-                key={segment.key}
-                modifiers={[
-                  weight(segment.bytes / totalBar),
-                  fillMaxHeight(),
-                  background(segment.color),
-                ]}
-              />
-            ))
-          : null}
-      </Row>
-      <Row horizontalArrangement={{ spacedBy: 16 }}>
-        <Row verticalAlignment="center">
-          <Box modifiers={[size(8, 8), clip(Shapes.Circle), background(colors.primary)]} />
-          <Spacer modifiers={[size(6, 1)]} />
-          <ComposeText color={colors.onSurfaceVariant} style={LEGEND_STYLE}>
-            {t('settingsStorage:kind.cache')}
-          </ComposeText>
-        </Row>
-        <Row verticalAlignment="center">
+        {segments.filter((row) => row.bytes > 0).map((row) => (
           <Box
-            modifiers={[
-              size(8, 8),
-              clip(Shapes.Circle),
-              background(colors.surfaceContainerHighest),
-            ]}
+            key={row.key}
+            modifiers={[weight(row.bytes / totalBytes), fillMaxHeight(), background(row.color)]}
           />
-          <Spacer modifiers={[size(6, 1)]} />
-          <ComposeText color={colors.onSurfaceVariant} style={LEGEND_STYLE}>
-            {t('settings:live.appStorageLimit')}
-          </ComposeText>
-        </Row>
+        ))}
       </Row>
+      <Column verticalArrangement={{ spacedBy: 6 }}>
+        {segments.map((row) => (
+          <Row
+            key={row.key}
+            verticalAlignment="center"
+            modifiers={[fillMaxWidth(), testIDModifier(`storage-${row.key}`)]}
+          >
+            <Box modifiers={[size(8, 8), clip(Shapes.Circle), background(row.color)]} />
+            <Spacer modifiers={[size(8, 1)]} />
+            <ComposeText modifiers={[weight(1)]} style={LEGEND_STYLE}>{row.title}</ComposeText>
+            <ComposeText style={LEGEND_STYLE}>{row.value}</ComposeText>
+          </Row>
+        ))}
+      </Column>
     </SettingsHeroCard>
   );
 }
@@ -135,23 +97,12 @@ export const StorageSection = memo(function StorageSection() {
   const state = useEngineStore(
     useShallow((s) => ({
       settings: s.snapshot?.settings.value,
-      fileCache: s.fileCache,
       updateSettings: s.updateSettings,
-      clearPreviews: s.clearPreviews,
       beginLaterMigration: s.beginLaterMigration,
     }))
   );
-  const [purging, setPurging] = useState(false);
+  const storage = useStorageUsage();
   const [showClearDialog, setShowClearDialog] = useState(false);
-
-  useFocusEffect(
-    useCallback(() => {
-      const engine = useEngineStore.getState();
-      void engine.refreshFileCache();
-      const timer = setInterval(() => void engine.refreshFileCache(), 3000);
-      return () => clearInterval(timer);
-    }, [])
-  );
 
   const run = useCallback(
     (promise: Promise<unknown>) => {
@@ -165,21 +116,6 @@ export const StorageSection = memo(function StorageSection() {
     [t]
   );
 
-  const handleClearConfirm = async () => {
-    setPurging(true);
-    try {
-      await state.clearPreviews();
-      useMessageStore.getState().showMessage(t('settingsStorage:cache.cleared'), 'success');
-    } catch (error) {
-      Alert.alert(
-        t('settingsStorage:cache.clearFailed'),
-        error instanceof Error ? error.message : undefined
-      );
-    } finally {
-      setPurging(false);
-    }
-  };
-
   const settings = state.settings;
   if (!settings) {
     return (
@@ -188,15 +124,6 @@ export const StorageSection = memo(function StorageSection() {
       </SettingsSectionItem>
     );
   }
-
-  const storedBytes = state.fileCache ? state.fileCache.stored_bytes : null;
-  const reservedBytes = state.fileCache ? state.fileCache.reserved_bytes : null;
-  const usedBytes = storedBytes !== null && reservedBytes !== null ? storedBytes + reservedBytes : null;
-  const usageLabel = purging
-    ? t('settingsStorage:cache.clearing')
-    : usedBytes !== null
-      ? formatStorageBytes(usedBytes)
-      : '—';
 
   const storageLimitOptions = withCurrentBytes(STORAGE_LIMIT_OPTIONS, settings.storage.max_bytes).map(
     (bytes) => ({ value: String(bytes), label: formatStorageBytes(bytes) })
@@ -213,17 +140,13 @@ export const StorageSection = memo(function StorageSection() {
 
   return (
     <Column modifiers={[fillMaxWidth()]}>
-      <StorageOverviewCard
-        storedBytes={storedBytes}
-        reservedBytes={reservedBytes}
-        maxBytes={settings.storage.max_bytes}
-      />
+      <StorageOverviewCard {...storage} />
 
       <Spacer modifiers={[heightModifier(20)]} />
 
       <SettingsSectionItem
         variant="grouped"
-        title={t('settingsStorage:cache.sectionHeader')}
+        footer={t('settingsStorage:overview.hint')}
         dialogs={
           showClearDialog ? (
             <AlertDialog onDismissRequest={() => setShowClearDialog(false)}>
@@ -237,7 +160,7 @@ export const StorageSection = memo(function StorageSection() {
                 <TextButton
                   onClick={() => {
                     setShowClearDialog(false);
-                    void handleClearConfirm();
+                    void storage.clean();
                   }}
                 >
                   <ComposeText>{t('common:action.confirm')}</ComposeText>
@@ -268,20 +191,11 @@ export const StorageSection = memo(function StorageSection() {
           }
         />
         <SettingsListRow
-          key="file-cache-usage"
-          testID="file-cache-usage"
-          title={t('settingsStorage:cache.usageLabel')}
-          description={usageLabel}
-          trailing={{ action: t('settingsStorage:cleanUp') }}
-          disabled={purging || (usedBytes ?? 0) === 0}
-          onPress={() => setShowClearDialog(true)}
-        />
-        <SettingsListRow
           key="clear-previews"
           testID="clear-previews"
-          title={t('settings:live.clearPreviews')}
+          title={t('settingsStorage:cache.clean')}
           trailing={{ action: t('settingsStorage:cleanUp') }}
-          disabled={purging}
+          disabled={storage.purging}
           onPress={() => setShowClearDialog(true)}
         />
       </SettingsSectionItem>

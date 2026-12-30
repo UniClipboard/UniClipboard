@@ -43,7 +43,6 @@ type Host struct {
 	OpenPlugin                     func(string)
 	Translate, TagLabel            func(string) string
 	Language                       func() string
-	Scale                          func() float32
 	Toasts                         *desktopkit.ToastStore
 }
 

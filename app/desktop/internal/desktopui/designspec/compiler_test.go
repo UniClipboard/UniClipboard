@@ -184,6 +184,9 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			Constraints: []ConstraintSpec{{ID: "SPEC-PIX-CORNER-OVERFLOW", Rule: "rounded_corners", Target: "stage"}},
 		}, {
 			ID: "quick-panel:link-satellite", CustomViewport: &Viewport{Name: "panel", Width: 400, Height: 480},
+		}, {
+			ID: "settings:copyFeedback", MinInteractiveControls: 7,
+			Anchors: []AnchorSpec{{ID: "files", Role: "toggle_button", NameKey: "文件"}, {ID: "sample", Role: "button", NameKey: "体验效果"}},
 		}},
 	}
 	return laws, interactions, scenes
@@ -214,6 +217,7 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			},
 		},
 		{name: "missing_corner_probe", mutate: func(_ *LawsFile, _ *InteractionsFile, s *ScenesFile) { s.Scenes[4].Constraints = nil }},
+		{name: "missing_preview_action", mutate: func(_ *LawsFile, _ *InteractionsFile, s *ScenesFile) { s.Scenes[6].Anchors = s.Scenes[6].Anchors[:1] }},
 		{name: "workspace_scene", mutate: func(_ *LawsFile, _ *InteractionsFile, s *ScenesFile) { s.Scenes = s.Scenes[:2] }},
 		{name: "viewport_tolerance_too_high",
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.ViewportToleranceDIP = 10 },

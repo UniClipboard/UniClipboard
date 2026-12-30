@@ -145,7 +145,7 @@ func (v *deviceSurface) view() {
 	k.ScaledUiRoot(1, func() {
 		compact := v.width > 0 && v.width < desktopkit.SidebarOverlayWidth
 		hidden := func() bool { return compact }
-		ws := v.Workspace(k, frame.Layout{Scale: 1, Compact: compact, UltraNarrow: v.width > 0 && v.width < desktopkit.UltraNarrowWidth, SidebarHidden: hidden})
+		ws := v.Workspace(k, frame.Layout{Scale: 1})
 		ws.Props.SidebarHidden, ws.Props.SidebarOverlay = hidden, compact
 		k.SplitView(ws.Props, ws.Body).Key("workspace-shell")
 		if ws.Overlay != nil {

@@ -162,9 +162,9 @@ func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool, posi
 		},
 		CompactStrip: compactStrip, Position: position,
 		OnSelect: func(clicked string) {
-			defer d.publishView()
 			if clicked == "settings" && d.page == "settings" {
 				d.returnFromSettings()
+				d.publishView()
 				return
 			}
 			curPage := d.page
@@ -173,22 +173,14 @@ func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool, posi
 			}
 			if clicked == curPage && !compactStrip {
 				// Clicking the active workspace icon toggles its contextual sidebar.
-				d.sidebarHidden = !d.sidebarHidden
+				d.setSidebarHidden(!d.sidebarHidden)
 				return
 			}
 			d.switchWorkspace(clicked)
 			if compactStrip {
 				d.sidebarHidden = true
 			}
+			d.publishView()
 		},
 	})
-}
-
-func (d *viewState) ultraNarrowRailHeader(k desktopkit.Kit) func() {
-	if !d.ultraNarrow {
-		return nil
-	}
-	return func() {
-		d.renderActivityRail(k, true, nil)
-	}
 }

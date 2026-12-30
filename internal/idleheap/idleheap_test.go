@@ -2,6 +2,7 @@ package idleheap
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,21 +15,21 @@ func TestQuietPeriodAndRetry(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		a := make(Activity, 1)
-		ready := false
-		trims := 0
+		var ready atomic.Bool
+		var trims atomic.Int64
 		go a.Run(ctx, func() uint64 { return heapRetryFootprint },
-			func(context.Context) bool { return ready },
+			func(context.Context) bool { return ready.Load() },
 			func(stage string) {
 				if stage == "trim" {
-					trims++
+					trims.Add(1)
 				}
 			})
-		check := func(after time.Duration, want int) {
+		check := func(after time.Duration, want int64) {
 			t.Helper()
 			time.Sleep(after)
 			synctest.Wait()
-			if trims != want {
-				t.Fatalf("got %d collections, want %d", trims, want)
+			if got := trims.Load(); got != want {
+				t.Fatalf("got %d collections, want %d", got, want)
 			}
 		}
 		a.Note(engineapi.EventReceived)
@@ -36,7 +37,7 @@ func TestQuietPeriodAndRetry(t *testing.T) {
 		a.Note(engineapi.EventHistory)
 		check(time.Second, 0)
 		check(19*time.Second, 0)
-		ready = true
+		ready.Store(true)
 		check(20*time.Second, 1)
 		check(5*time.Second, 2)
 		check(time.Minute, 2)

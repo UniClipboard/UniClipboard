@@ -82,6 +82,20 @@ type ToolbarMetrics struct {
 	UltraNarrow bool
 }
 
+func (metrics ToolbarMetrics) Fits(extra float32) bool {
+	return metrics.AvailWidth >= ToolbarCompactWidth+extra
+}
+
+func HostControlWidth(controls func(), width float32) float32 {
+	if controls == nil {
+		return 0
+	}
+	if width <= 0 {
+		return 144
+	}
+	return width
+}
+
 // ToolbarLayout computes deterministic toolbar width metrics shared by SplitView and its callers.
 func ToolbarLayout(c *ui.Context, contentScale, sidebarWidth float32, hasHostTrailing bool) ToolbarMetrics {
 	hostTrailingW := float32(0)
@@ -93,10 +107,7 @@ func ToolbarLayout(c *ui.Context, contentScale, sidebarWidth float32, hasHostTra
 
 // ToolbarLayoutWithHost computes toolbar width metrics accounting for leading and trailing host window controls.
 func ToolbarLayoutWithHost(c *ui.Context, contentScale, sidebarWidth, hostLeadingW, hostTrailingW float32) ToolbarMetrics {
-	w := c.Size().Get().Width
-	if contentScale > 0 {
-		w /= contentScale
-	}
+	w := ScaledWidth(c.Size().Get().Width, contentScale)
 	caption := c.TitleBar().Get()
 	integratedCaption := runtime.GOOS == "darwin" && caption.Left > 0
 	contentW := max(0, w-sidebarWidth)
@@ -111,6 +122,10 @@ func ToolbarLayoutWithHost(c *ui.Context, contentScale, sidebarWidth, hostLeadin
 		padRight = 8
 	}
 	avail := max(0, contentW-padLeft-padRight-hostLeadingW-hostTrailingW)
+	return ToolbarDensity(avail)
+}
+
+func ToolbarDensity(avail float32) ToolbarMetrics {
 	return ToolbarMetrics{
 		AvailWidth:  avail,
 		Compact:     avail < ToolbarCompactWidth,
@@ -169,7 +184,7 @@ type SplitViewProps struct {
 	// SidebarToggleHint is a display-only shortcut hint appended to its tooltip.
 	SidebarToggleLabel, SidebarToggleHint string
 	// SidebarBadge draws a corner status dot on the sidebar toggle when the sidebar is hidden.
-	SidebarBadge *StatusTone
+	SidebarBadge func() *StatusTone
 	Search       func()
 	// SearchCentered places Search in the centered omnibar slot of the unified toolbar
 	// between the leading heading and trailing controls (U1 unified search+filter bar).
@@ -239,8 +254,7 @@ type splitLayout struct {
 	context *ui.Context
 	body    func()
 
-	unifiedTop, railFrame, sidebarOverlay        bool
-	sidebarWidth                                 float32
+	unifiedTop                                   bool
 	dockedWidth, overlayProgress, drawerProgress func() float32
 	trailingOpacity                              style.Attr
 	heading, sidebar, panes                      *ui.Animated
@@ -249,20 +263,36 @@ type splitLayout struct {
 func (k Kit) SplitView(p SplitViewProps, body func()) ui.Element {
 	layout := &splitLayout{
 		kit: k, props: p, tokens: k.layTok(), context: ui.Current(), body: body,
-		unifiedTop:     p.ActivityRail != nil,
-		railFrame:      p.ActivityRail != nil && !p.ActivityRailHidden,
-		sidebarOverlay: p.SidebarOverlay && p.Sidebar != nil,
+		unifiedTop: p.ActivityRail != nil,
 	}
-	layout.sidebarWidth = layout.preferredSidebarWidth()
-	rootBg := layout.tokens.Window
-	if layout.railFrame {
-		rootBg = k.activityRailSurface()
+	rootBg := func() style.Color {
+		if layout.railFrame() {
+			return k.activityRailSurface()
+		}
+		return layout.tokens.Window
 	}
 	root := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.AlignSelf(style.Stretch), style.Overflow(style.Clip), style.Background(rootBg), style.Align(style.Stretch))
 	layout.startEntry()
 	layout.startAnimations()
 	root.Children(layout.render)
 	return root
+}
+
+func (l *splitLayout) railFrame() bool {
+	if l.unifiedTop && l.kit.workspace != nil {
+		return !l.kit.workspace.Get().RailHidden
+	}
+	return l.unifiedTop && !l.props.ActivityRailHidden
+}
+
+func (l *splitLayout) sidebarOverlay() bool {
+	if l.props.Sidebar == nil {
+		return false
+	}
+	if l.unifiedTop && l.kit.workspace != nil {
+		return l.kit.workspace.Get().Overlay
+	}
+	return l.props.SidebarOverlay
 }
 
 func (l *splitLayout) preferredSidebarWidth() float32 {
@@ -272,7 +302,7 @@ func (l *splitLayout) preferredSidebarWidth() float32 {
 		return 0
 	case p.SidebarWidth > 0:
 		return p.SidebarWidth
-	case l.unifiedTop && p.ActivityRailHidden:
+	case l.unifiedTop && !l.railFrame():
 		return chrome.UltraNarrowDrawerWidth
 	case l.unifiedTop:
 		return chrome.SidebarWidth
@@ -293,11 +323,7 @@ func (l *splitLayout) band() float32        { return splitTitleBarHeight(l.kit.S
 func (l *splitLayout) integrated() bool     { return runtime.GOOS == "darwin" && l.caption().Left > 0 }
 
 func (l *splitLayout) windowWidth() float32 {
-	w := l.context.Size().Get().Width
-	if l.props.ContentScale > 0 {
-		w /= l.props.ContentScale
-	}
-	return w
+	return ScaledWidth(l.context.Size().Get().Width, l.props.ContentScale)
 }
 
 func (l *splitLayout) sidebarHidden() bool {
@@ -311,18 +337,18 @@ func (l *splitLayout) setSidebarHidden(next bool) {
 }
 
 func (l *splitLayout) targetSidebarWidth() float32 {
-	if l.sidebarHidden() || l.sidebarOverlay {
+	if l.sidebarHidden() || l.sidebarOverlay() {
 		return 0
 	}
-	return l.sidebarWidth
+	return l.preferredSidebarWidth()
 }
 
 func (l *splitLayout) dockedLeading() bool {
 	p := l.props
-	return !l.unifiedTop && p.ToolbarLeadingControls != nil && !l.integrated() && p.Sidebar != nil && !l.sidebarHidden() && !l.sidebarOverlay
+	return !l.unifiedTop && p.ToolbarLeadingControls != nil && !l.integrated() && p.Sidebar != nil && !l.sidebarHidden() && !l.sidebarOverlay()
 }
 
-func (l *splitLayout) overlayOpen() bool    { return l.sidebarOverlay && !l.sidebarHidden() }
+func (l *splitLayout) overlayOpen() bool    { return l.sidebarOverlay() && !l.sidebarHidden() }
 func (l *splitLayout) overlayHidden() bool  { return !l.overlayOpen() }
 func (l *splitLayout) overlayVisible() bool { return l.overlayOpen() || l.overlayProgress() > 0.001 }
 
@@ -336,15 +362,23 @@ func (l *splitLayout) drawerVisible() bool { return l.drawerOpen() || l.drawerPr
 
 func (l *splitLayout) startAnimations() {
 	l.dockedWidth = l.targetSidebarWidth
-	if l.props.SidebarHidden != nil && !l.sidebarOverlay && l.props.Sidebar != nil {
-		width := ui.AnimateTo(l.targetSidebarWidth, ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut})
-		l.dockedWidth = func() float32 { return max(0, width.Get()) }
-	}
-
 	l.overlayProgress = func() float32 { return 0 }
-	if l.sidebarOverlay {
+	if l.props.Sidebar != nil && l.props.SidebarHidden != nil {
+		width := ui.NewAnimated(ui.Untrack(l.targetSidebarWidth), ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut})
+		l.dockedWidth = func() float32 { return max(0, width.Get()) }
 		pos := ui.NewAnimated(openFraction(ui.Untrack(l.overlayOpen)), ui.Animation{})
-		ui.Watch(l.overlayOpen, func(open, _ bool) {
+		type target struct{ overlay, hidden bool }
+		ui.Watch(func() target { return target{l.sidebarOverlay(), l.sidebarHidden()} }, func(next, prev target) {
+			if next.overlay != prev.overlay {
+				width.Jump(l.targetSidebarWidth())
+				pos.Jump(openFraction(l.overlayOpen()))
+				return
+			}
+			if !next.overlay {
+				width.Set(l.targetSidebarWidth())
+				return
+			}
+			open := !next.hidden
 			animation := ui.Animation{Duration: 210 * time.Millisecond, Ease: easeDrawerSlide}
 			switch {
 			case l.unifiedTop && open:
@@ -357,6 +391,8 @@ func (l *splitLayout) startAnimations() {
 			pos.Animate(openFraction(open), animation)
 		})
 		l.overlayProgress = pos.Get
+	} else if l.props.Sidebar != nil {
+		l.overlayProgress = func() float32 { return openFraction(l.overlayOpen()) }
 	}
 	l.drawerProgress = func() float32 { return 0 }
 	if l.props.Drawer != nil {
@@ -378,8 +414,8 @@ func (l *splitLayout) render() {
 		l.renderToolbar()
 	}
 	ui.Row().Key("split-body").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(l.renderWorkspace)
-	if !l.railFrame && l.sidebarOverlay {
-		ui.Show(l.overlayVisible, func() {
+	if l.props.Sidebar != nil {
+		ui.Show(func() bool { return !l.railFrame() && l.overlayVisible() }, func() {
 			if l.unifiedTop {
 				l.renderOverlayClip()
 			} else {
@@ -407,7 +443,7 @@ func (l *splitLayout) renderOverlayScrim(alpha float32) {
 }
 
 func (l *splitLayout) renderOverlaySidebar() {
-	l.renderSidebar(func() float32 { return l.sidebarWidth }, true)
+	l.renderSidebar(l.preferredSidebarWidth, true)
 }
 
 func (l *splitLayout) renderOverlayClip() {
@@ -441,7 +477,7 @@ func (l *splitLayout) renderSidebar(width func() float32, overlayPanel bool) {
 		if l.unifiedTop {
 			// The crisp-edge overlay slides horizontally without scaling the workspace.
 			s.Style(ui.LivePose(func() style.Transform {
-				return style.Transform{X: -l.sidebarWidth * (1 - l.overlayProgress())}
+				return style.Transform{X: -l.preferredSidebarWidth() * (1 - l.overlayProgress())}
 			}), style.Shadow(func() []style.BoxShadow {
 				return []style.BoxShadow{{X: 12, Blur: 30, Color: shadow.Alpha(l.overlayProgress())}, inset}
 			}))
@@ -459,7 +495,7 @@ func (l *splitLayout) renderSidebar(width func() float32, overlayPanel bool) {
 	s.Children(func() {
 		// Only the outer viewport changes width. Padding belongs to this
 		// fixed-width inner body: padding on the viewport would impose a
-		body := ui.Column().Key("split-sidebar-body").Style(style.Width(l.sidebarWidth), style.MinWidth(l.sidebarWidth), style.Grow(1), style.MinHeight(0)).AccessHidden(l.sidebarHidden)
+		body := ui.Column().Key("split-sidebar-body").Style(style.Width(l.preferredSidebarWidth), style.MinWidth(l.preferredSidebarWidth), style.Grow(1), style.MinHeight(0)).AccessHidden(l.sidebarHidden)
 		if l.unifiedTop {
 			body.Children(func() { l.renderRailSidebar(overlayPanel) })
 			return
@@ -489,7 +525,7 @@ func (l *splitLayout) renderSidebar(width func() float32, overlayPanel bool) {
 
 func (l *splitLayout) renderRailSidebar(overlayPanel bool) {
 	p, k, t := l.props, l.kit, l.tokens
-	if overlayPanel && p.ActivityRailHidden {
+	if overlayPanel && !l.railFrame() {
 		// Full-height ultra-narrow merged drawer header: traffic-light clearance,
 		// workspace title, and right-aligned collapse toggle.
 		hdrPadLeft := func() float32 {
@@ -561,11 +597,25 @@ func (l *splitLayout) renderToggle() {
 		style.Pressed(style.Background(k.Color("background-tertiary-default")), style.TextColor(k.Color("foreground-icon-primary"))),
 	).Children(func() { k.Icon(IconSidebar, 16).AccessHidden(true) })
 	if p.SidebarBadge != nil {
-		ui.Watch(l.sidebarHidden, func(_, _ bool) { b.Repaint() })
-		tone := *p.SidebarBadge
-		b.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+		type badge struct {
+			tone    StatusTone
+			visible bool
+		}
+		var current badge
+		ui.Watch(func() badge {
 			if l.sidebarHidden() {
-				pt.Fill(ui.Rect{X: rc.X + rc.W - 8, Y: rc.Y + 3, W: 6.5, H: 6.5}, k.layStatusColor(tone), 3.25)
+				if tone := p.SidebarBadge(); tone != nil {
+					return badge{*tone, true}
+				}
+			}
+			return badge{}
+		}, func(next, _ badge) {
+			current = next
+			b.Repaint()
+		})
+		b.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+			if current.visible {
+				pt.Fill(ui.Rect{X: rc.X + rc.W - 8, Y: rc.Y + 3, W: 6.5, H: 6.5}, k.layStatusColor(current.tone), 3.25)
 			}
 		})
 	}
@@ -577,10 +627,7 @@ const compactToolbarGap = 6
 
 func (l *splitLayout) renderToolbar() {
 	p, k, t := l.props, l.kit, l.tokens
-	hostTrailingW := p.HostTrailingWidth
-	if p.ToolbarTrailing != nil && hostTrailingW <= 0 {
-		hostTrailingW = 144
-	}
+	hostTrailingW := HostControlWidth(p.ToolbarTrailing, p.HostTrailingWidth)
 	tm := ui.NewMemo(func() splitToolbarMode { return l.measureToolbar(hostTrailingW) })
 	padRight := float32(16)
 	if p.ToolbarTrailing != nil {
@@ -622,9 +669,12 @@ func (l *splitLayout) renderToolbar() {
 		barBg = k.activityRailSurface()
 	}
 	bar.Style(style.Padding(0, padRight, 0, 0), style.PaddingLeft(padLeft)).Style(style.Background(barBg))
-	if !l.railFrame {
-		bar.Style(style.Shadow(style.BoxShadow{Y: -1, Color: t.Border, Inset: true}))
-	}
+	bar.Style(style.Dynamic(func() style.Attr {
+		if l.railFrame() {
+			return style.Of()
+		}
+		return style.Shadow(style.BoxShadow{Y: -1, Color: t.Border, Inset: true})
+	}))
 	bar.DragWindow()
 	bar.Children(func() {
 		ui.DynamicOn(tm.Get, l.renderToolbarContents)
@@ -682,10 +732,7 @@ func (l *splitLayout) renderToolbarContents(mode splitToolbarMode) {
 func (l *splitLayout) measureToolbar(hostTrailingW float32) splitToolbarMode {
 	p := l.props
 	docked := l.dockedLeading()
-	hostLeadingW := p.HostLeadingWidth
-	if p.ToolbarLeadingControls != nil && hostLeadingW <= 0 {
-		hostLeadingW = 144
-	}
+	hostLeadingW := HostControlWidth(p.ToolbarLeadingControls, p.HostLeadingWidth)
 	if docked {
 		hostLeadingW = 0
 	}
@@ -825,34 +872,36 @@ func (l *splitLayout) renderPanes() {
 
 func (l *splitLayout) renderWorkspace() {
 	p, t := l.props, l.tokens
-	if l.railFrame {
-		p.ActivityRail()
+	dock := func() {
+		if p.Sidebar != nil {
+			ui.Show(func() bool { return !l.sidebarOverlay() }, func() { l.renderSidebar(l.dockedWidth, false) })
+		}
+	}
+	if l.unifiedTop {
+		ui.Show(l.railFrame, p.ActivityRail)
 		cornerR := p.WorkspaceCornerRadius
 		if cornerR <= 0 {
 			cornerR = DefaultWorkspaceCornerRadius(runtime.GOOS)
 		}
-		ws := ui.Row().Key("split-workspace").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch), style.Background(t.Window), style.Overflow(style.Clip), style.Radius(cornerR, 0, 0, 0))
+		ws := ui.Row().Key("split-workspace").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch), style.Background(t.Window), style.Overflow(style.Clip), style.Dynamic(func() style.Attr {
+			if l.railFrame() {
+				return style.Radius(cornerR, 0, 0, 0)
+			}
+			return style.Of()
+		}))
 		ws.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-			drawWorkspaceFrameBorder(pt, rc, cornerR, t.Border)
+			if l.railFrame() {
+				drawWorkspaceFrameBorder(pt, rc, cornerR, t.Border)
+			}
 		})
 		ws.Children(func() {
-			if !l.sidebarOverlay && p.Sidebar != nil {
-				// Keep the viewport mounted at zero width, preserving navigation
-				// state and avoiding a structural jump at the end of the motion.
-				l.renderSidebar(l.dockedWidth, false)
-			}
+			dock()
 			l.renderPanes()
-			if l.sidebarOverlay {
-				ui.Show(l.overlayVisible, l.renderOverlayClip)
-			}
+			ui.Show(func() bool { return l.railFrame() && l.overlayVisible() }, l.renderOverlayClip)
 		})
 		return
 	}
-	if !l.sidebarOverlay && p.Sidebar != nil {
-		// Keep the viewport mounted at zero width, preserving navigation
-		// state and avoiding a structural jump at the end of the motion.
-		l.renderSidebar(l.dockedWidth, false)
-	}
+	dock()
 	l.renderPanes()
 }
 
@@ -860,8 +909,8 @@ func (l *splitLayout) renderNativeToggle() {
 	// Keep a toggle outside the inert sidebar.
 	toggleLeft := func() float32 {
 		left := l.caption().Left + 8
-		if l.sidebarOverlay && l.overlayProgress() > 0 {
-			return max(left, l.sidebarWidth*l.overlayProgress()-40)
+		if l.sidebarOverlay() && l.overlayProgress() > 0 {
+			return max(left, l.preferredSidebarWidth()*l.overlayProgress()-40)
 		}
 		return max(left, l.dockedWidth()-40)
 	}

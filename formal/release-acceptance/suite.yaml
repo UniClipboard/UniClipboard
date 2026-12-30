@@ -1,0 +1,54 @@
+version: 1
+domain: release-acceptance
+groups:
+  publication:
+    modules: [Acceptance]
+    cases:
+      - name: parallel
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT CursorOwner Gate SameIPA NoLoss
+          PROPERTY Progress NoRepeat
+      - name: early
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Gate is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "early"
+          INVARIANT Gate
+      - name: advance
+        kind: mutate
+        allow_terminal: true
+        target: Invariant CursorOwner is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "advance"
+          INVARIANT CursorOwner
+      - name: substitute
+        kind: mutate
+        allow_terminal: true
+        target: Invariant SameIPA is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "substitute"
+          INVARIANT SameIPA
+      - name: lostWrite
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoLoss is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "lostWrite"
+          INVARIANT NoLoss
+      - name: repeat
+        kind: mutate
+        allow_terminal: true
+        target: Action property NoRepeat is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "repeat"
+          PROPERTY NoRepeat

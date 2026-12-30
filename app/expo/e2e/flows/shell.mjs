@@ -98,6 +98,11 @@ export default async function run(ctx) {
   await expect(id("history")).toBeVisible();
   await revealRow(ctx, id("storage"));
   await id("storage").tap();
+  await expect(id("storage-total")).toBeVisible();
+  await expect(id("storage-received")).toBeVisible();
+  await expect(id("storage-database")).toBeVisible();
+  await app.screenshot("storage-usage");
+  await ctx.screen.scrollUntilVisible(id("app-storage-limit"), { direction: "down" });
   await expect(id("app-storage-limit")).toBeVisible();
   await app.screenshot("storage");
   await backToSettings(ctx);

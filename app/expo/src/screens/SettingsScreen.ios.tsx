@@ -101,7 +101,7 @@ export function SettingsScreen({ initialSection }: { initialSection?: SettingsSu
                 <HistoryPage onEdit={setFieldEdit} />
               </NavigationDestination>
               <NavigationDestination value="storage">
-                <StoragePage />
+                <StoragePage active={path.at(-1) === 'storage'} />
               </NavigationDestination>
               <NavigationDestination value="network">
                 <NetworkPage onEdit={setFieldEdit} onOpenAccount={() => openSubPage('account')} />

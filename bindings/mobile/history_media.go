@@ -246,22 +246,72 @@ func exportExtension(mediaType string) string {
 
 // StageHistoryExport writes the original parts to a private, short-lived staging directory.
 func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, error) {
+	return m.stageHistoryExport(historyID, imagesOnly, false)
+}
+
+// PrepareHistorySave returns native-only read inputs. When lease_id is set
+// the host must release it after opening the inputs or finishing the save.
+// Only directory belongs to the host for cleanup. Never share these paths.
+func (m *Engine) PrepareHistorySave(historyID string) (string, error) {
+	return m.stageHistoryExport(historyID, false, true)
+}
+
+// Only mobile inbox references can be opened directly by the native picker.
+// FileReference verifies the size and version while the lease pins the file.
+func (m *Engine) receivedSavePath(ctx context.Context, lease engineapi.LeaseID, part engineapi.PartID) (string, error) {
+	ref, err := m.e.FileReference(ctx, lease, part)
+	if err != nil {
+		return "", wrapErr(err)
+	}
+	name, ok := strings.CutPrefix(ref, mobileReceivedRef)
+	if !ok {
+		return "", nil
+	}
+	file, ok := m.files.received(name).(mobileReceivedFile)
+	if !ok {
+		return "", wrapErr(errMobileFileUnavailable)
+	}
+	return file.Path, nil
+}
+
+func exportName(part engineapi.PartDescriptor, isImage bool) string {
+	if part.Name == "" {
+		return "Unic" + exportExtension(part.MIME)
+	}
+	name := wire.SafeName(part.Name)
+	if isImage && filepath.Ext(name) == "" {
+		name += exportExtension(part.MIME)
+	}
+	return name
+}
+
+func (m *Engine) stageHistoryExport(historyID string, imagesOnly, save bool) (string, error) {
 	ctx := context.Background()
 	handle, err := m.e.RetainHistoryContent(ctx, engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
-	defer m.e.ReleaseContent(ctx, handle.LeaseID)
+	var direct, keep bool
+	defer func() {
+		if !direct || !keep {
+			_ = m.e.ReleaseContent(ctx, handle.LeaseID)
+		}
+	}()
 	root := filepath.Join(m.cacheDir, "exports")
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", wrapErr(err)
 	}
 	pruneExpiredExports(root)
-	dir, err := os.MkdirTemp(root, "share-")
+	prefix := "share-"
+	if save {
+		// Native completion and cancellation remove these directories. Do
+		// not age out a save while its system picker may still be open.
+		prefix = "save-"
+	}
+	dir, err := os.MkdirTemp(root, prefix)
 	if err != nil {
 		return "", wrapErr(err)
 	}
-	keep := false
 	defer func() {
 		if !keep {
 			_ = os.RemoveAll(dir)
@@ -269,16 +319,21 @@ func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, 
 	}()
 	var files []mobileExportFile
 	for _, part := range handle.Content.Parts {
-		image := strings.HasPrefix(part.MIME, "image/")
-		if (imagesOnly && !image) || (!image && part.Kind != engineapi.PartFile) {
+		isImage := strings.HasPrefix(part.MIME, "image/")
+		if !isImage && (imagesOnly || part.Kind != engineapi.PartFile) {
 			continue
 		}
-		name := "Unic" + exportExtension(part.MIME)
-		if part.Name != "" {
-			name = wire.SafeName(part.Name)
-		}
-		if filepath.Ext(name) == "" && image {
-			name += exportExtension(part.MIME)
+		name := exportName(part, isImage)
+		if save && part.Referenced {
+			path, err := m.receivedSavePath(ctx, handle.LeaseID, part.ID)
+			if err != nil {
+				return "", err
+			}
+			if path != "" {
+				direct = true
+				files = append(files, mobileExportFile{path, name, part.MIME})
+				continue
+			}
 		}
 		partDir, err := os.MkdirTemp(dir, "part-")
 		if err != nil {
@@ -293,16 +348,25 @@ func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, 
 	if len(files) == 0 {
 		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "no exportable files"})
 	}
-	out, err := marshalJSON(map[string]any{"directory": dir, "files": files})
+	result := map[string]any{"directory": dir, "files": files}
+	if direct {
+		result["lease_id"] = string(handle.LeaseID)
+	}
+	out, err := marshalJSON(result)
 	keep = err == nil
 	return out, err
 }
 
 func pruneExpiredExports(root string) {
+	pruneExports(root, false)
+}
+
+func pruneExports(root string, startup bool) {
 	entries, _ := os.ReadDir(root)
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasPrefix(name, "share-") && !strings.HasPrefix(name, "diagnostics-") {
+		abandonedSave := startup && strings.HasPrefix(name, "save-")
+		if !abandonedSave && !strings.HasPrefix(name, "share-") && !strings.HasPrefix(name, "diagnostics-") {
 			continue
 		}
 		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > exportMaxAge {
@@ -498,6 +562,12 @@ func (m *Engine) ReconcileHistoryPreviews() error {
 func (m *Engine) ClearHistoryPreviews() error {
 	m.previewMu.Lock()
 	defer m.previewMu.Unlock()
+	if m.collectInbox != nil {
+		if err := m.collectInbox(); err != nil {
+			return wrapErr(err)
+		}
+	}
+	pruneExpiredExports(filepath.Join(m.cacheDir, "exports"))
 	return wrapErr(os.RemoveAll(filepath.Join(m.cacheDir, "previews")))
 }
 

@@ -22,7 +22,6 @@ import type {
   EngineError,
   EngineEvent,
   EngineSettings,
-  FileCacheState,
   PartDescriptor,
   EngineStateSnapshot,
   HistoryItem,
@@ -85,7 +84,6 @@ interface EngineStoreState {
   autoApplyReceived: boolean;
   shareSessionActive: boolean;
   automaticCapture: boolean;
-  fileCache: FileCacheState | null;
   pendingClipboardHint: ClipboardChangedEvent | null;
   pairingCode: PairingCode | null;
   busy: boolean;
@@ -129,7 +127,6 @@ interface EngineStoreState {
     options?: { relayAccessKey?: string },
   ) => Promise<void>;
   refreshSnapshot: (reason?: "reopened") => Promise<boolean>;
-  refreshFileCache: () => Promise<void>;
   clearPreviews: () => Promise<void>;
   dismissClipboardHint: () => void;
   clearLastAutoAppliedReceipt: () => void;
@@ -480,7 +477,6 @@ async function startLiveEngineAndSubscribe(
       if (kinds.has("history")) {
         void unicEngineNative.reconcileHistoryPreviews().catch(() => {});
         void state.refreshHistory();
-        if (state.fileCache) void state.refreshFileCache();
       }
       if (status) {
         void state.refreshSnapshot().then(() => {
@@ -588,7 +584,6 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   autoApplyReceived: false,
   shareSessionActive: false,
   automaticCapture: true,
-  fileCache: null,
   pendingClipboardHint: null,
   pairingCode: null,
   busy: false,
@@ -1152,14 +1147,6 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       unicEngineNative.reconcileHistoryPreviews().catch(() => {}),
     ]);
     await Promise.all([get().refreshHistory(), get().refreshReceived()]);
-  },
-
-  refreshFileCache: async () => {
-    try {
-      set({ fileCache: await unicEngineNative.getFileCacheState() });
-    } catch (err) {
-      set({ lastError: parseEngineError(err), fileCache: null });
-    }
   },
 
   clearPreviews: async () => {

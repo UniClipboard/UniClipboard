@@ -68,7 +68,12 @@ func TestWindowsActionClip(t *testing.T) {
 		}
 		g := &painter{p: &w.platform, lang: "en"}
 		g.clipActions(164)
-		g.label("小林の PC 🖥️ — Receiving image", 100, 22, 200, 12.5, 0x000000ff, false)
+		const label = "小林の PC 🖥️ — Receiving image"
+		if fallback {
+			g.label(label, 100, 22, 200, 12.5, 0x000000ff, false)
+		} else if !g.drawTextMask(label, 100, 22, 200, 12.5, 0x000000ff, false) {
+			t.Fatal("DirectWrite failed to draw the mixed-script label")
+		}
 		g.endClip()
 		painted := false
 		for i, pixel := range w.frame.data {

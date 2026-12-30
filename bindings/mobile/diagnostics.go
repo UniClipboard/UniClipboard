@@ -325,7 +325,7 @@ func parseDiagnosticAppMeta(metaJSON string) (mobileDiagnosticAppMeta, error) {
 }
 
 func (m *Engine) safeDiagnosticRuntime() *mobileDiagnosticRuntime {
-	st, err := m.e.GetState(context.Background())
+	st, err := m.e.GetState(m.snapshots.context())
 	if err != nil {
 		return nil
 	}

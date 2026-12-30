@@ -112,6 +112,7 @@ func (m *Engine) ImportRepresentationSource(mime, obsKey string, maxBytes int64,
 	if err != nil {
 		return "", wrapErr(err)
 	}
+	m.trackExternal(handle)
 	return marshalJSON(handle)
 }
 

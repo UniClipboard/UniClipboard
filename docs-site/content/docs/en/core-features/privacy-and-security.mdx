@@ -46,6 +46,8 @@ Device addresses, pairing codes, pairing tickets, [Quick Transfer](./quick-trans
 - Pairing codes, tickets, and Quick Transfer codes are single-use and expire within 5 minutes.
 - Target app names, window identifiers, and clipboard fingerprints used by the [Quick Panel](./quick-panel) stay strictly in memory and are never written to disk.
 
+The [External Clipboard API](../cli/external-clipboard-api) is off by default and uses a separate access token. End-to-end encryption for device sync does not cover HTTP requests or responses. Keep access limited to this device. If your phone’s token leaks, tap **Rotate token** in [External access](./mobile#external-access) and confirm.
+
 ## Local History
 
 Clipboard history lives in a local database on your device. You control retention periods and automatic cleanup; see [History & Search](./history-and-search). Tags and expiration rules stay local and are never synced to other devices.

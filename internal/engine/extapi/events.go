@@ -159,16 +159,42 @@ func (h *Handler) Publish(change Change) uint64 {
 	return event.Seq
 }
 
+// Resync invalidates replay across a gap in the host's upstream event queue.
+func (s *Service) Resync() {
+	h := s.handler.Load()
+	if h == nil {
+		return
+	}
+	bus := &h.events
+	bus.mu.Lock()
+	defer bus.mu.Unlock()
+	bus.seq++
+	bus.replayFloor = bus.seq
+	bus.ring = nil
+	bus.start, bus.count = 0, 0
+	for sub := range bus.subscribers {
+		sub.invalidate()
+		sub.notify()
+	}
+}
+
+func (sub *eventSubscriber) invalidate() {
+	clear(sub.pending)
+	sub.pending = sub.pending[:0]
+	sub.overflow = true
+}
+
 func (sub *eventSubscriber) offer(event changeEvent) {
 	if !sub.overflow {
 		if len(sub.pending) == cap(sub.pending) {
-			clear(sub.pending)
-			sub.pending = sub.pending[:0]
-			sub.overflow = true
+			sub.invalidate()
 		} else {
 			sub.pending = append(sub.pending, event)
 		}
 	}
+	sub.notify()
+}
+func (sub *eventSubscriber) notify() {
 	select {
 	case sub.wake <- struct{}{}:
 	default:

@@ -18,6 +18,7 @@ import { DeveloperPage } from './settings/ios/DeveloperPage';
 import { DiagnosticsPage } from './settings/ios/DiagnosticsPage';
 import { HistoryPage } from './settings/ios/HistoryPage';
 import { KeyboardPage } from './settings/ios/KeyboardPage';
+import { ExternalAccessPage } from './settings/ios/ExternalAccessPage';
 import { NetworkPage } from './settings/ios/NetworkPage';
 import { PrivacyPage } from './settings/ios/PrivacyPage';
 import { SettingFieldSheet } from './settings/ios/SettingFieldSheet';
@@ -36,6 +37,7 @@ const IOS_SETTINGS_PAGES = new Set<string>([
   'sync',
   'history',
   'storage',
+  'externalAccess',
   'network',
   'clipboard',
   'keyboard',
@@ -102,6 +104,9 @@ export function SettingsScreen({ initialSection }: { initialSection?: SettingsSu
               </NavigationDestination>
               <NavigationDestination value="storage">
                 <StoragePage active={path.at(-1) === 'storage'} />
+              </NavigationDestination>
+              <NavigationDestination value="externalAccess">
+                {path.at(-1) === 'externalAccess' ? <ExternalAccessPage onEdit={setFieldEdit} /> : null}
               </NavigationDestination>
               <NavigationDestination value="network">
                 <NetworkPage onEdit={setFieldEdit} onOpenAccount={() => openSubPage('account')} />

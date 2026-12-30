@@ -305,10 +305,12 @@ struct IOSClipboardObservation {
   private(set) var sequence: UInt64 = 0
   private var requestSequence: UInt64 = 0
 
-  mutating func begin(_ engine: MobileEngine) throws {
+  mutating func begin(_ engine: MobileEngine, lease: String? = nil) throws {
     guard epoch.isEmpty else { return }
     let epoch = "ios-\(UUID().uuidString)"
-    _ = try send(engine, ["epoch": epoch, "sequence": "1", "mode": "baseline"])
+    var request = ["epoch": epoch, "sequence": "1", "mode": "baseline"]
+    if let lease { request["lease_id"] = lease }
+    _ = try send(engine, request)
     self.epoch = epoch
     sequence = 1
     requestSequence = 1

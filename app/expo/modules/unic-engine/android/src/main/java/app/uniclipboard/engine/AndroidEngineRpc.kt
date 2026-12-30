@@ -105,6 +105,7 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
   fun countHistorySearches(token: Nothing?, requestJSON: String): String =
     call("countHistorySearches", requestJSON)
 
+  fun externalAccess(command: String): String = call("externalAccess", command)
   fun listReceived(): String = call("listReceived")
   fun dismissReceived(receiptID: String) = command("dismissReceived", receiptID)
   fun listActions(): String = call("listActions")
@@ -187,6 +188,7 @@ internal object AndroidEngineRpc {
       "listHistoryTags" -> engine.listHistoryTags()
       "searchHistory" -> engine.searchHistory(null, args.getString(0))
       "countHistorySearches" -> engine.countHistorySearches(null, args.getString(0))
+      "externalAccess" -> engine.externalAccess(args.getString(0))
       "listReceived" -> engine.listReceived()
       "dismissReceived" -> command { engine.dismissReceived(args.getString(0)) }
       "listActions" -> engine.listActions()

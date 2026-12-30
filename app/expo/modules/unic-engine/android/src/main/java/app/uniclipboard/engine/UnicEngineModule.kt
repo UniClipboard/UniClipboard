@@ -1749,6 +1749,10 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
+    AsyncFunction("externalAccess") { command: String ->
+      requireEngine().externalAccess(command)
+    }.runOnQueue(engineScope)
+
     AsyncFunction("listReceived") { ->
       try {
         requireEngine().listReceived()

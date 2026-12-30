@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -44,6 +45,7 @@ type EventSink interface {
 
 // Engine wraps *engine.Engine behind a gomobile-safe, JSON-typed boundary.
 type Engine struct {
+	external             mobileExternal
 	e                    *engine.Engine
 	dataDir              string
 	settingsPath         string
@@ -67,13 +69,21 @@ type Engine struct {
 	fallbackSampler      *procmetrics.Sampler
 	fallbackEpoch        uint64
 
+	// Close interrupts snapshots even when a pending replacement holds subMu.
+	snapshots CancelToken
+
+	// subMu serializes explicit replacements and shutdown. The forwarding
+	// goroutine replaces an exhausted reader without taking the lock its owner
+	// holds while waiting for it to exit.
 	subMu     sync.Mutex
-	sub       *engine.Subscription
+	sub       atomic.Pointer[engine.Subscription]
 	subCancel context.CancelFunc
 	subWG     sync.WaitGroup
 }
 
 type engineConfigDTO struct {
+	Foreground       bool `json:"foreground"`
+	external         **config.ExternalAPI
 	DataDir          string                      `json:"data_dir"`
 	CacheDir         string                      `json:"cache_dir,omitempty"`
 	DeviceName       string                      `json:"device_name,omitempty"`
@@ -173,7 +183,7 @@ func loadSettingsOrDefault(path string, cfg engineConfigDTO) (engine.Settings, e
 	def := engine.DefaultSettings()
 	raw, err := os.ReadFile(path)
 	if err == nil {
-		if saved, uerr := decodeSavedSettings(raw, def); uerr == nil {
+		if saved, uerr := decodeSavedSettings(raw, def, cfg.external); uerr == nil {
 			if saved.DeviceName == "" && strings.TrimSpace(cfg.DeviceName) != "" {
 				saved.DeviceName = strings.TrimSpace(cfg.DeviceName)
 			}
@@ -196,13 +206,14 @@ func loadSettingsOrDefault(path string, cfg engineConfigDTO) (engine.Settings, e
 	return def, nil
 }
 
-func decodeSavedSettings(raw []byte, defaults engine.Settings) (engine.Settings, error) {
+func decodeSavedSettings(raw []byte, defaults engine.Settings, external **config.ExternalAPI) (engine.Settings, error) {
 	saved := defaults
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		return engine.Settings{}, err
 	}
 	var settingsKeys struct {
-		Sync struct {
+		External *config.ExternalAPI `json:"external_api"`
+		Sync     struct {
 			CrossNetworkFileMaxBytes *int64 `json:"cross_network_file_max_bytes"`
 		} `json:"sync"`
 		Storage struct {
@@ -211,6 +222,9 @@ func decodeSavedSettings(raw []byte, defaults engine.Settings) (engine.Settings,
 	}
 	if err := json.Unmarshal(raw, &settingsKeys); err != nil {
 		return engine.Settings{}, err
+	}
+	if external != nil {
+		*external = settingsKeys.External
 	}
 	tailcatPolicy, hasTailcatPolicy := saved.BackendPolicies[engineapi.BackendTailcat]
 	if settingsKeys.Sync.CrossNetworkFileMaxBytes == nil {
@@ -452,6 +466,8 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 
 	settingsPath := filepath.Join(dataDir, mobileSettingsFilename)
 	relaySecretPath := filepath.Join(dataDir, "mobile-relay-secret")
+	var external *config.ExternalAPI
+	cfg.external = &external
 	storedSettings, err := loadSettingsOrDefault(settingsPath, cfg)
 	if err != nil {
 		return nil, wrapErr(err)
@@ -549,6 +565,8 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 		Plugins:          plugins,
 		RelayAuth:        m.cloudRelay,
 	}
+	m.external.cfg = external
+	m.external.foreground = cfg.Foreground
 	m.files.configure(&opts, cfg.ExtensionMode)
 
 	ctx := context.Background()
@@ -568,10 +586,12 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	}
 	// Only the profile owner may repair a mismatched pair. The previous owner
 	// can finish replacing both files between our first read and engine.New.
-	if cfg.ExtensionMode || needStartupSave || (secretFilePresent && !proven) {
+	if cfg.ExtensionMode || needStartupSave || (secretFilePresent && !proven) || (external != nil && external.Enabled) {
+		var currentExternal *config.ExternalAPI
+		cfg.external = &currentExternal
 		current, readErr := loadSettingsOrDefault(settingsPath, cfg)
 		key, valid, present := loadRelaySecretForTarget(relaySecretPath, current.Sync.Relay.URL)
-		if readErr != nil || !reflect.DeepEqual(current, loadedSettings) ||
+		if readErr != nil || !reflect.DeepEqual(currentExternal, external) || !reflect.DeepEqual(current, loadedSettings) ||
 			key != persistedKey || valid != proven || present != secretFilePresent {
 			_ = m.Close(nil)
 			return nil, wrapErr(errTargetBusy)
@@ -580,7 +600,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 			_ = saveRelaySecretAtomic(relaySecretPath, "", "")
 		}
 		if needStartupSave {
-			_ = saveSettingsAtomic(settingsPath, m.redactedStoredSettingsLocked())
+			_ = m.saveProfile(m.redactedStoredSettingsLocked())
 		}
 	}
 	diagnostics.controller.SetResourceCollector(m.collectResources)
@@ -589,6 +609,9 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 
 // Start brings up local services and networking (if runtime state is active).
 func (m *Engine) Start(token *CancelToken) error {
+	x := &m.external
+	x.mu.Lock()
+	defer x.mu.Unlock()
 	ctx, cancel := withToken(token)
 	defer cancel()
 	if err := m.e.Start(ctx); err != nil {
@@ -602,11 +625,18 @@ func (m *Engine) Start(token *CancelToken) error {
 	} else {
 		m.diagnostics.controller.StartProduct("mobile")
 	}
+	if !x.started {
+		x.started = true
+		if x.host != nil {
+			m.applyExternal()
+		}
+	}
 	return nil
 }
 
 // Stop shuts down networking and waits for active sessions to exit.
 func (m *Engine) Stop(token *CancelToken) error {
+	m.stopExternal(false)
 	if m.cloudRelay != nil {
 		m.cloudRelay.stop()
 	}
@@ -615,15 +645,11 @@ func (m *Engine) Stop(token *CancelToken) error {
 	return wrapErr(m.e.Stop(ctx))
 }
 
-func (m *Engine) stopSubscription() {
-	m.subMu.Lock()
-	sub := m.sub
-	cancel := m.subCancel
-	m.sub = nil
-	m.subCancel = nil
-	m.subMu.Unlock()
-	if cancel != nil {
-		cancel()
+func (m *Engine) stopSubscriptionLocked() {
+	sub := m.sub.Swap(nil)
+	if m.subCancel != nil {
+		m.subCancel()
+		m.subCancel = nil
 	}
 	if sub != nil {
 		_ = sub.Close()
@@ -633,7 +659,13 @@ func (m *Engine) stopSubscription() {
 
 // Close stops event subscriptions, shuts down Engine, and releases all storage locks.
 func (m *Engine) Close(token *CancelToken) error {
-	m.stopSubscription()
+	// Explicit subscription preparation holds subMu, and an in-flight
+	// recovery may own the Engine publication lock. Cancel before either drain.
+	m.snapshots.Cancel()
+	m.subMu.Lock()
+	defer m.subMu.Unlock()
+	m.stopExternal(true)
+	m.stopSubscriptionLocked()
 	if m.cloudRelay != nil {
 		m.cloudRelay.stop()
 	}
@@ -664,11 +696,15 @@ func (m *Engine) RefreshRelay() error {
 
 // UpdateHostCapabilities updates platform clipboard read/write capabilities.
 func (m *Engine) UpdateHostCapabilities(capsJSON string) error {
-	var caps engineapi.HostCapabilities
+	var caps struct {
+		engineapi.HostCapabilities
+		Foreground bool `json:"foreground"`
+	}
 	if err := json.Unmarshal([]byte(capsJSON), &caps); err != nil {
 		return wrapErr(errors.New("invalid capabilities json"))
 	}
-	return wrapErr(m.e.UpdateHostCapabilities(context.Background(), clipboardCapabilities(caps)))
+	m.setForeground(caps.Foreground)
+	return wrapErr(m.e.UpdateHostCapabilities(context.Background(), clipboardCapabilities(caps.HostCapabilities)))
 }
 
 func (m *Engine) effectiveManualKeyForLocked(relayURL string) (string, bool) {
@@ -709,7 +745,7 @@ func (m *Engine) projectState(st engine.State) engine.State {
 
 // GetState returns the current secret-free State snapshot as JSON.
 func (m *Engine) GetState() (string, error) {
-	st, err := m.e.GetState(context.Background())
+	st, err := m.e.GetState(m.snapshots.context())
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -847,7 +883,7 @@ func (m *Engine) UpdateSettings(reqJSON string) (string, error) {
 			return "", wrapErr(kerr)
 		}
 	}
-	if serr := saveSettingsAtomic(m.settingsPath, storedSnapshot); serr != nil {
+	if serr := m.saveProfile(storedSnapshot); serr != nil {
 		if needSecretSave {
 			_ = saveRelaySecretAtomic(m.relaySecretPath, prevStored.Sync.Relay.URL, prevManualKey)
 		}
@@ -897,8 +933,15 @@ func (m *Engine) HasActiveSends() bool { return m.ActiveSendCount() > 0 }
 
 // Subscribe registers an EventSink and returns the initial State snapshot as JSON.
 func (m *Engine) Subscribe(sink EventSink) (string, error) {
-	m.stopSubscription()
-	sub, err := m.e.SubscribeEvents(context.Background())
+	return m.subscribe(sink, nil)
+}
+
+func (m *Engine) subscribe(sink EventSink, host HostSink) (string, error) {
+	// Prepare the new snapshot before retiring the current reader. A failed
+	// explicit replacement must not cancel an in-progress recovery.
+	m.subMu.Lock()
+	defer m.subMu.Unlock()
+	sub, err := m.e.SubscribeEvents(m.snapshots.context())
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -908,45 +951,99 @@ func (m *Engine) Subscribe(sink EventSink) (string, error) {
 		_ = sub.Close()
 		return "", jerr
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	m.subMu.Lock()
-	m.sub = sub
+	// Drain any in-flight callback before taking the listener lock. It may
+	// itself be querying the listener.
+	m.stopSubscriptionLocked()
+	x := &m.external
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.host != nil || host != nil {
+		x.host = host
+		if x.started {
+			m.applyExternal()
+		}
+	}
+	ctx, cancel := context.WithCancel(m.snapshots.context())
+	m.sub.Store(sub)
 	m.subCancel = cancel
 	m.subWG.Add(1)
-	m.subMu.Unlock()
 
-	go func() {
-		defer m.subWG.Done()
-		defer cancel()
-		var activity idleheap.Activity
-		if !m.extensionMode {
-			defaultGC.Do(idleheap.ConfigureGC)
-			activity = make(idleheap.Activity, 1)
-			m.subWG.Go(func() {
-				activity.Run(ctx, retainedHeapBytes, m.canReleaseHeap, nil)
-			})
-		}
-		for {
-			ev, err := sub.Next(ctx)
-			if err != nil {
-				var ee *engine.Error
-				if errors.As(err, &ee) && ee.Code == engineapi.CodeResyncRequired {
-					if sink != nil {
-						sink.OnResyncRequired("events_overflow")
-					}
+	go m.forwardEvents(ctx, cancel, sub, sink, host)
+	return snapJSON, nil
+}
+
+func (m *Engine) forwardEvents(ctx context.Context, cancel context.CancelFunc, sub *engine.Subscription, sink EventSink, host HostSink) {
+	defer m.subWG.Done()
+	defer cancel()
+	var activity idleheap.Activity
+	if !m.extensionMode {
+		defaultGC.Do(idleheap.ConfigureGC)
+		activity = make(idleheap.Activity, 1)
+		m.subWG.Go(func() {
+			activity.Run(ctx, retainedHeapBytes, m.canReleaseHeap, nil)
+		})
+	}
+	for {
+		ev, err := sub.Next(ctx)
+		if err != nil {
+			ee, ok := errors.AsType[*engine.Error](err)
+			if !ok || ee.Code != engineapi.CodeResyncRequired {
+				return
+			}
+			if host == nil {
+				if sink != nil {
+					sink.OnResyncRequired("events_overflow")
 				}
 				return
 			}
-			activity.Note(ev.Kind)
-			if sink != nil {
-				if b, merr := json.Marshal(ev); merr == nil {
-					sink.OnEvent(string(b))
-				}
+			sub = m.resumeHostEvents(ctx, sub)
+			if sub == nil {
+				return
+			}
+			host.OnResyncRequired("events_overflow")
+			continue
+		}
+		activity.Note(ev.Kind)
+		if ev.Kind == engineapi.EventReceived && m.external.active.Load() != nil {
+			m.publishReceived(ctx, ev.Objects)
+		}
+		if sink != nil {
+			if b, merr := json.Marshal(ev); merr == nil {
+				sink.OnEvent(string(b))
 			}
 		}
-	}()
+	}
+}
 
-	return snapJSON, nil
+// Only the shared host reader retries. There is no background retry task or
+// steady-state timer. SubscribeEvents captures a fresh snapshot, so notify
+// consumers only after registration succeeds and subsequent events are queued.
+func (m *Engine) resumeHostEvents(ctx context.Context, old *engine.Subscription) *engine.Subscription {
+	for delay := 100 * time.Millisecond; ctx.Err() == nil; delay = min(2*delay, 5*time.Second) {
+		next, err := m.e.SubscribeEvents(ctx)
+		if err != nil {
+			if ee, ok := errors.AsType[*engine.Error](err); ok && ee.Code == engineapi.CodeClosed {
+				return nil
+			}
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+				continue
+			}
+		}
+		if !m.sub.CompareAndSwap(old, next) {
+			_ = next.Close()
+			return nil
+		}
+		if a := m.external.active.Load(); a != nil {
+			a.service.Resync()
+		}
+		return next
+	}
+	return nil
 }
 
 // ---- Content & Streaming ----
@@ -977,6 +1074,7 @@ func (m *Engine) ImportText(text string, html string, obsKey string) (string, er
 	if err != nil {
 		return "", wrapErr(err)
 	}
+	m.trackExternal(h)
 	return marshalJSON(h)
 }
 
@@ -1001,6 +1099,7 @@ func (m *Engine) ImportBytes(mime string, fileName string, data []byte) (string,
 	if err != nil {
 		return "", wrapErr(err)
 	}
+	m.trackExternal(h)
 	return marshalJSON(h)
 }
 
@@ -1210,6 +1309,9 @@ func (m *Engine) ExportHistoryPartToFile(historyID string, mimePrefix string, de
 
 // ReleaseContent releases a LeaseID idempotently.
 func (m *Engine) ReleaseContent(leaseID string) error {
+	if a := m.external.active.Load(); a != nil {
+		a.leases.Delete(engineapi.LeaseID(leaseID))
+	}
 	return wrapErr(m.e.ReleaseContent(context.Background(), engineapi.LeaseID(leaseID)))
 }
 
@@ -1579,6 +1681,9 @@ func (m *Engine) ObserveClipboardWithToken(token *CancelToken, reqJSON string) (
 	if err != nil {
 		return "", wrapErr(err)
 	}
+	if dto.Mode == engineapi.ObserveChange && res.Disposition != engineapi.DispUnchanged && res.Disposition != engineapi.DispEcho {
+		m.publishObserved(dto.LeaseID, "clipboard")
+	}
 	return marshalJSON(map[string]string{
 		"disposition":  string(res.Disposition),
 		"operation_id": string(res.OperationID),
@@ -1666,7 +1771,7 @@ func (m *Engine) ReportApplyResult(reqJSON string) error {
 	if err != nil {
 		return wrapErr(errors.New("invalid sequence"))
 	}
-	return wrapErr(m.e.ReportApplyResult(context.Background(), engineapi.ApplyResult{
+	err = m.e.ReportApplyResult(context.Background(), engineapi.ApplyResult{
 		Token:           dto.Token,
 		Outcome:         dto.Outcome,
 		BaselineLeaseID: dto.BaselineLeaseID,
@@ -1674,7 +1779,11 @@ func (m *Engine) ReportApplyResult(reqJSON string) error {
 		Sequence:        seq,
 		CopyID:          dto.CopyID,
 		ErrorCode:       dto.ErrorCode,
-	}))
+	})
+	if err == nil && dto.Outcome == "applied" {
+		m.publishObserved(dto.BaselineLeaseID, "remote")
+	}
+	return wrapErr(err)
 }
 
 // ListReceived returns transient received entries awaiting application.

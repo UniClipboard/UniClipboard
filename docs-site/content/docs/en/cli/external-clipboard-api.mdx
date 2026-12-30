@@ -1,18 +1,25 @@
 ---
 title: External Clipboard API
-description: Read, write, and subscribe to clipboard changes from local programs over HTTP and Server-Sent Events.
+description: Enable the clipboard HTTP API on Desktop, iOS, Android, or a headless host and subscribe to changes with Server-Sent Events.
 ---
 
-The External Clipboard API lets scripts, editors, and automations use Unic over HTTP: read the current clipboard, submit new content for history and sync, or subscribe to live change notifications. On headless servers, it also exposes recently received items from paired devices.
+Scripts, editors, and automation tools can use Unic over HTTP to read the clipboard, submit content for history and sync, or subscribe to changes. On headless servers, it also exposes recently received items from paired devices.
 
-The listener is off by default and binds to loopback (`127.0.0.1:17420`). You can customize the port or bind `0.0.0.0` in [`config.toml`](../reference/configuration#external_api).
-
-Every request requires the active profile's bearer token. Pairing, history browsing, and service control remain on the private control socket.
+The API is off by default. The initial settings allow connections only from the same device (`127.0.0.1:17420`). Every request requires the token from the device hosting the API. The API doesn’t provide device pairing, history management, or service controls.
 
 ## Enable and Connect
 
-- **Desktop (recommended)**: open **Settings → Sync & Data → External API** and turn on **Enable external API**. You can pick the listen scope, port, read/write switches, and view, copy, or regenerate the access token right there.
-- **Headless host**: complete [initial setup](./installation#initial-setup), start the persistent service, and enable the listener:
+### Desktop
+
+Open **Settings → Sync & Data → External API** and turn on **Enable external API**. You can choose the listen scope, port, and permissions, and view, copy, or regenerate the access token.
+
+### iOS and Android
+
+Follow the [mobile setup guide](../core-features/mobile#external-access) to choose permissions. Tap **Show or create token**, then turn on **Enable external access**. Keep the main Unic app in the foreground. Even if the status says **Listening**, requests return `401` until you create a token.
+
+### Headless host
+
+Complete [initial setup](./installation#initial-setup), start the persistent service, and enable the listener.
 
 ```sh
 unic daemon start
@@ -21,7 +28,15 @@ unic config set external_api.enabled true
 
 Use the same profile for the daemon, config commands, and token commands. Standalone and Desktop-owned services can host the listener; temporary CLI services always skip it.
 
-Keep the bearer token private and send it only in the `Authorization: Bearer` header. The API always rejects non-empty `Origin` headers; for browser tools, route calls through a local helper or backend.
+### Verify the connection
+
+Keep the bearer token private and send it only in the `Authorization: Bearer` header. The API rejects non-empty `Origin` headers. For browser tools, route calls through a local helper or backend.
+
+To test a phone, use its token to send `GET /ext/v1/health` over HTTP. A `200` response confirms access. For a tool on the same device, use `127.0.0.1` and the configured port.
+
+HTTP sends the token and clipboard data without encryption. Only on a trusted LAN, set **Listen address** on the phone to `0.0.0.0` to allow other devices to connect. Enter the phone’s LAN address and port in the tool.
+
+The commands below test a Desktop or headless service on the same computer.
 
 <Tabs items={['macOS / Linux (POSIX Shell)', 'Windows (PowerShell)']}>
 <Tab value="macOS / Linux (POSIX Shell)">
@@ -54,9 +69,7 @@ The examples below use the POSIX `api_curl` helper. On Windows, use `Invoke-Rest
 </Tab>
 </Tabs>
 
-Manage tokens via [`unic api token`](./reference#api): `unic api token show` prints (or creates) the token, and `unic api token rotate` issues a new one and disconnects old SSE streams.
-
-The token is stored in the profile's private `external-api.token` file.
+On a computer, use [`unic api token show`](./reference#api) to view or create the active profile’s token. `unic api token rotate` issues a new one and immediately closes SSE streams authorized with the old token.
 
 ## Endpoints
 
@@ -70,7 +83,7 @@ The token is stored in the profile's private `external-api.token` file.
 
 ### Check Availability
 
-`GET /health` returns `200`. `read` and `write` reflect configured permissions, and `system_clipboard` reports whether an OS clipboard adapter is ready:
+`GET /health` returns `200` on success. `read` and `write` reflect API permissions. `system_clipboard` reports whether the system clipboard is ready. Even when it’s `true`, a mobile OS can still restrict individual reads or writes.
 
 ```json
 {
@@ -89,9 +102,9 @@ Choose a `source` for `GET /clipboard` (part downloads accept the same options):
 
 | Source | Behavior |
 |---|---|
-| `system` (default) | Read the current OS clipboard; returns `503 clipboard_unavailable` without an adapter |
+| `system` (default) | Read the current system clipboard. If unavailable, the API returns `503 clipboard_unavailable` |
 | `received` | Read the newest item in the temporary received queue, or pass `ref` for a specific receipt (up to 32 entries / 30 minutes by default) |
-| `auto` | Read the OS clipboard when an adapter is ready; otherwise fall back to the received queue |
+| `auto` | Read the system clipboard if available. Otherwise read the latest received item |
 
 ```sh
 # Inspect metadata for the latest received item (JSON)
@@ -159,9 +172,11 @@ Use `PUT /clipboard` and pick a `mode`:
 
 | Mode | Behavior |
 |---|---|
-| `auto` (default) | Write to the OS clipboard when an adapter is ready; otherwise submit through the headless pipeline |
-| `system` | Write to the OS clipboard; returns `503 clipboard_unavailable` without an adapter |
+| `auto` (default) | Write to the system clipboard if available. Otherwise use `sync` |
+| `system` | Write to the system clipboard. If unavailable, the API returns `503 clipboard_unavailable` |
 | `sync` | Submit to history and sync while leaving the local OS clipboard untouched |
+
+On iOS and Android, each system clipboard write accepts only plain text or a single PNG image. This also applies when `auto` selects the system clipboard. HTML, files, or multiple formats return `415 unsupported` and leave the clipboard unchanged. Use `mode=sync` to submit these instead.
 
 Sync and retention follow the profile's policies. Pass `sync=false` for a local-only commit.
 
@@ -229,11 +244,13 @@ data: {"seq":1044,"source":"received","ref":"rcpt_01JXYZ0001","origin":"remote",
 |---|---|
 | `ready` | Stream opened; includes current `seq` and `capabilities` |
 | `clipboard.changed` | Clipboard or received queue changed; includes metadata (`ref` for received items, `client_write_id` for API writes to `system`) |
-| `resync` | Cursor fell outside the replay window or the subscriber queue overflowed; re-fetch current content |
+| `resync` | You may have missed changes. Use `GET /clipboard` to read the current content from the source you need before processing more events |
 
 Events carry metadata only, never payloads. Fetch content using the event's `source` (and `ref` for received events), and use `client_write_id` to ignore notifications caused by your own writes.
 
-When reconnecting, pass your last processed SSE `id` in `Last-Event-ID` (the listener replays up to 64 recent changes, queues up to 32 events per connection, and sends `: ping` heartbeats every 20 seconds):
+You may receive `resync` if the event ID falls outside the replay window, your client falls behind, or the mobile app misses changes. Moving Unic to the background closes the stream. When Unic returns to the foreground, subscribe again and fetch the current content.
+
+If the listener has stayed up, pass your last processed SSE `id` in `Last-Event-ID` when reconnecting. The listener replays up to 64 recent changes, queues up to 32 events per connection, and sends `: ping` heartbeats every 20 seconds.
 
 ```sh
 api_curl --no-buffer -H 'Last-Event-ID: 1044' "$api/events"
@@ -241,7 +258,7 @@ api_curl --no-buffer -H 'Last-Event-ID: 1044' "$api/events"
 
 ## Configure and Troubleshoot
 
-Defaults in [`config.toml`](../reference/configuration#external_api):
+On mobile, change settings in [External access](../core-features/mobile#external-access). Desktop and headless hosts use these defaults in [`config.toml`](../reference/configuration#external_api).
 
 ```toml
 [external_api]
@@ -273,12 +290,12 @@ unic config set external_api.enabled false
 
 | Result / Status | What to Check |
 |---|---|
-| Connection refused | Verify the listen address, active profile, running daemon, and `external_api.enabled`; check for port conflicts if enabling failed |
-| `401` | Re-read the active profile's token via `unic api token show` |
+| Connection refused | Check the listen address and port. On mobile, return to Unic and tap **Refresh status or retry**. On a computer, check the running daemon and the active profile’s `external_api.enabled` |
+| `401` | On the device hosting the API, tap **Show or create token** on mobile or run `unic api token show` on a computer. Update your tool’s token |
 | `403` | Check read/write switches, the `Host` header (must match configured port, and be loopback when bound to loopback), and ensure no `Origin` header is sent |
 | `409` | Re-fetch metadata for a stale `ETag`, or retry with the original body and same `Idempotency-Key` |
-| `413` / `415` | Check payload size limits or `Content-Type` |
+| `413` / `415` | Check the request size and `Content-Type`. Use `mode=sync` for files, HTML, or multiple formats on mobile |
 | `429` | Reduce concurrency or close idle SSE streams (limits: 4 concurrent reads, 4 writes, 8 event streams) |
-| `503 clipboard_unavailable` | System clipboard operations need a Desktop adapter; on headless hosts use `source=received` and `mode=sync` |
+| `503 clipboard_unavailable` | On mobile, finish sharing, return to Unic, and check system clipboard permissions. On Android, make sure the Unic window has focus. On headless hosts, use `source=received` and `mode=sync` |
 
 Both normal requests and individual SSE frame writes have an 8-second deadline.

@@ -51,7 +51,7 @@ func (s mobileFileSources) resolve(ref string) engineapi.FileSource {
 }
 
 func (s mobileFileSources) received(name string) engineapi.PersistentFileSource {
-	if !filepath.IsLocal(name) || filepath.Base(name) != name {
+	if !filepath.IsLocal(name) || name == "." || filepath.Base(name) != name {
 		return nil
 	}
 	current, err := os.Lstat(s.inbox)

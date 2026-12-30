@@ -4,13 +4,14 @@
   "setFailed": "Falha ao salvar a configuração",
   "cache": {
     "usageLabel": "Uso do cache",
-    "cleared": "Cache limpo",
-    "clearFailed": "Falha ao limpar o cache",
-    "clearDialogTitle": "Limpar cache",
-    "clearDialogMessage": "Tem certeza de que deseja limpar o diretório de cache? Isso excluirá todos os arquivos de cache.",
+    "cleared": "Limpeza concluída",
+    "clearFailed": "Não foi possível concluir a limpeza",
+    "clearDialogTitle": "Limpar arquivos temporários?",
+    "clearDialogMessage": "Remove prévias, exportações vencidas e arquivos recebidos sem uso e sem registro no histórico. O histórico e as cópias salvas são mantidos.",
     "sectionHeader": "Cache",
     "iosUsageLabel": "Uso do cache",
-    "clearing": "Limpando…"
+    "clearing": "Limpando…",
+    "clean": "Limpar arquivos temporários"
   },
   "log": {
     "usageLabel": "Uso dos logs",
@@ -41,8 +42,15 @@
     "cellularLabel": "Pré-download também em dados móveis"
   },
   "overview": {
-    "totalLabel": "Usado pelo UniClip",
-    "usageTitle": "Uso"
+    "totalLabel": "Total estimado",
+    "usageTitle": "Uso",
+    "data": "Dados locais",
+    "app": "Aplicativo",
+    "received": "Arquivos recebidos pela rede local",
+    "database": "Banco de dados",
+    "cache": "Cache",
+    "other": "Histórico e outros dados",
+    "hint": "O limite não inclui a categoria “Arquivos recebidos pela rede local”. Ao apagar o último registro vinculado, o app remove o arquivo assim que ele deixa de ser usado. As cópias salvas são mantidas."
   },
   "kind": {
     "history": "Histórico",

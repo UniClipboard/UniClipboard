@@ -15,8 +15,7 @@ import { getDesktopInstallDocsUrl } from "@/lib/docsLinks";
 import type { SettingsSubSection } from "@/navigation/AppNavigator.types";
 import type { SettingsGroup, SettingsRow } from "./SettingsPage.types";
 import { useCloudStore } from "@/stores/cloudStore";
-import { useMessageStore } from "@/stores/messageStore";
-import { formatFileSize } from "@/utils";
+import { useStorageUsage } from "./useStorageUsage";
 
 import { supportsBackgroundSync, useBackgroundSyncGroups } from "./backgroundSync";
 import { formatStorageBytes } from "./sizeLimits";
@@ -36,12 +35,13 @@ export function useLiveSettingGroups(
   open: (section: SettingsSubSection) => void,
 ): SettingsGroup[] {
   const { t } = useTranslation();
+  const storage = useStorageUsage(page === "storage");
   const state = useEngineStore(useShallow((state) => ({
     snapshot: state.snapshot, capabilities: state.capabilities, devices: state.devices,
-    lastError: state.lastError, fileCache: state.fileCache, autoApplyReceived: state.autoApplyReceived,
+    lastError: state.lastError, autoApplyReceived: state.autoApplyReceived,
     automaticCapture: state.automaticCapture, updateSettings: state.updateSettings,
     setAutoApplyReceived: state.setAutoApplyReceived, setAutomaticCapture: state.setAutomaticCapture,
-    beginLaterMigration: state.beginLaterMigration, clearPreviews: state.clearPreviews,
+    beginLaterMigration: state.beginLaterMigration,
   })));
   const { themeMode, setThemeMode } = useTheme();
   const { preference, setLanguage } = useAppLanguage();
@@ -60,11 +60,6 @@ export function useLiveSettingGroups(
 
   useFocusEffect(useCallback(() => {
     const engine = useEngineStore.getState();
-    if (page === "storage") {
-      void engine.refreshFileCache();
-      const timer = setInterval(() => void engine.refreshFileCache(), 3000);
-      return () => clearInterval(timer);
-    }
     if (page === "clipboard" || page === "network") void engine.refreshSnapshot();
   }, [page]));
 
@@ -247,16 +242,12 @@ export function useLiveSettingGroups(
       field("app-storage-limit", t("settings:live.appStorageLimit"), settings.storage.max_bytes,
         (value) => (old) => ({ ...old, storage: { ...old.storage, max_bytes: integer(value) } }),
         formatStorageBytes(settings.storage.max_bytes)),
+      { id: "storage-total", title: storage.totalTitle, value: storage.total },
+      ...storage.rows.map(({ key, title, value }) => ({ id: "storage-" + key, title, value })),
       {
-        id: "file-cache-usage", title: t("settingsStorage:cache.usageLabel"),
-        value: state.fileCache
-          ? formatFileSize(state.fileCache.stored_bytes + state.fileCache.reserved_bytes)
-          : "—",
-      },
-      {
-        id: "clear-previews", title: t("settings:live.clearPreviews"),
-        onPress: () => run(state.clearPreviews().then(() =>
-          useMessageStore.getState().showMessage(t("settingsStorage:cache.cleared"), "success"))),
+        id: "clear-previews", title: t("settingsStorage:cache.clean"),
+        description: t("settingsStorage:overview.hint"),
+        onPress: storage.confirmClean,
       },
     ] },
     { rows: [{

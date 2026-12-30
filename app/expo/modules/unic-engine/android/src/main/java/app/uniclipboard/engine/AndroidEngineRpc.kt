@@ -39,6 +39,7 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
   val telemetryState: String get() = call("getTelemetryState")
   val diagnosticLogLevelState: String get() = call("getDiagnosticLogLevelState")
   val fileCacheState: String get() = call("getFileCacheState")
+  fun prepareHistorySave(id: String): String = call("prepareHistorySave", id)
   val pairingCode: String get() = call("getPairingCode")
 
   fun setTelemetryEnabled(enabled: Boolean): String = call("setTelemetryEnabled", enabled)
@@ -139,7 +140,8 @@ internal object AndroidEngineRpc {
       "getCapabilities" -> engine.capabilities
       "getTelemetryState" -> engine.telemetryState
       "getDiagnosticLogLevelState" -> engine.diagnosticLogLevelState
-      "getFileCacheState" -> engine.fileCacheState
+      "getFileCacheState" -> engine.storageUsage
+      "prepareHistorySave" -> engine.prepareHistorySave(args.getString(0))
       "getPairingCode" -> engine.pairingCode
       "setTelemetryEnabled" -> engine.setTelemetryEnabled(args.getBoolean(0))
       "exportRecentDiagnosticLogs" -> engine.exportRecentDiagnosticLogs()

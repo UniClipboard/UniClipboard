@@ -2,6 +2,7 @@ package app.uniclipboard.engine
 
 import android.Manifest
 import android.app.Activity
+import android.app.usage.StorageStatsManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentResolver
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -78,8 +80,15 @@ class UnicEngineModule : Module() {
   private data class FileRequest(val promise: Promise, val deviceIdsJSON: String?, val sendSessionID: String?)
   private data class ImageRequest(val promise: Promise, val cameraFile: File? = null)
   private data class PickerCommit(val start: () -> Unit, val cancel: () -> Unit)
-  private data class ExportFile(val source: File, val name: String, val mime: String)
-  private data class StagedExport(val directory: File, val files: List<ExportFile>)
+  private data class ExportFile(
+    val source: File, val name: String, val mime: String, val input: FileInputStream? = null,
+  )
+  private class StagedExport(val directory: File, val files: List<ExportFile>) {
+    fun close() {
+      files.forEach { runCatching { it.input?.close() } }
+      directory.deleteRecursively()
+    }
+  }
   private data class ExportRequest(
     val promise: Promise,
     val staged: StagedExport,
@@ -325,13 +334,30 @@ class UnicEngineModule : Module() {
     stagedMigrationSource = null
   }
 
-  private fun stageExport(id: String): StagedExport {
-    val payload = JSONObject(requireEngine().stageHistoryExport(id, false))
-    val parts = payload.getJSONArray("files")
-    return StagedExport(File(payload.getString("directory")), List(parts.length()) { i ->
-      val file = parts.getJSONObject(i)
-      ExportFile(File(file.getString("path")), file.getString("name"), file.getString("mime"))
-    })
+  private fun stageExport(id: String, save: Boolean = false): StagedExport {
+    val engine = requireEngine()
+    val payload = JSONObject(if (save) engine.prepareHistorySave(id) else engine.stageHistoryExport(id, false))
+    val lease = payload.optString("lease_id")
+    val files = mutableListOf<ExportFile>()
+    val staged = StagedExport(File(payload.getString("directory")), files)
+    try {
+      val parts = payload.getJSONArray("files")
+      for (i in 0 until parts.length()) {
+        val file = parts.getJSONObject(i)
+        val source = File(file.getString("path"))
+        // Open before returning the lease. The descriptor survives unlink,
+        // picker cancellation closes it, and process death needs no RPC.
+        val direct = lease.isNotEmpty() && !source.startsWith(staged.directory)
+        files.add(ExportFile(source, file.getString("name"), file.getString("mime"),
+          if (direct) source.inputStream() else null))
+      }
+      return staged
+    } catch (error: Exception) {
+      staged.close()
+      throw rawCodeException("source_changed", "cannot open export input")
+    } finally {
+      if (lease.isNotEmpty()) runCatching { engine.releaseContent(lease) }
+    }
   }
 
   private fun commitPickedFile(
@@ -419,7 +445,8 @@ class UnicEngineModule : Module() {
     }
 
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.source.path, bounds)
+    if (file.input != null) BitmapFactory.decodeFileDescriptor(file.input.fd, null, bounds)
+    else BitmapFactory.decodeFile(file.source.path, bounds)
     val imageMime = bounds.outMimeType
     if (bounds.outWidth > 0 && bounds.outHeight > 0 && imageMime?.startsWith("image/") == true) {
       return imageMime
@@ -431,7 +458,8 @@ class UnicEngineModule : Module() {
     }
     val retriever = MediaMetadataRetriever()
     try {
-      retriever.setDataSource(file.source.path)
+      if (file.input != null) retriever.setDataSource(file.input.fd)
+      else retriever.setDataSource(file.source.path)
       if (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") {
         val detected = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
         if (detected?.startsWith("video/") == true) return detected
@@ -483,7 +511,13 @@ class UnicEngineModule : Module() {
     val resolver = appContextOrThrow().contentResolver
     val stream = resolver.openOutputStream(uri, "wt")
       ?: throw rawCodeException("permission_denied", "cannot write destination")
-    stream.use { output -> file.source.inputStream().use { input -> input.copyTo(output) } }
+    stream.use { output ->
+      val input = file.input ?: file.source.inputStream()
+      input.use {
+        if (file.input != null) it.channel.position(0)
+        it.copyTo(output)
+      }
+    }
   }
 
   private fun presentDocumentExport(
@@ -493,8 +527,8 @@ class UnicEngineModule : Module() {
   ) {
     mainHandler.post {
       val activity = appContext.currentActivity
-      if (activity == null || pendingExport != null) {
-        staged.directory.deleteRecursively()
+      if (destroyed || activity == null || pendingExport != null) {
+        staged.close()
         promise.reject(rawCodeException("invalid_state", "document picker unavailable"))
         return@post
       }
@@ -513,7 +547,7 @@ class UnicEngineModule : Module() {
         activity.startActivityForResult(intent, REQ_SAVE_FILES)
       } catch (error: Exception) {
         pendingExport = null
-        staged.directory.deleteRecursively()
+        staged.close()
         promise.reject(moduleException(error))
       }
     }
@@ -798,7 +832,8 @@ class UnicEngineModule : Module() {
       pendingQRScan = null
       pendingPickerCommit?.cancel?.invoke()
       pendingPickerCommit = null
-      pendingExport?.staged?.directory?.deleteRecursively()
+      pendingExport?.staged?.close()
+      pendingExport = null
     }
 
     OnActivityResult { _, payload ->
@@ -855,18 +890,16 @@ class UnicEngineModule : Module() {
           pendingExport = null
           val uri = payload.data?.data
           if (payload.resultCode != Activity.RESULT_OK || uri == null) {
-            request.staged.directory.deleteRecursively()
+            request.staged.close()
             request.promise.resolve(request.resultBuilder?.invoke(false) ?: false)
             return@OnActivityResult
           }
-          launchUiWork {
+          launchUiWork(onComplete = request.staged::close) {
             try {
               writeDocumentExport(request.staged, uri)
               request.promise.resolve(request.resultBuilder?.invoke(true) ?: true)
             } catch (error: Exception) {
               request.promise.reject(if (error is CodedException) error else moduleException(error))
-            } finally {
-              request.staged.directory.deleteRecursively()
             }
           }
         }
@@ -1268,7 +1301,21 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     AsyncFunction("getFileCacheState") { ->
-      try { requireEngine().fileCacheState } catch (error: Exception) { throw moduleException(error) }
+      try {
+        val usage = JSONObject(requireEngine().fileCacheState)
+        val context = appContextOrThrow()
+        val info = context.applicationInfo
+        // Only query our own UID. Android already counts cache in dataBytes.
+        val stats = runCatching {
+          context.getSystemService(StorageStatsManager::class.java)?.queryStatsForUid(info.storageUuid, info.uid)
+        }.getOrNull()
+        if (stats != null) {
+          usage.put("total_bytes", stats.appBytes + stats.dataBytes)
+          usage.put("cache_bytes", stats.cacheBytes)
+          usage.put("app_bytes", stats.appBytes)
+        }
+        usage.toString()
+      } catch (error: Exception) { throw moduleException(error) }
     }.runOnQueue(engineScope)
 
     AsyncFunction("setAutomaticCapture") { enabled: Boolean ->
@@ -1432,13 +1479,13 @@ class UnicEngineModule : Module() {
       val startExport = {
         engineScope.launch {
           try {
-            val staged = stageExport(id)
+            val staged = stageExport(id, save = true)
             if (photos) {
               try {
                 savePhotos(staged)
                 promise.resolve(true)
               } finally {
-                staged.directory.deleteRecursively()
+                staged.close()
               }
             } else {
               presentDocumentExport(staged, promise)

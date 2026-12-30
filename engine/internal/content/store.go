@@ -24,6 +24,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/privateinbox"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
 	"github.com/uniclipboard/unic/sourceapp"
@@ -126,7 +127,8 @@ type Object struct {
 	FileImagePNG []byte
 
 	// The object pins its history payloads until its final reference closes.
-	payloads []PayloadRef
+	payloads    []PayloadRef
+	privateRefs []string
 }
 
 // Store protects live references and their storage charges. CreateNewFile
@@ -139,6 +141,7 @@ type Store struct {
 	limit           atomic.Int64
 	historyBytes    *atomic.Int64
 	Cache           *Cache
+	PrivateInbox    *privateinbox.Inbox
 	Blobs           *Blobs
 	mu              sync.Mutex
 	contents        map[api.ContentID]*Object
@@ -182,7 +185,16 @@ func (cs *Store) unrefAndUnlock(c *Object) {
 	cs.discardLocal(c)
 }
 
+func (cs *Store) HoldPrivateFile(c *Object, ref string) {
+	if cs.PrivateInbox.Hold(ref) {
+		c.privateRefs = append(c.privateRefs, ref)
+	}
+}
+
 func (cs *Store) discardLocal(c *Object) {
+	for _, ref := range c.privateRefs {
+		cs.PrivateInbox.Release(ref)
+	}
 	if len(c.payloads) != 0 {
 		cs.Blobs.Release(c.payloads...)
 	}
@@ -654,7 +666,9 @@ func (cs *Store) importFile(ctx context.Context, c *Object, i int, f api.FileInp
 		}
 		p.Source, p.Meta, p.Desc.Referenced = f.Source, meta, true
 		if source, ok := f.Source.(api.PersistentFileSource); ok && cs.Cache != nil {
-			p.Cache, _ = cs.Cache.pinPath(source.PersistentRef())
+			ref := source.PersistentRef()
+			p.Cache, _ = cs.Cache.pinPath(ref)
+			cs.HoldPrivateFile(c, ref)
 		}
 
 		return p, nil
@@ -888,6 +902,7 @@ func OpenPart(ctx context.Context, p *Part) (io.ReadCloser, *fault.Error) {
 // All calls and jobs have drained. Detach once so a concurrent reader Close
 // cannot drop an object a second time or touch storage after shutdown.
 func (cs *Store) Close() {
+	defer cs.PrivateInbox.Close()
 	if cs.Cache != nil {
 		defer func() { _ = cs.Cache.root.Close() }()
 	}

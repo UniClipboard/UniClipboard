@@ -155,6 +155,7 @@ func (h *Records) expireLocked() []string {
 		return nil
 	}
 	if h.content != nil {
+		_ = h.content.PrivateInbox.Reap()
 		for _, id := range ids {
 			h.content.Blobs.Drop(content.PayloadRef{InlineID: id})
 		}

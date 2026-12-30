@@ -835,7 +835,12 @@ cross-network limit. Both devices must approve LAN independently. A cross-networ
 connection cannot carry this file transfer. On Android, a seekable Storage Access Framework file with
 a persisted read grant can remain an external history reference. The Engine
 reopens its descriptor and reads chunks by offset. Both mobile hosts publish
-received LAN files in their private inbox and keep references in history.
+standalone LAN Direct files and folders in their private inbox and keep references in history.
+The mobile binding opts into `internal/privateinbox` at exclusive startup.
+It inventories completed roots before receiving new transfers. History removal
+and the last content release check remaining references before unlinking a root.
+Desktop downloads and external sources keep their original ownership.
+See the [mobile private inbox policy](../contracts/history-contract.md#mobile-private-inbox).
 Mobile shows a send state while byte counts are unavailable. Once byte counts
 arrive, the progress indicator uses the reported bytes and the total. The
 delivery state still follows the receipt.
@@ -866,8 +871,7 @@ handoff, Android background renewal, and physical-device two-peer sync remain
 separate unverified boundaries. The host stores automatic clipboard detection
 and automatic application separately. Android observes clipboard changes only
 while the app can read the clipboard. iOS offers an explicit read after
-detecting a change. Storage settings report Engine file-cache usage and clear
-only the host's image previews.
+detecting a change.
 
 The history views obtain file names through short-lived content leases. The
 Android and iOS history views display single PNG and JPEG files with image
@@ -927,6 +931,17 @@ subsequent device events use the new instance ID. The client discards device
 reads superseded by a newer request or an Engine instance change.
 Image previews use a private cache limited to 120 files and 100 MiB.
 Reconciliation removes previews for deleted or expired history.
+Opening Storage or completing cleanup refreshes the disk estimate. The binding
+measures the profile and cache. Android uses per-UID storage statistics and iOS
+counts the application bundle and private containers. The managed storage
+limit excludes the private inbox. A save reads the original private file directly.
+Android holds an open descriptor during the picker. On iOS the binding creates
+a temporary hard link under the export name. The storage estimate counts these
+bytes once, under received files while the inbox entry exists and under cache
+if only the temporary link remains. The picker or Photos can open it
+even after background shutdown releases the Engine lease and the last history
+reference expires. Completion or cancellation removes the link. Sharing uses
+separate bytes.
 The mobile history menu offers photo-library export for a single available image
 or video part. Received files can have a generic MIME; the client uses the file
 extension to offer the action, and the native host validates the staged original

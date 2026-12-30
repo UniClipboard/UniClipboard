@@ -33,7 +33,7 @@ func TestRetryFormats(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer freeClipboardItems(items)
-	want := []uintptr{13, fileClipboardFormat("HTML Format"), fileClipboardFormat(clip.PNG), 17, fileClipboardFormat(writeMarkerFormat)}
+	want := []uintptr{13, fileClipboardFormat("HTML Format"), fileClipboardFormat("PNG"), 17, fileClipboardFormat(writeMarkerFormat)}
 	if len(items) != len(want) {
 		t.Fatalf("got %d formats", len(items))
 	}
@@ -42,12 +42,28 @@ func TestRetryFormats(t *testing.T) {
 			t.Fatalf("missing format at %d", i)
 		}
 	}
-	files, err := retryItems(clip.Snapshot{Files: []clip.File{{Path: "C:/fixture.txt"}}})
+	files, err := retryItems(clip.Snapshot{Files: []clip.File{{Path: "C:/fixture.png", Name: "fixture.png"}}, WriteMarker: mixed.WriteMarker})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer freeClipboardItems(files)
-	if len(files) != 1 || files[0].format != cfHDrop || files[0].mem == 0 {
-		t.Fatal("missing file drop")
+	if len(files) != 2 || files[0].format != cfHDrop || files[0].mem == 0 || files[1].format != fileClipboardFormat(writeMarkerFormat) || files[1].mem == 0 {
+		t.Fatal("missing file drop or image marker")
+	}
+}
+
+func TestRetryLargePNGPreservesEncodedFormat(t *testing.T) {
+	var encoded bytes.Buffer
+	img := image.NewGray(image.Rect(0, 0, 4097, 4096))
+	if err := png.Encode(&encoded, img); err != nil {
+		t.Fatal(err)
+	}
+	items, err := retryItems(clip.Snapshot{Parts: []clip.Part{{Format: clip.PNG, Data: encoded.Bytes()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer freeClipboardItems(items)
+	if len(items) != 1 || items[0].format != fileClipboardFormat("PNG") || items[0].mem == 0 {
+		t.Fatal("expected only the encoded PNG above the bitmap budget")
 	}
 }

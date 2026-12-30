@@ -44,6 +44,7 @@ func (b *Board) RetryWrite(ctx context.Context, s clip.Snapshot, expected string
 }
 
 func retryItems(s clip.Snapshot) ([]clipboardItem, error) {
+	var items []clipboardItem
 	if len(s.Files) > 0 {
 		paths := make([]string, len(s.Files))
 		for i, f := range s.Files {
@@ -53,9 +54,9 @@ func retryItems(s clip.Snapshot) ([]clipboardItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		return []clipboardItem{{format: cfHDrop, mem: mem}}, nil
+		items = []clipboardItem{{format: cfHDrop, mem: mem}}
+		s.Parts = nil // File drops take precedence over alternate representations.
 	}
-	var items []clipboardItem
 	add := func(format uintptr, data []byte) error {
 		if format == 0 || len(data) == 0 {
 			return errors.New("unavailable clipboard representation")
@@ -81,9 +82,9 @@ func retryItems(s clip.Snapshot) ([]clipboardItem, error) {
 			var dib []byte
 			dib, err = retryBitmap(part.Data)
 			if err == nil {
-				err = add(fileClipboardFormat(clip.PNG), part.Data)
+				err = add(fileClipboardFormat("PNG"), part.Data)
 			}
-			if err == nil {
+			if err == nil && dib != nil {
 				err = add(17, dib)
 			} // CF_DIBV5
 		default:
@@ -112,8 +113,10 @@ func retryBitmap(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Height > (16<<20)/cfg.Width {
-		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
+	// Above the native bitmap read budget keep the encoded PNG available
+	// without allocating a decoded bitmap we cannot read back.
+	if cfg.Height > maxBitmapPixels/cfg.Width {
+		return nil, nil
 	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {

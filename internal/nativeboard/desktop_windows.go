@@ -151,6 +151,8 @@ func readBoundedGlobal(id uintptr, limit int64) ([]byte, error) {
 	return bytes.Clone(unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size))), nil //nolint:govet // Win32 returns this pointer as uintptr.
 }
 
+const maxBitmapPixels = 16 << 20
+
 func preflightBitmap(ctx context.Context, limit int64) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -191,7 +193,7 @@ func preflightBitmap(ctx context.Context, limit int64) error {
 		if height < 0 {
 			height = -height
 		}
-		if width > 16<<20 || height > (16<<20)/width {
+		if width > maxBitmapPixels || height > maxBitmapPixels/width {
 			return &imagecapture.Error{Code: imagecapture.LimitExceeded}
 		}
 		if id == 17 && (infoSize < 124 || (bitCount == 32 &&

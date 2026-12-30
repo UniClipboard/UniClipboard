@@ -107,6 +107,9 @@ releases the failed lease. The next poll checks the selected receipt,
 observation epoch, sequence and native copy ID before requesting a new ticket.
 A newer local copy, even of identical content, cancels the retry. Windows also
 checks the original sequence under the clipboard lock before clearing it.
+Windows retries retain the image marker for file drops and publish encoded
+images as native `PNG`. Above the 16 Mi-pixel bitmap budget, retries omit the
+additional decoded bitmap to bound memory usage.
 Wayland selection IDs only identify observations, so they cannot enable retries.
 Partial writes, read-back failures and manual history actions never schedule
 a retry. Receipt notifications alone cannot trigger a retry.

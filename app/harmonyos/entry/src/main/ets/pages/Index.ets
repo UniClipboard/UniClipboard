@@ -1,0 +1,1215 @@
+import { Attachment, Binding, Device, deviceName, Draft, explain, Item, Operation,
+  reviewScope, Part, peerInfo, pending, Receipt, Settings, Transfer, Snapshot } from '../Engine';
+import { runtime } from '../Provider';
+import { activeTransfers, retryable, HistoryCard, HistoryFeed, HistoryRow, HistoryPreviews, TransferList, KindIcon, titleOf, transferDetail, transferSummary } from '../Cards';
+import { card, line, fade, softEdge, dockSurface, selectedFill, Arrow, Avatar, bg, blue, bytes, Dismiss, DividerRow, Glyph, green, ink, peerColor,
+  PageBackground, peerStatus, Primary, red, soft, subtle, Tile } from '../Components';
+import { DevicesPage, FingerprintReview } from '../Devices';
+import { Introduction, PreferencesPage } from '../Preferences';
+import { Nearby } from '../Nearby';
+
+// Select the approval height once per presentation, before the local vote.
+const fingerprintHeight = 560;
+const trustedHeight = 352;
+const tabs: string[] = ['剪贴板', '设备', '设置'];
+const sections: Record<string, string> = {
+  'storage': '存储与缓存', 'account': '云账号', 'clipboard': '剪贴板访问权限', 'privacy': '隐私',
+  'history': '历史记录', 'about': '关于', 'name': '本机名称'
+};
+
+@Entry
+@Component
+struct Index {
+  @StorageProp('foreground') @Watch('handleVisibility') foreground: boolean = false;
+  @StorageLink('incoming') incoming: Draft = { text: '', uri: '' };
+  @StorageLink('shareError') shareError: boolean = false;
+  @StorageLink('nearbyOpen') nearby: boolean = false;
+  @State tab: number = 0;
+  @State section: string = '';
+  private sections: string[] = [];
+  @State closing: boolean = false;
+  @State viewport: number = 640;
+  @State wide: boolean = false;
+  @State sourcePanel: string = '';
+  @State onboarding: boolean = false;
+  @State introStep: number = 0;
+  @State transfers: Transfer[] = [];
+  @State sheet: string = '';
+  @State snapshot: Snapshot | null = null;
+  private history: HistoryFeed = new HistoryFeed();
+  @State historyCount: number = 0;
+  @State error: string = '';
+  @State busy: boolean = false;
+  @State search: string = '';
+  @State searching: boolean = false;
+  @State cursor: string = '';
+  @State draft: string = '';
+  @State attachment: Attachment | null = null;
+  @State code: string = '';
+  @State localCode: string = '';
+  @State qr: string = '';
+  @State expires: number = 0;
+  @State nickname: string = '';
+  @State granted: boolean = false;
+  @State operation: string = '';
+  @State selected: Item | null = null;
+  @State selectedText: string = '';
+  @State selectedImage: ResourceStr = '';
+  @State selectedParts: Part[] = [];
+  @State peer: Device | null = null;
+  @State reviewHeight: number = fingerprintHeight;
+  // A code approval is already committed locally. Keep its reviewed identity
+  // visible until the authorized connection appears or the user closes it.
+  @State waitingForPeer: boolean = false;
+  @State reviewSerial: number = 0;
+  @State multiple: boolean = false;
+  @State selection: string[] = [];
+  @State needsGrant: boolean = false;
+  private ignored: string[] = [];
+  private timer: number = -1;
+  private searchTimer: number = -1;
+  private query: number = 0;
+  private generation: number = 0;
+  private loaded: string = '';
+  private loadedSearch: string = '';
+  private previews: HistoryPreviews = new HistoryPreviews();
+  @State loadingMore: boolean = false;
+  private readingHistory: boolean = false;
+  @State retryFor: Operation | null = null;
+  @State retryPeer: Device | null = null;
+  @State detailLoading: boolean = false;
+  @State detailFailed: boolean = false;
+  private visible: boolean = false;
+  private refreshing: boolean = false;
+  private disposed: boolean = false;
+  private detailVersion: number = 0;
+  private draftVersion: number = 0;
+  private session = runtime;
+
+  onPageShow(): void {
+    this.visible = true;
+    this.handleVisibility();
+  }
+  onPageHide(): void {
+    this.visible = false;
+    this.handleVisibility();
+  }
+  aboutToDisappear(): void {
+    this.disposed = true;
+    this.previews.clear();
+    this.visible = false;
+    this.generation++;
+    this.cancelHistoryRead();
+    clearInterval(this.timer);
+    clearTimeout(this.searchTimer);
+    this.clearFile();
+  }
+  private handleVisibility(): void {
+    clearInterval(this.timer);
+    clearTimeout(this.searchTimer);
+    this.generation++;
+    this.cancelHistoryRead();
+    this.retireInvitation();
+    if (!this.foreground) this.previews.clear();
+    this.granted = !this.session.pasteGrantRequired;
+    this.nearby = false;
+    // Only an explicit dismissal or a fresh snapshot can end this review.
+    if (!this.foreground && this.sheet !== 'compose' && this.sheet !== 'review') this.dismiss();
+    if (this.active(this.generation)) this.connect();
+  }
+  private active(version: number): boolean {
+    return !this.disposed && this.visible && this.foreground && this.generation === version;
+  }
+  private async connect(): Promise<void> {
+    const version = this.generation;
+    try {
+      await this.session.start();
+      if (!this.active(version)) return;
+      const first = !this.snapshot;
+      const nav = this.session.navigation;
+      if (first) {
+        this.onboarding = nav.onboarding ?? false;
+        this.tab = nav.tab === 'Devices' ? 1 : nav.tab === 'Preferences' ? 2 : 0;
+        this.section = nav.settings_section ?? '';
+        this.ignored = nav.dismissed_approval_device_ids ?? [];
+      }
+      await this.refresh(true);
+      if (!this.active(version)) return;
+      if (first && nav.incoming_history_id) {
+        const item = this.history.find(nav.incoming_history_id);
+        if (item) {
+          if (this.active(version)) this.openItem(item, 'send');
+        }
+      }
+      if (this.active(version)) this.timer = setInterval(() => { this.refresh(false); }, 1000);
+    } catch (e) {
+      if (this.active(version)) this.error = explain(e as Error);
+    }
+  }
+  private async refresh(force: boolean): Promise<void> {
+    if (this.refreshing && !force) return;
+    const version = this.generation;
+    this.refreshing = true;
+    try {
+      if (this.expires && this.expires <= Date.now()) this.retireInvitation();
+      const state = await this.session.snapshot(force);
+      if (!state || !this.active(version)) return;
+      this.snapshot = state;
+      this.transfers = activeTransfers(state.operations ?? []);
+      if (!state.pairing_code.active) this.localCode = '';
+      if (!this.nickname) this.nickname = state.settings.value.device_name;
+      if (!this.closing && (this.sheet === 'review' || this.sheet === 'peer')) {
+        const previous = this.peer;
+        const current = state.devices?.find((d: Device) => d.id === previous?.id);
+        // A LAN vote may revise the peer or remove an unselected proposal.
+        // Keep this presentation only for the same authenticated request.
+        const sameVote = current?.lan_request_sent && !!current.lan_request_id &&
+          current.lan_request_id === previous?.lan_request_id;
+        const unchanged = this.peerKey(current ?? null) === this.peerKey(previous) &&
+          current?.lan_request_sent === previous?.lan_request_sent && current?.trust === previous?.trust;
+        // The decision may have committed while the page was in the background.
+        // Use the live grants and keep the fingerprint and scope the user reviewed.
+        if (this.sheet === 'review' && previous && !previous.lan_request_id &&
+          current && this.stillWaiting(previous, current)) {
+          this.waitingForPeer = true;
+        } else if (this.waitingForPeer) {
+          this.dismiss();
+        } else if (current && previous && current.fingerprint === previous.fingerprint &&
+          (this.sheet === 'peer' || sameVote || unchanged)) {
+          // Retain the height, but retire callbacks captured by an older confirmation.
+          if (!unchanged) this.detailVersion++;
+          this.peer = current;
+        } else this.dismiss();
+      }
+      this.presentPending();
+      if (this.loaded !== state.history_revision || !this.loaded || this.loadedSearch !== this.search.trim()) {
+        await this.loadHistory(false);
+      }
+    } catch (e) {
+      if (this.active(version)) this.error = explain(e as Error);
+    } finally { this.refreshing = false; }
+  }
+
+  private presentPending(): void {
+    if (this.busy || this.closing || (this.sheet && this.sheet !== 'pair') || this.onboarding || this.nearby ||
+      !this.active(this.generation)) return;
+    const next = this.peers().find((d: Device) => (d.lan_request_id || pending(d).length > 0) &&
+      !this.ignored.includes(d.id) && !this.ignored.includes(this.peerKey(d)));
+    if (next) this.showPeer(next, true);
+  }
+
+  private stillWaiting(reviewed: Device, current: Device): boolean {
+    if (current.fingerprint !== reviewed.fingerprint || current.trust !== 'trusted' ||
+      current.lan_request_id || pending(current).length) return false;
+    // Ignore unrelated, pre-existing links when approving an additional path.
+    const selected = pending(reviewed);
+    const paths = (current.bindings ?? []).filter((p: Binding) => p.state === 'authorized');
+    if (!selected.length || !selected.every((b: Binding) => paths.some((p: Binding) => p.id === b.id))) return false;
+    return !paths.some((p: Binding) => p.connection === 'connected' &&
+      (selected.some((b: Binding) => b.id === p.id) ||
+        (reviewed.trust === 'pending' && p.instance_id === 'engine:lan')));
+  }
+
+  private peerKey(d: Device | null): string {
+    if (!d) return '';
+    return [d.id, d.revision, d.lan_request_id ?? '', ...(d.bindings ?? []).map((b: Binding) => b.id + b.revision)].join('/');
+  }
+
+  private cancelHistoryRead(): void {
+    this.query++;
+    this.readingHistory = false;
+    this.loadingMore = false;
+  }
+
+  private async loadHistory(append: boolean): Promise<void> {
+    const term = this.search.trim();
+    if (append && (!this.cursor || this.readingHistory || this.loaded !== this.snapshot?.history_revision ||
+      term !== this.loadedSearch)) return;
+    this.readingHistory = true;
+    const query = ++this.query;
+    const revision = this.snapshot?.history_revision ?? '';
+    const retain = !append && term === this.loadedSearch ? this.historyCount : 0;
+    this.loadingMore = append;
+    try {
+      const records: Item[] = [];
+      let cursor = append ? this.cursor : '';
+      do {
+        const page = await this.session.history(term, cursor);
+        if (query !== this.query) return;
+        records.push(...(page.items ?? []));
+        const next = page.next_cursor ?? '';
+        if (!next || next === cursor || !page.items?.length) { cursor = ''; break; }
+        cursor = next;
+      } while (records.length < retain);
+      this.history.update(records, append);
+      this.historyCount = this.history.totalCount();
+      this.cursor = cursor;
+      this.loadedSearch = term;
+      this.loaded = revision;
+    } catch (e) {
+      if (query === this.query) this.error = explain(e as Error);
+    } finally {
+      if (query === this.query) {
+        this.readingHistory = false;
+        this.loadingMore = false;
+      }
+    }
+  }
+
+  private async run(action: () => Promise<string>): Promise<void> {
+    if (this.busy) return;
+    this.error = '';
+    this.busy = true;
+    const version = this.generation;
+    try {
+      const text = await action();
+      if (this.active(version) && text) this.getUIContext().getPromptAction().showToast({ message: text });
+    } catch (e) {
+      if (this.active(version)) this.error = explain(e as Error);
+    } finally {
+      this.busy = false;
+      if (this.active(version)) {
+        this.presentPending();
+        this.refresh(false);
+      }
+    }
+  }
+
+  private confirm(title: string, note: string, button: string, action: () => Promise<string>): void {
+    const version = this.generation;
+    const detail = this.detailVersion;
+    this.getUIContext().showAlertDialog({
+      title: title, message: note,
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: { value: button, action: () => {
+        if (this.active(version) && detail === this.detailVersion) this.run(action);
+      } }
+    });
+  }
+
+  private retireInvitation(): void {
+    if (this.localCode || this.qr) this.session.cancelCode().catch(() => {});
+    this.localCode = '';
+    this.qr = '';
+    this.expires = 0;
+  }
+  private openSend(): void {
+    this.sourcePanel = this.sheet;
+    this.sheet = 'send';
+  }
+
+  private backInSheet(): boolean {
+    if (this.sheet === 'retry') {
+      this.clearSelection();
+      this.sheet = 'transfers';
+      this.detailVersion++;
+      return true;
+    }
+    if (this.sheet !== 'send' || !this.sourcePanel) return false;
+    this.sheet = this.sourcePanel;
+    this.sourcePanel = '';
+    this.selection = [];
+    this.multiple = false;
+    this.error = '';
+    return true;
+  }
+
+  private dismiss(): void {
+    if (!this.sheet || this.closing) return;
+    this.closing = true;
+    this.detailVersion++;
+    if (this.sheet === 'review' && this.peer) this.ignored.push(this.peerKey(this.peer));
+    if (this.localCode || this.qr) this.session.cancelCode().catch(() => {});
+  }
+
+  // Retain the exiting content until ArkUI has finished the drag or transition.
+  private sheetClosed(): void {
+    if (!this.closing || this.disposed) return;
+    this.localCode = '';
+    this.qr = '';
+    this.expires = 0;
+    this.sourcePanel = '';
+    this.sheet = '';
+    this.waitingForPeer = false;
+    this.peer = null;
+    this.clearSelection();
+    this.needsGrant = false;
+    this.multiple = false;
+    this.selection = [];
+    this.code = '';
+    this.error = '';
+    this.closing = false;
+    this.presentPending();
+  }
+  private clearSelection(): void {
+    this.retryFor = null;
+    this.retryPeer = null;
+    this.selected = null;
+    this.detailFailed = false;
+    this.detailLoading = false;
+    this.selectedText = '';
+    this.selectedImage = '';
+    this.selectedParts = [];
+  }
+  private clearFile(): void {
+    this.draftVersion++;
+    if (this.attachment) this.session.discard(this.attachment);
+    this.attachment = null;
+  }
+  private async save(ids: string[]): Promise<string> {
+    if (this.selected && !ids.length) throw new Error('invalid_argument');
+    const version = this.generation;
+    const draftVersion = this.draftVersion;
+    const selected = this.selected;
+    const result = selected ? await this.session.resend(selected.id, ids) :
+      await this.session.submit(this.draft, this.attachment, ids);
+    if (!this.disposed && !selected && result.history_id && draftVersion === this.draftVersion) {
+      if (!this.attachment) this.draft = '';
+      this.clearFile();
+    }
+    if (!this.active(version)) return '';
+    this.dismiss();
+    if (result.sync_disposition === 'queued') return '';
+    if (ids.length) return result.history_id ? '记录已保留，未能发送' : '未能发送';
+    return result.history_id ? '已保存到本机' : '未能保存';
+  }
+  private copy(id: string, receipt: string = '', authorize: boolean = false): void {
+    if (this.selected?.kind === 'image' && !this.granted && !authorize) {
+      this.needsGrant = true;
+      return;
+    }
+    const version = this.generation;
+    const detail = this.detailVersion;
+    const closeDetail = this.sheet === 'item' || this.sheet === 'actions';
+    this.run(async () => {
+      if (authorize) {
+        await this.session.authorize();
+        if (!this.active(version)) return '';
+        this.granted = true;
+      }
+      const verified = await this.session.copy(id, receipt, () => this.active(version), this.granted);
+      if (closeDetail && detail === this.detailVersion && this.active(version)) this.dismiss();
+      return verified ? '已复制' : '已写入剪贴板，未回读';
+    });
+  }
+  private paste(): void {
+    const version = this.generation;
+    this.run(async () => {
+      await this.session.authorize();
+      if (!this.active(version)) return '';
+      this.granted = true;
+      const item = await this.session.paste();
+      if (!this.active(version)) {
+        if (item.image) await this.session.discard(item.image);
+        return '';
+      }
+      if (item.image) {
+        this.clearFile();
+        this.attachment = item.image;
+      } else this.draft += item.text;
+      return '';
+    });
+  }
+  private async pick(photo: boolean): Promise<string> {
+    const version = this.draftVersion;
+    const value = await this.session.choose(photo);
+    if (!value || this.disposed || this.sheet !== 'compose' || version !== this.draftVersion) return '';
+    this.clearFile();
+    this.attachment = value;
+    return '';
+  }
+  private openItem(item: Item, panel: string = 'item'): void {
+    if (this.closing || this.busy || this.sheet) return;
+    this.selected = item;
+    this.sheet = panel;
+    this.readDetail(item);
+  }
+
+  private async readDetail(item: Item): Promise<void> {
+    const version = ++this.detailVersion;
+    this.detailFailed = false;
+    this.detailLoading = true;
+    try {
+      const data = await this.previews.read(item, this.sheet === 'item' || this.sheet === 'retry');
+      if (this.disposed || version !== this.detailVersion || this.selected?.id !== item.id) return;
+      this.selectedText = data.text;
+      this.selectedImage = data.thumbnail;
+      this.selectedParts = data.files;
+    } catch {
+      if (version === this.detailVersion && !this.disposed) this.detailFailed = true;
+    } finally {
+      if (version === this.detailVersion && !this.disposed) this.detailLoading = false;
+    }
+  }
+
+  private showPeer(d: Device, review: boolean): void {
+    this.retireInvitation();
+    this.detailVersion++;
+    this.peer = d;
+    if (review) {
+      // Replace the gesture target on a new request, but retain it during a vote.
+      this.reviewSerial++;
+      this.reviewHeight = d.trust === 'trusted' && d.lan_request_id ? trustedHeight : fingerprintHeight;
+    }
+    this.sheet = review ? 'review' : 'peer';
+  }
+  private currentReview(serial: number, reviewed: Device): boolean {
+    const current = this.peer;
+    return serial === this.reviewSerial && this.active(this.generation) &&
+      !this.closing && this.sheet === 'review' && !!current && !this.busy && !this.waitingForPeer &&
+      reviewed.trust === current.trust && reviewed.lan_request_sent === current.lan_request_sent &&
+      reviewed.fingerprint === current.fingerprint && this.peerKey(reviewed) === this.peerKey(current);
+  }
+  private accept(serial: number, reviewed: Device, local: boolean): void {
+    if (!this.currentReview(serial, reviewed) || reviewed.lan_request_sent || !reviewed.fingerprint) return;
+    const detail = this.detailVersion;
+    const version = this.generation;
+    this.run(async () => {
+      if (reviewed.lan_request_id) {
+        await this.session.decide(reviewed, true, reviewScope(reviewed, local) === 'both');
+      } else {
+        await this.session.approve(reviewed, local);
+      }
+      if (detail !== this.detailVersion || !this.active(version)) return '';
+      await this.refresh(true);
+      return '';
+    });
+  }
+  private reject(serial: number, reviewed: Device): void {
+    if (!this.currentReview(serial, reviewed) || (!reviewed.lan_request_id && reviewed.trust !== 'pending')) return;
+    const detail = this.detailVersion;
+    const version = this.generation;
+    this.run(async () => {
+      if (reviewed.lan_request_id) await this.session.decide(reviewed, false, false);
+      else await this.session.unpair(reviewed);
+      if (detail !== this.detailVersion || !this.active(version)) return '';
+      this.dismiss();
+      if (!reviewed.lan_request_id) return '已拒绝该配对请求';
+      return reviewed.lan_request_sent ? '已取消授权请求' : '已拒绝授权请求';
+    });
+  }
+  private async changeSettings(enabled?: boolean): Promise<string> {
+    if (!this.snapshot) return '';
+    const version = this.generation;
+    const settings: Settings = JSON.parse(JSON.stringify(this.snapshot.settings)) as Settings;
+    if (enabled === undefined) {
+      if (!this.nickname.trim()) throw new Error('invalid_argument');
+      settings.value.device_name = this.nickname.trim();
+    } else settings.value.sync.enabled = enabled;
+    try {
+      const saved = await this.session.settings(settings);
+      if (enabled === undefined && this.active(version)) {
+        this.nickname = saved.value.device_name;
+        this.dismiss();
+      }
+      return '设置已保存';
+    } finally {
+      if (this.active(version)) await this.refresh(true);
+    }
+  }
+  private async join(scan: boolean): Promise<string> {
+    const version = this.generation;
+    const value = scan ? await this.session.scan() : this.code.trim();
+    if (!this.active(version) || this.tab !== 1) return '';
+    const joined = await this.session.join(value);
+    if (this.active(version)) { this.operation = joined; this.code = ''; this.sheet = 'pair'; }
+    return '';
+  }
+  private async invite(qr: boolean): Promise<string> {
+    const version = this.generation;
+    if (qr) {
+      const value = await this.session.inviteQR();
+      this.qr = 'data:image/png;base64,' + value.qr_png;
+      this.expires = value.expires_at_ms;
+    } else {
+      const value = await this.session.inviteCode();
+      this.localCode = value.code;
+      this.expires = value.expires_at_ms;
+    }
+    if (!this.active(version) || this.closing || this.sheet !== 'pair') this.retireInvitation();
+    return '';
+  }
+  private peers(): Device[] { return this.snapshot?.devices ?? []; }
+  private trusted(): Device[] { return this.peers().filter((d: Device) => d.trust === 'trusted'); }
+  private eligible(d: Device): boolean {
+    return !!this.snapshot?.settings.value.sync.enabled && d.trust === 'trusted' &&
+      (d.bindings ?? []).some((b: Binding) => b.state === 'authorized' && b.sync_enabled);
+  }
+  private destinations(): Device[] {
+    return this.trusted().filter((d: Device) => this.eligible(d));
+  }
+  private canSend(ids: string[]): boolean {
+    return ids.length > 0 && ids.every((id: string) =>
+      this.peers().some((d: Device) => d.id === id && this.eligible(d)));
+  }
+  private sendTo(ids: string[]): void {
+    if (!this.canSend(ids)) {
+      this.error = '设备状态已变化，请重新选择';
+      return;
+    }
+    this.run(() => this.save(ids));
+  }
+  private receipts(): Receipt[] {
+    return (this.snapshot?.received ?? []).filter((r: Receipt) =>
+      !r.history_id && r.content.parts.some((p: Part) => p.mime === 'text/plain'));
+  }
+  private add(): void {
+    if (this.busy || this.closing) return;
+    this.sheet = this.tab === 1 ? 'pair' : 'compose';
+  }
+  private switchTab(tab: number): void {
+    if (this.busy) return;
+    this.dismiss();
+    this.nearby = false;
+    this.sections = [];
+    this.section = '';
+    this.tab = tab;
+    this.searching = false;
+    if (this.search) this.searchFor('');
+  }
+  private searchFor(value: string): void {
+    this.search = value;
+    this.cancelHistoryRead();
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => { this.loadHistory(false); }, 220);
+  }
+  private move(section: string): void {
+    if (section === 'name') {
+      this.nickname = this.snapshot?.settings.value.device_name ?? '';
+      this.sheet = 'name';
+      return;
+    }
+    this.sections.push(this.section);
+    this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => { this.section = section; });
+  }
+  private backSection(): void {
+    const parent = this.sections.pop() ?? '';
+    this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, () => { this.section = parent; });
+  }
+  onBackPress(): boolean {
+    if (this.busy || this.closing) return true;
+    if (this.nearby) this.nearby = false;
+    else if (this.sheet) { if (!this.backInSheet()) this.dismiss(); }
+    else if (this.onboarding) {
+      if (this.introStep > 0) this.introStep--;
+      else this.onboarding = false;
+    }
+    else if (this.section) this.backSection();
+    else if (this.searching) { this.searching = false; this.searchFor(''); }
+    else if (this.tab !== 0) this.switchTab(0);
+    else return false;
+    return true;
+  }
+
+  @Builder
+  private tool(icon: Resource, label: string, click: () => void) {
+    Stack() { Glyph(icon, 21, ink) }.width(44).height(44).borderRadius(22).clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(click)
+      .accessibilityText(label).id('tool-' + label)
+  }
+
+  @Builder
+  private header() {
+    if (this.section) {
+      Row() {
+        this.tool($r('app.media.ic_chevron_left'), '返回', () => this.backSection())
+        Blank()
+      }.width('100%').padding({ left: 5 })
+    }
+    Row() {
+      if (this.searching) {
+        Search({ value: this.search, placeholder: '搜索剪贴板' }).id('search').height(44)
+          .layoutWeight(1).backgroundColor(card).defaultFocus(true).onChange((s: string) => this.searchFor(s))
+        Text('取消').fontSize(16).fontColor(blue).padding(10).onClick(() => this.onBackPress())
+      } else {
+        Text(this.section ? sections[this.section] : tabs[this.tab]).fontSize(this.section ? 27 : 28)
+          .fontColor(ink).fontWeight(FontWeight.Bold).layoutWeight(1).maxLines(1)
+          .minFontSize(19).maxFontSize(28).id('page-title')
+        if (this.busy) { LoadingProgress().width(22).height(22).color(subtle).margin({ right: 10 }) }
+        if (this.tab === 0) {
+          Row() {
+            this.tool($r('app.media.ic_search'), '搜索', () => { this.searching = true; })
+            this.tool($r('app.media.ic_ellipsis'), '更多', () => { this.sheet = 'more'; })
+          }.backgroundColor(dockSurface).borderRadius(24)
+        } else if (this.tab === 1) {
+          Stack() { this.tool($r('app.media.ic_rotate_cw'), '刷新', () => { this.refresh(true); }) }
+            .backgroundColor(dockSurface).borderRadius(24)
+        }
+      }
+    }.height(this.section ? 56 : 73).width('100%').padding({ left: 18, right: 16 })
+  }
+
+  private tabIcon(index: number): Resource {
+    if (index === 0) return $r('app.media.ic_clipboard_list');
+    return index === 1 ? $r('app.media.ic_monitor_smartphone') : $r('app.media.ic_settings');
+  }
+
+  @Builder
+  private dock() {
+    Column({ space: 11 }) {
+      if (this.tab === 0 && this.transfers.length > 0) {
+        Row({ space: 10 }) {
+          Stack() {
+            Circle().width(34).height(34).fill(Color.Transparent).stroke(blue).strokeWidth(2)
+            Glyph($r('app.media.ic_arrow_up_down'), 17, blue)
+          }
+          Column({ space: 3 }) {
+            Text(transferSummary(this.transfers))
+              .fontColor(ink).fontSize(14).maxLines(1).minFontSize(12).maxFontSize(14).fontWeight(FontWeight.Medium).id('transfer-progress')
+            Text(transferDetail(this.transfers)).fontSize(12).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(subtle)
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          Arrow()
+        }.width('100%').padding({ left: 10, right: 16 }).constraintSize({ minHeight: 54 }).borderRadius(28)
+          .backgroundColor(dockSurface).backdropBlur(18).shadow({ radius: 21, color: '#15000000', offsetY: 6 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT }).onClick(() => { this.sheet = 'transfers'; })
+      }
+      Row({ space: 10 }) {
+        Row() {
+          ForEach(tabs, (label: string, i: number) => {
+            Stack() {
+              if (this.tab === i) {
+                Glyph(this.tabIcon(i), 24, blue)
+              } else {
+                Glyph(this.tabIcon(i), 24, ink)
+              }
+              if (i === 1 && this.peers().some((p: Device) => pending(p).length > 0)) {
+                Circle().width(8).height(8).fill(red).offset({ x: 14, y: -11 })
+              }
+            }.layoutWeight(1).height(52).backgroundColor(this.tab === i ? selectedFill : Color.Transparent)
+              .borderRadius(27).clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilitySelected(this.tab === i).accessibilityText(label).id('tab-' + i).onClick(() => this.switchTab(i))
+          }, (label: string) => label)
+        }.padding(4).borderRadius(32).layoutWeight(1).backgroundColor(dockSurface).backdropBlur(24)
+          .shadow({ radius: 24, offsetY: 7, color: '#220B1025' })
+        Stack() { Glyph($r('app.media.ic_plus'), 26, ink) }
+          .width(60).height(60).borderRadius(30).backgroundColor(dockSurface).backdropBlur(24)
+          .shadow({ radius: 22, offsetY: 6, color: '#200B1025' }).id('add').clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(() => this.add())
+          .accessibilityText(this.tab === 1 ? '添加设备' : '添加内容')
+      }.width('100%')
+    }.width('100%').constraintSize({ maxWidth: 640 }).padding({ left: 17, right: 17, bottom: 12 }).hitTestBehavior(HitTestMode.Transparent)
+      .linearGradient({ angle: 180, colors: [[softEdge, 0], [fade, 0.7], [bg, 1]] })
+  }
+
+  @Builder
+  private quickCopy(item: Item) {
+    Button('复制').height(48).fontColor(bg).backgroundColor(blue).enabled(!this.busy)
+      .onClick(() => this.copy(item.id))
+  }
+
+  @Builder
+  private quickDelete(item: Item) {
+    Button('删除').height(48).fontColor(bg).backgroundColor(red).enabled(!this.busy)
+      .onClick(() => this.deleteItem(item))
+  }
+
+  private deleteItem(item: Item): void {
+    this.confirm('删除这条记录？', '此操作将删除本机历史记录。', '删除', async () => {
+      await this.session.remove(item);
+      this.previews.clear();
+      if (this.selected?.id === item.id) this.dismiss();
+      return '已删除';
+    });
+  }
+
+  @Builder
+  private home() {
+    if (!this.historyCount && !this.receipts().length) {
+      Column({ space: 12 }) {
+        Glyph(this.search ? $r('app.media.ic_search') : $r('app.media.ic_clipboard_list'), 56, '#A3A3AC')
+        Text(this.search ? '没有找到记录' : '还没有记录').fontSize(21).fontWeight(FontWeight.Bold).fontColor(ink).id('empty')
+        Text(this.search ? '尝试其他关键词' : '点按下方的加号保存内容，或在设备间同步剪贴板。')
+          .fontSize(15).fontColor(subtle).lineHeight(22).textAlign(TextAlign.Center).width('76%')
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding({ bottom: 116 })
+    } else {
+      List() {
+        ForEach(this.receipts(), (r: Receipt) => {
+          ListItem() {
+            Row() {
+              Text('收到的临时文本').layoutWeight(1).fontSize(15).fontColor(ink)
+              Button('复制').backgroundColor(ink).fontColor(bg).onClick(() => this.copy('', r.receipt_id))
+            }.padding(14).width('100%').backgroundColor(card).borderRadius(20)
+          }
+        }, (r: Receipt) => r.receipt_id)
+        LazyForEach(this.history, (row: HistoryRow) => {
+          ListItem() {
+            HistoryCard({ row: row, peers: this.peers(), previews: this.previews,
+              onOpen: (item: Item, menu: boolean) => this.openItem(item, menu ? 'actions' : 'item'),
+              onCopy: (item: Item) => this.copy(item.id) })
+          }.swipeAction({ start: row.item.kind === 'text' ? () => this.quickCopy(row.item) : undefined,
+            end: () => this.quickDelete(row.item) })
+        }, (row: HistoryRow) => row.item.id)
+        if (this.cursor) {
+          ListItem() { Button(this.loadingMore ? '加载中…' : '加载更多').enabled(!this.loadingMore).backgroundColor(card).fontColor(blue).onClick(() => this.loadHistory(true)) }
+        }
+      }.layoutWeight(1).width('100%').padding({ left: 16, right: 16 }).scrollBar(BarState.Off).contentEndOffset(165)
+    }
+  }
+
+  @Builder
+  private action(icon: Resource, color: ResourceColor, text: string, handler: () => void) {
+    Row({ space: 12 }) {
+      Tile(icon, color, 28, true)
+      Text(text).layoutWeight(1).fontSize(16).fontColor(ink)
+      Arrow()
+    }.constraintSize({ minHeight: 56 }).padding({ left: 14, right: 12, top: 10, bottom: 10 }).width('100%').enabled(!this.busy).clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(handler)
+  }
+
+  @Builder
+  private compose() {
+    Column({ space: 12 }) {
+      if (this.attachment) {
+        Row({ space: 10 }) {
+          Tile($r('app.media.ic_file'), '#FF9500', 38, false)
+          Text(this.attachment.name).layoutWeight(1).fontSize(15).fontColor(ink).maxLines(2)
+          Button('移除').backgroundColor(soft).fontColor(red).onClick(() => this.clearFile())
+        }.padding(14).backgroundColor(card).width('100%').borderRadius(17)
+      } else {
+        TextArea({ text: this.draft, placeholder: '输入文字，或从剪贴板粘贴' })
+          .id('draft').height(138).fontSize(16).fontColor(ink).placeholderColor(subtle).padding(16)
+          .backgroundColor(card).borderRadius(18).enabled(!this.busy)
+          .onChange((text: string) => { this.draftVersion++; this.draft = text; })
+      }
+      Row({ space: 7 }) {
+        if (this.session.pasteGrantRequired) {
+          PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
+            .id('paste').height(42).width(70).fontColor(blue).backgroundColor(card).fontSize(15)
+            .enabled(!this.busy && !this.attachment)
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) this.paste();
+              else this.error = '未获得粘贴授权';
+            })
+        } else {
+          Button('粘贴').id('paste-local').height(42).fontColor(blue).backgroundColor(card).onClick(() => this.paste())
+        }
+        Button('从图库导入图片').fontSize(14).maxFontScale(1.3).height(44).layoutWeight(1).fontColor(blue).backgroundColor(card)
+          .enabled(!this.busy).onClick(() => this.run(() => this.pick(true)))
+        Button('文件').fontSize(15).maxFontScale(1.3).height(44).fontColor(blue).backgroundColor(card)
+          .enabled(!this.busy).onClick(() => this.run(() => this.pick(false)))
+      }.width('100%')
+      Primary('发送到', () => this.openSend(), !this.busy && !!(this.attachment || this.draft))
+      Button('保存').id('save').fontSize(16).height(44).width('100%').fontColor(blue).backgroundColor(Color.Transparent)
+        .enabled(!this.busy && !!(this.attachment || this.draft)).onClick(() => this.run(() => this.save([])))
+    }.width('100%')
+  }
+
+  private canRetry(operation: Operation, peer: Device): boolean {
+    const current = this.peers().find((d: Device) => d.id === peer.id);
+    const operations = this.snapshot?.operations ?? [];
+    return !!current && current.fingerprint === peer.fingerprint && this.eligible(current) &&
+      operations.some((op: Operation) => op.id === operation.id && op.history_id === operation.history_id &&
+        !!op.targets?.some((t: Transfer) => t.peer_id === peer.id && (t.state === 'failed' || t.state === 'interrupted'))) &&
+      retryable(operations, operation, peer.id);
+  }
+
+  private reviewRetry(op: Operation, peerId: string): void {
+    const item = this.history.find(op.history_id ?? '');
+    const peer = this.peers().find((d: Device) => d.id === peerId);
+    if (!item || !peer) {
+      this.error = '无法核对原记录或设备，请从历史记录重新选择';
+      return;
+    }
+    this.error = '';
+    this.retryFor = op;
+    this.retryPeer = peer;
+    this.selected = item;
+    this.sheet = 'retry';
+    this.readDetail(item);
+  }
+
+  @Builder
+  private detail(item: Item) {
+    Column({ space: 12 }) {
+      if (this.detailLoading) {
+        LoadingProgress().height(42).width(42).color(blue)
+      } else if (this.detailFailed) {
+        Text('无法加载预览').fontColor(subtle)
+        Button('重试').onClick(() => this.readDetail(item))
+      } else if (this.needsGrant) {
+        Column({ space: 14 }) {
+          Text('临时授权后复制图片，并核对写入结果。不会读取原剪贴板内容。').fontSize(15).fontColor(subtle)
+          PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
+            .id('authorize-image').height(42).enabled(!this.busy)
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              this.needsGrant = false;
+              if (result === PasteButtonOnClickResult.SUCCESS) this.copy(item.id, '', true);
+            })
+        }.padding(18).width('100%').height(160).justifyContent(FlexAlign.Center).backgroundColor(card).borderRadius(18)
+      } else if (item.kind === 'image') {
+        Image(this.selectedImage).height(160).width('100%').objectFit(ImageFit.Contain)
+          .backgroundColor(card).borderRadius(18)
+      } else if (item.kind === 'text') {
+        Scroll() {
+          Text(this.selectedText).fontSize(17).lineHeight(25).fontColor(ink).width('100%')
+        }.align(Alignment.Top).width('100%').height(160).backgroundColor(card).padding(16).borderRadius(18)
+      }
+      if (this.retryFor && this.retryPeer) {
+        if (item.kind !== 'text' && item.kind !== 'image') {
+          ForEach(this.selectedParts, (file: Part) => { Text(file.name).fontSize(15).fontColor(ink) })
+        }
+        Text('仅发送给 ' + deviceName(this.retryPeer)).fontSize(15).fontColor(ink)
+        if (!this.canRetry(this.retryFor, this.retryPeer)) {
+          Text('设备或传输状态已变化，请检查后重试').fontSize(14).fontColor(subtle)
+        }
+        Primary('重新发送', () => {
+          if (this.retryPeer && this.retryFor && this.canRetry(this.retryFor, this.retryPeer)) {
+            this.sendTo([this.retryPeer.id]);
+          }
+        }, !this.busy && !this.detailFailed && !this.detailLoading && this.canRetry(this.retryFor, this.retryPeer))
+      } else {
+        Column() {
+          if (item.kind === 'text' || item.kind === 'image') {
+            this.action($r('app.media.ic_copy'), blue, '复制', () => this.copy(item.id))
+            DividerRow(54)
+          }
+          this.action($r('app.media.ic_send'), green, '发送到', () => this.openSend())
+          if (item.kind === 'image') {
+            DividerRow(54)
+            this.action($r('app.media.ic_file_down'), '#FF9500', '另存图片', () => this.run(async () =>
+              (await this.session.exportPart(item)) ? '已保存' : ''))
+          } else if (item.kind === 'files') {
+            ForEach(this.selectedParts, (file: Part) => {
+              DividerRow(54)
+              this.action($r('app.media.ic_file_down'), '#FF9500', '另存 ' + file.name, () => this.run(async () =>
+                (await this.session.exportPart(item, file)) ? '已保存' : ''))
+            }, (file: Part) => file.id)
+          }
+          DividerRow(54)
+          this.action($r('app.media.ic_trash_2'), red, '删除', () => this.deleteItem(item))
+        }.backgroundColor(card).borderRadius(20)
+      }
+    }
+  }
+
+  @Builder
+  private pair() {
+    Column({ space: 14 }) {
+      Text('输入配对码').alignSelf(ItemAlign.Start).fontSize(14).fontColor(subtle).padding({ left: 14 })
+      Row({ space: 8 }) {
+        TextInput({ text: this.code, placeholder: '六位数字或完整票据' }).id('pair-input').fontColor(ink)
+          .layoutWeight(1).height(44).fontSize(16).backgroundColor(card).borderRadius(15)
+          .onChange((value: string) => { this.code = value; })
+        Button('配对').id('join').backgroundColor(ink).fontColor(bg).height(44).enabled(!this.busy && this.code.length >= 6)
+          .onClick(() => this.run(() => this.join(false)))
+      }
+      Column() {
+        this.action($r('app.media.ic_scan_line'), blue, '扫描配对二维码', () => this.run(() => this.join(true)))
+        DividerRow(54)
+        if (!this.localCode && !this.qr) {
+          this.action($r('app.media.ic_hash'), '#5856D6', '生成配对码', () => this.run(() => this.invite(false)))
+          DividerRow(54)
+          this.action($r('app.media.ic_qr_code'), green, '显示本机二维码', () => this.run(() => this.invite(true)))
+        } else {
+          this.action($r('app.media.ic_x'), red, '关闭邀请', () => this.run(async () => {
+            await this.session.cancelCode();
+            this.localCode = '';
+            this.qr = '';
+            return '';
+          }))
+        }
+      }.backgroundColor(card).borderRadius(22)
+      if (this.localCode || this.qr) {
+        if (this.localCode) {
+          Text(this.localCode).id('pair-code').fontSize(34).fontWeight(FontWeight.Bold).fontColor(ink)
+        } else {
+          Image(this.qr).height(178).width(178)
+        }
+        Text('仅向要配对的设备展示，请在两端核对指纹。').fontColor(subtle).fontSize(13)
+      }
+      ForEach((this.snapshot?.operations ?? []).filter((op: Operation) => op.id === this.operation), (op: Operation) => {
+        Text(op.phase === 'failed' ? '配对未完成，请检查配对码和网络' :
+          op.pairing?.awaiting_remote_approval ? '请在另一台设备上批准' : '正在连接…').fontSize(14).fontColor(subtle)
+        if (op.pairing?.fingerprint) { Text(op.pairing.fingerprint).fontColor(ink).fontFamily('monospace') }
+      }, (op: Operation) => JSON.stringify(op))
+      Row({ space: 10 }) {
+        Tile($r('app.media.ic_radio'), '#777780', 30, false)
+        Text('搜索附近设备').fontSize(16).fontColor(ink).layoutWeight(1)
+        Arrow()
+      }.id('nearby').enabled(!this.busy && !this.closing).clickEffect({ level: ClickEffectLevel.LIGHT }).padding(14).width('100%').backgroundColor(card).borderRadius(18).onClick(() => {
+        this.dismiss();
+        this.nearby = true;
+      })
+    }
+  }
+
+  @Builder
+  private destination(d: Device) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column({ space: 7 }) {
+        Stack() { Avatar(d, 46) }.width(65).height(65).borderRadius(34).border({ width: 2, color: soft })
+        Text(deviceName(d)).fontSize(15).fontColor(ink).fontWeight(FontWeight.Medium).maxLines(1)
+          .maxFontSize(15).minFontSize(12).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.eligible(d) ? peerStatus(d) : '同步已暂停').fontSize(13).fontColor(subtle)
+      }.width('100%').constraintSize({ minHeight: 145 }).padding(10).justifyContent(FlexAlign.Center).backgroundColor(card)
+        .borderRadius(21).border({ width: this.selection.includes(d.id) ? 2 : 0, color: blue })
+      if (this.multiple && this.eligible(d)) {
+        Stack() {
+          if (this.selection.includes(d.id)) { Glyph($r('app.media.ic_check'), 16, bg) }
+        }.width(22).height(22).borderRadius(11).border({ width: 1, color: this.selection.includes(d.id) ? blue : subtle })
+          .backgroundColor(this.selection.includes(d.id) ? blue : card).margin(9)
+      } else {
+        Circle().height(7).width(7).fill(this.eligible(d) ? peerColor(d) : subtle).margin({ left: 14, top: 14 })
+      }
+    }.id(this.eligible(d) ? 'send-target' : 'send-disabled').width('100%')
+      .clickEffect({ level: ClickEffectLevel.LIGHT }).enabled(this.eligible(d) && !this.busy).accessibilityGroup(true)
+      .accessibilityRole(this.multiple ? AccessibilityRoleType.CHECKBOX : AccessibilityRoleType.BUTTON)
+      .accessibilityText(deviceName(d) + '，' + (this.eligible(d) ? peerStatus(d) : '同步已暂停'))
+      .accessibilityChecked(this.selection.includes(d.id)).accessibilitySelected(this.selection.includes(d.id))
+      .onClick(() => {
+        if (!this.multiple) this.sendTo([d.id]);
+        else this.selection = this.selection.includes(d.id) ? this.selection.filter((v: string) => v !== d.id) :
+          this.selection.concat([d.id]);
+      })
+  }
+
+  @Builder
+  private recipients(peers: Device[], available: Device[]) {
+    Row({ space: 8 }) {
+      Text(!this.snapshot?.settings.value.sync.enabled ? '设备同步已暂停' :
+        '发送到设备 (' + available.length + '/' + peers.length + ' 可用)')
+        .fontSize(14).fontColor(ink).layoutWeight(1)
+      if (!this.multiple && available.length > 1) {
+        Button('一键群发').id('broadcast').fontSize(14).height(44).fontColor(blue).backgroundColor(card)
+          .enabled(!this.busy).onClick(() => this.sendTo(available.map((d: Device) => d.id)))
+      }
+    }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 5 })
+    Scroll() {
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(peers, (d: Device) => {
+          Column() { this.destination(d) }.width(this.wide ? '33.33%' : '50%').padding(5)
+        }, (d: Device) => d.id + ':' + d.revision + ':' + deviceName(d) + ':' + peerStatus(d) + ':' + this.eligible(d))
+      }.width('100%')
+    }.align(Alignment.Top).layoutWeight(1).width('100%')
+    if (!this.snapshot?.settings.value.sync.enabled) {
+      Primary('前往设置开启同步', () => this.switchTab(2), !this.busy)
+    } else if (!available.length) {
+      Text('还没有可发送的设备').fontSize(15).fontColor(subtle)
+      Primary('管理设备', () => this.switchTab(1), !this.busy)
+    } else if (this.multiple) {
+      if (this.selection.length && !this.canSend(this.selection)) {
+        Text('所选设备已不可用，请取消多选后重新选择').fontSize(14).fontColor(red)
+      }
+      Button(this.selection.length ? '发送给已选的 ' + this.selection.length + ' 台设备' : '请选择设备')
+        .id('send-selected').height(50).width('100%').fontSize(16).backgroundColor(ink).fontColor(bg)
+        .enabled(!this.busy && this.canSend(this.selection)).onClick(() => this.sendTo(this.selection.slice()))
+    } else {
+      Text('轻触设备直接发送').fontColor(subtle).fontSize(14).height(50).textAlign(TextAlign.Center).width('100%')
+    }
+  }
+
+  @Builder
+  private send() {
+    Column({ space: 13 }) {
+      Row({ space: 12 }) {
+        KindIcon(this.selected?.kind ?? (this.attachment ? 'files' : 'text'), this.selectedText || this.draft)
+        Column({ space: 4 }) {
+          Text(this.selected ? titleOf(this.selected, this.selectedText, this.selectedParts) :
+            this.attachment?.name ?? this.draft).fontSize(15).fontColor(ink).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.selected ? bytes(this.selected.total_bytes) : '待发送的内容').fontSize(13).fontColor(subtle)
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      }.padding(13).width('100%').backgroundColor(card).borderRadius(18)
+      this.recipients(this.trusted(), this.destinations())
+    }.width('100%').layoutWeight(1)
+  }
+
+  @Builder
+  private peerDetails(peer: Device) {
+    Column({ space: 12 }) {
+      Avatar(peer, 62)
+      Text(deviceName(peer)).fontSize(20).fontColor(ink).fontWeight(FontWeight.Bold)
+      Text(peerInfo(peer)).fontSize(14).fontColor(subtle)
+      Column() {
+        ForEach(peer.bindings ?? [], (b: Binding) => {
+          Row() {
+            Text(b.instance_id === 'engine:lan' ? '局域网直连' : '跨网络同步').fontSize(16).fontColor(ink).layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: b.sync_enabled }).selectedColor(green)
+              .enabled(!this.busy && b.state === 'authorized')
+              .onChange((value: boolean) => this.run(async () => {
+                await this.session.sync(b, value);
+                return '';
+              }))
+          }.padding({ left: 16, right: 16 }).width('100%').height(54)
+        }, (b: Binding) => b.id + b.revision)
+      }.width('100%').borderRadius(20).backgroundColor(card)
+      Text(peer.fingerprint).fontFamily('monospace').fontColor(ink).fontSize(14).textAlign(TextAlign.Center).padding(8)
+      Button('取消配对').fontColor(red).backgroundColor(card).width('100%').height(46)
+        .onClick(() => this.confirm('取消配对？', deviceName(peer) + '\n将停止与此设备的所有同步。', '确认', async () => {
+          await this.session.unpair(peer);
+          this.dismiss();
+          return '已移除';
+        }))
+    }
+  }
+
+  private panelTitle(): string {
+    if (this.sheet === 'review') {
+      if (this.waitingForPeer || this.peer?.lan_request_sent) return '等待对方确认';
+      if (this.peer?.trust === 'trusted') return '已信任设备';
+      return '核对配对指纹';
+    }
+    const names: Record<string, string> = { 'retry': '重试传输', 'send': '发送到', 'compose': '添加内容', 'item': '记录详情',
+      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'more': '剪贴板', 'transfers': '传输任务', 'actions': '记录操作' };
+    return names[this.sheet] ?? '';
+  }
+
+  @Builder
+  private panelContent() {
+    if (this.sheet === 'compose') { this.compose() }
+    else if (this.sheet === 'pair') { this.pair() }
+    else if (this.sheet === 'name') {
+      Column({ space: 14 }) {
+        TextInput({ text: this.nickname }).fontColor(ink).onChange((value: string) => { this.nickname = value; })
+          .maxLength(60).backgroundColor(card).height(54)
+        Primary('保存', () => this.run(() => this.changeSettings()), !this.busy && !!this.nickname.trim())
+      }
+    } else if (this.sheet === 'peer' && this.peer) {
+      this.peerDetails(this.peer)
+    } else if (this.sheet === 'actions' && this.selected) {
+      Column() {
+        if (this.selected.kind === 'text') {
+          this.action($r('app.media.ic_copy'), blue, '复制', () => this.copy(this.selected!.id))
+          DividerRow(54)
+        }
+        this.action($r('app.media.ic_send'), green, '发送到', () => this.openSend())
+        DividerRow(54)
+        this.action($r('app.media.ic_trash_2'), red, '删除', () => this.deleteItem(this.selected!))
+      }.backgroundColor(card).borderRadius(20)
+    } else if ((this.sheet === 'item' || this.sheet === 'retry') && this.selected) {
+      this.detail(this.selected)
+    } else if (this.sheet === 'transfers') {
+      TransferList({ operations: this.snapshot?.operations ?? [], peers: this.peers(), busy: this.busy,
+        retry: (op: Operation, peer: string) => this.reviewRetry(op, peer) })
+    } else if (this.sheet === 'more') {
+      Column() {
+        this.action($r('app.media.ic_plus'), blue, '添加内容', () => { this.sheet = 'compose'; })
+        DividerRow(54)
+        this.action($r('app.media.ic_arrow_up_down'), blue, '传输任务', () => { this.sheet = 'transfers'; })
+        DividerRow(54)
+        this.action($r('app.media.ic_rotate_cw'), green, '刷新记录', () => { this.dismiss(); this.loaded = ''; this.refresh(true); })
+        DividerRow(54)
+        this.action($r('app.media.ic_settings'), '#77777F', '剪贴板设置', () => { this.switchTab(2); this.move('clipboard'); })
+      }.backgroundColor(card).borderRadius(22)
+    }
+  }
+
+  @Builder
+  private sheetView() {
+    Column({ space: 10 }) {
+      Row().width(36).height(5).backgroundColor(line).borderRadius(4).id('sheet-handle')
+      Stack() {
+        Row() {
+          if (this.sheet === 'send' && (this.multiple || this.destinations().length > 1)) {
+            Button(this.multiple ? '取消' : '多选').id('selection-mode').enabled(!this.busy).fontColor(ink).backgroundColor(card).height(40).responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
+              .fontSize(14).onClick(() => { this.multiple = !this.multiple; this.selection = []; })
+          }
+          Blank()
+          Dismiss(() => { if (!this.busy) this.dismiss(); })
+        }.width('100%')
+        Text(this.panelTitle()).fontWeight(FontWeight.Bold).fontSize(17).fontColor(ink).id('sheet-title')
+          .width('60%').textAlign(TextAlign.Center).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .hitTestBehavior(HitTestMode.None)
+      }.height(44).width('100%')
+      if (this.error) { Text(this.error).fontColor(red).fontSize(14) }
+      if (this.sheet === 'review' && this.peer) {
+        ForEach([this.reviewSerial], (serial: number) => {
+          if (this.peer) {
+            FingerprintReview({ peer: this.peer, busy: this.busy, detailed: this.reviewHeight === fingerprintHeight,
+              waiting: this.waitingForPeer || !!this.peer.lan_request_sent,
+              allow: (d: Device, local: boolean) => this.accept(serial, d, local),
+              reject: (d: Device) => this.reject(serial, d),
+              close: () => { if (serial === this.reviewSerial) this.dismiss(); } })
+          }
+        }, (serial: number) => serial.toString())
+      } else if (this.sheet === 'send') { this.send() }
+      else {
+        Scroll() { this.panelContent() }.width('100%').constraintSize({ maxHeight: Math.max(160, this.viewport - 126) }).scrollBar(BarState.Off)
+      }
+    }.backgroundColor(bg).width('100%').padding({ left: 16, right: 16, top: 7, bottom: 32 })
+      .id('sheet-surface').height(this.sheet === 'review' ? Math.min(this.reviewHeight, this.viewport) :
+        this.sheet === 'send' ? this.viewport * 0.92 : undefined).enabled(!this.closing)
+  }
+
+  @Builder
+  private tabPages() {
+    Tabs({ index: this.tab }) {
+      TabContent() {
+        Column() { this.home() }.height('100%').width('100%')
+      }
+      TabContent() {
+        if (this.snapshot) {
+          DevicesPage({ state: this.snapshot, add: () => this.add(), scan: () => this.run(() => this.join(true)),
+            select: (d: Device) => this.showPeer(d, false), review: (d: Device) => this.showPeer(d, true) })
+        }
+      }
+      TabContent() {
+        if (this.snapshot) {
+          PreferencesPage({ state: this.snapshot, section: this.section, busy: this.busy, granted: this.granted,
+            page: (value: string) => this.move(value), toggle: (enabled: boolean) => this.run(() => this.changeSettings(enabled)),
+            compose: () => { this.switchTab(0); this.add(); } })
+        }
+      }
+    }.barHeight(0).scrollable(false).animationDuration(180).width('100%').layoutWeight(1)
+  }
+
+  @Builder
+  private main() {
+    Column() {
+      this.header()
+      if (this.incoming.text || this.incoming.uri) {
+        Row() {
+          Text(this.incoming.uri ? '收到分享的文件' : '收到分享的文字').fontColor(ink).layoutWeight(1)
+          Button('忽略').fontColor(blue).backgroundColor(card)
+            .onClick(() => { this.incoming = { text: '', uri: '' }; })
+          Button(this.draft || this.attachment ? '替换草稿' : '打开').backgroundColor(ink).fontColor(bg).enabled(!this.busy)
+            .onClick(() => {
+              this.clearFile();
+              this.draft = this.incoming.text;
+              if (this.incoming.uri) this.attachment = { uri: this.incoming.uri, name: this.incoming.name ?? '分享文件' };
+              this.incoming = { text: '', uri: '' };
+              this.switchTab(0);
+              this.sheet = 'compose';
+            })
+        }.width('100%').padding(12)
+      }
+      if (!this.sheet && (this.error || this.shareError)) {
+        Row() {
+          Text(this.error || '无法读取分享内容').fontSize(14).fontColor(red).layoutWeight(1)
+          Dismiss(() => { this.error = ''; this.shareError = false; })
+        }.width('100%').padding(12)
+      }
+      if (!this.snapshot) {
+        Column() {
+          if (this.error) { Button('重试').onClick(() => { this.error = ''; this.handleVisibility(); }) }
+          else { LoadingProgress().color(blue).height(36).width(36) }
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+      } else if (this.nearby) {
+        Nearby({ onClose: () => { this.nearby = false; this.refresh(true); } })
+      } else { this.tabPages() }
+    }.height('100%').width('100%').constraintSize({ maxWidth: 830 })
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      if (!this.onboarding) {
+        PageBackground(false)
+        this.main()
+        if (!this.section && !this.nearby && !this.searching && this.snapshot) { this.dock() }
+      } else {
+        PageBackground(true)
+        Introduction({ step: this.introStep, done: () => { this.onboarding = false; this.introStep = 0; } })
+      }
+    }.height('100%').width('100%').backgroundColor(bg)
+      .onAreaChange((_old: Area, area: Area) => {
+        if (Number(area.height) > 0) this.viewport = Number(area.height);
+        this.wide = Number(area.width) >= 600;
+      })
+      .bindSheet(!!this.sheet && !this.closing, this.sheetView(), {
+        height: SheetSize.FIT_CONTENT, width: this.wide ? 560 : '100%', preferType: SheetType.BOTTOM, showClose: false,
+        dragBar: false, backgroundColor: bg, maskColor: '#37000000',
+        onWillDismiss: (event: DismissSheetAction) => {
+          if (this.busy || this.closing) return;
+          if (event.reason === DismissReason.PRESS_BACK && this.backInSheet()) return;
+          this.dismiss();
+          event.dismiss();
+        },
+        onDisappear: () => this.sheetClosed()
+      })
+  }
+}

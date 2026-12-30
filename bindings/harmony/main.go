@@ -1,0 +1,194 @@
+// Package main exports the private, process-local HarmonyOS host entry point.
+// The ArkTS host serializes calls. Engine owns all device and content policy.
+package main
+
+/*
+#include <stdlib.h>
+*/
+import "C"
+
+import (
+	"encoding/json"
+	"errors"
+	"sync"
+	"sync/atomic"
+
+	"github.com/uniclipboard/unic/bindings/mobile"
+)
+
+func main() {}
+
+var (
+	host     sync.Mutex
+	current  *mobile.Engine
+	changed  atomic.Bool
+	overflow atomic.Bool
+)
+
+type events struct{}
+
+func (events) OnEvent(string)          { changed.Store(true) }
+func (events) OnResyncRequired(string) { overflow.Store(true); changed.Store(true) }
+
+//export UnicRequest
+func UnicRequest(method, body *C.char) *C.char {
+	host.Lock()
+	defer host.Unlock()
+	result, err := call(C.GoString(method), C.GoString(body))
+	if err != nil {
+		// Never propagate a system message, path, payload or ticket.
+		var failure struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal([]byte(err.Error()), &failure) != nil || failure.Code == "" {
+			failure.Code = "internal"
+		}
+		return C.CString(`{"error":` + quoted(failure.Code) + "}")
+	}
+	if result == "" {
+		result = "null"
+	}
+	return C.CString(`{"value":` + result + "}")
+}
+
+func quoted(v string) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+var errInvalidArgument = errors.New(`{"code":"invalid_argument"}`)
+
+func open(config string) (string, error) {
+	if current != nil {
+		return current.GetState()
+	}
+	m, err := mobile.NewEngine(config)
+	if err != nil {
+		return "", err
+	}
+	err = m.Start(nil)
+	if err != nil {
+		_ = m.Close(nil)
+		return "", err
+	}
+	overflow.Store(false)
+	snapshot, err := m.Subscribe(events{})
+	if err != nil {
+		_ = m.Close(nil)
+		return "", err
+	}
+	current = m
+	return snapshot, nil
+}
+
+func call(method, body string) (string, error) {
+	if method == "open" {
+		return open(body)
+	}
+	m := current
+	if m == nil {
+		return "", errors.New(`{"code":"not_running"}`)
+	}
+	switch method {
+	case "close":
+		current = nil
+		return "", m.Close(nil)
+	case "suspend":
+		return "", m.SetRuntimeState("suspended")
+	case "resume":
+		return "", m.SetRuntimeState("active")
+	case "network":
+		return "", m.NotifyNetworkChanged()
+	case "state":
+		// Secondary views must not consume the main page's invalidation.
+		return m.GetState()
+	case "caps":
+		return "", m.UpdateHostCapabilities(body)
+	case "rename":
+		return m.RenameDevice(body)
+	case "poll":
+		dirty := changed.Swap(false)
+		if overflow.Swap(false) {
+			snapshot, err := m.Subscribe(events{})
+			if err != nil {
+				overflow.Store(true)
+			}
+			return snapshot, err
+		}
+		if !dirty {
+			return "", nil
+		}
+		snapshot, err := m.GetState()
+		if err != nil {
+			changed.Store(true)
+		}
+		return snapshot, err
+	case "history":
+		return m.ListHistory(body)
+	case "search":
+		return m.SearchHistory(nil, body)
+	case "preview":
+		return m.ReadHistoryTextPreview(body, 280)
+	case "text":
+		return m.ReadHistoryFullText(body, 16<<20)
+	case "image":
+		return m.ExportHistoryImagePreview(body)
+	case "files":
+		return m.HistoryFileMetadata(body)
+	case "send":
+		return m.ResendHistoryItem(nil, body)
+	case "capture":
+		return mobile.DecideImageCapture(body)
+	case "commit":
+		return commit(m, body)
+	case "saveFile":
+		return "", exportFile(m, body)
+	case "copy":
+		return prepareCopy(m, body)
+	case "finishCopy":
+		return "", finishCopy(m, body)
+	case "delete", "unpair":
+		return "", remove(m, method, body)
+	case "settings":
+		return m.UpdateSettings(body)
+	case "createCode":
+		return m.CreatePairingCode(nil)
+	case "code":
+		return m.GetPairingCode()
+	case "cancelCode":
+		return "", m.CancelPairingCode()
+	case "ticket":
+		return m.ExportPairingTicket(nil)
+	case "joinCode", "joinTicket":
+		var id string
+		var err error
+		if method == "joinCode" {
+			id, err = m.JoinByCode(nil, body)
+		} else {
+			id, err = m.JoinByTicket(nil, body)
+		}
+		return quoted(id), err
+	case "approve":
+		return m.ApproveDevice(body)
+	case "sync":
+		return m.SetBindingSync(body)
+	case "nearby":
+		return m.Nearby(body)
+	}
+	return "", errInvalidArgument
+}
+
+func remove(m *mobile.Engine, method, body string) error {
+	var req struct {
+		ID       string `json:"id"`
+		Revision string `json:"revision"`
+		Expected int64  `json:"expected_revision"`
+	}
+	if json.Unmarshal([]byte(body), &req) != nil || req.ID == "" {
+		return errInvalidArgument
+	}
+	if method == "delete" {
+		return m.DeleteHistoryItem(req.ID, req.Revision)
+	}
+	return m.UnpairDevice(req.ID, req.Expected)
+}

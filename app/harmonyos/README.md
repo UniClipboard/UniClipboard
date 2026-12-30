@@ -1,0 +1,62 @@
+# Unic for HarmonyOS
+
+This is the native arm64 development client for HarmonyOS 6.1.1 (API 24).
+The ArkUI application uses the repository's Go Engine in the application process.
+See the [host map](../../docs/architecture/overview.md#native-harmonyos-client) for its capabilities.
+
+## Build on Apple Silicon
+
+Install DevEco Studio or [Huawei Command Line Tools](https://developer.huawei.com/consumer/cn/download/command-line-tools-for-hmos) with the API 24 SDK, including the native toolchain. The verified CLI version is 6.1.1.280. Use a JDK with `java` and `keytool`, plus `jq`. Use the repository Go version for host checks.
+
+Obtain the [OpenHarmony Go port](https://github.com/sysit/ohos-go/releases/tag/v1.27.5-ohos) in a separate directory. This is a community toolchain. Verify the downloaded archive before use. The SHA-256 of the tested `go1.27.5-ohos-darwin-arm64.tar.gz` is `7182346a02a270ed1784b3fb3202da9f5725218dc6089faf405e1bbbfc474244`.
+Do not change the system Go installation.
+
+Set `CLI` to the extracted command-line-tools directory and `OHOS_GO` to the port's absolute bin/go path. Start in the repository root.
+
+```sh
+export OHOS_GO
+export DEVECO_SDK_HOME="$CLI/sdk"
+export OHOS_SDK="$DEVECO_SDK_HOME/default/openharmony"
+export PATH="$CLI/bin:$OHOS_SDK/toolchains:$PATH"
+cd app/harmonyos
+./build-engine.sh
+ohpm install --all
+hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon
+./sign-emulator.sh
+```
+
+Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
+
+## Launch
+
+Use a dedicated emulator with a compatible image. Review the vendor agreements before the first start. Choose a free emulator port in the supported range. Keep clipboard sharing disabled. In a separate terminal with the same environment start the emulator.
+
+```sh
+Emulator -start "$HVD" -instancePath "$INSTANCES" -imageRoot "$IMAGES" -hdcPort "$PORT" -bootmode coldboot
+```
+
+From the application directory install the development package.
+
+```sh
+target="127.0.0.1:$PORT"
+hdc tconn "$target"
+hdc -t "$target" install -r entry/build/default/outputs/default/entry-default-emulator.hap
+hdc -t "$target" shell aa start -a EntryAbility -b app.uniclipboard.harmony.dev
+```
+
+For automated acceptance use a fresh emulator without the development bundle. Follow [the mobile runner](../../e2e/mobile/README.md#harmonyos). Stop only the emulator created for the run.
+
+## Demo and scene capture
+
+Build the separate demo from `app/harmonyos` using the same SDK and signing tools plus Bun. This build requires no Go toolchain. It uses the same ArkUI page and controls as the native application. Install the demo alongside the native application.
+
+```sh
+./build-demo.sh
+./sign-emulator.sh build/demo
+hdc -t "$target" install -r build/demo/entry/build/default/outputs/default/entry-default-emulator.hap
+hdc -t "$target" shell aa start -a EntryAbility -b app.uniclipboard.harmony.demo.dev
+```
+
+Choose a scene from the catalog. Use Back to close an overlay or subpage and return to the catalog. To launch a specific scene, pass `--ps UNIC_DEMO_SCENE home` to the start command. The supported main and onboarding scenes come from [Expo's registry](../expo/src/engine/demoScenes.json). Only the demo entry point reads the selector. Unknown names open the catalog.
+
+The demo contains no native library or network grants. It stores changes in memory and simulates local copy, saving, peer review and sending. It cannot authenticate, scan, pair real devices, modify the system clipboard, export files or migrate a profile. The native package does not contain the catalog or demo seed. The HarmonyOS application starts with a new profile. The catalog omits the legacy setup stage used by other platforms. The settings and permission copy describe HarmonyOS behavior. For a reproducible screenshot set see [the scene suite](../../e2e/mobile/README.md#harmonyos-scenes).

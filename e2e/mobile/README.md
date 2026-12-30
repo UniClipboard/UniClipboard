@@ -149,3 +149,40 @@ Without a terminal use `node_modules/.bin/e2e run --step next` and then
 `node_modules/.bin/e2e run --step rest` from the same directory.
 Use `--step stop` to end a paused run. After it exits, use the MCP session
 probe above to observe the installed shell. CI never waits for a human.
+
+## HarmonyOS
+
+Use Python 3.11 or newer, the repository Go version, a C compiler and an Apple Silicon Mac. Build the [development HAP](../../app/harmonyos/README.md#build-on-apple-silicon) from the same checkout. Run the following commands from the repository root. The first one needs no emulator.
+
+```sh
+python3 -B e2e/mobile/harmony_peer.py
+python3 -B e2e/mobile/harmony.py --port "$PORT"
+```
+
+Use a dedicated API 24 phone emulator with Chinese system language, 1080 x 2340 at 480 dpi, a working network connection, clipboard sharing disabled, and no installed development bundle. The driver requires hdc on PATH. It binds only to the selected local emulator port. It installs the signed HAP, starts one real Engine at a time in an isolated host directory, and removes its installation on exit. It uses the normal short code service. The macOS peer operates on Engine content without changing the Mac clipboard. Keep the emulator exclusive and unlocked. The runner checks the screen lock and wakes the disposable display before installation. On a slow emulator use `hdc -t "$target" shell power-shell timeout -o 600000` during the run and restore the original timeout with `hdc -t "$target" shell power-shell timeout -r` on exit. No manual approvals of unknown peers are allowed.
+
+The driver reads temporary UI hierarchies to compare pairing fingerprints. It never writes invitation values to reports. It checks rejection and refusal of an obsolete approval. While the peer withholds approval, it checks that one tap leaves the reviewed fingerprint in the waiting sheet, including after a return from the home screen. It then checks connection after mutual approval, text paste, a return transfer, reopening the application, image paste, and original-byte PNG and file returns. The runner records a HAP digest, host library digest, timing from ability launch through detection of the page title, one process PSS sample and screenshots in a new ignored `.artifacts/harmonyos/run-*` directory. The launch measurement includes UI observation time. A simulator result cannot establish physical LAN, background or power behavior.
+
+## HarmonyOS scenes
+
+Use Python 3.11 or later with Pillow for screenshot inspection. Build and sign both [HarmonyOS packages](../../app/harmonyos/README.md#demo-and-scene-capture) first. Use an unlocked, disposable Chinese API 24 arm64 emulator without the demo bundle installed. From the repository root run the suite with a dedicated emulator port.
+
+```sh
+python3 -B e2e/mobile/harmony_scenes.py --port "$PORT"
+```
+
+The suite verifies package separation, exercises catalog navigation and launches every applicable Expo scene by its own ID. Each case requires visible UI landmarks and a continuous background across the status bar on the 480 dpi phone profiles. The runner checks empty states and approval exclusions separately. It writes the exact images, HAP and source digests, observation results and cleanup status to `.artifacts/harmony-demo/scenes-*/`. Review the PNGs for layout and compare them with the iOS views. Demo results cannot establish native synchronization. Replay the live suite independently.
+
+Run the interaction replay at 1080 × 2340 and 480 dpi with the default font size and light appearance. It exercises native sheet drag, nested Back, swipe without opening details, a 21st synthetic record across the page boundary, tab return, paused send controls, explicit recipients, the clipboard entry and onboarding swipes. Use fresh Demo installs for dark appearance and larger font checks. Validate the review scope, action positions and navigation with the system font scale enabled. Keep the device and data set fixed for performance comparisons. A recording's frame sampling rate cannot establish presentation FPS.
+
+### HarmonyOS approval motion
+
+Use the same disposable 480 dpi lab as the scene suite. Use a portrait phone with at least 560 vp of usable height. Install FFmpeg on the host for optional recordings.
+
+```sh
+python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-approvals
+```
+
+The scene suite uses only the isolated Demo package. The two LAN scenarios and a code pairing each approve with one tap. A second prompt fails the case. The driver checks the same sheet, device name, title, dismiss action, primary control and footer bounds. For new and trusted LAN peers it checks both rejection before approval and cancellation after approval. Each takes one tap. The request disappears and a trusted peer keeps its cross-network path. Closing the waiting view after a local code approval keeps the pairing. The detailed view retains the fingerprint. No peer connection is made. A directly opened waiting state also checks the detailed height. A layout mismatch fails the run.
+
+Recording samples the emulator display continuously with hdc and snapshot_display. Each MP4 preserves wall-clock timing at 30 output frames per second without motion interpolation. The adjacent JSON records actual frame intervals. Approval clips must retain visible sheet edges and an undimmed header. Rejection and cancellation clips must return to the undimmed page without a second overlay. Each tar archive retains only the controlled emulator frames. Never record the live pairing suite. Run emulator suites serially.

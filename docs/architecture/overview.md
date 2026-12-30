@@ -13,6 +13,10 @@ paths:
   - bindings
   - tools/dev/run-ios.sh
   - app/expo
+  - app/harmonyos
+  - e2e/mobile/harmony.py
+  - e2e/mobile/harmony_peer.py
+  - e2e/mobile/harmony_scenes.py
   - app/android
   - app/ios
   - app/mac/Package.swift
@@ -382,6 +386,92 @@ Run `make desktop-e2e CASE=production-boundary` to build both desktop commands a
 ## Directory content
 
 Desktop and CLI share the Engine-owned [directory content model](../contracts/directory-contract.md). Directory automatic sync defaults off. Desktop sends an existing history item to selected devices and shows progress, cancellation, and per-target delivery details in the History detail panel. See [Send from Desktop history](desktop-runtime.md#send-from-desktop-history). Directory references, snapshots, storage ownership and native acceptance limits are described in [pipeline](pipeline.md) and [desktop runtime](desktop-runtime.md).
+
+## Native HarmonyOS client
+
+[Unic for HarmonyOS](../../app/harmonyos/README.md) targets arm64 and HarmonyOS 6.1.1.
+The [Stage ability](../../app/harmonyos/entry/src/main/ets/entryability/EntryAbility.ets)
+loads the shared [ArkUI page](../../app/harmonyos/entry/src/main/ets/pages/Index.ets).
+The page and its children use [UnicEngineRuntime](../../app/harmonyos/entry/src/main/ets/Engine.ets).
+The [native provider](../../app/harmonyos/entry/src/main/ets/Provider.ets) delegates to
+the [serialized adapter](../../app/harmonyos/entry/src/main/ets/native/Bridge.ets)
+and [Node-API bridge](../../app/harmonyos/entry/src/main/cpp/bridge.cpp).
+Its worker invokes the [private Go adapter](../../bindings/harmony/main.go)
+and the same [mobile binding](../../bindings/mobile/engine.go) as Android and iOS.
+One process owns the profile. Engine events invalidate the snapshot. The visible
+page polls the dirty flag once per second and requests another subscription
+after event overflow. Backgrounding requests network suspension. Destruction
+requests close. The OS can terminate the process before asynchronous work finishes.
+
+ArkUI Tabs retain the history scroll position. The app keeps the settings
+route history and the origin of a nested Send view. The system sheet owns
+drag and dismissal. The host keeps its content until the closing transition
+finishes. Back returns from Send to the originating detail or draft. Dismissing
+a review does not submit a decision.
+
+The [history list](../../app/harmonyos/entry/src/main/ets/Cards.ets) uses
+LazyForEach with record IDs. Page appends preserve existing identities.
+The page caches up to 32 short previews by record revision and feeds the
+serialized bridge one speculative read at a time. Opening details can request
+the full text or missing media immediately. The active selection and detail
+version guard late results. Backgrounding clears the preview cache.
+
+The same availability check controls the recipient count and taps. Disabling
+sync disables direct and group sends. Multi-select sends only the checked
+IDs and requires explicit cancellation to return to direct selection.
+Broadcast has its own control. Transfer details show the peer, direction and
+Engine state. Retry targets the original record and one original destination.
+Suggested devices are informational. They cannot authorize a pairing.
+
+Phones and tablets report their category with unknown OS under the existing
+[device contract](../contracts/device-contract.md#peer-device-information).
+A pairing code or QR ticket starts fingerprint review. One tap on the
+reviewed sheet submits the displayed identity, device revision, connection
+revisions and scope. A code approval keeps the sheet in the waiting state
+until an authorized path connects or the user closes the sheet. Closing
+this view leaves the locally committed pairing intact. As on iOS, one tap
+rejects a pending request or cancels a submitted LAN vote. Success closes
+the sheet and displays the outcome. A trusted peer keeps its existing
+connections. Removing a paired device from its details still requires confirmation.
+The approval sheet reserves 560 vp for fingerprint review or 352 vp for a
+trusted LAN addition, clamped to the available viewport. Only the middle
+section scrolls. An accepted local vote keeps the sheet open. The same
+device, fingerprint and live LAN request can advance to the Engine-reported
+waiting state even when the peer revision changes. The title, dismissal
+and footer keep their slots. Waiting never grants trust or reports delivery. [Nearby discovery](../../app/harmonyos/entry/src/main/ets/Nearby.ets)
+uses an explicit foreground window. Only Engine's connected state completes nearby pairing.
+
+[Clipboard access](../../app/harmonyos/entry/src/main/ets/native/Clipboard.ets) is manual.
+The host declares observation unavailable. Before a temporary paste grant, a
+manual text write ends with a deferred ticket. A verified write requires a
+stable generation and matching text or encoded PNG on read-back. The PNG
+route offers encoded bytes together with a native pixel map. When only pixels
+are available, paste creates a separately labeled, bounded PNG draft.
+[File intake](../../app/harmonyos/entry/src/main/ets/native/Media.ets) keeps document
+selections as files. The separate photo action explicitly imports an image.
+The [content adapter](../../bindings/harmony/content.go) duplicates granted
+file descriptors and releases content leases. Local saves omit the target
+selector. Explicit sends choose a paired device. Resends use the stored record.
+
+The development package has a separate build and uses the public OpenHarmony
+test certificate for [emulator acceptance](../../e2e/mobile/README.md#harmonyos).
+The host accepts one system share item at a time. It has no background
+clipboard monitor. Device signing, physical discovery and store distribution
+need separate verification.
+
+The separate [demo build](../../app/harmonyos/scripts/prepare-demo.ts) resolves the
+[Expo inventory](../../app/expo/src/engine/demoScenes.json) with the same
+[fixture merger](../../app/expo/src/engine/demoSeed.ts) as iOS and Android.
+Only the demo package includes a catalog, the allowlisted launch parameter
+and an [in-memory provider](../../app/harmonyos/demo/Provider.ets). It has
+no native Engine library, network permissions or share handler. A fresh scene
+owns its own records, device reviews and simulated clipboard. Both packages
+use the same grouped list, tab bar, settings, share and fingerprint views.
+The [pixel renderer](../../app/expo/src/screens/pairing/catPixels.ts) and
+fingerprint mapping are shared with Expo. The HarmonyOS host includes the main and onboarding stages. It has no older
+application profile to import. The account fixture operates only in memory.
+The shared page background extends under the system bars. ArkUI reserves
+the system insets for controls and text.
 
 ## Expo mobile client and in-process Engine
 

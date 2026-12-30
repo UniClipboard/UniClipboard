@@ -1,0 +1,119 @@
+import { common } from '@kit.AbilityKit';
+import { fileUri } from '@kit.CoreFileKit';
+import { scanBarcode, scanCore } from '@kit.ScanKit';
+import { util } from '@kit.ArkTS';
+import { Attachment, Binding, Device, Discovery, History, Item, Navigation, PairCode, Part, Paste, Picture,
+  Preview, QRCode, Settings, Snapshot, Submission, UnicEngineRuntime } from './Engine';
+import { capabilities, invoke, start } from './native/Bridge';
+import { approve, records } from './native/Requests';
+import { copyContent, discardTemp, readPaste } from './native/Clipboard';
+import { chooseFile, choosePhoto, exportPart, submit } from './native/Media';
+
+interface Selection { id: string; expected_revision: number }
+
+class NativeRuntime implements UnicEngineRuntime {
+  readonly navigation: Navigation = {};
+  readonly pasteGrantRequired = true;
+  private activation: number = 0;
+  private host: common.UIAbilityContext;
+  constructor(host: common.UIAbilityContext) { this.host = host; }
+
+  async start(): Promise<void> {
+    const activation = ++this.activation;
+    await start(this.host.filesDir, this.host.cacheDir);
+    if (activation !== this.activation) return;
+    await invoke<void>('caps', JSON.stringify(capabilities(false)));
+    if (activation === this.activation) await invoke<void>('resume');
+  }
+  suspend(): Promise<void> { this.activation++; return invoke<void>('suspend'); }
+  close(): Promise<void> { this.activation++; return invoke<void>('close'); }
+  snapshot(force: boolean): Promise<Snapshot | null> { return invoke<Snapshot | null>(force ? 'state' : 'poll'); }
+  history(query: string, cursor: string): Promise<History> { return records(query, cursor); }
+  preview(id: string, full: boolean): Promise<Preview> { return invoke<Preview>(full ? 'text' : 'preview', id); }
+  async image(id: string): Promise<string> {
+    const result = await invoke<Picture>('image', id);
+    return fileUri.getUriFromPath(result.path);
+  }
+  files(id: string): Promise<Part[]> { return invoke<Part[]>('files', id); }
+  remove(item: Item): Promise<void> {
+    return invoke<void>('delete', JSON.stringify({ id: item.id, revision: item.revision }));
+  }
+  submit(text: string, file: Attachment | null, targets: string[]): Promise<Submission> {
+    return submit(text, file?.uri ?? '', file?.asImage ?? false, file?.offered ?? '', targets);
+  }
+  resend(id: string, devices: string[]): Promise<Submission> {
+    return invoke<Submission>('send', JSON.stringify({
+      request_id: util.generateRandomUUID(), history_id: id, device_ids: devices
+    }));
+  }
+  authorize(): Promise<void> { return invoke<void>('caps', JSON.stringify(capabilities(true))); }
+  async paste(): Promise<Paste> {
+    const value = await readPaste(this.host.cacheDir);
+    if (!value.file) return { text: value.text };
+    return { text: '', image: {
+      name: value.bitmap ? '剪贴板位图转 PNG' : '剪贴板图片.' + value.mime.slice(6),
+      uri: fileUri.getUriFromPath(this.host.cacheDir + '/' + value.file),
+      temporary: value.file, asImage: true, offered: value.mime
+    } };
+  }
+  copy(id: string, receipt: string, valid: () => boolean, granted: boolean): Promise<boolean> {
+    return copyContent(this.host.cacheDir, id, receipt, valid, granted);
+  }
+  async choose(photo: boolean): Promise<Attachment | null> {
+    const uri = photo ? await choosePhoto() : await chooseFile(this.host);
+    if (!uri) return null;
+    return { uri: uri, name: new fileUri.FileUri(uri).name, asImage: photo };
+  }
+  async discard(file: Attachment): Promise<void> {
+    if (file.temporary) await discardTemp(this.host.cacheDir, file.temporary);
+  }
+  exportPart(item: Item, part?: Part): Promise<boolean> { return exportPart(this.host, item, part); }
+  settings(value: Settings): Promise<Settings> {
+    return invoke<Settings>('settings', JSON.stringify({ value: value.value, expected_revision: value.revision }));
+  }
+  inviteCode(): Promise<PairCode> { return invoke<PairCode>('createCode'); }
+  inviteQR(): Promise<QRCode> { return invoke<QRCode>('ticket'); }
+  cancelCode(): Promise<void> { return invoke<void>('cancelCode'); }
+  async scan(): Promise<string> {
+    const result = await scanBarcode.startScanForResult(this.host, {
+      scanTypes: [scanCore.ScanType.QR_CODE], enableAlbum: true
+    });
+    return result.originalValue.trim();
+  }
+  join(value: string): Promise<string> {
+    const key = util.generateRandomUUID();
+    if (value.startsWith('unic-pair:')) {
+      return invoke<string>('joinTicket', JSON.stringify({ request_id: key, ticket: value }));
+    }
+    const code = value.replace(/[- ]/g, '');
+    if (!/^[0-9]{6}$/.test(code)) return Promise.reject(new Error('invalid_argument'));
+    return invoke<string>('joinCode', JSON.stringify({
+      request_id: key, code: code.slice(0, 3) + '-' + code.slice(3)
+    }));
+  }
+  async approve(peer: Device, local: boolean): Promise<void> { await approve(peer, local); }
+  unpair(peer: Device): Promise<void> {
+    return invoke<void>('unpair', JSON.stringify({ id: peer.id, expected_revision: peer.revision }));
+  }
+  async sync(link: Binding, enabled: boolean): Promise<void> {
+    await invoke<Binding>('sync', JSON.stringify({ id: link.id, expected_revision: link.revision, enabled: enabled }));
+  }
+  nearby(action: string, token: string, handle: string = ''): Promise<Discovery> {
+    return invoke<Discovery>('nearby', JSON.stringify({ action: action, window: token, handle: handle }));
+  }
+  async decide(peer: Device, allow: boolean, both: boolean): Promise<void> {
+    const bindings = (peer.bindings ?? []).filter((b: Binding) => allow && (b.instance_id === 'engine:lan' ||
+      (both && b.instance_id === 'builtin.tailcat' && b.state === 'pending')));
+    if (!peer.lan_request_id || (allow && (bindings.length !== (both ? 2 : 1) ||
+      !bindings.some((b: Binding) => b.instance_id === 'engine:lan')))) throw new Error('conflict');
+    await invoke<Device>('approve', JSON.stringify({
+      id: peer.id, expected_revision: peer.revision, lan_request_id: peer.lan_request_id,
+      lan_action: allow ? 'allow' : peer.lan_request_sent ? 'cancel' : 'reject',
+      expected_fingerprint: peer.trust === 'trusted' ? '' : peer.fingerprint,
+      bindings: bindings.map((b: Binding): Selection => { return { id: b.id, expected_revision: b.revision }; })
+    }));
+  }
+}
+
+export let runtime: UnicEngineRuntime;
+export function initialize(host: common.UIAbilityContext): void { runtime = new NativeRuntime(host); }

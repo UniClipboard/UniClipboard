@@ -1,0 +1,127 @@
+"""Isolated host peer for the HarmonyOS mobile suite. Never uses the Mac clipboard."""
+
+import ctypes
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def build(directory):
+    path = directory / "libunic-host.dylib"
+    subprocess.run(["go", "build", "-mod=readonly", "-buildmode=c-shared", "-o", path, "./harmony"],
+                   cwd=ROOT / "bindings", check=True, timeout=360)
+    return path
+
+
+class Peer:
+    def __init__(self, library, directory):
+        self.directory = directory
+        self.library = ctypes.CDLL(str(library))
+        self.request = self.library.UnicRequest
+        self.request.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        self.request.restype = ctypes.c_void_p
+        self.free = ctypes.CDLL(None).free
+        self.free.argtypes = [ctypes.c_void_p]
+        self.free.restype = None
+
+    def __enter__(self):
+        self.call("open", dict(data_dir=str(self.directory), device_name="Unic Lab",
+                               device_info=dict(kind="computer", os="macos"),
+                               host_capabilities=dict(observe="unavailable", apply="available",
+                                                      read_formats=["text/plain"], write_formats=["text/plain", "image/png"])))
+        return self
+
+    def __exit__(self, *_):
+        self.call("close")
+
+    def call(self, method, payload=""):
+        body = payload if isinstance(payload, str) else json.dumps(payload)
+        result = self.request(method.encode(), body.encode())
+        try:
+            reply = json.loads(ctypes.string_at(result))
+        finally:
+            self.free(result)
+        if "error" in reply:
+            raise ValueError(method + "/" + reply["error"])
+        return reply["value"]
+
+    def devices(self):
+        return self.call("state").get("devices") or []
+
+    def items(self):
+        return self.call("history", {"limit": 32}).get("items") or []
+
+    def commit(self, *, target=None, text="", file=None, image=False):
+        request = dict(request_id=str(uuid.uuid4()), local_only=not target, device_ids=[target] if target else [])
+        if file is None:
+            return self.call("commit", dict(request, text=text))
+        with file.open("rb") as src:
+            return self.call("commit", dict(request, fd=src.fileno(), name=file.name,
+                                           mime="image/png" if image else "application/octet-stream",
+                                           image=image, size=file.stat().st_size))
+
+    def export(self, item, target, image=False):
+        part = "" if image else self.call("files", item)[0]["id"]
+        with target.open("wb") as dst:
+            self.call("saveFile", dict(id=item, fd=dst.fileno(), part=part))
+
+
+def local_flow(library, root):
+    """Exercise the exact native boundary including a zero-element ArkTS target array."""
+    profile = root / "profile"
+    document = root / "fixture.bin"
+    document.write_bytes(bytes(range(256)) * 2049)
+    picture = ROOT / "app" / "harmonyos" / "AppScope" / "resources" / "base" / "media" / "app_icon.png"
+    with Peer(library, profile) as peer:
+        offers = dict(offers=[dict(token="image/jpeg")], supported=["image/png", "image/jpeg"],
+                      owner_ordered=False, bitmap_available=True)
+        decision = peer.call("capture", offers)
+        assert decision["action"] == "read_encoded" and decision["mime"] == "image/jpeg"
+        assert peer.call("capture", dict(offers, supported=["image/png"]))["action"] == "reject"
+        assert peer.call("capture", dict(offers, offers=[]))["action"] == "derived_bitmap_png"
+        try:
+            peer.call("commit", dict(request_id="empty", text="invalid", device_ids=[], local_only=False))
+        except ValueError as error:
+            assert str(error) == "commit/invalid_argument"
+        else:
+            raise AssertionError("empty selection reached network admission")
+        text = peer.commit(text="Unic HarmonyOS 本地文本")
+        image = peer.commit(file=picture, image=True)
+        binary = peer.commit(file=document)
+        for result in (text, image, binary):
+            assert result["history_id"] and result["sync_disposition"] == "not_requested"
+            assert not result.get("operation_id")
+        assert len(peer.items()) == 3
+        for outcome in ("deferred", "failed", "applied"):
+            response = peer.call("copy", dict(id=text["history_id"]))
+            assert response["preview"]["text"] == "Unic HarmonyOS 本地文本"
+            peer.call("finishCopy", dict(response["ticket"], outcome=outcome))
+        png = root / "clipboard.png"
+        response = peer.call("copy", dict(id=image["history_id"], image_path=str(png)))
+        assert response["preview"]["image"] and png.read_bytes() == picture.read_bytes()
+        peer.call("finishCopy", dict(response["ticket"], outcome="applied"))
+        peer.call("suspend")
+        assert peer.call("state")["runtime"] == "suspended"
+        peer.call("resume")
+        assert peer.call("state")["runtime"] == "active"
+    with Peer(library, profile) as peer:
+        assert len(peer.items()) == 3 and not peer.devices()
+        hits = peer.call("search", {"query": {"text_terms": ["HarmonyOS"]}})["hits"]
+        assert len(hits) == 1 and hits[0]["item"]["id"] == text["history_id"]
+        for result, src in ((image, picture), (binary, document)):
+            peer.export(result["history_id"], root / "saved", result == image)
+            assert src.read_bytes() == (root / "saved").read_bytes()
+        assert not any(x["kind"] == "send" for x in (peer.call("state").get("operations") or []))
+    return {"local_items": 3, "sent": 0, "apply_outcomes": 3, "png_copy": True, "exports_compared": 2, "reopened": True}
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("assertions must be enabled")
+    with tempfile.TemporaryDirectory() as directory:
+        where = Path(directory)
+        print(json.dumps(local_flow(build(where), where)))

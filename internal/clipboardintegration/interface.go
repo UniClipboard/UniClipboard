@@ -177,6 +177,9 @@ func asCode(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timeout"
 	}
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
 	if captureErr, ok := errors.AsType[*imagecapture.Error](err); ok {
 		return string(captureErr.Code)
 	}

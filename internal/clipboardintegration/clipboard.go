@@ -107,8 +107,9 @@ func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engineapi.
 	c.diag.start("import")
 	in, closeReaders, err := localcontent.InputWithStaging(s)
 	if err != nil {
-		c.diag.result("import", "failed", err)
-		if hasImagePart(s) {
+		image := hasImagePart(s)
+		c.diag.record("import", "failed", err, captureDetails{image: image})
+		if image {
 			return "", err
 		}
 		return "", nil
@@ -116,8 +117,9 @@ func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engineapi.
 	defer closeReaders()
 	h, err := c.e.ImportContent(ctx, in)
 	if err != nil {
-		c.diag.result("import", "failed", err)
-		if hasImagePart(s) {
+		image := hasImagePart(s)
+		c.diag.record("import", "failed", err, captureDetails{image: image})
+		if image {
 			return "", err
 		}
 		var ee *engine.Error
@@ -176,11 +178,11 @@ func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease en
 	epoch := "e-" + randID()
 	_, err := observe(ctx, engineapi.Observation{Epoch: epoch, Sequence: 1, Mode: engineapi.ObserveBaseline, LeaseID: lease, CopyID: c.observationID(snap)})
 	if err != nil {
-		c.diag.result("baseline", "failed", err)
+		c.diag.record("baseline", "failed", err, captureDetails{image: hasImagePart(snap)})
 		c.epoch = ""
 		return err
 	}
-	c.diag.result("baseline", "baseline", nil)
+	c.diag.record("baseline", "baseline", nil, captureDetails{image: hasImagePart(snap)})
 	c.epoch, c.seq = epoch, 1
 	c.remember(snap, snap.ObservationHash())
 	c.blockedCopyID = ""
@@ -261,7 +263,7 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 	defer s.ReleaseOriginalImages()
 	if err != nil {
 		if _, ok := errors.AsType[*imagecapture.Error](err); ok {
-			c.diag.result("image", "failed", err)
+			c.diag.record("image", "failed", err, captureDetails{image: true})
 			if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok {
 				if afterGeneration := source.ClipboardGeneration(); beforeGeneration != "" && beforeGeneration == afterGeneration {
 					c.failedCopyID = afterGeneration
@@ -276,6 +278,9 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 		c.diag.result("read", "blocked", nil)
 		c.observeCaptureBlock(ctx, s.CopyID, marker)
 		return
+	}
+	if c.diag != nil && hasImagePart(s) {
+		c.diag.record("read", "succeeded", nil, captureDetails{image: true})
 	}
 	c.observeSnapshotLocked(ctx, s)
 }
@@ -342,6 +347,10 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 		return
 	}
 	defer c.release(lease)
+	details := captureDetails{image: c.diag != nil && hasImagePart(s)}
+	if details.image {
+		c.diag.record("import", "succeeded", nil, details)
+	}
 	c.seq++
 	c.diag.start("observe")
 	res, err := c.e.ObserveClipboard(ctx, engineapi.Observation{
@@ -349,7 +358,8 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 		CopyID: c.observationID(s), LocalOnly: localOnly,
 	})
 	if err == nil {
-		c.diag.result("observe", string(res.Disposition), nil)
+		details.persisted = res.HistoryID != ""
+		c.diag.record("observe", string(res.Disposition), nil, details)
 		if c.offerCopy != nil && lease != "" && !localOnly {
 			c.offerCopy(lease, s)
 		}
@@ -360,7 +370,7 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 			c.emit(api.Event{Kind: "sent", Info: describe(s)})
 		}
 	} else {
-		c.diag.result("observe", "failed", err)
+		c.diag.record("observe", "failed", err, details)
 		if c.lost(err) {
 			c.epoch = ""
 		}

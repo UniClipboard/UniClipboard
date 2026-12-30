@@ -34,13 +34,24 @@ unic doctor        # 对配置档与后台服务执行只读体检
 - `reason` 为 `prewrite_read_failed` 或 `native_write_failed` 表示读取或写入剪贴板失败。可以查看后续记录，确认重试是否成功。
 - `reason` 为 `local_changed` 表示 Unic 检测到本机剪贴板发生变化，保留了当前内容。
 
-如果复制后没有生成历史记录，可以在桌面端本机日志中搜索 `desktop.clipboard_capture` 事件：
+如果截图或其他复制内容没有出现在历史记录中，请在桌面端本机日志中搜索 `desktop.clipboard_capture`，查看复制时间附近的记录。
 
 ```bash
 grep "desktop.clipboard_capture" "$UNIC_HOME"/logs/segment-*.jsonl
 ```
 
-该事件只留在本地日志中。结果里的 `stalled` 表示当前采集阶段至少 5 秒没有进展；`active` 仅表示采集循环仍在运行，不能单独证明内容已写入历史。
+这些记录只保存在本机。`active` 表示 Unic 仍在检查剪贴板，不能单独证明内容已写入历史。`stalled` 表示当前步骤至少 5 秒没有进展。
+
+如果结果为 `failed`，请查看 `phase`，确认哪一步失败了。`content_kind` 为 `image` 表示这一步涉及图片。如果记录中有 `code`，`cancelled` 表示请求被取消，`closed` 表示 Unic 的剪贴板引擎已关闭。
+
+如果找不到截图，请查看截图时间附近的每分钟汇总。以下计数涵盖整个统计时段，无法识别某一张截图。
+
+- `image_reads` 表示 Unic 监测剪贴板时成功读取图片的次数，包含启动时的首次检查，不含被拦截的读取。
+- `image_imports` 表示剪贴板变化后成功导入图片的次数。
+- `image_observations` 表示 Unic 接受的图片变更次数，不含结果为 `unchanged` 的记录。
+- `image_persisted` 表示图片变更成功保存到历史记录的次数。Unic 可能复用已有记录，日志中不包含记录 ID。
+
+后三项不统计启动时的首次检查，也不统计用户主动让 Unic 写入剪贴板的图片。
 
 默认日志等级由 `logging.level` 控制（默认 `info`），详见[配置文件](./configuration#logging-与-telemetry)。
 

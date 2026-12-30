@@ -1,6 +1,9 @@
 package app.uniclipboard.engine
 
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -12,7 +15,25 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal data class Entry(val id: String, val image: Boolean, val time: Long, val bytes: Long, val revision: String)
+internal data class Entry(val id: String, val image: Boolean, val time: Long, val bytes: Long, val revision: String,
+                          val tags: List<String>) {
+    val pinned get() = "pinned" in tags
+    val pinLabel get() = if (pinned) "取消置顶" else "置顶"
+}
+
+internal val reservedTags = setOf("favorite", "starred", "pinned")
+internal fun canAddTag(value: String, tags: List<String>) =
+    value.isNotBlank() && value.codePointCount(0, value.length) <= 64 && value !in reservedTags && value !in tags
+
+internal fun mergePage(head: List<Entry>, page: List<Entry>) = (head + page).distinctBy { it.id }
+
+private fun JSONObject.entry(): Entry {
+    val image = getString("kind") == "image" ||
+        optJSONArray("parts")?.optJSONObject(0)?.optString("mime")?.startsWith("image/") == true
+    val tags = optJSONArray("tags") ?: JSONArray()
+    return Entry(getString("id"), image, getLong("created_at_ms"), getLong("total_bytes"),
+        getString("revision"), List(tags.length()) { tags.getString(it) })
+}
 internal data class Page(val rows: List<Entry>, val next: String)
 internal data class Preview(val text: String = "", val bitmap: Bitmap? = null)
 internal data class Filters(
@@ -113,15 +134,22 @@ internal class History(private val app: Context) {
         val answer = if (search) {
             JSONObject(client.searchHistory(null, request.put("query", filters.query()).toString()))
         } else JSONObject(client.listHistory(request.toString()))
-        val array = answer.optJSONArray(if (search) "hits" else "items") ?: JSONArray()
-        val rows = List(array.length()) {
-            val row = array.getJSONObject(it)
-            val item = if (search) row.getJSONObject("item") else row
-            val image = item.getString("kind") == "image" ||
-                item.optJSONArray("parts")?.optJSONObject(0)?.optString("mime")?.startsWith("image/") == true
-            Entry(item.getString("id"), image, item.getLong("created_at_ms"), item.getLong("total_bytes"), item.getString("revision"))
+        fun rows(page: JSONObject): List<Entry> {
+            val array = page.optJSONArray(if (search) "hits" else "items") ?: return emptyList()
+            return List(array.length()) {
+                val row = array.getJSONObject(it)
+                (if (search) row.getJSONObject("item") else row).entry()
+            }
         }
-        return Page(rows, answer.optString("next_cursor"))
+        val items = rows(answer)
+        // As in Expo, only prepend pins from the same history snapshot on the unfiltered first page.
+        val pins = if (!search && cursor.isEmpty() && items.isNotEmpty()) {
+            request.put("filter", JSONObject().put("tags", JSONArray().put("pinned")))
+            val pinned = JSONObject(client.listHistory(request.toString()))
+            if (pinned.getString("history_revision") == answer.getString("history_revision")) rows(pinned)
+            else emptyList()
+        } else emptyList()
+        return Page(if (pins.isEmpty()) items else mergePage(pins, items), answer.optString("next_cursor"))
     }
 
     suspend fun preview(row: Entry): Preview = withContext(worker) {
@@ -134,7 +162,39 @@ internal class History(private val app: Context) {
     }
 
     suspend fun fullText(row: Entry) = withContext(worker) {
-        JSONObject(client.readHistoryFullText(row.id, 2097152)).getString("text")
+        val result = JSONObject(client.readHistoryFullText(row.id, 2097152))
+        check(!result.optBoolean("truncated"))
+        result.optString("text").ifEmpty { result.optString("html") }
+    }
+
+    suspend fun setTag(row: Entry, value: String, present: Boolean) = withContext(worker) {
+        check(active && initialized)
+        val tags = if (present) row.tags + value else row.tags - value
+        val request = JSONObject().put("id", row.id).put("expected_revision", row.revision)
+            .put("tags", JSONArray(tags.distinct()))
+        JSONObject(client.updateHistoryItem(request.toString())).entry()
+    }
+
+    suspend fun copyPlain(text: String) {
+        check(text.isNotEmpty() && ui.hasWindowFocus())
+        withContext(worker) { call("markSelfAppliedText", text) }
+        check(ui.hasWindowFocus())
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Unic", text))
+    }
+
+    suspend fun share(rows: List<Entry>): Intent = withContext(worker) {
+        check(active && rows.isNotEmpty())
+        val text = rows.filterNot { it.image }.map { fullText(it) }.filter { it.isNotEmpty() }.joinToString("\n\n")
+        val files = rows.filter { it.image }.flatMap { row ->
+            check(active)
+            exportImages(client, row)
+        }
+        shareIntent(app, text, files)
+    }
+
+    suspend fun save(row: Entry) = withContext(worker) {
+        check(active && row.image)
+        saveImage(app, exportImages(client, row).single())
     }
 
     suspend fun copy(row: Entry) = withContext(worker) {

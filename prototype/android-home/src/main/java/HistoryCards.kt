@@ -194,7 +194,7 @@ private fun BoxScope.Picture(preview: Preview) {
 }
 
 // Mirror the unsigned 31-based hash and HSL stops in src/utils/domainColor.ts.
-private fun domainColors(domain: String): List<Color> {
+internal fun domainColors(domain: String): List<Color> {
     val hue = (domain.hashCode().toUInt() % 360u).toFloat()
     return listOf(Color.hsl(hue, .52f, .46f), Color.hsl((hue + 42) % 360, .56f, .36f))
 }

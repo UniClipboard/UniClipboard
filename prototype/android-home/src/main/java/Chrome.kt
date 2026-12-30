@@ -345,7 +345,7 @@ internal fun EmptyState(filters: Filters, change: (Filters) -> Unit, populate: (
 
 @Composable
 internal fun SelectionHeader(selected: List<Entry>, loaded: List<Entry>, change: (Set<String>?) -> Unit,
-                             more: (Entry) -> Unit) {
+                             more: (Entry, ItemAction) -> Unit) {
     val all = selected.isNotEmpty() && selected.size == loaded.size
     Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -357,13 +357,15 @@ internal fun SelectionHeader(selected: List<Entry>, loaded: List<Entry>, change:
         Action(if (all) "checkbox" else "checkbox-outline", if (all) "取消全选" else "全选") {
             change(if (all) emptySet() else loaded.map { it.id }.toSet())
         }
-        if (selected.size == 1) Action("ellipsis-vertical", "更多") { more(selected.first()) }
+        selected.singleOrNull()?.let { item ->
+            MoreActions(item, selection = true) { more(item, it) }
+        }
     }
 }
 
 @Composable
 internal fun BoxScope.SelectionBar(selected: List<Entry>, copy: (Entry) -> Unit, delete: () -> Unit,
-                                   unavailable: () -> Unit) {
+                                   share: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(c.surfaceContainerLow)
         .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -373,7 +375,7 @@ internal fun BoxScope.SelectionBar(selected: List<Entry>, copy: (Entry) -> Unit,
                 when (label) {
                     "复制" -> selected.firstOrNull()?.let(copy)
                     "删除" -> delete()
-                    else -> unavailable()
+                    else -> share()
                 }
             }, Modifier.semantics { contentDescription = label }, enabled = selected.isNotEmpty()) {
                 Glyph(icon, color = if (label == "删除" && selected.isNotEmpty()) c.error else LocalContentColor.current)

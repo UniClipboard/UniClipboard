@@ -6,8 +6,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -89,10 +92,14 @@ private fun Home(history: History, session: Int) {
     val focus = LocalFocusManager.current
     val feedbackMs = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(1200L, containsText = true) ?: 1200L
     var revision by remember { mutableIntStateOf(0) }
-    val home = remember(session, revision) { Feed() }
-    val feed = if (searching) remember(filters, session) { Feed() } else home
+    var metadata by remember { mutableIntStateOf(0) }
+    val home = remember(session, revision, metadata) { Feed() }
+    val feed = if (searching) remember(filters, session, metadata) { Feed() } else home
     var selection by remember(feed) { mutableStateOf<Set<String>?>(null) }
-    var selectText by remember { mutableStateOf(false) }
+    var words by remember { mutableStateOf<Entry?>(null) }
+    var editor by remember(session) { mutableStateOf<Entry?>(null) }
+    var saving by remember(session) { mutableStateOf(false) }
+    var tagError by remember(session) { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Entry?>(null) }
     var held by remember { mutableStateOf<Entry?>(null) }
     var add by remember { mutableStateOf(false) }
@@ -148,6 +155,101 @@ private fun Home(history: History, session: Int) {
             }
         }
     }
+    // The SDK returns the new revision. Keep the editor open for consecutive changes,
+    // and invalidate both result sets so a changed tag cannot leave a stale search hit.
+    fun update(row: Entry, tag: String, present: Boolean) {
+        if (saving || deleting) return
+        saving = true
+        tagError = false
+        scope.launch {
+            try {
+                val changed = history.setTag(row, tag, present)
+                if (currentSession != session || !history.active) return@launch
+                if (editor?.id == row.id) editor = changed
+                if (detail?.id == row.id) detail = changed
+                metadata++
+            } catch (e: Exception) {
+                ensureActive()
+                if (currentSession == session && history.active) {
+                    if (editor?.id == row.id) tagError = true else hint("置顶操作失败，请重试")
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
+    val layer = updateTransition(held, label = "预览")
+    var pending by remember(session) { mutableStateOf<Pair<Entry, ItemAction>?>(null) }
+    var sharing by remember(session) { mutableStateOf(false) }
+    fun share(rows: List<Entry>) {
+        if (sharing) return
+        sharing = true
+        val source = detail
+        val selected = selection
+        scope.launch {
+            try {
+                val intent = history.share(rows)
+                if (history.focused && history.active && currentFeed === feed &&
+                    source == detail && selected == selection && words == null && editor == null && held == null) {
+                    context.startActivity(intent)
+                }
+            } catch (e: Exception) {
+                ensureActive()
+                if (history.active && currentFeed === feed) hint("无法分享所选记录")
+            } finally {
+                sharing = false
+            }
+        }
+    }
+    fun request(row: Entry, action: ItemAction) {
+        held = null
+        pending = row to action
+    }
+    val window = LocalWindowInfo.current
+    LaunchedEffect(pending, layer.currentState, held, session) {
+        if (held != null) { pending = null; return@LaunchedEffect }
+        if (layer.currentState != null || !history.active) return@LaunchedEffect
+        val (row, action) = pending ?: return@LaunchedEffect
+        val source = detail
+        val selected = selection
+        try {
+            // A focusable DropdownMenu still owns the window during its exit animation.
+            // Wait for actual focus before using the clipboard or presenting another sheet.
+            val focused = withTimeoutOrNull(2000L) { snapshotFlow { window.isWindowFocused }.first { it } }
+            if (focused != true || !history.active || !history.focused || currentFeed !== feed ||
+                detail != source || selection != selected) return@LaunchedEffect
+            when (action) {
+                ItemAction.Copy -> copy(row)
+                ItemAction.Send -> unavailable()
+                ItemAction.Pin -> update(row, "pinned", !row.pinned)
+                ItemAction.Tags -> { tagError = false; editor = row }
+                ItemAction.Words -> words = row
+                ItemAction.Select -> { detail = null; selection = setOf(row.id) }
+                ItemAction.Delete -> { detail = null; delete(listOf(row)) }
+                ItemAction.Share -> share(listOf(row))
+                ItemAction.Open, ItemAction.Plain, ItemAction.Save -> {
+                    val text = if (action == ItemAction.Save) "" else history.fullText(row)
+                    if (source != detail || !history.active || currentFeed !== feed) return@LaunchedEffect
+                    when (action) {
+                        ItemAction.Save -> {
+                            history.save(row)
+                            if (history.active && source == detail) hint("已保存到相册")
+                        }
+                        ItemAction.Open -> if (history.focused) context.startActivity(webIntent(text))
+                        else -> {
+                            history.copyPlain(text)
+                            if (history.active && source == detail) hint("已复制到剪贴板")
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            ensureActive()
+            if (history.active && currentFeed === feed) hint("操作失败，请重试")
+        } finally {
+            if (pending == (row to action)) pending = null
+        }
+    }
     LaunchedEffect(session, revision) {
         if (session == 0) return@LaunchedEffect
         ready = false
@@ -161,7 +263,7 @@ private fun Home(history: History, session: Int) {
             failed = true
         }
     }
-    LaunchedEffect(searching, ready) {
+    LaunchedEffect(searching, ready, metadata) {
         if (searching && ready) tags = runCatching { history.tags() }.getOrDefault(emptyList())
     }
     fun exitSearch() {
@@ -178,11 +280,10 @@ private fun Home(history: History, session: Int) {
         Box(Modifier.fillMaxSize()) {
             val selected = selection
             val selectedRows = if (selected == null) emptyList() else feed.rows.filter { it.id in selected }
-            val covered = held != null || detail != null || add
+            val covered = held != null || detail != null || add || words != null || editor != null
             Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()
                 .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
-                if (selected != null) SelectionHeader(selectedRows, feed.rows, { selection = it },
-                    { held = it })
+                if (selected != null) SelectionHeader(selectedRows, feed.rows, { selection = it }, ::request)
                 else if (searching) SearchBar(filters, { filters = it }, ::exitSearch)
                 else Header(layout, { searching = true }, {
                     if (layout != it) {
@@ -201,7 +302,6 @@ private fun Home(history: History, session: Int) {
                             selected, deleting, { minimized = it }, copy, { row ->
                                 if (selected == null) {
                                     focus.clearFocus()
-                                    selectText = false
                                     detail = row
                                 } else selection = if (row.id in selected) selected - row.id else selected + row.id
                             }, { focus.clearFocus(); held = it }, { delete(listOf(it)) }) {
@@ -216,25 +316,33 @@ private fun Home(history: History, session: Int) {
                 }
             }
             if (selected != null) SelectionBar(selectedRows, { copy(it); selection = null },
-                { delete(selectedRows) }, unavailable)
+                { delete(selectedRows) }, { share(selectedRows) })
             else if (!searching) Navigation(minimized, add, { minimized = false; add = it },
                 { minimized = false }, unavailable)
 
-            AnimatedContent(held, transitionSpec = {
+            layer.AnimatedContent(transitionSpec = {
                 (fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())).using(null)
-            }, label = "长按预览") { row ->
+            }) { row ->
                 if (row != null) ContextOverlay(history, row, held == row, { held = null },
-                    { select -> held = null; selectText = select; detail = row },
-                    { copy(row) }, { held = null; selection = setOf(row.id) },
-                    { delete(listOf(row)) }, unavailable)
+                    { held = null; detail = row },
+                    { copy(row) }, { request(row, it) }, unavailable)
             }
-            AnimatedContent(detail, transitionSpec = {
+            AnimatedContent(detail, contentKey = { it?.id }, transitionSpec = {
                 ((fadeIn(motion.defaultEffectsSpec()) + slideInHorizontally(motion.defaultSpatialSpec()) { it / 10 })
                     togetherWith (fadeOut(motion.fastEffectsSpec()) +
                         slideOutHorizontally(motion.fastSpatialSpec()) { it / 10 })).using(null)
             }, label = "详情") { row ->
-                if (row != null) Detail(history, row, copied == row, selectText, detail == row,
-                    { detail = null }, { copy(row) }, unavailable)
+                if (row != null) Detail(history, row, copied == row, detail == row && words == null && editor == null,
+                    { detail = null }, { copy(row) }, { request(row, it) }, unavailable)
+            }
+            editor?.let { row ->
+                TagEditor(row, saving, tagError, { editor = null }) { tag, present -> update(row, tag, present) }
+            }
+            AnimatedContent(words, transitionSpec = {
+                ((slideInHorizontally(motion.defaultSpatialSpec()) { it / 5 } + fadeIn(motion.defaultEffectsSpec()))
+                    togetherWith fadeOut(motion.fastEffectsSpec())).using(null)
+            }, label = "选择文本") { row ->
+                if (row != null) WordPicker(history, row, words == row, { words = null }, unavailable)
             }
         }
     }
@@ -312,7 +420,7 @@ private fun HistoryCollection(history: History, feed: Feed, filters: Filters, ta
                             try {
                                 val page = history.page(filters, next)
                                 if (search && next.isEmpty()) feed.count = if (page.next.isBlank()) page.rows.size else history.count(filters)
-                                feed.rows = feed.rows + page.rows
+                                feed.rows = mergePage(feed.rows, page.rows)
                                 feed.cursor = page.next.takeIf { it.isNotBlank() && it != next }
                             } catch (e: Exception) {
                                 ensureActive()

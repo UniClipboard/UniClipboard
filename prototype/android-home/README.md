@@ -11,6 +11,8 @@
 | [双列网格](../../app/expo/src/screens/HomeCompactView.tsx)、[卡片](../../app/expo/src/components/ClipboardCard.android.tsx)、[列表](../../app/expo/src/components/android/HistoryListRow.tsx) | [HistoryCards.kt](src/main/java/HistoryCards.kt) |
 | [工具栏](../../app/expo/src/components/HomeTopBar.android.tsx)、[搜索](../../app/expo/src/screens/android/HomeSearchShortcuts.tsx)、[悬浮导航](../../app/expo/src/components/android/FloatingNavigationBar.tsx)、[添加菜单](../../app/expo/src/components/AddActionsFab.android.tsx) | [Chrome.kt](src/main/java/Chrome.kt) |
 | [详情](../../app/expo/src/components/android/ClipboardDetailPage.tsx)、[长按](../../app/expo/src/components/CardContextOverlay.android.tsx) | [Detail.kt](src/main/java/Detail.kt) |
+| [标签编辑](../../app/expo/src/screens/HistoryTagEditor.tsx)、[操作菜单](../../app/expo/src/utils/actionMenuItems.ts)、[系统分享](../../app/expo/src/engine/historyActions.ts) | [ItemActions.kt](src/main/java/ItemActions.kt)、[Media.kt](src/main/java/Media.kt) |
+| [选择文本](../../app/expo/src/components/WordPickerOverlay.android.tsx)、[分词逻辑](../../app/expo/src/utils/wordSegmentation.ts) | [WordPicker.kt](src/main/java/WordPicker.kt)、[TokenFlow.kt](src/main/java/TokenFlow.kt)、[SelectionText.kt](src/main/java/SelectionText.kt) |
 | [首页状态](../../app/expo/src/engine/store.ts) 的本地查询子集 | [HomeActivity.kt](src/main/java/HomeActivity.kt)、[History.kt](src/main/java/History.kt) |
 
 复用 Expo 锁定版本的 Ionicons 与 Material Icons 字体和索引。构建时需要 `app/expo/node_modules/@expo/vector-icons`。字体版权说明见该依赖及 [Expo 工程许可证](../../app/expo/LICENSE)。运行时不需要 Metro、React Native 或 Hermes。
@@ -58,9 +60,10 @@ adb -s "$SERIAL" shell am start -W -n app.uniclipboard.android.dev/.MainActivity
 
 ## 实验限制
 
-- Gradle 从现有宿主选取源码，排除 React、扫码、启动屏和迁移选择器。服务通过私有 Binder 运行在 `:sync`，首页不加载 Go。仅限本地测试，原型不提供配对、后台常驻、系统分享、自动同步或设置页。绝不能使用已配对的配置目录。
-- 原型界面为简体中文，图片使用有界的合成 PNG。只在前台读取，返回时刷新。没有订阅远端历史变化。搜索与列表每页 50 条。复制使用宿主的显式历史应用接口。链接只显示按域名计算的离线渐变。
-- 允许验证首页布局和操作反馈。设备、设置、拍照、相册、文件选择、上传、发送、系统分享等未接入功能点击时会提示原型范围。置顶、编辑标签、跨日期分组和独立分词选择页尚未接入。「选择文本」进入支持系统选区的详情页。
+- Gradle 从现有宿主选取源码，排除 React、扫码、启动屏和迁移选择器。服务通过私有 Binder 运行在 `:sync`，首页不加载 Go。仅限本地测试，原型不提供配对、后台常驻、自动同步或设置页。绝不能使用已配对的配置目录。
+- 原型界面为简体中文，图片使用有界的合成 PNG。只在前台读取，返回时刷新。没有订阅远端历史变化。搜索与列表每页 50 条。复制使用宿主的显式历史应用接口。链接卡片按域名离线取色，仅在主动点按打开链接或网页搜索后交给浏览器。
+- 「发送到」指跨设备传输，仍未接入。设备、设置、拍照、导入相册或文件和上传入口保留原型提示。只验证单日记录，没有跨日期分组。
+- 「分享」会启动真实的 Android 系统分享面板。文字按列表顺序用空行拼接，图片使用 Engine 临时导出副本，通过 FileProvider 授予临时只读权限。保存到相册会写入模拟器的 Pictures/UniClipboard。测试使用合成内容，到系统面板即返回。
 - AAR 独立于 Gradle 构建。绑定或 Go 源码变化后先重建 AAR，再重新生成两个 APK。
 
 ## 交互验收
@@ -73,3 +76,6 @@ adb -s "$SERIAL" shell am start -W -n app.uniclipboard.android.dev/.MainActivity
 4. 长按后点「选择」，单击第二项计数立即变为 2，不触发详情。全选仅作用于已加载记录，再次点击清空。多选复制按 Expo 的列表顺序只复制第一条，随后退出多选。多选时横滑不能复制或删除。
 5. 列表横滑先短扫再松手，应回到原位。向右拖过阈值后松手，复制反馈替换时间。向左拖过阈值后松手直接删除。多选底栏删除同样直接生效。长按菜单删除需要二次确认。
 6. 进入详情，系统侧滑返回中途撤销应留在详情，完成手势返回原处。关闭系统动画后重做开关、返回和复制，操作不依赖动画回调。
+7. 长按第三条记录置顶，检查它移到首位且只出现一次。重启后长按，置顶图标应高亮。点标签或通过「全部操作」编辑，连续添加两个标签。再次打开并移除一个，另一个和置顶状态应保留。搜索剩余标签，移除后结果应更新。最后取消置顶，确认恢复时间排序。
+8. 从详情、长按菜单和单选「更多」进入「选择文本」。检查横扫涂选、长按跨行拖动、调节两端手柄、全选与清空。切换逐字后检查原选区。在不连续选区中展开预览，切换原文、空格、逐行，编辑后复制。返回先收起编辑，再回到来源页面。选择范围限制在前 5000 个 UTF-16 代码单元，遇到代理对向前取整。
+9. 分别从详情、分词预览和多选底栏发起分享。在系统面板核对文字、图片、图文及多图，按返回取消。图片详情可另测保存。链接详情检查完整地址和浏览器按钮，无需访问外站。

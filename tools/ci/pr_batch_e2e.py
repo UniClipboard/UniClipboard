@@ -623,7 +623,7 @@ def main():
         "prepare-legacy-desktop-alpha": ["sign", "stage"],
         "promote": ["promote"],
         "promote-ios-stable": ["promote"],
-        "release-ios": ["build"],
+        "release-ios": ["build", "upload"],
         "release-android": ["build"],
         "submit-ios-appstore": ["submit"],
         "submit-fdroid": ["submit"],

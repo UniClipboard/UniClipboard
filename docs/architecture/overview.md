@@ -14,6 +14,7 @@ paths:
   - tools/dev/run-ios.sh
   - app/expo
   - app/android
+  - prototype/android-home
   - app/ios
   - app/mac/Package.swift
   - app/mac/Sources
@@ -150,6 +151,7 @@ methods and translates internal errors.
 | `bindings/` | Nested Go module exposing `gomobile`-compatible Engine & setup/v1 migration bindings (`UnicCore.xcframework` / `unic-engine.aar`) |
 | `app/expo/` | Shared Expo 57 mobile application (`modules/unic-engine` native host, `src/engine/` swappable native/demo runtime, Setup/migration & unified production UI) |
 | `app/android/`、`app/ios/` | Platform integration guidance; no separate application projects |
+| [Android 首页原型](../../prototype/android-home/README.md) | 仅用于独占 x86_64 模拟器的 Compose 对照实验。复用 Kotlin 宿主、私有 Binder 与 Go AAR，和 Expo 测试包共享开发包名。只对空白实验配置生成本地记录，不接入发布流程。 |
 | `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档/知识闭环检查（含 `LESSONS.md` 格式、容量与晋升阈值校验） |
 | `e2e/real/` | Node-configured real-machine CLI testing over local processes and SSH; see [architecture](real-machine-testing.md) |
 | `tools/bench/` | Engine, Service, Desktop and Sync measurements through `./bench`, including native Desktop sampling and Parallels orchestration. See [architecture](desktop-benchmark.md) |

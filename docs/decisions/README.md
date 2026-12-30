@@ -104,3 +104,4 @@
 | 0079 | [Desktop copy feedback](proposed/0079-desktop-copy-feedback.md) | accepted (implementation in progress, native and memory acceptance pending) | [Desktop runtime](../architecture/desktop-runtime.md), [Helper memory checks](../architecture/desktop-benchmark.md#helper-ui-idle-memory-checks), [Local service contract](../contracts/local-service-contract.md) |
 | 0080 | [Quick Panel 键位布局](archive/0080-quick-panel-layouts.md) | archive | [Desktop runtime](../architecture/desktop-runtime.md) |
 | 0081 | [插件声明配置界面与交互式渠道授权](proposed/0081-plugin-management-ui.md) | 已采纳，实施中 | [管理操作](../contracts/sync-integration-contract.md#4-management-operations) |
+| 0082 | [Android 原生首页与 Expo 对照](proposed/0082-android-native-home.md) | 草案，仅验证 P0 | [移动端架构](../architecture/overview.md#expo-mobile-client-and-in-process-engine)、[实验记录](../exec/0082-android-home.md) |

@@ -1,0 +1,64 @@
+# 原生 Android 首页实验
+
+此目录只用于 **全新、可丢弃的 Android 15 x86_64 模拟器**。和 Expo 测试包共用 `app.uniclipboard.android.dev`，不能并排安装。不要在个人设备或有数据的模拟器上执行。不要把测试包签名用于发布。未改变 [Expo 产品工程](../../app/expo/README.md) 和 [Engine 契约](../../docs/contracts/engine-contract.md)。
+
+## 界面基准
+
+以 [Expo Android 首页](../../app/expo/src/screens/HomeView.android.tsx) 为准，不引入新视觉设计。首页的 Compose 实现分别对应以下组件。
+
+| 原有界面 | P0 实现 |
+|---|---|
+| [双列网格](../../app/expo/src/screens/HomeCompactView.tsx)、[卡片](../../app/expo/src/components/ClipboardCard.android.tsx)、[列表](../../app/expo/src/components/android/HistoryListRow.tsx) | [HistoryCards.kt](src/main/java/HistoryCards.kt) |
+| [工具栏](../../app/expo/src/components/HomeTopBar.android.tsx)、[搜索](../../app/expo/src/screens/android/HomeSearchShortcuts.tsx)、[悬浮导航](../../app/expo/src/components/android/FloatingNavigationBar.tsx)、[添加菜单](../../app/expo/src/components/AddActionsFab.android.tsx) | [Chrome.kt](src/main/java/Chrome.kt) |
+| [详情](../../app/expo/src/components/android/ClipboardDetailPage.tsx)、[长按](../../app/expo/src/components/CardContextOverlay.android.tsx) | [Detail.kt](src/main/java/Detail.kt) |
+| [首页状态](../../app/expo/src/engine/store.ts) 的本地查询子集 | [HomeActivity.kt](src/main/java/HomeActivity.kt)、[History.kt](src/main/java/History.kt) |
+
+复用 Expo 锁定版本的 Ionicons 与 Material Icons 字体和索引。构建时需要 `app/expo/node_modules/@expo/vector-icons`。字体版权说明见该依赖及 [Expo 工程许可证](../../app/expo/LICENSE)。运行时不需要 Metro、React Native 或 Hermes。
+
+## 构建
+
+使用 JDK 17、Android SDK 36、build-tools 35/36、NDK 27.1.12297006、Gradle 9.3.1、Node 22.23.4。以下命令从仓库根目录执行。必须使用测试配置，确保两边使用完全相同的 AAR。Windows 需把 Git 的 `usr/bin` 加入 PATH 以便 npm 执行 patch，建议在短路径检出。
+
+```sh
+export UNIC_MOBILE_VARIANT=test UNIC_MOBILE_RELEASE_PLATFORM=android
+export UNIC_ANDROID_ABI_TARGETS=android/amd64
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
+bash bindings/scripts/build-mobile.sh
+(cd app/expo && npm ci && npx expo prebuild --platform android --no-install)
+root="$PWD"
+gradle="$root/app/expo/android/gradlew"
+init="$root/prototype/android-home/windows-aidl.gradle"
+"$gradle" -I "$init" -p prototype/android-home assembleRelease \
+  -PexpoDebugStore="$root/app/expo/android/app/debug.keystore"
+"$gradle" -I "$init" -p app/expo/android assembleRelease \
+  -PreactNativeArchitectures=x86_64 -Pexpo.useLegacyPackaging=true
+```
+
+Windows 原生 PowerShell 可在 `bindings` 中把 GOBIN 设为本目录下的 `.bin` 绝对路径并加到 PATH，使用 `go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind`。在 `app/expo/modules/unic-engine/android/libs` 目录已创建的前提下执行下列等效测试构建。调用 Gradle 时使用 `gradlew.bat`，把带点号的整个 `-P` 参数加引号。Windows 初始化脚本只移除 AIDL 自动生成的 Java 文件中含路径的命令行注释，避免 javac 把反斜杠和 u 解析为 Unicode 转义。
+
+```powershell
+gomobile bind -target=android/amd64 -androidapi=30 -tags=sqlite_fts5 -trimpath '-ldflags=-s -w -extldflags=-Wl,--pack-dyn-relocs=android+relr' -o ../app/expo/modules/unic-engine/android/libs/unic-engine.aar github.com/uniclipboard/unic/bindings/mobile
+```
+
+## 体验与复测
+
+1. 在独占模拟器上确认开发包未安装，关闭宿主剪贴板共享。以下命令的 `$SERIAL` 必须指向该模拟器。先安装原型，长按空白首页中间的剪贴板图标生成 200 条测试记录。首次生成需要几秒钟。这个测试入口只在空历史可用，不额外占用首页空间，数据通过 Engine 的本地提交写入。生成过程中不要退出。若被中断，换用新的空白模拟器。
+2. 轻点卡片查看详情，双击复制，长按预览。点右上角菜单切换网格、列表和紧凑列表。检查首屏文本、图片、详情、搜索 `Meeting` 和不存在的词、清空搜索、图片过滤及翻页。按 Home 再打开，应重新连接同一历史。复制操作会改变模拟器剪贴板，安排在性能测量完成后。
+3. 停止应用，再用 `adb -s "$SERIAL" install -r` 轮换两个测试包，保留数据。若签名不同，停止比较。两个包必须显示相同的首批记录。详情见[实验记录](../../docs/exec/0082-android-home.md)。
+
+```sh
+adb -s "$SERIAL" install prototype/android-home/build/outputs/apk/release/unic-android-home-release.apk
+adb -s "$SERIAL" shell cmd locale set-app-locales app.uniclipboard.android.dev --locales zh-CN
+adb -s "$SERIAL" shell am start -W -n app.uniclipboard.android.dev/app.uniclipboard.engine.HomeActivity
+# 样本就绪后才切换到 Expo
+adb -s "$SERIAL" shell am force-stop app.uniclipboard.android.dev
+adb -s "$SERIAL" install -r app/expo/android/app/build/outputs/apk/release/app-release.apk
+adb -s "$SERIAL" shell am start -W -n app.uniclipboard.android.dev/.MainActivity
+```
+
+## 实验限制
+
+- Gradle 从现有宿主选取源码，排除 React、扫码、启动屏和迁移选择器。服务通过私有 Binder 运行在 `:sync`，首页不加载 Go。仅限本地测试，原型不提供配对、后台常驻、系统分享、自动同步或设置页。绝不能使用已配对的配置目录。
+- 原型界面为简体中文，图片使用有界的合成 PNG。只在前台读取，返回时刷新。没有订阅远端历史变化。搜索与列表每页 50 条。复制使用宿主的显式历史应用接口。链接只显示按域名计算的离线渐变。
+- 允许验证首页布局和操作反馈。设备、设置、拍照、相册、文件选择、上传、发送、系统分享等未接入功能点击时会提示原型范围。未实现完整的多选、编辑、长按动作、跨日期分组和页面转场。
+- AAR 独立于 Gradle 构建。绑定或 Go 源码变化后先重建 AAR，再重新生成两个 APK。

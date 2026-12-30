@@ -1,0 +1,16 @@
+// Windows build-tools 35 emits absolute paths in the AIDL header. javac interprets
+// backslash-u in the package path as a Unicode escape, even inside comments.
+if (File.separator == '\\') {
+    allprojects {
+        tasks.configureEach { task ->
+            if (task.name.startsWith('compile') && task.name.endsWith('Aidl')) {
+                task.doLast {
+                    task.outputs.files.asFileTree.matching { include '**/*.java' }.each { file ->
+                        def source = file.getText('UTF-8')
+                        file.setText(source.replaceFirst(/(?m)^ \* Using: .*$/, ''), 'UTF-8')
+                    }
+                }
+            }
+        }
+    }
+}

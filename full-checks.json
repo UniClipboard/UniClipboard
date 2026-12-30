@@ -361,6 +361,15 @@
       "formal": true,
       "controller": "9bd30247ed502c3686efb65c8e023996d752bfc3",
       "attempt": 4
+    },
+    "f3ee30006e3eef3ec84a30600074475399aac4d8": {
+      "source": "f3ee30006e3eef3ec84a30600074475399aac4d8",
+      "base": "df8625dab864b0aea7cee1a4acf2047b942f0b6f",
+      "run": "52766987809",
+      "status": "failure",
+      "formal": false,
+      "controller": "f3ee30006e3eef3ec84a30600074475399aac4d8",
+      "attempt": 1
     }
   },
   "last": {
@@ -489,6 +498,14 @@
       }
     ],
     "run": "52766987809",
-    "status": "running"
+    "status": "failure",
+    "first_failure": {
+      "source": "f3ee30006e3eef3ec84a30600074475399aac4d8",
+      "run": "52766987809",
+      "attempt": 1,
+      "checks": [
+        "mobile (failure)"
+      ]
+    }
   }
 }

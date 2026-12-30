@@ -74,7 +74,9 @@ func recommend(path string) string {
 		return "desktop.startup"
 	case strings.HasPrefix(path, "internal/audit/"):
 		return "service.audit,desktop.audit,service.audit-memory,service.memory-gate"
-	case strings.HasPrefix(path, "app/service/"), strings.HasPrefix(path, "internal/localapi/"), strings.HasPrefix(path, "internal/service"):
+	case strings.HasPrefix(path, "internal/engine/extapi/"), strings.HasPrefix(path, "internal/engine/exttoken/"):
+		return "service.idle,service.lifecycle,service.memory-gate,service.clipboard-latency"
+	case strings.HasPrefix(path, "internal/localcontent/"), strings.HasPrefix(path, "app/service/"), strings.HasPrefix(path, "internal/localapi/"), strings.HasPrefix(path, "internal/service"):
 		return "service,sync.local,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "internal/image"):
 		return "service.image,service.image-paired,desktop.interaction,service.memory-gate,service.clipboard-latency"

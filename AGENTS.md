@@ -82,6 +82,9 @@ the first failure and deliver replay instructions and revision-bound evidence.
 
 ## PR test ownership
 
+For reused CI receipts, compiled test binaries and release upload retries, follow
+[CI artifact provenance](.agents/rules/ci-artifact-provenance.md).
+
 Use the existing suite and its catalogue. Ordinary Go sources, tests and
 embeds are discovered automatically. Declare runtime file reads outside
 the package, cross-language fixtures and subprocess build targets in

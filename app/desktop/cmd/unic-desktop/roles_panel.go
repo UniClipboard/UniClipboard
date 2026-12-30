@@ -168,6 +168,11 @@ func notifyPanelVisibility(ctx context.Context, dir string, visible bool) {
 }
 
 func runPanel(settings *config.Manager) error {
+	// Preview reads are serialized. On large machines extra workers for
+	// thumbnail scaling and GC leave stacks and per-P caches in standby.
+	if _, configured := os.LookupEnv("GOMAXPROCS"); !configured && runtime.GOMAXPROCS(0) > 6 {
+		runtime.GOMAXPROCS(6)
+	}
 	// A single preview burst can allocate several full-size rasters. Keep
 	// less heap headroom between collections in this dedicated process.
 	if _, configured := os.LookupEnv("GOGC"); !configured {

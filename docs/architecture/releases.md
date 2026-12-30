@@ -1178,6 +1178,10 @@ skipped. Missing required receipts or failed product tests block acceptance.
 Standalone Full checks run nightly at 19:43 UTC and on demand. They also
 check workflow rules, test selection, lint, docs, CodeQL, DesignSpec and
 [memory and latency](desktop-benchmark.md#fixed-native-memory-checks).
+Either Desktop or daemon memory selection also starts the Windows
+[Quick Panel gate](desktop-benchmark.md#fixed-native-memory-checks).
+The evidence job checks its outcome and the workflow retains the
+`quick-panel-memory` artifact even on failure. Release acceptance skips it.
 The daemon memory selection also runs a Linux, macOS and Windows matrix
 for isolated clipboard capture, allocation budgets, API submissions and
 automatic clipboard-to-clipboard sync. Scheduled runs exercise both sync
@@ -1257,7 +1261,7 @@ checks on two real packages.
 
 Use the [runtime inputs](../../tools/ci/pr_owners.json) for tests that read
 files outside their package or build executables. Each owner is a package
-directory, `job:headless`, `job:desktop-e2e` or `job:bench_memory`. `inputs` are tracked files or trees with a
+directory, `job:headless`, `job:desktop-e2e`, `job:bench_memory` or `job:quick_panel_memory`. `inputs` are tracked files or trees with a
 trailing slash. `builds` are executable package directories. Changes to a
 binary's production dependencies reach its process consumers. The existing
 Desktop registry owns scenario IDs. Run

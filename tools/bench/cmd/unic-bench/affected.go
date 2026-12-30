@@ -140,6 +140,9 @@ func affected(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	reasons := map[string][]string{}
 	for _, path := range files {
 		group := recommend(path)
+		if strings.Contains(group, "desktop.quick-panel") || strings.Contains(group, "desktop.idle-memory") || strings.Contains(group, "desktop.helper-memory") || strings.HasPrefix(path, "internal/image") {
+			group += ",desktop.quick-panel-memory"
+		}
 		if strings.Contains(group, "service.memory-gate") {
 			group += ",service.sync-memory,service.capture-memory,service.alloc-memory,service.auto-memory"
 		}

@@ -128,6 +128,7 @@ and retains the checksummed evidence on failure.
   - **Track B (`interactive`)** adds `bench_probe` to `unicd` and `desktop_e2e,bench_probe` to the Desktop pair. The [Desktop fixture](../../app/desktop/internal/desktophost/automation_e2e.go) validates `UNIC_DESKTOP_E2E_PROFILE` and uses a directory clipboard. It sets `MYGO_AUTOMATION` to a separate socket for each supported window role. The five-second JSONL probe requires a nonempty `UNIC_BENCH_METRICS_DIR`. Helper reports runtime counters. Only the GUI and Quick Panel sample window caches on the main thread.
   - Track B `bench_probe` 采集 `runtime/metrics`（`heap_alloc`、`heap_inuse`、`heap_sys`、`heap_released`、`stack_inuse`、`num_gc`、`goroutines`）以及桌面 UI 缓存与 `weak.Pointer` 对象存活归因（条目数、detail 缓存、image owner、原图、GPU 纹理存活）。探针严禁监听端口、记录剪贴板/历史正文或调用 `runtime.GC()` / 覆盖 `GOGC` / `GOMEMLIMIT`。
   - The cache probe counts accepted details, viewport IDs and occupied read slots in the application scheduler. It counts distinct bitmap owners from the render binding, visible rows and retained selection. Cancelled reads remain occupied until dispatch.
+  - In the interactive runtime JSONL, `cache.view_alive` reports whether the last observed view is still reachable. `cache.live_bitmaps` counts weakly tracked history preview bitmaps across decodes, including replaced previews. After dismissal and the scheduled collection, check for a sample with both a released view and zero live bitmaps. A missing sample cannot establish release. These counters do not measure GPU memory.
   - The original-preview probe emits readiness once per selection within a view. Each warm Quick Panel reopen creates a new view, so selecting the same image emits a fresh event with process-wide monotonic sequence numbers.
 - **双平台指标物理口径与事后归因（不可混算）**：
   - **macOS**：headline 指标采用内核 `ri_phys_footprint`（`PhysFootprintBytes`，对齐 Activity Monitor 内存列），同步采样 `RSSBytes`、`LifetimeMaxPhysFootprintBytes`、`cpu_total_ns`、idle/interrupt wakeups、threads、FDs；阶段末采集 `footprint -j` 区域归因与 `top` 交叉校验。
@@ -298,6 +299,46 @@ Go heap peak below 80 MB, average allocations including fixture generation
 below 64 MiB per image, natural retained heap median below 32 MB after
 30 seconds and post-GC object growth below 8 MB from batch one. It does
 not measure native app memory, device clipboard access or UI overhead.
+
+**Windows Quick Panel.** On an idle, signed-in Windows amd64 desktop, set
+`UNIC_E2E_GUI=1` and run `sh ./bench run desktop.quick-panel-memory --json`.
+Reserve the desktop and leave Ctrl+Alt+V free for the temporary tray.
+The fixed standard run uses private profiles with 200 texts, 12 images
+(2048 × 1536) and five files. It rejects profile overrides. The independent
+`desktop.quick-panel` lifecycle comparison remains available on both desktop
+benchmark platforms.
+
+| Observation | Required result |
+| --- | --- |
+| First hidden panel and highest warm hidden median | Each < 40 MiB |
+| Highest visible median | < 60 MiB |
+| Settled growth across ten warm reopens | < 6 MiB |
+| Maximum live decoded bitmaps after dismissal | 0 |
+| Warm Ctrl+Alt+V to visible content, nearest-rank P95 of 25 | < 85 ms |
+
+The production run measures only the panel PID. The first opening and ten
+reopens each have five private working set observations 200 ms apart after
+one second visible and two seconds hidden. Use each window's median.
+Growth compares the median of the first three warm hidden windows to the
+last three, floored at zero. The first opening has its own absolute check.
+The tray, service and time before first use contribute no memory samples.
+
+A separate instrumented run requires a fresh full-resolution preview event
+and positive live bitmap count on every opening. The first runtime record
+after two seconds hidden must include an explicit count, even after the view
+is collected. Missing evidence, a changed PID, visibility mismatch, changed
+clipboard or an incomplete run fails the job. No extra GC runs for the gate.
+
+After the production memory windows, a calibration and a warm-up precede
+25 global shortcut samples with at least 1.3 seconds hidden. The timer runs
+from synthetic keyboard dispatch through the first matching desktop crop.
+Both panel fill and text edges must match. Verify the foreground PID and
+geometry, and discard all pixel buffers without writing screenshots. This
+includes capture overhead and excludes keyboard hardware and display
+scanout. The fixed ceiling applies even if a baseline was slower.
+See `candidate/desktop.quick-panel-memory/1/report.json` for raw windows,
+probe snapshots, executable hashes and latency samples. A missing desktop
+or unavailable shortcut cannot yield a passing result.
 
 Select these additional macOS ARM64 scenarios by ID. They each run one complete pass
 per source, including the internal warm-up and settling windows. They reject

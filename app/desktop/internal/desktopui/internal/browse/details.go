@@ -45,6 +45,7 @@ func (m *Media) Decoder() history.Decoder {
 				runtime.AddCleanup(bitmap, func(closeMapping func()) { closeMapping() }, release)
 			}
 			m.Picture = &Image{Bitmap: bitmap}
+			observeBenchBitmap(bitmap)
 			w, h := bitmap.Size()
 			return image.Pt(w, h), nil
 		},

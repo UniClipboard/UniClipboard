@@ -7,11 +7,12 @@ import (
 	"strings"
 )
 
-// Fixed native checks use strict decimal byte ceilings on window maxima.
+// Fixed native checks use strict byte ceilings for their specified windows.
 const (
-	ServiceLimit = 32_000_000
-	HelperLimit  = 15_000_000
-	DesktopLimit = 100_000_000
+	QuickPanelMemory = "desktop.quick-panel-memory"
+	ServiceLimit     = 32_000_000
+	HelperLimit      = 15_000_000
+	DesktopLimit     = 100_000_000
 )
 
 // SyncCycles fixes the evidence required for both short and sustained runs.
@@ -34,6 +35,8 @@ func MemoryLimit(id string) uint64 {
 		return 20 << 20
 	case "service.auto-memory", "service.auto-soak", "service.sync-memory", "service.sync-soak", "service.memory-gate", "service.audit-memory", "service.reconnect":
 		return ServiceLimit
+	case QuickPanelMemory:
+		return 40 << 20
 	case "desktop.helper-memory":
 		return HelperLimit
 	case "desktop.idle-memory":
@@ -67,6 +70,8 @@ func memoryWindows(id string) []string {
 		return append(keys, "sender_growth_bytes", "receiver_growth_bytes")
 	case "service.memory-gate":
 		return slices.Concat(audit, []string{"connected_idle_sender_peak_bytes", "connected_idle_receiver_peak_bytes", "send_sender_peak_bytes", "send_receiver_peak_bytes", "settle_0_30_sender_peak_bytes", "settle_0_30_receiver_peak_bytes", "settle_30_50_sender_peak_bytes", "settle_30_50_receiver_peak_bytes"}, hub)
+	case QuickPanelMemory:
+		return []string{"first_hidden_bytes", "warm_hidden_bytes", "open_bytes", "hidden_growth_bytes", "hidden_live_bitmaps", "hotkey_to_visible_p95_ms"}
 	case "desktop.helper-memory", "desktop.idle-memory":
 		return []string{"idle_peak_bytes"}
 	default:
@@ -82,6 +87,19 @@ func memoryRule(id, name string, value float64) (string, bool) {
 	limit := MemoryLimit(id)
 	if limit == 0 || !slices.Contains(memoryWindows(id), name) {
 		return "", false
+	}
+	if id == QuickPanelMemory {
+		switch name {
+		case "hidden_live_bitmaps":
+			return "hidden live bitmaps == 0", value != 0
+		case "hotkey_to_visible_p95_ms":
+			return "hotkey to visible P95 < 85 ms", value >= 85
+		case "open_bytes":
+			limit = 60 << 20
+		case "hidden_growth_bytes":
+			limit = 6 << 20
+		}
+		return fmt.Sprintf("value < %d bytes", limit), value >= float64(limit)
 	}
 	switch name {
 	case "capture_allocated_bytes":
@@ -121,6 +139,9 @@ func MemoryFindings(r *Report) ([]CompareFinding, error) {
 		if s.ID == "service.capture-memory" || s.ID == "service.alloc-memory" || SyncCycles(s.ID) > 0 {
 			supported = slices.Contains([]string{"windows", "linux", "darwin"}, r.Environment.OS)
 		}
+		if s.ID == QuickPanelMemory {
+			supported = r.Environment.OS == "windows" && r.Environment.HostArch == "amd64"
+		}
 		if !supported || r.Preset != "standard" || s.Rounds != 1 {
 			return nil, errors.New("incompatible native memory profile")
 		}
@@ -138,15 +159,21 @@ func MemoryFindings(r *Report) ([]CompareFinding, error) {
 		}
 		for _, key := range keys {
 			unit := "bytes"
+			switch key {
+			case "hotkey_to_visible_p95_ms":
+				unit = "ms"
+			case "hidden_live_bitmaps":
+				unit = "bitmaps"
+			}
 			if strings.HasSuffix(key, "_allocations") {
 				unit = "allocations"
 			}
 			d := s.Metrics[key]
-			if d.Count != 1 || d.Rounds != 1 || d.Unit != unit || d.HigherBetter || d.Min < 0 || (d.Min == 0 && !strings.HasSuffix(key, "_growth_bytes")) || d.Min != d.Median || d.Median != d.Max {
+			if d.Count != 1 || d.Rounds != 1 || d.Unit != unit || d.HigherBetter || d.Min < 0 || (d.Min == 0 && key != "hidden_live_bitmaps" && !strings.HasSuffix(key, "_growth_bytes")) || d.Min != d.Median || d.Median != d.Max {
 				return nil, fmt.Errorf("missing or invalid window %s", key)
 			}
 			if rule, failed := memoryRule(s.ID, key, d.Max); failed {
-				findings = append(findings, CompareFinding{Severity: SeverityAlert, Scenario: s.ID, Metric: key, Candidate: fmt.Sprintf("%.0f", d.Max), Threshold: rule, Message: rule})
+				findings = append(findings, CompareFinding{Severity: SeverityAlert, Scenario: s.ID, Metric: key, Candidate: fmt.Sprint(d.Max), Threshold: rule, Message: rule})
 			}
 		}
 	}
@@ -161,7 +188,7 @@ func (r *Report) MemorySummary() string {
 		return "Incomplete native memory evidence"
 	}
 	for _, s := range r.Scenarios {
-		if s.ID == "service.capture-memory" || s.ID == "service.alloc-memory" {
+		if s.ID == QuickPanelMemory || s.ID == "service.capture-memory" || s.ID == "service.alloc-memory" {
 			for _, k := range memoryWindows(s.ID) {
 				rule, _ := memoryRule(s.ID, k, 0)
 				checks = append(checks, k+" "+rule)

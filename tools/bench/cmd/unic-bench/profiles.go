@@ -98,6 +98,8 @@ func window(w *workload, profile string, t *scenarios.Timings) string {
 		return fmt.Sprintf("%s warm-up, %s steady", t.FgWarmup, t.FgSteady)
 	case "desktop.reclaim":
 		return fmt.Sprintf("%d cycles, %s open, %s rest, %s hidden", t.FgCloseRounds, t.FgCloseHold, t.FgCloseRest, t.FgHideHold)
+	case "desktop.quick-panel-memory":
+		return "first open plus 10 warm cycles, 5 private WS samples per phase, 25 production hotkey reopens after reclamation"
 	case "desktop.quick-panel":
 		return fmt.Sprintf("%s cold, %s rest, %d warm cycles of %s open and %s rest", t.QpColdHold, t.QpColdRest, t.QpWarmRounds, t.QpWarmHold, t.QpWarmRest)
 	case "desktop.audit", "desktop.settings":

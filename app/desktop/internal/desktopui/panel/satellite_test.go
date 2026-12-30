@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -626,6 +628,32 @@ func TestQuickPanelSuggestionFlyoutDownwardFallbackDirection(t *testing.T) {
 	tt.Key(0, ui.KeyUp)
 	if p.search().Highlight != 0 {
 		t.Fatalf("Up in downward flyout: suggestCursor = %d, want 0", p.search().Highlight)
+	}
+}
+
+func TestQuickPanelMoveListenerReleasesClosedScene(t *testing.T) {
+	var p View
+	moves := 0
+	// Model the scene held by the satellite animations. The native window
+	// can retain its listener until another window is created.
+	scene := func() weak.Pointer[ui.Bitmap] {
+		image := &ui.Bitmap{}
+		p.onUpdate = func() {
+			moves++
+			runtime.KeepAlive(image)
+		}
+		return weak.Make(image)
+	}()
+	move := p.syncNativeWindow
+	move()
+	if moves != 1 {
+		t.Fatal("move did not update the open satellite")
+	}
+	p.detachWindow()
+	runtime.GC()
+	move()
+	if moves != 1 || scene.Value() != nil {
+		t.Fatal("move listener still owns the closed satellite")
 	}
 }
 

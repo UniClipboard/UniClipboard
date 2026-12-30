@@ -753,8 +753,67 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 	}
 	if os.Getenv("UNIC_MOBILE_MEMORY") == "1" {
 		t.Run("ImageMemory", func(t *testing.T) { measureMobileImages(t, engA, engB, syncedID) })
+		return // The memory workload adds remote images to the single-text fixture.
 	}
 
+	t.Run("RemoteHistoryAfterUnpair", func(t *testing.T) {
+		// A live sender can reconnect as a pending peer after unpairing.
+		// Keep the receiver offline so the device list stays empty.
+		if err := engB.SetRuntimeState("suspended"); err != nil {
+			t.Fatal(err)
+		}
+		devices := func() []engineapi.Device {
+			t.Helper()
+			raw, err := engB.ListDevices()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var peers []engineapi.Device
+			if err := json.Unmarshal([]byte(raw), &peers); err != nil {
+				t.Fatal(err)
+			}
+			return peers
+		}
+		peers := devices()
+		if len(peers) != 1 || peers[0].ID != string(snapA.Self.ID) {
+			t.Fatal("expected the sender as the only paired device")
+		}
+		if err := engB.UnpairDevice(peers[0].ID, peers[0].Revision); err != nil {
+			t.Fatal(err)
+		}
+		if len(devices()) != 0 {
+			t.Fatal("expected an empty device list after unpairing")
+		}
+
+		// The same text is remote on B and local on A.
+		checkRemote := func(m *Engine, want int) {
+			t.Helper()
+			raw, err := m.ListHistory(`{"limit":50,"filter":{"origin_kinds":["remote_device","external"]}}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var list engineapi.HistoryPage
+			if err := json.Unmarshal([]byte(raw), &list); err != nil {
+				t.Fatal(err)
+			}
+			raw, err = m.SearchHistory(nil, `{"limit":50,"query":{"text_terms":["sync"],"sources":[{"kind":"remote_device"},{"kind":"external"}]}}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var search engineapi.HistorySearchPage
+			if err := json.Unmarshal([]byte(raw), &search); err != nil {
+				t.Fatal(err)
+			}
+			if len(list.Items) != want || len(search.Hits) != want {
+				t.Fatalf("Remote list and search returned %d and %d items, want %d", len(list.Items), len(search.Hits), want)
+			}
+			if want == 1 && (list.Items[0].ID != syncedID || search.Hits[0].Item.ID != syncedID) {
+				t.Fatal("expected the same retained item in the Remote list and keyword search")
+			}
+		}
+		checkRemote(engB, 1)
+		checkRemote(engA, 0)
+	})
 }
 
 func TestSetupFlowCompleteMigrationAndEngineReadbackIntegrity(t *testing.T) {

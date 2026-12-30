@@ -5,7 +5,7 @@ import { fileUri } from '@kit.CoreFileKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { util } from '@kit.ArkTS';
 import { Attachment, Binding, Device, Discovery, Folder, History, Item, Navigation, PairCode, Part, Paste, Picture,
-  Preview, QRCode, Settings, Snapshot, Submission, UnicEngineRuntime } from './Engine';
+  Preview, QRCode, SearchPage, SearchQuery, Settings, Snapshot, Submission, UnicEngineRuntime } from './Engine';
 import { capabilities, invoke, start } from './native/Bridge';
 import { approve, records } from './native/Requests';
 import { copyContent, discardTemp, readPaste } from './native/Clipboard';
@@ -30,7 +30,11 @@ class NativeRuntime implements UnicEngineRuntime {
   suspend(): Promise<void> { this.activation++; return invoke<void>('suspend'); }
   close(): Promise<void> { this.activation++; return invoke<void>('close'); }
   snapshot(force: boolean): Promise<Snapshot | null> { return invoke<Snapshot | null>(force ? 'state' : 'poll'); }
-  history(query: string, cursor: string): Promise<History> { return records(query, cursor); }
+  history(cursor: string): Promise<History> { return records(cursor); }
+  historyTags(): Promise<string[]> { return invoke<string[]>('historyTags'); }
+  search(query: SearchQuery, cursor: string): Promise<SearchPage> {
+    return invoke<SearchPage>('search', JSON.stringify({ limit: 50, cursor: cursor, query: query }));
+  }
   preview(id: string, full: boolean): Promise<Preview> { return invoke<Preview>(full ? 'text' : 'preview', id); }
   async image(id: string): Promise<string> {
     const result = await invoke<Picture>('image', id);

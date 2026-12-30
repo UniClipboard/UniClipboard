@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { Attachment, Binding, Candidate, Cloud, Device, Discovery, Folder, FolderEntry, History, Item, Navigation,
-  PairCode, Part, Paste, Preferences, Preview, QRCode, Receipt, Settings, Snapshot, Submission,
+  PairCode, Part, Paste, Preferences, Preview, QRCode, Receipt, SearchHit, SearchPage, SearchQuery, SearchSource, Settings, Snapshot, Submission,
   UnicEngineRuntime, Operation, pending, reviewScope } from './Engine';
 
 export interface Scene { id: string; description: string; category: string }
@@ -105,13 +105,41 @@ class DemoRuntime implements UnicEngineRuntime {
     if (!force) this.dirty = false;
     return JSON.parse(JSON.stringify(this.state)) as Snapshot;
   }
-  async history(query: string, cursor: string): Promise<History> {
-    const matches = this.items.filter((i: FixtureItem) =>
-      (i.text ?? i.files?.[0]?.name ?? '').toLowerCase().includes(query.toLowerCase()));
-    if (!query) matches.sort((a: FixtureItem, b: FixtureItem) =>
+  async history(cursor: string): Promise<History> {
+    const matches = this.items.slice().sort((a: FixtureItem, b: FixtureItem) =>
       Number(!!b.tags?.includes('pinned')) - Number(!!a.tags?.includes('pinned')));
     const offset = Number(cursor || '0');
     return { items: matches.slice(offset, offset + 20), next_cursor: matches.length > offset + 20 ? String(offset + 20) : '' };
+  }
+  async historyTags(): Promise<string[]> {
+    const tags = new Set<string>();
+    this.items.forEach((item: FixtureItem) => item.tags?.forEach((tag: string) => {
+      if (tag !== 'favorite') tags.add(tag);
+    }));
+    return Array.from(tags).sort();
+  }
+  async search(query: SearchQuery, cursor: string): Promise<SearchPage> {
+    const offset = Number(cursor || '0');
+    const terms = query.text_terms.map((term: string) => term.toLowerCase());
+    const hits: SearchHit[] = [];
+    for (const item of this.items) {
+      if (query.created_from_ms && item.last_seen_at_ms < query.created_from_ms) continue;
+      if (query.created_before_ms && item.last_seen_at_ms >= query.created_before_ms) continue;
+      if (query.types.length && !query.types.includes(item.kind)) continue;
+      if (!query.tags.every((tag: string) => item.tags?.includes(tag))) continue;
+      if (query.sources.length && !query.sources.some((source: SearchSource) => {
+        if (source.kind === 'local') return ['local_system', 'explicit', 'action'].includes(item.origin.kind);
+        if (source.kind === 'device') return item.origin.kind === 'remote_device' && item.origin.device_id === source.device_id;
+        return source.kind === item.origin.kind;
+      })) continue;
+      const docs = item.text ? [item.text] : (item.files ?? []).map((part: Part) => part.name ?? '');
+      if (!terms.every((term: string) => docs.some((doc: string) => doc.toLowerCase().includes(term)))) continue;
+      const body = docs.find((doc: string) => !!terms.length && doc.toLowerCase().includes(terms[0])) ?? docs[0] ?? '';
+      const start = terms.length ? Math.max(0, body.toLowerCase().indexOf(terms[0]) - 24) : 0;
+      hits.push({ item: item, preview: { text: body.slice(start, start + 512) } });
+    }
+    return { hits: hits.slice(offset, offset + 50), history_revision: this.state.history_revision,
+      next_cursor: hits.length > offset + 50 ? String(offset + 50) : '' };
   }
   async preview(id: string, full: boolean): Promise<Preview> {
     const text = this.get(id).text ?? '';

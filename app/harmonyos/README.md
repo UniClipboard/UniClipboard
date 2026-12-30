@@ -25,7 +25,7 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=de
 ./sign-emulator.sh
 ```
 
-Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer, domain colors, navigation scroll thresholds and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
+Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer, domain colors, navigation scroll thresholds, search dismissal distance and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
 
 ## Launch
 
@@ -51,6 +51,12 @@ For automated acceptance use a fresh emulator without the development bundle. Fo
 Open the top-right menu to select records, open active transfer results or change the display. The default grid uses two columns. List and Compact group records by local day. A layout change applies only to the current installation. Scroll down to collapse navigation. Tap the current icon to expand it or scroll back up. Drag along the expanded capsule to change tabs.
 
 Tap Plus on the history screen to choose a quick action. The system paste button still controls clipboard access. Upload Clipboard opens the composer, where you can also enter text manually. Sync Now continues to destination selection after a successful paste into an empty draft. A pending draft takes precedence over new input. Review captured media before saving or sending it.
+
+## Search history
+
+Tap Search on the history tab. The suggestions offer types, time ranges and sources. Enter a keyword or choose a suggestion. The result bar combines one type, one time range, one source and one tag. The tag menu appears when tags are available. Text includes web links. The Link option narrows text to web addresses. File covers individual files. Archive covers groups and directories.
+
+Terms separated by whitespace must all match the same record. The number above the collection covers loaded results. A plus sign indicates a remaining cursor. Clear inside the field removes only the keyword. Clear next to the count removes the filters. Pull down from the top or tap Close beside the field to leave search and return to the previous scroll position.
 
 ## Record detail and preview
 

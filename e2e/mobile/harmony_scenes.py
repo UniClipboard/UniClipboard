@@ -172,6 +172,103 @@ def verify_lan_end(phone, key, action, record):
         phone.tap("dismiss")
 
 
+def verify_search(phone):
+    """Use the shared home seed, including two links and the work-tagged notes."""
+    def results(count):
+        def ready():
+            nodes = phone.nodes()
+            if not any(n.get("id") == "result-count" and n["text"] == f"{count} 项结果" for n in nodes):
+                return None
+            return nodes
+        return wait(ready, "settled filtered result count", 8)
+
+    def picker(field, option):
+        phone.tap("filter-" + field)
+        phone.tap("option-" + field + "-" + option)
+
+    phone.tap("tool-搜索")
+    phone.element("search-suggestions")
+    nodes = phone.nodes()
+    dock = unique(nodes, "history-search-dock")
+    top = int(re.findall(r"\d+", dock["bounds"])[1])
+    assert top < 1800, "expected a visible software keyboard"
+    for key in ("text", "url", "image", "file", "group", "today", "yesterday", "week", "local", "remote"):
+        tile = unique(nodes, "shortcut-" + key)
+        assert int(re.findall(r"\d+", tile["bounds"])[3]) <= top
+    assert not any(n.get("id") in ("add", "transfer-progress", "navigation-capsule", "filter-kind") for n in nodes)
+    phone.screenshot("search-suggestions")
+
+    phone.tap("shortcut-url")
+    nodes = results(2)
+    assert "uniclipboard.app" in unique(nodes, "result-row-0")["text"]
+    assert "github.com" in unique(nodes, "result-row-1")["text"]
+    phone.screenshot("search-links")
+    phone.tap("filter-date")
+    phone.element("option-date-week")
+    phone.screenshot("search-date")
+    phone.tap("option-date-week")
+    picker("source", "local")
+    phone.element("search-empty")
+    assert not any(n.get("id") == "result-row-0" for n in results(0))
+    phone.tap("empty-clear")
+    phone.tap("history-search-input")
+    phone.search_text("Review Meeting")
+    nodes = results(1)
+    assert "Meeting notes" in unique(nodes, "result-row-0")["text"]
+    phone.screenshot("search-keyword")
+    picker("kind", "text")
+    picker("date", "week")
+    picker("source", "local")
+    phone.tap("filter-tag")
+    option = next(n for n in phone.nodes() if n.get("id", "").startswith("option-tag-") and n["text"] == "work")
+    phone.click(option)
+    nodes = results(1)
+    fields = ("kind", "date", "source", "tag")
+    assert all(unique(nodes, "filter-" + key)["selected"] == "true" for key in fields)
+    phone.screenshot("search-combined")
+    phone.tap("result-row-0")
+    assert "Meeting notes" in phone.element("record-text")["text"]
+    phone.tap("detail-back")
+    nodes = results(1)
+    assert unique(nodes, "history-search-input")["text"] == "Review Meeting"
+    assert all(unique(nodes, "filter-" + key)["selected"] == "true" for key in fields)
+    phone.tap("history-search-clear")
+    nodes = results(1)
+    assert not unique(nodes, "history-search-input")["text"]
+    assert all(unique(nodes, "filter-" + key)["selected"] == "true" for key in fields)
+    phone.tap("history-search-input")
+    phone.search_text("github")
+    phone.element("empty-clear")
+    assert not any(n.get("id") == "result-row-0" for n in results(0))
+    phone.screenshot("search-no-match")
+    phone.tap("empty-clear")
+    nodes = results(1)
+    assert all(unique(nodes, "filter-" + key)["selected"] == "false" for key in fields)
+    assert "github.com" in unique(nodes, "result-row-0")["text"]
+    phone.screenshot("search-retained")
+    phone.shell("uitest uiInput swipe 540 538 540 610 310")
+    results(1)
+    phone.shell("uitest uiInput swipe 540 470 540 1250 1200")
+    phone.element("add")
+    phone.element("history-grid-0")
+    phone.tap("tool-搜索")
+    phone.element("search-suggestions")
+    phone.tap("shortcut-group")
+    nodes = results(2)
+    groups = [unique(nodes, f"result-row-{i}")["text"] for i in range(2)]
+    assert "Project assets" in groups[0] and "CHANGELOG" in groups[1]
+    assert all("Design notes" not in row for row in groups)
+    picker("kind", "file")
+    # The card splits the extension into a badge. Detail retains the full filename.
+    file_row = unique(results(1), "result-row-0")
+    assert "PDF" in file_row["text"] and "Design notes" in file_row["text"]
+    phone.click(file_row)
+    assert phone.element("record-filename")["text"] == "Design notes.pdf"
+    phone.tap("detail-back")
+    phone.tap("history-search-close")
+    phone.element("add")
+
+
 def verify_home_controls(phone, record):
     from harmony_record import record_interaction
 
@@ -372,6 +469,13 @@ def verify_history(phone):
     phone.element("history-row-20")
     phone.element("still.bmp")
     phone.screenshot("appended")
+    before = phone.element("history-row-20")["bounds"]
+    phone.tap("tool-搜索")
+    phone.tap("shortcut-url")
+    phone.element("result-list-0")
+    phone.tap("history-search-close")
+    phone.element("tool-搜索")
+    assert phone.element("history-row-20")["bounds"] == before
     if any(n.get("id") == "expand-tabs" for n in phone.nodes()):
         phone.tap("expand-tabs")
     phone.tap("tab-1")
@@ -507,6 +611,8 @@ def main():
                 if args.record_approvals:
                     entry["recording_sha256"] = digest(out / (key + ".mp4"))
             if entry["status"] == "PASS" and key == "home":
+                verify_search(phone)
+                entry["history_search"] = True
                 verify_record_surfaces(phone)
                 entry["record_surfaces"] = True
                 entry["history"] = verify_home_controls(phone, args.record_history)

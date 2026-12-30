@@ -179,6 +179,12 @@ Run the interaction replay at 1080 × 2340 and 480 dpi with the default font siz
 
 Run `python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-history` on the same 1080 × 2340 lab. Install neither package manually before the suite. The runner checks the default two-column grid, native menu choice, regular and compact row heights, layout persistence after restart, scroll collapse, tap expansion, horizontal tab drag and the five add actions. It checks that selecting two records disables single-item copy and send. The list must still support the existing swipe, nested return and automatic append of record 21. The recorder captures only the shared Demo scene. The two MP4 files have adjacent timing reports.
 
+### HarmonyOS search
+
+Use the standard 1080 × 2340 phone lab. Configure the system software keyboard in advance with the owner's consent. The verified setup uses the basic Chinese 26-key layout. The runner does not accept keyboard terms. Keep the keyboard visible when the search input gains focus.
+
+The default scene replay opens search on the shared home seed. It checks keyboard clearance, link and time menus, a multi-term query, four simultaneous filters, empty results, separate clearing actions, detail return and short and long pulls. It also checks that closing a list search restores the last visible item. The live replay searches for the returned text after restart and opens the original record. The host-only flow checks a match beyond the initial text preview and first result page, calendar bounds, tag intersections and a read-only second page.
+
 ### HarmonyOS record surfaces
 
 The standard scene replay includes detail and long-press preview for text, links, images, documents and directories in the shared home scene. It checks the native menu, tag editor, pin and star state, partial and complete return gestures, inline delete expiry, preview-to-detail transition and dismissal to the original list. A directory must offer no copy action. The regular list also exposes More by swipe. Opening Send and then returning must keep detail open. Use the normal scene replay without simultaneous video capture for these screenshots. The live replay checks text and PNG clipboard operations via the detail toolbar and compares file and image bytes on return.

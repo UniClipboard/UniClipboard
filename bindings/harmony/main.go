@@ -125,6 +125,8 @@ func call(method, body string) (string, error) {
 		return snapshot, err
 	case "history":
 		return m.ListHistory(body)
+	case "historyTags":
+		return m.ListHistoryTags()
 	case "search":
 		return m.SearchHistory(nil, body)
 	case "preview":

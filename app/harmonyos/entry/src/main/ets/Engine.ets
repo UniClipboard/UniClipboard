@@ -37,7 +37,9 @@ export interface UnicEngineRuntime {
   suspend(): Promise<void>;
   close(): Promise<void>;
   snapshot(force: boolean): Promise<Snapshot | null>;
-  history(query: string, cursor: string): Promise<History>;
+  history(cursor: string): Promise<History>;
+  historyTags(): Promise<string[]>;
+  search(query: SearchQuery, cursor: string): Promise<SearchPage>;
   preview(id: string, full: boolean): Promise<Preview>;
   image(id: string): Promise<ResourceStr>;
   files(id: string): Promise<Part[]>;
@@ -185,11 +187,23 @@ export interface Item {
 interface Origin { kind: string; device_id?: string }
 export interface FolderEntry { path: string; directory: boolean; size: number }
 export interface Folder { entries: FolderEntry[]; truncated: boolean }
-export interface Part { available?: boolean; id: string; mime: string; name?: string; size: number }
+export interface Part { kind?: string; available?: boolean; id: string; mime: string; name?: string; size: number }
 export interface Receipt { apply_state?: string; auto_apply?: boolean; receipt_id: string; history_id?: string; content: Content; received_at_ms: number }
 interface Content { parts: Part[] }
 export interface Preview { text: string; truncated: boolean }
 export interface Picture { path: string; part: Part }
+export interface SearchSource { kind: string; device_id?: string }
+export interface SearchQuery {
+  text_terms: string[];
+  types: string[];
+  tags: string[];
+  sources: SearchSource[];
+  created_from_ms?: number;
+  created_before_ms?: number;
+}
+export interface SearchPreview { text: string }
+export interface SearchHit { item: Item; preview: SearchPreview }
+export interface SearchPage { hits: SearchHit[]; next_cursor?: string; history_revision: string }
 export interface History { history_revision?: string; items: Item[]; next_cursor?: string }
 export interface PairCode { code: string; expires_at_ms: number }
 export interface QRCode { qr_png: string; expires_at_ms: number }

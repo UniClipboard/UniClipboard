@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import tempfile
 import time
@@ -35,7 +36,7 @@ def source_digest():
     files = subprocess.check_output(
         ["git", "ls-files", "-zc", "--others", "--exclude-standard", "--", "bindings", "app/harmonyos",
          "app/expo/src/engine/demo*.ts", "app/expo/src/engine/demo*.json", "app/expo/assets/icon.png",
-         "app/expo/src/utils/domainColor.ts", "app/expo/src/navigation/floatingBarScroll.ts",
+         "app/expo/src/utils/pullToDismiss.ts", "app/expo/src/utils/domainColor.ts", "app/expo/src/navigation/floatingBarScroll.ts",
          "app/expo/src/screens/pairing/catPixels.ts", "app/expo/src/screens/pairing/fingerprintCat.ts",
          "e2e/mobile/harmony*.py", "engine", "internal", "go.mod", "go.sum"],
         cwd=ROOT).decode().split("\0")
@@ -134,6 +135,11 @@ class Phone:
 
     def tap(self, selector):
         self.click(self.element(selector))
+
+    def search_text(self, value):
+        self.element("history-search-input")
+        if "No Error" not in self.shell("uitest uiInput text", shlex.quote(value)):
+            raise RuntimeError("could not enter the synthetic query")
 
     def review(self, fingerprint, reject):
         nodes = self.nodes()
@@ -340,6 +346,16 @@ def exchange(phone, peer, result):
     phone.launch()
     phone.element(fixture)
     result["history_reopened"] = True
+    phone.tap("tool-搜索")
+    phone.element("search-suggestions")
+    phone.search_text("Unic Hello")
+    phone.tap("result-row-0")
+    assert phone.element("record-text")["text"] == fixture
+    phone.tap("detail-back")
+    assert phone.element("history-search-input")["text"] == "Unic Hello"
+    phone.tap("history-search-close")
+    phone.element("history-row-0")
+    result["native_search_reopened"] = True
     assert len(echoed()) == 1
     # History is available from disk before the new process establishes a
     # session. A cached connection on the sender alone cannot prove recovery.

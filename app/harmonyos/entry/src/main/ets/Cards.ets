@@ -151,6 +151,8 @@ export class HistoryRow {
   index: number = 0;
   first: boolean = true;
   last: boolean = true;
+  // Query snippets must never enter the ordinary preview cache or a detail action.
+  snippet: string = '';
   headerOffset: number = 0;
   headerHeight(): number { return !this.first ? 0 : this.index ? 43 : 29; }
   constructor(item: Item) { this.item = item; }
@@ -168,7 +170,7 @@ export class HistoryFeed implements IDataSource {
   registerDataChangeListener(l: DataChangeListener): void { this.listeners.add(l); }
   unregisterDataChangeListener(l: DataChangeListener): void { this.listeners.delete(l); }
 
-  update(items: Item[], append: boolean): void {
+  update(items: Item[], append: boolean, snippets?: Map<string, string>): void {
     const existing = new Map<string, HistoryRow>();
     this.rows.forEach((r: HistoryRow) => existing.set(r.item.id, r));
     const seen = append ? new Set<string>(existing.keys()) : new Set<string>();
@@ -179,6 +181,7 @@ export class HistoryFeed implements IDataSource {
       seen.add(item.id);
       const row = existing.get(item.id) ?? new HistoryRow(item);
       const previous = next[next.length - 1];
+      row.snippet = snippets?.get(item.id) ?? '';
       row.item = item;
       row.index = next.length;
       row.first = !previous || dateGroup(previous.item.last_seen_at_ms) !== dateGroup(item.last_seen_at_ms);
@@ -202,6 +205,7 @@ export struct HistoryCard {
   @Consume('historyChecked') checked: string[];
   @Prop peers: Device[];
   @Prop pendingCopy: string = '';
+  @Prop inSearch: boolean = false;
   @Require previews?: HistoryPreviews;
   onOpen: (item: Item, menu: boolean) => void = () => {};
   onCopy: (item: Item, receipt: string) => void = () => {};
@@ -220,6 +224,15 @@ export struct HistoryCard {
 
   private async load(): Promise<void> {
     const item = this.row.item;
+    if (item.kind === 'text' && this.row.snippet) {
+      if (this.text !== this.row.snippet) {
+        this.generation++;
+        this.loadedKey = '';
+        this.failed = false;
+        this.text = this.row.snippet;
+      }
+      return;
+    }
     const key = item.id + ':' + item.revision;
     if (key === this.loadedKey && !this.failed) return;
     this.loadedKey = key;
@@ -360,7 +373,7 @@ export struct HistoryCard {
         Circle().width(6).height(6).fill(this.thumbnail || this.link() ? Color.White : ink).margin(12)
       }
     }.width('100%').aspectRatio(1).borderRadius(14).clip(true).backgroundColor(card)
-      .shadow({ radius: 4, color: '#09000000', offsetY: 1 }).id('history-grid-' + this.row.index)
+      .shadow({ radius: 4, color: '#09000000', offsetY: 1 }).id((this.inSearch ? 'result-grid-' : 'history-grid-') + this.row.index)
   }
 
   @Builder
@@ -417,7 +430,7 @@ export struct HistoryCard {
         Row({ space: this.layout === 'compact' ? 8 : 12 }) {
           if (this.layout === 'compact') { this.compact() } else { this.regular() }
         }.width('100%').constraintSize({ minHeight: this.layout === 'compact' ? 46 : 74 })
-          .padding({ left: 14, right: 14, top: 8, bottom: 8 }).id('history-' + this.layout + '-' + this.row.index)
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 }).id((this.inSearch ? 'result-' : 'history-') + this.layout + '-' + this.row.index)
         if (!this.row.last) { DividerRow(this.layout === 'compact' ? 46 : 62) }
       }.width('100%').backgroundColor(card).borderRadius({
         topLeft: this.row.first ? 20 : 0, topRight: this.row.first ? 20 : 0,
@@ -430,7 +443,7 @@ export struct HistoryCard {
     Column() {
       if (this.layout === 'grid') { this.tile() }
       else { this.listRow() }
-    }.width('100%').id('history-row-' + this.row.index)
+    }.width('100%').id((this.inSearch ? 'result-row-' : 'history-row-') + this.row.index)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: this.layout === 'grid' ? 0.97 : 0.99 })
       .accessibilityGroup(true).accessibilityRole(AccessibilityRoleType.BUTTON)
       .accessibilityText(this.label() + '，' + this.fileName() + '，' + this.meta())

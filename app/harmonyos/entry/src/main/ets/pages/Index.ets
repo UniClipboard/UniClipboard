@@ -7,6 +7,7 @@ import { card, line, fade, softEdge, dockSurface, Arrow, Avatar, bg, blue, bytes
   PageBackground, peerStatus, Primary, red, soft, subtle, Tile } from '../Components';
 import { DevicesPage, FingerprintReview } from '../Devices';
 import { Introduction, PreferencesPage } from '../Preferences';
+import { HistorySearch } from '../HistorySearch';
 import { RecordView } from '../RecordView';
 import { HistoryDock, tabs } from '../HistoryDock';
 import { Nearby } from '../Nearby';
@@ -52,7 +53,8 @@ struct Index {
   @State historyCount: number = 0;
   @State error: string = '';
   @State busy: boolean = false;
-  @State search: string = '';
+  private results: HistoryFeed = new HistoryFeed();
+  private resultScroller: ListScroller = new ListScroller();
   @State searching: boolean = false;
   @State cursor: string = '';
   @State draft: string = '';
@@ -82,11 +84,9 @@ struct Index {
   @State recordBack: number = 0;
   private ignored: string[] = [];
   private timer: number = -1;
-  private searchTimer: number = -1;
   private query: number = 0;
   private generation: number = 0;
   private loaded: string = '';
-  private loadedSearch: string = '';
   private previews: HistoryPreviews = new HistoryPreviews();
   @State loadingMore: boolean = false;
   @State pulling: boolean = false;
@@ -118,12 +118,10 @@ struct Index {
     this.generation++;
     this.cancelHistoryRead();
     clearInterval(this.timer);
-    clearTimeout(this.searchTimer);
     this.clearFile();
   }
   private handleVisibility(): void {
     clearInterval(this.timer);
-    clearTimeout(this.searchTimer);
     this.generation++;
     this.cancelHistoryRead();
     this.retireInvitation();
@@ -202,7 +200,7 @@ struct Index {
         } else this.dismiss();
       }
       this.presentPending();
-      if (this.loaded !== state.history_revision || !this.loaded || this.loadedSearch !== this.search.trim()) {
+      if (this.loaded !== state.history_revision || !this.loaded) {
         await this.loadHistory(false);
       }
     } catch (e) {
@@ -211,7 +209,7 @@ struct Index {
   }
 
   private presentPending(): void {
-    if (this.busy || this.closing || this.quickOpen || this.viewing || (this.sheet && this.sheet !== 'pair') || this.onboarding || this.nearby ||
+    if (this.busy || this.closing || this.quickOpen || this.searching || this.viewing || (this.sheet && this.sheet !== 'pair') || this.onboarding || this.nearby ||
       !this.active(this.generation)) return;
     const next = this.peers().find((d: Device) => (d.lan_request_id || pending(d).length > 0) &&
       !this.ignored.includes(d.id) && !this.ignored.includes(this.peerKey(d)));
@@ -242,19 +240,17 @@ struct Index {
   }
 
   private async loadHistory(append: boolean): Promise<void> {
-    const term = this.search.trim();
-    if (append && (!this.cursor || this.readingHistory || this.loaded !== this.snapshot?.history_revision ||
-      term !== this.loadedSearch)) return;
+    if (append && (!this.cursor || this.readingHistory || this.loaded !== this.snapshot?.history_revision)) return;
     this.readingHistory = true;
     const query = ++this.query;
     const revision = this.snapshot?.history_revision ?? '';
-    const retain = !append && term === this.loadedSearch ? this.historyCount : 0;
+    const retain = append ? 0 : this.historyCount;
     this.loadingMore = append;
     try {
       const records: Item[] = [];
       let cursor = append ? this.cursor : '';
       do {
-        const page = await this.session.history(term, cursor);
+        const page = await this.session.history(cursor);
         if (query !== this.query) return;
         records.push(...(page.items ?? []));
         const next = page.next_cursor ?? '';
@@ -263,9 +259,8 @@ struct Index {
       } while (records.length < retain);
       this.history.update(records, append);
       this.historyCount = this.history.totalCount();
-      if (this.selecting) this.checked = this.checked.filter((id: string) => !!this.history.find(id));
+      if (this.selecting && !this.searching) this.checked = this.checked.filter((id: string) => !!this.history.find(id));
       this.cursor = cursor;
-      this.loadedSearch = term;
       this.loaded = revision;
     } catch (e) {
       if (query === this.query) this.error = explain(e as Error);
@@ -441,7 +436,7 @@ struct Index {
   private closeRecord(next: string, item: Item): void {
     if (this.viewing?.id !== item.id) return;
     this.viewing = null;
-    if (next === 'select' && this.history.find(item.id)) {
+    if (next === 'select' && this.activeFeed().find(item.id)) {
       this.selecting = true;
       this.checked = [item.id];
     } else if (next === 'send') this.sendRecord(item);
@@ -600,15 +595,23 @@ struct Index {
       this.exitSelection();
     }
     this.tab = tab;
+    if (this.searching) this.closeSearch();
+  }
+  private activeFeed(): HistoryFeed {
+    return this.searching ? this.results : this.history;
+  }
+
+  private openSearch(): void {
+    if (this.busy || this.closing || this.sheet || this.viewing || this.searching) return;
+    this.searching = true;
+  }
+
+  private closeSearch(): void {
     this.searching = false;
-    if (this.search) this.searchFor('');
+    this.results = new HistoryFeed();
+    this.presentPending();
   }
-  private searchFor(value: string): void {
-    this.search = value;
-    this.cancelHistoryRead();
-    clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => { this.loadHistory(false); }, 220);
-  }
+
   private move(section: string): void {
     if (section === 'name') {
       this.nickname = this.snapshot?.settings.value.device_name ?? '';
@@ -634,7 +637,7 @@ struct Index {
     }
     else if (this.selecting) this.exitSelection();
     else if (this.section) this.backSection();
-    else if (this.searching) { this.searching = false; this.searchFor(''); }
+    else if (this.searching) this.closeSearch();
     else if (this.tab !== 0) this.switchTab(0);
     else return false;
     return true;
@@ -713,20 +716,16 @@ struct Index {
     }
     Row() {
       if (this.selecting) {
-        Button(this.checked.length === this.historyCount && this.historyCount ? '取消全选' : '全选')
+        Button(this.checked.length === this.activeFeed().totalCount() && this.checked.length ? '取消全选' : '全选')
           .height(44).fontColor(ink).fontSize(16).backgroundColor(dockSurface).id('history-all')
-          .enabled(!this.busy && this.historyCount > 0)
-          .onClick(() => { this.checked = this.checked.length === this.historyCount ? [] :
-            this.history.items().map((item: Item) => item.id); })
+          .enabled(!this.busy && this.activeFeed().totalCount() > 0)
+          .onClick(() => { this.checked = this.checked.length === this.activeFeed().totalCount() ? [] :
+            this.activeFeed().items().map((item: Item) => item.id); })
         Text('已选择 ' + this.checked.length + ' 项').fontColor(ink).fontWeight(FontWeight.Medium).fontSize(17)
           .textAlign(TextAlign.Center).layoutWeight(1).maxLines(1).minFontSize(12).maxFontSize(17).id('history-count')
         Button({ type: ButtonType.Circle }) { Glyph($r('app.media.ic_check'), 22, bg) }
           .height(44).width(44).backgroundColor(ink).id('history-done').accessibilityText('完成').enabled(!this.busy)
           .onClick(() => this.exitSelection())
-      } else if (this.searching) {
-        Search({ value: this.search, placeholder: '搜索剪贴板' }).id('search').height(44)
-          .layoutWeight(1).backgroundColor(card).defaultFocus(true).onChange((s: string) => this.searchFor(s))
-        Text('取消').fontSize(16).fontColor(blue).padding(10).onClick(() => this.onBackPress())
       } else {
         Text(this.section ? sections[this.section] : tabs[this.tab]).fontSize(this.section ? 27 : this.tab === 0 ? 22 : 28)
           .fontColor(ink).fontWeight(FontWeight.Bold).layoutWeight(1).maxLines(1)
@@ -736,7 +735,7 @@ struct Index {
           Row({ space: 10 }) {
             Button({ type: ButtonType.Circle }) { Glyph($r('app.media.ic_search'), 22, ink) }
               .width(44).height(44).backgroundColor(dockSurface).backdropBlur(22).accessibilityText('搜索').id('tool-搜索')
-              .onClick(() => { this.minimized = false; this.searching = true; })
+              .onClick(() => this.openSearch())
             Stack() {
               Glyph($r('app.media.ic_ellipsis'), 23, ink)
               if (this.transfers.length) { Circle().width(5).height(5).fill(blue).offset({ x: 10, y: -10 }) }
@@ -769,7 +768,7 @@ struct Index {
   }
 
   private deleteChecked(): void {
-    const items = this.history.items().filter((item: Item) => this.checked.includes(item.id));
+    const items = this.activeFeed().items().filter((item: Item) => this.checked.includes(item.id));
     if (!items.length) return;
     this.confirm('删除 ' + items.length + ' 条记录？', '此操作将删除所选的本机历史记录。', '删除', async () => {
       const generation = this.generation;
@@ -786,7 +785,7 @@ struct Index {
   }
 
   private shareChecked(): void {
-    const items = this.history.items().filter((item: Item) => this.checked.includes(item.id));
+    const items = this.activeFeed().items().filter((item: Item) => this.checked.includes(item.id));
     if (!items.length || items.some((item: Item) => item.kind !== 'text')) return;
     const generation = this.generation;
     this.run(async () => {
@@ -806,9 +805,9 @@ struct Index {
   private availableAction(action: string): boolean {
     if (this.busy || !this.checked.length) return false;
     if (action === 'delete') return true;
-    if (action === 'share') return this.checked.every((id: string) => this.history.find(id)?.kind === 'text');
+    if (action === 'share') return this.checked.every((id: string) => this.activeFeed().find(id)?.kind === 'text');
     if (this.checked.length !== 1) return false;
-    return action === 'send' || ['text', 'image'].includes(this.history.find(this.checked[0])?.kind ?? '');
+    return action === 'send' || ['text', 'image'].includes(this.activeFeed().find(this.checked[0])?.kind ?? '');
   }
 
   @Builder
@@ -823,7 +822,7 @@ struct Index {
   private selectionBar() {
     Row({ space: 20 }) {
       this.selectionButton('copy', $r('app.media.ic_copy'), '复制', () => {
-        const item = this.history.find(this.checked[0]);
+        const item = this.activeFeed().find(this.checked[0]);
         if (!item) return;
         if (item.kind === 'image' && !this.granted) { this.showRecord(item, false, true); }
         else { this.copy(item.id); }
@@ -831,7 +830,7 @@ struct Index {
       })
       this.selectionButton('share', $r('app.media.ic_share'), '分享', () => this.shareChecked())
       this.selectionButton('send', $r('app.media.ic_send'), '发送到', () => {
-        const item = this.history.find(this.checked[0]);
+        const item = this.activeFeed().find(this.checked[0]);
         if (item) this.sendRecord(item);
       })
       this.selectionButton('delete', $r('app.media.ic_trash_2'), '删除', () => this.deleteChecked())
@@ -851,7 +850,7 @@ struct Index {
       Row() {
         Button('更多', { type: ButtonType.Normal }).width(74).height('100%').backgroundColor('#707078')
           .fontColor(Color.White).id('row-more').onClick(() => {
-            this.scroller.closeAllSwipeActions();
+            (this.searching ? this.resultScroller : this.scroller).closeAllSwipeActions();
             this.showRecord(row.item, true);
           })
         Button('删除', { type: ButtonType.Normal }).width(74).height('100%').fontColor(Color.White)
@@ -871,12 +870,37 @@ struct Index {
   }
 
   @Builder
+  private historyRows(feed: HistoryFeed, inSearch: boolean) {
+    LazyForEach(feed, (row: HistoryRow) => {
+      ListItem() {
+        HistoryCard({ row: row, inSearch: inSearch, peers: this.peers(), previews: this.previews,
+          pendingCopy: (this.snapshot?.received ?? []).find((r: Receipt) => r.history_id === row.item.id &&
+            r.apply_state === 'available' && !r.auto_apply)?.receipt_id ?? '',
+          onOpen: (item: Item, menu: boolean) => this.activate(item, menu),
+          onCopy: (item: Item, receipt: string) => this.copy(item.id, receipt) })
+      }.swipeAction(this.layout === 'grid' || this.selecting ? undefined : { start: row.item.kind === 'text' ? () => this.quickCopy(row.item) : undefined,
+        end: () => this.trailingActions(row),
+        onOffsetChange: (offset: number) => { if (row.first) row.headerOffset = offset; } })
+    }, (row: HistoryRow) => row.item.id)
+  }
+
+  @LocalBuilder
+  private selectionHeader() {
+    this.header()
+  }
+
+  @LocalBuilder
+  private searchRows() {
+    this.historyRows(this.results, true)
+  }
+
+  @Builder
   private home() {
     if (!this.historyCount && !this.receipts().length) {
       Column({ space: 12 }) {
-        Glyph(this.search ? $r('app.media.ic_search') : $r('app.media.ic_clipboard_list'), 56, '#A3A3AC')
-        Text(this.search ? '没有找到记录' : '还没有记录').fontSize(21).fontWeight(FontWeight.Bold).fontColor(ink).id('empty')
-        Text(this.search ? '尝试其他关键词' : '点按下方的加号保存内容，或在设备间同步剪贴板。')
+        Glyph($r('app.media.ic_clipboard_list'), 56, '#A3A3AC')
+        Text('还没有记录').fontSize(21).fontWeight(FontWeight.Bold).fontColor(ink).id('empty')
+        Text('点按下方的加号保存内容，或在设备间同步剪贴板。')
           .fontSize(15).fontColor(subtle).lineHeight(22).textAlign(TextAlign.Center).width('76%')
       }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding({ bottom: 116 })
     } else {
@@ -889,17 +913,7 @@ struct Index {
             }.padding(14).width('100%').backgroundColor(card).borderRadius(20)
           }
         }, (r: Receipt) => r.receipt_id)
-        LazyForEach(this.history, (row: HistoryRow) => {
-          ListItem() {
-            HistoryCard({ row: row, peers: this.peers(), previews: this.previews,
-              pendingCopy: (this.snapshot?.received ?? []).find((r: Receipt) => r.history_id === row.item.id &&
-                r.apply_state === 'available' && !r.auto_apply)?.receipt_id ?? '',
-              onOpen: (item: Item, menu: boolean) => this.activate(item, menu),
-              onCopy: (item: Item, receipt: string) => this.copy(item.id, receipt) })
-          }.swipeAction(this.layout === 'grid' || this.selecting ? undefined : { start: row.item.kind === 'text' ? () => this.quickCopy(row.item) : undefined,
-            end: () => this.trailingActions(row),
-            onOffsetChange: (offset: number) => { if (row.first) row.headerOffset = offset; } })
-        }, (row: HistoryRow) => row.item.id)
+        this.historyRows(this.history, false)
         if (this.cursor && (this.loadingMore || this.error)) {
           ListItem() {
             Button(this.loadingMore ? '加载中…' : '加载更多').enabled(!this.loadingMore)
@@ -907,8 +921,8 @@ struct Index {
           }
         }
       }.layoutWeight(1).width('100%').padding({ left: 16, right: 16 }).scrollBar(BarState.Off)
-        .lanes(this.layout === 'grid' ? 2 : 1, 12).contentStartOffset(this.searching ? 6 : 64)
-        .contentEndOffset(this.selecting || this.searching || !this.transfers.length ? 98 : 164)
+        .lanes(this.layout === 'grid' ? 2 : 1, 12).contentStartOffset(64)
+        .contentEndOffset(this.selecting || !this.transfers.length ? 98 : 164)
         .onScrollIndex((first: number) => { this.firstVisible = first; })
         .onReachEnd(() => { if (this.cursor && !this.error && this.tab === 0) this.loadHistory(true); })
         .onDidScroll((_offset: number, state: ScrollState) => {
@@ -1287,7 +1301,7 @@ struct Index {
   @Builder
   private main() {
     Column() {
-      if (this.tab !== 0 || this.searching || !this.snapshot) { this.header() }
+      if (this.tab !== 0 || !this.snapshot) { this.header() }
       if (this.incoming.text || this.incoming.uri) {
         Row() {
           Text(this.incoming.uri ? '收到分享的文件' : '收到分享的文字').fontColor(ink).layoutWeight(1)
@@ -1319,7 +1333,7 @@ struct Index {
         Nearby({ onClose: () => { this.nearby = false; this.refresh(true); } })
       } else { this.tabPages() }
     }.height('100%').width('100%').constraintSize({ maxWidth: 830 })
-      .enabled(!this.viewing).accessibilityLevel(this.viewing ? 'no-hide-descendants' : 'auto')
+      .enabled(!this.viewing && !this.searching).accessibilityLevel(this.viewing || this.searching ? 'no-hide-descendants' : 'auto')
   }
 
   build() {
@@ -1332,6 +1346,14 @@ struct Index {
             .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
             .onClick(() => { this.quickOpen = false; }).id('quick-scrim')
             .transition(TransitionEffect.OPACITY.animation({ duration: 160 }))
+        }
+        if (this.searching && this.snapshot) {
+          HistorySearch({
+            results: this.results, scroller: this.resultScroller, revision: this.snapshot.history_revision,
+            peers: this.peers(), covered: !!this.viewing || !!this.sheet,
+            rows: this.searchRows, selectionHeader: this.selectionHeader,
+            onExit: () => this.closeSearch()
+          })
         }
         if (this.viewing) {
           RecordView({ item: this.viewing, preview: this.previewing, peers: this.peers(), backRequest: this.recordBack,

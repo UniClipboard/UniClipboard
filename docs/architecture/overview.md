@@ -419,6 +419,20 @@ navigation. Selection covers loaded items. Copy and Send require one record.
 System text sharing requires a text-only selection. Deletion uses the selected
 record revisions and removes completed IDs from the selection.
 
+[History search](../../app/harmonyos/entry/src/main/ets/HistorySearch.ets) keeps
+the home collection mounted behind an independent results feed. Only the
+active feed supplies selection and batch actions. The keyboard resizes the
+search layer. A top pull uses the same dismissal distance as Expo. The host
+restores the previous keyboard policy on exit.
+
+Each search generation owns its input, local calendar bounds and cursor.
+The native provider reads Engine search hits and the tag catalogue. The Demo
+provider evaluates the same conditions on the shared scene records. The UI
+narrows web links and file groups from bounded previews and part metadata.
+Search snippets stay on result rows. Detail and copy still use the record ID.
+Changing the query, leaving search or suspending invalidates outstanding reads.
+The count labels loaded results and indicates when the cursor can advance.
+
 The [floating navigation bar](../../app/harmonyos/entry/src/main/ets/HistoryDock.ets)
 uses Expo's scroll thresholds. Scroll down to minimize it, scroll up or tap
 the current tab to expand it. Drag across the expanded bar to switch tabs on

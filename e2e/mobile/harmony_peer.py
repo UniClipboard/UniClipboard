@@ -70,6 +70,35 @@ class Peer:
             self.call("saveFile", dict(id=item, fd=dst.fileno(), part=part))
 
 
+def search_flow(peer):
+    # A match beyond both the ordinary preview and the first history page.
+    item_id = peer.commit(text="prefix " * 130 + "needle in the haystack")["history_id"]
+    first = peer.items()[0]
+    assert first["id"] == item_id
+    peer.call("tags", dict(id=item_id, expected_revision=first["revision"], tags=["favorite", "proof"]))
+    catalogue = peer.call("historyTags")
+    assert "proof" in catalogue and "favorite" not in catalogue
+    for i in range(51):
+        peer.commit(text=f"needle filler {i}")
+    timestamp = first["created_at_ms"]
+    query = dict(text_terms=["HAYSTACK", "needle"], types=["text", "richtext"], tags=["proof"],
+                 sources=[dict(kind="local")], created_from_ms=timestamp, created_before_ms=timestamp + 1)
+    hits = peer.call("search", dict(query=query, limit=50))["hits"]
+    assert len(hits) == 1 and hits[0]["item"]["id"] == item_id
+    assert "needle" in hits[0]["preview"]["text"]
+    assert "needle" not in peer.call("preview", item_id)["text"]
+    for excluded in (dict(types=["image"]), dict(sources=[dict(kind="external")]),
+                     dict(tags=["absent"]), dict(created_from_ms=timestamp - 1, created_before_ms=timestamp)):
+        assert not peer.call("search", dict(query=dict(query, **excluded)))["hits"]
+    broad = dict(text_terms=["needle"])
+    head = peer.call("search", dict(query=broad, limit=50))
+    tail = peer.call("search", dict(query=broad, limit=50, cursor=head["next_cursor"]))
+    assert len(head["hits"]) == 50 and not tail.get("next_cursor")
+    combined = head["hits"] + tail["hits"]
+    assert len(combined) == len({hit["item"]["id"] for hit in combined}) == 52
+    assert any(hit["item"]["id"] == item_id for hit in tail["hits"])
+
+
 def local_flow(library, root):
     """Exercise the exact native boundary including a zero-element ArkTS target array."""
     profile = root / "profile"
@@ -130,7 +159,10 @@ def local_flow(library, root):
             peer.export(result["history_id"], root / "saved", result == image)
             assert src.read_bytes() == (root / "saved").read_bytes()
         assert not any(x["kind"] == "send" for x in (peer.call("state").get("operations") or []))
-    return {"local_items": 3, "sent": 0, "apply_outcomes": 3, "png_copy": True, "exports_compared": 2, "staged_shares": 2, "tags_reopened": True, "reopened": True}
+    with Peer(library, root / "search-profile") as search_peer:
+        search_flow(search_peer)
+        assert not any(x["kind"] == "send" for x in (search_peer.call("state").get("operations") or []))
+    return {"search_matches": 52, "combined_filters": True, "local_items": 3, "sent": 0, "apply_outcomes": 3, "png_copy": True, "exports_compared": 2, "staged_shares": 2, "tags_reopened": True, "reopened": True}
 
 
 if __name__ == "__main__":

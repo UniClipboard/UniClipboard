@@ -90,6 +90,15 @@ func deleteInbox(t *testing.T, m *Engine, item api.HistoryItem) {
 	checkInbox(t, m.DeleteHistoryItem(string(item.ID), strconv.FormatUint(item.Revision, 10)))
 }
 
+// On-commit enrichment can still be reading the file after CommitContent
+// returns. Suspension joins those workers without closing the profile or
+// running startup cleanup. Resume before exercising the operation under test.
+func drainInboxPreviews(t *testing.T, m *Engine) {
+	t.Helper()
+	checkInbox(t, m.e.SetRuntimeState(t.Context(), api.RuntimeSuspended))
+	checkInbox(t, m.e.SetRuntimeState(t.Context(), api.RuntimeActive))
+}
+
 func assertInboxFile(t *testing.T, path string, exists bool) {
 	t.Helper()
 	_, err := os.Lstat(path)
@@ -137,6 +146,7 @@ func TestPrivateInboxCleanup(t *testing.T) {
 	dir := tempDirReal(t)
 	m := openInbox(t, dir, 10)
 	first := commitInbox(t, m, "old.bin", "old")
+	drainInboxPreviews(t, m)
 	for i := range 10 {
 		commitInbox(t, m, strconv.Itoa(i)+".bin", "new-"+strconv.Itoa(i))
 	}
@@ -149,6 +159,7 @@ func TestPrivateInboxCleanup(t *testing.T) {
 	checkInbox(t, os.MkdirAll(folder, 0o700))
 	checkInbox(t, os.WriteFile(filepath.Join(folder, "child"), []byte("fixture"), 0o600))
 	item := commitInbox(t, m, "folder", "directory")
+	drainInboxPreviews(t, m)
 	deleteInbox(t, m, item)
 	assertInboxFile(t, folder, false)
 	checkInbox(t, m.Close(nil))
@@ -173,6 +184,7 @@ func TestPrivateInboxCleanup(t *testing.T) {
 func TestPrivateInboxSave(t *testing.T) {
 	m := openInbox(t, tempDirReal(t), 100)
 	item := commitInbox(t, m, "data.bin", "save")
+	drainInboxPreviews(t, m)
 	path := filepath.Join(m.files.inbox, "data.bin")
 	original, err := os.Stat(path)
 	checkInbox(t, err)
@@ -224,6 +236,7 @@ func TestPrivateInboxExplicitCleanup(t *testing.T) {
 	orphan := filepath.Join(d.Directory, "interrupted")
 	checkInbox(t, os.WriteFile(orphan, []byte("fixture"), 0o600))
 	item := commitInbox(t, m, "retained.bin", "keep")
+	drainInboxPreviews(t, m)
 	checkInbox(t, m.ClearHistoryPreviews())
 	assertInboxFile(t, orphan, false)
 	path := filepath.Join(d.Directory, "retained.bin")

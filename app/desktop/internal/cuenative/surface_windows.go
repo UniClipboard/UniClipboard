@@ -24,6 +24,7 @@ type point struct{ x, y int32 }
 type platform struct {
 	hwnd, defaultProc uintptr
 	frame, mask       bitmap
+	text              textRenderer
 	origin, size      point
 	scale             float64
 
@@ -159,7 +160,7 @@ func (w *surface) draw() bool {
 	} else {
 		clear(w.frame.data)
 	}
-	w.paint(&painter{p: &w.platform, base: true, left: from}, w.countdown)
+	w.paint(&painter{p: &w.platform, base: true, left: from, lang: w.state.Language}, w.countdown)
 	if w.countdown {
 		_, _, _ = selectClip.Call(w.mask.dc, 0)
 	}
@@ -185,6 +186,7 @@ func (w *surface) invalidate() {
 }
 
 func (w *surface) dropBitmap() {
+	w.text.close()
 	w.frame.close()
 	w.mask.close()
 }

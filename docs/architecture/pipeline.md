@@ -499,6 +499,7 @@ Smart Preview derives local annotations for verification codes, colors, JSON, QR
 - Color preview accepts complete `#RGB`, `#RRGGBB` and integer `rgb()` values. The annotation stores the three RGB channels.
 - JSON preview accepts a complete UTF-8 object or array of up to 32 KiB with unique object keys. The annotation stores the top-level kind and child count.
 - QR preview reads one PNG representation from a clipboard image of up to 8 MiB. It bounds decoded pixels to 12 Mi and stores one valid UTF-8 payload of up to 4,096 bytes in a local annotation.
+  For images supporting `RGBA64At`, all hosts build the decoder's luminance plane directly, preserving its alpha blending and rounding without allocating a color object for every pixel.
 
 ## Directory references and one-shot transfer
 

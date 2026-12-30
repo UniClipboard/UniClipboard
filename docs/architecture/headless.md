@@ -118,6 +118,11 @@ of this command.
 
 ### Native clipboard observation
 
+For uncompressed 24-bit Windows CF_DIB images with a 40-byte header, the
+adapter checks the padded row length and decodes directly from locked clipboard
+memory with a synthetic BMP file header. It releases the clipboard before
+encoding the owned pixels as PNG. Encoded image offers still take precedence.
+
 The built-in adapter subscribes to the service event stream before the
 readiness snapshot. A new receipt wakes the same serialized application
 path as the 400 ms reconciliation timer. The host has already read the

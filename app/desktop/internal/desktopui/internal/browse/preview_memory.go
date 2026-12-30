@@ -6,18 +6,15 @@ import (
 	"time"
 )
 
-// Let preview uploads and the renderer's idle trim settle before returning pages.
-const previewHeapQuietPeriod = 10 * time.Second
-
 func (l *View) NotePaint(frameTime time.Time) bool {
 	l.lastHistoryPaint = frameTime
-	if !l.TrackPreviewHeap {
+	if l.PreviewHeapDelay <= 0 {
 		return false
 	}
 	// A new frame can restore textures even when no history item has changed.
 	// Extend the existing deadline without updating its timer on every frame.
 	armed := !l.PreviewHeapDue.IsZero()
-	l.PreviewHeapDue = frameTime.Add(previewHeapQuietPeriod)
+	l.PreviewHeapDue = frameTime.Add(l.PreviewHeapDelay)
 	return !armed
 }
 

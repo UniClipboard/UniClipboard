@@ -78,7 +78,10 @@ func (s *Desktop) SetTextClipboard(copyText func(string) error) {
 func (s *Desktop) View() {
 	c := ui.Current()
 	d := s.d
-	d.live.Browse.TrackPreviewHeap = runtime.GOOS == "darwin"
+	if runtime.GOOS == "darwin" {
+		// Let preview uploads and the renderer's idle trim settle.
+		d.live.Browse.PreviewHeapDelay = 10 * time.Second
+	}
 	d.view().DrawOver(func(_ *ui.Painter, _ ui.Rect) {
 		if d.page == "history" && d.live.Browse.Loaded {
 			if d.live.Browse.NotePaint(time.Now()) {

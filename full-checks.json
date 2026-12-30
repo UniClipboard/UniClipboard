@@ -1,6 +1,6 @@
 {
-  "cursor": "df8625dab864b0aea7cee1a4acf2047b942f0b6f",
-  "completed": 14,
+  "cursor": "f3ee30006e3eef3ec84a30600074475399aac4d8",
+  "completed": 15,
   "gates": {
     "488c6812478453e845c596ab613340bc2abca789": {
       "source": "488c6812478453e845c596ab613340bc2abca789",
@@ -379,89 +379,18 @@
       "formal": false,
       "controller": "ba1a6263498daa29fbb95a834a81d62a3c1b8901",
       "attempt": 2
+    },
+    "49d2ab2088be496de6cf599c4fa4dcef33dc9bec": {
+      "source": "49d2ab2088be496de6cf599c4fa4dcef33dc9bec",
+      "base": "df8625dab864b0aea7cee1a4acf2047b942f0b6f",
+      "run": "52804755023",
+      "status": "success",
+      "formal": true,
+      "controller": "49d2ab2088be496de6cf599c4fa4dcef33dc9bec",
+      "attempt": 1
     }
   },
   "last": {
-    "base": "afd36e84a473a77f6d18534070b77663392f32cb",
-    "source": "9bd30247ed502c3686efb65c8e023996d752bfc3",
-    "prs": [
-      {
-        "number": 3725,
-        "sha": "5a6cd6500a58d35d2d88bb2993677a10fd24db71"
-      },
-      {
-        "number": 3726,
-        "sha": "5ec0f0a0a2976e8fb1098b12779e4c426952d8cf"
-      },
-      {
-        "number": 3729,
-        "sha": "ab42c64399a7a619369181d69230ddfac4571cc6"
-      },
-      {
-        "number": 3733,
-        "sha": "d263312346f8a740b23422599e5711c81e378058"
-      },
-      {
-        "number": 3732,
-        "sha": "21861ad619b275546d04f1aca70d6920739feecf"
-      },
-      {
-        "number": 3734,
-        "sha": "640d945c83d00343d30cb19c782b8a59fd4380dc"
-      },
-      {
-        "number": 3730,
-        "sha": "cc85a9356f4de16cd8bd356b574b47d98340f21f"
-      },
-      {
-        "number": 3735,
-        "sha": "7a7b9a0c28b01cab159c17f1c4a065b7c50b3a44"
-      },
-      {
-        "number": 3737,
-        "sha": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6"
-      },
-      {
-        "number": 3739,
-        "sha": "df8625dab864b0aea7cee1a4acf2047b942f0b6f"
-      }
-    ],
-    "run": "52706170531",
-    "status": "success",
-    "first_failure": {
-      "source": "df8625dab864b0aea7cee1a4acf2047b942f0b6f",
-      "run": "52697225886",
-      "attempt": 1,
-      "checks": [
-        "full (failure)",
-        "mobile (failure)"
-      ]
-    },
-    "repair_issue": 3743
-  },
-  "packages": {
-    "c349448a0fd23c8690e85f00e0477cfdfdcff4a6": {
-      "desktop": {
-        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
-        "base": "",
-        "run": "52695081349",
-        "status": "success",
-        "intent": "desktop",
-        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
-        "attempt": 1
-      },
-      "mobile": {
-        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
-        "base": "",
-        "run": "52695109981",
-        "status": "failure",
-        "intent": "mobile",
-        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
-        "attempt": 1
-      }
-    }
-  },
-  "active": {
     "base": "df8625dab864b0aea7cee1a4acf2047b942f0b6f",
     "source": "49d2ab2088be496de6cf599c4fa4dcef33dc9bec",
     "prs": [
@@ -507,7 +436,7 @@
       }
     ],
     "run": "52804755023",
-    "status": "recovering",
+    "status": "success",
     "first_failure": {
       "source": "f3ee30006e3eef3ec84a30600074475399aac4d8",
       "run": "52766987809",
@@ -517,5 +446,27 @@
       ]
     },
     "repair_issue": 3754
+  },
+  "packages": {
+    "c349448a0fd23c8690e85f00e0477cfdfdcff4a6": {
+      "desktop": {
+        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "base": "",
+        "run": "52695081349",
+        "status": "success",
+        "intent": "desktop",
+        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "attempt": 1
+      },
+      "mobile": {
+        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "base": "",
+        "run": "52695109981",
+        "status": "failure",
+        "intent": "mobile",
+        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "attempt": 1
+      }
+    }
   }
 }

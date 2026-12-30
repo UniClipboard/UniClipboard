@@ -208,10 +208,11 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
-The built-in adapter imports text, HTML, and PNG snapshots without file
-references directly into the service. Both import paths use the same adapter
-session and Engine lease checks. Snapshots with file references use the
-local socket and undergo service-side path validation.
+The built-in adapter imports snapshots without file references directly
+into the service. For file references it calls the adapter import handler
+in process. External adapters reach that handler over the private socket.
+The service validates file paths in both cases. All imports use the same
+adapter session and Engine lease checks.
 The macOS adapter draws source application icons directly into a 64 by 64
 sRGB bitmap and encodes it as PNG.
 The adapter checks pasteboard types before reading content for capture. It
@@ -413,7 +414,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/service/internal/server` | Service-owned HTTP routes and socket listener |
 | `internal/engine/extapi`, `internal/engine/exttoken` | Listener lifecycle, authentication, profile token, HTTP and SSE, request limits, imports and explicit commits |
 | `app/service/internal/host/external_api.go` | Generation eligibility, configuration, private control methods and verified OS adapter dispatch |
-| `internal/localapi` | Shared protocol DTOs, the production socket client, and the in-process HTTP transport used by the Desktop demo |
+| `internal/localapi` | Shared protocol DTOs, the socket client, and the in-process HTTP transport used by the built-in adapter and Desktop demo |
 | `internal/localconfig`, `internal/localpaths` | Shared local configuration and state paths |
 | `app/desktop/internal/lifecycle` | Serialized service acquisition, parent pipe and saved login intent |
 | `internal/servicelifecycle` | Generation, lifetime mode, usage leases and owner EOF detection |

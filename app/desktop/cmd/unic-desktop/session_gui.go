@@ -375,13 +375,14 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 	s.startupPhase = "history"
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.startup.send("history", "")
-	auditEnabled := s.settings.Current().Audit.Enabled
+	settings := s.settings.Current()
 	application := win.NewDesktop(ctx, s.g.c)
 	application.Details.Originals = previewhost.Originals
-	screen := desktopui.NewDesktop(application.Bind(), auditEnabled)
+	screen := desktopui.NewDesktop(application.Bind(), settings.Audit.Enabled)
 	if s.startup != nil {
 		screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
 	}
+	screen.SetInitialLanguage(settings.Desktop.Language)
 	screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
 	screen.SetOpenExternal(openHTTPURL)
 	screen.SetTextClipboard(func(text string) error { mygo.Clipboard.WriteText(text); return nil })

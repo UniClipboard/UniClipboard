@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
 const adapterTTL = 10 * time.Second
@@ -699,7 +700,7 @@ func (n *Node) AdapterContent(ctx context.Context, s string, l engineapi.LeaseID
 	a.readers[reader] = cancel
 	go func() { <-stream.Done(); _ = reader.Close() }()
 	done := func() { cancel(); a.mu.Lock(); delete(a.readers, reader); a.mu.Unlock() }
-	return api.HistoryContent{ReadCloser: releasing{reader, done}}, nil
+	return api.HistoryContent{ReadCloser: localcontent.Releasing{ReadCloser: reader, Release: done}}, nil
 }
 
 func validFileSummary(s string) bool {

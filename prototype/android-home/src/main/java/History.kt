@@ -12,7 +12,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal data class Entry(val id: String, val image: Boolean, val time: Long, val bytes: Long)
+internal data class Entry(val id: String, val image: Boolean, val time: Long, val bytes: Long, val revision: String)
 internal data class Page(val rows: List<Entry>, val next: String)
 internal data class Preview(val text: String = "", val bitmap: Bitmap? = null)
 internal data class Filters(
@@ -119,7 +119,7 @@ internal class History(private val app: Context) {
             val item = if (search) row.getJSONObject("item") else row
             val image = item.getString("kind") == "image" ||
                 item.optJSONArray("parts")?.optJSONObject(0)?.optString("mime")?.startsWith("image/") == true
-            Entry(item.getString("id"), image, item.getLong("created_at_ms"), item.getLong("total_bytes"))
+            Entry(item.getString("id"), image, item.getLong("created_at_ms"), item.getLong("total_bytes"), item.getString("revision"))
         }
         return Page(rows, answer.optString("next_cursor"))
     }
@@ -140,6 +140,12 @@ internal class History(private val app: Context) {
     suspend fun copy(row: Entry) = withContext(worker) {
         check(ui.hasWindowFocus())
         JSONObject(call("applyHistoryToClipboard", row.id)).getBoolean("applied")
+    }
+
+    suspend fun delete(row: Entry) = withContext(worker) {
+        check(active && initialized)
+        client.deleteHistoryItem(row.id, row.revision)
+        previews.remove(row.id)
     }
 
     suspend fun close() = withContext(worker) { bridge.close() }

@@ -28,7 +28,7 @@ bash bindings/scripts/build-mobile.sh
 root="$PWD"
 gradle="$root/app/expo/android/gradlew"
 init="$root/prototype/android-home/windows-aidl.gradle"
-"$gradle" -I "$init" -p prototype/android-home assembleRelease \
+"$gradle" -I "$init" -p prototype/android-home assembleRelease testReleaseUnitTest \
   -PexpoDebugStore="$root/app/expo/android/app/debug.keystore"
 "$gradle" -I "$init" -p app/expo/android assembleRelease \
   -PreactNativeArchitectures=x86_64 -Pexpo.useLegacyPackaging=true
@@ -60,5 +60,16 @@ adb -s "$SERIAL" shell am start -W -n app.uniclipboard.android.dev/.MainActivity
 
 - Gradle 从现有宿主选取源码，排除 React、扫码、启动屏和迁移选择器。服务通过私有 Binder 运行在 `:sync`，首页不加载 Go。仅限本地测试，原型不提供配对、后台常驻、系统分享、自动同步或设置页。绝不能使用已配对的配置目录。
 - 原型界面为简体中文，图片使用有界的合成 PNG。只在前台读取，返回时刷新。没有订阅远端历史变化。搜索与列表每页 50 条。复制使用宿主的显式历史应用接口。链接只显示按域名计算的离线渐变。
-- 允许验证首页布局和操作反馈。设备、设置、拍照、相册、文件选择、上传、发送、系统分享等未接入功能点击时会提示原型范围。未实现完整的多选、编辑、长按动作、跨日期分组和页面转场。
+- 允许验证首页布局和操作反馈。设备、设置、拍照、相册、文件选择、上传、发送、系统分享等未接入功能点击时会提示原型范围。置顶、编辑标签、跨日期分组和独立分词选择页尚未接入。「选择文本」进入支持系统选区的详情页。
 - AAR 独立于 Gradle 构建。绑定或 Go 源码变化后先重建 AAR，再重新生成两个 APK。
+
+## 交互验收
+
+同一模拟器轮换 APK 时，先完成性能测量再测复制和删除。删除会通过 Go Engine **实际删除本地实验记录**，仅在可丢弃的副本上验证。不得使用个人历史记录。
+
+1. 滚动首页，确认底栏收为当前标签图标，再向上返回或轻点图标展开。打开搜索后返回，原有滚动位置应保留。回到顶部下拉刷新。
+2. 连续开关添加菜单，点遮罩和按返回键都应关闭菜单，不能穿透到卡片。切换列表和网格，检查日期和首条记录。
+3. 长按卡片，短距离慢拉预览后释放应回弹。下拉超过 72 dp 应关闭。展开全部操作、按删除再返回，依次退出确认、全部操作和预览。等待三秒也会取消删除确认，记录仍在。无障碍超时设置可延长等待时间。
+4. 长按后点「选择」，单击第二项计数立即变为 2，不触发详情。全选仅作用于已加载记录，再次点击清空。多选复制按 Expo 的列表顺序只复制第一条，随后退出多选。多选时横滑不能复制或删除。
+5. 列表横滑先短扫再松手，应回到原位。向右拖过阈值后松手，复制反馈替换时间。向左拖过阈值后松手直接删除。多选底栏删除同样直接生效。长按菜单删除需要二次确认。
+6. 进入详情，系统侧滑返回中途撤销应留在详情，完成手势返回原处。关闭系统动画后重做开关、返回和复制，操作不依赖动画回调。

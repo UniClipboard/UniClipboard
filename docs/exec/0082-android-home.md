@@ -54,3 +54,39 @@ Expo APK SHA-256 为 `79ec72b6783937101bed4ca2d99c087ec49740bbf9ffab633bad852642
 - 最终 Release 包实测图片筛选返回 40 条，链接筛选返回 20 条，搜索 `Meeting` 返回 20 条，继续输入至 `Meetingxyz123` 后为 0 条。图片详情复制和双击文本均出现系统剪贴板反馈。另检查了布局切换、添加菜单、长按预览、深色主题与前台恢复。320 dp 宽度下底部选中项的文字会截断，图标和加号仍可操作。
 - `bench affected` 未匹配独立原型，因此使用上述专用 adb 脚本测量。原始输入、截图、脚本和 SHA-256 清单保存在 `.artifacts/p0/p0-evidence.zip`。
 - 完整 Expo E2E 批次、外部应用粘贴、真实手机、后台常驻服务重开、耗电、远端同步、已发布配置升级和 iOS 回归均为 NOT_RUN。原型不具备这些产品路径的等价性。
+
+## 交互复核（基线 bf0ed155d）
+
+上面的包摘要、截图和启动数据对应首次提交的 P0。此轮沿用手机端 Expo Android 的布局、图标、内容次序和动作语义。动效按系统设置执行。未经真机手感评审，不把某个毫秒值当作最优值。
+
+| 操作 | Expo 依据 | Compose 处理 |
+|---|---|---|
+| 点击、双击、长按 | [ClipboardCard](../../app/expo/src/components/ClipboardCard.android.tsx)、[useDoubleTap](../../app/expo/src/hooks/useDoubleTap.ts) | 用 [combinedClickable](https://developer.android.com/develop/ui/compose/touch-input/pointer-input/tap-and-press) 处理波纹、长按和双击。服从系统手势超时，未写死 Expo 的 350 ms。多选切到复选语义，单击立即生效。 |
+| 复制 | [useCopyFeedback](../../app/expo/src/hooks/useCopyFeedback.ts) | 成功后才显示标记。默认 1.2 秒，再次复制重置计时。遵循无障碍超时设置。 |
+| 添加菜单与底栏 | [添加按钮](../../app/expo/src/components/AddActionsFab.android.tsx)、[滚动判定](../../app/expo/src/navigation/floatingBarScroll.ts) | 保留错峰、45° 旋转和滚动阈值。用 [Material 3 MotionScheme](https://developer.android.com/reference/kotlin/androidx/compose/material3/MotionScheme) 区分位移与透明度。连续开关可[中断弹簧动画](https://developer.android.com/develop/ui/compose/animation/quick-guide)。 |
+| 长按和详情 | [预览手势](../../app/expo/src/hooks/useCardContextTransition.ts)、[操作分组](../../app/expo/src/hooks/useCardContextDock.ts) | 保留下拉关闭和三秒确认窗口。先退出删除确认，再收起扩展面板。详情使用 [PredictiveBackHandler](https://developer.android.com/develop/ui/compose/system/predictive-back-progress)，仅完成手势时退出。 |
+| 列表横滑 | [historySwipe](../../app/expo/src/components/android/historySwipe.ts) | 水平激活 24 dp，垂直容差 12 dp，激活后位移减半，最大 112 dp。行移过 80 dp 后松手生效，速度不参与判定。复制或删除复用原有宿主接口。 |
+
+回放见[交互验收](../../prototype/android-home/README.md#交互验收)。F1，未命中现有形式化属性，TLC 不适用。关键反例为横滑越界后拖回仍误删、旧复制计时器清掉新反馈、取消返回仍退出。单端隔离模拟器手工验收，复用 Expo 历史、选择与搜索观察点。协议及 Go 状态机无变化。
+
+### 交互验证记录
+
+工作区产物位于 `.artifacts/motion/`，基线为 `bf0ed155de519e86708d592a80a52649089353f7`。原始数据见各目录的 `results.json`。继续使用同一 AVD 和 200 条合成记录，按上面修正后的 35% 起点执行两轮滚动。未重测冷启动和内存。
+
+- 首次快速滚动触发 `Padding must be non-negative`，现场保留在 `padding-first.txt`。改为从限制在 48–64 dp 的高度计算内边距，避免空间弹簧越界。修复后短拖回弹、预览下拉关闭、菜单快速反向、点击遮罩、搜索返回原位置均通过。
+- 增量构建遇到 Windows 锁住 R8 输出的 `classes.dex`，改用独立构建目录。最终 `assembleRelease` 和 `testReleaseUnitTest` 通过，4 项测试覆盖弹簧边界、导航阈值、横滑释放和预览关闭。
+- `final/home.mp4` 记录了添加菜单、展开预览、多选、详情与底栏，录制包 SHA-256 以 `c03fea86` 开头。已检查全选 50 项、清空、复制首条和删除确认超时。另在同 AVD 的 `-read-only` 临时副本上用该包验证真实左滑删除、长按确认删除和批量删除，两条选中记录均从列表消失。临时副本退出时丢弃写入。
+- 上述副本内测试多选横拖时，列表项会被意外反选，见 `final/list-multi.png`。最后增加多选横拖拦截。交付包 `candidate/native.apk` 的 SHA-256 为 `f3cf07ad9523c1725ee93285b3301b9a85a263841f426535b80ff130c56bb719`。该包在同样的横拖前后计数均为 2，见 `final/drag-start.png` 与 `final/drag-end.png`。
+- 在手势导航模式下，首次用多段 adb 位移并抬手模拟撤销，系统完成返回，无法证明取消行为。补充显式 CANCEL 保留详情、正常边缘滑动回到列表的观察，见 `final/gesture-again.png` 与 `final/gesture-complete.png`。真机回拉阈值、实际振感、TalkBack 和多语言验收均为 NOT_RUN。
+
+最终包回放见 `candidate/Compose.mp4`。关闭动画后菜单可开关，间隔约 90 ms 的双击出现系统复制反馈。图片筛选与 Meeting 同时生效时为零条，清除筛选后保留关键词并显示 20 条。另检查了 320 dp 宽度的长按菜单和展开面板。交互产物清单和对应源码见 `motion-evidence.zip`。
+
+| 版本与采样目录 | 第一轮卡顿帧 / 总帧 | 第二轮卡顿帧 / 总帧 | 合计 |
+|---|---:|---:|---:|
+| P0 基线 `before` | 18/954 | 21/956 | 2.04% |
+| 修复底栏 `after` | 20/955 | 21/949 | 2.15% |
+| 增加退场保护和筛选重置 `final/sample` | 25/955 | 18/958 | 2.25% |
+| 交付包 `candidate/sample` | 29/952 | 82/856 | 6.14% |
+| 同一交付包停止其他文件操作后 `candidate/isolated` | 23/952 | 26/950 | 2.58% |
+
+交付包的四轮合计 160/3710（4.31%）。首次测量的第二轮为 9.58%，当时宿主文件操作也明显变慢，滑动结束仍在第 47 条附近。该轮保留，原因未确定。交付包使用同一模拟器的临时副本，和初始基线分批采样。现有样本无法排除滚动性能回退，不能据此宣称流畅度提升。`bench affected` 没有匹配的仓库场景。

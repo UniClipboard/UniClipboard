@@ -1,6 +1,10 @@
 package app.uniclipboard.engine
 
 import android.net.Uri
+import androidx.compose.animation.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -63,7 +67,7 @@ internal enum class Layout(val title: String, val icon: String) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HistoryCard(history: History, row: Entry, latest: Boolean, layout: Layout,
-                         copied: Boolean, open: () -> Unit, copy: () -> Unit, hold: () -> Unit) {
+                         copied: Boolean, selected: Boolean?, delete: () -> Unit, open: () -> Unit, copy: () -> Unit, hold: () -> Unit) {
     var preview by remember(row) { mutableStateOf(Preview()) }
     LaunchedEffect(row) {
         preview = runCatching { history.preview(row) }.getOrDefault(Preview("无法预览"))
@@ -75,21 +79,48 @@ internal fun HistoryCard(history: History, row: Entry, latest: Boolean, layout: 
         else -> RoundedCornerShape(4.dp)
     }
     val c = MaterialTheme.colorScheme
-    val interaction = Modifier.semantics {
-        customActions = listOf(CustomAccessibilityAction("复制") { copy(); true })
+    val interaction = if (selected != null) {
+        // A horizontal drag ending inside a wide row must not count as a checkbox click.
+        Modifier.pointerInput(Unit) {
+            detectHorizontalDragGestures { change, _ -> change.consume() }
+        }.toggleable(value = selected, role = Role.Checkbox) { open() }
+    } else Modifier.semantics {
+        customActions = listOf(CustomAccessibilityAction("复制") { copy(); true }) +
+            if (grid) emptyList() else listOf(CustomAccessibilityAction("删除") { delete(); true })
     }.combinedClickable(onClick = open, onDoubleClick = copy, onLongClick = hold,
         onLongClickLabel = "更多操作", role = Role.Button)
     val frame = if (grid) Modifier.aspectRatio(1f).shadow(1.dp, shape) else Modifier.fillMaxWidth()
-    Box(frame.clip(shape).background(c.surfaceContainerLow).then(interaction)) {
-        if (grid) GridBody(row, preview, latest) else ListBody(row, preview, layout == Layout.Compact)
-        if (copied) {
-            Row(Modifier.align(Alignment.TopEnd).padding(8.dp).background(c.primary, CircleShape)
-                .height(24.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph("checkmark", 14, c.onPrimary)
-                Text(" 已复制", color = c.onPrimary, style = MaterialTheme.typography.labelMedium)
+    val body: @Composable () -> Unit = {
+        val border = if (grid && selected == true) Modifier.border(2.dp, c.primary, shape) else Modifier
+        Box(Modifier.then(border).background(if (!grid && selected == true) c.primaryContainer else c.surfaceContainerLow)
+            .then(interaction).then(if (grid && selected == true) Modifier.padding(2.dp) else Modifier)) {
+            if (grid) {
+                GridBody(row, preview, latest)
+                if (selected != null) Box(Modifier.padding(8.dp).background(c.surfaceContainerLowest, CircleShape)) {
+                    SelectionIcon(selected)
+                }
+            } else ListBody(row, preview, layout == Layout.Compact, selected, copied && selected == null)
+            if (grid) androidx.compose.animation.AnimatedVisibility(copied && selected == null,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                enter = fadeIn(motion.fastEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec())) {
+                Row(Modifier.background(c.primary, CircleShape).height(24.dp).padding(start = 6.dp, end = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph("checkmark", 14, c.onPrimary)
+                    Text("已复制", color = c.onPrimary, style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
+    Box(frame.clip(shape)) {
+        if (!grid && selected == null) SwipeRow(copy, delete, body) else body()
+    }
+}
+
+@Composable
+private fun SelectionIcon(checked: Boolean) {
+    val c = MaterialTheme.colorScheme
+    Glyph(if (checked) "checkmark-circle" else "ellipse-outline", 24, if (checked) c.primary else c.onSurfaceVariant)
 }
 
 @Composable
@@ -179,7 +210,7 @@ private fun BoxScope.LinkBackground(domain: String) {
 }
 
 @Composable
-private fun ListBody(row: Entry, preview: Preview, compact: Boolean) {
+private fun ListBody(row: Entry, preview: Preview, compact: Boolean, selected: Boolean?, copied: Boolean) {
     val c = MaterialTheme.colorScheme
     val link = preview.domain() != null
     val bitmap = preview.bitmap
@@ -190,16 +221,30 @@ private fun ListBody(row: Entry, preview: Preview, compact: Boolean) {
         .padding(horizontal = 16.dp, vertical = if (compact) 0.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         val icon = when { row.image -> "image-outline"; link -> "link-outline"; else -> "text-outline" }
-        if (compact) Glyph(icon, 20, fg) else Box(Modifier.size(40.dp).background(bg, RoundedCornerShape(12.dp)),
+        if (selected != null) Box(Modifier.size(if (compact) 24.dp else 40.dp), Alignment.Center) {
+            SelectionIcon(selected)
+        } else if (compact) Glyph(icon, 20, fg) else Box(Modifier.size(40.dp).background(bg, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center) { Glyph(icon, 20, fg) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(if (compact) label.replace('\n', ' ') else label, fontSize = 15.sp, lineHeight = 21.sp,
                 maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
             if (!compact && row.image) Text(row.byteLabel(), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            if (!compact) Text("本机 · ${relative(row.time)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            if (!compact && copied) ListCopied()
+            else if (!compact) Text("本机 · ${relative(row.time)}", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
-        if (compact) Text(relative(row.time), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        if (compact && copied) ListCopied()
+        else if (compact) Text(relative(row.time), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         else if (bitmap != null) Image(bitmap.asImageBitmap(), "缩略图", Modifier.size(52.dp)
             .clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+    }
+}
+
+@Composable
+private fun ListCopied() {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Glyph("checkmark", 14, c.primary)
+        Text("已复制", style = MaterialTheme.typography.labelMedium, color = c.primary)
     }
 }

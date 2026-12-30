@@ -1,6 +1,11 @@
 package app.uniclipboard.engine
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -88,15 +93,35 @@ internal fun BoxScope.Navigation(minimized: Boolean, adding: Boolean, toggle: (B
     val c = MaterialTheme.colorScheme
     val inset = Modifier.navigationBarsPadding().padding(16.dp)
     val compact = minimized && !adding
-    val height by animateDpAsState(if (compact) 48.dp else 64.dp, label = "导航高度")
-    val size by animateDpAsState(if (compact) 48.dp else 56.dp, label = "添加按钮")
-    if (adding) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(.32f)).clickable { toggle(false) })
+    val view = LocalView.current
+    val progress by animateFloatAsState(if (adding) 1f else 0f, motion.fastSpatialSpec(), label = "展开菜单")
+    val fade by animateFloatAsState(if (adding) 1f else 0f, motion.fastEffectsSpec(), label = "菜单遮罩")
+    val radius by animateDpAsState(if (adding) 28.dp else if (compact) 24.dp else 16.dp,
+        motion.fastSpatialSpec(), label = "添加圆角")
+    val height by animateDpAsState(if (compact) 48.dp else 64.dp, motion.fastSpatialSpec(), label = "导航高度")
+    val size by animateDpAsState(if (compact) 48.dp else 56.dp, motion.fastSpatialSpec(), label = "添加按钮")
+    AnimatedVisibility(!adding, Modifier.align(Alignment.BottomStart),
+        enter = fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 4 },
+        exit = fadeOut(motion.fastEffectsSpec()) + slideOutVertically(motion.fastSpatialSpec()) { it / 4 }) {
+        NavigationPill(compact, height, expand, unavailable, inset)
+    }
+    if (adding || fade > 0f) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(.32f * fade.coerceIn(0f, 1f)))
+            .clickable(interactionSource = null, indication = null, onClickLabel = "关闭菜单") { toggle(false) })
         Column(Modifier.align(Alignment.BottomEnd).then(inset).padding(bottom = 68.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.End) {
-            for ((label, glyph) in listOf("拍照" to "camera-outline", "相册" to "image-outline",
-                "选择文件" to "document-outline", "上传剪贴板" to "clipboard-outline")) {
-                Surface(onClick = { toggle(false); unavailable() }, color = c.primaryContainer,
+            for ((i, item) in listOf("拍照" to "camera-outline", "相册" to "image-outline",
+                "选择文件" to "document-outline", "上传剪贴板" to "clipboard-outline").withIndex()) {
+                val (label, glyph) = item
+                Surface(onClick = { toggle(false); unavailable() }, enabled = adding, color = c.primaryContainer,
+                    modifier = Modifier.graphicsLayer {
+                        val start = (3 - i) * .12f
+                        val local = ((progress - start) / (1f - start)).coerceIn(0f, 1f)
+                        alpha = local
+                        translationY = (1f - local) * 16.dp.toPx()
+                        scaleX = .92f + local * .08f
+                        scaleY = scaleX
+                    },
                     shape = CircleShape, shadowElevation = 4.dp) {
                     Row(Modifier.height(56.dp).padding(start = 20.dp, end = 24.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -106,37 +131,50 @@ internal fun BoxScope.Navigation(minimized: Boolean, adding: Boolean, toggle: (B
                 }
             }
         }
-    } else {
-        Box(Modifier.align(Alignment.BottomStart).then(inset).padding(end = 68.dp).height(64.dp), Alignment.CenterStart) {
-            Surface(Modifier.height(height), color = c.surfaceContainer, shadowElevation = 3.dp, shape = CircleShape) {
-                Row(Modifier.padding(if (compact) 0.dp else 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(onClick = expand, modifier = Modifier.weight(1f, fill = false), shape = CircleShape, color = c.secondaryContainer) {
-                        Row(Modifier.height(48.dp).semantics { contentDescription = "剪贴板" }
-                            .padding(start = if (compact) 12.dp else 16.dp, end = if (compact) 12.dp else 32.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Glyph("content-paste", material = true)
-                            if (!compact) Text("剪贴板", Modifier.padding(start = 8.dp, end = .5.dp),
-                                fontSize = scaled(14f),
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    if (!compact) for ((label, glyph) in listOf("设备" to "devices", "设置" to "settings")) {
-                        IconButton(unavailable, Modifier.semantics { contentDescription = label }) {
-                            Glyph(glyph, color = c.onSurfaceVariant, material = true)
-                        }
-                    }
-                }
+    }
+    Box(Modifier.align(Alignment.BottomEnd).then(inset).height(64.dp), Alignment.Center) {
+        Surface(onClick = {
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            toggle(!adding)
+        }, modifier = Modifier.size(size.coerceIn(48.dp, 56.dp)).semantics {
+            contentDescription = if (adding) "关闭" else "添加"
+        }, color = lerp(c.primaryContainer, c.primary, fade), shape = RoundedCornerShape(radius), shadowElevation = 6.dp) {
+            Box(Modifier.graphicsLayer { rotationZ = 45f * progress }, contentAlignment = Alignment.Center) {
+                Glyph("add", color = lerp(c.onPrimaryContainer, c.onPrimary, fade))
             }
         }
     }
-    Box(Modifier.align(Alignment.BottomEnd).then(inset).height(64.dp), Alignment.Center) {
-        Surface(onClick = { toggle(!adding) }, modifier = Modifier.size(size).semantics {
-            contentDescription = if (adding) "关闭" else "添加"
-        }, color = if (adding) c.primary else c.primaryContainer,
-            shape = if (adding) CircleShape else RoundedCornerShape(16.dp), shadowElevation = 6.dp) {
-            Box(contentAlignment = Alignment.Center) { Glyph(if (adding) "close" else "add") }
+}
+
+internal fun boundedPillHeight(animated: Dp) = animated.coerceIn(48.dp, 64.dp)
+
+@Composable
+private fun NavigationPill(compact: Boolean, height: Dp, expand: () -> Unit, unavailable: () -> Unit, inset: Modifier) {
+    val c = MaterialTheme.colorScheme
+    // Spatial springs can overshoot. Keep the touch target at least 48 dp even on reversal.
+    val pillHeight = boundedPillHeight(height)
+    val padding = (pillHeight - 48.dp) / 2
+    Box(Modifier.then(inset).padding(end = 68.dp).height(64.dp), Alignment.CenterStart) {
+        Surface(Modifier.height(pillHeight), color = c.surfaceContainer, shadowElevation = 3.dp, shape = CircleShape) {
+            Row(Modifier.animateContentSize(motion.fastSpatialSpec()).padding(padding), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(onClick = expand, modifier = Modifier.weight(1f, fill = false), shape = CircleShape, color = c.secondaryContainer) {
+                    Row(Modifier.height(48.dp).semantics { contentDescription = "剪贴板" }
+                        .padding(start = if (compact) 12.dp else 16.dp, end = if (compact) 12.dp else 32.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Glyph("content-paste", material = true)
+                        if (!compact) Text("剪贴板", Modifier.padding(start = 8.dp),
+                            fontSize = scaled(14f),
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                if (!compact) for ((label, glyph) in listOf("设备" to "devices", "设置" to "settings")) {
+                    IconButton(unavailable, Modifier.semantics { contentDescription = label }) {
+                        Glyph(glyph, color = c.onSurfaceVariant, material = true)
+                    }
+                }
+            }
         }
     }
 }
@@ -155,6 +193,7 @@ internal fun SearchBar(filters: Filters, change: (Filters) -> Unit, close: () ->
             .focusRequester(focus).semantics { contentDescription = "搜索" }, singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { manager.clearFocus() }),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(c.primary),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface),
             decorationBox = { field ->
                 if (filters.term.isEmpty()) Text("搜索", color = c.onSurfaceVariant)
@@ -229,7 +268,7 @@ internal fun SearchShortcuts(tags: List<String>, change: (Filters) -> Unit) {
 }
 
 @Composable
-internal fun FilterRow(filters: Filters, tags: List<String>, change: (Filters) -> Unit, count: Int) {
+internal fun FilterRow(filters: Filters, tags: List<String>, change: (Filters) -> Unit, count: Int?) {
     val values = listOf(filters.kind, filters.date, filters.source, filters.tag)
     Row(Modifier.height(40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         FilterMenus(values, tags, filters, change, Modifier.weight(1f))
@@ -238,7 +277,8 @@ internal fun FilterRow(filters: Filters, tags: List<String>, change: (Filters) -
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
-    Text("$count 项结果", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
+    Text(if (count == null) "搜索中…" else "$count 项结果",
+        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -262,7 +302,9 @@ private fun FilterMenus(values: List<String>, tags: List<String>, filters: Filte
                 Chip(values[i].ifEmpty { title }, icon, trailing = true, selected = values[i].isNotEmpty()) { open = true }
                 DropdownMenu(open, { open = false }) {
                     (listOf("") + listOf(types, dates, sources, tags)[i]).forEach { value ->
-                        DropdownMenuItem(text = { Text(value.ifEmpty { "全部" }) }, onClick = {
+                        DropdownMenuItem(text = { Text(value.ifEmpty {
+                            listOf("全部类型", "不限时间", "全部来源", "全部标签")[i]
+                        }) }, trailingIcon = { if (value == values[i]) Glyph("checkmark", 20, MaterialTheme.colorScheme.primary) }, onClick = {
                             open = false
                             change(when (i) {
                                 0 -> filters.copy(kind = value)
@@ -279,8 +321,9 @@ private fun FilterMenus(values: List<String>, tags: List<String>, filters: Filte
 }
 
 @Composable
-internal fun EmptyState(search: Boolean, populate: () -> Unit) {
+internal fun EmptyState(filters: Filters, change: (Filters) -> Unit, populate: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val search = filters != Filters()
     Column(Modifier.fillMaxWidth().padding(top = LocalWindowInfo.current.containerSize.height.let {
         with(androidx.compose.ui.platform.LocalDensity.current) { it.toDp() * .265f }
     }), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -291,5 +334,50 @@ internal fun EmptyState(search: Boolean, populate: () -> Unit) {
         }
         Text("空空如也", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Text("复制或添加内容后，会出现在这里。", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        val keywordOnly = Filters(term = filters.term)
+        if (filters != keywordOnly) {
+            FilledTonalButton({ change(keywordOnly) }) {
+                Text(if (filters.term.isBlank()) "清除筛选" else "清除筛选,保留关键词")
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SelectionHeader(selected: List<Entry>, loaded: List<Entry>, change: (Set<String>?) -> Unit,
+                             more: (Entry) -> Unit) {
+    val all = selected.isNotEmpty() && selected.size == loaded.size
+    Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Action("close", "退出多选") { change(null) }
+        Text("已选择 ${selected.size} 项", Modifier.weight(1f).padding(start = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.titleLarge, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Action(if (all) "checkbox" else "checkbox-outline", if (all) "取消全选" else "全选") {
+            change(if (all) emptySet() else loaded.map { it.id }.toSet())
+        }
+        if (selected.size == 1) Action("ellipsis-vertical", "更多") { more(selected.first()) }
+    }
+}
+
+@Composable
+internal fun BoxScope.SelectionBar(selected: List<Entry>, copy: (Entry) -> Unit, delete: () -> Unit,
+                                   unavailable: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(c.surfaceContainerLow)
+        .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceAround) {
+        for ((label, icon) in listOf("复制" to "copy-outline", "分享" to "share-social-outline", "删除" to "trash-outline")) {
+            IconButton({
+                when (label) {
+                    "复制" -> selected.firstOrNull()?.let(copy)
+                    "删除" -> delete()
+                    else -> unavailable()
+                }
+            }, Modifier.semantics { contentDescription = label }, enabled = selected.isNotEmpty()) {
+                Glyph(icon, color = if (label == "删除" && selected.isNotEmpty()) c.error else LocalContentColor.current)
+            }
+        }
     }
 }

@@ -122,6 +122,12 @@ of this command.
 
 ### Native clipboard observation
 
+After Desktop enables the clipboard over the private socket, the built-in
+adapter calls the daemon's HTTP handlers in process. This keeps observation
+and lease release independent of socket failures while preserving adapter
+session checks, request limits and cancellation on daemon shutdown.
+External adapters continue to use the private socket.
+
 For uncompressed 24-bit Windows CF_DIB images with a 40-byte header, the
 adapter checks the padded row length and decodes directly from locked clipboard
 memory with a synthetic BMP file header. It releases the clipboard before

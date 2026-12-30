@@ -156,13 +156,21 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 }
 
 func safeCaptureAttr(a slog.Attr) (slog.Attr, bool) {
-	if (a.Key == "duration_ms" || a.Key == "poll_age_ms" || a.Key == "reads" || a.Key == "observations" || a.Key == "failures") && a.Value.Kind() == slog.KindInt64 && a.Value.Int64() >= 0 {
-		return slog.String(a.Key, a.Value.String()), true
+	switch a.Key {
+	case "duration_ms", "poll_age_ms", "reads", "observations", "failures",
+		"image_reads", "image_imports", "image_observations", "image_persisted":
+		if a.Value.Kind() == slog.KindInt64 && a.Value.Int64() >= 0 {
+			return slog.String(a.Key, a.Value.String()), true
+		}
 	}
 	if a.Value.Kind() != slog.KindString {
 		return slog.Attr{}, false
 	}
 	switch a.Key {
+	case "content_kind":
+		if a.Value.String() == "image" {
+			return a, true
+		}
 	case "phase":
 		switch a.Value.String() {
 		case "register", "session", "baseline", "poll", "listener", "read", "image", "import", "observe", "received", "reconcile", "heartbeat", "ready", "commands", "apply":
@@ -170,12 +178,12 @@ func safeCaptureAttr(a slog.Attr) (slog.Attr, bool) {
 		}
 	case "result":
 		switch a.Value.String() {
-		case "failed", "active", "stalled", "ready", "reconnecting", "blocked", "unchanged", "baseline", "empty", "echo", "submitted", "local_only", "preparing", "disabled", "no_targets", "too_large":
+		case "failed", "active", "stalled", "ready", "reconnecting", "blocked", "unchanged", "baseline", "empty", "echo", "submitted", "local_only", "preparing", "disabled", "no_targets", "too_large", "succeeded":
 			return a, true
 		}
 	case "code":
 		switch a.Value.String() {
-		case "unavailable", "invalid_argument", "limit_exceeded", "unsupported", "permission_denied", "source_changed", "conflict", "invalid_state", "suspended", "resource_expired", "resource_exhausted", "in_use", "timeout":
+		case "unavailable", "invalid_argument", "limit_exceeded", "unsupported", "permission_denied", "source_changed", "conflict", "invalid_state", "suspended", "resource_expired", "resource_exhausted", "in_use", "timeout", "cancelled", "closed":
 			return a, true
 		}
 	}

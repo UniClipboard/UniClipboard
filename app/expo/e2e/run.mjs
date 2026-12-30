@@ -516,11 +516,28 @@ try {
             }
             // The first snapshot may still be the splash screen. Read only,
             // in the recording session, before starting the business flow.
-            await command(process.execPath, [
-              driver, "wait", "text", "setup-start-clean", "85000",
-              "--platform", "android", "--serial", options.device,
-              "--session", driverSession(options.device) + "-0", "--json",
-            ], "android-live-setup-ready");
+            try {
+              await command(process.execPath, [
+                driver, "wait", "text", "setup-start-clean", "85000",
+                "--platform", "android", "--serial", options.device,
+                "--session", driverSession(options.device) + "-0", "--json",
+              ], "android-live-setup-ready");
+            } catch (error) {
+              // The flow recorder has not started yet. Keep the original failure
+              // even when the emulator stops responding during capture.
+              try {
+                const png = execFileSync("adb", ["-s", options.device, "exec-out", "screencap", "-p"], {
+                  timeout: 5000, maxBuffer: 20 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+                });
+                const dir = join(output, name, "results", "case-1");
+                mkdirSync(dir, { recursive: true, mode: 0o700 });
+                writeFileSync(join(dir, "setup-not-ready.png"), png, { mode: 0o600 });
+                receipt.setupFailureScreenshot = true;
+              } catch {
+                receipt.setupFailureScreenshot = false;
+              }
+              throw error;
+            }
           } else {
             await command("adb", [...shell, "am", "force-stop", appId], "stop-app");
             const args = [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"];

@@ -25,7 +25,7 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=de
 ./sign-emulator.sh
 ```
 
-Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
+Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer, domain colors, navigation scroll thresholds and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
 
 ## Launch
 
@@ -45,6 +45,12 @@ hdc -t "$target" shell aa start -a EntryAbility -b app.uniclipboard.harmony.dev
 ```
 
 For automated acceptance use a fresh emulator without the development bundle. Follow [the mobile runner](../../e2e/mobile/README.md#harmonyos). Stop only the emulator created for the run.
+
+## History
+
+Open the top-right menu to select records, open active transfer results or change the display. The default grid uses two columns. List and Compact group records by local day. A layout change applies only to the current installation. Scroll down to collapse navigation. Tap the current icon to expand it or scroll back up. Drag along the expanded capsule to change tabs.
+
+Tap Plus on the history screen to choose a quick action. The system paste button still controls clipboard access. Upload Clipboard opens the composer, where you can also enter text manually. Sync Now continues to destination selection after a successful paste into an empty draft. A pending draft takes precedence over new input. Review captured media before saving or sending it.
 
 ## Demo and scene capture
 

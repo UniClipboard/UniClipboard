@@ -1,21 +1,24 @@
 import { Attachment, Binding, Device, deviceName, Draft, explain, Item, Operation,
   reviewScope, Part, peerInfo, pending, Receipt, Settings, Transfer, Snapshot } from '../Engine';
+import { floatingBarMinimized } from '../shared/floatingBarScroll';
 import { runtime } from '../Provider';
-import { activeTransfers, retryable, HistoryCard, HistoryFeed, HistoryRow, HistoryPreviews, TransferList, KindIcon, titleOf, transferDetail, transferSummary } from '../Cards';
-import { card, line, fade, softEdge, dockSurface, selectedFill, Arrow, Avatar, bg, blue, bytes, Dismiss, DividerRow, Glyph, green, ink, peerColor,
+import { activeTransfers, retryable, HistoryCard, HistoryFeed, HistoryRow, HistoryPreviews, TransferList, KindIcon, titleOf } from '../Cards';
+import { card, line, fade, softEdge, dockSurface, Arrow, Avatar, bg, blue, bytes, Dismiss, DividerRow, Glyph, green, ink, peerColor,
   PageBackground, peerStatus, Primary, red, soft, subtle, Tile } from '../Components';
 import { DevicesPage, FingerprintReview } from '../Devices';
 import { Introduction, PreferencesPage } from '../Preferences';
+import { HistoryDock, tabs } from '../HistoryDock';
 import { Nearby } from '../Nearby';
 
 // Select the approval height once per presentation, before the local vote.
 const fingerprintHeight = 560;
 const trustedHeight = 352;
-const tabs: string[] = ['剪贴板', '设备', '设置'];
 const sections: Record<string, string> = {
   'storage': '存储与缓存', 'account': '云账号', 'clipboard': '剪贴板访问权限', 'privacy': '隐私',
   'history': '历史记录', 'about': '关于', 'name': '本机名称'
 };
+
+PersistentStorage.persistProp('historyLayout', 'grid');
 
 @Entry
 @Component
@@ -36,6 +39,14 @@ struct Index {
   @State transfers: Transfer[] = [];
   @State sheet: string = '';
   @State snapshot: Snapshot | null = null;
+  @StorageLink('historyLayout') layout: string = 'grid';
+  @Provide('historySelecting') selecting: boolean = false;
+  @Provide('historyChecked') checked: string[] = [];
+  @State minimized: boolean = false;
+  @State quickOpen: boolean = false;
+  private scroller: Scroller = new Scroller();
+  private lastY: number = 0;
+  private firstVisible: number = 0;
   private history: HistoryFeed = new HistoryFeed();
   @State historyCount: number = 0;
   @State error: string = '';
@@ -74,6 +85,7 @@ struct Index {
   private loadedSearch: string = '';
   private previews: HistoryPreviews = new HistoryPreviews();
   @State loadingMore: boolean = false;
+  @State pulling: boolean = false;
   private readingHistory: boolean = false;
   @State retryFor: Operation | null = null;
   @State retryPeer: Device | null = null;
@@ -84,6 +96,7 @@ struct Index {
   private disposed: boolean = false;
   private detailVersion: number = 0;
   private draftVersion: number = 0;
+  private syncAfterPaste: boolean = false;
   private session = runtime;
 
   onPageShow(): void {
@@ -110,7 +123,10 @@ struct Index {
     this.generation++;
     this.cancelHistoryRead();
     this.retireInvitation();
-    if (!this.foreground) this.previews.clear();
+    if (!this.foreground) {
+      this.previews.clear();
+      this.quickOpen = false;
+    }
     this.granted = !this.session.pasteGrantRequired;
     this.nearby = false;
     // Only an explicit dismissal or a fresh snapshot can end this review.
@@ -191,7 +207,7 @@ struct Index {
   }
 
   private presentPending(): void {
-    if (this.busy || this.closing || (this.sheet && this.sheet !== 'pair') || this.onboarding || this.nearby ||
+    if (this.busy || this.closing || this.quickOpen || (this.sheet && this.sheet !== 'pair') || this.onboarding || this.nearby ||
       !this.active(this.generation)) return;
     const next = this.peers().find((d: Device) => (d.lan_request_id || pending(d).length > 0) &&
       !this.ignored.includes(d.id) && !this.ignored.includes(this.peerKey(d)));
@@ -243,6 +259,7 @@ struct Index {
       } while (records.length < retain);
       this.history.update(records, append);
       this.historyCount = this.history.totalCount();
+      if (this.selecting) this.checked = this.checked.filter((id: string) => !!this.history.find(id));
       this.cursor = cursor;
       this.loadedSearch = term;
       this.loaded = revision;
@@ -328,6 +345,7 @@ struct Index {
     this.localCode = '';
     this.qr = '';
     this.expires = 0;
+    this.syncAfterPaste = false;
     this.sourcePanel = '';
     this.sheet = '';
     this.waitingForPeer = false;
@@ -407,12 +425,16 @@ struct Index {
         this.clearFile();
         this.attachment = item.image;
       } else this.draft += item.text;
+      if (this.syncAfterPaste && (this.attachment || this.draft)) {
+        this.syncAfterPaste = false;
+        this.openSend();
+      }
       return '';
     });
   }
-  private async pick(photo: boolean): Promise<string> {
+  private async pick(source: string): Promise<string> {
     const version = this.draftVersion;
-    const value = await this.session.choose(photo);
+    const value = await this.session.choose(source);
     if (!value || this.disposed || this.sheet !== 'compose' || version !== this.draftVersion) return '';
     this.clearFile();
     this.attachment = value;
@@ -563,6 +585,8 @@ struct Index {
     this.nearby = false;
     this.sections = [];
     this.section = '';
+    this.quickOpen = false;
+    this.minimized = false;
     this.tab = tab;
     this.searching = false;
     if (this.search) this.searchFor('');
@@ -588,17 +612,76 @@ struct Index {
   }
   onBackPress(): boolean {
     if (this.busy || this.closing) return true;
-    if (this.nearby) this.nearby = false;
+    if (this.quickOpen) this.quickOpen = false;
+    else if (this.nearby) this.nearby = false;
     else if (this.sheet) { if (!this.backInSheet()) this.dismiss(); }
     else if (this.onboarding) {
       if (this.introStep > 0) this.introStep--;
       else this.onboarding = false;
     }
+    else if (this.selecting) this.exitSelection();
     else if (this.section) this.backSection();
     else if (this.searching) { this.searching = false; this.searchFor(''); }
     else if (this.tab !== 0) this.switchTab(0);
     else return false;
     return true;
+  }
+
+  private exitSelection(): void {
+    this.checked = [];
+    this.selecting = false;
+  }
+
+  private activate(item: Item, menu: boolean): void {
+    if (!this.selecting) {
+      this.openItem(item, menu ? 'actions' : 'item');
+      return;
+    }
+    if (this.busy || menu) return;
+    this.checked = this.checked.includes(item.id) ?
+      this.checked.filter((id: string) => id !== item.id) : this.checked.concat(item.id);
+  }
+
+  private scrollHistory(): void {
+    if (this.tab !== 0 || this.searching || this.selecting) return;
+    const y = Math.max(0, this.scroller.currentOffset().yOffset);
+    const next = floatingBarMinimized(y, this.lastY);
+    this.lastY = y;
+    if (next === undefined || this.minimized === next) return;
+    this.minimized = next;
+  }
+
+  private changeLayout(layout: string): void {
+    if (this.layout === layout) return;
+    const index = this.firstVisible;
+    this.layout = layout;
+    this.minimized = false;
+    if (index > 0 && this.historyCount) this.scroller.scrollToIndex(index, false, ScrollAlign.START);
+  }
+
+  @Builder
+  private layoutOption(key: string, name: string, icon: Resource) {
+    MenuItem({ content: name, startIcon: icon })
+      .selected(this.layout === key).selectIcon(true).id('layout-' + key)
+      .onClick(() => this.changeLayout(key))
+  }
+
+  @Builder
+  private historyMenu() {
+    Menu() {
+      MenuItem({ content: '选择', startIcon: $r('app.media.ic_circle_check') }).id('history-select')
+        .onClick(() => { this.minimized = false; this.selecting = true; })
+      if (this.transfers.length || this.snapshot?.operations?.some((op: Operation) =>
+        op.targets?.some((t: Transfer) => t.state === 'failed' || t.state === 'interrupted'))) {
+        MenuItem({ content: '传输结果', startIcon: $r('app.media.ic_arrow_up_down') }).id('history-transfers')
+          .onClick(() => { this.sheet = 'transfers'; })
+      }
+      MenuItemGroup({ header: '显示方式' }) {
+        this.layoutOption('list', '列表', $r('app.media.ic_list'))
+        this.layoutOption('compact', '紧凑列表', $r('app.media.ic_list_collapse'))
+        this.layoutOption('grid', '网格', $r('app.media.ic_layout_grid'))
+      }
+    }.width(242)
   }
 
   @Builder
@@ -616,76 +699,131 @@ struct Index {
       }.width('100%').padding({ left: 5 })
     }
     Row() {
-      if (this.searching) {
+      if (this.selecting) {
+        Button(this.checked.length === this.historyCount && this.historyCount ? '取消全选' : '全选')
+          .height(44).fontColor(ink).fontSize(16).backgroundColor(dockSurface).id('history-all')
+          .enabled(!this.busy && this.historyCount > 0)
+          .onClick(() => { this.checked = this.checked.length === this.historyCount ? [] :
+            this.history.items().map((item: Item) => item.id); })
+        Text('已选择 ' + this.checked.length + ' 项').fontColor(ink).fontWeight(FontWeight.Medium).fontSize(17)
+          .textAlign(TextAlign.Center).layoutWeight(1).maxLines(1).minFontSize(12).maxFontSize(17).id('history-count')
+        Button({ type: ButtonType.Circle }) { Glyph($r('app.media.ic_check'), 22, bg) }
+          .height(44).width(44).backgroundColor(ink).id('history-done').accessibilityText('完成').enabled(!this.busy)
+          .onClick(() => this.exitSelection())
+      } else if (this.searching) {
         Search({ value: this.search, placeholder: '搜索剪贴板' }).id('search').height(44)
           .layoutWeight(1).backgroundColor(card).defaultFocus(true).onChange((s: string) => this.searchFor(s))
         Text('取消').fontSize(16).fontColor(blue).padding(10).onClick(() => this.onBackPress())
       } else {
-        Text(this.section ? sections[this.section] : tabs[this.tab]).fontSize(this.section ? 27 : 28)
+        Text(this.section ? sections[this.section] : tabs[this.tab]).fontSize(this.section ? 27 : this.tab === 0 ? 22 : 28)
           .fontColor(ink).fontWeight(FontWeight.Bold).layoutWeight(1).maxLines(1)
-          .minFontSize(19).maxFontSize(28).id('page-title')
+          .minFontSize(19).maxFontSize(this.tab === 0 ? 22 : 28).id('page-title')
         if (this.busy) { LoadingProgress().width(22).height(22).color(subtle).margin({ right: 10 }) }
         if (this.tab === 0) {
-          Row() {
-            this.tool($r('app.media.ic_search'), '搜索', () => { this.searching = true; })
-            this.tool($r('app.media.ic_ellipsis'), '更多', () => { this.sheet = 'more'; })
-          }.backgroundColor(dockSurface).borderRadius(24)
+          Row({ space: 10 }) {
+            Button({ type: ButtonType.Circle }) { Glyph($r('app.media.ic_search'), 22, ink) }
+              .width(44).height(44).backgroundColor(dockSurface).backdropBlur(22).accessibilityText('搜索').id('tool-搜索')
+              .onClick(() => { this.minimized = false; this.searching = true; })
+            Stack() {
+              Glyph($r('app.media.ic_ellipsis'), 23, ink)
+              if (this.transfers.length) { Circle().width(5).height(5).fill(blue).offset({ x: 10, y: -10 }) }
+            }.height(44).width(44).borderRadius(22).backgroundColor(dockSurface).backdropBlur(22)
+              .clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON)
+              .accessibilityText('更多').id('tool-更多')
+              .bindMenu(this.historyMenu(), { placement: Placement.BottomRight, hapticFeedbackMode: HapticFeedbackMode.ENABLED })
+          }
         } else if (this.tab === 1) {
           Stack() { this.tool($r('app.media.ic_rotate_cw'), '刷新', () => { this.refresh(true); }) }
             .backgroundColor(dockSurface).borderRadius(24)
         }
       }
-    }.height(this.section ? 56 : 73).width('100%').padding({ left: 18, right: 16 })
+    }.height(this.tab === 0 || this.section ? 56 : 73).width('100%').padding({ left: this.tab === 0 ? 16 : 18, right: 16 })
   }
 
-  private tabIcon(index: number): Resource {
-    if (index === 0) return $r('app.media.ic_clipboard_list');
-    return index === 1 ? $r('app.media.ic_monitor_smartphone') : $r('app.media.ic_settings');
+  private quickAction(key: string): void {
+    if (this.closing || this.sheet || this.busy) return;
+    if (key === 'add') { this.add(); return; }
+    this.sheet = 'compose';
+    // Preserve unfinished work. The system paste control grants access only
+    // after the user taps it in the composer.
+    if (this.draft || this.attachment) return;
+    if (key === 'sync') {
+      this.syncAfterPaste = true;
+      if (!this.session.pasteGrantRequired) this.paste();
+    } else if (key !== 'clipboard') {
+      this.run(() => this.pick(key));
+    }
+  }
+
+  private deleteChecked(): void {
+    const items = this.history.items().filter((item: Item) => this.checked.includes(item.id));
+    if (!items.length) return;
+    this.confirm('删除 ' + items.length + ' 条记录？', '此操作将删除所选的本机历史记录。', '删除', async () => {
+      const generation = this.generation;
+      for (const item of items) {
+        if (!this.active(generation) || !this.selecting) return '';
+        await this.session.remove(item);
+        if (!this.active(generation)) return '';
+        this.checked = this.checked.filter((id: string) => id !== item.id);
+      }
+      this.previews.clear();
+      this.exitSelection();
+      return '已删除';
+    });
+  }
+
+  private shareChecked(): void {
+    const items = this.history.items().filter((item: Item) => this.checked.includes(item.id));
+    if (!items.length || items.some((item: Item) => item.kind !== 'text')) return;
+    const generation = this.generation;
+    this.run(async () => {
+      const parts: string[] = [];
+      let length = 0;
+      for (const item of items) {
+        const value = await this.session.preview(item.id, true);
+        if (!this.active(generation) || !this.selecting) return '';
+        length += value.text.length;
+        if (value.truncated || length > 524288) throw new Error('limit_exceeded');
+        parts.push(value.text);
+      }
+      return this.session.shareText(parts.join('\n\n'));
+    });
+  }
+
+  private availableAction(action: string): boolean {
+    if (this.busy || !this.checked.length) return false;
+    if (action === 'delete') return true;
+    if (action === 'share') return this.checked.every((id: string) => this.history.find(id)?.kind === 'text');
+    if (this.checked.length !== 1) return false;
+    return action === 'send' || ['text', 'image'].includes(this.history.find(this.checked[0])?.kind ?? '');
   }
 
   @Builder
-  private dock() {
-    Column({ space: 11 }) {
-      if (this.tab === 0 && this.transfers.length > 0) {
-        Row({ space: 10 }) {
-          Stack() {
-            Circle().width(34).height(34).fill(Color.Transparent).stroke(blue).strokeWidth(2)
-            Glyph($r('app.media.ic_arrow_up_down'), 17, blue)
-          }
-          Column({ space: 3 }) {
-            Text(transferSummary(this.transfers))
-              .fontColor(ink).fontSize(14).maxLines(1).minFontSize(12).maxFontSize(14).fontWeight(FontWeight.Medium).id('transfer-progress')
-            Text(transferDetail(this.transfers)).fontSize(12).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(subtle)
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Arrow()
-        }.width('100%').padding({ left: 10, right: 16 }).constraintSize({ minHeight: 54 }).borderRadius(28)
-          .backgroundColor(dockSurface).backdropBlur(18).shadow({ radius: 21, color: '#15000000', offsetY: 6 })
-          .clickEffect({ level: ClickEffectLevel.LIGHT }).onClick(() => { this.sheet = 'transfers'; })
-      }
-      Row({ space: 10 }) {
-        Row() {
-          ForEach(tabs, (label: string, i: number) => {
-            Stack() {
-              if (this.tab === i) {
-                Glyph(this.tabIcon(i), 24, blue)
-              } else {
-                Glyph(this.tabIcon(i), 24, ink)
-              }
-              if (i === 1 && this.peers().some((p: Device) => pending(p).length > 0)) {
-                Circle().width(8).height(8).fill(red).offset({ x: 14, y: -11 })
-              }
-            }.layoutWeight(1).height(52).backgroundColor(this.tab === i ? selectedFill : Color.Transparent)
-              .borderRadius(27).clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilitySelected(this.tab === i).accessibilityText(label).id('tab-' + i).onClick(() => this.switchTab(i))
-          }, (label: string) => label)
-        }.padding(4).borderRadius(32).layoutWeight(1).backgroundColor(dockSurface).backdropBlur(24)
-          .shadow({ radius: 24, offsetY: 7, color: '#220B1025' })
-        Stack() { Glyph($r('app.media.ic_plus'), 26, ink) }
-          .width(60).height(60).borderRadius(30).backgroundColor(dockSurface).backdropBlur(24)
-          .shadow({ radius: 22, offsetY: 6, color: '#200B1025' }).id('add').clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(() => this.add())
-          .accessibilityText(this.tab === 1 ? '添加设备' : '添加内容')
-      }.width('100%')
-    }.width('100%').constraintSize({ maxWidth: 640 }).padding({ left: 17, right: 17, bottom: 12 }).hitTestBehavior(HitTestMode.Transparent)
-      .linearGradient({ angle: 180, colors: [[softEdge, 0], [fade, 0.7], [bg, 1]] })
+  private selectionButton(action: string, icon: Resource, label: string, run: () => void) {
+    Button({ type: ButtonType.Circle }) { Glyph(icon, 22, action === 'delete' ? red : ink) }
+      .width(48).height(48).backgroundColor(dockSurface).backdropBlur(20)
+      .shadow({ radius: 12, color: '#15000000', offsetY: 4 })
+      .accessibilityText(label).id('selected-' + label).enabled(this.availableAction(action)).onClick(run)
+  }
+
+  @Builder
+  private selectionBar() {
+    Row({ space: 20 }) {
+      this.selectionButton('copy', $r('app.media.ic_copy'), '复制', () => {
+        const item = this.history.find(this.checked[0]);
+        if (!item) return;
+        if (item.kind === 'image' && !this.granted) { this.openItem(item); this.needsGrant = true; }
+        else { this.copy(item.id); }
+        this.exitSelection();
+      })
+      this.selectionButton('share', $r('app.media.ic_share'), '分享', () => this.shareChecked())
+      this.selectionButton('send', $r('app.media.ic_send'), '发送到', () => {
+        const item = this.history.find(this.checked[0]);
+        if (item) this.openItem(item, 'send');
+      })
+      this.selectionButton('delete', $r('app.media.ic_trash_2'), '删除', () => this.deleteChecked())
+    }.width('100%').justifyContent(FlexAlign.Center).padding({ top: 20, bottom: 14 })
+      .linearGradient({ angle: 180, colors: [[softEdge, 0], [fade, 0.58], [bg, 1]] })
   }
 
   @Builder
@@ -719,7 +857,7 @@ struct Index {
           .fontSize(15).fontColor(subtle).lineHeight(22).textAlign(TextAlign.Center).width('76%')
       }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding({ bottom: 116 })
     } else {
-      List() {
+      List({ scroller: this.scroller, space: this.layout === 'grid' ? 12 : 0 }) {
         ForEach(this.receipts(), (r: Receipt) => {
           ListItem() {
             Row() {
@@ -731,15 +869,27 @@ struct Index {
         LazyForEach(this.history, (row: HistoryRow) => {
           ListItem() {
             HistoryCard({ row: row, peers: this.peers(), previews: this.previews,
-              onOpen: (item: Item, menu: boolean) => this.openItem(item, menu ? 'actions' : 'item'),
-              onCopy: (item: Item) => this.copy(item.id) })
-          }.swipeAction({ start: row.item.kind === 'text' ? () => this.quickCopy(row.item) : undefined,
+              pendingCopy: (this.snapshot?.received ?? []).find((r: Receipt) => r.history_id === row.item.id &&
+                r.apply_state === 'available' && !r.auto_apply)?.receipt_id ?? '',
+              onOpen: (item: Item, menu: boolean) => this.activate(item, menu),
+              onCopy: (item: Item, receipt: string) => this.copy(item.id, receipt) })
+          }.swipeAction(this.layout === 'grid' || this.selecting ? undefined : { start: row.item.kind === 'text' ? () => this.quickCopy(row.item) : undefined,
             end: () => this.quickDelete(row.item) })
         }, (row: HistoryRow) => row.item.id)
-        if (this.cursor) {
-          ListItem() { Button(this.loadingMore ? '加载中…' : '加载更多').enabled(!this.loadingMore).backgroundColor(card).fontColor(blue).onClick(() => this.loadHistory(true)) }
+        if (this.cursor && (this.loadingMore || this.error)) {
+          ListItem() {
+            Button(this.loadingMore ? '加载中…' : '加载更多').enabled(!this.loadingMore)
+              .backgroundColor(card).fontColor(blue).onClick(() => { this.error = ''; this.loadHistory(true); })
+          }
         }
-      }.layoutWeight(1).width('100%').padding({ left: 16, right: 16 }).scrollBar(BarState.Off).contentEndOffset(165)
+      }.layoutWeight(1).width('100%').padding({ left: 16, right: 16 }).scrollBar(BarState.Off)
+        .lanes(this.layout === 'grid' ? 2 : 1, 12).contentStartOffset(this.searching ? 6 : 64)
+        .contentEndOffset(this.selecting || this.searching || !this.transfers.length ? 98 : 164)
+        .onScrollIndex((first: number) => { this.firstVisible = first; })
+        .onReachEnd(() => { if (this.cursor && !this.error && this.tab === 0) this.loadHistory(true); })
+        .onDidScroll((_offset: number, state: ScrollState) => {
+          if (state !== ScrollState.Idle) this.scrollHistory();
+        }).id('history-collection')
     }
   }
 
@@ -780,9 +930,9 @@ struct Index {
           Button('粘贴').id('paste-local').height(42).fontColor(blue).backgroundColor(card).onClick(() => this.paste())
         }
         Button('从图库导入图片').fontSize(14).maxFontScale(1.3).height(44).layoutWeight(1).fontColor(blue).backgroundColor(card)
-          .enabled(!this.busy).onClick(() => this.run(() => this.pick(true)))
+          .enabled(!this.busy).onClick(() => this.run(() => this.pick('photo')))
         Button('文件').fontSize(15).maxFontScale(1.3).height(44).fontColor(blue).backgroundColor(card)
-          .enabled(!this.busy).onClick(() => this.run(() => this.pick(false)))
+          .enabled(!this.busy).onClick(() => this.run(() => this.pick('file')))
       }.width('100%')
       Primary('发送到', () => this.openSend(), !this.busy && !!(this.attachment || this.draft))
       Button('保存').id('save').fontSize(16).height(44).width('100%').fontColor(blue).backgroundColor(Color.Transparent)
@@ -1045,7 +1195,7 @@ struct Index {
       return '核对配对指纹';
     }
     const names: Record<string, string> = { 'retry': '重试传输', 'send': '发送到', 'compose': '添加内容', 'item': '记录详情',
-      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'more': '剪贴板', 'transfers': '传输任务', 'actions': '记录操作' };
+      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'transfers': '传输任务', 'actions': '记录操作' };
     return names[this.sheet] ?? '';
   }
 
@@ -1076,16 +1226,6 @@ struct Index {
     } else if (this.sheet === 'transfers') {
       TransferList({ operations: this.snapshot?.operations ?? [], peers: this.peers(), busy: this.busy,
         retry: (op: Operation, peer: string) => this.reviewRetry(op, peer) })
-    } else if (this.sheet === 'more') {
-      Column() {
-        this.action($r('app.media.ic_plus'), blue, '添加内容', () => { this.sheet = 'compose'; })
-        DividerRow(54)
-        this.action($r('app.media.ic_arrow_up_down'), blue, '传输任务', () => { this.sheet = 'transfers'; })
-        DividerRow(54)
-        this.action($r('app.media.ic_rotate_cw'), green, '刷新记录', () => { this.dismiss(); this.loaded = ''; this.refresh(true); })
-        DividerRow(54)
-        this.action($r('app.media.ic_settings'), '#77777F', '剪贴板设置', () => { this.switchTab(2); this.move('clipboard'); })
-      }.backgroundColor(card).borderRadius(22)
     }
   }
 
@@ -1130,7 +1270,20 @@ struct Index {
   private tabPages() {
     Tabs({ index: this.tab }) {
       TabContent() {
-        Column() { this.home() }.height('100%').width('100%')
+        Stack({ alignContent: Alignment.Top }) {
+          Refresh({ refreshing: $$this.pulling }) {
+            Column() { this.home() }.height('100%').width('100%')
+          }.width('100%').height('100%').pullToRefresh(!this.searching && !this.selecting && !this.quickOpen)
+            .onRefreshing(() => {
+              this.loaded = '';
+              this.refresh(true).finally(() => { if (!this.disposed) this.pulling = false; })
+            })
+          if (!this.searching && this.tab === 0) {
+            Row().width('100%').height(82).hitTestBehavior(HitTestMode.None)
+              .linearGradient({ angle: 180, colors: [[bg, 0], [fade, 0.57], [softEdge, 1]] })
+            this.header()
+          }
+        }.height('100%').width('100%')
       }
       TabContent() {
         if (this.snapshot) {
@@ -1151,7 +1304,7 @@ struct Index {
   @Builder
   private main() {
     Column() {
-      this.header()
+      if (this.tab !== 0 || this.searching || !this.snapshot) { this.header() }
       if (this.incoming.text || this.incoming.uri) {
         Row() {
           Text(this.incoming.uri ? '收到分享的文件' : '收到分享的文字').fontColor(ink).layoutWeight(1)
@@ -1190,7 +1343,19 @@ struct Index {
       if (!this.onboarding) {
         PageBackground(false)
         this.main()
-        if (!this.section && !this.nearby && !this.searching && this.snapshot) { this.dock() }
+        if (this.quickOpen) {
+          Row().width('100%').height('100%').backgroundColor('#39000000')
+            .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+            .onClick(() => { this.quickOpen = false; }).id('quick-scrim')
+            .transition(TransitionEffect.OPACITY.animation({ duration: 160 }))
+        }
+        if (this.selecting) { this.selectionBar() }
+        else if (!this.section && !this.nearby && !this.searching && this.snapshot) {
+          HistoryDock({ tab: this.tab, pending: this.peers().some((p: Device) => pending(p).length > 0),
+            transfers: this.transfers, minimized: $minimized, quickOpen: $quickOpen,
+            onTab: (index: number) => this.switchTab(index), onQuick: (key: string) => this.quickAction(key),
+            onProgress: () => { this.sheet = 'transfers'; } })
+        }
       } else {
         PageBackground(true)
         Introduction({ step: this.introStep, done: () => { this.onboarding = false; this.introStep = 0; } })

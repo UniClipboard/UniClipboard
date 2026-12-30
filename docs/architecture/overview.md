@@ -409,8 +409,24 @@ drag and dismissal. The host keeps its content until the closing transition
 finishes. Back returns from Send to the originating detail or draft. Dismissing
 a review does not submit a decision.
 
-The [history list](../../app/harmonyos/entry/src/main/ets/Cards.ets) uses
-LazyForEach with record IDs. Page appends preserve existing identities.
+The [history collection](../../app/harmonyos/entry/src/main/ets/Cards.ets) defaults
+to a two-column grid. An anchored menu offers the grid, day-grouped list and
+compact list. The choice persists locally per application. All three use one
+LazyForEach feed keyed by record ID and request the next page at the end.
+Pulling down on the normal history view refreshes the current snapshot and records.
+Page appends preserve existing identities. Selecting history records hides
+navigation. Selection covers loaded items. Copy and Send require one record.
+System text sharing requires a text-only selection. Deletion uses the selected
+record revisions and removes completed IDs from the selection.
+
+The [floating navigation bar](../../app/harmonyos/entry/src/main/ets/HistoryDock.ets)
+uses Expo's scroll thresholds. Scroll down to minimize it, scroll up or tap
+the current tab to expand it. Drag across the expanded bar to switch tabs on
+release. Opening the quick actions hides navigation and the transfer summary.
+Camera, photo and document choices enter the existing composer. Sync and
+clipboard entry retain the system paste grant and explicit destination choice.
+The Demo provider uses the shared scene media and never opens system pickers.
+
 The page caches up to 32 short previews by record revision and feeds the
 serialized bridge one speculative read at a time. Opening details can request
 the full text or missing media immediately. The active selection and detail

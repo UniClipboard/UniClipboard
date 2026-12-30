@@ -20,7 +20,7 @@ EXPECTED = {
     "lan-approval-trusted": ("已信任设备", "允许局域网直连"),
     "lan-approval-waiting": ("等待对方确认", "取消", "review-waiting", "完整指纹"),
     "pairing-approval": ("核对配对指纹", "Studio Mac Mini", "完整指纹"),
-    "home": ("欢迎使用 Unic。", "transfer-progress", "history-image"),
+    "home": ("history-grid-0", "transfer-progress", "history-image-2"),
     "home-empty": ("还没有记录", "add"),
     "devices": ("已配对设备 · 5", "连接中", "已暂停"),
     "devices-empty": ("还没有配对的设备", "添加设备"),
@@ -172,6 +172,86 @@ def verify_lan_end(phone, key, action, record):
         phone.tap("dismiss")
 
 
+def verify_home_controls(phone, record):
+    from harmony_record import record_interaction
+
+    def bounds(nodes, name):
+        return list(map(int, re.findall(r"\d+", unique(nodes, name)["bounds"])))
+
+    def capture_home(name):
+        phone.screenshot(name)
+        check_system_bars(phone.output / (name + ".png"))
+
+    def menu(layout):
+        phone.tap("tool-更多")
+        nodes = phone.nodes()
+        for candidate in ("grid", "list", "compact"):
+            assert (unique(nodes, "layout-" + candidate)["selected"] == "true") == (candidate == layout)
+        unique(nodes, "history-transfers")
+        return nodes
+
+    nodes = phone.nodes()
+    first = bounds(nodes, "history-grid-0")
+    second = bounds(nodes, "history-grid-1")
+    assert first[1] == second[1] and first[2] < second[0]
+    assert first[2] - first[0] == first[3] - first[1]
+    assert first[0] == 48 and second[0] - first[2] == 36
+    with record_interaction(phone, "history-layouts") if record else nullcontext():
+        nodes = menu("grid")
+        phone.screenshot("history-menu")
+        phone.click(unique(nodes, "layout-list"))
+        regular = bounds(phone.nodes(), "history-list-0")
+        capture_home("history-list")
+        phone.click(unique(menu("list"), "layout-compact"))
+        compact = bounds(phone.nodes(), "history-compact-0")
+        assert regular[0::2] == compact[0::2]
+        assert regular[3] - regular[1] > compact[3] - compact[1] >= 46 * 3
+        capture_home("history-compact")
+        phone.click(unique(menu("compact"), "layout-grid"))
+        assert bounds(phone.nodes(), "history-grid-0") == first
+
+    with record_interaction(phone, "history-navigation") if record else nullcontext():
+        phone.shell("uitest uiInput swipe 486 1550 486 714 1550")
+        minimized = phone.element("expand-tabs")
+        phone.screenshot("history-minimized")
+        phone.click(minimized)
+        phone.element("tab-1")
+        phone.shell("uitest uiInput swipe 193 2139 437 2139 525")
+        phone.element("添加设备", 5)
+        phone.tap("tab-0")
+        phone.element("history-collection")
+        phone.shell("uitest uiInput swipe 480 660 480 1770 2200")
+        phone.element("history-grid-0")
+        phone.tap("add")
+        nodes = phone.nodes()
+        for key in ("sync", "camera", "photo", "file", "clipboard"):
+            unique(nodes, "quick-" + key)
+        assert not any(n.get("id") in ("transfer-progress", "sheet-surface") for n in nodes)
+        phone.screenshot("history-add")
+        phone.shell("uitest uiInput keyEvent Back")
+        phone.element("transfer-progress")
+
+    phone.click(unique(menu("grid"), "history-select"))
+    phone.tap("history-row-1")
+    phone.tap("history-row-0")
+    nodes = phone.nodes()
+    assert unique(nodes, "history-count")["text"] == "已选择 2 项"
+    assert unique(nodes, "selected-发送到")["enabled"] == "false"
+    assert unique(nodes, "selected-复制")["enabled"] == "false"
+    assert unique(nodes, "selected-分享")["enabled"] == "true"
+    assert not any(n.get("id") in ("add", "tab-0", "sheet-surface") for n in nodes)
+    phone.screenshot("history-selection")
+    phone.tap("history-done")
+    phone.click(unique(menu("grid"), "layout-list"))
+    phone.element("history-list-0")
+    phone.shell("aa force-stop", BUNDLE)
+    wait(lambda: not phone.shell("pidof", BUNDLE).strip(), "layout persistence restart")
+    phone.shell("aa start -a EntryAbility -b", BUNDLE, "--ps UNIC_DEMO_SCENE home")
+    phone.element("history-list-0")
+    return {"grid": first, "second": second, "list": regular, "compact": compact,
+            "selection_scope": True, "persistent_layout": True, "navigation_drag": True}
+
+
 def verify_history(phone):
     x, y, right, bottom = map(int, re.findall(r"\d+", phone.element("history-row-0")["bounds"]))
     mid = (y + bottom) // 2
@@ -189,19 +269,19 @@ def verify_history(phone):
     wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "detail dismissal")
     # The shared home fixture fills one page. Add one synthetic record to cross that boundary.
     phone.tap("add")
+    phone.tap("quick-clipboard")
     phone.tap("paste-local")
     phone.tap("save")
     wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "save dismissal")
-    for _ in range(6):
-        if any(n.get("text") == "加载更多" and int(re.findall(r"\d+", n["bounds"])[3]) < 1800
-               for n in phone.nodes()):
+    for _ in range(7):
+        if any(n.get("id") == "history-row-20" for n in phone.nodes()):
             break
         phone.shell("uitest uiInput swipe 540 1620 540 410 2300")
-    phone.tap("加载更多")
-    phone.shell("uitest uiInput swipe 540 1630 540 1040 1140")
     phone.element("history-row-20")
     phone.element("still.bmp")
     phone.screenshot("appended")
+    if any(n.get("id") == "expand-tabs" for n in phone.nodes()):
+        phone.tap("expand-tabs")
     phone.tap("tab-1")
     phone.element("添加设备")
     phone.tap("tab-0")
@@ -250,6 +330,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--record-approvals", action="store_true", help="record approval, rejection and cancellation")
+    parser.add_argument("--record-history", action="store_true", help="record history layouts and navigation")
     args = parser.parse_args()
     scenes = [x for x in json.loads(SCENES.read_text())["scenes"] if x["id"] != "setup-migration"]
     ids = [x["id"] for x in scenes]
@@ -334,6 +415,10 @@ def main():
                 if args.record_approvals:
                     entry["recording_sha256"] = digest(out / (key + ".mp4"))
             if entry["status"] == "PASS" and key == "home":
+                entry["history"] = verify_home_controls(phone, args.record_history)
+                if args.record_history:
+                    entry["recordings"] = {name: digest(out / (name + ".mp4"))
+                                           for name in ("history-navigation", "history-layouts")}
                 verify_history(phone)
                 entry["swipe_back_pagination_and_tab"] = True
             if entry["status"] == "PASS" and key == "onboarding":

@@ -158,12 +158,19 @@ class DemoRuntime implements UnicEngineRuntime {
   }
   async copy(id: string, receipt: string, valid: () => boolean, granted: boolean): Promise<boolean> {
     if (!valid()) return false;
-    const item = this.get(id);
+    const received = receipt ? this.state.received?.find((r: Receipt) => r.receipt_id === receipt) : undefined;
+    const item = this.get(received?.history_id ?? id);
+    if (received) {
+      received.apply_state = 'applied';
+      this.dirty = true;
+    }
     this.board = { text: item.text ?? '' };
     if (item.kind === 'image') this.board.image = { name: item.files?.[0]?.name ?? 'Unic.png', uri: item.id, asImage: true };
     return true;
   }
-  async choose(photo: boolean): Promise<Attachment | null> {
+  async shareText(text: string): Promise<string> { return '演示模式，不调用系统分享'; }
+  async choose(source: string): Promise<Attachment | null> {
+    const photo = source !== 'file';
     const file = this.items.find((i: FixtureItem) => i.kind === (photo ? 'image' : 'files'));
     if (!file) return null;
     return { uri: file.id, name: file.files?.[0]?.name ?? file.id, asImage: photo };

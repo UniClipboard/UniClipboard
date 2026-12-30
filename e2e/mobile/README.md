@@ -175,6 +175,10 @@ The suite verifies package separation, exercises catalog navigation and launches
 
 Run the interaction replay at 1080 × 2340 and 480 dpi with the default font size and light appearance. It exercises native sheet drag, nested Back, swipe without opening details, a 21st synthetic record across the page boundary, tab return, paused send controls, explicit recipients, the clipboard entry and onboarding swipes. Use fresh Demo installs for dark appearance and larger font checks. Validate the review scope, action positions and navigation with the system font scale enabled. Keep the device and data set fixed for performance comparisons. A recording's frame sampling rate cannot establish presentation FPS.
 
+### HarmonyOS history motion
+
+Run `python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-history` on the same 1080 × 2340 lab. Install neither package manually before the suite. The runner checks the default two-column grid, native menu choice, regular and compact row heights, layout persistence after restart, scroll collapse, tap expansion, horizontal tab drag and the five add actions. It checks that selecting two records disables single-item copy and send. The list must still support the existing swipe, nested return and automatic append of record 21. The recorder captures only the shared Demo scene. The two MP4 files have adjacent timing reports.
+
 ### HarmonyOS approval motion
 
 Use the same disposable 480 dpi lab as the scene suite. Use a portrait phone with at least 560 vp of usable height. Install FFmpeg on the host for optional recordings.

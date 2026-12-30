@@ -35,6 +35,7 @@ def source_digest():
     files = subprocess.check_output(
         ["git", "ls-files", "-zc", "--others", "--exclude-standard", "--", "bindings", "app/harmonyos",
          "app/expo/src/engine/demo*.ts", "app/expo/src/engine/demo*.json", "app/expo/assets/icon.png",
+         "app/expo/src/utils/domainColor.ts", "app/expo/src/navigation/floatingBarScroll.ts",
          "app/expo/src/screens/pairing/catPixels.ts", "app/expo/src/screens/pairing/fingerprintCat.ts",
          "e2e/mobile/harmony*.py", "engine", "internal", "go.mod", "go.sum"],
         cwd=ROOT).decode().split("\0")
@@ -263,13 +264,17 @@ def review(phone, peer, reject):
 def return_attachment(phone, peer, target, fixture, image):
     sent = peer.commit(file=fixture, image=image, target=target)
     assert sent["sync_disposition"] == "queued"
-    phone.element("history-image" if image else fixture.name, 40)
+    if not image:
+        phone.tap("tool-更多")
+        phone.tap("layout-list")
+    phone.element("history-image-0" if image else fixture.name, 40)
     if image:
         phone.tap("history-row-0")
         phone.tap("复制")
         phone.tap("authorize-image")
         phone.element("已复制")
         phone.tap("add")
+        phone.tap("quick-clipboard")
         phone.tap("paste")
         phone.element("剪贴板图片.png")
         phone.tap("移除")
@@ -303,6 +308,7 @@ def exchange(phone, peer, result):
     phone.tap("复制")
     phone.element("已写入剪贴板，未回读")
     phone.tap("add")
+    phone.tap("quick-clipboard")
     phone.tap("paste")
     wait(lambda: phone.element("draft")["text"] == fixture, "pasteboard readback")
     assert len(peer.items()) == 1

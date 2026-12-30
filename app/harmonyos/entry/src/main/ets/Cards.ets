@@ -1,6 +1,7 @@
 import { Device, deviceName, Item, Part, Operation, Transfer } from './Engine';
 import { runtime } from './Provider';
-import { card, blue, bytes, DividerRow, Glyph, ink, red, soft, subtle, Tile } from './Components';
+import { getDomainGradient, getDomainInitial } from './shared/domainColor';
+import { card, bg, line, blue, bytes, DividerRow, Glyph, ink, red, soft, subtle, Tile } from './Components';
 
 export function dateGroup(ms: number): string {
   const date = new Date(ms);
@@ -8,7 +9,14 @@ export function dateGroup(ms: number): string {
   if (today.toDateString() === date.toDateString()) return '今天';
   today.setDate(today.getDate() - 1);
   if (today.toDateString() === date.toDateString()) return '昨天';
-  return (date.getMonth() + 1).toString() + '月' + date.getDate() + '日';
+  const year = date.getFullYear() === new Date().getFullYear() ? '' : date.getFullYear() + '年';
+  return year + (date.getMonth() + 1) + '月' + date.getDate() + '日 周' + '日一二三四五六'.charAt(date.getDay());
+}
+
+function listTime(ms: number): string {
+  const date = new Date(ms);
+  if (date.toDateString() === new Date().toDateString()) return when(ms);
+  return date.getHours().toString().padStart(2, '0') + ':' + date.getMinutes().toString().padStart(2, '0');
 }
 
 function when(ms: number): string {
@@ -152,6 +160,7 @@ export class HistoryFeed implements IDataSource {
   private rows: HistoryRow[] = [];
   private listeners: Set<DataChangeListener> = new Set();
   totalCount(): number { return this.rows.length; }
+  items(): Item[] { return this.rows.map((row: HistoryRow) => row.item); }
   getData(index: number): HistoryRow { return this.rows[index]; }
   find(id: string): Item | undefined { return this.rows.find((r: HistoryRow) => r.item.id === id)?.item; }
   registerDataChangeListener(l: DataChangeListener): void { this.listeners.add(l); }
@@ -186,10 +195,14 @@ export class HistoryFeed implements IDataSource {
 @Component
 export struct HistoryCard {
   @ObjectLink @Watch('load') row: HistoryRow;
+  @StorageProp('historyLayout') layout: string = 'grid';
+  @Consume('historySelecting') selecting: boolean;
+  @Consume('historyChecked') checked: string[];
   @Prop peers: Device[];
+  @Prop pendingCopy: string = '';
   @Require previews?: HistoryPreviews;
   onOpen: (item: Item, menu: boolean) => void = () => {};
-  onCopy: (item: Item) => void = () => {};
+  onCopy: (item: Item, receipt: string) => void = () => {};
   @State private text: string = '';
   @State private thumbnail: ResourceStr = '';
   @State private files: Part[] = [];
@@ -227,60 +240,201 @@ export struct HistoryCard {
     }
   }
 
+  private link(): boolean { return /^https?:\/\/[^\s/]+\S*$/i.test(this.text.trim()); }
+
+  private domain(): string { return this.text.trim().replace(/^https?:\/\//i, '').split(/[/?#]/)[0].split('@').pop() ?? ''; }
+
+  private group(): boolean { return this.row.item.kind.startsWith('directory') || this.files.length > 1; }
+
+  private label(): string {
+    if (this.row.item.kind === 'text') return this.link() ? '链接' : '文本';
+    return this.row.item.kind === 'image' ? '图片' : this.group() ? '归档' : '文件';
+  }
+
+  private fileName(): string { return titleOf(this.row.item, this.text, this.files); }
+
   private meta(): string {
     const source = this.peers.find((p: Device) => p.id === this.row.item.origin.device_id);
     const name = source ? deviceName(source) : this.row.item.source_application?.name ?? '本机';
-    return name + ' · ' + when(this.row.item.last_seen_at_ms);
+    return name + ' · ' + listTime(this.row.item.last_seen_at_ms);
   }
 
-  build() {
+  private marked(): boolean { return this.checked.includes(this.row.item.id); }
+
+  @Builder
+  private check() {
+    Stack() {
+      if (this.marked()) { Glyph($r('app.media.ic_check'), 15, bg) }
+    }.width(22).height(22).borderRadius(11).backgroundColor(this.marked() ? ink : card)
+      .border({ width: 1.5, color: this.marked() ? card : '#70787880' })
+  }
+
+  @Builder
+  private pin() {
+    if (this.row.item.tags?.includes('pinned')) {
+      Glyph($r('app.media.ic_pin'), 12, '#FF9500')
+    }
+  }
+
+  @Builder
+  private paper() {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      if (this.group()) {
+        Row().width(80).height(72).borderRadius(7).backgroundColor(soft).rotate({ angle: -9 })
+      }
+      Column({ space: 7 }) {
+        Text(this.group() ? '归档' : (this.fileName().split('.').pop() ?? '').toUpperCase().slice(0, 5))
+          .fontColor(Color.White).fontSize(11).fontWeight(FontWeight.Bold).maxLines(1)
+          .padding({ left: 6, right: 6, top: 3, bottom: 3 }).borderRadius(5).backgroundColor(this.group() ? '#AC4EE1' : '#E53A41')
+        Text(this.fileName().replace(/\.[^.]+$/, '')).maxLines(1).fontSize(10).maxFontScale(1.2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(subtle).margin({ left: 5, right: 5 })
+      }.width(82).height(76).padding({ top: 12 }).justifyContent(FlexAlign.Center)
+        .backgroundColor(card).borderRadius(7).border({ width: 0.5, color: line })
+        .shadow({ radius: 8, color: '#1C000000', offsetY: 3 })
+      Stack().width(14).height(14).borderRadius({ bottomLeft: 4 })
+        .linearGradient({ angle: 45, colors: [[line, 0.49], [card, 0.5]] })
+    }.layoutWeight(1)
+  }
+
+  @Builder
+  private visual() {
+    if (this.thumbnail) {
+      Image(this.thumbnail).width('100%').height('100%').objectFit(ImageFit.Cover).draggable(false).id('history-image-' + this.row.index)
+    } else if (this.link()) {
+      Row().width('100%').height('100%').linearGradient({ angle: 140, colors: [
+        [getDomainGradient(this.domain()).start, 0], [getDomainGradient(this.domain()).end, 1]] })
+    }
+    if (this.thumbnail || this.link()) {
+      Row().width('100%').height('100%').linearGradient({ angle: 180, colors: [
+        ['#80000000', 0], ['#00000000', 0.22], ['#00000000', 0.35], [this.link() ? '#CC000000' : '#00000000', 1]] })
+    }
+  }
+
+  @Builder
+  private tile() {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      this.visual()
+      Column() {
+        Row({ space: 4 }) {
+          this.pin()
+          Text(this.label()).fontSize(11).fontColor(this.link() || this.thumbnail ? Color.White : subtle)
+          Blank()
+          Text(when(this.row.item.last_seen_at_ms)).fontSize(11).fontColor(this.link() || this.thumbnail ? Color.White : subtle)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }.width('100%').height(16)
+        if (this.failed) {
+          Text('无法加载预览').fontSize(13).fontColor(subtle).layoutWeight(1)
+        } else if (this.link()) {
+          Blank()
+          Row({ space: 6 }) {
+            Text(getDomainInitial(this.domain())).fontSize(10).fontColor(getDomainGradient(this.domain()).start)
+              .width(16).height(16).textAlign(TextAlign.Center).backgroundColor('#F2FFFFFF').borderRadius(4)
+            Text(this.domain()).fontColor('#DBFFFFFF').fontSize(11).maxLines(1).layoutWeight(1)
+          }.width('100%')
+          Text(this.fileName()).padding({ right: this.selecting ? 22 : 0 }).fontSize(14)
+            .minFontSize(11).maxFontSize(14).heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).lineHeight(18).fontWeight(FontWeight.Bold).fontColor(Color.White)
+            .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 5 })
+        } else if (this.row.item.kind === 'text') {
+          Column() {
+            Text(this.text.trim()).fontColor(ink).fontSize(this.text.length <= 26 ? 17 : 13)
+              .lineHeight(this.text.length <= 26 ? 24 : 18.5).fontWeight(this.text.length <= 26 ? FontWeight.Medium : FontWeight.Regular)
+              .width('100%').textOverflow({ overflow: TextOverflow.Ellipsis }).maxLines(5).constraintSize({ maxHeight: '100%' })
+          }.layoutWeight(1).width('100%').clip(true).justifyContent(this.text.length <= 26 ? FlexAlign.Center : FlexAlign.Start)
+            .margin({ top: 7, bottom: 5 })
+        } else if (this.row.item.kind !== 'image' && this.files.length) {
+          this.paper()
+          Text(bytes(this.row.item.total_bytes)).fontSize(11).fontColor(subtle).width('100%').maxLines(1)
+        }
+      }.padding(12).width('100%').height('100%')
+      if (this.selecting) {
+        if (this.marked()) {
+          Row().width('100%').height('100%').border({ width: 2.5, color: ink }).borderRadius(14)
+        }
+        Stack() { this.check() }.margin(9)
+      } else if (['sent', 'failed', 'pending'].includes(this.row.item.sync_state)) {
+        Text(this.row.item.sync_state === 'sent' ? '已发送' : this.row.item.sync_state === 'pending' ? '发送中' : '未发送')
+          .fontSize(11).fontColor(ink).backgroundColor(card).padding(4).borderRadius(8).margin(6)
+      } else if (this.row.index === 0) {
+        Circle().width(6).height(6).fill(this.thumbnail || this.link() ? Color.White : ink).margin(12)
+      }
+    }.width('100%').aspectRatio(1).borderRadius(14).clip(true).backgroundColor(card)
+      .shadow({ radius: 4, color: '#09000000', offsetY: 1 }).id('history-grid-' + this.row.index)
+  }
+
+  @Builder
+  private compact() {
+    if (this.selecting) {
+      this.check()
+    } else {
+      Stack() { KindIcon(this.row.item.kind, this.text) }.scale({ x: 0.57, y: 0.57 }).width(20).height(20)
+    }
+    Text(this.failed ? '无法加载预览' : this.row.item.kind === 'text' ? this.text.replace(/^https?:\/\//i, '').replace(/\n/g, ' ') : this.fileName())
+      .fontColor(ink).fontSize(16).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+    this.pin()
+    Text(listTime(this.row.item.last_seen_at_ms)).fontSize(13).fontColor(subtle).maxLines(1)
+  }
+
+  @Builder
+  private regular() {
+    if (this.selecting) { this.check() }
+    else { KindIcon(this.row.item.kind, this.text) }
+    Column({ space: 3 }) {
+      Text(this.failed ? '无法加载预览' : (this.fileName() || '正在加载…'))
+        .fontColor(ink).fontSize(16).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (subline(this.row.item, this.text)) {
+        Text(subline(this.row.item, this.text)).fontColor(subtle).fontSize(13).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      Row({ space: 4 }) {
+        this.pin()
+        Text(this.meta()).fontSize(12).fontColor(subtle).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+    if (this.thumbnail) {
+      Image(this.thumbnail).width(48).height(48).objectFit(ImageFit.Cover).borderRadius(9).id('history-thumb-' + this.row.index)
+    }
+    if (!this.selecting && this.pendingCopy && this.row.item.kind === 'text') {
+      Button('复制').height(30).fontSize(13).fontColor(bg).backgroundColor(ink).onClick(() => this.onCopy(this.row.item, this.pendingCopy))
+    } else if (this.row.item.sync_state === 'sent') {
+      Text('已发送').fontSize(11).fontColor(subtle)
+    } else if (this.row.item.sync_state === 'failed' || this.row.item.sync_state === 'pending') {
+      Text(this.row.item.sync_state === 'pending' ? '发送中' : '未发送').fontSize(11).fontColor(subtle)
+    }
+  }
+
+  @Builder
+  private listRow() {
     Column() {
       if (this.row.first) {
         Text(dateGroup(this.row.item.last_seen_at_ms)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(ink)
           .padding({ left: 14, bottom: 8, top: this.row.index ? 18 : 4 }).width('100%')
       }
-      this.card()
-    }.width('100%').id('history-row-' + this.row.index)
+      Column() {
+        Row({ space: this.layout === 'compact' ? 8 : 12 }) {
+          if (this.layout === 'compact') { this.compact() } else { this.regular() }
+        }.width('100%').constraintSize({ minHeight: this.layout === 'compact' ? 46 : 74 })
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 }).id('history-' + this.layout + '-' + this.row.index)
+        if (!this.row.last) { DividerRow(this.layout === 'compact' ? 46 : 62) }
+      }.width('100%').backgroundColor(card).borderRadius({
+        topLeft: this.row.first ? 20 : 0, topRight: this.row.first ? 20 : 0,
+        bottomLeft: this.row.last ? 20 : 0, bottomRight: this.row.last ? 20 : 0
+      })
+    }.width('100%')
   }
 
-  @Builder
-  private card() {
+  build() {
     Column() {
-      Row({ space: 12 }) {
-        KindIcon(this.row.item.kind, this.text)
-        Column({ space: 3 }) {
-          Text(this.failed ? '无法加载预览' : (titleOf(this.row.item, this.text, this.files) || '正在加载…'))
-            .fontColor(ink).fontSize(15).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (subline(this.row.item, this.text)) {
-            Text(subline(this.row.item, this.text)).fontColor(this.row.item.kind === 'text' ? ink : subtle)
-              .fontSize(this.row.item.kind === 'text' ? 15 : 12).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          Row({ space: 4 }) {
-            if (this.row.item.tags?.includes('pinned')) {
-              Glyph($r('app.media.ic_pin'), 12, '#FF9500')
-            }
-            Text(this.meta()).fontSize(12).fontColor(subtle).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        if (this.row.item.kind === 'image' && !this.failed) {
-          Image(this.thumbnail).width(46).height(46).objectFit(ImageFit.Cover)
-            .borderRadius(10).id('history-image')
-        }
-        if (this.row.item.sync_state === 'sent' || this.row.item.sync_state === 'failed' || this.row.item.sync_state === 'pending') {
-          Text(this.row.item.sync_state === 'sent' ? '已发送' : this.row.item.sync_state === 'pending' ? '发送中' : '未发送')
-            .fontSize(11).fontColor(this.row.item.sync_state === 'failed' ? red : subtle)
-        }
-      }.width('100%').constraintSize({ minHeight: 66 }).padding({ left: 14, right: 14, top: 10, bottom: 10 })
-      if (!this.row.last) { DividerRow(60) }
-    }.width('100%').backgroundColor(card).borderRadius({
-      topLeft: this.row.first ? 22 : 0, topRight: this.row.first ? 22 : 0,
-      bottomLeft: this.row.last ? 22 : 0, bottomRight: this.row.last ? 22 : 0
-    }).clickEffect({ level: ClickEffectLevel.LIGHT })
+      if (this.layout === 'grid') { this.tile() }
+      else { this.listRow() }
+    }.width('100%').id('history-row-' + this.row.index)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: this.layout === 'grid' ? 0.97 : 0.99 })
       .accessibilityGroup(true).accessibilityRole(AccessibilityRoleType.BUTTON)
+      .accessibilityText(this.label() + '，' + this.fileName() + '，' + this.meta())
+      .accessibilitySelected(this.selecting && this.marked())
       .gesture(GestureGroup(GestureMode.Exclusive,
-        LongPressGesture({ duration: 480 }).onAction(() => this.onOpen(this.row.item, true)),
+        LongPressGesture({ duration: 350 }).onAction(() => this.onOpen(this.row.item, true)),
         TapGesture({ count: 2, distanceThreshold: 10 }).onAction(() => {
-          if (this.row.item.kind === 'text') this.onCopy(this.row.item);
+          if (!this.selecting && this.row.item.kind === 'text') this.onCopy(this.row.item, '');
           else this.onOpen(this.row.item, false);
         }),
         TapGesture({ distanceThreshold: 10 }).onAction(() => this.onOpen(this.row.item, false))

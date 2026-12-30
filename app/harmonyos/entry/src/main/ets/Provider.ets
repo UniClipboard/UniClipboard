@@ -1,3 +1,5 @@
+import { camera, cameraPicker } from '@kit.CameraKit';
+import { systemShare } from '@kit.ShareKit';
 import { common } from '@kit.AbilityKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
@@ -59,8 +61,22 @@ class NativeRuntime implements UnicEngineRuntime {
   copy(id: string, receipt: string, valid: () => boolean, granted: boolean): Promise<boolean> {
     return copyContent(this.host.cacheDir, id, receipt, valid, granted);
   }
-  async choose(photo: boolean): Promise<Attachment | null> {
-    const uri = photo ? await choosePhoto() : await chooseFile(this.host);
+  async shareText(text: string): Promise<string> {
+    const data = new systemShare.SharedData({ utd: 'general.plain-text', content: text });
+    await new systemShare.ShareController(data).show(this.host, {});
+    return '';
+  }
+  async choose(source: string): Promise<Attachment | null> {
+    const photo = source !== 'file';
+    let uri = '';
+    if (source === 'camera') {
+      const shot = await cameraPicker.pick(this.host, [cameraPicker.PickerMediaType.PHOTO],
+        { cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK });
+      if (shot.resultCode !== 0) return null;
+      uri = shot.resultUri;
+    } else {
+      uri = photo ? await choosePhoto() : await chooseFile(this.host);
+    }
     if (!uri) return null;
     return { uri: uri, name: new fileUri.FileUri(uri).name, asImage: photo };
   }

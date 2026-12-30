@@ -47,7 +47,8 @@ export interface UnicEngineRuntime {
   paste(): Promise<Paste>;
   authorize(): Promise<void>;
   copy(id: string, receipt: string, valid: () => boolean, granted: boolean): Promise<boolean>;
-  choose(photo: boolean): Promise<Attachment | null>;
+  shareText(text: string): Promise<string>;
+  choose(source: string): Promise<Attachment | null>;
   discard(file: Attachment): Promise<void>;
   exportPart(item: Item, part?: Part): Promise<boolean>;
   settings(value: Settings): Promise<Settings>;
@@ -178,7 +179,7 @@ export interface Item {
 }
 interface Origin { kind: string; device_id?: string }
 export interface Part { id: string; mime: string; name?: string; size: number }
-export interface Receipt { receipt_id: string; history_id?: string; content: Content; received_at_ms: number }
+export interface Receipt { apply_state?: string; auto_apply?: boolean; receipt_id: string; history_id?: string; content: Content; received_at_ms: number }
 interface Content { parts: Part[] }
 export interface Preview { text: string; truncated: boolean }
 export interface Picture { path: string; part: Part }

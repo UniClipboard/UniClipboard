@@ -103,7 +103,7 @@ export function SettingsScreen({ initialSection }: { initialSection?: SettingsSu
                 <HistoryPage onEdit={setFieldEdit} />
               </NavigationDestination>
               <NavigationDestination value="storage">
-                <StoragePage />
+                <StoragePage active={path.at(-1) === 'storage'} />
               </NavigationDestination>
               <NavigationDestination value="externalAccess">
                 {path.at(-1) === 'externalAccess' ? <ExternalAccessPage onEdit={setFieldEdit} /> : null}

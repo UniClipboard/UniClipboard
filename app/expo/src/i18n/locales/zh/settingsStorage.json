@@ -4,13 +4,14 @@
   "setFailed": "设置失败",
   "cache": {
     "usageLabel": "缓存空间占用",
-    "cleared": "缓存已清空",
-    "clearFailed": "清空缓存失败",
-    "clearDialogTitle": "清空缓存",
-    "clearDialogMessage": "确定要清空缓存目录吗？这将删除所有缓存文件。",
+    "cleared": "清理完成",
+    "clearFailed": "未能完成清理",
+    "clearDialogTitle": "清理临时文件？",
+    "clearDialogMessage": "将移除预览、过期的导出文件和不再关联历史记录的闲置接收文件。历史记录和另存的副本会保留。",
     "sectionHeader": "缓存",
     "iosUsageLabel": "缓存占用",
-    "clearing": "清除中…"
+    "clearing": "清除中…",
+    "clean": "清理临时文件"
   },
   "log": {
     "usageLabel": "日志空间占用",
@@ -41,8 +42,15 @@
     "cellularLabel": "蜂窝下也预下载"
   },
   "overview": {
-    "totalLabel": "UniClip 已占用",
-    "usageTitle": "占用明细"
+    "totalLabel": "预计总占用",
+    "usageTitle": "占用明细",
+    "data": "本地数据占用",
+    "app": "应用程序",
+    "received": "局域网接收文件",
+    "database": "数据库",
+    "cache": "缓存",
+    "other": "历史及其他数据",
+    "hint": "上方「局域网接收文件」不计入存储上限。删除最后一条关联记录后，文件会在使用结束时移除。另存的副本会保留。"
   },
   "kind": {
     "history": "历史记录",

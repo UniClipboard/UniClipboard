@@ -4,13 +4,14 @@
   "setFailed": "Einstellung konnte nicht gespeichert werden",
   "cache": {
     "usageLabel": "Cache-Belegung",
-    "cleared": "Cache geleert",
-    "clearFailed": "Cache konnte nicht geleert werden",
-    "clearDialogTitle": "Cache leeren",
-    "clearDialogMessage": "Möchtest du das Cache-Verzeichnis wirklich leeren? Dadurch werden alle zwischengespeicherten Dateien gelöscht.",
+    "cleared": "Bereinigung abgeschlossen",
+    "clearFailed": "Bereinigung unvollständig",
+    "clearDialogTitle": "Temporäre Dateien bereinigen?",
+    "clearDialogMessage": "Vorschauen, abgelaufene Exporte und ungenutzte empfangene Dateien ohne Verlaufseintrag werden entfernt. Verlauf und gespeicherte Kopien bleiben erhalten.",
     "sectionHeader": "Cache",
     "iosUsageLabel": "Cache-Belegung",
-    "clearing": "Wird geleert…"
+    "clearing": "Wird geleert…",
+    "clean": "Temporäre Dateien bereinigen"
   },
   "log": {
     "usageLabel": "Protokoll-Belegung",
@@ -41,8 +42,15 @@
     "cellularLabel": "Auch über mobile Daten vorab laden"
   },
   "overview": {
-    "totalLabel": "Von UniClip verwendet",
-    "usageTitle": "Speichernutzung"
+    "totalLabel": "Geschätzter Speicherbedarf",
+    "usageTitle": "Speichernutzung",
+    "data": "Lokale Daten",
+    "app": "App",
+    "received": "Über LAN empfangene Dateien",
+    "database": "Datenbank",
+    "cache": "Cache",
+    "other": "Verlauf und sonstige Daten",
+    "hint": "Die Kategorie „Über LAN empfangene Dateien“ zählt nicht zum Speicherlimit. Nach dem Löschen des letzten zugehörigen Eintrags wird die Datei entfernt, sobald sie nicht mehr verwendet wird. Gespeicherte Kopien bleiben erhalten."
   },
   "kind": {
     "history": "Verlauf",

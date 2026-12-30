@@ -99,6 +99,9 @@ func (h *Records) releaseRemovedLocked(items []Eviction, blobs []string) {
 		h.content.Blobs.Drop(content.PayloadRef{InlineID: item.ID})
 	}
 	h.refreshLocked(blobs)
+	if len(items) > 0 {
+		_ = h.content.PrivateInbox.Reap()
+	}
 	if h.content.Cache != nil {
 		h.content.Cache.Reap()
 	}

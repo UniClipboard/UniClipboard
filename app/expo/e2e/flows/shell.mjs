@@ -98,6 +98,15 @@ export default async function run(ctx) {
   await expect(id("history")).toBeVisible();
   await revealRow(ctx, id("storage"));
   await id("storage").tap();
+  await expect(id("storage-total")).toBeVisible();
+  await expect(id("storage-received")).toBeVisible();
+  await expect(id("storage-database")).toBeVisible();
+  // The rows render before the demo inventory replaces the placeholders.
+  await expect(text(/\b185\.5 MiB\b/)).toBeVisible();
+  await expect(text(/\b76 MiB\b/)).toBeVisible();
+  await expect(text(/\b4 MiB\b/)).toBeVisible();
+  await app.screenshot("storage-usage");
+  await ctx.screen.scrollUntilVisible(id("app-storage-limit"), { direction: "down" });
   await expect(id("app-storage-limit")).toBeVisible();
   await app.screenshot("storage");
   await backToSettings(ctx);

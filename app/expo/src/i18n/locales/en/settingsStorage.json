@@ -4,13 +4,14 @@
   "setFailed": "Failed to save setting",
   "cache": {
     "usageLabel": "Cache usage",
-    "cleared": "Cache cleared",
-    "clearFailed": "Failed to clear cache",
-    "clearDialogTitle": "Clear cache",
-    "clearDialogMessage": "Are you sure you want to clear the cache directory? This will delete all cached files.",
+    "cleared": "Cleanup complete",
+    "clearFailed": "Couldn’t finish cleanup",
+    "clearDialogTitle": "Clean up temporary files?",
+    "clearDialogMessage": "Remove previews, expired exports and unused received files with no history records. History and saved copies are kept.",
     "sectionHeader": "Cache",
     "iosUsageLabel": "Cache usage",
-    "clearing": "Clearing…"
+    "clearing": "Clearing…",
+    "clean": "Clean up temporary files"
   },
   "log": {
     "usageLabel": "Log usage",
@@ -41,8 +42,15 @@
     "cellularLabel": "Prefetch on cellular too"
   },
   "overview": {
-    "totalLabel": "Used by UniClip",
-    "usageTitle": "Usage"
+    "totalLabel": "Estimated total storage",
+    "usageTitle": "Usage",
+    "data": "Local data",
+    "app": "App",
+    "received": "Files received over LAN",
+    "database": "Database",
+    "cache": "Cache",
+    "other": "History and other data",
+    "hint": "The “Files received over LAN” category is outside the storage limit. After the last linked record is deleted, the app removes the file when it’s no longer in use. Saved copies are kept."
   },
   "kind": {
     "history": "History",

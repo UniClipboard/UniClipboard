@@ -133,6 +133,7 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 			}
 			p.Cache, p.Path = cacheID, path
 		case sp.Kind == "file" && sp.Ref != "":
+			h.content.HoldPrivateFile(c, sp.Ref)
 			p.Desc.Referenced, p.Source = true, content.MissingSource{}
 			p.Meta = api.FileMeta{Size: sp.Size, Version: sp.Version}
 			refs = append(refs, unresolvedFile{part: p, key: sp.Ref})

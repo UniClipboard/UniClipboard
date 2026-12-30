@@ -38,6 +38,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/pluginlifetime"
+	"github.com/uniclipboard/unic/internal/privateinbox"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/syncdiag"
@@ -184,6 +185,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	e.deliv.SweepLAN()
 	if !deferred {
 		endCleanup := startuptrace.Phase(ctx, "startup_cleanup")
+		e.cs.PrivateInbox = privateinbox.Open(ctx, st)
 		e.maint.Cleanup()
 		e.cs.ReserveWithReclaim(0, e.maint.Evict)
 		e.cs.Cache.Reap()

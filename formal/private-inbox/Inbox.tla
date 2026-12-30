@@ -39,5 +39,6 @@ KeepPublication == phase # "publishing" \/ exists
 KeepRows == rows = 0 \/ exists
 KeepHolder == held = 0 \/ exists
 Reclaimed == (phase = "ready" /\ rows = 0 /\ held = 0) ~> ~exists
+InputAfterCleanup == ~(opened /\ ~exists)
 SavedAfterCleanup == ~(saved /\ ~exists)
 ======================================================================

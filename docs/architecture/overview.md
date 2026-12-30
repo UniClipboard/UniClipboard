@@ -935,8 +935,11 @@ Opening Storage or completing cleanup refreshes the disk estimate. The binding
 measures the profile and cache. Android uses per-UID storage statistics and iOS
 counts the application bundle and private containers. The managed storage
 limit excludes the private inbox. A save reads the original private file directly.
-Android holds an open descriptor during the picker. iOS retains the content
-lease until the system finishes reading. Sharing uses separate bytes.
+Android holds an open descriptor during the picker. On iOS the binding creates
+a temporary hard link under the export name. The picker or Photos can open it
+even after background shutdown releases the Engine lease and the last history
+reference expires. Completion or cancellation removes the link. Sharing uses
+separate bytes.
 The mobile history menu offers photo-library export for a single available image
 or video part. Received files can have a generic MIME; the client uses the file
 extension to offer the action, and the native host validates the staged original

@@ -40,9 +40,14 @@ func openInbox(t *testing.T, dir string, maxItems int) *Engine {
 
 func commitInbox(t *testing.T, m *Engine, name, request string) api.HistoryItem {
 	t.Helper()
+	return commitInboxAs(t, m, name, name, request)
+}
+
+func commitInboxAs(t *testing.T, m *Engine, stored, name, request string) api.HistoryItem {
+	t.Helper()
 	d, err := m.files.destination()
 	checkInbox(t, err)
-	path := filepath.Join(d.Directory, name)
+	path := filepath.Join(d.Directory, stored)
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		checkInbox(t, os.WriteFile(path, []byte("synthetic"), 0o600))
@@ -188,7 +193,7 @@ func TestPrivateInboxSave(t *testing.T) {
 	path := filepath.Join(m.files.inbox, "data.bin")
 	original, err := os.Stat(path)
 	checkInbox(t, err)
-	raw, err := m.PrepareHistorySave(string(item.ID))
+	raw, err := m.stageHistoryExport(string(item.ID), false, saveByDescriptor)
 	checkInbox(t, err)
 	var out struct {
 		LeaseID   string `json:"lease_id"`
@@ -227,6 +232,56 @@ func TestPrivateInboxSave(t *testing.T) {
 	if _, err := m.PrepareHistorySave(string(item.ID)); err == nil {
 		t.Fatal("exported changed source")
 	}
+}
+
+func TestPrivateInboxPickerSurvivesEngineClose(t *testing.T) {
+	dir := tempDirReal(t)
+	m := openInbox(t, dir, 100)
+	item := commitInboxAs(t, m, "report (1).pdf", "report.pdf", "picker")
+	drainInboxPreviews(t, m)
+	path := filepath.Join(m.files.inbox, "report (1).pdf")
+	original, err := os.Stat(path)
+	checkInbox(t, err)
+	raw, err := m.stageHistoryExport(string(item.ID), false, saveByURL)
+	checkInbox(t, err)
+	var out struct {
+		LeaseID   string `json:"lease_id"`
+		Directory string
+		Files     []mobileExportFile
+	}
+	checkInbox(t, json.Unmarshal([]byte(raw), &out))
+	if len(out.Files) != 1 || out.LeaseID == "" {
+		t.Fatal("missing picker input")
+	}
+	input := out.Files[0].Path
+	if filepath.Base(input) != "report.pdf" || !inside(input, out.Directory) {
+		t.Fatal("picker URL did not preserve the history name in the save directory")
+	}
+	staged, err := os.Stat(input)
+	checkInbox(t, err)
+	if !os.SameFile(original, staged) {
+		t.Fatal("picker created a second payload")
+	}
+	deleteInbox(t, m, item)
+	assertInboxFile(t, path, true)
+	checkInbox(t, m.Close(nil))
+	assertInboxFile(t, path, false)
+	// Home releases the profile before the document picker opens its URL.
+	past := time.Now().Add(-2 * exportMaxAge)
+	abandoned := filepath.Join(filepath.Dir(out.Directory), "save-prior-process")
+	checkInbox(t, os.Mkdir(abandoned, 0o700))
+	checkInbox(t, os.Chtimes(abandoned, past, past))
+	checkInbox(t, os.Chtimes(out.Directory, past, past))
+	m = openInbox(t, dir, 100)
+	assertInboxFile(t, abandoned, false)
+	checkInbox(t, m.ClearHistoryPreviews())
+	data, err := os.ReadFile(input)
+	checkInbox(t, err)
+	if string(data) != "synthetic" {
+		t.Fatal("picker lost original bytes")
+	}
+	checkInbox(t, os.RemoveAll(out.Directory))
+	assertInboxFile(t, input, false)
 }
 
 func TestPrivateInboxExplicitCleanup(t *testing.T) {

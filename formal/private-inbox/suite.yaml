@@ -45,6 +45,14 @@ groups:
           SPECIFICATION Spec
           CONSTANT Fault = "stuck"
           PROPERTY Reclaimed
+      - name: pendingReadWitness
+        kind: probe
+        allow_terminal: true
+        target: Invariant InputAfterCleanup is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT InputAfterCleanup
       - name: saveWitness
         kind: probe
         allow_terminal: true

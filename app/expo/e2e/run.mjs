@@ -505,11 +505,22 @@ try {
             // Start the snapshot helper before recording. Never persist the returned tree.
             const opened = JSON.parse(await command(process.execPath, [
               driver, "open", appId, "--foreground", "--platform", "android", "--serial", options.device,
+              "--timeout", "85000",
               "--session", driverSession(options.device) + "-0", "--json",
             ], "android-live-open"));
             if (!opened.data?.snapshot || opened.data.initialSnapshotError) {
+              const code = opened.data?.initialSnapshotError?.code;
+              receipt.initialSnapshotFailure = ["TIMEOUT", "COMMAND_FAILED", "DEVICE_NOT_FOUND", "APP_NOT_RUNNING"].includes(code)
+                ? code : "SNAPSHOT_UNAVAILABLE";
               throw new SuiteError("Android initial snapshot failed");
             }
+            // The first snapshot may still be the splash screen. Read only,
+            // in the recording session, before starting the business flow.
+            await command(process.execPath, [
+              driver, "wait", "text", "setup-start-clean", "85000",
+              "--platform", "android", "--serial", options.device,
+              "--session", driverSession(options.device) + "-0", "--json",
+            ], "android-live-setup-ready");
           } else {
             await command("adb", [...shell, "am", "force-stop", appId], "stop-app");
             const args = [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"];

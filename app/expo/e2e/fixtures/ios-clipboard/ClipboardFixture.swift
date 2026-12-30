@@ -12,6 +12,7 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
   private let share = UIButton(type: .system)
   private let input = UITextField()
   private var didPublishClipboardImage = false
+  private var didSeedClipboard = false
   private var didFocusInput = false
 
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
@@ -60,10 +61,17 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
         UIPasteboard.general.setItems([[type: data]], options: [.localOnly: true])
         recordImageReceipt(type: type, source: data)
       }
-    } else if let text = UserDefaults.standard.string(forKey: "clipboardText"), !text.isEmpty {
-      UIPasteboard.general.string = text
-    } else {
-      UIPasteboard.general.items = []
+    } else if !didSeedClipboard {
+      didSeedClipboard = true
+      if let text = UserDefaults.standard.string(forKey: "clipboardText"), !text.isEmpty {
+        UIPasteboard.general.string = text
+      } else {
+        UIPasteboard.general.items = []
+      }
+      if let nonce = UserDefaults.standard.string(forKey: "seedReceipt"),
+         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+        try? Data(nonce.utf8).write(to: directory.appendingPathComponent("seed.ready"), options: .atomic)
+      }
     }
     status.text = "Clipboard fixture ready"
     if !didFocusInput && !input.isHidden {

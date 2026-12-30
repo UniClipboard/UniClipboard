@@ -1,16 +1,25 @@
 ---
 title: 外部剪贴板接口
-description: 让本机程序通过 HTTP 读写剪贴板，并通过 SSE 订阅剪贴板变更。
+description: 在桌面端、iOS、Android 和无头主机上启用 HTTP 剪贴板接口，通过 SSE 订阅变更。
 ---
 
-外部剪贴板接口让脚本、编辑器或自动化工具通过 HTTP 使用 Unic：读取当前剪贴板、写入内容并触发同步，或订阅实时变更通知。在无头服务器上，也能直接读取从其他设备收到的内容并提交新内容。
+脚本、编辑器或自动化工具可以通过 HTTP 读取当前剪贴板、写入内容并触发同步，或订阅实时变更通知。在无头服务器上，也能直接读取从其他设备收到的内容并提交新内容。
 
-监听默认关闭，仅在启用后默认绑定回环地址（`127.0.0.1:17420`），也可在 [`config.toml`](../reference/configuration#external_api) 中自定义端口或按需监听 `0.0.0.0`。每个请求都需要当前配置档的访问令牌；设备配对、历史管理和服务控制仍通过私有控制套接字完成。
+接口默认关闭。按初始设置启用时，只允许本机连接（`127.0.0.1:17420`）。每个请求都要携带提供接口的设备生成的访问令牌。此接口不提供设备配对、历史管理或服务控制功能。
 
 ## 启用和连接
 
-- **桌面端（推荐）**：打开 **设置 → 同步与数据 → 外部接口**，开启 **启用外部接口**。你可以直接选择监听范围、端口与读写权限，并查看、复制或重新生成访问令牌。
-- **无头主机**：先完成[首次初始化](./installation#首次初始化)，再启动常驻服务并开启监听：
+### 桌面端
+
+打开 **设置 → 同步与数据 → 外部接口**，开启 **启用外部接口**。你可以选择监听范围、端口与读写权限，并查看、复制或重新生成访问令牌。
+
+### iOS 和 Android
+
+按[移动端外部访问指南](../core-features/mobile#外部访问)设置权限，点按 **显示或创建令牌**，再打开 **启用外部访问**。保持 Unic 主应用在前台。即使显示 **正在监听**，在创建令牌前，请求仍会返回 `401`。
+
+### 无头主机
+
+先完成[首次初始化](./installation#首次初始化)，再启动常驻服务并开启监听。
 
 ```sh
 unic daemon start
@@ -19,7 +28,15 @@ unic config set external_api.enabled true
 
 请为服务、配置和令牌命令使用同一个配置档。独立运行的 `unicd` 与桌面端常驻服务都支持监听；CLI 按需拉起的临时服务始终跳过监听。
 
-请妥善保管访问令牌，仅通过 `Authorization: Bearer` 请求头传递。接口会拒绝所有非空 `Origin` 请求头；浏览器插件或网页工具请通过本地脚本中转调用。
+### 验证连接
+
+请妥善保管访问令牌，仅通过 `Authorization: Bearer` 请求头传递。接口会拒绝所有非空 `Origin` 请求头。浏览器插件或网页工具请通过本地脚本中转调用。
+
+要测试手机上的接口，请使用手机上显示的令牌，通过 HTTP 发送 `GET /ext/v1/health`。返回 `200` 表示连接成功。同一台设备上的工具使用 `127.0.0.1` 和已设置的端口。
+
+HTTP 会明文传输令牌和剪贴板内容。只有在可信局域网中需要其他设备连接时，才将手机的 **监听地址** 设为 `0.0.0.0`。在工具中填写手机的局域网地址和端口。
+
+下方命令用于测试本机的桌面端或无头服务。
 
 <Tabs items={['macOS / Linux (POSIX Shell)', 'Windows (PowerShell)']}>
 <Tab value="macOS / Linux (POSIX Shell)">
@@ -52,7 +69,7 @@ Invoke-RestMethod -Uri "$api/health" -Headers $headers
 </Tab>
 </Tabs>
 
-通过 [`unic api token`](./reference#api) 管理令牌：`unic api token show` 查看（首次自动生成），`unic api token rotate` 重新生成并立即断开旧令牌授权的 SSE 事件流。令牌保存在配置档的私有文件 `external-api.token` 中。
+在电脑上，使用 [`unic api token show`](./reference#api) 查看或创建当前配置档的令牌。`unic api token rotate` 会重新生成令牌，并立即断开旧令牌授权的 SSE 事件流。
 
 ## 接口列表
 
@@ -61,12 +78,12 @@ Invoke-RestMethod -Uri "$api/health" -Headers $headers
 | `GET /ext/v1/health` | 访问令牌 | 确认接口可用并查询能力 |
 | `GET /ext/v1/clipboard` | 读取 | 查看剪贴板部件，或直接读取纯文本和 PNG |
 | `GET /ext/v1/clipboard/parts/{index}` | 读取 | 按索引下载单个部件的原始字节 |
-| `PUT /ext/v1/clipboard` | 写入 | 写入系统剪贴板，或向历史和同步流水线提交内容 |
+| `PUT /ext/v1/clipboard` | 写入 | 写入系统剪贴板，或按历史和同步设置提交内容 |
 | `GET /ext/v1/events` | 读取 | 通过 SSE 订阅剪贴板与接收内容的变更通知 |
 
 ### 检查接口状态
 
-`GET /health` 返回 `200`。`read` 与 `write` 反映已配置的读写权限，`system_clipboard` 表示系统剪贴板适配器是否就绪：
+`GET /health` 成功时返回 `200`。`read` 与 `write` 表示接口的读写权限。`system_clipboard` 表示系统剪贴板当前是否就绪。即使该值为 `true`，手机系统仍可能限制具体的读写操作。
 
 ```json
 {
@@ -85,9 +102,9 @@ Invoke-RestMethod -Uri "$api/health" -Headers $headers
 
 | 来源 | 行为 |
 |---|---|
-| `system`（默认） | 读取当前系统剪贴板；无适配器时返回 `503 clipboard_unavailable` |
+| `system`（默认） | 读取当前系统剪贴板。无法访问时返回 `503 clipboard_unavailable` |
 | `received` | 读取临时接收队列的最新记录，可配合 `ref` 指定记录（默认最多保留 32 条、30 分钟） |
-| `auto` | 适配器就绪时读取系统剪贴板，否则回退到临时接收队列 |
+| `auto` | 系统剪贴板就绪时读取剪贴板，否则读取最近收到的内容 |
 
 ```sh
 # 查看最近收到的远端内容元信息（JSON）
@@ -155,11 +172,13 @@ api_curl -H 'If-Match: "1042"' --output part-0.bin \
 
 | 模式 | 行为 |
 |---|---|
-| `auto`（默认） | 适配器就绪时写入系统剪贴板，否则通过无头流水线提交 |
-| `system` | 写入系统剪贴板；无适配器时返回 `503 clipboard_unavailable` |
-| `sync` | 提交到历史和同步流水线，不改动本机系统剪贴板 |
+| `auto`（默认） | 系统剪贴板就绪时写入剪贴板，否则使用 `sync` |
+| `system` | 写入系统剪贴板。无法访问时返回 `503 clipboard_unavailable` |
+| `sync` | 按历史和同步设置提交内容，保持本机系统剪贴板不变 |
 
-默认遵循配置档的同步与历史策略；传入 `sync=false` 可仅提交到本机而不向外发送。
+在 iOS 和 Android 上，每次只能向系统剪贴板写入一段纯文本或一张 PNG 图片。此限制也适用于 `auto` 选择系统剪贴板的情况。写入 HTML、文件或多种格式时，接口会返回 `415 unsupported`，不会改动剪贴板。要提交这些内容，请指定 `mode=sync`。
+
+默认遵循配置档的同步与历史策略。传入 `sync=false` 可仅提交到本机而不向外发送。
 
 | Content-Type | 请求正文 | 上限 |
 |---|---|---|
@@ -225,11 +244,13 @@ data: {"seq":1044,"source":"received","ref":"rcpt_01JXYZ0001","origin":"remote",
 |---|---|
 | `ready` | 事件流已就绪，携带当前 `seq` 与 `capabilities` |
 | `clipboard.changed` | 剪贴板或接收队列发生变更，携带元信息；接收事件含 `ref`，通过本接口写入系统剪贴板含 `client_write_id` |
-| `resync` | 游标超出重放窗口或队列溢出，请重新拉取当前内容 |
+| `resync` | 事件可能有遗漏。请用 `GET /clipboard` 重新读取所需来源的当前内容，再继续处理事件 |
 
 事件只包含元信息，不含正文；客户端应按事件中的 `source`（以及接收事件的 `ref`）再去请求内容，并用 `client_write_id` 忽略自身写入触发的通知。
 
-重连时通过 `Last-Event-ID` 传入上次处理过的 SSE `id`（最多重放最近 64 次变更，单连接最多排队 32 条事件，每 20 秒发送一次 `: ping` 心跳）：
+事件编号超出可重放范围、客户端处理过慢或移动端遗漏变更时，都可能收到 `resync`。手机切到后台后，事件流会断开。返回前台后，请重新订阅并读取当前内容。
+
+同一次监听期间重连时，通过 `Last-Event-ID` 传入上次处理过的 SSE `id`。接口最多重放最近 64 次变更，单连接最多排队 32 条事件，每 20 秒发送一次 `: ping` 心跳。
 
 ```sh
 api_curl --no-buffer -H 'Last-Event-ID: 1044' "$api/events"
@@ -237,7 +258,7 @@ api_curl --no-buffer -H 'Last-Event-ID: 1044' "$api/events"
 
 ## 配置和排查
 
-[`config.toml`](../reference/configuration#external_api) 中的默认设置：
+手机端请在[外部访问](../core-features/mobile#外部访问)中修改设置。桌面端和无头主机的 [`config.toml`](../reference/configuration#external_api) 默认设置如下。
 
 ```toml
 [external_api]
@@ -267,12 +288,12 @@ unic config set external_api.enabled false
 
 | 现象 / 状态码 | 排查项 |
 |---|---|
-| 连接被拒绝 | 检查监听地址、配置档、常驻服务状态与 `external_api.enabled`；端口被占用时配置应用会报错 |
-| `401` | 使用 `unic api token show` 重新读取当前配置档的访问令牌 |
+| 连接被拒绝 | 检查监听地址和端口。在手机上切回 Unic，点按 **刷新状态或重试**。在电脑上检查常驻服务和当前配置档的 `external_api.enabled` |
+| `401` | 在提供接口的手机上点按 **显示或创建令牌**，或在提供接口的电脑上运行 `unic api token show`。更新工具中的令牌 |
 | `403` | 检查读写开关、`Host` 请求头（须匹配端口；回环模式须为回环地址）与是否误带 `Origin` 请求头 |
 | `409` | `ETag` 过期时重新获取元信息；幂等键冲突时用原始请求体和同一键重试 |
-| `413` / `415` | 检查请求大小上限或 `Content-Type` |
+| `413` / `415` | 检查请求大小和 `Content-Type`。向手机提交文件、HTML 或多种格式时，请使用 `mode=sync` |
 | `429` | 降低并发或关闭闲置 SSE 流（上限：同时 4 个读请求、4 个写请求、8 个事件流） |
-| `503 clipboard_unavailable` | 系统剪贴板操作需要桌面适配器；无头主机请改用 `source=received` 和 `mode=sync` |
+| `503 clipboard_unavailable` | 在手机上结束分享，切回 Unic 并检查系统剪贴板权限。在 Android 上，确保 Unic 窗口有焦点。无头主机请改用 `source=received` 和 `mode=sync` |
 
 普通读写请求与单个 SSE 帧的写入超时均为 8 秒。

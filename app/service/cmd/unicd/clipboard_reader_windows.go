@@ -29,9 +29,11 @@ func (b *windowsBoard) Read() (clip.Snapshot, error) {
 	return snap, err
 }
 
+var openWindowsBoard = nativeboard.New
+
 func init() {
 	openDesktopBoard = func() (clipboardintegration.Board, error) {
-		b, err := nativeboard.New()
+		b, err := openWindowsBoard()
 		if err != nil {
 			return nil, err
 		}
@@ -41,7 +43,7 @@ func init() {
 		if !readerParent() {
 			return os.ErrPermission
 		}
-		b, err := nativeboard.New()
+		b, err := openWindowsBoard()
 		if err != nil {
 			return err
 		}

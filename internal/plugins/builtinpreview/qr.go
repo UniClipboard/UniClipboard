@@ -101,8 +101,38 @@ func decodeQRImage(r io.Reader) (image.Image, error) {
 	return img, nil
 }
 
+// Avoid boxing a color.Color for every pixel. Match gozxing's green-weighted
+// luminance and white alpha background, including its integer rounding.
+func qrLuminance(img image.RGBA64Image) (gozxing.LuminanceSource, error) {
+	rect := img.Bounds()
+	w, h := rect.Dx(), rect.Dy()
+	plane := make([]byte, w*h)
+	i := 0
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		for x := rect.Min.X; x < rect.Max.X; x++ {
+			r, g, b, a := img.RGBA64At(x, y).RGBA()
+			lum := (r + 2*g + b) * 255 / (4 * 65535)
+			plane[i] = byte((lum*a + (65535-a)*255) / 65535)
+			i++
+		}
+	}
+	return gozxing.NewPlanarYUVLuminanceSource(plane, w, h, 0, 0, w, h, false)
+}
+
+func qrBitmap(img image.Image) (*gozxing.BinaryBitmap, error) {
+	pixels, ok := img.(image.RGBA64Image)
+	if !ok {
+		return gozxing.NewBinaryBitmapFromImage(img)
+	}
+	src, err := qrLuminance(pixels)
+	if err != nil {
+		return nil, err
+	}
+	return gozxing.NewBinaryBitmap(gozxing.NewHybridBinarizer(src))
+}
+
 func decodeQRFromImage(img image.Image) string {
-	bitmap, err := gozxing.NewBinaryBitmapFromImage(img)
+	bitmap, err := qrBitmap(img)
 	if err != nil {
 		return ""
 	}

@@ -43,19 +43,21 @@ paths:
 ---
 # Headless service and desktop integration
 
-On macOS, the service schedules idle Go heap reclamation after transfers,
-device events, history changes, history searches and audit queries. It waits for 20 quiet seconds and checks the process
-physical footprint. It starts reclamation at 24,000,000 bytes and waits 25
-seconds before handling a new request to reclaim. An initial GC lets idle
+On Linux, macOS and Windows, the service schedules idle Go heap reclamation
+after transfers, device events, history changes, history searches and audit
+queries. After 20 quiet seconds it checks process memory using Linux PSS
+(RSS if PSS is unavailable), macOS physical footprint or Windows private
+working set. It starts reclamation at 24,000,000 bytes and waits 25 seconds
+before handling a new request to reclaim. An initial GC lets idle
 pooled buffers expire during the collection in `debug.FreeOSMemory`. The service also calls `libc.MemTrim`
-to return empty SQLite allocator pages to the OS. It can
+to return empty SQLite allocator pages where supported. It can
 retry once five seconds later if the footprint is still at least 25,000,000
 bytes. The service checks for active sends and receives, pending submissions,
 and performance history reads before reclaiming. It uses a Go GC percentage
 of 15 unless the environment supplies `GOGC`. The service leaves `GOMAXPROCS`
 under Go runtime and environment control.
 
-On macOS, `BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-benchmark.md)
+`BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-benchmark.md)
 on standard error. The service samples heap and footprint counters when
 activity resets the timer, the timer fires, reclamation is deferred because
 the service is busy, or trimming finishes. The option is off by default.
@@ -101,6 +103,10 @@ unic-desktop --quick-panel / --role quick-panel --+
 ```
 
 The service accepts explicit text, PNG and file-reference submissions without a clipboard observation epoch.
+For local submissions with a known body length between 64 KiB and 96 MiB,
+the JSON decoder reads the first value directly from a sized buffer. Smaller
+and chunked submissions retain streaming input. Built-in automatic clipboard
+capture imports content in process without this submission endpoint.
 The [submission cache](../../app/service/internal/host/submissions.go) includes the target `device_ids` in the request digest. While the request ID is cached, reusing it with different targets returns a conflict.
 Directory snapshot export runs in the CLI and reconstructs independently owned roots under `rN/<original-name>`. It validates manifest bounds and member hashes, preserves empty directories and rejects existing root containers. Failed exports roll back only their newly created containers. See the [directory export contract](../contracts/directory-contract.md#cli-snapshot-export).
 History metadata carries the first creation, latest occurrence and latest successful restore independently. The CLI shows the occurrence in its history time column.
@@ -115,6 +121,11 @@ verified single file locally. Headless receipt and export stay independent
 of this command.
 
 ### Native clipboard observation
+
+For uncompressed 24-bit Windows CF_DIB images with a 40-byte header, the
+adapter checks the padded row length and decodes directly from locked clipboard
+memory with a synthetic BMP file header. It releases the clipboard before
+encoding the owned pixels as PNG. Encoded image offers still take precedence.
 
 The built-in adapter subscribes to the service event stream before the
 readiness snapshot. A new receipt wakes the same serialized application

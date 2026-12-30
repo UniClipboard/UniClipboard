@@ -419,6 +419,12 @@ Self-hosted Relay clients learn retention from mailbox capability responses or o
 
 ## Receive boundaries and diagnostics
 
+For admitted peer streams, the receiver reads in-memory representations
+into a buffer sized for the declared payload and one excess byte. Large
+parts must deliver a 64 KiB prefix before the full allocation. The receiver
+still checks EOF and propagates stream failures before publishing a part.
+Files and original images retain their separate staging paths.
+
 Every adapter supplies part sizes before shared admission. External channels supply actual byte lengths.
 Admission requires the declared total to equal all part sizes without overflow.
 Engine holds the profile lock before removing temporary `unic-content-*` and `unic-recv` directories from InboxDir at startup.
@@ -499,6 +505,7 @@ Smart Preview derives local annotations for verification codes, colors, JSON, QR
 - Color preview accepts complete `#RGB`, `#RRGGBB` and integer `rgb()` values. The annotation stores the three RGB channels.
 - JSON preview accepts a complete UTF-8 object or array of up to 32 KiB with unique object keys. The annotation stores the top-level kind and child count.
 - QR preview reads one PNG representation from a clipboard image of up to 8 MiB. It bounds decoded pixels to 12 Mi and stores one valid UTF-8 payload of up to 4,096 bytes in a local annotation.
+  For images supporting `RGBA64At`, all hosts build the decoder's luminance plane directly, preserving its alpha blending and rounding without allocating a color object for every pixel.
 
 ## Directory references and one-shot transfer
 

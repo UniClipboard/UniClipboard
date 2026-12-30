@@ -244,13 +244,68 @@ for commands, results, and measurement limits.
 
 ### Fixed native memory checks
 
-Select these macOS ARM64 scenarios by ID. They each run one complete pass
+On Linux, macOS and Windows run
+`./bench run service.capture-memory,service.alloc-memory,service.sync-memory --json`
+and `./bench run service.auto-memory --json`. Full checks select these
+for daemon memory changes. Scheduled full checks also run
+`./bench run service.sync-soak --json` and `./bench run service.auto-soak --json`
+in independent steps so one regression does not suppress the other checks. All limits are
+strict. Initial budgets use Windows measurements and require validation on
+the other runners. Compare like platforms only. Windows measures private
+working set, Linux measures PSS and macOS measures physical footprint.
+
+* `service.capture-memory` reads one image through the native adapter in a
+  dedicated process. Windows uses a private window station and 5120 ? 2880
+  24-bit DIB. macOS uses a named pasteboard and Linux uses a private X server
+  (`xvfb-run`, `Xvfb`, `xauth`), both with a 3840 ? 2160 PNG containing the same 1536px photo as the sync workload on a white background. Check dimensions
+  and SHA-256. During the read require sampled process peak below 192 MiB
+  (5 ms interval) and Go allocation below 96 MiB. See `capture.json`.
+* `service.alloc-memory` takes the worst bytes and allocations per operation
+  over three four-operation runs. A 7 MiB receive must stay below 9 MiB
+  and 32 allocations, submission JSON below 20 MiB and 512 allocations,
+  and QR processing below 4 MiB and 2,048 allocations. See `allocation.txt`.
+* `service.sync-memory` runs three batches of six distinct 1536 ? 1536 PNGs
+  on the same pair of production daemons. `service.sync-soak` runs 52 batches
+  (at least 30 minutes). The sender uses the local submissions API. Verify
+  remote receipt and receiver history SHA-256 on every transfer. For each
+  PID require peak below 80 MB during transfer (25 ms sampling) and the next
+  30 seconds (200 ms sampling), then below 32 MB for five seconds. Each later
+  settled median must be less than 8 MB above the first. See `sync-memory.jsonl`.
+  Sampling can miss shorter spikes. Native capture and API submission are
+  separate experiments.
+* `service.auto-memory` and `service.auto-soak` use the same 3 or 52 batches,
+  sampling, per-daemon limits and growth rule. They build with `unic_e2e`
+  for private clipboard selection. Two external processes hold distinct
+  named pasteboards on macOS, Xvfb displays on Linux or noninteractive
+  window stations on Windows. The Windows fixture checks the station is
+  private before admitting the daemon and its normal child reader.
+  The benchmark enables the Desktop adapter on both services. An external
+  writer copies each PNG to the sender clipboard. The controller waits for
+  new peer history and an empty received queue before probing the peer
+  clipboard. Only a matching PNG SHA-256 read from that clipboard counts.
+  There is no submissions request, explicit send or manual apply. The
+  transfer window includes the external copy and readback. Driver memory
+  is excluded. On Windows, `Readers` in the timeline holds private working
+  sets in sender and receiver order. Require both child readers in every
+  transfer batch and a separate peak below 80 MB for each. They may exit
+  after inactivity. The daemon limit includes OS memory charged to the
+  clipboard owner while the last image is available for paste.
+
+The [mobile binding case](../../e2e/CASES.md) exercises the shared Android
+and iOS observation path with two embedded Engines on a host. It checks
+three batches of three unique 1024 ? 1024 PNGs, remote digests, combined
+Go heap peak below 80 MB, average allocations including fixture generation
+below 64 MiB per image, natural retained heap median below 32 MB after
+30 seconds and post-GC object growth below 8 MB from batch one. It does
+not measure native app memory, device clipboard access or UI overhead.
+
+Select these additional macOS ARM64 scenarios by ID. They each run one complete pass
 per source, including the internal warm-up and settling windows. They reject
 `--quick`, `--soak` and `--repetitions`. Group defaults stay unchanged.
 
 | ID | Scope | Strict limit per window |
 | --- | --- | ---: |
-| `service.memory-gate` | Audit, paired image transfer and reconnect, nine windows | 32,000,000 bytes |
+| `service.memory-gate` | Audit, paired image transfer and reconnect, thirteen windows | 80,000,000 bytes active and early recovery, 32,000,000 otherwise |
 | `service.audit-memory` | Startup and post-query, two windows | 32,000,000 bytes |
 | `service.reconnect` | Offline, post-search and online, three windows | 32,000,000 bytes |
 | `desktop.helper-memory` | Resident Helper with a configured shortcut and notifications, no windows | 15,000,000 bytes |
@@ -300,8 +355,9 @@ The same gate runs the paired image scenario with two isolated daemons and a
 loopback relay. It verifies delivery of six PNGs, then samples each daemon
 from 30 to 50 seconds after the transfer. Every physical footprint sample
 in the startup, paired idle, and settled windows must be below 32,000,000
-bytes per daemon. Equality fails. Active workload measurements and lifetime
-peaks are diagnostic.
+bytes per daemon. Transfer and the first 30 seconds of recovery must each
+stay below 80,000,000 bytes per daemon. Equality fails. Lifetime peaks are
+diagnostic.
 
 The paired scenario sets `BENCH_HEAP_TIMING=1` on the sender. On macOS,
 `heap3225` lines show the Unix timestamp in milliseconds, timer stage

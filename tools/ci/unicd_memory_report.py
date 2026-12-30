@@ -48,10 +48,21 @@ def service_summary(archive):
         raise ValueError("Invalid paired run")
     rows = [("Startup", audit["startup_max_bytes"]), ("After audit queries", audit["settled_max_bytes"])]
     phases = {p["phase"]: p for p in scenario["phases"]}
-    for phase, name in (("connected_idle", "Connected idle"), ("settle_30_50", "After image transfer (30–50 s)")):
+    if len(phases) != len(scenario["phases"]):
+        raise ValueError("Duplicate memory window")
+    active = []
+    for phase, name in (("send", "Transfer"), ("settle_0_30", "Recovery (0-30 s)"),
+                        ("connected_idle", "Connected idle"), ("settle_30_50", "After image transfer (30–50 s)")):
         for role in ("sender", "receiver"):
             stats = phases[phase]["by_role"]["unicd-" + role]["primary_memory_bytes"]
-            rows.append((f"{name}, {role}", stats["max"]))
+            count = stats["count"]
+            if (type(count) is not int or count <= 0 or count != phases[phase]["sample_count"]
+                    or phases[phase].get("missing_roles") or stats["min"] <= 0):
+                raise ValueError("Incomplete paired samples")
+            target = active if phase in ("send", "settle_0_30") else rows
+            target.append((f"{name}, {role}", stats["max"]))
+    if not all(type(n) is int and 0 < n < 80 * MB for _, n in active):
+        raise ValueError("Missing or over-budget transfer footprint")
     windows = {w["phase"]: w for w in hub["windows"]}
     for phase, name, peers in (("offline", "1 of 8 online", 1), ("after_search", "After search", 1),
                                ("online", "8 of 8 online", 8)):
@@ -66,10 +77,15 @@ def service_summary(archive):
         raise ValueError("Invalid timing")
     return peak, "\n".join([
         "<details>",
-        "<summary>Engine · 9/9 memory windows passed</summary>",
+        "<summary>Engine · 13/13 memory windows passed</summary>",
         "",
         "| Window | Peak footprint (MB) |", "| --- | ---: |",
         *(f"| {label} | {n / MB:.2f} |" for label, n in rows),
+        "",
+        "Transfer and early recovery (each below 80 MB)",
+        "",
+        "| Window | Peak footprint (MB) |", "| --- | ---: |",
+        *(f"| {label} | {n / MB:.2f} |" for label, n in active),
         "",
         f"Search P95 {p95 / 1000:.2f} ms · Reconnect {recovery / 1000:.2f} s",
         "",

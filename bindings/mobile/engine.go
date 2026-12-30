@@ -24,6 +24,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/idleheap"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -113,11 +114,15 @@ func resolveMobileDeviceInfo(in *engineapi.DeviceInfo) engineapi.DeviceInfo {
 	return out
 }
 
+var defaultGC sync.Once
+
 // ConfigureRuntimeMemory tunes the Go GC target and soft memory limit for
 // memory-constrained host processes such as the iOS Keyboard Extension.
 // Non-positive values leave the corresponding runtime setting unchanged.
 func ConfigureRuntimeMemory(gcPercent int, memLimitMB int) {
 	if gcPercent > 0 {
+		// An explicit host policy takes precedence even before Subscribe.
+		defaultGC.Do(func() {})
 		debug.SetGCPercent(gcPercent)
 	}
 	if memLimitMB > 0 {
@@ -903,6 +908,15 @@ func (m *Engine) Subscribe(sink EventSink) (string, error) {
 
 	go func() {
 		defer m.subWG.Done()
+		defer cancel()
+		var activity idleheap.Activity
+		if !m.extensionMode {
+			defaultGC.Do(idleheap.ConfigureGC)
+			activity = make(idleheap.Activity, 1)
+			m.subWG.Go(func() {
+				activity.Run(ctx, retainedHeapBytes, m.canReleaseHeap, nil)
+			})
+		}
 		for {
 			ev, err := sub.Next(ctx)
 			if err != nil {
@@ -914,6 +928,7 @@ func (m *Engine) Subscribe(sink EventSink) (string, error) {
 				}
 				return
 			}
+			activity.Note(ev.Kind)
 			if sink != nil {
 				if b, merr := json.Marshal(ev); merr == nil {
 					sink.OnEvent(string(b))

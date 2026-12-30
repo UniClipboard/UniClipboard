@@ -20,6 +20,7 @@ import (
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/peerbackend"
+	"github.com/uniclipboard/unic/internal/sizedread"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -320,12 +321,12 @@ func (pr *pendingRecv) readPart(p rpc.ClipPart, body io.Reader, snap *clip.Snaps
 		}
 		snap.Files = append(snap.Files, clip.File{Name: name, Path: path, Size: size})
 	default:
-		data, err := io.ReadAll(io.LimitReader(body, size+1))
+		data, err := sizedread.Read(body, size, wire.MaxPartBytes)
+		if errors.Is(err, sizedread.ErrLength) {
+			return rpc.NewError(rpc.CodeInvalidState)
+		}
 		if err != nil {
 			return err
-		}
-		if int64(len(data)) != size {
-			return rpc.NewError(rpc.CodeInvalidState)
 		}
 		if p.MIME == directory.MIME {
 			if err := pr.validateManifest(data); err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image"
 	"image/color"
 	"image/png"
 	"io"
@@ -18,6 +19,28 @@ import (
 type qrTestSource struct {
 	parts  []plugin.ActionPart
 	openFn func(ctx context.Context, index int) (io.ReadCloser, error)
+}
+
+func TestQRLuminanceMatchesDecoder(t *testing.T) {
+	rect := image.Rect(3, 7, 259, 23)
+	for _, img := range []interface {
+		image.RGBA64Image
+		Set(int, int, color.Color)
+	}{image.NewRGBA(rect), image.NewNRGBA(rect), image.NewNRGBA64(rect), image.NewGray(rect)} {
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			for x := rect.Min.X; x < rect.Max.X; x++ {
+				img.Set(x, y, color.NRGBA64{R: uint16(x * 191), G: uint16(y * 2971), B: 65535, A: uint16(x-rect.Min.X) * 257})
+			}
+		}
+		got, err := qrLuminance(img)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := gozxing.NewLuminanceSourceFromImage(img)
+		if !bytes.Equal(got.GetMatrix(), want.GetMatrix()) {
+			t.Fatalf("luminance differs for %T", img)
+		}
+	}
 }
 
 func (s *qrTestSource) Parts() []plugin.ActionPart { return s.parts }

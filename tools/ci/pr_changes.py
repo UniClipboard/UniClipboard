@@ -702,6 +702,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     job("build_smoke", smoke, "shared smoke binaries", integration=True)
     job("desktop-e2e", smoke, "desktopkit components only" if component else hits.get("desktop_e2e"), integration=True)
     memory = [name for name in ("unicd_memory", "desktop_idle_memory") if flags[name]]
+    job("memory_platforms", flags["unicd_memory"], hits.get("unicd_memory"))
     job("bench_memory", ", ".join(memory + ["helper"]) if memory else "off",
         ", ".join(dict.fromkeys(hits[name] for name in memory)))
     job("codeql", ", ".join(languages) if run_codeql and languages else "off",

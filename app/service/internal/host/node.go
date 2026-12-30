@@ -24,6 +24,7 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/engine/extapi"
+	"github.com/uniclipboard/unic/internal/idleheap"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -95,7 +96,7 @@ type Node struct {
 	wake          wakeState
 	serviceInfo   func() servicelifecycle.Instance
 
-	heapActivity   chan struct{}
+	heapActivity   idleheap.Activity
 	auditOverride  bool
 	heapAuditReads atomic.Int32
 

@@ -53,6 +53,10 @@ def latest(state, source, intent="full"):
                 proof = scopes[scope]
                 if proof["source"] != sha or proof["intent"] != scope:
                     raise ValueError("invalid package verification scope")
+                if "superseded_by" in proof:
+                    if scope == "both" or proof["superseded_by"] != scopes["both"]["run"]:
+                        raise ValueError("invalid joint verification owner")
+                    continue
                 return proof
         proof = gates.get(sha)
         if proof and (proof["source"] != sha or "intent" in proof):
@@ -93,6 +97,8 @@ def green(state, source, intent="full", anchor=None):
         # An exact PR head can be outside main's history after a squash.
         # Use its authenticated merge only to order the batch, never as code.
         boundary = anchor if anchor and proof["source"] == source else proof["source"]
+        if proof.get("overlap") == batch["prs"][-1]["sha"]:
+            return False
         if intent == "full" or not later_batch(batch, boundary, source):
             return False
     result = workflow(proof["run"])
@@ -107,48 +113,68 @@ def green(state, source, intent="full", anchor=None):
     return True
 
 
-def wait(run):
+def wait(run, deadline):
     print(f"Waiting for https://github.com/{ledger.REPO}/actions/runs/{run}", flush=True)
-    deadline = time.monotonic() + 110 * 60
     while time.monotonic() < deadline:
         result = workflow(run)
         if not result:
             raise RuntimeError("verification run disappeared")
         if result["status"] == "completed":
-            if result["conclusion"] != "success":
-                raise RuntimeError(f"verification {run} ended with {result['conclusion']}")
-            return
+            # Only the subsequent ledger read can authorize the source.
+            # A joint receipt may have replaced a failed single-product run.
+            return result["conclusion"]
         time.sleep(20)
     raise TimeoutError("verification did not complete within 110 minutes")
 
 
 def ensure(source, intent):
+    deadline = time.monotonic() + 110 * 60
     anchor = require_source(source)
     if os.getenv("GITHUB_EVENT_NAME") == "pull_request":
         check_release_base(source, os.environ["RELEASE_MERGE"])
     _, state = read()
     if green(state, source, intent, anchor):
         return
-    pending = state.get("active") or latest(state, source, intent)
+    batch = state.get("active")
+    # Let an exact full check supply the evidence. Other sources can build
+    # concurrently, but cannot publish on the strength of overlapping work.
+    pending = latest(state, source, intent)
+    if batch and (batch["source"] == source or batch["status"] != "running"):
+        pending = batch
     if pending and pending["status"] in ("running", "recovering"):
         # A cancelled release may never have reached its finalizer. A new
         # request can run fresh checks, but cannot clear a failed PR batch.
         previous = workflow(pending["run"])
         if previous and previous["status"] != "completed":
-            wait(pending["run"])
+            outcome = wait(pending["run"], deadline)
+            if outcome != "success" and not green(read()[1], source, intent, anchor):
+                raise RuntimeError(f"verification {pending['run']} ended with {outcome}")
         _, state = read()
         if green(state, source, intent, anchor):
             return
-    if batch := state.get("active"):
+    if (batch := state.get("active")) and (batch["status"] != "running" or batch["source"] == source):
         link = f"https://github.com/{ledger.REPO}/actions/runs/{batch['run']}"
         if batch.get("repair_issue"):
             link += f" (repair https://github.com/{ledger.REPO}/issues/{batch['repair_issue']})"
         raise RuntimeError(f"Unresolved ten-PR batch {link}. Recover it on main before publishing.")
-    # The controller double-checks after acquiring its shared concurrency slot.
+    # The claim job checks again under the ledger lock.
     inputs = {"release_source": source, "release_intent": intent}
     result = api("workflows/batch-checks.yml/dispatches", {"ref": "main", "inputs": inputs})
-    wait(str(result["workflow_run_id"]))
-    if not green(read()[1], source, intent, anchor):
+    outcome = wait(str(result["workflow_run_id"]), deadline)
+    state = read()[1]
+    # A concurrent joint check can supersede the request while it runs.
+    proof = latest(state, source, intent)
+    if proof and proof["status"] == "running" and proof["run"] != str(result["workflow_run_id"]):
+        wait(proof["run"], deadline)
+        state = read()[1]
+    if outcome != "success" and not green(state, source, intent, anchor):
+        raise RuntimeError(f"verification {result['workflow_run_id']} ended with {outcome}")
+    if (batch := state.get("active")) and batch["status"] in ("running", "recovering"):
+        if green(state, source, intent, anchor):
+            return
+        wait(batch["run"], deadline)
+        state = read()[1]
+    if not green(state, source, intent, anchor):
         raise RuntimeError("no successful package acceptance for this release source")
 
 

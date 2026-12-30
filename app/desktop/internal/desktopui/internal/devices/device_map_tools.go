@@ -115,11 +115,12 @@ func mapToolGroup(k desktopkit.Kit) ui.Element {
 
 func (d *Page) mapTools(k desktopkit.Kit, size ui.Size) {
 	m := &d.deviceMap
-	compact := size.Width < 720
+	const zoomControls = 3*28 + 2*2 + 2*4 + 2*12
+	metrics := desktopkit.ToolbarDensity(k.ReflowWidth(size.Width) - zoomControls)
 	button := func(title, tip string, icon desktopkit.IconName, show, selected bool) ui.Element {
 		label := ""
-		if show && !compact {
-			label = title
+		if show {
+			label = metrics.CommandText(title, false)
 		}
 		b := k.Button(label, desktopkit.ButtonProps{Label: title, Tooltip: tip, Icon: icon, Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).Key(title).AccessSelected(selected)
 		if selected {

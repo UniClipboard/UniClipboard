@@ -68,7 +68,6 @@ type Page struct {
 	browser                                                   *browse.View
 	host                                                      Host
 	revision, dialogs                                         frame.Revision
-	compact                                                   bool
 	list                                                      desktopkit.ListState
 	quickLook                                                 bool
 	tagEditor                                                 tagEditorState

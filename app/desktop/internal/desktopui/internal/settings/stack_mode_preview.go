@@ -226,10 +226,11 @@ func (d *Page) renderStackModeSelector(k desktopkit.Kit, current func() string, 
 			}).Key("label")
 			k.Text(d.tr("点击卡片选择悬浮粘贴时的展示方式，更改后立即生效。"), secondary).Key("desc")
 		})
-		ui.Row().Key("cards").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12), s.MinWidth(0)).Children(func() {
+		grid := desktopkit.CardGrid{Basis: 240, Gap: 12}
+		grid.Row().Key("cards").Style(s.Width(s.Fill)).Children(func() {
 			for _, opt := range stackModeOptions {
 				selected := func() bool { return current() == opt.id }
-				d.renderStackModeCard(k, opt, selected, func() {
+				d.renderStackModeCard(k, grid, opt, selected, func() {
 					if !d.host.Busy() && !selected() {
 						onSelect(opt.id)
 					}
@@ -239,7 +240,7 @@ func (d *Page) renderStackModeSelector(k desktopkit.Kit, current func() string, 
 	})
 }
 
-func (d *Page) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, selected func() bool, selectMode func()) {
+func (d *Page) renderStackModeCard(k desktopkit.Kit, grid desktopkit.CardGrid, opt stackModeOption, selected func() bool, selectMode func()) {
 	c := ui.Current()
 	busy := func() bool {
 		d.revision.Signal().Get()
@@ -249,7 +250,7 @@ func (d *Page) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, select
 	hovered := func() bool { return hover.Get() && !busy() }
 	card := ui.ButtonBase().Key(opt.id).Role(ui.RoleToggleButton).Label(d.tr(opt.title)).
 		Checked(selected).AccessSelected(selected).Disabled(busy).OnHover(hover.Set).OnClick(selectMode).
-		Style(s.Basis(240), s.Grow(1), s.MinWidth(210), s.Padding(10, 10, 11, 10), s.Radius(12), s.BorderWidth(1.5)).
+		Style(grid.Cell(), s.Padding(10, 10, 11, 10), s.Radius(12), s.BorderWidth(1.5)).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	card.Style(s.Background(func() s.Color {
 		if !selected() {

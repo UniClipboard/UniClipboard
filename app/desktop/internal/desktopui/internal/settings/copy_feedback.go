@@ -7,7 +7,6 @@ import (
 	"image/gif"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -53,42 +52,39 @@ func (d *Page) feedbackDemo(k desktopkit.Kit, cfg preferences.CopyFeedback) {
 		d.feedbackKind = "image"
 	}
 	selected := ui.NewSignal(d.feedbackKind)
-	ui.Row().Key("feedback-try").Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Padding(12, 16), s.GapX(20), s.GapY(12), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Basis(330), s.Grow(4), s.Shrink(1), s.MinWidth(0)).Children(func() {
-			d.feedbackStage(selected, cfg)
-		})
-		ui.Column().Style(s.Basis(242), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(10)).Children(func() {
-			ui.Row().Children(func() {
-				k.SegmentedControl(desktopkit.SegmentedControlProps{
-					Label: d.tr("内容类型"), Value: selected, Toolbar: true,
-					Items: []desktopkit.SegmentedItem{{Value: "text", Label: d.tr("文本")}, {Value: "image", Label: d.tr("图片")}, {Value: "files", Label: d.tr("文件")}},
-				}).OnChange(func() { d.feedbackKind = selected.Peek() })
+	k.SettingsPreview(desktopkit.SettingsPreviewProps{
+		Label: d.tr("复制反馈"), AspectRatio: 8.0 / 3,
+		Media: func() { d.feedbackStage(selected, cfg) },
+		Selector: func() {
+			k.SegmentedControl(desktopkit.SegmentedControlProps{
+				Label: d.tr("内容类型"), Value: selected, Toolbar: true,
+				Items: []desktopkit.SegmentedItem{{Value: "text", Label: d.tr("文本")}, {Value: "image", Label: d.tr("图片")}, {Value: "files", Label: d.tr("文件")}},
+			}).OnChange(func() { d.feedbackKind = selected.Peek() })
+		},
+		Description: func() {
+			ui.DynamicOn(selected.Get, func(kind string) {
+				k.Text(d.feedbackDescription(cfg, kind), secondary)
 			})
-			ui.Column().Style(s.MinHeight(40), s.MinWidth(0), s.Justify(s.Center)).Children(func() {
-				ui.DynamicOn(selected.Get, func(kind string) {
-					k.Text(d.feedbackDescription(cfg, kind), secondary)
-				})
-			})
+		},
+		Action: func() {
 			preview := d.host.Native.PreviewCopy
-			ui.Row().Children(func() {
-				label := d.tr("体验效果")
-				k.Button("▷  "+label, desktopkit.ButtonProps{
-					Label: label, Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: preview == nil,
-					Tooltip: d.tr("使用示例内容，不会修改剪贴板。"),
-				}).Key("feedback-sample").OnClick(func() {
-					sample := desktopmodel.FeedbackSample{Kind: selected.Peek(), Position: cfg.Position, Seconds: cfg.Seconds(), Preview: cfg.Preview}
-					d.host.Enqueue(func(ctx context.Context) func() {
-						err := preview(ctx, sample)
-						return func() {
-							if err != nil && d.host.Mounted() {
-								d.host.Toasts.Warning(d.tr("暂时无法显示复制反馈。"), desktopkit.ToastOptions{ID: "feedback-preview"})
-							}
+			label := d.tr("体验效果")
+			k.Button("▷  "+label, desktopkit.ButtonProps{
+				Label: label, Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: preview == nil,
+				Tooltip: d.tr("使用示例内容，不会修改剪贴板。"),
+			}).Key("feedback-sample").OnClick(func() {
+				sample := desktopmodel.FeedbackSample{Kind: selected.Peek(), Position: cfg.Position, Seconds: cfg.Seconds(), Preview: cfg.Preview}
+				d.host.Enqueue(func(ctx context.Context) func() {
+					err := preview(ctx, sample)
+					return func() {
+						if err != nil && d.host.Mounted() {
+							d.host.Toasts.Warning(d.tr("暂时无法显示复制反馈。"), desktopkit.ToastOptions{ID: "feedback-preview"})
 						}
-					})
+					}
 				})
 			})
-		})
-	})
+		},
+	}).Key("feedback-try")
 }
 
 func (d *Page) feedbackDescription(cfg preferences.CopyFeedback, kind string) string {
@@ -118,30 +114,28 @@ func (d *Page) feedbackDescription(cfg preferences.CopyFeedback, kind string) st
 
 func (d *Page) feedbackStage(selected *ui.Signal[string], cfg preferences.CopyFeedback) {
 	c := ui.Current()
-	ui.Box().Key("feedback-stage").Style(s.Width(s.Fill), s.AspectRatio(8.0/3), s.Radius(10), s.Overflow(s.Clip)).Children(func() {
-		ui.DynamicOn(selected.Get, func(kind string) {
-			if kind == "image" && !cfg.Preview {
-				kind = "image-off"
-			}
-			position := cfg.Position
-			if position == "" {
-				position = "cursor"
-			}
-			name := "assets/feedback-" + kind + "-" + position + ".gif"
-			file, err := feedbackExamples.Open(name)
-			if err != nil {
-				return
-			}
-			defer func() { _ = file.Close() }()
-			anim, err := gif.DecodeAll(file)
-			if err != nil {
-				return
-			}
-			// Only the mounted example owns decoded frames and the playback timer.
-			player := new(stackGIFPlayer)
-			previewGIF(c, func() bool { return !c.Preferences().ReduceMotion && d.host.Active() }, func(playing bool, now time.Time) (*ui.Bitmap, time.Duration) {
-				return player.animationFrame(name, anim, playing, now)
-			})
+	ui.DynamicOn(selected.Get, func(kind string) {
+		if kind == "image" && !cfg.Preview {
+			kind = "image-off"
+		}
+		position := cfg.Position
+		if position == "" {
+			position = "cursor"
+		}
+		name := "assets/feedback-" + kind + "-" + position + ".gif"
+		file, err := feedbackExamples.Open(name)
+		if err != nil {
+			return
+		}
+		defer func() { _ = file.Close() }()
+		anim, err := gif.DecodeAll(file)
+		if err != nil {
+			return
+		}
+		// Only the mounted example owns decoded frames and the playback timer.
+		player := new(stackGIFPlayer)
+		previewGIF(c, func() bool { return !c.Preferences().ReduceMotion && d.host.Active() }, func(playing bool, now time.Time) (*ui.Bitmap, time.Duration) {
+			return player.animationFrame(name, anim, playing, now)
 		})
 	})
 }

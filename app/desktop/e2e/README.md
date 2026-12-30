@@ -41,6 +41,28 @@ Capture uses mygo `Window.CapturePage`. This captures the running window's rende
 
 The `desktop_e2e` build tag adds automation, a unique application identity and an isolated directory clipboard. The `unic_e2e` build tag lets the service resolve Downloads inside the runner-owned directory. The native managed-cache scenario uses the same fixture hook to exercise existing managed data. Release builds keep the production clipboard and Downloads implementations. Native setup cases additionally use a build-tagged source adapter that discovers only the runner-owned v1 fixture and returns unavailable system credentials. The real passphrase fallback and importer remain active; no personal credential store is accessed. Tests disable telemetry, sync, global shortcut registration and login-startup intent.
 
+## Resize replay
+
+Run `python3 -B app/desktop/e2e/run.py run --case sidebar-collapse --out .artifacts/resize-replay`
+with a fresh output directory. This isolated view case opens History and
+Settings in the software tester. It exercises manual motion, selects Files
+with Follow pointer, crosses both automatic transitions in both directions,
+reverses rapidly and oscillates by one DIP. It checks scrolling at 600 × 480
+and verifies that dismissing a temporary drawer preserves a manual hide.
+
+Match `resize.json` entries to `resize-001.png` onwards in order. The trace
+includes viewport, workspace, group, media, controls, docking, Files
+selection, focus and wrapping. `minimum.png`, `minimum-scrolled.png` and
+`manual-drawer.png` show the additional interactions. Check the result,
+source digest and `SHA256SUMS` in the report. For the registered scenes,
+the Copy Feedback preview and Floating Stack cards in both themes, all
+six locales and both device scales run
+`UNIC_DESIGNSPEC_FULL=1 go test -count=1 -run '^TestDesignSpec|^TestFloatingStackGridReflow$' ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel`.
+Set `UNIC_DESIGNSPEC_SHOT_DIR` to retain the matrix images. The separate
+`TestFeedbackPlayerSurvivesResize` compares animated pixels after a resize
+round trip with a fixed-width run at the same playback time. These checks
+cover software layout only. Native decorations require a separate platform run.
+
 ## Explicit disposable-guest acceptance
 
 Cases declaring `Environment: disposable-guest` are opt-in. Ordinary runs and CI shards select the isolated catalogue; the report retains guest-only cases as NOT_RUN. `list` and the generated catalogue include both environments. An explicit guest case without `GUEST=<VM UUID>` fails preflight. Guest preflight requires Linux Wayland, a recognized VM and no running user SPICE clipboard agent. A locked native session fails before startup. Native cases request standard session-bus idle inhibition where available. Guest cases require that request to succeed. Cleanup releases the connection. Tests never unlock a session or change lock settings.

@@ -114,22 +114,21 @@ func (k Kit) GroupedGrid(st *ListState, p GroupedGridProps) ui.Element {
 	shell := ui.Column().Style(style.Grow(1), style.MinHeight(0))
 	width := shell.Size()
 	cardSize := max(0, min(p.Size, 1))
-	cardMin := 148 + 96*cardSize
-	gap := float32(12)
+	grid := CardGrid{Basis: 148 + 96*cardSize, Gap: 12}
 	shell.Children(func() {
 		ui.DynamicOn(func() int {
 			w := width.Get().Width
 			if w <= 0 {
 				w = p.InitialWidth
 			}
-			w -= 2 * gridPadX
+			w = k.ReflowWidth(w) - 2*gridPadX
 			if w <= 0 {
 				// A standalone or newly opened grid has no previous layout.
 				w = 640
 			}
-			return max(1, int((w+gap)/(cardMin+gap)))
+			return grid.Columns(w)
 		}, func(cols int) {
-			k.groupedGridRows(st, p, cols, 154+56*cardSize, gap).Style(style.Padding(0, gridPadX))
+			k.groupedGridRows(st, p, cols, 154+56*cardSize, grid.Gap).Style(style.Padding(0, gridPadX))
 		})
 		if p.Footer != nil {
 			k.GroupedListFooter(p.Footer)

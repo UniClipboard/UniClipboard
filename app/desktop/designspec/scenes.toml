@@ -141,6 +141,21 @@ vertical_scroll = true
 min_interactive_controls = 1
 
 [[scenes]]
+id = "settings:copyFeedback"
+vertical_scroll = true
+min_interactive_controls = 7
+
+[[scenes.anchors]]
+id = "files"
+role = "toggle_button"
+name_key = "文件"
+
+[[scenes.anchors]]
+id = "sample"
+role = "button"
+name_key = "体验效果"
+
+[[scenes]]
 id = "settings:notifications"
 vertical_scroll = true
 min_interactive_controls = 1

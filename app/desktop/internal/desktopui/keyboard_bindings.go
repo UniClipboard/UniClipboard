@@ -53,7 +53,7 @@ func (d *viewState) runKeyboardAction(actionID string) {
 	case desktopkeys.Audit:
 		d.switchWorkspace("audit")
 	case desktopkeys.Sidebar:
-		d.sidebarHidden = !d.sidebarHidden
+		d.setSidebarHidden(!d.sidebarHidden)
 	default:
 		d.history.RunShortcut(actionID)
 	}

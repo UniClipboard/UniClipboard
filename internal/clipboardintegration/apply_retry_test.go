@@ -51,11 +51,11 @@ type retryBoard struct {
 	failingCaptureBoard
 	fault                       string
 	persistent, copyDuringWrite bool
-	partial                     bool
+	partial, observationOnly    bool
 	failures, success           int
 }
 
-func (b *retryBoard) HasCopyID() bool { return true }
+func (b *retryBoard) HasCopyID() bool { return !b.observationOnly }
 func (b *retryBoard) fail(op string) bool {
 	if b.fault != op {
 		return false
@@ -108,6 +108,7 @@ func TestAutomaticApplyRetry(t *testing.T) {
 		{"busy", "write", 3, 0},
 		{"partial write", "read", 2, 0},
 		{"no generation", "read", 1, 0},
+		{"observation only", "read", 1, 0},
 		{"same bytes copied again", "read", 1, 0},
 		{"new local copy", "write", 1, 0},
 		{"copy under lock", "write", 2, 0},
@@ -117,7 +118,7 @@ func TestAutomaticApplyRetry(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := t.Context()
 			e := new(retryEngine)
-			b := new(retryBoard)
+			b := &retryBoard{observationOnly: test.name == "observation only"}
 			b.snapshot = clip.Snapshot{CopyID: "initial", Parts: []clip.Part{{Format: clip.Text, Data: []byte("old")}}}
 			if test.name == "no generation" {
 				b.snapshot.CopyID = ""

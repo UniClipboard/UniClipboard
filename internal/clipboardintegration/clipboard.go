@@ -77,6 +77,11 @@ func (c *Clipboard) retryAfterFailure(ctx context.Context, a *applyRetry, err, r
 	if ctx.Err() != nil || err == nil || errors.Is(err, context.Canceled) {
 		return
 	}
+	// A Wayland selection generation identifies observations only. It cannot
+	// guard a write if a new owner arrives after the pre-write read.
+	if native, ok := c.board.(copyIdentity); !ok || !native.HasCopyID() {
+		return
+	}
 	if capture, ok := errors.AsType[*imagecapture.Error](err); ok && capture.Code != imagecapture.Unavailable {
 		return
 	}

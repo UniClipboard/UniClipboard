@@ -13,6 +13,16 @@ If you see this message at startup, Unic waits for you to grant permission and r
 2. Allow **UniClipboard** to run in the background. You can leave Unic’s **Launch at login** setting unchanged.
 3. Return to Unic and click **Retry** on the **Could not start the app** screen.
 
+## Couldn’t load history
+
+If you see **Couldn’t load history** when the main desktop window opens, follow these steps.
+
+1. Wait for Unic to retry automatically, or click **Retry** to try again immediately.
+2. Wait for the retry to finish. The message stays visible and the **Retry** button is temporarily disabled.
+3. If the error persists, note the time. If you have the Unic CLI installed, run `unic dev logs export` in a terminal on this computer. For a separate profile or custom data directory, follow the [CLI export instructions](./export-diagnostic-logs#desktop-cannot-start).
+
+If you see **Search index unavailable** during a search, see [Search reports unavailable](#search-reports-unavailable).
+
 ## No feedback after copying
 
 1. Keep the Unic desktop app running in the background. Open **Settings → Copy feedback**. Check that **Show feedback after copying** and the relevant option under **Content type** are on.

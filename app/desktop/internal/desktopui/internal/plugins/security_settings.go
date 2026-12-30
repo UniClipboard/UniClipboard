@@ -403,18 +403,12 @@ func (d *Page) securityCustomRules(k desktopkit.Kit, s *builtinsecurity.Settings
 func (d *Page) securityRulesList(k desktopkit.Kit, key, label, desc, placeholder string, examples []string, maxItems int, list *[]string, enabled, busy bool, rulesFooter *ui.Signal[uint64]) {
 	ss := &d.state.security
 	ui.Column().Key(key).Style(style.Padding(12, 16), style.Gap(8), style.MinWidth(0)).Children(func() {
-		ui.Row().Key("head").Style(style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12), style.MinWidth(0)).Children(func() {
-			ui.Column().Key("text").Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				ui.Row().Key("label").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-					k.Text(d.tr(label), desktopkit.TextProps{Emphasized: true}).Key("l")
-
-					d.securityRuleExampleHint(k, label, examples)
-					if len(*list) > 0 {
-						k.Tag(fmt.Sprintf(d.tr("%d 项"), len(*list)), desktopkit.TagProps{Color: "gray"}).Key("count")
-					}
-				})
-				k.Text(d.tr(desc), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("d")
-			})
+		k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr(label), Description: d.tr(desc), Embedded: true}, func() {
+			d.securityRuleExampleHint(k, label, examples)
+			if len(*list) > 0 {
+				k.Tag(fmt.Sprintf(d.tr("%d 项"), len(*list)), desktopkit.TagProps{Color: "gray"}).Key("count")
+			}
+		}, func() {
 			k.Button(d.tr("添加"), desktopkit.ButtonProps{
 				Icon:     desktopkit.IconAdd,
 				Size:     desktopkit.SizeSmall,
@@ -426,7 +420,7 @@ func (d *Page) securityRulesList(k desktopkit.Kit, key, label, desc, placeholder
 				ss.rulesDirty = true
 				ss.rulesError = ""
 			})
-		})
+		}).Key("head")
 		if len(*list) == 0 {
 			k.Text(d.tr("暂无配置项"), footnote).Key("empty")
 			return

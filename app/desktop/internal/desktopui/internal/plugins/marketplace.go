@@ -22,6 +22,8 @@ import (
 
 const pluginConfigToastDuration = 8 * time.Second
 
+var marketGrid = desktopkit.CardGrid{Basis: 300, Gap: 14}
+
 func (d *Page) cancelPluginInstall(trackID string) {
 	if d.market.Cancel(trackID) {
 		d.host.Publish()
@@ -342,26 +344,7 @@ func (d *Page) updateAllMarketplacePlugins() {
 	})
 }
 
-func (d *Page) pluginsMarketplaceWorkspace(k desktopkit.Kit) {
-	d.pluginManualInstallDialog(k)
-	d.pluginConfirmDialogs(k)
-	p := &d.state
-	ui.DynamicOn(func() [2]string {
-		d.revision.Signal().Get()
-		return [2]string{p.id, p.view}
-	}, func(route [2]string) {
-		if p.showingMarketplace() {
-			d.marketplaceWorkspace(k)
-			return
-		}
-		k.SettingsContent(desktopkit.SettingsContentProps{FullWidth: true, Label: d.tr("插件")}, func() {
-			d.pluginSettingsContent(k, route[0], route[1])
-		})
-	})
-}
-
 func (d *Page) marketplaceWorkspace(k desktopkit.Kit) {
-	c := ui.Current()
 	p := &d.state
 	if p.marketCategory == "" {
 		p.marketCategory = "all"
@@ -388,13 +371,12 @@ func (d *Page) marketplaceWorkspace(k desktopkit.Kit) {
 			d.host.Publish()
 		}
 	})
-	narrow := func() bool { return c.Size().Get().Width/d.host.Scale() < desktopkit.SinglePaneWidth }
 	ui.Column().Key("marketplace-workspace").Style(s.Background(k.WorkspaceSurface()), s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Children(func() {
 		ui.Show(func() bool {
 			d.revision.Signal().Get()
 			return p.marketDetailOpen && selected.Get().ID != ""
 		}, func() {
-			ui.Show(func() bool { return !narrow() }, func() {
+			ui.Show(func() bool { return !k.SinglePane() }, func() {
 				ui.Row().Key("market-back").Style(s.Padding(10, 16, 0, 16)).Children(func() {
 					k.Button(d.tr("返回列表"), desktopkit.ButtonProps{Icon: desktopkit.IconBack, Variant: desktopkit.Subtle}).OnClick(func() {
 						p.marketDetailOpen = false
@@ -439,17 +421,11 @@ func (d *Page) marketplaceInspector(k desktopkit.Kit, selected func() localdata.
 	})
 }
 
-func (d *Page) wideMarketplace() func() bool {
-	c := ui.Current()
-	return func() bool { return c.Size().Get().Width/d.host.Scale() >= 900 }
-}
-
 func (d *Page) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string]) {
 	p := &d.state
 	ui.Column().Key("market-header").Style(s.Padding(12, desktopkit.WorkspaceInset), s.Shadow(s.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: k.Color("separator-border"), Inset: true}), s.NoShrink(true)).Children(func() {
 
-		marketplaceColumn(func() {
-			wide := d.wideMarketplace()
+		marketplaceColumn(func(wide func() bool) {
 			ui.Row().Key("market-search-row").Style(s.Align(s.Center), s.Gap(12)).Children(func() {
 				ui.Show(wide, func() {
 					k.Text(d.tr("发现插件"), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).Key("discover").Style(s.Grow(1))
@@ -530,16 +506,19 @@ func (d *Page) marketplaceCategories(k desktopkit.Kit) {
 	})
 }
 
-func marketplaceColumn(body func()) {
-	ui.Column().Key("market-column").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10)).Children(body)
+func marketplaceColumn(body func(wide func() bool)) {
+	column := ui.Column().Key("market-column").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10))
+	column.Children(func() {
+		wide := ui.NewMemo(func() bool { return marketGrid.Columns(column.Size().Get().Width) >= 2 })
+		body(wide.Get)
+	})
 }
 
 func (d *Page) marketplaceList(k desktopkit.Kit, entries func() []localdata.MarketplaceEntry, recommend func() bool) {
-	wide := d.wideMarketplace()
 	ui.Column().Key("market-left").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 		k.Scroll().Key("market-cards-scroll").Role(ui.RoleRegion).Label(d.tr("插件市场")).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Key("market-cards-pad").Style(s.Padding(16, desktopkit.WorkspaceInset, 20, desktopkit.WorkspaceInset), s.MinWidth(0)).Children(func() {
-				marketplaceColumn(func() {
+				marketplaceColumn(func(wide func() bool) {
 					ui.DynamicOn(func() int {
 						d.revision.Signal().Get()
 						return d.market.Updates(nil)
@@ -557,8 +536,8 @@ func (d *Page) marketplaceList(k desktopkit.Kit, entries func() []localdata.Mark
 								Wide:         isWide,
 								SectionTitle: true,
 								Count:        4,
-								CardBasis:    300,
-								Gap:          14,
+								CardBasis:    marketGrid.Basis,
+								Gap:          marketGrid.Gap,
 								Radius:       16,
 							})
 						})
@@ -570,7 +549,7 @@ func (d *Page) marketplaceList(k desktopkit.Kit, entries func() []localdata.Mark
 							})
 						})
 						ui.Dynamic(func() {
-							d.marketplaceGrid(k, entries(), recommend())
+							d.marketplaceGrid(k, entries(), recommend(), wide)
 						})
 					})
 				})
@@ -579,13 +558,13 @@ func (d *Page) marketplaceList(k desktopkit.Kit, entries func() []localdata.Mark
 	})
 }
 
-func (d *Page) marketplaceGrid(k desktopkit.Kit, items []localdata.MarketplaceEntry, recommend bool) {
+func (d *Page) marketplaceGrid(k desktopkit.Kit, items []localdata.MarketplaceEntry, recommend bool, wide func() bool) {
 	featured := -1
 	if recommend {
 		featured = slices.IndexFunc(items, func(e localdata.MarketplaceEntry) bool { return e.Official })
 	}
 	if featured >= 0 {
-		d.marketplaceCard(k, items[featured], true)
+		d.marketplaceCard(k, items[featured], wide)
 	}
 	if len(items) == 0 || (featured >= 0 && len(items) == 1) {
 		return
@@ -593,17 +572,16 @@ func (d *Page) marketplaceGrid(k desktopkit.Kit, items []localdata.MarketplaceEn
 	if featured >= 0 {
 		k.Text(d.tr("更多插件"), desktopkit.TextProps{Emphasized: true}).Key("more").Style(s.Padding(12, 0, 6, 0))
 	}
-	ui.Row().Key("market-grid").Style(s.Wrap(true), s.Gap(14), s.Align(s.Stretch), s.MinWidth(0)).Children(func() {
+	marketGrid.Row().Key("market-grid").Children(func() {
 		for i, entry := range items {
 			if i != featured {
-				d.marketplaceCard(k, entry, false)
+				d.marketplaceCard(k, entry, nil)
 			}
 		}
 	})
 }
 
-func (d *Page) marketplaceArtwork(k desktopkit.Kit, icon desktopkit.IconName, card ui.Element) {
-	wide := d.wideMarketplace()
+func (d *Page) marketplaceArtwork(k desktopkit.Kit, icon desktopkit.IconName, card ui.Element, wide func() bool) {
 	card.Style(s.Dynamic(func() s.Attr {
 		if wide() {
 			return s.Of(s.Padding(10, 120, 10, 15), s.Gap(6), s.MinHeight(104))
@@ -645,7 +623,8 @@ func (d *Page) marketplaceCardTitle(k desktopkit.Kit, entry localdata.Marketplac
 	})
 }
 
-func (d *Page) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntry, featured bool) {
+func (d *Page) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntry, artwork func() bool) {
+	featured := artwork != nil
 	icon, tone := pluginPresentationIcon(entry.Category, entry.Capabilities, entry.Icon)
 	tile := ui.Column().Key(entry.ID).Style(s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Background(k.CardSurface()), s.Hover(s.BorderColor(k.Color("border-button-hover"))))
 	if featured {
@@ -654,7 +633,7 @@ func (d *Page) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntr
 		tint := accent.Over(base)
 		tile.Role(ui.RoleGroup).Label(d.tr("官方推荐")).Style(s.BorderColor(edge.MixOklab(desktopkit.CardBorder(k), .55)), ui.GradientFill(ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{{Color: base, At: 0}, {Color: tint, At: 1}}}))
 	} else {
-		tile.Style(s.Basis(300), s.Grow(1))
+		tile.Style(marketGrid.Cell())
 	}
 	tile.Children(func() {
 		card := ui.ButtonBase().Key("open").Label(entry.Name).AccessSelected(func() bool {
@@ -663,7 +642,7 @@ func (d *Page) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntr
 		}).Style(s.Direction(s.Vertical), s.Grow(1), s.Align(s.Stretch), s.MinWidth(0), s.Gap(10), s.Padding(13, 15), s.Radius(15)).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 		card.Children(func() {
 			if featured {
-				d.marketplaceArtwork(k, icon, card)
+				d.marketplaceArtwork(k, icon, card, artwork)
 			}
 
 			ui.Row().Key("head").Style(s.Align(s.Center), s.Gap(12), s.MinWidth(0)).Children(func() {

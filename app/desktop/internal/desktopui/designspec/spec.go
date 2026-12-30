@@ -857,6 +857,13 @@ func validateScenes(f ScenesFile) error {
 		return errors.New("SPEC_TAMPERED: scenes.toml must register at least one scene")
 	}
 	if !slices.ContainsFunc(f.Scenes, func(sc SceneSpec) bool {
+		return sc.ID == "settings:copyFeedback" && sc.CustomViewport == nil && sc.MinInteractiveControls >= 7 &&
+			slices.Contains(sc.Anchors, AnchorSpec{ID: "files", Role: "toggle_button", NameKey: "文件"}) &&
+			slices.Contains(sc.Anchors, AnchorSpec{ID: "sample", Role: "button", NameKey: "体验效果"})
+	}) {
+		return errors.New("SPEC_TAMPERED: missing Copy Feedback selector or sample action")
+	}
+	if !slices.ContainsFunc(f.Scenes, func(sc SceneSpec) bool {
 		if sc.ID != "audit:timeline" {
 			return false
 		}

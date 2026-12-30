@@ -14,12 +14,6 @@ import (
 
 func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace {
 	p := &d.state
-	var toolbar func()
-	var detailOpen func() bool
-
-	if p.showingMarketplace() {
-		detailOpen = func() bool { d.revision.Signal().Get(); return p.marketDetailOpen }
-	}
 	readTitle := func() string {
 		d.revision.Signal().Get()
 		switch {
@@ -40,21 +34,27 @@ func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace 
 			return d.tr("插件市场")
 		}
 	}
-	toolbar = func() {
-		d.pluginsToolbarActions(k, layout)
-	}
-
 	title := ui.Untrack(readTitle)
 	return frame.Workspace{
+		MinimumWidth: func() float32 {
+			d.revision.Signal().Get()
+			if p.showingMarketplace() {
+				return marketGrid.Width(2) + 2*desktopkit.WorkspaceInset
+			}
+			return 0
+		},
 		Props: desktopkit.SplitViewProps{
-			Toolbar:   toolbar,
+			Toolbar:   func() { d.pluginsToolbarActions(k, layout) },
 			ReadTitle: readTitle,
 			ReadToolbarLoading: func() bool {
 				d.revision.Signal().Get()
 				return d.showMarketplaceToolbarLoading()
 			},
-			DetailOpen: detailOpen,
-			BackLabel:  d.tr("返回列表"),
+			DetailOpen: func() bool {
+				d.revision.Signal().Get()
+				return p.showingMarketplace() && p.marketDetailOpen
+			},
+			BackLabel: d.tr("返回列表"),
 			OnDetailBack: func() {
 				p.marketDetailOpen = false
 				d.host.Publish()
@@ -87,12 +87,19 @@ func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace 
 		},
 		Body: func() {
 			k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
-				if p.showingMarketplace() {
-					d.pluginsMarketplaceWorkspace(k)
-					return
-				}
-				k.SettingsContent(desktopkit.SettingsContentProps{FullWidth: true, Label: title}, func() {
-					d.builtinPluginsContent(k)
+				d.pluginManualInstallDialog(k)
+				d.pluginConfirmDialogs(k)
+				ui.DynamicOn(func() [2]string {
+					d.revision.Signal().Get()
+					return [2]string{p.id, p.view}
+				}, func(route [2]string) {
+					if p.showingMarketplace() {
+						d.marketplaceWorkspace(k)
+						return
+					}
+					k.SettingsContent(desktopkit.SettingsContentProps{FullWidth: true, Label: ui.Untrack(readTitle)}, func() {
+						d.pluginSettingsContent(k, route[0], route[1])
+					})
 				})
 			})
 		},

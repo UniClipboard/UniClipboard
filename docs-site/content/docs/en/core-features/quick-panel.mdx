@@ -187,7 +187,7 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
   - **Global shortcut**: Press `⌃⌘C` (macOS) or `Ctrl+Alt+C` (Windows / Linux) to open an empty collecting stack. Each copy enqueues in order (up to 50 items, ignoring consecutive duplicates). After pasting the final item, it stays listening; press the shortcut again or `Esc` to exit.
   - **From Quick Panel multi-select**: Select items in Quick Panel and press `Shift+Enter` (or click **Float**) to load them in selection order. The session exits automatically after the last item is pasted.
 - **Local-only sequential paste**: Each paste writes only to the local clipboard and pastes into the active app without triggering cross-device sync; [Action Cue](./action-cue) pauses automatically during Floating Stack.
-- **Two display modes** (switch visually in **Settings → Quick Panel → Floating Stack**, or toggle via `⌘K` in multi-select):
+- **Switch display modes** by clicking a card in **Settings → Quick Panel → Floating Stack**. In a narrow window, the cards stack vertically. Scroll down to see the second card. You can also press `⌘K` in multi-select mode.
   - **Follow cursor (default)**: A click-through stack of up to 3 cards with a perched pixel cat smoothly follows your pointer (falls back to the pinned bottom capsule on Wayland or when cursor coordinates are unavailable).
   - **Pinned capsule (Cue style)**: Anchored at the bottom center of the active screen for keyboard-only `Tab` + paste workflows, with clickable Previous / Next / Paste / Skip / Exit controls.
 - **How pasting works**:

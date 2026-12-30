@@ -213,7 +213,7 @@ func (k Kit) SkeletonCard(p SkeletonCardProps) ui.Element {
 		s.BorderColor(border),
 	).AccessHidden(true)
 	if !p.Featured && p.Basis > 0 {
-		card.Style(s.Basis(p.Basis), s.Grow(1))
+		card.Style(CardGrid{Basis: p.Basis}.Cell())
 	}
 
 	padRight := float32(15)
@@ -298,7 +298,8 @@ func (k Kit) SkeletonCardGrid(p SkeletonCardGridProps) ui.Element {
 				k.SkeletonLine(s.Px(84), 14, 0.06).Key("title")
 			})
 		}
-		ui.Row().Key("skel-grid").Style(s.Wrap(true), s.Gap(gap), s.Align(s.Stretch), s.MinWidth(0)).Children(func() {
+		grid := CardGrid{Basis: basis, Gap: gap}
+		grid.Row().Key("skel-grid").Children(func() {
 			for i := range count {
 				phase := float32(i+1) * 0.08
 				k.SkeletonCard(SkeletonCardProps{

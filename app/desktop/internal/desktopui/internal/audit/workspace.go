@@ -127,7 +127,9 @@ func (d *Page) Refresh() {
 	d.Publish()
 }
 
-func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
+const auditSplitMinimum = 300 + 400
+
+func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace {
 	c := ui.Current()
 	revision := d.revision.Signal()
 	d.auditNavValue()
@@ -136,8 +138,15 @@ func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 		revision.Get()
 		return d.auditTabValue()
 	}
-	winWidth := func() float32 { return c.Size().Get().Width }
-	narrow := func() bool { return winWidth() > 0 && winWidth() < 820 }
+	const searchWidth = 190
+	narrow := func() bool { return !layout.Toolbar(c).Fits(searchWidth) }
+	compact := func() bool { return !layout.Toolbar(c).Fits(searchWidth + 200) }
+	filters := desktopkit.NewToolbarGroup(narrow, func(group *desktopkit.ToolbarGroup) {
+		d.renderAuditToolbarFilters(k, group, 30, 8)
+	})
+	perfFilters := desktopkit.NewToolbarGroup(narrow, func(group *desktopkit.ToolbarGroup) {
+		d.renderAuditPerfFilters(k, group, 30, 8)
+	})
 	searchTakeover := func() bool {
 		revision.Get()
 		return tab() != "perf" && narrow() && d.narrowSearchOpen
@@ -153,7 +162,7 @@ func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 		}
 	}
 	readSubtitle := func() string {
-		if winWidth() > 0 && winWidth() < 1020 {
+		if compact() {
 			return ""
 		}
 		if tab() == "perf" {
@@ -193,7 +202,7 @@ func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 			Sidebar: func() { d.renderAuditSidebar(k, pal) },
 			Search: func() {
 				ui.Show(func() bool { return tab() != "perf" }, func() {
-					d.renderAuditSearch(k, pal, narrow, searchTakeover, winWidth)
+					d.renderAuditSearch(k, pal, narrow, searchTakeover, compact)
 				})
 			},
 			ReadSearchTakeover: searchTakeover,
@@ -204,10 +213,10 @@ func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 			},
 			Toolbar: func() {
 				ui.Show(func() bool { return tab() == "perf" }, func() {
-					d.renderAuditPerfToolbar(k, 30, 8, narrow)
+					d.renderAuditPerfToolbar(k, perfFilters)
 				}, func() {
 					ui.Row().Key("audit-tb").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-						ui.Show(func() bool { return !narrow() }, func() { d.renderAuditToolbarFilters(k, 30, 8) })
+						filters.Inline()
 						ui.DynamicOn(func() bool {
 							revision.Get()
 							return d.data.Loading
@@ -221,39 +230,29 @@ func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 				})
 			},
 		},
-		Body:    func() { d.renderAuditWorkspaceBody(k, pal, tab, winWidth) },
+		Body:    func() { d.renderAuditWorkspaceBody(k, pal, tab, filters, perfFilters) },
 		Overlay: func() { d.renderAuditManagementDialogs(k) },
 	}
 }
 
-func (d *Page) renderAuditWorkspaceBody(k desktopkit.Kit, pal Palette, tab func() string, winWidth func() float32) {
+func (d *Page) renderAuditWorkspaceBody(k desktopkit.Kit, pal Palette, tab func() string, filters, perfFilters *desktopkit.ToolbarGroup) {
 	body := ui.Column().Key("audit-body").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Background(pal.workspaceBg))
 	bodyWidth := func() float32 {
-		if width := body.Size().Get().Width; width > 0 {
-			return width
-		}
-		width := winWidth()
-		chrome := k.ShellChrome()
-		switch {
-		case width >= desktopkit.SidebarOverlayWidth:
-			return max(width-(chrome.ActivityRailWidth+chrome.SidebarWidth), 320)
-		case width >= desktopkit.SinglePaneWidth:
-			return max(width-chrome.ActivityRailWidth, 320)
-		default:
-			return width
-		}
+		return k.ReflowWidth(body.Size().Get().Width)
 	}
 	body.Children(func() {
 		ui.Show(func() bool { return tab() == "perf" }, func() {
+			perfFilters.OverflowRow()
 			d.renderAuditPerfViewResponsive(k, pal, bodyWidth)
 		}, func() {
+			filters.OverflowRow()
 			d.renderAuditAvailabilityBanner(k)
 			d.renderAuditSplit(k, pal, bodyWidth)
 		})
 	})
 }
 
-func (d *Page) renderAuditSearch(k desktopkit.Kit, pal Palette, narrow, takeover func() bool, winWidth func() float32) {
+func (d *Page) renderAuditSearch(k desktopkit.Kit, pal Palette, narrow, takeover, compact func() bool) {
 	revision := d.revision.Signal()
 	ui.Show(func() bool { return narrow() && !takeover() }, func() {
 		ui.DynamicOn(func() bool {
@@ -288,7 +287,7 @@ func (d *Page) renderAuditSearch(k desktopkit.Kit, pal Palette, narrow, takeover
 				if takeover() {
 					return s.Of(s.Grow(1), s.MinWidth(160))
 				}
-				if winWidth() > 0 && winWidth() < 1020 {
+				if compact() {
 					return s.Width(190)
 				}
 				return s.Width(240)
@@ -335,7 +334,7 @@ func (d *Page) auditTargetFilterItems() []desktopkit.SelectItem {
 	return items
 }
 
-func (d *Page) renderAuditToolbarFilters(k desktopkit.Kit, controlH, controlR float32) {
+func (d *Page) renderAuditToolbarFilters(k desktopkit.Kit, group *desktopkit.ToolbarGroup, controlH, controlR float32) {
 	revision := d.revision.Signal()
 	device := ui.NewSignal(d.targetFilter)
 	timeRange := ui.NewSignal(d.auditTimeRange())
@@ -356,11 +355,11 @@ func (d *Page) renderAuditToolbarFilters(k desktopkit.Kit, controlH, controlR fl
 		return d.auditTargetFilterItems()
 	}, func(a, b []desktopkit.SelectItem) bool { return reflect.DeepEqual(a, b) })
 	ui.Dynamic(func() {
-		k.Select(desktopkit.SelectProps{
+		group.Control("device-filter", k.Select(desktopkit.SelectProps{
 			Label: d.tr("按涉及设备筛选"), Value: device, Items: items.Get(), Filter: true,
-		}).Key("device-filter").Style(s.Height(controlH), s.Radius(controlR))
+		})).Style(s.Height(controlH), s.Radius(controlR))
 	})
-	k.Select(desktopkit.SelectProps{
+	group.Control("time-filter", k.Select(desktopkit.SelectProps{
 		Label: d.tr("时间范围"), Value: timeRange, Filter: true,
 		Items: []desktopkit.SelectItem{
 			{Value: "24h", Label: d.tr("最近 24 小时")},
@@ -368,13 +367,13 @@ func (d *Page) renderAuditToolbarFilters(k desktopkit.Kit, controlH, controlR fl
 			{Value: "30d", Label: d.tr("最近 30 天")},
 			{Value: "all", Label: d.tr("全部时间")},
 		},
-	}).Key("time-filter").Style(s.Height(controlH), s.Radius(controlR))
+	})).Style(s.Height(controlH), s.Radius(controlR))
 	ui.Show(func() bool {
 		revision.Get()
 		return d.search != "" || d.targetFilter != "" || (d.auditTabValue() == "copy" && d.auditNavValue() != "all") || d.auditTimeRange() != "7d"
 	}, func() {
-		k.Button(d.tr("重置"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
-			Key("reset").Style(s.Height(controlH), s.Radius(controlR)).OnClick(func() {
+		group.Control("reset", k.Button(d.tr("重置"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall})).
+			Style(s.Height(controlH), s.Radius(controlR)).OnClick(func() {
 			d.search, d.targetFilter, d.timeRange = "", "", "7d"
 			d.auditSearchValue().Set("")
 			device.Set("")
@@ -541,28 +540,30 @@ func (d *Page) renderAuditBannerBox(k desktopkit.Kit, tone desktopkit.StatusTone
 }
 
 func (d *Page) renderAuditSplit(k desktopkit.Kit, pal Palette, width func() float32) {
-	listWidth := func() float32 {
-		if w := width(); w > 0 && w < 920 {
-			return 300
-		}
-		return 368
+	density := ui.NewMemo(func() desktopkit.SplitMetrics {
+		return desktopkit.SplitDensity(width(), auditSplitMinimum, 368+552)
+	})
+	single := func() bool { return density.Get().Single }
+	detail := func() bool {
+		d.revision.Signal().Get()
+		return d.detailOpen
 	}
-	ui.Show(func() bool { return width() > 0 && width() < 700 }, func() {
-		ui.Column().Key("single").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
-			ui.Show(func() bool {
-				d.revision.Signal().Get()
-				return d.detailOpen
-			}, func() {
-				d.renderAuditInspectorPane(k, pal, true, width)
-			}, func() {
-				d.renderAuditMasterList(k, pal)
-			})
+	ui.Row().Key("split").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
+		ui.Show(func() bool { return !single() || !detail() }, func() {
+			ui.Column().Key("master").Style(s.MinHeight(0), s.MinWidth(0), s.Background(pal.workspaceBg),
+				s.Dynamic(func() s.Attr {
+					if single() {
+						return s.Grow(1)
+					}
+					listWidth := float32(368)
+					if density.Get().Compact {
+						listWidth = 300
+					}
+					return s.Of(s.Width(listWidth), s.NoShrink(true), s.Shadow(s.BoxShadow{X: -1, Color: pal.sep, Inset: true}))
+				})).Children(func() { d.renderAuditMasterList(k, pal) })
 		})
-	}, func() {
-		ui.Row().Key("split").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
-			ui.Column().Key("master").Style(s.Width(listWidth), s.NoShrink(true), s.MinHeight(0), s.Background(pal.workspaceBg),
-				s.Shadow(s.BoxShadow{X: -1, Color: pal.sep, Inset: true})).Children(func() { d.renderAuditMasterList(k, pal) })
-			d.renderAuditInspectorPane(k, pal, false, func() float32 { return max(width()-listWidth(), 360) })
+		ui.Show(func() bool { return !single() || detail() }, func() {
+			d.renderAuditInspectorPane(k, pal, single)
 		})
 	})
 }
@@ -627,7 +628,7 @@ func (d *Page) renderAuditMasterList(k desktopkit.Kit, pal Palette) {
 	})
 }
 
-func (d *Page) renderAuditInspectorPane(k desktopkit.Kit, pal Palette, singlePane bool, width func() float32) {
+func (d *Page) renderAuditInspectorPane(k desktopkit.Kit, pal Palette, singlePane func() bool) {
 	revision := d.revision.Signal()
 	stage := ui.Column().Key("detail-stage").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Background(pal.workspaceBg), s.Overflow(s.Clip))
 	active := func() string {
@@ -655,12 +656,13 @@ func (d *Page) renderAuditInspectorPane(k desktopkit.Kit, pal Palette, singlePan
 					detail                             *engineapi.AuditTraceDetail
 					returning                          string
 					selected, failed, historyAvailable bool
+					single                             bool
 					widthTier                          int
 				}
 				ui.DynamicOn(func() inspector {
 					revision.Get()
 					tier := 540
-					switch w := width(); {
+					switch w := stage.Size().Get().Width; {
 					case w > 0 && w < 420:
 						tier = 419
 					case w > 0 && w < 460:
@@ -668,9 +670,9 @@ func (d *Page) renderAuditInspectorPane(k desktopkit.Kit, pal Palette, singlePan
 					case w > 0 && w < 540:
 						tier = 460
 					}
-					return inspector{d.data.Detail, d.data.ReturnTraceID, d.data.SelectedID != "", d.data.DetailFailed, d.data.DetailHistoryAvailable, tier}
+					return inspector{d.data.Detail, d.data.ReturnTraceID, d.data.SelectedID != "", d.data.DetailFailed, d.data.DetailHistoryAvailable, singlePane(), tier}
 				}, func(state inspector) {
-					d.renderAuditInspector(k, pal, singlePane, float32(state.widthTier))
+					d.renderAuditInspector(k, pal, state.single, float32(state.widthTier))
 				})
 			})
 		})

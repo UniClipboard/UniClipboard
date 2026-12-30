@@ -82,7 +82,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [shared-plugin-icons](cases/shared-plugin-icons.txtar) | view | isolated | Show one PNG for a plugin wherever Desktop identifies its implementation or external sync channel. |
 | [sheet-exit-stability](cases/sheet-exit-stability.txtar) | view | isolated | Sheet exit frames and input stability after dismissal. |
 | [sheet-motion](cases/sheet-motion.txtar) | view | isolated | Real Sheet entry and dismissal by Done, Escape and backdrop, live resize/reversal, and inline tag confirmation or cancellation, including Reduce Motion. |
-| [sidebar-collapse](cases/sidebar-collapse.txtar) | view | isolated | Sidebar closing tail, reopening and interrupted-transition reversal. |
+| [sidebar-collapse](cases/sidebar-collapse.txtar) | view | isolated | Sidebar closing tail, reopening, interrupted animation and full-shell Copy Feedback resize. |
 | [sidebar-navigation](cases/sidebar-navigation.txtar) | view | isolated | Verify keyboard focus, navigation, and the unified single-column sidebar. |
 | [source-application](cases/source-application.txtar) | view | isolated | Show the captured application's cached icon and name immediately after device and time. |
 | [standalone-quick-panel-lifecycle](cases/standalone-quick-panel-lifecycle.txtar) | process | isolated | Public unic-desktop --quick-panel works with only standalone unicd, rejects invalid flags/services/uninitialized profiles, converges concurrent launches, coordinates clipboard writes with and without tray without echo or replay, releases managed file leases on replacement, and opens main GUI without tray. |

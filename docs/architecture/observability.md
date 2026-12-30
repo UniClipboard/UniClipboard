@@ -120,7 +120,11 @@ elapsed milliseconds and a fixed failure reason when applicable. The reason
 distinguishes snapshot preparation, pre-write checks, native writes, read-back
 checks, baseline import and Engine confirmation. File read-back distinguishes
 count and path mismatches. Failures use `WARN`. Applied and deferred outcomes
-use `DEBUG`. These records use the local log level and contain no clipboard
+use `INFO` for received content and `DEBUG` for history. Before a ticket is
+issued, the adapter logs an `INFO` skip for a superseded newest receipt,
+disabled channel, unavailable baseline, unverified prior write, local change
+or rejected request. Repeated polls of the same superseded head stay quiet.
+These records use the local log level and contain no clipboard
 content, paths, identifiers or raw errors. They stay outside the remote log bridge.
 
 Reconnect catch-up records a fixed query outcome and elapsed time at local

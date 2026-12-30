@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,32 +46,47 @@ func (b *fileClipboard) writeFiles(ctx context.Context, paths []string, opts ...
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if mem != 0 {
-			globalFree.Call(mem)
-		}
-	}()
+	items := []clipboardItem{{format: cfHDrop, mem: mem}}
+	defer freeClipboardItems(items)
+	_, err = b.publish(ctx, items, "")
+	return err
+}
+
+// Check the sequence after opening the clipboard, while other writers are
+// excluded. A nonempty result on error means EmptyClipboard already succeeded.
+func (b *fileClipboard) publish(ctx context.Context, items []clipboardItem, expected string) (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	name, _ := windows.UTF16PtrFromString("STATIC")
 	hwnd, _, err := createClipboardWindow.Call(0, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0, 0, ^uintptr(2), 0, 0, 0)
 	if hwnd == 0 {
-		return err
+		return "", err
 	}
 	defer destroyClipboardWindow.Call(hwnd)
 	if err := openClipboardUntil(ctx, hwnd); err != nil {
-		return err
+		return "", err
 	}
 	defer closeClipboard.Call()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if expected != "" && expected != strconv.FormatUint(ClipboardOwnerRevision(), 10) {
+		return "", errors.New("clipboard changed before retry")
+	}
 	if ok, _, err := emptyClipboard.Call(); ok == 0 {
-		return err
+		return "", err
 	}
-	if ok, _, err := setClipboardData.Call(cfHDrop, mem); ok == 0 {
-		return err
+	for i, item := range items {
+		if ok, _, err := setClipboardData.Call(item.format, item.mem); ok == 0 {
+			return strconv.FormatUint(ClipboardOwnerRevision(), 10), err
+		}
+		items[i].mem = 0 // Windows owns this handle.
 	}
-	mem = 0 // Windows owns the allocation now.
-	b.uncRevision.Store(ClipboardOwnerRevision())
-	return nil
+	revision := ClipboardOwnerRevision()
+	if items[0].format == cfHDrop {
+		b.uncRevision.Store(revision)
+	}
+	return strconv.FormatUint(revision, 10), nil
 }
 
 func openClipboardUntil(ctx context.Context, hwnd uintptr) error {
@@ -100,7 +116,11 @@ func fileDropMemory(paths []string) (uintptr, error) {
 		data = append(data, units...)
 	}
 	data = append(data, 0)
-	size := uintptr(len(data)) * 2
+	return clipboardMemory(unsafe.Slice((*byte)(unsafe.Pointer(&data[0])), len(data)*2))
+}
+
+func clipboardMemory(data []byte) (uintptr, error) {
+	size := uintptr(len(data))
 	mem, _, err := globalAlloc.Call(2, size) // GMEM_MOVEABLE
 	if mem == 0 {
 		return 0, err

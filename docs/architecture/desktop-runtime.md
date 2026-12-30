@@ -100,6 +100,16 @@ The service Engine compares automatic clipboard captures with recent
 authenticated paired-device receipts before dispatch. See the
 [clipboard pipeline](pipeline.md#current-behavior).
 
+For an automatic receipt with a stable native copy ID, a transient pre-write
+read failure or a native write error without a reported write generation can
+retry on up to two subsequent polls. Each attempt closes its ticket and
+releases the failed lease. The next poll checks the selected receipt,
+observation epoch, sequence and native copy ID before requesting a new ticket.
+A newer local copy, even of identical content, cancels the retry. Windows also
+checks the original sequence under the clipboard lock before clearing it.
+Partial writes, read-back failures and manual history actions never schedule
+a retry. Receipt notifications alone cannot trigger a retry.
+
 The signed macOS Desktop bundle supplies a per-user LaunchAgent for
 its default profile and socket. The desktop launcher or Helper registers
 the bundled job through SMAppService and requests activation over its

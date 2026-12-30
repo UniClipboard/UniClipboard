@@ -184,7 +184,18 @@ export interface DemoRuntimeSeed {
   seedDocument?: Record<string, unknown>;
 }
 
+export type ExternalAccess = {
+  enabled: boolean;
+  listen: string;
+  allow_read: boolean;
+  allow_write: boolean;
+  listening?: boolean;
+  listen_error?: string;
+};
+
 export interface UnicEngineRuntime {
+  externalAccess(settings?: ExternalAccess): Promise<ExternalAccess>;
+  externalToken(action: "show" | "rotate"): Promise<string>;
   readonly kind: EngineRuntimeKind;
 
   addIncomingShareListener(cb: () => void): RuntimeSubscription;

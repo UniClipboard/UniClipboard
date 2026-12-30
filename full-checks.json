@@ -439,6 +439,7 @@
       "checks": [
         "mobile (failure)"
       ]
-    }
+    },
+    "repair_issue": 3731
   }
 }

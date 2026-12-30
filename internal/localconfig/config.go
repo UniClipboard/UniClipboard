@@ -54,7 +54,7 @@ type Config struct {
 
 type ExternalAPI preferences.ExternalAPI
 
-func (a ExternalAPI) validate() error {
+func (a ExternalAPI) Validate() error {
 	host, port, err := net.SplitHostPort(a.Listen)
 	if err != nil || a.Listen != net.JoinHostPort(host, port) || (host != "127.0.0.1" && host != "::1" && host != "localhost" && host != "0.0.0.0") {
 		return errors.New("external_api.listen: use 127.0.0.1, localhost, [::1], or 0.0.0.0 with a port")
@@ -486,7 +486,7 @@ func (c Config) backendPolicies() map[engineapi.PluginID]engineapi.BackendSyncPo
 // uses, so the file and the SDK cannot disagree. Messages never include the
 // offending values of fields that could carry secrets.
 func (c Config) Validate() error {
-	if err := c.ExternalAPI.validate(); err != nil {
+	if err := c.ExternalAPI.Validate(); err != nil {
 		return err
 	}
 	switch c.Desktop.ColorMode {

@@ -297,7 +297,8 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 		t.Fatalf("%s changed first-page delivery around the metadata lookup failure", role)
 	}
 	if role == "main" {
-		proof.SavePNG(t, filepath.Join(dir, "history-failure.png"), view.Image())
+		automatic := d.Browse.History.Deadline()
+		failure := view.Image()
 		if !view.HasText("无法加载历史记录") || view.HasText("还没有剪贴板历史") || view.HasText("复制示例试试") {
 			t.Fatal("first-page failure must show a load error instead of empty history")
 		}
@@ -305,7 +306,7 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 		view.SetDark(true)
 		view.SetScale(2)
 		view.Frame()
-		proof.SavePNG(t, filepath.Join(dir, "history-failure-narrow.png"), view.Image())
+		narrow := view.Image()
 		button, ok := view.AccessByRole(ui.RoleButton, "重试")
 		if !ok || button.Offscreen {
 			t.Fatal("retry is not reachable at the narrow width")
@@ -316,6 +317,13 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 		if probe.reloads != 1 {
 			t.Fatalf("Retry click called Reload %d times, want one", probe.reloads)
 		}
+		// Drain the click's posted work without advancing the retry timer.
+		view.Frame()
+		if !d.Browse.History.Busy() || !time.Now().Before(automatic) {
+			t.Fatal("Retry did not start a read before the automatic retry deadline")
+		}
+		proof.SavePNG(t, filepath.Join(dir, "history-failure.png"), failure)
+		proof.SavePNG(t, filepath.Join(dir, "history-failure-narrow.png"), narrow)
 		wait("retry reaches the held lookup", func() bool {
 			view.Advance(20 * time.Millisecond)
 			return lookups.Load() == 2 && d.Browse.ShowForegroundLoading()

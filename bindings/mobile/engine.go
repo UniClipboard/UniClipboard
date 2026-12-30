@@ -564,7 +564,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	m.e = eng
 	m.diagnostics = diagnostics
 	if !cfg.ExtensionMode {
-		pruneExports(filepath.Join(cacheDir, "exports"), true)
+		_ = pruneExports(filepath.Join(cacheDir, "exports"), true)
 	}
 	// Only the profile owner may repair a mismatched pair. The previous owner
 	// can finish replacing both files between our first read and engine.New.

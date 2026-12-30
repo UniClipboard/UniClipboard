@@ -395,21 +395,33 @@ func (m *Engine) stageHistoryExport(historyID string, imagesOnly bool, mode expo
 }
 
 func pruneExpiredExports(root string) {
-	pruneExports(root, false)
+	_ = pruneExports(root, false)
 }
 
-func pruneExports(root string, startup bool) {
-	entries, _ := os.ReadDir(root)
+func pruneExports(root string, startup bool) error {
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var failures []error
+	if err != nil {
+		failures = append(failures, err)
+	}
 	for _, entry := range entries {
 		name := entry.Name()
 		abandonedSave := startup && strings.HasPrefix(name, "save-") && !strings.HasPrefix(name, pickerSavePrefix)
 		if !abandonedSave && !strings.HasPrefix(name, "share-") && !strings.HasPrefix(name, "diagnostics-") {
 			continue
 		}
-		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > exportMaxAge {
-			_ = os.RemoveAll(filepath.Join(root, name))
+		info, err := entry.Info()
+		if err == nil && time.Since(info.ModTime()) > exportMaxAge {
+			err = os.RemoveAll(filepath.Join(root, name))
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = append(failures, err)
 		}
 	}
+	return errors.Join(failures...)
 }
 
 // ImagePreviewEncoder renders a bounded PNG from a host-local HEIF file. It
@@ -599,13 +611,13 @@ func (m *Engine) ReconcileHistoryPreviews() error {
 func (m *Engine) ClearHistoryPreviews() error {
 	m.previewMu.Lock()
 	defer m.previewMu.Unlock()
+	var inboxErr error
 	if m.collectInbox != nil {
-		if err := m.collectInbox(); err != nil {
-			return wrapErr(err)
-		}
+		inboxErr = m.collectInbox()
 	}
-	pruneExpiredExports(filepath.Join(m.cacheDir, "exports"))
-	return wrapErr(os.RemoveAll(filepath.Join(m.cacheDir, "previews")))
+	exportErr := pruneExports(filepath.Join(m.cacheDir, "exports"), false)
+	previewErr := os.RemoveAll(filepath.Join(m.cacheDir, "previews"))
+	return wrapErr(errors.Join(inboxErr, exportErr, previewErr))
 }
 
 func (m *Engine) prunePreviews(reserved int, bytes int64, reconcile bool) error {

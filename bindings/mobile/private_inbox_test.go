@@ -225,7 +225,7 @@ func TestPrivateInboxSave(t *testing.T) {
 	if string(data) != "synthetic" {
 		t.Fatal("save lost original bytes")
 	}
-	pruneExports(filepath.Dir(out.Directory), true)
+	checkInbox(t, pruneExports(filepath.Dir(out.Directory), true))
 	assertInboxFile(t, out.Directory, false)
 	item = commitInbox(t, m, "data.bin", "changed")
 	checkInbox(t, os.WriteFile(path, []byte("changed"), 0o600))
@@ -302,9 +302,19 @@ func TestPrivateInboxExplicitCleanup(t *testing.T) {
 	checkInbox(t, os.WriteFile(path, []byte("replacement"), 0o600))
 	deleteInbox(t, m, item)
 	assertInboxFile(t, path, true)
+	previews := filepath.Join(m.cacheDir, "previews")
+	expired := filepath.Join(m.cacheDir, "exports", "share-expired")
+	checkInbox(t, os.MkdirAll(previews, 0o700))
+	checkInbox(t, os.WriteFile(filepath.Join(previews, "fixture"), []byte("preview"), 0o600))
+	checkInbox(t, os.MkdirAll(expired, 0o700))
+	past := time.Now().Add(-2 * exportMaxAge)
+	checkInbox(t, os.Chtimes(expired, past, past))
 	if m.ClearHistoryPreviews() == nil {
 		t.Fatal("reported cleanup of a replaced root")
 	}
+	assertInboxFile(t, previews, false)
+	assertInboxFile(t, expired, false)
+	assertInboxFile(t, path, true)
 	checkInbox(t, os.Remove(path))
 	checkInbox(t, os.Rename(original, path))
 	checkInbox(t, m.ClearHistoryPreviews())

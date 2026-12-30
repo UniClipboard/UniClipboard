@@ -23,6 +23,20 @@ role = "button"
 name_key = "添加标签"
 
 [[scenes]]
+id = "history:load-failure"
+min_interactive_controls = 1
+
+[[scenes.anchors]]
+id = "failure"
+role = "heading"
+name_key = "无法加载历史记录"
+
+[[scenes.anchors]]
+id = "retry"
+role = "button"
+name_key = "重试"
+
+[[scenes]]
 id = "history:tag-editor"
 min_interactive_controls = 3
 

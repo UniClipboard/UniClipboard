@@ -116,6 +116,10 @@ func (s *Desktop) Prewarm() { s.d.live.advance(s.d) }
 // Register it on the view thread before display.
 func (s *Desktop) OnFirstHistoryFrame(ready func()) { s.firstHistoryFrame = ready }
 
+// SetInitialLanguage supplies the host setting until the first history page
+// publishes the service configuration.
+func (s *Desktop) SetInitialLanguage(language string) { s.d.live.Browse.Language = language }
+
 // SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
 func (s *Desktop) SetPreferredLanguages(langs []string) {
 	s.d.live.Browse.PreferredLanguages = slices.Clone(langs)

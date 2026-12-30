@@ -403,6 +403,13 @@
         "intent": "desktop",
         "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
         "attempt": 1
+      },
+      "mobile": {
+        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "base": "",
+        "run": "52695109981",
+        "status": "running",
+        "intent": "mobile"
       }
     }
   }

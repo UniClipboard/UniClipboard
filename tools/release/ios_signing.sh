@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the isolated signing steps. Only the workflow supplies credentials.
 set -euo pipefail
 : "${IOS_DISTRIBUTION_P12:?}" "${IOS_DISTRIBUTION_PASSWORD:?}"

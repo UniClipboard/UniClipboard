@@ -1,3 +1,5 @@
+import { WordPicker } from './WordPicker';
+import { Action, browser, edit, photo, plain, save, select, send, share, shortcutsFor, words } from './QuickActions';
 import { accessibility } from '@kit.AccessibilityKit';
 import { curves } from '@kit.ArkUI';
 import { Device, deviceName, explain, Folder, Item, Part } from './Engine';
@@ -6,20 +8,12 @@ import { CardPreview, HistoryPreviews, titleOf, when } from './Cards';
 import { bg, blue, bytes, card, dockSurface, Glyph, green, ink, line, red, soft, subtle } from './Components';
 import { fileFormat, KindBadge, localMedia, RecordContent, recordKind, stats, webDomain } from './RecordContent';
 
-interface Action { key: string; name: string; icon: Resource }
-const select: Action = { key: 'select', name: '选择', icon: $r('app.media.ic_circle_check') };
-const plain: Action = { key: 'plain', name: '复制为纯文本', icon: $r('app.media.ic_copy') };
-const words: Action = { key: 'words', name: '选择文本', icon: $r('app.media.ic_text_cursor') };
-const browser: Action = { key: 'browser', name: '在浏览器中打开', icon: $r('app.media.ic_globe') };
-const share: Action = { key: 'share', name: '分享', icon: $r('app.media.ic_share') };
-const photo: Action = { key: 'photo', name: '保存到相册', icon: $r('app.media.ic_download') };
-const save: Action = { key: 'save', name: '保存文件', icon: $r('app.media.ic_folder_open') };
-const edit: Action = { key: 'tags', name: '编辑标签', icon: $r('app.media.ic_tags') };
 const pushCurve = curves.cubicBezierCurve(0.2, 0.9, 0.1, 1);
 const previewSpring = curves.interpolatingSpring(0, 1, 380, 30);
 
 @Component
 export struct RecordView {
+  @StorageProp('quickActions') saved: string = '{}';
   @Prop item: Item;
   @Prop preview: boolean;
   @Prop peers: Device[];
@@ -29,6 +23,9 @@ export struct RecordView {
   @Require previews?: HistoryPreviews;
   onClose: (next: string, item: Item) => void = () => {};
   onSend: (item: Item) => void = () => {};
+  onSendText: (text: string) => void = () => {};
+  @State private picking: boolean = false;
+  @State private wordBack: number = 0;
   onChanged: () => void = () => {};
   @StorageProp('foreground') @Watch('foregroundChanged') foreground: boolean = false;
   @State private content: CardPreview = { text: '', files: [], thumbnail: '', truncated: false };
@@ -51,13 +48,11 @@ export struct RecordView {
   @State private drag: number = 0;
   @State private leaving: boolean = false;
   private swiping: boolean = false;
-  private selectOnLayout: boolean = false;
   private reduced: boolean = false;
   private epoch: number = 0;
   private disposed: boolean = false;
   private copyTimer: number = -1;
   private deleteTimer: number = -1;
-  private textController = new TextController();
 
   aboutToAppear(): void {
     this.reduced = accessibility.isAnimationReduceEnabledSync();
@@ -76,7 +71,7 @@ export struct RecordView {
   private foregroundChanged(): void {
     this.epoch++;
     this.cancelDelete();
-    if (this.foreground && !this.leaving && !this.disposed) this.read();
+    if (this.foreground && !this.leaving && !this.disposed && (!this.picking || this.loading)) this.read();
   }
 
   private current(epoch: number): boolean {
@@ -103,7 +98,7 @@ export struct RecordView {
       }
       this.present(content);
     } catch {
-      if (this.current(epoch)) this.failed = true;
+      if (this.current(epoch)) { this.failed = true; this.picking = false; }
     } finally {
       if (this.current(epoch)) this.loading = false;
     }
@@ -265,7 +260,7 @@ export struct RecordView {
       case 'tags': this.openEditor('tags'); break;
       case 'words':
         if (this.preview) this.close('words');
-        else this.selectText();
+        else this.picking = true;
         break;
       case 'browser':
         this.perform(async () => {
@@ -281,8 +276,8 @@ export struct RecordView {
         break;
       case 'share':
         this.perform(async () => {
-          if (this.item.kind === 'text') return runtime.shareText(await this.fullText(epoch));
-          return runtime.shareMedia(this.item.id, () => this.current(epoch));
+          if (this.item.kind === 'text') return runtime.share(await this.fullText(epoch), [], () => this.current(epoch));
+          return runtime.share('', [this.item.id], () => this.current(epoch));
         });
         break;
     }
@@ -296,11 +291,8 @@ export struct RecordView {
     this.editorOpen = true;
   }
 
-  private selectText(): void {
-    this.textController.setTextSelection(0, this.domain ? this.content.text.trim().length : this.content.text.length, { menuPolicy: MenuPolicy.SHOW });
-  }
-
   private back(): void {
+    if (this.picking) { this.wordBack++; return; }
     if (this.busy || this.leaving) return;
     if (this.editor) this.editorOpen = false;
     else if (this.askForImage) this.askForImage = false;
@@ -331,7 +323,7 @@ export struct RecordView {
           this.expanded = false;
           this.confirming = false;
           this.read();
-          this.selectOnLayout = next === 'words';
+          this.picking = next === 'words';
         } else this.onClose(this.foreground ? next : '', this.item);
       }
     }, () => {
@@ -359,6 +351,9 @@ export struct RecordView {
   @Builder
   private menu() {
     Menu() {
+      ForEach(this.hiddenActions(), (a: Action) => {
+        MenuItem({ content: a.name }).id('menu-' + a.key).onClick(() => this.action(a.key))
+      }, (a: Action) => a.key)
       if (this.item.kind === 'text') {
         MenuItem({ content: plain.name, startIcon: $r('app.media.ic_copy') }).id('menu-plain').onClick(() => this.action('plain'))
       }
@@ -425,13 +420,7 @@ export struct RecordView {
     } else {
       RecordContent({ item: this.item, content: this.content, folder: this.folder, preview: this.preview,
         limit: this.preview ? this.previewHeight() - 38 : this.pageHeight * 0.64,
-        domain: this.domain, summary: this.summary, openLink: () => this.action('browser'),
-        selectController: this.textController, onTextLayout: () => {
-          if (this.selectOnLayout && !this.preview && this.current(this.epoch)) {
-            this.selectOnLayout = false;
-            this.selectText();
-          }
-        } })
+        domain: this.domain, summary: this.summary, openLink: () => this.action('browser') })
     }
   }
 
@@ -448,18 +437,31 @@ export struct RecordView {
     }.padding(10).width('100%').backgroundColor(card).borderRadius(23)
   }
 
+  private detailActions(): Action[] {
+    const items = this.secondary().filter((a: Action) => a.key !== 'browser');
+    items.push(send);
+    if (!this.directory()) items.push(share);
+    return items;
+  }
+
+  private hiddenActions(): Action[] {
+    const shown = shortcutsFor(this.saved, 'detail', this.detailActions());
+    return this.detailActions().filter((a: Action) => a.key !== 'photo' &&
+      !shown.some((b: Action) => b.key === a.key));
+  }
+
   @Builder
   private actionBar() {
     if (this.askForImage) { this.grant() }
     else {
       Row({ space: 10 }) {
-        Row() {
-          if (this.item.kind === 'text') { this.icon('words', '选择文本', $r('app.media.ic_text_cursor')) }
-          if (this.item.kind === 'image' && localMedia(this.item)) { this.icon('photo', photo.name, photo.icon) }
-          if (this.item.kind === 'files' && localMedia(this.item)) { this.icon('save', save.name, save.icon) }
-          this.icon('send', '发送到', $r('app.media.ic_send'))
-          if (!this.directory()) { this.icon('share', share.name, share.icon) }
-        }.padding(4).borderRadius(27).backgroundColor(dockSurface).backdropBlur(18)
+        if (shortcutsFor(this.saved, 'detail', this.detailActions()).length) {
+          Row() {
+            ForEach(shortcutsFor(this.saved, 'detail', this.detailActions()), (a: Action) => {
+              this.icon(a.key, a.name, a.icon)
+            }, (a: Action) => a.key)
+          }.padding(4).borderRadius(27).backgroundColor(dockSurface).backdropBlur(18)
+        }
         if (this.canCopy()) {
           Button({ type: ButtonType.Capsule }) {
             Row({ space: 7 }) {
@@ -491,7 +493,7 @@ export struct RecordView {
       .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 8 })
         .onActionStart((event: GestureEvent) => {
           const touch = event.fingerList[0];
-          this.swiping = !this.busy && !!touch &&
+          this.swiping = !this.picking && !this.busy && !!touch &&
             touch.localX - event.offsetX <= 28 && event.offsetX > 0 && Math.abs(event.offsetY) < 20;
           if (this.swiping && !this.reduced) this.slide = Math.max(0, event.offsetX);
         })
@@ -628,7 +630,7 @@ export struct RecordView {
     } else {
       Scroll() {
         Row({ space: 7 }) {
-          ForEach(this.secondary().concat(this.organize()), (action: Action) => {
+          ForEach(shortcutsFor(this.saved, 'preview', this.secondary().concat(this.organize())), (action: Action) => {
             this.chip(action, false)
           }, (action: Action) => action.key + action.name)
         }
@@ -753,7 +755,12 @@ export struct RecordView {
       } else {
         Row().height('100%').width('100%').backgroundColor('#1F000000')
           .opacity(this.leaving ? 0 : 1 - this.slide / this.pageWidth)
-        this.page()
+        Stack() { this.page() }.width('100%').height('100%').enabled(!this.picking)
+          .accessibilityLevel(this.picking ? 'no-hide-descendants' : 'auto')
+        if (this.picking && !this.loading && !this.failed) {
+          WordPicker({ text: this.content.text, owner: this.source(), granted: this.granted, backRequest: this.wordBack,
+            send: (value: string) => this.onSendText(value), close: () => { this.picking = false; } })
+        }
       }
     }.width('100%').height('100%').enabled(!this.leaving && !this.busy)
       .onAreaChange((_old: Area, area: Area) => {

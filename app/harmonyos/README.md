@@ -25,7 +25,7 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=de
 ./sign-emulator.sh
 ```
 
-Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer, domain colors, navigation scroll thresholds, search dismissal distance and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
+Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer, domain colors, navigation scroll thresholds, search dismissal distance, word selection helpers and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
 
 ## Launch
 
@@ -62,7 +62,48 @@ Terms separated by whitespace must all match the same record. The number above t
 
 Tap a card or row to open its full-screen detail. Use Back or swipe from the left edge to return. Hold a card or row for 350 ms, or swipe a list row to the left and choose More, to open the preview. Pull the handle down to dismiss it. The expanded action area groups export and organization commands. Preview deletion uses an inline confirmation that expires after three seconds. Deleting from the detail menu acts directly on the displayed revision.
 
-The text action selects the text with native selection handles. Links require a valid web address with no credentials. Image and file actions use system panels. Files support export and sharing. Directories list up to 200 entries and can be sent as one history record. Only text and image records can use the clipboard copy action. A successful verified copy leaves the page open and briefly changes the action label. A write without permission to read back has a separate message.
+Select Text opens the word picker. Links require a valid web address with no credentials. Image and file actions use system panels. Files support export and sharing. Directories list up to 200 entries and can be sent as one history record. Only text and image records can use the clipboard copy action. A successful verified copy leaves the page open and briefly changes the action label. A write without permission to read back has a separate message.
+
+## Select and edit text
+
+Open Select Text from a text or link detail or from the long-press shortcuts.
+Tap tokens, swipe horizontally, or hold and drag to select a range. Drag a
+selection endpoint to change the range. Switch between words and characters
+without losing the corresponding selection. The picker shows at most 5,000
+UTF-16 code units. It keeps Latin letter and digit runs together in character mode.
+
+Tap the output or drag the panel up. Choose the original separators, spaces
+or line breaks. Edit the output directly. Reset restores the selected text.
+Clear removes the selection. Editing the output leaves the source unchanged.
+Copy, Share, Send and web search use the current output. Web search opens
+a browser with that text. Send still needs an explicit destination.
+
+## Manage content and shortcuts
+
+In selection mode, select text, images and files to share together. The app
+joins complete text records with blank lines in history order. A mixed batch
+includes the text as a UTF-8 file named Unic.txt. Text alone stays text. Directories
+cannot be shared through the system chooser. Cancelling keeps the selection.
+Incoming system shares accept one item for inspection in the composer.
+
+Open Settings and choose Quick Actions. Use the arrows and switches for
+Add, long-press shortcuts, detail and the word picker. Changes take effect
+immediately and survive restart on the current installation. Add and the
+picker each keep at least one action. Expand the preview actions or open
+More in detail to find hidden commands. Restore Defaults resets every group.
+
+## Devices and settings
+
+Pull down to refresh devices. Open a paired device to inspect its fingerprint,
+change its local name or pause an authorized connection. Removing a paired
+device requires confirmation. Adding or accepting a suggested device still
+requires fingerprint review.
+
+Settings includes device sync, clipboard access, local appearance, history
+retention and tag exclusions, storage and preview cleanup, network limits,
+sharing, diagnostics and information pages. Reducing retention can delete
+old records. Clearing previews retains originals. The Demo shows a sample
+account. The development package does not provide cloud authentication.
 
 ## Demo and scene capture
 

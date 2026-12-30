@@ -416,8 +416,15 @@ LazyForEach feed keyed by record ID and request the next page at the end.
 Pulling down on the normal history view refreshes the current snapshot and records.
 Page appends preserve existing identities. Selecting history records hides
 navigation. Selection covers loaded items. Copy and Send require one record.
-System text sharing requires a text-only selection. Deletion uses the selected
-record revisions and removes completed IDs from the selection.
+The outbound system chooser accepts combinations of text, images and files.
+The host joins complete text records in feed order, rejects truncated or
+oversized text, and stages original media in the mobile export cache.
+The system batch mode requires file URIs, so a mixed batch writes the
+joined text to Unic.txt in the same private export directory as the first
+attachment. Text-only shares use plain text. Directories cannot enter the chooser. The host checks the selection and
+revisions before presentation. Cancelling leaves the selection intact.
+Deletion uses the selected record revisions and removes completed IDs
+from the selection.
 
 [History search](../../app/harmonyos/entry/src/main/ets/HistorySearch.ets) keeps
 the home collection mounted behind an independent results feed. Only the
@@ -460,6 +467,32 @@ directory enumeration and original-byte staging for the system share and album
 panels. Pins and stars are independent tags. The native home query combines
 the first page and pinned items only at a matching history revision. The Demo
 uses the existing Expo fixture entries and keeps changes in its in-memory provider.
+
+[WordPicker](../../app/harmonyos/entry/src/main/ets/WordPicker.ets) opens
+from detail or preview. It uses the local system segmenter when available.
+The [shared selection code](../../app/expo/src/utils/wordSelection.ts) aligns
+word boundaries, remaps selections between granularities and joins runs.
+The picker limits its input to 5,000 UTF-16 code units. A local edit affects
+only the output. Copy writes that output to the local clipboard. Share opens
+a system panel. Explicit Send uses a separate excerpt and keeps any pending
+composer draft. Only an explicit web search passes selected text to a browser.
+
+[Quick actions](../../app/harmonyos/entry/src/main/ets/QuickActions.ets)
+store order and visibility per installation for Add, preview shortcuts,
+detail and the picker. Each surface intersects these choices with actions
+available for the current record. Full preview actions and the detail menu
+retain access to hidden shortcuts. Add and the picker retain one action.
+Theme and shortcut preferences are separate from revisioned Engine settings.
+
+[Devices](../../app/harmonyos/entry/src/main/ets/Devices.ets) groups pending,
+paired and suggested peers. The device sheet uses the selected peer revision
+for renaming and the authorized binding revision for each sync switch.
+[Settings](../../app/harmonyos/entry/src/main/ets/Preferences.ets) keeps the
+root scroll position and collapsed navigation across nested routes. It requests usage and tag lists
+on their own routes. History retention, synchronization, network and storage
+changes apply to a copy of the current settings with its expected revision.
+Clearing previews preserves stored originals. Account usage in the Demo
+comes from the shared seed. Cloud sign-in is unavailable in the native build.
 
 The same availability check controls the recipient count and taps. Disabling
 sync disables direct and group sends. Multi-select sends only the checked

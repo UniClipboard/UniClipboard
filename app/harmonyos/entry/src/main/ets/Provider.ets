@@ -1,14 +1,13 @@
 import { camera, cameraPicker } from '@kit.CameraKit';
-import { systemShare } from '@kit.ShareKit';
 import { common } from '@kit.AbilityKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { util } from '@kit.ArkTS';
-import { Attachment, Binding, Device, Discovery, Folder, History, Item, Navigation, PairCode, Part, Paste, Picture,
+import { Attachment, Binding, CacheUsage, Device, Discovery, Folder, History, Item, Navigation, PairCode, Part, Paste, Picture,
   Preview, QRCode, SearchPage, SearchQuery, Settings, Snapshot, Submission, UnicEngineRuntime } from './Engine';
 import { capabilities, invoke, start } from './native/Bridge';
 import { approve, records } from './native/Requests';
-import { copyContent, discardTemp, readPaste } from './native/Clipboard';
+import { copyContent, copyDraft, discardTemp, readPaste } from './native/Clipboard';
 import { chooseFile, choosePhoto, exportPart, savePhoto, shareMedia, submit } from './native/Media';
 
 interface Selection { id: string; expected_revision: number }
@@ -49,7 +48,17 @@ class NativeRuntime implements UnicEngineRuntime {
     await this.host.openLink(url);
     return '';
   }
-  shareMedia(id: string, active: () => boolean): Promise<string> { return shareMedia(this.host, id, active); }
+  share(text: string, media: string[], active: () => boolean): Promise<string> {
+    return shareMedia(this.host, text, media, active);
+  }
+  copyDraft(text: string, active: () => boolean, granted: boolean): Promise<boolean> {
+    return copyDraft(text, active, granted);
+  }
+  async rename(peer: Device, name: string): Promise<void> {
+    await invoke<Device>('rename', JSON.stringify({ id: peer.id, expected_revision: peer.revision, name: name }));
+  }
+  cacheUsage(): Promise<CacheUsage> { return invoke<CacheUsage>('fileCache'); }
+  clearPreviews(): Promise<void> { return invoke<void>('clearPreviews'); }
   savePhoto(id: string, active: () => boolean): Promise<string> { return savePhoto(this.host, id, active); }
   remove(item: Item): Promise<void> {
     return invoke<void>('delete', JSON.stringify({ id: item.id, revision: item.revision }));
@@ -74,11 +83,6 @@ class NativeRuntime implements UnicEngineRuntime {
   }
   copy(id: string, receipt: string, valid: () => boolean, granted: boolean): Promise<boolean> {
     return copyContent(this.host.cacheDir, id, receipt, valid, granted);
-  }
-  async shareText(text: string): Promise<string> {
-    const data = new systemShare.SharedData({ utd: 'general.plain-text', content: text });
-    await new systemShare.ShareController(data).show(this.host, {});
-    return '';
   }
   async choose(source: string): Promise<Attachment | null> {
     const photo = source !== 'file';

@@ -1,3 +1,4 @@
+import { QuickAction, addActions, shortcutsFor } from './QuickActions';
 import { curves } from '@kit.ArkUI';
 import { Transfer } from './Engine';
 import { transferDetail, transferSummary } from './Cards';
@@ -6,24 +7,9 @@ import { Arrow, blue, dockSurface, fade, Glyph, ink, red, selectedFill, softEdge
 export const tabs: string[] = ['剪贴板', '设备', '设置'];
 const icons: Resource[] = [$r('app.media.ic_clipboard_list'), $r('app.media.ic_monitor_smartphone'), $r('app.media.ic_settings')];
 
-interface QuickAction {
-  key: string;
-  label: string;
-  icon: Resource;
-  color: ResourceColor;
-  tint: string;
-}
-
-const shortcuts: QuickAction[] = [
-  { key: 'sync', label: '立即同步', icon: $r('app.media.ic_refresh_cw'), color: ink, tint: '#1F888890' },
-  { key: 'camera', label: '拍照', icon: $r('app.media.ic_camera'), color: '#009EC8', tint: '#2031B9FF' },
-  { key: 'photo', label: '相册', icon: $r('app.media.ic_image'), color: '#13B958', tint: '#2021CA5B' },
-  { key: 'file', label: '选择文件', icon: $r('app.media.ic_file_text'), color: '#FF9500', tint: '#20FF9500' },
-  { key: 'clipboard', label: '上传剪贴板', icon: $r('app.media.ic_clipboard'), color: blue, tint: '#20007AFF' }
-];
-
 @Component
 export struct HistoryDock {
+  @StorageProp('quickActions') saved: string = '{}';
   @Prop tab: number;
   @Prop pending: boolean;
   @Prop transfers: Transfer[];
@@ -120,12 +106,12 @@ export struct HistoryDock {
   @Builder
   private shortcuts() {
     Column({ space: 10 }) {
-      ForEach(shortcuts, (action: QuickAction, i: number) => {
+      ForEach(shortcutsFor(this.saved, 'add', addActions), (action: QuickAction, i: number) => {
         Button({ type: ButtonType.Capsule }) {
           Row({ space: 8 }) {
             Stack() { Glyph(action.icon, i ? 18 : 15, action.color) }
               .width(i ? 32 : 26).height(i ? 32 : 26).borderRadius(16).backgroundColor(action.tint)
-            Text(action.label).fontColor(ink).fontSize(i ? 16 : 14).fontWeight(FontWeight.Medium)
+            Text(action.name).fontColor(ink).fontSize(i ? 16 : 14).fontWeight(FontWeight.Medium)
           }
         }.height(i ? 50 : 44).padding({ left: 9, right: 18 }).backgroundColor(dockSurface).backdropBlur(18)
           .shadow({ radius: 16, color: '#19000000', offsetY: 4 }).id('quick-' + action.key)

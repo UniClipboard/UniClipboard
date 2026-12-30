@@ -161,3 +161,28 @@ export async function copyContent(cache: string, id: string, receipt: string, cu
     }
   }
 }
+
+// An edited excerpt is a new user-authored value. It must not mark a history
+// item or an incoming receipt as applied.
+export async function copyDraft(text: string, active: () => boolean, granted: boolean): Promise<boolean> {
+  if (!text || !active()) throw new Error('invalid_argument');
+  const board = pasteboard.getSystemPasteboard();
+  const before = board.getChangeCount();
+  const data = offer(text);
+  const props = data.getProperty();
+  props.shareOption = pasteboard.ShareOption.LOCALDEVICE;
+  data.setProperty(props);
+  if (!active() || before !== board.getChangeCount()) throw new Error('conflict');
+  await board.setData(data);
+  if (!active() || board.getChangeCount() !== before + 1) throw new Error('conflict');
+  if (!granted) return false;
+  try {
+    const written = await board.getData();
+    if (!active() || board.getChangeCount() !== before + 1 || written.getPrimaryText() !== text) {
+      throw new Error('unverified');
+    }
+    return true;
+  } catch {
+    throw new Error('unverified');
+  }
+}

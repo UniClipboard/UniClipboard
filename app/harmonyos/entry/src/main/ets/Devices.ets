@@ -1,11 +1,10 @@
-import { Device, Snapshot, deviceName, pending, peerInfo, Candidate, offersScope } from './Engine';
+import { Binding, Device, Snapshot, deviceName, pending, peerInfo, Candidate, offersScope } from './Engine';
 import { bg, card, Avatar, Arrow, blue, Cat, Explanation, coats, deviceIcon, DividerRow, Glyph, green, ink, peerColor,
   peerStatus, red, SectionTitle, soft, subtle, Tile } from './Components';
 import { catFeaturesOf } from './shared/fingerprintCat';
 
 function recommendedBy(candidate: Candidate): string {
-  const name = candidate.introducers?.[0]?.name?.trim();
-  return name ? '由 ' + name + ' 推荐' : '未提供推荐来源';
+  return candidate.introducers?.map((source) => source.name).join('、') || '已配对设备';
 }
 
 function category(peer: Device): string {
@@ -19,8 +18,15 @@ export struct DevicesPage {
   scan: () => void = () => {};
   select: (d: Device) => void = () => {};
   review: (d: Device) => void = () => {};
+  copy: (text: string) => void = () => {};
+  move: (y: number) => void = () => {};
+  refresh: () => Promise<void> = async () => {};
   @State private paired: Device[] = [];
   @State private requests: Device[] = [];
+  @State private candidate: string = '';
+  @State private pulling: boolean = false;
+  private scroller = new Scroller();
+
   aboutToAppear(): void { this.classify(); }
   private classify(): void {
     const order = ['已连接', '连接中', '已暂停', '离线'];
@@ -30,116 +36,218 @@ export struct DevicesPage {
     this.requests = devices.filter((d: Device) => !!d.lan_request_id || pending(d).length > 0);
   }
   private summaryText(): string {
-    const paired = this.paired;
+    if (!this.paired.length) return '扫码或使用配对码，在手机与电脑间安全同步剪贴板。';
     const result: string[] = [];
     for (const status of ['已连接', '连接中', '已暂停', '离线']) {
-      const count = paired.filter((d: Device) => peerStatus(d) === status).length;
-      if (count) result.push((status === '已连接' ? '在线' : status) + ' ' + count);
+      const count = this.paired.filter((d: Device) => peerStatus(d) === status).length;
+      if (count) result.push(count + ' 台' + (status === '已连接' ? '在线' : status));
     }
     return result.join(' · ');
   }
 
   @Builder
   private action(label: string, icon: Resource, solid: boolean, handle: () => void) {
-    Row({ space: 5 }) {
-      Glyph(icon, 15, solid ? bg : ink)
-      Text(label).fontColor(solid ? bg : ink).fontSize(14).maxFontScale(1.25).fontWeight(FontWeight.Medium)
-    }.backgroundColor(solid ? ink : soft).height(44).padding({ left: 12, right: 12 })
-      .borderRadius(20).clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(handle)
+    Button({ type: ButtonType.Capsule }) {
+      Row({ space: 5 }) {
+        Glyph(icon, 15, solid ? bg : ink)
+        Text(label).fontColor(solid ? bg : ink).fontSize(14).maxFontScale(1.2).fontWeight(FontWeight.Medium)
+      }
+    }.backgroundColor(solid ? ink : soft).height(38).padding({ left: 11, right: 11 })
+      .accessibilityText(label).onClick(handle)
   }
 
   @Builder
   private summary() {
-    Column({ space: 14 }) {
+    Row({ space: 13 }) {
+      Stack() {
+        if (this.requests.length) { Glyph($r('app.media.ic_shield'), 22, Color.White) }
+        else if (!this.paired.length) { Glyph($r('app.media.ic_monitor_smartphone'), 22, Color.White) }
+        else { Glyph($r('app.media.ic_check'), 23, Color.White) }
+      }.backgroundColor(this.requests.length ? '#FF9500' : !this.paired.length ? '#007AFF' :
+        this.state.settings.value.sync.enabled ? '#28C659' : subtle)
+        .width(44).height(44).borderRadius(22)
+      Column({ space: 5 }) {
+        Text(this.requests.length ? '有设备等待核对' : !this.paired.length ? '连接你的第一台设备' :
+          this.state.settings.value.sync.enabled ? '同步就绪' : '同步已暂停')
+          .fontSize(17).fontColor(ink).fontWeight(FontWeight.Bold)
+        Text(this.summaryText()).fontSize(14).fontColor(subtle).lineHeight(20)
+        if (this.requests.length) {
+          Button('立即核对').backgroundColor(ink).fontColor(bg).height(38).fontSize(15)
+            .onClick(() => this.review(this.requests[0])).id('review-now')
+        }
+        Flex({ wrap: FlexWrap.Wrap }) {
+          Row() { this.action('添加设备', $r('app.media.ic_plus'), !this.requests.length, this.add) }
+            .margin({ right: 8, top: 7 })
+          Row() { this.action('扫码配对', $r('app.media.ic_scan_line'), false, this.scan) }
+            .margin({ top: 7 })
+        }.width('100%')
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+    }.width('100%').alignItems(VerticalAlign.Top).padding({ left: 16, right: 12, top: 20, bottom: 18 })
+      .backgroundColor(card).borderRadius(24).id('device-summary')
+  }
+
+  @Builder
+  private pairedList() {
+    SectionTitle('已配对设备 · ' + this.paired.length)
+    Column() {
+      ForEach(this.paired, (peer: Device, i: number) => {
+        if (i) { DividerRow(62) }
+        Row({ space: 11 }) {
+          Avatar(peer, 39)
+          Column({ space: 4 }) {
+            Text(deviceName(peer)).fontSize(17).fontColor(ink).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Row({ space: 4 }) {
+              Text(category(peer) + ' ·').fontColor(subtle).fontSize(13).maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+              Text(peerStatus(peer)).fontColor(subtle).fontSize(13)
+            }
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          Circle().width(8).height(8).fill(peerColor(peer))
+          Arrow()
+        }.padding({ left: 15, right: 12, top: 10, bottom: 10 }).width('100%').constraintSize({ minHeight: 73 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT }).onClick(() => this.select(peer))
+          .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(deviceName(peer) + '，' + peerStatus(peer))
+          .id('paired-' + i)
+      }, (peer: Device, i: number) => peer.id + ':' + peer.revision + ':' + i + ':' + peerStatus(peer))
+    }.borderRadius(23).backgroundColor(card)
+  }
+
+  @Builder
+  private suggested(item: Candidate) {
+    Column({ space: 12 }) {
       Row({ space: 12 }) {
-        Stack() {
-          Glyph(this.requests.length ? $r('app.media.ic_clock') : this.paired.length ? $r('app.media.ic_check') : $r('app.media.ic_plus'), 26, bg)
-        }.backgroundColor(this.requests.length ? '#FF9500' : !this.paired.length ? blue : this.state.settings.value.sync.enabled ? green : subtle)
-          .width(44).height(44).borderRadius(22)
+        Tile($r('app.media.ic_monitor_smartphone'), '#6A6A72', 34, false)
         Column({ space: 4 }) {
-          Text(this.requests.length ? '有设备等待核对' : !this.paired.length ? '连接你的设备' :
-            this.state.settings.value.sync.enabled ? '同步就绪' : '同步已暂停')
-            .fontSize(17).fontColor(ink).fontWeight(FontWeight.Bold)
-          Text(!this.paired.length ? '添加另一台设备，开始同步剪贴板' :
-            this.summaryText())
-            .fontSize(13).fontColor(subtle)
+          Text(item.name?.trim() || '未命名设备').fontSize(16).fontColor(ink).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('由 ' + recommendedBy(item) + ' 推荐').fontSize(12).fontColor(subtle)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      }.width('100%')
-      Row({ space: 8 }) {
-        this.action('添加设备', $r('app.media.ic_plus'), true, this.add)
-        this.action('扫码配对', $r('app.media.ic_scan_line'), false, this.scan)
+        Arrow()
+      }.id('recommended-device').width('100%').clickEffect({ level: ClickEffectLevel.LIGHT })
+        .accessibilityRole(AccessibilityRoleType.BUTTON).onClick(() => {
+          this.candidate = this.candidate === item.device_id ? '' : item.device_id;
+        })
+      if (this.candidate === item.device_id) {
+        Text('此设备尚未获得授权。配对前，请在两台设备上核对指纹。').fontSize(14).fontColor(subtle).lineHeight(21)
+        Button('前往配对').width('100%').height(42).fontColor(blue).backgroundColor(soft).onClick(this.add)
       }
-    }.width('100%').padding(18).backgroundColor(card).borderRadius(23)
+    }.padding(16).width('100%').margin({ bottom: 8 }).backgroundColor(card).borderRadius(21)
   }
 
   build() {
-    Scroll() {
-      Column() {
-        this.summary()
-        if (this.requests.length) {
-          SectionTitle('待核对 · ' + this.requests.length)
-          ForEach(this.requests, (d: Device) => {
-            Row({ space: 12 }) {
-              Tile(deviceIcon(d), '#FF9500', 34, true)
-              Text(deviceName(d)).layoutWeight(1).fontSize(16).fontColor(ink).maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text('核对').fontColor(blue).fontSize(15)
-              Arrow()
-            }.id('review-peer').padding(15).backgroundColor(card).borderRadius(20).width('100%')
-              .clickEffect({ level: ClickEffectLevel.LIGHT }).onClick(() => this.review(d))
-          }, (peer: Device) => peer.id)
-        }
-        if (this.paired.length > 0) {
-          SectionTitle('已配对设备 · ' + this.paired.length)
-          Column() {
-            ForEach(this.paired, (peer: Device, i: number) => {
-              if (i) { DividerRow(62) }
-              Row({ space: 10 }) {
-                Avatar(peer, 34)
-                Column({ space: 5 }) {
-                  Text(deviceName(peer)).fontSize(16).fontColor(ink).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Row({ space: 4 }) {
-                    Text(category(peer) + ' ·').fontColor(subtle).fontSize(12).maxLines(1).flexShrink(1)
-                    Text(peerStatus(peer)).fontColor(subtle).fontSize(12)
-                  }
-                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                Circle().width(8).height(8).fill(peerColor(peer))
+    Refresh({ refreshing: $$this.pulling }) {
+      Scroll(this.scroller) {
+        Column() {
+          this.summary()
+          if (this.requests.length) {
+            SectionTitle('待核对 · ' + this.requests.length)
+            ForEach(this.requests, (d: Device) => {
+              Row({ space: 12 }) {
+                Tile(deviceIcon(d), '#FF9500', 34, true)
+                Text(deviceName(d)).layoutWeight(1).fontSize(16).fontColor(ink).maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text('核对').fontColor(blue).fontSize(15)
                 Arrow()
-              }.padding({ left: 15, right: 12 }).width('100%').constraintSize({ minHeight: 72 }).clickEffect({ level: ClickEffectLevel.LIGHT }).onClick(() => this.select(peer))
-            }, (peer: Device) => JSON.stringify(peer))
-          }.borderRadius(23).backgroundColor(card)
-        } else {
-          SectionTitle('已配对设备 · 0')
-          Column({ space: 10 }) {
-            Glyph($r('app.media.ic_monitor_smartphone'), 42, subtle)
-            Text('还没有配对的设备').fontSize(17).fontColor(ink).fontWeight(FontWeight.Medium)
-            Text('在另一台设备上打开 Unic，使用配对码或二维码连接。').fontColor(subtle)
-              .fontSize(14).lineHeight(21).textAlign(TextAlign.Center)
-          }.width('100%').padding(25).borderRadius(22).backgroundColor(card)
+              }.id('review-peer').padding(15).backgroundColor(card).borderRadius(20).width('100%')
+                .accessibilityRole(AccessibilityRoleType.BUTTON).clickEffect({ level: ClickEffectLevel.LIGHT })
+                .onClick(() => this.review(d))
+            }, (peer: Device) => peer.id + ':' + peer.revision)
+          }
+          if (this.paired.length) { this.pairedList() }
+          else if (!this.requests.length) {
+            Explanation('还没有配对的设备')
+          }
+          if (this.state.candidates?.length) {
+            SectionTitle('推荐设备 · ' + this.state.candidates.length)
+            ForEach(this.state.candidates, (item: Candidate) => { this.suggested(item) },
+              (c: Candidate) => JSON.stringify([c.device_id, c.name, recommendedBy(c)]))
+          }
+          SectionTitle('本机')
+          Row({ space: 12 }) {
+            Tile($r('app.media.ic_smartphone'), '#FF9500', 34, true)
+            Column({ space: 4 }) {
+              Text(this.state.settings.value.device_name).fontSize(16).fontColor(ink).maxLines(1)
+              Text(this.state.self?.id ? '设备 ID  ···' + this.state.self.id.slice(-8) : 'HarmonyOS')
+                .fontSize(13).fontColor(subtle).maxLines(1)
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            if (this.state.self?.id) { Glyph($r('app.media.ic_copy'), 19, subtle) }
+          }.padding(16).width('100%').backgroundColor(card).borderRadius(22).id('device-self')
+            .enabled(!!this.state.self?.id).accessibilityRole(AccessibilityRoleType.BUTTON)
+            .accessibilityText('复制本机设备 ID').onClick(() => { if (this.state.self?.id) this.copy(this.state.self.id); })
+        }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 112 })
+      }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+        .onDidScroll(() => this.move(this.scroller.currentOffset().yOffset))
+    }.width('100%').layoutWeight(1).onRefreshing(() => {
+      this.refresh().finally(() => { this.pulling = false; });
+    })
+  }
+}
+
+@Component
+export struct PeerPanel {
+  @Prop peer: Device;
+  @Prop busy: boolean;
+  rename: (next: string) => void = () => {};
+  sync: (link: Binding, enabled: boolean) => void = () => {};
+  unpair: () => void = () => {};
+  @State private name: string = '';
+  @State private expanded: boolean = false;
+  private input = new TextInputController();
+
+  aboutToAppear(): void { this.name = deviceName(this.peer); }
+
+  build() {
+    Column() {
+      Row({ space: 13 }) {
+        Avatar(this.peer, 44)
+        Column({ space: 4 }) {
+          Text(deviceName(this.peer)).fontSize(17).fontColor(ink).fontWeight(FontWeight.Medium).id('peer-title')
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(peerInfo(this.peer)).fontSize(13).fontColor(subtle)
+          Row({ space: 6 }) {
+            Circle().fill(peerColor(this.peer)).width(8).height(8)
+            Text(peerStatus(this.peer)).fontColor(subtle).fontSize(13)
+          }
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      }.padding(16).width('100%').backgroundColor(card).borderRadius(21)
+      SectionTitle('同步')
+      Column() {
+        ForEach((this.peer.bindings ?? []).filter((link: Binding) => link.state === 'authorized'), (link: Binding, i: number) => {
+          if (i) { DividerRow(16) }
+          Row({ space: 8 }) {
+            Text(link.instance_id === 'engine:lan' ? '局域网直连' : '跨网络同步').fontSize(16).fontColor(ink).layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: link.sync_enabled }).selectedColor(green)
+              .enabled(!this.busy).id('peer-sync-' + i).onChange((value: boolean) => {
+                if (value !== link.sync_enabled) this.sync(link, value);
+              })
+          }.padding({ left: 16, right: 16 }).width('100%').height(54)
+        }, (link: Binding) => link.id + ':' + link.revision)
+      }.width('100%').backgroundColor(card).borderRadius(21)
+      SectionTitle('设备名称')
+      Row({ space: 6 }) {
+        TextInput({ text: this.name, placeholder: '设备名称', controller: this.input }).maxLength(60)
+          .backgroundColor(Color.Transparent).fontColor(ink).layoutWeight(1).enabled(!this.busy)
+          .id('peer-name-input').onChange((value: string) => { this.name = value; })
+        Button('保存').fontColor(blue).backgroundColor(Color.Transparent).height(44).id('peer-rename')
+          .enabled(!this.busy && !!this.name.trim() && this.name.trim() !== deviceName(this.peer))
+          .onClick(() => { this.input.stopEditing(); this.rename(this.name.trim()); })
+      }.padding({ left: 4, right: 6, top: 5, bottom: 5 }).width('100%').backgroundColor(card).borderRadius(20)
+      SectionTitle('设备指纹')
+      Column({ space: 12 }) {
+        Row({ space: 10 }) {
+          Cat({ fingerprint: this.peer.fingerprint ?? '', side: 42 })
+          Text(this.expanded ? '收起指纹' : '查看完整指纹').fontColor(ink).fontSize(16).layoutWeight(1)
+          Glyph($r('app.media.ic_chevron_down'), 17, subtle)
+        }.width('100%').onClick(() => { this.expanded = !this.expanded; })
+          .id('peer-show-fingerprint').accessibilityRole(AccessibilityRoleType.BUTTON)
+        if (this.expanded) {
+          Text(this.peer.fingerprint).fontFamily('monospace').fontColor(ink).fontSize(14)
+            .textAlign(TextAlign.Center).id('device-fingerprint')
         }
-        if (this.state.candidates?.length) {
-          SectionTitle('推荐设备 · ' + this.state.candidates.length)
-          ForEach(this.state.candidates, (candidate: Candidate) => {
-            Row({ space: 12 }) {
-              Tile($r('app.media.ic_monitor_smartphone'), '#6A6A72', 34, false)
-              Column({ space: 4 }) {
-                Text(candidate.name?.trim() || '未命名设备').fontSize(16).fontColor(ink).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text(recommendedBy(candidate)).fontSize(12).fontColor(subtle)
-              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-            }.id('recommended-device').width('100%').padding(15).backgroundColor(card).borderRadius(22)
-          }, (c: Candidate) => JSON.stringify([c.device_id, c.name, recommendedBy(c)]))
-          Explanation('推荐信息仅供参考。请通过“添加设备”发起配对，并在两台设备上核对指纹。')
-        }
-        SectionTitle('本机')
-        Row({ space: 12 }) {
-          Tile($r('app.media.ic_smartphone'), '#FF9500', 34, true)
-          Column({ space: 4 }) {
-            Text(this.state.settings.value.device_name).fontSize(16).fontColor(ink).maxLines(1)
-            Text('HarmonyOS').fontSize(13).fontColor(subtle)
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        }.padding(16).width('100%').backgroundColor(card).borderRadius(22)
-      }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 108 })
-    }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Off)
+      }.padding(14).width('100%').backgroundColor(card).borderRadius(21)
+      Button('取消配对').fontColor(red).backgroundColor(card).margin({ top: 18 }).height(48)
+        .width('100%').enabled(!this.busy).onClick(this.unpair).id('peer-unpair')
+      Explanation('取消后将停止与此设备的所有同步。')
+    }.width('100%')
   }
 }
 

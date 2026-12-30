@@ -65,8 +65,6 @@ export struct RecordContent {
   @State ratio: number = 1;
   @State imageError: boolean = false;
   openLink: () => void = () => {};
-  selectController: TextController = new TextController();
-  onTextLayout: () => void = () => {};
 
   private name(): string { return titleOf(this.item, '', this.content.files); }
   private format(): string {
@@ -77,7 +75,7 @@ export struct RecordContent {
   @Builder
   private textBody() {
     Column({ space: 9 }) {
-      Text(this.content.text, { controller: this.selectController }).id('record-text').onAreaChange(() => this.onTextLayout())
+      Text(this.content.text).id('record-text')
         .fontColor(ink).fontSize(this.preview ? 16 : 18).lineHeight(this.preview ? 23 : 27)
         .copyOption(this.preview ? CopyOptions.None : CopyOptions.InApp)
         .width('100%').padding(16).backgroundColor(card).borderRadius(20)
@@ -117,7 +115,7 @@ export struct RecordContent {
       if (!this.preview) {
         Column({ space: 6 }) {
           Text('完整链接').fontSize(13).fontColor(subtle)
-          Text(this.content.text.trim(), { controller: this.selectController }).id('record-url').onAreaChange(() => this.onTextLayout()).fontSize(14).fontColor(ink).fontFamily('monospace')
+          Text(this.content.text.trim()).id('record-url').fontSize(14).fontColor(ink).fontFamily('monospace')
             .copyOption(CopyOptions.InApp)
         }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(20).backgroundColor(card)
       }

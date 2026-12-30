@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
-import { Attachment, Binding, Candidate, Cloud, Device, Discovery, Folder, FolderEntry, History, Item, Navigation,
+import { Attachment, Binding, CacheUsage, Candidate, Cloud, Device, Discovery, Folder, FolderEntry, History, Item, Navigation,
   PairCode, Part, Paste, Preferences, Preview, QRCode, Receipt, SearchHit, SearchPage, SearchQuery, SearchSource, Settings, Snapshot, Submission,
   UnicEngineRuntime, Operation, pending, reviewScope } from './Engine';
 
@@ -14,7 +14,9 @@ interface FixtureItem extends Item {
   imageUri?: string;
 }
 interface Share { history_id: string }
+interface Identity { id: string; name: string }
 interface Seed {
+  self?: Identity;
   stage: string;
   ui?: Navigation;
   settings: Preferences;
@@ -70,7 +72,7 @@ class DemoRuntime implements UnicEngineRuntime {
     });
     this.board.text = this.items.find((h: FixtureItem) => !!h.text)?.text ?? '';
     this.state = {
-      lifecycle: 'running', runtime: 'active', history_revision: '1', devices: seed.devices,
+      self: seed.self, lifecycle: 'running', runtime: 'active', history_revision: '1', devices: seed.devices,
       candidates: seed.candidates, cloud: seed.cloud, capabilities: seed.capabilities,
       operations: seed.operations, received: seed.received,
       settings: { revision: '1', value: seed.settings }, pairing_code: { active: false, expires_at_ms: 0 }
@@ -165,7 +167,26 @@ class DemoRuntime implements UnicEngineRuntime {
     return original;
   }
   async openWeb(url: string): Promise<string> { return '演示模式，不打开外部链接'; }
-  async shareMedia(id: string, active: () => boolean): Promise<string> { return '演示模式，不调用系统分享'; }
+  async share(text: string, media: string[], active: () => boolean): Promise<string> {
+    if (!active()) return '';
+    return '演示模式，不调用系统分享';
+  }
+  async copyDraft(text: string, active: () => boolean, granted: boolean): Promise<boolean> {
+    if (!active()) return false;
+    this.board = { text: text };
+    return true;
+  }
+  async rename(peer: Device, name: string): Promise<void> {
+    const current = this.peer(peer);
+    current.name = name;
+    current.revision++;
+    this.change();
+  }
+  async cacheUsage(): Promise<CacheUsage> {
+    return { stored_bytes: this.items.reduce((n: number, item: FixtureItem) =>
+      n + (item.kind === 'text' ? 0 : item.total_bytes), 0), reserved_bytes: 0 };
+  }
+  async clearPreviews(): Promise<void> {}
   async savePhoto(id: string, active: () => boolean): Promise<string> { return '演示模式，不写入相册'; }
   async remove(item: Item): Promise<void> {
     this.items = this.items.filter((h: FixtureItem) => h.id !== item.id);
@@ -214,7 +235,6 @@ class DemoRuntime implements UnicEngineRuntime {
     if (item.kind === 'image') this.board.image = { name: item.files?.[0]?.name ?? 'Unic.png', uri: item.id, asImage: true };
     return true;
   }
-  async shareText(text: string): Promise<string> { return '演示模式，不调用系统分享'; }
   async choose(source: string): Promise<Attachment | null> {
     const photo = source !== 'file';
     const file = this.items.find((i: FixtureItem) => i.kind === (photo ? 'image' : 'files'));

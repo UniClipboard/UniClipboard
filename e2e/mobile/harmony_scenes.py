@@ -498,14 +498,225 @@ def verify_send_scope(phone):
     assert not any(n.get("id") == "send-selected" for n in phone.nodes())
 
 
-def verify_paused_sync(phone):
+def verify_picker(phone, record):
+    from harmony_record import record_interaction
+
+    phone.tap("history-row-0")
+    original = phone.element("record-text")["text"]
+    with record_interaction(phone, "word-selection") if record else nullcontext():
+        phone.tap("detail-words")
+        first = phone.element("word-0")
+        assert first["text"] == "欢迎"
+        assert phone.element("picker-copy")["enabled"] == "false"
+        x, y, right, bottom = map(int, re.findall(r"\d+", first["bounds"]))
+        end = list(map(int, re.findall(r"\d+", phone.element("word-3")["bounds"])))
+        phone.shell("uitest uiInput swipe", (x+right)//2, (y+bottom)//2, (end[0]+end[2])//2, (y+bottom)//2, 510)
+        assert phone.element("picker-output")["text"] == "欢迎使用 Unic。"
+        phone.screenshot("words-range")
+        phone.tap("picker-characters")
+        assert phone.element("word-0")["text"] == "欢"
+        phone.screenshot("words-characters")
+        phone.tap("picker-words")
+        phone.tap("word-11")
+        phone.tap("picker-expand")
+        phone.tap("join-newline")
+        assert phone.element("picker-editor")["text"] == "欢迎使用 Unic。\nDemo"
+        phone.screenshot("words-join")
+
+    with record_interaction(phone, "edit-selection") if record else nullcontext():
+        phone.tap("picker-editor")
+        phone.shell("uitest uiInput text Studio")
+        edited = phone.element("picker-editor")["text"]
+        assert "Studio" in edited
+        phone.screenshot("words-keyboard")
+        phone.shell("uitest uiInput keyEvent Back")
+        phone.element("picker-tokens")
+        phone.screenshot("words-edited")
+        phone.tap("picker-send")
+        phone.element("send-target")
+        phone.screenshot("words-send")
+        phone.tap("dismiss")
+        wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "picker send cancelled")
+        assert phone.element("picker-editor")["text"] == edited
+        phone.tap("picker-reset")
+        assert phone.element("picker-editor")["text"] == "欢迎使用 Unic。\nDemo"
+        phone.tap("picker-clear")
+        assert phone.element("picker-share")["enabled"] == "false"
+    phone.tap("picker-all")
+    phone.element("取消全选")
+    phone.tap("picker-back")
+    assert phone.element("record-text")["text"] == original
+    phone.tap("detail-back")
+    phone.element("add")
+
+
+def verify_shortcuts(phone, record):
+    from harmony_record import record_interaction
+
+    def scroll_to_actions_end():
+        for _ in range(4):
+            if any(n.get("id") == "actions-reset" for n in phone.nodes()):
+                return
+            phone.shell("uitest uiInput swipe 540 1890 540 560 1750")
+
+    phone.tap("tab-2")
+    with record_interaction(phone, "quick-actions") if record else nullcontext():
+        phone.tap("settings-actions")
+        phone.element("visible-add-sync")
+        phone.screenshot("actions-default")
+        phone.tap("down-add-sync")
+        phone.tap("visible-add-photo")
+        phone.tap("visible-preview-words")
+        assert phone.element("visible-add-photo")["checked"] == "false"
+        phone.screenshot("actions-edited")
+        phone.tap("tool-返回")
+        phone.tap("tab-0")
+        phone.tap("add")
+        phone.element("quick-camera")
+        phone.screenshot("actions-applied")
+
+    def check_menu():
+        nodes = phone.nodes()
+        assert not any(n.get("id") == "quick-photo" for n in nodes)
+
+        def y(key):
+            return int(re.findall(r"\d+", unique(nodes, "quick-" + key)["bounds"])[1])
+
+        assert y("camera") < y("sync") < y("file") < y("clipboard")
+        phone.shell("uitest uiInput keyEvent Back")
+
+    check_menu()
+    phone.shell("aa force-stop", BUNDLE)
+    wait(lambda: not phone.shell("pidof", BUNDLE).strip(), "shortcut restart")
+    phone.shell("aa start -a EntryAbility -b", BUNDLE, "--ps UNIC_DEMO_SCENE home")
+    phone.tap("add")
+    phone.element("quick-sync")
+    check_menu()
+    card = phone.element("history-grid-0")
+    left_edge, top, right, bottom = map(int, re.findall(r"\d+", card["bounds"]))
+    phone.shell("uitest uiInput longClick", (left_edge+right)//2, (top+bottom)//2)
+    phone.element("record-preview")
+    assert not any(n.get("id") == "preview-action-words" for n in phone.nodes())
+    phone.tap("preview-expand")
+    phone.tap("preview-action-words")
+    phone.element("picker-tokens")
+    phone.tap("picker-back")
+    phone.tap("detail-back")
+    phone.tap("tab-2")
+    phone.tap("settings-actions")
+    scroll_to_actions_end()
+    phone.element("actions-reset")
+    phone.screenshot("actions-picker")
+    phone.tap("visible-picker-search")
+    phone.tap("up-picker-copy")
+    phone.tap("visible-detail-share")
+    phone.tap("tool-返回")
+    phone.tap("tab-0")
+    phone.tap("history-row-0")
+    phone.element("detail-words")
+    assert not any(n.get("id") == "detail-share" for n in phone.nodes())
+    phone.tap("detail-more")
+    phone.element("menu-share")
+    phone.shell("uitest uiInput keyEvent Back")
+    phone.tap("detail-words")
+    phone.element("word-0")
+    nodes = phone.nodes()
+    assert not any(n.get("id") == "picker-search" for n in nodes)
+
+    def left(key):
+        return int(re.findall(r"\d+", unique(nodes, key)["bounds"])[0])
+
+    assert left("picker-share") < left("picker-copy") < left("picker-send")
+    phone.screenshot("actions-result")
+    phone.tap("picker-back")
+    phone.tap("detail-back")
+    phone.tap("tab-2")
+    phone.tap("settings-actions")
+    scroll_to_actions_end()
+    phone.tap("actions-reset")
+    phone.tap("tool-返回")
+    phone.tap("tab-0")
+    phone.tap("add")
+    phone.element("quick-photo")
+    phone.shell("uitest uiInput keyEvent Back")
+    phone.element("history-grid-0")
+
+
+def verify_devices(phone, record):
+    from harmony_record import record_interaction
+
+    with record_interaction(phone, "device-management") if record else nullcontext():
+        phone.tap("paired-0")
+        assert phone.element("peer-title")["text"] == "MacBook Pro"
+        phone.screenshot("device-detail")
+        phone.tap("peer-show-fingerprint")
+        assert phone.element("device-fingerprint")["text"]
+        phone.screenshot("device-identity")
+        phone.tap("peer-show-fingerprint")
+        before = phone.element("peer-sync-0")["checked"]
+        phone.tap("peer-sync-0")
+        wait(lambda: phone.element("peer-sync-0")["checked"] != before, "pause one binding")
+        phone.tap("peer-sync-0")
+        wait(lambda: phone.element("peer-sync-0")["checked"] == before, "restore one binding")
+        phone.tap("peer-name-input")
+        phone.shell("uitest uiInput text Studio")
+        phone.shell("uitest uiInput keyEvent Back")
+        name = phone.element("peer-name-input")["text"]
+        assert "Studio" in name
+        phone.tap("peer-rename")
+        wait(lambda: phone.element("peer-title")["text"] == name, "updated device header")
+        phone.tap("dismiss")
+        phone.element(name)
+    phone.tap("paired-0")
+    assert phone.element("peer-title")["text"] == name
+    phone.tap("dismiss")
+
+
+def verify_preferences(phone, record):
+    from harmony_record import record_interaction
+
+    def visit(key):
+        phone.tap("settings-" + key)
+        phone.element("preferences-" + key)
+        phone.screenshot("preferences-" + key)
+        phone.tap("tool-返回")
+
+    with record_interaction(phone, "settings-navigation") if record else nullcontext():
+        visit("sync")
+        phone.tap("settings-history")
+        phone.element("history-cleanup")
+        phone.screenshot("preferences-history")
+        phone.tap("retention-days")
+        phone.element("retention-days-90")
+        phone.screenshot("preferences-days")
+        phone.tap("retention-days-90")
+        wait(lambda: "90 天" in phone.element("retention-days")["text"], "updated history policy")
+        phone.shell("uitest uiInput swipe 48 940 819 940 1250")
+        phone.element("settings-actions")
+        phone.shell("uitest uiInput swipe 540 1740 540 400 2400")
+        phone.element("expand-tabs")
+        # Reach the last row before tapping it. A partially visible accessibility
+        # node can still be behind the floating controls.
+        last = phone.element("settings-about")
+        if int(re.findall(r"\d+", last["bounds"])[3]) > 2020:
+            phone.shell("uitest uiInput swipe 540 1450 540 940 1020")
+        assert int(re.findall(r"\d+", phone.element("settings-about")["bounds"])[3]) <= 2020
+        phone.screenshot("preferences-lower")
+
+    for key in ("network", "share", "diagnostics", "desktop", "privacy", "about"):
+        visit(key)
+        phone.element("expand-tabs")
     phone.tap("settings-storage")
     phone.tap("保留策略")
-    phone.element("自动清理")
+    assert "90 天" in phone.element("retention-days")["text"]
     phone.shell("uitest uiInput keyEvent Back")
     phone.element("保留策略")
     phone.tap("tool-返回")
-    phone.element("settings-storage")
+    phone.shell("uitest uiInput swipe 540 550 540 1820 2100")
+    phone.element("sync-switch")
+
+
+def verify_paused_sync(phone):
     phone.tap("sync-switch")
     phone.element("同步已暂停")
     phone.tap("tab-0")
@@ -527,6 +738,7 @@ def main():
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--record-approvals", action="store_true", help="record approval, rejection and cancellation")
     parser.add_argument("--record-history", action="store_true", help="record history layouts and navigation")
+    parser.add_argument("--record-management", action="store_true", help="record word selection, actions, devices and settings")
     args = parser.parse_args()
     scenes = [x for x in json.loads(SCENES.read_text())["scenes"] if x["id"] != "setup-migration"]
     ids = [x["id"] for x in scenes]
@@ -611,6 +823,10 @@ def main():
                 if args.record_approvals:
                     entry["recording_sha256"] = digest(out / (key + ".mp4"))
             if entry["status"] == "PASS" and key == "home":
+                verify_picker(phone, args.record_management)
+                entry["selection_edit"] = True
+                verify_shortcuts(phone, args.record_management)
+                entry["action_preferences"] = True
                 verify_search(phone)
                 entry["history_search"] = True
                 verify_record_surfaces(phone)
@@ -635,7 +851,12 @@ def main():
             if entry["status"] == "PASS" and key == "send-sheet":
                 verify_send_scope(phone)
                 entry["explicit_scope"] = True
+            if entry["status"] == "PASS" and key == "devices":
+                verify_devices(phone, args.record_management)
+                entry["device_management"] = True
             if entry["status"] == "PASS" and key == "settings":
+                verify_preferences(phone, args.record_management)
+                entry["preferences"] = True
                 verify_paused_sync(phone)
                 entry["paused_sync"] = True
             entry["sha256"] = digest(out / (key + ".png"))
@@ -646,6 +867,9 @@ def main():
             raise RuntimeError("at least one scene lacked its required observations")
         assert receipt["source"] == source_digest() and receipt["demo_hap"] == digest(DEMO)
         assert receipt["native_hap"] == digest(APP)
+        if args.record_management:
+            receipt["management_recordings"] = {name: digest(out / (name + ".mp4")) for name in
+                ("word-selection", "edit-selection", "quick-actions", "device-management", "settings-navigation")}
         receipt["verdict"] = "PASS"
     finally:
         try:

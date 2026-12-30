@@ -1,7 +1,9 @@
 export interface DeviceInfo { kind: string; os: string }
 export interface Candidate { device_id: string; name: string; introducers: Introducer[] }
 interface Introducer { name: string }
-interface HistorySettings { max_items: number; retention_days: number; auto_cleanup: boolean }
+interface HistorySettings { excluded_tags?: string[]; max_items: number; retention_days: number; auto_cleanup: boolean }
+export interface CacheUsage { stored_bytes: number; reserved_bytes: number }
+interface DeviceIdentity { id: string; name: string }
 interface Storage { max_bytes: number }
 interface Source { name: string }
 interface Access { observe: string; apply: string }
@@ -46,7 +48,11 @@ export interface UnicEngineRuntime {
   folder(id: string): Promise<Folder>;
   updateTags(item: Item, tags: string[]): Promise<Item>;
   openWeb(url: string): Promise<string>;
-  shareMedia(id: string, active: () => boolean): Promise<string>;
+  share(text: string, media: string[], active: () => boolean): Promise<string>;
+  copyDraft(text: string, active: () => boolean, granted: boolean): Promise<boolean>;
+  rename(peer: Device, name: string): Promise<void>;
+  cacheUsage(): Promise<CacheUsage>;
+  clearPreviews(): Promise<void>;
   savePhoto(id: string, active: () => boolean): Promise<string>;
   remove(item: Item): Promise<void>;
   submit(text: string, file: Attachment | null, targets: string[]): Promise<Submission>;
@@ -54,7 +60,6 @@ export interface UnicEngineRuntime {
   paste(): Promise<Paste>;
   authorize(): Promise<void>;
   copy(id: string, receipt: string, valid: () => boolean, granted: boolean): Promise<boolean>;
-  shareText(text: string): Promise<string>;
   choose(source: string): Promise<Attachment | null>;
   discard(file: Attachment): Promise<void>;
   exportPart(item: Item, part?: Part): Promise<boolean>;
@@ -72,6 +77,7 @@ export interface UnicEngineRuntime {
 }
 
 export interface Snapshot {
+  self?: DeviceIdentity;
   lifecycle: string;
   runtime: string;
   history_revision: string;
@@ -145,7 +151,12 @@ export interface Preferences {
   history?: HistorySettings;
   storage?: Storage;
 }
+interface LanSettings { enabled: boolean }
+interface RelaySettings { enabled: boolean; max_bytes?: number }
 interface Sync {
+  introductions?: boolean;
+  lan_direct?: LanSettings;
+  relay?: RelaySettings;
   enabled: boolean;
   files: boolean;
   automatic?: boolean;

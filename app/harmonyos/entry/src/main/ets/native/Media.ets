@@ -72,21 +72,47 @@ export async function exportPart(host: common.UIAbilityContext, item: Item, part
 }
 
 interface ExportFile { path: string; name: string; mime: string }
-interface StagedMedia { files: ExportFile[] }
+interface StagedMedia { directory: string; files: ExportFile[] }
+
+// API 24 batch sharing accepts file URIs only. The binding owns this fresh
+// directory and prunes it with the accompanying media on a later export.
+async function textFile(directory: string, text: string): Promise<systemShare.SharedRecord> {
+  const path = directory + '/Unic.txt';
+  const data = util.TextEncoder.create('utf-8').encodeInto(text);
+  const file = await fs.open(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE);
+  try {
+    if (await fs.write(file.fd, data.buffer) !== data.byteLength) throw new Error('unavailable');
+  } finally {
+    await fs.close(file);
+  }
+  return { utd: 'general.file', uri: fileUri.getUriFromPath(path) };
+}
 
 // The binding stages original bytes in its private, expiring export cache.
 // A share target may still be reading the URI when the system panel closes.
-export async function shareMedia(host: common.UIAbilityContext, id: string, active: () => boolean): Promise<string> {
-  const media = await invoke<StagedMedia>('stageShare', id);
+export async function shareMedia(host: common.UIAbilityContext, text: string, ids: string[],
+  active: () => boolean): Promise<string> {
+  const records: systemShare.SharedRecord[] = [];
+  if (text && !ids.length) records.push({ utd: 'general.plain-text', content: text });
+  for (const id of ids) {
+    if (!active()) return '';
+    const media = await invoke<StagedMedia>('stageShare', id);
+    if (!media.files?.length) throw new Error('not_found');
+    if (!active()) return '';
+    if (text && !records.length) records.push(await textFile(media.directory, text));
+    for (const file of media.files) {
+      const type = file.mime === 'application/octet-stream' ? 'general.file' :
+        uniformTypeDescriptor.getUniformDataTypeByMIMEType(file.mime);
+      records.push({ utd: type, uri: fileUri.getUriFromPath(file.path) });
+    }
+  }
   if (!active()) return '';
-  const records = media.files.map((file: ExportFile): systemShare.SharedRecord => {
-    return { utd: uniformTypeDescriptor.getUniformDataTypeByMIMEType(file.mime),
-      uri: fileUri.getUriFromPath(file.path) };
-  });
   if (!records.length) throw new Error('not_found');
   const data = new systemShare.SharedData(records[0]);
   records.slice(1).forEach((record: systemShare.SharedRecord) => data.addRecord(record));
-  await new systemShare.ShareController(data).show(host, {});
+  // SINGLE treats multiple records as alternatives in the system chooser.
+  const mode = records.length > 1 ? systemShare.SelectionMode.BATCH : systemShare.SelectionMode.SINGLE;
+  await new systemShare.ShareController(data).show(host, { selectionMode: mode });
   return '';
 }
 

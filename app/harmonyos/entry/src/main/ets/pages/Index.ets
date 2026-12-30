@@ -1,12 +1,12 @@
 import { Attachment, Binding, Device, deviceName, Draft, explain, Item, Operation,
-  reviewScope, Part, peerInfo, pending, Receipt, Settings, Transfer, Snapshot } from '../Engine';
+  reviewScope, Part, peerInfo, pending, Receipt, Preferences, Settings, Transfer, Snapshot } from '../Engine';
 import { floatingBarMinimized } from '../shared/floatingBarScroll';
 import { runtime } from '../Provider';
 import { activeTransfers, retryable, HistoryCard, HistoryFeed, HistoryRow, HistoryPreviews, TransferList, KindIcon, titleOf } from '../Cards';
 import { card, line, fade, softEdge, dockSurface, Arrow, Avatar, bg, blue, bytes, Dismiss, DividerRow, Glyph, green, ink, peerColor,
   PageBackground, peerStatus, Primary, red, soft, subtle, Tile } from '../Components';
-import { DevicesPage, FingerprintReview } from '../Devices';
-import { Introduction, PreferencesPage } from '../Preferences';
+import { DevicesPage, FingerprintReview, PeerPanel } from '../Devices';
+import { applyAppearance, Introduction, PreferencesPage } from '../Preferences';
 import { HistorySearch } from '../HistorySearch';
 import { RecordView } from '../RecordView';
 import { HistoryDock, tabs } from '../HistoryDock';
@@ -17,10 +17,13 @@ const fingerprintHeight = 560;
 const trustedHeight = 352;
 const sections: Record<string, string> = {
   'storage': '存储与缓存', 'account': '云账号', 'clipboard': '剪贴板访问权限', 'privacy': '隐私',
-  'history': '历史记录', 'about': '关于', 'name': '本机名称'
+  'sync': '同步', 'network': '高级网络', 'actions': '快捷操作', 'share': '系统分享',
+  'diagnostics': '诊断信息', 'desktop': '在电脑使用', 'history': '历史记录', 'about': '关于', 'name': '本机名称'
 };
 
 PersistentStorage.persistProp('historyLayout', 'grid');
+PersistentStorage.persistProp('quickActions', '{}');
+PersistentStorage.persistProp('appTheme', 0);
 
 @Entry
 @Component
@@ -48,6 +51,7 @@ struct Index {
   @State quickOpen: boolean = false;
   private scroller: ListScroller = new ListScroller();
   private lastY: number = 0;
+  private otherOffsets: number[] = [0, 0];
   private firstVisible: number = 0;
   private history: HistoryFeed = new HistoryFeed();
   @State historyCount: number = 0;
@@ -58,6 +62,7 @@ struct Index {
   @State searching: boolean = false;
   @State cursor: string = '';
   @State draft: string = '';
+  @State excerpt: string = '';
   @State attachment: Attachment | null = null;
   @State code: string = '';
   @State localCode: string = '';
@@ -102,6 +107,11 @@ struct Index {
   private draftVersion: number = 0;
   private syncAfterPaste: boolean = false;
   private session = runtime;
+
+  aboutToAppear(): void {
+    const theme = AppStorage.get<number>('appTheme') ?? 0;
+    if (theme !== 0) applyAppearance(this.getUIContext(), theme);
+  }
 
   onPageShow(): void {
     this.visible = true;
@@ -345,6 +355,7 @@ struct Index {
     this.qr = '';
     this.expires = 0;
     this.syncAfterPaste = false;
+    this.excerpt = '';
     this.sourcePanel = '';
     this.sheet = '';
     this.waitingForPeer = false;
@@ -377,9 +388,10 @@ struct Index {
     const version = this.generation;
     const draftVersion = this.draftVersion;
     const selected = this.selected;
+    const excerpt = this.excerpt;
     const result = selected ? await this.session.resend(selected.id, ids) :
-      await this.session.submit(this.draft, this.attachment, ids);
-    if (!this.disposed && !selected && result.history_id && draftVersion === this.draftVersion) {
+      await this.session.submit(excerpt || this.draft, excerpt ? null : this.attachment, ids);
+    if (!this.disposed && !selected && !excerpt && result.history_id && draftVersion === this.draftVersion) {
       if (!this.attachment) this.draft = '';
       this.clearFile();
     }
@@ -513,17 +525,17 @@ struct Index {
       return reviewed.lan_request_sent ? '已取消授权请求' : '已拒绝授权请求';
     });
   }
-  private async changeSettings(enabled?: boolean): Promise<string> {
+  private async changeSettings(modify?: (value: Preferences) => void): Promise<string> {
     if (!this.snapshot) return '';
     const version = this.generation;
     const settings: Settings = JSON.parse(JSON.stringify(this.snapshot.settings)) as Settings;
-    if (enabled === undefined) {
+    if (!modify) {
       if (!this.nickname.trim()) throw new Error('invalid_argument');
       settings.value.device_name = this.nickname.trim();
-    } else settings.value.sync.enabled = enabled;
+    } else modify(settings.value);
     try {
       const saved = await this.session.settings(settings);
-      if (enabled === undefined && this.active(version)) {
+      if (!modify && this.active(version)) {
         this.nickname = saved.value.device_name;
         this.dismiss();
       }
@@ -612,12 +624,27 @@ struct Index {
     this.presentPending();
   }
 
+  private clearPreviews(): void {
+    this.run(async () => {
+      await this.session.clearPreviews();
+      this.previews.clear();
+      this.loaded = '';
+      return '已清除预览缓存';
+    });
+  }
+
   private move(section: string): void {
+    if (section === 'home' || section === 'devices') {
+      this.switchTab(section === 'home' ? 0 : 1);
+      return;
+    }
     if (section === 'name') {
       this.nickname = this.snapshot?.settings.value.device_name ?? '';
       this.sheet = 'name';
       return;
     }
+    // The root keeps its scroll position. Keep its collapsed dock as well
+    // so returning from a nested route does not cover the next row.
     this.sections.push(this.section);
     this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => { this.section = section; });
   }
@@ -656,6 +683,14 @@ struct Index {
     if (this.busy || menu) return;
     this.checked = this.checked.includes(item.id) ?
       this.checked.filter((id: string) => id !== item.id) : this.checked.concat(item.id);
+  }
+
+  private otherScroll(tab: number, y: number): void {
+    if (this.tab !== tab || this.section || this.sheet || this.nearby) return;
+    const current = Math.max(0, y);
+    const next = floatingBarMinimized(current, this.otherOffsets[tab - 1]);
+    this.otherOffsets[tab - 1] = current;
+    if (next !== undefined && this.minimized !== next) this.minimized = next;
   }
 
   private scrollHistory(): void {
@@ -727,9 +762,9 @@ struct Index {
           .height(44).width(44).backgroundColor(ink).id('history-done').accessibilityText('完成').enabled(!this.busy)
           .onClick(() => this.exitSelection())
       } else {
-        Text(this.section ? sections[this.section] : tabs[this.tab]).fontSize(this.section ? 27 : this.tab === 0 ? 22 : 28)
+        Text(this.section ? sections[this.section] : tabs[this.tab]).fontSize(this.section ? 28 : 22)
           .fontColor(ink).fontWeight(FontWeight.Bold).layoutWeight(1).maxLines(1)
-          .minFontSize(19).maxFontSize(this.tab === 0 ? 22 : 28).id('page-title')
+          .minFontSize(19).maxFontSize(this.section ? 28 : 22).id('page-title')
         if (this.busy) { LoadingProgress().width(22).height(22).color(subtle).margin({ right: 10 }) }
         if (this.tab === 0) {
           Row({ space: 10 }) {
@@ -749,7 +784,7 @@ struct Index {
             .backgroundColor(dockSurface).borderRadius(24)
         }
       }
-    }.height(this.tab === 0 || this.section ? 56 : 73).width('100%').padding({ left: this.tab === 0 ? 16 : 18, right: 16 })
+    }.height(56).width('100%').padding({ left: this.tab === 0 ? 16 : 18, right: 16 })
   }
 
   private quickAction(key: string): void {
@@ -786,26 +821,37 @@ struct Index {
 
   private shareChecked(): void {
     const items = this.activeFeed().items().filter((item: Item) => this.checked.includes(item.id));
-    if (!items.length || items.some((item: Item) => item.kind !== 'text')) return;
+    if (!items.length || items.some((item: Item) => item.kind.startsWith('directory'))) return;
     const generation = this.generation;
+    const active = (): boolean => this.active(generation) && this.selecting &&
+      items.length === this.checked.length && items.every((item: Item) => this.checked.includes(item.id) &&
+        this.activeFeed().find(item.id)?.revision === item.revision);
     this.run(async () => {
       const parts: string[] = [];
+      const media: string[] = [];
       let length = 0;
       for (const item of items) {
+        if (item.kind !== 'text') {
+          media.push(item.id);
+          continue;
+        }
         const value = await this.session.preview(item.id, true);
-        if (!this.active(generation) || !this.selecting) return '';
+        if (!active()) return '';
         length += value.text.length;
         if (value.truncated || length > 524288) throw new Error('limit_exceeded');
         parts.push(value.text);
       }
-      return this.session.shareText(parts.join('\n\n'));
+      return this.session.share(parts.join('\n\n'), media, active);
     });
   }
 
   private availableAction(action: string): boolean {
     if (this.busy || !this.checked.length) return false;
     if (action === 'delete') return true;
-    if (action === 'share') return this.checked.every((id: string) => this.activeFeed().find(id)?.kind === 'text');
+    if (action === 'share') return this.checked.every((id: string) => {
+      const item = this.activeFeed().find(id);
+      return !!item && (item.kind === 'text' || item.kind === 'image' || item.kind === 'files');
+    });
     if (this.checked.length !== 1) return false;
     return action === 'send' || ['text', 'image'].includes(this.activeFeed().find(this.checked[0])?.kind ?? '');
   }
@@ -1155,9 +1201,9 @@ struct Index {
   private send() {
     Column({ space: 13 }) {
       Row({ space: 12 }) {
-        KindIcon(this.selected?.kind ?? (this.attachment ? 'files' : 'text'), this.selectedText || this.draft)
+        KindIcon(this.excerpt ? 'text' : this.selected?.kind ?? (this.attachment ? 'files' : 'text'), this.excerpt || this.selectedText || this.draft)
         Column({ space: 4 }) {
-          Text(this.selected ? titleOf(this.selected, this.selectedText, this.selectedParts) :
+          Text(this.excerpt ? this.excerpt : this.selected ? titleOf(this.selected, this.selectedText, this.selectedParts) :
             this.attachment?.name ?? this.draft).fontSize(15).fontColor(ink).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.selected ? bytes(this.selected.total_bytes) : '待发送的内容').fontSize(13).fontColor(subtle)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -1166,33 +1212,36 @@ struct Index {
     }.width('100%').layoutWeight(1)
   }
 
-  @Builder
-  private peerDetails(peer: Device) {
-    Column({ space: 12 }) {
-      Avatar(peer, 62)
-      Text(deviceName(peer)).fontSize(20).fontColor(ink).fontWeight(FontWeight.Bold)
-      Text(peerInfo(peer)).fontSize(14).fontColor(subtle)
-      Column() {
-        ForEach(peer.bindings ?? [], (b: Binding) => {
-          Row() {
-            Text(b.instance_id === 'engine:lan' ? '局域网直连' : '跨网络同步').fontSize(16).fontColor(ink).layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: b.sync_enabled }).selectedColor(green)
-              .enabled(!this.busy && b.state === 'authorized')
-              .onChange((value: boolean) => this.run(async () => {
-                await this.session.sync(b, value);
-                return '';
-              }))
-          }.padding({ left: 16, right: 16 }).width('100%').height(54)
-        }, (b: Binding) => b.id + b.revision)
-      }.width('100%').borderRadius(20).backgroundColor(card)
-      Text(peer.fingerprint).fontFamily('monospace').fontColor(ink).fontSize(14).textAlign(TextAlign.Center).padding(8)
-      Button('取消配对').fontColor(red).backgroundColor(card).width('100%').height(46)
-        .onClick(() => this.confirm('取消配对？', deviceName(peer) + '\n将停止与此设备的所有同步。', '确认', async () => {
-          await this.session.unpair(peer);
-          this.dismiss();
-          return '已移除';
-        }))
-    }
+  private renamePeer(name: string): void {
+    const peer = this.peer;
+    if (!peer || this.sheet !== 'peer' || this.closing) return;
+    this.run(async () => {
+      const version = this.generation;
+      await this.session.rename(peer, name);
+      if (this.active(version)) await this.refresh(true);
+      return '设备名称已保存';
+    });
+  }
+
+  private changeBinding(link: Binding, value: boolean): void {
+    if (this.sheet !== 'peer' || this.closing || !this.peer?.bindings?.some((b: Binding) =>
+      b.id === link.id && b.revision === link.revision && b.state === 'authorized')) return;
+    this.run(async () => {
+      const version = this.generation;
+      try { await this.session.sync(link, value); }
+      finally { if (this.active(version)) await this.refresh(true); }
+      return '';
+    });
+  }
+
+  private confirmUnpair(): void {
+    const peer = this.peer;
+    if (!peer || this.sheet !== 'peer' || this.closing) return;
+    this.confirm('取消配对？', deviceName(peer) + '\n将停止与此设备的所有同步。', '确认', async () => {
+      await this.session.unpair(peer);
+      this.dismiss();
+      return '已移除';
+    });
   }
 
   private panelTitle(): string {
@@ -1217,7 +1266,8 @@ struct Index {
         Primary('保存', () => this.run(() => this.changeSettings()), !this.busy && !!this.nickname.trim())
       }
     } else if (this.sheet === 'peer' && this.peer) {
-      this.peerDetails(this.peer)
+      PeerPanel({ peer: this.peer, busy: this.busy, rename: (value: string) => this.renamePeer(value),
+        sync: (link: Binding, value: boolean) => this.changeBinding(link, value), unpair: () => this.confirmUnpair() })
     } else if (this.sheet === 'retry' && this.selected) {
       this.retryDetail(this.selected)
     } else if (this.sheet === 'transfers') {
@@ -1284,14 +1334,20 @@ struct Index {
       }
       TabContent() {
         if (this.snapshot) {
-          DevicesPage({ state: this.snapshot, add: () => this.add(), scan: () => this.run(() => this.join(true)),
+          DevicesPage({ state: this.snapshot, move: (y: number) => this.otherScroll(1, y),
+            refresh: () => this.refresh(true), copy: (id: string) => {
+              const version = this.generation;
+              this.run(async () => (await this.session.copyDraft(id, () => this.active(version), this.granted))
+                ? '已复制设备 ID' : '已写入剪贴板，未回读');
+            }, add: () => this.add(), scan: () => this.run(() => this.join(true)),
             select: (d: Device) => this.showPeer(d, false), review: (d: Device) => this.showPeer(d, true) })
         }
       }
       TabContent() {
         if (this.snapshot) {
           PreferencesPage({ state: this.snapshot, section: this.section, busy: this.busy, granted: this.granted,
-            page: (value: string) => this.move(value), toggle: (enabled: boolean) => this.run(() => this.changeSettings(enabled)),
+            page: (value: string) => this.move(value), change: (modify: (s: Preferences) => void) => this.run(() => this.changeSettings(modify)),
+            move: (y: number) => this.otherScroll(2, y), back: () => this.backSection(), clear: () => this.clearPreviews(),
             compose: () => { this.switchTab(0); this.add(); } })
         }
       }
@@ -1360,6 +1416,11 @@ struct Index {
             askForImage: this.grantOnOpen, granted: $granted, previews: this.previews,
             onClose: (next: string, item: Item) => this.closeRecord(next, item),
             onSend: (item: Item) => this.sendRecord(item),
+            onSendText: (value: string) => {
+              if (!value || this.sheet || this.closing || this.busy || !this.viewing) return;
+              this.excerpt = value;
+              this.sheet = 'send';
+            },
             onChanged: () => { this.loaded = ''; this.refresh(true); } })
         } else if (this.selecting) { this.selectionBar() }
         else if (!this.section && !this.nearby && !this.searching && this.snapshot) {

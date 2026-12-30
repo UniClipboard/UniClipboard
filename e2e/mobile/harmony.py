@@ -36,7 +36,7 @@ def source_digest():
     files = subprocess.check_output(
         ["git", "ls-files", "-zc", "--others", "--exclude-standard", "--", "bindings", "app/harmonyos",
          "app/expo/src/engine/demo*.ts", "app/expo/src/engine/demo*.json", "app/expo/assets/icon.png",
-         "app/expo/src/utils/pullToDismiss.ts", "app/expo/src/utils/domainColor.ts", "app/expo/src/navigation/floatingBarScroll.ts",
+         "app/expo/src/utils/wordSelection.ts", "app/expo/src/utils/pullToDismiss.ts", "app/expo/src/utils/domainColor.ts", "app/expo/src/navigation/floatingBarScroll.ts",
          "app/expo/src/screens/pairing/catPixels.ts", "app/expo/src/screens/pairing/fingerprintCat.ts",
          "e2e/mobile/harmony*.py", "engine", "internal", "go.mod", "go.sum"],
         cwd=ROOT).decode().split("\0")
@@ -190,10 +190,24 @@ class Phone:
         self.shell("uitest uiInput click", (x+right)//2, (y+bottom)//2)
 
     def screenshot(self, name):
-        path = "/data/local/tmp/unic-evidence.png"
-        self.shell("uitest screenCap -p", path)
-        self.hdc("file", "recv", path, self.output / (name + ".png"))
-        self.shell("rm -f", path)
+        target = self.output / (name + ".png")
+        # A concurrent display recording can leave a zero-byte capture despite
+        # a successful hdc transfer. Keep the first artifact and recapture once.
+        for attempt in range(2):
+            path = "/data/local/tmp/unic-" + uuid.uuid4().hex + ".png"
+            try:
+                self.shell("uitest screenCap -p", path)
+                self.hdc("file", "recv", path, target)
+            finally:
+                self.shell("rm -f", path)
+            with target.open("rb") as stream:
+                if stream.read(8) == b"\x89PNG\r\n\x1a\n":
+                    stream.seek(-8, 2)
+                    if stream.read() == b"IEND\xaeB\x60\x82":
+                        return
+            if not attempt:
+                target.rename(target.with_suffix(".incomplete"))
+        raise RuntimeError("incomplete screenshot: " + name)
 
     def memory(self):
         pid = self.shell("pidof", BUNDLE).strip()
@@ -225,7 +239,7 @@ def review(phone, peer, reject):
     assert not peer.items()
     if reject:
         phone.review(device["fingerprint"], True)
-        phone.element("已配对设备 · 0")
+        phone.element("还没有配对的设备")
         wait(lambda: not any(n.get("id") in ("review-peer", "peer-card", "approve") or
                              n.get("text") == device["fingerprint"] for n in phone.nodes()),
              "pending review disappears after rejection")
@@ -304,6 +318,55 @@ def return_attachment(phone, peer, target, fixture, image):
     assert path.read_bytes() == fixture.read_bytes()
 
 
+def verify_system_share(phone, result):
+    # The three newest records are the returned document, PNG and text.
+    # Only observe the system chooser. No share destination is selected.
+    phone.tap("tool-更多")
+    phone.tap("history-select")
+    for index in range(3):
+        phone.tap(f"history-row-{index}")
+    assert phone.element("history-count")["text"] == "已选择 3 项"
+    phone.screenshot("mixed-selection")
+    phone.tap("selected-分享")
+    phone.element("华为分享")
+    phone.screenshot("mixed-share")
+    summary = [re.sub(r"\s+", "", n["text"]) for n in phone.nodes() if n.get("text")]
+    assert any("1张图片和2个文件" in text for text in summary), "expected a three-file batch"
+    phone.shell("uitest uiInput keyEvent Back")
+    wait(lambda: not any(n.get("text") == "华为分享" for n in phone.nodes()), "share chooser dismissed")
+    assert phone.element("history-count")["text"] == "已选择 3 项"
+    phone.tap("history-done")
+    phone.element("history-row-2")
+    result["mixed_share_cancelled"] = True
+    phone.tap("history-row-2")
+    source = phone.element("record-text")["text"]
+    phone.tap("detail-words")
+    phone.tap("word-0")
+    phone.tap("picker-expand")
+    phone.tap("picker-editor")
+    phone.shell("uitest uiInput text Studio")
+    phone.shell("uitest uiInput keyEvent Back")
+    edited = phone.element("picker-editor")["text"]
+    assert "Studio" in edited and edited != source
+    phone.tap("picker-share")
+    phone.element("华为分享")
+    assert sum(n.get("text") == edited for n in phone.nodes()) >= 2
+    phone.screenshot("edited-share")
+    phone.shell("uitest uiInput keyEvent Back")
+    wait(lambda: not any(n.get("text") == "华为分享" for n in phone.nodes()), "edited share cancelled")
+    assert phone.element("picker-editor")["text"] == edited
+    phone.tap("picker-copy")
+    phone.tap("picker-back")
+    assert phone.element("record-text")["text"] == source
+    phone.tap("detail-back")
+    phone.tap("add")
+    phone.tap("quick-clipboard")
+    phone.tap("paste")
+    wait(lambda: phone.element("draft")["text"] == edited, "edited pasteboard readback")
+    phone.tap("dismiss")
+    result["edited_share_and_copy"] = True
+
+
 def exchange(phone, peer, result):
     target = review(phone, peer, False)
     result["fingerprints_and_revisions"] = True
@@ -373,7 +436,26 @@ def exchange(phone, peer, result):
     document.write_bytes(bytes(range(256)) * 2049)
     return_attachment(phone, peer, target, document, False)
     result["file_return"] = True
+    result["stage"] = "system-share"
+    verify_system_share(phone, result)
     assert len(echoed()) == 3
+    phone.tap("tab-1")
+    phone.tap("paired-0")
+    phone.tap("peer-name-input")
+    phone.shell("uitest uiInput text Studio")
+    phone.shell("uitest uiInput keyEvent Back")
+    name = phone.element("peer-name-input")["text"]
+    assert "Studio" in name
+    phone.tap("peer-rename")
+    wait(lambda: phone.element("peer-title")["text"] == name, "renamed peer header")
+    phone.tap("dismiss")
+    phone.shell("aa force-stop", BUNDLE)
+    wait(lambda: not phone.shell("pidof", BUNDLE).strip(), "exit after rename")
+    phone.launch()
+    phone.tap("tab-1")
+    phone.tap("paired-0")
+    assert phone.element("peer-title")["text"] == name
+    result["peer_name_reopened"] = True
 
 
 def main():
@@ -407,10 +489,19 @@ def main():
             phone.tap("tab-2")
             phone.tap("sync-switch")
             phone.element("同步已暂停")
+            phone.tap("settings-history")
+            phone.tap("retention-days")
+            phone.tap("retention-days-90")
+            wait(lambda: "90 天" in phone.element("retention-days")["text"], "saved retention")
             phone.shell("aa force-stop", BUNDLE)
             phone.launch()
             phone.tap("tab-2")
             phone.element("同步已暂停")
+            phone.tap("settings-history")
+            assert "90 天" in phone.element("retention-days")["text"]
+            result["retention_reopened"] = True
+            phone.screenshot("retention")
+            phone.tap("tool-返回")
             phone.tap("sync-switch")
             phone.element("同步已开启")
             result["settings_restart"] = True

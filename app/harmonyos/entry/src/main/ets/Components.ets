@@ -110,6 +110,7 @@ export function peerColor(peer: Device): ResourceColor {
   switch (peerStatus(peer)) {
     case '已连接': return green;
     case '连接中': return blue;
+    case '已暂停': return '#FF9500';
     case '待核对': return '#FF9500';
     default: return '#C7C7CE';
   }

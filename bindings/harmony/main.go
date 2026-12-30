@@ -125,6 +125,10 @@ func call(method, body string) (string, error) {
 		return snapshot, err
 	case "history":
 		return m.ListHistory(body)
+	case "fileCache":
+		return m.GetFileCacheState()
+	case "clearPreviews":
+		return "", m.ClearHistoryPreviews()
 	case "historyTags":
 		return m.ListHistoryTags()
 	case "search":

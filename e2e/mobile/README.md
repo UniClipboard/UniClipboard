@@ -185,6 +185,30 @@ Use the standard 1080 × 2340 phone lab. Configure the system software keyboard 
 
 The default scene replay opens search on the shared home seed. It checks keyboard clearance, link and time menus, a multi-term query, four simultaneous filters, empty results, separate clearing actions, detail return and short and long pulls. It also checks that closing a list search restores the last visible item. The live replay searches for the returned text after restart and opens the original record. The host-only flow checks a match beyond the initial text preview and first result page, calendar bounds, tag intersections and a read-only second page.
 
+### HarmonyOS content and settings
+
+Use the same keyboard, fresh install and 480 dpi lab as the search replay.
+Run the following command to include five display recordings. The same
+assertions run without capture by default.
+
+```sh
+python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-management
+```
+
+The home scene selects a range, changes granularity, joins noncontiguous
+text, edits the output, dismisses Send and checks the source. It reorders
+and hides shortcuts, checks the result after restart, opens hidden actions
+through complete menus and restores defaults. The devices scene opens
+the full fingerprint, pauses and resumes one binding, changes a local name
+and reopens the sheet. Settings checks nested return, retention limits and
+the secondary pages. The MP4 files retain real display sampling intervals.
+
+The live replay checks retention and device name persistence across process
+restarts. After comparing the returned media it opens the system chooser
+for text, a PNG and a document. It cancels without selecting a destination
+and checks that the three records remain selected. No receiving application
+or external delivery is exercised.
+
 ### HarmonyOS record surfaces
 
 The standard scene replay includes detail and long-press preview for text, links, images, documents and directories in the shared home scene. It checks the native menu, tag editor, pin and star state, partial and complete return gestures, inline delete expiry, preview-to-detail transition and dismissal to the original list. A directory must offer no copy action. The regular list also exposes More by swipe. Opening Send and then returning must keep detail open. Use the normal scene replay without simultaneous video capture for these screenshots. The live replay checks text and PNG clipboard operations via the detail toolbar and compares file and image bytes on return.

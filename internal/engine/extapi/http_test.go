@@ -8,7 +8,6 @@ import (
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 type stubBackend struct{}
@@ -17,14 +16,8 @@ func (stubBackend) ExternalSystemAvailable() bool { return false }
 func (stubBackend) ExternalSystemSnapshot(context.Context) (clip.Snapshot, error) {
 	return clip.Snapshot{}, nil
 }
-func (stubBackend) Received(context.Context) ([]engineapi.ReceivedContent, error) {
-	return nil, nil
-}
-func (stubBackend) ReceivedContent(context.Context, string, int) (api.HistoryContent, error) {
-	return api.HistoryContent{}, nil
-}
-func (stubBackend) ExternalWrite(context.Context, engineapi.ContentInput, string, bool, engineapi.RequestID) (engineapi.SyncDisposition, uint64, error) {
-	return "", 0, nil
+func (stubBackend) ExternalSystemCopy(context.Context, engineapi.ContentID, engineapi.RequestID) (uint64, error) {
+	return 0, nil
 }
 
 func TestValidHostLoopbackAndAnyHost(t *testing.T) {
@@ -33,7 +26,7 @@ func TestValidHostLoopbackAndAnyHost(t *testing.T) {
 	}
 
 	t.Run("loopback-only", func(t *testing.T) {
-		h := New(stubBackend{}, t.TempDir(), "17420", true, true, auth)
+		h := newHandler(nil, stubBackend{}, t.TempDir(), "17420", true, true, auth)
 		for _, host := range []string{"127.0.0.1:17420", "localhost:17420", "[::1]:17420"} {
 			req := httptest.NewRequest(http.MethodGet, "/ext/v1/health", http.NoBody)
 			req.Host = host
@@ -55,7 +48,7 @@ func TestValidHostLoopbackAndAnyHost(t *testing.T) {
 	})
 
 	t.Run("allow-any-host-0.0.0.0", func(t *testing.T) {
-		h := New(stubBackend{}, t.TempDir(), "18080", true, true, auth)
+		h := newHandler(nil, stubBackend{}, t.TempDir(), "18080", true, true, auth)
 		h.SetAllowAnyHost(true)
 
 		for _, host := range []string{"192.168.1.42:18080", "my-mac.local:18080", "127.0.0.1:18080"} {

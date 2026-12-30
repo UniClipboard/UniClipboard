@@ -44,7 +44,7 @@ type eventState struct {
 	mu              sync.Mutex
 	seq             uint64
 	replayFloor     uint64
-	ring            [replaySize]changeEvent
+	ring            *[replaySize]changeEvent
 	start           int
 	count           int
 	subscribers     map[*eventSubscriber]struct{}
@@ -142,6 +142,9 @@ func (h *Handler) Publish(change Change) uint64 {
 			bus.lastSystemWrite = event.Seq
 		}
 	}
+	if bus.ring == nil {
+		bus.ring = new([replaySize]changeEvent)
+	}
 	if bus.count == replaySize {
 		bus.replayFloor = bus.ring[bus.start].Seq
 		bus.ring[bus.start] = event
@@ -180,6 +183,9 @@ func (bus *eventState) subscribe(lastID string) (*eventSubscriber, uint64, []cha
 	}
 
 	sub := &eventSubscriber{wake: make(chan struct{}, 1), pending: make([]changeEvent, 0, 32)}
+	if bus.subscribers == nil {
+		bus.subscribers = make(map[*eventSubscriber]struct{})
+	}
 	bus.subscribers[sub] = struct{}{}
 	if lastID == "" {
 		return sub, bus.seq, nil, false

@@ -422,13 +422,13 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 						}
 						if a.ready {
 							if in.Method == "external-observe" {
-								out = n.publishExternalSystem(ctx, a.lastObservedContent, "external", v.ClientWriteID)
+								out = n.external.PublishSystem(ctx, a.lastObservedContent, "external", v.ClientWriteID)
 							} else {
 								origin := "clipboard"
 								if mapped.Mode == engineapi.ObserveBaseline {
 									origin = "local"
 								}
-								n.publishExternalSystem(ctx, a.lastObservedContent, origin, "")
+								n.external.PublishSystem(ctx, a.lastObservedContent, origin, "")
 							}
 						}
 					}
@@ -492,7 +492,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 							} else {
 								a.lastObservedContent = a.leaseContent[mapped.BaselineLeaseID]
 							}
-							n.publishExternalSystem(ctx, a.lastObservedContent, "local", "")
+							n.external.PublishSystem(ctx, a.lastObservedContent, "local", "")
 						}
 						a.notifySlotLocked()
 					}

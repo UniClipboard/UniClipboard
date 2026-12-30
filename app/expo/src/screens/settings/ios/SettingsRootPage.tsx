@@ -242,6 +242,13 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
           footer={<SwiftUIText>{t('settings:ios.extensions.footer')}</SwiftUIText>}
         >
           <SettingsNavRow
+            testID="externalAccess"
+            icon="network"
+            iconColor={settingsTileColors.indigo}
+            title={t('settings:category.externalAccess')}
+            onPress={() => onNavigate('externalAccess')}
+          />
+          <SettingsNavRow
             testID="keyboard"
             icon="keyboard"
             iconColor={settingsTileColors.indigo}

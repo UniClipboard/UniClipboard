@@ -25,6 +25,7 @@ import { ClipboardAccessSection } from './android/ClipboardAccessSection';
 import { DeveloperSection } from './android/DeveloperSection';
 import { DiagnosticsSection } from './android/DiagnosticsSection';
 import { HistorySection } from './android/HistorySection';
+import { ExternalAccessSection } from './android/ExternalAccessSection';
 import { NetworkSection } from './android/NetworkSection';
 import { PrivacySection } from './android/PrivacySection';
 import {
@@ -71,6 +72,7 @@ export function SettingsSubScreen() {
             {section === 'sync' ? <SyncSection onEdit={setEdit} /> : null}
             {section === 'history' ? <HistorySection onEdit={setEdit} /> : null}
             {section === 'storage' ? <StorageSection /> : null}
+            {section === 'externalAccess' ? <ExternalAccessSection onEdit={setEdit} /> : null}
             {section === 'network' ? <NetworkSection onEdit={setEdit} /> : null}
             {section === 'background' ? <BackgroundSection /> : null}
             {section === 'clipboard' ? <ClipboardAccessSection /> : null}

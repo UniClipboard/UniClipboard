@@ -24,6 +24,7 @@ import {
   foregroundStyle,
   frame,
   hidden,
+  lineLimit,
   listRowBackground,
   padding,
   opacity,
@@ -137,6 +138,7 @@ export interface SettingsNavRowProps {
   iconColor?: string;
   title: string;
   subtitle?: string;
+  subtitleLines?: number;
   /** Trailing secondary text (count, status, …). */
   value?: string;
   /** Reserve the intrinsic size of a longer value without displaying it. */
@@ -164,6 +166,7 @@ type SettingsRowContentProps = Pick<
   | 'iconColor'
   | 'title'
   | 'subtitle'
+  | 'subtitleLines'
   | 'value'
   | 'valueSizeReference'
   | 'valueColor'
@@ -183,6 +186,7 @@ function SettingsRowContent({
   iconColor,
   title,
   subtitle,
+  subtitleLines,
   value,
   valueSizeReference,
   valueColor,
@@ -225,7 +229,11 @@ function SettingsRowContent({
         </SwiftUIText>
         {subtitle ? (
           <SwiftUIText
-            modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}
+            modifiers={[
+              font({ size: 13 }),
+              foregroundStyle('secondary'),
+              ...(subtitleLines ? [lineLimit(subtitleLines, { reservesSpace: true })] : []),
+            ]}
           >
             {subtitle}
           </SwiftUIText>
@@ -266,6 +274,7 @@ export function SettingsNavRow({
   iconColor,
   title,
   subtitle,
+  subtitleLines,
   value,
   valueSizeReference,
   valueColor,
@@ -305,6 +314,7 @@ export function SettingsNavRow({
         iconColor={iconColor}
         title={title}
         subtitle={subtitle}
+        subtitleLines={subtitleLines}
         value={value}
         valueSizeReference={valueSizeReference}
         valueColor={valueColor}
@@ -332,6 +342,7 @@ export function SettingsNavRow({
         iconColor={iconColor}
         title={title}
         subtitle={subtitle}
+        subtitleLines={subtitleLines}
         value={value}
         valueSizeReference={valueSizeReference}
         valueColor={valueColor}

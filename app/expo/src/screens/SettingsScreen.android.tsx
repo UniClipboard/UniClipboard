@@ -413,6 +413,16 @@ export function SettingsScreen() {
             />
           </SettingsSectionItem>
 
+          <SettingsSectionItem variant="grouped" title={t('settings:external.extensions')}>
+            <HubRow
+              section="externalAccess"
+              icon={ICONS.network}
+              label={t('settings:category.externalAccess')}
+              summary={t('settings:external.summary')}
+              onNavigate={handleNavigate}
+            />
+          </SettingsSectionItem>
+
           {/* ── 支持（在电脑使用 / 诊断日志） ── */}
           <SettingsSectionItem variant="grouped" title={t('settings:category.support')}>
             <SettingsListRow

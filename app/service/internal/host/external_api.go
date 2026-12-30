@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/service/internal/extapi"
-	"github.com/uniclipboard/unic/app/service/internal/exttoken"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/engine/exttoken"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/profilewatch"

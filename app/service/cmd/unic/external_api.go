@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/uniclipboard/unic/app/service/internal/exttoken"
+	"github.com/uniclipboard/unic/internal/engine/exttoken"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )

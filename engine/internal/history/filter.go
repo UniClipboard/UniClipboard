@@ -75,7 +75,7 @@ func validText(s string, limit int) bool {
 
 func validSource(s api.HistorySearchSource) bool {
 	switch s.Kind {
-	case "local", "external", "migration":
+	case "local", "remote_device", "external", "migration":
 		return s.DeviceID == ""
 	case "device":
 		return s.DeviceID != "" && validText(string(s.DeviceID), 256)

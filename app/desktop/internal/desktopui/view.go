@@ -20,7 +20,7 @@ import (
 type viewState struct {
 	live               *viewBinding
 	page, theme        string
-	workspaceLayout    *ui.Signal[workspaceLayout]
+	workspaceLayout    *ui.Signal[string]
 	updates            viewSignals
 	colors             *boardui.ColorTheme
 	toolbarLeading     func()
@@ -48,6 +48,7 @@ type viewState struct {
 
 	confirm              *desktopkit.AlertDialogProps
 	sidebarHidden        bool
+	dockHidden           bool
 	history              *historyui.Page
 	zoomStep             int
 	shortcutReturnPage   string
@@ -60,12 +61,6 @@ type viewState struct {
 func (s *Desktop) SetPendingCountChanged(fn func(int)) {
 	s.d.pendingCountChanged = fn
 	s.d.lastPendingCount = -1
-}
-
-type workspaceLayout struct {
-	page        string
-	compact     bool
-	ultraNarrow bool
 }
 
 // Keep visit ownership at the mounted window. Prewarm and the standalone
@@ -82,9 +77,7 @@ func (d *viewState) syncWorkspace() {
 func (d *viewState) publishViewState() {
 	if d.workspaceLayout != nil {
 		d.syncWorkspace()
-	}
-	if d.workspaceLayout != nil {
-		d.workspaceLayout.Set(workspaceLayout{d.page, d.compact, d.ultraNarrow})
+		d.workspaceLayout.Set(d.page)
 	}
 }
 
@@ -114,17 +107,12 @@ func (d *viewState) setWorkspace(page string) {
 	d.publishViewState()
 }
 
-func (d *viewState) resizeWorkspace(width, scale float32) {
-	compact := width/scale < desktopkit.SidebarOverlayWidth
-	ultraNarrow := width/scale < desktopkit.UltraNarrowWidth
-	if d.page == "history" && (compact != d.compact || ultraNarrow != d.ultraNarrow) && d.live.Browse.Search.WasFocused {
-		d.live.Browse.Search.Restore = true
+func (d *viewState) setSidebarHidden(hidden bool) {
+	d.sidebarHidden = hidden
+	if !d.compact {
+		d.dockHidden = hidden
 	}
-	d.ultraNarrow = ultraNarrow
-	if compact != d.compact {
-		d.sidebarHidden, d.compact = compact, compact
-	}
-	d.publishViewState()
+	d.updates.shell.Publish()
 }
 
 func (d *viewState) view() ui.Element {
@@ -134,10 +122,10 @@ func (d *viewState) view() ui.Element {
 	appearanceChanged := ui.NewSignal(d.appearance())
 	d.updates.appearance = appearanceChanged
 	dialogs := d.updates.dialogs.Signal()
-	workspace := ui.NewSignal(workspaceLayout{d.page, d.compact, d.ultraNarrow})
+	workspace := ui.NewSignal(d.page)
 	d.workspaceLayout = workspace
 	d.syncWorkspace()
-	d.settings.BindVisits(func() bool { return workspace.Get().page == "settings" })
+	d.settings.BindVisits(func() bool { return workspace.Get() == "settings" })
 	ui.OnCleanup(func() {
 		if d.workspaceLayout == workspace {
 			d.confirm = nil
@@ -160,15 +148,12 @@ func (d *viewState) view() ui.Element {
 		}, func(theme appearance) {
 			k := kit
 			k.Dark, k.Colors = theme.dark, theme.colors
-			ui.Watch(func() float32 { return c.Size().Get().Width }, func(width, _ float32) {
-				d.resizeWorkspace(width, theme.scale)
-			})
 			root := k.ScaledUiRoot(theme.scale, func() {
 				rail := desktopkit.NewRailPosition()
-				previous := workspace.Peek().page
-				ui.DynamicOn(workspace.Get, func(current workspaceLayout) {
-					enter := previous != current.page
-					previous = current.page
+				previous := workspace.Peek()
+				ui.DynamicOn(workspace.Get, func(current string) {
+					enter := previous != current
+					previous = current
 					d.renderWorkspace(k, rail, enter)
 				})
 				d.peers.Sheet(k)
@@ -191,7 +176,6 @@ func (d *viewState) view() ui.Element {
 }
 
 func (d *viewState) renderWorkspace(k desktopkit.Kit, rail *ui.Animated, enter bool) {
-
 	d.bindWorkspaceKeys()
 	d.renderWorkspaceShell(k, rail, enter)
 	d.history.Dialogs(k)
@@ -260,31 +244,51 @@ func (d *viewState) bindWorkspaceKeys() {
 }
 
 func (d *viewState) pageLayout(leading, trailing func()) frame.Layout {
-	return frame.Layout{Scale: desktopkit.ZoomScale(d.zoomStep), LeadingWidth: d.hostLeadingW, TrailingWidth: d.hostTrailingW,
-		Leading: leading != nil, Trailing: trailing != nil, Compact: d.compact, UltraNarrow: d.ultraNarrow,
-		SidebarHidden: func() bool { return d.sidebarHidden }}
+	return frame.Layout{
+		Scale:         desktopkit.ZoomScale(d.zoomStep),
+		LeadingWidth:  desktopkit.HostControlWidth(leading, d.hostLeadingW),
+		TrailingWidth: desktopkit.HostControlWidth(trailing, d.hostTrailingW),
+	}
 }
 
 func (d *viewState) renderWorkspaceShell(k desktopkit.Kit, rail *ui.Animated, enter bool) {
 	leading := d.leadingToolbar()
 	trailing := d.trailingToolbar()
+	layout := d.pageLayout(leading, trailing)
+	scale := layout.Scale
+	metrics := ui.NewSignal(desktopkit.WorkspaceMetrics{})
+	k = k.WithWorkspace(metrics)
 	var ws frame.Workspace
 	switch d.page {
 	case "history":
-		ws = d.history.Workspace(k, d.pageLayout(leading, trailing))
+		ws = d.history.Workspace(k, layout)
 	case "devices":
-		ws = d.peers.Workspace(k, d.pageLayout(leading, trailing))
+		ws = d.peers.Workspace(k, layout)
 	case "plugins":
-		ws = d.plugins.Workspace(k, d.pageLayout(leading, trailing))
+		ws = d.plugins.Workspace(k, layout)
 	case "audit":
-		ws = d.audit.Workspace(k)
+		ws = d.audit.Workspace(k, layout)
 	case "settings":
 		ws = d.settings.Workspace(k)
 	default:
 		d.page = "history"
-		ws = d.history.Workspace(k, d.pageLayout(leading, trailing))
+		ws = d.history.Workspace(k, layout)
 	}
-	scale := desktopkit.ZoomScale(d.zoomStep)
+	size := ui.Current().Size()
+	ui.Watch(func() desktopkit.WorkspaceMetrics {
+		d.updates.shell.Signal().Get()
+		var minimum float32
+		if ws.MinimumWidth != nil {
+			minimum = ws.MinimumWidth()
+		}
+		return k.ShellChrome().Measure(size.Get().Width, scale, minimum, d.dockHidden)
+	}, func(next, _ desktopkit.WorkspaceMetrics) {
+		if d.compact != next.Overlay {
+			d.sidebarHidden = next.Overlay || d.dockHidden
+		}
+		d.compact, d.ultraNarrow = next.Overlay, next.RailHidden
+		metrics.Set(next)
+	})
 	ws.Props.ContentScale = scale
 	if d.windowCornerRadius != nil {
 		if r := d.windowCornerRadius(); r > 0 {
@@ -293,27 +297,27 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit, rail *ui.Animated, en
 	}
 	ws.Props.ToolbarLeadingControls = leading
 	ws.Props.ToolbarTrailing = trailing
-	ws.Props.HostLeadingWidth = d.hostLeadingW
-	ws.Props.HostTrailingWidth = d.hostTrailingW
+	ws.Props.HostLeadingWidth = layout.LeadingWidth
+	ws.Props.HostTrailingWidth = layout.TrailingWidth
 	ws.Props.EnterWorkspace = enter
 	ws.Props.ActivityRail = func() {
 		d.renderActivityRail(k, false, rail)
 	}
-	ws.Props.ActivityRailHidden = d.ultraNarrow
 	ws.Props.SidebarHidden = func() bool {
 		d.updates.shell.Signal().Get()
+		metrics.Get()
 		return d.sidebarHidden
 	}
-	ws.Props.OnSidebarHidden = func(hidden bool) {
-		d.sidebarHidden = hidden
-		d.publishView()
-	}
-	ws.Props.SidebarOverlay = d.compact
+	ws.Props.OnSidebarHidden = d.setSidebarHidden
 	if ws.Props.SidebarToggleLabel == "" {
 		ws.Props.SidebarToggleLabel = d.tr("切换侧栏")
 	}
-	ws.Props.SidebarBadge = d.workspaceSidebarBadge()
-	ws.Props.SidebarHeader = d.ultraNarrowRailHeader(k)
+	ws.Props.SidebarBadge = d.workspaceSidebarBadge
+	ws.Props.SidebarHeader = func() {
+		if d.ultraNarrow {
+			d.renderActivityRail(k, true, nil)
+		}
+	}
 
 	k.SplitView(ws.Props, ws.Body).Key("workspace-shell")
 	if ws.Overlay != nil {

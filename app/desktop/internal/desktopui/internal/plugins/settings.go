@@ -313,22 +313,6 @@ func (d *Page) pluginBusy() bool {
 	return d.host.ShowBusy()
 }
 
-func (d *Page) builtinPluginsContent(k desktopkit.Kit) {
-	d.pluginManualInstallDialog(k)
-	d.pluginConfirmDialogs(k)
-	p := &d.state
-	ui.DynamicOn(func() [2]string {
-		d.revision.Signal().Get()
-		return [2]string{p.id, p.view}
-	}, func(route [2]string) {
-		if p.showingMarketplace() {
-			d.marketplaceWorkspace(k)
-			return
-		}
-		d.pluginSettingsContent(k, route[0], route[1])
-	})
-}
-
 func (d *Page) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 	// Service snapshots can arrive for unrelated workspaces. Compare the settings
 	// and plugin data used here before rebuilding the current details.

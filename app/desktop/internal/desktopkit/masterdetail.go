@@ -18,9 +18,8 @@ type MasterDetailProps struct {
 }
 
 func (k Kit) MasterDetail(p MasterDetailProps, list, detail func()) ui.Element {
-	c := ui.Current()
 	t := k.layTok()
-	single := func() bool { return p.DetailOpen != nil && c.Size().Get().Width < SinglePaneWidth }
+	single := func() bool { return p.DetailOpen != nil && k.SinglePane() }
 	showMaster := func() bool { return !single() || !p.DetailOpen() }
 	showDetail := func() bool { return !single() || p.DetailOpen() }
 

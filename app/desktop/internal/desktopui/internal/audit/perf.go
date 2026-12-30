@@ -92,29 +92,31 @@ func (d *Page) auditPerfShowBusy() bool {
 		time.Since(d.data.Performance.LoadingSince) >= desktopkit.LazyLoadDelay
 }
 
-func (d *Page) renderAuditPerfToolbar(k desktopkit.Kit, controlH, controlR float32, narrow func() bool) {
+func (d *Page) renderAuditPerfFilters(k desktopkit.Kit, group *desktopkit.ToolbarGroup, controlH, controlR float32) {
+	runtimeFilter := ui.NewSignal(d.auditPerfRuntime())
+	ui.Watch(runtimeFilter.Get, func(value, _ string) {
+		if value != d.auditPerfRuntime() {
+			d.perf.runtimeFilter = value
+			d.perf.focusedSeries = ""
+			d.Refresh()
+		}
+	})
+	group.Control("perf-runtime", k.Select(desktopkit.SelectProps{
+		Label: d.tr("按运行类型筛选"), Value: runtimeFilter, Filter: true,
+		Items: []desktopkit.SelectItem{
+			{Value: "all", Label: d.tr("全部运行类型")},
+			{Value: "core", Label: d.tr("核心进程")},
+			{Value: "proc", Label: d.tr("外部独立进程")},
+			{Value: "lua", Label: d.tr("Lua 沙盒")},
+			{Value: "builtin", Label: d.tr("内置插件")},
+		},
+	})).Style(style.Height(controlH), style.Radius(controlR))
+	group.Control("perf-window", d.renderAuditPerfWindowSelect(k)).Style(style.Height(controlH), style.Radius(controlR))
+}
+
+func (d *Page) renderAuditPerfToolbar(k desktopkit.Kit, filters *desktopkit.ToolbarGroup) {
 	ui.Row().Key("audit-perf-tb").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-		ui.Show(func() bool { return !narrow() }, func() {
-			runtimeFilter := ui.NewSignal(d.auditPerfRuntime())
-			ui.Watch(runtimeFilter.Get, func(value, _ string) {
-				if value != d.auditPerfRuntime() {
-					d.perf.runtimeFilter = value
-					d.perf.focusedSeries = ""
-					d.Refresh()
-				}
-			})
-			k.Select(desktopkit.SelectProps{
-				Label: d.tr("按运行类型筛选"), Value: runtimeFilter, Filter: true,
-				Items: []desktopkit.SelectItem{
-					{Value: "all", Label: d.tr("全部运行类型")},
-					{Value: "core", Label: d.tr("核心进程")},
-					{Value: "proc", Label: d.tr("外部独立进程")},
-					{Value: "lua", Label: d.tr("Lua 沙盒")},
-					{Value: "builtin", Label: d.tr("内置插件")},
-				},
-			}).Key("perf-runtime").Style(style.Height(controlH), style.Radius(controlR))
-			d.renderAuditPerfWindowSelect(k).Key("perf-window").Style(style.Height(controlH), style.Radius(controlR))
-		})
+		filters.Inline()
 		ui.DynamicOn(func() bool {
 			d.revision.Signal().Get()
 			return d.auditPerfShowBusy()
@@ -243,15 +245,11 @@ func (d *Page) perfMetaFor(k desktopkit.Kit, p engineapi.AuditPluginPerfSeries, 
 
 func (d *Page) renderAuditPerfViewResponsive(k desktopkit.Kit, pal Palette, width func() float32) {
 	revision := d.revision.Signal()
-	bodyWidth := func() int {
-		switch w := width(); {
-		case w > 0 && w < 760:
-			return 759
-		case w > 0 && w < 820:
-			return 819
-		default:
-			return 820
-		}
+	density := func() desktopkit.SplitMetrics {
+		const padding = 2 * 18
+		const processPair = 2*356 + 12
+		const chartPair = 2*386 + 12
+		return desktopkit.SplitDensity(width(), padding+processPair, padding+chartPair)
 	}
 	ui.Show(func() bool {
 		revision.Get()
@@ -270,7 +268,7 @@ func (d *Page) renderAuditPerfViewResponsive(k desktopkit.Kit, pal Palette, widt
 			}, func() {
 				d.renderAuditBannerBox(k, desktopkit.StatusWarning, d.tr("性能采集存在缺口，所选时间段的统计可能不完整。"))
 			})
-			d.renderAuditPerfRangeControls(k, pal, func() bool { return bodyWidth() < 820 })
+			d.renderAuditPerfRangeControls(k, pal)
 			ui.Show(func() bool {
 				revision.Get()
 				return !d.data.Performance.Loaded && len(d.data.Performance.Data.Plugins) == 0
@@ -280,13 +278,13 @@ func (d *Page) renderAuditPerfViewResponsive(k desktopkit.Kit, pal Palette, widt
 					return d.data.Performance.Data
 				}, func(a, b engineapi.AuditPluginPerfResult) bool { return reflect.DeepEqual(a, b) })
 				type layout struct {
-					width  int
-					window string
-					until  int64
+					density desktopkit.SplitMetrics
+					window  string
+					until   int64
 				}
 				ui.DynamicOn(func() layout {
 					revision.Get()
-					return layout{bodyWidth(), d.auditPerfWindow(), d.data.Performance.UntilMs}
+					return layout{density(), d.auditPerfWindow(), d.data.Performance.UntilMs}
 				}, func(l layout) {
 					ui.Dynamic(func() {
 						data := data.Get()
@@ -294,9 +292,9 @@ func (d *Page) renderAuditPerfViewResponsive(k desktopkit.Kit, pal Palette, widt
 						for i, p := range data.Plugins {
 							metas[p.ID] = d.perfMetaFor(k, p, i)
 						}
-						d.renderAuditPerfKPIRow(k, pal, data, metas, float32(l.width))
-						d.renderAuditBackgroundView(k, pal, data.BackgroundWindow, data.TotalMemoryBytes, float32(l.width))
-						d.renderAuditPerfTrendRow(k, pal, data, metas, float32(l.width))
+						d.renderAuditPerfKPIRow(k, pal, data, metas, l.density.Compact)
+						d.renderAuditBackgroundView(k, pal, data.BackgroundWindow, data.TotalMemoryBytes, l.density)
+						d.renderAuditPerfTrendRow(k, pal, data, metas, l.density.Compact)
 						d.renderAuditPerfTable(k, pal, data, metas)
 					})
 				})
@@ -305,57 +303,49 @@ func (d *Page) renderAuditPerfViewResponsive(k desktopkit.Kit, pal Palette, widt
 	})
 }
 
-func (d *Page) renderAuditPerfRangeControls(k desktopkit.Kit, pal Palette, narrow func() bool) {
+func (d *Page) renderAuditPerfRangeControls(k desktopkit.Kit, pal Palette) {
 	custom := func() bool {
 		d.revision.Signal().Get()
 		return d.auditPerfWindow() == "custom"
 	}
-	ui.Show(func() bool { return custom() || narrow() }, func() {
+	ui.Show(custom, func() {
 		ui.Column().Style(style.Padding(12, 18), style.Gap(8), style.Shadow(style.BoxShadow{Y: -1, Color: pal.sep, Inset: true})).Children(func() {
-			ui.Show(narrow, func() { d.renderAuditPerfWindowSelect(k).Key("range-select") })
-			ui.Show(custom, func() {
-				perf := &d.perf
-				if perf.customFromValue == nil {
-					perf.customFromValue = ui.NewSignal(perf.customFrom)
-					perf.customUntilValue = ui.NewSignal(perf.customUntil)
-				}
-				fields := func() {
-					for _, f := range []struct {
-						key, label string
-						value      *ui.Signal[string]
-					}{
-						{"from", d.tr("开始时间"), perf.customFromValue},
-						{"until", d.tr("结束时间"), perf.customUntilValue},
-					} {
-						ui.Column().Key(f.key).Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
-							ui.Text(f.label).Style(style.FontSize(11), style.TextColor(k.Color("text-secondary")))
-							ui.DynamicOn(func() bool {
-								d.revision.Signal().Get()
-								return perf.rangeError
-							}, func(invalid bool) {
-								var errorText string
-								if invalid {
-									errorText = d.tr("请输入有效的起止时间")
-								}
-								k.TextField(desktopkit.TextFieldProps{
-									Label: f.label, Value: f.value, Placeholder: "YYYY-MM-DD HH:MM", Error: errorText,
-								}).Element.Key(f.key + "-field")
-							})
+			perf := &d.perf
+			if perf.customFromValue == nil {
+				perf.customFromValue = ui.NewSignal(perf.customFrom)
+				perf.customUntilValue = ui.NewSignal(perf.customUntil)
+			}
+			fields := func() {
+				for _, f := range []struct {
+					key, label string
+					value      *ui.Signal[string]
+				}{
+					{"from", d.tr("开始时间"), perf.customFromValue},
+					{"until", d.tr("结束时间"), perf.customUntilValue},
+				} {
+					ui.Column().Key(f.key).Style(style.Basis(240), style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+						ui.Text(f.label).Style(style.FontSize(11), style.TextColor(k.Color("text-secondary")))
+						ui.DynamicOn(func() bool {
+							d.revision.Signal().Get()
+							return perf.rangeError
+						}, func(invalid bool) {
+							var errorText string
+							if invalid {
+								errorText = d.tr("请输入有效的起止时间")
+							}
+							k.TextField(desktopkit.TextFieldProps{
+								Label: f.label, Value: f.value, Placeholder: "YYYY-MM-DD HH:MM", Error: errorText,
+							}).Element.Key(f.key + "-field")
 						})
-					}
+					})
 				}
-				ui.Box().Key("fields").Style(style.Gap(8), style.Direction(func() style.Axis {
-					if narrow() {
-						return style.Vertical
-					}
-					return style.Horizontal
-				})).Children(fields)
-				k.Button(d.tr("查看时间段"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
-					Key("apply-range").OnClick(func() {
-					perf.customFrom = perf.customFromValue.Peek()
-					perf.customUntil = perf.customUntilValue.Peek()
-					d.applyAuditPerfCustomRange()
-				})
+			}
+			ui.Row().Key("fields").Style(style.Gap(8), style.Wrap(true)).Children(fields)
+			k.Button(d.tr("查看时间段"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
+				Key("apply-range").OnClick(func() {
+				perf.customFrom = perf.customFromValue.Peek()
+				perf.customUntil = perf.customUntilValue.Peek()
+				d.applyAuditPerfCustomRange()
 			})
 		})
 	})
@@ -385,7 +375,7 @@ func (d *Page) renderAuditPerfKPIRow(
 	pal Palette,
 	data engineapi.AuditPluginPerfResult,
 	metas map[string]perfSeriesMeta,
-	bodyW float32,
+	compact bool,
 ) {
 	historical := d.auditPerfWindow() == "custom" && d.data.Performance.UntilMs > 0 && d.data.Performance.UntilMs < time.Now().Add(-time.Minute).UnixMilli()
 	var topCPU, topMem *engineapi.AuditPluginPerfSeries
@@ -429,7 +419,7 @@ func (d *Page) renderAuditPerfKPIRow(
 		d.renderPerfKPITopMemCard(k, pal, topMem, data.TotalMemoryBytes, metas, historical)
 	}
 
-	if bodyW > 0 && bodyW < 820 {
+	if compact {
 		ui.Column().Style(style.Padding(14, 18), style.Gap(10), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
 			ui.Row().Key("r1").Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
 				c1()
@@ -641,7 +631,7 @@ func (d *Page) renderAuditPerfTrendRow(
 	pal Palette,
 	data engineapi.AuditPluginPerfResult,
 	metas map[string]perfSeriesMeta,
-	bodyW float32,
+	compact bool,
 ) {
 	byCPU := slices.Clone(data.Plugins)
 	slices.SortFunc(byCPU, func(a, b engineapi.AuditPluginPerfSeries) int {
@@ -684,7 +674,7 @@ func (d *Page) renderAuditPerfTrendRow(
 			d.tr("当前筛选下没有可用内存样本"), d.tr("内存口径不同或未采样，图表中断。"))
 	}
 
-	if bodyW > 0 && bodyW < 820 {
+	if compact {
 		ui.Column().Style(style.Padding(14, 18, 16, 18), style.Gap(12), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
 			renderCPUCard()
 			renderMemCard()

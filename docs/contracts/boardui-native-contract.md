@@ -94,6 +94,17 @@ Controls return their actual native interactive elements. Callers read native in
 
 The caller owns validation, persistence, requests, cancellation and stale-result rejection. mygo owns mature text editing, native selection, focus/keyboard groups, overlay scoping, dragging and accessibility machinery. There is no substitute editor, generic callback bus or platform renderer adapter in this library.
 
+The application shell measures viewport and workspace in zoom-adjusted DIP.
+During a window resize at fixed application zoom, changing sidebar mode
+preserves the mounted workspace and the selected preview's focus, scroll
+context and player lifetime. Automatic collapse must not reverse a preview
+wrap during a one-direction resize. A pane that remains visible across a
+split transition keeps its scroll container.
+Resizing back restores the user's docked visibility choice. Fixed actions
+keep their accessible names and hit areas when labels shrink or controls
+move into a wrapping row. The [layout inventory](../architecture/desktop-runtime.md#adaptive-layout)
+lists the application compositions and their content minima.
+
 ## Implemented control interfaces and limits
 
 - Button preserves the source's four named variants, three named sizes, leading/trailing glyphs, icon-only accessible names, disabled activation and 0.98 press motion. `DressButton` applies that presentation to an existing native action base. The host's busy state displays the native spinner in the leading slot, exposes busy to accessibility and blocks activation.

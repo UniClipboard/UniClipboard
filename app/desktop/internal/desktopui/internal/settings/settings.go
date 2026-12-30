@@ -112,6 +112,13 @@ func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 	}
 	title := ui.Untrack(readTitle)
 	return frame.Workspace{
+		MinimumWidth: func() float32 {
+			d.revision.Signal().Get()
+			if d.nav.Value == "copyFeedback" {
+				return desktopkit.SettingsPreviewMinimum
+			}
+			return 0
+		},
 		Props: desktopkit.SplitViewProps{
 			ReadTitle: readTitle, SidebarToggleLabel: d.tr("切换设置侧栏"),
 			Sidebar: func() {

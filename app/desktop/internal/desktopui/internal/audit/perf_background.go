@@ -19,7 +19,7 @@ type perfBgRange struct {
 	endMs   int64
 }
 
-func (d *Page) renderAuditBackgroundView(k desktopkit.Kit, pal Palette, fallback *engineapi.AuditBackgroundPerfWindow, totalMemBytes uint64, bodyW float32) {
+func (d *Page) renderAuditBackgroundView(k desktopkit.Kit, pal Palette, fallback *engineapi.AuditBackgroundPerfWindow, totalMemBytes uint64, density desktopkit.SplitMetrics) {
 	rev := d.revision.Signal()
 	type backgroundResult struct {
 		data   engineapi.AuditBackgroundPerfResult
@@ -58,11 +58,11 @@ func (d *Page) renderAuditBackgroundView(k desktopkit.Kit, pal Palette, fallback
 				if bg == nil || bg.SampleCount == 0 {
 					return
 				}
-				d.renderAuditBackgroundStats(k, pal, bg, totalMemBytes, bodyW)
-				d.renderAuditBackgroundComposition(k, pal, bg, bodyW)
-				d.renderAuditBackgroundProcessList(k, pal, bg, bodyW)
+				d.renderAuditBackgroundStats(k, pal, bg, totalMemBytes, density.Compact)
+				d.renderAuditBackgroundComposition(k, pal, bg, density.Single)
+				d.renderAuditBackgroundProcessList(k, pal, bg, density.Compact)
 				if len(bg.OnDemand) > 0 {
-					d.renderAuditBackgroundOnDemandList(k, pal, bg, bodyW)
+					d.renderAuditBackgroundOnDemandList(k, pal, bg, density.Single)
 				}
 			})
 		})
@@ -370,7 +370,7 @@ func (d *Page) renderAuditBackgroundStats(
 	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
 	totalMemBytes uint64,
-	bodyW float32,
+	compact bool,
 ) {
 	hasMemory := bg.MemorySupported || bg.TotalPeakMemoryBytes > 0
 	memAvgVal, memPeakVal := "—", "—"
@@ -422,7 +422,7 @@ func (d *Page) renderAuditBackgroundStats(
 			memPeakVal, perfHexColor(0xC084FC), memPeakRatio, memPeakSub)
 	}
 
-	if bodyW > 0 && bodyW < 820 {
+	if compact {
 		ui.Column().Style(style.Gap(8)).Children(func() {
 			ui.Row().Key("r1").Style(style.Gap(8)).Children(func() {
 				c1()
@@ -480,7 +480,7 @@ func (d *Page) renderAuditBackgroundComposition(
 	k desktopkit.Kit,
 	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
-	bodyW float32,
+	single bool,
 ) {
 	if len(bg.Processes) == 0 {
 		return
@@ -539,7 +539,7 @@ func (d *Page) renderAuditBackgroundComposition(
 		if bg.MemorySupported || bg.TotalAvgMemoryBytes > 0 {
 			memTotal = fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalAvgMemoryBytes))
 		}
-		if bodyW > 0 && bodyW < 760 {
+		if single {
 			ui.Column().Key("bars").Style(style.Gap(10)).Children(func() {
 				renderBarGroup(d.tr("平均 CPU 分布"), fmt.Sprintf("%.1f%%", bg.TotalAvgCPUPercent), cpuSegs, cpuSum)
 				renderBarGroup(d.tr("平均内存分布"), memTotal, memSegs, memSum)
@@ -557,7 +557,7 @@ func (d *Page) renderAuditBackgroundProcessList(
 	k desktopkit.Kit,
 	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
-	bodyW float32,
+	compact bool,
 ) {
 	maxCPU, maxMemMB := perfBackgroundMaxima(bg)
 	ui.Column().Style(style.Gap(8)).Children(func() {
@@ -569,7 +569,7 @@ func (d *Page) renderAuditBackgroundProcessList(
 			renderPerfRangeLegend(k, d)
 		})
 		for i, p := range bg.Processes {
-			d.renderAuditBackgroundProcessRow(k, pal, p, i, maxCPU, maxMemMB, bodyW)
+			d.renderAuditBackgroundProcessRow(k, pal, p, i, maxCPU, maxMemMB, compact)
 		}
 	})
 }
@@ -580,7 +580,7 @@ func (d *Page) renderAuditBackgroundProcessRow(
 	p engineapi.AuditBackgroundPerfProcess,
 	idx int,
 	maxCPU, maxMemMB float64,
-	bodyW float32,
+	compact bool,
 ) {
 	m := d.perfBackgroundMeta(k, p, idx)
 	idCol := func(fixedW float32) {
@@ -627,7 +627,7 @@ func (d *Page) renderAuditBackgroundProcessRow(
 		})
 	}
 
-	if bodyW > 0 && bodyW < 820 {
+	if compact {
 		ui.Column().Style(style.Padding(10, 14), style.Gap(9), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep)).Children(func() {
 			idCol(0)
 			cpuCol()
@@ -646,7 +646,7 @@ func (d *Page) renderAuditBackgroundOnDemandList(
 	k desktopkit.Kit,
 	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
-	bodyW float32,
+	single bool,
 ) {
 	maxCPU, maxMemMB := perfBackgroundMaxima(bg)
 	ui.Column().Style(style.Gap(8)).Children(func() {
@@ -658,7 +658,7 @@ func (d *Page) renderAuditBackgroundOnDemandList(
 			ui.Text(d.tr("不计入后台合计")).Key("hint").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
 		})
 
-		if bodyW > 0 && bodyW < 760 || len(bg.OnDemand) == 1 {
+		if single || len(bg.OnDemand) == 1 {
 			ui.Column().Key("col").Style(style.Gap(8)).Children(func() {
 				for i, p := range bg.OnDemand {
 					d.renderAuditBackgroundOnDemandCard(k, pal, p, i, maxCPU, maxMemMB)

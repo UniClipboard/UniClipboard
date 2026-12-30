@@ -709,6 +709,7 @@ class IosWorkflowWiringTests(unittest.TestCase):
             self.assertEqual(verify(), 0)
             self.assertNotEqual(verify("0" * 40), 0)
             self.assertNotEqual(verify(expected=""), 0)
+            self.assertNotEqual(verify(expected="0" * 64), 0)
             (package / "UniClipboard.ipa").write_bytes(b"wrong build")
             self.assertNotEqual(verify(), 0)
             sums.write_text("")

@@ -15,19 +15,20 @@ import (
 )
 
 type securitySettingsState struct {
-	revision       string
-	expireDraft    string
-	expireError    string
-	tagDraft       string
-	tagError       string
-	scanDraft      string
-	scanError      string
-	blockedApps    []string
-	allowedApps    []string
-	customPatterns []string
-	customKeywords []string
-	rulesDirty     bool
-	rulesError     string
+	revision        string
+	expireDraft     string
+	expireError     string
+	tagDraft        string
+	tagError        string
+	scanDraft       string
+	scanError       string
+	blockedApps     []string
+	allowedApps     []string
+	customPatterns  []string
+	customKeywords  []string
+	rulesGeneration uint64
+	rulesDirty      bool
+	rulesError      string
 }
 
 func (st *securitySettingsState) syncFrom(rev string, s builtinsecurity.Settings) {
@@ -42,6 +43,7 @@ func (st *securitySettingsState) syncFrom(rev string, s builtinsecurity.Settings
 	st.allowedApps = slices.Clone(s.AllowedApps)
 	st.customPatterns = slices.Clone(s.CustomPatterns)
 	st.customKeywords = slices.Clone(s.CustomKeywords)
+	st.rulesGeneration++
 	st.rulesDirty = false
 	st.rulesError = ""
 }
@@ -420,6 +422,7 @@ func (d *Page) securityRulesList(k desktopkit.Kit, key, label, desc, placeholder
 			}).Key("add").OnClick(func() {
 				defer d.host.Publish()
 				*list = append(*list, "")
+				ss.rulesGeneration++
 				ss.rulesDirty = true
 				ss.rulesError = ""
 			})
@@ -439,12 +442,21 @@ func (d *Page) securityRulesList(k desktopkit.Kit, key, label, desc, placeholder
 
 func (d *Page) securityRulesListItem(k desktopkit.Kit, label, placeholder string, list *[]string, idx int, enabled, busy bool, rulesFooter *ui.Signal[uint64]) {
 	ss := &d.state.security
+	// A queued event can outlive its row. Delete shifts entries in place and
+	// a later append can reuse the same slot, even for identical rule text.
+	generation, slot := ss.rulesGeneration, &(*list)[idx]
+	current := func() bool {
+		return generation == ss.rulesGeneration && idx < len(*list) && &(*list)[idx] == slot
+	}
 	ui.Row().Key(strconv.Itoa(idx)).Style(style.Gap(8), style.Align(style.Center), style.Width(style.Fill), style.MinWidth(0)).Children(func() {
 		ui.Box().Key("ctrl").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			k.TextField(desktopkit.TextFieldProps{
-				Label: d.tr(label), Value: ui.NewSignal((*list)[idx]), Placeholder: placeholder, Disabled: busy || !enabled,
+				Label: d.tr(label), Value: ui.NewSignal(*slot), Placeholder: placeholder, Disabled: busy || !enabled,
 				OnEdit: func(value string) {
-					(*list)[idx] = value
+					if !current() {
+						return
+					}
+					*slot = value
 					updateFooter := !ss.rulesDirty || ss.rulesError != ""
 					ss.rulesDirty, ss.rulesError = true, ""
 					if updateFooter {
@@ -461,10 +473,11 @@ func (d *Page) securityRulesListItem(k desktopkit.Kit, label, placeholder string
 			Tooltip:  d.tr("删除"),
 			Disabled: busy || !enabled,
 		}).Key("rm").OnClick(func() {
-			if d.host.Busy() {
+			if d.host.Busy() || !current() {
 				return
 			}
 			*list = slices.Delete(*list, idx, idx+1)
+			ss.rulesGeneration++
 			ss.rulesDirty, ss.rulesError = true, ""
 			d.host.Publish()
 		})

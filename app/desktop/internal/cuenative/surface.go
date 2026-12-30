@@ -219,13 +219,13 @@ func (w *surface) pointer(kind pointerEvent, x, y float64) {
 		w.pressed = outside
 	case up:
 		w.pressed = outside
-		if pressed == hit && hit >= 0 {
-			w.activate(hit)
-			return
-		}
 	}
-	if prev != hit {
+	// Restore the hover color before activation can close the surface.
+	if prev != hit || (w.pressed != pressed && w.card == nil && hit >= 0 && hit < dismiss) {
 		w.invalidate()
+	}
+	if kind == up && pressed == hit && hit >= 0 {
+		w.activate(hit)
 	}
 }
 

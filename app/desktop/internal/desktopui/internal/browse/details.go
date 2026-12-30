@@ -174,8 +174,8 @@ func (d *View) LoadDetail() {
 			d.DetailKey, d.DetailBusy = id, missing
 		},
 		ImageDone: func() {
-			if d.TrackPreviewHeap {
-				d.PreviewHeapDue = time.Now().Add(previewHeapQuietPeriod)
+			if d.PreviewHeapDelay > 0 {
+				d.PreviewHeapDue = time.Now().Add(d.PreviewHeapDelay)
 			}
 		},
 	})

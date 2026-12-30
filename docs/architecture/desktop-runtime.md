@@ -348,6 +348,13 @@ target identity and temporary clipboard resources before standby. A warm panel
 renews the low-occupancy timer with one authenticated request. If the panel is
 absent or stale, Helper checks launch admission again under the shutdown lock
 and uses the normal role launcher.
+
+The dedicated Quick Panel process uses a GC target of 50 percent unless
+`GOGC` is set. After a view finishes closing, both cache modes schedule one
+background return of unused Go heap pages to the OS. Reopening within one
+second cancels the pending collection. Prewarming alone never schedules it.
+This does not change the retirement deadline or clipboard ownership.
+
 macOS reuses the scratch space for executable paths. Each connection still
 resolves and verifies the live peer.
 
@@ -1069,6 +1076,12 @@ cancellation racing admission returns the transferred slot. Each view retains it
 four-job bound and cancels one pending neighbor when selection needs that job.
 Text and directory metadata do not take the image slot. Single-file candidates
 also take it because their image MIME/name can be known only after response open.
+
+The Quick Panel requests visible rows first and prefetches up to three items
+on each side (one image-grid row). Main History keeps ten on each side.
+One second after the last image job finishes, with no detail reads pending,
+the panel returns unused Go heap pages in the background if the backed heap
+is at least 32 MiB. The selected original and visible thumbnails stay available.
 
 History and Quick Panel share the same preview loader. When the service refuses
 to open a content stream with `resource_exhausted`, the loader waits 25, 50 and

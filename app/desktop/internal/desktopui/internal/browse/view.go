@@ -62,7 +62,7 @@ type View struct {
 	Connected, Loaded, Loading, DetailBusy, ForegroundLoading bool
 	Revision, ContentRevision, ResultEpoch                    uint64
 	Problem, RequestedKey, DisplayedKey, LastResultKind       string
-	TrackPreviewHeap                                          bool
+	PreviewHeapDelay                                          time.Duration
 
 	tagIDs     []string
 	jsonDetail jsonDetailState

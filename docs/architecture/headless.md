@@ -43,19 +43,21 @@ paths:
 ---
 # Headless service and desktop integration
 
-On macOS, the service schedules idle Go heap reclamation after transfers,
-device events, history changes, history searches and audit queries. It waits for 20 quiet seconds and checks the process
-physical footprint. It starts reclamation at 24,000,000 bytes and waits 25
-seconds before handling a new request to reclaim. An initial GC lets idle
+On Linux, macOS and Windows, the service schedules idle Go heap reclamation
+after transfers, device events, history changes, history searches and audit
+queries. After 20 quiet seconds it checks process memory using Linux PSS
+(RSS if PSS is unavailable), macOS physical footprint or Windows private
+working set. It starts reclamation at 24,000,000 bytes and waits 25 seconds
+before handling a new request to reclaim. An initial GC lets idle
 pooled buffers expire during the collection in `debug.FreeOSMemory`. The service also calls `libc.MemTrim`
-to return empty SQLite allocator pages to the OS. It can
+to return empty SQLite allocator pages where supported. It can
 retry once five seconds later if the footprint is still at least 25,000,000
 bytes. The service checks for active sends and receives, pending submissions,
 and performance history reads before reclaiming. It uses a Go GC percentage
 of 15 unless the environment supplies `GOGC`. The service leaves `GOMAXPROCS`
 under Go runtime and environment control.
 
-On macOS, `BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-benchmark.md)
+`BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-benchmark.md)
 on standard error. The service samples heap and footprint counters when
 activity resets the timer, the timer fires, reclamation is deferred because
 the service is busy, or trimming finishes. The option is off by default.

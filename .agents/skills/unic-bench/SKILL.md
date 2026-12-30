@@ -14,6 +14,13 @@ Check the actual execution report for the expected workload and result.
 
 ## Before editing
 
+For shared optimizations, trace Linux, macOS and Windows services and the
+in-process Android and iOS engines. Share policy across affected hosts.
+Isolate and explain differences
+required by OS facilities, such as process memory counters. A gate's host
+requirements only describe where it runs. Report native results, build-only
+checks and missing coverage separately for each affected platform.
+
 For Desktop Helper UI changes, follow the [idle memory checks](../../../docs/architecture/desktop-benchmark.md#helper-ui-idle-memory-checks).
 The fixed `desktop.helper-memory` gate alone cannot verify the incremental
 cost of a hidden interaction or memory retained after dismissal.

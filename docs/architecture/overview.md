@@ -385,6 +385,11 @@ Desktop and CLI share the Engine-owned [directory content model](../contracts/di
 
 ## Expo mobile client and in-process Engine
 
+Android 和 iOS 主应用通过事件订阅使用与桌面服务相同的[空闲回收策略](headless.md)。
+移动进程还承载原生界面和 JavaScript 运行时，因此只统计 Go 堆中的对象、页内空闲空间和未归还的空闲页。
+设备、操作、历史、应用和接收事件会重置计时器。收发期间推迟回收，订阅结束时停止计时。
+宿主显式指定的 GC 设置优先。扩展模式沿用宿主的独立内存预算。
+
 Mobile history displays the last persisted occurrence of each record. Content identity and the latest source device come from Engine.
 
 Mobile hosts include the native clipboard generation and available write marker in the local copy identity. Android allows explicit image reads and new image generations through its fingerprint filter. Engine checks the current verified write before admitting a capture.

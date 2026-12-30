@@ -1,6 +1,6 @@
 {
-  "cursor": "ba244887cfbf1073b775c7ca215fd186e60d9b48",
-  "completed": 11,
+  "cursor": "df81f34c918b619cf04c02e0f67573f20b740a94",
+  "completed": 12,
   "gates": {
     "488c6812478453e845c596ab613340bc2abca789": {
       "source": "488c6812478453e845c596ab613340bc2abca789",
@@ -334,66 +334,18 @@
       "formal": true,
       "controller": "ab42c64399a7a619369181d69230ddfac4571cc6",
       "attempt": 2
+    },
+    "df81f34c918b619cf04c02e0f67573f20b740a94": {
+      "source": "df81f34c918b619cf04c02e0f67573f20b740a94",
+      "base": "ba244887cfbf1073b775c7ca215fd186e60d9b48",
+      "run": "52671809431",
+      "status": "success",
+      "formal": true,
+      "controller": "d263312346f8a740b23422599e5711c81e378058",
+      "attempt": 1
     }
   },
   "last": {
-    "base": "1289c0ac9c86e1c9db5e7477ca1e2ae2fb31c0bb",
-    "source": "ab42c64399a7a619369181d69230ddfac4571cc6",
-    "prs": [
-      {
-        "number": 3694,
-        "sha": "49b6c3965cd32bdd3930b738a4225387353d6750"
-      },
-      {
-        "number": 3695,
-        "sha": "8f82ed9e900a4ec0534d5286d38afb2240df26eb"
-      },
-      {
-        "number": 3696,
-        "sha": "ccb42bd897a4fcc36948d650d9577c0cda85e779"
-      },
-      {
-        "number": 3698,
-        "sha": "a3f9a287790f4c49aa00533e6881519203f4ba7e"
-      },
-      {
-        "number": 3697,
-        "sha": "c09caff857bcdea698002fc1137607c59f47cd6f"
-      },
-      {
-        "number": 3699,
-        "sha": "73a8c0cb53d2f1e86bacdae8f098410516ac8b4a"
-      },
-      {
-        "number": 3700,
-        "sha": "22a82cbca3b73af686189ea3f600497dd7ee6f92"
-      },
-      {
-        "number": 3701,
-        "sha": "f2cee5e3537bbcb7b91f7b3a8b700f7bd3ffe028"
-      },
-      {
-        "number": 3702,
-        "sha": "8c39d52ae1932af021ccd7803ac5f4c47f699653"
-      },
-      {
-        "number": 3703,
-        "sha": "ba244887cfbf1073b775c7ca215fd186e60d9b48"
-      }
-    ],
-    "run": "52663153244",
-    "status": "success",
-    "first_failure": {
-      "source": "ba244887cfbf1073b775c7ca215fd186e60d9b48",
-      "run": "52657782135",
-      "attempt": 1,
-      "checks": [
-        "mobile (failure)"
-      ]
-    },
-    "repair_issue": 3731
-  },
-  "active": {
     "base": "ba244887cfbf1073b775c7ca215fd186e60d9b48",
     "source": "df81f34c918b619cf04c02e0f67573f20b740a94",
     "prs": [
@@ -439,6 +391,6 @@
       }
     ],
     "run": "52671809431",
-    "status": "running"
+    "status": "success"
   }
 }

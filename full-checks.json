@@ -482,8 +482,10 @@
         "source": "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae",
         "base": "",
         "run": "52855181873",
-        "status": "running",
-        "intent": "mobile"
+        "status": "success",
+        "intent": "mobile",
+        "controller": "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae",
+        "attempt": 1
       }
     }
   }

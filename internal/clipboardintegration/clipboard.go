@@ -51,8 +51,37 @@ type Clipboard struct {
 	heldPaths      []string
 	held           engineapi.LeaseID // lease on the received files now on the clipboard
 	tried          map[engineapi.ReceiptID]bool
+	retry          *applyRetry
+	lastSuperseded engineapi.ReceiptID // suppress duplicate diagnostics across polls
 	initialized    bool
 	restores       map[string]*restoreRecord
+}
+
+// Only the current receipt may retry. Never rebase a retry onto a newer copy.
+type applyRetry struct {
+	receipt  engineapi.ReceiptID
+	epoch    string
+	sequence uint64
+	copyID   string
+	attempts int
+}
+
+func (a *applyRetry) current(c *Clipboard) bool {
+	return a.epoch == c.epoch && a.sequence == c.seq && a.copyID != "" && a.copyID == c.seenCopyID
+}
+
+func (c *Clipboard) retryAfterFailure(ctx context.Context, a *applyRetry, err, reportErr error) {
+	if a == nil || a.attempts >= 2 || !a.current(c) || reportErr != nil {
+		return
+	}
+	if ctx.Err() != nil || err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	if capture, ok := errors.AsType[*imagecapture.Error](err); ok && capture.Code != imagecapture.Unavailable {
+		return
+	}
+	a.attempts++
+	c.retry = a
 }
 
 type unconfirmedWrite struct {
@@ -378,7 +407,7 @@ func (c *Clipboard) Run(ctx context.Context) {
 			if !ok {
 				events = nil
 			} else if ev.Kind == "received" {
-				c.tryApply(ctx)
+				c.applyReceived(ctx, false)
 			}
 		case <-retryListener:
 			retryListener = nil
@@ -395,7 +424,7 @@ func (c *Clipboard) Run(ctx context.Context) {
 			}
 			// As on a timer tick, check pending receipts before advancing the
 			// baseline. A newer local copy must win even if both hints are ready.
-			c.tryApply(ctx)
+			c.applyReceived(ctx, false)
 			c.tick(ctx)
 		}
 	}
@@ -405,45 +434,59 @@ func (c *Clipboard) Run(ctx context.Context) {
 // clipboard moved on since it was last observed (then the user's newer copy
 // wins).
 func (c *Clipboard) tryApply(ctx context.Context) {
+	c.applyReceived(ctx, true)
+}
+
+// Receipt events include our own apply results. Only a poll may retry.
+func (c *Clipboard) applyReceived(ctx context.Context, poll bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.diag.start("received")
-	rs, err := c.e.ListReceived(ctx)
-	if err != nil {
-		c.diag.result("received", "failed", err)
+	r := c.nextReceipt(ctx)
+	if r == nil {
 		return
 	}
-	if len(rs) == 0 {
-		return
-	}
-	live := map[engineapi.ReceiptID]bool{}
-	for _, r := range rs {
-		live[r.ReceiptID] = true
-	}
-	for id := range c.tried {
-		if !live[id] {
-			delete(c.tried, id)
+	attempt := c.retry
+	c.retry = nil
+	retrying := attempt != nil && attempt.receipt == r.ReceiptID
+	if retrying {
+		if !attempt.current(c) {
+			c.logApplySkip(ctx, "local_changed")
+			return
 		}
-	}
-	i := slices.IndexFunc(rs, func(candidate engineapi.ReceivedContent) bool {
-		return !candidate.AutoApplySuperseded
-	})
-	if i < 0 {
-		return
-	}
-	r := rs[i]
-	if r.ApplyState != engineapi.ApplyAvailable || c.tried[r.ReceiptID] {
+		if r.ApplyState != engineapi.ApplyDeferred && r.ApplyState != engineapi.ApplyAvailable {
+			return
+		}
+		if !poll {
+			c.retry = attempt
+			return
+		}
+	} else if r.ApplyState != engineapi.ApplyAvailable || c.tried[r.ReceiptID] {
 		return
 	}
 	c.tried[r.ReceiptID] = true
 	if r.ChannelID != "" && !r.AutoApply {
+		c.logApplySkip(ctx, "channel_disabled")
 		return // the user turned automatic writing off for this channel; it stays in the list and history
 	}
 
 	// Pick up whatever the user copied since the last poll first.
 	epoch, sequence, blocked := c.epoch, c.seq, c.blockedCopyID
 	c.tickLocked(ctx) // starts an epoch if there is none, or reports a newer copy
-	if c.epoch == "" || blocked != c.blockedCopyID || c.uncertainWrite != nil || (epoch != "" && (epoch != c.epoch || sequence != c.seq)) {
+	switch {
+	case c.epoch == "":
+		c.logApplySkip(ctx, "baseline_unavailable")
+		return
+	case c.uncertainWrite != nil:
+		c.logApplySkip(ctx, "unverified_write")
+		return
+	case blocked != c.blockedCopyID || (epoch != "" && (epoch != c.epoch || sequence != c.seq)):
+		c.logApplySkip(ctx, "local_changed")
+		return
+	}
+	if !retrying {
+		attempt = &applyRetry{receipt: r.ReceiptID, epoch: c.epoch, sequence: c.seq, copyID: c.seenCopyID}
+	} else if !attempt.current(c) {
+		c.logApplySkip(ctx, "local_changed")
 		return
 	}
 	tk, err := c.e.BeginApply(ctx, engineapi.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq, Automatic: true})
@@ -451,13 +494,19 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 		if c.lost(err) {
 			c.epoch = ""
 		}
-		var ee *engine.Error
-		if !errors.As(err, &ee) || (ee.Code != engineapi.CodeSyncDisabled && ee.Code != engineapi.CodeConflict) {
+		ee, _ := errors.AsType[*engine.Error](err)
+		switch {
+		case ee != nil && ee.Code == engineapi.CodeSyncDisabled:
+			c.logApplySkip(ctx, "sync_disabled")
+		case ee != nil && ee.Code == engineapi.CodeConflict:
+			c.logApplySkip(ctx, "begin_conflict")
+		default:
+			c.logApplySkip(ctx, "begin_failed")
 			c.diag.result("apply", "failed", err)
 		}
 		return
 	}
-	category, ok := c.writeTicket(ctx, tk, "received")
+	category, ok := c.writeTicket(ctx, tk, "received", attempt)
 	if !ok {
 		return
 	}
@@ -473,11 +522,82 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 	c.emit(api.Event{Kind: "received", Peer: who, Info: category})
 }
 
+func (c *Clipboard) nextReceipt(ctx context.Context) *engineapi.ReceivedContent {
+	c.diag.start("received")
+	rs, err := c.e.ListReceived(ctx)
+	if err != nil {
+		c.diag.result("received", "failed", err)
+		return nil
+	}
+	if len(rs) == 0 {
+		c.retry = nil
+		c.lastSuperseded = ""
+		return nil
+	}
+	live := map[engineapi.ReceiptID]bool{}
+	for _, r := range rs {
+		live[r.ReceiptID] = true
+	}
+	for id := range c.tried {
+		if !live[id] {
+			delete(c.tried, id)
+		}
+	}
+	i := slices.IndexFunc(rs, func(candidate engineapi.ReceivedContent) bool {
+		return !candidate.AutoApplySuperseded
+	})
+	if i == 0 {
+		c.lastSuperseded = ""
+	} else if id := rs[0].ReceiptID; id != c.lastSuperseded {
+		c.lastSuperseded = id
+		if !c.tried[id] {
+			c.logApplySkip(ctx, "superseded")
+		}
+	}
+	if i < 0 {
+		c.retry = nil
+		return nil
+	}
+	return &rs[i]
+}
+
+func (c *Clipboard) logApplySkip(ctx context.Context, reason string) {
+	if c.logger != nil {
+		c.logger.InfoContext(ctx, "desktop.clipboard_apply", "trigger", "received", "result", "skipped", "reason", reason)
+	}
+}
+
+// checkBeforeWrite closes the ticket on conflict and returns a diagnostic reason.
+func (c *Clipboard) checkBeforeWrite(ctx context.Context, tk engineapi.ApplyTicket, attempt *applyRetry) (expected, reason string) {
+	current, marker, readErr := readForCapture(c.board)
+	expected = c.copyID(current)
+	retrying := attempt != nil && attempt.attempts > 0
+	conflict := readErr != nil || (retrying && current.CopyID != attempt.copyID) || current.ObservationHash() != c.seen || (expected != "" && expected != c.seenCopyID) ||
+		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
+	current.ReleaseOriginalImages()
+	if conflict || ctx.Err() != nil {
+		reason = "prewrite_changed"
+		if ctx.Err() != nil {
+			reason = "prewrite_cancelled"
+		} else if readErr != nil {
+			reason = "prewrite_read_failed"
+		}
+		reportErr := c.e.ReportApplyResult(context.WithoutCancel(ctx), engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeDeferred, ErrorCode: "conflict"})
+		c.retryAfterFailure(ctx, attempt, readErr, reportErr)
+		c.release(tk.LeaseID)
+		if readErr == nil && ctx.Err() == nil {
+			c.tickLocked(ctx)
+		}
+		return "", reason
+	}
+	return expected, ""
+}
+
 // writeTicket writes the ticket's content to the clipboard and reports the
 // result with what was read back as baseline, so the write does not bounce
 // back. It returns the applied content category on success. The ticket is
 // closed either way. c.mu held.
-func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, trigger string) (string, bool) {
+func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, trigger string, attempt *applyRetry) (string, bool) {
 	started := time.Now()
 	outcome, reason := engineapi.ApplyOutcomeFailed, "snapshot_failed"
 	if c.logger != nil {
@@ -485,6 +605,8 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 			level := slog.LevelDebug
 			if outcome == engineapi.ApplyOutcomeFailed {
 				level = slog.LevelWarn
+			} else if trigger == "received" {
+				level = slog.LevelInfo
 			}
 			c.logger.Log(ctx, level, "desktop.clipboard_apply", "trigger", trigger,
 				"result", string(outcome), "reason", reason, "duration_ms", time.Since(started).Milliseconds())
@@ -497,36 +619,31 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 		c.release(tk.LeaseID)
 		return "", false
 	}
-	current, marker, readErr := readForCapture(c.board)
-	expected := c.copyID(current)
-	conflict := readErr != nil || current.ObservationHash() != c.seen || (expected != "" && expected != c.seenCopyID) ||
-		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
-	current.ReleaseOriginalImages()
-	if conflict || ctx.Err() != nil {
-		outcome, reason = engineapi.ApplyOutcomeDeferred, "prewrite_changed"
-		if ctx.Err() != nil {
-			reason = "prewrite_cancelled"
-		} else if readErr != nil {
-			reason = "prewrite_read_failed"
-		}
-		_ = c.e.ReportApplyResult(context.WithoutCancel(ctx), engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeDeferred, ErrorCode: "conflict"})
-		c.release(tk.LeaseID)
-		if readErr == nil && ctx.Err() == nil {
-			c.tickLocked(ctx)
-		}
+	expected, reason := c.checkBeforeWrite(ctx, tk, attempt)
+	if reason != "" {
+		outcome = engineapi.ApplyOutcomeDeferred
 		return "", false
 	}
 	if snap.ImageCandidate() {
 		snap.WriteMarker = rand.Text()[:clip.WriteMarkerSize]
 	}
-	written, writeErr := writeBoard(c.board, snap, expected)
+	var written string
+	var writeErr error
+	if attempt != nil && attempt.attempts > 0 {
+		written, writeErr = retryWrite(ctx, c.board, snap, attempt.copyID)
+	} else {
+		written, writeErr = writeBoard(c.board, snap, expected)
+	}
 	if writeErr != nil && written == "" {
 		c.diag.result("apply", "failed", writeErr)
 		reason = "native_write_failed"
 		if expected != "" {
 			outcome = engineapi.ApplyOutcomeDeferred
 		}
-		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: outcome, ErrorCode: "write_failed"})
+		reportErr := c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: outcome, ErrorCode: "write_failed"})
+		if expected != "" {
+			c.retryAfterFailure(ctx, attempt, writeErr, reportErr)
+		}
 		c.release(tk.LeaseID)
 		c.tickLocked(ctx)
 		return "", false
@@ -706,7 +823,7 @@ func (c *Clipboard) applyHistory(ctx context.Context, req engineapi.ApplyHistory
 		}
 		defer c.release(held.LeaseID)
 	}
-	if _, ok := c.writeTicket(ctx, tk, "history"); !ok {
+	if _, ok := c.writeTicket(ctx, tk, "history", nil); !ok {
 		return out, &engine.Error{Code: engineapi.CodeUnavailable, Message: "could not write the clipboard"}
 	}
 	out.LocalApplied, out.SyncDisposition = true, engineapi.SyncNotRequested

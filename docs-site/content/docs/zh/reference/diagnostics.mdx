@@ -28,6 +28,12 @@ unic doctor        # 对配置档与后台服务执行只读体检
 - `submission` 表示 iOS 键盘或分享面板未能将发送任务加入队列。
 - `failure` 表示向某台设备发送失败或内容被拒收。看到 `lan_unreachable` 时，请检查两端的网络和[局域网直连授权](../core-features/devices#为已配对设备开启局域网直连)。
 
+如果收到的内容已出现在历史记录中，但无法粘贴，请在接收电脑的本机日志中搜索 `desktop.clipboard_apply`，查看 `trigger` 为 `received` 的记录。这些记录只保存在本机，默认的 `info` 等级就能看到。
+
+- `result` 为 `applied` 表示 Unic 已确认剪贴板更新成功。
+- `reason` 为 `prewrite_read_failed` 或 `native_write_failed` 表示读取或写入剪贴板失败。可以查看后续记录，确认重试是否成功。
+- `reason` 为 `local_changed` 表示 Unic 检测到本机剪贴板发生变化，保留了当前内容。
+
 如果复制后没有生成历史记录，可以在桌面端本机日志中搜索 `desktop.clipboard_capture` 事件：
 
 ```bash

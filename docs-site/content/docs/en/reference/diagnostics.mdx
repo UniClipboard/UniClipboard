@@ -28,6 +28,12 @@ If a send fails, search the local logs for `sync.peer_send` and check `stage` an
 - `submission` means the iOS keyboard or share sheet couldn’t queue the transfer.
 - `failure` means a transfer to one device failed or the device declined it. For `lan_unreachable`, check the network and [LAN Direct approval](../core-features/devices#enable-lan-direct-for-paired-devices) on both devices.
 
+If a received item appears in history but you can’t paste it, search the receiving computer’s local logs for `desktop.clipboard_apply` with `trigger` set to `received`. These entries stay on the device and are available at the default `info` level.
+
+- A `result` of `applied` means Unic verified the clipboard update.
+- A `reason` of `prewrite_read_failed` or `native_write_failed` means Unic couldn’t read or write the clipboard. Check the next entries to see whether a retry succeeded.
+- A `reason` of `local_changed` means Unic detected a change on this computer and kept the current clipboard contents.
+
 If a copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture`:
 
 ```bash

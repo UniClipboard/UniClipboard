@@ -194,10 +194,12 @@ func safeClipboardApplyAttr(a slog.Attr) (slog.Attr, bool) {
 	case "trigger":
 		return a, v == "received" || v == "history"
 	case "result":
-		return a, v == "applied" || v == "failed" || v == "deferred"
+		return a, v == "applied" || v == "failed" || v == "deferred" || v == "skipped"
 	case "reason":
 		switch v {
-		case "snapshot_failed", "prewrite_changed", "prewrite_read_failed", "native_write_failed",
+		case "superseded", "channel_disabled", "baseline_unavailable", "unverified_write", "local_changed",
+			"sync_disabled", "begin_conflict", "begin_failed", "prewrite_cancelled",
+			"snapshot_failed", "prewrite_changed", "prewrite_read_failed", "native_write_failed",
 			"partial_write", "readback_failed", "readback_blocked", "readback_generation_changed",
 			"readback_file_count_mismatch", "readback_file_path_mismatch", "readback_content_mismatch",
 			"baseline_import_failed", "apply_result_rejected":

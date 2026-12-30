@@ -767,7 +767,7 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 		satelliteHost.hide()
 	}
 	hideSuggestFlyout, refreshSuggestionDirection := p.bindSuggestions(history)
-	syncWindow := func() {
+	p.onUpdate = func() {
 		if !p.visible {
 			hideSuggestFlyout()
 			hideSatellite()
@@ -818,8 +818,9 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 			satelliteHost.previewOrigin.Set(history.ContentBounds().Y - flyout.ContentBounds().Y + p.satelliteAnchor.Height/2)
 		}
 	}
-	p.onUpdate = syncWindow
-	history.OnMove(syncWindow)
+	// A closed window can keep its move listener. Route through the view so
+	// clearing onUpdate also releases the animations and their last scene.
+	history.OnMove(p.syncNativeWindow)
 	// mygo places child flyouts before it delivers these parent notifications.
 	history.OnMove(refreshSuggestionDirection)
 	history.OnResize(refreshSuggestionDirection)
@@ -834,14 +835,18 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 
 	history.OnClosed(func() {
 		detachBackdrop()
-		p.onUpdate = nil
-		p.previewLayoutHeight = nil
-		p.syncSuggestions = nil
-		p.satelliteMeasuredOK = false
-		p.nativeFocused = nil
+		p.detachWindow()
 		if closed != nil {
 			closed()
 		}
 	})
 	return history
+}
+
+func (p *View) detachWindow() {
+	p.onUpdate = nil
+	p.previewLayoutHeight = nil
+	p.syncSuggestions = nil
+	p.satelliteMeasuredOK = false
+	p.nativeFocused = nil
 }

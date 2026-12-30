@@ -133,6 +133,10 @@ func (p *View) update() {
 	} else if p.panelSignal != nil {
 		p.advanceRevision()
 	}
+	p.syncNativeWindow()
+}
+
+func (p *View) syncNativeWindow() {
 	if p.onUpdate != nil {
 		p.onUpdate()
 	}

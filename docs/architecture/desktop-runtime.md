@@ -349,11 +349,17 @@ renews the low-occupancy timer with one authenticated request. If the panel is
 absent or stale, Helper checks launch admission again under the shutdown lock
 and uses the normal role launcher.
 
-The dedicated Quick Panel process uses a GC target of 50 percent unless
-`GOGC` is set. After a view finishes closing, both cache modes schedule one
+The dedicated Quick Panel process caps default Go parallelism at six to
+limit the stacks and allocation caches retained after scaling thumbnails.
+It preserves lower runtime defaults and explicit `GOMAXPROCS` settings.
+It uses a GC target of 50 percent unless `GOGC` is set.
+After a view finishes closing, both cache modes schedule one
 background return of unused Go heap pages to the OS. Reopening within one
 second cancels the pending collection. Prewarming alone never schedules it.
 This does not change the retirement deadline or clipboard ownership.
+The native move listener calls the current view's window update hook. Closing
+the window clears that hook so a retained listener cannot keep the satellite
+animations, the last painted scene or the encoded preview images alive.
 
 macOS reuses the scratch space for executable paths. Each connection still
 resolves and verifies the live peer.

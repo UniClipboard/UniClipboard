@@ -48,19 +48,26 @@ type Lifetime struct {
 	generation    atomic.Uint64
 	stopped       chan struct{}
 	closed        chan struct{}
+	snapshotSlot  chan struct{}
+	snapshots     context.Context
+	stopSnapshots context.CancelFunc
 	failure       string
 }
 
 // New constructs a Lifetime that owns its publication mutex and starts at
 // settings revision 1, phase Created, mode Active.
 func New() *Lifetime {
+	snapshots, stopSnapshots := context.WithCancel(context.Background())
 	return &Lifetime{
-		phase:       api.LifecycleCreated,
-		mode:        api.RuntimeActive,
-		settingsRev: 1,
-		control:     make(chan struct{}, 1),
-		stopped:     make(chan struct{}),
-		closed:      make(chan struct{}),
+		snapshotSlot:  make(chan struct{}, 1),
+		snapshots:     snapshots,
+		stopSnapshots: stopSnapshots,
+		phase:         api.LifecycleCreated,
+		mode:          api.RuntimeActive,
+		settingsRev:   1,
+		control:       make(chan struct{}, 1),
+		stopped:       make(chan struct{}),
+		closed:        make(chan struct{}),
 	}
 }
 
@@ -289,6 +296,9 @@ func (l *Lifetime) FinishStop() {
 
 // BeginClose elects one finalizer. Waiting callers share its result.
 func (l *Lifetime) BeginClose() bool {
+	// A snapshot can be executing SQL while holding the publication mutex.
+	// Interrupt it before trying to acquire that same mutex.
+	l.stopSnapshots()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closing {
@@ -296,6 +306,41 @@ func (l *Lifetime) BeginClose() bool {
 	}
 	l.closing = true
 	return true
+}
+
+// AdmitSnapshot makes a second snapshot cancellable while the first owns
+// the publication lock for SQL. Never wait for the slot with that lock held.
+func (l *Lifetime) AdmitSnapshot(ctx context.Context) (context.Context, func(), *fault.Error) {
+	if ctx == nil {
+		return nil, nil, fault.New(api.CodeInvalidArgument, "nil context")
+	}
+	if l.snapshots.Err() != nil {
+		return nil, nil, fault.EngineClosed
+	}
+	select {
+	case <-ctx.Done():
+		return nil, nil, fault.Context(ctx.Err())
+	case <-l.snapshots.Done():
+		return nil, nil, fault.EngineClosed
+	case l.snapshotSlot <- struct{}{}:
+	}
+	release, err := l.Admit(ctx, AdmitQuery)
+	if err != nil {
+		<-l.snapshotSlot
+		return nil, nil, err
+	}
+	snapshot := l.snapshots
+	var cancel context.CancelFunc
+	if ctx.Done() != nil {
+		snapshot, cancel = DeriveContext(ctx, l.snapshots)
+	}
+	return snapshot, func() {
+		if cancel != nil {
+			cancel()
+		}
+		release()
+		<-l.snapshotSlot
+	}, nil
 }
 
 func (l *Lifetime) DrainCalls() { l.calls.Wait() }

@@ -362,8 +362,12 @@ type HistoryQuery struct {
 
 // HistoryRevision returns the persisted collection revision.
 func (s *Store) HistoryRevision() (uint64, error) {
+	return s.HistoryRevisionContext(context.Background())
+}
+
+func (s *Store) HistoryRevisionContext(ctx context.Context) (uint64, error) {
 	var r uint64
-	err := s.db.QueryRow(`SELECT revision FROM history_state WHERE id = 1`).Scan(&r)
+	err := s.db.QueryRowContext(ctx, `SELECT revision FROM history_state WHERE id = 1`).Scan(&r)
 	return r, err
 }
 

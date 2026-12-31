@@ -1,4 +1,4 @@
-// Package downloadproxy owns routing for the marketplace and updater only.
+// Package downloadproxy routes plugin downloads, Desktop updates and support reports.
 package downloadproxy
 
 import (
@@ -11,7 +11,7 @@ import (
 
 const Automatic = "auto"
 
-var errInvalid = errors.New("invalid download proxy")
+var errInvalid = errors.New("invalid network proxy")
 
 // Validate rejects credentials and URL components that are not an endpoint.
 // Never include the supplied value in errors.
@@ -43,7 +43,7 @@ func endpoint(value string) (*url.URL, error) {
 // platforms retain the standard environment behavior in automatic mode.
 var automatic func(*http.Request) (*url.URL, error)
 
-// Open creates a pool for one check, installation, refresh or download.
+// Open selects the transport for one operation or support report request.
 // Its owner closes idle connections after the operation, including retries.
 func Open(value string) (http.RoundTripper, func(), error) {
 	selectProxy := automatic

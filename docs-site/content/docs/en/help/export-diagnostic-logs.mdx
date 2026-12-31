@@ -14,6 +14,10 @@ You can share a report without signing in. You confirm each upload separately. O
 3. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#desktop-diagnostic-reports), click **Upload report**. Otherwise, click **Cancel**.
 4. When you see **Report uploaded**, click **Copy ID**. Paste the full ID into your [bug report](#report-a-problem). The report expires after 7 days. The window shows the expiration time.
 
+Uploads, status checks, retries, and deletions use the saved [network proxy](../reference/configuration#network-proxy), even on the startup error screen. If your manual proxy is unavailable, Unic stops the request. Check the proxy before trying again.
+
+If you see **Could not read network proxy settings**, Unic did not send that request. Check that Unic can read `config.toml` in the [data directory](../reference/environment#default-data-directory). Fix any errors in the file. You can still export logs locally.
+
 ### Find an ID or delete a report
 
 Reopen **Share report** on the same computer. If you have several reports, click **Past reports** to cycle through them. You can copy the ID again when you find the right report.

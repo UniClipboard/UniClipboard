@@ -47,6 +47,7 @@ type Clipboard struct {
 	seenFiles      []clip.File
 	failedCopyID   string // a terminal capture failure for one native generation
 	unread         unreadItem
+	baseline       string           // new for each baseline, but not when a skipped copy completes it
 	launchCopyID   string           // the copy that was there when Unic started
 	now            func() time.Time // for tests
 	blockedCopyID  string
@@ -63,14 +64,14 @@ type Clipboard struct {
 // Only the current receipt may retry. Never rebase a retry onto a newer copy.
 type applyRetry struct {
 	receipt  engineapi.ReceiptID
-	epoch    string
+	baseline string
 	sequence uint64
 	copyID   string
 	attempts int
 }
 
 func (a *applyRetry) current(c *Clipboard) bool {
-	return a.epoch == c.epoch && a.sequence == c.seq && a.copyID != "" && a.copyID == c.seenCopyID
+	return a.baseline == c.baseline && a.sequence == c.seq && a.copyID != "" && a.copyID == c.seenCopyID
 }
 
 func (c *Clipboard) retryAfterFailure(ctx context.Context, a *applyRetry, err, reportErr error) {
@@ -211,6 +212,9 @@ func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease en
 	}
 	c.diag.record("baseline", "baseline", nil, captureDetails{image: hasImagePart(snap)})
 	c.epoch, c.seq = epoch, 1
+	if !c.unread.stands(snap.CopyID) {
+		c.baseline = epoch
+	}
 	c.remember(snap, snap.ObservationHash())
 	c.blockedCopyID = ""
 	return nil
@@ -561,7 +565,7 @@ func (c *Clipboard) applyReceived(ctx context.Context, poll bool) {
 	}
 
 	// Pick up whatever the user copied since the last poll first.
-	epoch, sequence, blocked := c.epoch, c.seq, c.blockedCopyID
+	started, baseline, sequence, blocked, skipped := c.epoch != "", c.baseline, c.seq, c.blockedCopyID, c.unread
 	c.tickLocked(ctx) // starts an epoch if there is none, or reports a newer copy
 	switch {
 	case c.epoch == "":
@@ -570,12 +574,12 @@ func (c *Clipboard) applyReceived(ctx context.Context, poll bool) {
 	case c.uncertainWrite != nil:
 		c.logApplySkip(ctx, "unverified_write")
 		return
-	case blocked != c.blockedCopyID || (epoch != "" && (epoch != c.epoch || sequence != c.seq)):
+	case blocked != c.blockedCopyID && !skipped.stands(c.blockedCopyID) || started && (baseline != c.baseline || sequence != c.seq):
 		c.logApplySkip(ctx, "local_changed")
 		return
 	}
 	if !retrying {
-		attempt = &applyRetry{receipt: r.ReceiptID, epoch: c.epoch, sequence: c.seq, copyID: c.seenCopyID}
+		attempt = &applyRetry{receipt: r.ReceiptID, baseline: c.baseline, sequence: c.seq, copyID: c.seenCopyID}
 	} else if !attempt.current(c) {
 		c.logApplySkip(ctx, "local_changed")
 		return

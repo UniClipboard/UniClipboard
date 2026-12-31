@@ -37,7 +37,7 @@ type startBoard struct {
 
 func (b *startBoard) copy(text string, err error) {
 	b.number++
-	b.text, b.err = text, err
+	b.text, b.err, b.marker = text, err, ""
 }
 
 func (b *startBoard) ClipboardGeneration() string {
@@ -56,7 +56,11 @@ func (b *startBoard) ReadForCapture() (clip.Snapshot, string, error) {
 	if b.err != nil {
 		return clip.Snapshot{}, "", b.err
 	}
-	return clip.Snapshot{CopyID: b.ClipboardGeneration(), Parts: []clip.Part{{Format: clip.Text, Data: []byte(b.text)}}}, b.marker, nil
+	s := clip.Snapshot{CopyID: b.ClipboardGeneration()}
+	if b.marker == "" {
+		s.Parts = []clip.Part{{Format: clip.Text, Data: []byte(b.text)}}
+	}
+	return s, b.marker, nil
 }
 
 func (b *startBoard) Read() (clip.Snapshot, error) {
@@ -323,6 +327,40 @@ func TestSkippedItemReadLaterIsNotNew(t *testing.T) {
 			f.tick(t.Context())
 			f.wantHistory(t, "next")
 		})
+	}
+}
+
+// Reading the old item late is not a newer copy, so it does not use up the one
+// attempt that received content gets.
+func TestSkippedItemReadLaterKeepsReceivedContent(t *testing.T) {
+	t.Parallel()
+	for _, marker := range []string{"", "ExcludeClipboardContentFromMonitorProcessing"} {
+		for name, tc := range map[string]struct{ busy, polls int }{
+			"with the first attempt": {},
+			"before a retry":         {busy: 1},
+			"between two retries":    {busy: 1, polls: 1},
+		} {
+			t.Run(name+marker, func(t *testing.T) {
+				t.Parallel()
+				f, b := newStartFixture(t), &startBoard{numbered: true, busy: tc.busy}
+				b.copy("", errTemporaryRead)
+				f.connect(t, startBoardWindows{b}, true)
+				f.wait(t, startReadLimit)
+				if tc.busy > 0 {
+					f.receive(t, "one")
+				}
+				b.text, b.err, b.marker = "old", nil, marker
+				for range tc.polls {
+					f.tick(t.Context())
+				}
+				f.receive(t, "one")
+				if b.text != "saved" {
+					t.Fatal("the received item was dropped")
+				}
+				f.tick(t.Context())
+				f.wantHistory(t)
+			})
+		}
 	}
 }
 

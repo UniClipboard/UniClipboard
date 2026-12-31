@@ -252,7 +252,11 @@ Desktop shares a filtered report only after the user reviews the summary and
 confirms the upload. [Local log selection](../../internal/logarchive/export.go)
 is shared with offline export. [The client](../../app/desktop/internal/desktopapp/reports)
 uses the [support report contract](../contracts/observability-contract.md#desktop-support-reports)
-to select fields and contact the dedicated reports origin. Each operation
+to select fields and contact the dedicated reports origin. It reads the
+[network proxy](../contracts/local-service-config-contract.md#network-proxy)
+from the active profile before each upload, status check, retry and deletion.
+The startup error screen uses the same client without relying on the service.
+A failed manual proxy never triggers a direct connection. Each operation
 has its own key under the private profile's `support-reports` directory.
 Neither the ZIP nor the key is shared with support. Only an explicit copy
 action writes the public ID to the clipboard.

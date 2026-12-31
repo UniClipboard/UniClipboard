@@ -269,7 +269,7 @@ On macOS, `POST /v1/desktop/notifications/enable` returns a boolean identifying 
 
 ## Desktop updates
 
-The [download proxy](local-service-config-contract.md#download-proxy)
+The [network proxy](local-service-config-contract.md#network-proxy)
 applies to scheduled and manual feed checks, signed metadata, mirror
 lookups, Range probes, resume, patches and full archives. The Update role
 uses the same profile for direct downloads and for a full archive after

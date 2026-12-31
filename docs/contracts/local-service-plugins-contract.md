@@ -81,7 +81,7 @@ configuration remain intact.
 `configured_enabled`, `running_version` and `restart_required` fields remain
 the source of activation state.
 
-The [download proxy](local-service-config-contract.md#download-proxy)
+The [network proxy](local-service-config-contract.md#network-proxy)
 covers registry requests, ref resolution, repository archives and release
 assets for installation and replacement. The mirror URL chooses a source.
 An allowed fallback to GitHub keeps the manual proxy. Automatic mode can

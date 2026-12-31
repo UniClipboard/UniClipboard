@@ -823,6 +823,11 @@ records, clipboard data, raw errors, addresses including `blocked_ip`,
   exclusions and retention period in a single confirmation. Do not display
   individual events or raw JSON. Reject previews older than five minutes.
   Freeze the exact bytes for this foreground session only.
+- Read the saved [network proxy](local-service-config-contract.md#network-proxy)
+  before every POST (including retry), GET and DELETE from either entry point.
+  The local service need not be running. If the profile cannot be read or
+  validated, send no request. Never fall back to a direct connection when a
+  manual proxy fails. Keep the report key inside the HTTPS request.
 - Target only `https://reports.uniclipboard.app/v1/reports`. Reject redirects.
   Use no cookies, support credentials or user-selected destinations.
   After confirmation generate a fresh 32-byte random nonce. Persist the key

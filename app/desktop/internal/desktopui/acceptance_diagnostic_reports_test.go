@@ -8,10 +8,14 @@ import (
 	"fmt"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,6 +30,7 @@ import (
 )
 
 func scenarioDiagnosticReports(t *testing.T) {
+	t.Run("network-proxy", verifyReportProxy)
 	t.Run("owner-recovery", verifyOwnerRecovery)
 	t.Run("history-order", verifyReportHistoryOrder)
 	for _, lang := range []string{"zh-CN", "en", "de", "ru", "ja", "pt-BR"} {
@@ -297,19 +302,25 @@ func runReportFlow(t *testing.T, lang string) {
 	}
 }
 
+func reportProfile(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	if err := os.Mkdir(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := fmt.Sprintf(`{"time":%q,"msg":"engine.started","level":"INFO"}`, time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)) + "\n"
+	if err := os.WriteFile(filepath.Join(logs, "segment-1.jsonl"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // Drive the same on-disk state and HTTP client as Settings. Observe the
 // durable operation from another owner before the request can leave.
 func verifyOwnerRecovery(t *testing.T) {
 	for _, deny := range []bool{true, false} {
-		dir := t.TempDir()
-		logs := filepath.Join(dir, "logs")
-		if err := os.Mkdir(logs, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		data := fmt.Sprintf(`{"time":%q,"msg":"engine.started","level":"INFO"}`, time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)) + "\n"
-		if err := os.WriteFile(filepath.Join(logs, "segment-1.jsonl"), []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		dir := reportProfile(t)
 		posts := 0
 		var first string
 		transport := browsingTransport(func(r *http.Request) (*http.Response, error) {
@@ -375,15 +386,8 @@ func verifyOwnerRecovery(t *testing.T) {
 // Exercise rapid successive confirmations through the real owner journal.
 // Reopening must use creation order even when wire timestamps are identical.
 func verifyReportHistoryOrder(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "logs"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	dir := reportProfile(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	line := fmt.Sprintf(`{"time":%q,"level":"INFO","msg":"engine.started"}`, now.Add(-time.Minute).Format(time.RFC3339))
-	if err := os.WriteFile(filepath.Join(dir, "logs", "segment-1.jsonl"), []byte(line+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	index := 0
 	transport := browsingTransport(func(req *http.Request) (*http.Response, error) {
 		if req.Method != "POST" {
@@ -415,5 +419,141 @@ func verifyReportHistoryOrder(t *testing.T) {
 		if r.ID != ids[len(ids)-1-i] {
 			t.Fatal("reopened receipts are not newest first")
 		}
+	}
+}
+
+// Run the production client without unicd. Allow only a private CONNECT proxy
+// to reach the TLS fixture. A direct dial fails the case before DNS resolution.
+func verifyReportProxy(t *testing.T) {
+	dir := reportProfile(t)
+	save := func(value string) {
+		t.Helper()
+		data := fmt.Sprintf("[desktop]\ndownload_proxy = %q\n", value)
+		if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var requests, tunnels, refused, automatic atomic.Int32
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "reports.uniclipboard.app" || r.URL.Path != "/v1/reports" {
+			t.Error("proxy changed the report destination")
+		}
+		switch n := requests.Add(1); {
+		case n == 1 && r.Method == http.MethodGet:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":"not_found"}`)
+		case n == 2 && r.Method == http.MethodPost:
+			now := time.Now().UTC().Truncate(time.Second)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = fmt.Fprintf(w, `{"reportId":"UR-7K3M-4F6T-X9Q2-W8DP","receivedAt":%q,"expiresAt":%q}`, now.Format(time.RFC3339), now.Add(168*time.Hour).Format(time.RFC3339))
+		case n == 3 && r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Error("unexpected report request")
+		}
+	}))
+	defer origin.Close()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect || r.Host != "reports.uniclipboard.app:443" || r.Header.Get("Authorization") != "" {
+			t.Error("unexpected proxy request or exposed report key")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if tunnels.Add(1) == 1 {
+			w.WriteHeader(http.StatusProxyAuthRequired)
+			return
+		}
+		upstream, err := net.DialTimeout("tcp", origin.Listener.Addr().String(), time.Second)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			_ = upstream.Close()
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\n\r\n")
+		go func() {
+			_, _ = io.Copy(upstream, conn)
+			_ = upstream.Close()
+		}()
+		_, _ = io.Copy(conn, upstream)
+	}))
+	defer proxy.Close()
+
+	const down = "127.0.0.1:1"
+	base := origin.Client().Transport.(*http.Transport).Clone()
+	base.TLSClientConfig.ServerName = "127.0.0.1"
+	base.Proxy = func(*http.Request) (*url.URL, error) {
+		automatic.Add(1)
+		return nil, net.ErrClosed
+	}
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		switch addr {
+		case proxy.Listener.Addr().String():
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		case down:
+			refused.Add(1)
+		default:
+			t.Error("report attempted to bypass the configured proxy")
+		}
+		return nil, net.ErrClosed
+	}
+	previous := http.DefaultTransport
+	http.DefaultTransport = base
+	defer func() { http.DefaultTransport = previous }()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	c := reports.New(dir, nil)
+	preview, err := c.Preview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(proxy.URL)
+	r, err := c.Upload(ctx, preview)
+	if !errors.Is(err, reports.ErrUnconfirmed) || !r.Pending() || tunnels.Load() != 1 || requests.Load() != 0 {
+		t.Fatal("upload did not stop at the refusing proxy")
+	}
+	save("socks5://" + down)
+	r, err = c.Check(ctx, r)
+	if !errors.Is(err, reports.ErrUnconfirmed) || refused.Load() != 1 {
+		t.Fatal("status check missed the new unavailable proxy")
+	}
+	save("invalid")
+	r, err = c.Check(ctx, r)
+	if !errors.Is(err, reports.ErrProxy) {
+		t.Fatal("invalid proxy did not block the request")
+	}
+	if err := os.Remove(filepath.Join(dir, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	r, err = c.Check(ctx, r)
+	if !errors.Is(err, reports.ErrProxy) || tunnels.Load() != 1 || refused.Load() != 1 || automatic.Load() != 0 {
+		t.Fatal("manual proxy failure or unreadable settings allowed a fallback")
+	}
+	// Do not invoke the real Windows system proxy or PAC discovery in this lab.
+	if runtime.GOOS != "windows" {
+		save("auto")
+		r, err = c.Check(ctx, r)
+		if !errors.Is(err, reports.ErrUnconfirmed) || automatic.Load() != 1 {
+			t.Fatal("clearing the proxy did not restore the default selector")
+		}
+	}
+	before := automatic.Load()
+	save(proxy.URL)
+	r, err = c.Check(ctx, r)
+	if !errors.Is(err, reports.ErrMissing) || !r.CanRetry() {
+		t.Fatal("proxy did not deliver the missing receipt response")
+	}
+	r, err = c.Retry(ctx, r)
+	if err != nil || r.ID == "" {
+		t.Fatal("retry through the restored proxy failed")
+	}
+	if _, err = reports.New(dir, nil).Delete(ctx, r); err != nil || requests.Load() != 3 || tunnels.Load() != 4 || automatic.Load() != before {
+		t.Fatal("deletion after reopening did not use the profile proxy")
 	}
 }

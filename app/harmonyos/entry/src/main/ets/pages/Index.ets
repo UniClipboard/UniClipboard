@@ -1467,7 +1467,7 @@ struct Index {
         if (this.searching && this.snapshot) {
           HistorySearch({
             results: this.results, scroller: this.resultScroller, revision: this.snapshot.history_revision,
-            peers: this.peers(), covered: !!this.viewing || !!this.sheet,
+            covered: !!this.viewing || !!this.sheet,
             rows: this.searchRows, selectionHeader: this.selectionHeader,
             onExit: () => this.closeSearch()
           })

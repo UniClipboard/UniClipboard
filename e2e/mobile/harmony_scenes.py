@@ -893,6 +893,14 @@ def main():
             if entry["status"] == "PASS" and key == "devices-empty":
                 nearby_methods(phone, capture=True)
                 entry["nearby_methods"] = True
+                # This scene has no paired devices but retains the home records.
+                phone.tap("tab-0")
+                phone.tap("tool-搜索")
+                phone.tap("shortcut-remote")
+                phone.element("18 项结果")
+                assert "uniclipboard.app" in phone.element("result-row-0")["text"]
+                phone.screenshot("retained-remote")
+                entry["retained_remote"] = True
             if entry["status"] == "PASS" and key == "devices":
                 verify_nearby_devices(phone, args.record_approvals)
                 entry["nearby_review"] = True

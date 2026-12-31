@@ -1,6 +1,6 @@
 {
-  "cursor": "f3ee30006e3eef3ec84a30600074475399aac4d8",
-  "completed": 15,
+  "cursor": "fa56cd873f13b4e08fbec4a514ae8ff394c9869c",
+  "completed": 16,
   "gates": {
     "488c6812478453e845c596ab613340bc2abca789": {
       "source": "488c6812478453e845c596ab613340bc2abca789",
@@ -397,99 +397,18 @@
       "formal": false,
       "controller": "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae",
       "attempt": 1
+    },
+    "fa56cd873f13b4e08fbec4a514ae8ff394c9869c": {
+      "source": "fa56cd873f13b4e08fbec4a514ae8ff394c9869c",
+      "base": "f3ee30006e3eef3ec84a30600074475399aac4d8",
+      "run": "52894271410",
+      "status": "success",
+      "formal": true,
+      "controller": "fa56cd873f13b4e08fbec4a514ae8ff394c9869c",
+      "attempt": 1
     }
   },
   "last": {
-    "base": "df8625dab864b0aea7cee1a4acf2047b942f0b6f",
-    "source": "49d2ab2088be496de6cf599c4fa4dcef33dc9bec",
-    "prs": [
-      {
-        "number": 3742,
-        "sha": "9bd30247ed502c3686efb65c8e023996d752bfc3"
-      },
-      {
-        "number": 3741,
-        "sha": "4ce56c08d7b9afdf8ea63127bb2ad8d1244f945d"
-      },
-      {
-        "number": 3745,
-        "sha": "e124e63e330fb280747ec9f20ed33c151ebd80e3"
-      },
-      {
-        "number": 3746,
-        "sha": "ce130c7e1422ad488094e9b2728f463ef7565178"
-      },
-      {
-        "number": 3749,
-        "sha": "9f6d0b7da82ab669932ed46ea8d1acf9d6b33202"
-      },
-      {
-        "number": 3747,
-        "sha": "517b4e850c29989c997b96d0e45f59061773d92b"
-      },
-      {
-        "number": 3748,
-        "sha": "a60ed54b41edb55835caac3c70881fc5bfa6f2fe"
-      },
-      {
-        "number": 3751,
-        "sha": "89af93c705fafffe5f4979e2af8ba915b6c4715e"
-      },
-      {
-        "number": 3750,
-        "sha": "c179917eb688e1018a94b3d508f44ebcadbe83ea"
-      },
-      {
-        "number": 3752,
-        "sha": "f3ee30006e3eef3ec84a30600074475399aac4d8"
-      }
-    ],
-    "run": "52804755023",
-    "status": "success",
-    "first_failure": {
-      "source": "f3ee30006e3eef3ec84a30600074475399aac4d8",
-      "run": "52766987809",
-      "attempt": 1,
-      "checks": [
-        "mobile (failure)"
-      ]
-    },
-    "repair_issue": 3754
-  },
-  "packages": {
-    "c349448a0fd23c8690e85f00e0477cfdfdcff4a6": {
-      "desktop": {
-        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
-        "base": "",
-        "run": "52695081349",
-        "status": "success",
-        "intent": "desktop",
-        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
-        "attempt": 1
-      },
-      "mobile": {
-        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
-        "base": "",
-        "run": "52695109981",
-        "status": "failure",
-        "intent": "mobile",
-        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
-        "attempt": 1
-      }
-    },
-    "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae": {
-      "mobile": {
-        "source": "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae",
-        "base": "",
-        "run": "52855181873",
-        "status": "success",
-        "intent": "mobile",
-        "controller": "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae",
-        "attempt": 1
-      }
-    }
-  },
-  "active": {
     "base": "f3ee30006e3eef3ec84a30600074475399aac4d8",
     "source": "fa56cd873f13b4e08fbec4a514ae8ff394c9869c",
     "prs": [
@@ -535,6 +454,39 @@
       }
     ],
     "run": "52894271410",
-    "status": "running"
+    "status": "success"
+  },
+  "packages": {
+    "c349448a0fd23c8690e85f00e0477cfdfdcff4a6": {
+      "desktop": {
+        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "base": "",
+        "run": "52695081349",
+        "status": "success",
+        "intent": "desktop",
+        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "attempt": 1
+      },
+      "mobile": {
+        "source": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "base": "",
+        "run": "52695109981",
+        "status": "failure",
+        "intent": "mobile",
+        "controller": "c349448a0fd23c8690e85f00e0477cfdfdcff4a6",
+        "attempt": 1
+      }
+    },
+    "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae": {
+      "mobile": {
+        "source": "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae",
+        "base": "",
+        "run": "52855181873",
+        "status": "success",
+        "intent": "mobile",
+        "controller": "1851f013cb8ce3d8d4d55ff719dc0d1320e74fae",
+        "attempt": 1
+      }
+    }
   }
 }

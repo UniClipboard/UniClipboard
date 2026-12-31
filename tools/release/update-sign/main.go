@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -93,6 +95,10 @@ func run() error {
 		if err != nil || len(payload) > 65536 || !json.Valid(payload) || *publicKey != base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)) {
 			return errors.New("invalid Desktop metadata or signing key mismatch")
 		}
+		payload, err = signFiles(key, payload)
+		if err != nil || len(payload) > 65536 {
+			return errors.New("invalid Desktop update files or oversized signed selection")
+		}
 		message := append([]byte("UniClipboard Desktop update v1\x00"), payload...)
 		return json.NewEncoder(os.Stdout).Encode(map[string][]byte{"payload": payload, "signature": ed25519.Sign(key, message)})
 	}
@@ -107,4 +113,61 @@ func run() error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"size": n, "sha256": hex.EncodeToString(h.Sum(nil)), "signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, h.Sum(nil))), "public_key": base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))})
+}
+
+// The publisher runs this file standalone. Keep the existing digest signatures
+// and sign mygo's file statements inside the authenticated selection as well.
+func signFiles(key ed25519.PrivateKey, payload []byte) ([]byte, error) {
+	type delta struct {
+		From       string         `json:"from"`
+		Digest     string         `json:"sha256"`
+		Signature2 []byte         `json:"signature2"`
+		Extra      jsontext.Value `json:",embed"`
+	}
+	var selection struct {
+		Version   string `json:"version"`
+		Build     string `json:"buildNumber"`
+		Artifacts []struct {
+			Platform   string         `json:"platform"`
+			Digest     string         `json:"sha256"`
+			Signature2 []byte         `json:"signature2"`
+			Deltas     []delta        `json:"deltas,omitempty"`
+			Extra      jsontext.Value `json:",embed"`
+		} `json:"artifacts"`
+		Extra jsontext.Value `json:",embed"`
+	}
+	if err := jsonv2.Unmarshal(payload, &selection); err != nil {
+		return nil, err
+	}
+	version := selection.Version + "-build." + selection.Build
+	for i := range selection.Artifacts {
+		a := &selection.Artifacts[i]
+		app := "UniClipboard"
+		if strings.HasPrefix(a.Platform, "darwin-") {
+			app = "app.uniclipboard.desktop"
+		}
+		sign := func(kind, from, hash string) ([]byte, error) {
+			digest, err := hex.DecodeString(hash)
+			if err != nil || len(digest) != sha256.Size || a.Platform == "" || selection.Version == "" || selection.Build == "" || (kind == "delta" && from == "") ||
+				strings.ContainsAny(a.Platform+version+from, "\r\n") {
+				return nil, errors.New("invalid update file identity")
+			}
+			statement := fmt.Sprintf("mygo-update-file-2\napp %s\nkind %s\ntarget %s\nversion %s\nfrom %s\nsha256 %x\n",
+				app, kind, a.Platform, version, from, digest)
+			return ed25519.Sign(key, []byte(statement)), nil
+		}
+		var err error
+		a.Signature2, err = sign("archive", "", a.Digest)
+		if err != nil {
+			return nil, err
+		}
+		for j := range a.Deltas {
+			d := &a.Deltas[j]
+			d.Signature2, err = sign("delta", d.From, d.Digest)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return jsonv2.Marshal(selection, jsonv2.Deterministic(true))
 }

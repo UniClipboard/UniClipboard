@@ -89,6 +89,10 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	patchDigest := hex.EncodeToString(patchHash[:])
 	var patchLookups atomic.Int32
 	const desktopVersion = "2.0.0-build.6"
+	signFile := func(kind, from string, sum [sha256.Size]byte) []byte {
+		statement := fmt.Sprintf("mygo-update-file-2\napp app.uniclipboard.desktop\nkind %s\ntarget %s\nversion 2.0.0-build.7\nfrom %s\nsha256 %x\n", kind, target, from, sum)
+		return ed25519.Sign(private, []byte(statement))
+	}
 	var signedSelection atomic.Bool
 	var corrupt atomic.Bool
 	var feedChecks atomic.Int32
@@ -121,15 +125,17 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		case "/artifacts/desktop/2.0.0/build.7/desktop-update-v1.json":
 			patchURL := "http://" + r.Host + "/patch"
 			delta := map[string]any{"from": desktopVersion, "format": "mygo.delta", "downloadUrl": patchURL,
-				"size": len(patch), "sha256": patchDigest, "signature": ed25519.Sign(private, patchHash[:]), "fallbackUrls": []string{patchURL}}
+				"signature2": signFile("delta", desktopVersion, patchHash),
+				"size":       len(patch), "sha256": patchDigest, "signature": ed25519.Sign(private, patchHash[:]), "fallbackUrls": []string{patchURL}}
 			payload, _ := json.Marshal(map[string]any{
 				"product": "desktop", "version": "2.0.0", "buildNumber": "7",
 				"mirrorPublicKey": mirrorPublic,
 				"artifacts": []struct {
 					desktopupdate.Artifact
-					Fallbacks []string         `json:"fallbackUrls"`
-					Deltas    []map[string]any `json:"deltas"`
-				}{{item, []string{address}, []map[string]any{delta}}},
+					Signature2 []byte           `json:"signature2"`
+					Fallbacks  []string         `json:"fallbackUrls"`
+					Deltas     []map[string]any `json:"deltas"`
+				}{{item, signFile("archive", "", digest), []string{address}, []map[string]any{delta}}},
 			})
 			_ = json.NewEncoder(w).Encode(map[string][]byte{
 				"payload": payload, "signature": ed25519.Sign(private, append([]byte("UniClipboard Desktop update v1\x00"), payload...)),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build verified Desktop patches with the unmodified codec pinned by go.mod."""
+"""Build verified Desktop patches with the codec pinned by go.mod."""
 
 import argparse
 import hashlib
@@ -16,6 +16,7 @@ import tomllib
 TOOLS_ROOT = Path(__file__).resolve().parents[2]
 ROOT = Path(os.environ.get("UNIC_RELEASE_SOURCE_ROOT", TOOLS_ROOT)).resolve()
 MYGO = "github.com/egoist/mygo"
+MYGO_FORK = "github.com/UniClipboard/mygo"
 
 
 def build_tool(directory):
@@ -23,21 +24,31 @@ def build_tool(directory):
     # an upstream import path to access Go internal packages.
     env = dict(os.environ, GOWORK="off")
     env.pop("UNIC_UPDATE_PRIVATE_KEY", None)
+    sums = (ROOT / "go.sum").read_text().splitlines()
+    pinned = json.loads(
+        subprocess.check_output(
+            ["go", "list", "-mod=readonly", "-m", "-json", MYGO], cwd=ROOT, env=env
+        )
+    )
+    effective = pinned.get("Replace", pinned)
+    path = effective["Path"]
+    if path not in (MYGO, MYGO_FORK) or not effective.get("Version"):
+        raise ValueError("expected the pinned mygo module")
+    version = effective["Version"]
     module = json.loads(
         subprocess.check_output(
             ["go", "mod", "download", "-json", MYGO], cwd=ROOT, env=env
         )
     )
-    version = module["Version"]
-    if module["Path"] != MYGO or "Replace" in module:
+    if module["Path"] != path or module["Version"] != version:
         raise ValueError("expected the pinned mygo module")
-    sums = (ROOT / "go.sum").read_text().splitlines()
-    if f"{MYGO} {version} {module['Sum']}" not in sums:
+    if f"{path} {version} {module['Sum']}" not in sums:
         raise ValueError("untrusted mygo version")
     go_version = re.search(r"^go (.+)$", (ROOT / "go.mod").read_text(), re.M)[1]
-    (directory / "go.mod").write_text(
-        f"module desktopdelta\n\ngo {go_version}\nrequire {MYGO} {version}\n"
-    )
+    config = f"module desktopdelta\n\ngo {go_version}\nrequire {MYGO} {pinned['Version']}\n"
+    if "Replace" in pinned:
+        config += f"replace {MYGO} => {path} {version}\n"
+    (directory / "go.mod").write_text(config)
     shutil.copyfile(ROOT / "go.sum", directory / "go.sum")
     subprocess.run(
         ["go", "mod", "verify"],
@@ -50,9 +61,21 @@ def build_tool(directory):
     codec = directory / "codec"
     codec.mkdir()
     shutil.copyfile(upstream / "LICENSE", codec / "LICENSE")
-    for f in (upstream / "internal/update").glob("*.go"):
-        if not f.name.endswith("_test.go"):
-            shutil.copyfile(f, codec / f.name)
+    # beta.19 split out the version comparator. Relocate only its import
+    # so this independent module can build the same codec and comparator.
+    update = upstream / "internal/update"
+    for package in (update, update / "version"):
+        for f in package.glob("*.go"):
+            if f.name.endswith("_test.go"):
+                continue
+            dest = codec / f.relative_to(update)
+            dest.parent.mkdir(exist_ok=True)
+            dest.write_bytes(
+                f.read_bytes().replace(
+                    b'"github.com/egoist/mygo/internal/update/version"',
+                    b'"desktopdelta/codec/version"',
+                )
+            )
     source = Path(__file__).with_name("delta")
     (directory / "driver").mkdir()
     shutil.copyfile(source / "driver.go", directory / "driver/driver.go")

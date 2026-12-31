@@ -1,0 +1,157 @@
+# yaml-language-server: $schema=../schema/suite.schema.json
+version: 1
+domain: history-reuse
+groups:
+  publication:
+    modules: [Reuse]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT LiveOnly ExactScope OneRow
+          PROPERTY Completes
+      - name: stale
+        kind: mutate
+        allow_terminal: true
+        target: Invariant LiveOnly is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "stale"
+          INVARIANT LiveOnly
+      - name: broad
+        kind: mutate
+        allow_terminal: true
+        target: Invariant ExactScope is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "broad"
+          INVARIANT ExactScope
+      - name: miss
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OneRow is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "miss"
+          INVARIANT OneRow
+      - name: echo
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoEcho is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT NoEcho
+  images:
+    modules: [ImageGroups]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT Keep Window Distinct Metadata Together
+          PROPERTY Done
+      - name: renew
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Window is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "renew"
+          INVARIANT Window
+      - name: discard
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Keep is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "discard"
+          INVARIANT Keep
+      - name: ignoresource
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Distinct is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "ignoreSource"
+          INVARIANT Distinct
+      - name: ignoresize
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Metadata is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "ignoreSize"
+          INVARIANT Metadata
+  handoff:
+    modules: [Handoff]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT Bridge NoRepeat
+          PROPERTY Done
+      - name: block
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Bridge is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "block"
+          INVARIANT Bridge
+      - name: size
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Bridge is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "size"
+          INVARIANT Bridge
+      - name: late
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Bridge is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "late"
+          INVARIANT Bridge
+      - name: manual
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Bridge is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "manual"
+          INVARIANT Bridge
+      - name: send
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoRepeat is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "send"
+          INVARIANT NoRepeat
+      - name: prune
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoRepeat is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "prune"
+          INVARIANT NoRepeat
+      - name: reuse
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Bridge is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "reuse"
+          INVARIANT Bridge

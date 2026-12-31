@@ -152,6 +152,7 @@ func (s *Service) authorizeReceiveLocked(t *receiveTicket, rc *Receipt) bool {
 	if l := t.lan; l != nil && (!policy.LanListenerEnabled(s.pol.Settings.Sync) || b.ID != l.bindingID || revision != l.revision) {
 		return false
 	}
+	t.authorizedRevision = revision
 	return policy.ForBinding(t.backendPolicy, policy.Receive, b.Policy) == t.admittedPolicy
 }
 
@@ -177,10 +178,11 @@ func (s *Service) commitReceive(t *receiveTicket, pc *plugins.ProcessedContent, 
 
 	if pc.Policy.Persist {
 		var err *fault.Error
-		prepared, err = s.maint.PrepareProcessed(t.workCtx, pc, store.CatchupCandidate{})
+		prepared, err = s.maint.PrepareProcessed(t.workCtx, pc, store.CatchupCandidate{}, nil)
 		if err != nil {
 			return Unconfirmed, err
 		}
+		prepared.Item.ImageChannel = t.channel
 	}
 	dedup := s.dedupRecord(t.claim.key)
 	if sequencedPeer(t.backend) && t.channel == "" && !t.ephemeral {
@@ -259,7 +261,10 @@ func (s *Service) installReceive(t *receiveTicket, pc *plugins.ProcessedContent,
 		after.staging, rc.ContentObj.Dir = rc.ContentObj.Dir, ""
 		s.maint.PublishLocked(rc.HistoryID, after.evictions)
 	}
-	rc.returnOf = s.clip.RememberEchoLocked(echo, time.Now())
+	if prepared != nil && !t.ephemeral && t.peer() != "" {
+		echo.BindBinary(&prepared.Item, t.peer(), t.backend, t.authorizedRevision)
+	}
+	rc.returnOf = s.clip.RememberEchoLocked(echo, rc.HistoryID, time.Now())
 	t.route.Seal()
 	s.ev.Publish(refs, api.EventReceived)
 	return after, Confirmed(rc.HistoryID != ""), nil

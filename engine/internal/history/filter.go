@@ -57,7 +57,7 @@ func normalizeFilter(f *api.HistoryFilter) (store.HistoryFilter, *fault.Error) {
 	f.OriginKinds = slices.Compact(slices.Sorted(slices.Values(f.OriginKinds)))
 	for _, k := range f.OriginKinds {
 		switch k {
-		case api.OriginKindLocalSystem, api.OriginKindRemoteDevice, api.OriginKindAction, api.OriginKindExplicit, api.OriginKindExternal, api.OriginKindMigration:
+		case api.OriginKindAppleHandoff, api.OriginKindLocalSystem, api.OriginKindRemoteDevice, api.OriginKindAction, api.OriginKindExplicit, api.OriginKindExternal, api.OriginKindMigration:
 			out.OriginKinds = append(out.OriginKinds, string(k))
 		default:
 			return out, fault.New(api.CodeInvalidArgument, "unknown origin kind")
@@ -75,7 +75,7 @@ func validText(s string, limit int) bool {
 
 func validSource(s api.HistorySearchSource) bool {
 	switch s.Kind {
-	case "local", "remote_device", "external", "migration":
+	case "local", "apple_handoff", "remote_device", "external", "migration":
 		return s.DeviceID == ""
 	case "device":
 		return s.DeviceID != "" && validText(string(s.DeviceID), 256)

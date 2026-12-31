@@ -207,6 +207,34 @@ time 使用 UTC RFC3339Nano；level 使用 `DEBUG`、`INFO`、`WARN`、`ERROR`�
 The local relay address field defined below is the only exception to the address rule.
 Exporter 降级日志只进入本机，按错误分类每分钟最多一条；禁止回送同一远程 exporter。
 
+Engine emits at most one local `history.decision` after a successful capture,
+submission or receive history commit. `INFO` reports `exact_reuse`, `rich_echo`
+or an image join (`group=joined`). Other `new` records require local `DEBUG`.
+The `origin` is local, apple_handoff, device or external. A rich echo reports the observing source even if history retains the paired origin. The `content_kind` is text, image or files.
+A join includes `elapsed_ms` from the first arrival (0–2999), `members`
+(stored originals at commit) and a process-scoped numeric `group_tag` based
+on the random group key. These three values are decimal strings. The tag
+can collide and cannot identify an original.
+An image miss at DEBUG can include `group=skipped` with `missing_dimensions`
+or `no_match`. A generic single file can also report `missing_dimensions`
+when no usable image header is available. Reasons prefixed by `previous_`
+compare only the last image with usable dimensions observed at DEBUG by
+this history instance. They indicate the same source (`previous_source`),
+different dimensions (`previous_dimensions`), a different byte count
+(`previous_size`) or at least three seconds since that sample's group
+started (`previous_window`). They do not describe every candidate.
+Never emit actual dimensions, byte counts, identifiers, fingerprints,
+MIME values, file names, error text or content. The bounded local queue
+can drop these records. Keep them outside the remote log bridge.
+
+A marked clipboard submission also emits a local INFO `clipboard.handoff`
+decision after processing, including when history persistence is disabled.
+Its only payload fields are `origin=apple_handoff` and `sync`. A trusted
+receipt match yields `duplicate_suppressed`. An explicit host restriction
+yields `local_only`. Otherwise report the commit sync disposition or
+`failed`. Queued means dispatch was scheduled, without implying remote
+receipt. The same privacy and local queue constraints apply.
+
 LAN listener, mDNS and native DNS-SD failures emit one local
 `sync.lan_discovery` warning per failed attempt. Cancellation stays silent.
 The record requires `stage` (link, listener, socket, configure, advertise,

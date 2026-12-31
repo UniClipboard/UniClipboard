@@ -30,6 +30,8 @@ type Admission struct {
 }
 
 type receiveTicket struct {
+	authorizedRevision uint64 // Paired binding at final authorization, for binary echo checks.
+
 	quality           syncdiag.RelaySpan
 	route             *Route
 	claim             receiveClaim

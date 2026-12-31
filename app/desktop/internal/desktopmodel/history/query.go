@@ -190,7 +190,7 @@ func searchDateRange(preset string) (from, before int64) {
 
 func searchSource(value string) engineapi.HistorySearchSource {
 	switch value {
-	case "local", "external", "migration":
+	case "local", "apple_handoff", "external", "migration":
 		return engineapi.HistorySearchSource{Kind: value}
 	default:
 		return engineapi.HistorySearchSource{Kind: "device", DeviceID: engineapi.DeviceID(value)}

@@ -355,7 +355,7 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 	c.diag.start("observe")
 	res, err := c.e.ObserveClipboard(ctx, engineapi.Observation{
 		Epoch: c.epoch, Sequence: c.seq, Mode: engineapi.ObserveChange, LeaseID: lease,
-		CopyID: c.observationID(s), LocalOnly: localOnly,
+		CopyID: c.observationID(s), LocalOnly: localOnly, AppleHandoff: s.AppleHandoff,
 	})
 	if err == nil {
 		details.persisted = res.HistoryID != ""

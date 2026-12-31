@@ -154,7 +154,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if !processed.Policy.Persist {
 		return fault.New(api.CodePermissionDenied, "LAN Direct receive was not admitted to local history")
 	}
-	prepared, failure := s.maint.PrepareProcessed(ctx, processed, store.CatchupCandidate{})
+	prepared, failure := s.maint.PrepareProcessed(ctx, processed, store.CatchupCandidate{}, nil)
 	if failure != nil {
 		return failure
 	}

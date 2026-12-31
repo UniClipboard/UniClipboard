@@ -1,7 +1,7 @@
 # 0083 Image and image file groups in history
 
-- Archived on 2026-12-31
-- Implemented in the [clipboard pipeline](../../architecture/pipeline.md) and [history contract](../../contracts/history-contract.md#image-groups-in-history-views)
+- 状态：已归档（2026-12-31）
+- 落地：[clipboard pipeline](../../architecture/pipeline.md) and [history contract](../../contracts/history-contract.md#image-groups-in-history-views)
 
 ## Decision
 

@@ -123,10 +123,10 @@ export struct RecordContent {
   }
 
   @Builder
-  private statistic(label: string, value: string) {
+  private statistic(label: string, value?: string) {
     Column({ space: 4 }) {
       Text(label).fontSize(12).fontColor(subtle)
-      Text(label === '尺寸' ? this.dimensions : value).fontSize(14).fontWeight(FontWeight.Medium).fontColor(ink)
+      Text(value ?? this.dimensions).fontSize(14).fontWeight(FontWeight.Medium).fontColor(ink)
         .maxLines(1).minFontSize(10).maxFontSize(14).textOverflow({ overflow: TextOverflow.Ellipsis })
     }.alignItems(HorizontalAlign.Start).layoutWeight(1)
   }
@@ -149,7 +149,7 @@ export struct RecordContent {
       }
       if (!this.preview) {
         Row({ space: 6 }) {
-          this.statistic('尺寸', this.dimensions)
+          this.statistic('预览尺寸')
           this.statistic('格式', this.format())
           this.statistic('大小', bytes(this.item.total_bytes))
         }.width('100%').padding(12).backgroundColor(card).borderRadius(18)

@@ -377,6 +377,8 @@ def verify_record_surfaces(phone):
         phone.tap("history-row-" + str(i))
         phone.element(marker)
         nodes = detail(kind)
+        if i == 2:
+            assert any(n.get("text") == "预览尺寸" for n in nodes)
         if i == 4:
             assert not any(n.get("id") in ("detail-copy", "detail-share") for n in nodes)
             assert any(n.get("text") == "icons/app-icon.png" for n in nodes)

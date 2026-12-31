@@ -1,5 +1,6 @@
 import { camera, cameraPicker } from '@kit.CameraKit';
 import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { util } from '@kit.ArkTS';
@@ -108,11 +109,16 @@ class NativeRuntime implements UnicEngineRuntime {
   inviteCode(): Promise<PairCode> { return invoke<PairCode>('createCode'); }
   inviteQR(): Promise<QRCode> { return invoke<QRCode>('ticket'); }
   cancelCode(): Promise<void> { return invoke<void>('cancelCode'); }
-  async scan(): Promise<string> {
-    const result = await scanBarcode.startScanForResult(this.host, {
-      scanTypes: [scanCore.ScanType.QR_CODE], enableAlbum: true
-    });
-    return result.originalValue.trim();
+  async scan(): Promise<string | null> {
+    try {
+      const result = await scanBarcode.startScanForResult(this.host, {
+        scanTypes: [scanCore.ScanType.QR_CODE], enableAlbum: true
+      });
+      return result.originalValue.trim();
+    } catch (error) {
+      if ((error as BusinessError).code === scanCore.ScanErrorCode.SCAN_SERVICE_CANCELED) return null;
+      throw error as Error;
+    }
   }
   join(value: string): Promise<string> {
     const key = util.generateRandomUUID();

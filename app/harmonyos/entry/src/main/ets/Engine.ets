@@ -67,7 +67,7 @@ export interface UnicEngineRuntime {
   inviteCode(): Promise<PairCode>;
   inviteQR(): Promise<QRCode>;
   cancelCode(): Promise<void>;
-  scan(): Promise<string>;
+  scan(): Promise<string | null>;
   join(value: string): Promise<string>;
   approve(peer: Device, local: boolean): Promise<void>;
   unpair(peer: Device): Promise<void>;

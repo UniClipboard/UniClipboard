@@ -907,6 +907,23 @@ def main():
                 assert "uniclipboard.app" in phone.element("result-row-0")["text"]
                 phone.screenshot("retained-remote")
                 entry["retained_remote"] = True
+                phone.tap("history-search-close")
+                phone.tap("add")
+                phone.tap("quick-file")
+                phone.element("移除")
+                phone.tap("dismiss")
+                phone.tap("history-row-3")
+                assert phone.element("record-filename")["text"] == "Design notes.pdf"
+                phone.tap("detail-more")
+                phone.tap("menu-delete")
+                phone.tap("add")
+                phone.tap("quick-clipboard")
+                phone.element("移除")
+                phone.tap("save")
+                wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "file saved")
+                phone.tap("history-row-1")  # The pinned note stays first.
+                assert phone.element("record-filename")["text"] == "Design notes.pdf"
+                entry["draft_survives_delete"] = True
             if entry["status"] == "PASS" and key == "devices":
                 verify_nearby_devices(phone, args.record_approvals)
                 entry["nearby_review"] = True

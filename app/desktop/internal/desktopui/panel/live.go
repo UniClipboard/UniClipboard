@@ -34,6 +34,8 @@ type quickLive struct {
 func NewView(d *opening.Binding, queue panelmodel.Queue, theme string, root func(string)) *View {
 	p := &View{queue: queue, theme: theme, visible: true, hovered: -1, keyboard: true}
 	d.Browse.Multiple = true
+	// Only completed image jobs arm the panel's one-shot deadline.
+	d.Browse.PreviewHeapDelay = time.Second
 	d.Browse.Search.Initialized = true
 	browse.RegisterProbe(d.Browse)
 	p.live = &quickLive{binding: d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
@@ -172,7 +174,8 @@ func (q *quickLive) projectRows(p *View) {
 		})
 	}
 	wasEmpty := len(p.rows) == 0
-	p.rows = slices.Clone(p.entries)
+	// Both projections are read-only until the next revision replaces them.
+	p.rows = p.entries
 	p.refreshMultiEntriesCache()
 	if q.resetSelection {
 		q.resetSelection = false

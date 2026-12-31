@@ -67,6 +67,10 @@ type HistoryFilter struct {
 	CreatedBeforeMs int64
 }
 
+// HistorySearchSource selects local, remote_device, external, migration or device.
+// The device kind requires an exact DeviceID. All other kinds require an
+// empty DeviceID. The remote_device kind includes retained history from
+// devices that have since been unpaired.
 type HistorySearchSource struct {
 	Kind     string   `json:"kind"`
 	DeviceID DeviceID `json:"device_id,omitempty"`

@@ -29,6 +29,19 @@ remains available. A `cli-temporary` generation always skips the listener. When
 disabled, the service allocates no listener, request buffers, event queues,
 subscriptions, file watch, or timers. Explicit token commands still work.
 
+In Mobile Settings > Extensions > External access, the main app uses the
+same listener and defaults. The foreground host applies changes immediately.
+A bind failure preserves the saved settings. Refresh status to retry.
+Backgrounding retires the listener even when Android background sync is active.
+Returning to the foreground reapplies the saved setting. The system can deny
+clipboard access. Mobile system writes support one plain text or PNG representation per write.
+The adapter returns `415 unsupported` before modifying the clipboard when it
+cannot represent the complete input. Use `mode=sync` for files or multiple
+representations. The native clipboard queue verifies the write and sets
+a baseline before the explicit commit. Neither extensions nor shortcuts start
+listeners. Mobile creates a missing token only on an explicit show or rotate
+action. Without a token all bearer requests fail authentication.
+
 Every request requires `Authorization: Bearer <token>`. On loopback listeners
 (`127.0.0.1`, `localhost`, `[::1]`), accepted Host values are
 `127.0.0.1:<port>`, `localhost:<port>` and `[::1]:<port>`. When explicitly

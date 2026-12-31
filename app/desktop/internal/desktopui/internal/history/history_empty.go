@@ -134,6 +134,10 @@ func (d *Page) isSearchUnavailableState() bool {
 	return d.browser.Problem != "" && d.browser.Filters().HasActiveSearchOrFilter()
 }
 
+func (d *Page) firstPageFailed() bool {
+	return !d.browser.Loaded && d.browser.Problem != "" && !d.isSearchUnavailableState()
+}
+
 func (d *Page) totalHistoryCount() (int, bool) {
 	if count, ok := d.browser.History.ScopeCount("all"); ok {
 		return int(count), true
@@ -190,6 +194,8 @@ func (d *Page) historyEmptyState(k desktopkit.Kit) {
 				ui.Dynamic(func() {
 					d.revision.Signal().Get()
 					switch {
+					case d.firstPageFailed():
+						d.renderHistoryReadFailure(k, p)
 					case d.isSearchUnavailableState():
 						d.renderEmptySearchUnavailable(k, p)
 					case d.browser.Filters().HasActiveSearchOrFilter():
@@ -206,6 +212,21 @@ func (d *Page) historyEmptyState(k desktopkit.Kit) {
 				})
 			})
 		})
+	})
+}
+
+func (d *Page) renderHistoryReadFailure(k desktopkit.Kit, p emptyPalette) {
+	emptySquircleBadge(k, p, desktopkit.IconInfo, p.warnBg, p.warnBorder, p.warnFg, nil)
+	emptyTitleText(d.tr("无法加载历史记录"), p)
+	emptyDescText(d.tr("应用会自动重试。你也可以立即重试。"), p)
+	emptyActionButton(k, p, d.tr("重试"), "", "", true, false).
+		Style(style.Margin(18, 0, 0)).Disabled(d.browser.Loading).DimDisabled(false).
+		Busy(d.browser.ShowForegroundLoading()).OnClick(func() {
+		if !d.firstPageFailed() || d.browser.History.Busy() {
+			return
+		}
+		d.browser.History.Reload()
+		d.host.Post()
 	})
 }
 

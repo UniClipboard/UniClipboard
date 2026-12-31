@@ -26,7 +26,7 @@ const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
 const args = process.argv.slice(2);
 const shellFlows = ["shell", "search", "selection", "developer-transport"];
 const nativeSuites = ["live", "v1", "migration"];
-const suiteNames = ["shell", "account", "transfer-demo", ...nativeSuites, "native"];
+const suiteNames = ["external", "shell", "account", "transfer-demo", ...nativeSuites, "native"];
 if (args.length === 1 && args[0] === "--list") {
   console.log(JSON.stringify({ suites: suiteNames, shellFlows, nativeSuites }));
   process.exit(0);
@@ -177,7 +177,7 @@ try {
     );
     if (actual !== appId)
       throw new SuiteError("Artifact is not the isolated UI shell");
-    if (suites.includes("live")) {
+    if (suites.includes("live") || suite === "external") {
       const installed = await command(
         "xcrun", ["simctl", "listapps", options.device], "ios-list-apps",
       );
@@ -190,7 +190,7 @@ try {
       ["simctl", "install", options.device, artifact],
       "install",
     );
-    if (suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
+    if (suite === "external" || suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
   } else {
     if (!artifact.endsWith(".apk") || !/^emulator-\d+$/.test(options.device))
       throw new SuiteError(
@@ -469,7 +469,8 @@ try {
     } else if (suite === "transfer-demo") {
       await runFlow("ios-transfer-demo-e2e");
     } else {
-      const flows = suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]
+      const flows = suite === "external" ? ["live-setup", "external-access"]
+        : suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]
         : options.flow ? [options.flow] : shellFlows;
       if (suite === "live" && options.platform === "android") {
         flows.splice(2, 0, "live-history-delete", "live-history-batch-delete", "android-pair-scan");
@@ -505,10 +506,38 @@ try {
             // Start the snapshot helper before recording. Never persist the returned tree.
             const opened = JSON.parse(await command(process.execPath, [
               driver, "open", appId, "--foreground", "--platform", "android", "--serial", options.device,
+              "--timeout", "85000",
               "--session", driverSession(options.device) + "-0", "--json",
             ], "android-live-open"));
             if (!opened.data?.snapshot || opened.data.initialSnapshotError) {
+              const code = opened.data?.initialSnapshotError?.code;
+              receipt.initialSnapshotFailure = ["TIMEOUT", "COMMAND_FAILED", "DEVICE_NOT_FOUND", "APP_NOT_RUNNING"].includes(code)
+                ? code : "SNAPSHOT_UNAVAILABLE";
               throw new SuiteError("Android initial snapshot failed");
+            }
+            // The first snapshot may still be the splash screen. Read only,
+            // in the recording session, before starting the business flow.
+            try {
+              await command(process.execPath, [
+                driver, "wait", "text", "setup-start-clean", "85000",
+                "--platform", "android", "--serial", options.device,
+                "--session", driverSession(options.device) + "-0", "--json",
+              ], "android-live-setup-ready");
+            } catch (error) {
+              // The flow recorder has not started yet. Keep the original failure
+              // even when the emulator stops responding during capture.
+              try {
+                const png = execFileSync("adb", ["-s", options.device, "exec-out", "screencap", "-p"], {
+                  timeout: 5000, maxBuffer: 20 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+                });
+                const dir = join(output, name, "results", "case-1");
+                mkdirSync(dir, { recursive: true, mode: 0o700 });
+                writeFileSync(join(dir, "setup-not-ready.png"), png, { mode: 0o600 });
+                receipt.setupFailureScreenshot = true;
+              } catch {
+                receipt.setupFailureScreenshot = false;
+              }
+              throw error;
             }
           } else {
             await command("adb", [...shell, "am", "force-stop", appId], "stop-app");

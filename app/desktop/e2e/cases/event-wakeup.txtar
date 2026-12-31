@@ -5,11 +5,13 @@
 #   Start isolated unicd, render both production bindings, advance idle UI time, submit real history, open the new history row and await independent deadline recovery.
 #   Hold a main-window search response, replace the input, release the cancelled read and resize the settled list.
 #   Hold and fail the last metadata lookup after search. Use device candidates in the main window and tags in Quick Panel.
+#   Click Retry in the narrow main window, hold and fail that read, then allow automatic recovery.
 #   Observe a new history row and a service color change on a separate client through application and resize.
 # Expected:
 #   No idle heartbeat builds. A service event shows the new row without input, selecting it loads the detail, and the quick panel and recovery timer wake independently.
 #   One read opens history. Only the replacement updates the visible selection after the held read. Resizing issues no additional search.
 #   The main window waits and reports a read error. Quick Panel displays the first page before release and keeps it after failure. It never reads pairing candidates, plugin lists, actions or sync backends.
+#   The click starts one read before the automatic deadline. The button stays in place and the next automatic read restores both rows.
 #   History updates leave settings, plugins and device candidate reads idle. Changing color preserves the selection and issues no history request.
 # Forbidden:
 #   Overlapping result reads, an obsolete page, extra input to resume search, manual polling to deliver completions, future 200 ms frame requests, native OS claims or missing receipt.

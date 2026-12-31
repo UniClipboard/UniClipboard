@@ -161,8 +161,10 @@ def exercise(repo):
         if set(tests) != {ui, ui + "/panel"} or not all(tests.values()):
             raise AssertionError(f"{shard} lost one of the two window entries")
     panel = "app/desktop/internal/desktopui/panel"
-    evaluate("panel-move", panel + "/keys.go", [panel, "app/desktop/internal/desktopui", "job:desktop-e2e"],
+    evaluate("panel-move", panel + "/keys.go", [panel, "app/desktop/internal/desktopui", "job:desktop-e2e", "job:quick_panel_memory"],
              level="L1", move=panel + "/routed_keys.go")
+    if json.loads(plan.read_text())["jobs"]["quick_panel_memory"]["scope"] == "off":
+        raise AssertionError("panel runtime change bypassed the Windows memory gate")
     approval.write_text("")
     evaluate("move-no-audit", about, level="L2", move=renamed)
     approval.write_text(valid)

@@ -19,7 +19,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -149,7 +151,7 @@ func scenarioEventWakeup(t *testing.T) {
 	checks = append(checks, "a cancelled search releases its slot and only the new selection renders without more input or duplicate reads")
 	checkFirstPageBarrier(ctx, t, home, "main", wait, receipt)
 	checkFirstPageBarrier(ctx, t, home, "panel", wait, receipt)
-	checks = append(checks, "a failed device lookup blocks the main first page and preserves the already visible panel page")
+	checks = append(checks, "a failed device lookup shows a retry action in the main window and preserves the panel page; automatic retry recovers after manual retry fails")
 
 	quick := fixtureLiveQuick(ctx, client, "system")
 	defer quick.binding.Events.Close()
@@ -202,6 +204,17 @@ func scenarioEventWakeup(t *testing.T) {
 	checks = append(checks, fmt.Sprintf("real service and both production bindings completed; frames=%d quick_frames=%d", frames, quickFrames))
 }
 
+// Observe the user action separately from timer-driven page reads.
+type firstPageRetryProbe struct {
+	history.Session
+	reloads int
+}
+
+func (p *firstPageRetryProbe) Reload() {
+	p.reloads++
+	p.Session.Reload()
+}
+
 // Hold only the final ancillary request. The service has already returned
 // the real search response. The two bindings have different publication rules.
 func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string, wait func(string, func() bool), receipt map[string]any) {
@@ -212,16 +225,23 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 	if role == "panel" {
 		finalRead = "/v1/history/tags"
 	}
-	release := make(chan struct{})
+	release, retry := make(chan struct{}), make(chan struct{})
 	client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
 		return browsingTransport(func(r *http.Request) (*http.Response, error) {
 			switch r.URL.Path {
 			case "/v1/history/search":
 				searches.Add(1)
 			case finalRead:
-				lookups.Add(1)
+				gate := release
+				switch lookups.Add(1) {
+				case 1:
+				case 2:
+					gate = retry
+				default:
+					return next.RoundTrip(r)
+				}
 				select {
-				case <-release:
+				case <-gate:
 					return nil, errors.New("fixture final metadata lookup failure")
 				case <-r.Context().Done():
 					return nil, r.Context().Err()
@@ -253,6 +273,17 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 		view.Advance(20 * time.Millisecond)
 		return lookups.Load() != 0 && (role == "main" || len(d.Browse.Rows) == 2)
 	})
+	dir := filepath.Dir(os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT"))
+	if role == "main" {
+		wait("delayed first page", func() bool {
+			view.Advance(20 * time.Millisecond)
+			return d.Browse.ShowForegroundLoading()
+		})
+		proof.SavePNG(t, filepath.Join(dir, "history-loading.png"), view.Image())
+		if view.HasText("还没有剪贴板历史") || view.HasText("复制示例试试") {
+			t.Fatal("pending first page displayed empty history")
+		}
+	}
 	before := len(d.Browse.Rows)
 	close(release)
 	wait(role+" metadata failure delivery", func() bool {
@@ -264,6 +295,55 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 		(role == "main" && (before != 0 || d.Browse.Problem == "")) ||
 		(role == "panel" && (before != 2 || d.Browse.Problem != "")) {
 		t.Fatalf("%s changed first-page delivery around the metadata lookup failure", role)
+	}
+	if role == "main" {
+		automatic := d.Browse.History.Deadline()
+		failure := view.Image()
+		if !view.HasText("无法加载历史记录") || view.HasText("还没有剪贴板历史") || view.HasText("复制示例试试") {
+			t.Fatal("first-page failure must show a load error instead of empty history")
+		}
+		view.Resize(600, 480)
+		view.SetDark(true)
+		view.SetScale(2)
+		view.Frame()
+		narrow := view.Image()
+		button, ok := view.AccessByRole(ui.RoleButton, "重试")
+		if !ok || button.Offscreen {
+			t.Fatal("retry is not reachable at the narrow width")
+		}
+		probe := &firstPageRetryProbe{Session: d.Browse.History}
+		d.Browse.History = probe
+		view.ClickAt(button.Bounds.Center())
+		if probe.reloads != 1 {
+			t.Fatalf("Retry click called Reload %d times, want one", probe.reloads)
+		}
+		// Drain the click's posted work without advancing the retry timer.
+		view.Frame()
+		if !d.Browse.History.Busy() || !time.Now().Before(automatic) {
+			t.Fatal("Retry did not start a read before the automatic retry deadline")
+		}
+		proof.SavePNG(t, filepath.Join(dir, "history-failure.png"), failure)
+		proof.SavePNG(t, filepath.Join(dir, "history-failure-narrow.png"), narrow)
+		wait("retry reaches the held lookup", func() bool {
+			view.Advance(20 * time.Millisecond)
+			return lookups.Load() == 2 && d.Browse.ShowForegroundLoading()
+		})
+		proof.SavePNG(t, filepath.Join(dir, "history-retrying.png"), view.Image())
+		held, ok := view.AccessByRole(ui.RoleButton, "重试")
+		if !ok || held.Bounds != button.Bounds || !view.HasText("无法加载历史记录") {
+			t.Fatal("retry moved the action or removed the error while reading")
+		}
+		close(retry)
+		wait("automatic retry restores the real first page", func() bool {
+			view.Advance(20 * time.Millisecond)
+			return d.Browse.Loaded && len(d.Browse.Rows) == 2 && !view.HasText("无法加载历史记录")
+		})
+		if probe.reloads != 1 || searches.Load() != 3 || lookups.Load() != 3 {
+			t.Fatal("expected one manual retry and one automatic retry")
+		}
+		proof.SavePNG(t, filepath.Join(dir, "history-recovered.png"), view.Image())
+		receipt["main_manual_reloads"] = probe.reloads
+		receipt["main_retry_rows"] = len(d.Browse.Rows)
 	}
 }
 

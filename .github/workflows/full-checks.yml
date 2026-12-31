@@ -717,6 +717,35 @@ jobs:
             .build/memory/**/SHA256SUMS
           if-no-files-found: error
 
+  quick_panel_memory:
+    name: Quick Panel memory and hotkey (Windows)
+    permissions:
+      contents: read
+    needs: changes
+    if: needs.changes.outputs.desktop_idle_memory == 'true' || needs.changes.outputs.unicd_memory == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Measure Quick Panel after image previews and global hotkeys
+        shell: bash
+        env:
+          UNIC_E2E_GUI: '1'
+        run: sh ./bench run desktop.quick-panel-memory --output .build/bench/quick-panel-memory --json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quick-panel-memory
+          include-hidden-files: true
+          path: .build/bench/quick-panel-memory
+          if-no-files-found: error
+
   bench_memory:
     name: Bench memory (macOS ARM64)
     permissions:
@@ -1002,6 +1031,7 @@ jobs:
       - build_headless
       - headless
       - bench_memory
+      - quick_panel_memory
       - memory_platforms
       - build_smoke
       - desktop-e2e

@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -191,7 +192,11 @@ func (s *Store) AddDevice(id string, publicKey []byte, reportedName string) (Dev
 }
 
 func (s *Store) Device(id string) (Device, error) {
-	d, err := scanDevice(s.db.QueryRow(`SELECT `+deviceCols+` FROM devices WHERE id = ?`, id))
+	return s.DeviceContext(context.Background(), id)
+}
+
+func (s *Store) DeviceContext(ctx context.Context, id string) (Device, error) {
+	d, err := scanDevice(s.db.QueryRowContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, ErrDeviceNotFound
 	}
@@ -218,11 +223,13 @@ func (s *Store) RevokedDevices() ([]Device, error) {
 
 // Devices lists every device except revoked tombstones, by creation order.
 func (s *Store) Devices() ([]Device, error) {
-	return listDevices(s.db)
+	return listDevices(context.Background(), s.db)
 }
 
-func listDevices(q queryer) ([]Device, error) {
-	rows, err := q.Query(`SELECT ` + deviceCols + ` FROM devices WHERE trust <> 'revoked' ORDER BY created_ms, id`)
+func listDevices(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) ([]Device, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE trust <> 'revoked' ORDER BY created_ms, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -241,16 +248,20 @@ func listDevices(q queryer) ([]Device, error) {
 // DevicesWithBindings reads the visible devices and their ordered bindings
 // from one SQLite snapshot. listDevices closes the first cursor before reuse.
 func (s *Store) DevicesWithBindings() ([]Device, map[string][]Binding, error) {
-	tx, err := s.db.Begin()
+	return s.DevicesWithBindingsContext(context.Background())
+}
+
+func (s *Store) DevicesWithBindingsContext(ctx context.Context) ([]Device, map[string][]Binding, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	ds, err := listDevices(tx)
+	ds, err := listDevices(ctx, tx)
 	if err != nil || len(ds) == 0 {
 		return ds, nil, err
 	}
-	rows, err := tx.Query(`SELECT ` + displayBindingCols + ` FROM device_bindings
+	rows, err := tx.QueryContext(ctx, `SELECT `+displayBindingCols+` FROM device_bindings
  WHERE device_id IN (SELECT id FROM devices WHERE trust <> 'revoked')
  ORDER BY device_id, created_ms, id`)
 	if err != nil {
@@ -518,7 +529,11 @@ func (s *Store) Binding(id string) (Binding, error) {
 
 // Bindings lists the bindings of one device.
 func (s *Store) Bindings(deviceID string) ([]Binding, error) {
-	rows, err := s.db.Query(`SELECT `+displayBindingCols+` FROM device_bindings WHERE device_id=? ORDER BY created_ms, id`, deviceID)
+	return s.BindingsContext(context.Background(), deviceID)
+}
+
+func (s *Store) BindingsContext(ctx context.Context, deviceID string) ([]Binding, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+displayBindingCols+` FROM device_bindings WHERE device_id=? ORDER BY created_ms, id`, deviceID)
 	if err != nil {
 		return nil, err
 	}

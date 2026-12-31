@@ -107,9 +107,20 @@ At INFO it records readiness, reconnects and a minute summary of native read
 attempts, accepted change observations (excluding unchanged results), failures,
 the latest phase and time since the last poll. An active loop does not prove
 a history write. DEBUG records individual observation dispositions. WARN records
-failed phases with allowlisted codes and detects a phase without progress for
+failed phases with allowlisted codes, including `cancelled` for a cancelled
+request and `closed` for a closed Engine. It detects a phase without progress for
 at least five seconds, sampled every five seconds outside the observer lock.
-Repeated warnings for the same phase and result are limited to one per minute.
+Repeated warnings for the same phase and result are limited to one per minute
+with a separate slot for known images (`content_kind=image`). A preceding
+failure on another kind of copy cannot suppress the image warning.
+
+Each summary counts successful unblocked image reads including the initial
+baseline (`image_reads`), successful image imports for change processing
+(`image_imports`), accepted image changes excluding unchanged results
+(`image_observations`) and those returning a history ID (`image_persisted`).
+The last count includes reused records. Each step counts in the interval in
+which it finishes, so a single copy can span two reports. DEBUG includes
+successful image reads and change imports alongside observation dispositions.
 The adapter excludes native sequence numbers, application names, payloads, paths,
 identifiers and raw errors. These records never enter remote export.
 

@@ -241,7 +241,7 @@ Saved shortcuts keep their original duration. To change it, click the shortcut, 
 
 Brief taps skip the progress ring. For a 0.5-second hold, the ring appears beside the pointer after 0.2 seconds and fills clockwise. The panel still opens 0.5 seconds after you press the key. Release the key early to cancel. The ring lets clicks pass through and leaves your current app in focus. If your desktop cannot show the ring, the shortcut still works.
 
-On macOS and Windows, when Unic detects a combination such as `Command-Tab` or `Alt+Tab`, it cancels the hold and hides the ring. Keeping Command or Alt down after that won’t restart the timer. Release the key and hold it again on its own to open the panel. Unic checks the keys every 20 ms, so it can miss a very brief tap of Tab. On X11, pressing another key leaves the timer running.
+On macOS and Windows, when Unic detects a combination such as `⌘Tab` or `Alt+Tab`, it cancels the hold and hides the ring. On macOS, even a quick tap of `Tab` while holding `⌘` (Command) cancels the timer. On Windows, Unic can miss a very brief tap. To open the panel, release `⌘` or `Alt` and hold it again on its own. On X11, pressing another key leaves the timer running.
 
 On Windows, keyboard focus moves to Quick Panel when a hold opens the regular panel or your favorites. With the Default layout, release the key, then type to search or use `↑` and `↓` to select an item without clicking the panel. Press `Esc` to clear any search or filters and then close the panel. To keep the cursor in your original text field, use **Toggle Quick Panel without taking focus**.
 

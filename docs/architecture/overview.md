@@ -54,11 +54,11 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
   The [merged PR audit](../../.agents/skills/unic-pr-checks-audit/SKILL.md) reviews CI evidence independently of the full matrix.
   The repository docs check compares each reviewed page and its tracked paths between the PR branch tip and the merge preview. When `main` changes a tracked path, update the PR branch, review the page again, and wait for the new check before merging, even if the page text is unchanged. After a two-parent merge, the push check accepts the branch tip's verification only if the page and its tracked paths match the merged tree. See the [architecture verification procedure](README.md#verification).
 - The [isolated macOS build](../../.github/workflows/macbook.yml) checks the guest account and network before building a temporary CLI on manual dispatch. The controller verifies the caller, event, revision, run, attempt and job before provisioning a disposable Apple silicon VM.
-- The [release workflows](releases.md) and [Desktop benchmarks](desktop-benchmark.md) use the VM for selected ARM64 jobs, including packaging and update rollback in the [batch workflow](../../.github/workflows/batch-checks.yml) and memory checks in manual Full checks runs. iOS Simulator builds and tests use dedicated guests with `UNIC_MACBOOK_IOS=on`. Alpha IPA signing requires a separate `UNIC_MACBOOK_IOS_SIGNING=on` opt-in. Joint Desktop and CLI Alpha signing requires a separate `UNIC_MACBOOK_SIGNING=on` opt-in and dedicated disposable guests. Set the repository variable `UNIC_MACBOOK=off` to send new jobs back to GitHub-hosted runners. Cancel already queued jobs separately. The manual diagnostic remains available.
+- The [release workflows](releases.md) and [Desktop benchmarks](desktop-benchmark.md) use the VM for selected ARM64 jobs, including packaging and update rollback in the [batch workflow](../../.github/workflows/batch-checks.yml) and memory checks in manual Full checks runs. iOS Simulator builds and tests use dedicated guests with `UNIC_MACBOOK_IOS=on`. Alpha IPA signing and TestFlight upload use separate guests with `UNIC_MACBOOK_IOS_SIGNING=on`. Only the signing job imports the distribution identity. Joint Desktop and CLI Alpha signing requires a separate `UNIC_MACBOOK_SIGNING=on` opt-in and dedicated disposable guests. Set the repository variable `UNIC_MACBOOK=off` to send new jobs back to GitHub-hosted runners. Cancel already queued jobs separately. The manual diagnostic remains available.
 - [Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs for each batch, weekly and on manual dispatch. It checks bindings and the iOS bundle. Test jobs reuse the matching iOS build or native Android APKs. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes.
   The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on. With Auto-send copied off, the flow grants Paste from Other Apps in the disposable simulator's Settings and verifies that only an explicit read adds the next clipboard value to history.
   The [physical paste case](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android) uses a separate Android clipboard fixture. Its receiver accepts only a platform paste and reports a match without exporting clipboard data. The optional permission control targets the dedicated test UID.
-  The iOS controller prepares the live suite with a fresh shell installation, an empty pasteboard, and a health check of the XCTest runner before the mobile engine opens the shell. Android opens the clean shell with an initial driver snapshot before recording. Both platforms use the same device session as the single worker and leave the first assertion to the flow. The iOS live suite allows 60 seconds per driver action, including foreground requests. First-run taps are sent at most once. During the iOS transition to Settings, only the foreground request may repeat once on ACTION_FAILED. The mobile runner exports driver preparation timings, step durations, poll counts and accessibility node counts without arguments or screen text. It keeps sanitized failure traces and validated failed-attempt video for opted-in synthetic flows. It collects captures before checking JUnit counts, including separate run-level errors. Interactive stepping and MCP observation use a disposable device outside CI. The live and migration suites launch the standalone clipboard fixture with a synthetic sample or an empty pasteboard and verify the read-back before driving Unic. The fixture may repeat a failed simulator inventory check once before launch. Both the controller and the flow report fixed fixture error codes. The fixture writes from a separate app, so the history flow still exercises iOS paste permissions.
+  The iOS controller prepares the live suite with a fresh shell installation, an empty pasteboard, and a health check of the XCTest runner before the mobile engine opens the shell. Android requires an initial driver snapshot and the setup control before recording. Both platforms use the same device session as the single worker and leave the first assertion to the flow. The iOS live suite allows 60 seconds per driver action, including foreground requests. First-run taps are sent at most once. During the iOS transition to Settings, only the foreground request may repeat once on ACTION_FAILED. The mobile runner exports driver preparation timings, step durations, poll counts and accessibility node counts without arguments or screen text. It keeps sanitized failure traces and validated failed-attempt video for opted-in synthetic flows. It collects captures before checking JUnit counts, including separate run-level errors. Interactive stepping and MCP observation use a disposable device outside CI. The live and migration suites launch the standalone clipboard fixture with a synthetic sample or an empty pasteboard and verify the per-launch write marker and pasteboard read-back before driving Unic. The fixture may repeat a failed simulator inventory check once before launch. Both the controller and the flow report fixed fixture error codes. The fixture writes from a separate app, so the history flow still exercises iOS paste permissions.
 - Desktop batch smoke runs the curated suite and affected isolated cases in four duration-balanced shards. The smoke and nightly suites each verify one shared build across their shards. [Nightly Desktop acceptance](../../.github/workflows/desktop-e2e-nightly.yml) runs the full isolated catalogue in six shards, full DesignSpec and six-target native acceptance on Windows, macOS and Linux. Both Ubuntu workflows share a five-minute package bootstrap step that restricts APT to Ubuntu sources. It checks for installed dependencies and a matching package cache. On a miss it tries the Azure Ubuntu archive first, falls back to the official Ubuntu archive if the download fails, and installs from the downloaded packages without further network requests. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
   The `settings-cloud-relay` case starts its short credential expiry window after the first authenticated relay request, so daemon startup cannot consume that window.
   The case publishes simulated fixture changes to the retained view before sampling rendered controls. It checks the switch's disabled state and fixed bounds while provisioning is held.
@@ -390,6 +390,33 @@ Android 和 iOS 主应用通过事件订阅使用与桌面服务相同的[空闲
 移动进程还承载原生界面和 JavaScript 运行时，因此只统计 Go 堆中的对象、页内空闲空间和未归还的空闲页。
 设备、操作、历史、应用和接收事件会重置计时器。收发期间推迟回收，订阅结束时停止计时。
 宿主显式指定的 GC 设置优先。扩展模式沿用宿主的独立内存预算。
+
+Only the main Expo host uses `SubscribeHost` in
+[the mobile binding](../../bindings/mobile/external.go). The iOS Engine queue
+and Android private sync process dispatch foreground clipboard requests.
+The event sink also dispatches clipboard requests without a second native proxy.
+After an Engine event overflow, the same host worker replaces its retired reader.
+If snapshot creation fails, it retries with a cancellable delay from 100 ms
+up to 5 seconds. A successful registration invalidates active SSE replay and
+tells the native host to refresh. A failed explicit replacement leaves the
+current worker intact. A successful replacement or close cancels its wait.
+Healthy subscriptions need no retry timer. External access uses no separate
+reader or recovery worker. The host keeps one idle heap worker across reader
+recovery and stops it when the subscription ends.
+
+State queries and subscription creation share a cancellable snapshot slot.
+It lets a queued caller leave while another snapshot holds the publication
+lock for SQLite. The Engine interrupts snapshot reads before taking that
+lock on close. The mobile binding also cancels its snapshots on close before
+waiting for pending subscription setup, the event worker or relay shutdown.
+Cancellation does not release the data directory early. Close still drains
+admitted calls before releasing storage.
+
+The binding uses the existing host capability update to stop external access
+in the background. Extensions and shortcut Engines use ordinary startup.
+The [external clipboard contract](../contracts/external-clipboard-api-contract.md)
+defines the HTTP surface. Mobile saves the listener preference alongside
+Engine settings and keeps credentials outside that document.
 
 Mobile history displays the last persisted occurrence of each record. Content identity and the latest source device come from Engine.
 
@@ -930,6 +957,10 @@ subsequent device events use the new instance ID. The client discards device
 reads superseded by a newer request or an Engine instance change.
 Image previews use a private cache limited to 120 files and 100 MiB.
 Reconciliation removes previews for deleted or expired history.
+Explicit cleanup can partially succeed before returning an error. Regardless of
+its result, the client invalidates preview caches and superseded history
+requests, clears cached preview URLs, and releases the pagination loading state.
+A preview response from an older cache epoch cannot repopulate the cache.
 Opening Storage or completing cleanup refreshes the disk estimate. The binding
 measures the profile and cache. Android uses per-UID storage statistics and iOS
 counts the application bundle and private containers. The managed storage

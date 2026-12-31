@@ -618,6 +618,8 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         hits.setdefault("headless", "runtime dependency")
     if "bench_memory" in runtime:
         hits.setdefault("unicd_memory", "service benchmark dependency")
+    if "quick_panel_memory" in runtime and "unicd_memory" not in hits:
+        hits.setdefault("desktop_idle_memory", "Quick Panel benchmark dependency")
     if "desktop_ui_race" in runtime:
         hits.setdefault("test", "Desktop UI dependency")
         hits.setdefault("desktop_ui", "Desktop UI dependency")
@@ -702,6 +704,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     job("build_smoke", smoke, "shared smoke binaries", integration=True)
     job("desktop-e2e", smoke, "desktopkit components only" if component else hits.get("desktop_e2e"), integration=True)
     memory = [name for name in ("unicd_memory", "desktop_idle_memory") if flags[name]]
+    job("quick_panel_memory", bool(memory), ", ".join(dict.fromkeys(hits[name] for name in memory)))
     job("memory_platforms", flags["unicd_memory"], hits.get("unicd_memory"))
     job("bench_memory", ", ".join(memory + ["helper"]) if memory else "off",
         ", ".join(dict.fromkeys(hits[name] for name in memory)))

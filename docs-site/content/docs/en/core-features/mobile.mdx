@@ -51,9 +51,9 @@ On Android and iOS, Unic keeps files received through LAN Direct in the app. **T
 
 When you or [automatic cleanup](./history-and-search#auto-cleanup) remove the last history item linked to a file or folder, Unic removes its copy as soon as it’s no longer in use. Your saved copy stays where you put it.
 
-Open **Settings → Storage** to see estimated usage for the app, files received over LAN, database, cache and other data. **Files received over LAN** count toward the total but are outside the **App storage limit**.
+Open **Settings → Storage** to see estimated usage for the app, files received over LAN, database, cache and other data. The **App storage limit** (4 GiB by default) limits Engine-managed content, not the total disk usage of Unic. Files received through LAN Direct and kept in the private inbox, the app itself, database overhead and temporary previews or exports can add to the total outside that limit. If the app size is unavailable, Unic displays an estimate of local data instead.
 
-Tap **Clean up temporary files** and confirm to remove previews, expired exports and unused received files with no history items left. This keeps your history and saved copies.
+Tap **Clean up temporary files** and confirm to remove previews, share and diagnostic exports older than 24 hours, and unused received files with no history items left. This keeps your history and saved copies. Received files still in use or being received are not removed. If cleanup cannot finish, some files may already have been removed; check the updated usage and try again later.
 
 ### File and image sync notes
 
@@ -64,6 +64,26 @@ Tap **Clean up temporary files** and confirm to remove previews, expired exports
 <Callout type="info">
 The [Plugin Marketplace](../plugins/marketplace) is currently available on Desktop only and is not yet supported on mobile.
 </Callout>
+
+## External access
+
+Scripts and automation tools can use the [HTTP API](../cli/external-clipboard-api) to read or write your phone’s clipboard or subscribe to changes. External access is off by default. It works only while the main Unic app is in the foreground.
+
+<Callout type="warn">
+Keep the default listen address `127.0.0.1` to allow connections only from this device. Choosing `0.0.0.0` exposes the service on all network interfaces. HTTP sends the token and clipboard data without encryption. Choose this address only if another device needs access on a trusted network.
+</Callout>
+
+1. Open **Settings** in Unic. On iOS or iPadOS, tap **Extensions & permissions → External access**. On Android, tap **Extensions → External access**.
+2. Check **Allow reading** and **Allow writing**. Both are on by default. Turn off any permission your tool doesn’t need. Subscriptions require read access.
+3. Check **Listen address** and **Port**. For a tool on the same device, keep the default `127.0.0.1:17420`.
+4. Tap **Show or create token**. Enter the token in your trusted tool’s Bearer token field, then tap **Hide token**. Turning on external access alone won’t create a token.
+5. Turn on **Enable external access** and check for **Listening**. Have your tool send [`GET /ext/v1/health`](../cli/external-clipboard-api#verify-the-connection). A `200` response confirms the connection and token work.
+
+If Unic can’t listen, it keeps your settings. Tap **Port** and choose an unused port (`1–65535`). Update the port in your tool too. If the original port is free again, tap **Refresh status or retry**.
+
+Moving Unic to the background closes connections even with Android background auto-sync on. When you return, Unic tries to listen again using your saved settings. The keyboard, share extension, and Shortcuts can’t start the API.
+
+If the token leaks, tap **Rotate token** and confirm. The old token stops working immediately and existing event streams close. Update the token in your tool and reconnect.
 
 ## iOS Highlights
 

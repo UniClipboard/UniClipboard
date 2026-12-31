@@ -50,6 +50,20 @@ elif "/issues?" in sys.argv[-1]:
 elif "/actions/runs/" in sys.argv[2]:
     run = sys.argv[2].split("/")[-1]
     ledger = json.loads(state.read_text())
+    if os.getenv("PENDING_JOINT") and run in ("805", "806"):
+        source = os.environ["PENDING_JOINT"]
+        scopes = ledger["packages"][source]
+        if run == "805" and "both" not in scopes:
+            scopes["mobile"].update(status="failure", superseded_by="806")
+            scopes["both"] = dict(run="806", status="running", intent="both", source=source)
+            state.write_text(json.dumps(ledger))
+            print(json.dumps(dict(id=805, path=".github/workflows/batch-checks.yml", event="workflow_dispatch",
+                                  head_branch="main", status="in_progress",
+                                  repository=dict(full_name="UniClipboard/UniClipboard"))))
+            sys.exit(0)
+        if run == "806":
+            scopes["both"].update(status=os.environ["JOINT_RESULT"], controller=source, attempt=1)
+            state.write_text(json.dumps(ledger))
     if ledger.get("active", {}).get("run") == run:
         print(json.dumps(dict(id=int(run), path=".github/workflows/batch-checks.yml", event="push",
                               head_branch="main", status=os.getenv("FIXTURE_STATUS", "completed"),
@@ -83,6 +97,10 @@ elif sys.argv[2].endswith("/batch-checks.yml/dispatches"):
     outputs = dict(row.split("=", 1) for row in Path(env["GITHUB_OUTPUT"]).read_text().splitlines())
     assert outputs["source"] == source and outputs["intent"] == env["RELEASE_INTENT"]
     subprocess.run(cmd + ["finish"], env=env, check=env["SUCCESS"] == "true", stdout=sys.stderr)
+    if os.getenv("JOINT_RACE"):
+        joint = dict(env, RELEASE_INTENT="both", GITHUB_RUN_ID="804", SUCCESS="true")
+        subprocess.run(cmd + ["claim"], env=joint, check=True, stdout=sys.stderr)
+        subprocess.run(cmd + ["finish"], env=joint, check=True, stdout=sys.stderr)
     print(json.dumps(dict(workflow_run_id=run)))
 elif "/git/blobs/blob" in sys.argv[2]:
     print(base64.b64encode(state.read_bytes()).decode())
@@ -253,6 +271,34 @@ def exercise(repo):
     assert invoke("ten", "claim", 2) == first
     assert invoke("same-run", "claim", 2) == first
     running = (repo / "ledger.json").read_bytes()
+    # A package run cannot close or bypass the overlapping batch.
+    scopes = {"GITHUB_EVENT_NAME": "workflow_dispatch", "RELEASE_SOURCE": tips[7]}
+    for n, product in enumerate(("mobile", "desktop"), 200):
+        assert invoke("parallel-" + product, "claim", n, RELEASE_INTENT=product, **scopes)["intent"] == product
+    for n, product in ((201, "desktop"), (200, "mobile")):
+        invoke("record-" + product, "finish", n, RELEASE_INTENT=product,
+               SOURCE_SHA=tips[7], SUCCESS="true", **scopes)
+    parallel = json.loads((repo / "ledger.json").read_text())
+    assert parallel["active"] == json.loads(running)["active"] and parallel["cursor"] == start
+    assert all(parallel["packages"][tips[7]][k]["status"] == "success" for k in ("desktop", "mobile"))
+    # A joint request can start while both single-product finalizers are outstanding.
+    out = repo / "ledger.json"
+    joint_input = dict(scopes, RELEASE_SOURCE=tips[6])
+    for n, product in ((210, "desktop"), (211, "mobile"), (212, "both")):
+        invoke("overlap-start-" + product, "claim", n, RELEASE_INTENT=product, **joint_input)
+    for n, product in ((211, "mobile"), (212, "both"), (210, "desktop")):
+        invoke("overlap-end-" + product, "finish", n, product != "both", RELEASE_INTENT=product,
+               SOURCE_SHA=tips[6], SUCCESS="false" if product == "both" else "true", **joint_input)
+    records = json.loads(out.read_text())["packages"][tips[6]]
+    assert all(records[product]["status"] == "success" for product in ("mobile", "desktop"))
+    assert records["both"]["status"] == "failure"
+    invoke("parallel-failed-full", "finish", 2, False, SOURCE_SHA=tips[9], SUCCESS="false")
+    release("unverified-overlap", tips[7], False, False, "mobile", error="Unresolved ten-PR batch")
+    invoke("parallel-repaired-full", "finish", 2, SOURCE_SHA=tips[9], SUCCESS="true")
+    for product in ("desktop", "mobile"):
+        release("parallel-reuse-" + product, tips[7], False, intent=product)
+    release("joint-failure-supersedes-old-result", tips[6], True, intent="mobile")
+    (repo / "ledger.json").write_bytes(running)
     assert not invoke("running-no-repair", "claim", 3, FIXTURE_STATUS="in_progress")
     assert (repo / "ledger.json").read_bytes() == running
     assert invoke("cancelled-before-record", "claim", 3) == {"repair": "true"}
@@ -477,6 +523,18 @@ def exercise(repo):
     release("failed-verification", failed, True, False, FIXTURE_SUCCESS="false")
     release("failed-both-blocks-desktop-reuse", failed, True, intent="desktop")
     release("failed-both-blocks-mobile-reuse", failed, True, intent="mobile")
+    superseded = edit("release-path.go", "package main")
+    release("joint-success-after-single-failure", superseded, True, intent="mobile",
+            FIXTURE_SUCCESS="false", JOINT_RACE="1")
+    pending = edit("pending.go", "package main")
+    invoke("pending-single", "claim", 805, GITHUB_EVENT_NAME="workflow_dispatch",
+           RELEASE_SOURCE=pending, RELEASE_INTENT="mobile")
+    original = (repo / "ledger.json").read_bytes()
+    for result in ("failure", "success"):
+        (repo / "ledger.json").write_bytes(original)
+        release("existing-replaced-" + result, pending, False, result == "success", "mobile",
+                PENDING_JOINT=pending, JOINT_RESULT=result)
+        assert json.loads((repo / "ledger.json").read_text())["packages"][pending]["both"]["status"] == result
     release("future-revision", "0"*40, False, False)
     release("historical-candidate", bad, False)
     release("cancelled-evidence", bad, True, False, FIXTURE_RESULT="cancelled")
@@ -562,6 +620,14 @@ def main():
     alpha = load_yaml(workflows / "daily-alpha.yml")
     assert workflow_on(alpha)["schedule"] == [{"cron": "0 17 * * *"}]
     jobs = workflow["jobs"]
+    lane = workflow["concurrency"]
+    assert lane["queue"] == "max" and "inputs.release_source" in lane["group"]
+    assert "inputs.release_intent" in lane["group"] and "ten-merged-prs" in lane["group"]
+    for key in ("claim", "record", "repair"):
+        assert jobs[key]["concurrency"] == {"group": "full-checks-ledger", "queue": "max"}
+    for key in ("packages", "mobile", "nix", "vendor"):
+        child = load_yaml(ROOT / jobs[key]["uses"])
+        assert child["concurrency"]["queue"] == "max"
     repair = jobs["repair"]
     assert set(repair["needs"]) == {"claim", "record"} and "always()" in repair["if"]
     assert "needs.claim.outputs.repair == 'true'" in repair["if"] and "needs.record.result == 'failure'" in repair["if"]
@@ -623,7 +689,7 @@ def main():
         "prepare-legacy-desktop-alpha": ["sign", "stage"],
         "promote": ["promote"],
         "promote-ios-stable": ["promote"],
-        "release-ios": ["build"],
+        "release-ios": ["build", "upload"],
         "release-android": ["build"],
         "submit-ios-appstore": ["submit"],
         "submit-fdroid": ["submit"],

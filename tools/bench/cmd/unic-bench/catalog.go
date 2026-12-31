@@ -54,6 +54,9 @@ func checkWork(w *workload, inventory string) {
 			w.Missing = append(w.Missing, "requires a signed-in macOS desktop")
 		}
 	}
+	if w.ID == report.QuickPanelMemory && os.Getenv("UNIC_E2E_GUI") != "1" {
+		w.Missing = append(w.Missing, "requires an idle Windows desktop with UNIC_E2E_GUI=1")
+	}
 	if w.ID == "desktop.helper-memory" && os.Getenv("UNIC_E2E_GUI") != "1" && os.Getenv("GITHUB_ACTIONS") != "true" {
 		w.Missing = append(w.Missing, "requires an authorized local desktop (UNIC_E2E_GUI=1) or a GitHub Actions macOS ARM64 runner")
 	}

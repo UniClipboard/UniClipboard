@@ -27,11 +27,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ten-merged-prs
+  group: ${{ inputs.release_source && format('release-acceptance-{0}', inputs.release_intent) || 'ten-merged-prs' }}
   queue: max
 
 jobs:
   claim:
+    concurrency:
+      group: full-checks-ledger
+      queue: max
     if: github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -107,6 +110,9 @@ jobs:
       source_sha: ${{ needs.claim.outputs.source }}
 
   record:
+    concurrency:
+      group: full-checks-ledger
+      queue: max
     needs: [claim, full, formal, packages, mobile, nix, vendor]
     if: always() && needs.claim.result == 'success' && needs.claim.outputs.source != ''
     runs-on: ubuntu-24.04
@@ -133,6 +139,9 @@ jobs:
         run: python3 -B tools/ci/pr_batch.py finish
 
   repair:
+    concurrency:
+      group: full-checks-ledger
+      queue: max
     needs: [claim, record]
     if: >-
       always() && github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main' &&

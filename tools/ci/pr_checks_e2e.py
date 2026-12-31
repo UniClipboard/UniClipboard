@@ -280,7 +280,7 @@ def exercise(repo, results):
         gate = results[trigger + "-acceptance"]
         disabled = {k for k, v in gate["jobs"].items() if v["scope"] == "off"}
         assert disabled == {"rules", "controls", "repository_docs", "codeql", "lint_runner", "lint",
-                            "audit", "compare", "desktop_designspec", "bench_memory", "memory_platforms", "docs_site"}, disabled
+                            "audit", "compare", "desktop_designspec", "bench_memory", "memory_platforms", "quick_panel_memory", "docs_site"}, disabled
         assert gate["jobs"]["test_core"]["scope"] == "root"
         full = results[trigger + "-batch"]
         off = {k for k, v in full["jobs"].items() if v["scope"] == "off"}

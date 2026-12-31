@@ -3,10 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +25,8 @@ import (
 	"github.com/uniclipboard/unic/internal/testboard"
 )
 
-func TestDesktopClipboardApplyLocalOnlyHTTP(t *testing.T) {
+func startClipboardHTTP(t *testing.T, cancelAdapter *atomic.Bool) (*api.Client, testboard.Dir) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "uc-local-apply-")
 	if err != nil {
 		t.Fatal(err)
@@ -43,8 +48,8 @@ func TestDesktopClipboardApplyLocalOnlyHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
 
 	lc := servicelifecycle.New(servicelifecycle.Instance{
 		ID:        "gen-local-apply-test",
@@ -60,35 +65,89 @@ func TestDesktopClipboardApplyLocalOnlyHTTP(t *testing.T) {
 		_ = node.Close(context.Background())
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		closeCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
 		defer done()
 		_ = node.Close(closeCtx)
-	}()
+	})
 
 	sock := filepath.Join(dir, "unic.sock")
 	ln, err := server.Listen(sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = ln.Close() }()
+	t.Cleanup(func() { _ = ln.Close() })
 
 	mux := http.NewServeMux()
 	lc.Register(mux)
 	mux.Handle("/", server.Handler(node, settings))
-	waitClip := registerDesktopClipboard(ctx, mux, sock, lc, node)
-	srv := &http.Server{Handler: mux}
+	waitClip := registerDesktopClipboard(ctx, mux, lc, node)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cancelAdapter != nil && cancelAdapter.Load() && r.URL.Path == "/v1/adapter" {
+			request, stop := context.WithCancel(r.Context())
+			stop()
+			r = r.WithContext(request)
+		}
+		mux.ServeHTTP(w, r)
+	})}
 	go func() { _ = srv.Serve(ln) }()
-	defer func() {
+	t.Cleanup(func() {
 		cancel()
 		_ = srv.Close()
 		waitClip()
-	}()
+	})
 
 	client := api.NewClient(sock)
 	if err := client.EnableDesktopClipboard(ctx); err != nil {
 		t.Fatalf("EnableDesktopClipboard: %v", err)
 	}
+	return client, board
+}
+
+func TestDesktopClipboardCaptureSurvivesSocketCancellation(t *testing.T) {
+	var cancelAdapter atomic.Bool
+	client, board := startClipboardHTTP(t, &cancelAdapter)
+	// Cancel socket requests only after the initial baseline. The daemon
+	// and the clipboard owner both remain live throughout the copy.
+	cancelAdapter.Store(true)
+	var want bytes.Buffer
+	if err := png.Encode(&want, image.NewRGBA(image.Rect(0, 0, 8, 6))); err != nil {
+		t.Fatal(err)
+	}
+	if err := board.Write(clip.Snapshot{Parts: []clip.Part{{Format: clip.PNG, Data: want.Bytes()}}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		page, err := client.ListHistory(ctx, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) > 0 {
+			if len(page.Items) != 1 || page.Items[0].Kind != "image" {
+				t.Fatal("expected one captured image")
+			}
+			var got bytes.Buffer
+			if err := client.CopyHistoryContent(ctx, page.Items[0].ID, 0, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got.Bytes(), want.Bytes()) {
+				t.Fatal("captured PNG differs from the clipboard")
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("clipboard image missing from history during socket cancellation")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func TestDesktopClipboardApplyLocalOnlyHTTP(t *testing.T) {
+	client, board := startClipboardHTTP(t, nil)
+	ctx := t.Context()
 
 	// Empty non-nil DeviceIDs slice must serialize as "device_ids":[] over HTTP and be rejected with LocalOnly=true.
 	if _, err := client.Submit(ctx, api.SubmitInput{

@@ -76,3 +76,44 @@ func TestAutoMemoryRequiresSeparateWindowsReaders(t *testing.T) {
 		t.Fatalf("%v: %v", findings, err)
 	}
 }
+
+func TestQuickPanelGate(t *testing.T) {
+	metrics := map[string]Distribution{}
+	r := Report{Preset: "standard", Environment: EnvironmentInfo{OS: "windows", HostArch: "amd64"}, Scenarios: []ScenarioResult{{ID: QuickPanelMemory, Rounds: 1, Metrics: metrics}}}
+	for _, key := range memoryWindows(QuickPanelMemory) {
+		unit, v := "bytes", 1.0
+		switch key {
+		case "hidden_live_bitmaps":
+			unit, v = "bitmaps", 0
+		case "hotkey_to_visible_p95_ms":
+			unit, v = "ms", 84.9
+		case "hidden_growth_bytes":
+			v = (6 << 20) - 1
+		}
+		metrics[key] = Distribution{Unit: unit, Count: 1, Rounds: 1, Min: v, Median: v, Max: v}
+	}
+	if f, err := GateFindings(&r); err != nil || len(f) != 0 {
+		t.Fatalf("valid gate: %v %v", f, err)
+	}
+	for key, limit := range map[string]float64{"first_hidden_bytes": 40 << 20, "warm_hidden_bytes": 40 << 20, "open_bytes": 60 << 20, "hidden_growth_bytes": 6 << 20, "hotkey_to_visible_p95_ms": 85, "hidden_live_bitmaps": 1} {
+		original := metrics[key]
+		d := original
+		d.Min, d.Median, d.Max = limit, limit, limit
+		metrics[key] = d
+		if f, err := GateFindings(&r); err != nil || len(f) != 1 || f[0].Metric != key {
+			t.Fatalf("accepted %s at limit: %v %v", key, f, err)
+		}
+		if rule, fail := assess(MetricDiff{Scenario: QuickPanelMemory, Name: key}, d, d, Thresholds{}, ScenarioBudget{}); rule == "" || !fail {
+			t.Fatalf("compare bypassed %s", key)
+		}
+		delete(metrics, key)
+		if _, err := GateFindings(&r); err == nil {
+			t.Fatalf("accepted missing %s", key)
+		}
+		metrics[key] = original
+	}
+	r.Environment.OS = "darwin"
+	if _, err := GateFindings(&r); err == nil {
+		t.Fatal("accepted non-Windows results")
+	}
+}

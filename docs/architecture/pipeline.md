@@ -487,6 +487,7 @@ its reader after ten idle seconds and reopens it on demand.
 Engine persists base search documents and readiness state with each history record in the same transaction.
 Both normal pipeline commits and offline imports use this path. Startup can repair missing base documents from persisted representations and basenames.
 Base documents contain committed text or an HTML-text fallback and individual file basenames. Search reads the stored index.
+Search and prospective counts share source validation and match the origin stored on each item. Unpairing a device leaves its retained history searchable by exact device ID and by the aggregate `remote_device` source. External channels remain a separate source.
 A case-sensitive FTS5 trigram index accelerates normalized substring matching; canonical `instr` checks decide membership. One- and two-rune terms use exact substring scans.
 Search and batch counts look up documents by history item and check their integer IDs against the FTS matches. The SQL uses `+id` for this membership check so SQLite does not probe every matching FTS row ID for each item.
 Preview matching compares folded text at UTF-8 character boundaries and returns highlight ranges in Unicode code points.

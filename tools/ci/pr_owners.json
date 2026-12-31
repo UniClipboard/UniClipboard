@@ -91,6 +91,10 @@
     "inputs": ["plugins/examples/texttools/"],
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },
+  "job:quick_panel_memory": {
+    "inputs": ["bench", "tools/bench/internal/scenarios/", "app/desktop/internal/i18n/locales.json"],
+    "builds": ["tools/bench/cmd/unic-bench", "app/desktop/build", "app/desktop/cmd/unic-desktop", "app/desktop/cmd/unic-helper", "app/service/cmd/unic", "app/service/cmd/unicd"]
+  },
   "job:bench_memory": {
     "inputs": [
       "engine/clipboard_latency_darwin_test.go",

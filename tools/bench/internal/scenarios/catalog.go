@@ -80,17 +80,22 @@ func Catalog() []Workload {
 			w.Requires = append(w.Requires, "pgrep")
 		}
 		w.Limit = report.MemoryLimit(id)
-		if id == "service.capture-memory" {
+		switch {
+		case id == report.QuickPanelMemory:
+			w.Arch = "amd64"
+			w.Platforms = []string{"windows"}
+			w.Effects = append(w.Effects, "temporary global shortcut", "synthetic keyboard input", "screen pixel sampling")
+		case id == "service.capture-memory":
 			w.Tags = []string{"unic_e2e"}
 			w.Effects = []string{"private native clipboard", "local artifacts"}
-		} else if id == "service.alloc-memory" {
+		case id == "service.alloc-memory":
 			w.Effects = []string{"local artifacts"}
-		} else if id == "service.auto-memory" || id == "service.auto-soak" {
+		case id == "service.auto-memory" || id == "service.auto-soak":
 			w.Tags = []string{"unic_e2e"}
 			w.Effects = append(w.Effects, "private native clipboards", "local peers")
-		} else if report.SyncCycles(id) > 0 {
+		case report.SyncCycles(id) > 0:
 			w.Effects = append(w.Effects, "local peers")
-		} else if w.Limit != 0 {
+		case w.Limit != 0:
 			w.Arch = "arm64"
 			w.Platforms = []string{"darwin"}
 			if id == "service.memory-gate" || id == "service.reconnect" {
@@ -130,6 +135,7 @@ func Catalog() []Workload {
 	add("desktop.audit", "Open audit workspace", ScenarioFgAuditInteractive, "interactive", "standard", "latency, memory", false)
 	add("desktop.settings", "Open settings workspace", ScenarioFgSettingsInteractive, "interactive", "standard", "latency, memory", false)
 	add("desktop.reclaim", "Measure memory after close", ScenarioFgCloseReclaim, "production", "standard", "memory, slope", true)
+	add(report.QuickPanelMemory, "Gate Quick Panel standby and warm reopen", "", "both", "standard", "private working set, growth, live bitmaps, hotkey to visible P95", false)
 	add("desktop.quick-panel", "Open cold and warm panels", ScenarioQpLifecycle, "both", "standard", "latency, memory", true)
 	add("sync.local", "Verify shared-host transfers", "", "production", "two local nodes, 1 KiB", "submission, receive estimate, uncertainty and verification time", true)
 	add("sync.devices", "Verify distinct machines", "", "production", "device inventory", "submission, receive estimate, uncertainty and verification time", false)

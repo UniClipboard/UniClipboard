@@ -176,6 +176,14 @@ A key already down at registration or after an unavailable sample must be
 released first. Transitions between samples can be missed. No hold is enabled
 by default. Holds pass through to the foreground application.
 
+On macOS, a new ordinary key-down during a modifier hold cancels the hold
+even if the key reads up at the next sample. Quartz can report a key as
+down after the keyboard is idle. If exactly one ordinary key reads down
+at registration and the latest key-up is newer than the latest key-down,
+the modifier reader discounts that bit while the release remains newer.
+The first observed up state ends the exception for that binding. Modifier
+flags and the physical Fn key still participate in chord detection.
+
 Quick Panel progress stays hidden for the first 200 ms or half the configured
 duration, whichever is shorter. The ring fills over the remaining time.
 The delay does not change the activation threshold.

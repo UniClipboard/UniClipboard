@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -232,6 +233,19 @@ func (p *Profile) Env() []string {
 	return append(out, p.ExtraEnv...)
 }
 
+// EnablePanelShortcut changes only the private profile before its tray starts.
+func (p *Profile) EnablePanelShortcut(shortcut string) error {
+	raw, err := os.ReadFile(p.ConfigPath)
+	if err != nil {
+		return err
+	}
+	disabled := []byte(`quick_panel_shortcut = ""`)
+	if bytes.Count(raw, disabled) != 1 {
+		return errors.New("unexpected benchmark shortcut configuration")
+	}
+	return os.WriteFile(p.ConfigPath, bytes.Replace(raw, disabled, fmt.Appendf(nil, "quick_panel_shortcut = %q", shortcut), 1), 0o600)
+}
+
 // EnableAudit opts an isolated benchmark profile into local sampling before startup.
 func (p *Profile) EnableAudit() error {
 	f, err := os.OpenFile(p.ConfigPath, os.O_WRONLY|os.O_APPEND, 0)
@@ -357,16 +371,28 @@ func (p *Profile) Cleanup() error {
 		errs = append(errs, err)
 	}
 	if p.ownsDir && p.HomeDir != "" {
-		if err := os.RemoveAll(p.HomeDir); err != nil {
+		if err := removeProfileDir(p.HomeDir); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if p.ownsDir && p.DiscoveryDir != "" {
-		if err := os.RemoveAll(p.DiscoveryDir); err != nil {
+		if err := removeProfileDir(p.DiscoveryDir); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// Windows can briefly retain a log handle after its owner exits.
+func removeProfileDir(dir string) error {
+	const sharingViolation = syscall.Errno(32)
+	for n := 0; ; n++ {
+		err := os.RemoveAll(dir)
+		if runtime.GOOS != "windows" || !errors.Is(err, sharingViolation) || n == 6 {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond << n)
+	}
 }
 
 // SeedProfile populates the isolated profile with every asset from manifest using

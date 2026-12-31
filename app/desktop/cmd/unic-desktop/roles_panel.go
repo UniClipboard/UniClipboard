@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -167,6 +168,16 @@ func notifyPanelVisibility(ctx context.Context, dir string, visible bool) {
 }
 
 func runPanel(settings *config.Manager) error {
+	// Preview reads are serialized. On large machines extra workers for
+	// thumbnail scaling and GC leave stacks and per-P caches in standby.
+	if _, configured := os.LookupEnv("GOMAXPROCS"); !configured && runtime.GOMAXPROCS(0) > 6 {
+		runtime.GOMAXPROCS(6)
+	}
+	// A single preview burst can allocate several full-size rasters. Keep
+	// less heap headroom between collections in this dedicated process.
+	if _, configured := os.LookupEnv("GOGC"); !configured {
+		debug.SetGCPercent(50)
+	}
 	dir, err := paths.Dir()
 	if err != nil {
 		return err
@@ -252,6 +263,7 @@ func runPanel(settings *config.Manager) error {
 		notifyVisibility := panelVisibility(ctx, dir)
 		p.panel.SetVisibilityCallback(func(visible bool) {
 			if visible {
+				p.idle.cancelReclaim()
 				reporter.SetAppState("foreground")
 			} else {
 				reporter.SetAppState("background")
@@ -291,7 +303,7 @@ func runPanel(settings *config.Manager) error {
 			}(notice)
 		})
 		p.panel.SetTelemetryCallback(qpReporter.Submit)
-		p.panel.SetViewReleasedCallback(p.idle.touch)
+		p.panel.SetViewReleasedCallback(func() { p.idle.viewReleased(debug.FreeOSMemory) })
 		if localClipboard != nil {
 			localClipboard.SetOwnershipChanged(func() { go mygo.RunOnMain(p.idle.expire) })
 		}

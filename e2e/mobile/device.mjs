@@ -22,6 +22,19 @@ function read(bin, ...args) {
   }
 }
 
+// Use a single native input for short-lived controls. The locator must
+// already have resolved a visible target in the bound emulator session.
+export function tapAndroidBounds(device, box, deadline) {
+  if (!/^emulator-\d+$/.test(device) || !box || box.width <= 0 || box.height <= 0 ||
+      ![box.x, box.y, box.width, box.height].every(Number.isFinite)) {
+    throw new Error("Invalid Android tap target");
+  }
+  const x = Math.floor(box.x + box.width / 2);
+  const y = Math.floor(box.y + box.height / 2);
+  if (x < 0 || y < 0 || performance.now() >= deadline) throw new Error("Stale Android tap target");
+  read("adb", "-s", device, "shell", "input", "tap", String(x), String(y));
+}
+
 function inventory(tool, ...args) {
   const raw = read("xcrun", tool, ...args);
   try {

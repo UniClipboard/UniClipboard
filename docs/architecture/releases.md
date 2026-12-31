@@ -251,6 +251,11 @@ job against the original artifact. Keep the verified tag and IPA intact.
 
 Manual Alpha builds in `release-ios.yml` on protected upstream `main` use
 `unic-mac-<run_id>-<run_attempt>-iossign` only with `UNIC_MACBOOK_IOS_SIGNING=on`.
+The upload job uses the same selection rule with the separate
+`unic-mac-<run_id>-<run_attempt>-iosupload` label. The controller checks the
+protected workflow, job, run, attempt and Alpha inputs. Upload requires
+`publish=true`. Its disposable guest has Apple transport access and receives
+the App Store Connect key for upload. It does not import a signing identity.
 Even a non-publishing archive requires signing. Verify the dedicated guest,
 source admission, temporary keychain and App Store Connect access separately.
 Stable builds always use `xcode-27`. Unset the respective switch or set
@@ -258,12 +263,35 @@ Stable builds always use `xcode-27`. Unset the respective switch or set
 cannot switch runners automatically if the controller is offline.
 
 The **iOS release** workflow uses Xcode 27.2 and the iOS 27.2 SDK.
-It fetches and validates the active App Store
+Before compiling bindings, [signing preflight](../../tools/release/ios_signing.sh)
+imports the distribution identity into a temporary keychain, requires a valid
+identity and a default keychain for CMS, validates all four profiles and
+loads xcodeproj 1.27.0. Publishing also checks the Apple transport tool.
+The helper comes from the workflow revision. The candidate checkout
+supplies the product inputs. The signing step cleans its keychain on exit. Archive repeats the signing
+checks after the dependency build. It fetches and validates the active App Store
 provisioning profiles for the main app, `.Share`, `.Keyboard`, and `.LiveActivity` targets via
 App Store Connect API (or optional static profile secrets), checks build-number
 availability on App Store Connect before archiving when `publish` is enabled,
 and exports the signed IPA and dSYMs. With `publish` enabled, it validates the
-iOS Markdown files, uploads the IPA, and waits for App Store Connect to process
+iOS Markdown files. Build emits the immutable artifact ID and the SHA-256
+of the checksum file. Upload and delivery download that exact artifact
+within the same workflow run. Upload verifies the checksums, checked-out
+source, product metadata and candidate receipt, then verifies the Apple build
+slot, altool and provider access in the upload guest. Use **Re-run failed
+jobs** when upload preparation fails. Before sending, check prior upload jobs and the repository artifact
+index for this build number. Immediately before transmission, retain the
+checksum file as `ios-testflight-send-<build>`. A different run cannot
+reuse the build while this marker is retained. Do not delete it to retry.
+This check covers the GitHub artifact retention window. It does not prove
+what Apple received. Always resume from the original run. If transmission started, job history is incomplete or
+Apple lists the build, stop and reconcile with Apple. A delayed listing
+cannot authorize another transmission. Only after confirming non-delivery
+of a failed or cancelled send, set the `mobile-ios` environment variable
+`IOS_RETRY_CONFIRMED_ABSENT` to `run_id:send_attempt:artifact_id`, rerun
+failed jobs and remove the variable. The workflow still requires the exact
+artifact, its checksums and an available Apple slot. A successful send
+cannot be repeated with this setting. The workflow waits for App Store Connect to process
 that app, version, and build number. A separate job writes and reads back the
 English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
 the two Markdown bodies with section-heading markers removed, then runs
@@ -984,6 +1012,27 @@ is the parent of the commit that added the workflow. The rollout merge
 counts as PR 1. Only merged PRs targeting this repository's `main` with
 a matching merge SHA count. Direct commits do not count.
 
+The batch, recovery and daily runs share the ten-PR queue. Release-only
+dispatches have one queue per intent. Desktop and Mobile checks can run
+concurrently. The claim, record and repair jobs share the
+`full-checks-ledger` concurrency group across all queues. They read the
+latest state inside the group and retain the expected-head check. Long
+build and test jobs do not hold that group. Each reusable package workflow
+queues callers for the same SHA. All waits share a 110-minute deadline.
+A joint claim supersedes older single-product claims without deleting them.
+Their finalizers may still record their own results. A later joint failure
+prevents reuse of those older receipts.
+
+An exact in-flight full check can supply release evidence. During a normal
+batch, another source can start package checks. A package result recorded
+under an active batch carries the original tenth merge in `overlap`.
+That result cannot authorize publication while the same boundary is active,
+including failed and recovering states. The release gate rereads the
+ledger after waiting. Recovery and failure block new claims. Full results
+supersede package records at their own source. A late finalizer cannot
+replace a newer claim or move the cursor. See the bounded
+[concurrency model](../../formal/release-acceptance/README.md).
+
 Each normal run claims one group of ten distinct PRs or exits if fewer
 are available. The controller records the ten PRs, source and run in `full-checks.json` on the `ci-audit-state` branch. This file is
 independent of the merged PR audit's `cursor.json`. Writes require the
@@ -1112,6 +1161,10 @@ skipped. Missing required receipts or failed product tests block acceptance.
 Standalone Full checks run nightly at 19:43 UTC and on demand. They also
 check workflow rules, test selection, lint, docs, CodeQL, DesignSpec and
 [memory and latency](desktop-benchmark.md#fixed-native-memory-checks).
+Either Desktop or daemon memory selection also starts the Windows
+[Quick Panel gate](desktop-benchmark.md#fixed-native-memory-checks).
+The evidence job checks its outcome and the workflow retains the
+`quick-panel-memory` artifact even on failure. Release acceptance skips it.
 The daemon memory selection also runs a Linux, macOS and Windows matrix
 for isolated clipboard capture, allocation budgets, API submissions and
 automatic clipboard-to-clipboard sync. Scheduled runs exercise both sync
@@ -1191,7 +1244,7 @@ checks on two real packages.
 
 Use the [runtime inputs](../../tools/ci/pr_owners.json) for tests that read
 files outside their package or build executables. Each owner is a package
-directory, `job:headless`, `job:desktop-e2e` or `job:bench_memory`. `inputs` are tracked files or trees with a
+directory, `job:headless`, `job:desktop-e2e`, `job:bench_memory` or `job:quick_panel_memory`. `inputs` are tracked files or trees with a
 trailing slash. `builds` are executable package directories. Changes to a
 binary's production dependencies reach its process consumers. The existing
 Desktop registry owns scenario IDs. Run

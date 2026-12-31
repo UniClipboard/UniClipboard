@@ -73,6 +73,15 @@ the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
 native libraries and conflicting candidates, and verifies promotion and
 retry behavior. Real APK signing and device startup need separate checks.
 
+## iOS upload retry
+
+Run `python3 -B e2e/release/ios_flarerelease_test.py`. The workflow replay
+checks that upload depends on the build and release gate, runs the verification
+script in fresh download directories and rejects a changed source, missing
+digest, absent artifact, replaced IPA and rewritten checksum file. It replays
+earlier job histories and refuses missing attempts and ambiguous transmissions. The offline replay does
+not access signing credentials or contact Apple.
+
 ## iOS GitHub delivery
 
 The mobile delivery command above runs trusted tooling with a separate

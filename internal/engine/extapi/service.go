@@ -24,15 +24,17 @@ import (
 // Service serializes listener replacement, status and token commands.
 // Embed it by value and set Dir before exposing the host to callers.
 type Service struct {
-	Dir       string
-	mu        sync.Mutex
-	ctx       context.Context
-	engine    *engine.Engine
-	adapter   Adapter
-	closed    bool
-	active    *generation
-	lastError string
-	handler   atomic.Pointer[Handler]
+	Dir string
+	// ExplicitToken leaves a missing credential absent until an owner command.
+	ExplicitToken bool
+	mu            sync.Mutex
+	ctx           context.Context
+	engine        *engine.Engine
+	adapter       Adapter
+	closed        bool
+	active        *generation
+	lastError     string
+	handler       atomic.Pointer[Handler]
 }
 
 // Attach enables configuration once the host has started its Engine.
@@ -101,7 +103,7 @@ func (s *Service) startLocked(cfg preferences.ExternalAPI) error {
 	if err != nil {
 		return errors.New("cannot bind external API listener")
 	}
-	runtime, err := prepareGeneration(s.Dir, cfg)
+	runtime, err := s.prepareGeneration(cfg)
 	if err != nil {
 		_ = listener.Close()
 		return err
@@ -126,13 +128,22 @@ func (s *Service) startLocked(cfg preferences.ExternalAPI) error {
 	return nil
 }
 
-func prepareGeneration(dir string, cfg preferences.ExternalAPI) (*generation, error) {
+func (s *Service) prepareGeneration(cfg preferences.ExternalAPI) (*generation, error) {
+	dir := s.Dir
 	watcher, err := profilewatch.WatchFile(filepath.Join(dir, exttoken.Filename))
 	if err != nil {
 		return nil, errors.New("cannot watch external API token")
 	}
 	staging := filepath.Join(dir, "external-api-staging")
-	token, err := exttoken.Update(dir, false)
+	var token string
+	if s.ExplicitToken {
+		token, err = exttoken.Read(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+	} else {
+		token, err = exttoken.Update(dir, false)
+	}
 	if err != nil {
 		_ = watcher.Close()
 		return nil, err

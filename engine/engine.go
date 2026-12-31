@@ -496,13 +496,19 @@ func (c capturedState) project() State {
 	return c.state
 }
 
-func (e *Engine) stateSnapshotLocked() (capturedState, error) {
-	devs, err := e.dev.ListDevices()
+func (e *Engine) stateSnapshotLocked(ctx context.Context) (capturedState, error) {
+	devs, err := e.dev.ListDevicesContext(ctx)
+	if cause := ctx.Err(); cause != nil {
+		return capturedState{}, fault.Context(cause)
+	}
 	if err != nil {
 		return capturedState{}, err
 	}
 	now := time.Now()
-	hrev, herr := e.st.HistoryRevision()
+	hrev, herr := e.st.HistoryRevisionContext(ctx)
+	if cause := ctx.Err(); cause != nil {
+		return capturedState{}, fault.Context(cause)
+	}
 	if herr != nil {
 		return capturedState{}, fault.Retryable(fault.New(api.CodeUnavailable, "the history database failed"))
 	}
@@ -528,13 +534,13 @@ func (e *Engine) stateSnapshotLocked() (capturedState, error) {
 // state they continue from: Next only returns changes after Snapshot, so
 // nothing falls between a query and a subscription. ctx only bounds this call.
 func (e *Engine) SubscribeEvents(ctx context.Context) (*Subscription, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
+	ctx, release, gerr := e.rt.AdmitSnapshot(ctx)
 	if gerr != nil {
 		return nil, publicError(gerr)
 	}
 	defer release()
 	e.rt.Lock()
-	capture, sub, err := events.SubscribeWithSnapshot(e.ev, e.stateSnapshotLocked)
+	capture, sub, err := events.SubscribeWithSnapshot(e.ev, func() (capturedState, error) { return e.stateSnapshotLocked(ctx) })
 	e.rt.Unlock()
 	if err != nil {
 		return nil, publicError(err)
@@ -572,15 +578,18 @@ func (s *Subscription) Close() error {
 // GetState returns a consistent snapshot without secrets (no pairing code, no
 // address, no clipboard content).
 func (e *Engine) GetState(ctx context.Context) (State, error) {
-	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (State, error) {
-		e.rt.Lock()
-		capture, err := e.stateSnapshotLocked()
-		e.rt.Unlock()
-		if err != nil {
-			return State{}, err
-		}
-		return capture.project(), nil
-	})
+	ctx, release, gerr := e.rt.AdmitSnapshot(ctx)
+	if gerr != nil {
+		return State{}, publicError(gerr)
+	}
+	defer release()
+	e.rt.Lock()
+	capture, err := e.stateSnapshotLocked(ctx)
+	e.rt.Unlock()
+	if err != nil {
+		return State{}, publicError(err)
+	}
+	return capture.project(), nil
 }
 
 // GetCapabilities returns the declared, supported and effective abilities.

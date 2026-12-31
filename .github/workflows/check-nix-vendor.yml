@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: check-nix-vendor-${{ inputs.source_sha || github.sha }}
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   vendor:

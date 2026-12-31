@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: check-expo-${{ inputs.source_sha || github.sha }}
-  cancel-in-progress: false
+  queue: max
 
 env:
   EXPO_NO_TELEMETRY: '1'

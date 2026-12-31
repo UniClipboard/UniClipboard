@@ -34,13 +34,24 @@ If a received item appears in history but you can’t paste it, search the recei
 - A `reason` of `prewrite_read_failed` or `native_write_failed` means Unic couldn’t read or write the clipboard. Check the next entries to see whether a retry succeeded.
 - A `reason` of `local_changed` means Unic detected a change on this computer and kept the current clipboard contents.
 
-If a copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture`:
+If a screenshot or another copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture` around the time you copied it.
 
 ```bash
 grep "desktop.clipboard_capture" "$UNIC_HOME"/logs/segment-*.jsonl
 ```
 
-This event stays strictly in local logs. `stalled` means the current capture phase made no progress for at least 5 seconds; `active` means the capture loop is running, though it does not by itself confirm a history write.
+These entries stay on the device. An `active` result means Unic is checking the clipboard. It does not confirm that Unic saved the item. A `stalled` result means the current step made no progress for at least 5 seconds.
+
+For a `failed` result, check `phase` to see which step failed. A `content_kind` of `image` identifies a step involving an image. If a `code` appears, `cancelled` means the request was cancelled and `closed` means Unic’s clipboard engine had already shut down.
+
+For a missing screenshot, check the minute summary for the time you copied it. The counts cover the whole interval and cannot identify a specific screenshot.
+
+- `image_reads` counts successful, unblocked image reads while Unic monitors the clipboard. It includes the initial check when Unic starts.
+- `image_imports` counts successful image imports after a clipboard change.
+- `image_observations` counts image changes that Unic accepted. It excludes results marked `unchanged`.
+- `image_persisted` counts image changes that Unic saved to history. Unic may reuse an existing entry. The log omits the entry ID.
+
+The last three counts exclude the initial check and images that Unic writes to the clipboard on request.
 
 The default log level comes from `logging.level` (default `info`); see [Configuration File](./configuration#logging-and-telemetry).
 

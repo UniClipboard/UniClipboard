@@ -89,8 +89,8 @@ func pollHold(ctx context.Context, hold desktopkeys.Hold, read func() (bool, boo
 		}
 		down, available := read()
 		if !available || !down {
-			if chord != nil {
-				chord(false) // Reset any intercepted key events before rearming.
+			if available && chord != nil {
+				chord(false) // Refresh the baseline only on an observable release.
 			}
 			armed = available
 			clearPress()

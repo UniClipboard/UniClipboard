@@ -82,6 +82,11 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme, locale string) *v
 			if subTab == "diagnostics" {
 				seedFixtureDiagnostics(d)
 			}
+		case sceneID == "history:load-failure":
+			d.live.Browse.Rows, d.live.Browse.Selected = nil, ""
+			d.attachFixture(newStaticLiveState())
+			d.live.Browse.Language = locale
+			d.live.Browse.ApplyPage(desktopmodel.HistoryPage{Problem: desktopmodel.SearchFailed}, nil)
 		case page == "history" && subTab == "tag-editor":
 			d.history.OpenTagEditor()
 		case page == "history" && subTab == "send-picker":

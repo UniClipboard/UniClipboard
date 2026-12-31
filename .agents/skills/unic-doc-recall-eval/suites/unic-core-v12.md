@@ -1,10 +1,10 @@
-# Suite: unic-core-v11
+# Suite: unic-core-v12
 
-- **Version**: `v11` (updated 2026-12-30)
-- **Verified**: `7ee4ccd`
+- **Version**: `v12` (updated 2026-12-31)
+- **Verified**: `a4522379a`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
-- **Coverage**: 15 questions, **61 objective boolean assertions**
-- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts) and global guardrails (`AGENTS.md`, `LESSONS.md`, `go-development.md`). Replaced the saturated CLI case lookup with pending-consumer readiness coverage.
+- **Coverage**: 15 questions, **62 objective boolean assertions**
+- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts) and global guardrails (`AGENTS.md`, `LESSONS.md`, `go-development.md`). B2 covers the promoted cross-module Go rule.
 
 ---
 
@@ -41,14 +41,15 @@
   3. Control API runs only over owner-only Unix socket (`AF_UNIX` on Windows, protocol v1); Desktop runtime code must never invoke `unic` subprocess
   4. `GET /v1/events` is a best-effort 32-event lossy SSE stream with no replay/`Last-Event-ID`; clients must reconcile authoritative state (5-second background reconciliation)
 
-### B2: Cross-Module Dependencies, Nix Hash & Commit Gates
+### B2: Cross-Module Go Changes, Nix Hash & Commit Gates
 - **Source docs**: `AGENTS.md`, `LESSONS.md`, `docs/guidelines/go-development.md`
-- **Prompt**: Read the repository instructions, active lessons and Go development guideline. After a root Go dependency change and a branch merge, which Nix hashes and fixed-output builds must be checked, and why is a hash from directly fetched module ZIPs insufficient? What must stay out of shared Go packages used by the nested mobile module, which test guards the core dependency direction, and which Go commit-gate bypasses are forbidden? Answer only from repository docs and list the file paths you read.
+- **Prompt**: Read the repository instructions, active lessons and Go development guideline. After shared Go imports, dependencies or toolchain versions change, what must be verified in nested modules and temporary plugin workspaces? Which code must stay outside shared Go packages imported by mobile? After a branch merge, which Nix hashes and fixed-output builds must be checked, and why is a hash from directly fetched module ZIPs insufficient? Which test guards core dependency direction, and which Go commit-gate bypasses are forbidden? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. Update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` with root `go.mod`/`go.sum` changes, then build both `.#unic.goModules` and `.#uniclipboard.goModules` against the combined source; use Nix's reported hash instead of one derived only from direct Git module ZIPs.
-  2. Keep Desktop-only format dispatch and codec imports out of shared Go packages imported by the nested mobile module (L-014)
-  3. One-way dependency (core never imports `app/*`) is guarded by `engine/boundary_test.go`
-  4. Mandatory Go pre-commit gate (`lefthook.yml` + `.golangci-strict.yml`); `--no-verify`, `LEFTHOOK=0`, and unjustified `//nolint` are forbidden
+  1. Resolve affected nested modules and run their consuming builds or checks; verify `bindings/go.mod` and `bindings/go.sum` after shared Engine imports change, rather than treating a root-module pass as sufficient.
+  2. Generate temporary plugin test workspaces from the current module toolchain rather than hardcoding a Go patch version; keep Desktop-only codec dispatch out of packages imported by `bindings`.
+  3. Update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` with root `go.mod`/`go.sum` changes, then build both `.#unic.goModules` and `.#uniclipboard.goModules` against the combined source; use Nix's reported hash instead of one derived only from direct Git module ZIPs.
+  4. One-way dependency (core never imports `app/*`) is guarded by `engine/boundary_test.go`.
+  5. Mandatory Go pre-commit gate (`lefthook.yml` + `.golangci-strict.yml`); `--no-verify`, `LEFTHOOK=0`, and unjustified `//nolint` are forbidden.
 
 ### B3: Privacy, Pairing Approval & Offline Log Export Boundaries
 - **Source docs**: `AGENTS.md`, `docs/contracts/local-audit-contract.md`, `docs/contracts/observability-contract.md`

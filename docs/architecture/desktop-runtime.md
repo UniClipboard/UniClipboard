@@ -513,9 +513,15 @@ process handle (`SO_PEERPIDFD`). Without that handle it returns an error.
 It never signals the daemon. A standalone daemon can keep running its
 previous version until separately restarted.
 
-For unlinked view processes, a closed listener alone does not establish
-exit. The launcher waits for the process handle before reusing the role.
-Only views retain the existing forced shutdown fallback.
+If the old Helper exits between the locked probe and peer lookup, the
+launcher checks again without sending another signal. It reuses a verified
+successor or waits for the background lock to clear.
+
+For unlinked views on kernels with `SO_PEERPIDFD`, the launcher waits for
+the process to exit before reusing the role. If the kernel returns
+`ENOPROTOOPT`, views use the existing numeric PID fallback. That path can
+treat a closed listener as exit while the view still holds its lock.
+Only views allow forced shutdown.
 
 During final shutdown, Helper asks the GUI, Quick Panel, standalone Cue
 and Stack to quit independently under one eight-second deadline. A GUI

@@ -17,25 +17,53 @@ import (
 // The launcher holds install.lock. Only the Helper can release its runtime
 // and distinguish a borrowed standalone daemon from one it owns. Give it
 // SIGTERM through the live endpoint's pidfd, never SIGKILL or a numeric PID.
-func releaseReplacedHelper(ctx context.Context, dir string) error {
+func releaseReplacedHelper(ctx context.Context, dir string) (Info, error) {
 	sender, err := identity(dir, Helper)
 	if err != nil {
-		return err
+		return Info{}, err
 	}
 	expected, err := roleOwner(sender)
 	if err != nil {
-		return err
+		return Info{}, err
 	}
 	root, err := runtimeDir(sender.Profile)
 	if err != nil {
-		return err
+		return Info{}, err
 	}
 	conn, err := dial(ctx, root, Helper)
-	if err != nil {
-		return err
+	if err == nil {
+		err = retireUnlinked(ctx, conn, root, expected)
+		_ = conn.Close()
 	}
-	defer func() { _ = conn.Close() }()
-	return retireUnlinked(ctx, conn, root, expected)
+	if !errors.Is(err, unix.ENOENT) && !errors.Is(err, unix.ECONNREFUSED) &&
+		!errors.Is(err, unix.ESRCH) && !errors.Is(err, unix.ECONNRESET) {
+		return Info{}, err
+	}
+	return recheckExitingHelper(ctx, dir)
+}
+
+// The old Helper can exit between the locked probe and peer lookup. Never
+// replay the signal. Reuse a verified successor or wait for the lock to clear.
+func recheckExitingHelper(ctx context.Context, dir string) (Info, error) {
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var current Info
+	err := servicelaunch.Wait(wait, func() (bool, error) {
+		if err := wait.Err(); err != nil {
+			return false, err
+		}
+		info, err := Probe(wait, dir, Helper)
+		if err == nil {
+			current = info
+			return true, nil
+		}
+		if !errors.Is(err, ErrUnavailable) {
+			return false, err
+		}
+		held, err := BackgroundRoleOwnsLock(dir)
+		return !held, err
+	})
+	return current, err
 }
 
 // Closing the IPC listener does not release the role lock. Wait for the
@@ -55,8 +83,11 @@ func retireUnlinked(ctx context.Context, conn net.Conn, root string, expected In
 	}
 	// A literal file name ending in " (deleted)" is not a package swap.
 	var exe unix.Stat_t
-	if err := unix.Stat(fmt.Sprintf("/proc/%d/exe", pid), &exe); err != nil || exe.Nlink != 0 {
-		return fmt.Errorf("%w: desktop executable is still linked or unreadable", ErrStaleBuild)
+	if err := unix.Stat(fmt.Sprintf("/proc/%d/exe", pid), &exe); err != nil {
+		return fmt.Errorf("%w: stat desktop executable: %w", ErrStaleBuild, err)
+	}
+	if exe.Nlink != 0 {
+		return fmt.Errorf("%w: desktop executable is still linked", ErrStaleBuild)
 	}
 	lockRole := expected.Role
 	if lockRole == Helper {

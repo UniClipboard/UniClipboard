@@ -92,8 +92,9 @@ authorize shutdown. The same user's endpoint must belong to a process
 running the unlinked Helper at the expected path with the profile's
 background lock file open. A different profile or a missing peer handle
 must leave the process alone. Helper shutdown uses SIGTERM only. A timeout
-fails the launch without escalation. For an unlinked view the launcher
-waits for process exit even if the listener closes first. Ordinary probes and `RetireStale`
+fails the launch without escalation. If the Helper exits during verification,
+recheck the endpoint and wait for lock release before starting a replacement.
+With `SO_PEERPIDFD`, an unlinked view must exit even if its listener closes first. Ordinary probes and `RetireStale`
 remain unable to stop a Helper.
 
 Replay on Linux with `SO_PEERPIDFD` using

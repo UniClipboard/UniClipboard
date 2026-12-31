@@ -805,8 +805,8 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 		if existing, err := Probe(ctx, dir, role); err == nil {
 			return existing, nil, nil
 		} else if errors.Is(err, ErrStaleBuild) {
-			if err := releaseReplacedHelper(ctx, dir); err != nil {
-				return Info{}, nil, err
+			if current, err := releaseReplacedHelper(ctx, dir); err != nil || current.PID != 0 {
+				return current, nil, err
 			}
 		} else if !errors.Is(err, ErrUnavailable) {
 			return Info{}, nil, err

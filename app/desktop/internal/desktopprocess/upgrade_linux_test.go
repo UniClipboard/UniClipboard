@@ -153,3 +153,35 @@ func TestUpgradeWaitsForViewExit(t *testing.T) {
 		t.Fatalf("view did not exit gracefully: %v", err)
 	}
 }
+
+// The locked probe found a stale Helper, but it stopped listening before
+// the launcher could reconnect. Its lock still blocks a new owner.
+func TestHelperUpgradeDuringExit(t *testing.T) {
+	dir := t.TempDir()
+	root, err := runtimeDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := lock(filepath.Join(root, string(legacyTray)+".lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	_, err = releaseReplacedHelper(ctx, dir)
+	held.release()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("missing listener with held lock: %v", err)
+	}
+	if info, err := releaseReplacedHelper(t.Context(), dir); err != nil || info.PID != 0 {
+		t.Fatalf("exited Helper blocked replacement: %v, %v", info, err)
+	}
+	owner, err := Acquire(t.Context(), dir, Helper, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close() }()
+	if info, err := recheckExitingHelper(t.Context(), dir); err != nil || info.PID != owner.Info().PID {
+		t.Fatalf("did not reuse successor: %v, %v", info, err)
+	}
+}

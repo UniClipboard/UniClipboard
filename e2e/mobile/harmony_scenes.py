@@ -648,6 +648,36 @@ def verify_shortcuts(phone, record):
     phone.element("history-grid-0")
 
 
+def verify_file_draft(phone):
+    """The only single file in the seed must disappear and return exactly once."""
+    phone.tap("add")
+    phone.tap("quick-file")
+    phone.element("移除")
+    phone.tap("dismiss")
+    phone.tap("history-row-3")
+    assert phone.element("record-filename")["text"] == "Design notes.pdf"
+    phone.tap("detail-more")
+    phone.tap("menu-delete")
+    phone.element("add")
+    phone.tap("tool-搜索")
+    phone.tap("shortcut-file")
+    phone.element("search-empty")
+    assert phone.element("result-count")["text"] == "0 项结果"
+    assert not any(n.get("id") == "result-row-0" for n in phone.nodes())
+    phone.tap("history-search-close")
+    phone.tap("add")
+    phone.tap("quick-clipboard")
+    phone.element("移除")
+    phone.tap("save")
+    wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "file saved")
+    phone.tap("tool-搜索")
+    phone.tap("shortcut-file")
+    phone.element("result-row-0")
+    assert phone.element("result-count")["text"] == "1 项结果"
+    phone.tap("result-row-0")
+    assert phone.element("record-filename")["text"] == "Design notes.pdf"
+
+
 def verify_nearby_devices(phone, record):
     from harmony_record import record_interaction
 
@@ -911,21 +941,7 @@ def main():
                     phone.screenshot("retained-remote")
                     entry["retained_remote"] = True
                     phone.tap("history-search-close")
-                    phone.tap("add")
-                    phone.tap("quick-file")
-                    phone.element("移除")
-                    phone.tap("dismiss")
-                    phone.tap("history-row-3")
-                    assert phone.element("record-filename")["text"] == "Design notes.pdf"
-                    phone.tap("detail-more")
-                    phone.tap("menu-delete")
-                    phone.tap("add")
-                    phone.tap("quick-clipboard")
-                    phone.element("移除")
-                    phone.tap("save")
-                    wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "file saved")
-                    phone.tap("history-row-1")  # The pinned note stays first.
-                    assert phone.element("record-filename")["text"] == "Design notes.pdf"
+                    verify_file_draft(phone)
                     entry["draft_survives_delete"] = True
                 if entry["status"] == "PASS" and key == "devices":
                     verify_nearby_devices(phone, args.record_approvals)

@@ -972,11 +972,15 @@ preserve the original file. The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
 
-The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) releases each
-card's bitmap when the card scrolls off screen. A compact detail transition
-retains visible thumbnails so an interactive return can reveal the grid
-without waiting for another decode. The grid and both detail
-layouts share a [serial image decoder](../../app/ios/Unic/Media.swift)
+The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) keeps visible
+thumbnails during tab switches and compact detail transitions. A card reuses
+its bitmap when the record revision and pixel width still match. Scrolling
+a card off the active grid clears its preview and render key. The card must
+decode again on return. Clearing this state does not guarantee immediate
+deallocation of the previous image.
+
+The grid and both detail layouts share a
+[serial image decoder](../../app/ios/Unic/Media.swift)
 outside the main and Engine queues. It reads the preview source at
 the display width in pixels and accounts for orientation and square cropping.
 The requested long edge is at most twice that width. The full-screen viewer

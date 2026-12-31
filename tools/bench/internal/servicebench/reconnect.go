@@ -165,7 +165,7 @@ func (r *reconnectReceipt) runReconnect(ctx context.Context, dir, root string) (
 }
 
 func (r *reconnectReceipt) seed(ctx context.Context, p *fixture.Profile, relay, root string) error {
-	if err := seedSearch(ctx, p.HomeDir); err != nil {
+	if err := seedSearch(ctx, p.HomeDir, historyRows); err != nil {
 		return err
 	}
 	size, err := seedAudit(ctx, p.HomeDir)
@@ -193,21 +193,21 @@ order=["example.lua-emailtag","example.lua-urltag","example.lua-textcase"]
 	return os.WriteFile(p.ConfigPath, []byte(cfg), 0o600)
 }
 
-func seedSearch(ctx context.Context, home string) (err error) {
+func seedSearch(ctx context.Context, home string, rows int) (err error) {
 	db, err := store.Open(filepath.Join(home, "unic.db"))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	now := time.Now().UnixMilli()
-	for i := 1; i <= historyRows; i++ {
+	for i := 1; i <= rows; i++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		id := fmt.Sprintf("%032x", i)
 		text := strings.Repeat("fixture "+id+" ", 31)
 		size := int64(len(text))
-		_, _, err = db.InsertHistory(store.HistoryItem{ID: id, CreatedMs: now - historyRows + int64(i), Kind: "text", OriginKind: "local", TotalBytes: size,
+		_, _, err = db.InsertHistory(store.HistoryItem{ID: id, CreatedMs: now - int64(rows) + int64(i), Kind: "text", OriginKind: "local", TotalBytes: size,
 			Parts: []store.HistoryPart{{Kind: "rep", MIME: "text/plain", Size: size, Inline: []byte(text)}}, SearchReady: true,
 			SearchDocs: []store.SearchDocument{{Text: text, Folded: text, Kind: "text"}}})
 		if err != nil {
@@ -311,24 +311,43 @@ func (r *reconnectReceipt) window(ctx context.Context, c *api.Client, start time
 }
 
 func (r *reconnectReceipt) search(ctx context.Context, c *api.Client) error {
+	times, err := searchHistory(ctx, c, historyRows)
+	if err != nil {
+		return err
+	}
+	r.SearchUS = times
 	var values []float64
-	for i := range 36 {
-		id := fmt.Sprintf("%032x", 1+i*103%historyRows)
-		term := [...]string{"fixture", id, "zznomatch"}[i%3]
-		start := time.Now()
-		page, err := c.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: engineapi.HistorySearchQuery{TextTerms: []string{term}}, Limit: 20})
-		if err != nil {
-			return err
-		}
-		us := time.Since(start).Microseconds()
-		if page.IndexIncomplete || len(page.Hits) != [...]int{20, 1, 0}[i%3] || i%3 == 1 && page.Hits[0].Item.ID != id {
-			return fmt.Errorf("invalid history search result at query %d", i)
-		}
-		r.SearchUS = append(r.SearchUS, us)
+	for _, us := range times {
 		values = append(values, float64(us))
 	}
 	r.Latency = sampler.SummarizeValues(values)
 	return nil
+}
+
+func searchHistory(ctx context.Context, c *api.Client, rows int) ([]int64, error) {
+	var times []int64
+	for i := range 36 {
+		id := fmt.Sprintf("%032x", 1+i*103%rows)
+		term := [...]string{"fixture", id, "zznomatch"}[i%3]
+		start := time.Now()
+		page, err := c.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: engineapi.HistorySearchQuery{TextTerms: []string{term}}, Limit: 20})
+		if err != nil {
+			return nil, err
+		}
+		us := time.Since(start).Microseconds()
+		if page.IndexIncomplete || len(page.Hits) != [...]int{20, 1, 0}[i%3] || i%3 == 1 && page.Hits[0].Item.ID != id {
+			return nil, fmt.Errorf("invalid history search result at query %d", i)
+		}
+		if i%3 == 0 {
+			for j, hit := range page.Hits {
+				if hit.Item.ID != fmt.Sprintf("%032x", rows-j) {
+					return nil, fmt.Errorf("invalid history order at query %d", i)
+				}
+			}
+		}
+		times = append(times, us)
+	}
+	return times, nil
 }
 
 func restartPeers(ctx context.Context, c *api.Client, offline []*fixture.Profile) error {

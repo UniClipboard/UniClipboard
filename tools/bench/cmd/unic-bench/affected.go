@@ -144,7 +144,7 @@ func affected(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			group += ",desktop.quick-panel-memory"
 		}
 		if strings.Contains(group, "service.memory-gate") {
-			group += ",service.sync-memory,service.capture-memory,service.alloc-memory,service.auto-memory"
+			group += ",service.sync-memory,service.capture-memory,service.alloc-memory,service.auto-memory,service.text-memory,service.search-memory"
 		}
 		if group == "" {
 			result.Unmatched = append(result.Unmatched, path)

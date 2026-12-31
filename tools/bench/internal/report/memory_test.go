@@ -12,12 +12,20 @@ func TestMemoryCeilings(t *testing.T) {
 	}{
 		{"service.memory-gate", "send_sender_peak_bytes", 80_000_000},
 		{"service.memory-gate", "settle_0_30_receiver_peak_bytes", 80_000_000},
-		{"service.memory-gate", "settle_30_50_receiver_peak_bytes", 32_000_000},
+		{"service.memory-gate", "settle_30_50_receiver_peak_bytes", 24_000_000},
 		{"service.sync-memory", "cycle3_send_receiver_peak_bytes", 80_000_000},
-		{"service.sync-soak", "cycle52_settle_30_35_sender_peak_bytes", 32_000_000},
+		{"service.sync-soak", "cycle52_settle_30_35_sender_peak_bytes", 24_000_000},
 		{"service.sync-memory", "receiver_growth_bytes", 8_000_000},
 		{"service.capture-memory", "capture_peak_bytes", 192 << 20},
 		{"service.capture-memory", "capture_allocated_bytes", 96 << 20},
+		{"service.text-memory", "settled_peak_bytes", 24_000_000},
+		{"service.search-memory", "settled_peak_bytes", 24_000_000},
+		{"service.alloc-memory", "index_blob_bytes", 3 << 20},
+		{"service.alloc-memory", "png_exact_bytes", 8 << 20},
+		{"service.alloc-memory", "png_unknown_allocations", 64},
+		{"service.alloc-memory", "relay_1k_bytes", 64 << 10},
+		{"service.alloc-memory", "relay_1m_bytes", 1536 << 10},
+		{"service.alloc-memory", "relay_4m_allocations", 256},
 		{"service.alloc-memory", "qr_allocations", 2048},
 		{"service.alloc-memory", "receive_bytes", 9 << 20},
 		{"service.alloc-memory", "submission_bytes", 20 << 20},
@@ -115,5 +123,33 @@ func TestQuickPanelGate(t *testing.T) {
 	r.Environment.OS = "darwin"
 	if _, err := GateFindings(&r); err == nil {
 		t.Fatal("accepted non-Windows results")
+	}
+}
+
+func TestRequiredMemoryMetrics(t *testing.T) {
+	for _, id := range []string{"service.text-memory", "service.search-memory", "service.alloc-memory"} {
+		metrics := map[string]Distribution{}
+		for _, key := range memoryWindows(id) {
+			unit := "bytes"
+			if strings.HasSuffix(key, "_allocations") {
+				unit = "allocations"
+			}
+			metrics[key] = Distribution{Unit: unit, Count: 1, Rounds: 1, Min: 1, Median: 1, Max: 1}
+		}
+		r := Report{Preset: "standard", Scenarios: []ScenarioResult{{ID: id, Rounds: 1, Metrics: metrics}}}
+		for _, os := range []string{"linux", "darwin", "windows"} {
+			r.Environment.OS = os
+			if f, err := MemoryFindings(&r); err != nil || len(f) != 0 {
+				t.Fatalf("%s/%s: %v %v", os, id, f, err)
+			}
+		}
+		for _, key := range memoryWindows(id) {
+			d := metrics[key]
+			delete(metrics, key)
+			if _, err := MemoryFindings(&r); err == nil {
+				t.Fatalf("%s accepted missing %s", id, key)
+			}
+			metrics[key] = d
+		}
 	}
 }

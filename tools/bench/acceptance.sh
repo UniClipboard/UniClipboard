@@ -26,10 +26,10 @@ jq -e '.scenarios | length == 6' "$out/plan.json" >/dev/null
 check soak 0 plan desktop.idle --soak
 jq -e '.scenarios[0].repetitions == 6 and .scenarios[0].dataset=="soak"' "$out/soak.json" >/dev/null
 check gates 0 plan service.memory-gate,desktop.helper-memory,desktop.idle-memory
-jq -e '[.scenarios[].limit_bytes] == [32000000,15000000,100000000] and
+jq -e '[.scenarios[].limit_bytes] == [24000000,15000000,100000000] and
   all(.scenarios[]; .repetitions==1 and .warmup_rounds==0 and .default==false)' "$out/gates.json" >/dev/null
-check imagegates 0 plan service.capture-memory,service.alloc-memory,service.sync-memory,service.sync-soak,service.auto-memory,service.auto-soak
-jq -e '(.scenarios|length)==6 and all(.scenarios[]; (.platforms|sort)==["darwin","linux","windows"] and .repetitions==1 and .default==false)' "$out/imagegates.json" >/dev/null
+check imagegates 0 plan service.capture-memory,service.alloc-memory,service.sync-memory,service.sync-soak,service.auto-memory,service.auto-soak,service.text-memory,service.search-memory
+jq -e '(.scenarios|length)==8 and all(.scenarios[]; (.platforms|sort)==["darwin","linux","windows"] and .repetitions==1 and .default==false)' "$out/imagegates.json" >/dev/null
 check shortened 2 run service.memory-gate --quick
 check helper-shortened 2 run desktop.helper-memory --quick
 check clipboard 0 plan service.clipboard-latency
@@ -58,7 +58,7 @@ jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.dev
     check automatic 0 affected --base HEAD
     jq -e '
       .unmatched == ["unknown.go"] and
-      ([.scenarios[].id] == ["desktop.settings","engine.commit","engine.retention","service.alloc-memory","service.auto-memory","service.capture-memory","service.clipboard-latency","service.memory-gate","service.sync-memory"]) and
+      ([.scenarios[].id] == ["desktop.settings","engine.commit","engine.retention","service.alloc-memory","service.auto-memory","service.capture-memory","service.clipboard-latency","service.memory-gate","service.search-memory","service.sync-memory","service.text-memory"]) and
       all(.scenarios[]; ([.purpose,.metrics,.dataset,.track] | all(type=="string" and length>0))) and
       any(.scenarios[]; .id=="engine.retention" and .reasons==["engine/internal/history/retention.go"])
     ' "$out/automatic.json" >/dev/null
@@ -100,11 +100,11 @@ jq 'def metric($unit;$n): {unit:$unit,rounds:1,n:1,min:$n,median:$n,max:$n};
     .metrics=(["startup","after_audit","connected_idle_sender","connected_idle_receiver",
     "send_sender","send_receiver","settle_0_30_sender","settle_0_30_receiver",
     "settle_30_50_sender","settle_30_50_receiver","offline","after_search","online"]
-    | map({key:(.+"_peak_bytes"),value:metric("bytes";31999999)}) | from_entries)
+    | map({key:(.+"_peak_bytes"),value:metric("bytes";23999999)}) | from_entries)
     | .metrics.search_p95_us=metric("us";1000) | .metrics.recovery_ms=metric("ms";3000))' \
     "$out/under.json" >"$out/thirteen.json"
 check thirteenwindows 0 compare "$out/thirteen.json" "$out/thirteen.json"
-jq '.scenarios[0].metrics.online_peak_bytes |= (.min=32000000|.median=32000000|.max=32000000)' "$out/thirteen.json" >"$out/service-limit.json"
+jq '.scenarios[0].metrics.online_peak_bytes |= (.min=24000000|.median=24000000|.max=24000000)' "$out/thirteen.json" >"$out/service-limit.json"
 check strictservice 3 compare "$out/thirteen.json" "$out/service-limit.json"
 jq -e '[.findings[].metric]==["online_peak_bytes"]' "$out/strictservice.json" >/dev/null
 jq 'del(.scenarios[0].metrics.connected_idle_receiver_peak_bytes)' "$out/thirteen.json" >"$out/missing-windows.json"

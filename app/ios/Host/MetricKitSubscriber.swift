@@ -191,8 +191,7 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
           try eng.submitMetricKitPayload(json)
           // B1: record seen digest first, then prune from pending.json on Go admission success.
           self.stateQueue.sync {
-            guard self.isConsentValid(expectedTelemetryGeneration),
-                  let dir = self.cacheDirPath else { return }
+            self.recordAdmissionLocked(item.key, consent: expectedTelemetryGeneration)
           }
         } catch {
           if Self.isPermanentInvalidPayloadError(error) {
@@ -201,6 +200,13 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
           // Transient unavailability (e.g. invalid_state) keeps item in pending-metrickit.json for recovery.
         }
       }
+    }
+  }
+
+  private func recordAdmissionLocked(_ key: String, consent: UInt64) {
+    guard isConsentValid(consent), let dir = cacheDirPath, !key.isEmpty else { return }
+    if recordSeenIDsLocked([key], cacheDir: dir) {
+      removePendingKeysLocked([key], cacheDir: dir)
     }
   }
 

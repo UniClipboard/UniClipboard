@@ -80,7 +80,7 @@ For a standalone check on Windows, macOS or Linux, run the three fixed gates wit
 bash ./bench run service.text-memory,service.search-memory,service.alloc-memory --output "$out/history-alloc" --json
 ```
 
-Inspect `history-memory.jsonl` for 60 verified 16 KiB CLI writes or two passes of 36 ordered queries over 10,000 records separated by 13 seconds. Check every sample in the 30?35 second window. The per-daemon ceiling is strictly below 24 MB (24,000,000 bytes). Inspect `allocation.txt` for three four-operation runs of each of nine cases. The [per-operation budgets](../architecture/desktop-benchmark.md#fixed-native-memory-checks) apply to worst-case B/op and allocs/op. Keep these separate from process footprint. A baseline without the new Go benchmarks cannot supply complete allocation evidence. Use a standalone run to establish its successor.
+Inspect `history-memory.jsonl` for 60 verified 16 KiB CLI writes or two passes of 36 ordered queries over 10,000 records separated by 13 seconds. Check every sample in the 30–35 second window. The per-daemon ceiling is strictly below 24 MB (24,000,000 bytes). Inspect `allocation.txt` for three four-operation runs of each of nine cases. The [per-operation budgets](../architecture/desktop-benchmark.md#fixed-native-memory-checks) apply to worst-case B/op and allocs/op. Keep these separate from process footprint. A baseline without the new Go benchmarks cannot supply complete allocation evidence. Use a standalone run to establish its successor.
 
 ## 4. Mobile and stability checks
 

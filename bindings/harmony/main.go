@@ -23,6 +23,7 @@ func main() {}
 // pending invitation only. Never hold host while calling Engine or a picker.
 type session struct {
 	engine     *mobile.Engine
+	cacheDir   string
 	calls      sync.WaitGroup
 	invitation string
 	creating   *mobile.CancelToken
@@ -76,6 +77,12 @@ func open(config string) (string, error) {
 	if existing != nil {
 		return existing.engine.GetState()
 	}
+	var paths struct {
+		CacheDir string `json:"cache_dir"`
+	}
+	if json.Unmarshal([]byte(config), &paths) != nil {
+		return "", errInvalidArgument
+	}
 	m, err := mobile.NewEngine(config)
 	if err != nil {
 		return "", err
@@ -92,7 +99,7 @@ func open(config string) (string, error) {
 		return "", err
 	}
 	host.Lock()
-	current = &session{engine: m}
+	current = &session{engine: m, cacheDir: paths.CacheDir}
 	host.Unlock()
 	return snapshot, nil
 }

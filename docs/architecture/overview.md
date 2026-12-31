@@ -401,9 +401,9 @@ and the same [mobile binding](../../bindings/mobile/engine.go) as Android and iO
 One process owns the profile. The ArkTS queue orders ordinary commands and
 reserves an invitation before dispatching its cancellable request separately.
 Suspending, closing or cancelling retires that reservation. A late response
-cannot publish an invitation to a replacement session. Saving a document
-pins or stages the original and opens its source descriptor before releasing
-Engine resources. Picker writes and flushes can finish independently of profile
+cannot publish an invitation to a replacement session. Saving an individual file
+stages only the selected part under one lease and opens its source descriptor
+before releasing Engine resources or truncating the destination. Picker writes and flushes can finish independently of profile
 shutdown. Closing the profile waits for outstanding Engine calls.
 
 Engine events invalidate the snapshot. The visible

@@ -785,7 +785,7 @@ addEventListener('keydown',e=>{
  }else if(holdFrame)cancelHold()
 })
 addEventListener('keyup',e=>{
- if(e.key===hotkey.value&&drag&&!scene&&!drag.external){
+ if(e.key===hotkey.value&&drag&&!scene&&!panel){
   e.preventDefault()
   cancelHold()
  }
@@ -795,7 +795,10 @@ addEventListener('dragover',e=>{
  e.preventDefault()
  if(!active()||blocked()||scene||job||(drag&&!drag.external))return
  if(!drag)start({name:'外部内容',label:'松手后检查大小'},e.clientX,e.clientY,null,true)
- if(!panel)startHold()
+ if(!panel){
+  if(e.getModifierState(hotkey.value))startHold()
+  else if(holdFrame)cancelHold()
+ }
  move(e.clientX,e.clientY)
  e.dataTransfer.dropEffect=aim<0?'none':'copy'
  clearTimeout(leaveTimer)

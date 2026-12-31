@@ -182,7 +182,9 @@ struct Index {
     this.refreshing = true;
     try {
       if (this.expires && this.expires <= Date.now()) this.retireInvitation();
-      const state = await this.session.snapshot(force);
+      // Retry an invalidated feed after its error is dismissed, even when
+      // no Engine event was published. Do not spin on a persistent error.
+      const state = await this.session.snapshot(force || (!this.loaded && !this.error));
       if (!state || !this.active(version)) return;
       this.snapshot = state;
       this.transfers = activeTransfers(state.operations ?? []);
@@ -275,7 +277,10 @@ struct Index {
       this.cursor = cursor;
       this.loaded = revision;
     } catch (e) {
-      if (query === this.query) this.error = explain(e as Error);
+      if (query === this.query) {
+        if (!append) this.loaded = '';
+        this.error = explain(e as Error);
+      }
     } finally {
       if (query === this.query) {
         this.readingHistory = false;
@@ -644,8 +649,8 @@ struct Index {
   private clearPreviews(): void {
     this.run(async () => {
       await this.session.clearPreviews();
+      // Preview files have no effect on record ordering or cursor validity.
       this.previews.clear();
-      this.loaded = '';
       return '已清除预览缓存';
     });
   }
@@ -979,7 +984,10 @@ struct Index {
         if (this.cursor && (this.loadingMore || this.error)) {
           ListItem() {
             Button(this.loadingMore ? '加载中…' : '加载更多').enabled(!this.loadingMore)
-              .backgroundColor(card).fontColor(blue).onClick(() => { this.error = ''; this.loadHistory(true); })
+              .backgroundColor(card).fontColor(blue).onClick(() => {
+                this.error = '';
+                this.loadHistory(!!this.loaded && this.loaded === this.snapshot?.history_revision);
+              })
           }
         }
       }.layoutWeight(1).width('100%').padding({ left: 16, right: 16 }).scrollBar(BarState.Off)

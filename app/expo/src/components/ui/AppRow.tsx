@@ -1,1 +1,1 @@
-export * from './AppRow.android';
+export * from './AppRow.ios';

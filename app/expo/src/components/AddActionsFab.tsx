@@ -1,1 +1,1 @@
-export * from './AddActionsFab.android';
+export * from './AddActionsFab.ios';

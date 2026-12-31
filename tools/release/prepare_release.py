@@ -423,23 +423,7 @@ def release_platforms(path):
         if name.endswith("_android.go") or "_android_" in name:
             return {"android"}
         return MOBILE_PLATFORMS
-    if not path.startswith("app/expo/"):
-        return set()
-    if {"android", "android-splash"}.intersection(parts) or ".android." in name:
-        return {"android"}
-    if {"ios", "ios-shims", "ios-intents", "targets"}.intersection(parts) or ".ios." in name:
-        return {"ios"}
-    if path.startswith("app/expo/plugins/") and "Android" in name:
-        return {"android"}
-    if path.startswith("app/expo/plugins/") and (
-        name.startswith("withXcode") or name in {"withAppIntents.js", "withKeyboardUnicCore.js"}
-    ):
-        return {"ios"}
-    if name in {"iosDesignTokens.ts", "settingsIos.json", "patch-apple-targets.cjs"}:
-        return {"ios"}
-    if name in {"androidUpdater.ts", "build-fdroid-android.sh", "prepare-fdroid-expo.cjs"}:
-        return {"android"}
-    return MOBILE_PLATFORMS
+    return {"ios"} if path.startswith("app/expo/") else set()
 
 
 def path_scope_for_platform(path, platform):
@@ -1089,7 +1073,7 @@ def cmd_render_prompt(args):
             "npm package behavior, and shared Go Engine in `engine/` and shared `internal/`)."
         ),
         "android": (
-            "Android app (`app/expo/` Android behavior, `bindings/mobile/`, and the in-process Go Engine compiled from "
+            "Android app (`app/android/` native UI and host, `bindings/mobile/`, and the in-process Go Engine compiled from "
             "`engine/`, shared `internal/`, `plugin/`, and `sourceapp/` — including sync, pairing, clipboard handling, "
             "Relay/LAN transport, Android migration, and sharing)."
         ),

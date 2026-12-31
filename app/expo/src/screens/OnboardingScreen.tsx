@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
   Animated,
-  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -28,7 +27,6 @@ import {
 } from 'lucide-react-native';
 import { AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
-import { isFdroidBuild } from '@/lib/distribution';
 import { iosColors } from '@/theme/iosDesignTokens';
 import type { OnboardingScreenProps } from './OnboardingScreen.types';
 import { OnboardingBackButton } from './onboarding/OnboardingBackButton';
@@ -85,10 +83,6 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
 
   const flow = useOnboardingFlow(onComplete);
   const finishOrRequestTelemetry = (from: 'intro' | 'ready') => {
-    if (isFdroidBuild) {
-      void flow.finishOnboarding(false);
-      return;
-    }
     flow.openTelemetry(from);
   };
   const scrollProgress = useRef(new Animated.Value(flow.slide)).current;
@@ -111,24 +105,6 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
       flow.setStep('pair-code');
     },
   });
-
-  // Handle hardware back button cleanly (Android; safe no-op on iOS).
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (flow.step === 'intro') {
-        if (flow.slide > 0) {
-          const prev = flow.slide - 1;
-          flow.setSlide(prev);
-          pagerRef.current?.setPage(prev);
-          return true;
-        }
-        return false;
-      }
-      flow.goBack();
-      return true;
-    });
-    return () => sub.remove();
-  }, [flow]);
 
   const pageBg =
     flow.step === 'intro'

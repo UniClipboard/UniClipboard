@@ -1,10 +1,7 @@
 {
-  "platforms": ["ios", "android"],
+  "platforms": ["ios"],
   "ios": {
     "modules": ["UnicEngineModule"],
     "appDelegateSubscribers": ["UnicStartupSubscriber"]
-  },
-  "android": {
-    "modules": ["app.uniclipboard.engine.UnicEngineModule"]
   }
 }

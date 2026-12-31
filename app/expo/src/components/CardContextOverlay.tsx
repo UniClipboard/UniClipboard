@@ -1,1 +1,1 @@
-export * from './CardContextOverlay.android';
+export * from './CardContextOverlay.ios';

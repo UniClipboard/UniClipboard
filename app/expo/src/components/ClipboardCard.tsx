@@ -1,1 +1,1 @@
-export * from './ClipboardCard.android';
+export * from './ClipboardCard.ios';

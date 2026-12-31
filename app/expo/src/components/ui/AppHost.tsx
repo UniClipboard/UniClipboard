@@ -1,1 +1,1 @@
-export * from './AppHost.android';
+export * from './AppHost.ios';

@@ -1,1 +1,1 @@
-export * from './HomeBottomBar.android';
+export * from './HomeBottomBar.ios';

@@ -1,1 +1,1 @@
-export * from './WordPickerOverlay.android';
+export * from './WordPickerOverlay.ios';

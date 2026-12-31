@@ -36,6 +36,7 @@ jobs:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
+        if: inputs.platform == 'ios'
         with:
           node-version-file: app/expo/.nvmrc
           cache: npm
@@ -69,13 +70,15 @@ jobs:
         with:
           python-version: '3.13'
       - uses: oven-sh/setup-bun@v2
+        if: inputs.platform == 'ios'
         with:
           bun-version: '1.4.2'
       - run: ./bindings/scripts/build-mobile.sh
-      - working-directory: app/expo
+      - if: inputs.platform == 'ios'
+        working-directory: app/expo
         run: |
           npm ci --no-audit --no-fund
-          npx expo prebuild --platform "$UNIC_MOBILE_RELEASE_PLATFORM" --no-install
+          npx expo prebuild --platform ios --no-install
       - name: Build iOS Simulator app
         if: inputs.platform == 'ios'
         working-directory: app/expo
@@ -95,25 +98,16 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/unic-ios" ARCHS=arm64 CODE_SIGN_IDENTITY=-
           app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
           codesign --verify --strict "$app"
-      - name: Build Android emulator APK
+      - name: Build and check native Android emulator packages
         if: inputs.platform == 'android'
-        working-directory: app/expo/android
+        working-directory: app/android
         run: |
-          node ../../../e2e/mobile/source.mjs > "$RUNNER_TEMP/android-native-source.json"
-          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unic-native.apk"
-      - name: Build Android demo APK
-        if: inputs.platform == 'android'
-        working-directory: app/expo/android
-        env:
-          EXPO_PUBLIC_UNIC_RUNTIME: demo
-        run: |
-          node ../../../e2e/mobile/source.mjs > "$RUNNER_TEMP/android-demo-source.json"
-          # Gradle and Metro can both reuse output from the native runtime.
-          export TMPDIR
-          TMPDIR=$(mktemp -d "$RUNNER_TEMP/unic-demo-metro.XXXXXX")
-          ./gradlew :app:clean :app:assembleRelease --no-build-cache -PreactNativeArchitectures=x86_64
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unic-demo.apk"
+          jq -n --arg commit "$(git rev-parse HEAD)" '{commit: $commit, worktreeSha256: null}' > "$RUNNER_TEMP/android-native-source.json"
+          sh gradlew -PunicAbiFilters=x86_64 assembleRelease assembleDebug assembleDebugAndroidTest \
+            lintRelease lintDebug testReleaseUnitTest
+          cp build/outputs/apk/release/unic-android-release.apk "$RUNNER_TEMP/unic-native.apk"
+          cp build/outputs/apk/debug/unic-android-debug.apk "$RUNNER_TEMP/unic-debug.apk"
+          cp build/outputs/apk/androidTest/debug/unic-android-debug-androidTest.apk "$RUNNER_TEMP/unic-tests.apk"
       - name: Archive the application and its build source receipts
         id: pack
         shell: bash
@@ -121,7 +115,7 @@ jobs:
           source=$(git rev-parse HEAD)
           cd "$RUNNER_TEMP"
           case "$UNIC_MOBILE_RELEASE_PLATFORM" in
-            android) files=(unic-native.apk unic-demo.apk android-native-source.json android-demo-source.json) ;;
+            android) files=(unic-native.apk unic-debug.apk unic-tests.apk android-native-source.json) ;;
             ios) files=(unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app ios-build-source.json) ;;
             *) exit 1 ;;
           esac
@@ -139,10 +133,6 @@ jobs:
 
   test:
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: ${{ fromJSON(inputs.platform == 'android' && '["native","shell"]' || '["native"]') }}
     runs-on: >-
       ${{ inputs.platform == 'ios' && (inputs.macbook_ios
           && format('unic-mac-{0}-{1}-iostest', github.run_id, github.run_attempt)
@@ -154,6 +144,7 @@ jobs:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
+        if: inputs.platform == 'ios'
         with:
           node-version-file: app/expo/.nvmrc
           cache: npm
@@ -179,9 +170,11 @@ jobs:
         with:
           python-version: '3.13'
       - uses: oven-sh/setup-bun@v2
+        if: inputs.platform == 'ios'
         with:
           bun-version: '1.4.2'
       - name: Install mobile E2E dependencies
+        if: inputs.platform == 'ios'
         working-directory: e2e/mobile
         run: bun install --frozen-lockfile
       - uses: actions/setup-go@v5
@@ -216,9 +209,13 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           avdmanager create avd --force --name unic-ci --device pixel_7 --package 'system-images;android-36;google_apis;x86_64'
           test -s "$ANDROID_AVD_HOME/unic-ci.ini"
+          config="$ANDROID_AVD_HOME/unic-ci.avd/config.ini"
+          sed -i '/^hw.clipboard *=/d' "$config"
+          echo 'hw.clipboard = no' >> "$config"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx unic-ci
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-      - working-directory: app/expo
+      - if: inputs.platform == 'ios'
+        working-directory: app/expo
         run: npm ci --no-audit --no-fund
       - name: Test iOS Simulator
         if: inputs.platform == 'ios'
@@ -237,19 +234,13 @@ jobs:
             --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
       - name: Test Android emulator
         if: inputs.platform == 'android'
-        working-directory: app/expo
-        env:
-          AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
         run: |
           mkdir -p e2e/results
-          if ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
-          fi
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -avd unic-ci -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > e2e/results/emulator.log 2>&1 &
           emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
 
           wait_for_emulator() {
             local stable=0
@@ -284,29 +275,17 @@ jobs:
           adb -s emulator-5554 shell settings put global window_animation_scale 0
           adb -s emulator-5554 shell settings put global transition_animation_scale 0
           adb -s emulator-5554 shell settings put global animator_duration_scale 0
-          if [[ "${{ matrix.suite }}" == native ]]; then
-            node e2e/run.mjs --suite native --platform android --device emulator-5554 \
-              --app "$RUNNER_TEMP/unic-native.apk" --build-source "$RUNNER_TEMP/android-native-source.json"
-            exit 0
-          fi
-          status=0
-          adb -s emulator-5554 shell settings put global transition_animation_scale 1
-          node e2e/run.mjs --suite shell --platform android --device emulator-5554 \
-            --record-video --output e2e/results/android-shell \
-            --app "$RUNNER_TEMP/unic-demo.apk" --build-source "$RUNNER_TEMP/android-demo-source.json" || status=1
-          node scripts/designspec/run.mjs --device-sheet-video e2e/results/android-shell/shell/video.mp4 \
-            --json > e2e/results/device-sheet.json || status=1
-          jq '.deviceSheetReport, .violations' e2e/results/device-sheet.json
-          exit "$status"
+          bash e2e/mobile/android-native.sh emulator-5554 "$RUNNER_TEMP" e2e/results/android-native
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mobile-${{ inputs.platform }}-${{ matrix.suite }}-${{ github.run_attempt }}
+          name: mobile-${{ inputs.platform }}-native-${{ github.run_attempt }}
           path: |
             app/expo/e2e/results/**/receipt.json
             app/expo/e2e/results/**/junit.xml
             app/expo/e2e/results/**/report.json
-            app/expo/e2e/results/device-sheet.json
+            e2e/results/android-native/**
+            e2e/results/android-bootstrap/receipt.json
             app/expo/e2e/results/**/trace.md
             app/expo/e2e/results/**/video.mp4
             app/expo/e2e/results/**/results/**/*.png

@@ -1,1 +1,1 @@
-export * from './OnboardingCloseButton.android';
+export * from './OnboardingCloseButton.ios';

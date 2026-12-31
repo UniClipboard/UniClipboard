@@ -1,1 +1,1 @@
-export * from './AppDivider.android';
+export * from './AppDivider.ios';

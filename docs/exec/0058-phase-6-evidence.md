@@ -656,7 +656,7 @@ new Android cards and the Mac operation and history deltas on timeout.
 | PNG | Disconnected | 577 ms | One new card. Zero Mac operations and zero new Mac history items within the 30-second delivery wait. |
 
 This reproduces the missing automatic image delivery. Suspension closes
-the LAN session. The [Android host](../../app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt)
+the LAN session. The [Android host](../../app/android/host/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt)
 can observe the clipboard before reconciling the active runtime. The
 [delivery service](../../engine/internal/delivery/service.go) can join a
 known connection attempt before selecting its active targets. Mac samples
@@ -825,7 +825,7 @@ preflight detected the change before starting the next case. The two
 private history bodies compared equal. No new copy was requested between
 these starts.
 
-The [Android host](../../app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt)
+The [Android host](../../app/android/host/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt)
 initializes the observation version and fingerprints in process memory.
 A nonempty initial clipboard can qualify as a change against an empty
 baseline. The observation is consistent with this path. It does not

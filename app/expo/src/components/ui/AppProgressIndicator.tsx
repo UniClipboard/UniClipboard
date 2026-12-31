@@ -1,1 +1,1 @@
-export * from './AppProgressIndicator.android';
+export * from './AppProgressIndicator.ios';

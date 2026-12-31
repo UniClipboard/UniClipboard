@@ -697,6 +697,22 @@ function evaluateFixedHeightDynamicSheets(expoRoot, law) {
     const visit = (node) => {
       if (ts.isJsxElement(node)) {
         const openTag = node.openingElement;
+        if (getJsxTagName(openTag.tagName) === "IosBottomSheet" && relPath.endsWith(".ios.tsx")) {
+          foundSheet = true;
+          const attr = openTag.attributes.properties.find(
+            (item) => ts.isJsxAttribute(item) && item.name.getText(sourceFile) === "detents",
+          );
+          const value = attr?.initializer;
+          const detents = value && ts.isJsxExpression(value) && value.expression;
+          if (!detents || !ts.isArrayLiteralExpression(detents) || !detents.elements.length ||
+              !detents.elements.every((item) => ts.isStringLiteral(item) && ["medium", "large"].includes(item.text))) {
+            violations.push({
+              ruleId: "SPEC-MOB-STAB-SHEET-FIXED-HEIGHT",
+              location: `${relPath}:${lineNumberOf(sourceFile, openTag)}`,
+              message: "Use explicit iOS detents so content changes do not resize the sheet.",
+            });
+          }
+        }
         if (getJsxTagName(openTag.tagName) === "AppBottomSheet" && (!anchor || containsTestID(node, anchor))) {
           foundSheet = true;
           const { hasFullScreen, fixedHeightRatio } = inspectAppBottomSheetAttrs(openTag, sourceFile);
@@ -719,7 +735,7 @@ function evaluateFixedHeightDynamicSheets(expoRoot, law) {
       violations.push({
         ruleId: "SPEC-MOB-STAB-SHEET-FIXED-HEIGHT",
         location: relPath,
-        message: `Expected <AppBottomSheet> with pinned height${anchor ? ` containing ${anchor}` : ""} in ${relPath}`,
+        message: `Expected a sheet with pinned height${anchor ? ` containing ${anchor}` : ""} in ${relPath}`,
       });
     }
   }

@@ -61,7 +61,7 @@ paths:
   - app/expo/src/screens/pairing/pairingUtils.ts
   - app/expo/src/screens/ios/devices/DevicesRootPage.tsx
   - app/expo/src/screens/ios/devices/deviceRows.tsx
-  - app/expo/src/screens/DevicesScreen.android.tsx
+  - app/android/src/main/java/DevicesPage.kt
   - app/expo/src/screens/pairing/fingerprintCat.ts
   - app/expo/src/screens/pairing/FingerprintCatSvg.tsx
   - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx

@@ -1,1 +1,1 @@
-export * from './AppText.android';
+export * from './AppText.ios';

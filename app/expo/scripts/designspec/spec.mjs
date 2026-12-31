@@ -131,9 +131,6 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   if (sheetKb.require_fullscreen_on_keyboard !== true) {
     fail("sheet_keyboard.require_fullscreen_on_keyboard cannot be disabled");
   }
-  if (typeof sheetKb.android_sheet_file !== "string" || !sheetKb.android_sheet_file.trim()) {
-    fail("sheet_keyboard.android_sheet_file cannot be empty");
-  }
   if (sheetKb.ios_require_large_detent !== true) {
     fail("sheet_keyboard.ios_require_large_detent cannot be disabled");
   }
@@ -151,9 +148,8 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   }
 
   const pages = laws.settings_interaction?.developer_pages;
-  if (!Array.isArray(pages) || !pages.includes("src/screens/settings/ios/DeveloperPage.tsx") ||
-      !pages.includes("src/screens/settings/android/DeveloperSection.tsx")) {
-    fail("settings_interaction must cover both Developer Options pages");
+  if (!Array.isArray(pages) || !pages.includes("src/screens/settings/ios/DeveloperPage.tsx")) {
+    fail("settings_interaction must cover Developer Options");
   }
 
   const stab = laws.state_stability;
@@ -176,21 +172,13 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
     fail("state_stability.require_fixed_height_for_dynamic_sheets cannot be disabled");
   }
   const requiredFixedHeightSheets = [
-    "src/screens/pairing/PairingNearbySheet.tsx",
-    "src/components/ReceiveResultsSheet.tsx",
-    "src/screens/SendSheet.tsx",
+    "src/components/ReceiveResultsSheet.ios.tsx",
+    "src/screens/SendSheet.ios.tsx",
   ];
   for (const reqFile of requiredFixedHeightSheets) {
     if (!Array.isArray(stab.fixed_height_sheet_files) || !stab.fixed_height_sheet_files.includes(reqFile)) {
       fail(`state_stability.fixed_height_sheet_files must include ${reqFile}`);
     }
-  }
-  const anchors = stab.fixed_height_sheet_anchors;
-  if (!Array.isArray(anchors) ||
-      anchors.some(entry => !Array.isArray(entry) || entry.length !== 2 ||
-        entry.some(value => typeof value !== "string" || !value)) ||
-      !anchors.some(([file, anchor]) => file === "src/screens/DevicesScreen.android.tsx" && anchor === "devices-rename-input")) {
-    fail("state_stability.fixed_height_sheet_anchors must include the Android paired device sheet");
   }
   if (stab.require_fixed_nearby_header !== true) {
     fail("state_stability.require_fixed_nearby_header cannot be disabled");
@@ -200,7 +188,7 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
     !stab.nearby_header_files.includes("src/screens/ios/devices/PairingSheets.tsx") ||
     !stab.nearby_header_files.includes("src/screens/pairing/NearbyPairingSection.tsx")
   ) {
-    fail("state_stability.nearby_header_files must cover both iOS and Android nearby headers");
+    fail("state_stability.nearby_header_files must cover both the device and onboarding nearby headers");
   }
 
   const groups = stabilityDoc?.groups;
@@ -327,10 +315,8 @@ export function runAntiTamperSelfTest(laws, scenes, stabilityGroups) {
     ["loosen state_stability max_anchor_edge_shift_px to 6", (l) => { l.state_stability.max_anchor_edge_shift_px = 6; }],
     ["loosen state_stability max_single_row_height_delta_px to 8", (l) => { l.state_stability.max_single_row_height_delta_px = 8; }],
     ["disable require_fixed_height_for_dynamic_sheets", (l) => { l.state_stability.require_fixed_height_for_dynamic_sheets = false; }],
-    ["drop PairingNearbySheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("PairingNearbySheet.tsx")); }],
-    ["drop ReceiveResultsSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("ReceiveResultsSheet.tsx")); }],
-    ["drop SendSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("SendSheet.tsx")); }],
-    ["drop the Android paired device sheet", (laws) => { laws.state_stability.fixed_height_sheet_anchors = []; }],
+    ["drop ReceiveResultsSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("ReceiveResultsSheet.ios.tsx")); }],
+    ["drop SendSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("SendSheet.ios.tsx")); }],
     ["check only the first opening", (laws) => { laws.android_device_sheet.openings = 1; }],
     ["allow a device sheet reversal", (laws) => { laws.android_device_sheet.max_reverse_px = 3; }],
     ["disable require_fixed_nearby_header", (l) => { l.state_stability.require_fixed_nearby_header = false; }],

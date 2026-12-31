@@ -1,1 +1,1 @@
-export * from './AppTextField.android';
+export * from './AppTextField.ios';

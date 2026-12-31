@@ -1,1 +1,1 @@
-export * from './MainScreen.android';
+export * from './MainScreen.ios';

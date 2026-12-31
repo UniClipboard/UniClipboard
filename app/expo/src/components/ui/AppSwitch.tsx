@@ -1,1 +1,1 @@
-export * from './AppSwitch.android';
+export * from './AppSwitch.ios';

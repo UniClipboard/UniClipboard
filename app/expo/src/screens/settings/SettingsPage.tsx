@@ -1,1 +1,1 @@
-export { SettingsPage } from "./SettingsPage.android";
+export { SettingsPage } from "./SettingsPage.ios";

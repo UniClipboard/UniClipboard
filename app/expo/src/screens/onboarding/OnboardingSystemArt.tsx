@@ -1,1 +1,1 @@
-export { OnboardingSystemArt } from './OnboardingSystemArt.android';
+export { OnboardingSystemArt } from './OnboardingSystemArt.ios';

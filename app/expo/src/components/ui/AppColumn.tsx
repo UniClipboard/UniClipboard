@@ -1,1 +1,1 @@
-export * from './AppColumn.android';
+export * from './AppColumn.ios';

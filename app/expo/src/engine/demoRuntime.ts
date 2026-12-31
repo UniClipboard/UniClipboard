@@ -9,10 +9,7 @@ import {
   type DemoSeedDocument,
 } from "./demoFixtures";
 import { listDemoSceneSummaries } from "./demoScenes";
-import { hideNativeAndroidSplashScreen } from "./nativeRuntime";
 import type {
-  AndroidUpdateCheckResult,
-  AndroidUpdateDownloadResult,
   DemoIncomingShareSeed,
   DemoNearbySeed,
   DemoRuntimeSeed,
@@ -140,7 +137,6 @@ interface DemoInternalState {
   cloudStatus: CloudStatusSnapshot;
   cloudUsage: CloudRelayUsageSnapshot | null;
   backgroundSync: BackgroundSyncStatus;
-  smsCodeAutoCapture: boolean;
   keyboardStatus: KeyboardExtensionStatus;
   shortcutPreferences: ShortcutPreferences;
   telemetry: TelemetryState;
@@ -211,7 +207,6 @@ function buildDemoState(seed?: DemoRuntimeSeed): DemoInternalState {
     backgroundSync: seed?.backgroundSync
       ? clone(seed.backgroundSync)
       : clone(hydrated.backgroundSync),
-    smsCodeAutoCapture: false,
     keyboardStatus: seed?.keyboardStatus
       ? clone(seed.keyboardStatus)
       : clone(hydrated.keyboardStatus),
@@ -290,10 +285,6 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
   const clipboardListeners = new Set<(payload: ClipboardChangedEvent) => void>();
   const incomingShareListeners = new Set<() => void>();
   const backgroundSyncListeners = new Set<(reason: string) => void>();
-  const updateProgressListeners = new Set<
-    (payload: { progress: number; bytesReceived: number; totalBytes: number }) => void
-  >();
-
   const subscribe = <T,>(set: Set<T>, cb: T): RuntimeSubscription => {
     set.add(cb);
     return {
@@ -749,11 +740,6 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       emitBackgroundSyncChanged("toggle");
       return state.backgroundSync.enabled;
     },
-    getSmsCodeAutoCaptureEnabled: async () => state.smsCodeAutoCapture,
-    setSmsCodeAutoCaptureEnabled: async (enabled) => {
-      state.smsCodeAutoCapture = enabled;
-      return state.smsCodeAutoCapture;
-    },
     getBackgroundSyncStatus: async () => clone(state.backgroundSync),
     updateBackgroundSyncConfig: async (patch) => {
       state.backgroundSync = {
@@ -765,15 +751,6 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       emitBackgroundSyncChanged("config");
       return clone(state.backgroundSync);
     },
-    requestIgnoreBatteryOptimizations: async () => {
-      state.backgroundSync.ignoring_battery_optimizations = true;
-      emitBackgroundSyncChanged("battery");
-      return true;
-    },
-    requestOverlayPermission: async () => true,
-    requestShizukuPermission: async () => true,
-    openShizukuAppOrGuide: async () => true,
-    resolveBackgroundClipboardRestriction: async () => true,
     addBackgroundSyncStateListener: (cb) => subscribe(backgroundSyncListeners, cb),
     listIncomingShares: async () => state.incomingShares.map((entry) => entry.id),
     setShareSessionActive: async (active) => {
@@ -1704,17 +1681,5 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       }
     },
 
-    addUpdateDownloadProgressListener: (cb) => subscribe(updateProgressListeners, cb),
-    checkAndroidUpdate: async (channel): Promise<AndroidUpdateCheckResult> => ({
-      found: false,
-      channel,
-      supported_abis: ["arm64-v8a"],
-    }),
-    downloadAndInstallAndroidUpdate: async (): Promise<AndroidUpdateDownloadResult> => {
-      throw new EngineError({ code: "unsupported", message: "android update download unavailable in demo" });
-    },
-    cancelAndroidUpdateDownload: async () => {},
-    cleanAndroidUpdateCache: async () => {},
-    hideAndroidSplashScreen: () => hideNativeAndroidSplashScreen(),
   };
 }

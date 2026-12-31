@@ -124,19 +124,6 @@ export type SendLiveActivityPayload = {
   etaText?: string;
 };
 
-export type AndroidUpdateCheckResult = {
-  found: boolean;
-  channel: "alpha" | "stable";
-  manifest?: Record<string, unknown>;
-  supported_abis: string[];
-};
-
-export type AndroidUpdateDownloadResult = {
-  status: "installer_launched" | "needs_install_permission";
-  cached: boolean;
-  path: string;
-};
-
 export type DemoRuntimeStage = "main" | "onboarding" | "setup";
 
 export interface DemoIncomingShareSeed {
@@ -190,15 +177,8 @@ export interface UnicEngineRuntime {
   addIncomingShareListener(cb: () => void): RuntimeSubscription;
   getBackgroundSyncEnabled(): Promise<boolean>;
   setBackgroundSyncEnabled(enabled: boolean): Promise<boolean>;
-  getSmsCodeAutoCaptureEnabled(): Promise<boolean>;
-  setSmsCodeAutoCaptureEnabled(enabled: boolean): Promise<boolean>;
   getBackgroundSyncStatus(): Promise<BackgroundSyncStatus>;
   updateBackgroundSyncConfig(patch: BackgroundSyncConfigPatch): Promise<BackgroundSyncStatus>;
-  requestIgnoreBatteryOptimizations(): Promise<boolean>;
-  requestOverlayPermission(): Promise<boolean>;
-  requestShizukuPermission(): Promise<boolean>;
-  openShizukuAppOrGuide(): Promise<boolean>;
-  resolveBackgroundClipboardRestriction(): Promise<boolean>;
   addBackgroundSyncStateListener(cb: (reason: string) => void): RuntimeSubscription;
   listIncomingShares(): Promise<string[]>;
   setShareSessionActive(active: boolean): Promise<void>;
@@ -374,20 +354,6 @@ export interface UnicEngineRuntime {
     backend_id: string;
   }): Promise<string>;
   ignoreCandidate(deviceID: string, ignored: boolean): Promise<void>;
-
-  addUpdateDownloadProgressListener(
-    cb: (payload: { progress: number; bytesReceived: number; totalBytes: number }) => void,
-  ): RuntimeSubscription;
-  checkAndroidUpdate(channel: "alpha" | "stable", from: string | null): Promise<AndroidUpdateCheckResult>;
-  downloadAndInstallAndroidUpdate(
-    url: string,
-    filename: string,
-    expectedSha256: string | null,
-    versionKey: string,
-  ): Promise<AndroidUpdateDownloadResult>;
-  cancelAndroidUpdateDownload(): Promise<void>;
-  cleanAndroidUpdateCache(keepVersionKey?: string | null): Promise<void>;
-  hideAndroidSplashScreen(): void;
 
   resetDemoState?(seed?: DemoRuntimeSeed): void;
   applyDemoScene?(sceneId: string, overrides?: Record<string, unknown>): boolean;

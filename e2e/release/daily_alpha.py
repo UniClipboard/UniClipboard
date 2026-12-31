@@ -102,8 +102,8 @@ print(json.dumps(result))
         "docs-and-tests": (["docs/notes.md", "engine/content_test.go"], set()),
         "desktop-only": (["app/desktop/internal/settings.go"], {"desktop"}),
         "ios-only": (["app/expo/src/components/Menu.ios.tsx"], {"ios"}),
-        "android-only": (["app/expo/modules/unic-engine/android/src/Engine.kt"], {"android"}),
-        "expo-shared": (["app/expo/src/components/Menu.tsx"], {"ios", "android"}),
+        "android-only": (["app/android/host/src/Engine.kt"], {"android"}),
+        "expo-ios": (["app/expo/src/components/Menu.tsx"], {"ios"}),
         "engine-shared": (["internal/store/entry.go"], set(PREVIOUS)),
     }
     evidence = {}

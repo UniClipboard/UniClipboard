@@ -1,1 +1,1 @@
-export { MigrationSetupScreen } from "./MigrationSetupScreen.android";
+export { MigrationSetupScreen } from "./MigrationSetupScreen.ios";

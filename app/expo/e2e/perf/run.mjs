@@ -332,7 +332,7 @@ async function detectAndroidDevice() {
   }
 
   // Launch app so it is warm and foregrounded before scenarios begin.
-  await adb(["shell", "am", "start", "-W", "-n", `${opts.appId}/.MainActivity`], "android-launch");
+  await adb(["shell", "am", "start", "-W", "-n", `${opts.appId}/app.uniclipboard.engine.HomeActivity`], "android-launch");
   await delay(1500);
   return refreshRateHz;
 }

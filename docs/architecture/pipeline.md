@@ -77,7 +77,7 @@ paths:
   - internal/store/reconnect_catchup.go
   - bindings/mobile/capture.go
   - bindings/mobile/engine.go
-  - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/
+  - app/android/host/src/main/java/app/uniclipboard/engine/
   - app/expo/modules/unic-engine/ios/
   - app/expo/targets/keyboard/
   - app/expo/targets/share/

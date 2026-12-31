@@ -10,10 +10,10 @@ import { RNHostView } from '@expo/ui/swift-ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { iosColors } from '@/theme/iosDesignTokens';
-import type { AppBottomSheetProps as SharedAppBottomSheetProps } from './AppBottomSheet.types';
+import type { AppBottomSheetProps } from './AppBottomSheet.types';
 import { IosBottomSheet } from './IosBottomSheet';
 
-export type AppBottomSheetProps = Omit<SharedAppBottomSheetProps, 'onDidDismiss'>;
+export type { AppBottomSheetProps };
 
 /**
  * Native iOS bottom sheet bridge for shared React Native content.

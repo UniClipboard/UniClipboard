@@ -1,1 +1,1 @@
-export * from './AppSpacer.android';
+export * from './AppSpacer.ios';

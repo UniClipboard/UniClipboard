@@ -134,7 +134,6 @@ jobs:
           path: |
             app/expo/dist/verification/
             app/expo/dist/ios/
-            app/expo/dist/android/
 
   native:
     needs: mobile-e2e-preflight

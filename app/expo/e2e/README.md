@@ -66,38 +66,29 @@ xcodebuild -workspace ios/UniClipboardUIShell.xcworkspace \
   -derivedDataPath /tmp/unic-expo-shell CODE_SIGN_IDENTITY=-
 ```
 
-For Android, from `app/expo`:
+For [native Android acceptance](../../android/README.md#原生回归测试), use the Compose
+instrumentation APKs and release share probe. Historical Android flow definitions
+remain available for porting. A demo shell is no longer built.
 
-```sh
-(cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a)
-```
-
-Select an already booted phone simulator/emulator, then run:
+Select a booted iOS simulator, then run:
 
 ```sh
 node e2e/run.mjs --platform ios --device <simulator-uuid> \
   --app /tmp/unic-expo-shell/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app
-node e2e/run.mjs --platform android --device emulator-5554 \
-  --app android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Clear the Metro cache when changing the runtime (use `--reset-cache` with
-`expo export:embed`). The Android CI demo build uses its own temporary directory
-for Metro's transform cache. Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time
+Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time
 for the default `shell` suite and for `--suite account`. In English or Simplified
 Chinese, the account flow
 captures the collapsed and expanded Danger Zone, visits both confirmation
 dialogs, cancels deletion, and checks that reopening the page collapses it.
 
-Run one demo feature on an already booted emulator and capture PR evidence in
-the same run:
+Record demo evidence with a simulator ID and demo app.
 
 ```sh
-node e2e/run.mjs --platform android --device emulator-5554 --app /path/to/demo.apk \
+node e2e/run.mjs --platform ios --device <simulator-uuid> --app /path/to/demo.app \
   --suite shell --flow search --record-video
 ```
-
-Use `--platform ios`, a simulator ID and a demo `.app` to run the same flow on iOS.
 Select `shell`, `search`, `selection` or `developer-transport` within the shell suite.
 The default demo seed starts with custom routing off and all three channels selected.
 Run `--suite shell --flow developer-transport --record-video` to check switch
@@ -176,17 +167,11 @@ intent overrides. The runner checks eight rows before repair and nine after.
 
 ### Android device sheet
 
-在 `app/expo` 下用已启动的专用 Pixel 7 模拟器和演示版 APK 运行。将 `ANDROID_SERIAL` 设为该模拟器的序列号，`DEMO_APK` 指向构建好的 APK，`BUILD_SOURCE` 指向构建时保存的 `node ../../e2e/mobile/source.mjs` 输出。启用 Android 过渡动画，保留完整竖屏录像。分析需要 FFmpeg。
+旧演示 APK 已退役。本场景保留为待移植的验收条件，状态为 NOT_RUN。需在独占模拟器用合成配对数据连续打开同一设备五次，检查重命名框并返回。可用以下命令复核已录制的视频。
 
 ```sh
-output="$PWD/../../.artifacts/ui-evidence/android-device-sheet/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$(dirname "$output")"
-node e2e/run.mjs --suite shell --flow shell --platform android --device "$ANDROID_SERIAL" \
-  --app "$DEMO_APK" --build-source "$BUILD_SOURCE" --record-video --output "$output"
-node scripts/designspec/run.mjs --device-sheet-video "$output/shell/video.mp4" --json > "$output/gate.json"
+node scripts/designspec/run.mjs --device-sheet-video "$VIDEO" --json
 ```
-
-`shell` 连续打开同一台已配对设备五次，每次检查重命名框后返回设备列表。CI 保留 `shell/video.mp4` 和 `device-sheet.json`。本地可单独重复最后一条命令回放录像。
 门禁逐帧跟踪居中的拖拽把手，以 600 像素高归一化。面板进入上半屏时背景应已变暗，入场至停稳期间把手不得向下回跳超过 2 个归一化像素或短暂消失。打开次数不符、录像缺失或解码失败也会阻断。常规 `npm run verify` 检查详情弹层的固定高度并运行判定器测试，Android 模拟器任务单独验收实际录像。
 
 ### Android pairing scanner
@@ -244,7 +229,7 @@ screenshots. Inspect that directory for failures. The harness omits raw
 driver output because it can include screen content.
 
 The ten-PR batch, scheduled checks and manual checks run the mobile preflight,
-Android demo shell and Engine-enabled native suites on iOS and Android.
+the iOS live suite and the standalone Android instrumentation and release share checks.
 Lightweight PR checks do not start a simulator or emulator. CI uploads receipts, sanitized
 JSON and JUnit reports, selected PNGs, sanitized failure traces and validated failure videos from opted-in synthetic flows. See [failure diagnostics](../../../e2e/mobile/README.md#diagnose-a-failed-flow). Preserve the first
 failure before repeating a run with the same artifact and test source.

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import * as Haptics from 'expo-haptics';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -160,8 +159,8 @@ export function NearbyPairingSection({
   const miniRefreshBg = segmented ? (isSheet ? c.surfaceLow : c.surfaceHighest) : c.surfaceLow;
   const actionBtnBg = segmented ? (isSheet ? c.surfaceHighest : c.surfaceHigh) : c.fillTertiary;
   const spinnerColor = (segmented ? c.accent : c.textSecondary) as string;
-  const inlineSpinnerSize = Platform.OS === 'android' ? 14 : ('small' as const);
-  const inlineSpinnerStyle = Platform.OS === 'android' ? undefined : s.tinySpinner;
+  const inlineSpinnerSize = 'small' as const;
+  const inlineSpinnerStyle = s.tinySpinner;
 
   const handleRefreshNearby = () => {
     if (nearbyRefreshing) return;

@@ -17,8 +17,6 @@
   "exclude": [
     "node_modules",
     "ios",
-    "android",
-    "ios-shims",
     "dist"
   ]
 }

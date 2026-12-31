@@ -494,11 +494,11 @@ def mobile_archives(jobs):
             root = Path(tmp)
             env = {**os.environ, "UNIC_MOBILE_RELEASE_PLATFORM": platform, "GITHUB_RUN_ATTEMPT": "1",
                    "GITHUB_OUTPUT": str(root / "outputs"), "RUNNER_TEMP": tmp}
-            names = ["android-native", "android-demo"] if platform == "android" else ["ios-build"]
+            names = ["android-native"] if platform == "android" else ["ios-build"]
             for name in names:
                 (root / (name + "-source.json")).write_text(json.dumps({"commit": source}))
             app = "unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app/Simulator"
-            files = ["unic-native.apk", "unic-demo.apk"] if platform == "android" else [app]
+            files = ["unic-native.apk", "unic-debug.apk", "unic-tests.apk"] if platform == "android" else [app]
             for name in files:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(name)

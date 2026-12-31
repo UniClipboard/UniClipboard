@@ -1,0 +1,174 @@
+"""Replay a direct APK upgrade on a fresh, clipboard-isolated Android 15 emulator."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "app.uniclipboard.android"
+OLD = f"{PACKAGE}/.MainActivity"
+NEW = f"{PACKAGE}/app.uniclipboard.engine.HomeActivity"
+
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
+    return value
+
+
+class Emulator:
+    def __init__(self, serial):
+        require(re.fullmatch(r"emulator-\d+", serial), "Emulator required")
+        self.serial = serial
+
+    def adb(self, *args, timeout=30):
+        # Never echo activity extras, UI dumps or device identifiers in CI logs.
+        result = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True, timeout=timeout)
+        require(result.returncode == 0, f"adb {args[0]} failed")
+        return result.stdout.decode("utf-8", "replace").strip()
+
+    def shell(self, *args):
+        return self.adb("shell", *args)
+
+    def prepare(self, pages):
+        require(self.shell("getprop", "ro.kernel.qemu") == "1", "Emulator required")
+        avd = self.adb("emu", "avd", "name").splitlines()[0]
+        require(avd in ("unic-upgrade", f"NativeMigration{pages // 1024}"), "Unexpected AVD")
+        require(self.shell("getconf", "PAGE_SIZE") == str(pages), "Wrong page size")
+        require("package:" + PACKAGE not in self.shell("pm", "list", "packages", PACKAGE).splitlines(),
+                "Requires a fresh emulator without a production installation")
+        self.shell("wm", "dismiss-keyguard")
+        self.shell("wm", "size", "1080x2340")
+        self.shell("wm", "density", "440")
+
+    def install(self, apk, replace=False):
+        result = self.adb("install", *(["-r"] if replace else []), str(apk), timeout=120)
+        require("Success" in result, "Package installation failed")
+        path = self.shell("pm", "path", PACKAGE).removeprefix("package:")
+        require(path.endswith("/base.apk"), "Missing direct installation")
+        digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+        require(self.shell("sha256sum", path).split()[0] == digest, "Installed APK mismatch")
+        info = self.shell("dumpsys", "package", PACKAGE)
+        uid = self.shell("pm", "list", "packages", "-U", PACKAGE)
+        return {
+            "sha256": digest,
+            "versionCode": int(re.search(r"versionCode=(\d+)", info)[1]),
+            "firstInstallTime": re.search(r"firstInstallTime=([^\r\n]+)", info)[1],
+            "uid": int(re.search(re.escape("package:" + PACKAGE) + r"\s+uid:(\d+)", uid)[1]),
+        }
+
+    def start(self, component, *args):
+        self.shell("am", "force-stop", PACKAGE)
+        require("Status: ok" in self.shell("am", "start", "-W", "-n", component, *args),
+                "Cold start failed")
+
+    def wait(self, *labels):
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            raw = self.adb("exec-out", "uiautomator", "dump", "/dev/tty")
+            if "</hierarchy>" in raw:
+                root = ET.fromstring(raw[:raw.index("</hierarchy>") + len("</hierarchy>")])
+                for node in root.iter("node"):
+                    if node.get("package") == PACKAGE and any(
+                        node.get(k) in labels for k in ("text", "resource-id", "content-desc")
+                    ):
+                        return node
+            time.sleep(0.6)
+        raise RuntimeError("Expected app UI did not appear")
+
+    def tap(self, *labels):
+        node = self.wait(*labels)
+        x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+        self.shell("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+
+
+def share_marker(device, component, marker):
+    device.start(component, "-a", "android.intent.action.SEND", "-t", "text/plain",
+                 "--es", "android.intent.extra.TEXT", marker)
+    device.wait(marker)
+
+
+def seed_previous_release(device, report, marker, name):
+    report["step"] = "onboarding"
+    device.start(OLD)
+    # The animated welcome page never idles for UIAutomator. Its Skip button
+    # is at the upper right on the fixed English API 35 profile above.
+    time.sleep(6)
+    device.shell("input", "tap", "975", "205")
+    device.tap("Not Now")
+    device.wait("history-search-open")
+    report["step"] = "write synthetic history"
+    share_marker(device, OLD, marker)
+    device.start(OLD)
+    device.wait(marker)
+    report["step"] = "save device name"
+    device.tap("main-tab-Preferences")
+    device.tap("Sync")
+    device.tap("Device name")
+    device.tap("device-name-input")
+    device.shell("input", "keycombination", "113", "29")
+    device.shell("input", "text", name)
+    device.wait(name)
+    device.tap("setting-save")
+    device.wait("settings-back")
+    device.wait(name)
+
+
+def check_upgrade(device, args, report):
+    report["step"] = "fresh emulator"
+    device.prepare(args.pages)
+    report["step"] = "install previous release"
+    before = report["before"] = device.install(args.previous)
+    require(before["versionCode"] in (272, 273), "Unexpected starting version")
+    token = secrets.token_hex(4)
+    marker = "upgrade-" + token
+    name = "Lab" + token
+    # Both old versions get full retention checks on 4 KiB. The old
+    # x86_64 Go library cannot start on the 16 KiB Android 15 image.
+    report["previousData"] = args.pages == 4096
+    if report["previousData"]:
+        seed_previous_release(device, report, marker, name)
+    report["step"] = "replace without uninstall or data reset"
+    after = report["after"] = device.install(args.candidate, replace=True)
+    require(after["versionCode"] > before["versionCode"], "Build number must increase")
+    for field in ("firstInstallTime", "uid"):
+        require(after[field] == before[field], f"Changed {field}")
+    if report["previousData"]:
+        report["step"] = "read history after cold start"
+        device.start(NEW)
+        device.wait(marker)
+        report["step"] = "read device name"
+        device.tap("Settings")
+        device.wait(name)
+    else:
+        report["step"] = "write history after upgrade"
+        share_marker(device, NEW, marker)
+    report["step"] = "check history after restart"
+    device.start(NEW)
+    device.wait(marker)
+    report.update(step="complete", status="passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("serial")
+    parser.add_argument("previous", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("receipt", type=Path)
+    parser.add_argument("--pages", type=int, choices=(4096, 16384), required=True)
+    args = parser.parse_args()
+    report = {"status": "failed", "pageSize": args.pages}
+    with args.receipt.open("x", encoding="utf-8") as out:
+        try:
+            check_upgrade(Emulator(args.serial), args, report)
+        finally:
+            json.dump(report, out, indent=2)
+            print(report["step"], report["status"], flush=True)
+
+
+if __name__ == "__main__":
+    main()

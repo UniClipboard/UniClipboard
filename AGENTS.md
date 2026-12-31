@@ -1,6 +1,6 @@
 # Agent Instructions
 
-`unic` synchronizes clipboard content across devices. The platform-independent Go core lives at the repo root (`engine/` public SDK, `internal/` implementation, using tailcat + SQLite); platform apps live under `app/<platform>/` (Desktop uses native mygo + BoardUI; Mobile uses Expo + in-process Go Engine). Dependencies are strictly one-way: apps depend on core, never the reverse.
+`unic` synchronizes clipboard content across devices. The platform-independent Go core lives at the repo root (`engine/` public SDK, `internal/` implementation, using tailcat + SQLite); platform apps live under `app/<platform>/` (Desktop uses native mygo + BoardUI; Android uses Kotlin/Compose with a Go service, iOS uses Expo + in-process Go Engine). Dependencies are strictly one-way: apps depend on core, never the reverse.
 
 ## Development workflow
 

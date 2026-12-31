@@ -1,1 +1,1 @@
-export * from './AppButton.android';
+export * from './AppButton.ios';

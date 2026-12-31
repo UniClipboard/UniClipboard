@@ -1,4 +1,4 @@
-import { Image, Platform } from "react-native";
+import { Image } from "react-native";
 import type { AppLanguage } from "@/i18n/languages";
 import type { SettingsSubSection } from "@/navigation/AppNavigator.types";
 import type { ThemeMode } from "@/theme";
@@ -434,7 +434,7 @@ export function createDefaultDemoCapabilities(): Capabilities {
       write_formats: ["text/plain", "text/html", "image/png"],
       read_files: true,
       write_files: true,
-      observe: Platform.OS === "android" ? "background" : "foreground",
+      observe: "foreground",
       apply: "explicit",
     },
     core_formats: [
@@ -449,7 +449,7 @@ export function createDefaultDemoCapabilities(): Capabilities {
       write_formats: ["text/plain", "text/html", "image/png"],
       read_files: true,
       write_files: true,
-      observe: Platform.OS === "android" ? "background" : "foreground",
+      observe: "foreground",
       apply: "explicit",
     },
     restrictions: [],
@@ -786,7 +786,7 @@ export function createDefaultDemoSmoothness(activeScreen: string): SmoothnessSna
     max_frame_ms: 16.2,
   };
   return {
-    platform: Platform.OS === "android" ? "android" : "ios",
+    platform: "ios",
     active_screen: activeScreen,
     refresh_rate_hz: 120,
     frame_budget_ms: 8.33,

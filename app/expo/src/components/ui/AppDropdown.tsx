@@ -1,1 +1,1 @@
-export * from './AppDropdown.android';
+export * from './AppDropdown.ios';

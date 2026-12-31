@@ -9,11 +9,6 @@
 - 预览瞬态弹窗（如 LAN 审批、配对审批、Send To 面板）或按场景采集 PR 静态截图时，查阅[演示场景与截图指南](README.md#demo-scenes-and-pr-screenshot-capture)，使用 `npm run scenes:list` 与 `npm run scenes:capture` 驱动 `src/engine/demoScenes.json`（产物默认写入仓库根目录 `.artifacts/mobile-demo-scenes/`，遵循[本地产物规范](../../.agents/rules/local-artifacts.md)），禁止为了截屏临时修改生产页面组件。
 - 准备提交含移动端 UI 或交互变更的 PR 时，查阅 [PR 视觉证据规则](../../.agents/rules/pre-pr-ui-evidence.md)。创建 PR 前在本地模拟器采集截图或录像，并使用 `gh pr create --attach` / `gh pr edit --attach` 附带在 **PR 描述**中供人工视觉验收。
 
-## Android development installs
-
-Use `app.uniclipboard.android.dev` on physical Android devices and emulators.
-Keep the development launcher icon consistent with the iOS development icon.
-
 ## iOS development installs
 
 Use `app.uniclipboard.UniClipboard.dev` for every development build on a
@@ -23,7 +18,7 @@ to make signing succeed.
 
 ## 开发规则
 
-- Android 和 iOS 共用一个 Expo 应用。将生成的原生工程放在 `app/expo/` 下。保留同级的 `app/ios` 和 `app/android` 目录作为平台指南。
+- 本目录仅维护 iOS 应用、扩展与模拟器构建。Android 只使用 [独立 Compose 工程](../android/AGENTS.md)，不得恢复 Expo Android、安卓专用插件或模块。
 - 演示和原生的 `UnicEngineRuntime` 实现共用同一棵 UI 树。发布构建排除演示运行时和演示数据。
 - 锁定 Expo 57 依赖、UI 和导航版本。保留必需的导航补丁。修改 SDK 用法前，查阅 Expo 57 对应版本的文档。
 - 复用 `src/components/ui` 中的组件和各平台的设置行组件。共享 UI 禁止使用 `Platform.OS` 分支。平台差异使用按平台解析的文件。相同的页面结构继续共享。

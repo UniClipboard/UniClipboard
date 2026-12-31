@@ -16,8 +16,6 @@ export {
 };
 
 export type {
-  AndroidUpdateCheckResult,
-  AndroidUpdateDownloadResult,
   DemoRuntimeSeed,
   DemoRuntimeStage,
   DiagnosticArchiveResult,
@@ -66,7 +64,7 @@ export function isEngineRuntimeAvailable(): boolean {
  * Reports whether an active Engine runtime (native Go Engine or in-memory demo runtime)
  * is available to serve the unified production UI.
  *
- * For native-only host integrations (such as Android self-update APK installation),
+ * For native-only host integrations,
  * check `getEngineRuntimeKind() === "native"`.
  */
 export function isNativeEngineAvailable(): boolean {

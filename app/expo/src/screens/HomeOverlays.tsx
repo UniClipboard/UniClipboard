@@ -1,21 +1,13 @@
-import { useIsFocused } from "@react-navigation/native";
-import { Platform } from "react-native";
-import { FAB_SIZE } from "@/components/AddActionsFab.types";
 import { CardContextOverlay } from "@/components/CardContextOverlay";
 import { ClipboardDetailModal } from "@/components/ClipboardDetailModal";
-import { ConnectedMessageToast } from "@/components/ConnectedMessageToast";
 import { ReceiveResultsSheet } from "@/components/ReceiveResultsSheet";
 import { WordPickerOverlay } from "@/components/WordPickerOverlay";
 import { HistoryTagEditor } from "./HistoryTagEditor";
 import type { HomeController } from "./useHomeController";
 
 export function HomeOverlays({ c }: { c: HomeController }) {
-  const focused = useIsFocused();
   return (
     <>
-      {Platform.OS === "android" && focused && (
-        <ConnectedMessageToast bottomOffset={c.insets.bottom + FAB_SIZE + 24} />
-      )}
       {c.wordPickerTarget && (
         <WordPickerOverlay
           {...c.wordPickerTarget}

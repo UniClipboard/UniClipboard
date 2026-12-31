@@ -38,9 +38,7 @@ function files(directory) {
         (directory.startsWith(join(root, "targets") + "/") &&
           entry.name === "generated.entitlements") ||
         (directory === join(root, "modules", "unic-engine", "ios") &&
-          entry.name === "Frameworks") ||
-        (directory === join(root, "modules", "unic-engine", "android") &&
-          ["libs", "build", ".cxx", ".gradle"].includes(entry.name))
+          entry.name === "Frameworks")
       )
         return [];
       const path = join(directory, entry.name);
@@ -156,14 +154,22 @@ try {
   run("tab-animation-patch", [
     "scripts/patch-react-native-screens-tab-bar-animation.cjs",
   ]);
-  run("prebuild", [
-    "node_modules/expo/bin/cli",
-    "prebuild",
-    "--no-install",
-    "--platform",
-    "all",
-  ]);
-  for (const platform of ["ios", "android"]) {
+  const expo = JSON.parse(readFileSync("app.json", "utf8")).expo;
+  const moduleConfig = JSON.parse(readFileSync("modules/unic-engine/expo-module.config.json", "utf8"));
+  for (const config of [expo, moduleConfig]) {
+    if (config.android || config.platforms?.length !== 1 || config.platforms[0] !== "ios")
+      throw new Error("Expo must target iOS only");
+  }
+  if (Object.keys(pkg.scripts).some((key) => key.split(":")[0] === "android"))
+    throw new Error("Android build scripts belong in app/android");
+  if (process.platform === "win32") {
+    // Expo cannot generate an Xcode project on Windows. Keep the missing step visible.
+    report.checks.push({ name: "prebuild", status: "NOT_RUN", reason: "Requires Linux or macOS" });
+    run("ios-config", ["node_modules/expo/bin/cli", "config", "--type", "introspect", "--json"]);
+  } else {
+    run("prebuild", ["node_modules/expo/bin/cli", "prebuild", "--no-install", "--platform", "ios"]);
+  }
+  for (const platform of ["ios"]) {
     run(`bundle-${platform}`, [
       "node_modules/expo/bin/cli",
       "export",
@@ -209,7 +215,7 @@ try {
       exitCode: 0,
     });
   }
-  report.status = "passed";
+  report.status = report.checks.some((check) => check.status === "NOT_RUN") ? "partial" : "passed";
 } catch (error) {
   report.status = "failed";
   report.error = error.message;

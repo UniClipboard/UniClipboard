@@ -1,1 +1,1 @@
-export * from './ClipboardDetailModal.android';
+export * from './ClipboardDetailModal.ios';

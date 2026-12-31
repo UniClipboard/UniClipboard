@@ -1,4 +1,4 @@
-export { usePlatformCapabilities } from './usePlatformCapabilities.android';
+export { usePlatformCapabilities } from './usePlatformCapabilities.ios';
 export type {
   CapabilityButtonTone,
   CapabilityIconKind,

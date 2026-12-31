@@ -1,1 +1,1 @@
-export * from './AppCard.android';
+export * from './AppCard.ios';

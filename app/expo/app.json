@@ -33,20 +33,8 @@
         }
       }
     },
-    "android": {
-      "package": "app.uniclipboard.android.dev",
-      "softwareKeyboardLayoutMode": "pan",
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundImage": "./assets/adaptive-icon-bg.png",
-        "monochromeImage": "./assets/adaptive-icon-mono.png"
-      }
-    },
+    "platforms": ["ios"],
     "plugins": [
-      "./plugins/withAndroidIncomingShare.js",
-      "./plugins/withAndroidSplashScreen.js",
-      "./plugins/withAndroidProcessLifecycle.js",
-      "./plugins/withAndroidSupportFloor.js",
       "./plugins/withMobilePackageOptimization.js",
       "./plugins/withKeyboardUnicCore.js",
       "./plugins/withAppIntents.js",

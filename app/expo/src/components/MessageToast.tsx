@@ -1,1 +1,1 @@
-export * from './MessageToast.android';
+export * from './MessageToast.ios';

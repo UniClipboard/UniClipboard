@@ -1,6 +1,9 @@
-# Unic mobile application
+# UniClipboard for iOS
 
-This directory owns the shared Android and iOS Expo application. It imports the
+Expo builds only the iOS app and extensions. For Android development, testing
+and distribution see [the native Compose project](../android/README.md).
+
+The Expo application imports the
 mobile presentation from [UniClipboard/UniClip](https://github.com/UniClipboard/UniClip)
 commit `ac90f94805a9f2003f6e319aa84484cf0bd615c9`.
 The original MIT notice is retained in [LICENSE](LICENSE).
@@ -9,7 +12,7 @@ which files were adapted during migration.
 
 ## Scope
 
-- Original platform navigation: iOS Liquid Glass floating tabs with scroll-down minimize and staggered add-action pills, and Android floating tabs/rail.
+- iOS Liquid Glass floating tabs with scroll-down minimize and staggered add-action pills.
 - Original history cards, list/compact layouts, search, filters, multi-selection,
   context menus, word selection, phone detail pages and tablet workspace.
 - Original theme, translations, onboarding artwork and platform UI components.
@@ -17,8 +20,7 @@ which files were adapted during migration.
   and German. The language setting applies immediately; system preference uses the
   first supported device language.
 - Go Engine integration via `modules/unic-engine` (wrapping
-  `bindings/mobile` as `UnicCore.xcframework` on iOS and `unic-engine.aar` on
-  Android) and `src/engine/`, including native iOS/Android first-install and
+  `bindings/mobile` as `UnicCore.xcframework`) and `src/engine/`, including iOS first-install and
   offline v1 migration setup (`src/screens/setup/`), SQLite-backed history,
   pairing with mandatory fingerprint approval, text/file commits and Settings >
   Storage v1 migration.
@@ -28,7 +30,7 @@ which files were adapted during migration.
   native dev-app launch overrides `UNIC_RUNTIME=demo` / `UNIC_DEMO_*`,
   or non-production JS-only runs without native `UnicEngine`) swaps in an
   in-memory runtime (`src/engine/demoRuntime.ts`) hydrated from the shared
-  iOS/Android JSON seed (`src/engine/demoSeed.default.json`) and declarative
+  iOS JSON seed (`src/engine/demoSeed.default.json`) and declarative
   scene registry (`src/engine/demoScenes.json`, overridable via
   `UNIC_DEMO_SCENE`, `UNIC_DEMO_SEED_JSON`, `UNIC_DEMO_SEED_B64`, or
   `applyDemoScene(...)` / `resetDemoRuntime(...)`)
@@ -38,7 +40,7 @@ which files were adapted during migration.
   (absolute-path redirect to `demoRuntimeLoader.prod.ts`), enforced by
   `scripts/verify-shell.mjs`. Native launch config reading
   (`UnicEngine.getDemoLaunchConfig`) is additionally restricted to the isolated
-  development app IDs (`app.uniclipboard.UniClipboard.dev` / `app.uniclipboard.android.dev`)
+  development app ID (`app.uniclipboard.UniClipboard.dev`)
   and returns `null` in Store builds.
 
 ## Development
@@ -52,12 +54,11 @@ npm start
 ```
 
 Run the unified production UI against the in-memory demo runtime (works in both
-native Simulator/Emulator builds and JS-only runs, ideal for UI verification):
+native Simulator builds and JS-only runs, ideal for UI verification):
 
 ```sh
 npm run start:demo
 npm run ios:demo -- --device <device-id>
-npm run android:demo -- --device <device-id>
 # Optional: EXPO_PUBLIC_UNIC_DEMO_STAGE=main|onboarding|setup
 #           EXPO_PUBLIC_UNIC_DEMO_SCENE=<scene-id>
 #           EXPO_PUBLIC_UNIC_DEMO_LANGUAGE=zh-CN|en|de|ru|pt-BR
@@ -72,8 +73,7 @@ settings sub-pages, onboarding, and migration flows without editing production
 UI components or invoking external URL schemes.
 
 List available scenes and capture clean PNG screenshots directly from an iOS
-Simulator and/or Android Emulator (physical Android devices are refused by
-default):
+Simulator:
 
 ```sh
 # List built-in declarative scenes (add --json for machine-readable output)
@@ -85,11 +85,6 @@ npm run scenes:capture -- \
   --platform ios \
   --scene lan-approval-new,lan-approval-trusted,lan-approval-waiting \
   --language zh-CN,en --theme light,dark
-
-# Capture on Android Emulator (pass --build on first run to compile/install the dev shell)
-npm run scenes:capture -- \
-  --platform android --build \
-  --scene lan-approval-new,lan-approval-trusted,lan-approval-waiting
 
 # Capture a full category or inject an ad-hoc UTF-8 JSON seed patch
 npm run scenes:capture -- --platform both --category approval
@@ -103,10 +98,6 @@ How scene launch overrides are delivered without URL schemes:
   `STAGE`, `LANGUAGE`, `THEME`, `TAB`, `SETTINGS_SECTION`, `SEED_B64`) plus
   `-AppleLanguages`, read synchronously via `UnicEngine.getDemoLaunchConfig()`
   only when `CFBundleIdentifier == "app.uniclipboard.UniClipboard.dev"`.
-- **Android Emulator**: `adb shell am force-stop` + `am start -W --es UNIC_*`
-  passes the same keys as Intent extras (with custom seeds encoded as UTF-8
-  base64 via `UNIC_DEMO_SEED_B64`), read synchronously only when
-  `packageName == "app.uniclipboard.android.dev"`.
 - **Adding a new scene**: add a declarative entry under `scenes` in
   `src/engine/demoScenes.json` (reusing `DemoSeedDocument` fields such as
   `stage`, `devices`, `incoming_shares`, `setup_source`, `capabilities`, and
@@ -123,18 +114,14 @@ samples. It includes an offset GIF frame and a wide WebP. Each entry keeps the
 source filename, MIME type, and byte size. The demo uses static previews,
 including PNG first frames for the animated samples.
 
-Build native Go bindings (`UnicCore.xcframework` + `unic-engine.aar`) and run on a device/simulator:
+Build the Go binding and run on a device or simulator:
 
 ```sh
 npm run build:engine
 npm run ios -- --device <device-id>
-npm run android -- --device <device-id>
 ```
 
-`npm run prebuild` generates the ignored `ios/` and `android/` directories under
-this directory. The sibling `app/ios` and `app/android` directories are not build
-inputs. The development app uses `app.uniclipboard.UniClipboard.dev` on iOS
-and `app.uniclipboard.android.dev` on Android. Both use the same cat icon on a turquoise background.
+`npm run prebuild` generates the ignored `ios/` directory for `app.uniclipboard.UniClipboard.dev`.
 Production builds keep the black and white icon. The iOS Share Extension (`.Share`) and Keyboard
 Extension (`.Keyboard`) link the app-embedded `UnicCore.framework` and acquire
 the same profile exclusively while visible. Share uses a native picker and
@@ -145,27 +132,21 @@ subdirectories). The [iOS development signing checks](../ios/README.md#developme
 cover the host, all three extensions and multicast authorization. Development
 and production use separate storage.
 
-Android builds require Android 11 (API 30) or newer. The source config plugin
-sets this minimum for each Android prebuild. This policy uses the Android OS
-version's release year, starting in 2020; device launch year does not change it.
-
 For Store builds set `UNIC_MOBILE_VARIANT=production` and set
-`UNIC_MOBILE_RELEASE_PLATFORM` to `ios` or `android` for both binding
-generation and Expo prebuild. The production variant uses the existing application identifiers and the selected platform's independent version and build number from `release/products.toml`. Expo resolves that metadata with Python 3.11 or later. The production iOS application includes both `group.app.uniclipboard.UniClipboard.incoming-share` (shared with its `.Share` and `.Keyboard` extensions) and `group.app.uniclipboard.UniClipboard` (read-only discovery and automatic offline import of legacy mobile Expo SQLite `Databases/uniclipboard.db` and `payloads/`). The Android production prebuild emits an unsigned Release configuration for the Store signing workflow. The default development prebuild keeps its existing debug signing and isolated identifiers.
+`UNIC_MOBILE_RELEASE_PLATFORM=ios` for both binding
+generation and Expo prebuild. The production variant uses the existing application identifiers and the selected platform's independent version and build number from `release/products.toml`. Expo resolves that metadata with Python 3.11 or later. The production iOS application includes both `group.app.uniclipboard.UniClipboard.incoming-share` (shared with its `.Share` and `.Keyboard` extensions) and `group.app.uniclipboard.UniClipboard` (read-only discovery and automatic offline import of legacy mobile Expo SQLite `Databases/uniclipboard.db` and `payloads/`). The default development prebuild keeps its existing debug signing and isolated identifiers.
 
 The source's pinned `react-native-screens` search-tab and animation patches remain
 mandatory. `npm ci` applies them and fails on a dependency mismatch. The two
 Xcode 27 plugins retain the source's Scene lifecycle and Pod deployment-target
-adaptation. `expo-system-ui` enables Android theme handling.
+adaptation.
 
 ### Development builds in multiple worktrees
 
-Run `npm ci` in each new checkout. Build only the bindings you need from
-`app/expo`. Use the same ABI selection in every checkout you want to compare.
+Run `npm ci` in each new checkout, then build the iOS binding from `app/expo`.
 
 ```sh
 UNIC_MOBILE_RELEASE_PLATFORM=ios npm run build:engine
-UNIC_MOBILE_RELEASE_PLATFORM=android UNIC_ANDROID_ABI_TARGETS=android/arm64 npm run build:engine
 ```
 
 Each binding cache lookup prints a hit or miss. On macOS, the user cache
@@ -190,16 +171,6 @@ pass `-xcconfig "$PWD/ios-cache.xcconfig"` from `app/expo`. Add
 `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES` to inspect hits and misses.
 Use `--build-cache --info` with Gradle and count `FROM-CACHE` separately
 from incremental `UP-TO-DATE` tasks.
-
-## Android process ownership
-
-The private `:sync` process hosts the Go Engine, the optional foreground
-service, boot recovery, and background clipboard access. The Expo process
-binds to the Engine through an app-private Binder interface. With the
-foreground sync service running, stopping the Activity releases the Expo
-surface and React instance. When the Activity stays stopped and the UI has
-no pending work, the UI process exits. Reopening the app binds to the running
-Engine and loads its history and transfer state.
 
 ## Live settings and media
 
@@ -237,14 +208,13 @@ See the [observability architecture](../../docs/architecture/observability.md).
 ```sh
 npm run verify
 shasum -a 256 -c dist/verification/ios.sha256
-shasum -a 256 -c dist/verification/android.sha256
 ```
 
 The command checks integration boundaries, TypeScript, navigation patches,
 [nearby refresh recordings](designspec/refresh/README.md), Expo prebuild
-without native dependency installation, and both real Metro/Hermes bundles.
+without native dependency installation, and the iOS Metro/Hermes bundle. On Windows, Expo cannot generate the Xcode project. The verifier inspects the iOS configuration and records prebuild as NOT_RUN with an overall partial result.
 It writes logs, source identity, bundle module counts and checksums to
-`dist/verification/`. Both bundle directories include source maps. The CI workflow
+`dist/verification/`. The bundle directory includes source maps. The CI workflow
 runs the same command and uploads its artifacts. This is bundle acceptance, not
 native build, visual or interaction acceptance.
 

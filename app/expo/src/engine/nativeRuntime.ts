@@ -1,7 +1,5 @@
 import { type NativeModule, requireOptionalNativeModule } from "expo";
 import type {
-  AndroidUpdateCheckResult,
-  AndroidUpdateDownloadResult,
   DiagnosticArchiveResult,
   DiagnosticLogLevelState,
   RecordExceptionPayload,
@@ -60,11 +58,6 @@ type NativeEvents = {
   onMigrationProgress: (payload: MigrationProgress) => void;
   onClipboardChanged: (payload: ClipboardChangedEvent) => void;
   onBackgroundSyncStateChanged: (payload: { reason: string }) => void;
-  onUpdateDownloadProgress: (payload: {
-    progress: number;
-    bytesReceived: number;
-    totalBytes: number;
-  }) => void;
 };
 
 declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
@@ -110,15 +103,8 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   listHistoryFolder(historyID: string, limit: number): Promise<string>;
   getBackgroundSyncEnabled(): Promise<boolean>;
   setBackgroundSyncEnabled(enabled: boolean): Promise<boolean>;
-  getSmsCodeAutoCaptureEnabled?(): Promise<boolean>;
-  setSmsCodeAutoCaptureEnabled?(enabled: boolean): Promise<boolean>;
   getBackgroundSyncStatus?(): Promise<string>;
   updateBackgroundSyncConfig?(patchJSON: string): Promise<string>;
-  requestIgnoreBatteryOptimizations?(): Promise<boolean>;
-  requestOverlayPermission?(): Promise<boolean>;
-  requestShizukuPermission?(): Promise<boolean>;
-  openShizukuAppOrGuide?(): Promise<boolean>;
-  resolveBackgroundClipboardRestriction?(): Promise<boolean>;
   listIncomingShares(): Promise<string>;
   setShareSessionActive(active: boolean): Promise<void>;
   saveIncomingShare(id: string): Promise<string>;
@@ -190,16 +176,6 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   pairCandidate(reqJSON: string): Promise<string>;
   ignoreCandidate(deviceID: string, ignored: boolean): Promise<void>;
 
-  checkAndroidUpdate?(channel: string, from: string | null): Promise<string>;
-  downloadAndInstallAndroidUpdate?(
-    url: string,
-    filename: string,
-    expectedSha256: string | null,
-    versionKey: string,
-  ): Promise<string>;
-  cancelAndroidUpdateDownload?(): Promise<void>;
-  cleanAndroidUpdateCache?(keepVersionKey: string | null): Promise<void>;
-  hideAndroidSplashScreen?(): void;
   getDemoLaunchConfig?(): string | null;
   segmentWords?(text: string): string[];
 }
@@ -215,14 +191,6 @@ export function getNativeDemoLaunchConfig(): string | null {
     return nativeMod?.getDemoLaunchConfig?.() ?? null;
   } catch {
     return null;
-  }
-}
-
-export function hideNativeAndroidSplashScreen(): void {
-  try {
-    nativeMod?.hideAndroidSplashScreen?.();
-  } catch {
-    // ignore if native splash already dismissed or unavailable
   }
 }
 
@@ -322,10 +290,6 @@ export function createNativeEngineRuntime(): UnicEngineRuntime {
         .catch((error) => {
           throw parseEngineError(error);
         }),
-    getSmsCodeAutoCaptureEnabled: () =>
-      requireMod(mod).getSmsCodeAutoCaptureEnabled?.() ?? Promise.resolve(false),
-    setSmsCodeAutoCaptureEnabled: (enabled) =>
-      requireMod(mod).setSmsCodeAutoCaptureEnabled?.(enabled) ?? Promise.resolve(false),
     getBackgroundSyncStatus: () =>
       callJSON<BackgroundSyncStatus>(() => {
         const current = requireMod(mod);
@@ -342,51 +306,6 @@ export function createNativeEngineRuntime(): UnicEngineRuntime {
         }
         return current.updateBackgroundSyncConfig(JSON.stringify(patch));
       }),
-    requestIgnoreBatteryOptimizations: async () => {
-      const current = requireMod(mod);
-      if (!current.requestIgnoreBatteryOptimizations) return false;
-      try {
-        return await current.requestIgnoreBatteryOptimizations();
-      } catch (err) {
-        throw parseEngineError(err);
-      }
-    },
-    requestOverlayPermission: async () => {
-      const current = requireMod(mod);
-      if (!current.requestOverlayPermission) return false;
-      try {
-        return await current.requestOverlayPermission();
-      } catch (err) {
-        throw parseEngineError(err);
-      }
-    },
-    requestShizukuPermission: async () => {
-      const current = requireMod(mod);
-      if (!current.requestShizukuPermission) return false;
-      try {
-        return await current.requestShizukuPermission();
-      } catch (err) {
-        throw parseEngineError(err);
-      }
-    },
-    openShizukuAppOrGuide: async () => {
-      const current = requireMod(mod);
-      if (!current.openShizukuAppOrGuide) return false;
-      try {
-        return await current.openShizukuAppOrGuide();
-      } catch (err) {
-        throw parseEngineError(err);
-      }
-    },
-    resolveBackgroundClipboardRestriction: async () => {
-      const current = requireMod(mod);
-      if (!current.resolveBackgroundClipboardRestriction) return false;
-      try {
-        return await current.resolveBackgroundClipboardRestriction();
-      } catch (err) {
-        throw parseEngineError(err);
-      }
-    },
     addBackgroundSyncStateListener: (cb) => {
       if (!mod) return { remove: () => {} };
       return mod.addListener("onBackgroundSyncStateChanged", ({ reason }) => cb(reason));
@@ -748,48 +667,5 @@ export function createNativeEngineRuntime(): UnicEngineRuntime {
     pairCandidate: (req) => callString(() => requireMod(mod).pairCandidate(JSON.stringify(req))),
     ignoreCandidate: (deviceID, ignored) =>
       callVoid(() => requireMod(mod).ignoreCandidate(deviceID, ignored)),
-
-    addUpdateDownloadProgressListener: (cb) => {
-      if (!mod) return { remove: () => {} };
-      return mod.addListener("onUpdateDownloadProgress", cb);
-    },
-    checkAndroidUpdate: (channel, from) =>
-      callJSON<AndroidUpdateCheckResult>(() => {
-        const current = requireMod(mod);
-        if (!current.checkAndroidUpdate) {
-          throw new EngineError({ code: "unsupported", message: "android update check unavailable" });
-        }
-        return current.checkAndroidUpdate(channel, from);
-      }),
-    downloadAndInstallAndroidUpdate: (url, filename, expectedSha256, versionKey) =>
-      callJSON<AndroidUpdateDownloadResult>(() => {
-        const current = requireMod(mod);
-        if (!current.downloadAndInstallAndroidUpdate) {
-          throw new EngineError({
-            code: "unsupported",
-            message: "android update download unavailable",
-          });
-        }
-        return current.downloadAndInstallAndroidUpdate(url, filename, expectedSha256, versionKey);
-      }),
-    cancelAndroidUpdateDownload: () =>
-      callVoid(async () => {
-        if (mod?.cancelAndroidUpdateDownload) {
-          await mod.cancelAndroidUpdateDownload();
-        }
-      }),
-    cleanAndroidUpdateCache: (keepVersionKey) =>
-      callVoid(async () => {
-        if (mod?.cleanAndroidUpdateCache) {
-          await mod.cleanAndroidUpdateCache(keepVersionKey ?? null);
-        }
-      }),
-    hideAndroidSplashScreen: () => {
-      try {
-        mod?.hideAndroidSplashScreen?.();
-      } catch {
-        // ignore if native splash already dismissed or unavailable
-      }
-    },
   };
 }

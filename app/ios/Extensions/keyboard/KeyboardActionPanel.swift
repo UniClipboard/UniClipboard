@@ -59,49 +59,13 @@ final class KeyboardActionPanel: UIView {
     header.addArrangedSubview(mode)
     header.addArrangedSubview(all)
 
-    let chips = UIStackView()
-    chips.spacing = 6
-    let scroll = scrollable(chips, horizontal: true)
-    let height = scroll.heightAnchor.constraint(equalToConstant: 34)
-    height.priority = .defaultHigh
-    height.isActive = true
-    scroll.isHidden = true
-    DispatchQueue.global(qos: .userInitiated).async { [weak self, weak chips, weak scroll] in
-      let values = KeyboardSuggestions.extract(item, expanded: true)
-      DispatchQueue.main.async { [weak self, weak chips, weak scroll] in
-        guard self?.superview != nil, let chips else { return }
-        for value in values {
-          chips.addArrangedSubview(value.button { insert(value.value) })
-        }
-        scroll?.isHidden = values.isEmpty
-      }
-    }
+    addSuggestions(item, insert: insert)
 
     stack.addArrangedSubview(words)
     let footer = UIStackView()
     footer.spacing = 8
     footer.heightAnchor.constraint(equalToConstant: 36).isActive = true
-    if allowPin {
-      let button = UIButton(type: .system)
-      KeyboardSheet.styleButton(button, primary: false)
-      button.setTitle(" " + (item.pinned ? strings.unpin : strings.pin), for: .normal)
-      button.setImage(UIImage(systemName: item.pinned ? "pin.slash" : "pin"), for: .normal)
-      button.addAction(UIAction { _ in pin() }, for: .touchUpInside)
-      footer.addArrangedSubview(button)
-    }
-    if words.pageCount > 1 {
-      for step in [-1, 1] {
-        let button = UIButton(type: .system)
-        button.setImage(UIImage(systemName: step < 0 ? "chevron.left" : "chevron.right"), for: .normal)
-        button.accessibilityLabel = step < 0 ? strings.previousPage : strings.nextPage
-        button.widthAnchor.constraint(equalToConstant: 34).isActive = true
-        button.tag = step
-        button.addAction(UIAction { _ in
-          words.render(characters: mode.selectedSegmentIndex == 1, step: step)
-        }, for: .touchUpInside)
-        footer.addArrangedSubview(button)
-      }
-    }
+    addWordActions(item, to: footer, mode: mode, words: words, pin: allowPin ? pin : nil)
     let primary = UIButton(type: .system)
     KeyboardSheet.styleButton(primary, primary: true)
     primary.setImage(UIImage(systemName: "checkmark"), for: .normal)
@@ -123,22 +87,56 @@ final class KeyboardActionPanel: UIView {
     stack.addArrangedSubview(footer)
   }
 
+  private func addSuggestions(_ item: KeyboardClipItem, insert: @escaping (String) -> Void) {
+    let chips = UIStackView()
+    chips.spacing = 6
+    let scroll = scrollable(chips, horizontal: true)
+    let height = scroll.heightAnchor.constraint(equalToConstant: 34)
+    height.priority = .defaultHigh
+    height.isActive = true
+    scroll.isHidden = true
+    DispatchQueue.global(qos: .userInitiated).async { [weak self, weak chips, weak scroll] in
+      let values = KeyboardSuggestions.extract(item, expanded: true)
+      DispatchQueue.main.async { [weak self, weak chips, weak scroll] in
+        guard self?.superview != nil, let chips else { return }
+        for value in values {
+          chips.addArrangedSubview(value.button { insert(value.value) })
+        }
+        scroll?.isHidden = values.isEmpty
+      }
+    }
+  }
+
+  private func addWordActions(
+    _ item: KeyboardClipItem, to footer: UIStackView, mode: UISegmentedControl,
+    words: KeyboardWordView, pin: (() -> Void)?
+  ) {
+    if let pin {
+      let button = UIButton(type: .system)
+      KeyboardSheet.styleButton(button, primary: false)
+      button.setTitle(" " + (item.pinned ? strings.unpin : strings.pin), for: .normal)
+      button.setImage(UIImage(systemName: item.pinned ? "pin.slash" : "pin"), for: .normal)
+      button.addAction(UIAction { _ in pin() }, for: .touchUpInside)
+      footer.addArrangedSubview(button)
+    }
+    if words.pageCount > 1 {
+      for step in [-1, 1] {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: step < 0 ? "chevron.left" : "chevron.right"), for: .normal)
+        button.accessibilityLabel = step < 0 ? strings.previousPage : strings.nextPage
+        button.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        button.tag = step
+        button.addAction(UIAction { _ in
+          words.render(characters: mode.selectedSegmentIndex == 1, step: step)
+        }, for: .touchUpInside)
+        footer.addArrangedSubview(button)
+      }
+    }
+  }
+
   func showDevices(item: KeyboardClipItem, session: KeyboardEngineSession, progress: KeyboardSendProgress,
                    send: @escaping (String, @escaping KeyboardSendProgress.Report) -> Void) {
-    let title = UILabel()
-    title.text = strings.sendTo
-    title.font = .systemFont(ofSize: 16, weight: .semibold)
-    header.addArrangedSubview(title)
-    let summary = UILabel()
-    summary.font = .systemFont(ofSize: 13)
-    summary.text = item.message
-    stack.addArrangedSubview(summary)
-    summary.setContentHuggingPriority(.required, for: .vertical)
-    status.textAlignment = .center
-    status.font = .systemFont(ofSize: 14)
-    status.numberOfLines = 2
-    status.text = "…"
-    stack.addArrangedSubview(status)
+    configureDeviceHeader(item)
     let grid = UIStackView()
     grid.axis = .vertical
     grid.spacing = 6
@@ -185,6 +183,23 @@ final class KeyboardActionPanel: UIView {
       guard let self, self.superview != nil, displayed == nil else { return }
       if let targets { self.updateDevices?(targets) } else { self.status.text = self.strings.unavailable }
     }
+  }
+
+  private func configureDeviceHeader(_ item: KeyboardClipItem) {
+    let title = UILabel()
+    title.text = strings.sendTo
+    title.font = .systemFont(ofSize: 16, weight: .semibold)
+    header.addArrangedSubview(title)
+    let summary = UILabel()
+    summary.font = .systemFont(ofSize: 13)
+    summary.text = item.message
+    stack.addArrangedSubview(summary)
+    summary.setContentHuggingPriority(.required, for: .vertical)
+    status.textAlignment = .center
+    status.font = .systemFont(ofSize: 14)
+    status.numberOfLines = 2
+    status.text = "…"
+    stack.addArrangedSubview(status)
   }
 
   private func scrollable(_ stack: UIStackView, horizontal: Bool) -> UIScrollView {

@@ -149,13 +149,19 @@ final class KeyboardWordView: UITextView {
     appendCharacters(cursor..<bounds.upperBound)
     textStorage.setAttributedString(output)
     if hasSelection { refresh(tokens.indices) } else { onChange?() }
+    scrollToSelection(step: step)
+  }
+
+  private func scrollToSelection(step: Int) {
     if step == 0, let first = tokens.first(where: { selection.intersects(integersIn: Range($0.source)!) }) {
       scrollRangeToVisible(first.display)
     } else {
       setContentOffset(.zero, animated: false)
     }
   }
+}
 
+extension KeyboardWordView {
   override func accessibilityElementCount() -> Int { tokens.count }
 
   override func accessibilityElement(at index: Int) -> Any? {

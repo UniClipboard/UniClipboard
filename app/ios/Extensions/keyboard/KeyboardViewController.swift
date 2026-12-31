@@ -2,54 +2,54 @@ import UIKit
 
 @MainActor
 final class KeyboardViewController: UIInputViewController {
-  private enum Section: Hashable { case main }
+  enum Section: Hashable { case main }
 
-  private let store = KeyboardSnapshotStore()
-  private lazy var engineSession = KeyboardEngineSession(store: store)
-  private var strings = KeyboardStrings()
-  private var preferences = KeyboardPreferences.defaults
-  private var pasteboardObserver: NSObjectProtocol?
-  private var pasteboardPollTimer: Timer?
+  let store = KeyboardSnapshotStore()
+  lazy var engineSession = KeyboardEngineSession(store: store)
+  var strings = KeyboardStrings()
+  var preferences = KeyboardPreferences.defaults
+  var pasteboardObserver: NSObjectProtocol?
+  var pasteboardPollTimer: Timer?
 
-  private var allItems: [KeyboardClipItem] = []
-  private var displayedItems: [KeyboardClipItem] = []
-  private var itemsByID: [String: KeyboardClipItem] = [:]
-  private var selectedFilter: KeyboardCategoryFilter = .all
-  private var loadState: LoadState = .empty
-  private var syncIndicator: KeyboardRailView.SyncIndicatorState = .idle
-  private var actedItemID: String?
-  private var undoStack = KeyboardUndo()
-  private var isEditingDocument = false
+  var allItems: [KeyboardClipItem] = []
+  var displayedItems: [KeyboardClipItem] = []
+  var itemsByID: [String: KeyboardClipItem] = [:]
+  var selectedFilter: KeyboardCategoryFilter = .all
+  var loadState: LoadState = .empty
+  var syncIndicator: KeyboardRailView.SyncIndicatorState = .idle
+  var actedItemID: String?
+  var undoStack = KeyboardUndo()
+  var isEditingDocument = false
 
-  private enum LoadState {
+  enum LoadState {
     case loaded
     case empty
     case unavailable
   }
 
-  private let rootStack = UIStackView()
-  private let bodyStack = UIStackView()
-  private let railView = KeyboardRailView()
-  private let canvasContainer = UIView()
-  private let stateView = KeyboardStateView()
-  private let editBarView = KeyboardEditBarView()
-  private weak var expandedRow: KeyboardListRowCell?
-  private var sendsByHistory: [String: KeyboardSendProgress] = [:]
-  private weak var panelProgress: KeyboardSendProgress?
-  private weak var actionPanel: KeyboardActionPanel?
-  private var suggestions: [String: (revision: String, values: [KeyboardSuggestion])] = [:]
-  private let previewOverlay = KeyboardPreviewOverlayView()
-  private let sendStatusPill = KeyboardSendStatusPillView()
-  private let toastContainer = UIView()
-  private let toastLabel = UILabel()
+  let rootStack = UIStackView()
+  let bodyStack = UIStackView()
+  let railView = KeyboardRailView()
+  let canvasContainer = UIView()
+  let stateView = KeyboardStateView()
+  let editBarView = KeyboardEditBarView()
+  weak var expandedRow: KeyboardListRowCell?
+  var sendsByHistory: [String: KeyboardSendProgress] = [:]
+  weak var panelProgress: KeyboardSendProgress?
+  weak var actionPanel: KeyboardActionPanel?
+  var suggestions: [String: (revision: String, values: [KeyboardSuggestion])] = [:]
+  let previewOverlay = KeyboardPreviewOverlayView()
+  let sendStatusPill = KeyboardSendStatusPillView()
+  let toastContainer = UIView()
+  let toastLabel = UILabel()
 
-  private var heightConstraint: NSLayoutConstraint?
-  private var toastTask: Task<Void, Never>?
-  private var actedClearTask: Task<Void, Never>?
-  private let lightImpact = UIImpactFeedbackGenerator(style: .light)
-  private let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
+  var heightConstraint: NSLayoutConstraint?
+  var toastTask: Task<Void, Never>?
+  var actedClearTask: Task<Void, Never>?
+  let lightImpact = UIImpactFeedbackGenerator(style: .light)
+  let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
 
-  private lazy var collectionView: UICollectionView = {
+  lazy var collectionView: UICollectionView = {
     let view = UICollectionView(frame: .zero, collectionViewLayout: makeLayout(for: .all))
     view.translatesAutoresizingMaskIntoConstraints = false
     view.backgroundColor = .clear
@@ -74,7 +74,7 @@ final class KeyboardViewController: UIInputViewController {
     return view
   }()
 
-  private lazy var dataSource = UICollectionViewDiffableDataSource<Section, String>(
+  lazy var dataSource = UICollectionViewDiffableDataSource<Section, String>(
     collectionView: collectionView
   ) { [weak self] collectionView, indexPath, id in
     guard let self, let item = self.itemsByID[id] else {
@@ -118,9 +118,9 @@ final class KeyboardViewController: UIInputViewController {
           if case .insert = action, self.closeRow() { return }
           self.perform(action, item: current)
         }
-        rowCell.configure(item: item, isLatest: isLatest, isActed: isActed, strings: self.strings,
-                          canSend: self.hasFullAccess, recommendations: self.suggestions[id]?.values ?? [],
-                          thumbnail: thumb)
+        let flags = KeyboardListRowCell.Flags(isLatest: isLatest, isActed: isActed, canSend: self.hasFullAccess)
+        rowCell.configure(item: item, flags: flags, strings: self.strings,
+                          recommendations: self.suggestions[id]?.values ?? [], thumbnail: thumb)
       }
       return cell
     }
@@ -203,624 +203,6 @@ final class KeyboardViewController: UIInputViewController {
     renderEditBar()
   }
 
-  // MARK: - Layout & Hierarchy
-
-  private func buildHierarchy() {
-    view.backgroundColor = .clear
-
-    rootStack.axis = .vertical
-    rootStack.spacing = KeyboardLayoutMetrics.sectionGap
-    rootStack.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(rootStack)
-
-    bodyStack.axis = .horizontal
-    bodyStack.spacing = KeyboardLayoutMetrics.sectionGap
-    bodyStack.alignment = .fill
-    bodyStack.translatesAutoresizingMaskIntoConstraints = false
-
-    canvasContainer.translatesAutoresizingMaskIntoConstraints = false
-    canvasContainer.addSubview(collectionView)
-    canvasContainer.addSubview(stateView)
-
-    bodyStack.addArrangedSubview(railView)
-    bodyStack.addArrangedSubview(canvasContainer)
-
-    rootStack.addArrangedSubview(bodyStack)
-    rootStack.addArrangedSubview(editBarView)
-
-    // Non-blocking bottom toast anchored above edit bar (never covers #1 latest item).
-    toastContainer.translatesAutoresizingMaskIntoConstraints = false
-    toastContainer.backgroundColor = KeyboardTheme.accent
-    toastContainer.layer.cornerRadius = 14
-    toastContainer.layer.cornerCurve = .continuous
-    toastContainer.isUserInteractionEnabled = false
-    toastContainer.isHidden = true
-    toastLabel.translatesAutoresizingMaskIntoConstraints = false
-    toastLabel.font = .systemFont(ofSize: 11.5, weight: .semibold)
-    toastLabel.textColor = KeyboardTheme.onAccent
-    toastContainer.addSubview(toastLabel)
-    view.addSubview(sendStatusPill)
-    view.addSubview(toastContainer)
-
-    view.addSubview(previewOverlay)
-
-    NSLayoutConstraint.activate([
-      rootStack.leadingAnchor.constraint(
-        equalTo: view.leadingAnchor, constant: KeyboardLayoutMetrics.outerPaddingHorizontal),
-      rootStack.trailingAnchor.constraint(
-        equalTo: view.trailingAnchor, constant: -KeyboardLayoutMetrics.outerPaddingHorizontal),
-      rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: KeyboardLayoutMetrics.outerPaddingTop),
-      rootStack.bottomAnchor.constraint(
-        equalTo: view.bottomAnchor, constant: -KeyboardLayoutMetrics.outerPaddingBottom),
-
-      collectionView.leadingAnchor.constraint(equalTo: canvasContainer.leadingAnchor),
-      collectionView.trailingAnchor.constraint(equalTo: canvasContainer.trailingAnchor),
-      collectionView.topAnchor.constraint(equalTo: canvasContainer.topAnchor),
-      collectionView.bottomAnchor.constraint(equalTo: canvasContainer.bottomAnchor),
-
-      stateView.leadingAnchor.constraint(equalTo: canvasContainer.leadingAnchor),
-      stateView.trailingAnchor.constraint(equalTo: canvasContainer.trailingAnchor),
-      stateView.topAnchor.constraint(equalTo: canvasContainer.topAnchor),
-      stateView.bottomAnchor.constraint(equalTo: canvasContainer.bottomAnchor),
-
-      sendStatusPill.leadingAnchor.constraint(equalTo: canvasContainer.leadingAnchor, constant: 2),
-      sendStatusPill.trailingAnchor.constraint(equalTo: canvasContainer.trailingAnchor, constant: -2),
-      sendStatusPill.topAnchor.constraint(greaterThanOrEqualTo: rootStack.topAnchor),
-      sendStatusPill.bottomAnchor.constraint(equalTo: editBarView.topAnchor, constant: -6),
-
-      toastLabel.leadingAnchor.constraint(equalTo: toastContainer.leadingAnchor, constant: 12),
-      toastLabel.trailingAnchor.constraint(equalTo: toastContainer.trailingAnchor, constant: -12),
-      toastLabel.topAnchor.constraint(equalTo: toastContainer.topAnchor, constant: 5),
-      toastLabel.bottomAnchor.constraint(equalTo: toastContainer.bottomAnchor, constant: -5),
-      toastContainer.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-      toastContainer.bottomAnchor.constraint(equalTo: editBarView.topAnchor, constant: -8),
-
-      previewOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      previewOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      previewOverlay.topAnchor.constraint(equalTo: view.topAnchor),
-      previewOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-    ])
-  }
-
-  private func updateKeyboardLayout() {
-    var phoneScreenSize: CGSize?
-    if traitCollection.userInterfaceIdiom == .phone, let window = view.window {
-      // An extension window can be attached without a window scene.
-      let screen = window.windowScene?.screen ?? window.screen
-      let size = screen.bounds.size
-      if size.width > 0 && size.height > 0 {
-        phoneScreenSize = size
-      }
-    }
-
-    let showsGlobeButton = needsInputModeSwitchKey
-    editBarView.setShowsGlobeButton(showsGlobeButton)
-    let target = KeyboardLayoutMetrics.targetHeight(
-      phoneScreenSize: phoneScreenSize,
-      hasFullAccess: hasFullAccess,
-      needsInputModeSwitchKey: showsGlobeButton
-    )
-    if let existing = heightConstraint {
-      if existing.constant != target {
-        existing.constant = target
-      }
-    } else {
-      let constraint = view.heightAnchor.constraint(equalToConstant: target)
-      constraint.priority = .required - 1
-      constraint.isActive = true
-      heightConstraint = constraint
-    }
-  }
-
-  private func makeLayout(for filter: KeyboardCategoryFilter) -> UICollectionViewLayout {
-    if filter == .image {
-      let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(0.5), heightDimension: .absolute(106))
-      let item = NSCollectionLayoutItem(layoutSize: itemSize)
-      let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(106))
-      let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, repeatingSubitem: item, count: 2)
-      group.interItemSpacing = .fixed(7)
-      let section = NSCollectionLayoutSection(group: group)
-      section.interGroupSpacing = 7
-      section.contentInsets = NSDirectionalEdgeInsets(top: 1, leading: 1, bottom: 4, trailing: 1)
-      return UICollectionViewCompositionalLayout(section: section)
-    } else {
-      let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(62))
-      let item = NSCollectionLayoutItem(layoutSize: itemSize)
-      let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(62))
-      let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
-      let section = NSCollectionLayoutSection(group: group)
-      section.interGroupSpacing = 6
-      section.contentInsets = NSDirectionalEdgeInsets(top: 1, leading: 1, bottom: 4, trailing: 1)
-      return UICollectionViewCompositionalLayout(section: section)
-    }
-  }
-
-  // MARK: - Action Wiring
-
-  private func wireActions() {
-    railView.onSelectFilter = { [weak self] filter in
-      guard let self else { return }
-      self.triggerFeedback()
-      guard filter != self.selectedFilter else { return }
-      let layoutChanged = (self.selectedFilter == .image) != (filter == .image)
-      self.selectedFilter = filter
-      self.previewOverlay.dismiss()
-      self.sendStatusPill.collapse()
-      if layoutChanged {
-        self.collectionView.setCollectionViewLayout(self.makeLayout(for: filter), animated: false)
-      }
-      self.applyFilteredItems(scrollToTop: true)
-      self.renderRail()
-    }
-
-    railView.onTapRefresh = { [weak self] in
-      guard let self, self.hasFullAccess else { return }
-      self.triggerFeedback()
-      self.syncIndicator = .syncing
-      self.renderRail()
-      if self.engineSession.isLive {
-        self.engineSession.manualRefresh()
-      } else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-          self?.reloadFromStore(showToastOnRefresh: true)
-        }
-      }
-    }
-
-    editBarView.onUndo = { [weak self] in
-      guard let self else { return }
-      self.triggerFeedback()
-      self.performUndo()
-    }
-
-    editBarView.onSpace = { [weak self] in
-      guard let self else { return }
-      self.triggerFeedback()
-      self.insertUndoableText(" ")
-    }
-
-    editBarView.onScrubCursor = { [weak self] offset in
-      guard let self, offset != 0 else { return }
-      self.undoStack.removeAll()
-      self.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
-      self.renderEditBar()
-    }
-
-    editBarView.onReturn = { [weak self] in
-      guard let self else { return }
-      self.triggerFeedback()
-      self.textDocumentProxy.insertText("\n")
-      self.undoStack.removeAll()
-      self.renderEditBar()
-    }
-
-    editBarView.onDeleteBackward = { [weak self] isRepeating in
-      guard let self else { return }
-      if !isRepeating { self.triggerFeedback() }
-      self.textDocumentProxy.deleteBackward()
-      self.undoStack.removeAll()
-      self.renderEditBar()
-    }
-
-    editBarView.onAdvanceInputMode = { [weak self] in
-      self?.advanceToNextInputMode()
-    }
-
-    editBarView.onDismissKeyboard = { [weak self] in
-      self?.dismissKeyboard()
-    }
-
-    previewOverlay.onClose = { [weak self] in
-      self?.previewOverlay.dismiss()
-    }
-
-    previewOverlay.onTogglePin = { [weak self] item in
-      guard let self else { return }
-      self.triggerFeedback()
-      self.togglePin(itemID: item.id)
-    }
-
-    previewOverlay.onPrimaryAction = { [weak self] item in
-      guard let self else { return }
-      self.previewOverlay.dismiss()
-      self.activateItem(item)
-    }
-
-    sendStatusPill.onRetryDevice = { [weak self] historyID, deviceID in
-      guard let self, self.hasFullAccess else { return }
-      self.triggerFeedback()
-      self.engineSession.retrySend(historyID: historyID, deviceID: deviceID)
-    }
-  }
-
-  private func wireEngineSession() {
-    engineSession.onStateChanged = { [weak self] state, targets in
-      guard let self else { return }
-      if let targets { self.actionPanel?.updateDevices?(targets) }
-      switch state {
-      case .connecting:
-        self.syncIndicator = .syncing
-      case .connected, .degraded, .idle:
-        self.syncIndicator = .idle
-      case .error:
-        self.syncIndicator = .error
-      }
-      self.renderRail()
-    }
-    engineSession.onItemsUpdated = { [weak self] items in
-      guard let self, self.hasFullAccess else { return }
-      self.allItems = items
-      self.loadState = items.isEmpty ? .empty : .loaded
-      self.renderChrome()
-      self.applyFilteredItems(scrollToTop: false)
-    }
-    engineSession.onToast = { [weak self] text in
-      self?.showToast(text)
-    }
-    engineSession.onSendBatchUpdated = { [weak self] batch in
-      guard let self else { return }
-      if let batch {
-        self.sendStatusPill.update(batch: batch, strings: self.strings)
-      } else {
-        self.sendStatusPill.dismiss(animated: false)
-      }
-    }
-  }
-
-  private func startPasteboardWatch() {
-    stopPasteboardWatch()
-    pasteboardObserver = NotificationCenter.default.addObserver(
-      forName: UIPasteboard.changedNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      Task { @MainActor [weak self] in
-        self?.engineSession.checkClipboardChange()
-      }
-    }
-    pasteboardPollTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
-      Task { @MainActor [weak self] in
-        self?.engineSession.checkClipboardChange()
-      }
-    }
-  }
-
-  private func stopPasteboardWatch() {
-    if let obs = pasteboardObserver {
-      NotificationCenter.default.removeObserver(obs)
-      pasteboardObserver = nil
-    }
-    pasteboardPollTimer?.invalidate()
-    pasteboardPollTimer = nil
-  }
-
-  // MARK: - Store Loading & Rendering
-
-  private func reloadFromStore(showToastOnRefresh: Bool) {
-    store.recordHeartbeat(hasFullAccess: hasFullAccess)
-    let result = store.loadSnapshot(hasFullAccess: hasFullAccess)
-    switch result {
-    case .loaded(let items, _, _):
-      allItems = items
-      loadState = .loaded
-      syncIndicator = .idle
-      if showToastOnRefresh && hasFullAccess {
-        showToast(strings.toastSynced)
-      }
-    case .empty:
-      allItems = []
-      loadState = .empty
-      syncIndicator = .idle
-      if showToastOnRefresh && hasFullAccess {
-        showToast(strings.toastSynced)
-      }
-    case .unavailable:
-      allItems = []
-      loadState = .unavailable
-      syncIndicator = .error
-    }
-
-    renderChrome()
-    applyFilteredItems(scrollToTop: false)
-  }
-
-  private func renderChrome() {
-    renderRail()
-    renderEditBar()
-  }
-
-  private func renderRail() {
-    let pinnedCount = KeyboardCategoryFilter.pinned.filter(allItems).count
-    railView.configure(
-      selectedFilter: selectedFilter,
-      pinnedCount: pinnedCount,
-      syncState: syncIndicator,
-      hasFullAccess: hasFullAccess,
-      strings: strings
-    )
-  }
-
-  private func renderEditBar() {
-    let returnType = textDocumentProxy.returnKeyType ?? .default
-    editBarView.configure(
-      canUndo: !undoStack.isEmpty,
-      returnTitle: strings.returnTitle(for: returnType),
-      strings: strings
-    )
-  }
-
-  private func applyFilteredItems(scrollToTop: Bool) {
-    closeRow()
-    let valid = Set(allItems.map(\.id))
-    suggestions = suggestions.filter { valid.contains($0.key) }
-    sendsByHistory = sendsByHistory.filter { $0.value === panelProgress || $0.value.hasActiveSend }
-    if loadState == .unavailable {
-      displayedItems = []
-      itemsByID = [:]
-      dataSource.applySnapshotUsingReloadData(NSDiffableDataSourceSnapshot<Section, String>())
-      collectionView.isHidden = true
-      stateView.isHidden = false
-      stateView.configure(
-        symbol: "exclamationmark.triangle",
-        symbolColor: KeyboardTheme.tintAmber,
-        title: strings.errorTitle,
-        message: strings.errorMessage,
-        actionTitle: strings.retryButton,
-        action: { [weak self] in self?.reloadFromStore(showToastOnRefresh: true) }
-      )
-      return
-    }
-
-    let filtered = selectedFilter.filter(allItems)
-    displayedItems = filtered
-    itemsByID = Dictionary(uniqueKeysWithValues: filtered.map { ($0.id, $0) })
-
-    if filtered.isEmpty {
-      dataSource.applySnapshotUsingReloadData(NSDiffableDataSourceSnapshot<Section, String>())
-      collectionView.isHidden = true
-      stateView.isHidden = false
-      let emptyInfo: (symbol: String, title: String, message: String)
-      let emptyMessage = hasFullAccess ? strings.emptyAllMessage : strings.emptyLocalMessage
-      switch selectedFilter {
-      case .all: emptyInfo = ("tray", strings.emptyAllTitle, emptyMessage)
-      case .pinned:
-        let message = hasFullAccess ? strings.emptyPinnedMessage : strings.emptyLocalPinnedMessage
-        emptyInfo = ("pin", strings.emptyPinnedTitle, message)
-      case .url: emptyInfo = ("link", strings.emptyLinksTitle, emptyMessage)
-      case .image: emptyInfo = ("photo", strings.emptyImagesTitle, strings.emptyAllMessage)
-      }
-      stateView.configure(
-        symbol: emptyInfo.symbol,
-        title: emptyInfo.title,
-        message: emptyInfo.message
-      )
-      return
-    }
-
-    stateView.isHidden = true
-    collectionView.isHidden = false
-    var snapshot = NSDiffableDataSourceSnapshot<Section, String>()
-    snapshot.appendSections([.main])
-    snapshot.appendItems(filtered.map(\.id), toSection: .main)
-    dataSource.applySnapshotUsingReloadData(snapshot)
-    if scrollToTop {
-      collectionView.setContentOffset(.zero, animated: false)
-    }
-  }
-
-  // MARK: - Item Activation, Undo, Pin & Preview
-
-  private func activateItem(_ item: KeyboardClipItem) {
-    guard hasFullAccess || item.kind != .image else { return }
-    triggerFeedback()
-    flashActed(itemID: item.id)
-
-    if item.kind == .image {
-      guard let image = store.copyableImage(for: item) else {
-        showToast(strings.toastImageUnavailable)
-        return
-      }
-      switch IOSClipboard.write(.image(image), to: UIPasteboard.general) {
-      case .applied(let snapshot):
-        store.recordPasteboardState(snapshot.version, handling: .applied)
-        showToast(strings.toastImageCopied)
-      case .unconfirmed(let snapshot):
-        if let snapshot { store.recordPasteboardState(snapshot.version, handling: .unconfirmed) }
-        engineSession.retainUnconfirmedClipboardWrite(snapshot)
-        showToast(strings.toastImageUnavailable)
-      case .unavailable:
-        showToast(strings.toastImageUnavailable)
-      }
-      return
-    }
-
-    let text = item.message
-    guard !text.isEmpty else { return }
-    insertUndoableText(text)
-    showToast(strings.toastInserted)
-  }
-
-  private var undoCursor: KeyboardUndo.Cursor {
-    let proxy = textDocumentProxy
-    return KeyboardUndo.Cursor(document: proxy.documentIdentifier,
-                               before: proxy.documentContextBeforeInput,
-                               after: proxy.documentContextAfterInput,
-                               selected: proxy.selectedText)
-  }
-
-  private func insertUndoableText(_ text: String) {
-    undoStack.record(text, at: undoCursor)
-    isEditingDocument = true
-    textDocumentProxy.insertText(text)
-    isEditingDocument = false
-    renderEditBar()
-  }
-
-  private func performUndo() {
-    guard !isEditingDocument, let count = undoStack.pop(at: undoCursor) else {
-      renderEditBar()
-      showToast(strings.toastNothingToUndo)
-      return
-    }
-    isEditingDocument = true
-    for _ in 0..<count {
-      textDocumentProxy.deleteBackward()
-    }
-    isEditingDocument = false
-    renderEditBar()
-    showToast(strings.toastUndone)
-  }
-
-  private func togglePin(itemID: String) {
-    guard hasFullAccess, let idx = allItems.firstIndex(where: { $0.id == itemID }) else { return }
-    allItems[idx].pinned.toggle()
-    let updated = allItems[idx]
-    previewOverlay.dismiss()
-    renderRail()
-    applyFilteredItems(scrollToTop: false)
-    showToast(updated.pinned ? strings.toastPinned : strings.toastUnpinned)
-    engineSession.togglePin(historyID: updated.id, pinned: updated.pinned) { [weak self] handled in
-      if !handled, let self, self.hasFullAccess {
-        self.store.enqueuePinChange(historyID: updated.id, pinned: updated.pinned)
-      }
-    }
-  }
-
-  @objc private func handleCardLongPress(_ gesture: UILongPressGestureRecognizer) {
-    guard gesture.state == .began else { return }
-    sendStatusPill.collapse()
-    let point = gesture.location(in: collectionView)
-    guard let indexPath = collectionView.indexPathForItem(at: point),
-          indexPath.item < displayedItems.count else { return }
-    let item = displayedItems[indexPath.item]
-    guard hasFullAccess || item.kind != .image else { return }
-    if preferences.hapticEnabled {
-      mediumImpact.impactOccurred()
-    }
-    if item.kind != .image {
-      perform(.split, item: item)
-      return
-    }
-    closeRow()
-    let image = store.copyableImage(for: item)
-    previewOverlay.present(item: item, image: image, allowsPinning: hasFullAccess, strings: strings)
-  }
-
-  @discardableResult
-  private func closeRow() -> Bool {
-    let wasOpen = expandedRow?.expanded == true
-    expandedRow?.setExpanded(false)
-    expandedRow = nil
-    return wasOpen
-  }
-
-  private func closePanel() {
-    panelProgress?.detach()
-    panelProgress = nil
-    actionPanel?.removeFromSuperview()
-    actionPanel = nil
-  }
-
-  private func perform(_ action: KeyboardListRowCell.Action, item: KeyboardClipItem) {
-    closeRow()
-    sendStatusPill.collapse()
-    triggerFeedback()
-    if case .insert(let text) = action {
-      insertUndoableText(text)
-      flashActed(itemID: item.id)
-      return
-    }
-    closePanel()
-    let panel = KeyboardActionPanel(strings: strings) { [weak self] in self?.closePanel() }
-    actionPanel = panel
-    view.addSubview(panel)
-    NSLayoutConstraint.activate([
-      panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      panel.topAnchor.constraint(equalTo: view.topAnchor),
-      panel.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-    ])
-    switch action {
-    case .split:
-      panel.showWords(item: item, allowPin: hasFullAccess) { [weak self] in
-        self?.closePanel()
-        self?.togglePin(itemID: item.id)
-      } insert: { [weak self] text in
-        self?.closePanel()
-        self?.perform(.insert(text), item: item)
-      }
-    case .send:
-      guard hasFullAccess else { closePanel(); return }
-      let progress = sendsByHistory[item.id] ?? KeyboardSendProgress()
-      sendsByHistory[item.id] = progress
-      panelProgress = progress
-      panel.showDevices(
-        item: item, session: engineSession, progress: progress
-      ) { [weak self, weak panel] deviceID, report in
-        guard let self, let panel, self.actionPanel === panel, self.hasFullAccess,
-              self.itemsByID[item.id] != nil else {
-          report(.blocked)
-          return
-        }
-        self.engineSession.send(historyID: item.id, deviceID: deviceID, report: report)
-      }
-    case .insert: break
-    }
-  }
-
-  private func flashActed(itemID: String) {
-    actedItemID = itemID
-    reconfigureItem(itemID)
-    actedClearTask?.cancel()
-    actedClearTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: .milliseconds(650))
-      guard let self, !Task.isCancelled else { return }
-      let prev = self.actedItemID
-      self.actedItemID = nil
-      if let prev { self.reconfigureItem(prev) }
-    }
-  }
-
-  private func reconfigureItem(_ id: String) {
-    var snap = dataSource.snapshot()
-    guard snap.itemIdentifiers.contains(id) else { return }
-    snap.reconfigureItems([id])
-    dataSource.apply(snap, animatingDifferences: false)
-  }
-
-  private func showToast(_ text: String) {
-    sendStatusPill.setTemporarilySuppressed(true)
-    toastLabel.text = text
-    toastContainer.isHidden = false
-    toastContainer.alpha = 0
-    toastContainer.transform = CGAffineTransform(translationX: 0, y: 6)
-    UIView.animate(withDuration: 0.16) {
-      self.toastContainer.alpha = 1
-      self.toastContainer.transform = .identity
-    }
-    toastTask?.cancel()
-    toastTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: .milliseconds(1450))
-      guard let self, !Task.isCancelled else { return }
-      UIView.animate(withDuration: 0.2, animations: {
-        self.toastContainer.alpha = 0
-      }, completion: { _ in
-        if self.toastContainer.alpha == 0 {
-          self.toastContainer.isHidden = true
-          self.sendStatusPill.setTemporarilySuppressed(false)
-        }
-      })
-    }
-  }
-
-  private func triggerFeedback() {
-    if preferences.soundEnabled {
-      UIDevice.current.playInputClick()
-    }
-    if preferences.hapticEnabled {
-      lightImpact.impactOccurred()
-    }
-  }
 }
 
 extension KeyboardViewController: UICollectionViewDelegate {

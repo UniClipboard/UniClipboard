@@ -67,49 +67,9 @@ final class KeyboardDeviceButton: UIButton {
 
   func render(target: ExtensionDevice, state: ShareDelivery?) {
     self.target = target
-    let label: String
-    var symbol: String?
-    var tint = KeyboardTheme.accent
-    var dot: UIColor?
-    var fraction: Double?
-    switch state {
-    case nil:
-      switch target.kind {
-      case "phone": symbol = "iphone"
-      case "tablet": symbol = "ipad"
-      case "computer": symbol = "laptopcomputer"
-      default: symbol = "display"
-      }
-      switch target.connection {
-      case .online: (label, dot) = (strings.online, KeyboardTheme.tintGreen)
-      case .connecting: (label, dot) = (strings.connecting, KeyboardTheme.tintAmber)
-      case .offline: (label, dot) = (strings.offline, .tertiaryLabel)
-      }
-    case .preparing: label = strings.sending
-    case .connecting: label = strings.connecting
-    case .queued: label = strings.queued
-    case .sending(let value):
-      fraction = value
-      label = strings.transferProgress(value)
-    case .confirming: label = strings.confirming
-    case .received:
-      (label, symbol, tint) = (strings.received, "checkmark.circle.fill", KeyboardTheme.tintGreen)
-    case .stored:
-      (label, symbol, tint) = (strings.stored, "cloud.fill", KeyboardTheme.tintText)
-    case .failed, .timedOut, .unavailable:
-      label = state == .unavailable ? strings.unavailableRetry : strings.failedRetry
-      symbol = "arrow.clockwise.circle.fill"
-      tint = .systemRed
-    case .unconfirmed, .stopped:
-      (label, symbol, tint) = (strings.unconfirmed, "questionmark.circle", KeyboardTheme.tintAmber)
-    case .unsupported:
-      (label, symbol, tint) = (strings.unsupported, "exclamationmark.circle", KeyboardTheme.tintAmber)
-    case .tooLarge, .declined, .blocked, .notSaved:
-      label = state == .tooLarge ? strings.tooLarge : (state == .declined ? strings.declined : strings.notStarted)
-      symbol = "exclamationmark.circle"
-      tint = .systemRed
-    }
-
+    let style = presentation(for: target, state: state)
+    let (label, symbol, tint) = (style.label, style.symbol, style.tint)
+    let (dot, fraction) = (style.dot, style.fraction)
     // Keep terminal results readable without applying UIButton's disabled tint.
     isUserInteractionEnabled = state?.retryable ?? true
     accessibilityTraits = isUserInteractionEnabled ? .button : [.button, .notEnabled]
@@ -140,5 +100,62 @@ final class KeyboardDeviceButton: UIButton {
       .foregroundColor(state?.retryable == true ? .systemRed : .secondaryLabel))
     config?.attributedSubtitle = subtitle
     configuration = config
+  }
+
+  private struct Presentation {
+    let label: String
+    var symbol: String?
+    var tint = KeyboardTheme.accent
+    var dot: UIColor?
+    var fraction: Double?
+  }
+
+  private func presentation(for target: ExtensionDevice, state: ShareDelivery?) -> Presentation {
+    guard let state else { return idle(target) }
+    switch state {
+    case .preparing: return Presentation(label: strings.sending)
+    case .connecting: return Presentation(label: strings.connecting)
+    case .queued: return Presentation(label: strings.queued)
+    case .sending(let value): return Presentation(label: strings.transferProgress(value), fraction: value)
+    case .confirming: return Presentation(label: strings.confirming)
+    case .received:
+      return Presentation(label: strings.received, symbol: "checkmark.circle.fill", tint: KeyboardTheme.tintGreen)
+    case .stored:
+      return Presentation(label: strings.stored, symbol: "cloud.fill", tint: KeyboardTheme.tintText)
+    default: return failure(state)
+    }
+  }
+
+  private func failure(_ state: ShareDelivery) -> Presentation {
+    switch state {
+    case .failed, .timedOut, .unavailable:
+      return Presentation(label: state == .unavailable ? strings.unavailableRetry : strings.failedRetry,
+                          symbol: "arrow.clockwise.circle.fill", tint: .systemRed)
+    case .unconfirmed, .stopped:
+      return Presentation(label: strings.unconfirmed, symbol: "questionmark.circle", tint: KeyboardTheme.tintAmber)
+    case .unsupported:
+      return Presentation(label: strings.unsupported, symbol: "exclamationmark.circle", tint: KeyboardTheme.tintAmber)
+    default:
+      let label = state == .tooLarge ? strings.tooLarge : (state == .declined ? strings.declined : strings.notStarted)
+      return Presentation(label: label, symbol: "exclamationmark.circle", tint: .systemRed)
+    }
+  }
+
+  private func idle(_ target: ExtensionDevice) -> Presentation {
+    let label: String
+    let symbol: String
+    let dot: UIColor
+    switch target.kind {
+    case "phone": symbol = "iphone"
+    case "tablet": symbol = "ipad"
+    case "computer": symbol = "laptopcomputer"
+    default: symbol = "display"
+    }
+    switch target.connection {
+    case .online: (label, dot) = (strings.online, KeyboardTheme.tintGreen)
+    case .connecting: (label, dot) = (strings.connecting, KeyboardTheme.tintAmber)
+    case .offline: (label, dot) = (strings.offline, .tertiaryLabel)
+    }
+    return Presentation(label: label, symbol: symbol, dot: dot)
   }
 }

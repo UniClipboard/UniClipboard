@@ -309,11 +309,11 @@ Run `make desktop-e2e CASE=search-contract` for real-service viewport scheduling
 `unic-desktop-demo --page quick-panel` uses the same native BoardUI palette,
 typography and glyphs as the main interface.
 `desktopdemo/fixtures` supplies synthetic history to the demo local API handler. The Quick Panel demo and launcher both use the [independent panel entry](../../app/desktop/internal/desktopui/panel/process.go). The demo reads that history through the production client.
-`desktopui/panel/view.go` owns the 380 × 366 history composition, filter suggestions, 3 × 3 image grid, empty states and action list.
+`desktopui/panel/view.go` owns the 340 × 366 history composition, filter suggestions, 3 × 3 image grid, empty states and action list.
 `desktopui/panel/shortcuts.go` resolves panel actions and their visible key labels from the same profile settings each time the panel opens.
 `desktopui/panel/image.go` owns image fit, actual-size and bounded pan.
 `desktopui/panel/window.go` creates the frameless history window and a parent-owned nonfocusable mygo Flyout.
-The preview is 400 points wide. Actions use the same satellite at 380 points wide.
+The preview is 400 points wide. The action menu and its submenus use the same satellite and match the history panel width at every window zoom level.
 On macOS and Windows, the panel frame clock drives [preview transitions](desktop-runtime.md#main-window-decoration).
 The satellite follows the active result with an 8-point gap and delegates edge flipping to mygo.
 Search waits 300 ms. The first preview waits 500 ms. Subsequent native previews

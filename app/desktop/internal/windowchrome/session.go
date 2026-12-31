@@ -226,15 +226,33 @@ func DecorateFloatingRoot(win *mygo.Window, root ui.Element, border style.Color,
 	}
 	frame := style.Of(style.Radius(defaultCornerRadius), style.BorderColor(border))
 	if runtime.GOOS == "windows" {
-		material := ui.Current().Vibrancy()
-		// DWM supplies the outline and corners. Preserve the inset so that
-		// material changes never shift rows or resize the measured content.
+		c := ui.Current()
+		material := c.Vibrancy()
 		fallback := frame
 		frame = style.Dynamic(func() style.Attr {
 			if material.Get() {
 				return style.Of(style.Radius(0), style.BorderColor(style.Transparent))
 			}
 			return fallback
+		})
+		// DWM paints the outer pixel over the client area. Start the highlight
+		// just inside that outline and leave the native shadow and layout intact.
+		rim := style.RGBA(255, 255, 255, .46)
+		if dark {
+			rim = style.RGBA(255, 255, 255, .075)
+		}
+		root.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			if !desktopkit.PanelMaterialActive(c) {
+				return
+			}
+			inset := 1 / p.Scale()
+			r.X += inset
+			r.Y += inset
+			r.W -= 2 * inset
+			r.H -= 2 * inset
+			if r.W > 2 && r.H > 2 {
+				p.Border(r, rim, 1, windowsPanelRadius-inset)
+			}
 		})
 	}
 	root.Style(frame, style.BorderWidth(1), style.Overflow(style.Clip))

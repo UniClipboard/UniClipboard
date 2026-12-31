@@ -20,10 +20,9 @@ import (
 )
 
 const (
-	qpPanelWidth             = 380
+	qpPanelWidth             = 340
 	qpPanelHeight            = 366
 	qpSatellitePreviewWidth  = 400
-	qpSatelliteMenuWidth     = 380
 	qpSatelliteImageHeight   = 310
 	qpSatelliteDefaultHeight = 240
 	qpSatelliteMinHeight     = 104
@@ -43,7 +42,9 @@ const (
 	qpSatelliteBodyGap       = 8
 	qpSatelliteFileIconSize  = 24
 	qpSatelliteFileRowGap    = 8
-	qpSearchRowHeight        = 48
+	qpSearchRowHeight        = 36
+	qpSearchInputHeight      = 24
+	qpSearchFontSize         = 13
 	qpSuggestFlyoutWidth     = 248
 	qpSuggestHeaderHeight    = 22
 	qpSuggestRowHeight       = 30
@@ -253,7 +254,7 @@ func (p *View) computeSatelliteSize(scale float32, minHeight, maxHeight int) (wi
 }
 
 func (p *View) menuSize(scale, textScale float32, minHeight, maxHeight int) (width, height int) {
-	width = max(1, int(math.Round(float64(qpSatelliteMenuWidth*scale))))
+	width = int(qpPanelWidth * scale)
 	title := p.menuTitle()
 	headerW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteMenuPad)
 	headerH := p.measureTextHeight(headerW, title, "", 11*textScale, 0, float32(maxHeight)) + 2*qpSatelliteMenuPad

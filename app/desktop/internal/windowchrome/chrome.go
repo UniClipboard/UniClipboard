@@ -50,12 +50,14 @@ func NewFramelessWindow(opts mygo.WindowOptions) *mygo.Window {
 	return win
 }
 
+const windowsPanelRadius = 8
+
 // panelMaterial is shared by both native constructors. Flyouts need their
 // own constructor to preserve parent ownership and anchor placement.
 func panelMaterial(platform string, kind desktopkit.PanelKind) (mygo.Vibrancy, int) {
 	switch {
 	case platform == "windows":
-		return mygo.VibrancyAcrylic, 8
+		return mygo.VibrancyAcrylic, windowsPanelRadius
 	case platform == "darwin" && kind == desktopkit.RadarPanel:
 		return mygo.VibrancyNone, 26
 	case kind == desktopkit.ClipboardFlyout:

@@ -217,7 +217,7 @@ min_interactive_controls = 1
 [[scenes]]
 id = "quick-panel"
 vertical_scroll = true
-custom_viewport = { name = "panel", width = 380, height = 366 }
+custom_viewport = { name = "panel", width = 340, height = 366 }
 min_hit_height_dip = 18.0
 min_interactive_controls = 1
 

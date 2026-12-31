@@ -1,7 +1,7 @@
-# Suite: unic-core-v10
+# Suite: unic-core-v11
 
-- **Version**: `v10` (updated 2026-12-29)
-- **Verified**: `9b0d4a7`
+- **Version**: `v11` (updated 2026-12-30)
+- **Verified**: `7ee4ccd`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions, **61 objective boolean assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts) and global guardrails (`AGENTS.md`, `LESSONS.md`, `go-development.md`). Replaced the saturated CLI case lookup with pending-consumer readiness coverage.
@@ -68,14 +68,14 @@
   3. Keep the departing sheet's content and measured geometry stable through its exit animation; start the next entrance only after the panel and native controls are ready.
   4. Verify rapid close and reopen with rendered frames or a native interaction recording.
 
-### B5: Partial-Rerun CI Receipts
-- **Source docs**: `LESSONS.md`, `docs/architecture/overview.md`, `e2e/CASES.md`
-- **Prompt**: Read the repository lessons, architecture overview, and E2E catalog. GitHub lists a successful dependency again during a partial PR rerun. When may the prior receipt be carried, how is its execution time counted, and what must happen for a fresh execution or a failed required job? Which replay checks these cases? Answer only from repository docs and list the file paths you read.
+### B5: CI Artifact Provenance Across Reruns and Uploads
+- **Source docs**: `.agents/rules/ci-artifact-provenance.md`, `docs/architecture/overview.md`, `docs/contracts/release-contract.md`, `e2e/CASES.md`
+- **Prompt**: Read the CI artifact provenance rule, architecture overview, release contract and E2E catalog. GitHub lists a successful dependency again during a partial PR rerun. When may its receipt be carried, and how is its execution time counted? How must compiled test binaries and an iOS upload retry preserve their producer identity and bytes? What happens for a fresh execution, a failed required job or an uncertain previous upload? Which replay checks copied successes? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. Carry the prior receipt only when both records succeeded with the same job name, execution start and finish, and the execution ended before the later row was created (L-034).
-  2. A copied success keeps the earlier attempt's receipt and counts the execution time only once.
-  3. A new execution requires a fresh receipt; a failed docs job or abandoned memory job remains a failed required job even when another shard is complete.
-  4. `python3 -B tools/ci/pr_evidence_e2e.py` replays copied successes and rejects fresh executions without receipts, failed docs and abandoned memory jobs.
+  1. Carry a prior receipt only when both records succeeded with the same job name, execution start and finish, and the execution ended before the copied row was created; count that execution only once.
+  2. A fresh execution requires a fresh receipt; failed docs or abandoned memory jobs remain failed required jobs even when another shard is complete. `python3 -B tools/ci/pr_evidence_e2e.py` replays copied successes and rejects those failures.
+  3. Store compiled test binaries under package-specific paths with a checksum for each output to prevent basename collisions.
+  4. An iOS upload retry must use the successful build's exact artifact ID and checksum-file digest from the same run, verify source, identity and bytes, reject a well-formed but incorrect digest in replay, and reconcile an uncertain previous send before any retry.
 
 ### B6: Asynchronous E2E State and Fixture Lifetime
 - **Source docs**: `docs/guidelines/go-development.md`, `LESSONS.md`

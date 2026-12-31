@@ -60,6 +60,7 @@
 		5CF7BC9664F6E582505EBD8F /* RootSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B658F627A9305C075E04EBA4 /* RootSettings.swift */; };
 		6045CEF793B012F4B0202FC771C15283 /* KeyboardActionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64976AEBF5F5E73721550F5A18ED4B7B /* KeyboardActionPanel.swift */; };
 		6149BB24B7AA524DD330802F9A4A8BF1 /* KeyboardHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DA7DAAB2909C141B07691AAF8F43E78 /* KeyboardHistory.swift */; };
+		62CE65B7D07C708728B1B412 /* SettingsGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51705A826E8B6C94AF0F3334 /* SettingsGuide.swift */; };
 		63268E20972D3D3479BC1D96 /* FloatingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB59640FBB546A9E1E4C6D68 /* FloatingBar.swift */; };
 		644B0DBFFC555AF092495E81AB853778 /* ExtensionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7B6709C4C9606A9879D52AB3BF4578 /* ExtensionEngine.swift */; };
 		65C75584C72AD779B22BCE4F /* Welcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0B6A19E4E3F0EEC8C5E4CE3 /* Welcome.swift */; };
@@ -91,6 +92,7 @@
 		8A5E445689F0986E81291A24F73E1B05 /* UnicLiveActivity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D53CB29DD0CBB5E217E8188306E769B9 /* UnicLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		8C6939F1ABA5A4983C9515503F53491F /* History.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8DB114D82163152B73CA69D1A313179 /* History.swift */; };
 		927B239F001B33B9132608ACB29DBA21 /* UnicCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 42DBCEB1D2551CAECC9837B81AFBAFA1 /* UnicCore.xcframework */; };
+		9383135E1A631EE5061FD044 /* SettingsComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A9D39E0EEFE775122DB34F3 /* SettingsComponents.swift */; };
 		959C38000C96F5F3EF537054 /* KeyboardSnapshotModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 794DA0BE8C40AB359BC2F2AD /* KeyboardSnapshotModels.swift */; };
 		9739ECA39C9C73C1D4D19331 /* EngineMigrationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 681B391875AF35DBA7273EAE /* EngineMigrationBridge.swift */; };
 		980789AAC3DA0C079649EE1B3F960F02 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B72B137E083734E6C09B48477E403D78 /* EngineHost.swift */; };
@@ -239,10 +241,12 @@
 		44802E676E260FFE08AA99F7 /* KeyboardImageTileCell.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardImageTileCell.swift; path = Extensions/keyboard/KeyboardImageTileCell.swift; sourceTree = "<group>"; };
 		45C9401C233E631D57755A31 /* EngineHostNetwork.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EngineHostNetwork.swift; path = Host/EngineHostNetwork.swift; sourceTree = "<group>"; };
 		4832808860C3FC182F8A2A30 /* KeyboardSessionCapture.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardSessionCapture.swift; path = Extensions/keyboard/KeyboardSessionCapture.swift; sourceTree = "<group>"; };
+		4A9D39E0EEFE775122DB34F3 /* SettingsComponents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsComponents.swift; path = Unic/SettingsComponents.swift; sourceTree = "<group>"; };
 		4FA97B5043384665135FB4128A418547 /* KeyboardViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardViewController.swift; path = Extensions/keyboard/KeyboardViewController.swift; sourceTree = "<group>"; };
 		4FCBEB5F9052A19288998E7AD6F5E7E5 /* ExternalAccess.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExternalAccess.swift; path = Unic/ExternalAccess.swift; sourceTree = "<group>"; };
 		5002FC6590AF95525A20AE8F /* ShortcutDelivery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShortcutDelivery.swift; path = Host/ShortcutDelivery.swift; sourceTree = "<group>"; };
 		50F789E724E80FD3FD4CB06E271D5006 /* Devices.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Devices.swift; path = Unic/Devices.swift; sourceTree = "<group>"; };
+		51705A826E8B6C94AF0F3334 /* SettingsGuide.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsGuide.swift; path = Unic/SettingsGuide.swift; sourceTree = "<group>"; };
 		530DCFEC526A717DDD227F13 /* KeyboardSessionSending.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardSessionSending.swift; path = Extensions/keyboard/KeyboardSessionSending.swift; sourceTree = "<group>"; };
 		54B402CA2009C6737C883B1D05B365E7 /* BatteryDischargeTracker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BatteryDischargeTracker.swift; path = Host/BatteryDischargeTracker.swift; sourceTree = "<group>"; };
 		569457BE9E30D3AFB64D4C94 /* RailItemButton.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RailItemButton.swift; path = Extensions/keyboard/RailItemButton.swift; sourceTree = "<group>"; };
@@ -534,6 +538,8 @@
 				29D3228C90D3FAF46ED2729A /* PairMethods.swift */,
 				2994847C2734412FBF6442A0 /* WelcomeArtwork.swift */,
 				8C5D544CE5136482CA1D3324 /* WordPicker.swift */,
+				4A9D39E0EEFE775122DB34F3 /* SettingsComponents.swift */,
+				51705A826E8B6C94AF0F3334 /* SettingsGuide.swift */,
 			);
 			name = Unic;
 			sourceTree = "<group>";
@@ -916,6 +922,8 @@
 				7FD71D81A2B694BC4F718BDF /* PairMethods.swift in Sources */,
 				BA20737EDA0A2CCBC064B8F4 /* WelcomeArtwork.swift in Sources */,
 				28B008D9A28F8713AB57F584 /* WordPicker.swift in Sources */,
+				9383135E1A631EE5061FD044 /* SettingsComponents.swift in Sources */,
+				62CE65B7D07C708728B1B412 /* SettingsGuide.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

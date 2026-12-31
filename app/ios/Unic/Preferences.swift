@@ -167,11 +167,7 @@ struct ClipboardAccess: View {
   @EnvironmentObject private var state: AppState
   @State private var requested = false
   @State private var guide = false
-  @State private var step = 0
   private func label(_ key: String) -> String { ux("settingsPermissions.clipboardAccess." + key) }
-  private func systemSettings() {
-    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-  }
   var body: some View {
     Form {
       Section {
@@ -218,42 +214,16 @@ struct ClipboardAccess: View {
         }
       }
       Section {
-        Button { step = 0; guide = true } label: {
-          HStack {
-            TileIcon(icon: "list.number", color: .gray)
-            VStack(alignment: .leading) {
-              Text(label("fallbackSection.guideRow"))
-              Text(label("fallbackSection.guideRowSubtitle")).font(.footnote).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-          }
-        }.foregroundStyle(.primary).accessibilityIdentifier("clipboard-access-settings-guide")
-        Button(action: systemSettings) {
-          HStack { TileIcon(icon: "gearshape.fill", color: .gray); Text(label("fallbackSection.openSettings")) }
-        }.foregroundStyle(.primary).accessibilityIdentifier("clipboard-system-settings")
+        Button { guide = true } label: {
+          SettingsLabel(title: label("fallbackSection.guideRow"), icon: "list.number",
+                        subtitle: label("fallbackSection.guideRowSubtitle"), arrow: "chevron.right")
+        }.buttonStyle(.plain).accessibilityIdentifier("clipboard-access-settings-guide")
+        Button(action: openAppSettings) {
+          SettingsLabel(title: label("fallbackSection.openSettings"), icon: "gearshape.fill")
+        }.buttonStyle(.plain).accessibilityIdentifier("clipboard-system-settings")
       } header: { Text(label("fallbackSection.header")) } footer: { Text(label("fallbackSection.footer")) }
     }
-    .sheet(isPresented: $guide) {
-      NavigationStack {
-        let key = "guide.steps." + ["findApp", "openPaste", "chooseAllow"][step] + "."
-        VStack(spacing: 18) {
-          Text(label(key + "title")).font(.title2.bold())
-          Text(label(key + "description"))
-          Text(label(key + "tip")).font(.footnote).foregroundStyle(.secondary)
-          HStack {
-            if step > 0 { Button(label("guide.back")) { step -= 1 } }
-            Spacer()
-            Button(label("guide.openSettings"), action: systemSettings)
-            Spacer()
-            Button(label(step == 2 ? "guide.done" : "guide.next")) {
-              if step == 2 { guide = false } else { step += 1 }
-            }
-          }
-        }.padding().navigationTitle(label("guide.title")).navigationBarTitleDisplayMode(.inline)
-          .toolbar { Button("Close") { guide = false } }
-      }.presentationDetents([.medium, .large])
-    }
+    .sheet(isPresented: $guide) { SettingsGuide(share: false) }
   }
 }
 
@@ -335,66 +305,6 @@ struct StoragePage: View {
       LabeledContent(
         label("overview." + name),
         value: ByteCountFormatter.string(fromByteCount: size.int64Value, countStyle: .file))
-    }
-  }
-}
-
-struct ShareGuide: View {
-  @State private var showing = false
-  @State private var index = 0
-  private let pages = ["openSheet", "findMore", "addFavorite", "moveToTop"]
-  private let icons = ["square.and.arrow.up", "ellipsis.circle", "plus.circle.fill", "line.3.horizontal"]
-  private func label(_ key: String) -> String { ux("settingsIos.share." + key) }
-  var body: some View {
-    Form {
-      Section {
-        Label(label("hero.title"), systemImage: "square.and.arrow.up").font(.headline)
-        Text(label("hero.description")).foregroundStyle(.secondary)
-        ForEach(["tapShare", "pickApp", "chooseDevices"], id: \.self) { Text(label("flow." + $0)) }
-        ShareLink(item: label("testMessage")) { Text(label("tryButton")) }
-      }
-      Section(label("worksWith.title")) {
-        ForEach(["text", "links", "images", "files"], id: \.self) { Text(label("worksWith." + $0)) }
-      }
-      Section {
-        Button { index = 0; showing = true } label: {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(label("quickAccess.favoritesRow"))
-            Text(label("quickAccess.favoritesRowSubtitle")).font(.footnote).foregroundStyle(.secondary)
-          }
-        }.accessibilityIdentifier("share-favorites-guide")
-      } header: { Text(label("quickAccess.title")) } footer: { Text(label("quickAccess.footer")) }
-    }
-    .sheet(isPresented: $showing) {
-      NavigationStack {
-        VStack {
-          TabView(selection: $index) {
-            ForEach(pages.indices, id: \.self) { index in
-              ScrollView {
-                VStack(spacing: 20) {
-                  Image(systemName: icons[index]).font(.system(size: 52)).foregroundStyle(.blue)
-                    .frame(width: 96, height: 96).background(
-                      .secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 24))
-                  Text(label("guide.steps." + pages[index] + ".title")).font(.title2.bold())
-                  Text(label("guide.steps." + pages[index] + ".description"))
-                  ShareLink(item: label("testMessage")) { Text(label("guide.openShareSheet")) }
-                }.multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
-              }.tag(index)
-            }
-          }.tabViewStyle(.page)
-          HStack {
-            Button(label("guide.back")) { index -= 1 }.disabled(index == 0)
-            Spacer()
-            Text(ux("settingsIos.share.guide.progress", ["current": String(index + 1), "total": String(pages.count)]))
-              .font(.footnote).foregroundStyle(.secondary)
-            Spacer()
-            Button(label(index == pages.count - 1 ? "guide.done" : "guide.next")) {
-              if index == pages.count - 1 { showing = false } else { index += 1 }
-            }
-          }.padding()
-        }.navigationTitle(label("guide.title")).navigationBarTitleDisplayMode(.inline)
-          .toolbar { Button(label("guide.close")) { showing = false } }
-      }.presentationDetents([.medium, .large])
     }
   }
 }

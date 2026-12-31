@@ -52,6 +52,8 @@ func (d xDrag) WatchDropKey(key string, changed func(bool)) func() {
 		if !active {
 			return
 		}
+		// Require an up sample before admitting a press within this drag.
+		armed := false
 		token := generation
 		var tick func()
 		tick = func() {
@@ -63,7 +65,8 @@ func (d xDrag) WatchDropKey(key string, changed func(bool)) func() {
 				clear()
 				return
 			}
-			changed(down)
+			armed = armed || !down
+			changed(armed && down)
 			timer = time.AfterFunc(20*time.Millisecond, func() { resident.Post(tick) })
 		}
 		tick()

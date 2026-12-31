@@ -677,6 +677,13 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then export TMPDIR=/private/tmp; fi
           mkdir -p .build/memory
           sh ./bench run service.capture-memory,service.alloc-memory,service.sync-memory --output .build/memory/run --json | tee .build/memory/result.json
+      - name: Check daemon memory after text writes and history searches
+        if: "!cancelled()"
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then export TMPDIR=/private/tmp; fi
+          mkdir -p .build/memory
+          sh ./bench run service.text-memory,service.search-memory --output .build/memory/history --json | tee .build/memory/history.json
       - name: Check native clipboard to clipboard automatic sync
         if: "!cancelled()"
         shell: bash

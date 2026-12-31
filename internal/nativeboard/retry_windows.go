@@ -33,17 +33,43 @@ func (b *Board) RetryWrite(ctx context.Context, s clip.Snapshot, expected string
 	if expected == "" || expected != b.ClipboardGeneration() {
 		return "", errors.New("clipboard changed before retry")
 	}
-	items, err := retryItems(s)
+	items, err := clipboardItems(s, clip.PNG)
 	if err != nil {
 		return "", err
 	}
 	defer freeClipboardItems(items)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return b.publish(ctx, items, expected)
+	revision, err := b.publish(ctx, items, expected)
+	if err == nil {
+		releaseImageBuffers(s)
+	}
+	return revision, err
 }
 
-func retryItems(s clip.Snapshot) ([]clipboardItem, error) {
+// Use the same native handles as conditional writes for a single PNG. Keep
+// the ordinary writer's registered PNG name and support for larger images.
+func (b *Board) writeParts(ctx context.Context, s clip.Snapshot) error {
+	var err error
+	if len(s.Parts) == 1 && s.Parts[0].Format == clip.PNG {
+		var items []clipboardItem
+		items, err = clipboardItems(s, "PNG")
+		if err == nil {
+			defer freeClipboardItems(items)
+			_, err = b.publish(ctx, items, "")
+		} else if e, ok := errors.AsType[*imagecapture.Error](err); ok && e.Code == imagecapture.LimitExceeded {
+			err = writeAllParts(ctx, s)
+		}
+	} else {
+		err = writeAllParts(ctx, s)
+	}
+	if err == nil {
+		releaseImageBuffers(s)
+	}
+	return err
+}
+
+func clipboardItems(s clip.Snapshot, pngName string) ([]clipboardItem, error) {
 	if len(s.Files) > 0 {
 		paths := make([]string, len(s.Files))
 		for i, f := range s.Files {
@@ -78,14 +104,16 @@ func retryItems(s clip.Snapshot) ([]clipboardItem, error) {
 		case clip.HTML:
 			err = add(fileClipboardFormat("HTML Format"), encodeClipboardHTML(part.Data))
 		case clip.PNG:
-			var dib []byte
-			dib, err = retryBitmap(part.Data)
+			var dib uintptr
+			dib, err = bitmapMemory(part.Data)
 			if err == nil {
-				err = add(fileClipboardFormat(clip.PNG), part.Data)
+				err = add(fileClipboardFormat(pngName), part.Data)
+				if err != nil {
+					_, _, _ = globalFree.Call(dib)
+				} else {
+					items = append(items, clipboardItem{format: 17, mem: dib}) // CF_DIBV5
+				}
 			}
-			if err == nil {
-				err = add(17, dib)
-			} // CF_DIBV5
 		default:
 			err = &imagecapture.Error{Code: imagecapture.Unsupported}
 		}
@@ -107,25 +135,42 @@ func retryItems(s clip.Snapshot) ([]clipboardItem, error) {
 }
 
 // CF_DIBV5 with straight alpha and bottom-up BGRA rows for bitmap consumers.
-func retryBitmap(data []byte) ([]byte, error) {
+func bitmapMemory(data []byte) (uintptr, error) {
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Height > (16<<20)/cfg.Width {
-		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
+		return 0, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
+	// Render directly into the movable handle. Zero the reserved header fields.
+	size := 124 + 4*cfg.Width*cfg.Height
+	mem, _, err := globalAlloc.Call(0x42, uintptr(size)) // GMEM_MOVEABLE | GMEM_ZEROINIT
+	if mem == 0 {
+		return 0, err
+	}
+	buf, err := lockClipboardMemory(mem, size)
+	if err != nil {
+		_, _, _ = globalFree.Call(mem)
+		return 0, err
+	}
+	defer func() { _, _, _ = globalUnlock.Call(mem) }()
+	fillBitmap(buf, img)
+	return mem, nil
+}
+
+func fillBitmap(buf []byte, img image.Image) {
+	cfg := img.Bounds().Size()
 	const header = 124
-	stride := 4 * cfg.Width
-	buf := make([]byte, header+stride*cfg.Height)
+	stride := 4 * cfg.X
 	put := binary.LittleEndian.PutUint32
 	put(buf, header)
-	put(buf[4:], uint32(cfg.Width))
-	put(buf[8:], uint32(cfg.Height))
+	put(buf[4:], uint32(cfg.X))
+	put(buf[8:], uint32(cfg.Y))
 	put(buf[12:], 32<<16|1) // 32 bits per pixel, one plane
 	put(buf[16:], 3)        // BI_BITFIELDS
 	put(buf[20:], uint32(len(buf)-header))
@@ -134,13 +179,12 @@ func retryBitmap(data []byte) ([]byte, error) {
 	put(buf[48:], 0xff)
 	put(buf[52:], 0xff000000)
 	put(buf[56:], 0x73524742) // LCS_sRGB
-	row := image.NewNRGBA(image.Rect(0, 0, cfg.Width, 1))
-	for y := 0; y < cfg.Height; y++ {
-		draw.Draw(row, row.Bounds(), img, image.Pt(0, cfg.Height-1-y), draw.Src)
+	row := image.NewNRGBA(image.Rect(0, 0, cfg.X, 1))
+	for y := 0; y < cfg.Y; y++ {
+		draw.Draw(row, row.Bounds(), img, image.Pt(0, cfg.Y-1-y), draw.Src)
 		dst := buf[header+y*stride:]
 		for i := 0; i < stride; i += 4 {
 			dst[i], dst[i+1], dst[i+2], dst[i+3] = row.Pix[i+2], row.Pix[i+1], row.Pix[i], row.Pix[i+3]
 		}
 	}
-	return buf, nil
 }

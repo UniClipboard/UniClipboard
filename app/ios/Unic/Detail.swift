@@ -39,7 +39,6 @@ struct Detail: View {
     if let onClose { onClose() } else { dismiss() }
   }
   @State private var text = ""
-  @State private var imagePath: String?
   @State private var sending = false
   @State private var copied = false
   @State private var truncated = false
@@ -48,10 +47,11 @@ struct Detail: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2))) private var slide: CGFloat = 0
   @State private var exitOffset: CGFloat?
+  @State private var imageID: String?
   @State private var tagging = false
   private var current: Clip { state.clips.first { $0.id == clip.id } ?? clip }
   private var starred: Bool { current.tags?.contains("starred") == true }
-  private var kind: HistoryKind { clip.displayKind }
+  private var kind: HistoryKind { imageID == clip.id ? .image : clip.displayKind }
   private var source: String {
     let peer = state.devices.first { $0.id == clip.origin?.deviceId }
     if let name = peer?.title ?? clip.sourceApplication?.name, !name.isEmpty {
@@ -79,12 +79,10 @@ struct Detail: View {
                 Text(kind.title).font(.system(size: 12, weight: .medium))
               }.padding(.horizontal, 10).frame(height: 28).background(.quaternary, in: Capsule())
             }.padding(.horizontal, 4)
-            if let imagePath {
-              ImageDetail(path: imagePath)
-            } else if clip.kind.hasPrefix("directory") {
+            if clip.kind.hasPrefix("directory") {
               FolderListing(clip: clip)
-            } else if [.file, .group].contains(clip.displayKind) {
-              FileDetailCard(clip: clip)
+            } else if [.image, .file, .group].contains(clip.displayKind) {
+              ImageDetail(clip: clip).id(clip.id)
             } else {
               Text(text.isEmpty ? clip.title : text).lineSpacing(6).textSelection(.enabled)
                 .font(.system(size: 17)).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
@@ -102,6 +100,7 @@ struct Detail: View {
         bar
       }
     }
+    .onPreferenceChange(PreviewedImageID.self) { imageID = $0 }
     .offset(x: reduced || onClose == nil ? 0 : exitOffset ?? slide)
     .accessibilityAction(.escape, close)
     .overlay {
@@ -133,10 +132,7 @@ struct Detail: View {
     }
     .task(id: clip.id) {
       do {
-        if kind == .image {
-          let path = try object(await state.host.imagePreview(clip.id))["path"] as? String
-          if !Task.isCancelled { imagePath = path }
-        } else if kind == .text || kind == .url {
+        if kind == .text || kind == .url {
           let result = try await state.fullText(clip.id)
           if !Task.isCancelled { (text, truncated) = result }
         }

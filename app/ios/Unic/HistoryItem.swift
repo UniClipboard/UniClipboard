@@ -77,13 +77,13 @@ struct HistoryCard: View {
   let latest, selecting, selected, copied: Bool
   var recessed = false
   @State private var preview: UIImage?
-  private var kind: HistoryKind { clip.displayKind }
+  private var kind: HistoryKind { preview == nil ? clip.displayKind : .image }
   private var dark: Bool { kind == .url || kind == .image && preview != nil }
 
   var body: some View {
     (recessed ? Color(uiColor: .tertiarySystemGroupedBackground) : Color.card).aspectRatio(1, contentMode: .fit)
       .overlay {
-        if kind == .image {
+        if clip.displayKind == .image || clip.displayKind == .file {
           GeometryReader { geo in
             let pixels = Int(ceil(geo.size.width * scale))
             Color.clear.overlay {
@@ -95,9 +95,8 @@ struct HistoryCard: View {
               }
             }
             .task(id: "\(clip.revision)-\(pixels)") {
-              guard pixels > 0, let raw = try? await state.host.imagePreview(clip.id),
-                    let path = try? object(raw)["path"] as? String, !Task.isCancelled else { return }
-              let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: pixels, target: .card)
+              guard pixels > 0, let source = try? await HistoryPreview.load(clip, host: state.host) else { return }
+              let image = await source.thumbnail(width: pixels, target: .card)
               if !Task.isCancelled { preview = image }
             }
             .onDisappear { preview = nil }
@@ -207,20 +206,23 @@ struct FilePreview: View {
 struct HistoryRow: View {
   let clip: Clip
   let compact, selecting, selected: Bool
+  @State private var imageID: String?
   var body: some View {
     HStack(spacing: 12) {
       if selecting { Image(systemName: selected ? "checkmark.circle.fill" : "circle").foregroundStyle(.blue) }
-      Glyph(clip.displayKind.icon, compact ? 16 : 20).foregroundStyle(clip.displayKind.tint)
-        .frame(width: compact ? 28 : 36, height: compact ? 28 : 36)
-        .background(clip.displayKind.tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
+      HistoryThumbnail(clip: clip, edge: compact ? 28 : 36)
       VStack(alignment: .leading, spacing: 5) {
         Text(clip.title).lineLimit(compact ? 1 : 3)
-        if !compact { Text(clip.displayKind.title + " · " + clip.bytes).font(.caption).foregroundStyle(.secondary) }
+        if !compact {
+          let kind = imageID == clip.id ? HistoryKind.image : clip.displayKind
+          Text(kind.title + " · " + clip.bytes).font(.caption).foregroundStyle(.secondary)
+        }
       }
       Spacer()
       if clip.pinned { Image(systemName: "pin.fill").foregroundStyle(.orange) }
       Text(clip.age).lineLimit(1).font(.caption).foregroundStyle(.secondary)
     }.padding(.vertical, compact ? 0 : 6)
+      .onPreferenceChange(PreviewedImageID.self) { imageID = $0 }
   }
 }
 
@@ -271,6 +273,9 @@ struct HistoryContext: View {
   private var preview: some View {
     VStack(spacing: 0) {
       Capsule().fill(.tertiary).frame(width: 36, height: 4).padding(.top, 8)
+      if clip.displayKind == .file || clip.displayKind == .image {
+        HistoryThumbnail(clip: clip, edge: 128).padding(.top, 8)
+      }
       Text(clip.title).font(clip.title.count <= 26 ? .title3.bold() : .body).lineLimit(7)
         .frame(maxWidth: .infinity, minHeight: 72).padding(.horizontal, 16).accessibilityIdentifier(
           "history-preview-text")

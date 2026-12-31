@@ -56,16 +56,23 @@ func (s *traySync) start(ctx context.Context, target bool, hooks trayHooks, refr
 		cancel()
 		hooks.runOnMain(func() {
 			s.busy = false
-			if ctx.Err() != nil || s.version != version {
+			if ctx.Err() != nil {
 				return
 			}
 			if err != nil {
 				host.LogFailure()
+				// An unrelated configuration change cannot dismiss the error.
+				if s.enabled == target {
+					return
+				}
 				s.failed = true
-			} else {
-				s.observe(target)
+				refresh()
+				return
 			}
-			refresh()
+			if s.version == version {
+				s.observe(target)
+				refresh()
+			}
 		})
 	}()
 }

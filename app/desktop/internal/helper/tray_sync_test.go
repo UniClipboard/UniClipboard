@@ -80,6 +80,33 @@ func TestTraySyncAction(t *testing.T) {
 	}
 }
 
+func TestTraySyncFailureAfterConfigUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+	}{
+		{"unrelated change", true},
+		{"already paused elsewhere", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			main := make(chan func(), 1)
+			hooks := trayHooks{
+				runOnMain: func(fn func()) { main <- fn },
+				setSync:   func(context.Context, bool) error { return errors.New("conflict") },
+			}
+			s := traySync{enabled: true}
+			refreshed := false
+			s.start(t.Context(), false, hooks, func() { refreshed = true })
+			s.observe(tc.enabled)
+			finishTraySync(t, main)
+			// A failed pause still needs feedback unless sync is already paused.
+			if s.busy || s.enabled != tc.enabled || s.failed != tc.enabled || refreshed != tc.enabled {
+				t.Fatalf("enabled=%t busy=%t failed=%t refreshed=%t", s.enabled, s.busy, s.failed, refreshed)
+			}
+		})
+	}
+}
+
 func TestTraySyncCompletion(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

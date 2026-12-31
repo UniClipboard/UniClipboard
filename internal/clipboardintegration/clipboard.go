@@ -48,7 +48,6 @@ type Clipboard struct {
 	failedCopyID   string // a terminal capture failure for one native generation
 	unread         unreadItem
 	readStarted    time.Time // when the last look at the clipboard began
-	baseline       string    // new for each baseline, but not when a skipped copy completes it
 	launch         *launchCopies
 	now            func() time.Time // for tests
 	blockedCopyID  string
@@ -65,14 +64,14 @@ type Clipboard struct {
 // Only the current receipt may retry. Never rebase a retry onto a newer copy.
 type applyRetry struct {
 	receipt  engineapi.ReceiptID
-	baseline string
+	epoch    string
 	sequence uint64
 	copyID   string
 	attempts int
 }
 
 func (a *applyRetry) current(c *Clipboard) bool {
-	return a.baseline == c.baseline && a.sequence == c.seq && a.copyID != "" && a.copyID == c.seenCopyID
+	return a.epoch == c.epoch && a.sequence == c.seq && a.copyID != "" && a.copyID == c.seenCopyID
 }
 
 func (c *Clipboard) retryAfterFailure(ctx context.Context, a *applyRetry, err, reportErr error) {
@@ -232,9 +231,6 @@ func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease en
 	}
 	c.diag.record("baseline", "baseline", nil, captureDetails{image: hasImagePart(snap)})
 	c.epoch, c.seq = epoch, 1
-	if !c.unread.stands(snap.CopyID) {
-		c.baseline = epoch
-	}
 	c.remember(snap, snap.ObservationHash())
 	c.blockedCopyID = ""
 	return nil
@@ -260,8 +256,8 @@ func (c *Clipboard) skipUnread(ctx context.Context, copyID string, cause error, 
 }
 
 // startWithout sets a baseline for a copy whose content is unknown. A baseline
-// is never saved or sent. If the copy can be read later, its content completes
-// this baseline.
+// is never saved or sent. If the copy can be read later, completeUnread adds its
+// content.
 func (c *Clipboard) startWithout(ctx context.Context, copyID string, cause error) {
 	if err := c.rebase(ctx, clip.Snapshot{CopyID: copyID}, "", true); err != nil {
 		return
@@ -271,6 +267,17 @@ func (c *Clipboard) startWithout(ctx context.Context, copyID string, cause error
 		c.launch.missed = copyID
 	}
 	c.diag.result("baseline", "skipped", cause)
+}
+
+// completeUnread adds the content of a skipped copy to the baseline that already
+// stands for it. The Engine is not told. It would need a new epoch for that, and
+// then refuse text that a reconnecting device is still sending.
+func (c *Clipboard) completeUnread(s clip.Snapshot) bool {
+	if c.epoch == "" || !c.unread.stands(s.CopyID) {
+		return false
+	}
+	c.remember(s, s.ObservationHash())
+	return true
 }
 
 func (c *Clipboard) namesCopies() bool {
@@ -286,7 +293,11 @@ func (c *Clipboard) generation() string {
 }
 
 func (c *Clipboard) observeCaptureBlock(ctx context.Context, copyID, marker string) {
-	if c.epoch == "" || c.unread.stands(copyID) {
+	if c.completeUnread(clip.Snapshot{CopyID: copyID}) {
+		c.blockedCopyID = copyID
+		return
+	}
+	if c.epoch == "" {
 		if err := c.rebase(ctx, clip.Snapshot{CopyID: copyID}, "", true); err != nil {
 			c.epoch = ""
 			return
@@ -389,6 +400,9 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 }
 
 func (c *Clipboard) observeBaseline(ctx context.Context, s clip.Snapshot) bool {
+	if c.completeUnread(s) {
+		return true
+	}
 	err := c.rebase(ctx, s, "", false)
 	if err == nil {
 		return true
@@ -588,7 +602,7 @@ func (c *Clipboard) applyReceived(ctx context.Context, poll bool) {
 	}
 
 	// Pick up whatever the user copied since the last poll first.
-	started, baseline, sequence, blocked, skipped := c.epoch != "", c.baseline, c.seq, c.blockedCopyID, c.unread
+	epoch, sequence, blocked, skipped := c.epoch, c.seq, c.blockedCopyID, c.unread
 	c.tickLocked(ctx) // starts an epoch if there is none, or reports a newer copy
 	switch {
 	case c.epoch == "":
@@ -597,12 +611,12 @@ func (c *Clipboard) applyReceived(ctx context.Context, poll bool) {
 	case c.uncertainWrite != nil:
 		c.logApplySkip(ctx, "unverified_write")
 		return
-	case blocked != c.blockedCopyID && !skipped.stands(c.blockedCopyID) || started && (baseline != c.baseline || sequence != c.seq):
+	case blocked != c.blockedCopyID && !skipped.stands(c.blockedCopyID) || epoch != "" && (epoch != c.epoch || sequence != c.seq):
 		c.logApplySkip(ctx, "local_changed")
 		return
 	}
 	if !retrying {
-		attempt = &applyRetry{receipt: r.ReceiptID, baseline: c.baseline, sequence: c.seq, copyID: c.seenCopyID}
+		attempt = &applyRetry{receipt: r.ReceiptID, epoch: c.epoch, sequence: c.seq, copyID: c.seenCopyID}
 	} else if !attempt.current(c) {
 		c.logApplySkip(ctx, "local_changed")
 		return

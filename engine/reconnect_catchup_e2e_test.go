@@ -3,9 +3,12 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,17 +49,7 @@ func TestReconnectCatchupPreservesOfflineClipboardE2E(t *testing.T) {
 	waitCatchupPeer(t, right.engine, leftID, true)
 	setBlocked := func(blocked bool) {
 		t.Helper()
-		left.network.SetBlocked(blocked)
-		right.network.SetBlocked(blocked)
-		if !blocked {
-			for _, eng := range []*engine.Engine{left.engine, right.engine} {
-				if err := eng.NotifyNetworkChanged(ctx); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		waitCatchupPeer(t, left.engine, rightID, !blocked)
-		waitCatchupPeer(t, right.engine, leftID, !blocked)
+		setCatchupBlocked(t, left, right, leftID, rightID, blocked)
 	}
 
 	const leftCopy, rightCopy, newestCopy = "synthetic-left", "synthetic-right", "synthetic-right-next"
@@ -100,6 +93,73 @@ func TestReconnectCatchupPreservesOfflineClipboardE2E(t *testing.T) {
 	checks = append(checks, "an unchanged board automatically applied the newer catch-up while the already-received peer copy was skipped")
 }
 
+// slowStartBoard holds a copy that cannot be read at first.
+type slowStartBoard struct {
+	testboard.Dir
+	number   atomic.Int64
+	readable atomic.Bool
+}
+
+func (*slowStartBoard) HasCopyID() bool { return true }
+
+func (b *slowStartBoard) ClipboardGeneration() string {
+	return strconv.FormatInt(b.number.Load(), 10)
+}
+
+func (b *slowStartBoard) Read() (clip.Snapshot, error) {
+	if !b.readable.Load() {
+		return clip.Snapshot{}, errors.New("clipboard busy")
+	}
+	s, err := b.Dir.Read()
+	s.CopyID = b.ClipboardGeneration()
+	return s, err
+}
+
+func (b *slowStartBoard) Write(s clip.Snapshot) error {
+	b.number.Add(1)
+	return b.Dir.Write(s)
+}
+
+// A copy that was skipped at startup can become readable while text from a
+// reconnecting device is on its way. That is not a newer copy, so the text is
+// still applied.
+func TestReconnectCatchupReplacesSkippedStartupCopyE2E(t *testing.T) {
+	const startup, offline = "synthetic-startup", "synthetic-offline"
+	left, right := startCatchupEngine(t, "Left"), startCatchupClipboardNode(t, "Right")
+	left.board = testboard.Dir(t.TempDir())
+	if err := left.board.Write(clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte(startup)}}}); err != nil {
+		t.Fatal(err)
+	}
+	board := &slowStartBoard{Dir: left.board}
+	adapter := clipboardintegration.New(clipboardintegration.Local{Engine: left.engine}, board, 25*time.Millisecond, nil)
+	pause := runCatchupAdapter(t, adapter)
+	waitUntil(t, 5*time.Second, "the unreadable startup copy is skipped", adapter.Ready)
+
+	leftID, rightID := pairAndConnect(t, left.engine, right.engine)
+	setCatchupBlocked(t, left, right, leftID, rightID, true)
+	right.copy(t, offline, 1)
+	pause()
+	setCatchupBlocked(t, left, right, leftID, rightID, false)
+	received := waitForHistoryText(t, left.engine, rightID, offline, 1)
+	board.readable.Store(true)
+	runCatchupAdapter(t, adapter)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("catch-up audit: %v", catchupApplyEvidence(context.Background(), left.engine, received))
+		}
+	})
+	waitUntil(t, 5*time.Second, "the catch-up replaces the startup copy", func() bool {
+		return left.text(t) == offline
+	})
+	page, err := left.engine.ListHistory(t.Context(), engineapi.ListHistoryRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("history has %d items, want only the received one", len(page.Items))
+	}
+}
+
 func catchupApplyEvidence(ctx context.Context, eng *engine.Engine, id engineapi.HistoryID) []string {
 	result, err := eng.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(id)})
 	if err != nil {
@@ -124,9 +184,24 @@ type catchupClipboardNode struct {
 	board   testboard.Dir
 }
 
-func startCatchupClipboardNode(t *testing.T, name string) catchupClipboardNode {
+func setCatchupBlocked(t *testing.T, left, right catchupClipboardNode, leftID, rightID string, blocked bool) {
 	t.Helper()
-	ctx := t.Context()
+	left.network.SetBlocked(blocked)
+	right.network.SetBlocked(blocked)
+	if !blocked {
+		for _, eng := range []*engine.Engine{left.engine, right.engine} {
+			if err := eng.NotifyNetworkChanged(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	waitCatchupPeer(t, left.engine, rightID, !blocked)
+	waitCatchupPeer(t, right.engine, leftID, !blocked)
+}
+
+// startCatchupEngine starts a node without a clipboard.
+func startCatchupEngine(t *testing.T, name string) catchupClipboardNode {
+	t.Helper()
 	network := newToggleTransport()
 	eng := startRelayTestEngineWithPlugin(t, name, "", false, 10<<20, tailcat.NewOn(network), engine.Options{
 		HostCapabilities: engineapi.HostCapabilities{
@@ -134,16 +209,31 @@ func startCatchupClipboardNode(t *testing.T, name string) catchupClipboardNode {
 			Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable,
 		},
 	})
-	board := testboard.Dir(t.TempDir())
-	adapter := clipboardintegration.New(clipboardintegration.Local{Engine: eng}, board, 25*time.Millisecond, nil)
-	adapter.Initialize(ctx)
+	return catchupClipboardNode{engine: eng, network: network}
+}
+
+func startCatchupClipboardNode(t *testing.T, name string) catchupClipboardNode {
+	t.Helper()
+	n := startCatchupEngine(t, name)
+	n.board = testboard.Dir(t.TempDir())
+	adapter := clipboardintegration.New(clipboardintegration.Local{Engine: n.engine}, n.board, 25*time.Millisecond, nil)
+	adapter.Initialize(t.Context())
 	if !adapter.Ready() {
 		t.Fatal("clipboard observation baseline is unavailable")
 	}
+	runCatchupAdapter(t, adapter)
+	return n
+}
+
+// runCatchupAdapter returns a function that stops the adapter and waits for it.
+func runCatchupAdapter(t *testing.T, adapter *clipboardintegration.Clipboard) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
 	finished := make(chan struct{})
 	go func() { defer close(finished); adapter.Run(ctx) }()
-	t.Cleanup(func() { <-finished })
-	return catchupClipboardNode{engine: eng, network: network, board: board}
+	stop = func() { cancel(); <-finished }
+	t.Cleanup(stop)
+	return stop
 }
 
 func waitCatchupPeer(t *testing.T, eng *engine.Engine, peer string, connected bool) {

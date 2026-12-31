@@ -124,6 +124,10 @@ type startEngine struct {
 	receipt engineapi.ReceiptID
 	suspend int // observations and applications to refuse
 	blocks  int
+	epoch   string // of the last baseline
+	// checkpoint is the epoch in which a reconnecting device was asked for its
+	// text. The Engine never applies that text in another one.
+	checkpoint string
 	// onImport runs once, instead of the next import.
 	onImport func() error
 }
@@ -157,12 +161,16 @@ func (e *startEngine) ObserveClipboard(ctx context.Context, o engineapi.Observat
 	if err := e.refuse(); err != nil {
 		return engineapi.ObservationResult{}, err
 	}
+	e.epoch = o.Epoch
 	return e.Local.ObserveClipboard(ctx, o)
 }
 
 func (e *startEngine) BeginApply(ctx context.Context, r engineapi.ApplyRequest) (engineapi.ApplyTicket, error) {
 	if err := e.refuse(); err != nil {
 		return engineapi.ApplyTicket{}, err
+	}
+	if e.checkpoint != "" && e.checkpoint != e.epoch {
+		return engineapi.ApplyTicket{}, &engine.Error{Code: engineapi.CodeConflict}
 	}
 	return e.BeginApplyHistory(ctx, engineapi.ApplyHistoryRequest{HistoryID: e.saved, ExpectedEpoch: r.ExpectedEpoch, ExpectedSequence: r.ExpectedSequence})
 }
@@ -340,8 +348,9 @@ func TestSkippedItemReadLaterIsNotNew(t *testing.T) {
 	}
 }
 
-// Reading the old item late is not a newer copy, so it does not use up the one
-// attempt that received content gets.
+// Reading the old item late is not a newer copy. It does not use up the one
+// attempt that received content gets, or make text from a reconnecting device
+// look outdated.
 func TestSkippedItemReadLaterKeepsReceivedContent(t *testing.T) {
 	t.Parallel()
 	for _, marker := range []string{"", "ExcludeClipboardContentFromMonitorProcessing"} {
@@ -356,6 +365,7 @@ func TestSkippedItemReadLaterKeepsReceivedContent(t *testing.T) {
 				b.copy("", errTemporaryRead)
 				f.connect(t, startBoardWindows{b}, true)
 				f.wait(t, startReadLimit)
+				f.engine.checkpoint = f.engine.epoch
 				if tc.busy > 0 {
 					f.receive(t, "one")
 				}

@@ -113,6 +113,13 @@ def stalled_destination(peer, item):
             for method in ("cancelCode", "suspend", "close"):
                 pool.submit(peer.call, method).result(timeout=5)
                 assert not export.done(), "export was not blocked during " + method
+            try:
+                pool.submit(peer.call, "state").result(timeout=5)
+            except ValueError as error:
+                assert str(error) == "state/not_running"
+            else:
+                raise AssertionError("closed session still served requests during export")
+            assert not export.done()
         finally:
             os.close(reader)
             os.close(writer)

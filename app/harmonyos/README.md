@@ -129,17 +129,25 @@ The demo contains no native library or network grants. It stores changes in memo
 
 ## Invitation testing
 
-Publish a GitHub release on a main commit with a unique tag such as
-`harmonyos/v0.1.0-build.3`. Use an increasing positive build number.
-The version name is `0.1.0` and the version code is `3` in this example.
+Run **Prepare Release** with `platform=harmonyos` for an independent release.
+Use `platform=mobile` to share one version and build number with Android and
+iOS. Use a source that contains `products.harmonyos` in `release/products.toml`.
+Review the generated changelogs and merge the release PR. Both channels
+create a GitHub prerelease and submit only a Huawei invitation test. Before
+merging, check for another Huawei review in progress. If the review limit
+is reached, preserve the existing draft and reconcile it in the console.
+
+For a direct release, publish on a main commit with a unique tag such as
+`harmonyos/v0.1.0-build.4`. Use an increasing positive build number.
+The version name is `0.1.0` and the version code is `4` in this example.
 The workflow also accepts a published tag manually on main. Use that entry
 point when publishing with GitHub Actions' built-in token, which suppresses
 downstream release events. Check the dispatched run as well as the dispatcher.
 
 The native release builds in a separate directory with bundle ID
 `app.uniclipboard.huawei`. To check packaging locally, use the build environment
-above and run `./build-release.sh 0.1.0 3` from this directory. Inspect
-`unzip -p build/Unic-0.1.0-3-unsigned.app pack.info`. The emulator identity
+above and run `./build-release.sh 0.1.0 4` from this directory. Inspect
+`unzip -p build/Unic-0.1.0-4-unsigned.app pack.info`. The emulator identity
 and demo are independent. Keep signed packages and credentials private.
 
 Restrict the GitHub environment `harmony-internal` to the main branch.

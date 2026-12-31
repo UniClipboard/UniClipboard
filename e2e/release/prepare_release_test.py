@@ -852,6 +852,7 @@ class WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(jobs["deliver"]["needs"], ["build", "upgrade"])
         check = jobs["upgrade"]
         self.assertEqual(check["needs"], "build")
+        self.assertEqual(check["if"], "${{ !cancelled() && needs.build.result == 'success' }}")
         self.assertNotIn("environment", check)
         self.assertNotIn("continue-on-error", check)
         cases = check["strategy"]["matrix"]["include"]

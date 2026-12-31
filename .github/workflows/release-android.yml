@@ -248,6 +248,8 @@ jobs:
 
   upgrade:
     needs: build
+    # A non-publishing run intentionally skips the upstream release-gate.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:

@@ -181,7 +181,44 @@ func TestHelperUpgradeDuringExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = owner.Close() }()
-	if info, err := recheckExitingHelper(t.Context(), dir); err != nil || info.PID != owner.Info().PID {
-		t.Fatalf("did not reuse successor: %v, %v", info, err)
+	for _, probeErr := range []error{ErrUnavailable, errPeerExecutableUnavailable} {
+		if info, err := helperAfterProbe(t.Context(), dir, probeErr); err != nil || info.PID != owner.Info().PID {
+			t.Fatalf("did not reuse successor after %v: %v, %v", probeErr, info, err)
+		}
+	}
+	if _, err := helperAfterProbe(t.Context(), dir, unix.EACCES); !errors.Is(err, unix.EACCES) {
+		t.Fatalf("ignored access error: %v", err)
+	}
+
+	// A lock mismatch is fatal while the pinned process is alive. Once
+	// that same process exits we can recheck without sending a signal.
+	child := exec.CommandContext(t.Context(), "cat")
+	input, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.PidfdOpen(child.Process.Pid, 0)
+	if err != nil {
+		_ = input.Close()
+		_ = child.Wait()
+		if errors.Is(err, unix.ENOSYS) {
+			return
+		}
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	liveErr := missingPeerLock(fd)
+	_ = input.Close()
+	if err := child.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if liveErr == nil || errors.Is(liveErr, unix.ESRCH) {
+		t.Fatalf("live peer without profile lock: %v", liveErr)
+	}
+	if err := missingPeerLock(fd); !errors.Is(err, unix.ESRCH) {
+		t.Fatalf("exited peer: %v", err)
 	}
 }

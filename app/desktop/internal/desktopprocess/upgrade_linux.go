@@ -14,6 +14,19 @@ import (
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
+// Called under install.lock. Only a stale build can authorize a retirement
+// attempt. A disappearing peer warrants another observation, never a signal.
+func helperAfterProbe(ctx context.Context, dir string, probeErr error) (Info, error) {
+	switch {
+	case errors.Is(probeErr, ErrStaleBuild):
+		return releaseReplacedHelper(ctx, dir)
+	case errors.Is(probeErr, ErrUnavailable), errors.Is(probeErr, errPeerExecutableUnavailable):
+		return recheckExitingHelper(ctx, dir)
+	default:
+		return Info{}, probeErr
+	}
+}
+
 // The launcher holds install.lock. Only the Helper can release its runtime
 // and distinguish a borrowed standalone daemon from one it owns. Give it
 // SIGTERM through the live endpoint's pidfd, never SIGKILL or a numeric PID.
@@ -36,7 +49,8 @@ func releaseReplacedHelper(ctx context.Context, dir string) (Info, error) {
 		_ = conn.Close()
 	}
 	if !errors.Is(err, unix.ENOENT) && !errors.Is(err, unix.ECONNREFUSED) &&
-		!errors.Is(err, unix.ESRCH) && !errors.Is(err, unix.ECONNRESET) {
+		!errors.Is(err, unix.ESRCH) && !errors.Is(err, unix.ECONNRESET) &&
+		!errors.Is(err, errPeerExecutableUnavailable) {
 		return Info{}, err
 	}
 	return recheckExitingHelper(ctx, dir)
@@ -57,6 +71,9 @@ func recheckExitingHelper(ctx context.Context, dir string) (Info, error) {
 			current = info
 			return true, nil
 		}
+		if errors.Is(err, errPeerExecutableUnavailable) {
+			return false, nil // Still connected to an unverified peer.
+		}
 		if !errors.Is(err, ErrUnavailable) {
 			return false, err
 		}
@@ -70,6 +87,10 @@ func recheckExitingHelper(ctx context.Context, dir string) (Info, error) {
 // exact process to exit, even if its window ignores the first close request.
 func retireUnlinked(ctx context.Context, conn net.Conn, root string, expected Info) error {
 	fd, err := peerPIDFD(conn)
+	if expected.Role == Helper && errors.Is(err, unix.EINVAL) {
+		// Some kernels return EINVAL for an already reaped socket peer.
+		return errPeerExecutableUnavailable
+	}
 	if err != nil {
 		return fmt.Errorf("%w: cannot pin desktop peer: %w", ErrStaleBuild, err)
 	}
@@ -94,7 +115,7 @@ func retireUnlinked(ctx context.Context, conn net.Conn, root string, expected In
 		lockRole = legacyTray
 	}
 	if !hasRoleLockFile(pid, root, lockRole) {
-		return errors.New("cannot verify replaced desktop peer's profile lock")
+		return missingPeerLock(fd)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -123,14 +144,24 @@ func retireUnlinked(ctx context.Context, conn net.Conn, root string, expected In
 func waitPeerExit(ctx context.Context, fd int, limit time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	return servicelaunch.Wait(wait, func() (bool, error) {
-		events := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-		_, err := unix.Poll(events, 0)
-		if errors.Is(err, unix.EINTR) {
-			return false, nil
-		}
-		return events[0].Revents&(unix.POLLIN|unix.POLLHUP) != 0, err
-	})
+	return servicelaunch.Wait(wait, func() (bool, error) { return peerExited(fd) })
+}
+
+func peerExited(fd int) (bool, error) {
+	events := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	_, err := unix.Poll(events, 0)
+	if errors.Is(err, unix.EINTR) {
+		return false, nil
+	}
+	return events[0].Revents&(unix.POLLIN|unix.POLLHUP) != 0, err
+}
+
+func missingPeerLock(fd int) error {
+	// Only the kernel handle can distinguish exit from a live foreign owner.
+	if exited, err := peerExited(fd); err == nil && exited {
+		return unix.ESRCH
+	}
+	return errors.New("cannot verify replaced desktop peer's profile lock")
 }
 
 func peerPIDFD(conn net.Conn) (int, error) {

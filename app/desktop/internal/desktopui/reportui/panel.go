@@ -154,7 +154,7 @@ func (p *Panel) change(action func(context.Context, reports.Record) (reports.Rec
 		next := state{history: history, index: v.index}
 		if err == nil && r.CreatedAt.IsZero() {
 			next.history = slices.Delete(history, v.index, v.index+1)
-			next.index = min(v.index, len(next.history)-1)
+			next.index = -1
 			next.message = "报告已删除"
 		} else {
 			history[v.index] = r

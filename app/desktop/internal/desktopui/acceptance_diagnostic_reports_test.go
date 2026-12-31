@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -208,6 +209,26 @@ func runReportFlow(t *testing.T, lang string) {
 	if calls.Load() != 0 || copied != "" {
 		t.Fatal("preview contacted support or copied text")
 	}
+	// Add another operation to the private journal before the selected
+	// upload. It must stay accessible without replacing the deletion result.
+	const olderID = "UR-7K3M-4F6T-X9Q2-0001"
+	if lang == "en" {
+		other := reports.New(dir, browsingTransport(func(req *http.Request) (*http.Response, error) {
+			_ = req.Body.Close()
+			data, err := json.Marshal(reports.Receipt{ID: olderID, Received: now, Expires: now.Add(168 * time.Hour)})
+			if err != nil {
+				return nil, err
+			}
+			return &http.Response{StatusCode: 201, Body: io.NopCloser(bytes.NewReader(data)), Header: http.Header{}}, nil
+		}))
+		preview, err := other.Preview(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = other.Upload(t.Context(), preview); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(file, []byte("changed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -263,6 +284,17 @@ func runReportFlow(t *testing.T, lang string) {
 		t.Fatal("unexpected request count")
 	}
 	shot("deleted")
+	if lang == "en" {
+		if view.HasText(olderID) || view.HasText(tr("报告已上传")) {
+			t.Fatal("deletion exposed a different report without explicit selection")
+		}
+		click("以往报告")
+		wait("previous receipt", func() bool { return view.HasText(olderID) })
+		if view.HasText(id) || view.HasText(tr("报告已删除")) {
+			t.Fatal("deleted receipt or stale deletion status")
+		}
+		shot("previous")
+	}
 }
 
 // Drive the same on-disk state and HTTP client as Settings. Observe the

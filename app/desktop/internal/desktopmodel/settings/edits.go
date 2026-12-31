@@ -45,6 +45,7 @@ type PreferencesEditor interface {
 	PanelActivation(shortcut, doubleTap, cache string) Edit
 	PanelActions(stack preferences.DesktopStack, cue preferences.DesktopCue, open preferences.DesktopQuickOpen) Edit
 	CopyFeedback(options preferences.CopyFeedback) Edit
+	Drop(options preferences.DesktopDrop) Edit
 	Notifications(options preferences.DesktopNotifications) Edit
 	ExternalAPI(options preferences.ExternalAPI) Edit
 	Diagnostics(audit bool, logging diagnostics.Logging, telemetry diagnostics.Telemetry) Edit

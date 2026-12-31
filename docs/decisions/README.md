@@ -106,3 +106,4 @@
 | 0081 | [插件声明配置界面与交互式渠道授权](proposed/0081-plugin-management-ui.md) | 已采纳，实施中 | [管理操作](../contracts/sync-integration-contract.md#4-management-operations) |
 | 0082 | [Share diagnostic reports with support](proposed/0082-diagnostic-reports.md) | accepted (Desktop only, native acceptance pending) | [Observability](../architecture/observability.md), [Observability contract](../contracts/observability-contract.md) |
 | 0083 | [Image and image file groups in history](archive/0083-image-history-groups.md) | archive | [Clipboard pipeline](../architecture/pipeline.md) |
+| 0084 | [桌面闪传（Drop）定向发送](proposed/0084-desktop-drop.md) | 已采纳，实施中 | [桌面运行时](../architecture/desktop-runtime.md)、[Quick Panel](../contracts/desktop-quick-panel-contract.md)、[空闲成本](../architecture/desktop-benchmark.md#helper-ui-idle-memory-checks) |

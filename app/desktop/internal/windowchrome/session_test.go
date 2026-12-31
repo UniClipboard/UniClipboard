@@ -9,8 +9,33 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
+
+func TestPanelMaterial(t *testing.T) {
+	for _, tc := range []struct {
+		platform string
+		kind     desktopkit.PanelKind
+		material mygo.Vibrancy
+		radius   int
+	}{
+		{"windows", desktopkit.ClipboardPanel, mygo.VibrancyAcrylic, 8},
+		{"windows", desktopkit.ClipboardFlyout, mygo.VibrancyAcrylic, 8},
+		{"windows", desktopkit.RadarPanel, mygo.VibrancyAcrylic, 8},
+		{"darwin", desktopkit.ClipboardPanel, mygo.VibrancyNone, 0},
+		{"darwin", desktopkit.ClipboardFlyout, mygo.VibrancyNone, defaultCornerRadius},
+		{"darwin", desktopkit.RadarPanel, mygo.VibrancyNone, 26},
+		{"linux", desktopkit.ClipboardPanel, mygo.VibrancyNone, 0},
+		{"linux", desktopkit.ClipboardFlyout, mygo.VibrancyNone, defaultCornerRadius},
+		{"linux", desktopkit.RadarPanel, mygo.VibrancyNone, 0},
+	} {
+		material, radius := panelMaterial(tc.platform, tc.kind)
+		if material != tc.material || radius != tc.radius {
+			t.Errorf("%s panel %d: got (%q, %d), want (%q, %d)", tc.platform, tc.kind, material, radius, tc.material, tc.radius)
+		}
+	}
+}
 
 func TestClampCornerRadii(t *testing.T) {
 	cases := []struct {

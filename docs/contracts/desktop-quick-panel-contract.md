@@ -74,6 +74,36 @@ Use a one-second deadline to wait for restored focus and released trigger keys a
 
 Cancellation, external blur, a newer session, shutdown, failed apply, uncertain apply completion, missing permission, target exit/reuse, focus theft, clipboard replacement and partial input injection must never retry paste or replay the clipboard write. Clipboard application may already have completed after cancellation; do not roll it back or report it as pasted. Explicit Escape dismissal can restore focus only while unic still owns the foreground. External blur never restores focus. Hide/reopen and mutation completion must remain generation-bound.
 
+## Drop
+
+The [Drop preference](local-service-config-contract.md#desktop-drop) applies
+when the primary mouse button is held before the configured modifier. A
+keyboard-only hold keeps its binding. The mouse-first hold claims that press
+until release. Premature release or a conflicting chord cancels the hold.
+On X11 a source must begin an XDND drag. macOS uses Option for Alt and
+requires access to global input. Settings can also open Drop manually.
+
+Drop opens a separate inactive destination in the Quick Panel role, without
+capturing the foreground target. Only a copy drop on a paired device avatar
+can send. The supported native offers are local file lists (including image
+files and directories), PNG and UTF-8 text, in that order. A text path remains
+text. Move-only, partial file selections and background drops cannot send.
+Identity and position remain fixed within a page. Connection hints describe
+the opening snapshot. Actual route, limits and quota are service decisions.
+
+Each accepted gesture submits one snapshot to one explicit device through
+the [local service](local-service-contract.md), with Cue suppressed. This
+records history under the usual policy without applying it to the local
+clipboard. The client never falls back to broadcast. A retry after a definite
+LAN reachability failure uses the existing history ID and a new request.
+Closing stops observation and leaves admitted service work intact.
+
+The ring reflects byte progress for the selected operation, request and peer.
+At 100% the client waits for confirmation. Only `remote_received` denotes
+delivery. Relay storage is pending pickup, a local write is unconfirmed and
+remote discard is a rejection. Limit, quota, authorization and reachability
+errors stay in the window without displaying source paths or backend messages.
+
 ## Shortcut preference
 
 The resident Helper owns system-wide shortcuts while Desktop integration runs.

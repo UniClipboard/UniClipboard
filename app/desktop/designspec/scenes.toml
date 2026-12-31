@@ -155,6 +155,11 @@ vertical_scroll = true
 min_interactive_controls = 1
 
 [[scenes]]
+id = "settings:drop"
+vertical_scroll = true
+min_interactive_controls = 3
+
+[[scenes]]
 id = "settings:copyFeedback"
 vertical_scroll = true
 min_interactive_controls = 7

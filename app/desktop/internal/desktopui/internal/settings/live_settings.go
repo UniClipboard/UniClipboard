@@ -65,6 +65,8 @@ func (d *Page) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 	case "shortcuts":
 		d.editShortcuts(k, &cfg, save)
 
+	case "drop":
+		d.dropSettings(k, &cfg.Desktop.Drop, func() { save(d.sessions.Policy.Drop(cfg.Desktop.Drop)) })
 	case "copyFeedback":
 		d.feedbackSettings(k, &cfg.Desktop.CopyFeedback, func() { save(d.sessions.Policy.CopyFeedback(cfg.Desktop.CopyFeedback)) })
 	case "notifications":

@@ -1777,7 +1777,11 @@ The Quick Panel satellite uses the History renderers for stored Smart Preview
 cards. Copying a preview value keeps keyboard focus in the panel.
 Image previews show available QR details below the image. A wrapping tag bar
 shows the selected entry's tags, and the satellite sizes itself to fit the
-preview and tags within its height cap.
+preview and tags within its height cap. On Windows, the panel checks the
+satellite and search suggestion windows before showing them and after the
+panel moves or resizes. If a DPI change scaled a window twice, the panel
+reapplies its current size in device-independent pixels. Native placement
+still constrains the window to the display's work area.
 
 Each Quick Panel opening creates a history view and its own history session. It never constructs the main window or its workspaces. A keyboard selection and a delayed hover preview may identify different records. The [ordered selection](../../app/desktop/internal/desktopapp/panel/queue.go) uses content types, availability and MIME facts. The [merge reader](../../app/desktop/internal/desktopapp/panel/merge.go) resolves missing parts and reconciles an uncertain commit by request ID. The native controller owns target capture, focus, clipboard validation and paste. After a hidden paste fails, [the host](../../app/desktop/internal/desktopui/panel/process.go) retains only ordered IDs, content facts, input byte counts, the separator and request and commit identities for a deliberate retry. It discards the old target and all preview data. The new opening reads the committed text once to reconstruct selected rows outside the active filter. Byte counts preserve empty separators and separators that also occur in an input.
 

@@ -156,12 +156,13 @@ independently of the selected layout.
 
 The system clipboard never decides whether Desktop starts. `unicd` stays
 healthy while it waits for the clipboard, so the Helper opens Desktop after at
-most two seconds without an answer. It keeps asking `unicd` in the background,
-with pauses that grow from two to thirty seconds. Until the clipboard is ready,
-new copies are not captured, but history, settings and devices work. The only
-answer that ends the service is HTTP 409, from a service that is retiring or
-belongs to a CLI command. Lightweight background startup follows the same rule,
-but asks only once.
+most two seconds without an answer. HTTP 503, or a session without a supported
+clipboard, does not stop it either. Any other failure ends the start, for
+example HTTP 409 from a service that is retiring or belongs to a CLI command.
+The Helper and lightweight background startup ask once. `unicd` keeps the
+request and [retries on its own](headless.md). Until the
+clipboard is ready, new copies are not captured, but history, settings and
+devices work.
 
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. Desktop opts in to the sole supported native clipboard adapter in unicd. Quick Panel runs in a separate OS process with bounded windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
 

@@ -213,6 +213,10 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
+If the daemon cannot open the clipboard, for example because another macOS user
+is active, it answers HTTP 503 and keeps the request. It tries again after
+pauses that grow from two to thirty seconds, until the clipboard opens, the
+session turns out to have no supported clipboard, or the service stops.
 The built-in adapter imports snapshots without file references directly
 into the service. For file references it calls the adapter import handler
 in process. External adapters reach that handler over the private socket.

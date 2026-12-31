@@ -271,9 +271,7 @@ func startLightweightBackground(ctx context.Context, dir, socket string) (bool, 
 		return false, err
 	}
 	if host.UseDaemonClipboard {
-		// unicd keeps waiting for the clipboard on its own. Stop only a service
-		// that refuses Desktop.
-		if err := host.EnableClipboard(ctx, api.NewClient(socket)); lifecycle.ClipboardRefused(err) || err != nil && ctx.Err() != nil {
+		if err := host.EnableClipboard(ctx, api.NewClient(socket)); err != nil && !lifecycle.CanStartWithoutClipboard(err) {
 			if owned != nil {
 				_ = owned.Stop()
 			}

@@ -13,78 +13,75 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-// clipboardService answers each enable request with the next reply and repeats
-// the last one.
+// clipboardService counts enable requests.
 type clipboardService struct {
-	replies []func(http.ResponseWriter, *http.Request)
-	calls   atomic.Int32
+	reply http.HandlerFunc
+	calls atomic.Int32
 }
 
 func (s *clipboardService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	call := int(s.calls.Add(1)) - 1
-	s.replies[min(call, len(s.replies)-1)](w, r)
+	s.calls.Add(1)
+	s.reply(w, r)
 }
 
-func enabled(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
-
-func cannotOpen(w http.ResponseWriter, _ *http.Request) {
-	http.Error(w, "desktop clipboard is unavailable", http.StatusServiceUnavailable)
-}
-
-// waitsForClipboard matches unicd while it cannot read the clipboard.
-func waitsForClipboard(w http.ResponseWriter, r *http.Request) {
-	select {
-	case <-time.After(10 * time.Second):
-		cannotOpen(w, r)
-	case <-r.Context().Done():
+func answer(status int, reason string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(api.ErrorBody{Error: "no clipboard", Reason: reason})
 	}
 }
 
-func retiring(w http.ResponseWriter, _ *http.Request) {
-	http.Error(w, "desktop clipboard is unavailable", http.StatusConflict)
+// after matches unicd while it cannot read the clipboard.
+func after(delay time.Duration, reply http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(delay):
+			reply(w, r)
+		case <-r.Context().Done():
+		}
+	}
 }
 
-func noSupport(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-	_ = json.NewEncoder(w).Encode(api.ErrorBody{Error: "unsupported", Reason: api.ReasonClipboardUnsupported})
-}
-
-func TestAttachKeepsServiceUnlessItRefusesDesktop(t *testing.T) {
+func TestAttachOpensWithoutClipboard(t *testing.T) {
 	t.Parallel()
+	enabled := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
+	notReady := answer(http.StatusServiceUnavailable, "")
+	noSupport := answer(http.StatusNotImplemented, api.ReasonClipboardUnsupported)
 	for name, tc := range map[string]struct {
-		replies     []func(http.ResponseWriter, *http.Request)
+		reply       http.HandlerFunc
 		opensAfter  time.Duration
-		refused     bool
+		status      int // of the error that ends the start
 		unsupported bool
-		calls       int32 // after two minutes
 	}{
-		"ready":                         {replies: []func(http.ResponseWriter, *http.Request){enabled}, calls: 1},
-		"waits, then works":             {replies: []func(http.ResponseWriter, *http.Request){waitsForClipboard, waitsForClipboard, enabled}, opensAfter: clipboardGrace, calls: 3},
-		"cannot open yet, then works":   {replies: []func(http.ResponseWriter, *http.Request){cannotOpen, enabled}, calls: 2},
-		"waits, then has no support":    {replies: []func(http.ResponseWriter, *http.Request){waitsForClipboard, noSupport}, opensAfter: clipboardGrace, unsupported: true, calls: 2},
-		"session without support":       {replies: []func(http.ResponseWriter, *http.Request){noSupport}, unsupported: true, calls: 1},
-		"service is retiring":           {replies: []func(http.ResponseWriter, *http.Request){retiring}, refused: true, calls: 1},
-		"never works, tried every 40 s": {replies: []func(http.ResponseWriter, *http.Request){waitsForClipboard}, opensAfter: clipboardGrace, calls: 6},
+		"ready":                   {reply: enabled},
+		"ready late":              {reply: after(5*time.Second, enabled), opensAfter: clipboardGrace},
+		"cannot read":             {reply: after(10*time.Second, notReady), opensAfter: clipboardGrace},
+		"cannot open":             {reply: notReady},
+		"session without support": {reply: noSupport, unsupported: true},
+		"no support, slow answer": {reply: after(5*time.Second, noSupport), opensAfter: clipboardGrace, unsupported: true},
+		"service is retiring":     {reply: answer(http.StatusConflict, ""), status: http.StatusConflict},
+		"service is broken":       {reply: answer(http.StatusInternalServerError, ""), status: http.StatusInternalServerError},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				service := &clipboardService{replies: tc.replies}
-				unsupported := false
+				service := &clipboardService{reply: tc.reply}
+				var unsupported atomic.Bool
 				started := time.Now()
 				a, err := Attach(t.Context(), t.Context(), api.NewClientWithHandler(service), Integrations{
-					DaemonClipboard: true, ClipboardUnsupported: func() { unsupported = true },
+					DaemonClipboard: true, ClipboardUnsupported: func() { unsupported.Store(true) },
 				})
 				if took := time.Since(started); took != tc.opensAfter {
 					t.Errorf("Desktop waited %v for the clipboard, want %v", took, tc.opensAfter)
 				}
-				if ClipboardRefused(err) != tc.refused || !tc.refused && err != nil {
-					t.Fatalf("Attach: %v", err)
+				failure, _ := errors.AsType[*api.Error](err)
+				if (err != nil) != (tc.status != 0) || err != nil && (failure == nil || failure.Status != tc.status) {
+					t.Fatalf("Attach: %v, want status %d", err, tc.status)
 				}
-				time.Sleep(2 * time.Minute)
+				time.Sleep(time.Minute)
 				synctest.Wait()
-				if calls := service.calls.Load(); calls != tc.calls || unsupported != tc.unsupported {
-					t.Errorf("calls = %d, unsupported = %v, want %d, %v", calls, unsupported, tc.calls, tc.unsupported)
+				if calls := service.calls.Load(); calls != 1 || unsupported.Load() != tc.unsupported {
+					t.Errorf("asked %d times, unsupported = %v, want once, %v", calls, unsupported.Load(), tc.unsupported)
 				}
 				if a != nil {
 					a.Stop()
@@ -97,16 +94,12 @@ func TestAttachKeepsServiceUnlessItRefusesDesktop(t *testing.T) {
 func TestAttachEndsWithStartup(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		service := &clipboardService{replies: []func(http.ResponseWriter, *http.Request){waitsForClipboard}}
+		service := &clipboardService{reply: after(10*time.Second, answer(http.StatusServiceUnavailable, ""))}
 		startup, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		_, err := Attach(startup, t.Context(), api.NewClientWithHandler(service), Integrations{DaemonClipboard: true})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Attach: %v, want %v", err, context.DeadlineExceeded)
-		}
-		time.Sleep(time.Minute)
-		if calls := service.calls.Load(); calls != 1 {
-			t.Fatalf("asked %d times after startup ended", calls)
 		}
 	})
 }

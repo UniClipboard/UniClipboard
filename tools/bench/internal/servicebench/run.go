@@ -47,7 +47,7 @@ func Missing(id, inventory string) []string {
 		if runtime.GOOS == "linux" {
 			tools = append(tools, "xvfb-run", "Xvfb", "xauth")
 		}
-	case "service.alloc-memory", "service.sync-memory", "service.sync-soak", "sync.local", "service.memory-gate", "service.audit-memory", "service.reconnect":
+	case "service.text-memory", "service.search-memory", "service.alloc-memory", "service.sync-memory", "service.sync-soak", "sync.local", "service.memory-gate", "service.audit-memory", "service.reconnect":
 	default:
 		return []string{"unknown service or sync scenario"}
 	}
@@ -99,12 +99,16 @@ func Run(ctx context.Context, root, out, id, profile, inventory string) ([]sampl
 		return nil, err
 	}
 	switch id {
-	case "service.sync-memory", "service.sync-soak", "service.auto-memory", "service.auto-soak":
+	case "service.text-memory", "service.search-memory", "service.sync-memory", "service.sync-soak", "service.auto-memory", "service.auto-soak":
 		ext := ""
 		if runtime.GOOS == "windows" {
 			ext = ".exe"
 		}
-		return scenarios.SyncMemory(ctx, scenarios.Binaries{Unic: filepath.Join(bin, "unic"+ext), Unicd: filepath.Join(bin, "unicd"+ext)}, r.out, report.SyncCycles(id), driver)
+		bins := scenarios.Binaries{Unic: filepath.Join(bin, "unic"+ext), Unicd: filepath.Join(bin, "unicd"+ext)}
+		if report.SyncCycles(id) == 0 {
+			return r.historyMemory(ctx, bins, id)
+		}
+		return scenarios.SyncMemory(ctx, bins, r.out, report.SyncCycles(id), driver)
 	case "service.lifecycle":
 		return r.lifecycle(ctx, bin)
 	case "service.audit":

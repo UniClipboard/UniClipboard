@@ -903,7 +903,7 @@ func (c *Clipboard) snapshotOf(ctx context.Context, tk engineapi.ApplyTicket) (s
 			s.Parts = append(s.Parts, part)
 			continue
 		}
-		data, err := readPart(ctx, c.e, h.LeaseID, p.ID)
+		data, err := readPart(ctx, c.e, h.LeaseID, p)
 		if err != nil {
 			s.ReleaseOriginalImages()
 			return clip.Snapshot{}, false, err

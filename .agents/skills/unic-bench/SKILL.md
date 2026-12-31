@@ -12,6 +12,8 @@ job that runs the workload. Keep unresolved inputs broad. Run
 `python3 -B tools/ci/pr_selection_e2e.py` after changing these declarations.
 Check the actual execution report for the expected workload and result.
 
+For cache, clipboard or sync memory work, use the [memory comparison procedure](../../../docs/guidelines/memory-benchmark.md) to pair resident memory with delivery timing and correctness checks.
+
 ## Before editing
 
 For shared optimizations, trace Linux, macOS and Windows services and the
@@ -38,6 +40,7 @@ cost of a hidden interaction or memory retained after dismissal.
 
 | Situation | Action |
 |---|---|
+| History and Go allocations on Linux, macOS and Windows | Run `./bench run service.text-memory,service.search-memory,service.alloc-memory --json` for 60 CLI writes, 10,000-row search and allocation ceilings. |
 | Image memory on Linux, macOS and Windows | Run `./bench run service.capture-memory,service.alloc-memory,service.sync-memory --json` and `./bench run service.auto-memory --json` for native automatic sync. Use `service.sync-soak` and `service.auto-soak` for 52 batches each. Linux needs Xvfb and xauth. Check [mobile bindings](../../../e2e/CASES.md) separately for Android and iOS. |
 | Native memory limits on macOS ARM64 | Run `./bench run service.memory-gate --json` for the thirteen daemon windows, [`desktop.helper-memory`](../../../app/desktop/prototype/helper/README.md#pr-memory-check) for the resident Helper or `./bench run desktop.idle-memory --json` for authorized visible History checks. Use one fixed pass without profile flags. |
 | Focused daemon diagnosis | Select `service.audit-memory` or `service.reconnect` for fixed windows. Use `service.image-paired` for both image tracks. |

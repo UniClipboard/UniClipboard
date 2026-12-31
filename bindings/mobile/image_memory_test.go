@@ -73,7 +73,7 @@ func measureMobileImages(t *testing.T, a, b *Engine, last api.HistoryID) {
 		}
 		allocated := (after.TotalAlloc - before.TotalAlloc) / 3
 		t.Logf("memory cycle=%d host=%s peak=%d settled=%d heap_alloc=%d allocated_per_image=%d", cycle+1, runtime.GOOS, high, settled, live, allocated)
-		if high == 0 || high >= 80_000_000 || settled == 0 || settled >= 32_000_000 || live >= first+8_000_000 || allocated >= 64<<20 {
+		if high == 0 || high >= 80_000_000 || settled == 0 || settled >= 24_000_000 || live >= first+8_000_000 || allocated >= 64<<20 {
 			t.Error("paired binding memory budget exceeded")
 		}
 	}

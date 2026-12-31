@@ -426,10 +426,13 @@ and builds mobile translations from the shared locale files. The app
 keeps the native setup screen separate from the three-page welcome flow.
 
 History cards and list rows recognize a 350 ms hold before tap actions.
-File details reuse the history preview on phones and tablets. A drag from the
-left edge dismisses a pushed detail or a compact detail sheet. It leaves the
-persistent tablet detail pane in place. Clipboard access and share favorites
-use a paged guide with scrollable instructions and fixed actions.
+A compact history view keeps its content behind a sliding detail overlay.
+The back button and left-edge drag dismiss the same overlay. Larger windows
+keep the detail sheet or persistent tablet pane. Clipboard access and share
+favorites use a paged guide with scrollable instructions and fixed actions.
+The keyboard guide illustrates how to enable Unic, grant optional Full Access
+for sync and switch keyboards in a test field. Only system and keyboard
+extension observations update the completion indicators.
 
 The native client opens Nearby on the foreground pairing methods screen. It selects a
 live handle within the current window and requires explicit fingerprint
@@ -946,23 +949,27 @@ and automatic application separately. Android observes clipboard changes only
 while the app can read the clipboard. iOS offers an explicit read after
 detecting a change.
 
-The history views obtain file names through short-lived content leases. The
-Android and iOS history views display single PNG and JPEG files with image
-previews. The mobile binding checks the image header against the file extension
+The history views obtain file names through short-lived content leases.
+Android history uses the mobile binding for single-image file previews. The mobile binding checks the image header against the file extension
 and limits each file preview input to 32 MiB and PNG or JPEG previews to
 16 million pixels. For a single HEIC or HEIF file, the history view asks the
 local system decoder for a PNG thumbnail with a longest edge of 1,024 pixels.
 Android uses its decoder on Android 9 and later when it supports the image.
 The binding publishes the validated thumbnail in the private preview cache.
-The file card remains usable if a preview is unavailable. Export and send
-use the original file. The iOS Keyboard Extension includes eligible PNG
+The [iOS app](../../app/ios/Unic/HistoryPreview.swift) checks up to 64 KiB
+of a single file with Image I/O, regardless of its name or declared MIME type.
+For supported images up to 32 MiB it stages a private temporary original
+for the lifetime of the preview. Grid, list and detail previews use the primary
+image. File preview bitmaps are limited to 16 million pixels. An unsupported
+or unavailable image keeps its file card. Filtering, saving, copying and sending
+preserve the original file. The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
 
 The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) releases each
 card's bitmap when the card leaves the screen. The grid and both detail
 layouts share a [serial image decoder](../../app/ios/Unic/Media.swift)
-outside the main and Engine queues. It reads the binding's preview file at
+outside the main and Engine queues. It reads the preview source at
 the display width in pixels and accounts for orientation and square cropping.
 The requested long edge is at most twice that width. The full-screen viewer
 keeps the current bitmap during a gesture. At the end of a zoom it reuses

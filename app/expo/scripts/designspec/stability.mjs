@@ -821,7 +821,7 @@ export function scanDynamicSheetRisks(expoRoot) {
           if (/\.map\s*\(/.test(bodyText)) triggers.push("dynamic-list(.map)");
           if (/\bScrollView\b|\bFlatList\b|\bFlashList\b/.test(bodyText)) triggers.push("scrollable-body");
           if (/\bActivityIndicator\b/.test(bodyText)) triggers.push("loading-spinner");
-          if (/\?\s*[\(\<]/.test(bodyText)) triggers.push("conditional-branches");
+          if (/\?\s*[(<]/.test(bodyText)) triggers.push("conditional-branches");
           if (/\btab\b|\bphase\b|\bmultiSelect\b|\bmode\b/i.test(bodyText)) triggers.push("multi-state-switch");
 
           const pinned = hasFullScreen || fixedHeightRatio !== null;

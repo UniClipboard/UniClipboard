@@ -272,7 +272,7 @@ export function mergeDemoSeedDocuments(
   return {
     ...base,
     ...patch,
-    ui: patch.ui || base.ui ? { ...(base.ui ?? {}), ...(patch.ui ?? {}) } : undefined,
+    ui: patch.ui || base.ui ? { ...base.ui, ...patch.ui } : undefined,
     self: patch.self ?? base.self,
     settings:
       patch.settings && base.settings
@@ -281,15 +281,15 @@ export function mergeDemoSeedDocuments(
     capabilities:
       patch.capabilities || base.capabilities
         ? {
-            ...(base.capabilities ?? {}),
-            ...(patch.capabilities ?? {}),
+            ...base.capabilities,
+            ...patch.capabilities,
             host: {
-              ...(base.capabilities?.host ?? {}),
-              ...(patch.capabilities?.host ?? {}),
+              ...base.capabilities?.host,
+              ...patch.capabilities?.host,
             },
             effective: {
-              ...(base.capabilities?.effective ?? {}),
-              ...(patch.capabilities?.effective ?? {}),
+              ...base.capabilities?.effective,
+              ...patch.capabilities?.effective,
             },
           }
         : undefined,
@@ -298,7 +298,7 @@ export function mergeDemoSeedDocuments(
         ? {
             status:
               patch.cloud?.status || base.cloud?.status
-                ? { ...(base.cloud?.status ?? {}), ...(patch.cloud?.status ?? {}) }
+                ? { ...base.cloud?.status, ...patch.cloud?.status }
                 : undefined,
             usage:
               patch.cloud && "usage" in patch.cloud
@@ -309,8 +309,8 @@ export function mergeDemoSeedDocuments(
     background_sync:
       patch.background_sync || base.background_sync
         ? {
-            ...(base.background_sync ?? {}),
-            ...(patch.background_sync ?? {}),
+            ...base.background_sync,
+            ...patch.background_sync,
             authorization:
               patch.background_sync?.authorization || base.background_sync?.authorization
                 ? {
@@ -318,7 +318,7 @@ export function mergeDemoSeedDocuments(
                       status: "ready",
                       monitoring_status: "ready",
                     }),
-                    ...(patch.background_sync?.authorization ?? {}),
+                    ...patch.background_sync?.authorization,
                   }
                 : undefined,
           }
@@ -451,12 +451,12 @@ function hydrateCapabilities(override?: DemoSeedCapabilitiesOverride): Capabilit
   return {
     host: {
       ...defaults.host,
-      ...(override.host ?? {}),
+      ...override.host,
     },
     core_formats: override.core_formats ?? defaults.core_formats,
     effective: {
       ...defaults.effective,
-      ...(override.effective ?? {}),
+      ...override.effective,
     },
     restrictions: override.restrictions ?? defaults.restrictions,
   };
@@ -658,10 +658,10 @@ export function hydrateDemoSeedDocument(
   const baseBg = base.background_sync as BackgroundSyncStatus;
   const backgroundSync: BackgroundSyncStatus = {
     ...baseBg,
-    ...(merged.background_sync ?? {}),
+    ...merged.background_sync,
     authorization: {
       ...baseBg.authorization,
-      ...(merged.background_sync?.authorization ?? {}),
+      ...merged.background_sync?.authorization,
     },
   };
 

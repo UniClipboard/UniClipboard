@@ -88,6 +88,7 @@ async function reply(id) {
   }
   throw new Error("MCP did not reply");
 }
+let exitCode;
 try {
   send("initialize", { protocolVersion: "2025-06-18", capabilities: {},
     clientInfo: { name: "unic-mobile-check", version: "1" } }, 1);
@@ -118,7 +119,7 @@ try {
   }
 } finally {
   child.stdin.end();
-  const [code] = await exited;
+  [exitCode] = await exited;
   clearTimeout(timer);
-  if (code !== 0) throw new Error("MCP exited abnormally");
 }
+if (exitCode !== 0) throw new Error("MCP exited abnormally");

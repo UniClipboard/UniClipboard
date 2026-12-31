@@ -70,6 +70,8 @@ func (s *DaemonSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, err
 		return nil, errors.New("invalid direct update selection")
 	}
 	direct := &Source{DownloadProxy: s.DownloadProxy, CurrentVersion: s.CurrentVersion, Base: FeedBase, sources: sources, Target: target, Key: s.Key, selected: artifact, version: version, build: numbers[3]}
+	// Reconstruct both file signatures from the authenticated selection.
+	data.Signature2 = sources.signature2
 	data.Deltas = sources.offers()
 	encoded, err := json.Marshal(data)
 	if err != nil {

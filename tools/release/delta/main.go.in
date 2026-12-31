@@ -3,6 +3,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	update "desktopdelta/codec"
@@ -16,8 +17,11 @@ func main() {
 		Verify:         update.Verify,
 		Compare:        update.Compare,
 		ExtractArchive: update.ExtractArchive,
-		WriteDelta:     update.WriteDelta,
-		ApplyDelta:     update.ApplyDelta,
+		// beta.19 accepts additional executable names. Keep the archive defaults.
+		WriteDelta: func(w io.Writer, from, to, oldDir, newDir string, entries []string) error {
+			return update.WriteDelta(w, from, to, oldDir, newDir, entries)
+		},
+		ApplyDelta: update.ApplyDelta,
 	}
 	if err := codec.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

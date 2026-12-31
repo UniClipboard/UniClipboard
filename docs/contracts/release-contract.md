@@ -256,11 +256,25 @@ Default version-`dev` data uses `unic-development/`; released data uses `unic/`.
 
 ## Numbered Desktop updater and delivery
 
-The in-app updater uses mygo's raw Ed25519 format: a base64 32-byte public key and a base64 64-byte private key. The signature covers the archive SHA-256 digest. Existing Minisign and Tauri key encodings are not interchangeable with this format.
+The in-app updater uses mygo's raw Ed25519 format: a base64 32-byte public key and a base64 64-byte private key. The original `signature` covers the archive SHA-256 digest. Existing Minisign and Tauri key encodings are not interchangeable with this format.
 
 Publish `/artifacts/desktop/{version}/build.{number}/desktop-update-v1.json` alongside the immutable archives. Read it back through `?source=origin` and record its SHA-256 in `publication.json` as `update_manifest_sha256` before promoting the channel. Keep the existing single `downloadUrl` in the channel feed for installed clients. Deploy signed metadata before distributing clients that require it. The bundled CLI must include the signed selection protocol.
 
 The JSON envelope contains base64 `payload` and `signature`. Verify Ed25519 with the packaged key over ASCII `UniClipboard Desktop update v1`, one NUL byte and the exact decoded payload bytes (at most 64 KiB). The payload contains `product` (`desktop`), `version`, string `buildNumber` and `artifacts`. Exactly one updater must match the native target. Its platform (including architecture), format, download URL, size, SHA-256 and archive signature must match the selected feed record. The canonical `downloadUrl` identifies the selection. Each signed `fallbackUrls` array contains one or two distinct official addresses. Production supplies the numbered R2 path with `?source=origin` and the exact GitHub release asset. Neither address depends on mirror routing. HTTP loopback is for local fixtures only. A missing or invalid envelope fails the check. Channel assignment and localized notes remain external. This protocol does not provide TUF metadata expiry or key rotation.
+
+**File signatures.** Keep the original digest signatures. In the signed payload, each updater archive and each nested delta also carries `signature2`, a base64 Ed25519 signature with the release key over the following UTF-8 statement. Use a single space between each label and its value and LF after every line, including the last.
+
+```text
+mygo-update-file-2
+app <identifier>
+kind <archive or delta>
+target <platform>
+version <version>-build.<number>
+from <source>
+sha256 <lowercase hex digest>
+```
+
+Use `app.uniclipboard.desktop` on macOS and `UniClipboard` on Windows and Linux. The target includes the architecture. An archive has an empty source, retaining the space after `from`. A delta uses its exact numbered base and the patch digest. Desktop derives these signatures only from the authenticated payload. Reject missing or malformed signatures for an upgrade before download. mygo verifies the file statement during installation. A signed older or equal selection can still indicate no update without this field. Publish this format on each channel before offering a newer build to beta.19-based clients. Immutable earlier manifests stay unchanged.
 
 **Optional Desktop delta transport.** A signed native updater record may contain a `deltas` array. Each entry inherits the parent platform and target build. Omit `platform` and `updater` on the entry. Select only an exact `from` match for the installed numbered version, including the build suffix. The target must be newer. Reject duplicate matches and invalid matching metadata before contacting any source. An absent match leaves the archive available.
 

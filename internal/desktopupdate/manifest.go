@@ -16,14 +16,15 @@ import (
 )
 
 type selectionManifest struct {
-	Deltas    []deltaOffer   `json:"deltas,omitempty"`
-	Signed    signedManifest `json:"signedManifest"`
-	Notes     string         `json:"notes"`
-	Version   string         `json:"version"`
-	URL       string         `json:"url"`
-	Size      int64          `json:"size"`
-	SHA256    string         `json:"sha256"`
-	Signature string         `json:"signature"`
+	Deltas     []deltaOffer   `json:"deltas,omitempty"`
+	Signed     signedManifest `json:"signedManifest"`
+	Notes      string         `json:"notes"`
+	Version    string         `json:"version"`
+	URL        string         `json:"url"`
+	Size       int64          `json:"size"`
+	SHA256     string         `json:"sha256"`
+	Signature  string         `json:"signature"`
+	Signature2 string         `json:"signature2"`
 }
 
 type signedManifest struct {
@@ -32,14 +33,16 @@ type signedManifest struct {
 }
 
 type downloadSources struct {
-	mirrorKey ed25519.PublicKey
-	fallbacks []string
-	delta     *signedDelta
+	signature2 string
+	mirrorKey  ed25519.PublicKey
+	fallbacks  []string
+	delta      *signedDelta
 }
 
 // A delta inherits its target platform and build from the signed archive record.
 type signedDelta struct {
-	Identity deltaIdentity `json:"identity"`
+	Signature2 string        `json:"signature2"`
+	Identity   deltaIdentity `json:"identity"`
 	Artifact
 	From      string   `json:"from"`
 	Fallbacks []string `json:"fallbackUrls"`
@@ -61,13 +64,19 @@ func validFallbacks(primary string, urls []string) bool {
 	return true
 }
 
+// mygo verifies the signed statement against the downloaded file at installation.
+func validFileSignature(encoded string) bool {
+	sig, err := base64.StdEncoding.DecodeString(encoded)
+	return err == nil && len(sig) == ed25519.SignatureSize
+}
+
 func (d signedDelta) valid(pub ed25519.PublicKey, full Artifact) bool {
 	digest, err := hex.DecodeString(d.SHA256)
 	if err != nil || len(digest) != sha256.Size || hex.EncodeToString(digest) != d.SHA256 {
 		return false
 	}
 	sig, err := base64.StdEncoding.DecodeString(d.Signature)
-	return err == nil && ed25519.Verify(pub, digest, sig) &&
+	return err == nil && ed25519.Verify(pub, digest, sig) && validFileSignature(d.Signature2) &&
 		d.Platform == "" && !d.Updater && d.Format == "mygo.delta" && d.Size > 0 && d.Size < full.Size &&
 		d.DownloadURL != full.DownloadURL && validSourceURL(full.DownloadURL, d.DownloadURL) &&
 		validFallbacks(d.DownloadURL, d.Fallbacks)
@@ -102,8 +111,9 @@ func (m signedManifest) sources(key, version, current string, expected Artifact)
 		MirrorPublicKey               ed25519.PublicKey `json:"mirrorPublicKey"`
 		Artifacts                     []struct {
 			Artifact
-			Fallbacks []string      `json:"fallbackUrls"`
-			Deltas    []signedDelta `json:"deltas"`
+			Signature2 string        `json:"signature2"`
+			Fallbacks  []string      `json:"fallbackUrls"`
+			Deltas     []signedDelta `json:"deltas"`
 		}
 	}
 	if json.Unmarshal(m.Payload, &data) != nil || data.Product != "desktop" || data.Version+"-build."+data.BuildNumber != version ||
@@ -111,32 +121,38 @@ func (m signedManifest) sources(key, version, current string, expected Artifact)
 		return downloadSources{}, errManifest
 	}
 	var urls []string
+	var signature2 string
 	var delta *signedDelta
+	installed, valid := ParseNumberedVersion(current)
+	next, numbered := ParseNumberedVersion(version)
+	// An older channel may still point at an immutable pre-beta.19 manifest.
+	// Match mygo's no-update check without admitting an unsigned upgrade.
+	noUpdate := valid && numbered && slices.Compare(installed[:], next[:]) >= 0
 	for _, a := range data.Artifacts {
 		if a.Platform != expected.Platform || !a.Updater {
 			continue
 		}
-		if urls != nil || a.Artifact != expected || !validFallbacks(a.DownloadURL, a.Fallbacks) {
+		if urls != nil || a.Artifact != expected || !validFallbacks(a.DownloadURL, a.Fallbacks) ||
+			(!noUpdate && !validFileSignature(a.Signature2)) {
 			return downloadSources{}, errManifest
 		}
 		for _, d := range a.Deltas {
 			if d.From != current {
 				continue
 			}
-			installed, valid := ParseNumberedVersion(current)
-			next, numbered := ParseNumberedVersion(version)
-			if !valid || !numbered || slices.Compare(installed[:], next[:]) >= 0 || delta != nil || !d.valid(pub, expected) {
+			if !valid || !numbered || noUpdate || delta != nil || !d.valid(pub, expected) {
 				return downloadSources{}, errManifest
 			}
 			d.Platform = expected.Platform
 			delta = &d
 		}
 		urls = a.Fallbacks
+		signature2 = a.Signature2
 	}
 	if urls == nil {
 		return downloadSources{}, errManifest
 	}
-	return downloadSources{mirrorKey: data.MirrorPublicKey, fallbacks: urls, delta: delta}, nil
+	return downloadSources{mirrorKey: data.MirrorPublicKey, fallbacks: urls, delta: delta, signature2: signature2}, nil
 }
 
 func archiveFormat(target string) string {

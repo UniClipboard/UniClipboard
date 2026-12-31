@@ -161,7 +161,8 @@ try:
         payload = bundle / "Contents/MacOS" if target.startswith("darwin") else bundle
         payload.mkdir(parents=True)
         probe = payload / ("probe.exe" if os.name == "nt" else "probe")
-        linker = f"-X github.com/egoist/mygo.production=1 -X github.com/egoist/mygo.packageUpdateKey={key} -X github.com/egoist/mygo.packageUpdateFeed=https://invalid.example/update.json"
+        update_id = "app.uniclipboard.desktop" if target.startswith("darwin") else "UniClipboard"
+        linker = f"-X github.com/egoist/mygo.packageIdentifier={update_id} -X github.com/egoist/mygo.production=1 -X github.com/egoist/mygo.packageUpdateKey={key} -X github.com/egoist/mygo.packageUpdateFeed=https://invalid.example/update.json"
         if prebuilt:
             if prebuilt["target"] != target:
                 raise ValueError("prebuilt updater fixture target mismatch")

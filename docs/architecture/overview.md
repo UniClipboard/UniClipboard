@@ -417,6 +417,12 @@ in the background. Extensions and shortcut Engines use ordinary startup.
 The [external clipboard contract](../contracts/external-clipboard-api-contract.md)
 defines the HTTP surface. Mobile saves the listener preference alongside
 Engine settings and keeps credentials outside that document.
+Android Settings → External access uses the existing foreground Binder
+session. The [page](../../app/android/src/main/java/ExternalSettings.kt)
+confirms exposure on all interfaces and token rotation. It reads the
+listener status returned by Engine, retries a failed bind on request and
+displays a requested token in a secure dialog. Leaving the page or stopping
+the activity discards the secret and invalidates pending results.
 
 Mobile history displays the last persisted occurrence of each record. Content identity and the latest source device come from Engine.
 
@@ -1216,11 +1222,10 @@ SMS permission alone does not enable verification-code capture. The privacy
 page reads the configured diagnostic preference and its effective state separately.
 Lab registers neither incoming share nor browser callback intent filters.
 
-The default Expo build keeps its isolated shell identity. The production
-variant preserves the previous mobile package identities and resolves each
-platform's version independently from `release/products.toml`. The Android
-shell skips automatic update checks. Developers can still check for updates
-manually in Settings. The mobile binding owns its observability controller
+Android and iOS use isolated development identities. Production builds preserve
+their published package identities and resolve versions independently from
+`release/products.toml`. Android Dev supports manual update checks in About.
+Only direct distribution builds can check automatically and request installation. The mobile binding owns its observability controller
 and the profile's upload switch.
 See [release construction](releases.md) and [observability](observability.md).
 

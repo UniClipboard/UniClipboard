@@ -16,6 +16,7 @@ import kotlinx.coroutines.*
 internal class SectionController(
     private val app: Application,
     private val scope: CoroutineScope,
+    lifetime: CoroutineScope,
     private val history: HistoryRepository,
     private val ready: () -> Boolean,
     private val message: (Int) -> Unit,
@@ -28,6 +29,9 @@ internal class SectionController(
         language = language()
     ))
         private set
+    val updates = UpdateController(app, lifetime, message) {
+        state.language.ifEmpty { app.resources.configuration.locales[0].language }.startsWith("zh")
+    }
     private var read: Job? = null
     private var generation = 0L
     private var pairJob: Job? = null
@@ -105,6 +109,7 @@ internal class SectionController(
     else prefs.getString("language", "").orEmpty()
 
     fun resume() {
+        updates.resume()
         state = state.copy(language = language())
         if (grant != null) return finishLogin()
         login?.let(::scheduleTimeout)
@@ -112,15 +117,18 @@ internal class SectionController(
     }
 
     fun stop() {
+        updates.stop()
         closePairing()
         if (login == null && grant == null) cancelLogin()
         generation++
         read?.cancel()
-        state = state.copy(saving = false, loading = false)
+        state = state.copy(saving = false, loading = false, external = ExternalPanel.Empty)
     }
 
     fun handle(action: SectionAction) {
         when (action) {
+            is ExternalAction -> external(action)
+            is UpdateAction -> updates.handle(action)
             SectionAction.Login -> beginLogin()
             SectionAction.CancelLogin -> cancelLogin()
             is PairingAction -> pair(action)
@@ -215,13 +223,42 @@ internal class SectionController(
     }
 
     private fun go(next: SectionState) {
+        if (state.page == SettingPage.About) updates.leaveAbout()
         closePairing()
         cancelLogin()
-        state = next.copy(authorizing = false)
+        state = next.copy(authorizing = false, saving = if (state.page == SettingPage.External) false else next.saving)
         refresh()
     }
 
+    private fun external(action: ExternalAction) {
+        val panel = state.external
+        if (state.page != SettingPage.External || !ready() || panel !== action.owner || state.saving) return
+        if (action is ExternalAction.Hide) {
+            state = state.copy(external = ExternalPanel(panel.config))
+            return
+        }
+        val command = action.command() ?: return
+        val request = ++generation
+        read?.cancel()
+        state = state.copy(saving = true, loading = false, external = ExternalPanel(panel.config))
+        read = scope.launch {
+            try {
+                val result = history.sections.external(command)
+                ensureActive()
+                if (request != generation) return@launch
+                val next = if (action is ExternalAction.Token)
+                    ExternalPanel(panel.config, result.takeIf { it.isNotBlank() } ?: error("Missing token"))
+                else ExternalPanel(ExternalConfig.parse(result))
+                state = state.copy(external = next, saving = false)
+            } catch (e: Exception) {
+                ensureActive()
+                if (request == generation) state = state.copy(saving = false, external = ExternalPanel(panel.config, failed = true))
+            }
+        }
+    }
+
     private fun refresh() {
+        if (state.saving) return
         val request = ++generation
         read?.cancel()
         val target = state
@@ -229,12 +266,15 @@ internal class SectionController(
             state = state.copy(loading = false)
             return
         }
-        state = state.copy(loading = true, failed = false)
+        state = state.copy(loading = true, failed = false, external = ExternalPanel.Empty)
         read = scope.launch {
             try {
                 val data = history.sections.load(target.tab, target.page)
                 ensureActive()
-                if (request == generation) state = state.copy(data = data, loading = false)
+                val panel = if (target.page == SettingPage.External)
+                    ExternalPanel(ExternalConfig.parse(history.sections.external("status"))) else ExternalPanel.Empty
+                ensureActive()
+                if (request == generation) state = state.copy(data = data, loading = false, external = panel)
             } catch (e: Exception) {
                 ensureActive()
                 if (request == generation) state = state.copy(loading = false, failed = true)

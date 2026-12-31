@@ -41,7 +41,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val pager = HistoryPager(foreground, history::page, history::count, { state }, { state = it })
     val send = SendCoordinator(history, lifetime, app.getSharedPreferences("home-send-usage", 0),
         ::invalidate, ::message)
-    private val sections = SectionController(app, foreground, history, { state.ready }, ::message, ::invalidate) {
+    private val sections = SectionController(app, foreground, lifetime, history, { state.ready }, ::message, ::invalidate) {
         launches.emit(it)
     }
     val theme get() = sections.state.theme
@@ -49,7 +49,8 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         { history.active && state.ready }, ::invalidate, ::message)
     val uiState get() = state.copy(send = send.uiState.copy(
         replace = state.ready && !send.busy && send.panel != null && incoming.queue.replace === send.panel
-    ), section = sections.state)
+    ), section = sections.state.copy(updates = sections.updates.state))
+    fun consumeInstaller(intent: Intent) = canLaunch() && sections.updates.consume(intent)
     val nextShare get() = incoming.queue.waiting.firstOrNull()
 
     fun canAuthorize(attempt: CloudLogin) = canLaunch() && sections.canAuthorize(attempt)
@@ -99,7 +100,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         foreground.launch {
             for (signal in history.sectionChanges) {
                 delay(100)
-                if (sections.state.tab != AppTab.Home) sections.handle(SectionAction.Refresh)
+                if (sections.state.tab != AppTab.Home && sections.state.page != SettingPage.External) sections.handle(SectionAction.Refresh)
             }
         }
         foreground.launch {
@@ -124,6 +125,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        sections.updates.close()
         history.active = false
         previews.stop()
         val pending = lifetime.coroutineContext.job.children.toList()

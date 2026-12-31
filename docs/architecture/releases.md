@@ -185,7 +185,17 @@ Every Android publication builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
 validated with `bundletool`. Gradle uses `-PunicChannel=play` and the explicit
 ABI pair. The verifier rejects `REQUEST_INSTALL_PACKAGES`. Google Play manages
 updates. The direct APK uses `-PunicChannel=direct` and one ABI per build.
-The Compose app does not yet expose the legacy in-app updater. When
+The direct build checks for updates in Settings → About and, by default,
+once per UTC day when the app enters the foreground. It imports the released
+Android client's update preferences once. Opting into alpha requires
+confirmation and triggers a check. Returning to stable never downgrades an
+installed build. The [controller](../../app/android/src/main/java/UpdateController.kt)
+selects the device ABI and passes the feed's SHA-256 to the Android host
+for both direct and GitHub downloads. Only the direct release declares
+APK installation permission. Android handles installation and consent.
+Dev supports manual checks only. Play and F-Droid own their updates.
+
+When
 `publish` is enabled, a separate `Production` delivery job stages an immutable
 GitHub Release (`android/v<version>-build.<build>`, prerelease for `alpha`),
 uploads each APK and its candidate receipt to R2 with create-only conditional writes

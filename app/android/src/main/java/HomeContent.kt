@@ -36,6 +36,9 @@ internal fun HomeContent(uiState: HomeUiState, onAction: (HomeAction) -> Unit, m
     BackHandler(overlays.adding) { onAction(HomeAction.Menu(false)) }
     BackHandler(overlays.held != null) { onAction(HomeAction.Hold(null)) }
 
+    if (!uiState.covered && section.pairing == null && section.page != SettingPage.External) {
+        UpdateDialog(section.updates, onAction)
+    }
     Surface(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             if (section.tab != AppTab.Home) {

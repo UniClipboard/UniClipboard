@@ -134,6 +134,9 @@ android {
             java.srcDir "$host/src/scanner/java"
         }
     }
+    if (channel == 'direct') {
+        sourceSets.release.manifest.srcFile 'src/direct/AndroidManifest.xml'
+    }
     if (production) {
         sourceSets.release.res.srcDir 'src/distribution/res'
     }

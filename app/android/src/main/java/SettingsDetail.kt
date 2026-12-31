@@ -27,7 +27,8 @@ internal fun formatBytes(size: Long): String {
 
 @Composable
 internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boolean,
-                            onAction: (HomeAction) -> Unit, save: (SettingChange) -> Unit, authorizing: Boolean = false) {
+                            onAction: (HomeAction) -> Unit, save: (SettingChange) -> Unit, section: SectionState) {
+    val authorizing = section.authorizing
     val visit: (Destination) -> Unit = { onAction(SectionAction.Visit(it)) }
     val host = data.hostSync
     when (page) {
@@ -140,6 +141,7 @@ internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boole
             }
             Note(stringResource(R.string.access_diagnostics))
         }
+        SettingPage.External -> ExternalSettings(section.external, enabled, onAction)
         SettingPage.About -> {
             Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -149,8 +151,9 @@ internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boole
                     Text(stringResource(R.string.sec_test_build), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            UpdateSettings(section.updates, onAction)
             Group {
-                SettingRow(stringResource(R.string.sec_version), BuildConfig.VERSION_NAME)
+                SettingRow(stringResource(R.string.sec_version), installedVersion)
                 SettingRow(stringResource(R.string.sec_os), "Android " + android.os.Build.VERSION.RELEASE)
                 SettingRow(stringResource(R.string.sec_project), icon = "open-in-new") { visit(Destination.Project) }
                 SettingRow(stringResource(R.string.sec_close_app), icon = "info") { visit(Destination.AppInfo) }

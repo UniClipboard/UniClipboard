@@ -28,6 +28,11 @@ internal class SectionRepository(
     private val active: () -> Boolean,
     private val clearMemory: () -> Unit,
 ) {
+    suspend fun external(command: String) = withContext(worker) {
+        check(active())
+        client.externalAccess(command)
+    }
+
     suspend fun load(tab: AppTab, page: SettingPage?) = withContext(worker) {
         check(active())
         val state = JSONObject(client.state)

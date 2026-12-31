@@ -11,6 +11,7 @@ internal enum class SettingPage(val title: Int, val icon: String) {
     Background(R.string.sec_background, "layers"),
     Clipboard(R.string.sec_access, "content-paste"),
     Storage(R.string.sec_storage, "storage"),
+    External(R.string.ext_title, "public"),
     Network(R.string.sec_network, "wifi"),
     Diagnostics(R.string.sec_diagnostics, "description"),
     Privacy(R.string.sec_privacy, "privacy-tip"),
@@ -101,11 +102,13 @@ internal data class SectionState(
     val theme: ThemeChoice = ThemeChoice.System,
     val language: String = "",
     val pairing: PairingPanel? = null,
+    val external: ExternalPanel = ExternalPanel.Empty,
+    val updates: UpdateState = UpdateState(),
     val authorizing: Boolean = false,
 ) {
     val atRoot get() = page == null && selectedDevice == null
     fun navigate(tab: AppTab, page: SettingPage? = null, device: String? = null) = copy(
-        tab = tab, page = page, selectedDevice = device, failed = false, pairing = null,
+        tab = tab, page = page, external = ExternalPanel.Empty, selectedDevice = device, failed = false, pairing = null,
         data = if (tab == AppTab.Home) null else data
     )
     fun back() = navigate(if (atRoot) AppTab.Home else tab)

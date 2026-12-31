@@ -1,6 +1,5 @@
 package app.uniclipboard.engine
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -193,31 +192,29 @@ internal class AppUpdateManager {
     }
   }
 
-  fun downloadAndInstallApk(
+  fun downloadApk(
     context: Context,
-    activity: Activity?,
     url: String,
     filename: String,
-    expectedSha256: String?,
+    expectedSha256: String,
     versionKey: String,
     baseUrlOverride: String?,
     onProgress: (progress: Double, bytesReceived: Long, totalBytes: Long) -> Unit,
-  ): String {
+  ): File {
     if (!SAFE_APK_FILENAME.matches(filename)) {
       throw IllegalArgumentException("unsafe APK filename")
     }
-    if (!SAFE_VERSION_KEY.matches(versionKey)) {
+    if (!NUMBERED_VERSION.matches(versionKey)) {
       throw IllegalArgumentException("unsafe update version key")
     }
-    val expectedHash = expectedSha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-    if (expectedHash != null && !Regex("^[a-f0-9]{64}$").matches(expectedHash)) {
+    val expectedHash = expectedSha256.lowercase()
+    if (!Regex("^[a-f0-9]{64}$").matches(expectedHash)) {
       throw IllegalArgumentException("invalid expected SHA-256 digest")
     }
 
     val base = normalizeBaseUrl(baseUrlOverride)
     val allowedHttp = if (base.startsWith("http://")) base else null
 
-    cancelFlag.set(false)
 
     val versionDir = File(updatesRoot(context), versionKey)
     if (!versionDir.exists() && !versionDir.mkdirs()) {
@@ -226,128 +223,98 @@ internal class AppUpdateManager {
     val targetFile = File(versionDir, filename)
 
     // Reuse cached verified APK when available.
-    var cacheHit = false
-    if (targetFile.isFile && targetFile.length() > 0) {
-      if (expectedHash != null) {
-        val existingHash = runCatching { sha256Hex(targetFile) }.getOrNull()
-        if (existingHash == expectedHash) {
-          cacheHit = true
-        } else {
-          targetFile.delete()
-        }
-      } else {
-        targetFile.delete()
-      }
+    if (targetFile.isFile && sha256Hex(targetFile) == expectedHash) {
+      return targetFile
     }
+    targetFile.delete()
+    val partFile = File(versionDir, "$filename.part")
+    if (partFile.exists()) partFile.delete()
 
-    if (!cacheHit) {
-      val partFile = File(versionDir, "$filename.part")
-      if (partFile.exists()) partFile.delete()
+    val conn = openWithRedirects(url, "application/vnd.android.package-archive, */*", allowedHttp)
+    try {
+      val status = conn.responseCode
+      if (status !in 200..299) {
+        throw IOException("APK download returned HTTP $status")
+      }
+      val totalBytes = conn.contentLengthLong
+      if (totalBytes > MAX_APK_BYTES) {
+        throw IOException("APK exceeds maximum allowed size")
+      }
+      val digest = MessageDigest.getInstance("SHA-256")
+      var bytesReceived = 0L
+      var lastEmitAt = 0L
+      var lastPercent = -1
 
-      val conn = openWithRedirects(url, "application/vnd.android.package-archive, */*", allowedHttp)
-      try {
-        val status = conn.responseCode
-        if (status !in 200..299) {
-          throw IOException("APK download returned HTTP $status")
-        }
-        val totalBytes = conn.contentLengthLong
-        if (totalBytes > MAX_APK_BYTES) {
-          throw IOException("APK exceeds maximum allowed size")
-        }
-        val digest = MessageDigest.getInstance("SHA-256")
-        var bytesReceived = 0L
-        var lastEmitAt = 0L
-        var lastPercent = -1
-
-        conn.inputStream.use { input ->
-          FileOutputStream(partFile).use { output ->
-            val buf = ByteArray(BUFFER_SIZE)
-            while (true) {
-              if (cancelFlag.get()) {
-                throw UpdateDownloadCancelledException()
-              }
-              val n = input.read(buf)
-              if (n <= 0) break
-              bytesReceived += n
-              if (bytesReceived > MAX_APK_BYTES) {
-                throw IOException("APK exceeds maximum allowed size")
-              }
-              output.write(buf, 0, n)
-              digest.update(buf, 0, n)
-
-              val now = System.currentTimeMillis()
-              val progress = if (totalBytes > 0) {
-                (bytesReceived.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
-              } else {
-                0.0
-              }
-              val pct = (progress * 100.0).toInt()
-              if (pct != lastPercent && (now - lastEmitAt >= 120 || pct >= 100)) {
-                lastEmitAt = now
-                lastPercent = pct
-                onProgress(progress, bytesReceived, totalBytes)
-              }
+      conn.inputStream.use { input ->
+        FileOutputStream(partFile).use { output ->
+          val buf = ByteArray(BUFFER_SIZE)
+          while (true) {
+            if (cancelFlag.get()) {
+              throw UpdateDownloadCancelledException()
             }
-            output.flush()
+            val n = input.read(buf)
+            if (n <= 0) break
+            bytesReceived += n
+            if (bytesReceived > MAX_APK_BYTES) {
+              throw IOException("APK exceeds maximum allowed size")
+            }
+            output.write(buf, 0, n)
+            digest.update(buf, 0, n)
+
+            val now = System.currentTimeMillis()
+            val progress = if (totalBytes > 0) {
+              (bytesReceived.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
+            } else {
+              0.0
+            }
+            val pct = (progress * 100.0).toInt()
+            if (pct != lastPercent && (now - lastEmitAt >= 120 || pct >= 100)) {
+              lastEmitAt = now
+              lastPercent = pct
+              onProgress(progress, bytesReceived, totalBytes)
+            }
           }
+          output.flush()
         }
-
-        if (cancelFlag.get()) {
-          throw UpdateDownloadCancelledException()
-        }
-
-        val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-        if (expectedHash != null && actualHash != expectedHash) {
-          partFile.delete()
-          throw IOException("APK SHA-256 mismatch")
-        }
-        if (targetFile.exists()) targetFile.delete()
-        if (!partFile.renameTo(targetFile)) {
-          partFile.copyTo(targetFile, overwrite = true)
-          partFile.delete()
-        }
-        onProgress(1.0, bytesReceived, if (totalBytes > 0) totalBytes else bytesReceived)
-      } catch (t: Throwable) {
-        partFile.delete()
-        if (cancelFlag.get()) {
-          throw UpdateDownloadCancelledException()
-        }
-        throw t
-      } finally {
-        activeConnection.compareAndSet(conn, null)
-        conn.disconnect()
       }
-    }
 
-    val installStatus = launchApkInstaller(context, activity, targetFile)
-    return JSONObject()
-      .put("status", installStatus)
-      .put("cached", cacheHit)
-      .put("path", targetFile.canonicalPath)
-      .toString()
+      if (cancelFlag.get()) {
+        throw UpdateDownloadCancelledException()
+      }
+
+      val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+      if (actualHash != expectedHash) {
+        partFile.delete()
+        throw IOException("APK SHA-256 mismatch")
+      }
+      if (targetFile.exists()) targetFile.delete()
+      if (!partFile.renameTo(targetFile)) {
+        partFile.copyTo(targetFile, overwrite = true)
+        partFile.delete()
+      }
+      onProgress(1.0, bytesReceived, if (totalBytes > 0) totalBytes else bytesReceived)
+    } catch (t: Throwable) {
+      partFile.delete()
+      if (cancelFlag.get()) {
+        throw UpdateDownloadCancelledException()
+      }
+      throw t
+    } finally {
+      activeConnection.compareAndSet(conn, null)
+      conn.disconnect()
+    }
+    return targetFile
   }
 
-  private fun launchApkInstaller(context: Context, activity: Activity?, apkFile: File): String {
-    val host: Context = activity ?: context
+  fun installer(context: Context, apkFile: File): Intent {
     if (!context.packageManager.canRequestPackageInstalls()) {
-      val settingsIntent = Intent(
-        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-        "package:${context.packageName}".toUri(),
-      ).apply {
-        if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      }
-      host.startActivity(settingsIntent)
-      return "needs_install_permission"
+      return Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
     }
-
     val authority = "${context.packageName}.unic.fileprovider"
     val contentUri = FileProvider.getUriForFile(context, authority, apkFile)
-    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+    return Intent(Intent.ACTION_VIEW).apply {
       setDataAndType(contentUri, "application/vnd.android.package-archive")
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    host.startActivity(installIntent)
-    return "installer_launched"
   }
 }

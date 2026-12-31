@@ -49,7 +49,7 @@ internal fun SectionContent(home: HomeUiState, rootScroll: ScrollState, onAction
                 when {
                     state.selectedDevice != null -> DeviceDetails(device, !busy, save)
                     state.tab == AppTab.Devices -> DevicesPage(state.data, !busy, onAction, save)
-                    state.page != null -> SettingsDetail(state.page, state.data, !busy, onAction, save, state.authorizing)
+                    state.page != null -> SettingsDetail(state.page, state.data, !busy, onAction, save, state)
                     else -> SettingsPage(state, state.data, onAction)
                 }
                 Spacer(Modifier.height(if (state.atRoot) 96.dp else 12.dp))

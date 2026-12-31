@@ -35,6 +35,7 @@ internal fun SettingsPage(state: SectionState, data: SectionData, onAction: (Hom
             onAction(SectionAction.Language(tags[it]))
         }
         HubRow(SettingPage.Storage, formatBytes(data.maxBytes), open)
+        HubRow(SettingPage.External, stringResource(R.string.ext_summary), open)
         HubRow(SettingPage.Network, runtimeLabel(data.runtime), open)
     }
     Group(R.string.sec_support) {
@@ -45,7 +46,7 @@ internal fun SettingsPage(state: SectionState, data: SectionData, onAction: (Hom
     }
     Group(R.string.sec_other) {
         HubRow(SettingPage.Privacy, stringResource(R.string.sec_telemetry), open)
-        HubRow(SettingPage.About, BuildConfig.VERSION_NAME, open)
+        HubRow(SettingPage.About, state.updates.available?.display ?: BuildConfig.VERSION_NAME, open)
         HubRow(SettingPage.Developer, stringResource(R.string.sec_policy), open)
     }
 }

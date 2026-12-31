@@ -44,6 +44,19 @@ internal fun HomeRoute(model: HomeViewModel) {
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     val canPresent = state.ready && !state.send.busy && state.send.panel == null &&
         !state.section.saving && !state.overlays.saving && !state.deleting
+    val install = state.section.updates.pendingInstaller
+    LaunchedEffect(install, canPresent, window.isWindowFocused) {
+        if (install != null && canPresent && window.isWindowFocused) {
+            withFrameNanos { }
+            if (window.isWindowFocused && model.consumeInstaller(install)) {
+                try {
+                    context.startActivity(install)
+                } catch (e: RuntimeException) {
+                    Toast.makeText(context, R.string.action_failed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     LaunchedEffect(nextShare, canPresent, window.isWindowFocused) {
         if (nextShare != null && canPresent && window.isWindowFocused) {
             // Wait for the previous modal window to release focus and leave composition.

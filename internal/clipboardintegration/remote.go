@@ -163,10 +163,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 	diag, stopDiagnostics := startCaptureLog(logger)
 	defer stopDiagnostics()
 	registration := api.AdapterRegistration{LaunchID: randID()}
-	launchCopyID := ""
-	if source, ok := b.(interface{ ClipboardGeneration() string }); ok {
-		launchCopyID = source.ClipboardGeneration()
-	}
+	launch := newLaunchCopies(b)
 	retryDelay := remoteRetryBase
 	nextBackoff := func() time.Duration {
 		delay := retryDelay
@@ -189,7 +186,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 			}
 			continue
 		}
-		healthy := runRemoteSession(ctx, c, b, session, launchCopyID, &registration, emit, markReady, host, diag, autoReview)
+		healthy := runRemoteSession(ctx, c, b, session, launch, &registration, emit, markReady, host, diag, autoReview)
 		if ctx.Err() == nil {
 			diag.result("session", "reconnecting", nil)
 		}
@@ -204,7 +201,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 	return nil
 }
 
-func runRemoteSession(ctx context.Context, c *api.Client, b Board, session, launchCopyID string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), host AdapterHost, diag *captureLog, autoReview bool) bool {
+func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, launch *launchCopies, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), host AdapterHost, diag *captureLog, autoReview bool) bool {
 	diag.start("session")
 	run, stop := context.WithCancel(ctx)
 	r := &Remote{Client: c, Session: session, host: host}
@@ -224,7 +221,7 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session, laun
 		}
 	}
 	cb := New(r, b, remotePoll, activity)
-	cb.launchCopyID = launchCopyID
+	cb.launch = launch
 	cb.diag = diag
 	if receiver, ok := host.(interface {
 		OfferCopyFeedback(string, engineapi.LeaseID, clip.Snapshot, func(string) []byte)

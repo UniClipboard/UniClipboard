@@ -170,7 +170,8 @@ be applied. Received content and history restores can replace a skipped copy
 only if it was already there when `unicd` first connected the clipboard. The
 adapter compares its generation for that, also after a reconnect, and on Windows
 and macOS again during the write. They never replace an unreadable copy that
-appeared later.
+appeared later. Once that copy can be read, a history restore can replace it,
+but received content still cannot, because the copy may be saved nowhere.
 
 On Windows, the adapter checks the sequence before and after a read. A new
 stable sequence can represent another copy of the same bytes. Verified writes

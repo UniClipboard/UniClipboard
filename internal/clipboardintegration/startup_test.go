@@ -176,7 +176,7 @@ type startFixture struct {
 	*Clipboard
 	engine *startEngine
 	clock  time.Time
-	start  string // the copy that was there at launch
+	start  *launchCopies
 }
 
 // newStartFixture returns an Engine whose history holds "saved".
@@ -210,12 +210,12 @@ func newStartFixture(t *testing.T) *startFixture {
 // connect replaces the adapter. launch is false when it only reconnects.
 func (f *startFixture) connect(t *testing.T, board Board, launch bool) {
 	t.Helper()
-	if source, ok := board.(interface{ ClipboardGeneration() string }); ok && launch {
-		f.start = source.ClipboardGeneration()
+	if launch {
+		f.start = newLaunchCopies(board)
 	}
 	f.Clipboard = New(f.engine, board, 0, nil)
 	f.now = func() time.Time { return f.clock }
-	f.launchCopyID = f.start
+	f.launch = f.start
 	f.name = func(context.Context, engineapi.DeviceID) string { return "peer" }
 	f.engine.receipt = ""
 	f.Initialize(t.Context())
@@ -588,6 +588,52 @@ func TestCopyBeforeFirstBaselineIsNotTheStartupItem(t *testing.T) {
 				t.Fatal("replaced a copy made after the start")
 			}
 		})
+	}
+}
+
+// A copy that was skipped after the start is saved nowhere, even once it can be
+// read. Only the user can replace it.
+func TestSkippedNewerCopyIsKeptOnceReadable(t *testing.T) {
+	t.Parallel()
+	for _, platform := range startBoards[:2] {
+		for _, marker := range []string{"", "ExcludeClipboardContentFromMonitorProcessing"} {
+			for _, reconnect := range []string{"", "before it can be read", "after it was read"} {
+				t.Run(platform.name+marker+reconnect, func(t *testing.T) {
+					t.Parallel()
+					f, b := newStartFixture(t), &startBoard{numbered: true}
+					b.copy("", errTemporaryRead)
+					f.connect(t, platform.board(b), true)
+					b.copy("", errTemporaryRead)
+					f.wait(t, time.Millisecond)
+					f.wait(t, startReadLimit)
+					if !f.Ready() {
+						t.Fatal("the newer copy was not skipped")
+					}
+					if reconnect == "before it can be read" {
+						f.connect(t, platform.board(b), false)
+					}
+					b.text, b.err, b.marker = "newer", nil, marker
+					f.tick(t.Context())
+					if reconnect == "after it was read" {
+						f.connect(t, platform.board(b), false)
+					}
+					f.receive(t, "one")
+					if b.text != "newer" {
+						t.Fatal("replaced a copy that is saved nowhere")
+					}
+					if err := f.UseHistory(t.Context(), f.engine.saved); err != nil || b.text != "saved" {
+						t.Fatalf("the user could not replace it: %v", err)
+					}
+					b.copy("next", nil)
+					f.tick(t.Context())
+					f.wantHistory(t, "next")
+					f.receive(t, "two")
+					if b.text != "saved" {
+						t.Fatal("a saved copy was kept")
+					}
+				})
+			}
+		}
 	}
 }
 

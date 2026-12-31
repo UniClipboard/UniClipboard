@@ -47,9 +47,9 @@ type Clipboard struct {
 	seenFiles      []clip.File
 	failedCopyID   string // a terminal capture failure for one native generation
 	unread         unreadItem
-	readStarted    time.Time        // when the last look at the clipboard began
-	baseline       string           // new for each baseline, but not when a skipped copy completes it
-	launchCopyID   string           // the copy that was there when Unic started
+	readStarted    time.Time // when the last look at the clipboard began
+	baseline       string    // new for each baseline, but not when a skipped copy completes it
+	launch         *launchCopies
 	now            func() time.Time // for tests
 	blockedCopyID  string
 	uncertainWrite *unconfirmedWrite
@@ -98,6 +98,22 @@ type unreadItem struct {
 }
 
 func (u unreadItem) stands(copyID string) bool { return u.skipped && u.copyID == copyID }
+
+// launchCopies outlives the adapter, which is replaced on every reconnect.
+type launchCopies struct {
+	first string // the copy that was there when Unic started
+	// missed is a later copy that was skipped. It may be saved nowhere, even once
+	// it can be read, so only the user can replace it.
+	missed string
+}
+
+func newLaunchCopies(b Board) *launchCopies {
+	launch := &launchCopies{}
+	if source, ok := b.(interface{ ClipboardGeneration() string }); ok {
+		launch.first = source.ClipboardGeneration()
+	}
+	return launch
+}
 
 type unconfirmedWrite struct {
 	// Set if the native write completed under this generation but its
@@ -181,6 +197,9 @@ func (c *Clipboard) release(l engineapi.LeaseID) {
 // does not represent a new user copy. Retain only the current file list.
 func (c *Clipboard) remember(s clip.Snapshot, hash string) {
 	c.failedCopyID, c.unread = "", unreadItem{}
+	if s.CopyID != c.launch.missed {
+		c.launch.missed = ""
+	}
 	c.seen, c.seenCopyID = hash, s.CopyID
 	c.seenOLE, c.seenFiles = s.OLEFile, nil
 	if s.OLEFile != nil && s.OLEFile.Owner != 0 {
@@ -248,6 +267,9 @@ func (c *Clipboard) startWithout(ctx context.Context, copyID string, cause error
 		return
 	}
 	c.unread = unreadItem{copyID: copyID, skipped: true}
+	if copyID != c.launch.first {
+		c.launch.missed = copyID
+	}
 	c.diag.result("baseline", "skipped", cause)
 }
 
@@ -673,9 +695,13 @@ func (c *Clipboard) checkBeforeWrite(ctx context.Context, tk engineapi.ApplyTick
 		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
 	// The copy from startup can be replaced like any other baseline, even though
 	// its content is unknown. A newer copy never can.
-	if generation == c.launchCopyID && marker == "" && c.unread.stands(generation) && c.generation() == generation &&
+	if generation == c.launch.first && marker == "" && c.unread.stands(generation) && c.generation() == generation &&
 		(readErr != nil || current.CopyID == generation) {
 		conflict, expected = false, c.copyID(clip.Snapshot{CopyID: generation})
+	}
+	// A user can restore something over a readable copy. Received content waits.
+	if attempt != nil && c.launch.missed != "" && c.launch.missed == current.CopyID {
+		conflict = true
 	}
 	current.ReleaseOriginalImages()
 	if conflict || ctx.Err() != nil {

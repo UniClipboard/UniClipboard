@@ -10,13 +10,13 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/disintegration/imaging v1.6.2
 	github.com/ebitengine/purego v0.11.1
-	github.com/egoist/mygo v1.0.0-beta.11
+	github.com/egoist/mygo v1.0.0-beta.19
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gen2brain/h265 v0.3.2
 	github.com/gen2brain/vpx v0.4.1
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/jezek/xgb v1.3.1
-	github.com/klauspost/compress v1.20.2
+	github.com/klauspost/compress v1.20.5
 	github.com/lucasb-eyer/go-colorful v1.4.1
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/mattn/go-sqlite3 v1.14.53
@@ -75,6 +75,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
+	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/creachadair/msync v0.10.1 // indirect
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca // indirect
 	github.com/dgryski/go-metro v0.0.0-20250106013310-edb8663e5e33 // indirect
@@ -145,3 +146,5 @@ require (
 replace github.com/tailscale/tailcat => github.com/UniClipboard/tailcat v0.7.0-unic.2
 
 replace tailscale.com => github.com/UniClipboard/tailscale v0.0.0-20261211135247-d99caf56450c
+
+replace github.com/egoist/mygo => github.com/UniClipboard/mygo v0.0.0-20261231093512-92641a2e7783

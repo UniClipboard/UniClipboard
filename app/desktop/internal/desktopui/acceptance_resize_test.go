@@ -26,7 +26,7 @@ type previewSample struct {
 
 func readPreview(t *testing.T, view *ui.Tester, desktop *viewState, width float32) previewSample {
 	t.Helper()
-	nodes := designspec.LayoutBounds(t, view, view.AccessAll())
+	nodes := designspec.LayoutBounds(view.AccessAll())
 	find := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		for _, node := range nodes {

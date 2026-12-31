@@ -9,11 +9,10 @@ permissions:
 jobs:
   replay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        delivery: [sidecar, apk]
         include:
           - previous: 3.10.0-273
             tag: android/v3.10.0-build.273
@@ -52,8 +51,11 @@ jobs:
           SYSTEM_IMAGE: system-images;android-35;${{ matrix.image }};x86_64
           PAGES: ${{ matrix.pages }}
         run: |
+          cat > "$RUNNER_TEMP/probe.sh" <<'BASH'
+          set -e
+          delivery=$1
           sudo chmod a+rw /dev/kvm
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/upgrade-avd"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/upgrade-avd-$delivery"
           mkdir -p "$ANDROID_AVD_HOME"
           avdmanager create avd --name unic-upgrade --device pixel_7 --package "$SYSTEM_IMAGE"
           config="$ANDROID_AVD_HOME/unic-upgrade.avd/config.ini"
@@ -66,7 +68,7 @@ jobs:
             -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader \
             -feature -Vulkan > "$RUNNER_TEMP/upgrade-emulator.log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
           # ADB can reconnect during boot. Require consecutive ready probes
           # like mobile-native.yml before starting the single upgrade attempt.
           boot_ready() {
@@ -106,11 +108,11 @@ jobs:
           adb version | head -2
           test -s "$folder/$apk.idsig"
           input="$folder/$apk"
-          if [[ '${{ matrix.delivery }}' == apk ]]; then
+          if [[ "$delivery" == apk ]]; then
             cp "$input" "$RUNNER_TEMP/update.apk"
             input="$RUNNER_TEMP/update.apk"
           fi
-          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$input" upgrade.json --pages "$PAGES" || {
+          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$input" "$delivery.json" --pages "$PAGES" || {
             python3 - <<'PY'
           import re,subprocess
           def adb(*args):
@@ -130,11 +132,18 @@ jobs:
           PY
             exit 1
           }
-      - if: always()
-        run: jq -c '[.before.incremental, .after.incremental]' upgrade.json
+          BASH
+          result=0
+          for delivery in apk sidecar; do
+            echo "delivery=$delivery"
+            bash "$RUNNER_TEMP/probe.sh" "$delivery" || result=1
+            jq -c '[.before.incremental, .after.incremental, .status]' "$delivery.json"
+          done
+          exit "$result"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-upgrade-${{ matrix.previous }}-${{ matrix.pages }}-${{ matrix.delivery }}
-          path: upgrade.json
-          if-no-files-found: warn
+          name: comparison
+          path: |
+            apk.json
+            sidecar.json

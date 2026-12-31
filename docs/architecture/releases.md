@@ -75,6 +75,10 @@ paths:
   - .github/workflows/check-expo.yml
   - .github/workflows/mobile-native.yml
   - .github/workflows/native-desktop-target.yml
+  - .github/workflows/release-harmonyos.yml
+  - app/harmonyos/build-release.sh
+  - app/harmonyos/sign-release.sh
+  - app/harmonyos/invite-test.mjs
   - .github/workflows/release-android.yml
   - bindings/scripts/build-mobile.sh
   - app/expo/scripts/build-fdroid-android.sh
@@ -383,6 +387,20 @@ declares `group.app.uniclipboard.UniClipboard` alongside its
 `.incoming-share` group. Real Store in-place update behavior, Android upload
 certificate lineage, and iOS production provisioning still require verification
 before rollout.
+
+### HarmonyOS invitation testing
+
+The GitHub `release.published` event for `harmonyos/vX.Y.Z-build.N` dispatches
+[invitation testing](../../.github/workflows/release-harmonyos.yml) on main.
+Publishers using `GITHUB_TOKEN` must dispatch the workflow explicitly because
+GitHub suppresses the downstream release event.
+The job checks that the published tag points into main history, builds the
+tagged native client for phone and tablet, and verifies the bundle name and
+version before signing. The main-only `harmony-internal` environment holds
+the distribution credentials. [Huawei delivery](../../app/harmonyos/invite-test.mjs)
+waits for package processing and submits an invitation test for review.
+A successful submission does not establish approval or installation.
+See the [operator instructions](../../app/harmonyos/README.md#invitation-testing).
 
 ### F-Droid submission
 

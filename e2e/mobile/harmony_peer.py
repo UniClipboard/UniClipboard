@@ -1,7 +1,10 @@
 """Isolated host peer for the HarmonyOS mobile suite. Never uses the Mac clipboard."""
 
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import json
+import os
+import select
 from pathlib import Path
 import subprocess
 import tempfile
@@ -99,6 +102,28 @@ def search_flow(peer):
     assert any(hit["item"]["id"] == item_id for hit in tail["hits"])
 
 
+def stalled_destination(peer, item):
+    """Keep a real export blocked on a full pipe while the host leaves the foreground."""
+    part = peer.call("files", item)[0]["id"]
+    reader, writer = os.pipe()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            export = pool.submit(peer.call, "saveFile", dict(id=item, part=part, fd=writer))
+            assert select.select([reader], [], [], 10)[0] and not export.done()
+            for method in ("cancelCode", "suspend", "close"):
+                pool.submit(peer.call, method).result(timeout=5)
+                assert not export.done(), "export was not blocked during " + method
+        finally:
+            os.close(reader)
+            os.close(writer)
+        try:
+            export.result(timeout=5)
+        except ValueError as error:
+            assert str(error).startswith("saveFile/")
+        else:
+            raise AssertionError("broken pipe reported successful delivery")
+
+
 def local_flow(library, root):
     """Exercise the exact native boundary including a zero-element ArkTS target array."""
     profile = root / "profile"
@@ -159,10 +184,21 @@ def local_flow(library, root):
             peer.export(result["history_id"], root / "saved", result == image)
             assert src.read_bytes() == (root / "saved").read_bytes()
         assert not any(x["kind"] == "send" for x in (peer.call("state").get("operations") or []))
+        for method in ("cancelCode", "suspend"):
+            pending = peer.call("reserveInvitation")
+            peer.call(method)
+            try:
+                peer.call("createCode", pending)
+            except ValueError as error:
+                assert str(error) == "createCode/cancelled"
+            else:
+                raise AssertionError("retired invitation started a new request")
+            peer.call("resume")
+        stalled_destination(peer, binary["history_id"])
     with Peer(library, root / "search-profile") as search_peer:
         search_flow(search_peer)
         assert not any(x["kind"] == "send" for x in (search_peer.call("state").get("operations") or []))
-    return {"search_matches": 52, "combined_filters": True, "local_items": 3, "sent": 0, "apply_outcomes": 3, "png_copy": True, "exports_compared": 2, "staged_shares": 2, "tags_reopened": True, "reopened": True}
+    return {"stalled_export_shutdown": True, "search_matches": 52, "combined_filters": True, "local_items": 3, "sent": 0, "apply_outcomes": 3, "png_copy": True, "exports_compared": 2, "staged_shares": 2, "tags_reopened": True, "reopened": True}
 
 
 if __name__ == "__main__":

@@ -7,20 +7,22 @@ interface Reply<T> {
   error?: string;
 }
 
-// The main ability owns one profile. Preserve the order of lifecycle and UI
-// calls even though the native work runs on the Node-API worker pool.
+// Preserve request order up to the point where the host can safely detach
+// a picker write or a cancellable invitation from the lifecycle queue.
 let tail: Promise<void> = Promise.resolve();
 
+function value<T>(raw: string): T {
+  const reply: Reply<T> = JSON.parse(raw) as Reply<T>;
+  if (reply.error) throw new Error(reply.error);
+  return reply.value;
+}
+
 export function invoke<T>(method: string, body: string = ''): Promise<T> {
-  const task = tail.then((): Promise<string> => request(method, body));
-  tail = task.then(() => {}).catch(() => {});
-  return task.then((raw: string): T => {
-    const reply: Reply<T> = JSON.parse(raw) as Reply<T>;
-    if (reply.error) {
-      throw new Error(reply.error);
-    }
-    return reply.value;
-  });
+  const invitation = method === 'createCode' || method === 'ticket';
+  const task = tail.then((): Promise<string> => request(invitation ? 'reserveInvitation' : method, body));
+  if (method !== 'saveFile') tail = task.then(() => {}).catch(() => {});
+  const result = invitation ? task.then((raw: string) => request(method, value<string>(raw))) : task;
+  return result.then((raw: string): T => value<T>(raw));
 }
 
 interface EngineConfig {

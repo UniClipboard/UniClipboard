@@ -108,6 +108,9 @@ domains:
       - e2e/testderp/
       - e2e/cli/lan_direct_cutover_e2e_test.go
       - e2e/mobile/device.mjs
+      - app/harmonyos/entry/src/main/ets/
+      - bindings/harmony/main.go
+      - e2e/mobile/harmony*
       - e2e/mobile-to-desktop/run.py
       - e2e/mobile-to-desktop/desktop_guest.ps1
       - e2e/mobile-to-desktop/MacPaste.swift
@@ -123,6 +126,9 @@ domains:
     mode: model
     inputs:
       - app/expo/modules/unic-engine/android/
+      - app/harmonyos/entry/src/main/ets/
+      - bindings/harmony/
+      - e2e/mobile/harmony*
       - app/expo/src/screens/useHomeController.tsx
       - app/expo/src/screens/usePhotoLibrary*
       - app/expo/src/screens/HomeOverlays.tsx

@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=../schema/suite.schema.json
+version: 1
+domain: desktop-drop
+groups:
+  session:
+    modules: [Drop]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT DropSingleTarget DropRelease DropReceipt
+      - name: duplicate
+        kind: mutate
+        allow_terminal: true
+        target: Invariant DropSingleTarget is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "duplicate"
+          INVARIANT DropSingleTarget
+      - name: late
+        kind: mutate
+        allow_terminal: true
+        target: Invariant DropRelease is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "late"
+          INVARIANT DropRelease
+      - name: wrong
+        kind: mutate
+        allow_terminal: true
+        target: Invariant DropReceipt is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "wrong"
+          INVARIANT DropReceipt
+      - name: early
+        kind: mutate
+        allow_terminal: true
+        target: Invariant DropReceipt is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "early"
+          INVARIANT DropReceipt
+      - name: witness
+        kind: probe
+        allow_terminal: true
+        target: Invariant NeverDelivered is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT NeverDelivered

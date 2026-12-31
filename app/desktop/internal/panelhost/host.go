@@ -105,6 +105,14 @@ func (p *Host) Listen(accept func(panelmodel.PanelKey)) (func(), error) {
 }
 
 func (p *Host) Position(mode string, panelW, panelH int) (*mygo.Point, bool) {
+	return p.position(mode, panelW, panelH, false)
+}
+
+func (p *Host) DropPosition(w, h int) (*mygo.Point, bool) {
+	return p.position(quickpanel.PositionCursor, w, h, true)
+}
+
+func (p *Host) position(mode string, panelW, panelH int, drop bool) (*mygo.Point, bool) {
 	resolver, ok := p.Platform.(quickpanel.PositionResolver)
 	if !ok {
 		return nil, false
@@ -128,7 +136,11 @@ func (p *Host) Position(mode string, panelW, panelH int) (*mygo.Point, bool) {
 			Primary:     d.Primary,
 		}
 	}
-	res, resolved := quickpanel.ResolvePlacementResult(mode, panelW, panelH, anchor, displays)
+	resolve := quickpanel.ResolvePlacementResult
+	if drop {
+		resolve = quickpanel.ResolveDropPlacement
+	}
+	res, resolved := resolve(mode, panelW, panelH, anchor, displays)
 	if !resolved {
 		return nil, false
 	}

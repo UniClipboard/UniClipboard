@@ -36,7 +36,7 @@ Closing the panel hides both windows. On macOS, reactivate the demo from the Doc
 
 ## Ordered interaction checks
 
-1. Confirm a 380 × 366 frameless history panel. Confirm a 48-point search header, 30-point result rows, and 34-point footer.
+1. Confirm a 340 × 366 frameless history panel. Confirm a 36-point search header with a 24-point input, 13-point placeholder and typed text at default zoom, 30-point result rows, and 34-point footer.
 2. Wait 500 ms. Confirm that the preview appears beside the first result. Press Down. Confirm that the preview follows after 120 ms.
 3. Move the pointer over another row. Confirm that the preview follows the pointer while the blue keyboard selection stays. Press Down. Confirm that the keyboard controls the preview again.
 4. Scroll below the first nine results. Confirm that later list rows have no shortcut placeholder. The list's Command/Ctrl+1–9 bindings continue to identify the first nine search results.
@@ -44,7 +44,7 @@ Closing the panel hides both windows. On macOS, reactivate the demo from the Doc
 6. Type `#工作`, `@工作电脑`, `wb`, or `今天`. Accept suggestions with Tab. Use Up from the first result to enter suggestions. Use Enter to accept the focused suggestion. Use Down to return to results.
 7. Accept `/文本`, then `/文件`. Confirm OR within the type dimension. Add a tag or device. Confirm AND across dimensions. Remove a chip. Press Backspace in an empty input. Confirm removal of the last condition.
 8. Search for absent content. Confirm the no-match page. Combine `/图片` with `#工作`. Confirm relaxation proposals and apply one with Enter.
-9. Press Command/Ctrl+K or right-click a result. Confirm that actions replace the satellite preview. Confirm that Up/Down wrap over enabled actions. Press Escape to close the action menu and return to the history.
+9. Press Command/Ctrl+K or right-click a result. Confirm that actions replace the satellite preview and the menu matches the history panel width. Confirm that Up/Down wrap over enabled actions. Press Escape to close the action menu and return to the history.
 10. Use Command/Ctrl+C and Command/Ctrl+1–9 to exercise copy and the numbered commands. Select search text before copying. Confirm that the search field handles the selected text.
 11. Favorite and delete entries. Confirm that the service refresh updates the panel.
 12. Hover an image preview. Toggle actual size and fit. Double-click to toggle zoom. Drag while at actual size. Confirm bounded pan and reset when the image changes.

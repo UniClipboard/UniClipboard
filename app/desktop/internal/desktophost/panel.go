@@ -20,6 +20,7 @@ const (
 	PanelToggle    PanelAction = "toggle"
 	PanelKeepFocus PanelAction = "toggle-keep-focus"
 	PanelFavorites PanelAction = "favorites"
+	PanelDrop      PanelAction = "drop"
 )
 
 // PanelActivation is ephemeral. Never write it to a file or a log.
@@ -57,6 +58,18 @@ func ActivateQuickPanel(ctx context.Context, dir string, action PanelAction, tri
 }
 
 func activateQuickPanelOnce(ctx context.Context, dir string, action PanelAction, trigger string, startedAt time.Time, capture func() PanelActivation, launch func(context.Context) (desktopprocess.Info, error)) error {
+	// Drop never captures a paste target or authorizes a foreground change,
+	// even if the clipboard window is already open.
+	if action == PanelDrop {
+		if _, err := launch(ctx); err != nil {
+			return err
+		}
+		command := "open-drop"
+		if trigger == PanelHoldTrigger {
+			command = "open-drop-held"
+		}
+		return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, command, nil, nil)
+	}
 	var state RoleStatus
 	statusErr := desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "status", nil, &state)
 	if errors.Is(statusErr, desktopprocess.ErrRetiring) {

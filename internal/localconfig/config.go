@@ -358,6 +358,7 @@ func Default() Config {
 			Mode:               "normal",
 			QuickPanelShortcut: preferences.DefaultQuickPanelShortcut(),
 			QuickPanelCache:    QuickPanelCacheLow,
+			Drop:               preferences.DesktopDrop{Enabled: true, Key: "alt", HoldMS: 500},
 			CopyFeedback:       preferences.CopyFeedback{Position: "cursor", Text: true, Images: true, Files: true, Preview: true},
 			Cue: DesktopCue{
 				DurationMS: DefaultCueDurationMS,
@@ -557,6 +558,9 @@ func (c Config) Validate() error {
 	default:
 		return errors.New(`desktop.quick_panel_position: must be "center", "cursor" or "caret"`)
 	}
+	if !c.Desktop.Drop.Valid() {
+		return errors.New("invalid desktop.drop.key or desktop.drop.hold_ms")
+	}
 	switch c.Desktop.CopyFeedback.Position {
 	case "", "cursor", "left", "right":
 	default:
@@ -730,6 +734,10 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # [desktop.shortcuts]
 # "clipboard.search" = ["mod+f"]  # [] disables the binding
 # "global.toggleQuickPanel" = ["hold:alt:2s"]  # hold Alt for two seconds, replacing the preset
+# [desktop.drop]
+# enabled = true
+# key = "alt" # alt (Option on macOS), ctrl, shift
+# hold_ms = 500 # 500, 750, 1000, 1500
 # [desktop.copy_feedback]
 # enabled = false
 # position = "cursor" # cursor, left, right

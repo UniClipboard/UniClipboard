@@ -34,6 +34,7 @@ type Native struct {
 	CaretPosition                        bool
 	LoginStatus                          func() (bool, string)
 	RetryLogin, OpenMigration, OpenPanel func()
+	OpenDrop                             func()
 	Conflicts                            func() []desktopmodel.ShortcutConflict
 	RetryShortcuts                       func()
 	LookupLAN                            func() string

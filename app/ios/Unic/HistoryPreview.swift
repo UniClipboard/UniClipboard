@@ -67,8 +67,11 @@ struct HistoryThumbnail: View {
   @Environment(\.displayScale) private var scale
   let clip: Clip
   let edge: CGFloat
-  @State private var image: UIImage?
+  @State private var thumbnail: (key: String, image: UIImage)?
   var body: some View {
+    let pixels = Int(ceil(edge * scale))
+    let key = "\(clip.id)-\(clip.revision)-\(pixels)"
+    let image = thumbnail?.key == key ? thumbnail?.image : nil
     Group {
       if let image {
         Image(uiImage: image).resizable().scaledToFill()
@@ -78,11 +81,10 @@ struct HistoryThumbnail: View {
     }.frame(width: edge, height: edge).background(clip.displayKind.tint.opacity(0.11))
       .clipShape(RoundedRectangle(cornerRadius: 10))
       .preference(key: PreviewedImageID.self, value: image == nil ? nil : clip.id)
-      .task(id: clip.id) {
-        image = nil
-        guard let source = try? await HistoryPreview.load(clip, host: state.host) else { return }
-        let result = await source.thumbnail(width: Int(ceil(edge * scale)), target: .card)
-        if !Task.isCancelled { image = result }
+      .task(id: key) {
+        guard image == nil, let source = try? await HistoryPreview.load(clip, host: state.host),
+              let result = await source.thumbnail(width: pixels, target: .card), !Task.isCancelled else { return }
+        thumbnail = (key, result)
       }
   }
 }

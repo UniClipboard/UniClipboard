@@ -34,6 +34,7 @@ struct Detail: View {
   @EnvironmentObject private var state: AppState
   @Environment(\.dismiss) private var dismiss
   let clip: Clip
+  var nativeTransition = false
   var onClose: (() -> Void)?
   private func close() {
     if let onClose { onClose() } else { dismiss() }
@@ -104,24 +105,7 @@ struct Detail: View {
     .offset(x: reduced || onClose == nil ? 0 : exitOffset ?? slide)
     .accessibilityAction(.escape, close)
     .overlay {
-      GeometryReader { bounds in
-        Color.clear.frame(width: 28).contentShape(Rectangle())
-          .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($slide) { drag, offset, _ in
-              if offset > 0 || abs(drag.translation.height) < 20 {
-                offset = max(0, drag.translation.width)
-              }
-            }
-            .onEnded { drag in
-              let distance = drag.translation.width
-              guard distance >= 8, distance > abs(drag.translation.height) else { return }
-              if distance > bounds.size.width * 0.35 || drag.velocity.width > 800 {
-                // Hold the last drag position as SwiftUI resets its gesture state.
-                exitOffset = distance
-                close()
-              }
-            })
-      }.accessibilityHidden(true)
+      if !nativeTransition { edgeSwipe }
     }
     .toolbar(.hidden, for: .navigationBar)
     .sheet(isPresented: $sending) { SendSheet(clip: current) }
@@ -138,6 +122,27 @@ struct Detail: View {
         }
       } catch { if !Task.isCancelled { state.report(error) } }
     }
+  }
+
+  private var edgeSwipe: some View {
+    GeometryReader { bounds in
+      Color.clear.frame(width: 28).contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+          .updating($slide) { drag, offset, _ in
+            if offset > 0 || abs(drag.translation.height) < 20 {
+              offset = max(0, drag.translation.width)
+            }
+          }
+          .onEnded { drag in
+            let distance = drag.translation.width
+            guard distance >= 8, distance > abs(drag.translation.height) else { return }
+            if distance > bounds.size.width * 0.35 || drag.velocity.width > 800 {
+              // Hold the last drag position as SwiftUI resets its gesture state.
+              exitOffset = distance
+              close()
+            }
+          })
+    }.accessibilityHidden(true)
   }
 
   private var title: some View {

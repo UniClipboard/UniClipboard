@@ -75,7 +75,8 @@ struct HistoryCard: View {
   @Environment(\.displayScale) private var scale
   let clip: Clip
   let latest, selecting, selected, copied: Bool
-  var recessed = false
+  let recessed, covered: Bool
+  @State private var renderedKey: String?
   @State private var preview: UIImage?
   private var kind: HistoryKind { preview == nil ? clip.displayKind : .image }
   private var dark: Bool { kind == .url || kind == .image && preview != nil }
@@ -86,6 +87,7 @@ struct HistoryCard: View {
         if clip.displayKind == .image || clip.displayKind == .file {
           GeometryReader { geo in
             let pixels = Int(ceil(geo.size.width * scale))
+            let key = "\(clip.revision)-\(pixels)"
             Color.clear.overlay {
               if let preview {
                 Image(uiImage: preview).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height)
@@ -94,12 +96,16 @@ struct HistoryCard: View {
                     colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
               }
             }
-            .task(id: "\(clip.revision)-\(pixels)") {
-              guard pixels > 0, let source = try? await HistoryPreview.load(clip, host: state.host) else { return }
+            .task(id: key) {
+              guard pixels > 0, renderedKey != key,
+                    let source = try? await HistoryPreview.load(clip, host: state.host) else { return }
               let image = await source.thumbnail(width: pixels, target: .card)
-              if !Task.isCancelled { preview = image }
+              if !Task.isCancelled { preview = image; renderedKey = image == nil ? nil : key }
             }
-            .onDisappear { preview = nil }
+            .onDisappear {
+              // The native pop gesture reveals this grid before new thumbnails could decode.
+              if !covered { preview = nil; renderedKey = nil }
+            }
           }
         } else if kind == .url {
           LinearGradient(colors: [Color(red: 0.28, green: 0.49, blue: 0.33), .black.opacity(0.93)],

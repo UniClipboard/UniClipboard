@@ -62,6 +62,7 @@
 		5D57206AE81B248EE27F424F /* RelayQuota.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FE26DA5DC1CB7DFBEF30256 /* RelayQuota.swift */; };
 		6045CEF793B012F4B0202FC771C15283 /* KeyboardActionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64976AEBF5F5E73721550F5A18ED4B7B /* KeyboardActionPanel.swift */; };
 		6149BB24B7AA524DD330802F9A4A8BF1 /* KeyboardHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DA7DAAB2909C141B07691AAF8F43E78 /* KeyboardHistory.swift */; };
+		61716E99908222ADCCE6D68B /* HistoryPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47B5DB2F6A03EF72488778C7 /* HistoryPresentation.swift */; };
 		62CE65B7D07C708728B1B412 /* SettingsGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51705A826E8B6C94AF0F3334 /* SettingsGuide.swift */; };
 		63268E20972D3D3479BC1D96 /* FloatingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB59640FBB546A9E1E4C6D68 /* FloatingBar.swift */; };
 		644B0DBFFC555AF092495E81AB853778 /* ExtensionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7B6709C4C9606A9879D52AB3BF4578 /* ExtensionEngine.swift */; };
@@ -243,6 +244,7 @@
 		443F991FB798842CA231EC4CBD962C2A /* KeyboardBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardBridge.swift; path = Host/KeyboardBridge.swift; sourceTree = "<group>"; };
 		44802E676E260FFE08AA99F7 /* KeyboardImageTileCell.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardImageTileCell.swift; path = Extensions/keyboard/KeyboardImageTileCell.swift; sourceTree = "<group>"; };
 		45C9401C233E631D57755A31 /* EngineHostNetwork.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EngineHostNetwork.swift; path = Host/EngineHostNetwork.swift; sourceTree = "<group>"; };
+		47B5DB2F6A03EF72488778C7 /* HistoryPresentation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HistoryPresentation.swift; path = Unic/HistoryPresentation.swift; sourceTree = "<group>"; };
 		4832808860C3FC182F8A2A30 /* KeyboardSessionCapture.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardSessionCapture.swift; path = Extensions/keyboard/KeyboardSessionCapture.swift; sourceTree = "<group>"; };
 		4A9D39E0EEFE775122DB34F3 /* SettingsComponents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsComponents.swift; path = Unic/SettingsComponents.swift; sourceTree = "<group>"; };
 		4FA97B5043384665135FB4128A418547 /* KeyboardViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardViewController.swift; path = Extensions/keyboard/KeyboardViewController.swift; sourceTree = "<group>"; };
@@ -549,6 +551,7 @@
 				8FE26DA5DC1CB7DFBEF30256 /* RelayQuota.swift */,
 				E2A4F76889C2A8A8FE080B6D /* HistoryPreview.swift */,
 				9F3546C3921F32AEA5E1968F /* KeyboardSetup.swift */,
+				47B5DB2F6A03EF72488778C7 /* HistoryPresentation.swift */,
 			);
 			name = Unic;
 			sourceTree = "<group>";
@@ -936,6 +939,7 @@
 				5D57206AE81B248EE27F424F /* RelayQuota.swift in Sources */,
 				025B65E66D2C319FF400D783 /* HistoryPreview.swift in Sources */,
 				C3F8DD679DAFABFC752F017A /* KeyboardSetup.swift in Sources */,
+				61716E99908222ADCCE6D68B /* HistoryPresentation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

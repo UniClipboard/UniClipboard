@@ -43,7 +43,7 @@ struct History: View {
         if workspace.expanded { tablet } else { compactHistory(geo) }
       }
       .blur(radius: context == nil ? 0 : 16)
-      .accessibilityHidden(context != nil)
+      .accessibilityHidden(context != nil || (!workspace.expanded && opened != nil))
       .overlay {
         if let context {
           HistoryContext(clip: context) { perform($0, on: context) }
@@ -56,13 +56,16 @@ struct History: View {
         if let picker { WordPicker(clip: picker) }
       }
       .sheet(item: $editor) { TagEditor(clip: $0) }
-      .sheet(isPresented: Binding(get: { workspace.expanded && !workspace.side && opened != nil },
-        set: { if !$0 && shell.workspace.expanded && !shell.workspace.side { opened = nil } })) {
-        if let opened { NavigationStack { Detail(clip: opened) }.presentationDragIndicator(.visible) }
+      .sheet(item: Binding(get: { workspace.expanded && !workspace.side ? opened : nil },
+        set: { if shell.workspace.expanded && !shell.workspace.side { opened = $0 } })) { item in
+        NavigationStack { Detail(clip: item) }.presentationDragIndicator(.visible)
       }
-      .navigationDestination(isPresented: Binding(get: { !workspace.expanded && opened != nil },
-         set: { if !$0 && !shell.workspace.expanded { opened = nil } })) {
-        if let opened { Detail(clip: opened) }
+      .allowsHitTesting(workspace.expanded || opened == nil)
+      .overlay {
+        if !workspace.expanded, let opened {
+          Detail(clip: opened, onClose: { present(nil) }).id(opened.id)
+            .transition(reduced ? .opacity : .move(edge: .trailing))
+        }
       }
       .onChange(of: immersive) { hide in
         shell.immersive = hide
@@ -207,6 +210,11 @@ struct History: View {
 }
 
 extension History {
+  private func present(_ item: Clip?) {
+    guard !workspace.expanded else { opened = item; return }
+    withAnimation(reduced ? nil : .easeOut(duration: 0.26)) { opened = item }
+  }
+
   private func closeSearch() {
     searchFocused = false
     state.query = ""
@@ -296,7 +304,7 @@ extension History {
       if openRow != nil { openRow = nil; return }
       if selecting {
         if !selection.insert(clip.id).inserted { selection.remove(clip.id) }
-      } else { searchFocused = false; opened = clip }
+      } else { searchFocused = false; present(clip) }
     }
     return content().contentShape(Rectangle())
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
@@ -314,7 +322,7 @@ extension History {
     context = nil
     switch action {
     case .close: return
-    case .details: opened = clip
+    case .details: present(clip)
     case .copy: copy(clip)
     case .send: sending = clip
     case .select: selection = [clip.id]; selecting = true

@@ -73,7 +73,11 @@ func (b *imagePreviewBody) Close() error {
 func scenarioImagePreviews(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	private, err := os.MkdirTemp("/tmp", "unic-wake-")
+	tmp, daemon := "/tmp", "unicd"
+	if runtime.GOOS == "windows" {
+		tmp, daemon = os.TempDir(), "unicd.exe"
+	}
+	private, err := os.MkdirTemp(tmp, "unic-wake-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +86,7 @@ func scenarioImagePreviews(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	exe := filepath.Join(private, "unicd")
+	exe := filepath.Join(private, daemon)
 	root, err := filepath.Abs("../../../..")
 	if err != nil {
 		t.Fatal(err)

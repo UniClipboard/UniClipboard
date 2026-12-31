@@ -128,6 +128,13 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	migrateReconnectCatchup,
 	migratePeerSyncCompatibility,
 	migrateHistoryOccurrences,
+	execStep(`CREATE TABLE IF NOT EXISTS history_images (
+ item_seq INTEGER PRIMARY KEY REFERENCES clip_items(seq) ON DELETE CASCADE,
+ width INTEGER NOT NULL, height INTEGER NOT NULL, bytes INTEGER NOT NULL,
+ first_ms INTEGER NOT NULL, source TEXT NOT NULL, group_id TEXT
+);
+CREATE INDEX IF NOT EXISTS history_image_match ON history_images(width,height,bytes,first_ms,item_seq);
+CREATE INDEX IF NOT EXISTS history_image_members ON history_images(group_id,source) WHERE group_id IS NOT NULL;`),
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -309,6 +316,11 @@ type TargetSync struct {
 
 // HistoryItem is a stored record. Seq is private commit order.
 type HistoryItem struct {
+	// Input to display grouping only. Never used for payload identity.
+	ImageWidth, ImageHeight int
+	ImageChannel            string
+	ImageDecision           *ImageDecision // optional output for a single publication
+
 	SearchDocs        []SearchDocument
 	SearchReady       bool
 	SearchBudget      int64
@@ -362,8 +374,12 @@ type HistoryQuery struct {
 
 // HistoryRevision returns the persisted collection revision.
 func (s *Store) HistoryRevision() (uint64, error) {
+	return s.HistoryRevisionContext(context.Background())
+}
+
+func (s *Store) HistoryRevisionContext(ctx context.Context) (uint64, error) {
 	var r uint64
-	err := s.db.QueryRow(`SELECT revision FROM history_state WHERE id = 1`).Scan(&r)
+	err := s.db.QueryRowContext(ctx, `SELECT revision FROM history_state WHERE id = 1`).Scan(&r)
 	return r, err
 }
 
@@ -419,6 +435,9 @@ func (s *Store) CommitHistory(ctx context.Context, it HistoryItem, d *Dedup, evi
 		return 0, 0, nil, err
 	}
 	blobs, err = deleteSeqs(tx, evictions)
+	if err == nil && it.ImageWidth > 0 && it.ImageHeight > 0 && it.TotalBytes > 0 {
+		err = groupImage(tx, seq, &it)
+	}
 	if err != nil {
 		return 0, 0, nil, err
 	}
@@ -1274,9 +1293,31 @@ func (s *Store) CleanupHistoryCount(excluded []string) (int, error) {
 }
 
 func (s *Store) CachedFileReferenced(id string) (bool, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM clip_item_parts WHERE ref=?`, "cache:"+id).Scan(&n)
-	return n > 0, err
+	return s.FileReferenced("cache:" + id)
+}
+
+func (s *Store) FileReferenced(ref string) (bool, error) {
+	var used bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM clip_item_parts WHERE ref<>'' AND ref=?)`, ref).Scan(&used)
+	return used, err
+}
+
+// ReferencedFiles reads only the indexed references, once per removal batch.
+func (s *Store) ReferencedFiles(prefix string) (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT ref FROM clip_item_parts WHERE ref<>'' AND ref GLOB ?`, prefix+"*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	refs := make(map[string]bool)
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		refs[ref] = true
+	}
+	return refs, rows.Err()
 }
 
 // HasOtherDedupView reports recent reuse of a sender's transfer identity with

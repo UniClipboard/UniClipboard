@@ -1,4 +1,4 @@
-import { Image, Platform } from "react-native";
+import { Image } from "react-native";
 import type { AppLanguage } from "@/i18n/languages";
 import type { SettingsSubSection } from "@/navigation/AppNavigator.types";
 import type { ThemeMode } from "@/theme";
@@ -12,6 +12,8 @@ import {
   type DemoMainTab,
 } from "./demoLaunchConfig";
 import { getDemoSceneDefinition } from "./demoScenes";
+import { mergeSettings, mergeDemoSeedDocuments } from "./demoSeed";
+export { mergeDemoSeedDocuments, resolveDemoSeedForScene } from "./demoSeed";
 import defaultSeedJson from "./demoSeed.default.json";
 import type {
   DemoIncomingShareSeed,
@@ -36,11 +38,9 @@ import type {
   HistoryOrigin,
   HistoryPartSummary,
   HostCapabilities,
-  KeyboardExtensionStatus,
   PairingCode,
   PartDescriptor,
   ReceivedContent,
-  ShortcutPreferences,
   SourceDetectionResult,
   SyncCompatibility,
 } from "./types";
@@ -187,11 +187,6 @@ export interface DemoSeedDocument {
     usage?: (Omit<CloudRelayUsageSnapshot, "fetched_at_ms"> & { fetched_at_ms?: number }) | null;
   };
   background_sync?: Partial<BackgroundSyncStatus>;
-  keyboard?: Partial<Omit<KeyboardExtensionStatus, "last_seen_at_ms">> & {
-    last_seen_at_ms?: number;
-    last_seen_offset_ms?: number;
-  };
-  shortcuts?: ShortcutPreferences;
 }
 
 const DEFAULT_RETENTION_MS = 30 * 24 * 3_600_000;
@@ -224,128 +219,6 @@ function resolveOptionalTimestamp(
   if (typeof absoluteMs === "number") return absoluteMs;
   if (typeof offsetMs === "number") return now + offsetMs;
   return undefined;
-}
-
-function mergeSettings(
-  base: EngineSettings,
-  patch?: DemoSeedDocument["settings"],
-): EngineSettings {
-  if (!patch) return base;
-  return {
-    ...base,
-    ...patch,
-    history: patch.history ? { ...base.history, ...patch.history } : base.history,
-    storage: patch.storage ? { ...base.storage, ...patch.storage } : base.storage,
-    sync: patch.sync
-      ? {
-          ...base.sync,
-          ...patch.sync,
-          directories: patch.sync.directories
-            ? { ...base.sync.directories, ...patch.sync.directories }
-            : base.sync.directories,
-          lan_direct: patch.sync.lan_direct
-            ? { ...base.sync.lan_direct, ...patch.sync.lan_direct }
-            : base.sync.lan_direct,
-          transport_policy: patch.sync.transport_policy
-            ? {
-                ...(base.sync.transport_policy ?? {
-                  enabled: false,
-                  p2p: true,
-                  cloud: true,
-                  lan_direct: true,
-                }),
-                ...patch.sync.transport_policy,
-              }
-            : base.sync.transport_policy,
-          relay: patch.sync.relay
-            ? {
-                ...(base.sync.relay ?? { enabled: false }),
-                ...patch.sync.relay,
-              }
-            : base.sync.relay,
-        }
-      : base.sync,
-    backend_policies: patch.backend_policies
-      ? { ...base.backend_policies, ...patch.backend_policies }
-      : base.backend_policies,
-  };
-}
-
-export function mergeDemoSeedDocuments(
-  base: DemoSeedDocument,
-  patch?: DemoSeedDocument,
-): DemoSeedDocument {
-  if (!patch) return base;
-  return {
-    ...base,
-    ...patch,
-    ui: patch.ui || base.ui ? { ...(base.ui ?? {}), ...(patch.ui ?? {}) } : undefined,
-    self: patch.self ?? base.self,
-    settings:
-      patch.settings && base.settings
-        ? mergeSettings(base.settings as EngineSettings, patch.settings)
-        : (patch.settings ?? base.settings),
-    capabilities:
-      patch.capabilities || base.capabilities
-        ? {
-            ...(base.capabilities ?? {}),
-            ...(patch.capabilities ?? {}),
-            host: {
-              ...(base.capabilities?.host ?? {}),
-              ...(patch.capabilities?.host ?? {}),
-            },
-            effective: {
-              ...(base.capabilities?.effective ?? {}),
-              ...(patch.capabilities?.effective ?? {}),
-            },
-          }
-        : undefined,
-    cloud:
-      patch.cloud || base.cloud
-        ? {
-            status:
-              patch.cloud?.status || base.cloud?.status
-                ? { ...(base.cloud?.status ?? {}), ...(patch.cloud?.status ?? {}) }
-                : undefined,
-            usage:
-              patch.cloud && "usage" in patch.cloud
-                ? patch.cloud.usage
-                : base.cloud?.usage,
-          }
-        : undefined,
-    background_sync:
-      patch.background_sync || base.background_sync
-        ? {
-            ...(base.background_sync ?? {}),
-            ...(patch.background_sync ?? {}),
-            authorization:
-              patch.background_sync?.authorization || base.background_sync?.authorization
-                ? {
-                    ...(base.background_sync?.authorization ?? {
-                      status: "ready",
-                      monitoring_status: "ready",
-                    }),
-                    ...(patch.background_sync?.authorization ?? {}),
-                  }
-                : undefined,
-          }
-        : undefined,
-    keyboard:
-      patch.keyboard || base.keyboard
-        ? { ...(base.keyboard ?? {}), ...(patch.keyboard ?? {}) }
-        : undefined,
-  };
-}
-
-export function resolveDemoSeedForScene(
-  sceneId: string,
-  overrides?: DemoSeedDocument,
-): DemoSeedDocument | null {
-  const scene = getDemoSceneDefinition(sceneId);
-  if (!scene) return null;
-  const base = defaultSeedJson as DemoSeedDocument;
-  const withScene = mergeDemoSeedDocuments(base, scene.seed);
-  return overrides ? mergeDemoSeedDocuments(withScene, overrides) : withScene;
 }
 
 export function loadDefaultDemoSeedDocument(): DemoSeedDocument {
@@ -434,7 +307,7 @@ export function createDefaultDemoCapabilities(): Capabilities {
       write_formats: ["text/plain", "text/html", "image/png"],
       read_files: true,
       write_files: true,
-      observe: Platform.OS === "android" ? "background" : "foreground",
+      observe: "background",
       apply: "explicit",
     },
     core_formats: [
@@ -449,7 +322,7 @@ export function createDefaultDemoCapabilities(): Capabilities {
       write_formats: ["text/plain", "text/html", "image/png"],
       read_files: true,
       write_files: true,
-      observe: Platform.OS === "android" ? "background" : "foreground",
+      observe: "background",
       apply: "explicit",
     },
     restrictions: [],
@@ -462,12 +335,12 @@ function hydrateCapabilities(override?: DemoSeedCapabilitiesOverride): Capabilit
   return {
     host: {
       ...defaults.host,
-      ...(override.host ?? {}),
+      ...override.host,
     },
     core_formats: override.core_formats ?? defaults.core_formats,
     effective: {
       ...defaults.effective,
-      ...(override.effective ?? {}),
+      ...override.effective,
     },
     restrictions: override.restrictions ?? defaults.restrictions,
   };
@@ -495,8 +368,6 @@ export function hydrateDemoSeedDocument(
     | "cloudStatus"
     | "cloudUsage"
     | "backgroundSync"
-    | "keyboardStatus"
-    | "shortcutPreferences"
   >
 > & { nearby?: DemoNearbySeed } {
   const iconUri = resolveDemoIconUri();
@@ -671,38 +542,11 @@ export function hydrateDemoSeedDocument(
   const baseBg = base.background_sync as BackgroundSyncStatus;
   const backgroundSync: BackgroundSyncStatus = {
     ...baseBg,
-    ...(merged.background_sync ?? {}),
+    ...merged.background_sync,
     authorization: {
       ...baseBg.authorization,
-      ...(merged.background_sync?.authorization ?? {}),
+      ...merged.background_sync?.authorization,
     },
-  };
-
-  const rawKb = merged.keyboard ?? base.keyboard;
-  const keyboardStatus: KeyboardExtensionStatus = rawKb
-    ? {
-        added: rawKb.added ?? false,
-        has_full_access_seen: rawKb.has_full_access_seen ?? false,
-        last_seen_at_ms: resolveOptionalTimestamp(
-          now,
-          rawKb.last_seen_at_ms,
-          rawKb.last_seen_offset_ms,
-        ),
-        sound_enabled: rawKb.sound_enabled ?? true,
-        haptic_enabled: rawKb.haptic_enabled ?? true,
-        auto_sync_enabled: rawKb.auto_sync_enabled ?? true,
-        extension_bundle_id: rawKb.extension_bundle_id,
-      }
-    : {
-        added: false,
-        has_full_access_seen: false,
-        sound_enabled: true,
-        haptic_enabled: true,
-        auto_sync_enabled: true,
-      };
-
-  const shortcutPreferences: ShortcutPreferences = merged.shortcuts ?? {
-    default_target_device_id: null,
   };
 
   const initialStage: DemoRuntimeStage =
@@ -763,8 +607,6 @@ export function hydrateDemoSeedDocument(
     cloudStatus,
     cloudUsage,
     backgroundSync,
-    keyboardStatus,
-    shortcutPreferences,
   };
 }
 
@@ -786,7 +628,7 @@ export function createDefaultDemoSmoothness(activeScreen: string): SmoothnessSna
     max_frame_ms: 16.2,
   };
   return {
-    platform: Platform.OS === "android" ? "android" : "ios",
+    platform: "android",
     active_screen: activeScreen,
     refresh_rate_hz: 120,
     frame_budget_ms: 8.33,

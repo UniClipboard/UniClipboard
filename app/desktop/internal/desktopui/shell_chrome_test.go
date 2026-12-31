@@ -138,7 +138,7 @@ func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
 								Scale:    scale,
 							}
 							nodes := tt.AccessAll()
-							geometryNodes := designspec.LayoutBounds(t, tt, nodes)
+							geometryNodes := designspec.LayoutBounds(nodes)
 							img := tt.Image()
 
 							vs := designspec.EvaluateGeometry(spec, ctx, geometryNodes, tr)

@@ -14,7 +14,36 @@ permissions:
   contents: read
 
 jobs:
+  build_go:
+    name: Build Independent root race
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: ./tools/ci/pr_linux
+      - name: Compile independently of the proposed plan
+        shell: bash
+        run: |
+          go list -race -mod=readonly ./... | grep -v '/app/desktop/internal/desktopui$' > "$RUNNER_TEMP/packages"
+          mapfile -t packages < "$RUNNER_TEMP/packages"
+          python3 -B tools/ci/pr_test_build.py build "$RUNNER_TEMP/race" "${packages[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audit-race-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/race
+          compression-level: 1
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
   full:
+    needs: build_go
     name: Independent root race
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -27,7 +56,13 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./tools/ci/pr_linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: audit-race-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/race
       - name: Discover all eligible packages independently and verify their receipts
+        env:
+          UNIC_RACE_BUILD: ${{ runner.temp }}/race
         run: python3 -B tools/ci/pr_audit.py "$RUNNER_TEMP/receipt.json"
       - uses: actions/upload-artifact@v4
         if: always()

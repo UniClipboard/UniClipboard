@@ -114,23 +114,11 @@ Rules:
 - **Evidence**: `42475b345` (2026-12-11, `Review-Source: ci`) — reconnect acceptance polled cached connectivity after peer shutdown until it used the existing device refresh.
 - **Seen**: 1× (2026-12-11)
 
-### L-023: Wake pending consumers when asynchronous work becomes ready
-- **Rule**: When a retained view or shared registration schedules a deadline or releases a worker slot, wake every pending consumer at the earliest ready transition, including the initiating consumer and consumers whose wait ended before the shared work completed.
-- **Why**: Recording pending work or a cooldown does not trigger another render or profile request, so a consumer can remain stale until an unrelated event.
-- **Evidence**: `addeb6c89` (2026-12-12, `Review-Source: ci`) — notification permission refresh had a deadline but no wake; `98a49d4da` (2026-12-12, `Review-Source: ci`) — a canceled Quick Panel search left its replacement pending until the worker released its slot and woke the view; `0242db8fc` (2026-12-24, `Review-Source: coderabbit`) — a Relay registration outcome left live profiles unpublished when callers stopped waiting; `2b06f6085` (2026-12-24, `Review-Source: coderabbit`) — a later sender's earlier cooldown did not advance the pending wake.
-- **Seen**: 2× (2026-12-12, 2026-12-24)
-
 ### L-024: Include the active language in retained Desktop view keys
 - **Rule**: When a retained Desktop view renders translated labels or options, include the resolved language in its view key so language changes rebuild those controls while unrelated refreshes keep them mounted.
 - **Why**: A key that tracks only control values can preserve stale translations after configuration changes the interface language.
 - **Evidence**: `0813a7c2c` (2026-12-12, `Review-Source: ci`) — the main window appearance key ignored the resolved language; `2d7ef22bd` (2026-12-12, PR #3154 CodeRabbit review) — the Quick Panel position view key still omits the current language.
 - **Seen**: 1× (2026-12-12)
-
-### L-028: Scope readiness deduplication to the view lifecycle
-- **Rule**: When a benchmark or UI probe suppresses repeated readiness events, include the view identity in its deduplication key so a newly opened view can report the same selected item.
-- **Why**: A process-wide item key can suppress the first readiness event of a new view and make warm lifecycle acceptance time out.
-- **Evidence**: `f05247c4b` (2026-12-14, `Review-Source: ci`) — a warm Quick Panel reopen selected the same image, but the benchmark probe suppressed its new readiness event.
-- **Seen**: 1× (2026-12-14)
 
 ### L-030: Keep pressed Desktop controls mounted during content refreshes
 - **Rule**: When a Desktop control receives pointer input, keep its element identity stable across metadata refreshes and update its content in place until the pointer sequence completes.
@@ -156,14 +144,26 @@ Rules:
 - **Evidence**: `6387f4cd1` (2026-12-24, `Review-Source: coderabbit`) — a startup deadline canceled a live profile's shared registration; `4351e4caf` (2026-12-24, `Review-Source: coderabbit`) — delayed registration could complete after revocation; `d4b1a3081` (2026-12-24, `Review-Source: coderabbit`) — waiting for cancellation consumed the remote deletion deadline; `39c538070` (2026-12-24, `Review-Source: coderabbit`) — startup admission could register a token already removed by revocation.
 - **Seen**: 1× (2026-12-24)
 
-### L-034: Match carried CI receipts to the original job execution
-- **Rule**: When a partial CI rerun lists a successful job again, reuse its prior receipt only if its job name and execution start and finish match the earlier successful job and that execution finished before the new row was created; require a new receipt for a fresh execution.
-- **Why**: GitHub can copy successful dependencies into a rerun with a new attempt number, so using that number alone rejects valid receipts or accepts an unrelated execution.
-- **Evidence**: `7c43a4c70` (2026-12-24, `Review-Source: ci`, PR #3477) — copied successful jobs in a partial rerun were incorrectly required to produce new shard receipts until the validator matched their original execution windows.
-- **Seen**: 1× (2026-12-24)
-
 ### L-035: Keep controlled transport E2E on the intended session
 - **Rule**: When a transport E2E permits only one probe or holds a fallback route, establish the listener before the sender reconnects and prevent a competing reverse dial from replacing the session under test. Verify that the intended interruption hook and receipt are observed.
 - **Why**: A reverse dial can replace the only probe session before the hook fires, leaving the test waiting for a transition that its fixture prevented.
 - **Evidence**: `51f460cfc` (2026-12-27, `Review-Source: ci`, PR #3601) — competing dials replaced the Relay handoff probe while HTTP fallback was held; `b45b3e366` (2026-12-27, `Review-Source: ci`, PR #3605) — competing dials closed the probe before byte-triggered interruption and discard.
 - **Seen**: 1× (2026-12-27)
+
+### L-036: Expose custom text-selection units to assistive technology
+- **Rule**: When custom word or character selection replaces native text selection, expose each selectable unit as an accessible action with its current selected state, and verify both selection modes with the platform screen reader.
+- **Why**: Coordinate-only gestures leave partial selection unavailable to screen-reader users even when select-all remains accessible.
+- **Evidence**: `98013c8f9` (2026-12-28, `Review-Source: coderabbit`, PR #3659) — the iOS keyboard picker disabled native selection but exposed no VoiceOver action or selected state for individual tokens.
+- **Seen**: 1× (2026-12-28)
+
+### L-037: Restore terminal signals before blocking service calls
+- **Rule**: Leave raw terminal mode before an interactive CLI menu makes a blocking service call, then reopen the prompt after the call returns.
+- **Why**: Raw mode suppresses normal Ctrl+C handling while no input reader is active during the service call.
+- **Evidence**: `298807dc4` (2026-12-29, `Review-Source: coderabbit`, PR #3699) — history loading held raw mode while no input reader could handle Ctrl+C.
+- **Seen**: 1× (2026-12-29)
+
+### L-039: Decode terminal escape sequences across partial reads
+- **Rule**: In an interactive CLI menu, decode escape sequences across partial input reads with a bounded wait that still accepts a standalone Esc.
+- **Why**: An arrow sequence can arrive in separate reads, and treating its first Esc byte as a complete key cancels the menu.
+- **Evidence**: `8cfd4633c` (2026-12-29, `Review-Source: coderabbit`, PR #3699) — an arrow sequence split across reads cancelled the send menu.
+- **Seen**: 1× (2026-12-29)

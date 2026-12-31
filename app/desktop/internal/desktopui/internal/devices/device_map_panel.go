@@ -35,10 +35,10 @@ func (f *mapScene) anchor(id string) (mapRect, bool) {
 
 // The panel is a sibling of the canvas controls. Its width, scrolling and
 // placement never change the zoom, the size of the stage or any card position.
-func (d *Page) mapPanel(k desktopkit.Kit, f *mapScene, size ui.Size) {
+func (d *Page) mapPanel(k desktopkit.Kit, f *mapScene, size ui.Size) ui.Element {
 	id := d.deviceList.Value
 	if id == deviceMapOverview || id == "" {
-		return
+		return ui.Element{}
 	}
 	left, top, width := d.mapPanelPlacement(f, id, size)
 	panel := ui.Column().Key("map-panel:"+id).Role(ui.RolePopup).Label(d.tr("设备设置")).Style(
@@ -62,6 +62,7 @@ func (d *Page) mapPanel(k desktopkit.Kit, f *mapScene, size ui.Size) {
 			})
 		})
 	})
+	return panel
 }
 
 func (d *Page) mapPanelPlacement(f *mapScene, id string, size ui.Size) (left, top, width float32) {

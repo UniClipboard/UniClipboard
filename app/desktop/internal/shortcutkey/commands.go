@@ -17,6 +17,10 @@ type Stroke struct {
 }
 
 func ParseStroke(value string) Stroke {
+	// Most bindings have no second stroke. Avoid parsing an empty key.
+	if value == "" {
+		return Stroke{}
+	}
 	event := Parse(value)
 	return Stroke{Key: event.Key, Mods: event.Mods}
 }
@@ -66,14 +70,15 @@ func (s *Sequence) Take(stroke Stroke, commands []Command) bool {
 
 // A prefix consumes the stroke without dispatching an action.
 func (s *Sequence) Match(stroke Stroke, commands []Command) (Command, bool) {
-	now := time.Now()
-	first := s.first
-	active := now.Before(s.until)
-	*s = Sequence{}
-	if active {
-		for _, command := range commands {
-			if first == command.First && stroke == command.Second {
-				return command, true
+	// Ordinary typing and one-stroke commands have no deadline.
+	if !s.until.IsZero() {
+		first, until := s.first, s.until
+		*s = Sequence{}
+		if time.Now().Before(until) {
+			for _, command := range commands {
+				if first == command.First && stroke == command.Second {
+					return command, true
+				}
 			}
 		}
 	}
@@ -84,7 +89,7 @@ func (s *Sequence) Match(stroke Stroke, commands []Command) (Command, bool) {
 		if command.Second.Key == ui.KeyUnknown {
 			return command, true
 		}
-		s.first, s.until = stroke, now.Add(time.Second)
+		s.first, s.until = stroke, time.Now().Add(time.Second)
 		return Command{}, true
 	}
 	return Command{}, false

@@ -65,8 +65,9 @@ def main():
                 raise ValueError("run gofmt on the changed Go files")
         workflows = check_files(files)
         affected = merge_workflows(paths)
-        mobile = any(p.startswith(("app/expo/", "bindings/", "e2e/mobile/", "e2e/mobile-to-desktop/",
-                                   "e2e/ios-sync-latency/")) or p == ".github/workflows/check-expo.yml" for p in paths)
+        mobile = any(p.startswith(("app/expo/", "app/ios/", "app/mobile/", "app/.nvmrc", "bindings/", "e2e/mobile/", "e2e/mobile-to-desktop/",
+                                   "e2e/ios-sync-latency/")) or p in (".github/workflows/check-expo.yml",
+                                                                  ".github/workflows/mobile-native.yml") for p in paths)
         packaging = bool(affected["linux_metadata"]) or any(p.startswith((
             "tools/package/", "tools/release/package_", "packaging/", "e2e/packaging/",
             ".github/workflows/package-", ".github/workflows/dispatch-package-")) for p in paths)

@@ -248,6 +248,7 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 	p.search().Types = []string{"image"}
 
 	tt := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
+	tt.Frame() // Resolve the scroll viewport before measuring flexible grid rows.
 	cell, ok := tt.AccessByRole(ui.RoleButton, "图片：Figma mockup.png")
 	if !ok {
 		t.Fatalf("missing image grid cell")

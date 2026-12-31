@@ -132,7 +132,7 @@ func (r *trayRuntime) initOverlays() {
 			value.Cue.Enabled = &disabled
 		}
 		return cueapp.Preferences{DesktopCue: value.Cue, Language: value.Language, ColorMode: value.ColorMode}
-	}, &resident.Keys, cuenative.Open, cuehelper.ExecuteActionOutput)
+	}, &resident.Keys, func(in cueapp.Input) cueapp.Surface { r.feedback.close(); return cuenative.Open(in) }, cuehelper.ExecuteActionOutput)
 	stackSyncCh := make(chan stackmodel.Snapshot, 8)
 	r.stack = stack.New(stack.Options{
 		Registrar: &resident.Keys, RunOnMain: resident.Post,
@@ -147,6 +147,9 @@ func (r *trayRuntime) initOverlays() {
 		},
 		OnStateChange: func(snap stackmodel.Snapshot) {
 			r.cue.SetSuppressed("floating_stack", snap.Active)
+			if snap.Active {
+				resident.Post(r.feedback.close)
+			}
 			// Keep Cue suppressed while the main thread determines the first window size.
 			if stack.WaitForShortcuts(snap) {
 				return
@@ -207,6 +210,25 @@ func (r *trayRuntime) runCues(ctx context.Context) {
 
 func (r *trayRuntime) nativeCommand(call context.Context, command string, raw json.RawMessage) (any, error) {
 	switch command {
+	case "preview-copy":
+		var sample desktopmodel.FeedbackSample
+		if json.Unmarshal(raw, &sample) != nil {
+			return nil, errors.ErrUnsupported
+		}
+		result := make(chan error, 1)
+		resident.Post(func() {
+			if call.Err() == nil {
+				result <- r.previewCopy(sample)
+			}
+		})
+		select {
+		case err := <-result:
+			return nil, err
+		case <-call.Done():
+			return nil, call.Err()
+		case <-r.ctx.Done():
+			return nil, errors.ErrUnsupported
+		}
 	case "cue-refresh":
 		r.cue.Wake()
 		return nil, nil
@@ -226,6 +248,9 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 			return nil, err
 		}
 		r.cue.SetSuppressed("quick_panel", in.Visible)
+		if in.Visible {
+			resident.Post(r.feedback.close)
+		}
 		return nil, nil
 	case "send-cue":
 		var notice cuemodel.SendNotice
@@ -293,6 +318,9 @@ func (r *trayRuntime) bindApplication() *notifications.Service {
 			r.cue.Observe(ev)
 			r.stack.Observe(ev)
 			r.observePanelCopy(ev)
+			if ev.Kind == api.EventCopyFeedback {
+				resident.Post(func() { r.requestFeedback(ev.Info) })
+			}
 		},
 		PlayReceiveSound: resident.PlayReceiveChime,
 		Deliverer:        resident.Notifier{},
@@ -305,6 +333,7 @@ func (r *trayRuntime) startNative(reporter *resourcereport.Reporter, notifier *n
 	ctx, settings := r.ctx, r.settings
 	resident.SetAppearance(settings.Current().Desktop.ColorMode)
 	nativePlatform := quickpanel.NewNative()
+	r.feedback.display, _ = nativePlatform.(quickpanel.FeedbackDisplay)
 	adapter := host.DaemonClipboard{Daemon: r.client()}
 	var stackClipboard stackhelper.ClipboardApplier = adapter
 	if host.FixtureBoard != nil {
@@ -320,6 +349,7 @@ func (r *trayRuntime) startNative(reporter *resourcereport.Reporter, notifier *n
 	r.bindLogin()
 	var trayCtrl *trayController
 	r.watchEvents = func(events context.Context) {
+		defer resident.Post(r.feedback.close)
 		notifier.Watch(events, r.client(), func(summary notifications.PendingSummary) {
 			resident.OnMain(func() {
 				if events.Err() != nil || trayCtrl == nil {
@@ -341,11 +371,12 @@ func (r *trayRuntime) startNative(reporter *resourcereport.Reporter, notifier *n
 	benchstartup.Mark(benchstartup.TrayReady)
 	endRole(nil)
 	close(r.nativeReady)
-	trayCtrl = setupTray(ctx, settings.Current().Desktop)
+	trayCtrl = r.setupTray(ctx, settings.Current())
 	trayCtrl.updateUpdateCheck(r.currentUpdater().Supported)
 	stopWake := watchSystemWake(ctx, r.socket)
 	go r.stack.Run(ctx)
 	resident.OnWillQuit(func() {
+		r.feedback.close()
 		r.stack.Stop()
 		closeStackCtx, closeStackCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		syncStackOverlay(closeStackCtx, r.dir, r.socket, stackmodel.Snapshot{Active: false})
@@ -438,6 +469,9 @@ func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resource
 	}
 	settings.OnChange = func(previous, current config.Config, err error) {
 		if err == nil {
+			if previous.Desktop.CopyFeedback != current.Desktop.CopyFeedback {
+				resident.Post(r.feedback.close)
+			}
 			if previous.Desktop.Cue.EnabledOrDefault() != current.Desktop.Cue.EnabledOrDefault() ||
 				previous.Desktop.Cue.Shortcut != current.Desktop.Cue.Shortcut ||
 				previous.Desktop.Language != current.Desktop.Language ||
@@ -455,7 +489,7 @@ func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resource
 			}
 			resident.OnMain(func() {
 				resident.SetAppearance(current.Desktop.ColorMode)
-				trayCtrl.updateConfig(current.Desktop)
+				trayCtrl.updateConfig(current)
 			})
 			go apply()
 		}

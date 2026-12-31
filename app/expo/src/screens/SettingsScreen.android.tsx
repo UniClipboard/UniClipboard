@@ -10,13 +10,13 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { Alert, StyleSheet } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Host, LazyColumn } from '@expo/ui/jetpack-compose';
-import { fillMaxSize } from '@expo/ui/jetpack-compose/modifiers';
+import { Host } from '@expo/ui/jetpack-compose';
 import { nativeApplicationVersion } from 'expo-application';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
+import { NavigationColumn } from '@/components/android/NavigationColumn';
 import { useFloatingNavigationClearance } from '@/components/android/floatingNavigationClearance';
 import { openWebLink } from '@/engine/historyActions';
 import { unicEngineNative } from '@/engine/nativeModule';
@@ -212,8 +212,7 @@ export function SettingsScreen() {
         colorScheme={theme.isDark ? 'dark' : 'light'}
         seedColor={MATERIAL_SEED_COLOR}
       >
-        <LazyColumn
-          modifiers={[fillMaxSize()]}
+        <NavigationColumn
           contentPadding={{
             start: 16,
             end: 16,
@@ -372,7 +371,7 @@ export function SettingsScreen() {
               key="clipboard"
               section="clipboard"
               icon={ICONS.clipboard}
-              label={t('settings:ios.extensions.clipboardAccess')}
+              label={t('settings:category.clipboard')}
               summary={clipboardSummary}
               onNavigate={handleNavigate}
             />
@@ -410,6 +409,16 @@ export function SettingsScreen() {
               icon={ICONS.network}
               label={t('settings:category.network')}
               summary={networkSummary}
+              onNavigate={handleNavigate}
+            />
+          </SettingsSectionItem>
+
+          <SettingsSectionItem variant="grouped" title={t('settings:external.extensions')}>
+            <HubRow
+              section="externalAccess"
+              icon={ICONS.network}
+              label={t('settings:category.externalAccess')}
+              summary={t('settings:external.summary')}
               onNavigate={handleNavigate}
             />
           </SettingsSectionItem>
@@ -464,7 +473,7 @@ export function SettingsScreen() {
               onNavigate={handleNavigate}
             />
           </SettingsSectionItem>
-        </LazyColumn>
+        </NavigationColumn>
       </Host>
     </SafeAreaView>
   );

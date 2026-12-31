@@ -41,7 +41,7 @@ func NewDesktop(parent context.Context, client *api.Client) *Desktop {
 
 func (d *Desktop) Bind() port.Desktop {
 	d.Cloud.Current = d.Settings.Current
-	d.Plugins.Client, d.Plugins.Devices = d.Client, &d.Devices
+	d.Plugins.Client = d.Client
 	features := port.Workspace{
 		AppearancePath: func() string {
 			if path := d.Settings.Current().Path; filepath.IsAbs(path) {

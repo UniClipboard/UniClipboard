@@ -36,7 +36,7 @@ if [[ $VARIANT == production ]]; then
   fi
 fi
 
-IOS_OUT="$ROOT_DIR/app/expo/modules/unic-engine/ios/Frameworks/UnicCore.xcframework"
+IOS_OUT="$ROOT_DIR/app/ios/Frameworks/UnicCore.xcframework"
 ANDROID_OUT="$ROOT_DIR/app/expo/modules/unic-engine/android/libs/unic-engine.aar"
 
 # The cache builder supplies a private output directory for each miss. Never
@@ -165,6 +165,13 @@ EOF
   lipo -create "${SIM_DYLIBS[@]}" -output "$DYN_TMP/UnicCore-sim-universal"
   mv "$DYN_TMP/UnicCore-sim-universal" "$SIM_FW/UnicCore"
   write_fw_plist "$SIM_FW/Info.plist" "iPhoneSimulator"
+
+  # NewCancelToken always returns a token. Match NSObject's nonnull init
+  # without changing gomobile's failable Engine initializers.
+  for framework in "$DEV_FW" "$SIM_FW"; do
+    sed -i '' '/^@interface MobileCancelToken :/,/^@end$/s/^- (nullable instancetype)init;$/- (nonnull instancetype)init;/' \
+      "$framework/Headers/Mobile.objc.h"
+  done
 
   find "$IOS_OUT" -name "UnicCore" -type f -exec file {} + -exec shasum -a 256 {} +
 fi

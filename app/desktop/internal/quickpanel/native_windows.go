@@ -5,6 +5,7 @@ package quickpanel
 import (
 	"os"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -202,7 +203,8 @@ func (p *windowsPlatform) PasteDirect(t Target) error {
 }
 
 func isAsyncKeyDown(vk uintptr) bool {
-	state, _, _ := getKeyState.Call(vk)
+	// LazyProc.Call allocates its argument slice for every key in a scan.
+	state, _, _ := syscall.SyscallN(getKeyState.Addr(), vk)
 	return state&0x8000 != 0
 }
 
@@ -223,10 +225,56 @@ func (*windowsPlatform) HoldKey(key string) func() (bool, bool) {
 	return func() (bool, bool) { return isAsyncKeyDown(vk), true }
 }
 
+// Windows reports each modifier under both its generic and side-specific codes.
+func windowsModifierKeys(key string) []uintptr {
+	switch key {
+	case "alt":
+		return []uintptr{windows.VK_MENU, windows.VK_LMENU, windows.VK_RMENU}
+	case "ctrl":
+		return []uintptr{windows.VK_CONTROL, windows.VK_LCONTROL, windows.VK_RCONTROL}
+	case "shift":
+		return []uintptr{windows.VK_SHIFT, windows.VK_LSHIFT, windows.VK_RSHIFT}
+	case "super":
+		return []uintptr{windows.VK_LWIN, windows.VK_RWIN}
+	}
+	return nil
+}
+
+func (*windowsPlatform) PanelHoldChord(key string) func(bool) bool {
+	return windowsHoldChord(key, isAsyncKeyDown, winVPressCount.Load)
+}
+
+func windowsHoldChord(key string, pressed func(uintptr) bool, winVCount func() uint64) func(bool) bool {
+	keys := windowsModifierKeys(key)
+	if len(keys) == 0 {
+		keys = []uintptr{nativekey.WindowsCode(key)}
+	}
+	var selected [256]bool
+	for _, vk := range keys {
+		selected[vk] = true
+	}
+	baseline := winVCount()
+	return func(down bool) bool {
+		if !down {
+			baseline = winVCount()
+			return false
+		}
+		// The Win+V hook can consume V before GetAsyncKeyState sees it.
+		if key == "super" && winVCount() != baseline {
+			return true
+		}
+		// Skip mouse buttons and the reserved 0xff foreground mask.
+		for vk := uintptr(7); vk <= 0xfe; vk++ {
+			if !selected[vk] && pressed(vk) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 func (*windowsPlatform) modifierSnapshot(modifier string) func() (bool, bool) {
-	keys := map[string][]uintptr{
-		"alt": {0x12, 0xa4, 0xa5}, "control": {0x11, 0xa2, 0xa3}, "meta": {0x5b, 0x5c},
-	}[modifier]
+	keys := windowsModifierKeys(map[string]string{"alt": "alt", "control": "ctrl", "meta": "super"}[modifier])
 	if len(keys) == 0 {
 		return nil
 	}

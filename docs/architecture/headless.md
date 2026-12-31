@@ -6,6 +6,9 @@ paths:
   - app/desktop/internal/desktophost
   - app/desktop/internal/helper
   - internal/localapi
+  - internal/engine/extapi
+  - internal/engine/exttoken
+  - internal/localcontent
   - internal/localconfig
   - internal/downloadproxy
   - internal/cloudauth
@@ -40,19 +43,21 @@ paths:
 ---
 # Headless service and desktop integration
 
-On macOS, the service schedules idle Go heap reclamation after transfers,
-device events, history changes, history searches and audit queries. It waits for 20 quiet seconds and checks the process
-physical footprint. It starts reclamation at 24,000,000 bytes and waits 25
-seconds before handling a new request to reclaim. An initial GC lets idle
+On Linux, macOS and Windows, the service schedules idle Go heap reclamation
+after transfers, device events, history changes, history searches and audit
+queries. After 20 quiet seconds it checks process memory using Linux PSS
+(RSS if PSS is unavailable), macOS physical footprint or Windows private
+working set. It starts reclamation at 24,000,000 bytes and waits 25 seconds
+before handling a new request to reclaim. An initial GC lets idle
 pooled buffers expire during the collection in `debug.FreeOSMemory`. The service also calls `libc.MemTrim`
-to return empty SQLite allocator pages to the OS. It can
+to return empty SQLite allocator pages where supported. It can
 retry once five seconds later if the footprint is still at least 25,000,000
 bytes. The service checks for active sends and receives, pending submissions,
 and performance history reads before reclaiming. It uses a Go GC percentage
 of 15 unless the environment supplies `GOGC`. The service leaves `GOMAXPROCS`
 under Go runtime and environment control.
 
-On macOS, `BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-benchmark.md)
+`BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-benchmark.md)
 on standard error. The service samples heap and footprint counters when
 activity resets the timer, the timer fires, reclamation is deferred because
 the service is busy, or trimming finishes. The option is off by default.
@@ -69,6 +74,10 @@ The product has four runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
 Desktop uses `unic-helper` for the resident role and `unic-desktop` for the launcher and on-demand GUI, Quick Panel, standalone Cue, Stack and Update roles. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, `unic-stack`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, notifications and native Cue window. A standalone Cue remains available without Helper. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
+CI compiles the production race binaries, tagged CLI fixtures and test
+executables in a separate job. After checking the source, toolchain and
+SHA-256 manifest, it supplies `UNIC_HEADLESS_RACE_BIN` for private copies
+and `UNIC_E2E_BIN` for CLI fixtures. Local runs build from source by default.
 The desktop distribution includes those same binary files plus `unic-desktop`, `unic-helper` and the signed pairing receipt.
 Both archives expose `uniclip` as an alias of `unic`.
 Production Desktop staging copies an accepted exact CLI pair into an application-private directory. Its format constructors and remaining release gates are described in [releases](releases.md#desktop-staging-and-package-definitions).
@@ -94,6 +103,10 @@ unic-desktop --quick-panel / --role quick-panel --+
 ```
 
 The service accepts explicit text, PNG and file-reference submissions without a clipboard observation epoch.
+For local submissions with a known body length between 64 KiB and 96 MiB,
+the JSON decoder reads the first value directly from a sized buffer. Smaller
+and chunked submissions retain streaming input. Built-in automatic clipboard
+capture imports content in process without this submission endpoint.
 The [submission cache](../../app/service/internal/host/submissions.go) includes the target `device_ids` in the request digest. While the request ID is cached, reusing it with different targets returns a conflict.
 Directory snapshot export runs in the CLI and reconstructs independently owned roots under `rN/<original-name>`. It validates manifest bounds and member hashes, preserves empty directories and rejects existing root containers. Failed exports roll back only their newly created containers. See the [directory export contract](../contracts/directory-contract.md#cli-snapshot-export).
 History metadata carries the first creation, latest occurrence and latest successful restore independently. The CLI shows the occurrence in its history time column.
@@ -108,6 +121,17 @@ verified single file locally. Headless receipt and export stay independent
 of this command.
 
 ### Native clipboard observation
+
+After Desktop enables the clipboard over the private socket, the built-in
+adapter calls the daemon's HTTP handlers in process. This keeps observation
+and lease release independent of socket failures while preserving adapter
+session checks, request limits and cancellation on daemon shutdown.
+External adapters continue to use the private socket.
+
+For uncompressed 24-bit Windows CF_DIB images with a 40-byte header, the
+adapter checks the padded row length and decodes directly from locked clipboard
+memory with a synthetic BMP file header. It releases the clipboard before
+encoding the owned pixels as PNG. Encoded image offers still take precedence.
 
 The built-in adapter subscribes to the service event stream before the
 readiness snapshot. A new receipt wakes the same serialized application
@@ -145,11 +169,11 @@ timeout or broken pipe retires the child. The next poll retries the current
 sequence after the old process exits. The daemon reuses one child and retires
 it after 30 seconds idle. A kill-on-close Windows job covers daemon exit.
 Shell icon extraction has one separate slot and a 50 ms
-budget. Windows lists `CF_DIBV5` for every `CF_DIB` image, but has no data for
-it when the `CF_DIB` header is longer than 40 bytes. The reader then decodes
-`CF_DIB` from the same clipboard open. If it cannot decode that data, the
-image stays retryable because `CF_DIBV5` may become available. A size over the
-limit is final. A busy clipboard or an image with no available handle is
+budget. If Windows lists `CF_DIBV5` but has no data for it, the reader decodes
+`CF_DIB` during the same clipboard open. This happens when an app copies only a
+`CF_DIB` whose header is longer than 40 bytes. If the reader cannot decode that
+data, the image stays retryable because `CF_DIBV5` may become available. A size
+over the limit is final. A busy clipboard or an image with no available handle is
 retryable within the same generation. Invalid image data in any other format
 still ends the attempt without partial capture.
 See [local capture diagnostics](observability.md).
@@ -164,6 +188,19 @@ the API closes its listener and active streams and releases its event and
 request state. A disabled or CLI-temporary generation starts no external API
 listener, event subscription, timer, or staging work.
 
+The optional Engine service owns one listener generation at a time. It uses
+the existing Engine instance and the host's clipboard adapter. The public SDK
+does not import the listener or file watcher. The host supplies the profile,
+validated settings, generation eligibility and shutdown signal. It forwards
+observations and receipts from existing paths. When disabled, both publication
+paths return after an atomic pointer load. An enabled listener waits for
+connections and token file notifications without polling. Replay storage,
+subscriber queues and idempotency records are allocated on first use.
+Only connected event streams start heartbeat timers. After draining admitted
+requests, shutdown detaches the generation from its HTTP server. A retained
+server cannot pin the retired generation or dispatch into its replacement.
+
+Both HTTP interfaces resolve Received parts through `internal/localcontent`.
 With a ready adapter, system reads use the current OS clipboard and system
 writes use the adapter's serialized write and read-back path. Headless reads
 can explicitly select transient Received content. Headless writes can commit
@@ -175,10 +212,11 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
-The built-in adapter imports text, HTML, and PNG snapshots without file
-references directly into the service. Both import paths use the same adapter
-session and Engine lease checks. Snapshots with file references use the
-local socket and undergo service-side path validation.
+The built-in adapter imports snapshots without file references directly
+into the service. For file references it calls the adapter import handler
+in process. External adapters reach that handler over the private socket.
+The service validates file paths in both cases. All imports use the same
+adapter session and Engine lease checks.
 The macOS adapter draws source application icons directly into a 64 by 64
 sRGB bitmap and encodes it as PNG.
 The adapter checks pasteboard types before reading content for capture. It
@@ -218,13 +256,15 @@ defaults to the system Downloads directory. History holds an
 external reference to the completed file. See the [storage configuration
 contract](../contracts/local-service-config-contract.md#cross-network-file-and-storage-configuration).
 
-`send` without `--to` and `recv CODE|LINK` run a temporary transfer with a peer that has no unic device identity, such as the page at `try.uniclipboard.app`. It speaks the page's pull protocol (`internal/webtransfer`: frames, offer, SHA-256 verification, 20 MiB and 50 items per transfer). The sender listens on a fresh random-key tailcat endpoint (`internal/tcnet/ephemeral.go`) that accepts every virtual port and serves one receiver. When rendezvous accepts the ticket, a 6-digit code aliases it for at most five minutes with ticket kind `uc-web-try`; otherwise the sender prints only a link. Bare tailcat addresses cannot initiate a pull. `recv` accepts links or ticket fragments (`#c=…&k=…`); `recv` refuses a `unic-pair` code and `device add` refuses a transfer code.
+In a terminal, bare `send` prompts for text, a path or a recent history entry. `send -i "hello"` skips to destination selection. Keys 1?9 select visible rows. For destinations, numbers or Space toggle selections and Enter sends. Type a device name to filter, use arrows to move or Esc to cancel. History choices keep stable IDs. Recent successful device deliveries in the latest 50 records rank first. Directories and history require paired devices.
+
+Noninteractive `send` without `--to`, the interactive transfer code option and `recv CODE|LINK` run a temporary transfer with a peer that has no unic device identity, such as the page at `try.uniclipboard.app`. It speaks the page's pull protocol (`internal/webtransfer`: frames, offer, SHA-256 verification, 20 MiB and 50 items per transfer). The sender listens on a fresh random-key tailcat endpoint (`internal/tcnet/ephemeral.go`) that accepts every virtual port and serves one receiver. When rendezvous accepts the ticket, a 6-digit code aliases it for at most five minutes with ticket kind `uc-web-try`; otherwise the sender prints only a link. Bare tailcat addresses cannot initiate a pull. `recv` accepts links or ticket fragments (`#c=…&k=…`); `recv` refuses a `unic-pair` code and `device add` refuses a transfer code.
 
 The receiver submits an `api.TransferOffer` through `Engine.AdmitTransfer` before reading data, writes files into a private inbox directory and completes into the ordinary received pipeline. The host may reuse representation buffers after `TransferInbox.Complete` returns. History origin is `external` with plugin ID `unic.transfer`. The transfer never creates a device or trust. The sender keeps its prepared transfer payload in memory. Delivery means that the receiver verified payload hashes and sent a protocol ACK. The ACK precedes receiver file placement and pipeline completion; it does not prove history persistence or system clipboard application. Addresses, tokens, codes and links are never logged.
 
-The marketplace, standalone CLI installer and Desktop updater use
+The marketplace, standalone CLI installer, Desktop updater and report client use
 [downloadproxy](../../internal/downloadproxy) for outbound HTTP requests.
-The service reads the [local setting](../contracts/local-service-config-contract.md#download-proxy)
+The service reads the [local setting](../contracts/local-service-config-contract.md#network-proxy)
 for catalog refreshes and plugin installations, including installations
 from a repository URL. Standalone `unic plugin install` reads the profile
 itself. Each manual operation uses its own connection pool. No process proxy variables or shared HTTP defaults change.
@@ -287,6 +327,8 @@ four-byte chunk length. The [test transport](../../app/service/cmd/unicd/transpo
 uses the same payload boundary for fault injection. See the
 [sync metrics contract](../contracts/observability-contract.md).
 
+On interactive stderr, `unic send` shows `Sending...` before the first service request. Connection waits and preparation share that line until byte progress becomes available or a temporary transfer code is ready. The animation continues during service calls and clears before the code, result or error appears. A valid `unic recv CODE|LINK` shows `Receiving...` immediately. `unic recv wait` shows the waiting prompt until receive progress is available. Both commands clear the line before output. JSON mode disables animation.
+
 Commands that start a paired-device send observe only their own Engine operation and report `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted` or `none`. LAN Direct sends renew the command's wait budget with data activity. The displayed progress follows the receiver-verified byte count. An operation-query error returns a command error without a send report; it does not prove that the local commit failed.
 Interactive `pair`, `device add` (issuer, code joiner, or ticket joiner), and 0–1 argument `device approve` hold their service lease through code wait, fingerprint review, and the connection wait. After local approval, the CLI waits for a connection for up to two minutes under either service lifetime. The last lease release stops a temporary service. A persistent service remains available for later sync.
 Noninteractive joins use manual approval. A waiting temporary service can accept local approval through a second terminal. Noninteractive `device add` without an argument and `dev logs level --for` each hold a temporary generation for an announced window.
@@ -347,6 +389,8 @@ configuration, credentials, databases or history. See section 12 of the
 - Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, or a supported local Linux display session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux prefers native Wayland data control and falls back to local X11 selection and INCR transfers, including through XWayland. The compositor determines which clipboard contents it bridges to XWayland. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
 - The daemon's Wayland adapter polls a persistent data-control connection for regular selection events. It skips payload reads for an unchanged selection and checks the generation before and after capture. This keeps an owner that encodes different bytes on each request from creating repeated history entries for one copy.
 - For image applications the adapter writes a random local marker alongside the image or single image file. It reports the marker to Engine only when read-back confirms it. Clipboard generation checks remain independent. See the [adapter contract](../contracts/local-service-contract.md).
+- The desktop adapter reserves a single read buffer for an incoming PNG when the declared size is above 4 KiB and at most 64 MiB. It reads to the end of the stream even if the size hint is inaccurate and propagates read errors.
+- On Windows, a single PNG of up to 16,777,216 pixels uses the same native bitmap preparation as a conditional retry. The adapter fills the movable DIBV5 handle directly before opening the clipboard. Ordinary writes keep the registered `PNG` format and use the clipboard library for larger or mixed content. After a successful image write the writer tries once to open and close the clipboard so Windows can release local copies. This step reads no data, leaves the clipboard intact and skips a busy clipboard.
 - On Windows, file batches containing UNC paths use native Unicode `CF_HDROP` for the entire batch. The adapter reads these paths with `DragQueryFileW` only for the clipboard generation it wrote. Other generations retain the existing file capture policy. History copy reports local unavailability as a copy failure, without suggesting a sync channel change.
 - Before the bundled macOS service first opens the native clipboard, it requests AppKit’s prohibited activation policy on the main OS thread. That thread then dequeues and dispatches AppKit events so WindowServer can observe responsiveness. The event wait expires after one second to check for service shutdown. Go retains control of shutdown and exit status. A policy failure does not bypass clipboard admission or error handling.
 - macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-contract.md#82-应用流程).
@@ -374,9 +418,9 @@ configuration, credentials, databases or history. See section 12 of the
 | `internal/nativeboard` | Native desktop clipboard access without the desktop UI toolkit |
 | `app/desktop/internal/quickpanel` | Desktop-only target sessions, adapter-write receipts, native paste and global-shortcut ownership |
 | `app/service/internal/server` | Service-owned HTTP routes and socket listener |
-| `app/service/internal/extapi`, `app/service/internal/exttoken` | External clipboard HTTP and SSE routes, request limits, profile bearer token |
-| `app/service/internal/host/external_api.go` | External listener lifecycle, adapter dispatch, Engine imports and commits |
-| `internal/localapi` | Shared protocol DTOs, the production socket client, and the in-process HTTP transport used by the Desktop demo |
+| `internal/engine/extapi`, `internal/engine/exttoken` | Listener lifecycle, authentication, profile token, HTTP and SSE, request limits, imports and explicit commits |
+| `app/service/internal/host/external_api.go` | Generation eligibility, configuration, private control methods and verified OS adapter dispatch |
+| `internal/localapi` | Shared protocol DTOs, the socket client, and the in-process HTTP transport used by the built-in adapter and Desktop demo |
 | `internal/localconfig`, `internal/localpaths` | Shared local configuration and state paths |
 | `app/desktop/internal/lifecycle` | Serialized service acquisition, parent pipe and saved login intent |
 | `internal/servicelifecycle` | Generation, lifetime mode, usage leases and owner EOF detection |

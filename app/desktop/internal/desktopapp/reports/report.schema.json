@@ -1,0 +1,299 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Unic diagnostic report v1 (proposal 0082)",
+  "$ref": "#/$defs/Report",
+  "$defs": {
+    "Report": {
+      "$ref": "#/$defs/MetadataFields",
+      "properties": {
+        "events": {"type": "array", "minItems": 1, "maxItems": 10000, "items": {"$ref": "#/$defs/Event"}}
+      },
+      "required": ["events"],
+      "unevaluatedProperties": false
+    },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reportId", "receivedAt", "expiresAt"],
+      "properties": {
+        "reportId": {"type": "string", "pattern": "^UR(-[0-9A-HJKMNP-TV-Z]{4}){4}$"},
+        "receivedAt": {"$ref": "#/$defs/time"},
+        "expiresAt": {"$ref": "#/$defs/time"}
+      }
+    },
+    "ReadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reportId"],
+      "properties": {
+        "reportId": {"$ref": "#/$defs/Receipt/properties/reportId"},
+        "level": {"$ref": "#/$defs/level"},
+        "msg": {
+          "enum": [
+            "engine.created", "engine.started", "engine.stopped", "engine.closed",
+            "pipeline.completed", "pipeline.failed", "host.failed", "config.rejected",
+            "sync.connection", "sync.transfer", "sync.peer_send", "sync.relay_send",
+            "sync.relay_receive", "desktop.clipboard_apply"
+          ]
+        },
+        "before": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}
+      }
+    },
+    "ReadPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["receipt", "metadata", "counts", "events", "nextBefore"],
+      "properties": {
+        "receipt": {"$ref": "#/$defs/Receipt"},
+        "metadata": {"$ref": "#/$defs/MetadataFields", "unevaluatedProperties": false},
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["DEBUG", "INFO", "WARN", "ERROR"],
+          "properties": {
+            "DEBUG": {"type": "integer", "minimum": 0, "maximum": 10000},
+            "INFO": {"type": "integer", "minimum": 0, "maximum": 10000},
+            "WARN": {"type": "integer", "minimum": 0, "maximum": 10000},
+            "ERROR": {"type": "integer", "minimum": 0, "maximum": 10000}
+          }
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/EventFields",
+            "required": ["ordinal"],
+            "properties": {"ordinal": {"type": "integer", "minimum": 1, "maximum": 10000}},
+            "unevaluatedProperties": false
+          }
+        },
+        "nextBefore": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 10000}, {"type": "null"}]}
+      }
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_report", "too_large", "unsupported_media", "unsupported_version",
+            "invalid_credential", "forbidden", "key_conflict", "window_closed", "clock_skew",
+            "not_found", "rate_limited", "unavailable"
+          ]
+        }
+      }
+    },
+    "MetadataFields": {
+      "type": "object",
+      "required": ["schemaVersion", "platform", "version", "build", "source", "partial"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "platform": {"enum": ["windows", "macos", "linux", "ios", "android"]},
+        "version": {"type": "string", "pattern": "^(dev|[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5})$"},
+        "build": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "source": {"enum": ["disk", "memory"]},
+        "partial": {"type": "boolean"}
+      },
+      "if": {"properties": {"source": {"const": "memory"}}},
+      "then": {"properties": {"platform": {"enum": ["ios", "android"]}, "partial": {"const": true}}}
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z$"
+    },
+    "level": {"enum": ["DEBUG", "INFO", "WARN", "ERROR"]},
+    "milliseconds": {"type": "integer", "minimum": 0, "maximum": 86400000},
+    "contentKind": {"enum": ["text", "image", "files", "mixed", "unknown"]},
+    "backend": {"enum": ["none", "tailcat", "external"]},
+    "path": {"enum": ["direct", "derp", "peer_relay", "unknown"]},
+    "reason": {
+      "enum": [
+        "timeout", "cancellation", "unavailable", "invalid_address", "unusable_credentials",
+        "identity_mismatch", "protocol_mismatch", "permission_rejection", "remote_close",
+        "io_failure", "local_stop", "suspension", "revocation", "state_replacement",
+        "unknown"
+      ]
+    },
+    "Event": {"$ref": "#/$defs/EventFields", "unevaluatedProperties": false},
+    "EventFields": {
+      "type": "object",
+      "required": ["time", "level", "msg"],
+      "properties": {"time": {"$ref": "#/$defs/time"}, "level": {"$ref": "#/$defs/level"}},
+      "oneOf": [
+        {
+          "properties": {
+            "msg": {"enum": ["engine.created", "engine.started", "engine.stopped", "engine.closed"]}
+          }
+        },
+        {
+          "properties": {
+            "msg": {
+              "enum": ["pipeline.completed", "pipeline.failed", "host.failed", "config.rejected"]
+            },
+            "stage": {"enum": ["observe", "process", "commit", "send_queue", "send", "receive", "apply"]},
+            "result": {
+              "enum": [
+                "accepted", "baseline", "loop_prevented", "policy_filtered", "failed", "succeeded",
+                "cancelled", "started", "superseded", "duplicate", "rejected", "deferred"
+              ]
+            },
+            "backend": {"$ref": "#/$defs/backend"},
+            "content_kind": {"$ref": "#/$defs/contentKind"},
+            "code": {
+              "enum": [
+                "invalid_argument", "invalid_state", "closed", "in_use", "conflict", "not_found",
+                "resource_expired", "unsupported", "permission_denied", "sync_disabled", "suspended",
+                "no_targets", "limit_exceeded", "resource_exhausted", "unavailable", "timeout",
+                "cancelled", "identity_mismatch", "protocol_mismatch", "source_changed",
+                "incomplete", "invalid", "expired", "rate_limited", "resync_required", "internal",
+                "dns", "tls", "unauthorized", "initialization_failed", "restart_required"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "msg": {"const": "sync.connection"},
+            "phase": {
+              "enum": [
+                "network_start", "listener_start", "listener_end", "dial", "identity_handshake",
+                "session_publish", "session_end", "manual_check", "network_changed",
+                "probe_ping_send", "probe_ping_receive", "probe_pong_send", "probe_pong_receive",
+                "probe_pong_wait"
+              ]
+            },
+            "direction": {"enum": ["none", "incoming", "outgoing"]},
+            "result": {
+              "enum": [
+                "started", "succeeded", "failed", "cancelled", "pending", "rejected", "superseded",
+                "closed"
+              ]
+            },
+            "reason": {"$ref": "#/$defs/reason"},
+            "duration_ms": {"$ref": "#/$defs/milliseconds"},
+            "path": {"$ref": "#/$defs/path"}
+          }
+        },
+        {
+          "properties": {
+            "msg": {"const": "sync.transfer"},
+            "direction": {"enum": ["incoming", "outgoing"]},
+            "content_kind": {"$ref": "#/$defs/contentKind"},
+            "result": {"enum": ["succeeded", "failed", "cancelled"]},
+            "path": {"$ref": "#/$defs/path"},
+            "total_ms": {"$ref": "#/$defs/milliseconds"},
+            "body_ms": {"$ref": "#/$defs/milliseconds"},
+            "ack_ms": {"$ref": "#/$defs/milliseconds"},
+            "reason": {"$ref": "#/$defs/reason"},
+            "receipt_stage": {"enum": ["remote_received", "remote_discarded", "local_written"]}
+          }
+        },
+        {
+          "properties": {
+            "msg": {"const": "sync.peer_send"},
+            "stage": {"enum": ["queue", "route", "first_progress", "failure", "submission"]},
+            "result": {
+              "enum": [
+                "started", "cancelled", "superseded", "failed", "discarded", "no_targets",
+                "disabled", "policy_filtered", "no_backend"
+              ]
+            },
+            "backend": {"$ref": "#/$defs/backend"},
+            "content_kind": {"$ref": "#/$defs/contentKind"},
+            "code": {
+              "enum": [
+                "invalid_argument", "invalid_state", "closed", "in_use", "conflict", "not_found",
+                "resource_expired", "unsupported", "permission_denied", "sync_disabled", "suspended",
+                "no_targets", "limit_exceeded", "resource_exhausted", "unavailable", "timeout",
+                "cancelled", "identity_mismatch", "protocol_mismatch", "source_changed",
+                "incomplete", "invalid", "expired", "rate_limited", "resync_required", "internal",
+                "lan_unreachable"
+              ]
+            },
+            "route": {"enum": ["p2p", "relay", "hybrid", "lan_direct"]},
+            "duration_ms": {"$ref": "#/$defs/milliseconds"},
+            "lan_result": {
+              "enum": [
+                "disabled", "unsupported", "no_listener", "no_candidate", "candidate_expired",
+                "not_authorized", "endpoint_invalid", "dial_busy", "endpoint_closed", "no_subnet",
+                "tcp_refused", "tcp_timeout", "tcp_failed", "tls_identity", "tls_failed",
+                "confirmation_failed", "mixed_failure", "attach_failed", "connected", "peer_faster",
+                "probe_timeout", "connection_lost", "cancelled"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "msg": {"const": "sync.relay_send"},
+            "relay_step": {
+              "enum": [
+                "transfer_create", "transfer_create_http", "upload_grant", "storage_url",
+                "object_put", "chunk_commit", "transfer_cleanup", "p2p_attempt", "relay_upload"
+              ]
+            },
+            "result": {"enum": ["succeeded", "failed", "cancelled"]},
+            "relay_code": {
+              "enum": [
+                "invalid_argument", "permission_denied", "not_found", "conflict", "limit_exceeded",
+                "resource_exhausted", "unavailable", "invalid_storage_url", "dns", "timeout", "tls",
+                "address_blocked", "redirect_blocked", "cancelled", "auth_unavailable",
+                "invalid_response"
+              ]
+            },
+            "http_status": {"type": "integer", "minimum": 100, "maximum": 599}
+          }
+        },
+        {
+          "properties": {
+            "msg": {"const": "sync.relay_receive"},
+            "relay_step": {
+              "enum": [
+                "sse_connect", "sse_heartbeat", "sse_disconnect", "sse_decode", "transfer_announced",
+                "transfer_single_ready", "chunk_ready", "mailbox_poll", "assembly_admit",
+                "download_chunk", "download_inline"
+              ]
+            },
+            "result": {
+              "enum": [
+                "started", "succeeded", "failed", "cancelled", "closed", "accepted", "rejected",
+                "duplicate", "ignored", "catch_up"
+              ]
+            },
+            "relay_code": {
+              "enum": [
+                "invalid_argument", "permission_denied", "not_found", "conflict", "limit_exceeded",
+                "resource_exhausted", "unavailable", "invalid_storage_url", "dns", "timeout", "tls",
+                "address_blocked", "redirect_blocked", "cancelled", "auth_unavailable",
+                "invalid_response", "eof", "stream_read", "policy"
+              ]
+            },
+            "http_status": {"type": "integer", "minimum": 100, "maximum": 599}
+          }
+        },
+        {
+          "properties": {
+            "msg": {"const": "desktop.clipboard_apply"},
+            "trigger": {"enum": ["received", "history"]},
+            "result": {"enum": ["applied", "failed", "deferred", "skipped"]},
+            "reason": {
+              "enum": [
+                "superseded", "channel_disabled", "baseline_unavailable", "unverified_write",
+                "local_changed", "sync_disabled", "begin_conflict", "begin_failed",
+                "prewrite_cancelled", "snapshot_failed", "prewrite_changed", "prewrite_read_failed",
+                "native_write_failed", "partial_write", "readback_failed", "readback_blocked",
+                "readback_generation_changed", "readback_file_count_mismatch",
+                "readback_file_path_mismatch", "readback_content_mismatch", "baseline_import_failed",
+                "apply_result_rejected"
+              ]
+            },
+            "duration_ms": {"$ref": "#/$defs/milliseconds"}
+          }
+        }
+      ]
+    }
+  }
+}

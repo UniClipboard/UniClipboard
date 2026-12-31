@@ -1,3 +1,4 @@
+import { useFloatingNavigationScroll } from '@/components/android/floatingNavigationScroll';
 import { useEffect, useLayoutEffect } from 'react';
 import { useWindowDimensions } from 'react-native';
 
@@ -33,6 +34,7 @@ export function HomeView({
 
   const { width: screenWidth } = useWindowDimensions();
   const mode = getLayoutMode(screenWidth);
+  const reportScroll = useFloatingNavigationScroll();
   const immersive = c.isSearching || c.isSelectMode;
   const search = getHomeSearchSlots(c);
   const topBar = (
@@ -58,6 +60,7 @@ export function HomeView({
         refreshTintColor={c.theme.colors.accent}
         // 网格延伸到悬浮导航胶囊与 FAB 之下(二者已计入 bottom inset),末行需滚出其上
         gridBottomPadding={c.insets.bottom + 80}
+        onScrollOffsetChange={reportScroll}
         addMenuOpenSignal={addMenuOpenSignal}
         search={search}
         topBar={topBar}
@@ -74,7 +77,6 @@ export function HomeView({
       refreshTintColor={c.theme.colors.accent}
       gutterColor={c.theme.colors.background as string}
       paneColor={c.theme.colors.surfaceHigh}
-      filterPlacement="search"
       search={search}
       topBar={topBar}
     />

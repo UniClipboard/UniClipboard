@@ -18,8 +18,15 @@ Concurrent commits of the same content therefore resolve to the same local ID.
 Each device allocates its own IDs.
 
 Compare every representation by MIME, byte length and exact encoded bytes, independent of MIME order.
-A change to HTML, plain text or encoded image bytes produces different content.
+A change to HTML, plain text or encoded image bytes normally produces different content.
+If a trusted paired receipt has both plain text and HTML, a subsequent automatic
+plain-only observation identified as its echo prefers that receipt's live history ID. The final processed plain bytes
+must still match. Preserve the stored representations and current source metadata.
+Fall back to normal matching if the receipt did not persist or its record is gone,
+expired or unavailable. An explicit send, a user-initiated observation, a rich observation following a plain receipt,
+and two different HTML versions do not qualify for this exception.
 Compare immutable files by ordered name, MIME, size and verified bytes.
+Never reuse a file's ID for an image representation or vice versa. A preview cannot prove identity.
 A deferred directory or host reference without verified bytes remains separate.
 A matching file name and size alone cannot establish identity.
 The private SHA-256 index excludes origin, source application, time and user metadata.
@@ -28,6 +35,7 @@ Keep the index inside the database. Never expose it in IDs, logs, events or erro
 On a match, retain the original parts, creation time, favorite, complete tag set, annotations, assets,
 search documents and last successful history use. Update origin, device or plugin, source application,
 last occurrence, update time, item revision and collection revision. Clear stale origin fields.
+The plain-only echo exception above preserves the current origin and source application.
 Use the earlier nonzero expiry and retain any stored processor prohibition on resending.
 Keep existing delivery evidence. A new local send can update that evidence.
 A repeat emits `clipboard.updated` and skips automatic enrichment.
@@ -42,10 +50,38 @@ transport replays within their deduplication windows do not update recency.
 A `persist=false` occurrence neither inserts nor refreshes an item.
 Action results retain their own records. Offline import retains its source and record identity.
 
+### Image groups in history views
+
+After exact matching, a single image or image file may join a group if its
+positive pixel width, pixel height and encoded byte length match. The source
+must be new to the group. Local capture and explicit submission share one
+source. Apple Handoff has its own source, shared across Apple devices.
+Paired devices and external channels each have their own source.
+Compare arrival times on this device. The interval starts at the first
+arrival and ends just before 3,000 ms. Subsequent arrivals do not extend it.
+Exact matching continues independently of this interval.
+
+Use available dimensions or a bounded header from bytes already being
+stored. Skip grouping if dimensions are unavailable. Never open a file,
+decode pixels or re-encode an image for this comparison. Do not scan old
+payloads on upgrade. File names and MIME types may differ.
+
+Closing the window alone leaves existing groups intact. An exact repeat
+after the window can move that ID into a new group or show it separately.
+An external source without a channel ID uses the plugin ID. List and search first
+filter live items, then return the first matching member in the requested
+order. Apply pagination after grouping. Search counts use the same groups.
+Each distinct original keeps its own ID, payload, tags, expiry and quota
+usage. A source, type, tag or filename filter can reveal other members.
+Fetching or deleting an ID affects only that original. The next matching
+member becomes visible if the displayed one disappears.
+
+### Profile upgrades
+
 Before upgrading, stop all processes that use the profile and back up the entire profile directory.
 Protect the backup like the live profile. It contains private history and device credentials.
-Opening the profile upgrades the database to schema 16. Engines that support only earlier schemas
-cannot open it. To keep subsequent history and receipts, use an Engine that supports schema 16.
+Opening the profile upgrades the database to schema 17. Engines that support only earlier schemas
+cannot open it. To keep subsequent history and receipts, use an Engine that supports schema 17.
 To run the earlier Engine, stop all profile users and restore the complete pre-upgrade backup
 to a separate directory. That snapshot lacks history and receipts recorded after the backup.
 Never run both copies of the same device identity at once.
@@ -84,7 +120,7 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 | ID | HistoryID |
 | Revision | 持久化 uint64，创建为 1；每次有效元数据或同步摘要变更递增，CAS 使用此值 |
 | Kind | Use `directory_reference` for deferred selections and `directory` for immutable trees. Otherwise files take priority, then images (PNG, JPEG or TIFF), then text. |
-| Origin | Latest occurrence. The kind is `local_system`, `remote_device`, `explicit`, `action`, `external` or `migration`. A device receipt supplies DeviceID. An external receipt supplies the backend instance PluginID. |
+| Origin | Latest occurrence. The kind is `local_system`, `apple_handoff`, `remote_device`, `explicit`, `action`, `external` or `migration`. A device receipt supplies DeviceID. An external receipt supplies the backend instance PluginID. |
 | SourceApplication | Optional application identity, attribution, and bounded cached PNG; see the [source application contract](source-application-contract.md). |
 | CreatedAtMs | First local commit, or the imported creation time. Creation filters continue to use this value. |
 | LastSeenAtMs | Most recent persisted occurrence in local Unix milliseconds. Initialize from CreatedAtMs. A local clock rollback cannot decrease this value. Never use the sender clock. |
@@ -177,7 +213,15 @@ Action（插件主动变换）的结果是 origin=action 的新历史条目，�
 
 SQLite 存元数据、小正文和 blob 引用；大正文/文件存 `DataDir/history/` 的 Engine 私有目录，不能使用会在启动/关闭时清空的临时接收目录。每个内存表示不大于 256 KiB 时可内联，超过时必须外置；引擎自有的文件（Reader 导入、远端接收）作为自有 blob。目录与引用只在内部可见。
 
-**宿主就地保存的文件不复制进历史**（2026-11-07 决定，取代早先“一律复制为自有快照”的设计）：来源实现可选接口 `PersistentFileSource{PersistentRef() string}` 时，历史只持久化该不透明引用（桌面为绝对路径）以及 commit 时的 Size 与 Version，不拷贝字节、不占历史配额。引用与路径一样是秘密，仅存数据库，不进 DTO、事件、日志或错误。重启后 `RetainHistoryContent` 通过 `Options.ResolveFileRef(ref)` 重建来源；读取时按原规则比对 Size/Version，文件被移动、删除或修改报 source_changed，未提供 resolver 同样如此。这类条目的文件内容因此不保证长期可读，元数据仍保留。不实现 PersistentFileSource 的来源（如无法稳定寻址的移动端 URI）仍回退为复制 blob。历史条数/字节配额只统计历史自己存储的内联数据与 blob，就地引用的文件按 0 计，HistoryItem.TotalBytes 仍报告逻辑大小。
+**宿主就地保存的文件不复制进历史**（2026-11-07 决定，取代早先“一律复制为自有快照”的设计）：来源实现可选接口 `PersistentFileSource{PersistentRef() string}` 时，历史只持久化该不透明引用（桌面为绝对路径）以及 commit 时的 Size 与 Version，不拷贝字节、不占历史配额。引用与路径一样是秘密，仅存数据库，不进 DTO、事件、日志或错误。重启后 `RetainHistoryContent` 通过 `Options.ResolveFileRef(ref)` 重建来源；读取时按原规则比对 Size/Version，文件被移动、删除或修改报 source_changed，未提供 resolver 同样如此。这类条目的文件内容因此不保证长期可读，元数据仍保留。不实现 PersistentFileSource 的来源（如无法稳定寻址的移动端 URI）仍回退为复制 blob。就地引用仍计入历史条数上限。历史字节配额统计历史自己存储的内联数据与 blob，就地引用的文件按 0 字节计，HistoryItem.TotalBytes 仍报告逻辑大小。
+
+### Mobile private inbox
+
+Android and iOS own a dedicated private `received` directory for explicit LAN Direct transfers. Only the mobile profile owner opts into reclamation. Completed files and directory trees are retained while any history part references the root or an imported object, reader or lease holds it. After a committed manual deletion, expiry or policy eviction, remove the root when both counts reach zero. Failed reference checks must preserve files. Retry failed removals during maintenance, on explicit cleanup and on startup. Inventory completed roots at exclusive startup before new publications, including leftovers from earlier versions. Explicit cleanup inventories the inbox again, deferring the scan until ongoing publications finish. Skip partial transfers and symlinks.
+
+Storage settings show estimated total usage and separate the app, private LAN inbox, database, cache and other data. When the platform cannot report the app footprint, label the estimate as local data. These measurements do not change quota charges. Confirmed cleanup removes previews, share and diagnostic exports older than 24 hours, and unused inbox roots. It keeps history, active save inputs and saved copies. An error can accompany partial removal; the client invalidates its preview cache and refreshes usage on either outcome. Cleanup retries must not remove a referenced or held root.
+
+Saving a private file reads the checked original directly under a native-only lease. Android opens the input before releasing the lease. The descriptor remains readable even if the last record is deleted. iOS retains the lease until completion or Engine shutdown. Before handing a URL to the picker or Photos, iOS creates a private hard link with the history export name. This keeps the same bytes readable across background Engine shutdown and inbox cleanup. Other sources retain their staged export. Sharing with other applications always stages a separate copy. Native completion or cancellation releases picker inputs. Startup reclaims abandoned save directories older than 24 hours and preserves picker URLs owned by the current process.
 
 ### Unified cleanup and storage budgets
 
@@ -246,7 +290,7 @@ Durable storage alone does not complete reception.
 
 ## 7. commit、生命周期与事件恢复
 
-本机有效变化和 explicit 提交先处理/commit，再决定是否发送；同步关闭、无在线目标、插件禁发或无后端不应阻止 persist=true 写历史。baseline/empty/unchanged/echo 仍不入历史。远端先通过身份、同步过滤和资源准入，再进入 received/commit；persist=true 入库失败则不建立可应用条目。
+本机有效变化和 explicit 提交先处理/commit，再决定是否发送；同步关闭、无在线目标、插件禁发或无后端不应阻止 persist=true 写历史。baseline/empty/unchanged/写回回声 仍不入历史。远端先通过身份、同步过滤和资源准入，再进入 received/commit；persist=true 入库失败则不建立可应用条目。
 
 Use `CommitContent` or `GetSubmission` to check the local result under the [pipeline contract](pipeline-contract.md). A missing operation ID or a dispatch failure does not imply a missing history row. Never repeat a saved commit with a fresh request ID.
 
@@ -298,7 +342,7 @@ Custom received files use persistent external references supplied by `Options.St
 `Options.ResolveFileRef` rebuilds their `FileSource` after restart.
 Engine stores and returns the reference unchanged and never treats the reference as a filesystem path.
 Hosts obtain a checked reference with `FileReference`; `LocalFilePath` does not expose host references as paths.
-History deletion, expiry, and content release must not unlink host-managed files.
+History deletion, expiry, and content release must not unlink user-managed files, custom destinations or external sources. Only the [mobile private inbox](#mobile-private-inbox) opts into reclamation.
 Imported archive payloads remain under their existing history ownership rules.
 A generic history apply stays local. The desktop explicit restore can resend after successful apply through `SyncRestoredHistory`.
 Restore resend respects the stored processor sync prohibition and does not rerun processors or create a new record.

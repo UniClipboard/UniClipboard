@@ -59,7 +59,7 @@ Process/OnEvent 同实例串行，协议读写与 Host 反向调用使用独立�
 | plugin.init | Engine→插件 | ACK 后一次；验证专属配置与订阅，不联网 |
 | plugin.start | Engine→插件 | Init 成功后一次；后端 Bind 在 Start 前完成 |
 | plugin.process | Engine→插件 | Start 后，processor 能力、配置订阅 captured/received |
-| plugin.manage | Engine→plugin | Optional instance display/wait profile after Start. See the management profile below. |
+| plugin.manage | Engine→plugin | Optional instance management profile after Start. See the management profile below. |
 | plugin.run_action | Engine→插件 | Start 后，action 能力且 action_id 在 Spec.actions 中；只在用户经 RunAction 触发时调用，不订阅事件 |
 | plugin.on_event | Engine→插件 | Start 后，observer 能力与对应订阅，只读 |
 | plugin.close | Engine→插件 | 幂等，可清理部分 Init 成功实例，不和新业务并发启动 |
@@ -142,10 +142,10 @@ Action completion, cancellation and session shutdown. Mid-stream source failure
 closes the session; it cannot produce a successful Action result.
 
 Handshake Action declarations require non-empty unique `placements` from
-`{history.item_menu, history.toolbar, quick_panel, cue}`, optional `icon` (bundled glyph name),
-optional `effect` (`commit_text` default, `open_url`, or `notify`), optional `cue` (`{origins, priority?, match?: {required_tags?, regex?, min_bytes?, max_bytes?, mime?}}`,
+`{history.item_menu, history.context_menu, history.toolbar, history.actionbar_more, quick_panel, cue}`, optional `icon` (bundled glyph name),
+optional `effect` (`commit_text` default, `open_url`, `notify`, or `export_file`), optional `cue` (`{origins, priority?, match?: {required_tags?, regex?, min_bytes?, max_bytes?, mime?}}`,
 required iff `placements` contains `cue`), `post_actions` from `{copy, notify, present, select, none}`
-(`none` exclusive; required for `commit_text`, optional defaulting to `["none"]` and restricted to `none`/`notify` for `open_url`, or `none` only for `notify`),
+(`none` exclusive; required for `commit_text`, optional defaulting to `["none"]` and restricted to `none`/`notify` for `open_url` and `export_file`, or `none` only for `notify`),
 and optional integer `timeout_ms` in 0..300000. Zero means 10 seconds.
 The selected Action deadline also bounds the Engine and proxy. General RPC
 maximum request duration remains 300000ms. Omitting `icon`, `effect`, and `cue` preserves backward compatibility.
@@ -191,4 +191,10 @@ Handshake `Spec` adds optional `enricher` (`{accepts, required_tags?, triggers, 
 
 Implement `plugin.Manager` and declare up to 32 `plugin.ManagementOperation` entries in `Spec.Management`. Both handshake peers compute `management_sha256` using `plugin.ManagementDigest` over the profile prefix and ordered compact Go JSON. Omit the field for an empty declaration. Use stable local operation IDs and public labels. Only the host selects the handler.
 
-The `plugin.manage` method accepts `describe`, `start`, `read`, `submit` and `cancel`. Describe reports available IDs. Start receives the operation and a host-assigned run ID. Return running display steps with a public step ID, bounded text or QR data and a lifetime in seconds. Wait steps carry integer percentage progress. Submit acknowledges the current display step. Cancel returns the observed state. Terminal effects are `none`, `local`, `remote` or `unknown`. Never put secrets in identifiers, errors or metadata. See [management lifecycle](sync-integration-contract.md#4-management-operations).
+The `plugin.manage` method accepts `describe`, `start`, `read`, `submit` and `cancel`. Describe returns available IDs. Start binds an operation to a host-assigned run. Reads observe progress. Cancellation reports the actual outcome. Terminal effects are `none`, `local`, `remote` or `unknown`. See the [management lifecycle](sync-integration-contract.md#4-management-operations).
+
+Each operation may declare a plain-text `group` (160 bytes), `advanced` for a collapsed group and `channel` for external channel enrollment. Adjacent operations with the same group and disclosure setting render together. These fields participate in the handshake digest. Persistent settings continue to use the settings schema.
+
+- A running `form` declares `digits` (1–16 ASCII digits) and transient prompt text. Submit carries the exact-length string in `input`, including leading zeros. Only form submissions accept input. No input is retained in receipts or snapshots.
+- A running `display` may set `poll` to allow reads while displaying a secret. Repeating the same polling step never refreshes the reveal or extends its deadline. A normal display accepts acknowledgment. A `wait` supports progress. A `confirm` needs explicit acknowledgment or cancellation. All interactive steps use a bounded step ID and a fresh host token. Only the initiating shell can reveal text and QR data once per revision.
+- A successful channel operation can propose a private `channel` containing base64 `context` (1–256 decoded bytes) and a valid display `name`. Engine consumes the candidate, exposes a host-only `register` confirmation, and calls AddChannel for this instance only on fresh approval. A plugin cannot return a register step. No credentials, group context, or pairing code enter public status, events or logs.

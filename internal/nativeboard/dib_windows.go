@@ -2,9 +2,10 @@ package nativeboard
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
-	"image/png"
+	"image"
 	"io"
 
 	"golang.org/x/image/bmp"
@@ -12,23 +13,30 @@ import (
 	"github.com/uniclipboard/unic/internal/imagecapture"
 )
 
-// encodeDIB converts a CF_DIB image to PNG. Windows converts images with a
-// 40-byte header to CF_DIBV5 itself, so only longer headers get here. The
-// clipboard library misreads those because it assumes 40 bytes.
-func encodeDIB(dib []byte) ([]byte, error) {
-	if len(dib) < 40 {
-		return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
+// readUnconvertedDIB reads CF_DIB when Windows lists CF_DIBV5 but has no data
+// for it. The clipboard must be open.
+func readUnconvertedDIB(ctx context.Context, limit int64) (image.Image, error) {
+	img, err := readBitmap(ctx, 8, limit)
+	if err == nil && img != nil {
+		return img, nil
 	}
+	if failure, ok := errors.AsType[*imagecapture.Error](err); ok && failure.Code == imagecapture.LimitExceeded {
+		return nil, err // An image that is too large is too large in both.
+	}
+	// CF_DIBV5 may only be missing for a moment, so any other failure stays
+	// retryable. That includes a 40-byte header, which Windows can convert.
+	return nil, errImageUnavailable
+}
+
+// decodeDIB decodes a CF_DIB image with a header longer than 40 bytes. The
+// clipboard library misreads those because it assumes 40 bytes. inspectBitmap
+// has checked the header size and the dimensions.
+func decodeDIB(dib []byte) (image.Image, error) {
 	word := func(offset int) uint32 { return binary.LittleEndian.Uint32(dib[offset:]) }
-	size, width, height := int64(word(0)), int64(int32(word(4))), int64(int32(word(8)))
-	if size < 40 || size > int64(len(dib)) || width <= 0 || height == 0 {
-		return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
-	}
-	if max(height, -height) > (16<<20)/width {
-		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
-	}
+	size := int64(word(0))
 	header, pixels := bytes.Clone(dib[:size]), dib[size:]
-	if binary.LittleEndian.Uint16(dib[14:]) >= 24 {
+	bitCount := binary.LittleEndian.Uint16(dib[14:])
+	if bitCount >= 24 {
 		// These images can list suggested palette colors before the pixels.
 		colors := 4 * int64(word(32))
 		if colors > int64(len(pixels)) {
@@ -36,14 +44,14 @@ func encodeDIB(dib []byte) ([]byte, error) {
 		}
 		pixels = pixels[colors:]
 	}
-	if size > 40 && size < 108 {
+	if size < 108 {
 		// The decoder knows 40, 108 and 124 bytes. Shorter headers with color
 		// masks start like the 108-byte one.
 		header = append(header, make([]byte, 108-size)...)
 		binary.LittleEndian.PutUint32(header, 108)
 	}
 	mask := func(i int) uint32 { return binary.LittleEndian.Uint32(header[40+4*i:]) }
-	if bitCount := binary.LittleEndian.Uint16(dib[14:]); bitCount == 32 && size > 40 && mask(3) == 0 {
+	if bitCount == 32 && mask(3) == 0 {
 		// Without an alpha mask the fourth byte is padding. The decoder
 		// ignores it only when the header has 40 bytes.
 		if word(16) == 3 && mask(0) == 0xff0000 && mask(1) == 0xff00 && mask(2) == 0xff {
@@ -62,19 +70,5 @@ func encodeDIB(dib []byte) ([]byte, error) {
 	if err != nil {
 		return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
 	}
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
-		return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
-	}
-	return out.Bytes(), nil
-}
-
-// dibError keeps a failed CF_DIB read retryable, because CF_DIBV5 may only be
-// missing for a moment. An image that is too large is too large in both.
-func dibError(err error) error {
-	failure, ok := errors.AsType[*imagecapture.Error](err)
-	if err == nil || ok && failure.Code == imagecapture.LimitExceeded {
-		return err
-	}
-	return errImageUnavailable
+	return img, nil
 }

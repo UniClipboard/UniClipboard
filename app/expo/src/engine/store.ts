@@ -22,7 +22,6 @@ import type {
   EngineError,
   EngineEvent,
   EngineSettings,
-  FileCacheState,
   PartDescriptor,
   EngineStateSnapshot,
   HistoryItem,
@@ -85,7 +84,6 @@ interface EngineStoreState {
   autoApplyReceived: boolean;
   shareSessionActive: boolean;
   automaticCapture: boolean;
-  fileCache: FileCacheState | null;
   pendingClipboardHint: ClipboardChangedEvent | null;
   pairingCode: PairingCode | null;
   busy: boolean;
@@ -129,7 +127,6 @@ interface EngineStoreState {
     options?: { relayAccessKey?: string },
   ) => Promise<void>;
   refreshSnapshot: (reason?: "reopened") => Promise<boolean>;
-  refreshFileCache: () => Promise<void>;
   clearPreviews: () => Promise<void>;
   dismissClipboardHint: () => void;
   clearLastAutoAppliedReceipt: () => void;
@@ -194,6 +191,13 @@ class PreviewCache<T> {
 const textPreviewCache = new PreviewCache<TextPreview>(200);
 const imagePreviewCache = new PreviewCache<ImagePreviewResult>(60);
 const fileMetadataCache = new PreviewCache<PartDescriptor[]>(200);
+let previewCacheEpoch = 0;
+
+function invalidateHistoryPreviews() {
+  previewCacheEpoch++;
+  textPreviewCache.clear();
+  imagePreviewCache.clear();
+}
 const autoAppliedReceiptIds = new Set<string>();
 const autoApplyKey = "unic.auto-apply-received";
 const captureKey = "unic.automatic-capture";
@@ -239,8 +243,7 @@ function clearNativeListeners() {
   historyRequestSeq++;
   deviceRequestSeq++;
   reopenRequestSeq++;
-  textPreviewCache.clear();
-  imagePreviewCache.clear();
+  invalidateHistoryPreviews();
   fileMetadataCache.clear();
   autoAppliedReceiptIds.clear();
 }
@@ -375,6 +378,7 @@ async function hydrateHistoryItems(
 ): Promise<ClipboardItem[]> {
   const deviceNames = buildDeviceNameMap(devices);
   const out: ClipboardItem[] = new Array(items.length);
+  const previewEpoch = previewCacheEpoch;
 
   // Fetch bounded previews with modest concurrency (4 workers).
   let cursor = 0;
@@ -390,7 +394,7 @@ async function hydrateHistoryItems(
       if (!preview && (item.kind === "text" || item.kind === "html" || item.kind === "mixed")) {
         try {
           preview = await unicEngineNative.readHistoryTextPreview(item.id, 512);
-          textPreviewCache.set(cacheKey, preview);
+          if (previewEpoch === previewCacheEpoch) textPreviewCache.set(cacheKey, preview);
         } catch {
           // keep fallback metadata
         }
@@ -411,7 +415,7 @@ async function hydrateHistoryItems(
       if (!imagePreview && (item.kind === "image" || singleImageFile) && item.parts.some((p) => p.available)) {
         try {
           imagePreview = await unicEngineNative.exportHistoryImagePreview(item.id);
-          imagePreviewCache.set(cacheKey, imagePreview);
+          if (previewEpoch === previewCacheEpoch) imagePreviewCache.set(cacheKey, imagePreview);
         } catch {
           // keep fallback metadata
         }
@@ -420,8 +424,8 @@ async function hydrateHistoryItems(
       out[idx] = mapEngineHistoryItem(
         item,
         deviceNames,
-        preview,
-        imagePreview,
+        previewEpoch === previewCacheEpoch ? preview : undefined,
+        previewEpoch === previewCacheEpoch ? imagePreview : undefined,
         searchTexts?.get(item.id),
         files,
       );
@@ -480,7 +484,6 @@ async function startLiveEngineAndSubscribe(
       if (kinds.has("history")) {
         void unicEngineNative.reconcileHistoryPreviews().catch(() => {});
         void state.refreshHistory();
-        if (state.fileCache) void state.refreshFileCache();
       }
       if (status) {
         void state.refreshSnapshot().then(() => {
@@ -588,7 +591,6 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   autoApplyReceived: false,
   shareSessionActive: false,
   automaticCapture: true,
-  fileCache: null,
   pendingClipboardHint: null,
   pairingCode: null,
   busy: false,
@@ -1154,24 +1156,20 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     await Promise.all([get().refreshHistory(), get().refreshReceived()]);
   },
 
-  refreshFileCache: async () => {
-    try {
-      set({ fileCache: await unicEngineNative.getFileCacheState() });
-    } catch (err) {
-      set({ lastError: parseEngineError(err), fileCache: null });
-    }
-  },
-
   clearPreviews: async () => {
     ++historyRequestSeq;
-    await unicEngineNative.clearHistoryPreviews();
-    imagePreviewCache.clear();
-    textPreviewCache.clear();
-    // Recreated only when the history UI requests previews again.
-    set((state) => ({
-      loadingMore: false,
-      records: state.records.map((item) => item.fileUri ? { ...item, fileUri: undefined } : item),
-    }));
+    try {
+      await unicEngineNative.clearHistoryPreviews();
+    } finally {
+      // Native cleanup can delete previews even when another cleanup step fails.
+      // Invalidate requests started during cleanup and let the UI recreate previews.
+      ++historyRequestSeq;
+      invalidateHistoryPreviews();
+      set((state) => ({
+        loadingMore: false,
+        records: state.records.map((item) => item.fileUri ? { ...item, fileUri: undefined } : item),
+      }));
+    }
   },
 
   updateSettings: (mutator, options) => {

@@ -289,14 +289,20 @@ func (c *Controller) Dismiss(restore bool) {
 	c.changed()
 }
 func (c *Controller) Start(id string, plain, paste, keep bool) error {
-	return c.start(id, plain, paste, keep, false, nil)
+	return c.start(id, plain, paste, actionOptions{keep: keep})
+}
+
+// StartPasteReopen reopens after a paste, unlike an explicit keep-open
+// shortcut which also keeps the panel open when Copy only takes effect.
+func (c *Controller) StartPasteReopen(id string) error {
+	return c.start(id, false, true, actionOptions{reopen: true})
 }
 
 func (c *Controller) StartLocalOnly(id string, plain, paste, keep bool, onComplete func(succeeded bool)) error {
 	if plain {
 		return ErrPlain
 	}
-	return c.start(id, false, paste, keep, true, onComplete)
+	return c.start(id, false, paste, actionOptions{keep: keep, localOnly: true, onComplete: onComplete})
 }
 
 // Cancel invalidates any in-flight clipboard apply or paste dispatch without
@@ -387,7 +393,13 @@ func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark 
 	c.await(generation, mark, deadline, keep)
 }
 
-func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComplete func(bool)) error {
+type actionOptions struct {
+	keep, reopen, localOnly bool
+	onComplete              func(bool)
+}
+
+func (c *Controller) start(id string, plain, paste bool, opts actionOptions) error {
+	keep := opts.keep || opts.reopen
 	kind := actionKind(plain, paste, keep)
 	if c.Busy {
 		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: "failed", Reason: "busy"})
@@ -401,11 +413,6 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 	c.Message = ""
 	c.operationFailure = ""
 	c.hiddenFailure = ""
-	if paste {
-		if err := c.checkPasteTarget(kind); err != nil {
-			return err
-		}
-	}
 	c.generation++
 	generation := c.generation
 	preparer, hasPreparer := c.options.Platform.(PastePreparer)
@@ -422,22 +429,11 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 	c.portalConsent = portalState
 	c.cancel = cancel
 	c.activeAction = &actionTelemetry{kind: kind, startedAt: time.Now()}
-	c.onComplete = onComplete
+	c.onComplete = opts.onComplete
 	c.Busy = true
 	c.changed()
-	apply := func(err error, sendPaste, restore bool, action string) {
-		mark := ""
-		if err == nil {
-			err = ctx.Err()
-		}
-		if err == nil {
-			mark, err = c.runApplyStage(ctx, action, id, plain, localOnly)
-		}
-		c.options.Dispatch(func() {
-			c.handleApplied(ctx, generation, mark, err, sendPaste, keep, restore)
-		})
-	}
-	go func() {
+	apply := c.clipboardAction(ctx, generation, id, plain, opts)
+	run := func() {
 		var err error
 		if paste && hasPreparer {
 			err = c.runPrepareStage(ctx, kind, preparer)
@@ -456,8 +452,82 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 			return
 		}
 		apply(err, paste, true, kind)
-	}()
+	}
+	begin := func() error {
+		if paste {
+			if err := c.checkPasteTarget(); err != nil {
+				c.finish(err, false)
+				return err
+			}
+		}
+		go run()
+		return nil
+	}
+	if !paste || c.options.Client == nil {
+		return begin()
+	}
+	c.resolvePaste(ctx, generation, begin, func() { apply(nil, false, true, "copy") })
 	return nil
+}
+
+func (c *Controller) clipboardAction(ctx context.Context, generation uint64, id string, plain bool, opts actionOptions) func(error, bool, bool, string) {
+	return func(err error, sendPaste, restore bool, action string) {
+		mark := ""
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			mark, err = c.runApplyStage(ctx, action, id, plain, opts.localOnly)
+		}
+		// Consent or clipboard work can outlive a settings change. The write
+		// already succeeded, so stop at copy without repeating it.
+		if err == nil && sendPaste && c.options.Client != nil && c.RequiresCopyOnly(ctx) {
+			sendPaste, action = false, "copy"
+		}
+		c.options.Dispatch(func() {
+			if generation == c.generation && c.activeAction != nil {
+				c.activeAction.kind = action
+			}
+			// A declined portal request uses its own no-restore fallback.
+			// Only a preference fallback overrides double-click reopening.
+			keepOpen := opts.keep || (opts.reopen && (sendPaste || !restore))
+			c.handleApplied(ctx, generation, mark, err, sendPaste, keepOpen, restore)
+		})
+	}
+}
+
+// RequiresCopyOnly reads the active preference off the UI thread and
+// falls back to copy when the service cannot confirm paste is enabled.
+func (c *Controller) RequiresCopyOnly(ctx context.Context) bool {
+	if c.options.Client == nil {
+		return false
+	}
+	// Leave time for the clipboard write if the local service stalls.
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	state, err := c.options.Client.Config(readCtx)
+	return err != nil || state.Error != "" || state.Config.Desktop.QuickPanelCopyOnly
+}
+
+// An open panel can predate a Settings save. Resolve the service preference
+// off the UI thread, before validating a target or asking for paste consent.
+func (c *Controller) resolvePaste(ctx context.Context, generation uint64, begin func() error, copyOnly func()) {
+	go func() {
+		if c.RequiresCopyOnly(ctx) {
+			copyOnly()
+			return
+		}
+		c.options.Dispatch(func() {
+			if c.generation != generation {
+				return
+			}
+			if err := ctx.Err(); err != nil {
+				c.finish(err, false)
+				return
+			}
+			_ = begin()
+		})
+	}()
 }
 
 // The portal response and keyboard focus arrive on different connections.
@@ -500,30 +570,14 @@ func (c *Controller) afterPortal(ctx context.Context, generation uint64, err err
 	resume(false)
 }
 
-func (c *Controller) checkPasteTarget(kind string) error {
-	if !c.CanPaste {
-		err := c.captureErr
-		if err == nil {
-			err = ErrTarget
-		}
-		c.Message = message(err)
-		if !errors.Is(err, ErrTarget) {
-			c.operationFailure = c.Message
-		}
-		result, reason := actionErrorTelemetry(err)
-		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
-		c.changed()
-		return err
+func (c *Controller) checkPasteTarget() error {
+	if c.CanPaste {
+		return c.options.Platform.Check(c.target)
 	}
-	if err := c.options.Platform.Check(c.target); err != nil {
-		c.Message = message(err)
-		c.operationFailure = c.Message
-		result, reason := actionErrorTelemetry(err)
-		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
-		c.changed()
-		return err
+	if c.captureErr != nil {
+		return c.captureErr
 	}
-	return nil
+	return ErrTarget
 }
 
 func (c *Controller) runPrepareStage(ctx context.Context, kind string, preparer PastePreparer) error {
@@ -623,6 +677,9 @@ func (c *Controller) finishWithVisibility(err error, sent, hidden bool) {
 	if err != nil {
 		c.Message = message(err)
 		c.operationFailure = c.Message
+		if !c.CanPaste && errors.Is(err, ErrTarget) {
+			c.operationFailure = ""
+		}
 		if hidden {
 			c.hiddenFailure = c.operationFailure
 		} else {

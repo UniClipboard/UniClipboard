@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -16,6 +17,7 @@ import (
 )
 
 func bindDesktopDiagnostics(screen *desktopui.Desktop, profile string, client *api.Client, language func() string) {
+	screen.SetDiagnosticReports(reports.New(profile, nil))
 	screen.SetDiagnosticsActions(func(ctx context.Context) (string, error) {
 		return saveDesktopDiagnosticLogs(ctx, profile, client, language())
 	}, func(ctx context.Context) error {

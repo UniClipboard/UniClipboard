@@ -4,6 +4,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 export type SettingsSubSection =
   | 'account'
   | 'sync'
+  | 'externalAccess'
   | 'network'
   | 'syncChannel'
   | 'space'
@@ -11,8 +12,6 @@ export type SettingsSubSection =
   | 'relay'
   | 'relayEditor'
   | 'lanServers'
-  | 'keyboard'
-  | 'share'
   | 'clipboard'
   | 'history'
   | 'background'

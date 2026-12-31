@@ -20,6 +20,8 @@ type macPlatform struct {
 	secure       func() bool
 	flags        func(int32) uint64
 	keyDown      func(int32, uint16) bool
+	eventCount   func(int32, uint32) uint32
+	eventAge     func(int32, uint32) float64
 	create       func(uintptr, uint16, bool) uintptr
 	setFlags     func(uintptr, uint64)
 	setIntField  func(uintptr, uint32, int64)
@@ -39,7 +41,12 @@ func NewNative() Platform {
 		{"/System/Library/Frameworks/AppKit.framework/AppKit", nil},
 		{"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", map[string]any{"AXIsProcessTrusted": &p.trusted}},
 		{"/System/Library/Frameworks/Carbon.framework/Carbon", map[string]any{"IsSecureEventInputEnabled": &p.secure}},
-		{"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", map[string]any{"CGEventSourceFlagsState": &p.flags, "CGEventSourceKeyState": &p.keyDown, "CGEventCreateKeyboardEvent": &p.create, "CGEventSetFlags": &p.setFlags, "CGEventSetIntegerValueField": &p.setIntField, "CGEventPostToPid": &p.post}},
+		{"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", map[string]any{
+			"CGEventSourceFlagsState": &p.flags, "CGEventSourceKeyState": &p.keyDown,
+			"CGEventSourceCounterForEventType": &p.eventCount, "CGEventSourceSecondsSinceLastEventType": &p.eventAge,
+			"CGEventCreateKeyboardEvent": &p.create, "CGEventSetFlags": &p.setFlags,
+			"CGEventSetIntegerValueField": &p.setIntField, "CGEventPostToPid": &p.post,
+		}},
 		{"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", map[string]any{"CFRelease": &p.release}},
 	} {
 		handle, err := purego.Dlopen(lib.path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
@@ -230,7 +237,7 @@ func (p *macPlatform) HoldKey(key string) func() (bool, bool) {
 	if !p.trusted() {
 		return nil
 	}
-	mask := map[string]uint64{"shift": 1 << 17, "ctrl": 1 << 18, "alt": 1 << 19, "super": 1 << 20}[key]
+	mask := holdModifierMask(key)
 	code, ok := nativekey.DarwinCode(key)
 	if mask == 0 && !ok {
 		return nil
@@ -243,6 +250,76 @@ func (p *macPlatform) HoldKey(key string) func() (bool, bool) {
 			return p.flags(0)&mask != 0, true
 		}
 		return p.keyDown(0, code), true
+	}
+}
+
+func holdModifierMask(key string) uint64 {
+	return map[string]uint64{"shift": 1 << 17, "ctrl": 1 << 18, "alt": 1 << 19, "super": 1 << 20}[key]
+}
+
+const noPanelKey uint16 = 128
+
+// Quartz can retain a key bit after the keyboard is idle. Only discount a
+// single ordinary key present at registration, and only while the most
+// recent keyboard event is a release. Never discount Fn or a modifier.
+func (p *macPlatform) initialPanelKey() uint16 {
+	if p.secure() || !p.lastKeyReleased() {
+		return noPanelKey
+	}
+	key := noPanelKey
+	for k := range noPanelKey {
+		if (k >= 0x36 && k <= 0x3f) || !p.keyDown(0, k) {
+			continue
+		}
+		if key != noPanelKey {
+			return noPanelKey
+		}
+		key = k
+	}
+	return key
+}
+
+func (p *macPlatform) lastKeyReleased() bool {
+	const cgEventKeyUp = 11
+	return p.eventAge(0, cgEventKeyDown) > p.eventAge(0, cgEventKeyUp)
+}
+
+// Modifier presses generate flags-changed events, not key-down events.
+// A new key-down cancels the hold even if the key was already reported
+// down or was released between two polls. An ordinary hold counts itself.
+func (p *macPlatform) PanelHoldChord(key string) func(bool) bool {
+	mask := holdModifierMask(key)
+	code, ordinary := nativekey.DarwinCode(key)
+	initial := noPanelKey
+	var presses uint32
+	if mask != 0 {
+		presses = p.eventCount(0, cgEventKeyDown)
+		initial = p.initialPanelKey()
+	}
+	return func(down bool) bool {
+		if initial != noPanelKey && !p.keyDown(0, initial) {
+			initial = noPanelKey
+		}
+		if !down {
+			if mask != 0 {
+				presses = p.eventCount(0, cgEventKeyDown)
+			}
+			return false
+		}
+		if p.flags(0)&(macShortcutModifiers&^mask) != 0 {
+			return true
+		}
+		for k := range noPanelKey {
+			// Flags account for both sides of each modifier. Check physical
+			// Fn separately since arrow and function keys set the Fn flag.
+			if (k >= 0x36 && k <= 0x3e) || (ordinary && k == code) {
+				continue
+			}
+			if p.keyDown(0, k) && (k != initial || !p.lastKeyReleased()) {
+				return true
+			}
+		}
+		return mask != 0 && p.eventCount(0, cgEventKeyDown) != presses
 	}
 }
 

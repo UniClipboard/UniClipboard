@@ -45,6 +45,7 @@ func (m *Media) Decoder() history.Decoder {
 				runtime.AddCleanup(bitmap, func(closeMapping func()) { closeMapping() }, release)
 			}
 			m.Picture = &Image{Bitmap: bitmap}
+			observeBenchBitmap(bitmap)
 			w, h := bitmap.Size()
 			return image.Pt(w, h), nil
 		},
@@ -174,8 +175,8 @@ func (d *View) LoadDetail() {
 			d.DetailKey, d.DetailBusy = id, missing
 		},
 		ImageDone: func() {
-			if d.TrackPreviewHeap {
-				d.PreviewHeapDue = time.Now().Add(previewHeapQuietPeriod)
+			if d.PreviewHeapDelay > 0 {
+				d.PreviewHeapDue = time.Now().Add(d.PreviewHeapDelay)
 			}
 		},
 	})

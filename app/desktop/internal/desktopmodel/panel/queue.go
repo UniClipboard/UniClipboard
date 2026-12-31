@@ -30,5 +30,6 @@ type Queue interface {
 	Blocker() Blocker
 	FailedPaste(failed bool) *Resume
 	Restore(r Resume)
-	Merge(ctx context.Context, items map[string]localdata.HistoryItem, now time.Time, post func(context.Context, func()), done func(string, uint64))
+	// An optional allowSubmit runs off the UI thread before creating new history.
+	Merge(ctx context.Context, items map[string]localdata.HistoryItem, now time.Time, allowSubmit func(context.Context) bool, post func(context.Context, func()), done func(string, uint64))
 }

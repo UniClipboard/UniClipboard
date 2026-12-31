@@ -23,6 +23,8 @@ type probeRuntimeRow struct {
 	NumGC        uint64  `json:"num_gc"`
 	Goroutines   uint64  `json:"goroutines"`
 	Cache        *struct {
+		ViewAlive         *bool `json:"view_alive"`
+		LiveBitmaps       *int  `json:"live_bitmaps"`
 		Entries           int   `json:"entries"`
 		MetadataItems     int   `json:"metadata_items"`
 		Details           int   `json:"details"`

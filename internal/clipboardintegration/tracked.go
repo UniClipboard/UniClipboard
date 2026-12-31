@@ -72,7 +72,26 @@ func (b *TrackedBoard) Write(s clip.Snapshot) error {
 }
 
 func (b *TrackedBoard) WriteWithCopyID(s clip.Snapshot, expected string) (string, error) {
-	copyID, err := writeBoard(b.board, s, expected)
+	id, err := writeBoard(b.board, s, expected)
+	return b.trackWrite(s, id, err)
+}
+
+// Windows must check the original sequence under the native clipboard lock.
+func retryWrite(ctx context.Context, b Board, s clip.Snapshot, expected string) (string, error) {
+	if guarded, ok := b.(interface {
+		RetryWrite(context.Context, clip.Snapshot, string) (string, error)
+	}); ok {
+		return guarded.RetryWrite(ctx, s, expected)
+	}
+	return writeBoard(b, s, expected)
+}
+
+func (b *TrackedBoard) RetryWrite(ctx context.Context, s clip.Snapshot, expected string) (string, error) {
+	id, err := retryWrite(ctx, b.board, s, expected)
+	return b.trackWrite(s, id, err)
+}
+
+func (b *TrackedBoard) trackWrite(s clip.Snapshot, copyID string, err error) (string, error) {
 	if err != nil {
 		return copyID, err
 	}

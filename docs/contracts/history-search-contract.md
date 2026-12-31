@@ -10,8 +10,21 @@ Ordinary history listing, events, logs, errors and telemetry remain content-free
 
 ## Query
 
+Search and counts apply filters and terms to individual originals before
+selecting one result per [image group](history-contract.md#image-groups-in-history-views).
+The requested sort determines the visible member before pagination.
+
 TextTerms are literal Unicode-lowercase substrings. All terms must match within the same item; each individual term stays within one document. Terms can match different file basenames of that item. A phrase is one term, including spaces. Percent, underscore, quotes, punctuation and FTS operators are literal.
-Types include `text`, `richtext`, `image`, `files`, `directory` and `directory_reference`. Match any selected type. Richtext is text history with HTML. Dimensions combine with AND. Tags use all (default) or any. Sources use OR over local, device (with DeviceID), external and migration. Local means local_system/explicit/action. Match any selected lowercase extension without its dot. PNG representations expose `png`. Plain clipboard text has no synthetic txt filename.
+Types include `text`, `richtext`, `image`, `files`, `directory` and `directory_reference`. Match any selected type. Richtext is text history with HTML. Dimensions combine with AND. Tags use all (default) or any. Match any selected lowercase extension without its dot. PNG representations expose `png`. Plain clipboard text has no synthetic txt filename.
+
+`SearchHistory` and `CountHistorySearches` combine sources with OR. Both match the origin stored on each history item independently of the current device list.
+
+- `remote_device` matches all remote device origins, including locally retained history from revoked devices.
+- `device` requires a nonempty `device_id` and matches only remote device origins with that exact ID. A nonempty `device_id` on any other kind returns `invalid_argument`.
+- `external` and `migration` each match only their own origin kind. Include both `remote_device` and `external` to cover the same origins as a history list filtered to those two kinds.
+- `apple_handoff` matches only Universal Clipboard observations recorded with that origin. The source candidate is named Apple Handoff.
+- `local` matches `local_system`, `explicit` and `action`.
+
 Time is an absolute [from,before) millisecond range. The desktop resolves presets in local calendar time and freezes them for one query generation. Monday starts a week.
 Normalize and deduplicate query sets before signing cursors.
 The default sort name `created_at` retains its wire spelling and uses descending `(order_ms, seq)`.

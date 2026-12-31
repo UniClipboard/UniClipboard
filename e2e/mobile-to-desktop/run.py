@@ -982,7 +982,7 @@ def main():
                 # transition before launching the shell or iOS may prompt during setup.
                 capture([
                     "node", "--input-type=module", "--eval",
-                    'import { seedIOSClipboard } from "./app/expo/e2e/flows/ios-clipboard-fixture.mjs";'
+                    'import { seedIOSClipboard } from "./app/mobile/e2e/flows/ios-clipboard-fixture.mjs";'
                     'await seedIOSClipboard(process.argv[1], "clipboard-fixture-permission");'
                     'await seedIOSClipboard(process.argv[1], "clipboard-fixture-clear");',
                     "--", device_id,
@@ -991,7 +991,7 @@ def main():
             launch_shell()
             run_flow(pair, device_id, HERE / "flows/m2d-setup.mjs", {}, pair_out / "setup")
             if fixture:
-                run_flow(pair, device_id, REPO / "app/expo/e2e/flows/live-paste-access.mjs",
+                run_flow(pair, device_id, REPO / "app/mobile/e2e/flows/live-paste-access.mjs",
                          {}, pair_out / "paste-access")
             # The setup CLI closes its app session. Restore the launch overrides for pairing.
             launch_shell()

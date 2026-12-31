@@ -13,18 +13,19 @@ Did the screenshot you copied reach your phone? Check each device’s receipt or
 
 Local audit and performance sampling are **off by default**. On Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**. Recording starts immediately.
 
-If you just turned on recording, copy some sample text first. Click the **shield icon** in the left sidebar to open **Audit Log → Clipboard lifecycle**.
+If you just turned on recording, copy some sample text first. Click the **shield icon** in the navigation bar to open **Audit Log**. Choose **Clipboard traces → All traces** in the sidebar. If the sidebar is hidden, click the sidebar icon at the top left to open it.
 </Step>
 <Step>
 ### Filter or search by scenario
 
-- **Filter by impact (left sidebar)**: Quickly narrow down to **With transfer records**, **Policy or security blocks**, **Send failed**, **Unknown outcome**, or **Received from peer**.
-- **Top toolbar**: Narrow by **device or external channel** and **time range** (Last 24 hours / 7 days / 30 days / All time), or search by trace ID, history ID, or reason code.
+- Under **Clipboard traces** in the sidebar, choose **With transfer records**, **Policy or security blocks**, **Send failed**, **Unknown outcome**, or **Received from peer**.
+- In the top toolbar, filter by **device or external channel** and **time range** (Last 24 hours / 7 days / 30 days / All time), or search by trace ID, history ID, or reason code.
+- In a narrow window, the filters move below the toolbar. Click the magnifying glass to open the search box.
 </Step>
 <Step>
 ### Inspect the 6-stage timeline
 
-Select a trace to see its timeline across six stages: **Capture → Process → Commit → Sync → Use → End**. Click a stage label to expand and highlight its card.
+Select a trace to see the **Capture → Process → Commit → Sync → Use → End** timeline. Click a stage label to expand and highlight its card. If the details replace the list, click **← Back to traces** to choose another trace.
 
 - If the linked clipboard history item still exists, open it from the **Commit** card or click **Resend** in the top-right to start a new transfer.
 - Switch to **Allowed JSON fields** in the detail toolbar whenever you want to inspect or copy the structured fields.
@@ -34,7 +35,7 @@ Select a trace to see its timeline across six stages: **Capture → Process → 
 ![Desktop Audit Log with filters on the left, traces grouped by date in the middle, and a timeline with per-device receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
 
 <Callout type="info">
-Screenshots use demo data. Newer versions also show **Performance** in the sidebar and distinguish routes such as **P2P · UDP direct** and **P2P · DERP relay**.
+The screenshots show demo data and an older sidebar. The **Filter by impact** options now appear under **Clipboard traces**. Look under **System & diagnostics** for **System and trust** and **Performance**. Newer versions also distinguish routes such as **P2P · UDP direct** and **P2P · DERP relay**.
 </Callout>
 
 ## Read delivery receipts: sent does not mean received
@@ -93,13 +94,13 @@ Choose **Policy or security blocks** in the left sidebar to inspect recorded blo
 
 ## Review device approvals and system changes
 
-Switch to **System and trust** at the top of the left sidebar to review local trust and management events—including device approvals and revocations, external channel toggles, automatic history cleanup, and audit log clear receipts.
+Choose **System & diagnostics → System and trust** in the sidebar to review device approvals and revocations, changes to external channels, automatic history cleanup, and audit log clear receipts.
 
 ![Desktop Audit Log System and trust view listing device approvals, enabled channels, and history cleanup events](/images/docs/core-features/audit-log-system-trust-en.png)
 
 ## Inspect local performance
 
-Select **Performance** in the left sidebar of **Audit Log** to inspect CPU, memory, and activity data across core processes and plugins:
+In the **Audit Log** sidebar, choose **System & diagnostics → Performance** to inspect CPU, memory, and activity data across core processes and plugins. In a narrow window, the runtime and time range menus move below the toolbar.
 
 - **Filter and compare**: Filter by core processes, independent plugins, Lua plugins, or built-in plugins. Click table headers to sort, and click a chart legend or table row to focus its trend line.
 - **Time range**: Pick a preset from the last 15 minutes to 90 days, or choose **Custom range**, enter start and end times, and click **View range**. Retained samples stay available after service restarts.

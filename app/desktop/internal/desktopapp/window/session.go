@@ -47,6 +47,7 @@ func newSession(parent context.Context, client *api.Client, quick bool) *Session
 	}
 	if quick {
 		s.reader = refresh.PanelReader()
+		s.Details.QuickPanel = true
 	}
 	s.History = history.New(ctx, client, quick, s.Post)
 	s.History.BeforePage = func() history.Barrier { return s.reader.Barrier(s.Client, s.apply) }

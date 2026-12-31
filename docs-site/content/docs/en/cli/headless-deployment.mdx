@@ -146,7 +146,7 @@ UNIC_HOME=/tmp/unicB unicd &
 ## Configuration and Logs
 
 - Settings live in `config.toml` inside the data directory and hot-reload on save. Keys requiring a restart are listed by `unic config`; see [Configuration Reference](../reference/configuration).
-- To disable remote logs, metrics, and product events, update `config.toml`:
+- To stop all [telemetry uploads](../reference/diagnostics#telemetry), including crash reports, use the following setting in `config.toml`.
 
 ```toml
 [telemetry]

@@ -1,0 +1,125 @@
+name: HarmonyOS invitation test
+run-name: HarmonyOS invitation test ${{ inputs.tag || github.event.release.tag_name }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published HarmonyOS release tag (harmonyos/vX.Y.Z-build.N)
+        required: true
+        type: string
+      expected_source:
+        description: Verified release PR head from Release on PR Merge
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # Release events run on tags. Only the protected main branch can use the environment.
+  dispatch:
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'harmonyos/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh workflow run release-harmonyos.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
+
+  invite:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'UniClipboard/UniClipboard'
+    runs-on: macos-15
+    environment: harmony-internal
+    timeout-minutes: 60
+    concurrency:
+      group: harmony-internal
+      queue: max
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Verify the published release and resolve its exact source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SOURCE: ${{ inputs.expected_source }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^harmonyos/v([0-9]+\.[0-9]+\.[0-9]+)-build\.([1-9][0-9]{0,9})$ ]] || exit 1
+          version=${BASH_REMATCH[1]}
+          code=${BASH_REMATCH[2]}
+          gh release view "$TAG" --json isDraft,tagName | jq -e --arg tag "$TAG" '.isDraft == false and .tagName == $tag'
+          source_sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          if [[ -n "$EXPECTED_SOURCE" && "$source_sha" != "$EXPECTED_SOURCE" ]]; then
+            echo "::error::HarmonyOS tag does not match the verified release source."
+            exit 1
+          fi
+          python3 -B -c 'import sys; from tools.release.release_source import require_source; require_source(sys.argv[1])' "$source_sha"
+          git worktree add --detach "$RUNNER_TEMP/source" "$source_sha"
+          {
+            echo "VERSION=$version"
+            echo "CODE=$code"
+            echo "APP=Unic-$version-$code.app"
+          } >> "$GITHUB_ENV"
+          echo "Release $TAG at $source_sha" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install verified Apple Silicon toolchains
+        working-directory: ${{ runner.temp }}
+        env:
+          CLI_URL: ${{ secrets.HUAWEI_CLI_URL }}
+        run: |
+          set -euo pipefail
+          [[ $(uname -m) == arm64 ]]
+          curl -fsSL --retry 3 "$CLI_URL" -o cli.zip
+          echo '45bab35f4a21e4cc8043618957767f840139174a3516a885c8a74754c6710437  cli.zip' | shasum -a 256 -c -
+          unzip -q cli.zip
+          curl -fsSL --retry 3 https://github.com/sysit/ohos-go/releases/download/v1.27.5-ohos/go1.27.5-ohos-darwin-arm64.tar.gz -o ohos.tar.gz
+          echo '7182346a02a270ed1784b3fb3202da9f5725218dc6089faf405e1bbbfc474244  ohos.tar.gz' | shasum -a 256 -c -
+          tar -xzf ohos.tar.gz
+          echo "$PWD/command-line-tools/bin" >> "$GITHUB_PATH"
+          {
+            echo "DEVECO_SDK_HOME=$PWD/command-line-tools/sdk"
+            echo "OHOS_SDK=$PWD/command-line-tools/sdk/default/openharmony"
+            echo "OHOS_GO=$PWD/go1.27.5-ohos/bin/go"
+          } >> "$GITHUB_ENV"
+      - name: Build native release
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          app/harmonyos/build-release.sh "$VERSION" "$CODE"
+          mv "app/harmonyos/build/Unic-$VERSION-$CODE-unsigned.app" "$RUNNER_TEMP/unsigned.app"
+      - name: Verify identity and sign with the Huawei distribution certificate
+        env:
+          HUAWEI_KEYSTORE_B64: ${{ secrets.HUAWEI_KEYSTORE_B64 }}
+          HUAWEI_PROFILE_B64: ${{ secrets.HUAWEI_PROFILE_B64 }}
+          HUAWEI_CERT_B64: ${{ secrets.HUAWEI_CERT_B64 }}
+          HUAWEI_PASSWORD: ${{ secrets.HUAWEI_PASSWORD }}
+        run: |
+          set -euo pipefail
+          unzip -p "$RUNNER_TEMP/unsigned.app" pack.info | jq -e --arg v "$VERSION" --argjson n "$CODE" '
+            .summary.app | .bundleName == "app.uniclipboard.huawei" and .version.name == $v and .version.code == $n'
+          app/harmonyos/sign-release.sh "$RUNNER_TEMP/unsigned.app" "$RUNNER_TEMP/$APP" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Submit to Huawei invitation testing
+        env:
+          HUAWEI_CLIENT_B64: ${{ secrets.HUAWEI_CLIENT_B64 }}
+          HUAWEI_GROUP_ID: ${{ vars.HUAWEI_GROUP_ID }}
+        run: |
+          set -eo pipefail
+          node app/harmonyos/invite-test.mjs "$RUNNER_TEMP/$APP" "$VERSION" "$CODE" | tee -a "$GITHUB_STEP_SUMMARY"

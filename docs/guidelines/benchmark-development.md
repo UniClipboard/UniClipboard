@@ -2,6 +2,8 @@
 
 Use the [unic-bench skill](../../.agents/skills/unic-bench/SKILL.md) to decide when to measure. See the [runner architecture](../architecture/desktop-benchmark.md#unified-benchmarks) for profiles, compatibility and verdicts.
 
+For cache, clipboard or sync memory work, use the [memory comparison procedure](memory-benchmark.md) to pair resident memory with delivery timing and correctness checks.
+
 ## Decide what is missing
 
 Write one measurable question. Specify the operation, lifecycle state, dataset, timed boundaries, unit, direction, correctness oracle and failures that invalidate a sample. Examples include a stale cache hit, an incomplete result, a missing process, a failed cleanup or a different clock domain. Define these before writing an isolated fixture.

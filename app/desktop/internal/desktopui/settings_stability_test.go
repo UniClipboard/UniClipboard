@@ -370,6 +370,9 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.publishView()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
+	// Keep the gesture controls and the last placement switch in the same viewport.
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 80)
+	tt.Advance(300 * time.Millisecond)
 
 	posSel, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
 	if !ok {
@@ -429,7 +432,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !ok {
 		t.Fatal("missing 向上弹出时反转布局 switch")
 	}
-	if !flipSw.Checked || saveCalls.Load() != 5 {
+	if flipSw.Offscreen || !flipSw.Checked || saveCalls.Load() != 5 {
 		t.Fatalf("flip switch changed during the position save: checked=%v saves=%d", flipSw.Checked, saveCalls.Load())
 	}
 	tt.Press(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2}, 0)
@@ -528,5 +531,68 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 	if now, ok := tt.AccessByRole(ui.RoleToggleButton, name); !ok || !now.Checked {
 		t.Fatal("preset reverted after save")
+	}
+
+	// Exercise the real switch twice. The saved double-click action must
+	// survive the temporary Copy only override and both config refreshes.
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	tt.Advance(300 * time.Millisecond)
+	copySwitch, ok := tt.AccessByRole(ui.RoleSwitch, "仅复制")
+	if !ok || copySwitch.Checked || copySwitch.Disabled {
+		t.Fatal("Copy only should start off and accept input")
+	}
+	position, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
+	if !ok {
+		t.Fatal("missing position selector before Copy only toggle")
+	}
+	stable := designspec.CloneRGBA(tt.Image())
+	checkFrame := func(enabled bool) {
+		t.Helper()
+		sw, found := tt.AccessByRole(ui.RoleSwitch, "仅复制")
+		if !found || sw.Checked != enabled || sw.Disabled || sw.Bounds != copySwitch.Bounds {
+			t.Fatalf("Copy only changed unexpectedly with enabled=%v: %+v", enabled, sw)
+		}
+		want := "粘贴后重新打开面板"
+		if enabled {
+			want = "复制并关闭"
+		}
+		selector, found := tt.AccessByRole(ui.RolePopUpButton, "双击行为")
+		if !found || selector.Disabled != enabled || selector.Value != want || selector.Bounds != action.Bounds {
+			t.Fatalf("double-click override with Copy only=%v: %+v", enabled, selector)
+		}
+		sibling, found := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
+		if !found || sibling.Disabled || sibling.Bounds != position.Bounds || !regionPixelsEqual(stable, tt.Image(), position.Bounds) {
+			t.Fatal("position selector moved or flickered while saving Copy only")
+		}
+	}
+	for _, enabled := range []bool{true, false} {
+		calls := saveCalls.Load()
+		pending := make(chan struct{})
+		mu.Lock()
+		saveGate = pending
+		mu.Unlock()
+		func() {
+			defer close(pending)
+			clickSwitch("仅复制")
+			if !live.Busy || fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelCopyOnly != enabled {
+				t.Fatal("switch did not update immediately")
+			}
+			live.BusySince = time.Now().Add(5 * time.Second)
+			tt.Frame()
+			checkFrame(enabled)
+			clickSwitch("仅复制")
+			tt.Frame()
+			checkFrame(enabled)
+			tt.Advance(50 * time.Millisecond)
+			checkFrame(enabled)
+		}()
+		waitFor("Copy only save", func() bool { return !live.Busy && !live.Browse.Loading })
+		checkFrame(enabled)
+		mu.Lock()
+		persisted := curCfg.Desktop
+		mu.Unlock()
+		if saveCalls.Load() != calls+1 || persisted.QuickPanelCopyOnly != enabled || persisted.QuickPanelDoubleClick != "paste_reopen" {
+			t.Fatalf("Copy only=%v should save once and preserve the double-click setting", enabled)
+		}
 	}
 }

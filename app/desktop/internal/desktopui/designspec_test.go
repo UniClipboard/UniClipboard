@@ -82,6 +82,11 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme, locale string) *v
 			if subTab == "diagnostics" {
 				seedFixtureDiagnostics(d)
 			}
+		case sceneID == "history:load-failure":
+			d.live.Browse.Rows, d.live.Browse.Selected = nil, ""
+			d.attachFixture(newStaticLiveState())
+			d.live.Browse.Language = locale
+			d.live.Browse.ApplyPage(desktopmodel.HistoryPage{Problem: desktopmodel.SearchFailed}, nil)
 		case page == "history" && subTab == "tag-editor":
 			d.history.OpenTagEditor()
 		case page == "history" && subTab == "send-picker":
@@ -739,7 +744,7 @@ func runDevicesPeerUpdateStateStability(
 	})
 	t.Cleanup(tt.Close)
 	tt.Frame()
-	baselineNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
+	baselineNodes := designspec.LayoutBounds(tt.AccessAll())
 
 	// Transition peer into SyncCompatibilityUpdatePeer (needs peer update).
 	setPeerCompatibility(t, d, &engineapi.SyncCompatibility{
@@ -747,7 +752,7 @@ func runDevicesPeerUpdateStateStability(
 	})
 	d.publishView()
 	tt.Frame()
-	statefulNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
+	statefulNodes := designspec.LayoutBounds(tt.AccessAll())
 
 	evalCtx := designspec.EvalContext{
 		Scene:    contract.Scene,
@@ -949,7 +954,7 @@ func runHistoryContextMenuScrollStability(
 	tt.Frame()
 
 	baselineImg := designspec.CloneRGBA(tt.Image())
-	baselineNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
+	baselineNodes := designspec.LayoutBounds(tt.AccessAll())
 	itemNode, listRect := findHistoryScrollTarget(t, baselineNodes, layout)
 	anchor := itemNode.Bounds.Center()
 
@@ -958,7 +963,7 @@ func runHistoryContextMenuScrollStability(
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	openedImg := designspec.CloneRGBA(tt.Image())
-	openedNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
+	openedNodes := designspec.LayoutBounds(tt.AccessAll())
 
 	// Scroll the list/grid down from an uncovered point inside the list viewport
 	// while the context menu is open, then simulate a real-world scroll prefetch
@@ -970,7 +975,7 @@ func runHistoryContextMenuScrollStability(
 	d.publishView()
 	tt.Frame()
 	afterScrollImg := designspec.CloneRGBA(tt.Image())
-	afterScrollNodes := designspec.LayoutBounds(t, tt, tt.AccessAll())
+	afterScrollNodes := designspec.LayoutBounds(tt.AccessAll())
 
 	// Also verify pure background rebuild without scrolling on a fresh instance
 	// so baseline pixels align 1:1 with the un-scrolled frame.
@@ -991,7 +996,7 @@ func runHistoryContextMenuScrollStability(
 	d2.publishView()
 	tt2.Frame()
 	afterRebuildImg := designspec.CloneRGBA(tt2.Image())
-	afterRebuildNodes := designspec.LayoutBounds(t, tt2, tt2.AccessAll())
+	afterRebuildNodes := designspec.LayoutBounds(tt2.AccessAll())
 
 	evalCtx := designspec.EvalContext{
 		Scene:    contract.Scene,

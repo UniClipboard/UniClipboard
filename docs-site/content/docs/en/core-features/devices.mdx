@@ -19,7 +19,7 @@ Unic syncs only between devices that have **mutually approved** each other. Each
 <Step>
 ### Open "Add Device" on Both Devices
 
-Connect both devices to the same Wi-Fi or LAN. Open **Devices → Add device** on your computer or **Devices → Add Device** on your phone. Allow [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy) and keep both windows open.
+Connect both devices to the same Wi-Fi or LAN. On your computer, open **Devices → Add device**. If the toolbar shows only icons, click `+`. On your phone, open **Devices → Add Device**. Allow [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy) and keep both windows open.
 
 Unic searches available local networks at the same time. If your computer uses both Wi-Fi and Ethernet, you do not need to select an adapter. A device visible on both networks appears once.
 
@@ -27,15 +27,15 @@ On desktop, look under **Nearby Devices** in the **Add device** window. The dimm
 
 The pixel cat looking for a can of food means Unic is still searching. Compare the pixel-cat fingerprints later, when both devices ask you to confirm the connection.
 
-If your phone shows **Unavailable**, tap the circular arrow beside it to try again. The arrow spins briefly even if the status stays the same. You only need to tap once.
+If nearby discovery is unavailable on iPhone or iPad, check Local Network access and tap **Try again**. If Android shows **Unavailable**, tap the circular arrow beside it to retry.
 </Step>
 
 <Step>
 ### Select the Matching 4-Digit Label
 
-On either device, find the entry matching the **4-digit temporary label** shown on the other device and click Connect. The digits only help you pick the right device—you do not type them in.
+Find the **4-digit temporary label** shown on the other device. Tap the digits on iPhone or iPad. Choose **Connect** on desktop or Android. You don’t need to type the digits.
 
-- If the window expires, tap **Resume** in the nearby card on mobile (or click **Refresh & Continue** on desktop).
+- If the window expires, tap **Try again** on iOS, **Resume** on Android, or **Refresh & Continue** on desktop.
 - If two devices show the same 4 digits, refresh the temporary label on one of them. On a phone, tap the circular arrow next to **Label**. On desktop, click **Refresh** in the duplicate label warning. Compare the digits again.
 
 <div className="my-4 flex flex-wrap justify-center gap-6">
@@ -50,10 +50,10 @@ On either device, find the entry matching the **4-digit temporary label** shown 
 <Step>
 ### Compare the Pixel Cat & 8-Group Fingerprint
 
-Confirm the **pixel cat** and all **8 groups of the full fingerprint** match on both devices, then confirm on both sides.
+Compare the pixel cats and all 8 fingerprint groups before choosing which connections to allow.
 
-- The default **Automatic sync** enables every sync method both devices allow. If both allow cross-network sync, you can leave the LAN right away and they will reconnect over the internet later.
-- To limit a new pairing to your local network, select **Advanced Settings → LAN Direct only**. Existing permissions stay untouched.
+- **iPhone and iPad**. Tap **Review** or choose the device under **Devices → Devices awaiting approval**. If **Access** appears, choose **Local and cross-network** or **Local network**. After checking the fingerprint, turn on **I verified the fingerprint** and tap **Approve and allow sync**. Check again if you change access.
+- **Desktop and Android**. Keep **Automatic sync** or choose **LAN Direct only** under **Advanced Settings** (**Advanced** on Android). Choose **Confirm & Connect**. If both devices allow cross-network sync, they can reconnect after leaving the LAN.
 </Step>
 </Steps>
 
@@ -74,7 +74,7 @@ Choose **Show Pairing Code** on desktop or **Show This Device’s Code** on mobi
 
 On desktop, the QR code appears next to the 6-digit code. Click **Copy** to copy the digits.
 
-If the code expires while this window is open, Unic clears the digits and QR code and makes one automatic request for a new code. If that request fails, click **Refresh** to try again. If the pairing code service is unreachable, you can [use a full ticket](#method-3-full-ticket-without-a-server).
+On desktop, if the code expires while this window is open, Unic clears the digits and QR code and makes one automatic request for a new code. If that request fails, click **Refresh** to try again. On iPhone or iPad, tap **New code** when the code expires. If the pairing code service is unreachable, you can [use a full ticket](#method-3-full-ticket-without-a-server).
 </Step>
 <Step>
 ### Enter the Code or Scan QR on Device B
@@ -84,7 +84,9 @@ On desktop, choose **Devices → Add device → Enter Pairing Code**. On mobile,
 <Step>
 ### Verify the Pixel Cat & Fingerprint on Both Sides
 
-On desktop, open **Devices** and click **Pending requests** at the top right of the map. Select the other device. On mobile, open the approval sheet. Confirm that the **pixel-cat fingerprints** and all **8 fingerprint groups** match, then click **Confirm & Connect** on both devices.
+On desktop, open **Devices**, click the shield (**Pending requests**) at the top right of the map, and select the other device. On iOS, close the code screen if it’s still open and select the device under **Devices → Devices awaiting approval**. On Android, open the approval sheet.
+
+Compare the pixel-cat fingerprints and the full character sequences. If they match, turn on **I verified the fingerprint** and tap **Approve and allow sync** on iOS. Choose **Confirm & Connect** on desktop and Android.
 </Step>
 </Steps>
 
@@ -131,8 +133,8 @@ unic device approve <device-id> '<fingerprint-shown-on-other-device>' # Non-inte
 During pairing, both devices draw a **pixel cat** derived from the cryptographic fingerprint:
 
 - **Spot mismatches instantly**: If the two cats look different, you are not looking at the right device—reject immediately.
-- **Verify all 8 groups**: Once the cats match, compare all 8 groups under **Full fingerprint** (click matching groups to track your progress, or open **Verification QR** to view the full fingerprint as a QR code).
-- **Permissions & waiting**: Keep **Automatic sync** or choose **LAN Direct only** under **Advanced Settings**, then click **Confirm & Connect** and wait for the other device (you can cancel while waiting). Adding [LAN Direct](./sync) permission to an already trusted device requires no second fingerprint check.
+- **Verify all 8 groups**: Once the cats match, compare all 8 groups under **Full fingerprint** (click matching groups to track your progress, or open **Verification QR** to view the full fingerprint as a QR code). On iOS, look under **Fingerprint**.
+- **Approve the connection**. On iOS, turn on **I verified the fingerprint** and tap **Approve and allow sync**. On desktop and Android, choose **Confirm & Connect**. Wait for the other device to approve.
 
 ![A pending request on the connection map showing all eight fingerprint groups](/images/docs/core-features/device-fingerprint-approval.png)
 
@@ -161,7 +163,7 @@ unic device add 'unic-pair:…' # Use it on Device B
 If your devices already sync across networks using Tailcat, Unic can invite both devices to enable LAN Direct. You can keep the existing pairing and skip entering another code.
 
 1. Update Unic on both devices and connect them to the same local network. Keep cross-network sync and LAN Direct enabled. Allow local network access. On a phone, keep Unic in the foreground.
-2. Open **Devices** on both devices. Check the device name on each request, then choose **Allow LAN Direct** on each device.
+2. Open **Devices** on both devices and check the requests. Choose **Allow LAN Direct** on desktop or Android. On iPhone or iPad, compare the fingerprints, turn on **I verified the fingerprint**, and tap **Approve and allow sync**.
 3. Wait for both approvals to finish. Open the device details to check the LAN path. Cross-network sync stays unchanged.
 
 If the connection drops after you approve on both devices, Unic can try once more after 15 seconds. Keep both apps open. If a new request appears, approve it on both devices before the original two minutes run out. If you decline, cancel, or miss it, open **Add device** on both devices and use nearby discovery to approve LAN Direct manually.
@@ -182,6 +184,8 @@ Open **Devices** on your computer. The connection map shows this computer in the
 
 ![Desktop connection map and device list with per-type cross-network settings open for the selected computer](/images/docs/core-features/devices-list-and-paths.png)
 
+To see more options, move the pointer over the settings panel and scroll down with the mouse wheel or trackpad. The map stays in place at the same zoom level, even when you reach the top or bottom of the panel. To zoom the map, scroll over an empty area of the map.
+
 **Change one direction**
 
 Suppose you want to receive images from your phone but stop sending images to it automatically.
@@ -200,8 +204,8 @@ To turn off every available content type in one direction, drag that arrow to an
 - **Change the illustration.** Click **Device appearance** at the top of the panel, choose a template and color, then click **Apply**. Only this computer shows the change. The pixel cat in the sidebar and the device fingerprint stay the same.
 
 - On your phone, open **Devices** and tap a paired device. Each sync path has its own **Automatic sync** switch.
-  - A device shows **Connected** if any approved path is connected with automatic sync on. For example, when you switch from Wi-Fi to 5G, your computer stays online in the list if cross-network sync remains connected after LAN Direct disconnects.
-  - The summary counts each device once. It lists connecting devices, paused devices and devices without a sync path separately. If a device needs your approval, the approval prompt takes priority over the counts.
+  - A device shows **Online** on iOS or **Connected** on Android if any approved path is connected with automatic sync on. For example, when you switch from Wi-Fi to 5G, your computer stays online in the list if cross-network sync remains connected after LAN Direct disconnects.
+  - On Android, the summary counts each device once. It lists connecting devices, paused devices and devices without a sync path separately. If a device needs your approval, the approval prompt takes priority over the counts.
 
 Good to know about names and file limits:
 
@@ -220,10 +224,10 @@ To target a specific backend when pairing, pass `--backend <instance>` (such as 
 
 ## Sync Compatibility Reminders
 
-When two paired devices report different sync compatibility versions, Desktop, Android, and iOS display an update reminder in the device list and details so you know which side to update.
+When two paired devices report different sync compatibility versions, Desktop and Android display an update reminder in the device list and details so you know which side to update.
 
 - **Desktop.** Look for the update indicator on the Devices icon, in the list or on the map card. Click the card, then the update notice in the panel to see the last check time, recheck the other device or check for local updates.
-- **Mobile**: If the peer's version is not yet known, device details display **Sync version unknown**.
+- **Android**: If the peer's version is not yet known, device details display **Sync version unknown**.
 - Reminders are purely informational and never alter device approvals or sync switches.
 
 ## Remove a Device
@@ -231,7 +235,7 @@ When two paired devices report different sync compatibility versions, Desktop, A
 You can revoke a device anytime:
 
 - On desktop, open **Devices** and select the device. Click the trash icon near the bottom of the panel and confirm **Remove device**.
-- On your phone, open **Devices** and tap the paired device. Scroll down if needed, tap **Unpair and revoke trust**, then confirm.
+- In **Devices**, tap the paired device. Tap **Remove device** on iPhone or iPad, or **Unpair and revoke trust** on Android, then confirm.
 - **CLI**:
 
 ```bash
@@ -244,7 +248,7 @@ Removing a device immediately revokes all of its paths and drops active connecti
 
 With `sync.introductions` enabled in the [Configuration File](../reference/configuration) (on by default), trusted devices recommend other devices they trust to you.
 
-Open **Devices** on desktop. When suggestions are available, click **Suggested devices** at the bottom right of the map. Dotted lines show who made a suggestion. You can only change sync settings between this computer and devices paired with it.
+Open **Devices** on desktop. When suggestions are available, click **Suggested devices** at the bottom right of the map. If you see only icons, hover over them to read their tooltips. Dotted lines show who made a suggestion. You can only change sync settings between this computer and devices paired with it.
 
 - Suggestions are advisory only—they never grant trust automatically, names are unverified, and suggestions expire if not re-recommended within 7 days.
 - Pairing from a suggestion still requires fingerprint verification and approval on both sides.

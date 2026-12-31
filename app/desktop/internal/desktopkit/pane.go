@@ -35,11 +35,7 @@ func (k Kit) Pane(p PaneProps, body func()) ui.Element {
 		if p.DetailOpen == nil {
 			return false
 		}
-		w := size.Get().Width
-		if p.ContentScale > 0 {
-			w /= p.ContentScale
-		}
-		return w < SinglePaneWidth
+		return ScaledWidth(size.Get().Width, p.ContentScale) < SinglePaneWidth
 	}
 	hide := func() bool { return p.Kind != PaneMain && single() && (p.Kind == PaneDetail) != p.DetailOpen() }
 	pane := ui.Column().Role(ui.RoleRegion).Label(p.Label).

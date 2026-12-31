@@ -380,6 +380,13 @@ func checkAddedContract(sdk *types.Package, after types.Object, moved map[types.
 	if moved[before] {
 		return nil
 	}
+	if name == "OriginKindAppleHandoff" && before == nil {
+		c, ok := after.(*types.Const)
+		if !ok || types.TypeString(c.Type(), ownerQualifier) != "HistoryOriginKind" || c.Val().Kind() != constant.String || constant.StringVal(c.Val()) != "apple_handoff" {
+			log.Fatal("unexpected public contract: OriginKindAppleHandoff")
+		}
+		return nil
+	}
 	if name == "LANInstance" && before == nil {
 		c, ok := after.(*types.Const)
 		if !ok || c.Type() != types.Typ[types.UntypedString] || constant.StringVal(c.Val()) != "engine:lan" {
@@ -521,6 +528,10 @@ func checkDataType(before, after types.Object) {
 	// All previous fields, methods and tags must match exactly.
 	if want != "" && want != shape(after) && (before.Pkg().Path() == contractPath || before.Pkg().Path() == root) {
 		switch before.Name() {
+		case "Observation":
+			if before.Pkg().Path() == contractPath && !strings.Contains(want, ";AppleHandoff ") && strings.Contains(shape(after), ";AppleHandoff ") {
+				want = strings.Replace(want, ";LocalOnly ", `;AppleHandoff bool "json:\",omitempty\"";LocalOnly `, 1)
+			}
 		case "ApplyHistoryRequest":
 			if !strings.Contains(want, ";AsImage ") {
 				want = strings.Replace(want, "}", `;AsImage bool "json:\"as_image,omitempty\""}`, 1)

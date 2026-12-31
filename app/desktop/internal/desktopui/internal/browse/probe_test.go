@@ -8,12 +8,43 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 )
+
+func (*previewJobs) Viewport() []string { return nil }
+func (*previewJobs) CacheSize() int     { return 0 }
+
+func TestBenchBitmapsOutliveView(t *testing.T) {
+	ObserveBenchOriginal(func(uint64, uint64, int, int) {})
+	t.Cleanup(func() { ObserveBenchOriginal(nil) })
+	bitmap := &ui.Bitmap{}
+	func() {
+		view := &View{Details: &previewJobs{}}
+		RegisterProbe(view)
+		observeBenchBitmap(bitmap)
+		snap, ok := ReadBenchCacheSnapshot()
+		if !ok || !snap.ViewAlive || snap.LiveBitmaps != 1 {
+			t.Fatalf("open snapshot = %+v, ok = %v", snap, ok)
+		}
+		runtime.KeepAlive(view)
+	}()
+	runtime.GC()
+	snap, ok := ReadBenchCacheSnapshot()
+	if !ok || snap.ViewAlive || snap.LiveBitmaps != 1 {
+		t.Fatalf("retained bitmap snapshot = %+v, ok = %v", snap, ok)
+	}
+	runtime.KeepAlive(bitmap)
+	runtime.GC()
+	snap, ok = ReadBenchCacheSnapshot()
+	if !ok || snap.ViewAlive || snap.LiveBitmaps != 0 {
+		t.Fatalf("released snapshot = %+v, ok = %v", snap, ok)
+	}
+}
 
 func TestBenchOriginalReadyOnSameSelectionInNewView(t *testing.T) {
 	dir := t.TempDir()

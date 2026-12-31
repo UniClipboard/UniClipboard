@@ -13,6 +13,78 @@ shared:
   - tools/formalcheck/
   - docs/guidelines/formal-verification.md
 domains:
+  diagnostic-reports:
+    risk: F3
+    mode: model
+    inputs:
+      - docs/decisions/proposed/0082-diagnostic-reports.md
+      - docs/contracts/observability-contract.md
+      - app/desktop/internal/desktopapp/reports/
+      - app/desktop/internal/desktopui/reportui/
+      - app/desktop/internal/desktopui/acceptance_diagnostic_reports_test.go
+      - app/desktop/internal/desktopui/internal/settings/settings_diagnostics.go
+      - app/desktop/cmd/unic-desktop/diagnostics_actions.go
+      - app/desktop/cmd/unic-desktop/session_gui.go
+      - internal/logarchive/
+  history-reuse:
+    risk: F2
+    mode: model
+    inputs:
+      - engine/internal/history/
+      - internal/nativeboard/board_darwin.go
+      - internal/clip/clip.go
+      - internal/clipboardintegration/clipboard.go
+      - engine/api/clipboard.go
+      - engine/api/history.go
+      - engine/internal/receive/admission.go
+      - engine/internal/clipboard/observation.go
+      - engine/internal/clipboard/echo_service.go
+      - engine/internal/clipboard/fingerprint.go
+      - engine/internal/clipboard/echo.go
+      - engine/internal/clipboard/service.go
+      - engine/internal/receive/install.go
+      - engine/internal/submission/service.go
+      - internal/store/history_repeat.go
+      - internal/store/history_images.go
+      - internal/store/history.go
+      - internal/store/search.go
+      - engine/internal/content/image_header.go
+      - engine/internal/content/file_cache.go
+      - engine/internal/content/store.go
+      - docs/contracts/history-contract.md
+      - engine/clipboard_echo_e2e_test.go
+  desktop-drop:
+    risk: F2
+    mode: model
+    inputs:
+      - app/desktop/internal/drophost/
+      - app/desktop/internal/desktopapp/delivery/drop.go
+      - app/desktop/internal/helper/drop.go
+      - app/desktop/cmd/unic-desktop/roles_panel.go
+  private-inbox:
+    risk: F2
+    mode: model
+    inputs:
+      - internal/privateinbox/
+      - internal/store/history.go
+      - engine/engine.go
+      - engine/internal/content/store.go
+      - engine/internal/history/
+      - engine/internal/receive/landirect.go
+      - bindings/mobile/
+      - docs/contracts/history-contract.md
+      - docs/contracts/engine-contract.md
+  plugin-management:
+    risk: F3
+    mode: model
+    inputs:
+      - plugin/management.go
+      - plugin/serve.go
+      - internal/pluginproc/pluginproc.go
+      - engine/management.go
+      - engine/management_receipts.go
+      - app/desktop/internal/desktopapp/plugins/management.go
+      - app/desktop/internal/desktopui/internal/plugins/management.go
   cloud-refresh:
     risk: F3
     mode: model
@@ -35,6 +107,9 @@ domains:
       - internal/lan/
       - internal/landirect/
       - internal/localapi/api.go
+      - app/ios/Unic/Devices.swift
+      - app/ios/Unic/DeviceReview.swift
+      - app/ios/Unic/PairMethods.swift
       # The catalog below is matched automatically. Keep its shared runners,
       # approval fixtures and native drivers in scope as well.
       - e2e/run.py
@@ -44,6 +119,10 @@ domains:
       - e2e/testderp/
       - e2e/cli/lan_direct_cutover_e2e_test.go
       - e2e/mobile/device.mjs
+      - app/harmonyos/entry/src/main/ets/
+      - app/harmonyos/entry/src/main/cpp/
+      - bindings/harmony/main.go
+      - e2e/mobile/harmony*
       - e2e/mobile-to-desktop/run.py
       - e2e/mobile-to-desktop/desktop_guest.ps1
       - e2e/mobile-to-desktop/MacPaste.swift
@@ -59,6 +138,10 @@ domains:
     mode: model
     inputs:
       - app/expo/modules/unic-engine/android/
+      - app/harmonyos/entry/src/main/ets/
+      - app/harmonyos/entry/src/main/cpp/
+      - bindings/harmony/
+      - e2e/mobile/harmony*
       - app/expo/src/screens/useHomeController.tsx
       - app/expo/src/screens/usePhotoLibrary*
       - app/expo/src/screens/HomeOverlays.tsx
@@ -104,3 +187,10 @@ domains:
       - internal/clipstream/
       - internal/wire/
       - docs/contracts/original-image-contract.md
+  release-acceptance:
+    risk: F2
+    mode: model
+    inputs:
+      - .github/workflows/release-ios.yml
+      - tools/ci/release_gate.py
+      - tools/release/ios_release.py

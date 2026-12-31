@@ -4,7 +4,7 @@
 
 该要求覆盖：
 - **Desktop UI**：`app/desktop/boardui/**`、`app/desktop/internal/{desktopui,desktopkit,windowchrome}/**`、`app/desktop/**/*.swift`、`app/mac/**/*.swift` 等界面与交互代码（不含纯单元测试与 `testdata`）。
-- **Mobile UI**：`app/expo/src/**`（不含 `src/engine/**` 与纯 `src/i18n/locales/**` 翻译）、`app/expo/{ios-keyboard,ios-intents,targets}/**` 以及原生 UI 模块。
+- **Mobile UI** covers `app/expo/src/**` (excluding Engine internals), `app/ios/Unic/**`, `app/ios/Extensions/**` and native UI modules.
 - **其他前端界面**：`**/{ui,views,screens,components}/**` 与 `**/*.{tsx,jsx,css,vue,svelte}`（不含纯测试文件）。
 
 > PR 评论、CI 工件或本地路径不能替代 PR 描述中的媒体附件。
@@ -18,8 +18,8 @@
      - 优先使用本地真实渲染或 `unic-desktop-demo` / `tools/uipreview` 产出的 2x 截图与录屏；涉及系统级窗口、托盘、快捷面板或平台视觉问题时，在对应平台真实窗口采集，统一存放在 `.artifacts/ui-evidence/<topic>/`。
      - 桌面 CI 自动录屏（`.github/workflows/ui-preview.yml`）可作为补充，但 PR 描述必须包含可供人工直接审阅的截图或视频。
    - **Mobile（iOS / Android）**：
-     - **声明式演示场景截图（静态界面/瞬态弹窗推荐）**：在 `app/expo/` 下使用 `npm run scenes:list` 与 `npm run scenes:capture -- --platform ios|android|both --scene <id> [--language zh-CN,en] [--theme light,dark]` 直接驱动隔离开发包渲染并导出干净的 PNG 与 `gh pr edit --attach` 片段（默认写入 `<repo>/.artifacts/mobile-demo-scenes/<timestamp>`），无需修改生产页面组件或使用 URL Scheme（详见[演示场景与截图指南](../../app/expo/README.md#demo-scenes-and-pr-screenshot-capture)）。
-     - **移动端 E2E**：按[移动端 E2E 指南](../../app/expo/e2e/README.md#builds-and-suites)执行，在同一次测试中验证功能行为并采集截图或录像。
+     - For Android demo captures use `npm run scenes:capture -- --platform android --scene <id>` in `app/expo`. Use the native gestures or tablet suite for iOS. Keep evidence in `.artifacts/`.
+     - **移动端 E2E**：按[移动端 E2E 指南](../../app/mobile/e2e/README.md#builds-and-suites)执行，在同一次测试中验证功能行为并采集截图或录像。
      - **iOS 模拟器**：
        - 截图：`xcrun simctl io booted screenshot .artifacts/ui-evidence/unic-ios-<scene>.png`
        - 录像：`xcrun simctl io booted recordVideo --codec=h264 .artifacts/ui-evidence/unic-ios-<flow>.mp4`

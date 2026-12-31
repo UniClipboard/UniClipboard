@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
 	"github.com/uniclipboard/unic/internal/localdata"
 )
@@ -23,7 +22,7 @@ func (d *viewState) bindPlugins() {
 				d.sidebarHidden = true
 			}
 		},
-		Translate: d.tr, TagLabel: d.live.Browse.TagLabel, Language: d.live.Browse.CurrentLanguage, Scale: func() float32 { return desktopkit.ZoomScale(d.zoomStep) }, Toasts: &d.live.Toasts,
+		Translate: d.tr, TagLabel: d.live.Browse.TagLabel, Language: d.live.Browse.CurrentLanguage, Toasts: &d.live.Toasts,
 	})
 }
 

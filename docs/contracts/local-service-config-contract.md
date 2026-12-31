@@ -35,6 +35,48 @@ The Desktop tray owns system-wide registration, retry and effective status.
 No target identity or OS input command enters service DTOs. See the
 [Desktop quick-panel contract](desktop-quick-panel-contract.md).
 
+`desktop.quick_panel_copy_only` defaults to false. When enabled, Quick Panel copies numbered selections, Enter actions, double-clicks and merged results without preparing or sending a paste shortcut. The saved double-click preference resumes when the switch is off. Floating Stack is independent.
+Settings and CLI saves publish the active preference before reporting success.
+Direct file edits take effect only after a successful service reload.
+Before starting an older service that does not recognize this setting, remove
+`quick_panel_copy_only` from `[desktop]` in `config.toml`.
+An explicit `false` still fails strict parsing on those versions.
+
+`desktop.quick_panel_layout` selects the keymap for the next Quick Panel
+opening. Omitted, empty and `"default"` use the platform defaults and the
+existing `desktop.shortcuts` panel entries. Global, Stack and main-window
+bindings remain in that map for all layouts. `"vim"` opts into modal input.
+The optional `desktop.quick_panel_layouts` table stores only differences.
+For example:
+
+```toml
+[desktop]
+quick_panel_layout = "my-vim"
+
+[desktop.quick_panel_layouts.my-vim]
+extends = "vim"
+name = "My Vim"
+
+[desktop.quick_panel_layouts.my-vim.modes.normal]
+"quickPanel.copy" = ["y y"]
+"quickPanel.delete" = []
+
+[desktop.quick_panel_layouts.my-vim.modes.insert]
+"quickPanel.next" = ["ctrl+j", "arrowdown"]
+```
+
+Each custom ID requires a single built-in base (`default` or `vim`).
+The optional name is for display. The built-in `vim` table accepts mode
+overrides without an extends field. No table may redefine `default`.
+Custom layouts inherit the original base bindings independently of edits
+to other layouts. A default-derived layout has one mode named `default`.
+Vim uses `normal`, `insert`, and `visual`. Each action array replaces all
+alternatives for that mode, with the same length, sequence and disable
+rules as shortcuts. Unknown layouts, modes, unsupported actions and
+overlapping bindings within a mode or with global keys fail validation.
+All saved layouts are validated, including inactive ones. Modes may reuse keys. The same fields are available in the revision-checked
+configuration API.
+
 `desktop.quick_panel_double_click` is an optional Desktop preference in TOML
 and the `/v1/config` response. It accepts `"copy"`, `"paste"` and
 `"paste_reopen"`. An omitted or empty value selects `"copy"`. An unknown value
@@ -47,7 +89,7 @@ idle window or keeps its process-level runtime warm. The setting does not
 retain hidden windows, history payloads, preview caches, captured target
 identity or temporary clipboard state.
 
-## Download proxy
+## Network proxy
 
 The revision-checked `/v1/config` accepts `desktop.download_proxy` as one
 profile-local string. The default is `"auto"`. An omitted or empty value
@@ -68,16 +110,28 @@ cleared. The setting is excluded from portable settings backups.
   Reject invalid saves without changing the previous revision. Never echo
   invalid input in diagnostics.
 - Saving takes effect without restarting. Each new marketplace refresh,
-  installation, feed request or download reads the current setting.
-  A manual check can reuse a matching scheduled check already in flight.
-  In manual mode, retries keep the selected proxy, ignore environment
-  exclusions such as `NO_PROXY` and never fall back to a direct connection.
+  installation, feed request, download or diagnostic report request reads
+  the current setting. A manual update check can reuse a matching scheduled
+  check already in flight. Retries within one download keep its proxy.
+  A user-initiated report retry reads the setting again.
+  Manual proxy selection ignores environment exclusions such as `NO_PROXY`
+  and never falls back to a direct connection.
   Existing cache and installed content remain available.
 
-The only consumers are [plugin downloads](local-service-plugins-contract.md#marketplace-and-installation-lifecycle)
-and [Desktop updates](local-service-contract.md#desktop-updates). Pairing,
-sync, LAN Direct, Relay, plugin execution and external package managers
-are independent. No proxy value is added to a pairing or sync message.
+The setting covers [plugin downloads](local-service-plugins-contract.md#marketplace-and-installation-lifecycle),
+[Desktop updates](local-service-contract.md#desktop-updates) and
+[Desktop diagnostic reports](observability-contract.md#desktop-support-reports).
+Pairing, sync, LAN Direct, Relay, telemetry, plugin execution and external
+package managers remain independent. No proxy value is added to a pairing or sync message.
+
+## Desktop Drop
+
+`desktop.drop` is independent of Quick Panel shortcuts. Its TOML and JSON
+fields are `enabled` (default true), `key` (one of `alt`, `shift`, `ctrl`,
+default `alt`) and `hold_ms` (500, 750, 1000 or 1500, default 500).
+An unsupported session preserves the preference and disables the controls.
+The effective platforms are Windows, macOS and Linux X11. Wayland displays
+an unavailable notice. See [Drop](desktop-quick-panel-contract.md#drop).
 
 ## Desktop language configuration
 

@@ -705,4 +705,5 @@ type ManagementRequest struct {
 	Revision    U64    `json:"revision,omitempty"`
 	Step        string `json:"step,omitempty"`
 	Acknowledge bool   `json:"acknowledge,omitempty"`
+	Input       string `json:"input,omitempty"`
 }

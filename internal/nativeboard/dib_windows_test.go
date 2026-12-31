@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"image"
 	"image/color"
 	"image/png"
 	"os"
@@ -68,12 +69,8 @@ func (f dibFixture) bytes() []byte {
 	return dib
 }
 
-func checkFixturePNG(t *testing.T, data []byte, alpha byte) {
+func checkFixture(t *testing.T, img image.Image, alpha byte) {
 	t.Helper()
-	img, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
 	if img.Bounds().Dx() != 2 || img.Bounds().Dy() != 2 {
 		t.Fatalf("size = %v, want 2x2", img.Bounds())
 	}
@@ -85,7 +82,7 @@ func checkFixturePNG(t *testing.T, data []byte, alpha byte) {
 	}
 }
 
-func TestEncodeDIB(t *testing.T) {
+func TestDecodeDIB(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		dib   dibFixture
@@ -102,11 +99,11 @@ func TestEncodeDIB(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			data, err := encodeDIB(tc.dib.bytes())
+			img, err := inspectBitmap(8, tc.dib.bytes())
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkFixturePNG(t, data, tc.alpha)
+			checkFixture(t, img, tc.alpha)
 		})
 	}
 }
@@ -118,7 +115,7 @@ func (f dibFixture) withColors(count int) []byte {
 	return slices.Insert(dib, f.infoSize, bytes.Repeat([]byte{255, 0, 0, 0}, count)...)
 }
 
-func TestEncodeDIBSkipsSuggestedColors(t *testing.T) {
+func TestDecodeDIBSkipsSuggestedColors(t *testing.T) {
 	t.Parallel()
 	for name, dib := range map[string]dibFixture{
 		"24-bit":           {124, false, 24, 0, 0, 0, 0},
@@ -127,16 +124,16 @@ func TestEncodeDIBSkipsSuggestedColors(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			data, err := encodeDIB(dib.withColors(3))
+			img, err := inspectBitmap(8, dib.withColors(3))
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkFixturePNG(t, data, 255)
+			checkFixture(t, img, 255)
 		})
 	}
 }
 
-func TestEncodeDIBRejectsInvalidData(t *testing.T) {
+func TestDecodeDIBRejectsInvalidData(t *testing.T) {
 	t.Parallel()
 	valid := dibFixture{124, true, 32, 3, 0xff0000, 0xff000000, 255}.bytes()
 	missingColors := bytes.Clone(valid)
@@ -150,7 +147,6 @@ func TestEncodeDIBRejectsInvalidData(t *testing.T) {
 		dib  []byte
 		code imagecapture.Code
 	}{
-		"short header":     {valid[:39], imagecapture.InvalidArgument},
 		"oversized header": {oversizedHeader, imagecapture.InvalidArgument},
 		"too many pixels":  {huge, imagecapture.LimitExceeded},
 		"missing colors":   {missingColors, imagecapture.InvalidArgument},
@@ -161,7 +157,7 @@ func TestEncodeDIBRejectsInvalidData(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, err := encodeDIB(tc.dib)
+			_, err := inspectBitmap(8, tc.dib)
 			failure, ok := errors.AsType[*imagecapture.Error](err)
 			if !ok || failure.Code != tc.code {
 				t.Fatalf("error = %v, want %s", err, tc.code)
@@ -194,7 +190,11 @@ func TestNativeDIBWithLongHeader(t *testing.T) {
 	if part == nil {
 		t.Fatal("no image part")
 	}
-	checkFixturePNG(t, part.Data, 255)
+	img, err := png.Decode(bytes.NewReader(part.Data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFixture(t, img, 255)
 
 	// CF_DIBV5 may come back, so an image this code cannot decode stays
 	// retryable. A size over the limit is final.

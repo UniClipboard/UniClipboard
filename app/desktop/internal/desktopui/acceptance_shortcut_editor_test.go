@@ -264,6 +264,104 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 		})
 	}
 
+	t.Run("vim-layout", func(t *testing.T) {
+		d := newFixtureDesktop(t, "settings", "light")
+		d.settings.Select("shortcuts")
+		tt := ui.NewTester(func() { d.view() }, 900, 650)
+		t.Cleanup(tt.Close)
+		tt.Frame()
+		picker, ok := tt.AccessByRole(ui.RolePopUpButton, d.tr("快捷键布局"))
+		if !ok || picker.Value != "Default" {
+			t.Fatalf("default picker: %v %q", ok, picker.Value)
+		}
+		tt.ClickAt(picker.Bounds.Center())
+		tt.Key(0, ui.KeyEnd)
+		tt.Key(0, ui.KeyEnter)
+		proof.WaitView(t, tt, func() bool {
+			return !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Desktop.QuickPanelLayout == "vim"
+		})
+		captureLiveFrame(t, tt, "vim-settings")
+		for _, mode := range []string{"INSERT", "VISUAL", "NORMAL"} {
+			node, found := tt.AccessByRole(ui.RoleToggleButton, mode)
+			if !found || node.Offscreen {
+				t.Fatalf("missing %s", mode)
+			}
+			tt.ClickAt(node.Bounds.Center())
+			tt.Frame()
+			if active, _ := tt.AccessByRole(ui.RoleToggleButton, mode); !active.Checked || active.Bounds != node.Bounds {
+				t.Fatalf("unstable mode %s", mode)
+			}
+		}
+		label := d.tr("录制快捷键") + " " + keycap.Bindings([]string{"y"})
+		for range 32 {
+			if b, ok := tt.AccessByRole(ui.RoleButton, label); ok && b.Bounds.Y > 80 && b.Bounds.Y < 430 {
+				break
+			}
+			tt.Scroll(ui.Point{X: 650, Y: 370}, 0, 200)
+		}
+		captureLiveFrame(t, tt, "vim-bindings")
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(0, ui.KeyB)
+		tt.Key(0, ui.KeyEnter)
+		proof.WaitView(t, tt, func() bool { return !d.live.Busy && !d.settings.Recording() })
+		client := fixtureSession(d.live).Client
+		saved, err := client.Config(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := saved.Config.Desktop
+		if !slices.Equal(cfg.QuickPanelLayouts["vim"].Modes["normal"][desktopkeys.PanelCopy], []string{"b"}) || cfg.Shortcuts[desktopkeys.PanelCopy] != nil {
+			t.Fatal("edit did not stay in Vim Normal")
+		}
+		panel := fixtureLiveQuick(t.Context(), client, "light")
+		t.Cleanup(panel.binding.Events.Close)
+		waitLiveService(t.Context(), t, "panel reads layout", func() bool {
+			panel.Poll()
+			return panel.binding.Browse.Loaded && panel.binding.Settings.View().Config.Desktop.QuickPanelLayout == "vim"
+		})
+		surface := ui.NewTester(panel.Draw, 380, 366)
+		t.Cleanup(surface.Close)
+		surface.Frame()
+		if !surface.HasExactText("N") {
+			t.Fatal("panel did not reopen in Normal")
+		}
+		surface.Key(ui.Shift, ui.KeySlash)
+		if !surface.HasExactText(keycap.Bindings([]string{"b"})) {
+			t.Fatal("help did not show the saved binding")
+		}
+		captureLiveFrame(t, surface, "vim-help")
+		surface.Key(0, ui.KeyEscape)
+		surface.Key(0, ui.KeyI)
+		if !surface.HasExactText("I") {
+			t.Fatal("panel did not enter Insert")
+		}
+		captureLiveFrame(t, surface, "vim-insert")
+	})
+	t.Run("vim-narrow", func(t *testing.T) {
+		data := fixtures.Desktop("dark")
+		data.Config.Desktop.Language = "ru"
+		data.Config.Desktop.QuickPanelLayout = desktopkeys.Vim
+		data.Status.Pending = nil
+		d := openFixtureDesktop(t, "settings", data).d
+		d.settings.Select("shortcuts")
+		tt := ui.NewTesterWith(func() { d.view() }, 640, 600, ui.TesterOptions{Dark: true})
+		t.Cleanup(tt.Close)
+		tt.Frame()
+		for _, mode := range []string{"NORMAL", "INSERT", "VISUAL"} {
+			n, ok := tt.AccessByRole(ui.RoleToggleButton, mode)
+			if !ok || n.Offscreen || n.Bounds.X+n.Bounds.W > 640 || n.Bounds.W <= 0 {
+				t.Fatalf("unreachable %s at %v", mode, n.Bounds)
+			}
+			tt.ClickAt(n.Bounds.Center())
+			tt.Frame()
+			if active, _ := tt.AccessByRole(ui.RoleToggleButton, mode); !active.Checked || active.Bounds != n.Bounds {
+				t.Fatalf("unstable or blocked %s", mode)
+			}
+		}
+		captureLiveFrame(t, tt, "vim-narrow")
+	})
 	t.Run("panel-copy-sequence", func(t *testing.T) {
 		d := newFixtureDesktop(t, "settings", "light")
 		d.settings.Select("shortcuts")

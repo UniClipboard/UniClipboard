@@ -89,6 +89,10 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	patchDigest := hex.EncodeToString(patchHash[:])
 	var patchLookups atomic.Int32
 	const desktopVersion = "2.0.0-build.6"
+	signFile := func(kind, from string, sum [sha256.Size]byte) []byte {
+		statement := fmt.Sprintf("mygo-update-file-2\napp app.uniclipboard.desktop\nkind %s\ntarget %s\nversion 2.0.0-build.7\nfrom %s\nsha256 %x\n", kind, target, from, sum)
+		return ed25519.Sign(private, []byte(statement))
+	}
 	var signedSelection atomic.Bool
 	var corrupt atomic.Bool
 	var feedChecks atomic.Int32
@@ -121,15 +125,17 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		case "/artifacts/desktop/2.0.0/build.7/desktop-update-v1.json":
 			patchURL := "http://" + r.Host + "/patch"
 			delta := map[string]any{"from": desktopVersion, "format": "mygo.delta", "downloadUrl": patchURL,
-				"size": len(patch), "sha256": patchDigest, "signature": ed25519.Sign(private, patchHash[:]), "fallbackUrls": []string{patchURL}}
+				"signature2": signFile("delta", desktopVersion, patchHash),
+				"size":       len(patch), "sha256": patchDigest, "signature": ed25519.Sign(private, patchHash[:]), "fallbackUrls": []string{patchURL}}
 			payload, _ := json.Marshal(map[string]any{
 				"product": "desktop", "version": "2.0.0", "buildNumber": "7",
 				"mirrorPublicKey": mirrorPublic,
 				"artifacts": []struct {
 					desktopupdate.Artifact
-					Fallbacks []string         `json:"fallbackUrls"`
-					Deltas    []map[string]any `json:"deltas"`
-				}{{item, []string{address}, []map[string]any{delta}}},
+					Signature2 []byte           `json:"signature2"`
+					Fallbacks  []string         `json:"fallbackUrls"`
+					Deltas     []map[string]any `json:"deltas"`
+				}{{item, signFile("archive", "", digest), []string{address}, []map[string]any{delta}}},
 			})
 			_ = json.NewEncoder(w).Encode(map[string][]byte{
 				"payload": payload, "signature": ed25519.Sign(private, append([]byte("UniClipboard Desktop update v1\x00"), payload...)),
@@ -215,7 +221,12 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		[]byte(fmt.Sprintf("[sync]\nenabled = false\n[telemetry]\nenabled = false\n[desktop]\nupdate_channel = \"alpha\"\nlanguage = \"zh-CN\"\ndownload_proxy = %q\n", proxy.URL)), 0o600))
 	need(t, os.WriteFile(filepath.Join(profile, "updater.json"), []byte(`{"automaticChecks":false,"automaticDownloads":true,"skippedVersion":"2.0.0-build.5"}`), 0600))
 	// Record the daemon's Desktop handoff without starting a native application.
-	shim := "#!/bin/sh\nprintf '%s\\n' \"$@\" \"$UNIC_HOME\" \"$UNIC_SOCK\" \"$UNIC_DESKTOP_PROFILE_KIND\" > \"$UNIC_HOME/update-handoff.txt\"\n"
+	shim := `#!/bin/sh
+set -e
+ps -o pgid= -p "$PPID" > "$UNIC_HOME/daemon.pgid"
+ps -o pgid= -p "$$" > "$UNIC_HOME/update.pgid"
+printf '%s\n' "$@" "$UNIC_HOME" "$UNIC_SOCK" "$UNIC_DESKTOP_PROFILE_KIND" > "$UNIC_HOME/update-handoff.txt"
+`
 	need(t, os.WriteFile(filepath.Join(profile, "unic-desktop"), []byte(shim), 0700))
 	socket := filepath.Join(profile, "u.sock")
 	env := append(os.Environ(), "UNIC_HOME="+profile, "UNIC_SOCK="+socket, "UNIC_DESKTOP_PROFILE_KIND=custom", "UNIC_E2E_DESKTOP_UPDATE_FEED="+feedURL)
@@ -281,6 +292,14 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		return err == nil && string(actual) == handoff
 	})
 	checks = append(checks, "daemon launches only its sibling update role with the resolved profile")
+	daemonGroup, err := os.ReadFile(filepath.Join(profile, "daemon.pgid"))
+	need(t, err)
+	updateGroup, err := os.ReadFile(filepath.Join(profile, "update.pgid"))
+	need(t, err)
+	if bytes.Equal(bytes.TrimSpace(daemonGroup), bytes.TrimSpace(updateGroup)) {
+		t.Fatal("launchd can terminate the background updater when unicd exits")
+	}
+	checks = append(checks, "background updater runs outside the daemon process group")
 	source := &desktopupdate.DaemonSource{DownloadProxy: func() (string, error) { return proxy.URL, nil }, Client: client, Key: key, CurrentVersion: desktopVersion}
 	if _, err := client.OpenDesktopUpdate(ctx, "unknown"); err == nil {
 		t.Fatal("an unselected archive was served")

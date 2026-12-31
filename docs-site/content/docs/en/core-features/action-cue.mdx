@@ -13,6 +13,8 @@ It helps with three everyday moments:
 
 The pill stays the same width as send or receive progress updates. If it needs more or less space to show a result or a follow-up action, it resizes smoothly over 360 ms.
 
+On Windows and Linux, the pill and [copy feedback cards](./copy-feedback) use fonts suited to your Unic display language. They follow your screen’s scale, including 125% or 150% when your desktop provides those settings. If Chinese or Japanese characters in a device name appear as boxes, check that you have a font for those languages installed, such as Noto Sans CJK.
+
 ![Close-up of the floating Action Cue pill showing the primary action with a Space shortcut hint, a secondary action, and the circular countdown dismiss button](/images/docs/core-features/action-cue-pill.png)
 
 ## Pill Anatomy & Interaction
@@ -27,6 +29,7 @@ In action mode, the capsule uses a compact single-row layout that **shows only a
 
 - **Non-activating & click-through**: Showing the pill never steals keyboard focus from your active app, and the transparent shadow area around the pill passes mouse input through to underlying windows.
 - Hover over the pill to pause the countdown. The action expires at most 30 seconds after it was created.
+- Press and hold the left mouse button over an action such as **Open file** or **Show in folder**. The button changes color slightly. Release over the same button to run the action, or move off it before releasing to cancel the click.
 - Helper registers the temporary shortcut (default `Space`) only while an action is visible. Click the action if the shortcut is unavailable or the pill runs independently.
 - **Linux Wayland**: Helper needs XWayland or a desktop that supports `wlr-layer-shell` to show the pill. The temporary shortcut is unavailable on Wayland. Click an action or run `unic-desktop --cue-trigger` to trigger the current primary action.
 - Helper hides the pill and releases its shortcut while [Quick Panel](./quick-panel) or [Floating Stack](./quick-panel#floating-stack-sequential-paste) is open. It restores the action if it is still valid when both close.
@@ -68,6 +71,8 @@ To prevent popups every time you copy locally, Quick Open and plugin Action Cues
 </Callout>
 
 ## Plugin Extensions & Local-Copy Gate
+
+For a simple confirmation when you copy on this computer, turn on [copy feedback](./copy-feedback) under **Settings → Copy feedback**. You can leave plugins and Action Cue off.
 
 Beyond built-in Quick Open, enabled [action plugins](./tags-and-actions) from the [Plugin Marketplace](../plugins/marketplace) can declare lightweight match rules (by MIME type, size, tags, or regex) in their manifest. `unicd` matches directly in the background without starting the plugin early, and runs the plugin only when you click a button or press the trigger shortcut.
 

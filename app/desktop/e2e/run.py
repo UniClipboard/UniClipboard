@@ -397,8 +397,8 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
         manifest['binary_sha256'] = {}
         manifest['build_ms'] = {}
         if shared:
-            if guest or suite != 'smoke' or manifest['worktree_dirty']:
-                raise ValueError('shared build requires a clean, isolated smoke run')
+            if guest or manifest['worktree_dirty']:
+                raise ValueError('shared build requires a clean, isolated run')
             restore_build(Path(shared), binaries, identity, manifest)
         elif native:
             build_programs(snapshot, binaries, race_flags, bool(guest), manifest)

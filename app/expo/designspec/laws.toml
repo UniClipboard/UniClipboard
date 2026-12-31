@@ -26,9 +26,8 @@ require_integer_pt = true
 allowed_sizes_pt = [11, 12, 13, 15, 16, 17, 20, 22, 28, 34]
 min_close_button_hit_pt = 44.0
 scoped_files = [
-  "src/components/ReceiveResultsSheet.ios.tsx",
-  "src/screens/ios/HomeTransferDock.tsx",
-  "src/screens/SendSheet.ios.tsx"
+  "../ios/Unic/Transfers.swift",
+  "../ios/Unic/SendPanel.swift"
 ]
 
 [pixel]
@@ -65,7 +64,7 @@ primary_input_sheet_files = [
 [settings_interaction]
 # A transport write must not invalidate the form or dim other controls.
 developer_pages = [
-  "src/screens/settings/ios/DeveloperPage.tsx",
+  "../ios/Unic/Developer.swift",
   "src/screens/settings/android/DeveloperSection.tsx"
 ]
 
@@ -94,7 +93,7 @@ fixed_height_sheet_anchors = [["src/screens/DevicesScreen.android.tsx", "devices
 # across probing/scanning/ready/unavailable/denied/expired states.
 require_fixed_nearby_header = true
 nearby_header_files = [
-  "src/screens/ios/devices/PairingSheets.tsx",
+  "../ios/Unic/Devices.swift",
   "src/screens/pairing/NearbyPairingSection.tsx"
 ]
 
@@ -104,8 +103,8 @@ max_reverse_px = 2
 
 [ios_swipe_motion]
 enabled = true
-row_file = "src/components/ios/HistoryListRow.tsx"
-logic_file = "src/components/ios/historyRowSwipe.ts"
+row_file = "../ios/Unic/History.swift"
+logic_file = "../ios/Unic/SwipeRow.swift"
 # 1. Opaque foreground & zero bleed-through during press/drag:
 #    Row Pressable must never replace opaque card fill with translucent systemFill.
 forbid_translucent_pressed_swap = true

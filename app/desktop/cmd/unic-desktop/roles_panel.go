@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	panelui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
+	"github.com/uniclipboard/unic/app/desktop/internal/drophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
@@ -25,17 +28,22 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/preferences"
 )
 
 // The owner starts accepting requests before AppKit can create the panel.
 // Wait for ready before reading panel, then serialize commands with retirement.
 type panelCommands struct {
-	dir    string
-	ctx    context.Context
-	ready  chan struct{}
-	panel  *panelui.ProcessPanel
-	native *panelhost.Host
-	idle   panelIdleLifetime
+	dir             string
+	ctx             context.Context
+	ready           chan struct{}
+	panel           *panelui.ProcessPanel
+	drop            *mygo.Window
+	openDrop        func(bool) error
+	usedClipboard   bool
+	pendingSettings int
+	native          *panelhost.Host
+	idle            panelIdleLifetime
 }
 
 func (p *panelCommands) handle(requestCtx context.Context, command string, raw json.RawMessage) (any, error) {
@@ -72,8 +80,18 @@ func (p *panelCommands) handle(requestCtx context.Context, command string, raw j
 		case "status":
 			result = host.RoleStatus{PanelPID: os.Getpid(), Ready: true, Visible: p.panel.Visible(), Focused: p.panel.Focused()}
 		case "prewarm":
+			p.usedClipboard = true
 			p.idle.touch()
+		case "open-drop", "open-drop-held":
+			commandErr = requestCtx.Err()
+			if commandErr == nil {
+				commandErr = p.openDrop(command == "open-drop-held")
+			}
+			if p.drop == nil {
+				p.releaseDrop()
+			}
 		case "activate":
+			p.usedClipboard = true
 			p.idle.touch()
 			commandErr = p.activate(requestCtx, activation, ipcRecvAt)
 		case "focus":
@@ -89,6 +107,24 @@ func (p *panelCommands) handle(requestCtx context.Context, command string, raw j
 		}
 	})
 	return result, commandErr
+}
+
+func (p *panelCommands) canRetire(clipboard *clipboardintegration.PanelClipboard) bool {
+	return p.drop == nil && p.pendingSettings == 0 && !p.panel.HasView() && (clipboard == nil || !clipboard.RetainsClipboard())
+}
+
+// A cold Drop opening owns no clipboard cache. Preserve the previous
+// standby deadline if a clipboard window already used the role.
+func (p *panelCommands) releaseDrop() {
+	if p.idle.retiring || !p.idle.canRetire() {
+		return
+	}
+	if !p.usedClipboard && !p.idle.keepAlive {
+		p.idle.stop()
+		p.idle.retire()
+		return
+	}
+	p.idle.expire()
 }
 
 func (p *panelCommands) activate(requestCtx context.Context, activation host.PanelActivation, ipcRecvAt time.Time) error {
@@ -167,6 +203,16 @@ func notifyPanelVisibility(ctx context.Context, dir string, visible bool) {
 }
 
 func runPanel(settings *config.Manager) error {
+	// Preview reads are serialized. On large machines extra workers for
+	// thumbnail scaling and GC leave stacks and per-P caches in standby.
+	if _, configured := os.LookupEnv("GOMAXPROCS"); !configured && runtime.GOMAXPROCS(0) > 6 {
+		runtime.GOMAXPROCS(6)
+	}
+	// A single preview burst can allocate several full-size rasters. Keep
+	// less heap headroom between collections in this dedicated process.
+	if _, configured := os.LookupEnv("GOGC"); !configured {
+		debug.SetGCPercent(50)
+	}
 	dir, err := paths.Dir()
 	if err != nil {
 		return err
@@ -187,7 +233,7 @@ func runPanel(settings *config.Manager) error {
 	p.idle = panelIdleLifetime{
 		dispatch: func(fn func()) { mygo.RunOnMain(fn) },
 		canRetire: func() bool {
-			return !p.panel.HasView() && (localClipboard == nil || !localClipboard.RetainsClipboard())
+			return p.canRetire(localClipboard)
 		},
 		keepAlive: settings.Current().Desktop.QuickPanelCacheOrDefault() == config.QuickPanelCacheHot,
 	}
@@ -219,6 +265,9 @@ func runPanel(settings *config.Manager) error {
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		p.idle.stop()
 		cancel()
+		if p.drop != nil {
+			p.drop.Destroy()
+		}
 		notifyCtx, notifyCancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		notifyPanelVisibility(notifyCtx, dir, false)
 		notifyCancel()
@@ -240,6 +289,47 @@ func runPanel(settings *config.Manager) error {
 			clipboard = localClipboard
 		}
 		p.native = panelhost.New(ctx, c, clipboard, settings.Current, quickpanel.NewNative())
+		p.openDrop = func(held bool) error {
+			cfg := settings.Current().Desktop
+			if !cfg.Drop.Enabled || !preferences.DropSupported(runtime.GOOS, display.Detect(runtime.GOOS) == display.Wayland) {
+				return errors.New("drop unavailable")
+			}
+			var pressed func() bool
+			if held {
+				mouse, ok := p.native.Platform.(interface{ DropButtonDown() bool })
+				if !ok || !mouse.DropButtonDown() {
+					return nil
+				}
+				pressed = mouse.DropButtonDown
+			}
+			if p.drop != nil {
+				p.drop.ShowInactive()
+				return nil
+			}
+			pos, _ := p.native.DropPosition(drophost.Width, drophost.Height)
+			if held && pos == nil {
+				return nil
+			}
+			p.idle.cancelReclaim()
+			p.drop = drophost.Open(ctx, c, cfg.Language, pos, pressed, func(openSettings bool) {
+				p.drop = nil
+				if !openSettings || ctx.Err() != nil {
+					p.releaseDrop()
+					return
+				}
+				// A cold panel would otherwise exit before the helper accepts the route.
+				p.pendingSettings++
+				host.NativeAsync(func(requestCtx context.Context) error {
+					err := openMainFromPanel(requestCtx, dir, socket, "settings:drop")
+					mygo.RunOnMain(func() {
+						p.pendingSettings--
+						p.releaseDrop()
+					})
+					return err
+				})
+			})
+			return nil
+		}
 		p.panel = panelui.NewProcessPanel(p.native, func(action string) {
 			host.NativeAsync(func(ctx context.Context) error {
 				return openMainFromPanel(ctx, dir, socket, action)
@@ -252,6 +342,7 @@ func runPanel(settings *config.Manager) error {
 		notifyVisibility := panelVisibility(ctx, dir)
 		p.panel.SetVisibilityCallback(func(visible bool) {
 			if visible {
+				p.idle.cancelReclaim()
 				reporter.SetAppState("foreground")
 			} else {
 				reporter.SetAppState("background")
@@ -291,7 +382,7 @@ func runPanel(settings *config.Manager) error {
 			}(notice)
 		})
 		p.panel.SetTelemetryCallback(qpReporter.Submit)
-		p.panel.SetViewReleasedCallback(p.idle.touch)
+		p.panel.SetViewReleasedCallback(func() { p.idle.viewReleased(debug.FreeOSMemory) })
 		if localClipboard != nil {
 			localClipboard.SetOwnershipChanged(func() { go mygo.RunOnMain(p.idle.expire) })
 		}
@@ -304,6 +395,9 @@ func runPanel(settings *config.Manager) error {
 				qpReporter.SetEnabled(enabled)
 				mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
 				mygo.RunOnMain(func() {
+					if !current.Desktop.Drop.Enabled && p.drop != nil {
+						p.drop.Close()
+					}
 					p.idle.setKeepAlive(current.Desktop.QuickPanelCacheOrDefault() == config.QuickPanelCacheHot)
 				})
 			}

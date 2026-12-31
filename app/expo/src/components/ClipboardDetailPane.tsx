@@ -45,7 +45,7 @@ const KIND_ICON: Record<DisplayKind, string> = {
 /**
  * Expanded 布局的详情面板。展示显式传入的 item,未传时回落到 `c.detailItem`。
  * 动作与长按上下文浮层同源(`c.makeActionGroups`),因此两处入口的可用动作与判定完全一致。
- * 面板本身用 theme.colors 中性 token 着色 —— iOS/Android 各自的色板在 token 层解析,
+ * 面板本身用 theme.colors 中性 token 着色 —— Android 色板在 token 层解析,
  * 不在此写 Platform.OS 分支。
  */
 export function ClipboardDetailPane({

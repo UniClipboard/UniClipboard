@@ -27,7 +27,8 @@ def exercise(repo):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     git("checkout", "-q", "--detach", revision)
     # Include pending selector edits for local replay before committing them.
-    for path in ("tools/ci", ".github/workflows"):
+    capture = "tools/bench/cmd/clipboard-memory"
+    for path in ("tools/ci", ".github/workflows", capture):
         shutil.copytree(ROOT / path, repo / path, dirs_exist_ok=True)
     latency = "engine/clipboard_latency_darwin_test.go"
     shutil.copyfile(ROOT / latency, repo / latency)
@@ -42,7 +43,7 @@ def exercise(repo):
     owners["internal/identity"]["inputs"].append("app/desktop/internal/desktopui/updatewindow/")
     owners["internal/identity"]["inputs"].append("docs/contracts/engine-contract.md")
     (repo / manifest).write_text(json.dumps(owners))
-    git("add", "--", "tools/ci", ".github/workflows", latency)
+    git("add", "--", "tools/ci", ".github/workflows", latency, capture)
     base = git("commit-tree", git("write-tree"), "-p", revision, "-m", "baseline")
     git("checkout", "--detach", "-q", base)
     plan = repo.parent / "plan.json"
@@ -160,8 +161,10 @@ def exercise(repo):
         if set(tests) != {ui, ui + "/panel"} or not all(tests.values()):
             raise AssertionError(f"{shard} lost one of the two window entries")
     panel = "app/desktop/internal/desktopui/panel"
-    evaluate("panel-move", panel + "/keys.go", [panel, "app/desktop/internal/desktopui", "job:desktop-e2e"],
+    evaluate("panel-move", panel + "/keys.go", [panel, "app/desktop/internal/desktopui", "job:desktop-e2e", "job:quick_panel_memory"],
              level="L1", move=panel + "/routed_keys.go")
+    if json.loads(plan.read_text())["jobs"]["quick_panel_memory"]["scope"] == "off":
+        raise AssertionError("panel runtime change bypassed the Windows memory gate")
     approval.write_text("")
     evaluate("move-no-audit", about, level="L2", move=renamed)
     approval.write_text(valid)
@@ -228,7 +231,7 @@ def exercise(repo):
         raise AssertionError("runtime owner did not reach its job or shards")
     evaluate("clipboard-latency", latency, ["job:bench_memory"])
     latency_plan = json.loads(plan.read_text())
-    if latency_plan["outputs"]["unicd_memory"] != "true" or latency_plan["jobs"]["bench_memory"]["scope"] == "off":
+    if latency_plan["outputs"]["unicd_memory"] != "true" or any(latency_plan["jobs"][job]["scope"] == "off" for job in ("bench_memory", "memory_platforms")):
         raise AssertionError("clipboard latency edit bypassed the service benchmark gate")
     evaluate("clipboard-with-desktop", "tools/uipreview/plan.mjs", ["job:bench_memory"], companion=source)
     if json.loads(plan.read_text())["outputs"]["unicd_memory"] != "true":

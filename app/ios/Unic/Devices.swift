@@ -1,0 +1,353 @@
+import SwiftUI
+
+struct Peer: Identifiable, Decodable {
+  let id, trust, fingerprint: String
+  let revision: Int64
+  let name, reportedName, lanRequestId: String?
+  let lanRequestSent, lanRequestRestore: Bool?
+  let lanRequestExpiresMs: Int64?
+  struct DeviceInfo: Decodable { let kind: String? }
+  let deviceInfo: DeviceInfo?
+  let bindings: [BindingInfo]?
+  struct BindingInfo: Decodable {
+    let id, instanceId, state, connection: String
+    let revision: Int64
+    let syncEnabled: Bool
+    let relayRouteReady: Bool?
+  }
+  var title: String { [name, reportedName].compactMap { $0 }.first { !$0.isEmpty } ?? String(id.prefix(8)) }
+  var relayReady: Bool {
+    bindings?.contains { $0.state == "authorized" && $0.syncEnabled && $0.relayRouteReady == true } == true
+  }
+  var online: Bool {
+    bindings?.contains { $0.state == "authorized" && $0.syncEnabled && $0.connection == "connected" } == true
+  }
+}
+
+struct Devices: View {
+  @EnvironmentObject private var state: AppState
+  @State private var pairing = false
+  @State private var review: Peer?
+  @State private var scanAfterDismiss = false
+  @State private var scanner: PairingQRScanner?
+
+  private func scan() {
+    guard scanner == nil, state.active else { return }
+    let reader = PairingQRScanner(cancelLabel: String(localized: "Cancel"),
+      hint: String(localized: "Place the QR code inside the frame"),
+      onResult: { value in
+        guard let value, state.active else { return }
+        state.perform { try await state.join(value) }
+      },
+      onError: { _, _ in state.report(NativeFailure.camera) },
+      onFinish: { scanner = nil })
+    scanner = reader
+    reader.start()
+  }
+
+  @EnvironmentObject private var shell: AppNavigation
+  @State private var refreshing = false
+
+  private var pending: [Peer] { state.devices.filter { $0.trust == "pending" || $0.lanRequestId != nil } }
+  private var connected: Int { state.devices.filter { $0.trust == "trusted" && $0.online }.count }
+  private struct Overview {
+    let title: String
+    let message: String
+    let icon: String
+    let color: Color
+  }
+
+  private var overview: Overview {
+    if !pending.isEmpty {
+      return Overview(
+        title: pair("overviewPendingTitle"), message: pair("overviewPendingBody", ["count": "\(pending.count)"]),
+        icon: "exclamationmark.shield.fill", color: .orange)
+    }
+    if state.devices.isEmpty {
+      return Overview(
+        title: pair("overviewEmptyTitle"), message: pair("overviewEmptyBody"),
+        icon: "laptopcomputer.and.iphone", color: .blue)
+    }
+    let offline = state.devices.count - connected
+    let parts = [(connected, "overviewOnline"), (offline, "overviewOffline")].compactMap { count, label in
+      count > 0 ? pair(label, ["count": "\(count)"]) : nil
+    }
+    return Overview(
+      title: pair(connected > 0 ? "overviewReadyTitle" : "overviewOfflineTitle"),
+      message: parts.joined(separator: " · "), icon: connected > 0 ? "checkmark" : "laptopcomputer.and.iphone",
+      color: connected > 0 ? .green : .blue)
+  }
+
+  var body: some View {
+    NavigationStack {
+      ZStack(alignment: .top) {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 0) {
+            hero
+            peers(pending, title: "pending")
+            peers(state.devices.filter { $0.trust != "pending" && $0.lanRequestId == nil }, title: "trusted")
+            sectionTitle(pair("thisDevice"))
+            Button {
+              state.perform { try await state.host.copyLocalText(state.localID) }
+            } label: {
+              HStack(spacing: 16) {
+                DeviceCat(features: .init(fingerprint: nil, id: state.localID))
+                  .frame(width: 28, height: 25).frame(width: 36, height: 36).accessibilityIdentifier(
+                    "devices-local-avatar")
+                VStack(alignment: .leading, spacing: 3) {
+                  Text(state.name).font(.system(size: 17)).lineLimit(1)
+                  Text(pair("deviceID", ["id": state.localID])).font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "doc.on.doc").font(.system(size: 15)).foregroundStyle(.secondary)
+              }.padding(.horizontal, 16).frame(minHeight: 78).background(
+                Color.card, in: RoundedRectangle(cornerRadius: 26))
+            }.buttonStyle(.plain).accessibilityIdentifier("devices-local-identity")
+          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 71).padding(.bottom, 100)
+        }.trackDock(shell).refreshable { state.scheduleRefresh() }
+        RootTitle(tab: .devices) {
+          Button {
+            state.scheduleRefresh()
+            refreshing = true
+            Task { try? await Task.sleep(nanoseconds: 600_000_000); refreshing = false }
+          } label: {
+            Glyph("rotate-cw", 18).rotationEffect(.degrees(refreshing ? 360 : 0))
+              .animation(refreshing ? .easeInOut(duration: 0.58) : nil, value: refreshing)
+              .frame(width: 44, height: 44).contentShape(Circle())
+          }.buttonStyle(.plain).floatingGlass().accessibilityLabel(ux("common.action.refresh"))
+            .accessibilityIdentifier("devices-refresh")
+        }
+      }.background(Color.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $pairing, onDismiss: {
+          if scanAfterDismiss { scanAfterDismiss = false; scan() }
+        }, content: {
+          PairMethods(onScan: { scanAfterDismiss = true; pairing = false },
+                      onFinish: { pairing = false }, onboarding: false)
+            .presentationDragIndicator(.visible)
+        })
+        .sheet(item: $review) { peer in DeviceReview(peer: peer) }
+    }
+  }
+
+  @ViewBuilder private func peers(_ items: [Peer], title: String) -> some View {
+    if !items.isEmpty {
+      sectionTitle(pair(title))
+      VStack(spacing: 0) {
+        ForEach(items) { peer in
+          Button { review = peer } label: {
+            HStack(spacing: 12) {
+              DeviceCat(features: .init(fingerprint: peer.fingerprint, id: peer.id)).frame(width: 36, height: 36)
+              VStack(alignment: .leading, spacing: 3) {
+                Text(peer.title).lineLimit(1)
+                Text(
+                  peer.trust == "pending" || peer.lanRequestId != nil
+                    ? "Review" : peer.online ? "Online" : "Offline"
+                )
+                  .foregroundStyle(.secondary).font(.subheadline)
+              }
+              Spacer()
+              Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }.padding(16).contentShape(Rectangle())
+          }.buttonStyle(.plain).accessibilityIdentifier("device-\(peer.id)")
+          if peer.id != items.last?.id { Divider().padding(.leading, 64) }
+        }
+      }.background(Color.card, in: RoundedRectangle(cornerRadius: 26))
+    }
+  }
+
+  private func sectionTitle(_ text: String) -> some View {
+    Text(text).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+      .padding(.horizontal, 16).frame(minHeight: 40).padding(.top, 17)
+  }
+
+  private var hero: some View {
+    let summary = overview
+    return HStack(alignment: .top, spacing: 14) {
+      Image(systemName: summary.icon).font(.system(size: 20)).foregroundStyle(.white)
+        .frame(width: 44, height: 44).background(summary.color, in: Circle())
+      VStack(alignment: .leading, spacing: 3) {
+        Text(summary.title).font(.system(size: 17, weight: .semibold))
+        Text(summary.message).font(.system(size: 14)).foregroundStyle(.secondary).padding(.trailing, 8).lineLimit(2...8)
+          .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 10) { heroButtons }
+          .fixedSize(horizontal: false, vertical: true).padding(.top, 11)
+      }
+      Spacer(minLength: 0)
+    }.padding(.horizontal, 16).padding(.vertical, 20)
+      .frame(maxWidth: .infinity, alignment: .leading).background(Color.card, in: RoundedRectangle(cornerRadius: 26))
+  }
+
+  @ViewBuilder private var heroButtons: some View {
+    Button { pairing = true } label: {
+      HStack(spacing: 5) { Image(systemName: "plus").font(.system(size: 14)); Text(pair("addDeviceTitle")) }
+        .padding(.horizontal, 13).padding(.vertical, 7).frame(minHeight: 34)
+        .foregroundStyle(Color(uiColor: .systemBackground)).background(Color.ink, in: Capsule())
+    }.buttonStyle(.plain).font(.system(size: 17, weight: .semibold)).accessibilityIdentifier("devices-join")
+    Button(action: scan) {
+      HStack(spacing: 5) { Image(systemName: "qrcode.viewfinder").font(.system(size: 14)); Text(pair("scanShort")) }
+        .padding(.horizontal, 13).padding(.vertical, 7).frame(minHeight: 34)
+        .background(Color(uiColor: .systemFill), in: Capsule())
+    }.buttonStyle(.plain).font(.system(size: 17, weight: .semibold)).accessibilityIdentifier("devices-scan")
+  }
+}
+
+func pair(_ key: String, _ values: [String: String] = [:]) -> String {
+  ux("settingsSync.pairing." + key, values)
+}
+
+struct TileIcon: View {
+  let icon: String
+  let color: Color
+  var size: CGFloat = 28
+  var body: some View {
+    Image(systemName: icon).font(.system(size: size * 0.54, weight: .medium)).foregroundStyle(.white)
+      .frame(width: size, height: size).background(color, in: RoundedRectangle(cornerRadius: size * 0.24))
+  }
+}
+
+extension AppState {
+  func join(_ input: String) async throws {
+    let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    let digits = raw.filter { !$0.isWhitespace && $0 != "-" }
+    let ticket = raw.hasPrefix("unic-pair:") && raw.count > "unic-pair:".count
+    guard ticket || (digits.count == 6 && digits.allSatisfy { $0.isASCII && $0.isNumber })
+    else { throw NativeFailure.malformed }
+    let payload = try request(["request_id": "mobile-join-\(UUID())",
+                               ticket ? "ticket" : "code": ticket ? raw : "\(digits.prefix(3))-\(digits.suffix(3))"])
+    try await host.withEngine { engine in
+      _ = try callGoString { err in
+        ticket ? engine.join(byTicket: nil, reqJSON: payload, error: err)
+               : engine.join(byCode: nil, reqJSON: payload, error: err)
+      }
+    }
+  }
+}
+
+struct NearbyDevices: View {
+  private struct Candidate: Decodable {
+    let handle, label: String
+  }
+  private struct Window: Decodable {
+    let window, label, status: String
+    let expiresAtMs: Int64
+    let peers: [Candidate]
+    let peerId: String?
+    var selectable: Bool {
+      status == "ready" && Set(peers.map(\.label)).count == peers.count &&
+        Double(expiresAtMs) > Date.now.timeIntervalSince1970 * 1000
+    }
+  }
+  @EnvironmentObject private var state: AppState
+  @State private var snapshot: Window?
+  @State private var selected: String?
+  @State private var review: Peer?
+  @State private var failed = false
+  @State private var attempt = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Text(pair("nearbySectionHeading")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+        if snapshot?.status == "scanning" { ProgressView().controlSize(.small) }
+        Spacer(minLength: 0)
+        Button { attempt += 1 } label: {
+          HStack(spacing: 5) {
+            Text(pair("localLabelChipPrefix")).foregroundStyle(.secondary).font(.system(size: 12))
+            Text(snapshot?.label ?? "—").font(.system(size: 13, weight: .semibold, design: .monospaced))
+              .accessibilityIdentifier("devices-local-temp-label")
+            Image(systemName: "arrow.clockwise").font(.system(size: 11))
+              .rotationEffect(.degrees(360 * Double(attempt)))
+              .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: attempt)
+              .frame(width: 21, height: 21).background(Color.card, in: Circle())
+          }.padding(.leading, 10).padding(.trailing, 4).frame(height: 28).background(.quaternary, in: Capsule())
+        }.buttonStyle(.plain).accessibilityIdentifier("devices-nearby-refresh")
+      }.frame(height: 28).padding(.horizontal, 16)
+      VStack(alignment: .leading, spacing: 4) {
+      if let result = snapshot, !failed {
+        if result.status == "review" {
+          if let peer = state.devices.first(where: { $0.id == result.peerId }),
+             peer.lanRequestId != nil, peer.lanRequestSent != true {
+            Button("Review") { review = peer }
+          } else { Text("Waiting for approval") }
+        } else if result.status == "connected" {
+          Label("Connected", systemImage: "checkmark.circle.fill")
+        } else if result.status == "connecting" || selected != nil {
+          ProgressView("Connecting…")
+        } else if result.status == "duplicate" {
+          Text("Duplicate labels. Try again.")
+        } else if result.peers.isEmpty {
+          HStack(spacing: 12) {
+              Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 15)).frame(
+                width: 32, height: 32
+              ).background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
+              Text(pair("nearbyScanning")).font(.system(size: 15, weight: .semibold))
+              Text(pair("nearbyScanningCompactSub")).foregroundStyle(.secondary).font(.system(size: 13))
+            }
+          }
+        } else {
+          ForEach(result.peers, id: \.handle) { item in
+            Button(item.label) {
+              guard result.selectable, snapshot?.window == result.window else { return }
+              selected = item.handle
+            }.disabled(!result.selectable)
+          }
+        }
+      } else if failed {
+        Text("Nearby discovery is unavailable. Check Local Network access.")
+        Button("Try again") { attempt += 1 }
+      } else { ProgressView() }
+      }.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
+      if let result = snapshot, !result.label.isEmpty {
+        Text(pair(result.peers.isEmpty ? "nearbyScanningFooter" : "nearbyReadyFooter", ["label": result.label]))
+          .font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 16)
+      }
+    }
+    .sheet(item: $review) { peer in DeviceReview(peer: peer) }
+    .task(id: state.active ? attempt : -1) {
+      guard state.active else { snapshot = nil; selected = nil; return }
+      await browse()
+    }
+  }
+
+  private func update(_ action: String, window: String? = nil, handle: String? = nil) async throws -> Window {
+    var fields: Fields = ["action": action]
+    fields["window"] = window
+    fields["handle"] = handle
+    let payload = try request(fields)
+    return try await state.host.withEngine { engine in
+      try decode(Window.self, callGoString { engine.nearby(payload, error: $0) })
+    }
+  }
+
+  private func browse() async {
+    failed = false
+    snapshot = nil
+    selected = nil
+    var window: String?
+    do {
+      var result = try await update("open")
+      window = result.window
+      while !Task.isCancelled && state.active {
+        guard result.window == window, !["denied", "expired", "failed", "closed"].contains(result.status)
+        else { throw NativeFailure.malformed }
+        if result.status == "review" && snapshot?.status != "review" { state.scheduleRefresh() }
+        snapshot = result
+        if result.status == "connected" { state.scheduleRefresh(); break }
+        try await Task.sleep(nanoseconds: 750_000_000)
+        try Task.checkCancellation()
+        if let choice = selected, result.selectable, result.peers.contains(where: { $0.handle == choice }) {
+          selected = nil
+          result = try await update("select", window: window, handle: choice)
+        } else {
+          selected = nil
+          result = try await update("status", window: window)
+        }
+      }
+    } catch { if !Task.isCancelled { failed = true } }
+    if let window { _ = try? await update("close", window: window) }
+  }
+}

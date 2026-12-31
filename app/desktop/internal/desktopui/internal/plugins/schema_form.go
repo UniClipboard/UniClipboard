@@ -318,7 +318,7 @@ func (d *Page) externalPluginIntro(k desktopkit.Kit, cat localdata.MarketplaceEn
 }
 
 func (d *Page) externalPluginSettingsSections(k desktopkit.Kit, item localdata.PluginInfo, cfg form.Fields, isSyncBackend, updating bool) {
-	stateText, _ := d.externalPluginStatus(item)
+
 	if plugins.CanManage(item) {
 
 		if item.HasSettings {
@@ -327,18 +327,12 @@ func (d *Page) externalPluginSettingsSections(k desktopkit.Kit, item localdata.P
 			d.managementGroup(k, item)
 		}
 	}
-	weType := isWeType(item)
-	canPair := plugins.CanPair(item, d.host.Backends())
-	if weType {
-
-		d.weTypePairingContent(k, item, stateText, canPair)
-	} else if item.Kind == "go" && isSyncBackend {
-
+	if item.Kind == "go" && isSyncBackend {
 		d.createPluginInstance(k, item)
 	}
 	if isSyncBackend {
 		d.syncPluginPolicy(k, item.ID, cfg)
-		if item.ExternalChannels && !weType {
+		if item.ExternalChannels && len(item.Management) == 0 {
 			k.Text(d.tr("此后端使用外部渠道。请在插件设置中配置授权。无需设备指纹或设备配对码。"), footnote)
 		} else if !item.ExternalChannels && item.TransportKind == "object_store" {
 			k.Text(d.tr("对象存储设备协议尚未实现。此类型暂不可用。"), footnote)
@@ -349,10 +343,6 @@ func (d *Page) externalPluginSettingsSections(k desktopkit.Kit, item localdata.P
 		d.externalPluginSettings(k, item, updating)
 	}
 
-	if weType {
-
-		d.weTypeConnectionOptions(k, item, canPair)
-	}
 }
 
 func (d *Page) externalPluginSourceSection(k desktopkit.Kit, item localdata.PluginInfo, isProcessor, isGuard bool) {
@@ -864,26 +854,16 @@ func (d *Page) pluginFormBlock(k desktopkit.Kit, property plugins.Property, row 
 }
 
 func (d *Page) pluginFormBlockHeader(k desktopkit.Kit, row desktopkit.SettingsRowProps, length *ui.Signal[int], actions func()) {
-	ui.Row().Key("head").Style(s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(12), s.MinWidth(0)).Children(func() {
-		ui.Column().Key("text").Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Row().Key("label").Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
-				k.Text(row.Label, desktopkit.TextProps{Emphasized: true}).Key("l")
-				if length != nil {
-					ui.DynamicOn(length.Get, func(n int) {
-						if n > 0 {
-							k.Tag(fmt.Sprintf(d.tr("%d 项"), n), desktopkit.TagProps{Color: "gray"}).Key("count")
-						}
-					})
+	row.Embedded = true
+	k.SettingsRow(row, func() {
+		if length != nil {
+			ui.DynamicOn(length.Get, func(count int) {
+				if count > 0 {
+					k.Tag(fmt.Sprintf(d.tr("%d 项"), count), desktopkit.TagProps{Color: "gray"}).Key("count")
 				}
 			})
-			if row.Description != "" {
-				k.Text(row.Description, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("d")
-			}
-		})
-		ui.Row().Key("actions").Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			actions()
-		})
-	})
+		}
+	}, actions).Key("head")
 }
 
 func (d *Page) pluginArrayAddButton(k desktopkit.Kit, property plugins.Property, length *ui.Signal[int], disabled func() bool) {

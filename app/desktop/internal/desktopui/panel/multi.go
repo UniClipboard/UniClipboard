@@ -131,6 +131,9 @@ func (p *View) clampGridTopForSelection() {
 
 func (p *View) enterMultiSelect() {
 	p.multiMode = true
+	if p.modal() {
+		p.setMode(desktopkeys.Visual)
+	}
 	p.listBrowsing = true
 	p.closeMenu()
 	p.invalidateSend()
@@ -140,6 +143,9 @@ func (p *View) enterMultiSelect() {
 
 func (p *View) cacheSelection(e qpEntry, selected bool) {
 	p.multiMode = true
+	if p.modal() {
+		p.setMode(desktopkeys.Visual)
+	}
 	p.listBrowsing = true
 	p.closeMenu()
 	if selected {
@@ -228,6 +234,9 @@ func (p *View) resetMultiSelect() {
 	p.queue.Clear()
 	p.cancelHandoff()
 	p.multiMode = false
+	if p.modal() {
+		p.setMode(desktopkeys.Normal)
+	}
 	p.listBrowsing = false
 	p.multiEntries = nil
 }
@@ -341,7 +350,7 @@ func (p *View) startFloatingStack() {
 
 func (p *View) renderMultiFooter(a qpPalette, count func() int) {
 	c := ui.Current()
-	ui.Column().Key("multi-footer").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(7, 10, 8, 12), style.Gap(6), style.Background(a.muted.Alpha(.45)), style.BorderColor(a.border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	ui.Column().Key("multi-footer").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(7, 10, 8, 12), style.Gap(6), style.Background(a.muted.Alpha(.45)), style.BorderColor(a.divider(a.border)), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		p.renderMultiFooterTop(a, count)
 		type actionState struct {
 			count, textZoom, windowZoom int
@@ -351,7 +360,7 @@ func (p *View) renderMultiFooter(a qpPalette, count func() int) {
 		ui.DynamicOn(func() actionState {
 			p.observePanel()
 			canMerge, reason := p.mergeEligibility()
-			canPaste := p.live.system != nil && p.live.system.PasteAvailable()
+			canPaste := p.canPaste()
 			return actionState{count(), p.textZoom, p.windowZoom, canMerge, canPaste, p.showMergeBusy(), reason}
 		}, func(state actionState) {
 			p.withPanelTextMeasure(c, func() {
@@ -457,7 +466,7 @@ func (p *View) multiFooterActionRows(rowWidth float32, count int, textScale floa
 
 func (p *View) renderMultiFooterActions(a qpPalette, count int, scale float32) {
 	canMerge, reason := p.mergeEligibility()
-	canPaste := canMerge && (p.live.system != nil && p.live.system.PasteAvailable())
+	canPaste := canMerge && p.canPaste()
 	pasteLabel := p.tr("合并粘贴")
 	if count > 0 {
 		pasteLabel = fmt.Sprintf(p.tr("合并粘贴 (%d)"), count)
@@ -550,7 +559,7 @@ func (p *View) renderMultiSatellite(k desktopkit.Kit, a qpPalette) {
 		return p.multiSelectedEntries()
 	}
 	count := ui.NewMemo(func() int { return len(items()) })
-	ui.Row().Key("multi-sat-hdr").Style(style.Width(style.Fill), style.Padding(10, 14, 8, 14), style.BorderColor(a.border), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+	ui.Row().Key("multi-sat-hdr").Style(style.Width(style.Fill), style.Padding(10, 14, 8, 14), style.BorderColor(a.divider(a.border)), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Text(p.tr("队列顺序与内置合并预览")).Style(style.FontSize(p.scaledPanelText(12)), style.FontWeight(600), style.TextColor(a.foreground), style.Grow(1))
 		ui.Show(func() bool { return count.Get() >= 2 }, func() {
 			revBtn := ui.ButtonBase().Key("multi-reverse").Label(p.tr("反转顺序")).KeepFocus().
@@ -657,7 +666,7 @@ func mergePreviewHeight(textScale float32) float32 {
 func (p *View) renderMultiMergeBox(a qpPalette) {
 	warnBg := p.colors.Color(ui.Current().Theme().Dark, "status-yellow-background")
 	warnFg := p.colors.Color(ui.Current().Theme().Dark, "status-yellow-text")
-	ui.Column().Key("multi-merge-box").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(10, 14, 12, 14), style.Background(a.background), style.BorderColor(a.border), style.Gap(7), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	ui.Column().Key("multi-merge-box").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(10, 14, 12, 14), style.Background(a.background), style.BorderColor(a.divider(a.border)), style.Gap(7), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(p.tr("合并分隔符")).Style(style.FontSize(p.scaledPanelText(11.5)), style.FontWeight(600), style.TextColor(a.quiet))
 			qpKeycap(p.hint(desktopkeys.PanelSeparator), a)

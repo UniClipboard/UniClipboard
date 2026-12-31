@@ -179,7 +179,7 @@ the synthetic `public.heif` failure above is a separate result.
    `Info.plist` hashes in the run receipt.
 2. Use `simctl get_app_container <device-id> <fixture-bundle-id> data` to find
    the fixture container. Copy
-   [`issue2738-still.heif`](../../../../app/expo/e2e/fixtures/ios-clipboard/issue2738-still.heif)
+   [`issue2738-still.heif`](../../../../app/mobile/e2e/fixtures/ios-clipboard/issue2738-still.heif)
    into its `Documents` directory. Require 496 bytes and SHA-256
    `4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178`.
 3. In Shortcuts, create `Select File -> Sync to Unic`. Select the file under

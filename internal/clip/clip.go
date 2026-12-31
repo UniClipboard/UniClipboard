@@ -108,6 +108,7 @@ func (next *OLEFileCopy) Continues(prev *OLEFileCopy) bool {
 
 // Snapshot is the content of the clipboard at one moment.
 type Snapshot struct {
+	AppleHandoff      bool                   `json:"-"` // Local pasteboard hint, never part of content or its hash.
 	OLEFile           *OLEFileCopy           `json:"-"`
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
 	WriteMarker       string                 `json:",omitempty"` // native metadata only, excluded from content and transfers

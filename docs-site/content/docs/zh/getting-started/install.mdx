@@ -72,6 +72,10 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
   <Tab value="iOS">
     通过 App Store 或 TestFlight 安装 **Unic**。Unic、内置键盘和 **分享 → Unic** 均支持 iOS 或 iPadOS 16.4 及以上版本。如果你使用 Unic 3.8.0，键盘和分享扩展仍需 iOS 或 iPadOS 17 及以上版本。
 
+    **从上一版升级**。请直接更新原应用，保留本机历史和配对。已完成首次设置的设备会直接进入主界面，无需[导入 v1 历史](../migration/v1-to-v2)。
+
+    Unic 会沿用原来的主题、历史布局和以下两项设置。首次安装时，**设置 → 同步 → 检测剪贴板变化** 默认开启，**设置 → 剪贴板同步 → 收到自动复制** 默认关闭。
+
     首次使用建议查看[移动端使用指南](../core-features/mobile#ios-使用要点)，完成「允许粘贴」与 Unic 键盘配置。
   </Tab>
   <Tab value="Android">
@@ -90,6 +94,10 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
     安装后，请参阅移动端使用指南，了解如何[按安装来源更新 Unic](../core-features/mobile#应用内更新与-f-droid)和[设置后台同步与剪贴板读取方式](../core-features/mobile#android-使用要点)。
   </Tab>
 </Tabs>
+
+**HarmonyOS** 目前没有公开下载的安装包。开发者可以在 HarmonyOS 6.1.1（API 24）模拟器上运行 Unic 开发版。开发版不支持登录 Unic Cloud。
+
+独立的 **Unic Demo** 使用示例数据展示界面。它不会与真实设备配对、发送内容或更改系统剪贴板。
 
 ## 安装命令行（CLI）
 
@@ -131,13 +139,13 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 
 Unic 会自动比较下载源。下载中断后，Unic 会尝试从其他来源继续下载。如果新来源不支持续传，下载会从头开始。
 
-如果网络需要代理，请设置[下载代理](../reference/configuration#下载代理)。桌面端内置更新器在检查更新、下载和重试时都会使用此设置。包管理器使用自己的网络设置。
+如果网络需要代理，请设置[网络代理](../reference/configuration#网络代理)。桌面端内置更新器在检查更新、下载和重试时都会使用此设置。包管理器使用自己的网络设置。
 
 如果无法应用增量包，Unic 会下载完整更新包。若你已点击 **立即重启**，无需再次确认。请保持网络连接，直到 Unic 重启。
 
 如果新版本在首次启动完成前异常退出，请再次打开 Unic。此时 Unic 可以自动恢复上一个版本。
 
-要确认安装结果，或了解 Unic 为什么改用完整更新包，请查看[桌面端更新日志](../reference/diagnostics#桌面端更新日志)。
+Unic 重启后，打开 **设置 → 关于**，核对版本号和构建号。要了解 Unic 为什么改用完整更新包，请查看[桌面端更新日志](../reference/diagnostics#桌面端更新日志)。
 
 ## 查看版本
 

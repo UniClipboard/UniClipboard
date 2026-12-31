@@ -18,22 +18,6 @@ module.exports = ({ config }) => {
       ],
     };
   }
-  const infoPlist = config.ios?.infoPlist ?? {};
-  config = {
-    ...config,
-    ios: {
-      ...config.ios,
-      entitlements: {
-        ...config.ios?.entitlements,
-        "com.apple.developer.networking.multicast": true,
-      },
-      infoPlist: {
-        ...infoPlist,
-        NSLocalNetworkUsageDescription: "Discover your devices and sync clipboard content over your local network.",
-        NSBonjourServices: [...new Set([...(infoPlist.NSBonjourServices ?? []), "_uniclip._tcp"])],
-      },
-    },
-  };
   if (variant === "test") {
     config.icon = "./assets/icon-dev.png";
     config.android = {
@@ -51,11 +35,11 @@ module.exports = ({ config }) => {
   const python =
     process.env.UNIC_PYTHON ||
     (process.env.pythonLocation ? resolve(process.env.pythonLocation, "bin/python3") : "python3");
-  const { android, ios } = JSON.parse(execFileSync(python, [
+  const { android } = JSON.parse(execFileSync(python, [
     resolve(__dirname, "../../tools/release/mobile.py"), "config",
   ], { encoding: "utf8" }));
-  if (platform !== "ios" && platform !== "android") {
-    throw new Error("Production configuration requires UNIC_MOBILE_RELEASE_PLATFORM=ios or android");
+  if (platform !== "android") {
+    throw new Error("Production configuration requires UNIC_MOBILE_RELEASE_PLATFORM=android");
   }
 
   const plugins = [...config.plugins, "./plugins/withUnsignedAndroidRelease.js"];
@@ -64,25 +48,7 @@ module.exports = ({ config }) => {
     ...config,
     name: "UniClipboard",
     scheme: "uniclipboard",
-    version: platform === "ios" ? ios.version : android.version,
-    ios: {
-      ...config.ios,
-      bundleIdentifier: ios.application_id,
-      buildNumber: String(ios.build_number),
-      entitlements: {
-        ...config.ios.entitlements,
-        "com.apple.security.application-groups": [
-          `group.${ios.application_id}.incoming-share`,
-          `group.${ios.application_id}`,
-        ],
-        "keychain-access-groups": [`$(AppIdentifierPrefix)${ios.application_id}`],
-      },
-      infoPlist: {
-        ...config.ios.infoPlist,
-        NSPhotoLibraryUsageDescription: "Choose an image to add to clipboard history.",
-        NSFaceIDUsageDescription: "Unlock an existing backup when a compatible credential is available.",
-      },
-    },
+    version: android.version,
     android: {
       ...config.android,
       package: android.application_id,

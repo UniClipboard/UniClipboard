@@ -12,12 +12,13 @@ import (
 // Details has a single serial owner. Bindings can inspect Content, Window
 // and Reads on that owner. Only workers read streams and prepare media.
 type Details struct {
-	Originals model.Originals
-	Client    *api.Client
-	Content   map[string]Detail
-	Window    []string
-	Reads     map[string]*DetailRead
-	selected  string
+	Originals  model.Originals
+	Client     *api.Client
+	Content    map[string]Detail
+	Window     []string
+	Reads      map[string]*DetailRead
+	QuickPanel bool
+	selected   string
 }
 
 type DetailRead struct {
@@ -34,7 +35,7 @@ func (r *DetailRead) stop() {
 }
 
 // Visible is inclusive. Keep IDs across refreshes and prioritize the viewport
-// before ten neighboring items on each side.
+// before neighboring items on each side.
 func (s *Details) Visible(first, last, count int, id func(int) string) {
 	s.Window = s.Window[:0]
 	if first < 0 || last < first || first >= count {
@@ -44,10 +45,16 @@ func (s *Details) Visible(first, last, count int, id func(int) string) {
 	for i := first; i <= last; i++ {
 		s.Window = append(s.Window, id(i))
 	}
-	for i := max(0, first-10); i < first; i++ {
+	neighbors := 10
+	if s.QuickPanel {
+		// One extra grid row in either direction. Even a thumbnail can
+		// require decoding the full source raster before resizing.
+		neighbors = 3
+	}
+	for i := max(0, first-neighbors); i < first; i++ {
 		s.Window = append(s.Window, id(i))
 	}
-	for i := last + 1; i <= min(count-1, last+10); i++ {
+	for i := last + 1; i <= min(count-1, last+neighbors); i++ {
 		s.Window = append(s.Window, id(i))
 	}
 }

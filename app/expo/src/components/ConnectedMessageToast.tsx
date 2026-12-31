@@ -10,10 +10,8 @@ import { MessageToast } from './MessageToast';
  * 显示在最上层。多实例并存无碍：同一条消息各自播动画，clearMessage 幂等。
  */
 export function ConnectedMessageToast({
-  topOffset,
   bottomOffset,
 }: {
-  topOffset?: number;
   bottomOffset?: number;
 }) {
   // A transient message may cover a pending action without ending it.
@@ -23,7 +21,6 @@ export function ConnectedMessageToast({
     <MessageToast
       message={message}
       onMessageShown={clearMessage}
-      topOffset={topOffset}
       bottomOffset={bottomOffset}
     />
   );

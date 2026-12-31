@@ -54,7 +54,7 @@ type Config struct {
 
 type ExternalAPI preferences.ExternalAPI
 
-func (a ExternalAPI) validate() error {
+func (a ExternalAPI) Validate() error {
 	host, port, err := net.SplitHostPort(a.Listen)
 	if err != nil || a.Listen != net.JoinHostPort(host, port) || (host != "127.0.0.1" && host != "::1" && host != "localhost" && host != "0.0.0.0") {
 		return errors.New("external_api.listen: use 127.0.0.1, localhost, [::1], or 0.0.0.0 with a port")
@@ -358,6 +358,8 @@ func Default() Config {
 			Mode:               "normal",
 			QuickPanelShortcut: preferences.DefaultQuickPanelShortcut(),
 			QuickPanelCache:    QuickPanelCacheLow,
+			Drop:               preferences.DesktopDrop{Enabled: true, Key: "alt", HoldMS: 500},
+			CopyFeedback:       preferences.CopyFeedback{Position: "cursor", Text: true, Images: true, Files: true, Preview: true},
 			Cue: DesktopCue{
 				DurationMS: DefaultCueDurationMS,
 				Shortcut:   DefaultCueShortcut,
@@ -485,7 +487,7 @@ func (c Config) backendPolicies() map[engineapi.PluginID]engineapi.BackendSyncPo
 // uses, so the file and the SDK cannot disagree. Messages never include the
 // offending values of fields that could carry secrets.
 func (c Config) Validate() error {
-	if err := c.ExternalAPI.validate(); err != nil {
+	if err := c.ExternalAPI.Validate(); err != nil {
 		return err
 	}
 	switch c.Desktop.ColorMode {
@@ -535,6 +537,9 @@ func (c Config) Validate() error {
 	default:
 		return errors.New(`desktop.quick_panel_double_click: must be "copy", "paste" or "paste_reopen"`)
 	}
+	if err := desktopkeys.ValidateLayouts(c.Desktop); err != nil {
+		return fmt.Errorf("desktop.quick_panel_layout: %w", err)
+	}
 	if err := desktopkeys.Validate(desktopkeys.ResolvePanelDefaults(c.Desktop.Shortcuts), c.Desktop.QuickPanelShortcutForPlatform()); err != nil {
 		return fmt.Errorf("desktop.shortcuts: %w", err)
 	}
@@ -552,6 +557,19 @@ func (c Config) Validate() error {
 	case "", "center", "cursor", "caret":
 	default:
 		return errors.New(`desktop.quick_panel_position: must be "center", "cursor" or "caret"`)
+	}
+	if !c.Desktop.Drop.Valid() {
+		return errors.New("invalid desktop.drop.key or desktop.drop.hold_ms")
+	}
+	switch c.Desktop.CopyFeedback.Position {
+	case "", "cursor", "left", "right":
+	default:
+		return errors.New("invalid desktop.copy_feedback.position")
+	}
+	switch c.Desktop.CopyFeedback.Duration {
+	case 0, 2, 4, 8:
+	default:
+		return errors.New("invalid desktop.copy_feedback.duration_seconds")
 	}
 	switch c.Desktop.HistorySort {
 	case "", HistorySortRecentUse, HistorySortCreatedAt:
@@ -695,7 +713,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Desktop launcher settings. Mode and background visibility apply on next launch.
 # Login registration is applied by a running normal desktop session.
 # [desktop]
-# download_proxy = "auto"  # Marketplace and Desktop updates only. Use http://host:port or socks5://host:port.
+# download_proxy = "auto"  # Plugin downloads, Desktop updates and diagnostic reports. Use http://host:port or socks5://host:port.
 # update_channel = "stable"  # "stable" or "alpha"; applies on the next update check
 # language = ""  # "zh-CN", "en", "ja", "pt-BR", "ru", "de", or "" for OS language; applies immediately
 # mode = "normal"  # "normal" or "lightweight"
@@ -703,10 +721,12 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # start_in_background = false
 # system_window_frame = false  # native title bar on all platforms; close and reopen GUI to apply
 # tray_icon = "` + DefaultTrayIcon + `"  # "cat", "amber-tabby", "tuxedo-one-bit", "pastel-calico", "voxel-siamese", "mint-lcd", "violet-arcade", "moon-dither", "tin-robot", "golden-shaded", or "glyph"; applies immediately
+# quick_panel_layout = "default" # "default", "vim" or a custom layout ID
 # quick_panel_shortcut = "Ctrl+Alt+V"
 # Windows also offers "Win+V" for the Quick Panel.
 # macOS default: "Cmd+Ctrl+V"
 # quick_panel_double_tap = ""  # off, alt, control, or meta
+# quick_panel_copy_only = false  # copy selections without sending a paste shortcut
 # quick_panel_double_click = "copy"  # "copy", "paste", or "paste_reopen"
 # quick_panel_cache = "low"  # "low" exits hidden Quick Panel after idle; "hot" keeps only its process resident
 # quick_panel_position = "center"  # "center", "cursor", or "caret" (macOS and Windows)
@@ -714,6 +734,19 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # [desktop.shortcuts]
 # "clipboard.search" = ["mod+f"]  # [] disables the binding
 # "global.toggleQuickPanel" = ["hold:alt:2s"]  # hold Alt for two seconds, replacing the preset
+# [desktop.drop]
+# enabled = true
+# key = "alt" # alt (Option on macOS), ctrl, shift
+# hold_ms = 500 # 500, 750, 1000, 1500
+# [desktop.copy_feedback]
+# enabled = false
+# position = "cursor" # cursor, left, right
+# duration_seconds = 0 # automatic, or 2, 4, 8
+# text = true
+# images = true
+# files = true
+# preview = true
+#
 # [desktop.notifications]
 # enabled = true         # master switch for desktop system notifications
 # device_pairing = true  # notify when a device requests to join or add a sync path

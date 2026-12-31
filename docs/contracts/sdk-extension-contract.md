@@ -67,18 +67,24 @@ type ActionSpec struct {
     TimeoutMS int64 // zero: 10s, maximum: 300000ms
     ID string
     Title string
+    Icon string
     Accepts []string
-    Placements []string // required non-empty unique subset of {history.item_menu, history.toolbar, quick_panel}
-    PostActions []string // required non-empty unique subset of {copy, notify, present, select, none} ("none" exclusive)
+    Effect string // commit_text (default), open_url, notify, export_file
+    Placements []string // required non-empty unique subset of {history.item_menu, history.context_menu, history.toolbar, history.actionbar_more, quick_panel, cue}
+    PostActions []string // effect-dependent; see the Action contract §2 ("none" exclusive)
+    Cue *plugin.ActionCueSpec // required iff Placements contains "cue"
 }
 type ActionInfo struct {
     Key string // pluginID/actionID
     PluginID PluginID
     ID string
     Title string
+    Icon string
     Accepts []string
+    Effect string
     Placements []string
     PostActions []string
+    Cue *plugin.ActionCueSpec
 }
 type RunActionRequest struct {
     CancelOnContext bool
@@ -87,6 +93,7 @@ type RunActionRequest struct {
     HistoryID HistoryID
 }
 type ActionResult struct {
+    Effect *ActionEffect // api.ActionEffect: validated non-history host intent
     RequestID RequestID
     ItemID ItemID
     HistoryID HistoryID
@@ -100,7 +107,7 @@ type ActionResult struct {
 
 SubmissionPhase 为 processing/committed/failed；SyncDisposition 与 BackendDisposition 的不同取值及聚合遵循提交契约和 0007。BackendResults 按 BackendID 排序且不重复。processing/failed 时 SyncDisposition 为空，OperationID/HistoryID 为空；failed 必有 Error。committed 时 Error=nil；仅同步 failed 有 SyncError，只有 queued 有 OperationID。HistoryID 仅成功持久化时非空，不能以其空值判断是否 committed。
 
-ActionInfo/ActionSpec 的字段限制见[插件契约 §1](plugin-contract.md#1-标识能力与入口)；Go `Accepts` supports text/image/files and results remain text. Lua Actions accept text only.RunAction 失败返回 engine.Error，不创建条目；成功的 ActionResult 只在已 commit 后返回，故无 failed 阶段，Phase 恒为 committed。语义见[Action 契约](clipboard-action-contract.md)。
+ActionInfo/ActionSpec field limits follow the [plugin contract §1](plugin-contract.md#1-标识能力与入口) and [Action contract §2](clipboard-action-contract.md#2-声明与列表). Go Actions accept text/image/files; Lua input remains text-only. Only `commit_text` commits a new text history item. `open_url`, `notify` and `export_file` return a validated `ActionResult.Effect` (`api.ActionEffect`) without creating history or triggering sync; `ItemID` and `HistoryID` remain empty. `RunAction` failures return `engine.Error` without creating an item. Successful results have `Phase=committed`, including non-history intents; this phase does not imply a history commit. See the [Action contract](clipboard-action-contract.md).
 
 For both target lists, preserve omitted or null as nil and reject explicit
 `[]` and duplicates. JSON adapters must preserve this distinction. Omit both

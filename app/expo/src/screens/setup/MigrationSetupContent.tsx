@@ -31,7 +31,6 @@ import {
 import { UnicBrandLogo } from "@/components/UnicBrandLogo";
 import { useTheme } from "@/hooks/useTheme";
 import { OnboardingBackButton } from "@/screens/onboarding/OnboardingBackButton";
-import { ONBOARDING_PLATFORM_CONFIG } from "@/screens/onboarding/onboardingPlatformCopy";
 import { useSetupFlowController } from "./useSetupFlowController";
 
 function MetricTile({
@@ -67,22 +66,13 @@ export function MigrationSetupContent({
   const { t } = useTranslation("settingsStorage");
   const { theme } = useTheme();
   const c = theme.colors;
-  const segmented = ONBOARDING_PLATFORM_CONFIG.segmentedCards;
   const report = ctrl.migrationReport;
 
-  const pageBg = segmented ? c.background : c.surface;
-  const cardBg = segmented ? c.surfaceMid : c.surfaceLowest;
-  const softBg = segmented ? c.surfaceHigh : c.fillQuaternary;
-  const iconBg = (iosColor: string) => (segmented ? c.accentContainer : iosColor);
-  const iconFg = () => (segmented ? (c.onAccentContainer as string) : "#FFFFFF");
+  const pageBg = c.background;
+  const cardBg = c.surfaceMid;
+  const softBg = c.surfaceHigh;
 
   const rowStyle = (index: number, total: number) => {
-    if (!segmented) {
-      return [
-        s.iosRow,
-        index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },
-      ];
-    }
     const isFirst = index === 0;
     const isLast = index === total - 1;
     return [
@@ -148,7 +138,7 @@ export function MigrationSetupContent({
             hitSlop={10}
             style={({ pressed }) => [s.skipBtn, pressed && { opacity: 0.6 }]}
           >
-            <Text style={[s.skipText, { color: segmented ? c.accent : c.textSecondary }]}>
+            <Text style={[s.skipText, { color: c.accent }]}>
               {rightLabel}
             </Text>
           </Pressable>
@@ -204,7 +194,7 @@ export function MigrationSetupContent({
                   testID="setup-choose-custom-folder"
                   title={t("migration.choose")}
                   variant="text"
-                  colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
+                  colors={{ contentColor: c.accent }}
                   fullWidth
                   disabled={ctrl.busy}
                   onPress={() => void ctrl.handleSelectCustomFolder()}
@@ -299,8 +289,8 @@ export function MigrationSetupContent({
               <View
                 style={[
                   s.groupWrap,
-                  !segmented && { backgroundColor: cardBg },
-                  segmented && { gap: 2 },
+
+                  { gap: 2 },
                 ]}
               >
                 <Pressable
@@ -311,11 +301,11 @@ export function MigrationSetupContent({
                 >
                   <View
                     style={[
-                      segmented ? s.m3IconCircle : s.iosIconTile,
-                      { backgroundColor: iconBg("#007AFF") },
+                      s.m3IconCircle,
+                      { backgroundColor: c.accentContainer },
                     ]}
                   >
-                    <Folder size={18} color={iconFg()} />
+                    <Folder size={18} color={c.onAccentContainer as string} />
                   </View>
                   <View style={s.flex1}>
                     <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
@@ -334,11 +324,11 @@ export function MigrationSetupContent({
                 <View style={rowStyle(1, 2)}>
                   <View
                     style={[
-                      segmented ? s.m3IconCircle : s.iosIconTile,
-                      { backgroundColor: iconBg("#34C759") },
+                      s.m3IconCircle,
+                      { backgroundColor: c.accentContainer },
                     ]}
                   >
-                    <ShieldCheck size={18} color={iconFg()} />
+                    <ShieldCheck size={18} color={c.onAccentContainer as string} />
                   </View>
                   <View style={s.flex1}>
                     <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
@@ -860,7 +850,7 @@ export function MigrationSetupContent({
                   testID="setup-reselect-failed"
                   title={t("migration.another")}
                   variant="text"
-                  colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
+                  colors={{ contentColor: c.accent }}
                   fullWidth
                   onPress={() => void ctrl.handleSelectCustomFolder()}
                 />
@@ -960,14 +950,6 @@ const s = StyleSheet.create({
   pageSubCenter: { fontSize: 14.5, lineHeight: 21, textAlign: "center", marginTop: 6 },
 
   groupWrap: { borderRadius: 20, overflow: "hidden" },
-  iosRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 15,
-    paddingVertical: 14,
-    minHeight: 66,
-  },
   m3Row: {
     flexDirection: "row",
     alignItems: "center",
@@ -975,13 +957,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     minHeight: 72,
-  },
-  iosIconTile: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
   },
   m3IconCircle: {
     width: 40,

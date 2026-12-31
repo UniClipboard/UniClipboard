@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 from pr_changes import ROOT, load_yaml, workflow_on
@@ -24,8 +25,8 @@ def exercise(repo, results):
     workflow = load_yaml(WORKFLOW)
     jobs = workflow["jobs"]
     triggers = workflow_on(workflow)
-    if set(triggers) != {"workflow_dispatch", "workflow_call"}:
-        raise AssertionError("full checks require manual or reusable dispatch")
+    if set(triggers) != {"workflow_dispatch", "workflow_call", "schedule"}:
+        raise AssertionError("full checks require manual, nightly and reusable dispatch")
     for job in jobs.values():
         if "uses" in job and "source_sha" not in job["with"]:
             raise AssertionError("unbound reusable workflow")
@@ -259,7 +260,8 @@ def exercise(repo, results):
                                           for line in p.read_text().splitlines())))
     for name, trigger, boundary in (("manual", "workflow_dispatch", ""), ("schedule", "schedule", ""),
                                     ("push-no-base", "push", "0" * 40), ("push-bad-base", "push", "1" * 40)):
-        check(name, event, batch, EVENT_NAME=trigger, BATCH_BASE=boundary, extra=isolated)
+        expected = batch.replace(" audit", "") if trigger == "schedule" else batch
+        check(name, event, expected, EVENT_NAME=trigger, BATCH_BASE=boundary, extra=isolated)
         if results[name]["base"]:
             raise AssertionError("unverified boundary passed to lint")
     # A later merge restores the first case. Endpoint-only diffs would lose it.
@@ -272,6 +274,14 @@ def exercise(repo, results):
     for trigger in ("push", "schedule", "workflow_dispatch"):
         check(trigger + "-batch", dict(HEAD_SHA=tip), batch, EVENT_NAME=trigger,
               extra="sheet-exit-stability,sheet-motion")
+        check(trigger + "-acceptance", {"HEAD_SHA": tip},
+              "test desktop_ui headless desktop_e2e linux_metadata release",
+              EVENT_NAME=trigger, BATCH_ACCEPTANCE="true", extra="sheet-exit-stability,sheet-motion")
+        gate = results[trigger + "-acceptance"]
+        disabled = {k for k, v in gate["jobs"].items() if v["scope"] == "off"}
+        assert disabled == {"rules", "controls", "repository_docs", "codeql", "lint_runner", "lint",
+                            "audit", "compare", "desktop_designspec", "bench_memory", "memory_platforms", "quick_panel_memory", "docs_site"}, disabled
+        assert gate["jobs"]["test_core"]["scope"] == "root"
         full = results[trigger + "-batch"]
         off = {k for k, v in full["jobs"].items() if v["scope"] == "off"}
         if (full["base"] != base or full["jobs"]["test_core"]["scope"] != "root"
@@ -359,6 +369,42 @@ def exercise_packages(repo):
     return results
 
 
+def exercise_retry(repo):
+    """Retry a failing test with a frozen build, including colliding package names."""
+    tool = ROOT / "tools/ci/pr_test_build.py"
+    env = {**os.environ, "GOWORK": "off", "GOPROXY": "off", "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
+    for name in ("first/same", "second/same", "empty"):
+        path = repo / name
+        path.mkdir(parents=True)
+        (path / "app.go").write_text("package example\n")
+        if name != "empty":
+            (path / "app_test.go").write_text(
+                'package example\nimport ("os"; "testing")\n'
+                'func TestRetry(t *testing.T) { if os.Getenv("FAIL_RETRY") == "1" { t.Fatal("first") } }\n')
+    (repo / "go.mod").write_text("module example.org/retry\n\ngo 1.22\n")
+    for cmd in (["init", "-q"], ["add", "."], ["-c", "user.name=CI", "-c", "user.email=ci@example.org",
+                                            "commit", "-qm", "fixture"]):
+        subprocess.run(["git", *cmd], cwd=repo, env=env, check=True)
+    out = repo / "binaries"
+
+    def execute(action, success, **overrides):
+        result = subprocess.run([sys.executable, "-B", tool, action, out, "./..."], cwd=repo,
+                                env={**env, **overrides}, text=True, capture_output=True, timeout=120, check=False)
+        assert (result.returncode == 0) == success, result.stderr[-1000:]
+        return [json.loads(line) for line in result.stdout.splitlines()] if action == "run" else []
+
+    execute("build", True)
+    assert len(list(out.rglob("*.test"))) == 2
+    failed = execute("run", False, FAIL_RETRY="1")
+    assert any(e["Action"] == "fail" and e.get("Test") == "TestRetry" for e in failed)
+    passed = execute("run", True, GITHUB_RUN_ATTEMPT="2")
+    assert sum(e["Action"] == "pass" and e.get("Test") == "TestRetry" for e in passed) == 2
+    assert any(e["Action"] == "skip" and e["Package"].endswith("/empty") for e in passed)
+    assert not execute("run", False, GITHUB_RUN_ID="43")
+    next(out.rglob("*.test")).write_bytes(b"damaged")
+    assert not execute("run", False)
+
+
 def main():
     results = {}
     report = ROOT / ".build/pr-checks-e2e.json"
@@ -367,7 +413,9 @@ def main():
         exercise(Path(directory), results)
     with TemporaryDirectory() as directory:
         packages = exercise_packages(Path(directory))
-    files = (Path(__file__), WORKFLOW, ROOT / "tools/ci/pr_changes.py")
+    with TemporaryDirectory() as directory:
+        exercise_retry(Path(directory))
+    files = (Path(__file__), WORKFLOW, ROOT / "tools/ci/pr_changes.py", ROOT / "tools/ci/pr_test_build.py")
     evidence = {"sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
                 "cases": results, "packages": packages}
     report.write_text(json.dumps(evidence, indent=2) + "\n")

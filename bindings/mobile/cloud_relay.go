@@ -811,7 +811,7 @@ func (m *Engine) FinishCloudLogin(reqJSON string) (string, error) {
 	m.settingsMu.Lock()
 	if req.AutoEnableRelay {
 		m.storedSettings.Sync.Relay.Enabled = true
-		_ = saveSettingsAtomic(m.settingsPath, m.redactedStoredSettingsLocked())
+		_ = m.saveProfile(m.redactedStoredSettingsLocked())
 		manualKey, manualBound := m.effectiveManualKeyForLocked(m.storedSettings.Sync.Relay.URL)
 		m.cloudRelay.setStoredConfig(m.storedSettings, manualKey, m.relayAccessKeyTarget, manualBound)
 	}
@@ -877,7 +877,7 @@ func (m *Engine) EnsureCloudRelay() (string, error) {
 	m.settingsMu.Lock()
 	if m.cloudRelay.isOfficialURL(m.storedSettings.Sync.Relay.URL) && !m.storedSettings.Sync.Relay.Enabled {
 		m.storedSettings.Sync.Relay.Enabled = true
-		_ = saveSettingsAtomic(m.settingsPath, m.redactedStoredSettingsLocked())
+		_ = m.saveProfile(m.redactedStoredSettingsLocked())
 		manualKey, manualBound := m.effectiveManualKeyForLocked(m.storedSettings.Sync.Relay.URL)
 		m.cloudRelay.setStoredConfig(m.storedSettings, manualKey, m.relayAccessKeyTarget, manualBound)
 	}
@@ -984,11 +984,16 @@ func (m *Engine) reconcileCloudRelayState(ctx context.Context) {
 	m.cloudRelay.setStoredConfig(m.storedSettings, manualKey, m.relayAccessKeyTarget, manualBound)
 
 	if changedStored {
-		_ = saveSettingsAtomic(m.settingsPath, m.redactedStoredSettingsLocked())
+		_ = m.saveProfile(m.redactedStoredSettingsLocked())
 	}
 
 	guarded := m.cloudRelay.applyRelayGuard(m.storedSettings, manualKey)
-	curState, err := m.e.GetState(ctx)
+	// Close can be waiting for this reconciliation before core shutdown.
+	snapshotCtx, cancel := context.WithCancel(ctx)
+	unlink := context.AfterFunc(m.snapshots.context(), cancel)
+	curState, err := m.e.GetState(snapshotCtx)
+	unlink()
+	cancel()
 	if err != nil {
 		return
 	}

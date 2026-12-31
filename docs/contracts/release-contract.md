@@ -106,7 +106,9 @@ Reject an unmerged head, an ambiguous association or a changed tree.
 
 In `full-checks.json`, select the
 exact source or the nearest first-parent ancestor with applicable evidence.
-For each revision, prefer a matching `packages` intent, then a joint `both`
+A newer joint claim supersedes earlier single-product claims. Keep their
+outcomes for audit. For each revision, prefer a current matching
+`packages` intent, then a joint `both`
 record, then a full `gates` record. Require the selected record to pass.
 A joint request requires one joint or full result. A single-product result
 cannot cover the other product or advance the ten-PR cursor. Require every
@@ -115,8 +117,13 @@ Verify the repository's successful `main`
 `batch-checks.yml` run against the recorded run ID, controller SHA and attempt.
 Never fall back past a failed record or borrow a newer build's result.
 
-An unresolved ten-PR batch blocks new acceptance. A verified release may
-continue when the original tenth merge strictly descends from its verified
+An unresolved ten-PR batch blocks new acceptance. Package work may overlap
+a running batch. A result recorded during that batch cannot use the
+earlier-source exception until the original boundary clears. Only the
+full controller may advance the cursor. Serialize all writes to
+`full-checks.json` and reject stale owners.
+
+A verified release may continue when the original tenth merge strictly descends from its verified
 revision. Neither that merge nor the current batch source may equal the
 candidate or the verified revision. For an exact squash-head receipt, use
 the authenticated merge commit only for ordering. Recheck the successful run even during
@@ -127,6 +134,15 @@ regular non-executable file additions or edits. In `release/products.toml`,
 only valid product `version` and `build_number` values may differ. Other allowed
 paths are the candidate builds' English and Chinese Markdown changelogs,
 Desktop promotion request and Android Fastlane `en-US` and `zh-CN` changelogs.
+
+For iOS upload retries require the successful build job's artifact ID
+and checksum-file digest in the same run. Verify source, identity, bytes
+and slot availability before sending. An expired artifact, ambiguous upload
+or occupied slot cannot authorize a replacement or a second upload.
+Reject another run when a transmission marker for that build exists.
+If an operator confirms non-delivery after a failed or cancelled send,
+bind that confirmation to the run, sending attempt and original artifact.
+A newer build attempt cannot inherit that confirmation.
 
 Desktop delivery binds the verified Desktop revision to the immutable CLI
 manifest digest. A separate CLI publication verifies its own build source.
@@ -240,11 +256,25 @@ Default version-`dev` data uses `unic-development/`; released data uses `unic/`.
 
 ## Numbered Desktop updater and delivery
 
-The in-app updater uses mygo's raw Ed25519 format: a base64 32-byte public key and a base64 64-byte private key. The signature covers the archive SHA-256 digest. Existing Minisign and Tauri key encodings are not interchangeable with this format.
+The in-app updater uses mygo's raw Ed25519 format: a base64 32-byte public key and a base64 64-byte private key. The original `signature` covers the archive SHA-256 digest. Existing Minisign and Tauri key encodings are not interchangeable with this format.
 
 Publish `/artifacts/desktop/{version}/build.{number}/desktop-update-v1.json` alongside the immutable archives. Read it back through `?source=origin` and record its SHA-256 in `publication.json` as `update_manifest_sha256` before promoting the channel. Keep the existing single `downloadUrl` in the channel feed for installed clients. Deploy signed metadata before distributing clients that require it. The bundled CLI must include the signed selection protocol.
 
 The JSON envelope contains base64 `payload` and `signature`. Verify Ed25519 with the packaged key over ASCII `UniClipboard Desktop update v1`, one NUL byte and the exact decoded payload bytes (at most 64 KiB). The payload contains `product` (`desktop`), `version`, string `buildNumber` and `artifacts`. Exactly one updater must match the native target. Its platform (including architecture), format, download URL, size, SHA-256 and archive signature must match the selected feed record. The canonical `downloadUrl` identifies the selection. Each signed `fallbackUrls` array contains one or two distinct official addresses. Production supplies the numbered R2 path with `?source=origin` and the exact GitHub release asset. Neither address depends on mirror routing. HTTP loopback is for local fixtures only. A missing or invalid envelope fails the check. Channel assignment and localized notes remain external. This protocol does not provide TUF metadata expiry or key rotation.
+
+**File signatures.** Keep the original digest signatures. In the signed payload, each updater archive and each nested delta also carries `signature2`, a base64 Ed25519 signature with the release key over the following UTF-8 statement. Use a single space between each label and its value and LF after every line, including the last.
+
+```text
+mygo-update-file-2
+app <identifier>
+kind <archive or delta>
+target <platform>
+version <version>-build.<number>
+from <source>
+sha256 <lowercase hex digest>
+```
+
+Use `app.uniclipboard.desktop` on macOS and `UniClipboard` on Windows and Linux. The target includes the architecture. An archive has an empty source, retaining the space after `from`. A delta uses its exact numbered base and the patch digest. Desktop derives these signatures only from the authenticated payload. Reject missing or malformed signatures for an upgrade before download. mygo verifies the file statement during installation. A signed older or equal selection can still indicate no update without this field. Publish this format on each channel before offering a newer build to beta.19-based clients. Immutable earlier manifests stay unchanged.
 
 **Optional Desktop delta transport.** A signed native updater record may contain a `deltas` array. Each entry inherits the parent platform and target build. Omit `platform` and `updater` on the entry. Select only an exact `from` match for the installed numbered version, including the build suffix. The target must be newer. Reject duplicate matches and invalid matching metadata before contacting any source. An absent match leaves the archive available.
 

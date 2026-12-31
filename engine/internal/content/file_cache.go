@@ -208,7 +208,7 @@ func (c *Cache) reapLocked() {
 }
 
 // promote takes a verified received file into the default cache and pins it.
-func (r *Incoming) promote(p *Part) error {
+func (r *Incoming) promote(p *Part, header *ImageHeader) error {
 	c := r.store.Cache
 	size := p.Desc.Size
 	c.mu.Lock()
@@ -227,7 +227,11 @@ func (r *Incoming) promote(p *Part) error {
 	c.reserved -= size
 	r.cache -= size
 	digest := sha256.New()
-	err := c.root.Save(p.Path, id, f.Name, size, digest)
+	var sink io.Writer = digest
+	if header != nil {
+		sink = io.MultiWriter(digest, header)
+	}
+	err := c.root.Save(p.Path, id, f.Name, size, sink)
 	if err == nil {
 		f.CompletedMs = time.Now().UnixMilli()
 		err = c.st.PublishCachedFile(id, f.CompletedMs)
@@ -260,16 +264,23 @@ func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(
 			continue
 		}
 		size := p.Desc.Size
+		var header *ImageHeader
+		if len(c.Parts) == 1 && (p.Desc.MIME == DefaultFileMIME || IsImageRepresentation(p.Desc.MIME)) {
+			header = new(ImageHeader)
+		}
 		if storeFile == nil {
-			if err := r.promote(p); err != nil {
+			if err := r.promote(p, header); err != nil {
 				return fault.New(api.CodeUnavailable, "cannot retain received file")
 			}
 		} else {
-			source, meta, err := storeReceivedFile(ctx, p, storeFile)
+			source, meta, err := storeReceivedFile(ctx, p, storeFile, header)
 			if err != nil {
 				return err
 			}
 			p.Source, p.Meta, p.Path, p.Desc.Referenced = source, meta, "", true
+		}
+		if header != nil {
+			p.FileWidth, p.FileHeight = header.Dimensions(size)
 		}
 		c.owned -= size
 	}
@@ -287,11 +298,11 @@ func SaveImageCopy(ctx context.Context, c *Object, storeFile func(context.Contex
 		return nil
 	}
 	photo.Desc.Name = "Photo-" + wire.NewID() + "." + strings.TrimPrefix(photo.Desc.MIME, "image/")
-	_, _, err := storeReceivedFile(ctx, &photo, storeFile)
+	_, _, err := storeReceivedFile(ctx, &photo, storeFile, nil)
 	return err
 }
 
-func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)) (source api.PersistentFileSource, meta api.FileMeta, failure *fault.Error) {
+func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error), header *ImageHeader) (source api.PersistentFileSource, meta api.FileMeta, failure *fault.Error) {
 	// Host code can fail; no host error text, reference, path, or panic escapes.
 	defer func() {
 		if recover() != nil {
@@ -305,6 +316,9 @@ func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Cont
 	}
 	defer func() { _ = reader.Close() }()
 	limited := &io.LimitedReader{R: reader, N: p.Desc.Size}
+	if header != nil {
+		limited.R = io.TeeReader(limited.R, header)
+	}
 	stored, hostErr := storeFile(ctx, api.ReceivedFile{Name: p.Desc.Name, MIME: p.Desc.MIME, Size: p.Desc.Size, Reader: limited})
 	if hostErr == nil && limited.N != 0 {
 		return nil, meta, fault.New(api.CodeInvalidArgument, "host file storage did not consume the received file")

@@ -16,6 +16,16 @@ type captureLog struct {
 	since, lastPoll, lastReport   time.Time
 	lastLog                       map[string]time.Time
 	reads, observations, failures int64
+	images                        imageCounts
+}
+
+type imageCounts struct {
+	reads, imports, observations, persisted int64
+}
+
+// Only the presence of a history ID may reach diagnostics.
+type captureDetails struct {
+	image, persisted bool
 }
 
 func (l *captureLog) start(phase string) {
@@ -34,6 +44,10 @@ func (l *captureLog) start(phase string) {
 }
 
 func (l *captureLog) result(phase, result string, err error) {
+	l.record(phase, result, err, captureDetails{})
+}
+
+func (l *captureLog) record(phase, result string, err error, details captureDetails) {
 	if l == nil {
 		return
 	}
@@ -47,14 +61,29 @@ func (l *captureLog) result(phase, result string, err error) {
 		code = asCode(err)
 	} else if phase == "observe" && result != "unchanged" {
 		l.observations++
+		if details.image {
+			l.images.observations++
+			if details.persisted {
+				l.images.persisted++
+			}
+		}
+	} else if details.image && phase == "read" {
+		l.images.reads++
+	} else if details.image && phase == "import" {
+		l.images.imports++
 	} else if result == "ready" || result == "reconnecting" {
 		level = slog.LevelInfo
 	}
+	kind := ""
+	if details.image {
+		kind = "image"
+	}
 	if level != slog.LevelDebug {
-		if time.Since(l.lastLog[phase+result]) < time.Minute {
+		key := phase + result + kind
+		if time.Since(l.lastLog[key]) < time.Minute {
 			return
 		}
-		l.lastLog[phase+result] = time.Now()
+		l.lastLog[key] = time.Now()
 	}
 	if !l.logger.Enabled(context.Background(), level) {
 		return
@@ -64,7 +93,7 @@ func (l *captureLog) result(phase, result string, err error) {
 		duration = time.Since(l.since).Milliseconds()
 	}
 	l.logger.Log(context.Background(), level, "desktop.clipboard_capture",
-		"phase", phase, "result", result, "code", code, "duration_ms", duration)
+		"phase", phase, "result", result, "code", code, "duration_ms", duration, "content_kind", kind)
 }
 
 func (l *captureLog) report() {
@@ -90,8 +119,11 @@ func (l *captureLog) report() {
 	}
 	l.logger.Log(context.Background(), level, "desktop.clipboard_capture",
 		"phase", l.phase, "result", result, "duration_ms", elapsed.Milliseconds(),
-		"poll_age_ms", age, "reads", l.reads, "observations", l.observations, "failures", l.failures)
+		"poll_age_ms", age, "reads", l.reads, "observations", l.observations, "failures", l.failures,
+		"image_reads", l.images.reads, "image_imports", l.images.imports,
+		"image_observations", l.images.observations, "image_persisted", l.images.persisted)
 	l.reads, l.observations, l.failures = 0, 0, 0
+	l.images = imageCounts{}
 }
 
 func startCaptureLog(logger *slog.Logger) (*captureLog, func()) {

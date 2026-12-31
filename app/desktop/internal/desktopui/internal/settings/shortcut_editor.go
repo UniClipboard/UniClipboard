@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -71,7 +72,7 @@ type shortcutGroup struct {
 	actions   []desktopkeys.Action
 }
 
-func shortcutGroups() []shortcutGroup {
+func shortcutGroups(actions []desktopkeys.Action) []shortcutGroup {
 	groups := []shortcutGroup{
 		{id: desktopkeys.Global, title: "全局快捷键"},
 		{id: desktopkeys.Stack, title: "悬浮模式（仅悬浮时临时生效）"},
@@ -79,7 +80,7 @@ func shortcutGroups() []shortcutGroup {
 		{id: desktopkeys.History, title: "历史记录"},
 		{id: desktopkeys.Panel, title: "快捷面板"},
 	}
-	for _, action := range desktopkeys.ActionsForPlatform() {
+	for _, action := range actions {
 		if action.Scope == desktopkeys.Panel {
 			var title string
 			switch action.ID {
@@ -113,12 +114,21 @@ func shortcutGroups() []shortcutGroup {
 	return groups
 }
 
-func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) {
-	editor := &d.shortcutEditor
+func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, save func(form.Edit)) {
+	commit := func() { save(d.sessions.Policy.Shortcuts(cfg.Desktop.Shortcuts)) }
+	modes := desktopkeys.LayoutModes(cfg.Desktop)
+	if !slices.Contains(modes, d.layoutMode) {
+		d.layoutMode = modes[0]
+	}
+	custom := desktopkeys.LayoutID(cfg.Desktop) != desktopkeys.Default
+	actions := d.layoutEditorActions(cfg)
 	effective := desktopkeys.ResolvePanelDefaults(cfg.Desktop.Shortcuts)
 	conflicts := d.currentGlobalShortcutConflicts()
 	conflictByAction, conflictKeySet := globalShortcutConflictIndex(conflicts)
-	for _, scope := range shortcutGroups() {
+	for _, scope := range shortcutGroups(actions) {
+		if len(scope.actions) == 0 {
+			continue
+		}
 		groupProps := desktopkit.SettingsGroupProps{Title: d.tr(scope.title)}
 		if scope.id == desktopkeys.Global && !d.showWaylandShortcutExport() {
 			groupProps.Footer = d.tr("点击快捷键或「+」，即可设置组合键或长按单个按键。")
@@ -135,6 +145,12 @@ func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) 
 				if strings.Contains(action.Label, "%d") {
 					action.Label = fmt.Sprintf(d.tr(action.Label), i+1)
 				}
+				if custom && action.Scope == desktopkeys.Panel {
+					d.shortcutSettingsRow(k, cfg, action, nil, nil, func() {
+						save(d.sessions.Policy.PanelLayouts(cfg.Desktop.QuickPanelLayout, cfg.Desktop.QuickPanelLayouts))
+					})
+					continue
+				}
 				action.Defaults = desktopkeys.Bindings(effective, action)
 				d.shortcutSettingsRow(k, cfg, action, conflictByAction[action.ID], conflictKeySet[action.ID], commit)
 			}
@@ -143,6 +159,42 @@ func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) 
 				d.globalShortcutConflictFooter(k, len(conflicts))
 			}
 		}).Key(scope.id)
+		if scope.id == desktopkeys.Global {
+			liveSettingsGroup(k, "panel-layout", d.tr("快捷面板"), func() { d.layoutSelector(k, cfg, save, true) })
+		}
+	}
+	d.resetBindings(k, cfg, save, commit, custom)
+}
+
+func (d *Page) layoutEditorActions(cfg *form.Fields) []desktopkeys.Action {
+	actions := desktopkeys.ActionsForPlatform()
+	if desktopkeys.LayoutID(cfg.Desktop) == desktopkeys.Default {
+		return actions
+	}
+	list := make([]desktopkeys.Action, 0, len(actions))
+	for _, a := range actions {
+		if a.Scope != desktopkeys.Panel {
+			list = append(list, a)
+		}
+	}
+	return append(list, desktopkeys.LayoutActions(cfg.Desktop, d.layoutMode)...)
+}
+
+func (d *Page) resetBindings(k desktopkit.Kit, cfg *form.Fields, save func(form.Edit), commit func(), custom bool) {
+	if custom {
+		name := cfg.Desktop.QuickPanelLayout
+		k.Button(d.tr("恢复布局默认键位"), desktopkit.ButtonProps{Disabled: d.host.ShowBusy() || len(cfg.Desktop.QuickPanelLayouts[name].Modes) == 0}).Key("reset-layout").OnClick(func() {
+			if d.host.Busy() {
+				return
+			}
+			layouts := maps.Clone(cfg.Desktop.QuickPanelLayouts)
+			l := layouts[name]
+			l.Modes = nil
+			layouts[name] = l
+			d.EndRecording()
+			save(d.sessions.Policy.PanelLayouts(name, layouts))
+		})
+		return
 	}
 	k.Button(d.tr("全部恢复默认"), desktopkit.ButtonProps{Disabled: d.host.ShowBusy() || len(cfg.Desktop.Shortcuts) == 0}).Key("reset-shortcuts").OnClick(func() {
 		if d.host.Busy() {
@@ -150,13 +202,17 @@ func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) 
 		}
 		defer d.host.Publish()
 		cfg.Desktop.Shortcuts = nil
-		*editor = shortcutEditor{}
+		d.EndRecording()
 		commit()
 	})
 }
 
 func (d *Page) shortcutSettingsRow(k desktopkit.Kit, cfg *form.Fields, action desktopkeys.Action, actionConflicts []string, conflictKeys map[string]bool, commit func()) {
-	keys := desktopkeys.Bindings(cfg.Desktop.Shortcuts, action)
+	bindings := cfg.Desktop.Shortcuts
+	if action.Scope == desktopkeys.Panel && desktopkeys.LayoutID(cfg.Desktop) != desktopkeys.Default {
+		bindings = cfg.Desktop.QuickPanelLayouts[cfg.Desktop.QuickPanelLayout].Modes[d.layoutMode]
+	}
+	keys := desktopkeys.Bindings(bindings, action)
 	if action.ID == desktopkeys.TogglePanel {
 		keys = keycap.PanelBindings(&cfg.Desktop)
 	}
@@ -178,7 +234,7 @@ func (d *Page) shortcutSettingsRow(k desktopkit.Kit, cfg *form.Fields, action de
 		k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
 			Label: d.tr("更多操作"), Icon: desktopkit.IconMore, Disabled: d.host.ShowBusy(),
 			Items: []desktopkit.MenuEntry{
-				{ID: "reset", Label: d.tr("恢复默认"), Disabled: d.host.ShowBusy() || cfg.Desktop.Shortcuts[action.ID] == nil},
+				{ID: "reset", Label: d.tr("恢复默认"), Disabled: d.host.ShowBusy() || bindings[action.ID] == nil},
 				{ID: "clear", Label: d.tr("清除绑定"), Disabled: d.host.ShowBusy() || len(keys) == 0},
 			},
 			OnChoose: func(command string) {
@@ -475,7 +531,20 @@ func (d *Page) recordedShortcutPreview(k desktopkit.Kit, draft *ui.Signal[shortc
 }
 
 func (d *Page) applyShortcut(cfg *form.Fields, id string, keys []string) bool {
-	next, err := form.WithShortcut(cfg.Desktop, id, keys)
+	var err error
+	if strings.HasPrefix(id, "quickPanel.") && desktopkeys.LayoutID(cfg.Desktop) != desktopkeys.Default {
+		next, e := form.WithPanelShortcut(cfg.Desktop, d.layoutMode, id, keys)
+		err = e
+		if err == nil {
+			cfg.Desktop.QuickPanelLayouts = next
+		}
+	} else {
+		next, e := form.WithShortcut(cfg.Desktop, id, keys)
+		err = e
+		if err == nil {
+			cfg.Desktop.Shortcuts = next
+		}
+	}
 	if err != nil {
 		message := d.tr("此快捷键与现有绑定冲突。")
 		if d.shortcutEditor.id == id {
@@ -486,7 +555,6 @@ func (d *Page) applyShortcut(cfg *form.Fields, id string, keys []string) bool {
 		}
 		return false
 	}
-	cfg.Desktop.Shortcuts = next
 	d.shortcutEditor = shortcutEditor{}
 	return true
 }
@@ -499,4 +567,54 @@ func recordedShortcutKey(k desktopkit.Kit, stroke string) {
 	ui.Row().Style(style.Height(26), style.Padding(0, 8, 0, 8), style.Radius(5), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default")), style.Background(k.SubtleCardSurface()), style.Align(style.Center)).Children(func() {
 		ui.Text(keycap.Bindings([]string{stroke})).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true))
 	})
+}
+
+func (d *Page) layoutSelector(k desktopkit.Kit, cfg *form.Fields, save func(form.Edit), edit bool) {
+	id := desktopkeys.LayoutID(cfg.Desktop)
+	modes := desktopkeys.LayoutModes(cfg.Desktop)
+	if !slices.Contains(modes, d.layoutMode) {
+		d.layoutMode = modes[0]
+	}
+	items := []desktopkit.SelectItem{{Value: desktopkeys.Default, Label: "Default"}, {Value: desktopkeys.Vim, Label: "Vim"}}
+	for _, key := range slices.Sorted(maps.Keys(cfg.Desktop.QuickPanelLayouts)) {
+		if key == desktopkeys.Vim {
+			continue
+		}
+		name := cfg.Desktop.QuickPanelLayouts[key].Name
+		if name == "" {
+			name = key
+		}
+		items = append(items, desktopkit.SelectItem{Value: key, Label: name})
+	}
+	label := d.tr("快捷键布局")
+	k.SettingsRow(desktopkit.SettingsRowProps{Label: label}, nil, func() {
+		k.Select(desktopkit.SelectProps{Label: label, Items: items, Disabled: d.host.ShowBusy(), Value: desktopkit.SettingValue(id, func(next string) {
+			if d.host.Busy() || next == id {
+				return
+			}
+			candidate := cfg.Desktop
+			candidate.QuickPanelLayout = next
+			if desktopkeys.ValidateLayouts(candidate) != nil {
+				d.host.ReportConflict(d.tr("此快捷键与现有绑定冲突。"))
+				return
+			}
+			d.EndRecording()
+			d.layoutMode = ""
+			save(d.sessions.Policy.PanelLayouts(next, candidate.QuickPanelLayouts))
+		})}).Key("layout")
+	}).Key("panel-layout-picker")
+	if edit && len(modes) > 1 {
+		k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("编辑模式键位")}, nil, func() {
+			for _, mode := range modes {
+				panelChoice(k, strings.ToUpper(mode), d.layoutMode == mode, desktopkit.ButtonProps{Disabled: d.host.ShowBusy()}).Key(mode).OnClick(func() {
+					if d.host.Busy() || d.layoutMode == mode {
+						return
+					}
+					d.EndRecording()
+					d.layoutMode = mode
+					d.host.Publish()
+				})
+			}
+		}).Key("panel-mode")
+	}
 }

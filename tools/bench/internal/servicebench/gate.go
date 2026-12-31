@@ -195,7 +195,7 @@ func (r run) pairedMemory(ctx context.Context, binDir, output string) ([]sample.
 	sc := rep.Scenarios[0]
 	var metrics []sample.Metric
 	for _, phase := range sc.Phases {
-		if phase.Phase != "connected_idle" && phase.Phase != "settle_30_50" {
+		if phase.Phase != "connected_idle" && phase.Phase != "settle_30_50" && phase.Phase != "send" && phase.Phase != "settle_0_30" {
 			continue
 		}
 		for _, role := range []string{"sender", "receiver"} {

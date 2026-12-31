@@ -23,6 +23,20 @@ role = "button"
 name_key = "添加标签"
 
 [[scenes]]
+id = "history:load-failure"
+min_interactive_controls = 1
+
+[[scenes.anchors]]
+id = "failure"
+role = "heading"
+name_key = "无法加载历史记录"
+
+[[scenes.anchors]]
+id = "retry"
+role = "button"
+name_key = "重试"
+
+[[scenes]]
 id = "history:tag-editor"
 min_interactive_controls = 3
 
@@ -141,6 +155,26 @@ vertical_scroll = true
 min_interactive_controls = 1
 
 [[scenes]]
+id = "settings:drop"
+vertical_scroll = true
+min_interactive_controls = 3
+
+[[scenes]]
+id = "settings:copyFeedback"
+vertical_scroll = true
+min_interactive_controls = 7
+
+[[scenes.anchors]]
+id = "files"
+role = "toggle_button"
+name_key = "文件"
+
+[[scenes.anchors]]
+id = "sample"
+role = "button"
+name_key = "体验效果"
+
+[[scenes]]
 id = "settings:notifications"
 vertical_scroll = true
 min_interactive_controls = 1
@@ -183,7 +217,7 @@ min_interactive_controls = 1
 [[scenes]]
 id = "quick-panel"
 vertical_scroll = true
-custom_viewport = { name = "panel", width = 380, height = 366 }
+custom_viewport = { name = "panel", width = 340, height = 366 }
 min_hit_height_dip = 18.0
 min_interactive_controls = 1
 

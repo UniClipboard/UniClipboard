@@ -12,6 +12,8 @@ func (s *Desktop) OpenFromPanel(action string) {
 		s.d.switchWorkspace("settings")
 	case action == "settings":
 		s.d.openSettingsSection("quickPanel")
+	case action == "settings:drop":
+		s.d.openSettingsSection("drop")
 	case action == "settings:notifications":
 		s.d.openSettingsSection("notifications")
 	case action == "devices":
@@ -21,6 +23,10 @@ func (s *Desktop) OpenFromPanel(action string) {
 	case action == "main":
 		s.d.setWorkspace("history")
 	}
+}
+
+func (s *Desktop) SetDropOpener(open func()) {
+	s.d.nativeSettings.OpenDrop = open
 }
 
 // SetQuickPanelOpener delegates opening the independent panel window to the host.

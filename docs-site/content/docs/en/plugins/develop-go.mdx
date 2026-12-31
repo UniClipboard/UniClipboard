@@ -404,6 +404,10 @@ Follow these four steps:
 3. **Drive runs by ID (`start` / `read` / `submit` / `cancel`)**: Create a run on `start`, then handle status polling (`read`), user confirmation/input (`submit`), and cancellation (`cancel`) keyed by the supplied run ID.
 4. **Protect sensitive data**: Return private text and QR payloads only in the display step—Desktop consumes them once. Keep button labels and step IDs strictly public.
 
+Use `group` to place adjacent actions together and `advanced = true` to collapse advanced options. Use `form` to collect a fixed number of digits and `display` to show a pairing code. Set `poll = true` to check progress while the code is visible. Use `confirm` so the user can verify and approve the requesting device.
+
+Declare `channel = true` for actions that can create an [external channel](./external-channels). After initial pairing, return a channel candidate so Unic can ask for sync permission separately. If the connected space accepts more devices, keep the invitation action available in `describe`. A successful invitation uses the existing channel.
+
 ## Settings Schema
 
 Use `plugin/settings` to generate a static JSON Schema from a Go config struct. The host renders native settings forms from that schema, and `Init` uses the same schema to validate and apply defaults. The host **never runs the plugin to obtain the schema**.

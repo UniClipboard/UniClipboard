@@ -613,6 +613,109 @@ class LoopbackCliRegistrationTests(unittest.TestCase):
 
 
 class IosWorkflowWiringTests(unittest.TestCase):
+    def test_retry_uses_only_the_signed_build(self):
+        jobs = load_yaml(IOS_WORKFLOW)["jobs"]
+        build, upload = jobs["build"], jobs["upload"]
+        names = [s.get("name") for s in build["steps"]]
+        self.assertLess(names.index("Preflight signing and transport"), names.index("Build iOS bindings"))
+        self.assertNotIn("Upload to App Store Connect (TestFlight)", names)
+        self.assertEqual(upload["environment"], "mobile-ios")
+        self.assertEqual(set(upload["needs"]), {"build", "release-gate"})
+        self.assertIn("upload", jobs["testflight-notes"]["needs"])
+        self.assertNotIn("xcodebuild", str(upload))
+        self.assertNotIn("IOS_DISTRIBUTION_P12", str(upload))
+        self.assertIn("iosupload", upload["runs-on"])
+        for job in (upload, jobs["deliver"]):
+            download, = [step for step in job["steps"] if "download-artifact" in step.get("uses", "")]
+            self.assertEqual(download["with"]["artifact-ids"], "${{ needs.build.outputs.artifact_id }}")
+            self.assertNotIn("run-id", download["with"])
+        steps = {step.get("name"): step for step in upload["steps"]}
+        send = "Upload to App Store Connect (TestFlight)"
+        self.assertIn("--upload-app", steps[send]["run"])
+        self.assertIn("check-build", steps["Preflight upload guest and Apple build slot"]["run"])
+        self.assertLess(list(steps).index("Check previous TestFlight attempts"), list(steps).index(send))
+        script = steps["Verify signed candidate"]["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, candidate, sha = create_ios_fixture(root)
+            package = source / "dist/candidate"
+            package.mkdir(parents=True)
+            for name in ("candidate.json", "UniClipboard.ipa"):
+                shutil.copy(root / name, package)
+            (package / "dSYMs.zip").write_bytes(b"symbols")
+            sums = package / "SHA256SUMS"
+            sums.write_text("".join(hashlib.sha256((package / name).read_bytes()).hexdigest() + "  " + name + "\n"
+                                    for name in ("UniClipboard.ipa", "dSYMs.zip", "candidate.json")))
+            saved = root / "saved"
+            shutil.copytree(package, saved)
+            digest = hashlib.sha256(sums.read_bytes()).hexdigest()
+
+            def verify(source_sha=sha, expected=digest):
+                env = dict(os.environ, SOURCE_SHA=source_sha, SUMS_SHA256=expected,
+                           PYTHONPATH=str(ROOT / "tools/release"))
+                return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=source, env=env,
+                                      capture_output=True, timeout=30).returncode
+
+            self.assertEqual(verify(), 0)
+            # Replay the actual Bash guard with local GitHub job-history responses.
+            guard = steps["Check previous TestFlight attempts"]["run"]
+            history = root / "repos/fixture/actions/runs/22/attempts"
+            env = dict(os.environ, GH_TOKEN="fixture", GITHUB_API_URL=root.as_uri(),
+                       GITHUB_OUTPUT=str(root / "output"), ARTIFACT_ID="77", BUILD_ATTEMPT="1", CONFIRMED_ABSENT="",
+                       GITHUB_REPOSITORY="fixture", GITHUB_RUN_ID="22", GITHUB_RUN_ATTEMPT="3")
+
+            def resume():
+                return subprocess.run(["bash", "-eo", "pipefail", "-c", guard], cwd=source, env=env,
+                                      capture_output=True, timeout=20).returncode
+
+            def attempt(number, result):
+                path = history / str(number) / "jobs"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                job = {"name": "upload", "status": "completed", "steps": [{"name": send, "conclusion": result}]}
+                path.write_text(json.dumps({"total_count": 1, "jobs": [job]}))
+
+            markers = root / "repos/fixture/actions/artifacts"
+            markers.parent.mkdir(parents=True)
+            markers.write_text(json.dumps({"total_count": 0, "artifacts": []}))
+            attempt(1, "skipped")
+            self.assertNotEqual(resume(), 0)  # Missing attempt history.
+            attempt(2, "skipped")
+            self.assertEqual(resume(), 0)
+            env["GITHUB_RUN_ATTEMPT"] = "1"
+            def marker(run):
+                markers.write_text(json.dumps({"total_count": 1, "artifacts": [{"workflow_run": {"id": run}}]}))
+            marker(19)
+            self.assertNotEqual(resume(), 0)
+            marker(22)
+            env["GITHUB_RUN_ATTEMPT"] = "3"
+            self.assertEqual(resume(), 0)
+            for result in ("cancelled", "failure", "success", None):
+                attempt(1, result)
+                self.assertNotEqual(resume(), 0)  # A delayed Apple listing cannot prove absence.
+            attempt(1, "failure")
+            for token in ("21:1:77", "22:2:77", "22:1:78"):
+                env["CONFIRMED_ABSENT"] = token
+                self.assertNotEqual(resume(), 0)
+            env["CONFIRMED_ABSENT"] = "22:1:77"
+            self.assertEqual(resume(), 0)
+            env["BUILD_ATTEMPT"] = "2"
+            self.assertNotEqual(resume(), 0)  # Rebuilding invalidates reconciliation.
+            env["BUILD_ATTEMPT"] = "1"
+            attempt(1, "success")
+            self.assertNotEqual(resume(), 0)
+            shutil.rmtree(package)
+            self.assertNotEqual(verify(), 0)
+            shutil.copytree(saved, package)
+            self.assertEqual(verify(), 0)
+            self.assertNotEqual(verify("0" * 40), 0)
+            self.assertNotEqual(verify(expected=""), 0)
+            self.assertNotEqual(verify(expected="0" * 64), 0)
+            (package / "UniClipboard.ipa").write_bytes(b"wrong build")
+            self.assertNotEqual(verify(), 0)
+            sums.write_text("")
+            self.assertNotEqual(verify(), 0)
+
+
     def test_release_ios_workflow_wires_flarerelease_registration(self):
         workflow = load_yaml(IOS_WORKFLOW)
         deliver = workflow["jobs"]["deliver"]

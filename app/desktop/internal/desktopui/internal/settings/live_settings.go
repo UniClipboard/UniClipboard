@@ -63,8 +63,12 @@ func (d *Page) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 		d.storageSettings(k, &cfg, func() { save(d.sessions.Policy.Storage(cfg.History, cfg.Storage.MaxBytes)) })
 
 	case "shortcuts":
-		d.editShortcuts(k, &cfg, func() { save(d.sessions.Policy.Shortcuts(cfg.Desktop.Shortcuts)) })
+		d.editShortcuts(k, &cfg, save)
 
+	case "drop":
+		d.dropSettings(k, &cfg.Desktop.Drop, func() { save(d.sessions.Policy.Drop(cfg.Desktop.Drop)) })
+	case "copyFeedback":
+		d.feedbackSettings(k, &cfg.Desktop.CopyFeedback, func() { save(d.sessions.Policy.CopyFeedback(cfg.Desktop.CopyFeedback)) })
 	case "notifications":
 		d.notificationSettingsContent(k, &cfg, func() { save(d.sessions.Policy.Notifications(cfg.Desktop.Notifications)) })
 
@@ -140,12 +144,12 @@ func (d *Page) generalSettings(k desktopkit.Kit) {
 		}, func(_ languageAndDeviceView) { d.languageAndDeviceSettings(k) })
 		d.startupSettings(k)
 		d.cliInstallSettings(k)
-		d.downloadProxySettings(k)
+		d.networkProxySettings(k)
 	})
 }
 
 // Keep the draft mounted during unrelated service refreshes.
-func (d *Page) downloadProxySettings(k desktopkit.Kit) {
+func (d *Page) networkProxySettings(k desktopkit.Kit) {
 	type preference struct{ value, language string }
 	ui.DynamicOn(func() preference {
 		d.revision.Signal().Get()
@@ -184,8 +188,8 @@ func (d *Page) downloadProxySettings(k desktopkit.Kit) {
 			d.host.Publish()
 		}
 		liveSettingsGroup(k, "downloads", d.tr("网络"), func() {
-			label := d.tr("下载代理")
-			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。")}, nil, func() {
+			label := d.tr("网络代理")
+			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("用于插件市场、应用更新和诊断报告。支持 HTTP 和 SOCKS5，留空使用自动设置。")}, nil, func() {
 				ui.Box().Key("download-proxy-address").Style(s.Width(215)).Children(func() {
 					k.TextField(desktopkit.TextFieldProps{Label: label, Value: draft, Placeholder: d.tr("自动"), MaxLength: 512, OnEdit: clearError, OnSubmit: save})
 				})
@@ -610,6 +614,7 @@ func (d *Page) groupedSettings(k desktopkit.Kit, page string) {
 			save := func() {
 				submit(d.sessions.Policy.PanelActions(cfg.Desktop.Stack, cfg.Desktop.Cue, cfg.Desktop.QuickOpen))
 			}
+			liveSettingsGroup(k, "panel-layout", d.tr("快捷键布局"), func() { d.layoutSelector(k, cfg, submit, false) })
 			d.floatingStackSettings(k, cfg, save)
 			d.actionCueSettings(k, cfg, save)
 			d.quickOpenSettings(k, cfg, save)
@@ -620,14 +625,15 @@ func (d *Page) groupedSettings(k desktopkit.Kit, page string) {
 
 func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 	type behaviorView struct {
-		doubleClick, position, language, cache string
-		flipAbove, writePending, disabled      bool
+		doubleClick, position, language, cache      string
+		copyOnly, flipAbove, writePending, disabled bool
 	}
 	// Keep the menu mounted when background updates do not change these controls.
 	ui.DynamicOn(func() behaviorView {
 		d.revision.Signal().Get()
 		desktop := d.sessions.Policy.View().Config.Desktop
 		return behaviorView{
+			copyOnly:     desktop.QuickPanelCopyOnly,
 			doubleClick:  desktop.QuickPanelDoubleClickOrDefault(),
 			cache:        desktop.QuickPanelCacheOrDefault(),
 			language:     d.host.Language(),
@@ -638,7 +644,28 @@ func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 		}
 	}, func(state behaviorView) {
 		liveSettingsGroup(k, "quick-panel-behavior", d.tr("面板行为"), func() {
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label: d.tr("仅复制"), Description: d.tr("选择条目时只更新剪贴板，由你手动粘贴。"),
+			}, nil, func() {
+				checked := ui.NewSignal(state.copyOnly)
+				ui.Watch(checked.Get, func(next, _ bool) {
+					if next == state.copyOnly {
+						return
+					}
+					if d.host.Busy() {
+						// Reject the click in the control as well as in the save callback.
+						checked.Set(state.copyOnly)
+						return
+					}
+					d.editSettings(d.sessions.Policy.PanelCopyOnly(next))
+					d.host.Publish()
+				})
+				k.Switch(checked, desktopkit.SwitchProps{Label: d.tr("仅复制"), Disabled: state.disabled}).Key("quick-panel-copy-only-switch")
+			}).Key("quick-panel-copy-only")
 			label := d.tr("双击行为")
+			if state.copyOnly {
+				state.doubleClick = config.QuickPanelDoubleClickCopy
+			}
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label: label, Description: d.tr("在单选模式下双击历史条目或图片时执行。"),
 			}, nil, func() {
@@ -651,7 +678,7 @@ func (d *Page) quickPanelBehaviorSettings(k desktopkit.Kit) {
 						d.editSettings(d.sessions.Policy.PanelDoubleClick(next))
 						d.host.Publish()
 					}),
-					Disabled: state.disabled,
+					Disabled: state.disabled || state.copyOnly,
 					Items: []desktopkit.SelectItem{
 						{Value: config.QuickPanelDoubleClickCopy, Label: d.tr("复制并关闭")},
 						{Value: config.QuickPanelDoubleClickPaste, Label: d.tr("粘贴并关闭")},

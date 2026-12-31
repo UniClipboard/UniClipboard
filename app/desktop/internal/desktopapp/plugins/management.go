@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -19,7 +18,6 @@ import (
 type Session struct {
 	port.SessionState
 	Client                     *api.Client
-	Devices                    *devices.Session
 	instance, version, service string
 	generation                 uint64
 	definitions                []plugin.ManagementOperation
@@ -27,6 +25,7 @@ type Session struct {
 	formRead                   context.CancelFunc
 	readingForm                *port.Form
 	available                  *port.Availability
+	refreshAvailability        bool
 	active                     *managementRun
 	previous                   <-chan struct{}
 }
@@ -55,6 +54,7 @@ func (s *Session) resetManagement() {
 		s.read = nil
 	}
 	s.available = nil
+	s.refreshAvailability = false
 }
 
 // Select invalidates a draft on service or instance replacement. Passing
@@ -75,7 +75,7 @@ func (s *Session) Select(ctx context.Context, post func(func()), service string,
 		s.instance, s.version, s.service = item.ID, item.Version, service
 		s.definitions = definitions
 	}
-	if len(definitions) == 0 || s.read != nil || s.available != nil || s.active != nil || ctx.Err() != nil {
+	if len(definitions) == 0 || s.read != nil || (s.available != nil && !s.refreshAvailability) || s.active != nil || ctx.Err() != nil {
 		return retire
 	}
 	read, stop := context.WithCancel(ctx)
@@ -103,7 +103,11 @@ func (s *Session) Select(ctx context.Context, post func(func()), service string,
 		post(func() {
 			if read.Err() == nil {
 				stop()
-				s.read, s.available = nil, result
+				s.read, s.refreshAvailability = nil, false
+				// Preserve the mounted controls when the operation list is unchanged.
+				if s.available == nil || s.available.Failed != result.Failed || !slices.Equal(s.available.Operations, result.Operations) {
+					s.available = result
+				}
 			}
 		})
 	}()
@@ -119,7 +123,7 @@ func (s *Session) Retry() {
 type managementRun struct {
 	id, operation string
 	cancel        context.CancelFunc
-	submit        chan struct{}
+	submit        chan string
 }
 
 func (s *Session) Cancel() {
@@ -129,10 +133,10 @@ func (s *Session) Cancel() {
 	}
 }
 
-func (s *Session) Submit() {
+func (s *Session) Submit(input string) {
 	if s.active != nil {
 		select {
-		case s.active.submit <- struct{}{}:
+		case s.active.submit <- input:
 		default:
 		}
 	}
@@ -154,9 +158,15 @@ func (s *Session) Start(ctx context.Context, post func(func()), id string, op pl
 		return false
 	}
 	work, cancel := context.WithCancel(ctx)
-	run := &managementRun{id: id, operation: op.ID, cancel: cancel, submit: make(chan struct{}, 1)}
+	run := &managementRun{id: id, operation: op.ID, cancel: cancel, submit: make(chan string, 1)}
 	previous, done := s.previous, make(chan struct{})
-	s.active, s.previous, s.available = run, done, nil
+	// Keep the settings visible under the modal and during the follow-up
+	// read. A new run always checks availability again before starting.
+	if s.read != nil {
+		s.read()
+		s.read = nil
+	}
+	s.active, s.previous, s.refreshAvailability = run, done, true
 	go func() {
 		defer close(done)
 		if previous != nil {
@@ -229,38 +239,48 @@ func (m *managementRun) run(ctx context.Context, client *api.Client, show func(e
 			_, _ = call("cancel")
 		}
 	}()
+	var displayed uint64
 	for out.Status == "running" && ctx.Err() == nil {
-		cmd.Revision = out.Revision
-		cmd.Step = out.Step
-		cmd.Acknowledge = false
-		if out.Kind == "display" {
-			revealed, revealErr := call("reveal")
-			if revealErr != nil {
+		cmd.Revision, cmd.Step, cmd.Acknowledge, cmd.Input = out.Revision, out.Step, false, ""
+		if out.Kind == "wait" {
+			show(out)
+		} else if displayed != out.Revision {
+			revealed, err := call("reveal")
+			if err != nil {
 				return port.Failed
 			}
 			show(revealed)
+			displayed = out.Revision
+		}
+		remaining := time.Until(time.UnixMilli(out.Expires))
+		if remaining <= 0 {
+			return port.Failed
+		}
+		if out.Poll || out.Kind == "wait" {
 			select {
 			case <-ctx.Done():
 				return port.Failed
-			case <-time.After(time.Until(time.UnixMilli(out.Expires))):
-				show(engineapi.ManagementSnapshot{})
-				return port.Failed
-			case <-m.submit:
-				cmd.Acknowledge = true
+			case <-time.After(min(remaining, 750*time.Millisecond)):
 			}
 		} else {
-			show(out)
 			select {
 			case <-ctx.Done():
 				return port.Failed
-			case <-time.After(350 * time.Millisecond):
+			case <-time.After(remaining):
+				return port.Failed
+			case cmd.Input = <-m.submit:
+				cmd.Acknowledge = true
 			}
+		}
+		if ctx.Err() != nil {
+			return port.Failed
 		}
 		method := "read"
 		if cmd.Acknowledge {
 			method = "submit"
 		}
 		next, callErr := call(method)
+		cmd.Input = ""
 		if callErr != nil {
 			return port.Failed
 		}

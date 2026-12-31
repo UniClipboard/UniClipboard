@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 func TestClipboardEchoE2E(t *testing.T) {
@@ -37,9 +39,13 @@ func TestClipboardEchoE2E(t *testing.T) {
 		}
 	})
 
-	newHost := func(t *testing.T, info api.DeviceInfo) node {
+	loggedHost := func(t *testing.T, info api.DeviceInfo, log *captureHandler, extra ...api.PluginInstance) node {
 		t.Helper()
 		return newContentNode(t, func(o *Options) {
+			if log != nil {
+				o.Logger = slog.New(log)
+			}
+			o.Plugins = append(o.Plugins, extra...)
 			o.LocalDeviceInfo = info
 			// Keep all receipts across scenarios so each new transfer adds one.
 			o.Resources.MaxReceived = 64
@@ -50,8 +56,23 @@ func TestClipboardEchoE2E(t *testing.T) {
 			}
 		})
 	}
+	newHost := func(t *testing.T, info api.DeviceInfo, extra ...api.PluginInstance) node {
+		return loggedHost(t, info, nil, extra...)
+	}
+	decisions := func(h *captureHandler) []capturedLog {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		var records []capturedLog
+		for _, r := range h.records {
+			if r.msg == "history.decision" {
+				records = append(records, r)
+			}
+		}
+		return records
+	}
+	phoneLog := new(captureHandler)
 	mac := newHost(t, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS})
-	phone := newHost(t, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSiOS})
+	phone := loggedHost(t, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSiOS}, phoneLog)
 	start(t, mac)
 	start(t, phone)
 	pairTwo(t, mac, phone)
@@ -132,11 +153,12 @@ func TestClipboardEchoE2E(t *testing.T) {
 			}
 		}
 	}
-	capture := func(t *testing.T, in api.ContentInput, want api.Disposition) {
+	capture := func(t *testing.T, in api.ContentInput, want api.Disposition) api.HistoryID {
 		t.Helper()
 		before := sendCount(t, phone)
 		got, err := phone.e.ObserveClipboard(ctx, nextObservation(stage(t, phone, in)))
 		check(t, phone, got, err, want, before)
+		return got.HistoryID
 	}
 	text := func(s string) api.ContentInput {
 		return api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, s)}}
@@ -163,6 +185,108 @@ func TestClipboardEchoE2E(t *testing.T) {
 		}
 	}
 
+	run("apple-handoff-bridge", func(t *testing.T) {
+		log := new(captureHandler)
+		bridge := loggedHost(t, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS}, log)
+		win := newHost(t, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSWindows})
+		start(t, bridge)
+		start(t, win)
+		pairTwo(t, bridge, win)
+		seq := uint64(1)
+		if _, err := bridge.e.ObserveClipboard(ctx, api.Observation{Epoch: epoch, Sequence: seq, Mode: api.ObserveBaseline}); err != nil {
+			t.Fatal(err)
+		}
+		var handoffs uint64
+		observe := func(in api.ContentInput, manual bool, want api.Disposition) api.HistoryID {
+			t.Helper()
+			handoffs++
+			before := sendCount(t, bridge)
+			seq++
+			o := api.Observation{Epoch: epoch, Sequence: seq, Mode: api.ObserveChange, CopyID: fmt.Sprint(seq), LeaseID: stage(t, bridge, in), AppleHandoff: true, UserInitiated: manual}
+			got, err := bridge.e.ObserveClipboard(ctx, o)
+			check(t, bridge, got, err, want, before)
+			o.AppleHandoff = false
+			if _, err := bridge.e.ObserveClipboard(ctx, o); err == nil {
+				t.Fatal("replay changed origin")
+			}
+			outcome := "queued"
+			if want == api.DispLocalOnly {
+				outcome = "duplicate_suppressed"
+			}
+			eventually(t, "Handoff diagnostic", func() bool {
+				log.mu.Lock()
+				defer log.mu.Unlock()
+				count := uint64(0)
+				for _, r := range log.records {
+					if r.msg == "clipboard.handoff" {
+						count++
+						if count == handoffs {
+							return len(r.attrs) == 2 && r.attrs["origin"] == "apple_handoff" && r.attrs["sync"] == outcome
+						}
+					}
+				}
+				return false
+			})
+			return got.HistoryID
+		}
+		peer := func(in api.ContentInput) api.HistoryID {
+			t.Helper()
+			return send(t, win, bridge, stage(t, win, in), selfID(bridge.e)).HistoryID
+		}
+		id := observe(text("bridge first"), false, api.DispSubmitted)
+		page, err := bridge.e.ListHistory(ctx, api.ListHistoryRequest{Filter: api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindAppleHandoff}}})
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != id || len(received(win.e)) != 1 {
+			t.Fatal("missing independent source or Windows receipt", err)
+		}
+		if peer(text("bridge first")) != id {
+			t.Fatal("return created another history item")
+		}
+		if got := peer(text("peer first")); observe(text("peer first"), false, api.DispLocalOnly) != got {
+			t.Fatal("text echo duplicated history")
+		}
+		peer(text("manual"))
+		observe(text("manual"), true, api.DispSubmitted)
+		img := func(v uint8) api.ContentInput { return picture(t, v, png.NoCompression) }
+		if got := peer(img(43)); observe(img(44), false, api.DispSubmitted) == got {
+			t.Fatal("size collision lost original")
+		}
+		eventually(t, "independent Handoff image grouping", func() bool {
+			for _, r := range decisions(log) {
+				if r.attrs["origin"] == "apple_handoff" && r.attrs["group"] == "joined" {
+					return true
+				}
+			}
+			return false
+		})
+		// A different stable generation retired the previous peer image.
+		observe(img(43), false, api.DispSubmitted)
+		if got := peer(img(41)); observe(img(41), false, api.DispLocalOnly) != got {
+			t.Fatal("exact image duplicated history")
+		}
+		// The preceding receipt was consumed by one stable generation.
+		observe(img(41), false, api.DispSubmitted)
+		photo := func() api.ContentInput {
+			f := fileIn("handoff.png", string(pngBytes(t)))
+			f.MIME = "application/octet-stream"
+			return api.ContentInput{Files: []api.FileInput{f}}
+		}
+		if got := peer(photo()); observe(photo(), false, api.DispLocalOnly) != got {
+			t.Fatal("image file echo duplicated history")
+		}
+		// A native copy without the Apple marker must also retire older receipts.
+		first := peer(img(45))
+		before := sendCount(t, bridge)
+		seq++
+		o := api.Observation{Epoch: epoch, Sequence: seq, Mode: api.ObserveChange, CopyID: fmt.Sprint(seq), LeaseID: stage(t, bridge, img(46))}
+		got, err := bridge.e.ObserveClipboard(ctx, o)
+		check(t, bridge, got, err, api.DispSubmitted, before)
+		if observe(img(45), false, api.DispSubmitted) != first {
+			t.Fatal("independent repeat lost the original history item")
+		}
+		if got := peer(img(47)); observe(img(47), false, api.DispLocalOnly) != got {
+			t.Fatal("later receipt lost its independent match")
+		}
+	})
 	run("receipt-first-after-deferred-apply", func(t *testing.T) {
 		const message = "receipt-first"
 		rc := send(t, mac, phone, stage(t, mac, text(message)), phoneID)
@@ -192,10 +316,37 @@ func TestClipboardEchoE2E(t *testing.T) {
 		if len(rc.Content.Parts) != 2 {
 			t.Fatalf("expected plain text and HTML in the receipt, got %d parts", len(rc.Content.Parts))
 		}
+		if id := capture(t, text("rich"), api.DispLocalOnly); id != rc.HistoryID {
+			t.Fatal("the plain echo must keep the original rich item")
+		}
+		item, err := phone.e.GetItem(ctx, rc.HistoryID)
+		if err != nil || len(item.Parts) != 2 || item.Origin.DeviceID != macID {
+			t.Fatal("the plain echo lost the original representations or source")
+		}
 		capture(t, richText("rich", "<b>rich</b>"), api.DispLocalOnly)
-		capture(t, text("rich"), api.DispLocalOnly)
-		capture(t, richText("rich", "<i>rich</i>"), api.DispSubmitted)
+		eventually(t, "rich and exact decisions", func() bool {
+			rows := decisions(phoneLog)
+			return len(rows) >= 2 && rows[len(rows)-2].attrs["decision"] == "rich_echo" && rows[len(rows)-2].attrs["origin"] == "local" && rows[len(rows)-1].attrs["decision"] == "exact_reuse"
+		})
+		if id := capture(t, richText("rich", "<i>rich</i>"), api.DispSubmitted); id == rc.HistoryID {
+			t.Fatal("changed HTML must remain independent")
+		}
 		capture(t, text("other"), api.DispSubmitted)
+	})
+	run("deleted-rich-echo", func(t *testing.T) {
+		in := text("deleted")
+		in.Representations = append(in.Representations, rep(MimeHTML, "<b>deleted</b>"))
+		rc := send(t, mac, phone, stage(t, mac, in), phoneID)
+		item, err := phone.e.GetItem(ctx, rc.HistoryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := phone.e.DeleteItem(ctx, api.DeleteItemRequest{ID: item.ID, ExpectedRevision: item.Revision}); err != nil {
+			t.Fatal(err)
+		}
+		if id := capture(t, text("deleted"), api.DispLocalOnly); id == item.ID {
+			t.Fatal("an echo resurrected a deleted item")
+		}
 	})
 	run("plain-to-rich-projection", func(t *testing.T) {
 		richText := func(plain, html string) api.ContentInput {
@@ -206,8 +357,10 @@ func TestClipboardEchoE2E(t *testing.T) {
 		capture(t, richText("plain-other", "<p>plain-other</p>"), api.DispSubmitted)
 	})
 	run("image-fingerprint", func(t *testing.T) {
-		send(t, mac, phone, stage(t, mac, picture(t, 24, png.NoCompression)), phoneID)
-		capture(t, picture(t, 24, png.NoCompression), api.DispSubmitted)
+		peer := send(t, mac, phone, stage(t, mac, picture(t, 24, png.NoCompression)), phoneID)
+		if id := capture(t, picture(t, 24, png.NoCompression), api.DispSubmitted); id != peer.HistoryID {
+			t.Fatal("a fresh copy of the same PNG must reuse the peer history item")
+		}
 		capture(t, picture(t, 24, png.BestCompression), api.DispSubmitted)
 		capture(t, picture(t, 25, png.NoCompression), api.DispSubmitted)
 	})
@@ -506,6 +659,55 @@ func TestClipboardEchoE2E(t *testing.T) {
 			t.Fatal("the renewed local capture did not advance the item revision")
 		}
 	})
+	for _, tc := range []struct {
+		name, mime, data string
+	}{
+		{"text", MimeText, "sharedsnapshot"},
+		{"png", MimePNG, string(pngBytes(t))},
+	} {
+		run("history-channel-peer-clipboard-"+tc.name, func(t *testing.T) {
+			input := func() api.ContentInput {
+				return api.ContentInput{Representations: []api.RepresentationInput{rep(tc.mime, tc.data)}}
+			}
+			backend := &storeBackend{id: "test.channel", kind: plugin.TransportObjectStore, chans: true}
+			receiver := newHost(t, api.DeviceInfo{OS: api.DeviceOSiOS}, api.PluginInstance{Plugin: backend})
+			start(t, receiver)
+			pairTwo(t, mac, receiver)
+			channel := addCh(t, receiver, backend.id)
+			if _, err := receiver.e.ObserveClipboard(ctx, api.Observation{Epoch: epoch, Sequence: 1, Mode: api.ObserveBaseline}); err != nil {
+				t.Fatal(err)
+			}
+			if err := backend.rcv.Receive(ctx, channel.ID, plugin.Received{
+				Transfer: "t1", View: "v1", Parts: []plugin.ReceivedPart{{MIME: tc.mime, Data: []byte(tc.data)}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			rows := received(receiver.e)
+			if len(rows) != 1 || rows[0].ChannelID != channel.ID || rows[0].ReceiptID == "" || rows[0].HistoryID == "" {
+				t.Fatal("missing external receipt or history")
+			}
+			external := rows[0]
+			peer := send(t, mac, receiver, stage(t, mac, input()), selfID(receiver.e))
+			if peer.PeerID != macID || peer.ReceiptID == "" || peer.ReceiptID == external.ReceiptID || peer.HistoryID != external.HistoryID {
+				t.Fatal("peer and channel must keep separate receipts for one history item")
+			}
+			before := sendCount(t, receiver)
+			got, err := receiver.e.ObserveClipboard(ctx, api.Observation{
+				Epoch: epoch, Sequence: 2, Mode: api.ObserveChange, LeaseID: stage(t, receiver, input()), CopyID: "system-copy",
+				// Model a host-reported ambiguous post-write image. Unmarked
+				// independent copies are covered by image-fingerprint.
+				LocalOnly: tc.mime == MimePNG,
+			})
+			check(t, receiver, got, err, api.DispLocalOnly, before)
+			page, err := receiver.e.ListHistory(ctx, api.ListHistoryRequest{})
+			if err != nil || len(page.Items) != 1 || page.Items[0].ID != external.HistoryID || got.HistoryID != external.HistoryID {
+				t.Fatal("the matching clipboard observation must reuse the channel and peer history item")
+			}
+			if ids := searchHitIDs(t, receiver.e, api.HistorySearchQuery{}); !slices.Equal(ids, []api.HistoryID{external.HistoryID}) {
+				t.Fatal("search must return the shared history item exactly once")
+			}
+		})
+	}
 	run("history-representations", func(t *testing.T) {
 		rich := func(html string, reverse bool) api.ContentInput {
 			in := text("history-markup")
@@ -572,6 +774,96 @@ func TestClipboardEchoE2E(t *testing.T) {
 		// Receipt metadata alone cannot identify who copied this file.
 		copyToMac(t, file("file-A"), "file-A")
 		copyToMac(t, file("file-B"), "file-B")
+	})
+	run("history-image-groups", func(t *testing.T) {
+		backend := &storeBackend{id: "test.channel", kind: plugin.TransportObjectStore, chans: true}
+		logs := new(captureHandler)
+		receiver := loggedHost(t, api.DeviceInfo{OS: api.DeviceOSiOS}, logs, api.PluginInstance{Plugin: backend})
+		start(t, receiver)
+		pairTwo(t, mac, receiver)
+		ch := addCh(t, receiver, backend.id)
+		e := receiver.e
+		if _, err := e.ObserveClipboard(ctx, api.Observation{Epoch: epoch, Sequence: 1, Mode: api.ObserveBaseline}); err != nil {
+			t.Fatal(err)
+		}
+		sample := func(shade uint8) string {
+			data, err := io.ReadAll(picture(t, shade, png.NoCompression).Representations[0].Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(data)
+		}
+		a, b, c := sample(61), sample(62), sample(63)
+		if len(a) != len(b) || len(b) != len(c) || a == b || b == c || a == c {
+			t.Fatal("invalid collision fixture")
+		}
+		fileInput := func(name, data string) api.ContentInput {
+			f := fileIn(name, data)
+			f.MIME = MimePNG
+			return api.ContentInput{Files: []api.FileInput{f}}
+		}
+		if err := backend.rcv.Receive(ctx, ch.ID, plugin.Received{Transfer: "t1", View: "v1", Parts: []plugin.ReceivedPart{{MIME: MimePNG, Data: []byte(a)}}}); err != nil {
+			t.Fatal(err)
+		}
+		rows := received(e)
+		if len(rows) != 1 {
+			t.Fatal("missing external image")
+		}
+		external := rows[0].HistoryID
+		peer := send(t, mac, receiver, stage(t, mac, fileInput("one.png", b)), selfID(e))
+		if peer.Content.Parts[0].MIME != "application/octet-stream" {
+			t.Fatal("expected a file without MIME on the paired transport")
+		}
+		before := sendCount(t, receiver)
+		got, err := e.ObserveClipboard(ctx, api.Observation{Epoch: epoch, Sequence: 2, Mode: api.ObserveChange, CopyID: "system-copy", LeaseID: stage(t, receiver, fileInput("two.png", c)), LocalOnly: true})
+		check(t, receiver, got, err, api.DispLocalOnly, before)
+		eventually(t, "one decision per committed original", func() bool { return len(decisions(logs)) == 3 })
+		summary := decisions(logs)
+		if summary[0].level != slog.LevelDebug || summary[0].attrs["origin"] != "external" || summary[0].attrs["decision"] != "new" || summary[0].attrs["reason"] != "no_match" {
+			t.Fatal("missing initial debug decision")
+		}
+		for i, origin := range []string{"device", "local"} {
+			entry := summary[i+1]
+			a := entry.attrs
+			if entry.level != slog.LevelInfo || len(a) != 7 || a["decision"] != "new" || a["origin"] != origin || a["group"] != "joined" || a["members"] != fmt.Sprint(i+2) || a["elapsed_ms"] == "" || a["group_tag"] == "" || a["group_tag"] != summary[1].attrs["group_tag"] {
+				t.Fatal("unexpected image join diagnostics")
+			}
+		}
+		originals := map[api.HistoryID]string{external: a, peer.HistoryID: b, got.HistoryID: c}
+		if len(originals) != 3 {
+			t.Fatal("grouping reused an original")
+		}
+		for id, want := range originals {
+			h, err := e.RetainHistoryContent(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = e.ReleaseContent(bg, h.LeaseID) })
+			if readAll(t, e, h.LeaseID, h.Content.Parts[0].ID) != want {
+				t.Fatal("grouping replaced the original bytes")
+			}
+		}
+		expect := func(filter api.HistoryFilter, id api.HistoryID) {
+			t.Helper()
+			page, err := e.ListHistory(ctx, api.ListHistoryRequest{Filter: filter})
+			if err != nil || len(page.Items) != 1 || page.Items[0].ID != id {
+				t.Fatalf("expected one matching original, got %d (%v)", len(page.Items), err)
+			}
+		}
+		expect(api.HistoryFilter{}, got.HistoryID)
+		expect(api.HistoryFilter{DeviceID: macID}, peer.HistoryID)
+		expect(api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindExternal}}, external)
+		if ids := searchHitIDs(t, e, api.HistorySearchQuery{}); !slices.Equal(ids, []api.HistoryID{got.HistoryID}) {
+			t.Fatal("search split an image group")
+		}
+		local, err := e.GetItem(ctx, got.HistoryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.DeleteItem(ctx, api.DeleteItemRequest{ID: local.ID, ExpectedRevision: local.Revision}); err != nil {
+			t.Fatal(err)
+		}
+		expect(api.HistoryFilter{}, peer.HistoryID)
 	})
 	run("verified-file-write", func(t *testing.T) {
 		const body = "verified-file"

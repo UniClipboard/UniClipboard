@@ -66,6 +66,49 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 	}
 }
 
+func TestQuickPanelPendingSearch(t *testing.T) {
+	for _, tc := range []struct {
+		theme, locale string
+		bottomUp      bool
+	}{{"dark", "zh-CN", true}, {"light", "de", false}} {
+		t.Run(tc.locale, func(t *testing.T) {
+			l := newStaticLiveState()
+			setFixtureLanguage(l, tc.locale)
+			editFixtureSearch(l, "222")
+			l.Browse.Loaded = true
+			l.Browse.ForegroundLoading = true
+			l.Browse.LoadingSince = time.Now().Add(-time.Second)
+			p := &View{queue: fixtureQueue(), theme: tc.theme, bottomUp: tc.bottomUp,
+				visible: true, hovered: -1, keyboard: true, live: &quickLive{binding: l}}
+			tt := ui.NewTester(p.Draw, 380, 366)
+			defer tt.Close()
+			tt.SetScale(2)
+			tt.Frame()
+			if dir := os.Getenv("UNIC_SMOOTH_SEARCH_EVIDENCE"); dir != "" {
+				proof.SavePNG(t, filepath.Join(dir, "pending-"+tc.locale+".png"), tt.Image())
+			}
+			label := p.tr("正在搜索…")
+			count := fmt.Sprintf(p.tr("%d 条"), 0)
+			if tt.HasExactText(count) {
+				t.Errorf("pending search showed a final count: %v", tt.Texts())
+			}
+			if r, ok := tt.Find(label); !ok || r.X+r.W/2 < 180 || r.X+r.W/2 > 210 || r.Y+r.H/2 < 160 || r.Y+r.H/2 > 206 {
+				t.Errorf("expected centered search status, got %+v, %v", r, tt.Texts())
+			}
+			clearButton, ok := tt.Find(p.tr("清空"))
+			l.Browse.ForegroundLoading = false
+			p.update()
+			tt.Frame()
+			if !tt.HasExactText(count) || tt.HasExactText(label) {
+				t.Errorf("unexpected completed search: %v", tt.Texts())
+			}
+			if after, found := tt.Find(p.tr("清空")); !ok || !found || after != clearButton {
+				t.Errorf("clear button moved from %+v to %+v", clearButton, after)
+			}
+		})
+	}
+}
+
 func TestCapturePanelSmoothSearchEvidence(t *testing.T) {
 	dir := os.Getenv("UNIC_SMOOTH_SEARCH_EVIDENCE")
 	if dir == "" {

@@ -14,11 +14,15 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
 const adapterTTL = 10 * time.Second
 
 type adapterState struct {
+	feedbackLease        engineapi.LeaseID
+	feedback             *feedbackSlot
+	decodingFeedback     bool
 	mu                   sync.Mutex
 	n                    *Node
 	session              string
@@ -78,6 +82,7 @@ func (a *adapterState) resetLocked() {
 	if a.session == "" {
 		return
 	}
+	a.clearFeedbackLocked()
 	hadPanel := a.panelTx != nil
 	if hadPanel && a.panelTx.withObserver {
 		a.abortPanelTxLocked("unavailable")
@@ -395,6 +400,10 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 							mapped.LeaseID != "" && mapped.AppliedToken == "" && !mapped.LocalOnly && !mapped.UserInitiated {
 							switch result.Disposition {
 							case engineapi.DispSubmitted, engineapi.DispPreparing, engineapi.DispDisabled, engineapi.DispNoTargets, engineapi.DispTooLarge:
+								a.clearFeedbackLocked()
+								if n.cfg != nil && n.cfg.Current().Desktop.CopyFeedback.Enabled {
+									a.feedbackLease = mapped.LeaseID
+								}
 								n.hub.emit(api.Event{Kind: api.EventClipboardCopy})
 							}
 						}
@@ -413,13 +422,13 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 						}
 						if a.ready {
 							if in.Method == "external-observe" {
-								out = n.publishExternalSystem(ctx, a.lastObservedContent, "external", v.ClientWriteID)
+								out = n.external.PublishSystem(ctx, a.lastObservedContent, "external", v.ClientWriteID)
 							} else {
 								origin := "clipboard"
 								if mapped.Mode == engineapi.ObserveBaseline {
 									origin = "local"
 								}
-								n.publishExternalSystem(ctx, a.lastObservedContent, origin, "")
+								n.external.PublishSystem(ctx, a.lastObservedContent, origin, "")
 							}
 						}
 					}
@@ -483,7 +492,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 							} else {
 								a.lastObservedContent = a.leaseContent[mapped.BaselineLeaseID]
 							}
-							n.publishExternalSystem(ctx, a.lastObservedContent, "local", "")
+							n.external.PublishSystem(ctx, a.lastObservedContent, "local", "")
 						}
 						a.notifySlotLocked()
 					}
@@ -691,7 +700,7 @@ func (n *Node) AdapterContent(ctx context.Context, s string, l engineapi.LeaseID
 	a.readers[reader] = cancel
 	go func() { <-stream.Done(); _ = reader.Close() }()
 	done := func() { cancel(); a.mu.Lock(); delete(a.readers, reader); a.mu.Unlock() }
-	return api.HistoryContent{ReadCloser: releasing{reader, done}}, nil
+	return api.HistoryContent{ReadCloser: localcontent.Releasing{ReadCloser: reader, Release: done}}, nil
 }
 
 func validFileSummary(s string) bool {

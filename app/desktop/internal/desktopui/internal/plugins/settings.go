@@ -27,7 +27,6 @@ type workspace struct {
 	management                              *managementDialog
 	id, revision, threshold, thresholdError string
 	instanceName, thresholdID               string
-	channelPair                             weTypePairing
 	view                                    string // "marketplace" | "order" | "advanced" ("" defaults to marketplace)
 	marketQuery                             string
 	marketCategory                          string
@@ -314,22 +313,6 @@ func (d *Page) pluginBusy() bool {
 	return d.host.ShowBusy()
 }
 
-func (d *Page) builtinPluginsContent(k desktopkit.Kit) {
-	d.pluginManualInstallDialog(k)
-	d.pluginConfirmDialogs(k)
-	p := &d.state
-	ui.DynamicOn(func() [2]string {
-		d.revision.Signal().Get()
-		return [2]string{p.id, p.view}
-	}, func(route [2]string) {
-		if p.showingMarketplace() {
-			d.marketplaceWorkspace(k)
-			return
-		}
-		d.pluginSettingsContent(k, route[0], route[1])
-	})
-}
-
 func (d *Page) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 	// Service snapshots can arrive for unrelated workspaces. Compare the settings
 	// and plugin data used here before rebuilding the current details.
@@ -580,8 +563,14 @@ func (d *Page) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Fields) {
 }
 
 func (d *Page) Leave() {
+	if m := d.state.management; m != nil {
+		m.clear()
+		d.state.management = nil
+		if d.instances.SessionActions != nil {
+			d.instances.Cancel()
+		}
+	}
 	d.state.form = nil
-	d.state.channelPair = weTypePairing{}
 	d.host.Toasts.Dismiss(toastIDPluginUnsaved)
 }
 

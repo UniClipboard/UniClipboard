@@ -14,11 +14,11 @@ import tomllib
 sys.dont_write_bytecode = True
 import mobile as mobile_release  # noqa: E402
 import release as cli_release  # noqa: E402
-from release_source import BRANCH_RE, BUILD_RE, CHANNELS, PLATFORMS, REPO, require_source  # noqa: E402
+from release_source import BRANCH_RE, BUILD_RE, CHANNELS, MOBILE_PRODUCTS, PLATFORMS, REPO, require_source  # noqa: E402
 
 ROOT = cli_release.ROOT
 NPM = "https://registry.npmjs.org"
-CHANGELOG_PLATFORMS = ("desktop", "cli", "android", "ios")
+CHANGELOG_PLATFORMS = ("desktop", "cli", *MOBILE_PRODUCTS)
 DAILY_ALPHA_WORKFLOWS = {
     "desktop": "release-cli.yml",
     "android": "release-android.yml",
@@ -31,7 +31,7 @@ DESKTOP_INTERNAL = {
     "winjob",
 }
 CLI_EXCLUDED_DESKTOP_INTERNAL = {"desktopupdate", "quickopen", "pairnotice"}
-MOBILE_PLATFORMS = {"android", "ios"}
+ANDROID_IOS = {"android", "ios"}
 PLACEHOLDER_MARKERS = (
     "<!--",
     "Release notes are not available yet.",
@@ -80,8 +80,10 @@ def semver_tuple(version):
 
 
 def product_tag_match(tag, product):
+    # Direct Huawei builds can exceed the nine-digit shared planner limit.
+    build_pattern = r"[1-9][0-9]{0,9}" if product == "harmonyos" else BUILD_RE
     match = re.fullmatch(
-        rf"{re.escape(product)}/v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))-build\.({BUILD_RE})",
+        rf"{re.escape(product)}/v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))-build\.({build_pattern})",
         tag,
     )
     if not match:
@@ -167,9 +169,8 @@ def load_inventory(args, platform, version, metadata_path, releases=None):
         prefixes = {
             "desktop": [f"desktop/v{version}-build.", "joint-release/"],
             "cli": [f"cli/v{version}-build.", "joint-release/alpha/"],
-            "mobile": ["android/v", "ios/v"],
-            "android": ["android/v"],
-            "ios": ["ios/v"],
+            "mobile": [f"{product}/v" for product in MOBILE_PRODUCTS],
+            **{product: [f"{product}/v"] for product in MOBILE_PRODUCTS},
         }[platform]
         tag_set = set(tags)
         for prefix in prefixes:
@@ -331,29 +332,12 @@ def resolve_version_and_build(platform, channel, requested_version, metadata_pat
             floor,
         )
         build_number = highest + 1
-    elif platform == "mobile":
-        android_rec = products["android"]
-        ios_rec = products["ios"]
-        existing = existing_product_builds(
-            tags, releases, "android"
-        ) + existing_product_builds(tags, releases, "ios")
-        highest = max(
-            android_rec["build_number"],
-            ios_rec["build_number"],
-            android_rec["legacy_build_floor"],
-            ios_rec["legacy_build_floor"],
-            max(existing, default=0),
-        )
-        build_number = highest + 1
     else:
-        record = products[platform]
-        existing = existing_product_builds(tags, releases, platform)
-        highest = max(
-            record["build_number"],
-            record["legacy_build_floor"],
-            max(existing, default=0),
+        build_number = 1 + max(
+            max(products[name]["build_number"], products[name]["legacy_build_floor"],
+                *existing_product_builds(tags, releases, name))
+            for name in changelog_products(platform)
         )
-        build_number = highest + 1
 
     if not 1 <= build_number <= 999999999:
         raise ValueError(f"build number out of range: {build_number}")
@@ -370,7 +354,7 @@ def changelog_paths(platform, version, build_number):
 
 
 def changelog_products(platform):
-    return ("android", "ios") if platform == "mobile" else (platform,)
+    return MOBILE_PRODUCTS if platform == "mobile" else (platform,)
 
 
 def write_github_output(path, values):
@@ -412,34 +396,38 @@ def release_platforms(path):
         if package in DESKTOP_INTERNAL:
             return {"desktop"}
         if package == "mobilemigration":
-            return MOBILE_PLATFORMS
+            return ANDROID_IOS
     if path in {"go.mod", "go.sum"} or path.startswith(("engine/", "internal/", "plugin/", "sourceapp/")):
-        return DAILY_ALPHA_WORKFLOWS.keys()
-    if path.startswith(("app/ios/", "app/android/")):
+        return {"desktop", *MOBILE_PRODUCTS}
+    if path.startswith(("app/ios/", "app/android/", "app/harmonyos/")):
         return {parts[1]}
+    if path.startswith("bindings/harmony/"):
+        return {"harmonyos"}
     if path.startswith("bindings/"):
-        if name == "network_android_route_other.go" or name.endswith(("_ios.go", "_darwin.go")):
+        if name == "network_android_route_other.go":
+            return {"ios", "harmonyos"}
+        if name.endswith(("_ios.go", "_darwin.go")):
             return {"ios"}
         if name.endswith("_android.go") or "_android_" in name:
             return {"android"}
-        return MOBILE_PLATFORMS
-    if not path.startswith("app/expo/"):
-        return set()
-    if {"android", "android-splash"}.intersection(parts) or ".android." in name:
+        return set(MOBILE_PRODUCTS)
+    if path.startswith("app/mobile/locales/"):
+        if name == "settingsIos.json":
+            return {"ios"}
+        if name == "index.ts":
+            return {"android"}
+        return ANDROID_IOS
+    # Shared assets and helpers copied by app/harmonyos/scripts/prepare-ui.sh.
+    if path in {
+        "app/expo/assets/icon.png", "app/expo/src/screens/pairing/fingerprintCat.ts",
+        "app/expo/src/screens/pairing/catPixels.ts", "app/expo/src/utils/wordSelection.ts",
+        "app/expo/src/utils/pullToDismiss.ts", "app/expo/src/utils/domainColor.ts",
+        "app/expo/src/navigation/floatingBarScroll.ts",
+    }:
+        return {"android", "harmonyos"}
+    if path == "app/.nvmrc" or path.startswith("app/expo/"):
         return {"android"}
-    if {"ios", "ios-shims", "ios-intents", "targets"}.intersection(parts) or ".ios." in name:
-        return {"ios"}
-    if path.startswith("app/expo/plugins/") and "Android" in name:
-        return {"android"}
-    if path.startswith("app/expo/plugins/") and (
-        name.startswith("withXcode") or name in {"withAppIntents.js", "withKeyboardUnicCore.js"}
-    ):
-        return {"ios"}
-    if name in {"iosDesignTokens.ts", "settingsIos.json", "patch-apple-targets.cjs"}:
-        return {"ios"}
-    if name in {"androidUpdater.ts", "build-fdroid-android.sh", "prepare-fdroid-expo.cjs"}:
-        return {"android"}
-    return MOBILE_PLATFORMS
+    return set()
 
 
 def path_scope_for_platform(path, platform):
@@ -463,7 +451,7 @@ def path_scope_for_platform(path, platform):
                 return "direct"
             return ""
         if package == "mobilemigration":
-            return "direct" if platform in MOBILE_PLATFORMS else ""
+            return "direct" if platform in ANDROID_IOS else ""
     if path in {"go.mod", "go.sum"} or path.startswith(("engine/", "internal/", "plugin/", "sourceapp/")):
         return "shared-engine"
     if platform == "cli":
@@ -490,7 +478,7 @@ def latest_published_release(platform, releases):
 
 def daily_alpha_blocker(repo, platform):
     prefixes = [f"release/{platform}-"]
-    if platform in MOBILE_PLATFORMS:
+    if platform in ANDROID_IOS:
         prefixes.append("release/mobile-")
     for page in github_pages(f"/repos/{repo}/pulls?state=open&base=main&per_page=100"):
         for pr in page:
@@ -533,6 +521,9 @@ def daily_alpha_version(args, current_version, releases):
 def cmd_plan(args):
     metadata_path = Path(args.metadata)
     product = "android" if args.platform == "mobile" else args.platform
+    if "harmonyos" in changelog_products(args.platform):
+        if "harmonyos" not in tomllib.loads(metadata_path.read_text(encoding="utf-8"))["products"]:
+            raise ValueError("Select a release source with HarmonyOS metadata in release/products.toml")
     record = cli_release.metadata(metadata_path, product)
     requested_version = parse_version(args.version) if args.version else record["version"]
     releases = None
@@ -597,7 +588,7 @@ def cmd_plan(args):
                 product, args.channel, version, build_number, tags, releases,
                 args.repo_root, metadata_path,
             )
-        prefix = "ios_" if index else ""
+        prefix = f"{product}_" if index else ""
         plan[prefix + "previous_tag"] = prev_tag
         plan[prefix + "previous_version"] = prev_version
         plan[prefix + "range_expression"] = f"{prev_tag}..HEAD"
@@ -707,11 +698,10 @@ def cmd_bump(args):
         )
     elif args.platform == "cli":
         updated = update_toml_section(original, "cli", version, build_number)
-    elif args.platform == "mobile":
-        updated = update_toml_section(original, "android", version, build_number)
-        updated = update_toml_section(updated, "ios", version, build_number)
-    elif args.platform in ("android", "ios"):
-        updated = update_toml_section(original, args.platform, version, build_number)
+    elif args.platform == "mobile" or args.platform in MOBILE_PRODUCTS:
+        updated = original
+        for name in changelog_products(args.platform):
+            updated = update_toml_section(updated, name, version, build_number)
     else:
         raise ValueError(f"unsupported platform: {args.platform}")
 
@@ -721,6 +711,8 @@ def cmd_bump(args):
     # Re-validate all products after editing.
     for product in ("cli", "desktop"):
         cli_release.metadata(metadata_path, product)
+    if "harmonyos" in changelog_products(args.platform):
+        cli_release.metadata(metadata_path, "harmonyos")
     original_mobile_meta = mobile_release.METADATA
     try:
         mobile_release.METADATA = metadata_path
@@ -790,7 +782,7 @@ def validate_desktop_note_size(body, path):
 
 
 def validate_note_size(platform, body, path):
-    if platform in ("desktop", "android"):
+    if platform in ("desktop", "android", "harmonyos"):
         validate_desktop_note_size(body, path)
     if platform == "ios" and len(body.encode("utf-8")) > MAX_NOTE_CHARS:
         raise ValueError(f"changelog file {path} exceeds {MAX_NOTE_CHARS} UTF-8 bytes")
@@ -1027,7 +1019,7 @@ def render_commit_history(repo_root, platform, range_expression):
         if direct_paths:
             scope_labels.append("direct")
         if shared_paths:
-            if platform in MOBILE_PLATFORMS:
+            if platform in MOBILE_PRODUCTS:
                 scope_labels.append(f"shared-engine (compiled into {platform} via bindings/mobile)")
             else:
                 scope_labels.append("shared-engine")
@@ -1065,7 +1057,7 @@ def render_commit_history(repo_root, platform, range_expression):
 def cmd_render_prompt(args):
     version = parse_version(args.version)
     build_number = int(args.build_number)
-    if args.github_output and args.platform in DAILY_ALPHA_WORKFLOWS:
+    if args.github_output and args.platform in ("desktop", *MOBILE_PRODUCTS):
         changed = run_git(
             [
                 "log", "--format=", "--name-only", "--no-renames", "-z",
@@ -1093,8 +1085,12 @@ def cmd_render_prompt(args):
             "`engine/`, shared `internal/`, `plugin/`, and `sourceapp/` — including sync, pairing, clipboard handling, "
             "Relay/LAN transport, Android migration, and sharing)."
         ),
+        "harmonyos": (
+            "HarmonyOS phone and tablet app (app/harmonyos, bindings/harmony, shared bindings/mobile "
+            "and in-process Go Engine). Exclude demo-only behavior and other hosts."
+        ),
         "ios": (
-            "iOS app (`app/expo/` iOS behavior, Share Extension, Keyboard Extension, `bindings/mobile/`, and the in-process "
+            "iOS app (`app/ios/` SwiftUI and UIKit, Share Extension, Keyboard Extension, `bindings/mobile/`, and the in-process "
             "Go Engine compiled from `engine/`, shared `internal/`, `plugin/`, and `sourceapp/` — including sync, pairing, "
             "clipboard handling, Relay/LAN transport, iOS migration, and sharing)."
         ),
@@ -1144,22 +1140,20 @@ def parse_release_branch(branch):
     }
 
 
-def dispatch_plan(platform, channel):
+def dispatch_plan(platform, channel, identity):
     if platform == "desktop":
         return [{"workflow": "release-cli.yml", "mode": "joint", "channel": channel}]
     if platform == "cli":
         return [
             {"workflow": "release-cli.yml", "mode": "standalone", "channel": channel}
         ]
-    if platform == "mobile":
+    if platform == "mobile" or platform in MOBILE_PRODUCTS:
         return [
-            {"workflow": "release-android.yml", "channel": channel, "publish": True},
-            {"workflow": "release-ios.yml", "channel": channel, "publish": True},
+            {"workflow": "release-harmonyos.yml", "tag": f"harmonyos/{identity}"}
+            if name == "harmonyos" else
+            {"workflow": f"release-{name}.yml", "channel": channel, "publish": True}
+            for name in changelog_products(platform)
         ]
-    if platform == "android":
-        return [{"workflow": "release-android.yml", "channel": channel, "publish": True}]
-    if platform == "ios":
-        return [{"workflow": "release-ios.yml", "channel": channel, "publish": True}]
     raise ValueError(f"unsupported platform: {platform}")
 
 
@@ -1193,7 +1187,7 @@ def cmd_parse_branch(args):
             ):
                 raise ValueError("products.cli identity does not match release branch")
         elif platform == "mobile":
-            for mobile_product in ("android", "ios"):
+            for mobile_product in MOBILE_PRODUCTS:
                 if (
                     products[mobile_product]["version"],
                     products[mobile_product]["build_number"],
@@ -1212,7 +1206,7 @@ def cmd_parse_branch(args):
 
         validate_changelogs(root, platform, version, build_number)
 
-    dispatches = dispatch_plan(info["platform"], info["channel"])
+    dispatches = dispatch_plan(info["platform"], info["channel"], info["identity"])
     result = {
         **info,
         "workflows": ",".join(item["workflow"] for item in dispatches),

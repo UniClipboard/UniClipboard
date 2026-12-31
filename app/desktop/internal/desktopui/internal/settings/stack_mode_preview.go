@@ -104,13 +104,15 @@ func representativeFrameIndex(mode string, total int) int {
 }
 
 func (p *stackGIFPlayer) frame(mode string, animate bool, now time.Time) (*ui.Bitmap, time.Duration) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	if mode != config.StackDisplayCue {
 		mode = config.StackDisplayCursor
 	}
-	anim := loadStackModeGIF(mode)
+	return p.animationFrame(mode, loadStackModeGIF(mode), animate, now)
+}
+
+func (p *stackGIFPlayer) animationFrame(mode string, anim *gif.GIF, animate bool, now time.Time) (*ui.Bitmap, time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if anim == nil || len(anim.Image) == 0 {
 		return nil, 0
 	}
@@ -121,6 +123,9 @@ func (p *stackGIFPlayer) frame(mode string, animate bool, now time.Time) (*ui.Bi
 
 	if !animate {
 		target := representativeFrameIndex(mode, len(anim.Image))
+		if mode != "cursor" && mode != "cue" {
+			target = min(13, len(anim.Image)-1)
+		}
 		if p.playing || p.frameIdx != target {
 			p.seekLocked(target)
 			p.playing = false
@@ -221,10 +226,11 @@ func (d *Page) renderStackModeSelector(k desktopkit.Kit, current func() string, 
 			}).Key("label")
 			k.Text(d.tr("点击卡片选择悬浮粘贴时的展示方式，更改后立即生效。"), secondary).Key("desc")
 		})
-		ui.Row().Key("cards").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12), s.MinWidth(0)).Children(func() {
+		grid := desktopkit.CardGrid{Basis: 240, Gap: 12}
+		grid.Row().Key("cards").Style(s.Width(s.Fill)).Children(func() {
 			for _, opt := range stackModeOptions {
 				selected := func() bool { return current() == opt.id }
-				d.renderStackModeCard(k, opt, selected, func() {
+				d.renderStackModeCard(k, grid, opt, selected, func() {
 					if !d.host.Busy() && !selected() {
 						onSelect(opt.id)
 					}
@@ -234,7 +240,7 @@ func (d *Page) renderStackModeSelector(k desktopkit.Kit, current func() string, 
 	})
 }
 
-func (d *Page) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, selected func() bool, selectMode func()) {
+func (d *Page) renderStackModeCard(k desktopkit.Kit, grid desktopkit.CardGrid, opt stackModeOption, selected func() bool, selectMode func()) {
 	c := ui.Current()
 	busy := func() bool {
 		d.revision.Signal().Get()
@@ -244,7 +250,7 @@ func (d *Page) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, select
 	hovered := func() bool { return hover.Get() && !busy() }
 	card := ui.ButtonBase().Key(opt.id).Role(ui.RoleToggleButton).Label(d.tr(opt.title)).
 		Checked(selected).AccessSelected(selected).Disabled(busy).OnHover(hover.Set).OnClick(selectMode).
-		Style(s.Basis(240), s.Grow(1), s.MinWidth(210), s.Padding(10, 10, 11, 10), s.Radius(12), s.BorderWidth(1.5)).
+		Style(grid.Cell(), s.Padding(10, 10, 11, 10), s.Radius(12), s.BorderWidth(1.5)).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	card.Style(s.Background(func() s.Color {
 		if !selected() {
@@ -325,6 +331,10 @@ func (d *Page) stackModeDescription(format string) string {
 
 func (d *Page) stackModeGIF(c *ui.Context, mode string, animate func() bool) {
 	player := d.stackPreview.playerFor(mode)
+	previewGIF(c, animate, func(playing bool, now time.Time) (*ui.Bitmap, time.Duration) { return player.frame(mode, playing, now) })
+}
+
+func previewGIF(c *ui.Context, animate func() bool, frame func(bool, time.Time) (*ui.Bitmap, time.Duration)) {
 	bitmap := ui.NewSignal[*ui.Bitmap](nil)
 	preview := ui.Image(func() ui.ImageSource {
 		if image := bitmap.Get(); image != nil {
@@ -336,7 +346,7 @@ func (d *Page) stackModeGIF(c *ui.Context, mode string, animate func() bool) {
 		var cancel func()
 		var step func()
 		step = func() {
-			image, delay := player.frame(mode, playing, c.Now())
+			image, delay := frame(playing, c.Now())
 			bitmap.Set(image)
 			preview.Repaint()
 			if delay > 0 {

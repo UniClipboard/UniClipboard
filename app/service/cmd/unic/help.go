@@ -75,18 +75,20 @@ Usage:
   unic s [flags] [text|path...]
 
 Modes:
-  Without --to          Create a temporary one-time transfer (6-digit code + link)
+  No arguments (TTY)    Choose text, files or history, then select a destination
+  With input, no --to   Create a temporary one-time transfer (6-digit code + link)
   With --to TARGET      Sync directly to paired devices (all, or repeatable device name/ID)
   With --resend REF     Re-send an existing history entry (ID or @N; defaults to --to all)
 
 Input Detection:
   Automatic (default)   An existing file/directory path is sent as a file; other text is sent
-                        as plaintext; omitted input reads UTF-8 text from stdin
+                        as plaintext; piped input reads UTF-8 text from stdin
   -f, --file            Send file/directory paths from arguments, or one path per stdin line
   --text                Force positional input to be sent as literal text
   --png PATH            Send a PNG image file
 
 Flags:
+  -i, --interactive         Choose destinations with numbers or arrows, then Enter to send
   --to TARGET               Target paired device (all, name, or ID; repeatable / comma-separated)
   -f, --file                Send files or directories (directories require --to)
   --text                    Force positional input as literal text
@@ -98,6 +100,8 @@ Flags:
   -h, --help                Show this help
 
 Examples:
+  unic send                                        Open the interactive menu
+  unic send -i "hello"                             Choose where to send text
   unic send "hello"                                Share once with a 6-digit code
   unic send --to all ./report.pdf                  Auto-detect and send a file to all peers
   echo "hi" | unic send --to all                   Pipe stdin to all paired devices

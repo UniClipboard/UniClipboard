@@ -32,6 +32,8 @@ You can also edit `config.toml` directly. Most settings apply immediately on sav
 
 <Callout type="warn">
 If the file contains syntax errors, unknown keys, or invalid values, the entire update is ignored and the previous valid configuration stays active until fixed. `unic config` prints errors and restart-required keys at the top.
+
+Desktop checks `config.toml` before each [diagnostic report](../help/export-diagnostic-logs#share-a-report-on-desktop) request. If the file is missing, unreadable, or invalid, Unic sends no request.
 </Callout>
 
 Size values accept raw byte counts or strings such as `"512MB"` and `"2GiB"` (all units use base-1024).
@@ -45,7 +47,7 @@ Size values accept raw byte counts or strings such as `"512MB"` and `"2GiB"` (al
 
 ## `[desktop]`
 
-These settings control how the desktop app looks and works. The CLI also uses the current profile’s download proxy when installing plugins.
+These settings control how the desktop app looks and works. The CLI also uses the current profile’s network proxy when installing plugins.
 
 | Key | Default | Values & Behavior |
 |---|---|---|
@@ -56,15 +58,20 @@ These settings control how the desktop app looks and works. The CLI also uses th
 | `start_in_background` | `false` | Start without showing the main window; takes effect on next launch |
 | `system_window_frame` | `false` | Use native OS title bar; close and reopen the window to apply |
 | `tray_icon` | `"cat"` | Tray icon style: `cat`, `glyph`; applies immediately |
-| `download_proxy` | `"auto"` | [Download proxy](#download-proxy). An omitted or empty value also selects automatic settings. Manual settings support HTTP and SOCKS5. |
+| `download_proxy` | `"auto"` | [Network proxy](#network-proxy). An omitted or empty value also selects automatic settings. Manual settings support HTTP and SOCKS5. |
 | `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
+| `drop.enabled` | `true` | Toggle [Drop](../core-features/drop) in **Settings → Drop** on Windows, macOS or Linux with X11 |
+| `drop.key` | `"alt"` | Key to hold after starting a drag. Choose `"alt"` (Option on macOS), `"shift"` or `"ctrl"` |
+| `drop.hold_ms` | `500` | Hold duration in milliseconds. Choose `500`, `750`, `1000` or `1500` |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | [Quick Panel](../core-features/quick-panel) shortcut. Also accepts ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, `"Win+V"` (Windows only), or `""` (off) |
 | `quick_panel_double_tap` | `""` (off) | Double-press a modifier to open Quick Panel. On macOS, `alt` maps to `⌥` (Option), `control` to `⌃` (Control), and `meta` to `⌘` (Command). |
+| `quick_panel_copy_only` | `false` | Set to `true` to copy [Quick Panel](../core-features/quick-panel) selections without pasting. This overrides `quick_panel_double_click` until you turn it off. Before downgrading to a version that predates this option, remove this line from `[desktop]` in `config.toml`. Older versions reject the key even when set to `false`. |
 | `quick_panel_double_click` | `"copy"` | When you double-click a single item in [Quick Panel](../core-features/quick-panel), `copy` copies and closes the panel, `paste` pastes and closes it, and `paste_reopen` pastes and reopens it |
 | `quick_panel_cache` | `"low"` | `low` exits the hidden panel after idle; `hot` keeps background warm state; applies immediately |
 | `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open at screen center, mouse pointer, or text caret (macOS / Windows) |
 | `quick_panel_flip_above` | `true` | Flip Quick Panel bottom-up when `cursor` / `caret` opens above the anchor near screen bottom (macOS / Windows) |
 | `history_sort` | `"recent_use"` | Shared by the main window and Quick Panel. Choose `recent_use` (Recently Used) or `created_at` (Last Recorded). Changes apply immediately. |
+| `quick_panel_layout` | `"default"` | Choose **Default** or [Vim](../core-features/quick-panel#vim-layout) in **Settings → Quick Panel → Keyboard layout**. Use `"default"`, `"vim"`, or a custom layout ID. |
 | `[desktop.shortcuts]` | Built-in shortcuts | [Customize Quick Panel shortcuts](../core-features/quick-panel#custom-shortcuts) in **Settings → Shortcuts**. Each action has a list of bindings, such as `"quickPanel.preview" = ["ctrl+shift+j"]`. Use `[]` to disable shortcuts for that action. |
 | `stack.display_mode` | `"cursor"` | [Floating Stack](../core-features/quick-panel) style: `cursor` (stacked cards) or `cue` (bottom pill); applies immediately |
 | `stack.intercept_paste` | `true` | Temporarily bind `⌘V` / `Ctrl+V` for sequential paste while Floating Stack is non-empty (macOS / Windows); applies immediately |
@@ -74,6 +81,8 @@ These settings control how the desktop app looks and works. The CLI also uses th
 | `cue.allow_local_copy` | `false` | Allow eligible plugins to trigger Action Cue on local copies |
 | `quick_open.url` / `reveal` / `file` | `true` | Built-in Quick Open: web links, reveal received files/folders, open safe files |
 | `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open: allowlisted app deep links, local absolute path text, email addresses |
+
+If you edit `config.toml` directly, the panel can still paste until the service reloads the file. Before choosing an item, run `unic config` and check that `quick_panel_copy_only = true` appears under `[desktop]`. To apply the change directly, use Settings or run `unic config set desktop.quick_panel_copy_only true` and wait for it to succeed.
 
 `tag_colors` and `tag_sidebar` are managed automatically by Desktop (keyed by tag hashes without storing plain tag names) and rarely need manual edits.
 
@@ -90,9 +99,44 @@ This example keeps `Ctrl+Alt+V` and adds a half-second hold on `Alt` on Windows 
 
 The list replaces the `quick_panel_shortcut` preset. On macOS, use `["Cmd+Ctrl+V", "hold:cmd:500ms"]` to keep the default and add a half-second hold on `Cmd`. Each key can have only one hold. You can still use it in a combination, but it cannot also be a global shortcut on its own. Left and right modifier keys count as the same key.
 
-### Download proxy
+### Custom Quick Panel layouts
 
-If your network requires a proxy for downloads, open **Settings → General → Network → Download proxy** in the desktop app. This setting covers [Plugin Marketplace](../plugins/marketplace) refreshes, plugin installs and updates, and [desktop update](../getting-started/install#update-the-desktop-app) checks and downloads. It leaves pairing, sync transfers, and network connections made by running plugins unchanged.
+To change a few keys, select the layout and mode in **Settings → Shortcuts**. `[desktop.shortcuts]` keeps your global and Default shortcuts. To save a separate set of Vim keys, define a custom layout in `config.toml`. If you already have a `[desktop]` section, add `quick_panel_layout` there.
+
+This example changes Normal mode to copy with two presses of `y` and disables the delete shortcut.
+
+```toml
+[desktop]
+quick_panel_layout = "my-vim"
+
+[desktop.quick_panel_layouts.my-vim]
+name = "My Vim"
+extends = "vim"
+
+[desktop.quick_panel_layouts.my-vim.modes.normal]
+"quickPanel.copy" = ["y y"]
+"quickPanel.delete" = []
+```
+
+Set `extends` to either `"vim"` or `"default"`. Vim supports `modes.normal`, `modes.insert`, and `modes.visual`. Default uses `modes.default`. Omitted actions inherit the built-in keys. Each list replaces all shortcuts for that action. An empty list `[]` disables them.
+
+### `[desktop.copy_feedback]`
+
+Open **Settings → Copy feedback** in the desktop app to [try a local copy confirmation](../core-features/copy-feedback). These settings work independently of the Action Cue option `cue.allow_local_copy`.
+
+| Key | Default | Effect |
+|---|---|---|
+| `enabled` | `false` | Show feedback for local copies |
+| `position` | `"cursor"` | Use `"cursor"` to follow the pointer, `"left"` for the bottom left, or `"right"` for the bottom right |
+| `duration_seconds` | `0` | With `0`, thumbnails beside the pointer last 2 seconds and corner cards last 4 seconds. You can also set `2`, `4`, or `8` seconds. A check mark alone beside the pointer always lasts 0.85 seconds |
+| `text` | `true` | Show feedback for text |
+| `images` | `true` | Show feedback for images |
+| `files` | `true` | Show feedback for files |
+| `preview` | `true` | Show available thumbnails when image feedback is on. Set to `false` to hide them when sharing your screen |
+
+### Network proxy
+
+Open **Settings → General → Network → Network proxy** in the desktop app. This setting covers [Plugin Marketplace](../plugins/marketplace) refreshes, plugin installs and updates, [desktop update](../getting-started/install#update-the-desktop-app) checks and downloads, and [diagnostic reports](../help/export-diagnostic-logs#share-a-report-on-desktop). It leaves pairing, sync transfers, telemetry, and connections made by running plugins unchanged.
 
 - **Automatic (default)**. Leave the field blank. On Windows, Unic uses the current user’s system proxy settings first. If Windows has no proxy configuration, Unic uses proxy environment variables. macOS and Linux also use proxy environment variables.
 - **Manual**. Enter the proxy address in the form `http://host:port` or `socks5://host:port`. Use a port from 1 to 65535. Omit usernames, passwords, paths, and query parameters. If the manual proxy fails, Unic won’t switch to a direct connection.
@@ -122,10 +166,12 @@ From a terminal, run `unic config set audit.enabled true` to enable both feature
 | `telemetry.logs.enabled` | `true` | Remote logs |
 | `telemetry.logs.level` | `"warn"` | Remote log level |
 | `telemetry.metrics.enabled` | `true` | Metrics |
-| `telemetry.analytics.enabled` | `true` | Product events |
+| `telemetry.analytics.enabled` | `true` | Usage events and sanitized error and crash reports |
 | `telemetry.traces.enabled` | `true` | Traces (fixed 1% sampling) |
 
 Individual signal switches hot-reload on save. See [Diagnostics and Logs](./diagnostics).
+
+These telemetry settings do not control [desktop diagnostic reports](./diagnostics#desktop-diagnostic-reports). You can share a report with telemetry off. You confirm each upload separately.
 
 ## `[sync]`
 
@@ -178,6 +224,8 @@ Key behaviors:
 
 ## `[external_api]`
 
+This table covers Desktop and headless hosts. iOS and Android use the same defaults. Set permissions and manage the token separately in [External access](../core-features/mobile#external-access) on your phone. The phone listens only while the main app is in the foreground.
+
 | Key | Default | Description |
 |---|---|---|
 | `enabled` | `false` | Enable the external clipboard API on a persistent service |
@@ -202,12 +250,12 @@ History retention and automatic cleanup rules; see [History and Search](../core-
 
 | Key | Default | Description |
 |---|---|---|
-| `max_bytes` | `"4GiB"` | Budget for app-managed history and cache data (1–8 GiB); applies on save |
+| `max_bytes` | `"4GiB"` | Budget for Engine-managed content (1–8 GiB), including managed file payloads and reservations, not total app disk usage; applies on save |
 | `inbox` | `""` | Absolute folder path for received files on Desktop and CLI; empty uses system Downloads; requires restart |
 
 On Desktop, open **Settings → Storage & Backup → App storage** to set the **App storage limit**. Under **Folder for received files**, choose a folder or restore the default. Restart the sync service after changing the folder.
 
-Received files in the inbox and references to local source files do not count toward the storage budget and are never auto-deleted. If the default Downloads directory is unavailable, receiving files reports an error.
+On Desktop and CLI, files in the receive folder and local source files referenced in history do not count toward the storage limit. Automatic cleanup leaves these files in place. If the default Downloads folder is unavailable, receiving files reports an error. On Android and iOS, see [Manage files received over LAN](../core-features/mobile#manage-files-received-over-lan).
 
 ### Legacy Configuration Key Compatibility
 

@@ -94,10 +94,12 @@ func (i *lanInbox) Receive(ctx context.Context, d *lan.Download) lan.Failure {
 		ContentKind: d.Kind(), FileCount: d.FileCount(), TransportRoute: api.RouteLANDirect,
 		Progress: api.ReceiveProgress{TotalBytes: d.TotalBytes(), PartCount: d.FileCount()},
 	}, route, d.Cancel)
+	s.cs.PrivateInbox.BeginReceive()
 	roots, reason := d.Pull(ctx, func(n int64) { s.updateReceiveProgress(op, n, 0) })
 	if reason == "" && i.commit(ctx, d, route, roots) != nil {
 		reason = lan.UserCancelled
 	}
+	s.cs.PrivateInbox.EndReceive(reason != "")
 	switch {
 	case reason == "":
 		s.finishReceiveOp(op, api.ReceiveCommitted, nil)
@@ -152,7 +154,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if !processed.Policy.Persist {
 		return fault.New(api.CodePermissionDenied, "LAN Direct receive was not admitted to local history")
 	}
-	prepared, failure := s.maint.PrepareProcessed(ctx, processed, store.CatchupCandidate{})
+	prepared, failure := s.maint.PrepareProcessed(ctx, processed, store.CatchupCandidate{}, nil)
 	if failure != nil {
 		return failure
 	}

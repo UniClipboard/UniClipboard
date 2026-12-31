@@ -19,6 +19,8 @@ paths:
   - app/desktop/internal/desktopmodel
   - app/desktop/internal/previewhost
   - app/desktop/internal/panelhost
+  - app/desktop/internal/drophost
+  - app/desktop/internal/dropui
   - app/desktop/internal/waylandbinds
   - internal/localdata
   - internal/preferences
@@ -36,6 +38,7 @@ paths:
   - app/desktop/internal/cuenative
   - internal/waylandwire
   - app/desktop/internal/quickpanel
+  - app/desktop/internal/passivewindow
   - app/desktop/internal/stackhelper
   - app/desktop/internal/stackui
   - app/desktop/internal/resourcereport
@@ -99,6 +102,16 @@ The service Engine compares automatic clipboard captures with recent
 authenticated paired-device receipts before dispatch. See the
 [clipboard pipeline](pipeline.md#current-behavior).
 
+For an automatic receipt with a stable native copy ID, a transient pre-write
+read failure or a native write error without a reported write generation can
+retry on up to two subsequent polls. Each attempt closes its ticket and
+releases the failed lease. The next poll checks the selected receipt,
+observation epoch, sequence and native copy ID before requesting a new ticket.
+A newer local copy, even of identical content, cancels the retry. Windows also
+checks the original sequence under the clipboard lock before clearing it.
+Partial writes, read-back failures and manual history actions never schedule
+a retry. Receipt notifications alone cannot trigger a retry.
+
 The signed macOS Desktop bundle supplies a per-user LaunchAgent for
 its default profile and socket. The desktop launcher or Helper registers
 the bundled job through SMAppService and requests activation over its
@@ -121,12 +134,43 @@ standalone mode. A missing approval stops automatic retry until an explicit
 startup request. Named profiles, custom sockets and unbundled programs
 retain their existing launch path.
 
+Quick Panel and Drop share a panel material policy. The window and flyout
+constructors in `windowchrome` resolve native material, corners and inactive
+window appearance. Both request Acrylic on Windows. `desktopkit.Kit.PanelSurface`
+owns the canvas, tint and accessibility fallback. History, preview,
+multi-select, action menu and suggestion windows
+share a theme tint in focused and keep-focus openings. On Windows, the
+clipboard uses a cool light tint, softer dividers and a 1 DIP inner highlight
+when Acrylic is active. DWM supplies the outer outline and shadow. The mounted panel
+measures text before showing a satellite to avoid animating from an estimated
+height. Text and selection stay opaque. If the system material is unavailable,
+transparency is reduced or high contrast is enabled, the panel uses its solid
+theme background.
+
+Quick Panel reads its [keyboard layout](../contracts/desktop-quick-panel-contract.md#optional-modal-layout)
+once per opening. `internal/desktopkeys` resolves mode-specific bindings
+for the shortcut editor and panel. Default keeps the existing platform
+bindings without constructing Vim tables. The panel view owns mode changes
+and uses the existing multi-selection queue. The helper owns global shortcuts
+independently of the selected layout.
+
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. Desktop opts in to the sole supported native clipboard adapter in unicd. Quick Panel runs in a separate OS process with bounded windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
+
+The tray offers **Pause sync** or **Resume sync** according to this device's
+`sync.enabled` setting. Helper uses the same revision-checked edit as
+Settings → Sync without opening a window. The menu captures the displayed
+action, ignores duplicate clicks during a save and follows configuration
+changes from other clients. Pausing keeps local history and device pairings.
 
 The tray's Settings item opens or focuses the main window and uses the same
 Settings navigation as the sidebar. It opens General on first use and keeps
 the selected section while the window is running. The Quick Panel's Settings
 command opens the Quick Panel section directly.
+
+Desktop imports `github.com/egoist/mygo`. The root `go.mod` pins the UniClipboard
+fork of beta.19 for the Windows D3D11 and Linux Vulkan backends. Check the
+resolved revision with `go list -m github.com/egoist/mygo`. Desktop view tests
+use one `AccessAll` snapshot for parent IDs, visible bounds and unclipped layout.
 
 The desktop renderer uses mygo's retained view model. Native events and completed
 service requests publish state on the window thread. Query and detail
@@ -210,6 +254,11 @@ Helper uses the notification event stream (`cue.updated`, `cue.cleared`, and
 `operations`) to reconcile the current Cue slot and active inbound receive
 transfers with the local service. Helper draws the confirmed state in a
 non-activating 44 DIP window. It limits pointer input to the visible pill.
+On Windows, the layered window excludes transparent pixels and reports
+painted pixels as client area so the underlying STATIC control cannot
+pass button clicks through to another window.
+An action button changes its background while pressed under the pointer.
+Releasing restores its hover color. Moving off the button removes the tint.
 The same native session handles replacement, hover and progress. A new
 slot invalidates a pending click. Closing a slot releases its shortcut and
 drawing resources. An action that has already consumed its slot can finish
@@ -268,6 +317,44 @@ Settings > Quick Panel exposes `desktop.cue.*` (including
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
 
+## Copy feedback
+
+**Settings → Copy Feedback** owns `desktop.copy_feedback`. Its `enabled`
+switch defaults to false. The independent `text`, `images`, `files` and
+`preview` switches default to true. The position is `cursor` by default,
+or `left` or `right` for bottom corners. `duration_seconds` accepts 2, 4 or
+8. Zero selects 2 seconds at the pointer and 4 seconds in a corner.
+The Display options group places a single animated example below the duration
+control. The example and its description sit side by side when space permits
+and stack on narrow screens. The description reflects the selected timeout
+or the fixed check duration. The GIF follows the selected
+content type, corner or pointer position and image preview switch. Reduced
+motion uses a representative frame. The Try it button sends only a sample
+choice to Helper and leaves the clipboard and history untouched.
+
+The service binds the accepted local observation to a
+[short-lived private response](../contracts/local-service-contract.md#desktop-copy-feedback).
+The existing Helper stream initiates a read. Only the current generation
+may use its result. Quick Panel, Floating Stack and Action Cue take
+priority. A new copy, changed preferences, suppression or shutdown retires
+the old presentation. No new watcher, system notification or independent
+window process is required. There is no background feedback without Helper.
+
+- `helper/feedback.go` paints a passive 850 ms check or an aspect-fitted
+  image and badge. The frame fits the image within 88 × 72 DIP, with a
+  narrow border and an overlapping corner badge. The window follows the pointer and flips at display
+  edges. macOS and Windows use static frames when system motion is
+  reduced. X11 uses a static shaped window. Where tracking is unavailable,
+  a supported Wayland layer can show a compact input-transparent fallback.
+- `cuenative/copy_card.go` reuses the interactive Cue backend for fixed
+  cards. Hover pauses dismissal. Selecting an image switches between
+  compact and enlarged presentations of the same bounded thumbnail.
+  A card never registers a shortcut or consumes an Action Cue slot.
+  The countdown targets 60 Hz and repaints its own region. macOS and
+  Windows fade the card during the final 180 ms. Hover pauses expiry.
+- The [Helper idle memory rule](#helper-ui-idle-memory) applies to all
+  modes. Include service-side image decoding in comparative measurements.
+
 ## Resident Helper
 
 On macOS, Windows and Linux, Desktop starts `unic-helper --role helper`. Helper and the
@@ -287,6 +374,19 @@ target identity and temporary clipboard resources before standby. A warm panel
 renews the low-occupancy timer with one authenticated request. If the panel is
 absent or stale, Helper checks launch admission again under the shutdown lock
 and uses the normal role launcher.
+
+The dedicated Quick Panel process caps default Go parallelism at six to
+limit the stacks and allocation caches retained after scaling thumbnails.
+It preserves lower runtime defaults and explicit `GOMAXPROCS` settings.
+It uses a GC target of 50 percent unless `GOGC` is set.
+After a view finishes closing, both cache modes schedule one
+background return of unused Go heap pages to the OS. Reopening within one
+second cancels the pending collection. Prewarming alone never schedules it.
+This does not change the retirement deadline or clipboard ownership.
+The native move listener calls the current view's window update hook. Closing
+the window clears that hook so a retained listener cannot keep the satellite
+animations, the last painted scene or the encoded preview images alive.
+
 macOS reuses the scratch space for executable paths. Each connection still
 resolves and verifies the live peer.
 
@@ -327,9 +427,21 @@ Wayland from `WAYLAND_DISPLAY` or `XDG_SESSION_TYPE`.
 the active transfer. `internal/cuehelper` executes confirmed open effects.
 `internal/cueview` shares layout, localized text and palette calculations
 between the standalone renderer and `internal/cuenative`. Helper uses an AppKit panel and
-Core Graphics with Core Text on macOS, a layered Win32 window with GDI
-on Windows, and Cairo with Pango on Linux. Linux uses a shaped X11 window
-on a local display or a non-keyboard Wayland layer surface where supported.
+Core Graphics with Core Text on macOS, a layered Win32 window on Windows,
+and Cairo with Pango on Linux. Windows draws shapes with GDI and text with
+DirectWrite and Direct2D. It selects the base font by UI language and uses
+system fallback for mixed-script labels. Grayscale text coverage is composited
+at the window DPI. The visible surface keeps only the last label mask per
+text style. It drops these masks on language changes and releases all text
+resources with the bitmap. GDI also draws labels if native text setup fails.
+Linux uses a shaped X11 window on a local display or a non-keyboard Wayland
+layer surface where supported. Pango uses regular weight and the UI language.
+Chinese and Japanese labels prefer the corresponding Noto Sans CJK family
+and fall back to installed system fonts. X11 uses an explicit `GDK_SCALE`
+or the root window's `Xft.dpi` relative to 96 DPI. Wayland uses the
+compositor's preferred fractional scale with a viewport when both protocols
+are available. Without a viewport it uses an integer buffer scale. Logical
+control bounds stay fixed as the backing bitmap changes size.
 If the display cannot present a safe surface, Helper leaves the shortcut
 unbound.
 
@@ -358,14 +470,16 @@ The launcher composes the independent role sessions. Each session owns one
 operation or window lifetime. Host callbacks deliver worker results on that
 role's owner thread. The renderers take values and return actions.
 
-- [Setup](../../app/desktop/internal/setupflow/session.go) drives source detection, migration, access and dismissal. `setuphost` owns source access, credentials and the native guide. `setupui` renders the current step and retains local input and animation state.
+- [Setup](../../app/desktop/internal/setupflow/session.go) drives source detection, migration, access and dismissal. `setuphost` owns source access, credentials and the native guide. `setupui` renders the current step and retains local input and animation state. The [welcome tour](../../app/desktop/internal/setupui/welcome_stage.go) keeps page and animation progress across layout and appearance changes. Each mounted view owns its own signal updates and repaint callback.
 - Each history window and Quick Panel opening owns a [delivery session](../../app/desktop/internal/desktopapp/delivery/send.go). It snapshots explicit paired device IDs, including offline peers, and submits the existing history ID. An empty selection sends nothing. A lost response triggers one admission lookup by the original request ID. Processing submissions use normal result polling. The client never resubmits that request.
 - The main window follows the operation. An early cancel waits for service admission. A retry addresses one paired device. Matching backend and target pairs update in place. Other receipts remain visible. Unpairing disables retry. Quick Panel stays open on rejection or paused sync. It hands the operation to Cue once after `SyncQueued`. Changing the selection or closing the panel detaches its callback.
 - [Cue](../../app/desktop/internal/desktopapp/cue/session.go) reconciles the current action and transfer slots. [Stack](../../app/desktop/internal/desktopapp/stack/coordinator.go) owns queue order and shortcut outcomes. Their private messages and display values live in `desktopmodel/cue` and `desktopmodel/stack`. The `cue` and `stackui` renderers do not open windows. Their `window` subpackages own native placement and window lifetime. `stackhelper` owns paste delivery.
 - [Global shortcuts](../../app/desktop/internal/desktopapp/shortcuts/session.go) plan and match bindings. [Notifications](../../app/desktop/internal/desktopapp/notifications/notifications.go) apply preferences, suppress duplicates and route clicks. Helper supplies registration, delivery and tray adapters. The [service supervisor](../../app/desktop/internal/lifecycle/supervise.go) distinguishes borrowed and owned services.
 - The [update session](../../app/desktop/internal/desktopapp/update/session.go) binds each selection to the verified download and releases workers on close. The [installer](../../app/desktop/internal/appupdates/installer/install.go) keeps approval within one attempt, including a verified full download after a delta failure. `desktopui/updatewindow` renders status and emits user decisions. The launcher handles the installer and process handoff.
-- The Update role appends one `desktop_update_install` JSON line to
-  `<profile>/desktop-runtime/update.log` when an installation attempt returns.
+- The Update role writes one `desktop_update_install` JSON line to stderr
+  when an installation attempt returns. The Desktop launcher redirects stderr
+  to `<profile>/desktop-runtime/update.log`. A background launch by unicd
+  discards stderr, so the file can lack an entry for that attempt.
   `from` and `to` identify numbered builds. `selected` and `last` identify the
   first and last requested payloads (`delta` or `full`). Both are empty if
   installation fails before requesting a payload. A change from `delta` to
@@ -457,6 +571,13 @@ A late callback must not recreate a dismissed surface.
   stops animation and transfer polling, and drops drawing buffers. The
   hot path reuses the Helper event stream without starting a Cue child.
 * **Quick Panel hold progress ring.** Reuse the configured key reader.
+  Start the redraw worker only after the [feedback delay](../contracts/desktop-quick-panel-contract.md).
+  On macOS and Windows, check for simultaneous keys during an eligible hold.
+  On macOS, a modifier binding also samples the session key-down counter
+  and checks for a single stale ordinary key at registration. While idle,
+  refresh the counter and retire that exception when the key reads up.
+  Do not scan the keyboard on every idle tick.
+  A combination cancels feedback and activation until the held key is released.
   Release, interruption, unbinding or activation can end a hold. When the
   last pending panel hold ends, release the surface and bitmap and stop the
   redraw worker. The reader can stay active for the next configured hold.
@@ -585,6 +706,10 @@ Content classification provides an independent switch for each default regular e
 
 The built-in settings are host forms. See the [execution receipt](../exec/desktop-builtin-plugin-settings.md) for built-in management evidence.
 
+Sensitive Content Guard invalidates pending row edits and deletions when
+the rule draft reloads or a rule is added or removed. A stale action must
+leave the current rules, validation error and unsaved state unchanged.
+
 ## External plugin settings
 
 Desktop shows each declared operation only when the selected instance lists it in `describe`. This also applies to plugins without a settings form. Opening the detail, changing instances, restarting the service or finishing an operation refreshes availability. Desktop discards superseded responses and hides pending operations. A failed lookup offers Retry.
@@ -608,7 +733,7 @@ and reports a restart for Go settings.
 
 The detail and list names come from the manifest's text for the current UI language, then the localized marketplace entry, then the plugin ID; the subtitle never repeats the ID. Marketplace cards and details resolve each `i18n` field for the current UI language and retain the default text for missing fields. Schema `title`, `description`, `group` and `option_labels` resolve the same way through `x-unic-ui.i18n` (see [plugin contract](../contracts/plugin-contract.md#展示文本与多语言)). Top-level schema fields carry the same inset as a settings row, the instance-creation control is a settings row, and the sync policy caption is the group footer.
 
-The WeType marketplace detail opens the installed plugin's shared-space setup after enablement. Once the service runs the plugin, Desktop accepts the six-digit WeType code on the plugin detail and submits it to the existing channel pairing endpoint using the selected instance. The first space uses the installed default instance. The form clears the code on submission and shows the joined space when the service reports its external channel. Connection options contain explicit recovery of an existing provider pairing and creation of additional instances for other spaces.
+Desktop renders ordered management groups and actions from the installed manifest. The selected instance supplies available operations. The native dialog renders numeric forms, one-use reveals, waiting and confirmation steps. Only active waiting or polling steps trigger reads. A channel candidate requires a separate host-owned registration prompt. Channel names and pause state come from Devices. Closing the operation cancels outstanding work and clears the dialog. See the [management profile](../contracts/plugin-rpc-contract.md#management-profile).
 
 The bottom detail ActionDock `...` more menu (`history.actionbar_more` and legacy `history.toolbar`, deduplicated by key), the history list/grid right-click top-level context menu (`history.context_menu`), and the right-click "动作" submenu (`history.item_menu`) expose matching plugin Actions filtered by both declared `Accepts` and `Placements`, displaying each Action's bundled icon and plugin provenance subtitle (the duplicated per-item top history toolbar buttons are removed). When a single item has no matching Actions (or multiple items are selected), the context menu hides the "动作" submenu. For `export_file` effects (such as `builtin.export/export_image`), Desktop opens a native save dialog with format filters, streams the original history part atomically to the chosen path, and shows a completion toast with a "Show in Finder" / "Show in Folder" reveal action. Desktop honors each Action's declared `PostActions`: `copy` requests clipboard application through the active adapter, `notify` shows a window-level status toast (with running cancellation), `present` opens a BoardUI result dialog with copy, view-item, explicit `http(s)://` open-link controls, and a locally generated QR code (expanded by default) for non-loopback `http(s)://` URLs within scannable length bounds, `select` focuses the new history item, and `none` commits silently to history. A clipboard failure leaves the committed result in history. See the [settings contract](../contracts/plugin-settings-contract.md) and [Action contract](../contracts/clipboard-action-contract.md).
 
@@ -713,6 +838,47 @@ extend an earlier resource value through the gap.
 See the [performance API](../contracts/local-audit-contract.md#local-audit-performance).
 
 ## Desktop workspace styling
+
+### Adaptive layout
+
+`desktopui/view.go` mounts one `SplitView` per workspace. At a fixed
+application zoom, resizing preserves the workspace root. Chrome, toolbar
+groups and panes can change independently. A change to application zoom
+rebuilds the scaled root. `desktopkit.ShellChrome.Measure` divides the
+client width by application zoom once. Display scale determines the raster
+resolution. It does not change the layout thresholds in DIP.
+
+The sidebar docks when the viewport can fit the rail, sidebar and requested
+workspace minimum, with a floor of 900 DIP. Below 540 DIP the drawer also
+contains navigation. The shell remembers a manual hide across automatic
+transitions. Opening or dismissing a temporary drawer leaves that preference
+alone. A change of docking mode immediately ends the old width animation.
+Manual toggles within a mode keep their normal motion.
+
+`WorkspaceMetrics.Width` describes the target body after visible chrome.
+Flex rows wrap inside their measured parent. A layout that needs a minimum
+for its first row declares it through `frame.Workspace.MinimumWidth`.
+For optional density changes such as adding another virtual grid column,
+`Kit.ReflowWidth` caps the measured width at the capacity just before
+automatic collapse. This prevents a narrower viewport from promoting
+content because chrome returned space. Explicit hiding releases that space.
+The unified toolbar spans the client width and accounts for host controls
+separately. Its controls never subtract the docked sidebar a second time.
+
+| Consumer | Shared layout and ownership | Content-specific constraint |
+| --- | --- | --- |
+| Settings → Copy Feedback | `SettingsPreview` supplies one wrapping media and controls row. The selected example owns its GIF player. | Only this section requests the 674 DIP preview minimum. With the default rail and sidebar it docks at 918 DIP and stacks below 722 DIP. |
+| Settings → Floating Stack | `CardGrid` wraps two selectable cards without replacing the players. | A card needs 240 DIP for the illustrated gesture and caption. The 12 DIP gap belongs to the grid. |
+| Devices | `ToolbarMetrics.CommandText` keeps Add Device ahead of the refresh label. Map tools use the measured canvas. | Map tools reserve the opposite zoom cluster. Node coordinates and popover placement depend on the map pose. |
+| Audit | `ToolbarGroup` moves filters with their focus below the toolbar when they cannot fit. `SplitDensity` selects list/detail and performance layouts. A pane that stays visible keeps its scroll container. | The 300 DIP list and 400 DIP inspector need 700 DIP together. Wider inspector tiers at 420, 460 and 540 DIP fit trace-specific fields. Process pairs and trend charts require different plot widths. |
+| History | `Pane` owns single-pane navigation. `GroupedGrid` uses `CardGrid` capacity after padding. `ToolbarMetrics.Fits` budgets the card-size slider. | Card size follows the user setting. The virtual grid needs an integer column count for row indexing. |
+| Plugins | The marketplace header, artwork, skeletons and cards use the same two-card capacity on direct entry and on return from an instance. Only settings routes add `SettingsContent`. Schema and security form headers reuse `SettingsRow`. | Marketplace cards reserve 300 DIP and a 14 DIP gap. Nested fields provide their own outer padding. |
+
+The [component guide](../../app/desktop/internal/desktopkit/README.md#adaptive-layout)
+shows how to add a preview. The [Desktop replay](../../app/desktop/e2e/README.md#resize-replay)
+checks the whole shell at the transitions.
+
+### Workspace surfaces
 
 History and Plugins share the selected sidebar surface in
 `desktopkit.SidebarSelection`. Devices uses the map accent to highlight
@@ -943,6 +1109,12 @@ four-job bound and cancels one pending neighbor when selection needs that job.
 Text and directory metadata do not take the image slot. Single-file candidates
 also take it because their image MIME/name can be known only after response open.
 
+The Quick Panel requests visible rows first and prefetches up to three items
+on each side (one image-grid row). Main History keeps ten on each side.
+One second after the last image job finishes, with no detail reads pending,
+the panel returns unused Go heap pages in the background if the backed heap
+is at least 32 MiB. The selected original and visible thumbnails stay available.
+
 History and Quick Panel share the same preview loader. When the service refuses
 to open a content stream with `resource_exhausted`, the loader waits 25, 50 and
 100 ms before successive retries. The same view job, cancellation and deadline
@@ -1062,8 +1234,9 @@ Setup and empty History use the first configured Quick Panel binding, including
 a hold duration. They use the platform preset only when there is no override.
 An explicitly empty binding list suppresses the hint. Setup refreshes its
 examples on settings changes. Quick Panel resolves its hints and commands
-from the same snapshot. Holding Command reveals the remaining keys for
-Command-prefixed result shortcuts. Image tiles use a contrasting backing.
+from the same snapshot. On macOS, list rows and image tiles always show
+the complete result shortcut, including modifiers (for example, `⌘1`).
+Image tiles use a contrasting backing.
 Unbound results have no hint.
 
 The Stack coordinator publishes the first registered paste and exit
@@ -1144,6 +1317,15 @@ open. The Desktop host selects the archive destination and calls
 archive contract. Opening the logs directory remains host-owned. See the
 [diagnostic receipt](../exec/desktop-settings-diagnostics.md).
 
+The [report sheet](../../app/desktop/internal/desktopui/reportui/panel.go)
+serves both this page and the startup failure screen. The
+[Desktop report client](../../app/desktop/internal/desktopapp/reports)
+prepares a local summary on demand, sends only the confirmed snapshot and
+keeps private per-operation state for receipt checks and deletion. Opening
+the sheet with prior receipts shows the most recent operation. **New report**
+prepares a fresh snapshot. The [owner protocol](../contracts/observability-contract.md#desktop-support-reports)
+runs independently of service availability, account state and telemetry.
+
 Settings > Storage & Backup shows bytes and file counts for the legacy managed
 cache through the existing service operation. It also shows the application
 storage limit, receive directory, history retention tag exclusions, a confirmed
@@ -1220,7 +1402,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `history.retention_days` | `180` | Age from record creation; 0 disables the age limit. Applies to existing records. |
 | `history.max_items` | `0` | Limit eligible records; 0 means unlimited. Excluded records do not count. |
 | `history.excluded_tags` | `["favorite"]` | Skip any record with an exact matching tag, including its managed files. An explicit list replaces the default. |
-| `desktop.download_proxy` | `"auto"` | Settings → General → Network. [Download proxy](../contracts/local-service-config-contract.md#download-proxy) for the marketplace, plugin installation and built-in updater. Clear and save to restore automatic routing. |
+| `desktop.download_proxy` | `"auto"` | Settings → General → Network. [Network proxy](../contracts/local-service-config-contract.md#network-proxy) for the marketplace, plugin installation, built-in updater and diagnostic reports. Clear and save to restore automatic routing. |
 | `plugins.mirror_url` | `https://plugins.uniclipboard.app` | HTTPS mirror for the marketplace catalog and plugin downloads, with automatic GitHub fallback. An explicit empty value selects direct GitHub. Applies without restart. |
 
 When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The application storage limit remains editable. Reenabling cleanup makes the retained rules editable again.
@@ -1253,8 +1435,10 @@ The saved file and runtime Engine state do not share a transaction.
 `desktop.mode` applies to the next GUI close. `desktop.start_in_background` applies
 to normal-mode login startup. Neither field requires a restart flag or suppresses manual activation.
 Desktop owns login registration and window presentation. The service validates and
-stores these preferences. It also reads the download proxy for marketplace requests
-and Desktop update checks and downloads.
+stores these preferences. It also reads the network proxy for marketplace requests
+and Desktop update checks and downloads. Desktop reads the saved profile directly
+for each [diagnostic report request](observability.md#desktop-support-reports),
+including when the service fails to start.
 See [headless architecture](headless.md#desktop-startup-settings) for desktop ownership, actual login status and platform limits.
 An external editor does not share the daemon write mutex; a later external save remains authoritative through the file watcher.
 
@@ -1479,6 +1663,11 @@ The startup acceptance manifest binds the current source and executable hashes.
 
 ## Search reads
 
+Quick Panel hides the result count while a search is pending. With no rows,
+it centers a single spinner and search status in the results area. With
+previous results still visible, a thin progress bar in the search field
+indicates the update. The search icon stays in place in both layouts.
+
 The main window and Quick Panel search persisted history through the service. Each opening owns a [browse.Editor](../../app/desktop/internal/desktopui/internal/browse/editor.go). It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
 
 The editor projects accepted filters, free text, sidebar scope and sort order into `desktopmodel.HistoryCriteria`. Both windows use the tokenizer and query builder in `desktopmodel/history/query.go` for results, pagination and empty-result suggestions. Main-window filter previews use the same builder. The sidebar constructs separate scope queries. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
@@ -1487,7 +1676,7 @@ Each window constructs its own `history.Session`. The session accepts one active
 
 A service event marks only the affected readers. History changes schedule a revision probe. A new revision renews the tag list, counts and candidate catalogues. A peer change updates device facts. A configuration event also covers plugin and backend changes. A sort change yields a new query key. Color changes reuse the current page. The operation reader retains its own schedule. A broken event stream invalidates pending work before the owner applies queued results. The next reconciliation starts with fresh cursors.
 
-On first open, the main window publishes the rows after the auxiliary reads. A failed device candidate read can still prevent that first page from appearing. Quick Panel publishes the rows first and keeps them if the auxiliary read fails. Its metadata reader admits only settings, paired device status and tags. It skips pairing candidates, plugin lists, actions and sync backends. The binding retains raw record references for existing detail and action handlers. The panel uses a separate binding for these controls and opens no main window.
+On first open, the main window publishes the rows after the auxiliary reads. A failed first read, including a failed device candidate lookup, keeps the unfiltered History page in an error state with a Retry button. Until a successful read, the window uses the host language setting and hides the count and sample-copy prompt. A manual retry uses the same read slot as automatic recovery. The error stays visible while that read is pending. Quick Panel publishes the rows first and keeps them if the auxiliary read fails. Its metadata reader admits only settings, paired device status and tags. It skips pairing candidates, plugin lists, actions and sync backends. The binding retains raw record references for existing detail and action handlers. The panel uses a separate binding for these controls and opens no main window.
 
 The `search-contract` process runs both sessions without a renderer. It holds a result while closing and reopening a panel and checks the main selection after recovery. The software list replays pages without a service client. See the [execution record](../exec/desktop-history-search.md).
 
@@ -1503,9 +1692,83 @@ Search edits that cancel a request keep the latest query pending until a search 
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
 Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) for current checks. The [original acceptance record](../exec/desktop-search-implementation.md) covers the earlier implementation.
 
+## Drop
+
+Settings > Drop (闪传 in Chinese) edits [desktop.drop](../contracts/local-service-config-contract.md#desktop-drop).
+Helper registers a modifier transition callback on Windows or macOS. On X11
+the resident shortcut connection watches XDND ownership through XFixes and
+samples modifiers during the drag. Wayland skips registration. The gesture in
+`app/desktop/internal/helper/drop.go` shares the hold indicator. Only the
+mouse-first gesture claims the configured hold. Drop adds no idle sampling loop.
+
+For held drags the radar opens centered on the pointer or beside it near a work area edge. If neither placement is safe the gesture ends without opening a window.
+The private Drop command enters the Quick Panel role before clipboard panel
+activation. `app/desktop/internal/drophost` creates an inactive window and
+selects a `dropRuntime` for that opening. The production runtime queries paired
+devices, submits content and observes receipts. A preview can supply an isolated
+runtime before opening without changing the renderer or accessing the service.
+The session publishes `desktopmodel/drop` snapshots. The `dropui` renderer reads those snapshots
+and emits drop, retry, paging and close actions. It caches fingerprint traits
+for the lifetime of the window and draws compact vector cat portraits around
+a clear center. Pairing retains the full verification artwork. A monochrome
+badge uses the shared device icon from `desktopkit` or the unknown icon.
+The 320 × 518 DIP window shows up to eight devices per page. The opening
+snapshot puts connected devices first and sorts each group by most recent
+binding activity, preserving the service order for ties. Five to eight
+devices follow an oval. Seven and eight use smaller portraits and targets.
+During a copy drag, hovering for 500 ms over an available side arrow turns
+the page. Leaving the edge or dropping there cancels the pending turn.
+Only an avatar can submit. Busy windows disable both paging controls.
+The progress ring follows one continuous path around the avatar. Once the
+remote device receives the item or the relay stores it, a check replaces
+only that avatar and its badge. Over 350 ms the portrait shrinks and fades,
+the disc expands and settles, and the check draws from left to right.
+Reduced motion shows the final check immediately. The footer distinguishes
+the two outcomes.
+Reaching 100% alone does not show the check.
+The radar uses the window paint clock for a nine-second clockwise sweep and a
+4.4-second ripple. The sweep briefly lights each portrait as it passes, then
+fades over 1.6 seconds. Progress updates preserve the animation phase. The
+center always shows a paper plane and the footer reports outcomes. Reduced motion
+keeps the background static. Removing the view stops its frame requests.
+On Windows, the frameless window requests system corners and Acrylic.
+When shown without focus, it requests active nonclient appearance to keep
+the material visible without activating the window. The renderer keeps an
+opaque background if the material is unavailable, transparency is reduced
+or high contrast is enabled. macOS rounds the window at 26 DIPs.
+
+The header gear closes the radar and opens Settings > Drop through the
+existing main-window route. The panel role waits for this request to finish
+before retiring. The close button dismisses the radar without navigating.
+
+The role checks the button again on gesture opening. A late release can
+dismiss the window but cannot synthesize a drop. Closing cancels UI work.
+A cold Drop-only role retires immediately under normal cache policy, while a
+prewarmed or already used clipboard role retains its existing idle policy.
+
+`desktopapp/delivery.SubmitDrop` rechecks the selected peer and uses the
+existing explicit submission API. The service owns admitted work. The client
+never calls clipboard apply, capture or paste. See the
+[Drop interaction contract](../contracts/desktop-quick-panel-contract.md#drop).
+
 ## Quick-panel system interaction
 
 When the OS provides no application name, the platform adapter leaves `Target.Name` empty. The panel translates the entire fallback action and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
+
+`desktop.quick_panel_copy_only` defaults to false. When enabled, Quick Panel copies numbered selections, Enter actions, double-clicks and merged results without preparing or sending a paste shortcut. The saved double-click preference resumes when the switch is off. Floating Stack is independent.
+A panel opened before a save can still show its original hints. Before checking
+the paste target, the controller reads the active service configuration off
+the UI thread with a one-second timeout. Copy only, a failed read or a rejected
+reload selects copy without paste. Cancellation still stops the action. A panel
+already in Copy only mode stays that way until reopened. After a successful
+clipboard write, the controller rechecks the preference before the focus
+handoff so a save during portal consent can suppress the pending paste.
+A change after this final check cannot recall an input already in flight.
+When either check selects Copy only, a double-click copies and closes even
+if the saved action is paste and reopen. An explicit keep-open shortcut
+still keeps the panel open. With no paste target, a merged Enter action
+checks the preference before creating history. If paste is still enabled,
+the selection stays intact and no merge is submitted.
 
 The activator (either the tray or the public `unic-desktop --quick-panel` entry) captures the external foreground target before starting or activating the independent quick-panel process, rejecting any PID belonging to the profile's own Desktop roles. It sends the ephemeral target through private Desktop IPC. The quick-panel process owns the target session in `app/desktop/internal/quickpanel`, its history window and its nonfocusable preview. `--quick-panel`, tray menu, main-window button and global shortcuts share one activation path with explicit `open` (reuse the visible window without recapturing its target and focus it only in regular mode), `toggle` (global shortcut hides visible window), `toggle-keep-focus` (Windows only, toggles without taking focus from the target) and `favorites` (switch filter without recapturing target) semantics.
 
@@ -1559,8 +1822,12 @@ opens. The existing key samples drive the ring from the same start time and
 duration as the action. Overlapping holds show the earliest deadline.
 The native overlay takes no focus or pointer input. It closes on release,
 interruption, removal or activation when no other panel hold is pending.
-Drawing uses a small reusable bitmap and starts no window role or animation
-timer. A missing display capability leaves the shortcut active.
+The `quickpanel` package selects the position and paints each frame.
+The `passivewindow` package owns native window creation, bitmap presentation
+and teardown. On X11 it borrows the reader's connection. Floating Stack uses
+`quickpanel.PlaceBesideCursor` for edge flips and clamping while retaining
+its own display selection and offsets. The ring reuses one bitmap during a
+hold and starts no window role or animation timer. A missing display capability leaves the shortcut active.
 Between holds, the [Helper UI idle memory rule](#helper-ui-idle-memory) applies.
 See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
@@ -1591,7 +1858,11 @@ The Quick Panel satellite uses the History renderers for stored Smart Preview
 cards. Copying a preview value keeps keyboard focus in the panel.
 Image previews show available QR details below the image. A wrapping tag bar
 shows the selected entry's tags, and the satellite sizes itself to fit the
-preview and tags within its height cap.
+preview and tags within its height cap. On Windows, the panel checks the
+satellite and search suggestion windows before showing them and after the
+panel moves or resizes. If a DPI change scaled a window twice, the panel
+reapplies its current size in device-independent pixels. Native placement
+still constrains the window to the display's work area.
 
 Each Quick Panel opening creates a history view and its own history session. It never constructs the main window or its workspaces. A keyboard selection and a delayed hover preview may identify different records. The [ordered selection](../../app/desktop/internal/desktopapp/panel/queue.go) uses content types, availability and MIME facts. The [merge reader](../../app/desktop/internal/desktopapp/panel/merge.go) resolves missing parts and reconciles an uncertain commit by request ID. The native controller owns target capture, focus, clipboard validation and paste. After a hidden paste fails, [the host](../../app/desktop/internal/desktopui/panel/process.go) retains only ordered IDs, content facts, input byte counts, the separator and request and commit identities for a deliberate retry. It discards the old target and all preview data. The new opening reads the committed text once to reconstruct selected rows outside the active filter. Byte counts preserve empty separators and separators that also occur in an input.
 
@@ -1628,7 +1899,7 @@ Windows ARM64 native hotkey delivery, panel foreground ownership and Escape targ
 
 ## Desktop acceptance entry
 
-`make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. Batch smoke shards verify the shared build against the frozen source and keep per-case installations private. The owned service recovery case runs separately from the external service and panel lifecycle checks. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. For Desktop changes, PR checks validate the catalogue. [Full checks](releases.md#ten-merged-prs) runs the curated smoke suite and affected isolated cases across four duration-balanced shards with a twenty-minute limit per job. Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
+`make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. Batch smoke, nightly and native target jobs verify the corresponding shared build against the frozen source and keep per-case installations private. The owned service recovery case runs separately from the external service and panel lifecycle checks. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. For Desktop changes, PR checks validate the catalogue. [Full checks](releases.md#ten-merged-prs) runs the curated smoke suite and affected isolated cases across four duration-balanced shards with a twenty-minute limit per job. Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
 
 The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
 
@@ -1708,6 +1979,9 @@ notice in one update. Repainting the roster never issues a service read.
 
 Device management renders service responses with BoardUI and uses "sync channel" terminology. The sync channel overview surfaces running, restarting, unavailable, and disabled channels plus pending-restart notices and links to plugin settings. When global sync is off, a banner above the map offers to turn it back on. Pending requests distinguish brand-new device joins from new-path requests on already-trusted devices. External channels (`kind == "external"`) appear in their own section without device fingerprints.
 
+Plugin settings render the operations returned by the current instance’s `describe` response even when a channel exists. A channel operation may invite another device without proposing a new local channel. The settings stay mounted behind the modal during each run and refresh after it closes.
+
+
 Device Management pairs a searchable sidebar with the connection map.
 The sidebar lists this computer, paired devices and external channels.
 It uses the same width and collapse controls as History. Below 900 DIP
@@ -1756,8 +2030,10 @@ plays two passes on its enabled arrows only. This illustrates the configured
 directions without indicating live transfers. An open settings panel, reduced
 motion, hidden windows and inactive windows suppress the pulses.
 
-The wheel zooms around the pointer, a background drag
-pans and Fit recenters the map. The optional discovery layer draws read-only
+On the map, the wheel zooms around the pointer, a background drag
+pans and Fit recenters the map. Wheel and trackpad gestures over the
+settings panel scroll its content without moving or zooming the map,
+even at either scroll limit. The optional discovery layer draws read-only
 links for unambiguous introducer names from the local service. A suggestion
 retains its device ID and sync instance when opened. Introductions do not
 establish trust or imply an active connection between other peers.

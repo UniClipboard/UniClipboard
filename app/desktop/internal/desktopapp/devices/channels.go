@@ -1,12 +1,10 @@
 package devices
 
 import (
-	"context"
 	"slices"
 	"strings"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -60,30 +58,4 @@ func (p *Pairing) UpdateChannels(saved *form.Snapshot, backends []api.SyncBacken
 		p.Backend = fallback
 	}
 	p.Channels, p.RestartPending = channels, restart
-}
-
-func (s *Session) PairChannel(id, code string, resume bool) port.Write {
-	client := s.client
-	req := api.ChannelPairRequest{BackendID: id, Resume: resume}
-	if !resume {
-		req.Code = code
-	}
-	var reply api.PeerStatus
-	return write{work: func(ctx context.Context) error {
-		var err error
-		reply, err = client.PairChannel(ctx, req)
-		return err
-	}, resolve: func(err error) {
-		if err != nil || reply.ID == "" {
-			return
-		}
-		value := projectChannel(reply)
-		if ch := s.channel(reply.ID); ch != nil {
-			if ch.Revision <= reply.Revision {
-				*ch = value
-			}
-		} else {
-			s.channels = append(s.channels, value)
-		}
-	}}
 }

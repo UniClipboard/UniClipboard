@@ -102,7 +102,6 @@ func (d *Page) handleHistorySidebar() {
 }
 
 func (d *Page) Workspace(k desktopkit.Kit, dims frame.Layout) frame.Workspace {
-	d.compact = dims.Compact
 	c := ui.Current()
 	revision := d.revision.Signal()
 	layout := ui.NewSignal(d.browser.Layout)
@@ -115,16 +114,9 @@ func (d *Page) Workspace(k desktopkit.Kit, dims frame.Layout) frame.Workspace {
 		sortOpen.Set(d.sortMenuOpen)
 	})
 
-	hostLeadingW, hostTrailingW := dims.LeadingWidth, dims.TrailingWidth
-	if dims.Trailing && hostTrailingW <= 0 {
-		hostTrailingW = 144
-	}
-	if dims.Leading && hostLeadingW <= 0 {
-		hostLeadingW = 144
-	}
 	scale := dims.Scale
 	metrics := func() desktopkit.ToolbarMetrics {
-		return desktopkit.ToolbarLayoutWithHost(c, scale, 0, hostLeadingW, hostTrailingW)
+		return dims.Toolbar(c)
 	}
 	ui.Watch(func() bool { return metrics().Narrow }, func(narrow, _ bool) {
 		if narrow && !d.wasNarrow {
@@ -170,7 +162,7 @@ func (d *Page) Workspace(k desktopkit.Kit, dims frame.Layout) frame.Workspace {
 				switch {
 				case d.isSearchUnavailableState():
 					return "—"
-				case len(items) == 0 && d.browser.ForegroundLoading && !d.browser.Loaded:
+				case len(items) == 0 && !d.browser.Loaded:
 					return ""
 				default:
 					return strconv.Itoa(len(items))
@@ -209,7 +201,7 @@ func (d *Page) Workspace(k desktopkit.Kit, dims frame.Layout) frame.Workspace {
 				})
 			},
 			ToolbarLeading: func() {
-				d.renderHistoryLayoutControls(k, layout, cardSize, sortOpen, closeDetail)
+				d.renderHistoryLayoutControls(k, metrics, layout, cardSize, sortOpen, closeDetail)
 			},
 		},
 		Body: func() {
@@ -296,12 +288,12 @@ func (d *Page) renderHistoryQuickLook(k desktopkit.Kit) {
 	})
 }
 
-func (d *Page) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Signal[string], cardSize *ui.Signal[float64], sortOpen *ui.Signal[bool], closeDetail func()) {
+func (d *Page) renderHistoryLayoutControls(k desktopkit.Kit, metrics func() desktopkit.ToolbarMetrics, layout *ui.Signal[string], cardSize *ui.Signal[float64], sortOpen *ui.Signal[bool], closeDetail func()) {
 	revision := d.revision.Signal()
 	ui.Row().Key("layout-controls").Style(style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		ui.Show(func() bool {
 			revision.Get()
-			return layout.Get() == "grid" && !d.compact && len(d.browser.VisibleRows()) != 0
+			return layout.Get() == "grid" && metrics().Fits(130) && len(d.browser.VisibleRows()) != 0
 		}, func() {
 			ui.Row().Key("card-size-reveal").Style(style.Width(124), style.Height(30), style.Margin(0, 6, 0, 0),
 				style.Gap(7), style.Padding(0, 4), style.Align(style.Center), style.NoShrink(true),
@@ -352,7 +344,7 @@ func (d *Page) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Signal[s
 }
 
 type historyContentState struct {
-	empty, cold, waiting, showLoading bool
+	empty, cold, coldDetail, waiting, showLoading bool
 }
 
 func (d *Page) historyBody(k desktopkit.Kit, stage ui.Element, mode string, scale float32, detailOpen func() bool) {
@@ -360,12 +352,15 @@ func (d *Page) historyBody(k desktopkit.Kit, stage ui.Element, mode string, scal
 	state := func() historyContentState {
 		revision.Get()
 		empty := len(d.browser.VisibleRows()) == 0
-		return historyContentState{empty: empty, cold: empty && d.browser.ForegroundLoading && !d.browser.Loaded,
-			waiting: empty && d.browser.ForegroundLoading, showLoading: empty && d.browser.ShowForegroundLoading()}
+		// Keep the error and its action mounted across automatic retries.
+		waiting := empty && d.browser.ForegroundLoading && !d.firstPageFailed()
+		cold := waiting && !d.browser.Loaded
+		return historyContentState{empty: empty, cold: cold, coldDetail: cold && mode == "list" && !k.SinglePane(),
+			waiting: waiting, showLoading: waiting && d.browser.ShowForegroundLoading()}
 	}
 	ui.Row().Key(mode).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		ui.DynamicOn(state, func(state historyContentState) {
-			showColdDetail := state.cold && mode == "list" && !d.compact
+			showColdDetail := state.coldDetail
 			pane := desktopkit.PaneList
 			if mode == "grid" || state.empty && !showColdDetail {
 				pane = desktopkit.PaneMain

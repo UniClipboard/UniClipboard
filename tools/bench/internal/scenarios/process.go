@@ -30,6 +30,9 @@ type roleProbeInfo struct {
 }
 
 type roleStatusInfo struct {
+	Shortcut struct {
+		Effective string `json:"effective"`
+	} `json:"shortcut"`
 	Ready                bool `json:"ready"`
 	SetupRequired        bool `json:"setup_required"`
 	Paused               bool `json:"paused"`

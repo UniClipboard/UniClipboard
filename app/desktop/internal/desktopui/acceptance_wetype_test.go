@@ -14,17 +14,20 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 func scenarioWeTypePairing(t *testing.T) {
-	const pluginID = "unic.wxime"
+	const pluginID = "fixture.external"
 	const space = "个人共享空间"
 	peer := api.PeerStatus{ID: "fixture-space", Name: space, BackendID: pluginID, Kind: "external", Enabled: true}
 	var running, paired atomic.Bool
 	var calls atomic.Int32
-	requests := make(chan api.ChannelPairRequest, 4)
+	var declined atomic.Bool
+	requests := make(chan engineapi.ManagementCommand, 4)
 	finish := make(chan struct{})
 	reply := func(value any) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
@@ -32,6 +35,13 @@ func scenarioWeTypePairing(t *testing.T) {
 		}
 	}
 	mux := http.NewServeMux()
+	// Keep the event stream alive while waiting for the provider. A missing
+	// stream triggers service recovery and intentionally retires the dialog.
+	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
 	mux.HandleFunc("GET /v1/history", reply(api.HistoryPage{}))
 	mux.HandleFunc("GET /v1/history/tags", reply([]string{}))
 	mux.HandleFunc("GET /v1/candidates", reply([]api.Candidate{}))
@@ -54,7 +64,7 @@ func scenarioWeTypePairing(t *testing.T) {
 	})
 	mux.HandleFunc("GET /v1/plugins", func(w http.ResponseWriter, r *http.Request) {
 		info := api.PluginInfo{
-			ID: pluginID, ImplementationID: pluginID, Name: "微信输入法", Kind: "go",
+			ID: pluginID, ImplementationID: pluginID, Management: []plugin.ManagementOperation{{ID: "enter", Label: "输入配对码", Channel: true, Group: "连接"}, {ID: "issue", Label: "查看本机配对码", Channel: true, Group: "连接"}}, Name: "共享插件", Kind: "go",
 			Capabilities: []string{"sync_backend"}, ExternalChannels: true, Configured: true,
 			Restart: !running.Load(),
 		}
@@ -63,25 +73,90 @@ func scenarioWeTypePairing(t *testing.T) {
 		}
 		reply([]api.PluginInfo{info})(w, r)
 	})
-	mux.HandleFunc("POST /v1/channels/pair", func(w http.ResponseWriter, r *http.Request) {
-		var in api.ChannelPairRequest
-		if json.NewDecoder(r.Body).Decode(&in) != nil {
-			w.WriteHeader(http.StatusBadRequest)
+	mux.HandleFunc("POST /v1/plugin-management", func(w http.ResponseWriter, r *http.Request) {
+		var in engineapi.ManagementCommand
+		if json.NewDecoder(r.Body).Decode(&in) != nil || string(in.Instance) != pluginID {
+			w.WriteHeader(400)
 			return
 		}
-		calls.Add(1)
-		requests <- in
-		if in.Code != "012345" {
-			w.WriteHeader(http.StatusBadRequest)
-			reply(api.ErrorBody{Reason: "invalid_argument"})(w, r)
+		out := engineapi.ManagementSnapshot{Subject: "current", Run: "run", Revision: 1, Expires: time.Now().Add(time.Minute).UnixMilli(), Status: "running"}
+		if in.Operation == "issue" {
+			switch in.Method {
+			case "start", "reveal", "read":
+				out.Kind = "display"
+				out.Step = "show"
+				out.Poll = true
+				if in.Method == "read" || in.Step == "approve" {
+					out.Kind = "confirm"
+					out.Step = "approve"
+					out.Poll = false
+					out.Revision = 2
+				}
+				if in.Method == "reveal" {
+					out.Text = "012345"
+					if in.Step == "approve" {
+						out.Text = "允许测试设备加入？"
+					}
+				}
+			case "cancel":
+				declined.Store(true)
+				out.Status = "cancelled"
+			default:
+				t.Error("approval without consent")
+				out.Status = "failed"
+			}
+			reply(out)(w, r)
 			return
 		}
-		select {
-		case <-finish:
-			paired.Store(true)
-			reply(peer)(w, r)
-		case <-r.Context().Done():
+		switch in.Method {
+		case "describe":
+			if paired.Load() {
+				out.Available = []string{"issue"}
+			} else {
+				out.Available = []string{"enter", "issue"}
+			}
+		case "start", "reveal":
+			if in.Step == "register" {
+				out.Kind = "register"
+				out.Step = "register"
+				out.Revision = 2
+				out.Text = space
+				break
+			}
+			out.Kind = "form"
+			out.Step = "code"
+			out.Digits = 6
+			if in.Method == "reveal" {
+				out.Text = "请输入对方提供的配对码"
+			}
+		case "submit":
+			if in.Step == "register" {
+				if !in.Acknowledge || in.Revision != 2 || in.Input != "" {
+					t.Error("invalid registration")
+				}
+				paired.Store(true)
+				out.Status = "succeeded"
+				break
+			}
+			calls.Add(1)
+			requests <- in
+			if in.Input != "012345" {
+				out.Status = "failed"
+				break
+			}
+			select {
+			case <-finish:
+				out.Kind = "register"
+				out.Step = "register"
+				out.Revision = 2
+			case <-r.Context().Done():
+				return
+			}
+		default:
+			w.WriteHeader(400)
+			return
 		}
+		reply(out)(w, r)
 	})
 	sock := filepath.Join(t.TempDir(), "unic.sock")
 	listener, err := net.Listen("unix", sock)
@@ -117,14 +192,14 @@ func scenarioWeTypePairing(t *testing.T) {
 		}
 	}
 	inputVisible := func() bool {
-		_, ok := view.AccessByRole(ui.RoleTextField, "6 位配对码")
+		_, ok := view.AccessByRole(ui.RoleTextField, "输入配对码")
 		return ok
 	}
 	checkRequest := func(code string) {
 		t.Helper()
 		select {
 		case in := <-requests:
-			if in.BackendID != pluginID || in.Code != code || in.Resume {
+			if string(in.Instance) != pluginID || in.Input != code || !in.Acknowledge || in.Step != "code" {
 				t.Fatal("pairing did not use the expected code and default instance")
 			}
 		case <-time.After(5 * time.Second):
@@ -136,39 +211,91 @@ func scenarioWeTypePairing(t *testing.T) {
 		return installed
 	})
 	d.openPluginSettings(pluginID)
-	wait("restart guidance", func() bool { return view.HasText("重启后即可输入配对码。") })
+	wait("restart guidance", func() bool { return view.HasText("需要重启") })
 	if inputVisible() {
 		t.Fatal("pairing accepts a code before restart")
 	}
 	running.Store(true)
 	fixtureSession(d.live).Changes.Notify(refresh.Plugins)
-	wait("pairing code field", inputVisible)
+	wait("issue operation", func() bool { _, ok := view.AccessByRole(ui.RoleButton, "查看本机配对码"); return ok })
+	capture := func(name string) {
+		view.Advance(400 * time.Millisecond)
+		t.Run(name, func(t *testing.T) { proof.Capture(t, view) })
+	}
+	capture("operations")
+	settings, ok := view.Find("插件设置")
+	if !ok {
+		t.Fatal("missing plugin settings")
+	}
+	checkSettings := func() {
+		t.Helper()
+		if got, ok := view.Find("插件设置"); !ok || got != settings {
+			t.Fatalf("plugin settings moved behind modal: %v -> %v", settings, got)
+		}
+	}
+	click("查看本机配对码")
+	wait("temporary display", func() bool { return view.HasText("012345") })
+	capture("display")
+	checkSettings()
+	wait("approval prompt", func() bool { return view.HasText("允许测试设备加入？") && !view.HasText("012345") })
+	capture("peer-confirmation")
+	checkSettings()
+	click("取消")
+	wait("remote cancellation", declined.Load)
+	checkSettings()
+	open := func() {
+		wait("declared operation", func() bool { _, ok := view.AccessByRole(ui.RoleButton, "输入配对码"); return ok })
+		click("输入配对码")
+		wait("pairing code field", inputVisible)
+	}
+	open()
 	if _, found := view.AccessByRole(ui.RoleTextField, "实例 ID"); found {
 		t.Fatal("default pairing shows an instance ID field")
 	}
-	click("6 位配对码")
+	capture("form")
+	checkSettings()
 	view.Type("123")
 	view.Key(0, ui.KeyEnter)
-	button, ok := view.AccessByRole(ui.RoleButton, "加入共享空间")
+	button, ok := view.AccessByRole(ui.RoleButton, "继续")
 	if !ok || !button.Disabled || calls.Load() != 0 {
 		t.Fatal("an incomplete code allowed a pairing request")
 	}
 	view.Type("456")
-	click("加入共享空间")
+	wait("complete code", func() bool { a, ok := view.AccessByRole(ui.RoleButton, "继续"); return ok && !a.Disabled })
+	click("继续")
 	checkRequest("123456")
-	wait("invalid-code feedback", func() bool { return view.HasText("配对码无效或已过期。") })
-	click("6 位配对码")
+	wait("invalid-code feedback", func() bool { return view.HasText("操作失败") })
+	open()
 	view.Type("012345")
-	click("加入共享空间")
+	click("继续")
 	checkRequest("012345")
 	wait("pending pairing", func() bool {
-		a, ok := view.AccessByRole(ui.RoleButton, "正在连接…")
-		return ok && a.Disabled
+		return !inputVisible()
 	})
 	view.Key(0, ui.KeyEnter)
 	close(finish)
-	wait("joined space", func() bool { return view.HasText(space) && view.HasText("已加入共享空间") })
+	wait("local sync approval", func() bool { return view.HasText("允许此插件连接以下外部渠道并同步剪贴板？") })
+	if paired.Load() {
+		t.Fatal("registered before user consent")
+	}
+	wait("stale feedback cleared", func() bool { return !view.HasText("操作失败") })
+	capture("registration")
+	checkSettings()
+	click("确认")
+	wait("joined space", func() bool { return view.HasText(space) && view.HasText("已连接") })
+	view.Advance(4 * time.Second)
 	if inputVisible() || calls.Load() != 2 {
 		t.Fatal("joined space still allows another pairing request")
 	}
+	wait("repeat invitation", func() bool { _, ok := view.AccessByRole(ui.RoleButton, "查看本机配对码"); return ok })
+	if _, ok := view.AccessByRole(ui.RoleButton, "输入配对码"); ok {
+		t.Fatal("join remained available after registration")
+	}
+	capture("connected")
+	click("查看本机配对码")
+	wait("invitation display", func() bool { return view.HasText("012345") && view.HasText("已连接") })
+	capture("invite")
+	click("取消")
+	wait("retained connection", func() bool { return view.HasText("已连接") && !view.HasText("012345") })
+
 }

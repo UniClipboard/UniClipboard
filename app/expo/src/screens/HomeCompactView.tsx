@@ -3,7 +3,6 @@ import { View, Text, StyleSheet, RefreshControl, StatusBar, type ColorValue } fr
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { iosColors } from '@/theme/iosDesignTokens';
 import { AnimatedCardGrid } from '@/components/AnimatedCardGrid';
 import {
   SelectModeBottomBar,
@@ -22,12 +21,7 @@ const GRID_SPACING = 12;
 const GRID_PADDING = 16;
 const NUM_COLUMNS = 2;
 
-/**
- * 手机(以及 iPad 分屏 / 小平板竖屏)的单栏首页。这是旧 HomeView 的原始布局,行为零回归:
- * 固定 2 列平分屏宽的历史网格、tap 复制、long-press 上下文浮层、右下 FAB。
- * iOS/Android 共用同一份(与拆分前一致),平台差异全在各子组件内部;平台可经 `renderCollection`
- * 把网格换成其他历史呈现(Android 按日分组列表)。
- */
+/** Two-column grid or grouped list for compact windows. */
 export function HomeCompactView({
   c,
   screenWidth,
@@ -57,7 +51,7 @@ export function HomeCompactView({
   addMenuOpenSignal?: SharedValue<boolean>;
   /** 平台注入的历史呈现(Android 分组列表);不传时为卡片网格 */
   renderCollection?: RenderHomeCollection;
-  /** 默认态右下的添加 FAB;iOS 手机的添加入口在顶栏「+」菜单,不显示 */
+  /** 默认态右下的添加 FAB */
   showAddActionsFab?: boolean;
   /** 渲染首页浮层(详情、长按菜单、提示等);叠放多个布局时由外层统一渲染一份 */
   renderOverlays?: boolean;
@@ -65,7 +59,7 @@ export function HomeCompactView({
   onScrollOffsetChange?: (y: number) => void;
 }) {
   const { theme, items, selectedIds, isSelectMode } = c;
-  const backgroundColor = iosColors?.systemGroupedBackground ?? theme.colors.background;
+  const backgroundColor = theme.colors.background;
 
   const cardSize =
     (screenWidth - GRID_PADDING * 2 - GRID_SPACING * (NUM_COLUMNS - 1)) / NUM_COLUMNS;
@@ -193,7 +187,6 @@ export function HomeCompactView({
             disabled={selectedIds.size === 0}
             onCopy={c.handleBatchCopy}
             onShare={c.handleBatchShare}
-            onSendTo={c.handleBatchSendTo}
             onDelete={c.handleBatchDelete}
             theme={theme}
           />
@@ -209,7 +202,6 @@ export function HomeCompactView({
           onPickImage={c.handleUploadImage}
           onPickFile={c.handleUploadFile}
           onUploadClipboard={c.handleUpload}
-          onSync={c.handleSyncHistory}
           theme={theme}
           openSignal={addMenuOpenSignal}
         />

@@ -161,7 +161,7 @@ CODEQL_LANGUAGES = {
 # cannot opt out of the core checks by extension alone.
 EXTERNAL_DIRS = (
     ".agents/", ".archify/", ".claude/", ".codex/", ".github/", "app/android/",
-    "app/expo/", "app/ios/", "app/mac/", "bindings/", "docs-site/", "docs/assets/",
+    "app/expo/", "app/ios/", "app/mobile/", "app/mac/", "bindings/", "docs-site/", "docs/assets/",
     "fastlane/", "nix/", "packaging/", "prototype/", "release/", "tools/dev/",
     "tools/directorye2e/", "tools/enginecheck/", "tools/hooks/", "tools/monitoring/",
     "tools/package/", "tools/release/", "tools/research/", "tools/uipreview/",
@@ -618,6 +618,8 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         hits.setdefault("headless", "runtime dependency")
     if "bench_memory" in runtime:
         hits.setdefault("unicd_memory", "service benchmark dependency")
+    if "quick_panel_memory" in runtime and "unicd_memory" not in hits:
+        hits.setdefault("desktop_idle_memory", "Quick Panel benchmark dependency")
     if "desktop_ui_race" in runtime:
         hits.setdefault("test", "Desktop UI dependency")
         hits.setdefault("desktop_ui", "Desktop UI dependency")
@@ -648,6 +650,19 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         MERGE_WORKFLOWS, reason if args.batch or args.merge_group else ""
     )
 
+    # Standalone nightly/manual runs retain the full diagnostic matrix.
+    acceptance = args.batch and os.getenv("BATCH_ACCEPTANCE") == "true"
+    if acceptance:
+        for name in ("lint", "unicd_memory", "desktop_idle_memory"):
+            hits.pop(name, None)
+        audit = compare = False
+        design = "off"
+        languages = []
+        group["docs_site"] = ""
+    elif args.batch and event == "schedule" and args.all:
+        # The independent root audit already has its own daily schedule.
+        audit = False
+
     flags = {key: key in hits for key in ("lint", "headless", "desktop_ui", "unicd_memory", "desktop_idle_memory")}
     flags.update(audit=audit, compare=compare, test=race != "off", desktop_race_only=race == "desktop", desktop_e2e=smoke,
                  full_designspec=design == "full", preflight=args.preflight, integration=not args.preflight)
@@ -662,20 +677,24 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
             scope, reason = "off", "deferred to merge group"
         if isinstance(scope, bool):
             scope = "run" if scope else "off"
+        if acceptance and scope == "off":
+            reason = "outside release acceptance"
         jobs[name] = {"scope": scope, "reason": reason or "no matching input"}
 
     run_codeql = args.batch or args.pull_request and os.getenv("PR_BASE_REF", "main") == "main"
     job("changes", True, event)
-    job("rules", True, "workflow triggers and Desktop catalogue")
+    job("rules", not acceptance, "workflow triggers and Desktop catalogue")
     job("controls", compare, "selector and evidence verification")
     job("report", True, "compare execution with inventory")
-    job("repository_docs", args.batch or args.pull_request or args.merge_group, event)
+    job("repository_docs", (args.batch and not acceptance) or args.pull_request or args.merge_group, event)
     job("schema_check", args.batch or args.preflight and flags["test"], hits.get("test") if args.batch or args.preflight else "no preflight")
     job("lint_runner", flags["lint"] and event == "push", "protected main push only")
     job("lint", flags["lint"], hits.get("lint"))
     skip_reason = "outside sample" if pr_race else "no PR race to audit"
     job("audit", audit, "independent full race" if audit else skip_reason)
     job("compare", compare, "paired selector validation" if compare else "no selector comparison")
+    job("build_go", flags["test"], "race binaries for the selected packages", integration=True)
+    job("build_headless", flags["headless"], "production and CLI fixtures", integration=True)
     job("test_core", race, hits.get("test"), integration=True)
     job("build_ui", flags["desktop_ui"] or design != "off", "shared UI race binary", integration=True)
     job("desktop_ui_race", flags["desktop_ui"], hits.get("desktop_ui"), integration=True)
@@ -685,6 +704,8 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     job("build_smoke", smoke, "shared smoke binaries", integration=True)
     job("desktop-e2e", smoke, "desktopkit components only" if component else hits.get("desktop_e2e"), integration=True)
     memory = [name for name in ("unicd_memory", "desktop_idle_memory") if flags[name]]
+    job("quick_panel_memory", bool(memory), ", ".join(dict.fromkeys(hits[name] for name in memory)))
+    job("memory_platforms", flags["unicd_memory"], hits.get("unicd_memory"))
     job("bench_memory", ", ".join(memory + ["helper"]) if memory else "off",
         ", ".join(dict.fromkeys(hits[name] for name in memory)))
     job("codeql", ", ".join(languages) if run_codeql and languages else "off",

@@ -41,6 +41,11 @@ python3 -B e2e/release/daily_alpha.py --receipt .artifacts/release-source-lock/d
 python3 -B e2e/release/joint_acceptance.py --output .artifacts/release-source-lock/joint
 ```
 
+The prepare-release replay covers independent HarmonyOS and joint mobile
+plans. It verifies separate baselines, the shared build number, six localized
+files and the exact GitHub prerelease and invitation workflow arguments.
+The temporary GitHub CLI records calls without publishing or signing.
+
 Inspect `.build/pr-batch-e2e.json` for the selected SHA, scope and dispatch
 count. Later main changes and a later failed batch must leave the accepted
 source usable. An unrelated head, an unverified change, stale evidence or
@@ -72,6 +77,15 @@ are required. The delivery test uses fixture APKs and local GitHub, R2 and Flare
 the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
 native libraries and conflicting candidates, and verifies promotion and
 retry behavior. Real APK signing and device startup need separate checks.
+
+## iOS upload retry
+
+Run `python3 -B e2e/release/ios_flarerelease_test.py`. The workflow replay
+checks that upload depends on the build and release gate, runs the verification
+script in fresh download directories and rejects a changed source, missing
+digest, absent artifact, replaced IPA and rewritten checksum file. It replays
+earlier job histories and refuses missing attempts and ambiguous transmissions. The offline replay does
+not access signing credentials or contact Apple.
 
 ## iOS GitHub delivery
 

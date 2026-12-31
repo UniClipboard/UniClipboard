@@ -22,7 +22,7 @@ Open **Plugins** from the left activity rail. The workspace opens directly in **
 ![Desktop Plugin Marketplace overview showing built-in and third-party plugins in the sidebar alongside categorized plugin cards](/images/docs/plugins/marketplace-overview.png)
 
 - **Browse & search**: Search by keyword or filter by category. With no filters active, an official featured plugin appears above the grid.
-- **Install & inspect**: Click **Install** on a card to install immediately, or open the card first to read usage steps and privacy notes. Click **Back to list** or press **Esc** to return to your previous search.
+- Click **Install** on a card to install immediately, or open the card first to read usage steps and privacy notes. Click **Back to list** or press `Esc` to return to your filtered results. In a narrow window, the toolbar may show only a back arrow.
 - **Manage installed plugins**: Select any plugin under **Built-in plugins** or **Third-Party Plugins** in the sidebar to toggle, configure, or uninstall it. Zero-config plugins (such as Wenshushu temporary share) hide the settings form.
 - Click **Check for updates** in the upper-right corner to refresh the catalog. In narrow windows, the button shows only a circular arrow. When updates appear, click **Update All** or update one plugin from its detail page.
 - **Order & advanced settings**: Use **Execution Order** in the sidebar to reorder plugins in the same stage, and **Advanced Settings** to configure the error policy and marketplace download source.
@@ -36,15 +36,18 @@ Marketplace cards and details automatically display in your current UI language 
 The Plugin Marketplace is currently available only on desktop; mobile is not supported yet.
 </Callout>
 
+To remove a rule, open **Plugins → Sensitive Content Guard → Apps & custom rules**. Click **Delete** next to the rule, review the remaining entries, then click **Save rule**. If the list refreshes and the rule is still there, find it again before clicking **Delete**. To discard all unsaved rule changes, click **Reset**.
+
 ### Plugin management buttons
 
 When a plugin is **enabled and running** with no pending restart, **Plugin settings** can display dedicated action buttons for tasks like QR-code pairing or account authorization. These buttons appear even if the plugin has no regular settings form.
 
-For example, when setting up **WeType Clipboard**, clicking its management button opens a native dialog to join a shared space with a pairing code or QR code:
+With a two-way WeType plugin, you can show a local code or enter a code from another device. Once connected, you can still invite new devices. See [External channels](./external-channels).
 
-- **Continue**: Confirms that you have read the prompt or completed the current step.
-- **Refresh**: Restarts the current step (for example, to generate a fresh QR code).
-- **Close**: Requests cancellation. Note that changes the plugin already completed on the third-party service may still remain in effect.
+- **Continue** submits your input or advances to the next step.
+- **Confirm** approves the action shown. Check the requesting device or sync permissions first.
+- **Refresh** restarts the operation, for example to get a new pairing code.
+- **Cancel** requests cancellation. Changes already made on the third-party service may remain in effect.
 
 <Callout type="warn">
 Text and QR codes shown in management dialogs are private credentials. **Never screenshot or share them.**
@@ -63,7 +66,7 @@ https://plugins.uniclipboard.app/registry-v2.json
 How version selection and caching work:
 
 - **Compatible version matching**: The service picks the highest compatible release for your OS and shows current vs. minimum host version requirements on the detail page. If no update qualifies, your installed version stays intact; if a component is too old, update it and restart Desktop. The legacy `registry.json` catalog is also supported.
-- Open **Plugins → Advanced Settings → Download source** to choose a mirror or **Direct (GitHub)**. If you set a manual [download proxy](../reference/configuration#download-proxy), Unic uses it for catalog refreshes and plugin installs. The proxy stays the same whether you choose **Direct (GitHub)** or Unic switches to GitHub because the mirror is unavailable.
+- Open **Plugins → Advanced Settings → Download source** to choose a mirror or **Direct (GitHub)**. If you set a manual [network proxy](../reference/configuration#network-proxy), Unic uses it for catalog refreshes and plugin installs. The proxy stays the same whether you choose **Direct (GitHub)** or Unic switches to GitHub because the mirror is unavailable.
 - **Local cache & background refresh**: Validated catalogs are cached at `plugins/marketplace-cache.json` under [`$UNIC_HOME`](../reference/environment) (15-minute default freshness window). Each time you open the desktop Plugin Marketplace, it shows the local cache right away and silently refreshes the latest catalog in the background; if no cache exists yet, it displays a loading skeleton. When a manual **Check for updates** or initial load fails, unic falls back to the cached catalog first, then to the built-in official catalog, with a notice in Desktop.
 - **Environment override**: Set [`UNIC_PLUGIN_REGISTRY_URL`](../reference/environment) to override the catalog URL, or set it to empty, `off`, or `none` to stay offline and use only the built-in catalog. Remote URLs must use HTTPS (HTTP is allowed only for local loopback tests).
 

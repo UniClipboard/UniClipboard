@@ -14,7 +14,8 @@ func Row(item localdata.HistoryItem, preview engineapi.HistorySearchPreview) des
 	if source == "" {
 		source = "local"
 	}
-	if item.Origin == "external" || item.Origin == "migration" {
+	switch item.Origin {
+	case "apple_handoff", "external", "migration":
 		source = item.Origin
 	}
 	row := desktopmodel.HistoryRow{

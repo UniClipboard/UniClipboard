@@ -38,11 +38,14 @@ type PreferencesEditor interface {
 	LaunchAtLogin(on bool) Edit
 	StartInBackground(on bool) Edit
 	DownloadProxy(value string) Edit
+	PanelCopyOnly(enabled bool) Edit
 	PanelDoubleClick(action string) Edit
 	PanelPosition(position string) Edit
 	PanelFlipAbove(flip bool) Edit
 	PanelActivation(shortcut, doubleTap, cache string) Edit
 	PanelActions(stack preferences.DesktopStack, cue preferences.DesktopCue, open preferences.DesktopQuickOpen) Edit
+	CopyFeedback(options preferences.CopyFeedback) Edit
+	Drop(options preferences.DesktopDrop) Edit
 	Notifications(options preferences.DesktopNotifications) Edit
 	ExternalAPI(options preferences.ExternalAPI) Edit
 	Diagnostics(audit bool, logging diagnostics.Logging, telemetry diagnostics.Telemetry) Edit
@@ -53,6 +56,7 @@ type PreferencesEditor interface {
 	CrossNetworkFileLimit(size preferences.Size) Edit
 	Relay(options Relay) Edit
 	RelayKey(key string) Edit
+	PanelLayouts(id string, layouts map[string]preferences.PanelLayout) Edit
 	Shortcuts(bindings map[string][]string) Edit
 }
 

@@ -60,7 +60,7 @@ type Page struct {
 	deviceTask, deviceTaskForID, fieldError                                  string
 	inviteMode, connectInput, renameValue, deviceNote, compatPopoverDeviceID string
 	pairingQR                                                                pairingQRCache
-	renaming, compact, ultraNarrow                                           bool
+	renaming                                                                 bool
 	expandedMapFingerprint                                                   string
 	mapArt                                                                   deviceMapArtState
 	deviceMap                                                                deviceMapState

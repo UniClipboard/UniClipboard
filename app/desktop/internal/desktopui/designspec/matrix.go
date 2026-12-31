@@ -87,7 +87,7 @@ func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render Render
 		})
 	}
 	nodes := tt.AccessAll()
-	geometryNodes := LayoutBounds(t, tt, nodes)
+	geometryNodes := LayoutBounds(nodes)
 	img := tt.Image()
 	if ctx.Scene == "quick-panel:link-satellite" {
 		ctx.Viewport.Height = img.Bounds().Dy() / int(ctx.Scale)
@@ -105,7 +105,7 @@ func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render Render
 		FindText:    tt.Find,
 		MeasureText: MeasureSingleLineTextWidth,
 	})...)
-	vs = append(vs, EvaluateContrast(spec, ctx, img, contrastNodes(nodes, geometryNodes, ctx.Viewport))...)
+	vs = append(vs, EvaluateContrast(spec, ctx, img, contrastNodes(nodes, ctx.Viewport))...)
 	vs = append(vs, EvaluateIconSize(spec, ctx, img, nodes)...)
 	vs = append(vs, EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
 	if ctx.Scene == "quick-panel:link-satellite" {
@@ -129,19 +129,10 @@ func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render Render
 
 // Geometry and edge sampling use each control's full box. The visible part
 // from AccessAll gives the bounds for on-screen interaction checks.
-func LayoutBounds(t *testing.T, tt *ui.Tester, visible []ui.AccessInfo) []ui.AccessInfo {
-	t.Helper()
-	tree := tt.Access()
-	if len(tree.Nodes) != len(visible) {
-		t.Fatalf("accessibility snapshots disagree on node count: %d != %d", len(tree.Nodes), len(visible))
-	}
+func LayoutBounds(visible []ui.AccessInfo) []ui.AccessInfo {
 	nodes := append([]ui.AccessInfo(nil), visible...)
-	for i, node := range tree.Nodes {
-		if node.Role != nodes[i].Role || node.Label != nodes[i].Name {
-			t.Fatalf("accessibility snapshots disagree at node %d: %q != %q", i, node.Label, nodes[i].Name)
-		}
-		b := node.Bounds
-		nodes[i].Bounds = ui.Rect{X: float32(b.X), Y: float32(b.Y), W: float32(b.W), H: float32(b.H)}
+	for i := range nodes {
+		nodes[i].Bounds = nodes[i].UnclippedBounds
 	}
 	return nodes
 }

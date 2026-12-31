@@ -318,7 +318,8 @@ final class KeyboardSendStatusPillView: UIView {
     dotsContainer.addSubview(dotsStack)
 
     chevronIcon.translatesAutoresizingMaskIntoConstraints = false
-    chevronIcon.image = UIImage(systemName: "chevron.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9.5, weight: .bold))
+    chevronIcon.image = UIImage(
+      systemName: "chevron.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9.5, weight: .bold))
     chevronIcon.tintColor = KeyboardTheme.onAccent.withAlphaComponent(0.66)
     chevronIcon.contentMode = .scaleAspectFit
 
@@ -402,7 +403,7 @@ final class KeyboardSendStatusPillView: UIView {
       popoverRowsStack.trailingAnchor.constraint(equalTo: popoverScroll.contentLayoutGuide.trailingAnchor),
       popoverRowsStack.topAnchor.constraint(equalTo: popoverScroll.contentLayoutGuide.topAnchor),
       popoverRowsStack.bottomAnchor.constraint(equalTo: popoverScroll.contentLayoutGuide.bottomAnchor),
-      popoverRowsStack.widthAnchor.constraint(equalTo: popoverScroll.frameLayoutGuide.widthAnchor),
+      popoverRowsStack.widthAnchor.constraint(equalTo: popoverScroll.frameLayoutGuide.widthAnchor)
     ])
   }
 
@@ -431,8 +432,8 @@ final class KeyboardSendStatusPillView: UIView {
 
     titleLabel.text = strings.sendPillHeadline(for: batch)
 
-    if overall == .sending, batch.totalCount > 1, let hl = batch.lastHighlightText, !hl.isEmpty {
-      subLabel.text = "· \(hl)"
+    if overall == .sending, batch.totalCount > 1, let highlight = batch.lastHighlightText, !highlight.isEmpty {
+      subLabel.text = "· \(highlight)"
       subLabel.isHidden = false
     } else {
       subLabel.text = nil
@@ -442,9 +443,9 @@ final class KeyboardSendStatusPillView: UIView {
     // Multi-device status dot cluster (only when >1 target devices)
     if batch.totalCount > 1 {
       dotsContainer.isHidden = false
-      for v in dotsStack.arrangedSubviews {
-        dotsStack.removeArrangedSubview(v)
-        v.removeFromSuperview()
+      for subview in dotsStack.arrangedSubviews {
+        dotsStack.removeArrangedSubview(subview)
+        subview.removeFromSuperview()
       }
       for dev in batch.devices.prefix(6) {
         let dot = UIView()
@@ -453,7 +454,7 @@ final class KeyboardSendStatusPillView: UIView {
         dot.backgroundColor = dotColor(for: dev.state)
         NSLayoutConstraint.activate([
           dot.widthAnchor.constraint(equalToConstant: 5.5),
-          dot.heightAnchor.constraint(equalToConstant: 5.5),
+          dot.heightAnchor.constraint(equalToConstant: 5.5)
         ])
         dotsStack.addArrangedSubview(dot)
       }
@@ -472,9 +473,9 @@ final class KeyboardSendStatusPillView: UIView {
     closeCfg.title = strings.sendDetailClose
     popoverCloseButton.configuration = closeCfg
 
-    for v in popoverRowsStack.arrangedSubviews {
-      popoverRowsStack.removeArrangedSubview(v)
-      v.removeFromSuperview()
+    for subview in popoverRowsStack.arrangedSubviews {
+      popoverRowsStack.removeArrangedSubview(subview)
+      subview.removeFromSuperview()
     }
 
     for dev in batch.devices {
@@ -555,7 +556,7 @@ final class KeyboardSendStatusPillView: UIView {
       iconBadge.heightAnchor.constraint(equalToConstant: 20),
       iconImg.centerXAnchor.constraint(equalTo: iconBadge.centerXAnchor),
       iconImg.centerYAnchor.constraint(equalTo: iconBadge.centerYAnchor),
-      row.heightAnchor.constraint(greaterThanOrEqualToConstant: 24),
+      row.heightAnchor.constraint(greaterThanOrEqualToConstant: 24)
     ])
     return row
   }

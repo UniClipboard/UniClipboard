@@ -72,7 +72,7 @@ final class SmoothnessBenchTests: XCTestCase {
         measure(
             metrics: [
                 XCTOSSignpostMetric.navigationTransitionMetric,
-                XCTClockMetric(),
+                XCTClockMetric()
             ],
             options: options
         ) {
@@ -98,7 +98,7 @@ final class SmoothnessBenchTests: XCTestCase {
         measure(
             metrics: [
                 XCTOSSignpostMetric.navigationTransitionMetric,
-                XCTClockMetric(),
+                XCTClockMetric()
             ],
             options: options
         ) {
@@ -126,18 +126,16 @@ final class SmoothnessBenchTests: XCTestCase {
             metrics: [
                 XCTOSSignpostMetric.navigationTransitionMetric,
                 XCTOSSignpostMetric.scrollingAndDecelerationMetric,
-                XCTClockMetric(),
+                XCTClockMetric()
             ],
             options: options
         ) {
-            for pageId in subpageIds {
-                if tapSettingsRow(identifier: pageId) {
+            for pageId in subpageIds where tapSettingsRow(identifier: pageId) {
+                usleep(250_000)
+                let backBtn = findBackButton()
+                if backBtn.waitForExistence(timeout: 5) {
+                    backBtn.tap()
                     usleep(250_000)
-                    let backBtn = findBackButton()
-                    if backBtn.waitForExistence(timeout: 5) {
-                        backBtn.tap()
-                        usleep(250_000)
-                    }
                 }
             }
             // Scroll back to top of Settings root so the next iteration starts consistently.
@@ -158,7 +156,7 @@ final class SmoothnessBenchTests: XCTestCase {
         measure(
             metrics: [
                 XCTOSSignpostMetric.navigationTransitionMetric,
-                XCTClockMetric(),
+                XCTClockMetric()
             ],
             options: options
         ) {
@@ -200,7 +198,8 @@ final class SmoothnessBenchTests: XCTestCase {
     }
 
     private func findFirstHistoryItem() -> XCUIElement? {
-        let rowPredicate = NSPredicate(format: "identifier BEGINSWITH 'history-row-' OR identifier BEGINSWITH 'history-card-'")
+    let rowPredicate = NSPredicate(
+      format: "identifier BEGINSWITH 'history-row-' OR identifier BEGINSWITH 'history-card-'")
         let candidate = app.descendants(matching: .any).matching(rowPredicate).firstMatch
         if candidate.waitForExistence(timeout: 5) && candidate.isHittable {
             return candidate
@@ -217,10 +216,9 @@ final class SmoothnessBenchTests: XCTestCase {
     }
 
     private func findScrollableContainer() -> XCUIElement? {
-        for candidate in [app.collectionViews.firstMatch, app.tables.firstMatch, app.scrollViews.firstMatch] {
-            if candidate.exists {
-                return candidate
-            }
+    for candidate in [app.collectionViews.firstMatch, app.tables.firstMatch, app.scrollViews.firstMatch]
+    where candidate.exists {
+            return candidate
         }
         return app.scrollViews.firstMatch.waitForExistence(timeout: 3) ? app.scrollViews.firstMatch : nil
     }

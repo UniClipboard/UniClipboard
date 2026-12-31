@@ -45,9 +45,9 @@ final class SmoothnessMonitor: NSObject, @unchecked Sendable {
 
     func toDict() -> [String: Any] {
       let sorted = samples.sorted()
-      func percentile(_ p: Double) -> Double {
+      func percentile(_ fraction: Double) -> Double {
         guard !sorted.isEmpty else { return 0 }
-        let idx = min(sorted.count - 1, max(0, Int(ceil(Double(sorted.count) * p)) - 1))
+        let idx = min(sorted.count - 1, max(0, Int(ceil(Double(sorted.count) * fraction)) - 1))
         return (sorted[idx] * 100.0).rounded() / 100.0
       }
       let jankyPct = totalFrames > 0 ? ((Double(jankyFrames) / Double(totalFrames)) * 10000.0).rounded() / 100.0 : 0.0
@@ -62,7 +62,7 @@ final class SmoothnessMonitor: NSObject, @unchecked Sendable {
         "hitch_time_ratio_ms_per_sec": hitchRatio,
         "p95_ms": percentile(0.95),
         "p99_ms": percentile(0.99),
-        "max_frame_ms": (maxFrameMs * 100.0).rounded() / 100.0,
+        "max_frame_ms": (maxFrameMs * 100.0).rounded() / 100.0
       ]
     }
   }
@@ -83,12 +83,16 @@ final class SmoothnessMonitor: NSObject, @unchecked Sendable {
       self.started = true
       let center = NotificationCenter.default
       self.observers.append(
-        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        center.addObserver(
+          forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
           self?.resumeDisplayLink()
         }
       )
       self.observers.append(
-        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        center.addObserver(
+          forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
           self?.pauseDisplayLink()
         }
       )
@@ -140,7 +144,7 @@ final class SmoothnessMonitor: NSObject, @unchecked Sendable {
       "refresh_rate_hz": refreshHz,
       "frame_budget_ms": (budgetMs * 100.0).rounded() / 100.0,
       "overall": overall.toDict(),
-      "screens": screenMap,
+      "screens": screenMap
     ]
     lock.unlock()
 
@@ -179,16 +183,16 @@ final class SmoothnessMonitor: NSObject, @unchecked Sendable {
       lastTimestamp = now
       return
     }
-    let dt = now - lastTimestamp
+    let interval = now - lastTimestamp
     lastTimestamp = now
-    guard dt > 0 && dt < Self.maxValidGapSeconds else { return }
+    guard interval > 0 && interval < Self.maxValidGapSeconds else { return }
 
-    let frameMs = dt * 1000.0
+    let frameMs = interval * 1000.0
     overall.record(frameMs: frameMs, budgetMs: budgetMs)
     let screenBucket = screens[currentScreen] ?? {
-      let b = Bucket()
-      screens[currentScreen] = b
-      return b
+      let bucket = Bucket()
+      screens[currentScreen] = bucket
+      return bucket
     }()
     screenBucket.record(frameMs: frameMs, budgetMs: budgetMs)
   }

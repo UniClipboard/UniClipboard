@@ -116,7 +116,9 @@ final class KeyboardDeviceButton: UIButton {
     accessibilityLabel = target.name
     accessibilityValue = label
     icon.tintColor = tint
-    icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)) }
+    icon.image = symbol.flatMap {
+      UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
+    }
     if symbol == nil && fraction == nil { spinner.startAnimating() } else { spinner.stopAnimating() }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -130,7 +132,8 @@ final class KeyboardDeviceButton: UIButton {
       .font(.systemFont(ofSize: 13, weight: .semibold)).foregroundColor(KeyboardTheme.accent))
     var subtitle = AttributedString()
     if let dot {
-      subtitle = AttributedString("●  ", attributes: AttributeContainer().font(.systemFont(ofSize: 9)).foregroundColor(dot))
+      subtitle = AttributedString(
+        "●  ", attributes: AttributeContainer().font(.systemFont(ofSize: 9)).foregroundColor(dot))
     }
     subtitle += AttributedString(label, attributes: AttributeContainer()
       .font(.systemFont(ofSize: 11, weight: state == nil ? .regular : .medium))

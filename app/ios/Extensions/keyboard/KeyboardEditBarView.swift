@@ -87,7 +87,9 @@ final class KeyboardEditBarView: UIView {
 
     undoButton.style = .mutedDisabled
     undoButton.setImage(
-      UIImage(systemName: "arrow.uturn.backward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)),
+      UIImage(
+        systemName: "arrow.uturn.backward",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)),
       for: .normal
     )
     undoButton.addTarget(self, action: #selector(handleUndo), for: .touchUpInside)
@@ -107,7 +109,8 @@ final class KeyboardEditBarView: UIView {
 
     deleteButton.style = .muted
     deleteButton.setImage(
-      UIImage(systemName: "delete.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)),
+      UIImage(
+        systemName: "delete.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)),
       for: .normal
     )
     deleteButton.onTouchDown = { [weak self] in self?.startDeleting() }
@@ -121,7 +124,9 @@ final class KeyboardEditBarView: UIView {
 
     dismissButton.style = .muted
     dismissButton.setImage(
-      UIImage(systemName: "keyboard.chevron.compact.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)),
+      UIImage(
+        systemName: "keyboard.chevron.compact.down",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)),
       for: .normal
     )
     dismissButton.addTarget(self, action: #selector(handleDismissKeyboard), for: .touchUpInside)
@@ -166,7 +171,7 @@ final class KeyboardEditBarView: UIView {
       globeButton.leadingAnchor.constraint(equalTo: globeBand.leadingAnchor, constant: 4),
       globeButton.centerYAnchor.constraint(equalTo: globeBand.centerYAnchor),
       globeButton.widthAnchor.constraint(equalToConstant: 34),
-      globeButton.heightAnchor.constraint(equalToConstant: 30),
+      globeButton.heightAnchor.constraint(equalToConstant: 30)
     ])
   }
 
@@ -180,15 +185,15 @@ final class KeyboardEditBarView: UIView {
   @objc private func handleDismissKeyboard() { onDismissKeyboard?() }
 
   @objc private func handleSpaceScrub(_ gesture: UILongPressGestureRecognizer) {
-    let x = gesture.location(in: self).x
+    let positionX = gesture.location(in: self).x
     switch gesture.state {
     case .began:
       isScrubbing = true
-      lastScrubX = x
+      lastScrubX = positionX
       spaceButton.style = .ink
       spaceButton.setTitle(currentStrings.spaceScrubbing, for: .normal)
     case .changed:
-      let delta = x - lastScrubX
+      let delta = positionX - lastScrubX
       let stepThreshold: CGFloat = 10
       let steps = Int(delta / stepThreshold)
       if steps != 0 {

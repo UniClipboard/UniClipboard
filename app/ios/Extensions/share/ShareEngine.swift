@@ -8,7 +8,8 @@ actor ShareEngine: ExtensionSendHost {
   private var engine: MobileEngine?
   private let sender = ExtensionSender(.share)
 
-  func withSendEngine<T: Sendable>(_ sender: ExtensionSender,
+  func withSendEngine<T: Sendable>(
+    _ sender: ExtensionSender,
     _ body: @escaping @Sendable (MobileEngine) throws -> T) async throws -> T {
     guard sender === self.sender, let engine else { throw ExtensionEngine.Failure.unavailable }
     return try body(engine)

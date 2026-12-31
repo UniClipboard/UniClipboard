@@ -358,7 +358,7 @@ final class KeyboardEngineSession: ExtensionSendHost {
       let updateReq: [String: Any] = [
         "id": historyID,
         "expected_revision": rev,
-        "tags": tags,
+        "tags": tags
       ]
       guard let reqData = try? JSONSerialization.data(withJSONObject: updateReq),
             let reqStr = String(data: reqData, encoding: .utf8) else {
@@ -367,11 +367,11 @@ final class KeyboardEngineSession: ExtensionSendHost {
       }
       var updateErr: NSError?
       _ = eng.updateHistoryItem(reqStr, error: &updateErr)
-      let ok = (updateErr == nil)
-      if ok {
+      let succeeded = (updateErr == nil)
+      if succeeded {
         self.refreshHistoryLocked(eng)
       }
-      Task { @MainActor in completion(ok) }
+      Task { @MainActor in completion(succeeded) }
     }
   }
 
@@ -468,7 +468,8 @@ final class KeyboardEngineSession: ExtensionSendHost {
         case .text(let text):
           let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
           guard !trimmed.isEmpty else { return }
-          title = String(trimmed.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ").prefix(28))
+          title = String(
+            trimmed.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ").prefix(28))
           staged = content
         case .image(let image):
           guard let png = encodeBoundedPNG(from: image) else {
@@ -487,7 +488,10 @@ final class KeyboardEngineSession: ExtensionSendHost {
           staged = content
           title = strings.sendClipImageTitle
         }
-        guard let stagedLease = try IOSClipboard.stage(staged, in: eng, copyID: snapshot.version.copyID, maxTextBytes: Self.maxTextBytes) else {
+        guard
+          let stagedLease = try IOSClipboard.stage(
+            staged, in: eng, copyID: snapshot.version.copyID, maxTextBytes: Self.maxTextBytes)
+        else {
           return
         }
         leaseID = stagedLease
@@ -497,7 +501,8 @@ final class KeyboardEngineSession: ExtensionSendHost {
         return
       }
       defer { if let leaseID { try? eng.releaseContent(leaseID) } }
-      let observation = try clipboardObservation.observe(eng, leaseID: leaseID, version: snapshot.version, localOnly: localOnly)
+      let observation = try clipboardObservation.observe(
+        eng, leaseID: leaseID, version: snapshot.version, localOnly: localOnly)
       lastClipboardVersion = snapshot.version
       unconfirmedClipboardWrite = nil
       store.recordPasteboardState(snapshot.version, handling: .captured)
@@ -641,11 +646,9 @@ final class KeyboardEngineSession: ExtensionSendHost {
       guard var batch = self.activeSendBatch, batch.historyID == historyID else { return }
       batch.graceExpired = true
       var changed = false
-      for devID in batch.deviceOrder {
-        if batch.deviceStates[devID] == .waiting {
-          batch.deviceStates[devID] = .offline
-          changed = true
-        }
+      for devID in batch.deviceOrder where batch.deviceStates[devID] == .waiting {
+        batch.deviceStates[devID] = .offline
+        changed = true
       }
       self.activeSendBatch = batch
       if changed || batch.deviceOrder.isEmpty {
@@ -707,17 +710,17 @@ final class KeyboardEngineSession: ExtensionSendHost {
           let targets = obj["targets"] as? [[String: Any]] else { return [] }
 
     var result: [OperationTarget] = []
-    for t in targets {
-      let devID = (t["target_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        ?? (t["peer_id"] as? String)
+    for target in targets {
+      let devID = (target["target_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        ?? (target["peer_id"] as? String)
       guard let devID, !devID.isEmpty else { continue }
-      let rawState = (t["state"] as? String) ?? ""
+      let rawState = (target["state"] as? String) ?? ""
       switch rawState {
       case "queued":
         result.append((devID, .sending(progressPercent: nil), false))
       case "sending":
-        var pct: Int? = nil
-        if let prog = t["progress"] as? [String: Any],
+        var pct: Int?
+        if let prog = target["progress"] as? [String: Any],
            let sent = (prog["bytes_sent"] as? NSNumber)?.int64Value,
            let total = (prog["total_bytes"] as? NSNumber)?.int64Value,
            total > 0 {
@@ -727,8 +730,9 @@ final class KeyboardEngineSession: ExtensionSendHost {
       case "sent", "discarded":
         result.append((devID, .delivered, false))
       case "failed":
-        let error = t["error"] as? [String: Any]
-        let retryableRelayFailure = (t["transport_route"] as? String) == "relay" && error?["retryable"] as? Bool == true
+        let error = target["error"] as? [String: Any]
+        let retryableRelayFailure =
+          (target["transport_route"] as? String) == "relay" && error?["retryable"] as? Bool == true
         result.append((devID, .failed, retryableRelayFailure))
       default:
         break
@@ -780,7 +784,8 @@ final class KeyboardEngineSession: ExtensionSendHost {
 
   // Keep Go calls serialized with stop(). A task from an old keyboard cannot
   // access a replacement Engine, even if the same history row is still visible.
-  func withSendEngine<T: Sendable>(_ sender: ExtensionSender,
+  func withSendEngine<T: Sendable>(
+    _ sender: ExtensionSender,
     _ body: @escaping @Sendable (MobileEngine) throws -> T) async throws -> T {
     try await withCheckedThrowingContinuation { continuation in
       queue.async(execute: DispatchWorkItem { [weak self] in
@@ -795,7 +800,8 @@ final class KeyboardEngineSession: ExtensionSendHost {
 
   func send(historyID: String, deviceID: String, report: @escaping KeyboardSendProgress.Report) {
     queue.async { [weak self] in
-      guard let self, let sender = self.sender, let generation = self.activeGeneration, self.isVisible(generation) else {
+      guard let self, let sender = self.sender, let generation = self.activeGeneration, self.isVisible(generation)
+      else {
         DispatchQueue.main.async { report(.unavailable) }
         return
       }
@@ -878,7 +884,7 @@ final class KeyboardEngineSession: ExtensionSendHost {
       let req: [String: Any] = [
         "request_id": "ios-kb-flush-\(UUID().uuidString)",
         "history_id": historyID,
-        "device_ids": unsent.sorted(),
+        "device_ids": unsent.sorted()
       ]
       guard let reqData = try? JSONSerialization.data(withJSONObject: req),
             let reqJSON = String(data: reqData, encoding: .utf8) else { continue }
@@ -937,16 +943,17 @@ final class KeyboardEngineSession: ExtensionSendHost {
           "receipt_id": rid,
           "expected_epoch": clipboardObservation.epoch,
           "expected_sequence": String(clipboardObservation.sequence),
-          "automatic": true,
+          "automatic": true
         ]
         let beginData = try JSONSerialization.data(withJSONObject: begin)
         var beginError: NSError?
-        let ticketJSON = eng.beginApply(String(decoding: beginData, as: UTF8.self), error: &beginError)
+        let ticketJSON = eng.beginApply(String(bytes: beginData, encoding: .utf8) ?? "", error: &beginError)
         guard beginError == nil, let data = ticketJSON.data(using: .utf8),
               let ticket = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = ticket["token"] as? String, let leaseID = ticket["lease_id"] as? String else { continue }
 
-        if let appliedImage = applyReceived(eng, token: token, leaseID: leaseID, parts: parts, cacheDir: cacheDir, expectedVersion: expectedVersion) {
+        if let appliedImage = applyReceived(
+          eng, token: token, leaseID: leaseID, parts: parts, cacheDir: cacheDir, expectedVersion: expectedVersion) {
           let name = (entry["peer_id"] as? String) ?? (entry["device_id"] as? String) ?? ""
           let sender = name.isEmpty ? strings.remoteDeviceFallback : deviceNames[name] ?? String(name.prefix(8))
           emitToast(strings.toastReceivedAndCopied(from: sender, isImage: appliedImage))
@@ -963,14 +970,17 @@ final class KeyboardEngineSession: ExtensionSendHost {
       guard let version = IOSClipboard.version(of: board),
             unconfirmedClipboardWrite?.includes(version) != true else { return nil }
       let handling = store.pasteboardHandling(for: version)
-      guard handling != .unconfirmed, board.numberOfItems == 0 || version == lastClipboardVersion || handling == .captured || handling == .applied else {
+      guard handling != .unconfirmed,
+        board.numberOfItems == 0 || version == lastClipboardVersion || handling == .captured || handling == .applied
+      else {
         return nil
       }
       return version
     }
   }
 
-  private func receivedClipboardContent(_ eng: MobileEngine, leaseID: String, parts: [[String: Any]], cacheDir: URL) throws -> IOSClipboard.Content? {
+  private func receivedClipboardContent(_ eng: MobileEngine, leaseID: String, parts: [[String: Any]], cacheDir: URL)
+    throws -> IOSClipboard.Content? {
     let image = parts.first(where: {
       ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true)
     }) ?? (parts.count == 1 ? parts.first(where: {
@@ -980,7 +990,9 @@ final class KeyboardEngineSession: ExtensionSendHost {
     if let image {
       guard let partID = image["id"] as? String else { return nil }
       guard image["mime"] as? String == "image/png" else { return nil }
-      guard let size = image["size"] as? NSNumber, size.int64Value <= Int64(Self.maxReceiveImageBytes) else { return nil }
+      guard let size = image["size"] as? NSNumber, size.int64Value <= Int64(Self.maxReceiveImageBytes) else {
+        return nil
+      }
       let dest = cacheDir.appendingPathComponent("kb-recv-\(UUID().uuidString).img")
       defer { try? FileManager.default.removeItem(at: dest) }
       var written: Int64 = 0
@@ -989,7 +1001,8 @@ final class KeyboardEngineSession: ExtensionSendHost {
       return IOSClipboard.Content.receivedImage(try Data(contentsOf: dest), mime: "image/png")
     }
     guard let text = parts.first(where: {
-      ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html")
+        ($0["kind"] as? String) == "representation"
+          && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html")
     }), let partID = text["id"] as? String else { return nil }
     var error: NSError?
     let textJSON = eng.readLeasedText(leaseID, partID: partID, maxBytes: Self.maxTextBytes, error: &error)
@@ -1000,7 +1013,10 @@ final class KeyboardEngineSession: ExtensionSendHost {
     return .text(text)
   }
 
-  private func applyReceived(_ eng: MobileEngine, token: String, leaseID: String, parts: [[String: Any]], cacheDir: URL, expectedVersion: IOSClipboard.Version) -> Bool? {
+  private func applyReceived(
+    _ eng: MobileEngine, token: String, leaseID: String, parts: [[String: Any]], cacheDir: URL,
+    expectedVersion: IOSClipboard.Version
+  ) -> Bool? {
     defer { try? eng.releaseContent(leaseID) }
     guard let gen = activeGeneration, isVisible(gen) else {
       IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
@@ -1029,7 +1045,9 @@ final class KeyboardEngineSession: ExtensionSendHost {
       case .applied(let snapshot):
         store.recordPasteboardState(snapshot.version, handling: .applied)
         guard let content = snapshot.content,
-              let baseline = try IOSClipboard.stage(content, in: eng, copyID: snapshot.version.copyID, maxTextBytes: Self.maxTextBytes) else {
+          let baseline = try IOSClipboard.stage(
+            content, in: eng, copyID: snapshot.version.copyID, maxTextBytes: Self.maxTextBytes)
+        else {
           IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
           return nil
         }
@@ -1085,10 +1103,10 @@ final class KeyboardEngineSession: ExtensionSendHost {
         selfDeviceName = name
       }
       if let devices = obj["devices"] as? [[String: Any]] {
-        for d in devices {
-          if let id = d["id"] as? String {
-            let name = (d["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-              ?? (d["reported_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        for device in devices {
+          if let id = device["id"] as? String {
+            let name = (device["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+              ?? (device["reported_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
               ?? String(id.prefix(8))
             deviceNames[id] = name
           }
@@ -1109,7 +1127,7 @@ final class KeyboardEngineSession: ExtensionSendHost {
     var keepThumbs = Set<String>()
     var keepImages = Set<String>()
     var imageCount = 0
-    let fm = FileManager.default
+    let fileManager = FileManager.default
 
     for raw in page.items {
       guard engine === eng else { return }
@@ -1147,19 +1165,20 @@ final class KeyboardEngineSession: ExtensionSendHost {
         let thumbName = "\(safeID).jpg"
         let thumbDest = thumbsDir.appendingPathComponent(thumbName)
         let dims = generateThumbnailIfNeeded(from: srcURL, to: thumbDest, maxPixel: Self.thumbnailMaxPixel)
-        guard fm.fileExists(atPath: thumbDest.path) else { continue }
+        guard fileManager.fileExists(atPath: thumbDest.path) else { continue }
         keepThumbs.insert(thumbName)
 
         let imgName = "\(safeID).\(ext)"
         let imgDest = imgsDir.appendingPathComponent(imgName)
-        var copiedImageName: String? = nil
+        var copiedImageName: String?
         if let sizeVal = (try? srcURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
            Int64(sizeVal) <= Int64(Self.maxCaptureImageBytes) {
-          if !fm.fileExists(atPath: imgDest.path) {
-            try? fm.copyItem(at: srcURL, to: imgDest)
-            try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: imgDest.path)
+          if !fileManager.fileExists(atPath: imgDest.path) {
+            try? fileManager.copyItem(at: srcURL, to: imgDest)
+            try? fileManager.setAttributes(
+              [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: imgDest.path)
           }
-          if fm.fileExists(atPath: imgDest.path) {
+          if fileManager.fileExists(atPath: imgDest.path) {
             copiedImageName = imgName
             keepImages.insert(imgName)
           }
@@ -1249,7 +1268,7 @@ final class KeyboardEngineSession: ExtensionSendHost {
       return ClassifiedText(kind: .otp, title: otp.code, insertText: otp.code, subtitle: hint, domain: nil)
     }
     if !trimmed.contains("\n"),
-       (trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://")),
+       trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://"),
        let url = URL(string: trimmed),
        let host = url.host, !host.isEmpty {
       let cleanDomain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
@@ -1284,8 +1303,8 @@ final class KeyboardEngineSession: ExtensionSendHost {
     let matches = regex.matches(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed))
     var chosen: String?
     for match in matches {
-      guard let r = Range(match.range(at: 1), in: trimmed) else { continue }
-      let candidate = String(trimmed[r])
+      guard let matchRange = Range(match.range(at: 1), in: trimmed) else { continue }
+      let candidate = String(trimmed[matchRange])
       if candidate.count == 6 { chosen = candidate; break }
       if chosen == nil { chosen = candidate }
     }
@@ -1337,21 +1356,23 @@ final class KeyboardEngineSession: ExtensionSendHost {
     }
   }
 
-  private func generateThumbnailIfNeeded(from srcURL: URL, to destURL: URL, maxPixel: Int) -> (width: Int, height: Int)? {
+  private func generateThumbnailIfNeeded(from srcURL: URL, to destURL: URL, maxPixel: Int) -> (
+    width: Int, height: Int
+  )? {
     guard let source = CGImageSourceCreateWithURL(srcURL as CFURL, nil) else { return nil }
     var dims: (width: Int, height: Int)?
     if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-       let w = props[kCGImagePropertyPixelWidth] as? Int,
-       let h = props[kCGImagePropertyPixelHeight] as? Int,
-       w > 0, h > 0 {
-      dims = (w, h)
+       let pixelWidth = props[kCGImagePropertyPixelWidth] as? Int,
+       let pixelHeight = props[kCGImagePropertyPixelHeight] as? Int,
+       pixelWidth > 0, pixelHeight > 0 {
+      dims = (pixelWidth, pixelHeight)
     }
     if !FileManager.default.fileExists(atPath: destURL.path) {
       let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: maxPixel,
-        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceShouldCacheImmediately: true
       ]
       if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
         let uiImg = UIImage(cgImage: cgThumb)

@@ -19,12 +19,12 @@ struct Welcome: View {
   var body: some View {
     VStack(spacing: 0) {
       top
-        switch page {
-        case .intro: intro
-        case .pair: pair
-        case .capabilities: capabilities
-        case .ready: ready
-        case .telemetry: telemetry
+      switch page {
+      case .intro: intro
+      case .pair: pair
+      case .capabilities: capabilities
+      case .ready: ready
+      case .telemetry: telemetry
       }
     }
     .background((page == .intro ? Color(uiColor: .systemBackground) : Color.page).ignoresSafeArea())
@@ -40,8 +40,8 @@ struct Welcome: View {
       if page == .pair || page == .capabilities {
         HStack(spacing: 6) {
           Circle().frame(width: 6, height: 6).foregroundStyle(Color.ink)
-          Text(ux("onboarding.guide.stepBadge", ["current":page == .pair ? "1" : "2", "total":"2",
-            "label":guide(page == .pair ? "pair.stepLabel" : "caps.iosStepLabel")]))
+          Text(ux("onboarding.guide.stepBadge", ["current": page == .pair ? "1" : "2", "total": "2",
+            "label": guide(page == .pair ? "pair.stepLabel" : "caps.iosStepLabel")]))
             .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.secondary)
         }.padding(.vertical, 5).padding(.horizontal, 11).background(Color.secondary.opacity(0.105), in: Capsule())
       }
@@ -56,7 +56,9 @@ struct Welcome: View {
           Button(guide("skip")) {
             if page == .intro { consent() } else { page = page == .pair ? .capabilities : .ready }
           }.font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
-            .multilineTextAlignment(.leading).padding(.horizontal, 6).frame(maxWidth: 72, minHeight: 44, alignment: .trailing)
+            .multilineTextAlignment(.leading).padding(.horizontal, 6).frame(
+              maxWidth: 72, minHeight: 44, alignment: .trailing
+            )
             .accessibilityIdentifier(page == .intro ? "setup-start-clean" :
               page == .pair ? "onboarding-pair-skip-top" : "onboarding-caps-skip")
             .disabled(starting)
@@ -87,9 +89,7 @@ struct Welcome: View {
           GeometryReader { space in
             ScrollView(showsIndicators: false) {
               VStack(spacing: 22) {
-                if index == 0 { WelcomeArtwork() }
-                else if index == 1 { SyncArtwork() }
-                else { KeyboardArtwork() }
+                if index == 0 { WelcomeArtwork() } else if index == 1 { SyncArtwork() } else { KeyboardArtwork() }
                 VStack(spacing: 0) {
                   Text(guide("slides." + ["welcomeTitle", "syncTitle", "iosTitle"][index]))
                     .font(.system(size: 27, weight: .bold)).frame(minHeight: 35).accessibilityAddTraits(.isHeader)
@@ -97,8 +97,8 @@ struct Welcome: View {
                     Text(guide("slides.welcomeSlogan")).font(.system(size: 16, weight: .semibold))
                       .foregroundStyle(Color.ink).padding(.top, 6)
                     HStack(spacing: 16) {
-                      badge("shield-check","badgeNoAccount")
-                      badge("lock","badgeE2ee")
+                      badge("shield-check", "badgeNoAccount")
+                      badge("lock", "badgeE2ee")
                     }.lineLimit(1).minimumScaleFactor(0.84).padding(.horizontal, -16).padding(.top, 18)
                   } else {
                     Text(guide(index == 1 ? "slides.syncBody" : "slides.iosBody"))
@@ -114,20 +114,21 @@ struct Welcome: View {
       }.tabViewStyle(.page(indexDisplayMode: .never))
       VStack(spacing: 10) {
         HStack(spacing: 7) {
-          ForEach(0..<3, id: \.self) { i in
-            Capsule().fill(Color.ink.opacity(i == slide ? 1 : 0.24))
-              .frame(width: i == slide ? 22 : 7, height: 7)
-              .onTapGesture { changeSlide(i) }
+          ForEach(0..<3, id: \.self) { index in
+            Capsule().fill(Color.ink.opacity(index == slide ? 1 : 0.24))
+              .frame(width: index == slide ? 22 : 7, height: 7)
+              .onTapGesture { changeSlide(index) }
           }
         }.padding(.bottom, 6).accessibilityElement(children: .ignore)
-          .accessibilityLabel(ux("onboarding.intro.progress", ["current":"\(slide+1)","total":"3"]))
-        primary(guide(slide == 2 ? "startConfig" : "next"), id: slide == 2 ? "onboarding-start-config" : "onboarding-next") {
+          .accessibilityLabel(ux("onboarding.intro.progress", ["current": "\(slide+1)", "total": "3"]))
+        primary(
+          guide(slide == 2 ? "startConfig" : "next"), id: slide == 2 ? "onboarding-start-config" : "onboarding-next"
+        ) {
           if slide < 2 { changeSlide(slide + 1); return }
           starting = true
           Task {
             defer { starting = false }
-            do { try await state.preparePairing(); page = .pair }
-            catch { state.report(error) }
+            do { try await state.preparePairing(); page = .pair } catch { state.report(error) }
           }
         }.disabled(starting)
         Button(guide("enterHistoryFirst")) { consent() }.foregroundStyle(.secondary)
@@ -158,12 +159,12 @@ struct Welcome: View {
 
   private var pair: some View {
     VStack(spacing: 0) {
-      heading("pair.title","pair.subtitle")
+      heading("pair.title", "pair.subtitle")
       PairMethods(onScan: {
         guard scanner == nil else { return }
         let reader = PairingQRScanner(cancelLabel: ux("common.action.cancel"), hint: ux("settingsSync.lan.qr.hint"),
           onResult: { if let value = $0 { state.perform { try await state.join(value) } } },
-          onError: { _,_ in state.report(NativeFailure.camera) }, onFinish: { scanner = nil })
+          onError: { _, _ in state.report(NativeFailure.camera) }, onFinish: { scanner = nil })
         scanner = reader
         reader.start()
       }, onFinish: { page = .capabilities }, onboarding: true)
@@ -178,12 +179,11 @@ struct Welcome: View {
   private var capabilities: some View {
     VStack(spacing: 0) {
       ScrollView {
-        heading("caps.iosTitle","caps.iosSubtitle")
+        heading("caps.iosTitle", "caps.iosSubtitle")
         VStack(spacing: 0) {
           capability("iosPaste", "arrow.right.doc.on.clipboard", .blue,
             pasteRequested ? "iosPasteGuide" : "iosPasteEnable", "paste") {
-            if pasteRequested { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
-            else {
+            if pasteRequested { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) } else {
               let board = UIPasteboard.general
               if board.hasStrings { _ = board.string } else if board.hasImages { _ = board.image }
               pasteRequested = true
@@ -194,7 +194,7 @@ struct Welcome: View {
                      "keyboard") { showKeyboard = true }
           Divider().padding(.leading, 60)
           capability("iosShare", "square.and.arrow.up", .green, "iosShareAvailable", "share", action: nil)
-        }.background(Color.card, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal,18).padding(.top,8)
+        }.background(Color.card, in: RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 18).padding(.top, 8)
       }
       primary(guide("done"), id: "onboarding-caps-done") { page = .ready }.welcomeFooter()
     }.onAppear { refreshKeyboard() }
@@ -212,7 +212,10 @@ struct Welcome: View {
       Button(guide("caps." + cta)) { action?() }
         .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 14).frame(minHeight: 30)
         .foregroundStyle(action == nil ? Color.green : id == "paste" ? Color(uiColor: .systemBackground) : .primary)
-        .background(action == nil ? Color.green.opacity(0.13) : id == "paste" ? Color.ink : Color.secondary.opacity(0.16), in: Capsule())
+        .background(
+          action == nil ? Color.green.opacity(0.13) : id == "paste" ? Color.ink : Color.secondary.opacity(0.16),
+          in: Capsule()
+        )
         .disabled(action == nil).accessibilityIdentifier("onboarding-cap-ios-" + id)
     }.padding(.horizontal, 16).frame(minHeight: 68)
   }
@@ -225,7 +228,9 @@ struct Welcome: View {
         Text(guide("ready.title")).font(.system(size: 23, weight: .bold)).padding(.top, 7)
         Text(guide("ready.subtitle")).foregroundStyle(.secondary).font(.system(size: 15)).padding(.top, 3)
         VStack(spacing: 0) {
-          readyRow("deviceSync", "iphone", .secondary, state.devices.contains { $0.trust == "trusted" } ? "connected" : "pairLater")
+          readyRow(
+            "deviceSync", "iphone", .secondary,
+            state.devices.contains { $0.trust == "trusted" } ? "connected" : "pairLater")
           Divider().padding(.leading, 58)
           readyRow("clipboardAccess", "doc.on.clipboard", .blue, pasteRequested ? "ready" : "notEnabled")
           Divider().padding(.leading, 58)
@@ -251,9 +256,10 @@ struct Welcome: View {
       ScrollView(showsIndicators: false) {
         VStack(spacing: 0) {
           Glyph("shield-check", 31).foregroundStyle(.blue).frame(width: 68, height: 68)
-            .background(scheme == .dark ? Color(red: 0.059,green: 0.165,blue: 0.231) : .blue.opacity(0.10),
+            .background(scheme == .dark ? Color(red: 0.059, green: 0.165, blue: 0.231) : .blue.opacity(0.10),
                         in: RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius:20).stroke(Color.blue.opacity(0.2),lineWidth:0.5)).padding(.top, 26)
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.blue.opacity(0.2), lineWidth: 0.5)).padding(
+              .top, 26)
           Text(guide("telemetry.title")).font(.system(size: 28, weight: .bold)).tracking(-0.4)
             .frame(minHeight: 34).padding(.top, 18)
           Text(guide("telemetry.body")).font(.system(size: 15)).foregroundStyle(.secondary)
@@ -263,7 +269,7 @@ struct Welcome: View {
             Divider().padding(.leading, 66)
             privacyRow("clipboard", "lock", .green)
           }.background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius:18).stroke(Color.secondary.opacity(0.24),lineWidth:0.5))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.secondary.opacity(0.24), lineWidth: 0.5))
             .padding(.top, 28)
           Link("Privacy policy", destination: privacyURL).font(.system(size: 15, weight: .medium))
             .padding(.top, 18).accessibilityIdentifier("onboarding-privacy-policy")
@@ -271,7 +277,7 @@ struct Welcome: View {
       }
       VStack(spacing: 10) {
         Text(guide("telemetry.settingsNote")).foregroundStyle(.secondary).font(.system(size: 12.5))
-          .padding(.horizontal,12).frame(minHeight: 18).multilineTextAlignment(.center)
+          .padding(.horizontal, 12).frame(minHeight: 18).multilineTextAlignment(.center)
         primary(guide("telemetry.accept"), id: "onboarding-telemetry-accept") { finish(true) }
         primary(guide("telemetry.decline"), id: "onboarding-telemetry-decline", secondary: true) { finish(false) }
       }.welcomeFooter()
@@ -284,7 +290,8 @@ struct Welcome: View {
         .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
       VStack(alignment: .leading, spacing: 2) {
         Text(guide("telemetry." + key + "Title")).font(.system(size: 15.5, weight: .semibold)).frame(minHeight: 21)
-        Text(guide("telemetry." + key + "Body")).font(.system(size: 13.5)).foregroundStyle(.secondary).frame(minHeight: 19)
+        Text(guide("telemetry." + key + "Body")).font(.system(size: 13.5)).foregroundStyle(.secondary).frame(
+          minHeight: 19)
       }
       Spacer(minLength: 0)
     }.padding(16)
@@ -325,16 +332,16 @@ private struct WelcomeArtwork: View {
       Brand(size: 78)
     }
     .frame(maxWidth: 324, minHeight: 248, maxHeight: 248)
-    .overlay(alignment: .topLeading) { chip("type","Text",.blue).padding(.leading, 6).padding(.top, 10) }
-    .overlay(alignment: .topTrailing) { chip("link","Link",.cyan).padding(.trailing, 4).padding(.top, 20) }
-    .overlay(alignment: .bottomLeading) { chip("image","Image",.green).padding(.leading, 10).padding(.bottom, 16) }
-    .overlay(alignment: .bottomTrailing) { chip("file","File",.orange).padding(.trailing, 8).padding(.bottom, 8) }
+    .overlay(alignment: .topLeading) { chip("type", "Text", .blue).padding(.leading, 6).padding(.top, 10) }
+    .overlay(alignment: .topTrailing) { chip("link", "Link", .cyan).padding(.trailing, 4).padding(.top, 20) }
+    .overlay(alignment: .bottomLeading) { chip("image", "Image", .green).padding(.leading, 10).padding(.bottom, 16) }
+    .overlay(alignment: .bottomTrailing) { chip("file", "File", .orange).padding(.trailing, 8).padding(.bottom, 8) }
     .accessibilityHidden(true)
     .onAppear { floating = !reduced }
   }
 
   private func chip(_ icon: String, _ kind: String, _ color: Color) -> some View {
-    let up = kind == "Text" || kind == "File"
+    let upload = kind == "Text" || kind == "File"
     return HStack(spacing: 8) {
       Glyph(icon, 13).foregroundStyle(color).frame(width: 26, height: 26)
         .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
@@ -347,8 +354,9 @@ private struct WelcomeArtwork: View {
       .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
       .overlay(RoundedRectangle(cornerRadius: 14).stroke(.secondary.opacity(0.14), lineWidth: 0.5))
       .shadow(color: .black.opacity(0.1), radius: 14, y: 6)
-      .offset(y: floating ? (up ? -6 : 6) : 0)
-      .animation(reduced ? nil : .easeInOut(duration: up ? 2.1 : 2.4).repeatForever(autoreverses: true), value: floating)
+      .offset(y: floating ? (upload ? -6 : 6) : 0)
+      .animation(
+        reduced ? nil : .easeInOut(duration: upload ? 2.1 : 2.4).repeatForever(autoreverses: true), value: floating)
   }
 }
 
@@ -359,12 +367,17 @@ private struct SyncArtwork: View {
     HStack(spacing: 0) {
       VStack(spacing: 2) {
         VStack(alignment: .leading, spacing: 6) {
-          HStack(spacing: 4) { ForEach(0..<3, id: \.self) { _ in Circle().fill(Color.secondary.opacity(0.11)).frame(width: 5, height: 5) } }
+          HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { _ in
+              Circle().fill(Color.secondary.opacity(0.11)).frame(width: 5, height: 5)
+            }
+          }
           Capsule().fill(Color.secondary.opacity(0.11)).frame(width: 86, height: 7)
           Capsule().fill(Color.secondary.opacity(0.11)).frame(width: 58, height: 7)
           Spacer()
           Text("⌘C · git push").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 7)
-            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading).background(
+              .quaternary, in: RoundedRectangle(cornerRadius: 8))
         }.padding(10).frame(width: 136, height: 98).background(Color.card, in: RoundedRectangle(cornerRadius: 13))
           .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
         Capsule().fill(Color.secondary.opacity(0.11)).frame(width: 156, height: 6)
@@ -379,8 +392,11 @@ private struct SyncArtwork: View {
       VStack(spacing: 7) {
         Capsule().fill(Color.secondary.opacity(0.11)).frame(width: 30, height: 5)
         Text(guide("slides.syncReceived")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.green)
-          .frame(maxWidth: .infinity, minHeight: 25).background(.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-        ForEach(0..<2, id: \.self) { _ in RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.11)).frame(height: 22) }
+          .frame(maxWidth: .infinity, minHeight: 25).background(
+            .green.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+        ForEach(0..<2, id: \.self) { _ in
+          RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.11)).frame(height: 22)
+        }
         Spacer()
       }.padding(9).frame(width: 94, height: 156).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
         .shadow(color: .black.opacity(0.12), radius: 16, y: 9)
@@ -396,12 +412,14 @@ private struct KeyboardArtwork: View {
         Text(guide("slides.iosKeyboardLabel")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
         Spacer()
         Text(guide("slides.iosKeyboardPill")).font(.system(size: 10, weight: .semibold))
-          .foregroundStyle(.green).padding(.horizontal, 8).padding(.vertical, 2).background(.green.opacity(0.12), in: Capsule())
+          .foregroundStyle(.green).padding(.horizontal, 8).padding(.vertical, 2).background(
+            .green.opacity(0.12), in: Capsule())
       }
       HStack(spacing: 8) {
         VStack(spacing: 5) {
-          ForEach(0..<3, id: \.self) { i in
-            RoundedRectangle(cornerRadius: 3.5).fill(i == 0 ? Color.ink : .secondary.opacity(0.26)).frame(width: 11, height: 11)
+          ForEach(0..<3, id: \.self) { index in
+            RoundedRectangle(cornerRadius: 3.5).fill(index == 0 ? Color.ink : .secondary.opacity(0.26)).frame(
+              width: 11, height: 11)
           }
         }.frame(width: 26, height: 62).background(Color.card, in: RoundedRectangle(cornerRadius: 9))
         VStack(spacing: 6) {
@@ -411,7 +429,8 @@ private struct KeyboardArtwork: View {
             Text("MacBook Pro").font(.system(size: 10)).foregroundStyle(.secondary)
           }.padding(.horizontal, 9).frame(height: 28).background(Color.card, in: RoundedRectangle(cornerRadius: 9))
           Text("uniclipboard.app").font(.system(size: 12, weight: .semibold)).padding(.horizontal, 9)
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).background(Color.card, in: RoundedRectangle(cornerRadius: 9))
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).background(
+              Color.card, in: RoundedRectangle(cornerRadius: 9))
         }
       }.padding(9).background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
       HStack(spacing: 9) {
@@ -422,7 +441,8 @@ private struct KeyboardArtwork: View {
         }
         Spacer()
         Glyph("chevron-right", 15).foregroundStyle(.tertiary)
-      }.padding(.horizontal, 10).frame(height: 44).background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+      }.padding(.horizontal, 10).frame(height: 44).background(
+        Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
     }.lineLimit(1).padding(14).frame(maxWidth: 300).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
       .shadow(color: .black.opacity(0.1), radius: 20, y: 10).accessibilityHidden(true)
   }

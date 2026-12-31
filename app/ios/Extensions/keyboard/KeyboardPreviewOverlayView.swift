@@ -47,7 +47,9 @@ final class KeyboardPreviewOverlayView: UIView {
     pinButton.isHidden = !allowsPinning
     pinButton.setTitle(" \(item.pinned ? strings.unpin : strings.pin)", for: .normal)
     pinButton.setImage(
-      UIImage(systemName: item.pinned ? "pin.slash" : "pin", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold)),
+      UIImage(
+        systemName: item.pinned ? "pin.slash" : "pin",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold)),
       for: .normal
     )
 
@@ -139,7 +141,6 @@ final class KeyboardPreviewOverlayView: UIView {
       closeButton.widthAnchor.constraint(equalToConstant: 26),
       closeButton.heightAnchor.constraint(equalToConstant: 26),
 
-
       imagePreviewContainer.leadingAnchor.constraint(equalTo: contentSlot.leadingAnchor),
       imagePreviewContainer.trailingAnchor.constraint(equalTo: contentSlot.trailingAnchor),
       imagePreviewContainer.topAnchor.constraint(equalTo: contentSlot.topAnchor),
@@ -154,7 +155,7 @@ final class KeyboardPreviewOverlayView: UIView {
       imageMetaLabel.trailingAnchor.constraint(equalTo: imagePreviewContainer.trailingAnchor),
       imageMetaLabel.bottomAnchor.constraint(equalTo: imagePreviewContainer.bottomAnchor),
 
-      actionStack.heightAnchor.constraint(equalToConstant: 36),
+      actionStack.heightAnchor.constraint(equalToConstant: 36)
     ])
   }
 

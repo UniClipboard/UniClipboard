@@ -29,25 +29,27 @@ private final class BonjourRun: NSObject, MobileLANBrowseOperationProtocol {
   }
 
   private func fail(_ code: DNSServiceErrorType) {
-    let denied = code == kDNSServiceErr_NoAuth || code == kDNSServiceErr_PolicyDenied || code == kDNSServiceErr_NotPermitted
+    let denied =
+      code == kDNSServiceErr_NoAuth || code == kDNSServiceErr_PolicyDenied || code == kDNSServiceErr_NotPermitted
     sink.failed(code, denied: denied)
   }
 
   func start() {
     queue.async {
-      let result = DNSServiceBrowse(&self.browser, 0, self.index, "_uniclip._tcp", "local.", {
-        _, flags, index, error, name, _, _, context in
-        guard let context else { return }
-        let run = Unmanaged<BonjourRun>.fromOpaque(context).takeUnretainedValue()
-        guard error == 0 else { run.fail(error); return }
-        guard index == run.index, let name else { return }
-        let id = String(cString: name)
-        if flags & kDNSServiceFlagsAdd != 0 {
-          run.add(id)
-        } else {
-          run.remove(id)
-        }
-      }, Unmanaged.passUnretained(self).toOpaque())
+      let result = DNSServiceBrowse(
+        &self.browser, 0, self.index, "_uniclip._tcp", "local.",
+        { _, flags, index, error, name, _, _, context in
+          guard let context else { return }
+          let run = Unmanaged<BonjourRun>.fromOpaque(context).takeUnretainedValue()
+          guard error == 0 else { run.fail(error); return }
+          guard index == run.index, let name else { return }
+          let id = String(cString: name)
+          if flags & kDNSServiceFlagsAdd != 0 {
+            run.add(id)
+          } else {
+            run.remove(id)
+          }
+        }, Unmanaged.passUnretained(self).toOpaque())
       guard result == 0 else { self.fail(result); return }
       guard let ref = self.browser else { self.sink.unavailable(); return }
       let status = DNSServiceSetDispatchQueue(ref, self.queue)
@@ -96,30 +98,31 @@ private final class Resolution {
   }
 
   func start() {
-    let error = DNSServiceResolve(&resolver, 0, run.index, id, "_uniclip._tcp", "local.", {
-      _, _, index, error, _, host, port, length, txt, context in
-      guard let context else { return }
-      let item = Unmanaged<Resolution>.fromOpaque(context).takeUnretainedValue()
-      guard error == 0, index == item.run.index, let host, let txt, port != 0 else {
-        item.run.remove(item.id)
-        return
-      }
-      let fields = NetService.dictionary(fromTXTRecord: Data(bytes: txt, count: Int(length)))
-      guard fields.count == 2, fields["v"] == Data([49]),
-            fields["p"] == Data([48]) || fields["p"] == Data([49]) else {
-        item.run.remove(item.id)
-        return
-      }
-      let target = String(cString: host)
-      let resolvedPort = Int(UInt16(bigEndian: port))
-      let pairing = fields["p"] == Data([49])
-      if item.currentHost == target, item.port == resolvedPort, item.pairing == pairing { return }
-      item.port = resolvedPort
-      item.pairing = pairing
-      item.currentHost = target
-      item.withdraw()
-      item.lookup(target)
-    }, Unmanaged.passUnretained(self).toOpaque())
+    let error = DNSServiceResolve(
+      &resolver, 0, run.index, id, "_uniclip._tcp", "local.",
+      { _, _, index, error, _, host, port, length, txt, context in
+        guard let context else { return }
+        let item = Unmanaged<Resolution>.fromOpaque(context).takeUnretainedValue()
+        guard error == 0, index == item.run.index, let host, let txt, port != 0 else {
+          item.run.remove(item.id)
+          return
+        }
+        let fields = NetService.dictionary(fromTXTRecord: Data(bytes: txt, count: Int(length)))
+        guard fields.count == 2, fields["v"] == Data([49]),
+              fields["p"] == Data([48]) || fields["p"] == Data([49]) else {
+          item.run.remove(item.id)
+          return
+        }
+        let target = String(cString: host)
+        let resolvedPort = Int(UInt16(bigEndian: port))
+        let pairing = fields["p"] == Data([49])
+        if item.currentHost == target, item.port == resolvedPort, item.pairing == pairing { return }
+        item.port = resolvedPort
+        item.pairing = pairing
+        item.currentHost = target
+        item.withdraw()
+        item.lookup(target)
+      }, Unmanaged.passUnretained(self).toOpaque())
     guard error == 0, let resolver, DNSServiceSetDispatchQueue(resolver, run.queue) == 0 else {
       run.remove(id)
       return
@@ -132,26 +135,27 @@ private final class Resolution {
     if let address { DNSServiceRefDeallocate(address) }
     address = nil
     let families = DNSServiceProtocol(kDNSServiceProtocol_IPv4 | kDNSServiceProtocol_IPv6)
-    let error = DNSServiceGetAddrInfo(&address, 0, run.index, families, host, {
-      ref, flags, index, error, _, addr, ttl, context in
-      guard let context else { return }
-      let item = Unmanaged<Resolution>.fromOpaque(context).takeUnretainedValue()
-      guard ref == item.address else { return }
-      // A negative reply for one family must not remove the other.
-      if error == kDNSServiceErr_NoSuchRecord { return }
-      guard error == 0, index == item.run.index, let addr else { item.run.remove(item.id); return }
-      var literal = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-      guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &literal, socklen_t(literal.count),
-                        nil, 0, NI_NUMERICHOST) == 0 else { return }
-      let value = String(cString: literal)
-      guard ttl > 0, flags & kDNSServiceFlagsAdd != 0 else {
-        if value == item.currentAddress { item.withdraw() }
-        return
-      }
-      item.currentAddress = value
-      item.run.sink.found(item.id, address: value, port: item.port, pairing: item.pairing, ttlSeconds: Int64(ttl))
-      item.scheduleRefresh(ttl)
-    }, Unmanaged.passUnretained(self).toOpaque())
+    let error = DNSServiceGetAddrInfo(
+      &address, 0, run.index, families, host,
+      { ref, flags, index, error, _, addr, ttl, context in
+        guard let context else { return }
+        let item = Unmanaged<Resolution>.fromOpaque(context).takeUnretainedValue()
+        guard ref == item.address else { return }
+        // A negative reply for one family must not remove the other.
+        if error == kDNSServiceErr_NoSuchRecord { return }
+        guard error == 0, index == item.run.index, let addr else { item.run.remove(item.id); return }
+        var literal = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &literal, socklen_t(literal.count),
+                          nil, 0, NI_NUMERICHOST) == 0 else { return }
+        let value = String(cString: literal)
+        guard ttl > 0, flags & kDNSServiceFlagsAdd != 0 else {
+          if value == item.currentAddress { item.withdraw() }
+          return
+        }
+        item.currentAddress = value
+        item.run.sink.found(item.id, address: value, port: item.port, pairing: item.pairing, ttlSeconds: Int64(ttl))
+        item.scheduleRefresh(ttl)
+      }, Unmanaged.passUnretained(self).toOpaque())
     guard error == 0, let address, DNSServiceSetDispatchQueue(address, run.queue) == 0 else {
       run.remove(id)
       return

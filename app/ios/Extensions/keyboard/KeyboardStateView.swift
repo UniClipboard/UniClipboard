@@ -28,7 +28,8 @@ final class KeyboardStateView: UIView {
     actionTitle: String? = nil,
     action: (() -> Void)? = nil
   ) {
-    iconView.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+    iconView.image = UIImage(
+      systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
     iconView.tintColor = symbolColor
     titleLabel.text = title
     messageLabel.text = message
@@ -122,7 +123,7 @@ final class KeyboardStateView: UIView {
       stack.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 16),
       stack.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -16),
       stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-      stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+      stack.centerYAnchor.constraint(equalTo: container.centerYAnchor)
     ])
   }
 

@@ -118,13 +118,27 @@ enum KeyboardTheme {
     dark: UIColor(white: 0.18, alpha: 0.95)
   )
 
-  static let tintText = dynamic(light: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1), dark: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1))
-  static let tintURL = dynamic(light: UIColor(red: 0.008, green: 0.518, blue: 0.780, alpha: 1), dark: UIColor(red: 0.220, green: 0.741, blue: 0.973, alpha: 1))
-  static let tintImage = dynamic(light: UIColor(red: 0.141, green: 0.541, blue: 0.239, alpha: 1), dark: UIColor(red: 0.188, green: 0.820, blue: 0.345, alpha: 1))
-  static let tintOTP = dynamic(light: UIColor(red: 0.576, green: 0.200, blue: 0.918, alpha: 1), dark: UIColor(red: 0.753, green: 0.518, blue: 0.988, alpha: 1))
-  static let tintPin = dynamic(light: UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1), dark: UIColor(red: 0.984, green: 0.749, blue: 0.141, alpha: 1))
-  static let tintGreen = dynamic(light: UIColor(red: 0.204, green: 0.780, blue: 0.349, alpha: 1), dark: UIColor(red: 0.188, green: 0.820, blue: 0.345, alpha: 1))
-  static let tintAmber = dynamic(light: UIColor(red: 1.0, green: 0.584, blue: 0.0, alpha: 1), dark: UIColor(red: 1.0, green: 0.624, blue: 0.039, alpha: 1))
+  static let tintText = dynamic(
+    light: UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1),
+    dark: UIColor(red: 0.039, green: 0.518, blue: 1.0, alpha: 1))
+  static let tintURL = dynamic(
+    light: UIColor(red: 0.008, green: 0.518, blue: 0.780, alpha: 1),
+    dark: UIColor(red: 0.220, green: 0.741, blue: 0.973, alpha: 1))
+  static let tintImage = dynamic(
+    light: UIColor(red: 0.141, green: 0.541, blue: 0.239, alpha: 1),
+    dark: UIColor(red: 0.188, green: 0.820, blue: 0.345, alpha: 1))
+  static let tintOTP = dynamic(
+    light: UIColor(red: 0.576, green: 0.200, blue: 0.918, alpha: 1),
+    dark: UIColor(red: 0.753, green: 0.518, blue: 0.988, alpha: 1))
+  static let tintPin = dynamic(
+    light: UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1),
+    dark: UIColor(red: 0.984, green: 0.749, blue: 0.141, alpha: 1))
+  static let tintGreen = dynamic(
+    light: UIColor(red: 0.204, green: 0.780, blue: 0.349, alpha: 1),
+    dark: UIColor(red: 0.188, green: 0.820, blue: 0.345, alpha: 1))
+  static let tintAmber = dynamic(
+    light: UIColor(red: 1.0, green: 0.584, blue: 0.0, alpha: 1),
+    dark: UIColor(red: 1.0, green: 0.624, blue: 0.039, alpha: 1))
 
   static let undoReadyBackground = dynamic(
     light: UIColor(red: 1.0, green: 0.584, blue: 0.0, alpha: 0.15),
@@ -245,7 +259,8 @@ struct KeyboardStrings {
       if batch.totalCount == 1, let only = batch.devices.first {
         return isChinese ? "正在发送至 \(only.name)…" : "Sending to \(only.name)…"
       }
-      return isChinese ? "正在同步 \(batch.deliveredCount)/\(batch.totalCount)" : "Syncing \(batch.deliveredCount)/\(batch.totalCount)"
+      return isChinese
+        ? "正在同步 \(batch.deliveredCount)/\(batch.totalCount)" : "Syncing \(batch.deliveredCount)/\(batch.totalCount)"
     case .delivered:
       if batch.totalCount == 1, let only = batch.devices.first {
         return isChinese ? "已发送至 \(only.name)" : "Sent to \(only.name)"
@@ -261,7 +276,9 @@ struct KeyboardStrings {
       } else {
         issue = isChinese ? "\(batch.offlineCount) 台离线" : "\(batch.offlineCount) offline"
       }
-      return isChinese ? "已同步 \(batch.deliveredCount)/\(batch.totalCount) · \(issue)" : "Synced \(batch.deliveredCount)/\(batch.totalCount) · \(issue)"
+      return isChinese
+        ? "已同步 \(batch.deliveredCount)/\(batch.totalCount) · \(issue)"
+        : "Synced \(batch.deliveredCount)/\(batch.totalCount) · \(issue)"
     }
   }
 

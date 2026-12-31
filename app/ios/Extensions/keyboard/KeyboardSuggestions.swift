@@ -53,9 +53,9 @@ enum KeyboardSuggestions {
     }
     for (regex, symbol) in fields {
       regex.enumerateMatches(in: text, range: range) { match, _, stop in
-        guard let match, let r = Range(match.range(at: 1), in: text),
-              !clipped || r.upperBound != text.endIndex else { return }
-        var value = String(text[r])
+        guard let match, let matchRange = Range(match.range(at: 1), in: text),
+              !clipped || matchRange.upperBound != text.endIndex else { return }
+        var value = String(text[matchRange])
         if symbol == "link" {
           while let last = value.last, ".,;!?".contains(last) { value.removeLast() }
           guard URL(string: value)?.host?.isEmpty == false else { return }
@@ -70,9 +70,9 @@ enum KeyboardSuggestions {
     }
     guard expanded else { return results }
     detector?.enumerateMatches(in: text, range: range) { match, _, stop in
-      guard let match, let r = Range(match.range, in: text),
-            !clipped || r.upperBound != text.endIndex else { return }
-      let value = String(text[r])
+      guard let match, let matchRange = Range(match.range, in: text),
+            !clipped || matchRange.upperBound != text.endIndex else { return }
+      let value = String(text[matchRange])
       switch match.resultType {
       case .link: add(value, "link")
       case .phoneNumber where value.filter(\.isNumber).count >= 7: add(value, "phone")
@@ -86,12 +86,12 @@ enum KeyboardSuggestions {
     let tagger = NLTagger(tagSchemes: [.nameType])
     tagger.string = text
     tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType,
-                         options: [.omitWhitespace, .omitPunctuation, .joinNames]) { tag, r in
-      if !clipped || r.upperBound != text.endIndex {
+                         options: [.omitWhitespace, .omitPunctuation, .joinNames]) { tag, matchRange in
+      if !clipped || matchRange.upperBound != text.endIndex {
         switch tag {
-        case .personalName: add(String(text[r]), "person")
-        case .placeName: add(String(text[r]), "mappin")
-        case .organizationName: add(String(text[r]), "building.2")
+        case .personalName: add(String(text[matchRange]), "person")
+        case .placeName: add(String(text[matchRange]), "mappin")
+        case .organizationName: add(String(text[matchRange]), "building.2")
         default: break
         }
       }

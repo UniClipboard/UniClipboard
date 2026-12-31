@@ -23,26 +23,25 @@ struct FilterRail: View {
   var body: some View {
     ScrollView(showsIndicators: false) {
       VStack(spacing: 2) {
-        Text(ux("home.rail.filters")).font(.system(size:10, weight:.semibold))
-          .tracking(0.4).foregroundStyle(.tertiary).frame(height:22)
-        ForEach(Array((["all"] + HistoryKind.allCases.map(\.rawValue)).enumerated()), id: \.element) { i, key in
+        Text(ux("home.rail.filters")).font(.system(size: 10, weight: .semibold))
+          .tracking(0.4).foregroundStyle(.tertiary).frame(height: 22)
+        ForEach(Array((["all"] + HistoryKind.allCases.map(\.rawValue)).enumerated()), id: \.element) { index, key in
           let active = filter.kind == key
           let label = ux(key == "all" ? "home.rail.all" : "history.kind." + key)
           Button {
-            if key == "all" { filter = SearchFilter() }
-            else { filter.kind = active ? "all" : key }
+            if key == "all" { filter = SearchFilter() } else { filter.kind = active ? "all" : key }
           } label: {
-            VStack(spacing:4) {
-              Image(systemName:symbols[i]).symbolVariant(active ? .fill : .none).font(.system(size:18))
-                .frame(width:46,height:32).background(active ? Color.secondary.opacity(0.15) : .clear, in: Capsule())
-              Text(label).font(.system(size:11,weight:.medium)).lineLimit(1).minimumScaleFactor(0.65)
+            VStack(spacing: 4) {
+              Image(systemName: symbols[index]).symbolVariant(active ? .fill : .none).font(.system(size: 18))
+                .frame(width: 46, height: 32).background(active ? Color.secondary.opacity(0.15) : .clear, in: Capsule())
+              Text(label).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.65)
             }.foregroundStyle(active ? Color.ink : .secondary)
-              .frame(width:60,height:62).contentShape(Rectangle())
+              .frame(width: 60, height: 62).contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier("rail-" + key)
         }
-      }.padding(.horizontal,6).padding(.top,10).padding(.bottom,156)
-    }.frame(width:72).background(Color.card, in:RoundedRectangle(cornerRadius:22))
+      }.padding(.horizontal, 6).padding(.top, 10).padding(.bottom, 156)
+    }.frame(width: 72).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
   }
 }
 
@@ -55,25 +54,26 @@ struct WideSearch: View {
   var body: some View {
     VStack(spacing: 8) {
       HStack(spacing: 10) {
-        HStack(spacing:8) {
-          Glyph("search",19).foregroundStyle(.secondary)
-          TextField(ux("home.topBar.searchPlaceholder"),text:$query)
+        HStack(spacing: 8) {
+          Glyph("search", 19).foregroundStyle(.secondary)
+          TextField(ux("home.topBar.searchPlaceholder"), text: $query)
             .focused(focus).autocorrectionDisabled().textInputAutocapitalization(.never)
             .submitLabel(.search).accessibilityIdentifier("history-search-input")
           if !query.isEmpty {
-            Button { query = "" } label: { Glyph("circle-x",19) }.accessibilityLabel(ux("home.a11y.clearSearch"))
+            Button { query = "" } label: { Glyph("circle-x", 19) }.accessibilityLabel(ux("home.a11y.clearSearch"))
           }
-        }.padding(.horizontal,12).frame(height:44).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:12))
-        Button(action:close) { Glyph("x",20).frame(width:44,height:44) }
+        }.padding(.horizontal, 12).frame(height: 44).background(
+          Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+        Button(action: close) { Glyph("x", 20).frame(width: 44, height: 44) }
           .accessibilityIdentifier("history-search-close").accessibilityLabel("Cancel")
       }
       HStack {
-        Text(ux("home.search.resultCount",["count":String(count)])).font(.subheadline)
+        Text(ux("home.search.resultCount", ["count": String(count)])).font(.subheadline)
           .accessibilityIdentifier("history-search-result-count")
         Spacer()
-        if !query.isEmpty { Button(ux("home.search.reset"),action:reset) }
-      }.foregroundStyle(.secondary).frame(height:36)
-    }.buttonStyle(.plain).padding(.horizontal,16).padding(.vertical,9)
+        if !query.isEmpty { Button(ux("home.search.reset"), action: reset) }
+      }.foregroundStyle(.secondary).frame(height: 36)
+    }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 9)
   }
 }
 
@@ -92,52 +92,61 @@ struct TabletDetail: View {
     Group {
       if let item {
         VStack(spacing: 0) {
-          HStack(spacing:12) {
-            Glyph(item.displayKind == .text ? "file-text" : item.displayKind.icon,20)
-              .frame(width:40,height:40).background(Color.page,in: RoundedRectangle(cornerRadius:12))
-            VStack(alignment:.leading,spacing:4) {
-              Text(source(item)).font(.system(size:17,weight:.semibold)).lineLimit(1)
-              Text(item.age + " · " + item.bytes).font(.system(size:14)).foregroundStyle(.secondary)
+          HStack(spacing: 12) {
+            Glyph(item.displayKind == .text ? "file-text" : item.displayKind.icon, 20)
+              .frame(width: 40, height: 40).background(Color.page, in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 4) {
+              Text(source(item)).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+              Text(item.age + " · " + item.bytes).font(.system(size: 14)).foregroundStyle(.secondary)
             }
             Spacer()
-          }.padding(.horizontal,20).padding(.top,20).padding(.bottom,12)
+          }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
           ScrollView {
             Group {
-              if let imagePath { ImageDetail(path: imagePath).id(imagePath) }
-              else if item.kind.hasPrefix("directory") { FolderListing(clip: item) }
-              else {
-                Text(text.isEmpty ? item.title : text).font(.system(size:15)).lineSpacing(4)
-                  .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
+              if let imagePath {
+                ImageDetail(path: imagePath).id(imagePath)
+              } else if item.kind.hasPrefix("directory") {
+                FolderListing(clip: item)
+              } else {
+                Text(text.isEmpty ? item.title : text).font(.system(size: 15)).lineSpacing(4)
+                  .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                   .accessibilityIdentifier("workspace-preview")
               }
-            }.padding(16).background(Color.page,in:RoundedRectangle(cornerRadius:16))
-              .padding(.horizontal,20).padding(.top,4).padding(.bottom,20)
+            }.padding(16).background(Color.page, in: RoundedRectangle(cornerRadius: 16))
+              .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 20)
           }
           Divider()
-          HStack(spacing:8) {
+          HStack(spacing: 8) {
             Button {
               state.perform { try await state.host.copyHistory(item.id); copied = true }
             } label: {
-              Label(ux(copied ? "home.card.copied" : "common.action.copy"),systemImage:copied ? "checkmark" : "doc.on.doc")
-                .font(.system(size:16,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                .frame(maxWidth:.infinity,minHeight:50)
-                .foregroundStyle(Color.card).background(Color.ink,in:RoundedRectangle(cornerRadius:14))
+              Label(
+                ux(copied ? "home.card.copied" : "common.action.copy"),
+                systemImage: copied ? "checkmark" : "doc.on.doc"
+              )
+                .font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(Color.card).background(Color.ink, in: RoundedRectangle(cornerRadius: 14))
             }.accessibilityIdentifier("workspace-copy")
             if item.displayKind == .text || item.displayKind == .url {
-              Button { showWords(item) } label: { Glyph("text-cursor",21).frame(width:50,height:50) }
+              Button { showWords(item) } label: { Glyph("text-cursor", 21).frame(width: 50, height: 50) }
                 .accessibilityLabel(ux("history.menu.selectText"))
             }
-            if [.file,.image,.group].contains(item.displayKind) { SaveAction(clip: item).id(item.id) }
-            Button { state.perform { try await state.shareClips([item]) } } label: { Glyph("share",21).frame(width:50,height:50) }
+            if [.file, .image, .group].contains(item.displayKind) { SaveAction(clip: item).id(item.id) }
+            Button {
+              state.perform { try await state.shareClips([item]) }
+            } label: {
+              Glyph("share", 21).frame(width: 50, height: 50)
+            }
               .accessibilityLabel("Share")
             Menu {
               Button("Send to") { send(item) }
               Button(item.pinned ? "Unpin" : "Pin") { state.pin(item) }
               Button(ux("history.tags.edit")) { edit(item) }
-              Button("Delete",role:.destructive) { delete(item) }
-            } label: { Glyph("ellipsis",21).frame(width:50,height:50) }.accessibilityLabel(ux("common.action.more"))
-          }.buttonStyle(.plain).padding(.horizontal,16).padding(.vertical,10)
-        }.task(id:item.id) {
+              Button("Delete", role: .destructive) { delete(item) }
+            } label: { Glyph("ellipsis", 21).frame(width: 50, height: 50) }.accessibilityLabel(ux("common.action.more"))
+          }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 10)
+        }.task(id: item.id) {
           imagePath = nil
           text = ""
           copied = false
@@ -152,20 +161,21 @@ struct TabletDetail: View {
           } catch { if !Task.isCancelled { state.report(error) } }
         }
       } else {
-        VStack(spacing:10) {
-          Glyph("clipboard",44).foregroundStyle(.tertiary)
-          Text(ux("home.detail.placeholderTitle")).font(.system(size:17,weight:.semibold))
+        VStack(spacing: 10) {
+          Glyph("clipboard", 44).foregroundStyle(.tertiary)
+          Text(ux("home.detail.placeholderTitle")).font(.system(size: 17, weight: .semibold))
             .accessibilityIdentifier("workspace-placeholder")
-          Text(ux("home.detail.placeholderDesc")).font(.system(size:14)).foregroundStyle(.secondary).lineSpacing(3)
-        }.multilineTextAlignment(.center).padding(.horizontal,40)
-          .frame(maxWidth:.infinity,maxHeight:.infinity)
+          Text(ux("home.detail.placeholderDesc")).font(.system(size: 14)).foregroundStyle(.secondary).lineSpacing(3)
+        }.multilineTextAlignment(.center).padding(.horizontal, 40)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-    }.background(Color.card).clipShape(RoundedRectangle(cornerRadius:22))
+    }.background(Color.card).clipShape(RoundedRectangle(cornerRadius: 22))
   }
 
   private func source(_ item: Clip) -> String {
-    if let name = state.devices.first(where: { $0.id == item.origin?.deviceId })?.title ?? item.sourceApplication?.name {
-      return ux("home.detail.fromDevice", ["device":name])
+    if let name = state.devices.first(where: { $0.id == item.origin?.deviceId })?.title
+      ?? item.sourceApplication?.name {
+      return ux("home.detail.fromDevice", ["device": name])
     }
     return ux("home.detail.unknownDevice")
   }
@@ -183,8 +193,8 @@ struct TabletTabs: View {
   @GestureState private var dragLocation: CGFloat?
   @State private var bounds = [AppNavigation.Tab: CGRect]()
 
-  private func tab(at x: CGFloat) -> AppNavigation.Tab {
-    bounds.min { abs($0.value.midX - x) < abs($1.value.midX - x) }?.key ?? shell.tab
+  private func tab(at position: CGFloat) -> AppNavigation.Tab {
+    bounds.min { abs($0.value.midX - position) < abs($1.value.midX - position) }?.key ?? shell.tab
   }
 
   var body: some View {

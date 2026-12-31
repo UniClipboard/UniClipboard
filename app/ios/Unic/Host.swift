@@ -21,7 +21,7 @@ func object(_ json: String) throws -> Fields {
 }
 
 func request(_ fields: Fields) throws -> String {
-  String(decoding: try JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
+  String(bytes: try JSONSerialization.data(withJSONObject: fields), encoding: .utf8) ?? ""
 }
 
 func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
@@ -44,7 +44,7 @@ final class AppState: ObservableObject {
   @Published private(set) var runtime = ""
   @Published private(set) var localID = ""
   @Published private(set) var settings = Fields()
-  @Published private(set) var capabilities = [String:String]()
+  @Published private(set) var capabilities = [String: String]()
   @Published private(set) var hintKind = "clipboardChanged"
   @Published private(set) var sync = [String: Bool]()
   @Published private(set) var telemetry = false
@@ -247,7 +247,8 @@ final class AppState: ObservableObject {
     localID = (state["self"] as? Fields)?["id"] as? String ?? ""
     runtime = state["runtime"] as? String ?? ""
     self.settings = values
-    capabilities = ((state["capabilities"] as? Fields)?["effective"] as? Fields)?.compactMapValues { $0 as? String } ?? [:]
+    capabilities =
+      ((state["capabilities"] as? Fields)?["effective"] as? Fields)?.compactMapValues { $0 as? String } ?? [:]
     sync = policy.compactMapValues { $0 as? Bool }
     devices = try decode([Peer].self, requestArray(state["devices"]))
     received = try decode([Receipt].self, requestArray(state["received"]))
@@ -266,7 +267,8 @@ final class AppState: ObservableObject {
     if first { try await host.enableProbe(capture) }
     guard epoch == generation else { return }
     applied.formIntersection(received.map(\.receiptId))
-    if incoming == nil, apply, let caps = state["capabilities"] as? Fields, let effective = caps["effective"] as? Fields,
+    if incoming == nil, apply, let caps = state["capabilities"] as? Fields,
+      let effective = caps["effective"] as? Fields,
        effective["apply"] as? String == "available",
        let next = received.first(where: { $0.autoApplySuperseded != true }),
        next.applyState == "available", applied.insert(next.receiptId).inserted {
@@ -297,7 +299,7 @@ final class AppState: ObservableObject {
 }
 
 private func requestArray(_ value: Any?) throws -> String {
-  String(decoding: try JSONSerialization.data(withJSONObject: value as? [Fields] ?? []), as: UTF8.self)
+  String(bytes: try JSONSerialization.data(withJSONObject: value as? [Fields] ?? []), encoding: .utf8) ?? ""
 }
 
 struct Receipt: Decodable {

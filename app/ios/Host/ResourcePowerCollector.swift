@@ -35,7 +35,9 @@ final class ResourcePowerCollector: NSObject, MobileHostResourceProviderProtocol
     super.init()
     let center = NotificationCenter.default
     observers.append(
-      center.addObserver(forName: UIDevice.batteryStateDidChangeNotification, object: nil, queue: nil) { [weak self] _ in
+      center.addObserver(
+        forName: UIDevice.batteryStateDidChangeNotification, object: nil, queue: nil
+      ) { [weak self] _ in
         if Thread.isMainThread {
           self?.refreshDeviceBatteryOnMain()
         } else {
@@ -47,7 +49,9 @@ final class ResourcePowerCollector: NSObject, MobileHostResourceProviderProtocol
       }
     )
     observers.append(
-      center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil) { [weak self] _ in
+      center.addObserver(
+        forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil
+      ) { [weak self] _ in
         guard let self else { return }
         self.lock.lock()
         self.cachedThermalState = ProcessInfo.processInfo.thermalState
@@ -191,7 +195,7 @@ final class ResourcePowerCollector: NSObject, MobileHostResourceProviderProtocol
       "cpu_seconds": max(0.0, cpuDelta),
       "cpu_probe_status": cpuStatus,
       "sleep_jumped": sleepJumped,
-      "wakeups_probe_status": "unsupported",
+      "wakeups_probe_status": "unsupported"
     ]
     if let physFootprint, physFootprint > 0 {
       resource["memory_footprint_bytes"] = physFootprint
@@ -205,7 +209,7 @@ final class ResourcePowerCollector: NSObject, MobileHostResourceProviderProtocol
       "app_state": currentAppState,
       "power_source": powerSource,
       "network_probe_status": "unsupported",
-      "battery_probe_status": "unsupported",
+      "battery_probe_status": "unsupported"
     ]
     if !sleepJumped && contDelta > 0 {
       power["thermal_level"] = Self.mapThermalState(cachedThermalState)
@@ -215,7 +219,7 @@ final class ResourcePowerCollector: NSObject, MobileHostResourceProviderProtocol
 
     let envelope: [String: Any] = [
       "resource": resource,
-      "power": power,
+      "power": power
     ]
     guard let data = try? JSONSerialization.data(withJSONObject: envelope),
           let json = String(data: data, encoding: .utf8) else {
@@ -228,27 +232,27 @@ final class ResourcePowerCollector: NSObject, MobileHostResourceProviderProtocol
     let ticks = mach_continuous_time()
     let numer = UInt64(timebase.numer)
     let denom = UInt64(timebase.denom)
-    let ns = (ticks / denom) * numer + ((ticks % denom) * numer) / denom
-    return Double(ns) / 1_000_000_000.0
+    let nanoseconds = (ticks / denom) * numer + ((ticks % denom) * numer) / denom
+    return Double(nanoseconds) / 1_000_000_000.0
   }
 
   private static func processCPUSeconds() -> Double? {
-    var ru = rusage()
-    guard getrusage(RUSAGE_SELF, &ru) == 0 else { return nil }
-    let user = Double(ru.ru_utime.tv_sec) + Double(ru.ru_utime.tv_usec) / 1_000_000.0
-    let sys = Double(ru.ru_stime.tv_sec) + Double(ru.ru_stime.tv_usec) / 1_000_000.0
+    var usage = rusage()
+    guard getrusage(RUSAGE_SELF, &usage) == 0 else { return nil }
+    let user = Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1_000_000.0
+    let sys = Double(usage.ru_stime.tv_sec) + Double(usage.ru_stime.tv_usec) / 1_000_000.0
     return user + sys
   }
 
   private static func physFootprintBytes() -> UInt64? {
     var info = task_vm_info_data_t()
     var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-    let kr = withUnsafeMutablePointer(to: &info) { ptr in
+    let result = withUnsafeMutablePointer(to: &info) { ptr in
       ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
         task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), intPtr, &count)
       }
     }
-    guard kr == KERN_SUCCESS else { return nil }
+    guard result == KERN_SUCCESS else { return nil }
     return UInt64(info.phys_footprint)
   }
 

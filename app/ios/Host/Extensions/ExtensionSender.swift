@@ -4,7 +4,8 @@ import UnicCore
 /// Each host runs a short synchronous Engine access on its existing actor or queue.
 /// No host is held across a connection wait, event wait or UI callback.
 protocol ExtensionSendHost: AnyObject {
-  func withSendEngine<T: Sendable>(_ sender: ExtensionSender,
+  func withSendEngine<T: Sendable>(
+    _ sender: ExtensionSender,
     _ body: @escaping @Sendable (MobileEngine) throws -> T) async throws -> T
 }
 
@@ -55,7 +56,7 @@ final class ExtensionSender: NSObject, MobileEventSinkProtocol, @unchecked Senda
     if source == .share { payload["send_intent"] = "share" }
     let data = try JSONSerialization.data(withJSONObject: payload)
     var error: NSError?
-    let raw = engine.resendHistoryItem(token, reqJSON: String(decoding: data, as: UTF8.self), error: &error)
+    let raw = engine.resendHistoryItem(token, reqJSON: String(bytes: data, encoding: .utf8) ?? "", error: &error)
     let submitted = error == nil ? raw : engine.getSubmission(request, error: nil)
     guard let result = try? decoder().decode(Submission.self, from: Data(submitted.utf8)),
           result.requestId == request, result.historyId == history else { return nil }
@@ -159,15 +160,15 @@ final class ExtensionSender: NSObject, MobileEventSinkProtocol, @unchecked Senda
     repeat {
       let stopping = Task.isCancelled || ContinuousClock.now >= deadline
       if stopping { token.cancel() }
-      let op = try? await host.withSendEngine(self) { engine -> SendOperation in
+      let operation = try? await host.withSendEngine(self) { engine -> SendOperation in
         var error: NSError?
         let raw = engine.getOperation(id, error: &error)
         if let error { throw error }
         return try Self.decoder().decode(SendOperation.self, from: Data(raw.utf8))
       }
-      guard let op, op.matches(operation: id, request: request, history: history) else { break }
-      let ended = op.done || stopping
-      if let next = op.delivery(for: device, ended: ended),
+      guard let operation, operation.matches(operation: id, request: request, history: history) else { break }
+      let ended = operation.done || stopping
+      if let next = operation.delivery(for: device, ended: ended),
          previous != next && previous != .received && (previous != .stored || next == .received) {
         deadline = ContinuousClock.now.advanced(by: .seconds(30))
         previous = next

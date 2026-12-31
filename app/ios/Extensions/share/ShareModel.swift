@@ -257,8 +257,7 @@ final class ShareModel: ObservableObject {
       // Cancelling the old device watcher terminates its event stream.
       if Self.unreleased == nil { engine = ShareEngine() }
       if previous == .finished && canRetrySend && Self.unreleased == nil {
-        do { _ = try await engine.start() }
-        catch { await releaseEngine() }
+        do { _ = try await engine.start() } catch { await releaseEngine() }
         guard phase == .opening else { return }
       }
       phase = previous

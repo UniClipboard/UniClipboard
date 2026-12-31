@@ -15,7 +15,8 @@ extension Clip {
   var link: URL? {
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !value.contains(where: \.isWhitespace), let url = URL(string: value),
-          url.user == nil, url.password == nil, ["https","http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+      url.user == nil, url.password == nil, ["https", "http"].contains(url.scheme?.lowercased() ?? "")
+    else { return nil }
     return url
   }
 
@@ -24,7 +25,7 @@ extension Clip {
     let intervals = [(86400, "daysAgo"), (3600, "hoursAgo"), (60, "minutesAgo"), (1, "secondsAgo")]
     guard seconds >= 5, let (unit, key) = intervals.first(where: { seconds >= $0.0 })
     else { return ux("history.time.justNow") }
-    return ux("history.time." + key, ["n":"\(seconds / unit)"])
+    return ux("history.time." + key, ["n": "\(seconds / unit)"])
   }
 
   var bytes: String {
@@ -43,7 +44,9 @@ extension AppState {
     let text = try await host.withEngine { engine in
       try clips.filter { !fileIDs.contains($0.id) }.map { clip in
         let body = try object(callGoString { engine.readHistoryFullText(clip.id, maxBytes: 2_097_152, error: $0) })
-        guard body["truncated"] as? Bool != true, let value = body["text"] as? String else { throw NativeFailure.malformed }
+        guard body["truncated"] as? Bool != true, let value = body["text"] as? String else {
+          throw NativeFailure.malformed
+        }
         return value
       }.joined(separator: "\n\n")
     }
@@ -58,7 +61,7 @@ struct EmptyHistory: View {
     VStack(spacing: 0) {
       Glyph("search", 31).foregroundStyle(Color.secondary).frame(width: 64, height: 64)
         .background(Color.card, in: Circle()).padding(.bottom, 13)
-      Text(searching ? ux(query.isEmpty ? "home.search.emptyTitle" : "home.search.emptyTitleQuery", ["query":query])
+      Text(searching ? ux(query.isEmpty ? "home.search.emptyTitle" : "home.search.emptyTitleQuery", ["query": query])
            : ux("home.empty.online.title"))
         .font(.system(size: 18, weight: .semibold)).lineLimit(2)
       Text(ux(searching ? "home.search.emptyDescription" : "home.empty.online.description"))
@@ -78,7 +81,7 @@ struct HistoryCard: View {
   private var dark: Bool { kind == .url || kind == .image && preview != nil }
 
   var body: some View {
-    (recessed ? Color(uiColor:.tertiarySystemGroupedBackground) : Color.card).aspectRatio(1, contentMode: .fit)
+    (recessed ? Color(uiColor: .tertiarySystemGroupedBackground) : Color.card).aspectRatio(1, contentMode: .fit)
       .overlay {
         if kind == .image {
           GeometryReader { geo in
@@ -86,7 +89,9 @@ struct HistoryCard: View {
             Color.clear.overlay {
               if let preview {
                 Image(uiImage: preview).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height)
-                  .overlay(LinearGradient(colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
+                .overlay(
+                  LinearGradient(
+                    colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
               }
             }
             .task(id: "\(clip.revision)-\(pixels)") {
@@ -132,17 +137,20 @@ struct HistoryCard: View {
       .overlay(alignment: .bottomTrailing) {
         if selecting {
           Image(systemName: selected ? "checkmark.circle.fill" : "circle").font(.system(size: 22, weight: .medium))
-            .foregroundStyle(selected ? Color.ink : .secondary.opacity(0.52)).background(.white, in: Circle()).padding(10)
+            .foregroundStyle(selected ? Color.ink : .secondary.opacity(0.52)).background(.white, in: Circle())
+            .padding(10)
         } else if latest {
           Circle().fill(dark ? .white : Color.ink).frame(width: 6, height: 6).padding(12)
         }
       }
       .clipShape(RoundedRectangle(cornerRadius: 14))
       .overlay {
-        if selected { RoundedRectangle(cornerRadius:14).strokeBorder(Color.ink,lineWidth:2) }
+        if selected { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.ink, lineWidth: 2) }
       }
       .overlay {
-        if copied { Label(ux("home.card.copied"), systemImage: "checkmark").font(.caption.bold()).padding(9).floatingGlass() }
+        if copied {
+          Label(ux("home.card.copied"), systemImage: "checkmark").font(.caption.bold()).padding(9).floatingGlass()
+        }
       }
   }
 
@@ -156,17 +164,22 @@ struct HistoryCard: View {
       VStack(spacing: 6) {
         Text(kind == .group ? kind.title : filename.pathExtension.uppercased())
           .font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-          .padding(.vertical, 3).padding(.horizontal, 8).background(kind == .group ? .purple : filename.pathExtension.lowercased() == "zip" ? Color(red:0.56,green:0.42,blue:0.32) : Color.red, in: RoundedRectangle(cornerRadius: 5))
-        Text(filename.deletingPathExtension).multilineTextAlignment(.center).lineLimit(2).font(.system(size: 10.5)).foregroundStyle(.secondary)
+          .padding(.vertical, 3).padding(.horizontal, 8).background(
+            kind == .group
+              ? .purple
+              : filename.pathExtension.lowercased() == "zip"
+                ? Color(red: 0.56, green: 0.42, blue: 0.32) : Color.red, in: RoundedRectangle(cornerRadius: 5))
+        Text(filename.deletingPathExtension).multilineTextAlignment(.center).lineLimit(2).font(.system(size: 10.5))
+          .foregroundStyle(.secondary)
       }.padding(6).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.card, in: RoundedRectangle(cornerRadius: 5))
-        .overlay(alignment:.topTrailing) {
+        .overlay(alignment: .topTrailing) {
           Path { path in
-            path.move(to:.zero); path.addLine(to:CGPoint(x:18,y:18))
-            path.addLine(to:CGPoint(x:0,y:18)); path.closeSubpath()
-          }.fill(Color(uiColor:.systemGray5)).frame(width:18,height:18)
+            path.move(to: .zero); path.addLine(to: CGPoint(x: 18, y: 18))
+            path.addLine(to: CGPoint(x: 0, y: 18)); path.closeSubpath()
+          }.fill(Color(uiColor: .systemGray5)).frame(width: 18, height: 18)
         }
-        .shadow(color: .black.opacity(0.11),radius: 4,y: 3)
+        .shadow(color: .black.opacity(0.11), radius: 4, y: 3)
     }.frame(width: 92).frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
@@ -206,81 +219,91 @@ struct HistoryContext: View {
       VStack {
         HStack(spacing: 12) {
           Glyph("laptop", 14)
-          Text(ux("home.detail.unknownDevice") + " · " + clip.age).font(.system(size: 12,weight:.medium))
+          Text(ux("home.detail.unknownDevice") + " · " + clip.age).font(.system(size: 12, weight: .medium))
           Button { action(.tags) } label: {
             Text("#" + (clip.tags?.first ?? "builtin:" + clip.displayKind.rawValue))
-              .font(.system(size:11,weight:.semibold)).padding(5)
+              .font(.system(size: 11, weight: .semibold)).padding(5)
               .background(.quaternary, in: Capsule())
           }.accessibilityIdentifier("history-top-tag")
           Spacer()
-          Button { action(.pin) } label: { Glyph("pin",16).frame(width:32,height:44) }
+          Button { action(.pin) } label: { Glyph("pin", 16).frame(width: 32, height: 44) }
             .accessibilityIdentifier("history-top-pin").accessibilityLabel(clip.pinned ? "Unpin" : "Pin")
-          Button { action(.close) } label: { Glyph("x",16).frame(width:32,height:44) }
+          Button { action(.close) } label: { Glyph("x", 16).frame(width: 32, height: 44) }
             .accessibilityLabel("Close").accessibilityIdentifier("history-context-close")
-        }.padding(.horizontal,20)
+        }.padding(.horizontal, 20)
         Spacer()
         preview.offset(y: translation - 5)
           .gesture(DragGesture().onChanged { translation = $0.translation.height }
             .onEnded { drag in
-              if abs(drag.translation.height) > 92 { action(.close) }
-              else { withAnimation(.spring()) { translation = 0 } }
+                if abs(drag.translation.height) > 92 {
+                  action(.close)
+                } else {
+                  withAnimation(.spring()) { translation = 0 }
+                }
             })
         Spacer()
         actions.padding(.horizontal, 26).padding(.bottom, 22)
       }
     }.buttonStyle(.plain).accessibilityAction(.escape) { action(.close) }
-      .animation(reduced ? nil : .spring(response:0.32,dampingFraction:0.86),value:more)
+      .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: more)
   }
 
   private var preview: some View {
-    VStack(spacing:0) {
-      Capsule().fill(.tertiary).frame(width:36,height:4).padding(.top,8)
+    VStack(spacing: 0) {
+      Capsule().fill(.tertiary).frame(width: 36, height: 4).padding(.top, 8)
       Text(clip.title).font(clip.title.count <= 26 ? .title3.bold() : .body).lineLimit(7)
-        .frame(maxWidth:.infinity,minHeight:72).padding(.horizontal,16).accessibilityIdentifier("history-preview-text")
+        .frame(maxWidth: .infinity, minHeight: 72).padding(.horizontal, 16).accessibilityIdentifier(
+          "history-preview-text")
       Divider()
       Button { action(.details) } label: {
         HStack {
           if clip.displayKind == .text {
-            Text(ux("home.detail.stats.chars",["count":"\(clip.title.utf16.count)"]) + " · " +
-              (clip.title.count <= 26 ? ux("history.menu.shortText") : ux("home.detail.stats.lines",["count":"\(clip.title.components(separatedBy:.newlines).count)"])))
+            Text(ux("home.detail.stats.chars", ["count": "\(clip.title.utf16.count)"]) + " · " +
+                (clip.title.count <= 26
+                  ? ux("history.menu.shortText")
+                  : ux(
+                    "home.detail.stats.lines", ["count": "\(clip.title.components(separatedBy: .newlines).count)"]))
+            )
               .foregroundStyle(.secondary)
           } else { Text(clip.bytes) }
           Spacer()
           Text(ux("home.detail.view")).foregroundStyle(.blue)
-          Glyph("chevron-right",13).foregroundStyle(.blue)
-        }.font(.system(size:12)).padding(.horizontal,14).frame(height:36)
+          Glyph("chevron-right", 13).foregroundStyle(.blue)
+        }.font(.system(size: 12)).padding(.horizontal, 14).frame(height: 36)
       }.accessibilityIdentifier("history-action-detail")
-    }.frame(maxWidth:320).background(Color.card,in:RoundedRectangle(cornerRadius:24))
-      .shadow(color:.black.opacity(0.28),radius:20,y:12).padding(.horizontal,22)
+    }.frame(maxWidth: 320).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
+      .shadow(color: .black.opacity(0.28), radius: 20, y: 12).padding(.horizontal, 22)
   }
 
   private var actions: some View {
-    VStack(spacing:10) {
+    VStack(spacing: 10) {
       if confirm {
         HStack {
-          primary(ux("common.action.cancel"),id:"history-action-delete-cancel",secondary:true) { confirm = false }
-          primary(ux("common.action.delete"),id:"history-action-delete-confirm") { action(.delete) }
+          primary(ux("common.action.cancel"), id: "history-action-delete-cancel", secondary: true) { confirm = false }
+          primary(ux("common.action.delete"), id: "history-action-delete-confirm") { action(.delete) }
         }
       } else {
-        HStack(spacing:8) {
+        HStack(spacing: 8) {
           main(.copy, "copy", "copy", ux("common.action.copy"))
           main(.send, "sendTo", "send", ux("home.detail.sendTo"))
           Button { more.toggle() } label: {
-            Glyph("ellipsis",22).frame(width:46,height:46).background(Color.card,in:RoundedRectangle(cornerRadius:15))
-              .overlay(alignment:.topTrailing) {
-                if !more { Text("3").font(.caption2.bold()).foregroundStyle(Color.card).frame(width:16,height:16)
-                  .background(Color.ink,in:Circle()).padding(3) }
+            Glyph("ellipsis", 22).frame(width: 46, height: 46).background(
+              Color.card, in: RoundedRectangle(cornerRadius: 15)
+            )
+              .overlay(alignment: .topTrailing) {
+                if !more { Text("3").font(.caption2.bold()).foregroundStyle(Color.card).frame(width: 16, height: 16)
+                  .background(Color.ink, in: Circle()).padding(3) }
               }
           }
             .accessibilityIdentifier("history-action-more").accessibilityLabel(ux("common.action.more"))
           Button { confirm = true } label: {
-            Glyph("trash-2",18).foregroundStyle(.red).frame(width:46,height:46)
-              .background(Color.card,in:RoundedRectangle(cornerRadius:15))
-              .background(.red.opacity(0.09),in:RoundedRectangle(cornerRadius:15))
+            Glyph("trash-2", 18).foregroundStyle(.red).frame(width: 46, height: 46)
+              .background(Color.card, in: RoundedRectangle(cornerRadius: 15))
+              .background(.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
           }.accessibilityIdentifier("history-action-delete").accessibilityLabel("Delete")
         }
-        ScrollView(.horizontal,showsIndicators:false) {
-          HStack(spacing:6) {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 6) {
             if clip.displayKind == .text || clip.displayKind == .url {
               secondary(.words, "selectText", "text-cursor", ux("history.menu.selectText"))
             }
@@ -293,9 +316,9 @@ struct HistoryContext: View {
         }
         if more {
           HStack {
-            secondary(.tags, "tags","tag",ux("history.tags.edit"))
-            secondary(.star, "star","star",ux("home.detail.star"))
-            secondary(.pin, "togglePin","pin",ux(clip.pinned ? "history.tags.unpin" : "history.tags.pin"))
+            secondary(.tags, "tags", "tag", ux("history.tags.edit"))
+            secondary(.star, "star", "star", ux("home.detail.star"))
+            secondary(.pin, "togglePin", "pin", ux(clip.pinned ? "history.tags.unpin" : "history.tags.pin"))
           }
         }
       }
@@ -304,17 +327,23 @@ struct HistoryContext: View {
 
   private func main(_ item: Action, _ id: String, _ icon: String, _ title: String) -> some View {
     Button { action(item) } label: {
-      HStack(spacing:6) { Glyph(icon,17); Text(title).font(.system(size:15,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.65) }
-        .frame(maxWidth:.infinity,minHeight:46).foregroundStyle(item == .copy ? Color(uiColor:.systemBackground) : Color.primary)
-        .background(item == .copy ? Color.ink : Color.card, in:RoundedRectangle(cornerRadius:15))
+      HStack(spacing: 6) {
+        Glyph(icon, 17)
+        Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
+      }
+      .frame(maxWidth: .infinity, minHeight: 46).foregroundStyle(
+        item == .copy ? Color(uiColor: .systemBackground) : Color.primary
+      )
+        .background(item == .copy ? Color.ink : Color.card, in: RoundedRectangle(cornerRadius: 15))
     }.accessibilityIdentifier("history-action-" + id)
   }
   private func secondary(_ item: Action, _ id: String, _ icon: String, _ title: String) -> some View {
     Button { action(item) } label: {
-      HStack(spacing:5) {
-        Glyph(icon,15)
-        if !title.isEmpty { Text(title).font(.system(size:13,weight:.medium)) }
-      }.padding(.horizontal,12).frame(minHeight:36).background(Color.card,in:Capsule())
-    }.accessibilityIdentifier("history-action-" + id).accessibilityLabel(title.isEmpty ? ux("common.action.share") : title)
+      HStack(spacing: 5) {
+        Glyph(icon, 15)
+        if !title.isEmpty { Text(title).font(.system(size: 13, weight: .medium)) }
+      }.padding(.horizontal, 12).frame(minHeight: 36).background(Color.card, in: Capsule())
+    }.accessibilityIdentifier("history-action-" + id).accessibilityLabel(
+      title.isEmpty ? ux("common.action.share") : title)
   }
 }

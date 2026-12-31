@@ -135,9 +135,9 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
 
   private func isConsentValid(_ entryGen: UInt64) -> Bool {
     consentLock.lock()
-    let ok = telemetryEnabled && telemetryGeneration == entryGen
+    let enabled = telemetryEnabled && telemetryGeneration == entryGen
     consentLock.unlock()
-    return ok
+    return enabled
   }
 
   private func currentConsentGenerationIfEnabled() -> UInt64? {
@@ -167,9 +167,9 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
   private func schedulePendingFlushLocked(expectedTelemetryGeneration: UInt64) {
     guard isConsentValid(expectedTelemetryGeneration),
           let eng = activeEngine,
-          let q = engineQueue else { return }
+          let queue = engineQueue else { return }
     let expectedEngineGen = engineGeneration
-    q.async { [weak self] in
+    queue.async { [weak self] in
       guard let self else { return }
       var toSubmit: [PendingReport] = []
       var alreadySeenKeys: [String] = []
@@ -266,7 +266,9 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
     var out: [PendingReport] = []
     for entry in arr {
       let report = (entry["report"] as? [String: Any]) ?? entry
-      let key = (entry["key"] as? String) ?? Self.canonicalHash(beginMs: 0, endMs: 0, appVersion: "", multiVersion: false, out: report)
+      let key =
+        (entry["key"] as? String)
+        ?? Self.canonicalHash(beginMs: 0, endMs: 0, appVersion: "", multiVersion: false, out: report)
       let gen = (entry["entry_gen"] as? NSNumber)?.uint64Value ?? 0
       out.append(PendingReport(key: key, entryGen: gen, report: report))
     }
@@ -350,7 +352,7 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
     let candidates = [
       error.localizedDescription,
       (error as NSError).localizedFailureReason ?? "",
-      String(describing: error),
+      String(describing: error)
     ]
     for text in candidates where !text.isEmpty {
       if let start = text.firstIndex(of: "{"),
@@ -393,13 +395,13 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
       }
     }
     if let appTime = payload.applicationTimeMetrics {
-      let fg = appTime.cumulativeForegroundTime.converted(to: .seconds).value
-      let bg = appTime.cumulativeBackgroundTime.converted(to: .seconds).value
-      if fg.isFinite && fg >= 0 {
-        out["foreground_seconds"] = fg
+      let foreground = appTime.cumulativeForegroundTime.converted(to: .seconds).value
+      let background = appTime.cumulativeBackgroundTime.converted(to: .seconds).value
+      if foreground.isFinite && foreground >= 0 {
+        out["foreground_seconds"] = foreground
       }
-      if bg.isFinite && bg >= 0 {
-        out["background_seconds"] = bg
+      if background.isFinite && background >= 0 {
+        out["background_seconds"] = background
       }
     }
     if #available(iOS 14.0, *), let anim = payload.animationMetrics {
@@ -425,10 +427,10 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
         buckets.sort { $0.endMs < $1.endMs }
         let target = Int64(ceil(Double(totalCount) * 0.95))
         var seen: Int64 = 0
-        for b in buckets {
-          seen += b.count
+        for bucket in buckets {
+          seen += bucket.count
           if seen >= target {
-            out["app_hang_p95_ms"] = (b.endMs * 100.0).rounded() / 100.0
+            out["app_hang_p95_ms"] = (bucket.endMs * 100.0).rounded() / 100.0
             break
           }
         }
@@ -441,31 +443,34 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
     var multiVersion = false
     if let obj = (payload as Any) as? NSObject {
       if obj.responds(to: NSSelectorFromString("latestApplicationVersion")),
-         let v = obj.value(forKey: "latestApplicationVersion") as? String {
-        appVersion = v
+         let version = obj.value(forKey: "latestApplicationVersion") as? String {
+        appVersion = version
       }
       if obj.responds(to: NSSelectorFromString("includesMultipleApplicationVersions")),
-         let b = obj.value(forKey: "includesMultipleApplicationVersions") as? Bool {
-        multiVersion = b
+         let multiple = obj.value(forKey: "includesMultipleApplicationVersions") as? Bool {
+        multiVersion = multiple
       }
     }
-    let key = canonicalHash(beginMs: beginMs, endMs: endMs, appVersion: appVersion, multiVersion: multiVersion, out: out)
+    let key = canonicalHash(
+      beginMs: beginMs, endMs: endMs, appVersion: appVersion, multiVersion: multiVersion, out: out)
     return PendingReport(key: key, entryGen: entryGen, report: out)
   }
 
-  private static func canonicalHash(beginMs: Int64, endMs: Int64, appVersion: String, multiVersion: Bool, out: [String: Any]) -> String {
-    let parts = out.keys.sorted().map { k -> String in
-      if let d = out[k] as? Double {
-        return "\(k)=d:\(d.bitPattern)"
+  private static func canonicalHash(
+    beginMs: Int64, endMs: Int64, appVersion: String, multiVersion: Bool, out: [String: Any]
+  ) -> String {
+    let parts = out.keys.sorted().map { field -> String in
+      if let doubleValue = out[field] as? Double {
+        return "\(field)=d:\(doubleValue.bitPattern)"
       }
-      if let n = out[k] as? NSNumber {
-        let typeChar = String(cString: n.objCType)
+      if let number = out[field] as? NSNumber {
+        let typeChar = String(cString: number.objCType)
         if typeChar == "d" || typeChar == "f" {
-          return "\(k)=d:\(n.doubleValue.bitPattern)"
+          return "\(field)=d:\(number.doubleValue.bitPattern)"
         }
-        return "\(k)=i:\(n.int64Value)"
+        return "\(field)=i:\(number.int64Value)"
       }
-      return "\(k)=\(String(describing: out[k]))"
+      return "\(field)=\(String(describing: out[field]))"
     }.joined(separator: "&")
     let raw = "v1|\(beginMs)|\(endMs)|\(appVersion)|\(multiVersion ? "1" : "0")|\(parts)"
     return sha256Hex(raw)

@@ -52,15 +52,15 @@ struct Devices: View {
   private var connected: Int { state.devices.filter { $0.trust == "trusted" && $0.online }.count }
   private var overview: (String, String, String, Color) {
     if !pending.isEmpty {
-      return (pair("overviewPendingTitle"), pair("overviewPendingBody", ["count":"\(pending.count)"]),
+      return (pair("overviewPendingTitle"), pair("overviewPendingBody", ["count": "\(pending.count)"]),
               "exclamationmark.shield.fill", .orange)
     }
     if state.devices.isEmpty {
       return (pair("overviewEmptyTitle"), pair("overviewEmptyBody"), "laptopcomputer.and.iphone", .blue)
     }
     let offline = state.devices.count - connected
-    let parts = [(connected,"overviewOnline"),(offline,"overviewOffline")].compactMap { n, label in
-      n > 0 ? pair(label, ["count":"\(n)"]) : nil
+    let parts = [(connected, "overviewOnline"), (offline, "overviewOffline")].compactMap { count, label in
+      count > 0 ? pair(label, ["count": "\(count)"]) : nil
     }
     return (pair(connected > 0 ? "overviewReadyTitle" : "overviewOfflineTitle"),
             parts.joined(separator: " · "), connected > 0 ? "checkmark" : "laptopcomputer.and.iphone",
@@ -81,15 +81,17 @@ struct Devices: View {
             } label: {
               HStack(spacing: 16) {
                 DeviceCat(features: .init(fingerprint: nil, id: state.localID))
-                  .frame(width: 28,height:25).frame(width: 36, height: 36).accessibilityIdentifier("devices-local-avatar")
+                  .frame(width: 28, height: 25).frame(width: 36, height: 36).accessibilityIdentifier(
+                    "devices-local-avatar")
                 VStack(alignment: .leading, spacing: 3) {
                   Text(state.name).font(.system(size: 17)).lineLimit(1)
-                  Text(pair("deviceID", ["id":state.localID])).font(.system(size: 12, design: .monospaced))
+                  Text(pair("deviceID", ["id": state.localID])).font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "doc.on.doc").font(.system(size: 15)).foregroundStyle(.secondary)
-              }.padding(.horizontal, 16).frame(minHeight: 78).background(Color.card, in: RoundedRectangle(cornerRadius: 26))
+              }.padding(.horizontal, 16).frame(minHeight: 78).background(
+                Color.card, in: RoundedRectangle(cornerRadius: 26))
             }.buttonStyle(.plain).accessibilityIdentifier("devices-local-identity")
           }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 71).padding(.bottom, 100)
         }.trackDock(shell).refreshable { state.scheduleRefresh() }
@@ -99,7 +101,7 @@ struct Devices: View {
             refreshing = true
             Task { try? await Task.sleep(nanoseconds: 600_000_000); refreshing = false }
           } label: {
-            Glyph("rotate-cw",18).rotationEffect(.degrees(refreshing ? 360 : 0))
+            Glyph("rotate-cw", 18).rotationEffect(.degrees(refreshing ? 360 : 0))
               .animation(refreshing ? .easeInOut(duration: 0.58) : nil, value: refreshing)
               .frame(width: 44, height: 44).contentShape(Circle())
           }.buttonStyle(.plain).floatingGlass().accessibilityLabel(ux("common.action.refresh"))
@@ -108,11 +110,11 @@ struct Devices: View {
       }.background(Color.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $pairing, onDismiss: {
           if scanAfterDismiss { scanAfterDismiss = false; scan() }
-        }) {
+        }, content: {
           PairMethods(onScan: { scanAfterDismiss = true; pairing = false },
                       onFinish: { pairing = false }, onboarding: false)
             .presentationDragIndicator(.visible)
-        }
+        })
         .sheet(item: $review) { peer in DeviceReview(peer: peer) }
     }
   }
@@ -124,10 +126,13 @@ struct Devices: View {
         ForEach(items) { peer in
           Button { review = peer } label: {
             HStack(spacing: 12) {
-              DeviceCat(features: .init(fingerprint: peer.fingerprint, id: peer.id)).frame(width: 36,height: 36)
+              DeviceCat(features: .init(fingerprint: peer.fingerprint, id: peer.id)).frame(width: 36, height: 36)
               VStack(alignment: .leading, spacing: 3) {
                 Text(peer.title).lineLimit(1)
-                Text(peer.trust == "pending" || peer.lanRequestId != nil ? "Review" : peer.online ? "Online" : "Offline")
+                Text(
+                  peer.trust == "pending" || peer.lanRequestId != nil
+                    ? "Review" : peer.online ? "Online" : "Offline"
+                )
                   .foregroundStyle(.secondary).font(.subheadline)
               }
               Spacer()
@@ -152,7 +157,8 @@ struct Devices: View {
         .frame(width: 44, height: 44).background(color, in: Circle())
       VStack(alignment: .leading, spacing: 3) {
         Text(title).font(.system(size: 17, weight: .semibold))
-        Text(message).font(.system(size: 14)).foregroundStyle(.secondary).padding(.trailing, 8).lineLimit(2...8).fixedSize(horizontal: false, vertical: true)
+        Text(message).font(.system(size: 14)).foregroundStyle(.secondary).padding(.trailing, 8).lineLimit(2...8)
+          .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 10) { heroButtons }
           .fixedSize(horizontal: false, vertical: true).padding(.top, 11)
       }
@@ -175,7 +181,7 @@ struct Devices: View {
   }
 }
 
-func pair(_ key: String, _ values: [String:String] = [:]) -> String {
+func pair(_ key: String, _ values: [String: String] = [:]) -> String {
   ux("settingsSync.pairing." + key, values)
 }
 
@@ -233,12 +239,18 @@ struct PairMethods: View {
             .font(.system(size: 17, weight: .semibold))
           HStack {
             if mode != .nearby {
-              Button { reset() } label: { Glyph("chevron-left", 18).foregroundStyle(.secondary).frame(width: 34, height: 34) }
-                .buttonStyle(.plain).floatingGlass().accessibilityIdentifier("devices-pairing-back").accessibilityLabel("Back")
+              Button {
+                reset()
+              } label: {
+                Glyph("chevron-left", 18).foregroundStyle(.secondary).frame(width: 34, height: 34)
+              }
+              .buttonStyle(.plain).floatingGlass().accessibilityIdentifier("devices-pairing-back")
+              .accessibilityLabel("Back")
             }
             Spacer()
             Button(action: onFinish) { Glyph("x", 19).foregroundStyle(.secondary).frame(width: 34, height: 34) }
-              .buttonStyle(.plain).floatingGlass().accessibilityIdentifier("devices-pairing-close").accessibilityLabel("Close")
+              .buttonStyle(.plain).floatingGlass().accessibilityIdentifier("devices-pairing-close")
+              .accessibilityLabel("Close")
           }.padding(.horizontal, 21)
         }.frame(height: 64).padding(.top, 7)
       }
@@ -249,27 +261,30 @@ struct PairMethods: View {
             Text(pair("chooseMethodHeading")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
               .padding(.horizontal, onboarding ? 4 : 16).frame(minHeight: 35)
             VStack(spacing: 0) {
-              row("scanQrRowTitle","scanQrRowSub","qrcode.viewfinder",.blue,"scan",onScan)
+              row("scanQrRowTitle", "scanQrRowSub", "qrcode.viewfinder", .blue, "scan", onScan)
               Divider().padding(.leading, 56)
-              row("enterCodeRowTitle","enterCodeRowSub","number",.indigo,"enter") { mode = .enter }
+              row("enterCodeRowTitle", "enterCodeRowSub", "number", .indigo, "enter") { mode = .enter }
               Divider().padding(.leading, 56)
-              row("showMyCodeRow","showMyCodeRowSub","qrcode",.green,"show") { mode = .show; issueCode() }
+              row("showMyCodeRow", "showMyCodeRowSub", "qrcode", .green, "show") { mode = .show; issueCode() }
             }.background(Color.card, in: RoundedRectangle(cornerRadius: 24))
             NearbyDevices().padding(.top, onboarding ? 19 : 29)
           case .enter:
             Text(pair("enterCodeHelp")).font(.system(size: 13)).foregroundStyle(.secondary)
               .padding(.horizontal, 16).padding(.vertical, 10)
             VStack(alignment: .leading, spacing: 0) {
-              TextField(ticket ? ux("onboarding.guide.pair.ticketPlaceholder") : pair("inputHint"), text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
+              TextField(ticket ? ux("onboarding.guide.pair.ticketPlaceholder") : pair("inputHint"), text: $code)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.join).focused($focused)
                 .onSubmit(submit)
-                .onChange(of:code) { value in if value.hasPrefix("unic-pair:") { ticket = true } }
-                .font(.system(size: ticket ? 14 : 20, weight: ticket ? .regular : .semibold, design:.monospaced)).frame(height: 56)
+                .onChange(of: code) { value in if value.hasPrefix("unic-pair:") { ticket = true } }
+                .font(.system(size: ticket ? 14 : 20, weight: ticket ? .regular : .semibold, design: .monospaced))
+                .frame(height: 56)
                 .accessibilityIdentifier("devices-join-input").privacySensitive()
                 .onAppear { focused = true }
               Divider()
               Button(ticket ? pair("switchToCode") : pair("pasteTicket")) { ticket.toggle(); code = ""; focused = true }
-                .frame(height: 52).font(.system(size: 14, weight: .semibold)).accessibilityIdentifier("devices-join-ticket-mode")
+              .frame(height: 52).font(.system(size: 14, weight: .semibold)).accessibilityIdentifier(
+                "devices-join-ticket-mode")
             }.padding(.horizontal, 16).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
             Text(pair("tempLabelFootnote")).font(.system(size: 13)).foregroundStyle(.secondary)
               .padding(.horizontal, 16).padding(.vertical, 10)
@@ -285,7 +300,8 @@ struct PairMethods: View {
           primary(pair("switchToScanFull"), id: "devices-switch-scan", secondary: true, action: onScan)
         }.welcomeFooter()
       } else if onboarding {
-        primary(ux("onboarding.guide.pair.later"), id: "onboarding-pair-later", secondary: true, action: onFinish).welcomeFooter()
+        primary(ux("onboarding.guide.pair.later"), id: "onboarding-pair-later", secondary: true, action: onFinish)
+          .welcomeFooter()
       }
     }.disabled(busy).interactiveDismissDisabled(busy).background(Color.page.ignoresSafeArea())
       .onDisappear { cancelCode() }
@@ -297,8 +313,11 @@ struct PairMethods: View {
       HStack(spacing: onboarding ? 11 : 12) {
         TileIcon(icon: onboarding && key == "show" ? "iphone" : icon, color: tint, size: onboarding ? 32 : 28)
         VStack(alignment: .leading, spacing: 3) {
-          Text(onboarding && key == "show" ? ux("onboarding.guide.pair.myCodeRowTitle") : pair(title)).font(.system(size: onboarding ? 16 : 17, weight: onboarding ? .semibold : .regular))
-          Text(onboarding && key == "show" ? ux("onboarding.guide.pair.myCodeRowSub") : pair(sub)).font(.system(size: 13)).foregroundStyle(.secondary)
+          Text(onboarding && key == "show" ? ux("onboarding.guide.pair.myCodeRowTitle") : pair(title)).font(
+            .system(size: onboarding ? 16 : 17, weight: onboarding ? .semibold : .regular))
+          Text(onboarding && key == "show" ? ux("onboarding.guide.pair.myCodeRowSub") : pair(sub)).font(
+            .system(size: 13)
+          ).foregroundStyle(.secondary)
         }
         Spacer(minLength: 0)
         Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
@@ -318,43 +337,43 @@ struct PairMethods: View {
     let value = code
     Task {
       defer { busy = false }
-      do { try await state.join(value); onFinish() }
-      catch { failed = true }
+      do { try await state.join(value); onFinish() } catch { failed = true }
     }
   }
 
   private var codePanel: some View {
-    VStack(alignment:.leading,spacing:10) {
-      VStack(spacing:12) {
+    VStack(alignment: .leading, spacing: 10) {
+      VStack(spacing: 12) {
         Text(pair("myCodeCardLabel")).font(.subheadline).foregroundStyle(.secondary)
         if let issued, scene == .active {
-          TimelineView(.periodic(from:.now,by:1)) { time in
+          TimelineView(.periodic(from: .now, by: 1)) { time in
             let seconds = Int((Double(issued.expiresAtMs) / 1000 - time.date.timeIntervalSince1970).rounded(.up))
             if seconds > 0 {
-              Text(issued.code).font(.system(size:36,weight:.bold,design:.monospaced)).privacySensitive()
+              Text(issued.code).font(.system(size: 36, weight: .bold, design: .monospaced)).privacySensitive()
                 .accessibilityIdentifier("devices-my-code-value")
-              Text(pair("codeExpiresIn", ["time":String(format:"%02d:%02d",seconds/60,seconds%60)]))
+              Text(pair("codeExpiresIn", ["time": String(format: "%02d:%02d", seconds/60, seconds%60)]))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-              Button(pair("copyCode")) { copy(issued.code, until:issued.expiresAtMs) }
+              Button(pair("copyCode")) { copy(issued.code, until: issued.expiresAtMs) }
                 .accessibilityIdentifier("devices-copy-code").buttonStyle(.borderedProminent).tint(Color.ink)
             } else { Text("Code expired") }
           }
         } else if busy { ProgressView() }
-        Button(pair(issued == nil ? "generateCode" : "regenerateCode"), action:issueCode)
+        Button(pair(issued == nil ? "generateCode" : "regenerateCode"), action: issueCode)
           .accessibilityIdentifier("devices-create-code")
-      }.frame(maxWidth:.infinity).padding().background(Color.card,in:RoundedRectangle(cornerRadius:22))
-      Text(pair("myCodeAutoPopupHint")).font(.footnote).foregroundStyle(.secondary).padding(.horizontal,16)
+      }.frame(maxWidth: .infinity).padding().background(Color.card, in: RoundedRectangle(cornerRadius: 22))
+      Text(pair("myCodeAutoPopupHint")).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
       Text(pair("offlineSectionTitle")).font(.subheadline.bold()).foregroundStyle(.secondary)
-        .padding(.horizontal,16).padding(.top,16)
-      VStack(spacing:12) {
+        .padding(.horizontal, 16).padding(.top, 16)
+      VStack(spacing: 12) {
         if let offline, scene == .active {
-          TimelineView(.periodic(from:.now,by:1)) { time in
+          TimelineView(.periodic(from: .now, by: 1)) { time in
             if time.date.timeIntervalSince1970 * 1000 < Double(offline.expiresAtMs) {
-              if let data = Data(base64Encoded:offline.qrPng), let image = UIImage(data:data) {
-                Image(uiImage:image).interpolation(.none).resizable().scaledToFit().frame(width:194,height:194)
-                  .privacySensitive().accessibilityLabel(pair("ticketTitle")).accessibilityIdentifier("devices-pairing-qr")
+              if let data = Data(base64Encoded: offline.qrPng), let image = UIImage(data: data) {
+                Image(uiImage: image).interpolation(.none).resizable().scaledToFit().frame(width: 194, height: 194)
+                  .privacySensitive().accessibilityLabel(pair("ticketTitle")).accessibilityIdentifier(
+                    "devices-pairing-qr")
               }
-              Button(pair("copyTicket")) { copy(offline.ticket, until:offline.expiresAtMs) }
+              Button(pair("copyTicket")) { copy(offline.ticket, until: offline.expiresAtMs) }
                 .accessibilityIdentifier("devices-copy-ticket")
             } else { Text("Code expired") }
           }
@@ -366,20 +385,22 @@ struct PairMethods: View {
               defer { busy = false }
               do {
                 let payload = try await state.host.withEngine { engine in
-                  try decode(Ticket.self, callGoString { engine.exportPairingTicket(nil, error:$0) })
+                  try decode(Ticket.self, callGoString { engine.exportPairingTicket(nil, error: $0) })
                 }
                 if mode == .show && scene == .active { offline = payload }
               } catch { failed = true }
             }
           }.accessibilityIdentifier("devices-export-ticket")
         }
-      }.padding().frame(maxWidth:.infinity).background(Color.card,in:RoundedRectangle(cornerRadius:22))
-      Text(pair("offlineSectionHelp")).font(.footnote).foregroundStyle(.secondary).padding(.horizontal,16)
-    }.padding(.top,12)
+      }.padding().frame(maxWidth: .infinity).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
+      Text(pair("offlineSectionHelp")).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
+    }.padding(.top, 12)
   }
 
   private func copy(_ value: String, until expiration: Int64) {
-    state.perform { try await state.host.copyLocalText(value, expires:Date(timeIntervalSince1970:Double(expiration)/1000)) }
+    state.perform {
+      try await state.host.copyLocalText(value, expires: Date(timeIntervalSince1970: Double(expiration) / 1000))
+    }
   }
 
   private func reset() { cancelCode(); mode = .nearby; code = ""; failed = false; ticket = false }
@@ -420,7 +441,11 @@ private struct DeviceReview: View {
           let live = state.devices.first(where: { $0.id == peer.id }), live.revision == peer.revision else { return }
     let next = name.trimmingCharacters(in: .whitespacesAndNewlines)
     if let binding {
-      guard live.bindings?.contains(where: { $0.id == binding.id && $0.revision == binding.revision && $0.state == "authorized" }) == true else { return }
+      guard
+        live.bindings?.contains(where: {
+          $0.id == binding.id && $0.revision == binding.revision && $0.state == "authorized"
+        }) == true
+      else { return }
     } else if next.isEmpty || next == peer.title { return }
     busy = true
     Task {
@@ -428,10 +453,10 @@ private struct DeviceReview: View {
       do {
         try await state.host.withEngine { engine in
           if let binding {
-            let req = try request(["id":binding.id, "expected_revision":binding.revision, "enabled":enabled])
+            let req = try request(["id": binding.id, "expected_revision": binding.revision, "enabled": enabled])
             _ = try callGoString { engine.setBindingSync(req, error: $0) }
           } else {
-            let req = try request(["id":peer.id, "expected_revision":peer.revision, "name":next])
+            let req = try request(["id": peer.id, "expected_revision": peer.revision, "name": next])
             _ = try callGoString { engine.renameDevice(req, error: $0) }
           }
         }
@@ -488,14 +513,18 @@ private struct DeviceReview: View {
         if peer.trust == "trusted" && peer.lanRequestId == nil {
           Section(pair("rename")) {
             TextField(pair("rename"), text: $name).accessibilityIdentifier("devices-rename-input")
-            Button("Save") { update() }.disabled(name == peer.title || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Save") { update() }.disabled(
+              name == peer.title || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
           Section {
             ForEach((peer.bindings ?? []).filter { $0.state == "authorized" }, id: \.id) { binding in
               Toggle(isOn: Binding(get: { binding.syncEnabled }, set: { update(binding, enabled: $0) })) {
                 VStack(alignment: .leading, spacing: 4) {
-                  Text((binding.instanceId == "engine:lan" ? pair("lanPathName") : ux("settings.live.tailcat")) + " · " + pair("autoSyncToggle"))
-                  Text(pair(binding.syncEnabled ? "autoSyncOnHint" : "autoSyncOffHint")).font(.footnote).foregroundStyle(.secondary)
+                  Text(
+                    (binding.instanceId == "engine:lan" ? pair("lanPathName") : ux("settings.live.tailcat")) + " · "
+                      + pair("autoSyncToggle"))
+                  Text(pair(binding.syncEnabled ? "autoSyncOnHint" : "autoSyncOffHint")).font(.footnote)
+                    .foregroundStyle(.secondary)
                 }
               }
             }
@@ -539,7 +568,9 @@ private struct DeviceReview: View {
       .onChange(of: state.devices.first(where: { $0.id == peer.id })?.revision) { _ in
         if !busy { dismiss() }
       }
-      .disabled(busy).interactiveDismissDisabled(busy).navigationTitle(peer.title).navigationBarTitleDisplayMode(.inline)
+      .disabled(busy).interactiveDismissDisabled(busy).navigationTitle(peer.title).navigationBarTitleDisplayMode(
+        .inline
+      )
         .toolbar { Button("Close") { dismiss() } }
     }
   }
@@ -581,7 +612,7 @@ private struct NearbyDevices: View {
             Image(systemName: "arrow.clockwise").font(.system(size: 11))
               .rotationEffect(.degrees(360 * Double(attempt)))
               .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: attempt)
-              .frame(width: 21,height: 21).background(Color.card, in: Circle())
+              .frame(width: 21, height: 21).background(Color.card, in: Circle())
           }.padding(.leading, 10).padding(.trailing, 4).frame(height: 28).background(.quaternary, in: Capsule())
         }.buttonStyle(.plain).accessibilityIdentifier("devices-nearby-refresh")
       }.frame(height: 28).padding(.horizontal, 16)
@@ -600,7 +631,9 @@ private struct NearbyDevices: View {
           Text("Duplicate labels. Try again.")
         } else if result.peers.isEmpty {
           HStack(spacing: 12) {
-            Image(systemName:"antenna.radiowaves.left.and.right").font(.system(size:15)).frame(width:32,height:32).background(Color.secondary.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
+              Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 15)).frame(
+                width: 32, height: 32
+              ).background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 3) {
               Text(pair("nearbyScanning")).font(.system(size: 15, weight: .semibold))
               Text(pair("nearbyScanningCompactSub")).foregroundStyle(.secondary).font(.system(size: 13))
@@ -621,7 +654,7 @@ private struct NearbyDevices: View {
       }.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         .padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
       if let result = snapshot, !result.label.isEmpty {
-        Text(pair(result.peers.isEmpty ? "nearbyScanningFooter" : "nearbyReadyFooter", ["label":result.label]))
+        Text(pair(result.peers.isEmpty ? "nearbyScanningFooter" : "nearbyReadyFooter", ["label": result.label]))
           .font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 16)
       }
     }

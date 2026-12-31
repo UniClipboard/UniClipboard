@@ -41,8 +41,8 @@ enum ExtensionEngine {
         "read_files": !keyboard,
         "write_files": false,
         "observe": keyboard ? "available" : "unavailable",
-        "apply": keyboard ? "available" : "unavailable",
-      ] as [String: Any],
+        "apply": keyboard ? "available" : "unavailable"
+      ] as [String: Any]
     ]
     #if targetEnvironment(simulator)
     // The isolated simulator's parent launch environment supplies its private DERP.
@@ -52,7 +52,7 @@ enum ExtensionEngine {
       config["derp_map_url"] = raw
     }
     #endif
-    let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
+    let json = String(bytes: try JSONSerialization.data(withJSONObject: config), encoding: .utf8) ?? ""
     MobileRegisterLANBrowser(LANBrowserHost())
     for attempt in 0..<4 {
       guard whileVisible() else { throw CancellationError() }

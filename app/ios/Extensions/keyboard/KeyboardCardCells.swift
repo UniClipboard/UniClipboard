@@ -44,7 +44,9 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     actions.isUserInteractionEnabled = value
     actions.accessibilityElementsHidden = !value
     if value { onReveal?() }
-    UIView.animate(withDuration: animated ? 0.18 : 0, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+    UIView.animate(
+      withDuration: animated ? 0.18 : 0, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]
+    ) {
       self.slide(value ? self.revealWidth : 0)
     }
   }
@@ -58,8 +60,8 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     guard gestureRecognizer === revealPan else {
       return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
-    let v = revealPan.velocity(in: self)
-    return revealWidth > 0 && abs(v.x) > abs(v.y) && (expanded || v.x < 0)
+    let velocity = revealPan.velocity(in: self)
+    return revealWidth > 0 && abs(velocity.x) > abs(velocity.y) && (expanded || velocity.x < 0)
   }
 
   @objc private func swipe(_ pan: UIPanGestureRecognizer) {
@@ -85,7 +87,8 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     config.background.strokeColor = KeyboardTheme.cardBorder
     config.background.strokeWidth = 0.5
     config.baseForegroundColor = KeyboardTheme.accent
-    config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold))
+    config.image = UIImage(
+      systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold))
     config.contentInsets = .zero
     let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
       self?.onAction?(action)
@@ -128,7 +131,8 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     suggestions.isHidden = recommendations.isEmpty
     for suggestion in recommendations {
       let button = suggestion.button { [weak self] in self?.onAction?(.insert(suggestion.value)) }
-      button.setContentCompressionResistancePriority(UILayoutPriority(750 - Float(suggestions.arrangedSubviews.count)), for: .horizontal)
+      button.setContentCompressionResistancePriority(
+        UILayoutPriority(750 - Float(suggestions.arrangedSubviews.count)), for: .horizontal)
       let minimum = button.widthAnchor.constraint(greaterThanOrEqualToConstant: 68)
       minimum.priority = UILayoutPriority(751)
       minimum.isActive = true
@@ -253,7 +257,8 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     metaLabel.lineBreakMode = .byTruncatingTail
     metaLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-    pinIcon.image = UIImage(systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold))
+    pinIcon.image = UIImage(
+      systemName: "star.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold))
     pinIcon.tintColor = KeyboardTheme.tintPin
     pinIcon.contentMode = .scaleAspectFit
 
@@ -286,7 +291,8 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     actedBadge.layer.cornerRadius = 12
     actedBadge.isHidden = true
     actedIcon.translatesAutoresizingMaskIntoConstraints = false
-    actedIcon.image = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
+    actedIcon.image = UIImage(
+      systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
     actedIcon.tintColor = .white
     actedBadge.addSubview(actedIcon)
 
@@ -317,7 +323,7 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
       actedBadge.widthAnchor.constraint(equalToConstant: 24),
       actedBadge.heightAnchor.constraint(equalToConstant: 24),
       actedIcon.centerXAnchor.constraint(equalTo: actedBadge.centerXAnchor),
-      actedIcon.centerYAnchor.constraint(equalTo: actedBadge.centerYAnchor),
+      actedIcon.centerYAnchor.constraint(equalTo: actedBadge.centerYAnchor)
     ])
   }
 }
@@ -425,7 +431,7 @@ final class KeyboardImageTileCell: UICollectionViewCell {
 
       footStack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
       footStack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -8),
-      footStack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -6),
+      footStack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -6)
     ])
   }
 }

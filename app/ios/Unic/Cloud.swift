@@ -32,9 +32,13 @@ struct CloudPage: View {
           Section {
             LabeledContent(label("cloudAccountEmail"), value: identity).privacySensitive()
               .accessibilityIdentifier("cloud-account-email")
-            LabeledContent(label("cloudAccountStatus"), value: label(account.reauthRequired == true ? "cloudReauthRequired" : "cloudSignedIn"))
+            LabeledContent(
+              label("cloudAccountStatus"),
+              value: label(account.reauthRequired == true ? "cloudReauthRequired" : "cloudSignedIn")
+            )
               .accessibilityIdentifier("cloud-account-status")
-            LabeledContent(label("cloudAccountDevice"), value: state.name).accessibilityIdentifier("cloud-account-device")
+            LabeledContent(label("cloudAccountDevice"), value: state.name).accessibilityIdentifier(
+              "cloud-account-device")
             if account.reauthRequired == true {
               Button(label("cloudReauthAction")) { authenticate() }.accessibilityIdentifier("cloud-reauth")
             } else {
@@ -82,7 +86,8 @@ struct CloudPage: View {
             try await state.host.withEngine { engine in
               let current = try decode(Account.self, callGoString { engine.getCloudStatus($0) })
               guard current.signedIn, current.reauthRequired != true, current.account != nil,
-                    current.account == expected.account, current.email == expected.email else { throw NativeFailure.malformed }
+                current.account == expected.account, current.email == expected.email
+              else { throw NativeFailure.malformed }
               _ = try callGoString { engine.deleteCloudAccount($0) }
             }
           }
@@ -122,7 +127,9 @@ struct CloudPage: View {
         state.scheduleRefresh()
         if previouslySignedIn && !status.signedIn && status.reauthRequired != true { dismiss(); return }
         if status.signedIn && status.reauthRequired != true {
-          let data = try? await state.host.withEngine { engine in try object(callGoString { engine.getCloudRelayUsage($0) }) }
+          let data = try? await state.host.withEngine { engine in
+            try object(callGoString { engine.getCloudRelayUsage($0) })
+          }
           if !Task.isCancelled { usage = data }
         }
       } catch {
@@ -151,8 +158,9 @@ struct CloudPage: View {
       guard let start = url.url else { throw NativeFailure.malformed }
       let deadline = ContinuousClock.now.advanced(by: .seconds(300))
       let callback: URL
-      do { callback = try await browser.authenticate(using: start, callbackURLScheme: scheme) }
-      catch ASWebAuthenticationSessionError.canceledLogin { return }
+      do {
+        callback = try await browser.authenticate(using: start, callbackURLScheme: scheme)
+      } catch ASWebAuthenticationSessionError.canceledLogin { return }
       try Task.checkCancellation()
       guard ContinuousClock.now < deadline,
             let response = URLComponents(url: callback, resolvingAgainstBaseURL: false),
@@ -193,7 +201,7 @@ private struct AccountDeletion: View {
     let key = final ? "settings.live.cloudDeleteConfirm2" : "settings.live.cloudDeleteConfirm1"
     NavigationStack {
       Form {
-        Text(ux(key + "Body", ["email":identity])).privacySensitive()
+        Text(ux(key + "Body", ["email": identity])).privacySensitive()
         if final {
           Button(ux(key + "Action"), role: .destructive, action: confirmed)
         } else {

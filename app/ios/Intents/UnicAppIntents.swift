@@ -9,7 +9,7 @@ struct UnicTargetDeviceEntity: AppEntity {
 
   var id: String
   var name: String
-  var os: String
+  var operatingSystem: String
   var kind: String
 
   var displayRepresentation: DisplayRepresentation {
@@ -24,7 +24,7 @@ struct UnicTargetDeviceEntity: AppEntity {
     }
     return DisplayRepresentation(
       title: LocalizedStringResource(stringLiteral: name),
-      subtitle: os.isEmpty ? nil : LocalizedStringResource(stringLiteral: os),
+      subtitle: operatingSystem.isEmpty ? nil : LocalizedStringResource(stringLiteral: operatingSystem),
       image: .init(systemName: symbol)
     )
   }
@@ -32,7 +32,7 @@ struct UnicTargetDeviceEntity: AppEntity {
   init(device: UnicShortcutDevice) {
     self.id = device.id
     self.name = device.name
-    self.os = device.os
+    self.operatingSystem = device.operatingSystem
     self.kind = device.kind
   }
 }
@@ -75,7 +75,7 @@ struct SyncContentToUnicIntent: AppIntent {
       "public.plain-text",
       "public.url",
       "public.image",
-      "public.data",
+      "public.data"
     ],
     inputConnectionBehavior: .connectToPreviousIntentResult
   )
@@ -114,7 +114,7 @@ struct SyncContentToUnicIntent: AppIntent {
     if let type, type.conforms(to: .image) {
       return .image(data, mimeType: type.preferredMIMEType ?? type.identifier)
     }
-    if let type, (type.conforms(to: .plainText) || type.conforms(to: .url)) {
+    if let type, type.conforms(to: .plainText) || type.conforms(to: .url) {
       if let text = String(data: data, encoding: .utf8),
          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return .text(text)
@@ -232,7 +232,7 @@ struct UnicAppShortcuts: AppShortcutsProvider {
       intent: OpenUnicToSyncClipboardIntent(),
       phrases: [
         "Sync clipboard with \(.applicationName)",
-        "Send clipboard in \(.applicationName)",
+        "Send clipboard in \(.applicationName)"
       ],
       shortTitle: "Sync Clipboard",
       systemImageName: "doc.on.clipboard"

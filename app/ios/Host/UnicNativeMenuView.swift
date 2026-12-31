@@ -205,10 +205,10 @@ public final class UnicNativeMenuView: UIView {
 
   public override func layoutSubviews() {
     super.layoutSubviews()
-    let h = bounds.height > 0 ? bounds.height : Self.buttonSize
-    let w = Self.buttonSize
-    let searchFrame = CGRect(x: 0, y: 0, width: w, height: h)
-    let menuFrame = CGRect(x: w + Self.buttonGap, y: 0, width: w, height: h)
+    let buttonHeight = bounds.height > 0 ? bounds.height : Self.buttonSize
+    let buttonWidth = Self.buttonSize
+    let searchFrame = CGRect(x: 0, y: 0, width: buttonWidth, height: buttonHeight)
+    let menuFrame = CGRect(x: buttonWidth + Self.buttonGap, y: 0, width: buttonWidth, height: buttonHeight)
     searchFallbackBlur?.frame = searchFrame
     menuFallbackBlur?.frame = menuFrame
     searchButton.frame = searchFrame

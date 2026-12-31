@@ -63,14 +63,15 @@ struct KeyboardPreferences: Equatable, Codable {
   }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    self.soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
-    self.hapticEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticEnabled) ?? true
-    self.autoSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoSyncEnabled) ?? true
-    self.updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
+    self.hapticEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticEnabled) ?? true
+    self.autoSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoSyncEnabled) ?? true
+    self.updatedAtMs = try container.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
   }
 
-  static let defaults = KeyboardPreferences(soundEnabled: true, hapticEnabled: true, autoSyncEnabled: true, updatedAtMs: 0)
+  static let defaults = KeyboardPreferences(
+    soundEnabled: true, hapticEnabled: true, autoSyncEnabled: true, updatedAtMs: 0)
 }
 
 enum KeyboardSnapshotLoadResult {
@@ -193,8 +194,8 @@ final class KeyboardSnapshotStore {
   func recordHeartbeat(hasFullAccess: Bool) {
     guard hasFullAccess, let root = rootURL, let url = heartbeatURL else { return }
     try? fileManager.createDirectory(at: root, withIntermediateDirectories: true)
-    let hb = Heartbeat(hasFullAccess: hasFullAccess, lastSeenAtMs: Int64(Date().timeIntervalSince1970 * 1000))
-    if let data = try? JSONEncoder().encode(hb) {
+    let heartbeat = Heartbeat(hasFullAccess: hasFullAccess, lastSeenAtMs: Int64(Date().timeIntervalSince1970 * 1000))
+    if let data = try? JSONEncoder().encode(heartbeat) {
       try? data.write(to: url, options: [.atomic])
     }
   }
@@ -320,7 +321,8 @@ final class KeyboardSnapshotStore {
   func recordPasteboardState(_ version: IOSClipboard.Version, handling: IOSClipboard.Handling) {
     guard let url = pasteboardStateURL else { return }
     let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-    try? fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: attrs)
+    try? fileManager.createDirectory(
+      at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: attrs)
     let state = IOSClipboard.State(version: version, handling: handling)
     if let data = try? JSONEncoder().encode(state) {
       try? writeAtomic(data: data, to: url)
@@ -338,10 +340,8 @@ final class KeyboardSnapshotStore {
   ) {
     guard let root = rootURL, let url = snapshotURL, let thumbs = thumbnailsDir, let imgs = imagesDir else { return }
     let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-    for dir in [root, thumbs, imgs] {
-      if !fileManager.fileExists(atPath: dir.path) {
-        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
-      }
+    for dir in [root, thumbs, imgs] where !fileManager.fileExists(atPath: dir.path) {
+      try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
     }
     let rawItems = items.map { item in
       RawItem(
@@ -377,17 +377,17 @@ final class KeyboardSnapshotStore {
 
   func ensureMediaDirs() {
     let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-    for dir in [rootURL, thumbnailsDir, imagesDir].compactMap({ $0 }) {
-      if !fileManager.fileExists(atPath: dir.path) {
-        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
-      }
+    for dir in [rootURL, thumbnailsDir, imagesDir].compactMap({ $0 }) where !fileManager.fileExists(atPath: dir.path) {
+      try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
     }
   }
 
   func writeAtomic(data: Data, to url: URL) throws {
-    let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
+    let tmp = url.deletingLastPathComponent().appendingPathComponent(
+      ".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
     try data.write(to: tmp, options: [.atomic])
-    try? fileManager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: tmp.path)
+    try? fileManager.setAttributes(
+      [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: tmp.path)
     if fileManager.fileExists(atPath: url.path) {
       _ = try fileManager.replaceItemAt(url, withItemAt: tmp)
     } else {

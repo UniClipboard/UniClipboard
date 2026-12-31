@@ -32,7 +32,9 @@ final class Transfers: ObservableObject {
         var fields: Fields = ["request_id": key, "history_id": history, "device_ids": [peer]]
         if share { fields["send_intent"] = "share" }
         let item = try decode(Submission.self, await state.host.submit(request(fields)))
-        guard item.requestId == key, item.historyId == history, let op = item.operationId, !op.isEmpty else {
+        guard item.requestId == key, item.historyId == history, let operationID = item.operationId,
+          !operationID.isEmpty
+        else {
           change(state, key, item.syncDisposition == "no_targets" ? .unavailable : .unconfirmed)
           return
         }
@@ -41,8 +43,8 @@ final class Transfers: ObservableObject {
           try await Task.sleep(nanoseconds: 500_000_000)
           guard entries.contains(where: { $0.request == key }) else { return }
           guard state.active else { continue }
-          let result = try decode(SendOperation.self, await state.host.operation(op))
-          guard result.matches(operation: op, request: key, history: history) else { break }
+          let result = try decode(SendOperation.self, await state.host.operation(operationID))
+          guard result.matches(operation: operationID, request: key, history: history) else { break }
           if let delivery = result.delivery(for: peer, ended: result.done) {
             let route = result.targets?.first { ($0.targetId ?? $0.peerId) == peer }?.transportRoute
             change(state, key, delivery, route)
@@ -58,12 +60,12 @@ final class Transfers: ObservableObject {
   func reset() { entries.removeAll() }
 
   private func change(_ state: AppState, _ key: String, _ status: ShareDelivery, _ route: String? = nil) {
-    guard let i = entries.firstIndex(where: { $0.request == key }) else { return }
-    var entry = entries[i]
+    guard let index = entries.firstIndex(where: { $0.request == key }) else { return }
+    var entry = entries[index]
     entry.status = status
     if let route { entry.route = route }
-    guard entries[i].status != status || entries[i].route != entry.route else { return }
-    entries[i] = entry
+    guard entries[index].status != status || entries[index].route != entry.route else { return }
+    entries[index] = entry
     let running = active
     guard !running.isEmpty else { state.host.updateActivity(nil); return }
     let routes = Set(running.map(\.route).filter { !$0.isEmpty })
@@ -72,9 +74,10 @@ final class Transfers: ObservableObject {
     state.host.updateActivity(SendLiveActivityPayload(
       contentTitle: ux("history.receiveQueue.clipboardContent"), contentKind: "text", direction: "send",
       phase: running.allSatisfy { $0.status == .confirming } ? "confirming" : "sending",
-      progress: progress, targetSummary: ux("history.transfer.sendingToCount", ["count":"\(running.count)"]),
+      progress: progress, targetSummary: ux("history.transfer.sendingToCount", ["count": "\(running.count)"]),
       targetCount: running.count, succeededCount: 0, failedCount: 0,
-      route: routes.count > 1 ? "hybrid" : routes.first ?? "", detailText: ux("history.transfer.liveSendDetail"), etaText: nil))
+        route: routes.count > 1 ? "hybrid" : routes.first ?? "", detailText: ux("history.transfer.liveSendDetail"),
+        etaText: nil))
   }
 }
 
@@ -89,7 +92,7 @@ extension ShareDelivery {
   var title: String {
     switch self {
     case .sending(let value):
-      if let value { return ux("history.transfer.targetSending", ["percent":String(Int(value * 100))]) }
+      if let value { return ux("history.transfer.targetSending", ["percent": String(Int(value * 100))]) }
       return ux("history.transferQueue.status.running")
     case .received: return ux("history.transfer.targetSent")
     case .stored: return ux("history.transfer.targetRelayStored")
@@ -114,7 +117,7 @@ struct TransferDock: View {
         Button { show = true } label: {
           HStack(spacing: 10) {
             ProgressView().controlSize(.small)
-            Text(ux("history.transfer.sendingToCount", ["count":"\(count)"]))
+            Text(ux("history.transfer.sendingToCount", ["count": "\(count)"]))
               .font(.system(size: 15, weight: .semibold)).lineLimit(1)
             Glyph("chevron-right", 16)
           }.frame(height: 48).padding(.horizontal, 16).floatingGlass()
@@ -139,7 +142,7 @@ struct ReceivedSheet: View {
     NavigationStack {
       List {
         Picker(ux("history.transfer.centerTitle"), selection: $tab) {
-          ForEach(["All","Send","Receive"], id: \.self) { Text(ux("history.transfer.tab" + $0)).tag($0) }
+          ForEach(["All", "Send", "Receive"], id: \.self) { Text(ux("history.transfer.tab" + $0)).tag($0) }
         }.pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
         if tab != "Receive" {
           ForEach(transfers.entries) { item in
@@ -163,10 +166,11 @@ struct ReceivedSheet: View {
           ForEach(state.received, id: \.receiptId) { receipt in
             HStack {
               Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green)
-              Text(ux("history.transfer.fromDevice", ["device":name(receipt.peerId)])).lineLimit(1)
+              Text(ux("history.transfer.fromDevice", ["device": name(receipt.peerId)])).lineLimit(1)
               Spacer()
-              if receipt.applyState == "applied" { Text(ux("history.transfer.copiedAction")).foregroundStyle(.secondary) }
-              else {
+              if receipt.applyState == "applied" {
+                Text(ux("history.transfer.copiedAction")).foregroundStyle(.secondary)
+              } else {
                 Button(ux("history.transfer.copyAction")) {
                   state.perform { try await state.host.applyReceipt(receipt.receiptId, automatic: false) }
                 }.disabled(receipt.applyState != "available")

@@ -125,7 +125,8 @@ final class KeyboardWordView: UITextView {
       let start = output.length
       let label = characters && value.allSatisfy(\.isWhitespace) ? (value.contains("\n") ? "↵" : "␣") : String(value)
       output.append(NSAttributedString(string: "\u{a0}" + label + "\u{a0}", attributes: chipStyle))
-      tokens.append(Token(source: NSRange(range, in: source), display: NSRange(location: start, length: output.length - start)))
+      tokens.append(
+        Token(source: NSRange(range, in: source), display: NSRange(location: start, length: output.length - start)))
       output.append(NSAttributedString(string: " ", attributes: style))
     }
     func appendCharacters(_ range: Range<String.Index>) {
@@ -136,7 +137,8 @@ final class KeyboardWordView: UITextView {
       let tokenizer = NLTokenizer(unit: .word)
       tokenizer.string = source
       tokenizer.enumerateTokens(in: bounds) { range, _ in
-        guard range.lowerBound >= cursor, range.upperBound <= bounds.upperBound, range.lowerBound.samePosition(in: source) != nil,
+        guard range.lowerBound >= cursor, range.upperBound <= bounds.upperBound,
+          range.lowerBound.samePosition(in: source) != nil,
               range.upperBound.samePosition(in: source) != nil else { return true }
         appendCharacters(cursor..<range.lowerBound)
         append(range)
@@ -205,9 +207,13 @@ final class KeyboardWordView: UITextView {
     for range in selection.rangeView {
       if end > 0 && !excluded.intersects(integersIn: end..<range.lowerBound) {
         let gap = raw.substring(with: NSRange(end..<range.lowerBound))
-        if gap.allSatisfy({ $0.isWhitespace || $0.isPunctuation }) { result += gap }
-        else if gap.contains(where: \.isNewline) { result += "\n" }
-        else if gap.contains(where: \.isWhitespace) { result += " " }
+        if gap.allSatisfy({ $0.isWhitespace || $0.isPunctuation }) {
+          result += gap
+        } else if gap.contains(where: \.isNewline) {
+          result += "\n"
+        } else if gap.contains(where: \.isWhitespace) {
+          result += " "
+        }
       }
       result += raw.substring(with: NSRange(range))
       end = range.upperBound
@@ -240,8 +246,8 @@ final class KeyboardWordView: UITextView {
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     if gestureRecognizer === paint {
-      let v = paint.velocity(in: self)
-      return abs(v.x) > abs(v.y)
+      let velocity = paint.velocity(in: self)
+      return abs(velocity.x) > abs(velocity.y)
     }
     return super.gestureRecognizerShouldBegin(gestureRecognizer)
   }
@@ -269,8 +275,8 @@ final class KeyboardWordView: UITextView {
     if lastIndex == nil { adding = !selection.intersects(integersIn: Range(tokens[index].source)!) }
     let previous = lastIndex ?? index
     let indices = min(previous, index)..<(max(previous, index) + 1)
-    for i in indices {
-      let range = Range(tokens[i].source)!
+    for tokenIndex in indices {
+      let range = Range(tokens[tokenIndex].source)!
       if adding {
         selection.insert(integersIn: range)
         excluded.remove(integersIn: range)

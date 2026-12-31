@@ -41,6 +41,11 @@ python3 -B e2e/release/daily_alpha.py --receipt .artifacts/release-source-lock/d
 python3 -B e2e/release/joint_acceptance.py --output .artifacts/release-source-lock/joint
 ```
 
+The prepare-release replay covers independent HarmonyOS and joint mobile
+plans. It verifies separate baselines, the shared build number, six localized
+files and the exact GitHub prerelease and invitation workflow arguments.
+The temporary GitHub CLI records calls without publishing or signing.
+
 Inspect `.build/pr-batch-e2e.json` for the selected SHA, scope and dispatch
 count. Later main changes and a later failed batch must leave the accepted
 source usable. An unrelated head, an unverified change, stale evidence or

@@ -35,7 +35,8 @@ if [[ $PHASE != prepare ]]; then
     exit 1
   fi
 
-  export GOTOOLCHAIN="go$(awk '/^go / { print $2; exit }' "$ROOT_DIR/bindings/go.mod")"
+  GOTOOLCHAIN="go$(awk '/^go / { print $2; exit }' "$ROOT_DIR/bindings/go.mod")"
+  export GOTOOLCHAIN
   export ANDROID_NDK_HOME="${ANDROID_HOME:?Set ANDROID_HOME to your Android SDK}/ndk/27.1.12297006"
   UNIC_ANDROID_ABI_TARGETS=android/arm64 "$ROOT_DIR/bindings/scripts/build-mobile.sh"
   if [[ -x ./gradlew && -f ./gradle/wrapper/gradle-wrapper.jar ]]; then

@@ -1,0 +1,15 @@
+.hvigor/
+oh_modules/
+build/
+.cxx/
+.idea/
+local.properties
+entry/libs/
+entry/src/main/cpp/generated/
+*.p12
+*.p7b
+*.cer
+*.csr
+*.jks
+entry/src/main/ets/shared/
+entry/src/main/resources/base/media/unic_mark.png

@@ -6,8 +6,7 @@ private enum Destination: String, Hashable {
 
   var title: String {
     switch self {
-    case .keyboard, .share, .shortcuts: return ux("settings.ios.extensions." + rawValue)
-    case .clipboard: return ux("settings.ios.extensions.clipboardAccess")
+    case .keyboard, .share, .shortcuts: return ux("settingsIos.extensions." + rawValue)
     default: return ux("settings.category." + rawValue)
     }
   }
@@ -34,7 +33,7 @@ struct Preferences: View {
               row(.account, "icloud", .blue, name: account.isEmpty ? ux("settings.live.cloudSignIn") : account,
                   detail: email, id: account.isEmpty ? "cloud-sign-in" : "cloud-account")
             }
-            group("settings.hub.clipboardSync.title", foot: "settings.ios.sync.footer") {
+            group("settings.hub.clipboardSync.title", foot: "settingsIos.sync.footer") {
               syncToggle("autoApply","arrow.down.doc", .green, "settings-auto-apply",
                          Binding(get: { state.apply }, set: { enabled in
                 state.apply = enabled
@@ -80,7 +79,7 @@ struct Preferences: View {
               divider
               row(.network, "network", teal)
             }
-            group("settings.category.extensions", foot: "settings.ios.extensions.footer") {
+            group("settings.category.extensions", foot: "settingsIos.extensions.footer") {
               row(.externalAccess,"network",.indigo)
               divider
               row(.keyboard,"keyboard",.indigo)
@@ -205,16 +204,16 @@ struct Preferences: View {
     case .about:
       Form {
         Brand(size: 72).frame(maxWidth: .infinity).padding()
-        LabeledContent(ux("settings.ios.about.version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-        Link(ux("settings.ios.about.projectHome"),destination: URL(string: "https://github.com/UniClipboard/UniClipboard")!)
-        Link(ux("settings.ios.about.privacyPolicy"),destination: privacyURL)
+        LabeledContent(ux("settings.about.version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+        Link(ux("settings.about.projectHome"),destination: URL(string: "https://github.com/UniClipboard/UniClipboard")!)
+        Link(ux("settings.about.privacyPolicy"),destination: privacyURL)
       }
     case .developer:
       Form {
         TransportPolicySection()
         SmoothnessSection()
         LabeledContent("iOS", value: UIDevice.current.systemVersion)
-        LabeledContent(ux("settings.ios.about.version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+        LabeledContent(ux("settings.about.version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
         NavigationLink(ux("settings.category.diagnostics"), value: Destination.diagnostics)
       }
     }
@@ -271,7 +270,7 @@ private struct DiagnosticPreferences: View {
           HStack(spacing:12) {
             Image(systemName:"square.and.arrow.up").font(.title2)
             VStack(alignment:.leading,spacing:2) {
-              Text(ux(exporting ? "settingsIos.diagnostics.action.preparing" : "settings.mobileDiagnostics.export"))
+              Text(ux(exporting ? "settings.mobileDiagnostics.preparing" : "settings.mobileDiagnostics.export"))
               Text(ux("settings.live.sessionLogsSummary")).font(.footnote).foregroundStyle(.secondary)
             }
           }.padding(.vertical,4)

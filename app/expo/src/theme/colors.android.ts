@@ -10,7 +10,6 @@
  *   border       ← outline
  *   separator    ← outlineVariant
  *
- * Metro 在 Android 平台自动解析到本文件;iOS 走 colors.ios.ts;其它环境(jest/tsc/web)走 colors.ts。
  *
  * Material You:Android 12+ 设备上 source tokens 取自系统壁纸色板(@expo/ui getMaterialColors),
  * 与 Compose <Host> 不传 seedColor 时的色板同源;设备不支持动态取色(或 jest 等无原生模块环境)

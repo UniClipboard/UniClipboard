@@ -28,8 +28,6 @@ const VALID_SETTINGS_SECTIONS = new Set<string>([
   "relay",
   "relayEditor",
   "lanServers",
-  "keyboard",
-  "share",
   "clipboard",
   "history",
   "background",

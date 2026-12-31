@@ -22,7 +22,6 @@ export const NS_LIST = [
   'settingsStorage',
   'settingsAbout',
   'settingsPermissions',
-  'settingsIos',
   'shell',
 ] as const;
 
@@ -98,8 +97,6 @@ export function loadFallbackNamespace(ns: Namespace): NamespaceBundle {
       return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settingsAbout.json'));
     case 'settingsPermissions':
       return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settingsPermissions.json'));
-    case 'settingsIos':
-      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settingsIos.json'));
     case 'shell':
       return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/shell.json'));
   }

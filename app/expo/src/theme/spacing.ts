@@ -1,6 +1,6 @@
 /**
  * Spacing tokens
- * 基于 4pt 网格,覆盖 iOS HIG 常用层级
+ * Four-point spacing scale.
  */
 
 export const spacing = {

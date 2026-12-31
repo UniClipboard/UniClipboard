@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { LayoutChangeEvent, Platform, RefreshControlProps, ScrollView, StyleSheet, View } from 'react-native';
+import { LayoutChangeEvent, RefreshControlProps, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { GridCell } from './GridCell';
@@ -32,12 +32,6 @@ interface AnimatedCardGridProps<T> {
   keyExtractor: (item: T) => string;
   renderItem: (item: T) => React.ReactNode;
   refreshControl?: React.ReactElement<RefreshControlProps>;
-  /**
-   * iOS 专用:用 contentInset 在内容顶部预留空间(如筛选行 overlay)。
-   * 与 paddingTop 的区别:UIRefreshControl 尊重 inset,下拉刷新的 spinner 不会被 overlay 遮挡。
-   * scrollToOffset 的 offset 仍以内容坐标为准,组件内部会换算(offset 0 = 静止顶部)。
-   */
-  contentInsetTop?: number;
   /** UI 线程滚动回调(必须是 worklet),用于滚动联动 UI(如筛选行收展) */
   onScrollWorklet?: (y: number) => void;
   /** UI 线程滚动结束回调(必须是 worklet)。velocityY 非零表示拖拽松手后仍有惯性,终点以 momentumEnd(velocityY=0)为准 */
@@ -68,7 +62,6 @@ function AnimatedCardGridInner<T>(
     keyExtractor,
     renderItem,
     refreshControl,
-    contentInsetTop = 0,
     onScrollWorklet,
     onScrollEndWorklet,
     pullToDismiss,
@@ -106,10 +99,10 @@ function AnimatedCardGridInner<T>(
     () => ({
       scrollToOffset: ({ offset, animated }) => {
         // 有 inset 时静止顶部在 -inset,offset 以内容坐标为准换算
-        scrollRef.current?.scrollTo({ y: offset - contentInsetTop, animated: animated ?? true });
+        scrollRef.current?.scrollTo({ y: offset, animated: animated ?? true });
       },
     }),
-    [contentInsetTop]
+    []
   );
 
   const reportVisibleItems = useCallback((top: number, height: number) => {
@@ -144,9 +137,9 @@ function AnimatedCardGridInner<T>(
       onScroll: (event) => {
         const y = event.contentOffset.y;
         onScrollWorklet?.(y);
-        // 下拉关闭:只在越过顶部期间回传,回到顶部时再报一次收尾;静止顶部在 -contentInsetTop
+        // 下拉关闭:只在越过顶部期间回传,回到顶部时再报一次收尾
         if (pullToDismiss) {
-          const pull = y + contentInsetTop;
+          const pull = y;
           if (pull < 0 || pulling.value) {
             pulling.value = pull < 0;
             scheduleOnRN(pullToDismiss.onPull, pull);
@@ -169,7 +162,7 @@ function AnimatedCardGridInner<T>(
       },
       onEndDrag: (event) => {
         onScrollEndWorklet?.(event.contentOffset.y, event.velocity?.y ?? 0);
-        if (pullToDismiss) scheduleOnRN(pullToDismiss.onRelease, event.contentOffset.y + contentInsetTop);
+        if (pullToDismiss) scheduleOnRN(pullToDismiss.onRelease, event.contentOffset.y);
       },
       onMomentumEnd: (event) => {
         onScrollEndWorklet?.(event.contentOffset.y, 0);
@@ -180,7 +173,6 @@ function AnimatedCardGridInner<T>(
       onScrollWorklet,
       onScrollEndWorklet,
       pullToDismiss,
-      contentInsetTop,
       onEndReached,
       onEndReachedThreshold,
       viewportHeight,
@@ -227,8 +219,6 @@ function AnimatedCardGridInner<T>(
       showsVerticalScrollIndicator={false}
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
-      contentInset={contentInsetTop > 0 ? { top: contentInsetTop } : undefined}
-      contentOffset={contentInsetTop > 0 ? { x: 0, y: -contentInsetTop } : undefined}
       automaticallyAdjustContentInsets={false}
     >
       <View style={{ height: contentHeight }}>
@@ -237,7 +227,7 @@ function AnimatedCardGridInner<T>(
           const item = items[i];
           // On Android a shrinking search grid can clip a moving cell at its old
           // position. Mount moved results at their final accessible bounds.
-          const cellKey = Platform.OS === 'android' && header ? `result:${i}:${cellKeys[i]}` : cellKeys[i];
+          const cellKey = header ? `result:${i}:${cellKeys[i]}` : cellKeys[i];
           return (
             <GridCell
               key={cellKey}

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { unicEngineNative } from "@/engine/nativeModule";
 import type { EngineOperation } from "@/engine/types";
 import { formatFileSize } from "@/utils";
-import { transferEngineSuspended, transferPollingPaused, watchTransfers } from "./transferWatcher";
+import { watchTransfers } from "./transferWatcher";
 
 export type TransferDirection = "send" | "receive";
 export type TransferItemPhase = "active" | "done" | "relay_stored" | "failed" | "discarded";
@@ -303,7 +303,7 @@ function schedulePoll(hasActive: boolean) {
     clearTimeout(pollTimer);
     pollTimer = undefined;
   }
-  if (watchRefCount > 0 && hasActive && !transferPollingPaused()) {
+  if (watchRefCount > 0 && hasActive) {
     pollTimer = setTimeout(() => {
       void useEngineOperationsStore.getState().refresh();
     }, 220);
@@ -335,7 +335,6 @@ export const useEngineOperationsStore = create<EngineOperationsState>((set, get)
   dismissedIds: {},
 
   refresh: async () => {
-    if (transferPollingPaused()) return;
     if (inFlight) {
       pendingRefresh = true;
       return;
@@ -371,8 +370,8 @@ export const useEngineOperationsStore = create<EngineOperationsState>((set, get)
       set({ transfers: items });
       const hasActive = items.some((i) => i.phase === "active");
       schedulePoll(hasActive);
-    } catch (error) {
-      if (transferEngineSuspended(error)) schedulePoll(true);
+    } catch {
+      // Keep the last snapshot until the next Engine event.
     } finally {
       inFlight = false;
       if (pendingRefresh) {

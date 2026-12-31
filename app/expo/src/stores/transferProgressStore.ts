@@ -5,7 +5,7 @@ import type { EngineDevice, EngineOperation, SubmissionResult } from "@/engine/t
 import type { ClipboardItem } from "@/types/clipboard";
 import type { SendSession } from "@/screens/sendSession";
 import { operationDeviceIds } from "@/screens/useSendDevices";
-import { transferEngineSuspended, transferPollingPaused, watchTransfers } from "./transferWatcher";
+import { watchTransfers } from "./transferWatcher";
 
 export type TransferPhase =
   | "idle"
@@ -238,7 +238,6 @@ function stopWatcher() {
 }
 
 async function refreshTrackedOperations() {
-  if (transferPollingPaused()) return;
   const store = useTransferProgressStore.getState();
   const opIDs = getActiveOpIDs(store.job);
   if (opIDs.length === 0) {
@@ -260,17 +259,13 @@ async function refreshTrackedOperations() {
           if (!isTerminalOperation(next)) {
             anyPending = true;
           }
-        } catch (error) {
-          if (transferEngineSuspended(error)) {
-            anyPending = true;
-            return;
-          }
+        } catch {
           useTransferProgressStore.getState().markOperationUnconfirmed(opID);
         }
       }),
     );
     const stillActive = getActiveOpIDs(useTransferProgressStore.getState().job).length > 0;
-    if (anyPending && stillActive && !pendingRefresh && !transferPollingPaused()) {
+    if (anyPending && stillActive && !pendingRefresh) {
       pollTimer = setTimeout(() => void refreshTrackedOperations(), 150);
     } else if (!stillActive) {
       stopWatcher();

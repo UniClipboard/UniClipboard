@@ -133,7 +133,6 @@ jobs:
           name: expo-bundle-acceptance
           path: |
             app/expo/dist/verification/
-            app/expo/dist/ios/
             app/expo/dist/android/
 
   native:

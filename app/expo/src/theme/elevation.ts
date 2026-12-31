@@ -1,6 +1,6 @@
 /**
  * Elevation tokens
- * iOS 风 subtle shadow,Android 通过 elevation 字段兼容
+ * Material elevation and shadows
  */
 
 import type { ViewStyle } from 'react-native';

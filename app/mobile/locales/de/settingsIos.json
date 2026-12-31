@@ -156,8 +156,7 @@
     },
     "action": {
       "generate": "Protokolle exportieren",
-      "sendTo": "Senden an",
-      "preparing": "Wird vorbereitet..."
+      "sendTo": "Senden an"
     },
     "error": {
       "title": "Diagnose konnte nicht erstellt werden",
@@ -232,5 +231,24 @@
         "detail": "Füge den Kurzbefehl zum Kontrollzentrum oder Home-Bildschirm hinzu, um die aktuelle Zwischenablage mit einem Tippen zu senden."
       }
     }
+  },
+  "sync": {
+    "footer": "Wenn „Empfangenes automatisch kopieren“ aktiviert ist, werden neue Inhalte von gekoppelten Geräten sofort in die Zwischenablage dieses Geräts geschrieben. Ist die Option deaktiviert, werden sie nur auf der Startseite hervorgehoben. „Kopiertes automatisch senden“ liest jeden kopierten Inhalt. Stelle den Zugriff auf die Zwischenablage daher zuerst auf „Erlauben“, damit iOS nicht jedes Mal nachfragt.",
+    "autoApply": "Empfangenes automatisch kopieren",
+    "autoPush": "Kopiertes automatisch senden",
+    "sse": "Live-Übertragung (SSE)"
+  },
+  "extensions": {
+    "footer": "Mit der Teilen-Erweiterung kannst du Inhalte direkt über das iOS-Teilen-Menü anderer Apps an Unic senden.",
+    "keyboard": "Tastatur",
+    "share": "Teilen",
+    "shortcuts": "Kurzbefehle"
+  },
+  "keyboardHint": {
+    "needsFullAccess": "Vollzugriff erforderlich",
+    "notEnabled": "Nicht aktiviert"
+  },
+  "general": {
+    "checkUpdateOnLaunch": "Beim Start nach Updates suchen"
   }
 }

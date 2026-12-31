@@ -4,5 +4,4 @@
 /android/
 /dist/
 /e2e/results/
-/targets/*/generated.entitlements
 *.tsbuildinfo

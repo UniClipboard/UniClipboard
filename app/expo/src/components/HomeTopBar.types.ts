@@ -2,24 +2,9 @@ import type { useTheme } from '@/hooks/useTheme';
 import type { ActionMenuItem } from '@/utils/actionMenuItems';
 import type { HistoryLayout } from '@/hooks/useHistoryDisplaySettings';
 
-/** 添加内容的入口动作（iOS 底部悬浮栏右侧「+」胶囊梯队） */
-export interface HomeAddActions {
-  onTakePhoto: () => void;
-  onPickImage: () => void;
-  onPickFile: () => void;
-  onUploadClipboard: () => void;
-  onSync: () => void;
-}
-
 export interface DefaultTopBarProps {
   onSearch: () => void;
   onSettings: () => void;
-  /** 显式进入多选(iOS「选择」按钮)。Android 由长按进入多选,不渲染此入口。 */
-  onSelectMode: () => void;
-  /**
-   * 首页历史的显示方式与切换回调(Android 顶栏 ⋮、iOS 顶栏 ⋯ 的「显示方式」)。
-   * 不传则不显示该菜单。
-   */
   historyLayout?: HistoryLayout;
   onHistoryLayoutChange?: (layout: HistoryLayout) => void;
   /** 存在接收尝试或进行中传输时传:顶栏菜单里出现「传输进度」入口，可选带状态圆点。 */
@@ -44,7 +29,7 @@ export interface SelectModeTopBarProps {
   onSelectAll: () => void;
   onDone: () => void;
   /**
-   * 恰好选中一项时该项的内容类动作(Android 上下文操作栏的溢出菜单)。iOS 不使用。
+   * 恰好选中一项时该项的内容类动作(Android 上下文操作栏的溢出菜单)。
    */
   itemActions?: ActionMenuItem[];
   theme: ReturnType<typeof useTheme>['theme'];

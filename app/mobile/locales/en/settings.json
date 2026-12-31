@@ -46,7 +46,8 @@
     "export": "Export diagnostic bundle",
     "unavailable": "Upload is unavailable in this build.",
     "empty": "No diagnostic logs yet.",
-    "failed": "Could not complete the diagnostic action."
+    "failed": "Could not complete the diagnostic action.",
+    "preparing": "Preparing..."
   },
   "external": {
     "extensions": "Extensions",
@@ -86,7 +87,8 @@
     "privacy": "Privacy",
     "diagnostics": "Diagnostic logs",
     "support": "Support",
-    "useOnDesktop": "Use on desktop"
+    "useOnDesktop": "Use on desktop",
+    "clipboard": "Clipboard access"
   },
   "hub": {
     "clipboardSync": {
@@ -118,33 +120,6 @@
       "theme": "Light, dark or match the system",
       "language": "Switch the app language instantly",
       "useOnDesktop": "Windows, macOS and Linux install guide"
-    }
-  },
-  "ios": {
-    "sync": {
-      "footer": "When Auto-copy received is on, new content from paired devices is written to this device clipboard immediately; when off, it is only highlighted on Home. Auto-send copied reads every copy, so set Clipboard access to Allow first or iOS will ask each time.",
-      "autoApply": "Auto-copy received",
-      "autoPush": "Auto-send copied",
-      "sse": "Live push (SSE)"
-    },
-    "extensions": {
-      "footer": "The share extension lets you send items to Unic directly from the iOS share sheet in other apps.",
-      "keyboard": "Keyboard",
-      "share": "Share",
-      "shortcuts": "Shortcuts",
-      "clipboardAccess": "Clipboard access"
-    },
-    "keyboardHint": {
-      "needsFullAccess": "Needs full access",
-      "notEnabled": "Not enabled"
-    },
-    "general": {
-      "checkUpdateOnLaunch": "Check for updates on launch"
-    },
-    "about": {
-      "projectHome": "Project home",
-      "privacyPolicy": "Privacy Policy",
-      "version": "Version"
     }
   },
   "openSystemSettings": "Open system settings",
@@ -321,5 +296,10 @@
     "resetDefault": "Reset to default",
     "atLeastOne": "Keep at least one transport enabled",
     "saveFailed": "Failed to save transport policy"
+  },
+  "about": {
+    "projectHome": "Project home",
+    "privacyPolicy": "Privacy Policy",
+    "version": "Version"
   }
 }

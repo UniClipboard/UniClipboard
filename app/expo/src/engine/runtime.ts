@@ -21,7 +21,6 @@ import type {
   HistorySearchCountsResult,
   HistorySearchPage,
   ImagePreviewResult,
-  KeyboardExtensionStatus,
   MigrationProgress,
   MigrationRunResult,
   NearbyPairingPeer,
@@ -35,7 +34,6 @@ import type {
   SensitiveTicket,
   SettingsState,
   SetupFlowState,
-  ShortcutPreferences,
   SourceDetectionResult,
   SubmissionResult,
   TextPreview,
@@ -84,7 +82,7 @@ export type SmoothnessBucketMetrics = {
 };
 
 export type SmoothnessSnapshot = {
-  platform: "ios" | "android";
+  platform: "android";
   active_screen: string;
   refresh_rate_hz: number;
   frame_budget_ms: number;
@@ -107,21 +105,6 @@ export type RecordExceptionPayload = {
     platform?: string;
     lang?: string;
   }>;
-};
-
-export type SendLiveActivityPayload = {
-  contentTitle: string;
-  contentKind: string;
-  direction?: "send" | "receive" | "both";
-  phase: string;
-  progress: number;
-  targetSummary: string;
-  targetCount: number;
-  succeededCount: number;
-  failedCount: number;
-  route: string;
-  detailText?: string;
-  etaText?: string;
 };
 
 export type AndroidUpdateCheckResult = {
@@ -176,8 +159,6 @@ export interface DemoRuntimeSeed {
   cloudStatus?: CloudStatusSnapshot;
   cloudUsage?: CloudRelayUsageSnapshot | null;
   backgroundSync?: BackgroundSyncStatus;
-  keyboardStatus?: KeyboardExtensionStatus;
-  shortcutPreferences?: ShortcutPreferences;
   /** Optional scene ID registered in demoScenes.json. */
   sceneId?: string;
   /** Optional raw JSON seed document (same schema as demoSeed.default.json). */
@@ -214,16 +195,6 @@ export interface UnicEngineRuntime {
   listIncomingShares(): Promise<string[]>;
   setShareSessionActive(active: boolean): Promise<void>;
   saveIncomingShare(id: string): Promise<SubmissionResult | null>;
-  getKeyboardExtensionStatus(): Promise<KeyboardExtensionStatus>;
-  setKeyboardPreferences(
-    soundEnabled: boolean,
-    hapticEnabled: boolean,
-    autoSyncEnabled?: boolean,
-  ): Promise<KeyboardExtensionStatus>;
-  syncKeyboardSnapshot(): Promise<{ count: number }>;
-  getShortcutPreferences(): Promise<ShortcutPreferences>;
-  setShortcutDefaultTargetDevice(deviceId: string | null): Promise<ShortcutPreferences>;
-  openShortcutsApp(importUrl?: string | null): Promise<boolean>;
   addEventListener(cb: (eventJSON: string) => void): RuntimeSubscription;
   addResyncListener(cb: (reason: string) => void): RuntimeSubscription;
   addMigrationProgressListener(cb: (progress: MigrationProgress) => void): RuntimeSubscription;
@@ -355,8 +326,6 @@ export interface UnicEngineRuntime {
   getOperation(opID: string): Promise<EngineOperation>;
   listOperations(): Promise<EngineOperation[]>;
   discardReceive(opID: string): Promise<void>;
-  updateSendLiveActivity(payload: SendLiveActivityPayload): Promise<boolean>;
-  endSendLiveActivity(): Promise<boolean>;
   listDevices(): Promise<EngineDevice[]>;
   approveDevice(req: {
     pairing_scope?: import("./types").ApprovalScope;

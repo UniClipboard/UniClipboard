@@ -10,9 +10,14 @@ on:
         description: Published HarmonyOS release tag (harmonyos/vX.Y.Z-build.N)
         required: true
         type: string
+      expected_source:
+        description: Verified release PR head from Release on PR Merge
+        required: false
+        type: string
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   # Release events run on tags. Only the protected main branch can use the environment.
@@ -43,17 +48,25 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
       - name: Verify the published release and resolve its exact source
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_SOURCE: ${{ inputs.expected_source }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^harmonyos/v([0-9]+\.[0-9]+\.[0-9]+)-build\.([1-9][0-9]{0,9})$ ]]
+          [[ "$TAG" =~ ^harmonyos/v([0-9]+\.[0-9]+\.[0-9]+)-build\.([1-9][0-9]{0,9})$ ]] || exit 1
           version=${BASH_REMATCH[1]}
           code=${BASH_REMATCH[2]}
           gh release view "$TAG" --json isDraft,tagName | jq -e --arg tag "$TAG" '.isDraft == false and .tagName == $tag'
           source_sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
-          git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
+          if [[ -n "$EXPECTED_SOURCE" && "$source_sha" != "$EXPECTED_SOURCE" ]]; then
+            echo "::error::HarmonyOS tag does not match the verified release source."
+            exit 1
+          fi
+          python3 -B -c 'import sys; from tools.release.release_source import require_source; require_source(sys.argv[1])' "$source_sha"
           git worktree add --detach "$RUNNER_TEMP/source" "$source_sha"
           {
             echo "VERSION=$version"

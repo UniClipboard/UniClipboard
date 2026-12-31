@@ -27,9 +27,9 @@ func scenarioDownloadProxy(t *testing.T) {
 		d.openSettingsSection("general")
 		view := ui.NewTesterWith(func() { d.view() }, 1100, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		field := func() ui.AccessInfo {
-			node, ok := view.AccessByRole(ui.RoleTextField, "下载代理")
+			node, ok := view.AccessByRole(ui.RoleTextField, "网络代理")
 			if !ok || node.Offscreen || node.Bounds.W <= 0 {
-				t.Fatal("download proxy field is unavailable")
+				t.Fatal("network proxy field is unavailable")
 			}
 			return node
 		}
@@ -72,6 +72,22 @@ func scenarioDownloadProxy(t *testing.T) {
 			t.Fatal("save affected other settings or field position")
 		}
 		t.Run(step.name, func(t *testing.T) { e2eproof.Capture(t, view) })
+		view.Close()
 		screen.Close()
+	}
+	for _, locale := range []string{"de", "ru"} {
+		t.Run("minimum/"+locale, func(t *testing.T) {
+			d := localizedFixtureDesktop(t, "settings", "light", locale)
+			view := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			t.Cleanup(view.Close)
+			e2eproof.Capture(t, view)
+			view.Scroll(ui.Point{X: 380, Y: 365}, 0, 1000)
+			view.Advance(350 * time.Millisecond)
+			field, found := view.AccessByRole(ui.RoleTextField, d.tr("网络代理"))
+			save, ok := view.AccessByRole(ui.RoleButton, d.tr("保存"))
+			if !found || field.Offscreen || !ok || save.Offscreen || save.Disabled || save.Bounds.X+save.Bounds.W > 600 || save.Bounds.Y+save.Bounds.H > 480 {
+				t.Fatal("network proxy controls unreachable at minimum size")
+			}
+		})
 	}
 }

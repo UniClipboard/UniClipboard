@@ -753,7 +753,7 @@ Batch and manual runs select all six targets. The package receipts record observ
 
 ### Native application updates
 
-The service uses the [download proxy](../contracts/local-service-config-contract.md#download-proxy)
+The service uses the [network proxy](../contracts/local-service-config-contract.md#network-proxy)
 for the feed and signed manifest. Desktop verifies the selection received
 over private IPC. Each download owner applies the profile setting to mirror
 selection, Range probes and retries. On Windows and Linux the Update role

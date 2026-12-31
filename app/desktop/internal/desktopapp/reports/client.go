@@ -9,10 +9,15 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/uniclipboard/unic/internal/downloadproxy"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 const endpoint = "https://reports.uniclipboard.app/v1/reports"
@@ -21,6 +26,7 @@ const maxClockLead = 5 * time.Minute
 
 var (
 	ErrStorage     = errors.New("private report state unavailable")
+	ErrProxy       = errors.New("network proxy settings unavailable")
 	ErrDenied      = errors.New("report access denied")
 	ErrUnconfirmed = errors.New("unconfirmed report")
 	ErrMissing     = errors.New("receipt unavailable")
@@ -31,13 +37,30 @@ var (
 )
 
 type Client struct {
-	profile string
-	http    http.Client
-	mu      sync.Mutex
+	profile   string
+	transport http.RoundTripper
+	mu        sync.Mutex
 }
 
 func New(profile string, transport http.RoundTripper) *Client {
-	return &Client{profile: profile, http: http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Client{profile: profile, transport: transport}
+}
+
+// Read the saved profile for every request, including after a startup
+// failure when unicd is unavailable. Never assume auto on a read error.
+func (c *Client) openTransport() (http.RoundTripper, func(), error) {
+	if c.transport != nil {
+		return c.transport, func() {}, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(c.profile, "config.toml"))
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg, err := config.Parse(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	return downloadproxy.Open(cfg.Desktop.DownloadProxy)
 }
 
 type Receipt struct {
@@ -184,6 +207,11 @@ func (c *Client) request(ctx context.Context, r *Record, method string, body []b
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	transport, closeIdle, err := c.openTransport()
+	if err != nil {
+		return ErrProxy
+	}
+	defer closeIdle()
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return ErrUnconfirmed
@@ -193,7 +221,10 @@ func (c *Client) request(ctx context.Context, r *Record, method string, body []b
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return ErrUnconfirmed
 	}

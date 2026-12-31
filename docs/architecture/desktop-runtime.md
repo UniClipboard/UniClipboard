@@ -1949,8 +1949,10 @@ plays two passes on its enabled arrows only. This illustrates the configured
 directions without indicating live transfers. An open settings panel, reduced
 motion, hidden windows and inactive windows suppress the pulses.
 
-The wheel zooms around the pointer, a background drag
-pans and Fit recenters the map. The optional discovery layer draws read-only
+On the map, the wheel zooms around the pointer, a background drag
+pans and Fit recenters the map. Wheel and trackpad gestures over the
+settings panel scroll its content without moving or zooming the map,
+even at either scroll limit. The optional discovery layer draws read-only
 links for unambiguous introducer names from the local service. A suggestion
 retains its device ID and sync instance when opened. Introductions do not
 establish trust or imply an active connection between other peers.

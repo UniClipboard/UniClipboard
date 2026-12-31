@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
@@ -151,7 +152,61 @@ func checkMapDeviceList(t *testing.T, tt *ui.Tester, compact bool) {
 	clickMapSetting(t, tt, "关闭")
 }
 
+func checkMapSettingsScroll(t *testing.T) {
+	data := fixtures.Desktop("light")
+	data.Config.Sync.LanDirect.Enabled = true
+	data.Status.Peers[1].Bindings[1].InstanceID = engineapi.LANInstance
+	tt := mapTestView(t, openFixtureDesktop(t, "devices", data).d, 1120, 540)
+	proof.Capture(t, tt)
+	const card = "配置设备 · Linux 工作站"
+	clickMapSetting(t, tt, card)
+	clickMapSetting(t, tt, "展开或收起同步策略 跨网络同步")
+	row, ok := tt.AccessByRole(ui.RoleButton, "图片：双向")
+	if !ok || row.Offscreen {
+		t.Fatal("missing visible image policy")
+	}
+	lanVisible := func() bool {
+		lan, ok := tt.AccessByRole(ui.RoleButton, "展开或收起同步策略 局域网直连")
+		return ok && !lan.Offscreen
+	}
+	if lanVisible() {
+		t.Fatal("LAN policy must start below the viewport")
+	}
+	t.Run("expanded", func(t *testing.T) { proof.Capture(t, tt) })
+	before, ok := tt.Find(card)
+	if !ok {
+		t.Fatal("missing peer card")
+	}
+	scroll := func(dy float32) {
+		t.Helper()
+		tt.Scroll(row.Bounds.Center(), 0, dy)
+		if after, ok := tt.Find(card); !ok || after != before {
+			t.Errorf("panel scroll moved map card from %v to %v", before, after)
+		}
+	}
+	scroll(120)
+	if !lanVisible() {
+		t.Fatal("scrolling over the image policy did not reveal the LAN policy")
+	}
+	t.Run("scrolled", func(t *testing.T) { proof.Capture(t, tt) })
+	scroll(64)
+	scroll(-120)
+	scroll(-64)
+	if top, ok := tt.AccessByRole(ui.RoleButton, "图片：双向"); !ok || top.Bounds != row.Bounds || lanVisible() {
+		t.Fatal("scrolling back did not restore the top of the panel")
+	}
+	stage, ok := tt.Find("连接地图")
+	if !ok {
+		t.Fatal("missing map")
+	}
+	tt.Scroll(ui.Point{X: stage.X + 24, Y: stage.Y + 80}, 0, 64)
+	if after, ok := tt.Find(card); !ok || after.W >= before.W {
+		t.Fatal("wheel over the canvas did not zoom out")
+	}
+}
+
 // Failure inventory:
+//   - Scrolling inside device settings zooms or pans the map, including at a scroll limit.
 //   - The device list and map open different settings or navigate away from the map.
 //   - Selecting a row hides the docked list or leaves the narrow drawer covering the map.
 //   - Local device lacks a pixel-cat avatar or computer badge, or labels its avatar as a pairing fingerprint.
@@ -168,6 +223,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 	if err := boardui.LoadFonts(); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("settings-scroll", checkMapSettingsScroll)
 
 	t.Run("production-isolated-real-service", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

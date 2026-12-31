@@ -1,5 +1,7 @@
 # 来源登记
 
+*UniClipboard changed only the Markdown line breaks in this file.*
+
 > 本项目是独立、非官方项目。链接和摘要只用于规则追溯，不替代目标 SDK 文档。
 
 ## 1. 来源等级
@@ -51,61 +53,61 @@
 
 ### H1
 
-- `HW-DESIGN-PORTAL`  
+- `HW-DESIGN-PORTAL`\
   https://developer.huawei.com/consumer/cn/design/
 
 ### H2：UX
 
-- `OH-UX-INDEX`  
+- `OH-UX-INDEX`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/Readme-CN.md
-- `OH-UX-PRINCIPLES`  
+- `OH-UX-PRINCIPLES`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/app-ux-design.md
-- `OH-NAV-STRUCTURE`  
+- `OH-NAV-STRUCTURE`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/app-navigation-structure-design.md
-- `OH-ADAPTIVE-LAYOUT`  
+- `OH-ADAPTIVE-LAYOUT`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/adaptive-layout.md
-- `OH-RESPONSIVE-LAYOUT`  
+- `OH-RESPONSIVE-LAYOUT`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/responsive-layout.md
-- `OH-GRID-SYSTEM`  
+- `OH-GRID-SYSTEM`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/grid-system.md
-- `OH-HMI-BASIS`  
+- `OH-HMI-BASIS`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/human-machine-interaction-basis.md
-- `OH-INPUT-MODES`  
+- `OH-INPUT-MODES`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/typical-input-modes.md
-- `OH-VISUAL-BASIS`  
+- `OH-VISUAL-BASIS`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/visual-basis.md
-- `OH-VISUAL-COLORS`  
+- `OH-VISUAL-COLORS`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/visual-colors.md
-- `OH-VISUAL-FONTS`  
+- `OH-VISUAL-FONTS`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/visual-fonts.md
-- `OH-MULTIMODAL-COMPONENTS`  
+- `OH-MULTIMODAL-COMPONENTS`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/multimodal-component-overview.md
-- `OH-DESIGN-CHECKLIST`  
+- `OH-DESIGN-CHECKLIST`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/design-checklist.md
 
 ### H2：动效与 ArkUI
 
-- `OH-MOTION-OVERVIEW`  
+- `OH-MOTION-OVERVIEW`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/animation-overview.md
-- `OH-MOTION-PRINCIPLES`  
+- `OH-MOTION-PRINCIPLES`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/animation-design-principles.md
-- `OH-MOTION-ATTRIBUTES`  
+- `OH-MOTION-ATTRIBUTES`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/animation-attributes.md
-- `OH-TRANSITION`  
+- `OH-TRANSITION`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/transition-animation.md
-- `OH-GESTURE-MOTION`  
+- `OH-GESTURE-MOTION`\
   https://github.com/openharmony/docs/blob/master/zh-cn/design/ux-design/gesture-animation.md
-- `OH-ARKUI-SMOOTHING`  
+- `OH-ARKUI-SMOOTHING`\
   https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/ui/arkts-animation-smoothing.md
-- `OH-ARKUI-CURVES`  
+- `OH-ARKUI-CURVES`\
   https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-arkui/js-apis-curve.md
-- `OH-NAV-ANIMATION`  
+- `OH-NAV-ANIMATION`\
   https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/ui/arkts-navigation-animation.md
-- `OH-ARKUI-ACCESSIBILITY`  
+- `OH-ARKUI-ACCESSIBILITY`\
   https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/ui/arkts-universal-attributes-accessibility.md
-- `OH-PERF-ANIMATION`  
+- `OH-PERF-ANIMATION`\
   https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/performance/reasonable-using-animation.md
-- `OH-ANIMATION-PRACTICE`  
+- `OH-ANIMATION-PRACTICE`\
   https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/performance/animation_practice.md
 
 ## 5. 更新政策

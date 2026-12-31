@@ -1,7 +1,9 @@
 # 设计原则
 
-> 状态：V0.2 草案  
-> 来源范围：公开 HarmonyOS 设计入口、OpenHarmony UX 与 ArkUI 文档  
+*UniClipboard changed only the Markdown line breaks in this file.*
+
+> 状态：V0.2 草案\
+> 来源范围：公开 HarmonyOS 设计入口、OpenHarmony UX 与 ArkUI 文档\
 > 最后核验：2026-07-11
 
 ## 1. 核心命题

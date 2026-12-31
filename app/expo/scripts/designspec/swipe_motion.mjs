@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { decodePng } from "./pixel.mjs";
@@ -226,7 +226,6 @@ function analyzeSwipeFrame(img, restImg, geom) {
 
   // Refine row outer vertical span by comparing against restImg along the revealed side
   // (where the row tray transitions cleanly from rest cardSurface to backdrop/capsule).
-  const midY = Math.round((activeTop + activeBottom) / 2);
   let rowTop = activeTop;
   let rowBottom = activeBottom;
   const maxExpand = Math.round((activeBottom - activeTop) * 0.35) + 24;
@@ -276,7 +275,6 @@ function analyzeSwipeFrame(img, restImg, geom) {
     const revealedRightEdge = redEnd >= 0 ? redEnd : cardRight;
     const revealedLeftEdge = greyStart >= 0 ? greyStart : redStart >= 0 ? redStart : cardRight;
     const revealedSpan = Math.max(0, revealedRightEdge - revealedLeftEdge + 1);
-    const interGap = greyEnd >= 0 && redStart >= 0 ? Math.max(0, redStart - greyEnd - 1) : 0;
 
     // Bleed-through check: sample foreground interior left of the action tray.
     // Translucent pressed grey tint while trailing actions are already exposed is a direct bleed defect.

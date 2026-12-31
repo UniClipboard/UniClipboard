@@ -229,7 +229,7 @@ export interface BandSlot {
  * 使相邻选中词读起来是一整段文字；含换行的空白断开高亮带。
  */
 export function getBandLayout(tokens: SegToken[], runs: SelectionRun[]): Array<BandSlot | null> {
-  const band: Array<BandSlot | null> = new Array(tokens.length).fill(null);
+  const band: Array<BandSlot | null> = Array.from({ length: tokens.length }, () => null);
   const breaksLine = (t: SegToken) => t.isWhitespace && t.text.includes('\n');
   for (const run of runs) {
     for (let i = run.first; i <= run.last; i++) {

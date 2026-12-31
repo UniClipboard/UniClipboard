@@ -49,7 +49,6 @@ import {
   type HistorySearchPage,
   type ImagePreviewResult,
   type MigrationProgress,
-  type MigrationRunResult,
   type NearbyState,
   type NearbyPairingPeer,
   type PairingCode,
@@ -528,7 +527,6 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
     const peer =
       state.devices.find((d) => d.trust === "trusted") ?? state.devices[0];
     const peerId = peer?.id ?? "macbook-pro";
-    const peerName = peer?.name ?? "MacBook Pro";
     const sampleFiles = [
       { name: "Q4_Design_Review.pdf", bytes: 24_600_000, mime: "application/pdf" },
       { name: "Release_Assets_2026.zip", bytes: 38_400_000, mime: "application/zip" },

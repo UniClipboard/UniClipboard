@@ -6,7 +6,11 @@ import SwiftUI
 actor HistoryImageDecoder {
   static let shared = HistoryImageDecoder()
 
-  func thumbnail(path: String, width: Int, fillSquare: Bool) -> UIImage? {
+  enum Target: Equatable {
+    case card, detail, zoom(displayedEdge: Int)
+  }
+
+  func thumbnail(path: String, width: Int, target: Target) -> UIImage? {
     guard width > 0, !Task.isCancelled,
           let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL,
             [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
@@ -18,9 +22,20 @@ actor HistoryImageDecoder {
       // Square cards crop the long axis. Bound the extra pixels for panoramas.
       let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
       let displayWidth = (5...8).contains(orientation) ? h : w
-      let targetAxis = fillSquare ? min(w, h) : displayWidth
-      let ratio = min(2, Double(max(w, h)) / Double(targetAxis))
-      edge = min(max(w, h), Int(ceil(Double(width) * ratio)))
+      let targetAxis = target == .card ? min(w, h) : displayWidth
+      let originalEdge = max(w, h)
+      let ratio = min(2, Double(originalEdge) / Double(targetAxis))
+      edge = min(originalEdge, Int(ceil(Double(width) * ratio)))
+      if case .zoom(let displayedEdge) = target {
+        // Beyond 1:1 the scroll view can reuse the original pixels.
+        guard edge != displayedEdge else { return nil }
+        // Keep Image I/O subsampling for reductions of 2:1 or more and
+        // let it handle rotation and mirroring.
+        if orientation == 1, edge > originalEdge / 2,
+           let image = zoomBitmap(source, index: index, edge: edge) {
+          return image
+        }
+      }
     }
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -32,6 +47,32 @@ actor HistoryImageDecoder {
           let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
     else { return nil }
     return UIImage(cgImage: image)
+  }
+
+  // Near native size, a separate Image I/O resize buffer can be as large as
+  // the output. Draw once at the requested resolution, preserving RGB depth.
+  private func zoomBitmap(_ source: CGImageSource, index: Int, edge: Int) -> UIImage? {
+    guard !Task.isCancelled,
+          let image = CGImageSourceCreateImageAtIndex(source, index,
+            [kCGImageSourceShouldCache: false] as CFDictionary),
+          let space = image.colorSpace, space.model == .rgb,
+          image.bitsPerComponent == 8 || image.bitsPerComponent == 16,
+          !image.bitmapInfo.contains(.floatComponents) else { return nil }
+    let order: CGBitmapInfo = image.bitsPerComponent == 16 ? .byteOrder16Little : .byteOrder32Big
+    let originalEdge = max(image.width, image.height)
+    let scale = Double(edge) / Double(originalEdge)
+    let width = max(1, Int((Double(image.width) * scale).rounded()))
+    let height = max(1, Int((Double(image.height) * scale).rounded()))
+    guard !Task.isCancelled, let context = CGContext(
+      data: nil, width: width, height: height, bitsPerComponent: image.bitsPerComponent,
+      bytesPerRow: 0, space: space,
+      bitmapInfo: order.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+    context.setBlendMode(.copy)
+    context.interpolationQuality = edge == originalEdge ? .none : .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    guard let result = context.makeImage() else { return nil }
+    return UIImage(cgImage: result)
   }
 }
 
@@ -56,7 +97,7 @@ struct ImageDetail: View {
         let pixels = Int(ceil(geo.size.width * scale))
         Color.clear.task(id: pixels) {
           guard pixels > 0 else { return }
-          let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: pixels, fillSquare: false)
+          let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: pixels, target: .detail)
           if !Task.isCancelled { preview = image }
         }
       }
@@ -125,9 +166,12 @@ private struct ZoomView: UIViewRepresentable {
     private func updateResolution() {
       decode?.cancel()
       let width = Int(ceil(picture.frame.width * traitCollection.displayScale))
-      guard width > 0, width != picture.image?.cgImage?.width else { return }
+      guard width > 0, let current = picture.image?.cgImage, width != current.width else { return }
+      let edge = max(current.width, current.height)
       decode = Task { [weak self, path] in
-        let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: width, fillSquare: false)
+        let image = await HistoryImageDecoder.shared.thumbnail(
+          path: path, width: width, target: .zoom(displayedEdge: edge)
+        )
         if !Task.isCancelled, let image { self?.picture.image = image }
       }
     }

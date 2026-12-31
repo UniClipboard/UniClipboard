@@ -949,12 +949,21 @@ thumbnail and image-copy limits as other keyboard images.
 
 The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) releases each
 card's bitmap when the card leaves the screen. The grid and both detail
-layouts share a [serial Image I/O decoder](../../app/ios/Unic/Media.swift)
+layouts share a [serial image decoder](../../app/ios/Unic/Media.swift)
 outside the main and Engine queues. It reads the binding's preview file at
 the display width in pixels and accounts for orientation and square cropping.
 The requested long edge is at most twice that width. The full-screen viewer
-keeps the current bitmap during a gesture and requests the new resolution
-when zooming ends. Display resizing never rewrites a stored representation.
+keeps the current bitmap during a gesture. At the end of a zoom it reuses
+the bitmap if its long edge already matches the requested pixel count,
+including further zooms beyond the source resolution.
+
+For upright RGB images with 8 or 16 integer bits per component, the viewer
+draws directly into a Core Graphics bitmap when the requested long edge
+exceeds half the source length. The bitmap keeps the source color space
+and component depth. At native resolution the draw uses no interpolation.
+Smaller thumbnails, rotated or mirrored images and unsupported bitmap
+formats use Image I/O thumbnail generation. Display resizing never rewrites
+a stored representation.
 
 An original TIFF representation uses the same private preview cache. The mobile
 binding stages the leased bytes on disk and serializes thumbnail generation. It

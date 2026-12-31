@@ -273,6 +273,10 @@ for catalog refreshes and plugin installations, including installations
 from a repository URL. Standalone `unic plugin install` reads the profile
 itself. Each manual operation uses its own connection pool. No process proxy variables or shared HTTP defaults change.
 
+On Linux, only the Desktop launcher loads GIO. During automatic update checks, unicd resolves the same regular sibling executable it uses for background updates. It sends the HTTPS origin over a pipe to a short-lived launcher process and reads the proxy routes before the launcher opens any window or profile. If the launcher is absent, the service uses the HTTP environment. An installed launcher that fails to resolve the origin fails the request. Downloads in Desktop call GIO in process. Marketplace and plugin installs keep their existing transport.
+
+On macOS and Linux, automatic Desktop update requests share system proxy discovery per origin for one check or download. Each request can stop waiting independently. Closing the operation cancels pending lookups. If discovery fails or exceeds five seconds, the request fails without switching to the environment proxy or a direct connection. A later request retries discovery. A failed PAC script still allows other routes explicitly returned by the system.
+
 The plugin manager installs public GitHub Go and Lua plugins from a pinned commit. It prefers a verified release asset and permits a source build only with `--build`. Use `unic plugin list` for installed and active versions and any unmet host requirements, and `unic plugin settings` for revision-checked configuration through the local service. See the [installation contract](../contracts/plugin-contract.md#8-从-github-仓库安装).
 
 The service applies the installer’s OS and runtime library checks to published marketplace asset requirements before choosing a release. The marketplace uses the service installation API to activate eligible Go
@@ -486,6 +490,8 @@ The [documentation review](README.md#verification) covers the tracked source. Pl
 Historical process evidence retains its original source/binary identity. The latest documentation audit does not establish a new process acceptance result.
 
 ## Desktop view
+
+For Desktop updates, unicd reports the bytes retained during a selected download to clients that [request progress](../contracts/local-service-contract.md#desktop-updates). It keeps unverified payloads private.
 
 The normal desktop uses the approved mygo composition. Fresh profiles complete first-install setup or skip optional v1 migration before the normal service and clipboard adapter start. Established profiles and completed setup open history directly. There is no recurring passphrase-unlock flow. See [first-install behavior](overview.md#live-desktop-composition).
 The service owns Engine. Desktop application sessions use the shared local

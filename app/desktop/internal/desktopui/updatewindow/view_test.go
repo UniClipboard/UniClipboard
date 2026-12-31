@@ -1,6 +1,7 @@
 package updatewindow
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -83,6 +84,29 @@ func TestUpdateDialogSizesAndIdentity(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+func TestDownloadProgress(t *testing.T) {
+	for _, lang := range []string{"zh-CN", "en", "de", "ru", "ja", "pt-BR"} {
+		m := desktopmodel.UpdateState{Stage: desktopmodel.UpdateDownloading, Total: 400}
+		model := ui.NewSignal(m)
+		tt := ui.NewTester(func() { render(lang, "Unic", model.Get, func(desktopmodel.UpdateAction) {}) }, 420, 108)
+		label := i18n.Translate(lang, "正在下载更新…")
+		var bounds ui.Rect
+		for _, percent := range []int64{0, 25, 75, 0, 100} {
+			m.Received = 4 * percent
+			model.Set(m)
+			tt.Frame()
+			bar, ok := tt.AccessByRole(ui.RoleProgress, label)
+			if !ok || bar.Now != float64(percent)/100 || !tt.HasText(fmt.Sprintf("%s  %d%%", label, percent)) {
+				t.Fatalf("%s %d%%: %+v %v", lang, percent, bar, tt.Texts())
+			}
+			if bounds.W != 0 && bounds != bar.Bounds {
+				t.Fatalf("%s progress moved", lang)
+			}
+			bounds = bar.Bounds
 		}
 	}
 }

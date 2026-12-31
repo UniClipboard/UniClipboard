@@ -97,7 +97,7 @@ func (s *DaemonSource) OpenDelta(ctx context.Context) (io.ReadCloser, error) {
 	if s.DirectTarget != "" {
 		return direct.OpenDelta(ctx)
 	}
-	body, err := s.Client.OpenDesktopDelta(ctx, token)
+	body, err := s.Client.OpenDesktopDelta(ctx, token, daemonProgress(ctx, d.Size))
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func (s *DaemonSource) Open(ctx context.Context, address string) (io.ReadCloser,
 	if s.DirectTarget != "" {
 		return direct.Open(ctx, address)
 	}
-	body, err := s.Client.OpenDesktopUpdate(ctx, token)
+	body, err := s.Client.OpenDesktopUpdate(ctx, token, daemonProgress(ctx, artifact.Size))
 	if err != nil {
 		return nil, err
 	}
@@ -139,4 +139,16 @@ func (s *DaemonSource) OpenFallback(ctx context.Context, address string) (io.Rea
 		return nil, errManifest
 	}
 	return direct.Open(ctx, address)
+}
+
+func daemonProgress(ctx context.Context, total int64) func(int64) {
+	report := progressObserver(ctx)
+	if report == nil {
+		return nil
+	}
+	return func(n int64) {
+		if n <= total && ctx.Err() == nil {
+			report(n, total)
+		}
+	}
 }

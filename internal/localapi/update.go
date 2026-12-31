@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptrace"
+	"net/textproto"
 	"net/url"
+	"strconv"
+	"time"
 )
 
 type DesktopUpdateRequest struct {
@@ -55,20 +59,49 @@ func (c *Client) CheckDesktopUpdate(ctx context.Context, req DesktopUpdateReques
 	return
 }
 
+// The signed total is already held by the client. Only report the current
+// offset, and never include it on the final verified response.
+const UpdateProgressHeader = "Unic-Update-Progress"
+
+func WriteUpdateProgress(w http.ResponseWriter, received int64) {
+	// The daemon holds the transfer slot during staging. A stalled client
+	// must not block it, and this deadline must not cover the next read.
+	controller := http.NewResponseController(w)
+	if controller.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil {
+		return
+	}
+	defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
+	w.Header().Set(UpdateProgressHeader, strconv.FormatInt(received, 10))
+	w.WriteHeader(http.StatusProcessing)
+	w.Header().Del(UpdateProgressHeader)
+}
+
 // OpenDesktopUpdate streams the archive selected by a successful check.
-func (c *Client) OpenDesktopUpdate(ctx context.Context, token string) (io.ReadCloser, error) {
-	return c.openDesktopArtifact(ctx, "archive", token)
+func (c *Client) OpenDesktopUpdate(ctx context.Context, token string, progress func(int64)) (io.ReadCloser, error) {
+	return c.openDesktopArtifact(ctx, "archive", token, progress)
 }
 
 // OpenDesktopDelta requests only the matching patch bound to this token.
-func (c *Client) OpenDesktopDelta(ctx context.Context, token string) (io.ReadCloser, error) {
-	return c.openDesktopArtifact(ctx, "delta", token)
+func (c *Client) OpenDesktopDelta(ctx context.Context, token string, progress func(int64)) (io.ReadCloser, error) {
+	return c.openDesktopArtifact(ctx, "delta", token, progress)
 }
 
-func (c *Client) openDesktopArtifact(ctx context.Context, kind, token string) (io.ReadCloser, error) {
+func (c *Client) openDesktopArtifact(ctx context.Context, kind, token string, progress func(int64)) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unic/v1/desktop/update/"+kind+"/"+url.PathEscape(token), http.NoBody)
 	if err != nil {
 		return nil, err
+	}
+	if progress != nil {
+		req.Header.Set(UpdateProgressHeader, "bytes")
+		trace := &httptrace.ClientTrace{Got1xxResponse: func(code int, h textproto.MIMEHeader) error {
+			if code == http.StatusProcessing {
+				if n, err := strconv.ParseInt(h.Get(UpdateProgressHeader), 10, 64); err == nil && n >= 0 {
+					progress(n)
+				}
+			}
+			return nil
+		}}
+		req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {

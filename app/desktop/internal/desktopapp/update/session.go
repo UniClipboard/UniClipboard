@@ -149,6 +149,7 @@ func (s *Session) Handle(action desktopmodel.UpdateAction) {
 	case desktopmodel.UpdateRestart:
 		if s.state.Stage == desktopmodel.UpdateReady {
 			s.user = true
+			s.state.Received, s.state.Total = 0, 0
 			s.state.Stage = desktopmodel.UpdateInstalling
 			s.host.Publish(s.state)
 			close(s.confirm)
@@ -204,7 +205,7 @@ func (s *Session) download() {
 		}
 		var err error
 		if up != nil {
-			err = up.Install(s.ctx)
+			err = up.Install(desktopupdate.WithProgress(s.ctx, s.progress))
 		}
 		s.host.Dispatch(func() {
 			s.confirm = nil
@@ -246,4 +247,16 @@ func (s *Session) confirmInstall(ctx context.Context) error {
 	case <-confirm:
 		return ctx.Err()
 	}
+}
+
+// A failed patch can require a full download after approval. Keep the
+// installing stage so that Escape cannot interrupt the prepared installer.
+func (s *Session) progress(received, total int64) {
+	s.host.Dispatch(func() {
+		if s.ctx.Err() != nil || (s.state.Stage != desktopmodel.UpdateDownloading && !s.Installing()) {
+			return
+		}
+		s.state.Received, s.state.Total = received, total
+		s.host.Publish(s.state)
+	})
 }

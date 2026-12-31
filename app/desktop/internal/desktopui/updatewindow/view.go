@@ -66,7 +66,19 @@ func render(language, appName string, current func() desktopmodel.UpdateState, h
 					}
 				})
 			}
-			if stage == desktopmodel.UpdateChecking || stage == desktopmodel.UpdateDownloading || stage == desktopmodel.UpdateInstalling {
+			switch stage {
+			case desktopmodel.UpdateDownloading, desktopmodel.UpdateInstalling:
+				ui.DynamicOn(current, func(m desktopmodel.UpdateState) {
+					props := desktopkit.ProgressBarProps{Label: translate("正在下载更新…")}
+					if !showingDownload(m) {
+						props.Label = translate("正在安装…")
+					} else if m.Total > 0 {
+						value := float64(m.Received) * 100 / float64(m.Total)
+						props.Value = &value
+					}
+					kit.ProgressBar(props).Key("progress")
+				})
+			case desktopmodel.UpdateChecking:
 				kit.ProgressBar(desktopkit.ProgressBarProps{Label: message.Peek()}).Key("progress")
 			}
 			_, buttons := presentation(desktopmodel.UpdateState{Stage: stage}, translate)
@@ -121,6 +133,13 @@ type button struct {
 func presentation(model desktopmodel.UpdateState, translate func(string) string) (string, []button) {
 	closeButton := button{desktopmodel.UpdateClose, "关闭", desktopkit.Standard}
 	laterButton := button{desktopmodel.UpdateLater, "稍后", desktopkit.Standard}
+	if showingDownload(model) {
+		label := translate("正在下载更新…")
+		if model.Total > 0 {
+			label = fmt.Sprintf("%s  %d%%", label, model.Received*100/model.Total)
+		}
+		return label, nil
+	}
 	switch model.Stage {
 	case desktopmodel.UpdateChecking:
 		return translate("正在检查更新…"), []button{closeButton}
@@ -134,8 +153,6 @@ func presentation(model desktopmodel.UpdateState, translate func(string) string)
 			laterButton,
 			{desktopmodel.UpdateDownload, "下载更新", desktopkit.Primary},
 		}
-	case desktopmodel.UpdateDownloading:
-		return translate("正在下载更新…"), nil
 	case desktopmodel.UpdateInstalling:
 		return translate("正在安装…"), nil
 	case desktopmodel.UpdateReady:
@@ -144,4 +161,8 @@ func presentation(model desktopmodel.UpdateState, translate func(string) string)
 		return translate("此安装无法使用应用内更新。"), []button{closeButton}
 	}
 	return "", nil
+}
+
+func showingDownload(m desktopmodel.UpdateState) bool {
+	return m.Stage == desktopmodel.UpdateDownloading || (m.Stage == desktopmodel.UpdateInstalling && m.Received < m.Total)
 }

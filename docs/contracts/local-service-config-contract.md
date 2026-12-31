@@ -115,8 +115,13 @@ cleared. The setting is excluded from portable settings backups.
   automatic detection uses Windows discovery. Bypass patterns match the
   hostname. The client uses the first applicable proxy entry. An explicit
   direct result stays direct. If Windows has no proxy configuration, the
-  ordinary HTTP environment applies. Other platforms retain that environment
-  in automatic mode.
+  ordinary HTTP environment applies.
+- For Desktop updates on macOS and Linux, automatic mode asks CFNetwork
+  or the default GIO proxy resolver for the destination origin only. Keep
+  loopback local and honor explicit direct results. Use the HTTP environment
+  when no system route is configured or the resolver is unavailable.
+  Marketplace refreshes, plugin downloads and diagnostic reports on these
+  platforms keep using the HTTP environment in automatic mode.
 - A manual URL selects `http://host:port` or `socks5://host:port`. Specify
   a port from 1 to 65535. The URL is limited to 512 bytes. Reject user
   information, paths other than a root slash, queries and fragments.

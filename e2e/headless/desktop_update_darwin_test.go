@@ -301,7 +301,7 @@ printf '%s\n' "$@" "$UNIC_HOME" "$UNIC_SOCK" "$UNIC_DESKTOP_PROFILE_KIND" > "$UN
 	}
 	checks = append(checks, "background updater runs outside the daemon process group")
 	source := &desktopupdate.DaemonSource{DownloadProxy: func() (string, error) { return proxy.URL, nil }, Client: client, Key: key, CurrentVersion: desktopVersion}
-	if _, err := client.OpenDesktopUpdate(ctx, "unknown"); err == nil {
+	if _, err := client.OpenDesktopUpdate(ctx, "unknown", nil); err == nil {
 		t.Fatal("an unselected archive was served")
 	}
 	checks = append(checks, "unselected archive refused")
@@ -320,15 +320,31 @@ printf '%s\n' "$@" "$UNIC_HOME" "$UNIC_SOCK" "$UNIC_DESKTOP_PROFILE_KIND" > "$UN
 	if lookups.Load() != 0 {
 		t.Fatal("metadata checks must not probe mirrors")
 	}
-	if _, err := client.OpenDesktopDelta(ctx, "unknown"); err == nil {
+	if _, err := client.OpenDesktopDelta(ctx, "unknown", nil); err == nil {
 		t.Fatal("invalid delta token accepted")
 	}
-	deltaFile, err := source.OpenDelta(ctx)
+	var patchDone, partial, archiveDone atomic.Bool
+	progressCtx := desktopupdate.WithProgress(ctx, func(n, total int64) {
+		switch total {
+		case int64(len(patch)):
+			if n == total {
+				patchDone.Store(true)
+			}
+		case int64(len(validBytes)):
+			if n > 0 && n <= int64(cut) {
+				partial.Store(true)
+			}
+			if n == total {
+				archiveDone.Store(true)
+			}
+		}
+	})
+	deltaFile, err := source.OpenDelta(progressCtx)
 	need(t, err)
 	deltaBytes, err := io.ReadAll(deltaFile)
 	need(t, err)
 	need(t, deltaFile.Close())
-	if !bytes.Equal(deltaBytes, patch) || patchLookups.Load() != 1 {
+	if !patchDone.Load() || !bytes.Equal(deltaBytes, patch) || patchLookups.Load() != 1 {
 		t.Fatal("wrong patch or digest lookup")
 	}
 	checks = append(checks, "daemon serves only the signed patch for this selection")
@@ -338,9 +354,13 @@ printf '%s\n' "$@" "$UNIC_HOME" "$UNIC_SOCK" "$UNIC_DESKTOP_PROFILE_KIND" > "$UN
 	}
 	checks = append(checks, "unselected URL and tampered archive refused")
 	corrupt.Store(false)
-	download, err := source.Open(ctx, feedURL+"/archive")
+	download, err := source.Open(progressCtx, feedURL+"/archive")
 	need(t, err)
 	defer func() { _ = download.Close() }()
+	if !partial.Load() || !archiveDone.Load() {
+		t.Fatal("missing intermediate or final archive progress")
+	}
+	checks = append(checks, "patch and resumed archive report retained bytes through IPC")
 	if archiveRequests.Load() != 2 || !resumedAtExpectedOffset.Load() {
 		t.Fatalf("daemon made %d archive requests without resuming at offset %d", archiveRequests.Load(), cut)
 	}

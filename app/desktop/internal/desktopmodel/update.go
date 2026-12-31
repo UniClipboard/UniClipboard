@@ -27,6 +27,7 @@ const (
 
 type UpdateState struct {
 	Stage              UpdateStage
+	Received, Total    int64
 	Version, Notes     string
 	AutomaticDownloads bool
 }

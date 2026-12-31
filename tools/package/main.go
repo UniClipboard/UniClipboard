@@ -6,8 +6,10 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -133,9 +135,9 @@ func run() error {
 	if targetOS == "" {
 		targetOS = runtime.GOOS
 	}
-	if targetOS == "darwin" && *product == "cli" {
+	if (targetOS == "darwin" || targetOS == "linux") && *product == "cli" {
 		// Match the release workflow for both source discovery and compilation.
-		// The host C linker otherwise raises unicd's deployment target.
+		// Keep the macOS deployment target and static Linux binaries reproducible.
 		if err := os.Setenv("CGO_ENABLED", "0"); err != nil {
 			return err
 		}
@@ -191,6 +193,11 @@ func run() error {
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 			if e := cmd.Run(); e != nil {
 				return e
+			}
+		}
+		if targetOS == "linux" && *product == "cli" {
+			if err := checkStaticLinux(path); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
 		var signCommands [][]string
@@ -454,4 +461,20 @@ func sourceHashes(names []string) (map[string]string, error) {
 		hashes[filepath.ToSlash(path)] = hex.EncodeToString(sum[:])
 	}
 	return hashes, nil
+}
+
+// CGO_ENABLED=0 alone does not prevent cgo_import_dynamic from introducing
+// a loader that is absent on musl and minimal Linux installations.
+func checkStaticLinux(path string) error {
+	f, err := elf.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	for _, program := range f.Progs {
+		if program.Type == elf.PT_INTERP {
+			return errors.New("headless Linux binary must not require an ELF interpreter")
+		}
+	}
+	return nil
 }

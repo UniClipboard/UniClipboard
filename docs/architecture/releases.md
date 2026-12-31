@@ -558,6 +558,8 @@ CLI assembly, publication and promotion share the pinned npm download cache. Des
 
 ## Accepted CLI acquisition
 
+Linux CLI packaging disables CGO and checks both `unic` and `unicd` for an ELF interpreter before archiving. A `PT_INTERP` segment fails packaging because the required loader may be missing on minimal hosts.
+
 `tools/release/cli_candidate.py` acquires the exact `cli-npm-candidate` artifact from a successful canonical Build CLI run in this repository. It checks workflow identity, source SHA, product identity, the complete declared matrix, native receipts and [package digests in the CLI manifest](../contracts/release-contract.md#cli-manifest-and-receipt-fields) before changing a Desktop lock. `--require-macos-signing` rejects unsigned macOS component builds.
 The optional `cli_artifact_run_id` records the immutable acquisition source for pre-publication construction. Desktop channel promotion requires its own delivery and acceptance evidence.
 

@@ -156,8 +156,7 @@
     },
     "action": {
       "generate": "导出日志",
-      "sendTo": "发送到",
-      "preparing": "正在生成..."
+      "sendTo": "发送到"
     },
     "error": {
       "title": "无法生成诊断包",
@@ -232,5 +231,24 @@
         "detail": "添加到控制中心或主屏幕，随时一键把当前剪贴板发送到电脑。"
       }
     }
+  },
+  "sync": {
+    "footer": "开启「收到自动复制」后，来自已配对设备的新内容会立即写入本机剪贴板；关闭后，仅在首页提示。「复制自动发送」会读取每次复制的内容，建议先在「剪贴板访问权限」中设为「允许」，以免 iOS 反复弹窗询问。",
+    "autoApply": "收到自动复制",
+    "autoPush": "复制自动发送",
+    "sse": "实时推送 (SSE)"
+  },
+  "extensions": {
+    "footer": "分享扩展让你在其他 App 中直接通过系统分享面板将内容发送到 Unic。",
+    "keyboard": "键盘",
+    "share": "分享",
+    "shortcuts": "快捷指令"
+  },
+  "keyboardHint": {
+    "needsFullAccess": "需完全访问",
+    "notEnabled": "未启用"
+  },
+  "general": {
+    "checkUpdateOnLaunch": "启动时检查更新"
   }
 }

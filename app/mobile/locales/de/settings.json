@@ -46,7 +46,8 @@
     "export": "Diagnosepaket exportieren",
     "unavailable": "Der Upload ist in dieser Version nicht verfügbar.",
     "empty": "Noch keine Diagnoseprotokolle vorhanden.",
-    "failed": "Die Diagnoseaktion konnte nicht abgeschlossen werden."
+    "failed": "Die Diagnoseaktion konnte nicht abgeschlossen werden.",
+    "preparing": "Wird vorbereitet..."
   },
   "external": {
     "extensions": "Erweiterungen",
@@ -86,7 +87,8 @@
     "privacy": "Datenschutz",
     "diagnostics": "Diagnoseprotokolle",
     "support": "Support",
-    "useOnDesktop": "Auf dem Desktop verwenden"
+    "useOnDesktop": "Auf dem Desktop verwenden",
+    "clipboard": "Zugriff auf die Zwischenablage"
   },
   "hub": {
     "clipboardSync": {
@@ -118,33 +120,6 @@
       "theme": "Hell, dunkel oder wie das System",
       "language": "App-Sprache sofort wechseln",
       "useOnDesktop": "Installationsanleitung für Windows, macOS und Linux"
-    }
-  },
-  "ios": {
-    "sync": {
-      "footer": "Wenn „Empfangenes automatisch kopieren“ aktiviert ist, werden neue Inhalte von gekoppelten Geräten sofort in die Zwischenablage dieses Geräts geschrieben. Ist die Option deaktiviert, werden sie nur auf der Startseite hervorgehoben. „Kopiertes automatisch senden“ liest jeden kopierten Inhalt. Stelle den Zugriff auf die Zwischenablage daher zuerst auf „Erlauben“, damit iOS nicht jedes Mal nachfragt.",
-      "autoApply": "Empfangenes automatisch kopieren",
-      "autoPush": "Kopiertes automatisch senden",
-      "sse": "Live-Übertragung (SSE)"
-    },
-    "extensions": {
-      "footer": "Mit der Teilen-Erweiterung kannst du Inhalte direkt über das iOS-Teilen-Menü anderer Apps an Unic senden.",
-      "keyboard": "Tastatur",
-      "share": "Teilen",
-      "shortcuts": "Kurzbefehle",
-      "clipboardAccess": "Zugriff auf die Zwischenablage"
-    },
-    "keyboardHint": {
-      "needsFullAccess": "Vollzugriff erforderlich",
-      "notEnabled": "Nicht aktiviert"
-    },
-    "general": {
-      "checkUpdateOnLaunch": "Beim Start nach Updates suchen"
-    },
-    "about": {
-      "projectHome": "Projektseite",
-      "privacyPolicy": "Datenschutzerklärung",
-      "version": "Version"
     }
   },
   "openSystemSettings": "Systemeinstellungen öffnen",
@@ -321,5 +296,10 @@
     "resetDefault": "Auf Standard zurücksetzen",
     "atLeastOne": "Mindestens einen Transportweg aktiviert lassen",
     "saveFailed": "Übertragungsrichtlinie konnte nicht gespeichert werden"
+  },
+  "about": {
+    "projectHome": "Projektseite",
+    "privacyPolicy": "Datenschutzerklärung",
+    "version": "Version"
   }
 }

@@ -46,7 +46,8 @@
     "export": "Exportar pacote de diagnóstico",
     "unavailable": "O envio está indisponível nesta compilação.",
     "empty": "Ainda não há registros de diagnóstico.",
-    "failed": "Não foi possível concluir a ação de diagnóstico."
+    "failed": "Não foi possível concluir a ação de diagnóstico.",
+    "preparing": "Preparando..."
   },
   "external": {
     "extensions": "Extensões",
@@ -86,7 +87,8 @@
     "privacy": "Privacidade",
     "diagnostics": "Logs de diagnóstico",
     "support": "Suporte",
-    "useOnDesktop": "Usar no computador"
+    "useOnDesktop": "Usar no computador",
+    "clipboard": "Acesso à área de transferência"
   },
   "hub": {
     "clipboardSync": {
@@ -119,33 +121,6 @@
       "theme": "Claro, escuro ou igual ao sistema",
       "language": "Troque o idioma do app na hora",
       "useOnDesktop": "Ver guia de instalação para Windows, macOS e Linux"
-    }
-  },
-  "ios": {
-    "sync": {
-      "footer": "Com \"Copiar recebidos automaticamente\" ativado, o conteúdo novo dos dispositivos pareados é gravado imediatamente no clipboard deste dispositivo; quando desativado, ele só é destacado na tela inicial. \"Enviar cópias automaticamente\" lê cada cópia; defina primeiro Acesso à área de transferência como Permitir, ou o iOS perguntará toda vez.",
-      "autoApply": "Copiar recebidos automaticamente",
-      "autoPush": "Enviar cópias automaticamente",
-      "sse": "Envio ao vivo (SSE)"
-    },
-    "extensions": {
-      "footer": "A extensão de compartilhamento permite enviar itens ao Unic diretamente pelo menu Compartilhar de outros apps.",
-      "keyboard": "Teclado",
-      "share": "Compartilhar",
-      "shortcuts": "Atalhos",
-      "clipboardAccess": "Acesso à área de transferência"
-    },
-    "keyboardHint": {
-      "needsFullAccess": "Requer acesso total",
-      "notEnabled": "Não ativado"
-    },
-    "general": {
-      "checkUpdateOnLaunch": "Verificar atualizações ao iniciar"
-    },
-    "about": {
-      "projectHome": "Página do projeto",
-      "privacyPolicy": "Política de Privacidade",
-      "version": "Versão"
     }
   },
   "openSystemSettings": "Abrir configurações do sistema",
@@ -322,5 +297,10 @@
     "resetDefault": "Restaurar padrão",
     "atLeastOne": "Mantenha pelo menos um transporte ativado",
     "saveFailed": "Falha ao salvar política de transporte"
+  },
+  "about": {
+    "projectHome": "Página do projeto",
+    "privacyPolicy": "Política de Privacidade",
+    "version": "Versão"
   }
 }

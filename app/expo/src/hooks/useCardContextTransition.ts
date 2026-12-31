@@ -20,7 +20,6 @@ const COMPACT_SCREEN_HEIGHT = 700;
 
 /**
  * 卡片长按空间浮层（方案四：顶栏 + 居中预览 + 底部动作底座）的进出场动画与下拉关闭手势，
- * iOS / Android 两个渲染层共用。
  *
  * 三区解耦布局天然受屏幕安全区约束，永远不会因操作菜单过长而从屏幕底部溢出。
  */
@@ -46,10 +45,7 @@ export function useCardContextTransition(_anchor: CardAnchorRect | null, onDismi
       closingRef.current = true;
       const finish = () => {
         onDismiss();
-        // 把选中动作推迟到浮层的原生 <Modal> 真正卸载/dismiss 之后再执行。
-        // 若在同一 tick 里紧接着 present 系统面板(如分享 sheet),会在
-        // iOS 16.x 上构成 present-while-dismissing 而冻结整个界面。浮层是
-        // animationType="none",卸载几乎瞬时,隔两帧即可让 dismiss 完成。
+        // Finish dismissing the overlay before presenting the next system action.
         if (after) {
           requestAnimationFrame(() => requestAnimationFrame(after));
         }

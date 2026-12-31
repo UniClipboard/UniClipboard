@@ -156,8 +156,7 @@
     },
     "action": {
       "generate": "Exportar logs",
-      "sendTo": "Enviar para",
-      "preparing": "Preparando..."
+      "sendTo": "Enviar para"
     },
     "error": {
       "title": "Não foi possível criar o diagnóstico",
@@ -232,5 +231,24 @@
         "detail": "Adicione à Central de Controle ou à Tela de Início para enviar rapidamente."
       }
     }
+  },
+  "sync": {
+    "footer": "Com \"Copiar recebidos automaticamente\" ativado, o conteúdo novo dos dispositivos pareados é gravado imediatamente no clipboard deste dispositivo; quando desativado, ele só é destacado na tela inicial. \"Enviar cópias automaticamente\" lê cada cópia; defina primeiro Acesso à área de transferência como Permitir, ou o iOS perguntará toda vez.",
+    "autoApply": "Copiar recebidos automaticamente",
+    "autoPush": "Enviar cópias automaticamente",
+    "sse": "Envio ao vivo (SSE)"
+  },
+  "extensions": {
+    "footer": "A extensão de compartilhamento permite enviar itens ao Unic diretamente pelo menu Compartilhar de outros apps.",
+    "keyboard": "Teclado",
+    "share": "Compartilhar",
+    "shortcuts": "Atalhos"
+  },
+  "keyboardHint": {
+    "needsFullAccess": "Requer acesso total",
+    "notEnabled": "Não ativado"
+  },
+  "general": {
+    "checkUpdateOnLaunch": "Verificar atualizações ao iniciar"
   }
 }

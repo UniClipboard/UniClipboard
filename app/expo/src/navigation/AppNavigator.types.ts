@@ -12,8 +12,6 @@ export type SettingsSubSection =
   | 'relay'
   | 'relayEditor'
   | 'lanServers'
-  | 'keyboard'
-  | 'share'
   | 'clipboard'
   | 'history'
   | 'background'

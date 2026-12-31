@@ -46,7 +46,8 @@
     "export": "导出诊断包",
     "unavailable": "此构建无法上传遥测数据。",
     "empty": "暂无诊断日志。",
-    "failed": "无法完成诊断操作。"
+    "failed": "无法完成诊断操作。",
+    "preparing": "正在生成..."
   },
   "external": {
     "extensions": "扩展",
@@ -86,7 +87,8 @@
     "privacy": "隐私",
     "diagnostics": "诊断日志",
     "support": "支持",
-    "useOnDesktop": "在电脑使用"
+    "useOnDesktop": "在电脑使用",
+    "clipboard": "剪贴板访问权限"
   },
   "hub": {
     "clipboardSync": {
@@ -118,33 +120,6 @@
       "theme": "浅色、深色或跟随系统",
       "language": "即时切换应用语言",
       "useOnDesktop": "Windows、macOS 和 Linux 安装教程"
-    }
-  },
-  "ios": {
-    "sync": {
-      "footer": "开启「收到自动复制」后，来自已配对设备的新内容会立即写入本机剪贴板；关闭后，仅在首页提示。「复制自动发送」会读取每次复制的内容，建议先在「剪贴板访问权限」中设为「允许」，以免 iOS 反复弹窗询问。",
-      "autoApply": "收到自动复制",
-      "autoPush": "复制自动发送",
-      "sse": "实时推送 (SSE)"
-    },
-    "extensions": {
-      "footer": "分享扩展让你在其他 App 中直接通过系统分享面板将内容发送到 Unic。",
-      "keyboard": "键盘",
-      "share": "分享",
-      "shortcuts": "快捷指令",
-      "clipboardAccess": "剪贴板访问权限"
-    },
-    "keyboardHint": {
-      "needsFullAccess": "需完全访问",
-      "notEnabled": "未启用"
-    },
-    "general": {
-      "checkUpdateOnLaunch": "启动时检查更新"
-    },
-    "about": {
-      "projectHome": "项目主页",
-      "privacyPolicy": "隐私政策",
-      "version": "版本"
     }
   },
   "openSystemSettings": "打开系统设置",
@@ -321,5 +296,10 @@
     "resetDefault": "恢复默认",
     "atLeastOne": "请至少保留一种传输方式",
     "saveFailed": "保存传输策略失败"
+  },
+  "about": {
+    "projectHome": "项目主页",
+    "privacyPolicy": "隐私政策",
+    "version": "版本"
   }
 }

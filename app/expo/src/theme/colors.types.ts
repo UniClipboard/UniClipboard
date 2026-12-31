@@ -1,36 +1,18 @@
-/**
- * ColorScheme —— 跨平台中性语义色契约
- *
- * 这是两端(Android / iOS)唯一共享的 key 契约:
- * - `colors.android.ts` 用 Material 3 十六进制实现每个 key
- * - `colors.ios.ts` 用 PlatformColor / DynamicColorIOS 实现同一批 key
- *
- * 调用点只认这套中性名(textPrimary / accent / surfaceHigh …),不出现任何平台专有 jargon
- * (M3 的 onSurface/primary/outline,iOS 的 label/systemBackground 都藏在各自平台文件里)。
- *
- * 值类型是 `string | OpaqueColorValue`:Android 侧全是字符串,iOS 侧多为 PlatformColor 对象。
- * RN 的 color 类样式属性(color/backgroundColor/borderColor)两者都吃。若需对颜色做字符串
- * 运算(叠 alpha),必须走 colorUtils 的 alpha()/blend(),它们对 OpaqueColorValue 会安全跳过。
- */
-
-import type { OpaqueColorValue } from 'react-native';
-
-/** 单个颜色槽:平台字符串或 iOS 原生色对象 */
-export type Color = string | OpaqueColorValue;
+export type Color = string;
 
 export interface ColorScheme {
   // === 文本 / 前景 ===
-  /** 主文本(iOS label / M3 onSurface) */
+  /** 主文本 */
   textPrimary: Color;
-  /** 次要文本、占位符、次级图标(iOS secondaryLabel / M3 onSurfaceVariant) */
+  /** 次要文本、占位符、次级图标 */
   textSecondary: Color;
-  /** 三级文本(iOS tertiaryLabel) */
+  /** 三级文本 */
   textTertiary: Color;
-  /** 禁用态文本(iOS quaternaryLabel) */
+  /** 禁用态文本 */
   textDisabled: Color;
 
   // === 强调色(品牌 / 交互主色)===
-  /** 强调色:Android=M3 primary(紫),iOS=单色墨 accent */
+  /** 强调色:M3 primary */
   accent: Color;
   /** 反色表面(snackbar)上的强调色,即 M3 inversePrimary */
   inverseAccent: Color;
@@ -58,9 +40,9 @@ export interface ColorScheme {
   surfaceHighest: Color;
 
   // === 线条 ===
-  /** 强边框(iOS opaqueSeparator / M3 outline) */
+  /** 强边框 */
   border: Color;
-  /** 细分隔线(iOS separator / M3 outlineVariant) */
+  /** 细分隔线 */
   separator: Color;
 
   // === 状态色 ===

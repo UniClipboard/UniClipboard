@@ -11,7 +11,6 @@ import settingsBackground from './settingsBackground.json';
 import settingsStorage from './settingsStorage.json';
 import settingsAbout from './settingsAbout.json';
 import settingsPermissions from './settingsPermissions.json';
-import settingsIos from './settingsIos.json';
 import shell from './shell.json';
 
 export default {
@@ -28,6 +27,5 @@ export default {
   settingsStorage,
   settingsAbout,
   settingsPermissions,
-  settingsIos,
   shell,
 };

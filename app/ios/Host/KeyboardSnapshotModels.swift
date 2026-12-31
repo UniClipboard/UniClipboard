@@ -99,3 +99,17 @@ struct KeyboardHeartbeat: Codable {
     case lastSeenAtMs = "last_seen_at_ms"
   }
 }
+
+func writeKeyboardFile(data: Data, to url: URL) throws {
+  let fileManager = FileManager.default
+  let tmp = url.deletingLastPathComponent().appendingPathComponent(
+    ".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
+  try data.write(to: tmp, options: [.atomic])
+  try? fileManager.setAttributes(
+    [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: tmp.path)
+  if fileManager.fileExists(atPath: url.path) {
+    _ = try fileManager.replaceItemAt(url, withItemAt: tmp)
+  } else {
+    try fileManager.moveItem(at: tmp, to: url)
+  }
+}

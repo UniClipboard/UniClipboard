@@ -118,22 +118,7 @@ final class KeyboardSnapshotStore {
       let kind = KeyboardItemKind(rawValue: item.kind) ?? .text
       guard hasFullAccess || kind != .image else { return nil }
       let effectivePinned = overrides[item.id]?.pinned ?? item.pinned
-      return KeyboardClipItem(
-        id: item.id,
-        revision: item.revision,
-        kind: kind,
-        title: item.title,
-        insertText: item.insertText,
-        fullText: item.fullText,
-        subtitle: item.subtitle,
-        domain: item.domain,
-        imageMeta: item.imageMeta,
-        thumbnailFile: item.thumbnailFile,
-        imageFile: item.imageFile,
-        deviceName: item.deviceName,
-        createdAtMs: item.createdAtMs,
-        pinned: effectivePinned
-      )
+      return item.clip(kind: kind, pinned: effectivePinned)
     }
     if items.isEmpty {
       return .empty
@@ -214,14 +199,14 @@ extension KeyboardSnapshotStore {
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: attrs)
     let state = IOSClipboard.State(version: version, handling: handling)
     if let data = try? JSONEncoder().encode(state) {
-      try? writeAtomic(data: data, to: url)
+      try? writeKeyboardFile(data: data, to: url)
     }
   }
 
   // MARK: - Snapshot Writeback (for Fast First Paint & Degraded Mode)
 
   func saveSnapshot(
-    items: [KeyboardClipItem],
+    items: [KeyboardSnapshotItem],
     historyRevision: String,
     selfDeviceName: String,
     keepThumbs: Set<String>,
@@ -232,33 +217,15 @@ extension KeyboardSnapshotStore {
     for dir in [root, thumbs, imgs] where !fileManager.fileExists(atPath: dir.path) {
       try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
     }
-    let rawItems = items.map { item in
-      KeyboardSnapshotItem(
-        id: item.id,
-        revision: item.revision,
-        kind: item.kind.rawValue,
-        title: item.title,
-        insertText: item.insertText,
-        fullText: item.fullText,
-        subtitle: item.subtitle,
-        domain: item.domain,
-        imageMeta: item.imageMeta,
-        thumbnailFile: item.thumbnailFile,
-        imageFile: item.imageFile,
-        deviceName: item.deviceName,
-        createdAtMs: item.createdAtMs,
-        pinned: item.pinned
-      )
-    }
     let raw = KeyboardSnapshotData(
       version: 1,
       generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
       historyRevision: historyRevision,
       selfDeviceName: selfDeviceName,
-      items: rawItems
+      items: items
     )
     if let data = try? JSONEncoder().encode(raw) {
-      try? writeAtomic(data: data, to: url)
+      try? writeKeyboardFile(data: data, to: url)
     }
     pruneOrphans(in: thumbs, keeping: keepThumbs)
     pruneOrphans(in: imgs, keeping: keepImages)
@@ -268,19 +235,6 @@ extension KeyboardSnapshotStore {
     let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
     for dir in [rootURL, thumbnailsDir, imagesDir].compactMap({ $0 }) where !fileManager.fileExists(atPath: dir.path) {
       try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
-    }
-  }
-
-  func writeAtomic(data: Data, to url: URL) throws {
-    let tmp = url.deletingLastPathComponent().appendingPathComponent(
-      ".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
-    try data.write(to: tmp, options: [.atomic])
-    try? fileManager.setAttributes(
-      [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: tmp.path)
-    if fileManager.fileExists(atPath: url.path) {
-      _ = try fileManager.replaceItemAt(url, withItemAt: tmp)
-    } else {
-      try fileManager.moveItem(at: tmp, to: url)
     }
   }
 
@@ -322,4 +276,25 @@ private struct PinOverrideEntry: Codable {
 
 private struct PinOverridesFile: Codable {
   var overrides: [String: PinOverrideEntry]
+}
+
+extension KeyboardSnapshotItem {
+  func clip(kind: KeyboardItemKind, pinned effectivePinned: Bool) -> KeyboardClipItem {
+    return KeyboardClipItem(
+      id: self.id,
+      revision: self.revision,
+      kind: kind,
+      title: self.title,
+      insertText: self.insertText,
+      fullText: self.fullText,
+      subtitle: self.subtitle,
+      domain: self.domain,
+      imageMeta: self.imageMeta,
+      thumbnailFile: self.thumbnailFile,
+      imageFile: self.imageFile,
+      deviceName: self.deviceName,
+      createdAtMs: self.createdAtMs,
+      pinned: effectivePinned
+    )
+  }
 }

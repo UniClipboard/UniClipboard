@@ -308,13 +308,25 @@ jobs:
           config="$ANDROID_AVD_HOME/unic-upgrade.avd/config.ini"
           sed -i '/^hw.clipboard *=/d' "$config"
           echo 'hw.clipboard = no' >> "$config"
-          "$ANDROID_HOME/emulator/emulator" -avd unic-upgrade -port 5554 -memory 4096 \
+          # The 16 KiB Play image runs first-boot setup services alongside the app.
+          ram=4096
+          if [[ "$PAGES" == 16384 ]]; then ram=6144; fi
+          "$ANDROID_HOME/emulator/emulator" -avd unic-upgrade -port 5554 -memory "$ram" \
             -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader \
             -feature -Vulkan > "$RUNNER_TEMP/upgrade-emulator.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           # ADB can reconnect during boot. Require consecutive ready probes
           # like mobile-native.yml before starting the single upgrade attempt.
+          boot_ready() {
+            local ready
+            ready=$(timeout 5s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null) || return 1
+            [[ ${ready%$'\r'} == 1 ]] || return 1
+            if [[ "$PAGES" == 16384 ]]; then
+              timeout 5s adb -s emulator-5554 shell \
+                'test "$(settings get global device_provisioned)" = 1 && test "$(settings get secure user_setup_complete)" = 1' 2>/dev/null
+            fi
+          }
           stable=0
           deadline=$((SECONDS + 240))
           while (( SECONDS < deadline )); do
@@ -322,7 +334,7 @@ jobs:
               echo 'Android emulator exited during boot' >&2
               exit 1
             fi
-            if ready=$(timeout 5s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null) && [[ ${ready%$'\r'} == 1 ]]; then
+            if boot_ready; then
               stable=$((stable + 1))
               if (( stable == 5 )); then break; fi
             else
@@ -334,6 +346,7 @@ jobs:
             echo 'Android emulator did not become ready' >&2
             exit 1
           fi
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
           folder=dist/mobile-android
           apk=$(jq -er .artifact.name "$folder/x86_64-candidate.json")
           python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade.json --pages "$PAGES"

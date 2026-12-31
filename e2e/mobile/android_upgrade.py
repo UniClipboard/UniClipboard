@@ -68,17 +68,23 @@ class Emulator:
 
     def wait(self, *labels):
         deadline = time.monotonic() + 40
+        surface = "no hierarchy"
         while time.monotonic() < deadline:
             raw = self.adb("exec-out", "uiautomator", "dump", "/dev/tty")
             if "</hierarchy>" in raw:
                 root = ET.fromstring(raw[:raw.index("</hierarchy>") + len("</hierarchy>")])
+                surface = "other window"
                 for node in root.iter("node"):
-                    if node.get("package") == PACKAGE and any(
-                        node.get(k) in labels for k in ("text", "resource-id", "content-desc")
-                    ):
+                    if node.get("package") != PACKAGE:
+                        continue
+                    surface = "app"
+                    if any(node.get(k) in labels for k in ("text", "resource-id", "content-desc")):
                         return node
             time.sleep(0.6)
-        raise RuntimeError("Expected app UI did not appear")
+        # Only report the window category and numeric exit reasons, never UI or log contents.
+        exits = self.shell("dumpsys", "activity", "exit-info", PACKAGE)
+        reasons = re.findall(r"\breason=(\d+)", exits)[:6]
+        raise RuntimeError(f"Expected app UI did not appear (surface={surface}, exit reasons={reasons})")
 
     def tap(self, *labels):
         node = self.wait(*labels)

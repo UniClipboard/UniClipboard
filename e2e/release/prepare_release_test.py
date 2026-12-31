@@ -1322,7 +1322,15 @@ case "$1 $2" in
     [[ -n "${{EXISTING_SOURCE:-}}" ]] || exit 1
     echo '{{"isDraft":false,"isPrerelease":true}}'
     exit 0 ;;
-  "api "*) echo "$EXISTING_SOURCE"; exit 0 ;;
+  "api "*/git/matching-refs/*)
+    [[ -z "${{QUERY_FAILURE:-}}" ]] || exit 1
+    if [[ -n "${{EXISTING_SOURCE:-}}${{TAG_SOURCE:-}}" ]]; then echo true; else echo false; fi
+    exit 0 ;;
+  "api "*/git/refs)
+    [[ "$*" == *"ref=refs/tags/harmonyos/v2.5.0-build.207"* && "$*" == *"sha=$SOURCE_SHA"* ]] || exit 1
+    exit 0 ;;
+  "api "*/commits/refs/tags/*) echo "${{TAG_SOURCE:-${{EXISTING_SOURCE:-$SOURCE_SHA}}}}"; exit 0 ;;
+  "api "*) exit 1 ;;
 esac
 printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
 """,
@@ -1357,7 +1365,7 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
             self.assertFalse(log_file.exists())
 
         harmony = [
-            f"release create harmonyos/v2.5.0-build.207 --repo example/repo --target {source} --prerelease --latest=false --title Unic HarmonyOS 2.5.0 (build 207) --notes-file {self.tmp}/harmonyos.md",
+            f"release create harmonyos/v2.5.0-build.207 --repo example/repo --verify-tag --prerelease --latest=false --title Unic HarmonyOS 2.5.0 (build 207) --notes-file {self.tmp}/harmonyos.md",
             f"workflow run release-harmonyos.yml --repo example/repo --ref main -f tag=harmonyos/v2.5.0-build.207 -f expected_source={source}",
         ]
         cases = [
@@ -1427,10 +1435,14 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
                 self.assertIn("Notes .md", content)
                 self.assertIn("Notes .zh.md", content)
 
-
         retry = {**env, "GITHUB_RUN_ATTEMPT": "2", "SOURCE_SHA": source, "VERSION": "2.5.0"}
         log_file.unlink()
-        for bad in ({"EXISTING_SOURCE": "0" * 40}, {"EXISTING_SOURCE": source, "GITHUB_RUN_ATTEMPT": "1"}):
+        for bad in (
+            {"EXISTING_SOURCE": "0" * 40},
+            {"EXISTING_SOURCE": source, "GITHUB_RUN_ATTEMPT": "1"},
+            {"TAG_SOURCE": "0" * 40},
+            {"QUERY_FAILURE": "1"},
+        ):
             with self.assertRaises(subprocess.CalledProcessError):
                 run_bash(repo, publish, {**retry, **bad})
             self.assertFalse(log_file.exists())

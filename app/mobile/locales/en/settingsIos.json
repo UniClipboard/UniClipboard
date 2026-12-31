@@ -1,0 +1,274 @@
+{
+  "keyboard": {
+    "title": "Keyboard",
+    "status": {
+      "done": "Done",
+      "undetectable": "Can't detect",
+      "notAdded": "Not added",
+      "on": "On",
+      "off": "Off",
+      "notChecked": "Not checked",
+      "detected": "Detected"
+    },
+    "hero": {
+      "title": "Your clips, where you type",
+      "description": "Use the Unic keyboard to insert text and links from your clipboard history in other apps."
+    },
+    "almostThere": {
+      "title": "Keyboard added",
+      "description": "You can insert saved text and links now. Turn on Full Access to sync while the keyboard is open."
+    },
+    "ready": {
+      "title": "Ready",
+      "description": "On, with Full Access"
+    },
+    "guide": {
+      "try": "Try the keyboard",
+      "example": "Example",
+      "enable": {
+        "tab": "Add",
+        "title": "Add the Unic keyboard",
+        "body": "Open Settings below. Tap Keyboards and turn on Unic."
+      },
+      "access": {
+        "tab": "Access",
+        "title": "Enable live sync (optional)",
+        "body": "Turn on Allow Full Access, then tap Allow. Skip this step if you only insert saved text and links."
+      },
+      "use": {
+        "tab": "Switch",
+        "title": "Switch to Unic",
+        "body": "Tap the button below to show the keyboard. Touch and hold the globe key, then choose Unic."
+      },
+      "keyboards": "Keyboards"
+    },
+    "setup": {
+      "title": "Live sync setup · {{done}} of 3",
+      "add": {
+        "title": "Add Unic keyboard",
+        "subtitle": "Settings › Apps › Unic › Keyboards"
+      },
+      "fullAccess": {
+        "title": "Allow Full Access",
+        "subtitle": "Optional for inserting saved text and links",
+        "path": "Keyboards › Unic › Allow Full Access",
+        "readsOnly": "Reads and syncs the clipboard only while open; never logs keystrokes",
+        "sendsOnly": "Sends only to devices in your space",
+        "systemWarning": "iOS shows a general warning when you turn this on."
+      },
+      "switch": {
+        "title": "Switch to it once",
+        "subtitle": "Confirms everything works",
+        "instructions": "Tap the field, then press and hold the globe key and choose Unic.",
+        "placeholder": "Tap to bring up the keyboard",
+        "detected": "Detected, with Full Access. You're all set.",
+        "stillOffHint": "Saved text and links work with Full Access off."
+      }
+    },
+    "openSettings": "Open iOS Settings",
+    "openSettingsHint": "iOS doesn't let apps add keyboards for you. This page updates when you come back.",
+    "howToUse": {
+      "title": "How to use",
+      "switchTitle": "Switch keyboards",
+      "switchDescription": "In any app, press and hold the globe key and choose Unic.",
+      "tryLabel": "Try it here",
+      "tryPlaceholder": "Tap to bring up the keyboard"
+    },
+    "sync": {
+      "title": "Live Sync",
+      "autoCapture": "Auto-sync system clipboard",
+      "footer": "Live sync requires Full Access. While open, the Unic keyboard automatically reads text and images from the system clipboard and sends them to your devices. Incoming clips refresh the list and copy to your clipboard. Unic never logs keystrokes.",
+      "pastePermissionTitle": "Avoid Paste Prompts",
+      "pastePermissionSubtitle": "Settings › Unic › Paste from Other Apps › Allow"
+    },
+    "feedback": {
+      "title": "Key feedback",
+      "footer": "Changes take effect the next time you open the keyboard.",
+      "sound": "Key sound",
+      "haptic": "Haptic feedback"
+    },
+    "systemSettings": {
+      "row": "Keyboard settings in iOS",
+      "footer": "Remove the keyboard or turn off Full Access there."
+    }
+  },
+  "share": {
+    "title": "Share",
+    "testMessage": "Share test from Unic 👋",
+    "hero": {
+      "title": "Send from any app",
+      "description": "Choose Unic in the share sheet, select devices, then tap Send. Check the result without leaving the current app."
+    },
+    "flow": {
+      "tapShare": "Tap Share",
+      "pickApp": "Pick Unic",
+      "chooseDevices": "Choose devices"
+    },
+    "tryButton": "Try it now",
+    "worksWith": {
+      "title": "Works with",
+      "text": "Text",
+      "links": "Links",
+      "images": "Images",
+      "files": "Files"
+    },
+    "quickAccess": {
+      "title": "Quick access",
+      "footer": "Nothing to switch on. Unic is in the share sheet as soon as it's installed.",
+      "favoritesRow": "Pin to Favorites",
+      "favoritesRowSubtitle": "Keep Unic first in the app row · 4 steps"
+    },
+    "guide": {
+      "title": "Pin to Favorites",
+      "progress": "Step {{current}} of {{total}}",
+      "back": "Previous step",
+      "close": "Close",
+      "next": "Next step",
+      "done": "Done",
+      "openShareSheet": "Open share sheet",
+      "steps": {
+        "openSheet": {
+          "title": "Open any share sheet",
+          "description": "Tap Share in any app, or use Open share sheet below to practice with a sample."
+        },
+        "findMore": {
+          "title": "Scroll to More",
+          "description": "Swipe the row of app icons all the way to the left, then tap More at the end."
+        },
+        "addFavorite": {
+          "title": "Add Unic to Favorites",
+          "description": "Tap Edit, then the green plus next to Unic."
+        },
+        "moveToTop": {
+          "title": "Move it to the top",
+          "description": "Drag Unic by its handle above the others, then tap Done."
+        }
+      },
+      "illustration": {
+        "noteTitle": "Meeting notes",
+        "noteSubtitle": "Notes · Plain text",
+        "airDrop": "AirDrop",
+        "messages": "Messages",
+        "notes": "Notes",
+        "reminders": "Reminders",
+        "more": "More",
+        "apps": "Apps",
+        "done": "Done",
+        "favorites": "Favorites",
+        "suggestions": "Suggestions"
+      }
+    }
+  },
+  "diagnostics": {
+    "title": "Diagnostics",
+    "package": {
+      "appVersion": "App version",
+      "format": "File format",
+      "zipArchive": "ZIP archive",
+      "logRange": "Log range",
+      "lastThreeDays": "Last 3 days",
+      "appLogs": "App logs",
+      "engineLogs": "Engine logs",
+      "shareAttempts": "Share attempt records",
+      "included": "Included",
+      "footer": "The ZIP contains redacted app logs, Engine logs, app state, and Share attempt records. Clipboard contents and credentials are excluded.",
+      "summary": "ZIP of the last 3 days, without clipboard content"
+    },
+    "action": {
+      "generate": "Export logs",
+      "sendTo": "Send to"
+    },
+    "error": {
+      "title": "Couldn't create diagnostics",
+      "message": "Please try again later."
+    },
+    "warning": {
+      "engineLogsMissing": "Engine logs were not found, so the package has no Engine evidence. Restart Unic and export again.",
+      "engineLogsUnreadable": "Some or all Engine logs were found but couldn't be read, so the package may be incomplete. Restart Unic and export again.",
+      "engineLogsWrittenNotFound": "The Engine reports written logs, but the files are missing from disk. The package is incomplete; restart Unic and export again.",
+      "networkLogsIncomplete": "Network logs may be incomplete: some files could not be flushed, read or verified. Only this process was flushed; other processes such as the keyboard were not."
+    },
+    "capture": {
+      "title": "Detailed diagnostics",
+      "start": "Start detailed recording (10 minutes)",
+      "stop": "Stop detailed recording",
+      "description": "Start recording before reproducing the issue, then export logs. Details stay on this device for a capture of up to 10 minutes. Earlier activity is not recovered, and other extensions are not enabled automatically.",
+      "remaining": "Recording, about {{count}} minutes left",
+      "failed": "Could not complete the action. Please try again.",
+      "unavailable": "Unavailable until the service is ready."
+    }
+  },
+  "shortcuts": {
+    "title": "Shortcuts",
+    "hero": {
+      "title": "One-tap clipboard sync",
+      "description": "Pass your clipboard to Unic from Apple Shortcuts to sync silently in the background without switching apps or hitting iOS pasteboard limits."
+    },
+    "flow": {
+      "getClipboard": "Get Clipboard",
+      "syncToUnic": "Sync to Unic",
+      "instantDone": "Synced silently"
+    },
+    "importButton": "Add Shortcut",
+    "openShortcutsButton": "Open Shortcuts to Create",
+    "openFailedTitle": "Couldn't open Shortcuts",
+    "openFailedBody": "Make sure the Apple Shortcuts app is installed, then open it manually.",
+    "target": {
+      "sectionTitle": "Default target device",
+      "label": "Sync target",
+      "allDevices": "All paired devices",
+      "footer": "Used whenever the Shortcut action leaves Target Device empty.",
+      "saveFailed": "Could not save default target device"
+    },
+    "steps": {
+      "sectionTitle": "Set up in 2 steps",
+      "step1": {
+        "title": "Add \"Get Clipboard\"",
+        "detail": "Create a new shortcut in Apple Shortcuts and add the built-in \"Get Clipboard\" action."
+      },
+      "step2": {
+        "title": "Add \"Sync to Unic\"",
+        "detail": "Search for Unic and add \"Sync to Unic\". Its input connects automatically to Clipboard (supports text, links, images, and files)."
+      },
+      "step3": {
+        "title": "Tap \"Always Allow\" once",
+        "detail": "iOS asks for confirmation only on the first run. After that, it runs silently in the background."
+      },
+      "relayNote": "Enabling Hybrid Relay (Unic Cloud or a self-hosted relay) lets background runs upload immediately without waiting for P2P reconnection."
+    },
+    "triggers": {
+      "sectionTitle": "Fast ways to trigger",
+      "actionButton": {
+        "title": "Action Button",
+        "detail": "Assign the shortcut in Settings → Action Button → Shortcut to sync with one press."
+      },
+      "backTap": {
+        "title": "Back Tap",
+        "detail": "Assign it in Settings → Accessibility → Touch → Back Tap to sync with a double tap."
+      },
+      "controlCenter": {
+        "title": "Control Center / Widgets",
+        "detail": "Add the shortcut to Control Center or your Home Screen for one-tap sending."
+      }
+    }
+  },
+  "sync": {
+    "footer": "When Auto-copy received is on, new content from paired devices is written to this device clipboard immediately; when off, it is only highlighted on Home. Auto-send copied reads every copy, so set Clipboard access to Allow first or iOS will ask each time.",
+    "autoApply": "Auto-copy received",
+    "autoPush": "Auto-send copied",
+    "sse": "Live push (SSE)"
+  },
+  "extensions": {
+    "footer": "The share extension lets you send items to Unic directly from the iOS share sheet in other apps.",
+    "keyboard": "Keyboard",
+    "share": "Share",
+    "shortcuts": "Shortcuts"
+  },
+  "keyboardHint": {
+    "needsFullAccess": "Needs full access",
+    "notEnabled": "Not enabled"
+  },
+  "general": {
+    "checkUpdateOnLaunch": "Check for updates on launch"
+  }
+}

@@ -11,7 +11,7 @@ This is the entry point for physical-host and native simulator testing. `e2e/two
 ## iOS simulator image send
 
 Use an Apple silicon Mac with Xcode, the selected iOS runtime, Go, Python
-3.11 or later, Node.js from [`app/expo/.nvmrc`](../../app/expo/.nvmrc),
+3.11 or later, Node.js from [`app/.nvmrc`](../../app/.nvmrc),
 and Bun 1.4.2. Prepare a signed simulator Shell with the
 [receiver body pacer](../ios-sync-latency/README.md#run-the-simulator-comparison).
 Keep two dedicated iOS simulators booted. Copy

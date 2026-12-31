@@ -22,7 +22,7 @@ cp e2e/CASES.md "$out/index.md"
 mkdir e2e/missing-case
 touch e2e/missing-case/run.go
 sed '/m2d-setup.mjs/d' "$out/index.md" > e2e/CASES.md
-printf '\n[duplicate](../app/expo/e2e/flows/search.mjs)\n[broken](absent.md)\n' >> e2e/CASES.md
+printf '\n[duplicate](../app/mobile/e2e/flows/search.mjs)\n[broken](absent.md)\n' >> e2e/CASES.md
 touch e2e/cli/testdata/unregistered.txtar app/desktop/e2e/cases/unregistered.txtar
 if ./check > "$out/rejected.log"; then
     echo "Expected invalid catalogs to fail" >&2

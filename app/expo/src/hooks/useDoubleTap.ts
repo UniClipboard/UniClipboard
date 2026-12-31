@@ -7,7 +7,7 @@ export const DOUBLE_TAP_TIMEOUT_MS = 300;
  * 在同一个 onPress 上区分单击与双击。
  *
  * 传入 onDoubleTap 时,单击要等双击窗口过去才触发;第二次点按落在窗口内则只触发双击。
- * 不传 onDoubleTap(如多选模式、iOS)时单击立即触发,没有额外延迟。
+ * 不传 onDoubleTap(如多选模式)时单击立即触发,没有额外延迟。
  */
 export function useDoubleTap(
   onSingleTap: () => void,

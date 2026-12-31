@@ -713,13 +713,6 @@
             "status": "unauthorized",
             "monitoring_status": "setup-required"
           }
-        },
-        "keyboard": {
-          "added": true,
-          "has_full_access_seen": false,
-          "sound_enabled": true,
-          "haptic_enabled": true,
-          "auto_sync_enabled": false
         }
       }
     },

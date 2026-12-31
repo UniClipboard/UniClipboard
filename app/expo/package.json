@@ -9,20 +9,17 @@
   "scripts": {
     "start": "expo start",
     "start:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo expo start",
-    "ios": "XCODE_XCCONFIG_FILE=\"${XCODE_XCCONFIG_FILE:-$PWD/ios-cache.xcconfig}\" expo run:ios",
-    "ios:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo npm run ios --",
     "android": "expo run:android",
     "android:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo expo run:android",
-    "prebuild": "expo prebuild",
+    "prebuild": "expo prebuild --platform android",
     "type-check": "tsc --noEmit",
     "designspec": "node scripts/designspec/run.mjs",
     "designspec:test": "node --test scripts/designspec/stability.test.mjs scripts/designspec/swipe_motion.test.mjs scripts/designspec/refresh_feedback.test.mjs",
     "designspec:scan": "node scripts/designspec/run.mjs --scan-sheets",
-    "build:engine": "../../bindings/scripts/build-mobile.sh",
+    "build:engine": "UNIC_MOBILE_RELEASE_PLATFORM=android ../../bindings/scripts/build-mobile.sh",
     "scenes:list": "node scripts/capture-demo-scenes.mjs --list-scenes",
     "scenes:capture": "node scripts/capture-demo-scenes.mjs",
     "verify": "node scripts/verify-shell.mjs",
-    "postinstall": "node scripts/patch-apple-targets.cjs && node scripts/patch-react-native-screens-search-tab.cjs && node scripts/patch-react-native-screens-tab-bar-animation.cjs",
     "doctor": "npx react-doctor@latest"
   },
   "dependencies": {
@@ -35,10 +32,8 @@
     "@shopify/flash-list": "2.0.2",
     "expo": "57.0.22",
     "expo-application": "57.0.3",
-    "expo-blur": "57.0.3",
     "expo-crypto": "57.0.4",
     "expo-font": "57.0.4",
-    "expo-glass-effect": "57.0.3",
     "expo-haptics": "57.0.3",
     "expo-localization": "57.0.2",
     "expo-system-ui": "57.0.4",
@@ -57,12 +52,10 @@
     "zustand": "5.0.11"
   },
   "devDependencies": {
-    "@bacons/apple-targets": "4.0.7",
     "@types/react": "19.2.14",
     "babel-plugin-module-resolver": "5.0.2",
     "babel-preset-expo": "57.0.11",
     "bun-types": "1.4.2",
-    "sf-symbols-typescript": "2.2.0",
     "typescript": "6.0.3"
   }
 }

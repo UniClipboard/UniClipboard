@@ -320,7 +320,7 @@ export const AboutSection = memo(function AboutSection() {
           testID="about-project-home"
           icon={ICONS.globe}
           iconTone="muted"
-          title={t('settings:ios.about.projectHome')}
+          title={t('settings:about.projectHome')}
           description="Unic"
           trailing={{ text: 'GitHub', chevron: true }}
           onPress={() => void openWebLink(PROJECT_HOME)}

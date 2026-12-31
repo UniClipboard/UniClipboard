@@ -105,6 +105,10 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
     fail("ios_typography.scoped_files cannot be empty");
   }
 
+  for (const file of ["../ios/Unic/Transfers.swift", "../ios/Unic/SendPanel.swift"]) {
+    if (!typo.scoped_files.includes(file)) fail("Missing native typography scope " + file);
+  }
+
   const pixel = laws.pixel;
   if (!pixel || pixel.enabled !== true) {
     fail("pixel.enabled cannot be disabled");
@@ -151,7 +155,7 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   }
 
   const pages = laws.settings_interaction?.developer_pages;
-  if (!Array.isArray(pages) || !pages.includes("src/screens/settings/ios/DeveloperPage.tsx") ||
+  if (!Array.isArray(pages) || !pages.includes("../ios/Unic/Developer.swift") ||
       !pages.includes("src/screens/settings/android/DeveloperSection.tsx")) {
     fail("settings_interaction must cover both Developer Options pages");
   }
@@ -197,7 +201,7 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   }
   if (
     !Array.isArray(stab.nearby_header_files) ||
-    !stab.nearby_header_files.includes("src/screens/ios/devices/PairingSheets.tsx") ||
+    !stab.nearby_header_files.includes("../ios/Unic/Devices.swift") ||
     !stab.nearby_header_files.includes("src/screens/pairing/NearbyPairingSection.tsx")
   ) {
     fail("state_stability.nearby_header_files must cover both iOS and Android nearby headers");
@@ -223,11 +227,11 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   if (!swipe || swipe.enabled !== true) {
     fail("ios_swipe_motion.enabled cannot be disabled");
   }
-  if (swipe.row_file !== "src/components/ios/HistoryListRow.tsx") {
-    fail("ios_swipe_motion.row_file must target src/components/ios/HistoryListRow.tsx");
+  if (swipe.row_file !== "../ios/Unic/History.swift") {
+    fail("ios_swipe_motion.row_file must target ../ios/Unic/History.swift");
   }
-  if (swipe.logic_file !== "src/components/ios/historyRowSwipe.ts") {
-    fail("ios_swipe_motion.logic_file must target src/components/ios/historyRowSwipe.ts");
+  if (swipe.logic_file !== "../ios/Unic/SwipeRow.swift") {
+    fail("ios_swipe_motion.logic_file must target ../ios/Unic/SwipeRow.swift");
   }
   if (swipe.forbid_translucent_pressed_swap !== true) {
     fail("ios_swipe_motion.forbid_translucent_pressed_swap cannot be disabled");

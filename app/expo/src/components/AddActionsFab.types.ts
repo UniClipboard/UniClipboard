@@ -16,9 +16,9 @@ export const FAB_SIZE = 56;
 export type FabAnchor = 'start' | 'end';
 
 export interface AddActionsFabProps {
-  /** 悬浮菜单是否展开(Android 受控；iOS 原生 Menu 自行管理) */
+  /** 悬浮菜单是否展开 */
   open: boolean;
-  /** 更新 Android 受控状态；iOS 仅在执行菜单项时用于重置共享状态 */
+  /** 更新 Android 受控状态 */
   onOpenChange: (open: boolean) => void;
   /** 相机拍摄后上传 */
   onTakePhoto: () => void;
@@ -28,8 +28,6 @@ export interface AddActionsFabProps {
   onPickFile: () => void;
   /** 上传当前系统剪贴板内容 */
   onUploadClipboard: () => void;
-  /** 立即与服务器同步(iOS 融合入菜单末项;Android 由下拉刷新承担,菜单不提供) */
-  onSync: () => void;
   theme: ReturnType<typeof useTheme>['theme'];
   /** 水平锚定方向,默认 `'end'`(右下)。 */
   anchor?: FabAnchor;
@@ -37,7 +35,7 @@ export interface AddActionsFabProps {
   horizontalInset?: number;
   /**
    * Android:菜单展开态的即时信号(UI 线程)。点按时立即写入,不等父级重渲,供悬浮导航
-   * 胶囊等同屏元素同步让位。iOS 原生 Menu 不使用。
+   * 胶囊等同屏元素同步让位。
    */
   openSignal?: SharedValue<boolean>;
 }

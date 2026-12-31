@@ -7,7 +7,7 @@ export interface WordPickerOverlayProps {
   anchor?: CardAnchorRect | null;
   /** 来源设备名，页面副标题展示「来自 X」；本机条目为空 */
   deviceName?: string | null;
-  /** 把当前输出文本发送到其他设备；不传则不显示「发送到」（iOS 暂不提供） */
+  /** 把当前输出文本发送到其他设备；不传则不显示「发送到」 */
   onSendTo?: (text: string) => void;
   onDismiss: () => void;
 }

@@ -32,11 +32,6 @@ export type CardActionGroup = 'primary' | 'content' | 'organize' | 'danger';
 
 const GROUP_ORDER: CardActionGroup[] = ['primary', 'content', 'organize', 'danger'];
 
-/**
- * 卡片长按菜单的动作描述，平台无关（不含 handler、不含图标——两个平台的图标
- * 分别在各自的渲染层按 key 映射）。Android 与 iOS 共用同一份
- * "哪些动作对哪种 displayKind 可见"的判定，避免两处平台实现各自维护一份条件分支。
- */
 export interface CardActionDescriptor {
   key: string;
   label: string;

@@ -64,7 +64,7 @@ export const ClipboardAccessSection = memo(function ClipboardAccessSection() {
           <Spacer modifiers={[widthModifier(14)]} />
           <Column modifiers={[weight(1)]}>
             <ComposeText style={HERO_TITLE_STYLE}>
-              {t('settings:ios.extensions.clipboardAccess')}
+              {t('settings:category.clipboard')}
             </ComposeText>
             <ComposeText color={allReady ? colors.onPrimaryContainer : colors.onSurfaceVariant}>
               {`${t('settings:live.observe')}：${observeText} · ${t('settings:live.apply')}：${applyText}`}

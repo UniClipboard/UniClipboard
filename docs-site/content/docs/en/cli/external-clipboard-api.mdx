@@ -15,7 +15,10 @@ Open **Settings → Sync & Data → External API** and turn on **Enable external
 
 ### iOS and Android
 
-Follow the [mobile setup guide](../core-features/mobile#external-access) to choose permissions. Tap **Show or create token**, then turn on **Enable external access**. Keep the main Unic app in the foreground. Even if the status says **Listening**, requests return `401` until you create a token.
+Follow the [mobile setup guide](../core-features/mobile#external-access) to choose permissions. Keep the main Unic app in the foreground. Even if the status says **Listening**, requests return `401` until you create a token.
+
+- **iOS**. Tap **Show access token**, then turn on **External access**.
+- **Android**. Tap **Show or create token**, then turn on **Enable external access**.
 
 ### Headless host
 
@@ -34,7 +37,7 @@ Keep the bearer token private and send it only in the `Authorization: Bearer` he
 
 To test a phone, use its token to send `GET /ext/v1/health` over HTTP. A `200` response confirms access. For a tool on the same device, use `127.0.0.1` and the configured port.
 
-HTTP sends the token and clipboard data without encryption. Only on a trusted LAN, set **Listen address** on the phone to `0.0.0.0` to allow other devices to connect. Enter the phone’s LAN address and port in the tool.
+HTTP sends the token and clipboard data without encryption. For connections from other devices, use a trusted LAN. On iOS, turn on **Local network** and confirm **Allow**. On Android, set **Listen address** to `0.0.0.0`. Enter the phone’s LAN address and port in the tool.
 
 The commands below test a Desktop or headless service on the same computer.
 
@@ -290,8 +293,8 @@ unic config set external_api.enabled false
 
 | Result / Status | What to Check |
 |---|---|
-| Connection refused | Check the listen address and port. On mobile, return to Unic and tap **Refresh status or retry**. On a computer, check the running daemon and the active profile’s `external_api.enabled` |
-| `401` | On the device hosting the API, tap **Show or create token** on mobile or run `unic api token show` on a computer. Update your tool’s token |
+| Connection refused | Check the listen address and port. On mobile, return to Unic and tap **Refresh** on iOS to check the status or **Refresh status or retry** on Android. On a computer, check the running daemon and the active profile’s `external_api.enabled` |
+| `401` | Tap **Show access token** on iOS or **Show or create token** on Android. On a computer, run `unic api token show`. Update your tool’s token |
 | `403` | Check read/write switches, the `Host` header (must match configured port, and be loopback when bound to loopback), and ensure no `Origin` header is sent |
 | `409` | Re-fetch metadata for a stale `ETag`, or retry with the original body and same `Idempotency-Key` |
 | `413` / `415` | Check the request size and `Content-Type`. Use `mode=sync` for files, HTML, or multiple formats on mobile |

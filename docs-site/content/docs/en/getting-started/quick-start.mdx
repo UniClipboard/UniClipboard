@@ -19,7 +19,8 @@ Follow [Installation](./install) to run Unic on both devices:
   - On macOS, **Enable auto-paste** is optional. Click **Enable now** and follow the floating guide to grant Accessibility permission in System Settings. If macOS asks for your password, enter it in the system prompt. To set this up later, click **Not now**.
   - On macOS, setup shows your first shortcut for opening [Quick Panel](../core-features/quick-panel#custom-shortcuts). The default is `⌃⌘V` (press Control, Command, and V together).
 - **Mobile (iOS / Android)**:
-  - First launch opens a quick setup guide where you can pair your first device via nearby discovery, QR code, or a 6-digit code—or skip straight to clipboard history.
+  - On first launch, start pairing through nearby discovery, a QR code, or a 6-digit code. If Unic finds v1 history, first decide whether to [import it](../migration/v1-to-v2).
+  - On iPhone or iPad, tap **Pair Later** to add a device later. Set up clipboard access and the keyboard as needed, tap **Get Started**, and choose whether to share diagnostics.
   - Your clipboard history stays stored locally on your device with no cloud account required.
 
 ![Desktop First-Install Setup wizard shown on initial launch](/images/docs/getting-started/first-install-setup.png)
@@ -51,8 +52,9 @@ The one-time **6-digit pairing code** expires within 5 minutes. Use the digits o
   </Tab>
   <Tab value="Desktop ↔ Mobile (iOS / Android)">
     1. On your phone, open **Devices → Add Device** and tap **Enter 6-digit code** or **Scan pairing QR code**.
-    2. When the verification screen appears, expand **Full fingerprint** and check that all 8 groups match the computer.
-    3. Keep **Automatic sync** (or choose **LAN Direct only** under **Advanced**), then tap **Confirm & Connect** on both devices.
+    2. On iPhone or iPad, open **Devices → Devices awaiting approval** and tap the other device. On Android, expand **Full fingerprint** on the verification screen.
+    3. Compare the full fingerprint with the one on your computer. Only if every character matches, turn on **I verified the fingerprint** and tap **Approve and allow sync** on iOS, or tap **Confirm & Connect** on Android.
+    4. Click **Confirm & Connect** on your computer.
   </Tab>
   <Tab value="CLI">
     For headless Linux machines or SSH sessions, pair interactively from the terminal:
@@ -105,7 +107,7 @@ For supported content types and how duplicate copies are handled, see [Clipboard
   <Tab value="iOS">
     Choose a sync method for your iOS version and what you want to do.
 
-    1. **Sync when you open Unic**. Open **Unic** in iOS Settings (on iOS 18 or later, tap **Apps** first). Set **Paste from Other Apps** to **Allow** to stop repeated prompts. With **Detect clipboard changes** and **Settings → Clipboard sync → Auto-send copied** turned on, returning to Unic automatically reads and syncs new clipboard items. If auto-send is off, tap **Read** on Home to save the item to history.
+    1. **Sync when you open Unic**. Open **Unic** in iOS Settings (on iOS 18 or later, tap **Apps** first). Set **Paste from Other Apps** to **Allow** to stop repeated prompts. With **Settings → Sync → Detect clipboard changes** and **Settings → Clipboard sync → Auto-send copied** turned on, returning to Unic automatically reads and syncs new clipboard items. If auto-send is off, tap **Read** on Home to save the item to history.
     2. **Unic keyboard (iOS 16.4 or later)**. Open **Settings → General → Keyboard → Keyboards → Add New Keyboard** and select **Unic**. In a field that supports third-party keyboards, hold the globe key and choose **Unic**.
        - Tap a text card to insert the full message. For just a verification code, tap the code suggestion. You can also long-press the card to [select part of a message](../core-features/mobile#select-part-of-a-message).
        - Turn on **Allow Full Access** to sync or [send to a device from the keyboard](../core-features/mobile#send-to-a-device-from-the-keyboard).

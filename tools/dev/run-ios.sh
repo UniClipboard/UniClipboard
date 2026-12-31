@@ -6,7 +6,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-for cmd in xcrun xcodebuild node npm python3; do
+for cmd in xcrun xcodebuild python3; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "error: required command not found: $cmd" >&2
     exit 1
@@ -14,16 +14,14 @@ for cmd in xcrun xcodebuild node npm python3; do
 done
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-EXPO_DIR="$ROOT_DIR/app/expo"
-IOS_DIR="$EXPO_DIR/ios"
+IOS_DIR="$ROOT_DIR/app/ios"
 DERIVED_DATA="${IOS_DERIVED_DATA:-$ROOT_DIR/.cache/ios-sim/DerivedData}"
 CONFIGURATION="${IOS_CONFIGURATION:-Release}"
 SKIP_GO_BUILD="${IOS_SKIP_GO_BUILD:-0}"
-FORCE_PREBUILD="${IOS_PREBUILD:-0}"
 OPEN_SIMULATOR="${IOS_OPEN_SIMULATOR:-1}"
-SCHEME="UniClipboardUIShell"
+SCHEME="Unic"
 BUNDLE_ID="app.uniclipboard.UniClipboard.dev"
-XCFRAMEWORK="$EXPO_DIR/modules/unic-engine/ios/Frameworks/UnicCore.xcframework"
+XCFRAMEWORK="$IOS_DIR/Frameworks/UnicCore.xcframework"
 
 # 1. Pick or reuse an available iOS Simulator.
 pick_simulator() {
@@ -90,13 +88,7 @@ if [[ "$OPEN_SIMULATOR" != "0" ]]; then
   open -a Simulator --args -CurrentDeviceUDID "$SIM_UDID" >/dev/null 2>&1 || true
 fi
 
-# 2. Ensure Expo JS dependencies exist.
-if [[ ! -d "$EXPO_DIR/node_modules" ]]; then
-  echo "==> Installing Expo dependencies (npm ci)..."
-  (cd "$EXPO_DIR" && npm ci)
-fi
-
-# 3. Build current Go UnicCore.xcframework for iOS.
+# 2. Build current Go UnicCore.xcframework for iOS.
 if [[ "$SKIP_GO_BUILD" == "1" && -d "$XCFRAMEWORK" ]]; then
   echo "==> Skipping Go XCFramework build (IOS_SKIP_GO_BUILD=1)"
 else
@@ -104,38 +96,19 @@ else
   UNIC_MOBILE_RELEASE_PLATFORM=ios bash "$ROOT_DIR/bindings/scripts/build-mobile.sh"
 fi
 
-# 4. Ensure iOS Xcode workspace & Pods are generated and up to date.
-if ! grep -Fq "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;" "$IOS_DIR/$SCHEME.xcodeproj/project.pbxproj" 2>/dev/null; then
-  FORCE_PREBUILD=1
-fi
-if [[ "$FORCE_PREBUILD" == "1" ]]; then
-  echo "==> Running expo prebuild for iOS..."
-  (cd "$EXPO_DIR" && npx expo prebuild --platform ios --no-install)
-fi
-
-if [[ "$FORCE_PREBUILD" == "1" || ! -d "$IOS_DIR/$SCHEME.xcworkspace" || ! -f "$IOS_DIR/Podfile.lock" ]]; then
-  if ! command -v pod >/dev/null 2>&1; then
-    echo "error: CocoaPods ('pod') is required to generate $SCHEME.xcworkspace." >&2
-    exit 1
-  fi
-  echo "==> Running pod install in $IOS_DIR..."
-  (cd "$IOS_DIR" && pod install)
-fi
-
-# 5. Build the current app bundle for the target simulator.
+# 3. Build the current app bundle for the target simulator.
 mkdir -p "$DERIVED_DATA"
 echo "==> Building $SCHEME ($CONFIGURATION) for iOS Simulator..."
 (
   cd "$IOS_DIR"
   xcodebuild \
-    -workspace "$SCHEME.xcworkspace" \
+    -project "$SCHEME.xcodeproj" \
     -scheme "$SCHEME" \
     -configuration "$CONFIGURATION" \
     -sdk iphonesimulator \
     -destination "id=$SIM_UDID" \
     -derivedDataPath "$DERIVED_DATA" \
-    -xcconfig "$EXPO_DIR/ios-cache.xcconfig" \
-    CODE_SIGNING_ALLOWED=NO \
+    CODE_SIGN_IDENTITY=- \
     build
 )
 
@@ -150,7 +123,7 @@ if [[ "$(plutil -extract CFBundleIdentifier raw "$APP_PATH/Info.plist")" != "$BU
   exit 1
 fi
 
-# 6. Install and launch the freshly built app on the simulator.
+# 4. Install and launch the freshly built app on the simulator.
 echo "==> Installing $APP_PATH onto $SIM_NAME ($SIM_UDID)..."
 xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
 xcrun simctl install "$SIM_UDID" "$APP_PATH"
@@ -161,6 +134,5 @@ xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID"
 echo ""
 echo "Ready: $BUNDLE_ID ($CONFIGURATION) installed and launched on $SIM_NAME ($SIM_UDID)."
 echo "Tips:"
-echo "  - Skip Go rebuild on JS/Swift-only edits: make run-ios IOS_SKIP_GO_BUILD=1"
+echo "  - Skip Go rebuild on Swift-only edits: make run-ios IOS_SKIP_GO_BUILD=1"
 echo "  - Pick a specific simulator:              make run-ios IOS_SIM_DEVICE=\"iPhone 17 Pro\""
-echo "  - Force prebuild + pod install:           make run-ios IOS_PREBUILD=1"

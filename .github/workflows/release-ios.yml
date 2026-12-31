@@ -97,7 +97,6 @@ jobs:
       build_attempt: ${{ steps.archive.outputs.build_attempt }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      EXPO_NO_TELEMETRY: '1'
       UNIC_MOBILE_VARIANT: production
       UNIC_MOBILE_RELEASE_PLATFORM: ios
     steps:
@@ -121,11 +120,6 @@ jobs:
           cache-dependency-path: |
             go.sum
             bindings/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: app/expo/.nvmrc
-          cache: npm
-          cache-dependency-path: app/expo/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -186,29 +180,17 @@ jobs:
           UNIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
           UNIC_POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_KEY }}
         run: ./bindings/scripts/build-mobile.sh
-      - working-directory: app/expo
-        run: |
-          npm ci --no-audit --no-fund
-          npx expo prebuild --platform ios --no-install
-          (cd ios && pod install)
-          # Precompiled Expo modules dynamically link both React Native frameworks.
-          for pod in React-Core-prebuilt ReactNativeDependencies; do
-            grep -q "^  - $pod (" ios/Pods/Manifest.lock || {
-              echo "::error::Missing $pod. Check access to React Native binary downloads."
-              exit 1
-            }
-          done
       - name: Restore Xcode compilation cache
         if: github.ref == 'refs/heads/main' && steps.xcode-toolchain.outputs.build != ''
         uses: actions/cache@v4
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/unic-xcode-compile-cache
-          key: ios-release-compile-v1-${{ runner.arch }}-${{ steps.xcode-toolchain.outputs.build }}-${{ hashFiles('app/expo/package-lock.json') }}
+          key: ios-release-compile-v1-${{ runner.arch }}-${{ steps.xcode-toolchain.outputs.build }}-${{ hashFiles('app/ios/Unic.xcodeproj/project.pbxproj') }}
       - name: Archive and export signed IPA
         id: archive
         env:
-          EXPO_PUBLIC_IOS_CLIPBOARD_SHORTCUT_URL: ${{ vars.IOS_CLIPBOARD_SHORTCUT_URL }}
+          IOS_CLIPBOARD_SHORTCUT_URL: ${{ vars.IOS_CLIPBOARD_SHORTCUT_URL }}
           IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
           IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -221,15 +203,16 @@ jobs:
         shell: bash
         run: |
           source "$RUNNER_TEMP/ios_signing.sh"
-          ruby -rjson -rxcodeproj - "$signing/profiles.json" "$signing/export.plist" <<'RUBY'
+          config=$(python3 -B tools/release/mobile.py config)
+          python3 -B app/ios/Config/distribution.py <<< "$config" > "$RUNNER_TEMP/Distribution.xcconfig"
+          ruby -rjson -rxcodeproj - "$signing/profiles.json" "$signing/export.plist" "$(jq -er .ios.application_id <<< "$config")" <<'RUBY'
           data = JSON.parse(File.read(ARGV[0]))
-          project = Xcodeproj::Project.open('app/expo/ios/UniClipboard.xcodeproj')
+          project = Xcodeproj::Project.open('app/ios/Unic.xcodeproj')
           seen = []
           project.targets.each do |target|
             target.build_configurations.select { |c| c.name == 'Release' }.each do |configuration|
               settings = configuration.build_settings
-              id = settings['PRODUCT_BUNDLE_IDENTIFIER']
-              next unless data.fetch('profiles').key?(id)
+              id = settings.fetch('PRODUCT_BUNDLE_IDENTIFIER').sub('$(UNIC_APP_ID)', ARGV.fetch(2))
               settings['CODE_SIGN_STYLE'] = 'Manual'
               settings['DEVELOPMENT_TEAM'] = data.fetch('team')
               settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
@@ -247,10 +230,9 @@ jobs:
           }, ARGV[1])
           RUBY
           archive="$RUNNER_TEMP/UniClipboard.xcarchive"
-          UNIC_PYTHON=$(command -v python3)
-          export UNIC_PYTHON
-          xcodebuild -workspace app/expo/ios/UniClipboard.xcworkspace -scheme UniClipboard \
+          xcodebuild -project app/ios/Unic.xcodeproj -scheme Unic \
             -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" \
+            -xcconfig "$RUNNER_TEMP/Distribution.xcconfig" "UNIC_SHORTCUT_URL=$IOS_CLIPBOARD_SHORTCUT_URL" \
             COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
             COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/unic-xcode-compile-cache" \
             COMPILATION_CACHE_LIMIT_SIZE=1073741824 COMPILER_INDEX_STORE_ENABLE=NO archive
@@ -258,7 +240,9 @@ jobs:
           env PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH" xcodebuild -exportArchive \
             -archivePath "$archive" -exportOptionsPlist "$signing/export.plist" -exportPath "$signing/export"
           mkdir -p dist/mobile-ios
-          cp "$signing/export/UniClipboard.ipa" dist/mobile-ios/UniClipboard.ipa
+          packages=("$signing/export/"*.ipa)
+          test "${#packages[@]}" = 1 && test -f "${packages[0]}" || exit 1
+          cp "${packages[0]}" dist/mobile-ios/UniClipboard.ipa
           ditto -c -k --keepParent "$archive/dSYMs" dist/mobile-ios/dSYMs.zip
           python3 -B tools/release/mobile.py record-candidate ios dist/mobile-ios/UniClipboard.ipa dist/mobile-ios/candidate.json
           (cd dist/mobile-ios && shasum -a 256 UniClipboard.ipa dSYMs.zip candidate.json > SHA256SUMS)

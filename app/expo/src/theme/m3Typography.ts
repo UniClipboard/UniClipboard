@@ -1,7 +1,6 @@
 /**
  * Material 3 type scale(Android 专用)
  *
- * typography.ts 按 iOS HIG 命名与取值;Android 渲染路径应改用本表,
  * 与 Compose MaterialTheme.typography 保持同一套字阶(字号 / 行高 / 字重 / 字距)。
  * https://m3.material.io/styles/typography/type-scale-tokens
  */

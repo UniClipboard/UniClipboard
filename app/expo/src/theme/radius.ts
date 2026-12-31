@@ -1,6 +1,6 @@
 /**
  * Radius tokens
- * iOS 风圆角,大尺寸圆角使用 continuous curve 更贴近系统观感
+ * Corner radii
  * 用法:style={{ borderRadius: radius.lg, borderCurve: 'continuous' }}
  */
 

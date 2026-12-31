@@ -5,6 +5,7 @@ import (
 	"iter"
 	"runtime"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
@@ -126,6 +127,11 @@ func (s *Desktop) SetNotificationActions(
 // and removal. Call on the view thread. Callbacks run on independent workers.
 func (s *Desktop) SetCLIInstallActions(read, install, remove commands.Action) {
 	s.d.settings.ConfigureCLI(read, install, remove)
+}
+
+// SetDiagnosticReports binds the active profile without reading logs or contacting support.
+func (s *Desktop) SetDiagnosticReports(client *reports.Client) {
+	s.d.nativeSettings.Reports = client
 }
 
 // SetDiagnosticsActions binds Desktop-owned native dialogs and file actions.

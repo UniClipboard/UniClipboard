@@ -13,12 +13,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	win "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/reportui"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/previewhost"
@@ -43,6 +45,8 @@ type desktopRuntime struct {
 // desktopSession serializes setup and ordinary runtime ownership on the view
 // thread. Only the startup/shutdown worker touches a service in transition.
 type desktopSession struct {
+	reports                reportui.Panel
+	reportClient           *reports.Client
 	revision               *ui.Signal[uint64]
 	startupChrome          func(func())
 	windowFrame            bool
@@ -243,6 +247,17 @@ func (s *desktopSession) view() {
 			})
 			body := func() {
 				ui.DynamicOn(revision.Get, func(_ uint64) { s.preparingView() })
+				// The error stage owns the report, independent of refreshes of the preparing view.
+				ui.DynamicOn(func() bool {
+					revision.Get()
+					return s.message != ""
+				}, func(failed bool) {
+					if failed {
+						s.reports.Mount(desktopkit.For(c.Theme().Dark), func(key string) string {
+							return i18n.Translate(s.currentLanguage(), key)
+						}, func(id string) bool { mygo.Clipboard.WriteText(id); return true })
+					}
+				})
 			}
 			if s.startupChrome != nil {
 				s.startupChrome(body)
@@ -269,7 +284,13 @@ func (s *desktopSession) preparingView() {
 			StartedAt:     s.startupStarted,
 			ShownAt:       s.preparingShownAt,
 			ExportPulseAt: s.exportPulseAt,
-			OnRetry:       s.start,
+			OnShare: func() {
+				if s.reportClient == nil {
+					s.reportClient = reports.New(s.dir, nil)
+				}
+				s.reports.Open(s.reportClient)
+			},
+			OnRetry: s.start,
 			OnExport: func() {
 				s.exportStartupDiagnostics(lang)
 			},

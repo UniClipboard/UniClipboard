@@ -104,3 +104,4 @@
 | 0079 | [Desktop copy feedback](proposed/0079-desktop-copy-feedback.md) | accepted (implementation in progress, native and memory acceptance pending) | [Desktop runtime](../architecture/desktop-runtime.md), [Helper memory checks](../architecture/desktop-benchmark.md#helper-ui-idle-memory-checks), [Local service contract](../contracts/local-service-contract.md) |
 | 0080 | [Quick Panel 键位布局](archive/0080-quick-panel-layouts.md) | archive | [Desktop runtime](../architecture/desktop-runtime.md) |
 | 0081 | [插件声明配置界面与交互式渠道授权](proposed/0081-plugin-management-ui.md) | 已采纳，实施中 | [管理操作](../contracts/sync-integration-contract.md#4-management-operations) |
+| 0082 | [Share diagnostic reports with support](proposed/0082-diagnostic-reports.md) | accepted (Desktop only, native acceptance pending) | [Observability](../architecture/observability.md), [Observability contract](../contracts/observability-contract.md) |

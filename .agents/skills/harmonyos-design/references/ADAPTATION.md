@@ -1,6 +1,8 @@
 # 跨设备与输入适配
 
-> 状态：V0.2 草案  
+*UniClipboard changed only the Markdown line breaks in this file.*
+
+> 状态：V0.2 草案\
 > 最后核验：2026-07-11
 
 ## 1. 不从设备名直接推导答案

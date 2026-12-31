@@ -1,7 +1,9 @@
 # 动效、手势与异步状态
 
-> 状态：V0.2 草案  
-> 主要来源：OpenHarmony UX 动效规范、ArkUI 动画衔接与曲线文档  
+*UniClipboard changed only the Markdown line breaks in this file.*
+
+> 状态：V0.2 草案\
+> 主要来源：OpenHarmony UX 动效规范、ArkUI 动画衔接与曲线文档\
 > 最后核验：2026-07-11
 
 ## 1. 动效的职责

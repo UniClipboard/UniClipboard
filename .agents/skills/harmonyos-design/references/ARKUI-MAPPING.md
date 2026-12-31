@@ -1,7 +1,9 @@
 # ArkUI 实现映射
 
-> 状态：V0.2 草案  
-> 目标：把设计判断映射为 ArkTS / ArkUI 能力，而不是提供未经验证的完整组件库。  
+*UniClipboard changed only the Markdown line breaks in this file.*
+
+> 状态：V0.2 草案\
+> 目标：把设计判断映射为 ArkTS / ArkUI 能力，而不是提供未经验证的完整组件库。\
 > 最后核验：2026-07-11
 
 ## 1. 总体选择顺序

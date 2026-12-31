@@ -18,7 +18,7 @@ import (
 // The software view proves layout and interaction, not native OS decoration.
 func scenarioStartupChrome(t *testing.T) {
 	t.Run("session/error", func(t *testing.T) {
-		session := &desktopSession{settings: config.Static(config.Config{
+		session := &desktopSession{dir: t.TempDir(), settings: config.Static(config.Config{
 			Desktop: config.Desktop{Language: "zh-CN"},
 		})}
 		session.startFailed()
@@ -30,6 +30,20 @@ func scenarioStartupChrome(t *testing.T) {
 		}
 		if _, ok := tt.AccessByRole(ui.RoleAlert, ""); ok {
 			t.Fatal("startup failure must not duplicate the inline error in a toast")
+		}
+		if err := tt.Click("分享诊断报告"); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for !tt.HasText("最近 24 小时内没有可分享的诊断记录。") {
+			if time.Now().After(deadline) {
+				t.Fatal("startup report must work without a daemon")
+			}
+			time.Sleep(time.Millisecond * 5)
+			tt.Frame()
+		}
+		if tt.HasText("上传报告") {
+			t.Fatal("empty snapshot offered an upload")
 		}
 	})
 
@@ -45,7 +59,8 @@ func scenarioStartupChrome(t *testing.T) {
 				if failed {
 					props.ErrorMessage = "无法启动应用。请检查后台服务，然后重试。"
 				}
-				var closed, retried, exported int
+				var closed, retried, exported, shared int
+				props.OnShare = func() { shared++ }
 				props.OnRetry = func() { retried++ }
 				props.OnExport = func() { exported++ }
 				actions := windowchrome.Actions{Close: func() { closed++ }}
@@ -75,6 +90,11 @@ func scenarioStartupChrome(t *testing.T) {
 					}
 					if err := tt.Click("关闭"); err != nil || closed != 1 {
 						t.Fatalf("caption close action: %v, calls=%d", err, closed)
+					}
+				}
+				if failed {
+					if err := tt.Click("分享诊断报告"); err != nil || shared != 1 {
+						t.Fatalf("share startup report: %v", err)
 					}
 				}
 				if err := tt.Click("导出诊断日志"); err != nil || exported != 1 {

@@ -13,12 +13,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	win "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/reportui"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/previewhost"
@@ -43,6 +45,8 @@ type desktopRuntime struct {
 // desktopSession serializes setup and ordinary runtime ownership on the view
 // thread. Only the startup/shutdown worker touches a service in transition.
 type desktopSession struct {
+	reports                reportui.Panel
+	reportClient           *reports.Client
 	revision               *ui.Signal[uint64]
 	startupChrome          func(func())
 	windowFrame            bool
@@ -269,11 +273,20 @@ func (s *desktopSession) preparingView() {
 			StartedAt:     s.startupStarted,
 			ShownAt:       s.preparingShownAt,
 			ExportPulseAt: s.exportPulseAt,
-			OnRetry:       s.start,
+			OnShare: func() {
+				if s.reportClient == nil {
+					s.reportClient = reports.New(s.dir, nil)
+				}
+				s.reports.Open(s.reportClient)
+			},
+			OnRetry: s.start,
 			OnExport: func() {
 				s.exportStartupDiagnostics(lang)
 			},
 		})
+		if s.message != "" {
+			s.reports.Mount(k, func(key string) string { return i18n.Translate(lang, key) }, func(id string) bool { mygo.Clipboard.WriteText(id); return true })
+		}
 		k.Toaster(&s.toasts, desktopkit.ToasterProps{
 			Position:   desktopkit.ToastTopCenter,
 			Label:      i18n.Translate(lang, "通知"),

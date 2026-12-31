@@ -172,6 +172,7 @@ type preparingViewProps struct {
 	ExportPulseAt time.Time
 	OnRetry       func()
 	OnExport      func()
+	OnShare       func()
 }
 
 func (p preparingViewProps) isError() bool {
@@ -256,6 +257,11 @@ func renderPreparingView(k desktopkit.Kit, st *preparingViewState, props prepari
 
 			ui.Spacer().Key("bottom-spacer")
 
+			if props.isError() && props.OnShare != nil {
+				k.Button(i18n.Translate(props.Lang, "分享诊断报告"), desktopkit.ButtonProps{
+					Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Icon: desktopkit.IconSend,
+				}).Key("share-startup-report").Style(s.MarginRight(8)).OnClick(props.OnShare)
+			}
 			diagWrap := ui.Box().Key("diag-btn-wrap").Style(s.Radius(8))
 			if props.isError() {
 				diagWrap.Style(s.BorderWidth(1.5), s.BorderColor(pal.errCol.rgba(0.55))).Style(s.Background(pal.errCol.rgba(0.10)))

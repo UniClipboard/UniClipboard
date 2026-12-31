@@ -1291,6 +1291,15 @@ open. The Desktop host selects the archive destination and calls
 archive contract. Opening the logs directory remains host-owned. See the
 [diagnostic receipt](../exec/desktop-settings-diagnostics.md).
 
+The [report sheet](../../app/desktop/internal/desktopui/reportui/panel.go)
+serves both this page and the startup failure screen. The
+[Desktop report client](../../app/desktop/internal/desktopapp/reports)
+prepares a local summary on demand, sends only the confirmed snapshot and
+keeps private per-operation state for receipt checks and deletion. Opening
+the sheet with prior receipts shows the most recent operation. **New report**
+prepares a fresh snapshot. The [owner protocol](../contracts/observability-contract.md#desktop-support-reports)
+runs independently of service availability, account state and telemetry.
+
 Settings > Storage & Backup shows bytes and file counts for the legacy managed
 cache through the existing service operation. It also shows the application
 storage limit, receive directory, history retention tag exclusions, a confirmed

@@ -1,0 +1,8 @@
+# Case: Desktop support report sharing
+# Mode: view
+# Purpose: Share an approved, filtered snapshot and recover its receipt after an uncertain upload.
+# Steps: Open Diagnostics with isolated logs. Check the summary without a details action, cancel the preview, approve a new one, lose the response, recover by key, copy the ID, reopen and delete.
+# Expected: The preview is local, the confirmed request contains only approved fields, and only the ID is copied. The copy button keeps its bounds and the delete action requires confirmation. Deletion survives a lost acknowledgement.
+# Forbidden: A real clipboard, a production request, local-only fields, an automatic upload, a duplicate POST or an old receipt after deletion.
+
+acceptance desktopui diagnostic-reports

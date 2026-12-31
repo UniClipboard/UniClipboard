@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -98,27 +99,11 @@ type logArchiveManifest struct {
 // existing unicd socket, without acquiring or launching a service. A nil
 // client produces an offline archive.
 func Export(ctx context.Context, profile, output, producer string, client *api.Client) (string, error) {
-	base, err := os.OpenRoot(profile)
+	logs, actual, err := openLogs(profile)
 	if err != nil {
-		return "", errors.New("cannot open the local profile")
-	}
-	defer func() { _ = base.Close() }()
-	info, err := base.Lstat("logs")
-	if err != nil {
-		return "", errors.New("local logs are unavailable")
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("local logs must be a regular directory")
-	}
-	logs, err := base.OpenRoot("logs")
-	if err != nil {
-		return "", errors.New("cannot open local logs")
+		return "", err
 	}
 	defer func() { _ = logs.Close() }()
-	actual, err := logs.Stat(".")
-	if err != nil || !os.SameFile(info, actual) {
-		return "", errors.New("local logs directory changed; retry export")
-	}
 	selected, err := selectLocalLogs(logs)
 	if err != nil {
 		return "", err
@@ -174,6 +159,67 @@ func Export(ctx context.Context, profile, output, producer string, client *api.C
 	}
 	complete = true
 	return absolute, nil
+}
+
+func openLogs(profile string) (*os.Root, os.FileInfo, error) {
+	base, err := os.OpenRoot(profile)
+	if err != nil {
+		return nil, nil, errors.New("cannot open the local profile")
+	}
+	defer func() { _ = base.Close() }()
+	info, err := base.Lstat("logs")
+	if err != nil {
+		return nil, nil, errors.New("local logs are unavailable")
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, nil, errors.New("local logs must be a regular directory")
+	}
+	logs, err := base.OpenRoot("logs")
+	if err != nil {
+		return nil, nil, errors.New("cannot open local logs")
+	}
+
+	actual, err := logs.Stat(".")
+	if err != nil || !os.SameFile(info, actual) {
+		_ = logs.Close()
+		return nil, nil, errors.New("local logs directory changed; retry export")
+	}
+	return logs, actual, nil
+}
+
+// ReadSegments visits fixed-length Engine logs newest segment first. A rotated
+// segment is reported as nil. Hang snapshots and service data are never read.
+func ReadSegments(ctx context.Context, profile string, visit func([]byte) bool) error {
+	logs, _, err := openLogs(profile)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = logs.Close() }()
+	selected, err := selectLocalLogs(logs)
+	if err != nil {
+		return err
+	}
+	for _, segment := range slices.Backward(selected) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		file, err := openSegment(logs, segment)
+		if err != nil {
+			return err
+		}
+		var data []byte
+		if file != nil {
+			data = make([]byte, segment.info.Size())
+			_, err = io.ReadFull(logSnapshotReader{ctx: ctx, reader: file}, data)
+			if closeErr := file.Close(); err != nil || closeErr != nil {
+				return errors.New("cannot read local log segment")
+			}
+		}
+		if !visit(data) {
+			break
+		}
+	}
+	return ctx.Err()
 }
 
 func selectLocalLogs(root *os.Root) ([]selectedLog, error) {
@@ -421,7 +467,7 @@ func writeLogArchive(ctx context.Context, out io.Writer, root *os.Root, selected
 	return nil
 }
 
-func copyLogFile(ctx context.Context, archive *zip.Writer, root *os.Root, prefix string, segment selectedLog) (*exportedLog, error) {
+func openSegment(root *os.Root, segment selectedLog) (*os.File, error) {
 	file, err := root.Open(segment.name)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -429,14 +475,25 @@ func copyLogFile(ctx context.Context, archive *zip.Writer, root *os.Root, prefix
 	if err != nil {
 		return nil, errors.New("cannot open local log segment")
 	}
-	defer func() { _ = file.Close() }()
+
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || !os.SameFile(segment.info, info) {
+		_ = file.Close()
 		return nil, errors.New("local log segment changed; retry export")
 	}
 	if info.Size() < segment.info.Size() {
+		_ = file.Close()
 		return nil, errors.New("local log segment was truncated; retry export")
 	}
+	return file, nil
+}
+
+func copyLogFile(ctx context.Context, archive *zip.Writer, root *os.Root, prefix string, segment selectedLog) (*exportedLog, error) {
+	file, err := openSegment(root, segment)
+	if err != nil || file == nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
 	name := prefix + segment.name
 	size := segment.info.Size()
 	hdr := &zip.FileHeader{

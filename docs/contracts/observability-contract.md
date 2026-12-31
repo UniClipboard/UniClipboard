@@ -795,6 +795,54 @@ delayed cleanup after re-enable cannot create recovery from a disabled-period cl
 The daily marker uses one reserved temporary filename. Startup and disable remove
 that temporary, bounding crash residue and clearing old identity state.
 
+## Desktop support reports
+
+Desktop offers a separate **Share report** action in Diagnostics & Privacy
+and on startup failure. A local preview, ZIP export, automatic telemetry,
+startup and opening existing receipts never authorize a report upload.
+This action requires no login. The user confirms each new snapshot.
+Mobile, CLI and the local service expose no report upload action.
+
+The [v1 schema](../../app/desktop/internal/desktopapp/reports/report.schema.json)
+and [owner API](https://github.com/UniClipboard/uc-cloud/blob/adc45995b1c8afe194564df48545db51a5b10e1f/docs/DIAGNOSTIC_REPORTS.md)
+define the wire format. This manual action may project the listed local
+events, including recorded debug events, outside the automatic OTLP log
+bridge. Keep all automatic telemetry switches and restrictions unchanged.
+Select complete Engine records from the last 24 hours using the file
+identity and snapshot bounds in section 12. Build a fresh object with the
+Desktop platform, release version and build, disk source, coverage flag
+and at most 10,000 events and 4 MiB. Filter names and fields by message.
+Validate combinations and integer ranges. Order by UTC milliseconds with
+stable source order for ties. Omit unknown events. Drop malformed lines
+and mark incomplete coverage. Exclude archives, manifests, stacks, audit
+records, clipboard data, raw errors, addresses including `blocked_ip`,
+`relay_ray`, identifiers, paths, credentials and tickets. The connection
+`path` enum describes only the transport. Empty reports cannot be sent.
+
+- Show the recipient, 24-hour scope, record count, size, omissions, privacy
+  exclusions and retention period in a single confirmation. Do not display
+  individual events or raw JSON. Reject previews older than five minutes.
+  Freeze the exact bytes for this foreground session only.
+- Target only `https://reports.uniclipboard.app/v1/reports`. Reject redirects.
+  Use no cookies, support credentials or user-selected destinations.
+  After confirmation generate a fresh 32-byte random nonce. Persist the key
+  privately before dispatch. Use `Authorization: Report <unix-seconds>.<hex>`
+  for POST, GET and DELETE. No key or report enters application logs, exports
+  or telemetry.
+- POST has a 60-second deadline. A 201 or 200 needs a valid canonical ID and
+  UTC receipt with a seven-day lifetime. Copy only the ID on explicit
+  request. A support Agent with a valid reader key and gateway access can
+  read any live report whose full ID it knows. The ID alone grants no access.
+- A lost or invalid reply leaves an unconfirmed operation. GET can recover
+  its receipt after restart. Only a definitive 404 permits one manual
+  byte-identical retry with the original key in the creation window.
+  Never retry on startup. Respect method-specific Retry-After delays.
+- Persist deletion intent before DELETE. Suppress copy, upload and recovery
+  for that operation immediately. Retain only the deletion action on
+  uncertain completion. A 204 removes the local operation. GET and DELETE
+  each have a 10-second deadline. Prune expired state on the next visit.
+  Deletion cannot retract responses already released to support.
+
 ## 12. Offline local log export
 
 `unic dev logs export [--output FILE]` and Desktop diagnostic export call the

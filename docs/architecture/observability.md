@@ -51,6 +51,8 @@ paths:
   - app/desktop/internal/desktophost/startup.go
   - app/desktop/internal/helper/startup_telemetry.go
   - app/desktop/cmd/unic-desktop/diagnostics_actions.go
+  - app/desktop/internal/desktopapp/reports
+  - app/desktop/internal/desktopui/reportui
   - internal/logarchive
   - e2e/cli/logs_export_e2e_test.go
   - app/service/cmd/unic/requirements.go
@@ -243,6 +245,17 @@ worker/SDK/transport cleanup. A child (including a pending receipt's retained
 trace context) cannot attach to a re-enabled generation. Local process totals
 expose drops and finite export failures in `traces` state; health metrics
 include `signal=traces` when metrics are enabled.
+
+## Desktop support reports
+
+Desktop shares a filtered report only after the user reviews the summary and
+confirms the upload. [Local log selection](../../internal/logarchive/export.go)
+is shared with offline export. [The client](../../app/desktop/internal/desktopapp/reports)
+uses the [support report contract](../contracts/observability-contract.md#desktop-support-reports)
+to select fields and contact the dedicated reports origin. Each operation
+has its own key under the private profile's `support-reports` directory.
+Neither the ZIP nor the key is shared with support. Only an explicit copy
+action writes the public ID to the clipboard.
 
 ## Offline log archive
 

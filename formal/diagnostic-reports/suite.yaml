@@ -1,0 +1,156 @@
+# yaml-language-server: $schema=../schema/suite.schema.json
+version: 1
+domain: diagnostic-reports
+groups:
+  share:
+    modules: [Reports]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT Confirmed OneReceipt Removed Authorized
+          PROPERTY Completes Cleaned
+      - name: silent
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Confirmed is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "silent"
+          INVARIANT Confirmed
+      - name: early
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OneReceipt is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "early"
+          INVARIANT OneReceipt
+      - name: duplicate
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OneReceipt is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "duplicate"
+          INVARIANT OneReceipt
+      - name: revive
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Removed is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "revive"
+          INVARIANT Removed
+      - name: stale
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Removed is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "stale"
+          INVARIANT Removed
+      - name: cached
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Authorized is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "cached"
+          INVARIANT Authorized
+      - name: oldGrant
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Authorized is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "oldGrant"
+          INVARIANT Authorized
+      - name: renew
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OneReceipt is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "renew"
+          INVARIANT OneReceipt
+      - name: replace
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OneReceipt is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "replace"
+          INVARIANT OneReceipt
+      - name: volatile
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Removed is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "volatile"
+          INVARIANT Removed
+      - name: late
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Removed is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "late"
+          INVARIANT Removed
+      - name: prefixRead
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Authorized is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "prefixRead"
+          INVARIANT Authorized
+      - name: hang
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "hang"
+          PROPERTY Completes
+      - name: silentCommit
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "silentCommit"
+          PROPERTY Completes
+      - name: leak
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "leak"
+          PROPERTY Cleaned
+      - name: recoverWitness
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRecovery is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "none"
+          INVARIANT NoRecovery

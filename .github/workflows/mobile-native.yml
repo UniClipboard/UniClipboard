@@ -37,8 +37,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version-file: app/expo/.nvmrc
-          cache: npm
+          node-version-file: app/.nvmrc
+          cache: ${{ inputs.platform == 'android' && 'npm' || '' }}
           cache-dependency-path: app/expo/package-lock.json
       - uses: actions/setup-go@v5
         with:
@@ -154,8 +154,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version-file: app/expo/.nvmrc
-          cache: npm
+          node-version-file: app/.nvmrc
+          cache: ${{ inputs.platform == 'android' && 'npm' || '' }}
           cache-dependency-path: app/expo/package-lock.json
       - uses: actions/download-artifact@v4
         with:
@@ -222,7 +222,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Test iOS Simulator
         if: inputs.platform == 'ios'
-        working-directory: app/expo
+        working-directory: app/mobile
         env:
           AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
@@ -237,7 +237,7 @@ jobs:
             --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
       - name: Test Android emulator
         if: inputs.platform == 'android'
-        working-directory: app/expo
+        working-directory: app/mobile
         env:
           AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
@@ -294,7 +294,7 @@ jobs:
           node e2e/run.mjs --suite shell --platform android --device emulator-5554 \
             --record-video --output e2e/results/android-shell \
             --app "$RUNNER_TEMP/unic-demo.apk" --build-source "$RUNNER_TEMP/android-demo-source.json" || status=1
-          node scripts/designspec/run.mjs --device-sheet-video e2e/results/android-shell/shell/video.mp4 \
+          node ../expo/scripts/designspec/run.mjs --device-sheet-video e2e/results/android-shell/shell/video.mp4 \
             --json > e2e/results/device-sheet.json || status=1
           jq '.deviceSheetReport, .violations' e2e/results/device-sheet.json
           exit "$status"
@@ -303,10 +303,10 @@ jobs:
         with:
           name: mobile-${{ inputs.platform }}-${{ matrix.suite }}-${{ github.run_attempt }}
           path: |
-            app/expo/e2e/results/**/receipt.json
-            app/expo/e2e/results/**/junit.xml
-            app/expo/e2e/results/**/report.json
-            app/expo/e2e/results/device-sheet.json
-            app/expo/e2e/results/**/trace.md
-            app/expo/e2e/results/**/video.mp4
-            app/expo/e2e/results/**/results/**/*.png
+            app/mobile/e2e/results/**/receipt.json
+            app/mobile/e2e/results/**/junit.xml
+            app/mobile/e2e/results/**/report.json
+            app/mobile/e2e/results/device-sheet.json
+            app/mobile/e2e/results/**/trace.md
+            app/mobile/e2e/results/**/video.mp4
+            app/mobile/e2e/results/**/results/**/*.png

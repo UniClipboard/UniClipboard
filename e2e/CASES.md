@@ -73,11 +73,15 @@ its existing suite before changing that suite.
 | Windows Win+V hook thread recovery | Reserved Windows session with no Win+V owner. Stop the native pump, refresh, verify replacement and release. No synthetic input. | Set `$env:UNIC_WINDOWS_WINV_E2E="1"` and run `go test -count=1 -v -run '^TestWinVNativePumpRestart$' ./app/desktop/internal/quickpanel`. |
 | Desktop layout and contrast matrix | E1, software renderer. Check all registered scenes in both themes, six languages and two scales. Inspect the final failed scene IDs and any captured frames. | [Desktop DesignSpec](../app/desktop/internal/desktopui/designspec_test.go), `UNIC_DESIGNSPEC_FULL=1 UNIC_DESIGNSPEC_SHOT_ON_FAIL=1 UNIC_DESIGNSPEC_SHOT_DIR="$PWD/.artifacts/designspec" go test -race -count=1 -v -run '^TestDesignSpecLaws$' ./app/desktop/internal/desktopui` |
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
-| History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.android.dev`). Foreground image intake requires fixture readback before checking history. | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
-| Android paired-device detail sheet | E3, disposable Android emulator with the demo APK. Open the same peer five times. Reject early exposure, disappearance and reversed entry motion in the recording. | [Expo shell and DesignSpec replay](../app/expo/e2e/README.md#android-device-sheet) |
+| Native iPad history | E3, fresh portrait iPad or iPad mini. Check centered top tabs, switching, lower-left Add, filter titles, search, rotation, detail placement and relaunch. | [Tablet suite](../app/mobile/e2e/flows/ios-tablet.mjs) |
+| Native iPhone gestures | E3, disposable iPhone. Verify short swipes, More and Delete, copy after return and persistent full-swipe deletion on synthetic records. | [Gesture suite](../app/mobile/e2e/flows/ios-list.mjs), [settings and extension guides](../app/mobile/e2e/flows/ios-settings.mjs) |
+| Swift iOS history, empty search, detail and relaunch | E3, same disposable iPhone simulator. Replay the Swift welcome flow on the live Engine. Use the system clipboard fixture and quick actions, reject a stale search result after restart, verify no unselected send and return to long-press selection. | [Native iOS replay](../app/ios/README.md#simulator-acceptance), [history](../app/mobile/e2e/flows/ios-native-history.mjs) |
+| Expo to Swift preferences | E3, same disposable iOS Simulator. Set capture off and automatic application on in Expo. Install Swift over it and verify both settings and completed setup. | [Upgrade replay](../app/ios/README.md#simulator-acceptance), [upgrade](../app/mobile/e2e/flows/ios-native-upgrade.mjs) |
+| History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.android.dev`). Foreground image intake requires fixture readback before checking history. | [Mobile driver](mobile/README.md), [Mobile execution](../app/mobile/e2e/README.md), flow groups below |
+| Android paired-device detail sheet | E3, disposable Android emulator with the demo APK. Open the same peer five times. Reject early exposure, disappearance and reversed entry motion in the recording. | [Android shell and DesignSpec replay](../app/mobile/e2e/README.md#android-device-sheet) |
 | Mobile nearby refresh feedback | E1, replay three taps in each of six recorded demo clips. Reject short flashes, missing taps and stationary highlights. Ignore motion outside the button. | [Expo DesignSpec replay](../app/expo/designspec/refresh/README.md), `cd app/expo && npm run designspec -- --json` |
 | System share to a receiving host | E1, two paired Engines. Check text, files and original PNG/JPEG bytes. Remove the copy and read the image, reject failed storage and ensure automatic sync and history resend create no file. | `go test ./engine -run ^TestShareIntentReceive$ -count=1` |
-| Mobile external access settings | E3, fresh isolated device. Check authenticated HTTP against the native host, foreground recovery and closed port after disable and restart. | [Expo external suite](../app/expo/e2e/README.md#external-access), [flow](../app/expo/e2e/flows/external-access.mjs) |
+| Mobile external access settings | E3, fresh isolated device. Check authenticated HTTP against the native host, foreground recovery and closed port after disable and restart. | [Mobile external suite](../app/mobile/e2e/README.md#external-access), [flow](../app/mobile/e2e/flows/external-access.mjs) |
 | Mobile external access | E1, isolated profile and loopback HTTP with a memory clipboard. Verify failed bind, repeated shutdown, token creation, authentication, system write and part, idempotency, SSE revocation, permission denial, suspend and incomplete upload cleanup. Force queue overflow and transient SQLite snapshot failure with access on and off. Verify recovery, cancellation, concurrent replacement and SSE resync. [Interrupt in-flight snapshot reads](../bindings/e2e/external-access/blocked.go) at the SQLite execution barrier and reopen the same profile. | [Binding replay](../bindings/e2e/external-access/main.go), `go -C bindings run -race ./e2e/external-access` |
 | Local saves across a mobile binding restart | E1, separate writer and reader processes. Reopen four items, compare PNG and file bytes and reject any send operation. | [Local commit](../bindings/e2e/local-commit/main.go), `go -C bindings run ./e2e/local-commit` |
 | Remote history after unpairing | E1, two mobile bindings over loopback. Approve both peers, sync text, suspend receiver networking and unpair. With no devices left, require the same retained item in the Remote list and keyword search. Exclude the local copy on the sender. Check single-device filtering and counts in Engine. | [Mobile binding](../bindings/mobile/mobile_test.go), `go -C bindings test -count=1 -v ./mobile -run '^TestTwoEnginesPairApproveAndSync$'` and [Engine](../engine/history_source_test.go), `go test -count=1 -v ./engine -run '^TestSearchHistory(RemoteDevice\|RejectsInvalidDeviceSources)$'` |
@@ -224,7 +228,7 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 |---|---|
 | iOS → Windows | `--pairs ios`, `ios-text` [send](mobile-to-desktop/flows/m2d-send-text-ios.mjs), `ios-png` [import](mobile-to-desktop/flows/m2d-import-png-ios.mjs) and [send](mobile-to-desktop/flows/m2d-send-png-ios.mjs) |
 | iOS → Windows over LAN Direct | [Supervised Nearby](mobile-to-desktop/README.md#supervised-nearby-pairing-over-lan-direct), `--nearby --pairs ios --delivery-kind text`. Observe the first vote pending, then both approvals and one matching receipt with only the reviewed LAN binding. |
-| Mac ↔ Android | [Physical LAN paste](mobile-to-desktop/README.md#physical-mac-and-android), `run.py lan-paste`, [cold start](mobile-to-desktop/README.md#android-cold-start) `--cold-start` or [write denial](mobile-to-desktop/README.md#android-write-denial) with `--write-control`, [two-way scenario](mobile-to-desktop/lan_paste.py), [AppKit](mobile-to-desktop/MacPaste.swift) and [Android editor](../app/expo/e2e/fixtures/android-clipboard/PasteFixture.java) |
+| Mac ↔ Android | [Physical LAN paste](mobile-to-desktop/README.md#physical-mac-and-android), `run.py lan-paste`, [cold start](mobile-to-desktop/README.md#android-cold-start) `--cold-start` or [write denial](mobile-to-desktop/README.md#android-write-denial) with `--write-control`, [two-way scenario](mobile-to-desktop/lan_paste.py), [AppKit](mobile-to-desktop/MacPaste.swift) and [Android editor](../app/mobile/e2e/fixtures/android-clipboard/PasteFixture.java) |
 | Android → Windows | `--pairs android`, `android-text` and `android-png` [send](mobile-to-desktop/flows/m2d-send-android.mjs) |
 | Android photo library → Windows | E4. [System picker](mobile-to-desktop/README.md#android-photo-library), `--pairs android --android-album resume --delivery-kind png`. Repeat with `jpeg` and the `direct` control. One file, exact export, one device receipt and no manual send. |
 | iOS → Windows Paint | [Paint prerequisites](mobile-to-desktop/README.md#ios-clipboard-to-windows-paint), `--paint-formats`, verified clipboard reset before onboarding and [image send](mobile-to-desktop/flows/m2d-send-image-ios.mjs) |
@@ -232,7 +236,7 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 
 ## Mobile flow groups
 
-Use the [Expo guide](../app/expo/e2e/README.md) and [mobile runner](mobile/README.md).
+Use the [Expo guide](../app/mobile/e2e/README.md) and [mobile runner](mobile/README.md).
 Use the controller for multi-step suites. Individual modules include setup and fixture steps.
 
 ### Mobile device status
@@ -249,72 +253,72 @@ scene offers pairing and that pending approval takes priority over counts.
 
 ### Live history, device settings and paste access
 
-[devices-settings](../app/expo/e2e/flows/live-devices-settings.mjs),
-[Android pairing scanner](../app/expo/e2e/flows/android-pair-scan.mjs) (Engine runtime during scanning, cancellation and Home, [replay](../app/expo/e2e/README.md#android-pairing-scanner)),
-[iOS pairing scanner](../app/expo/e2e/flows/ios-pair-scan.mjs) (three entry points,
-stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md#ios-pairing-scanner)),
-[history-batch-delete](../app/expo/e2e/flows/live-history-batch-delete.mjs),
-[history-delete](../app/expo/e2e/flows/live-history-delete.mjs),
-[history](../app/expo/e2e/flows/live-history.mjs),
-[paste-access](../app/expo/e2e/flows/live-paste-access.mjs),
-[setup](../app/expo/e2e/flows/live-setup.mjs).
+[devices-settings](../app/mobile/e2e/flows/live-devices-settings.mjs),
+[Android pairing scanner](../app/mobile/e2e/flows/android-pair-scan.mjs) (Engine runtime during scanning, cancellation and Home, [replay](../app/mobile/e2e/README.md#android-pairing-scanner)),
+[iOS pairing scanner](../app/mobile/e2e/flows/ios-pair-scan.mjs) (three entry points,
+stable preview and cancellation on Simulator, [replay](../app/mobile/e2e/README.md#ios-pairing-scanner)),
+[history-batch-delete](../app/mobile/e2e/flows/live-history-batch-delete.mjs),
+[history-delete](../app/mobile/e2e/flows/live-history-delete.mjs),
+[history](../app/mobile/e2e/flows/live-history.mjs),
+[paste-access](../app/mobile/e2e/flows/live-paste-access.mjs),
+[setup](../app/mobile/e2e/flows/live-setup.mjs).
 
 ### Migration, partial repair and restart
 
-[clear-clipboard](../app/expo/e2e/flows/migration-clear-clipboard.mjs),
-[done-enter](../app/expo/e2e/flows/migration-done-enter.mjs),
-[partial-repair](../app/expo/e2e/flows/migration-partial-repair.mjs),
-[restart-bypass](../app/expo/e2e/flows/migration-restart-bypass.mjs),
-[wait-partial](../app/expo/e2e/flows/migration-wait-partial.mjs).
+[clear-clipboard](../app/mobile/e2e/flows/migration-clear-clipboard.mjs),
+[done-enter](../app/mobile/e2e/flows/migration-done-enter.mjs),
+[partial-repair](../app/mobile/e2e/flows/migration-partial-repair.mjs),
+[restart-bypass](../app/mobile/e2e/flows/migration-restart-bypass.mjs),
+[wait-partial](../app/mobile/e2e/flows/migration-wait-partial.mjs).
 
-### [Conflict with local daemon](../app/expo/e2e/conflict/README.md). Use a fresh disposable device for replay because fixtures persist
+### [Conflict with local daemon](../app/mobile/e2e/conflict/README.md). Use a fresh disposable device for replay because fixtures persist
 
-[android-clipboard](../app/expo/e2e/flows/conflict-android-clipboard.mjs),
-[history](../app/expo/e2e/flows/conflict-history.mjs),
-[setup](../app/expo/e2e/flows/conflict-setup.mjs),
-[sheet](../app/expo/e2e/flows/conflict-sheet.mjs) covers iOS cancellation during Relay delivery (E2E-01), first setup, explicit selection and remote receipt without opening Unic, an unselected control, opening Unic without importing the draft, and mixed delivery of seven original image formats, HTML, a URL and files (E2E-02). It checks the received part kinds, MIME types and original bytes. The selected desktop then sends a ZIP back and requires a receipt while the extension is still open. Running E2E-02 alone also exercises two selected recipients and a targeted retry after reconnect.
+[android-clipboard](../app/mobile/e2e/flows/conflict-android-clipboard.mjs),
+[history](../app/mobile/e2e/flows/conflict-history.mjs),
+[setup](../app/mobile/e2e/flows/conflict-setup.mjs),
+[sheet](../app/mobile/e2e/flows/conflict-sheet.mjs) covers iOS cancellation during Relay delivery (E2E-01), first setup, explicit selection and remote receipt without opening Unic, an unselected control, opening Unic without importing the draft, and mixed delivery of seven original image formats, HTML, a URL and files (E2E-02). It checks the received part kinds, MIME types and original bytes. The selected desktop then sends a ZIP back and requires a receipt while the extension is still open. Running E2E-02 alone also exercises two selected recipients and a targeted retry after reconnect.
 
-### [iOS transfer UX](../app/expo/e2e/transfer-ux/README.md), settings, cancellation, progress and retry
+### [iOS transfer UX](../app/mobile/e2e/transfer-ux/README.md), settings, cancellation, progress and retry
 
-[demo-e2e](../app/expo/e2e/flows/ios-transfer-demo-e2e.mjs),
-[set-prefs](../app/expo/e2e/flows/ios-transfer-set-prefs.mjs),
+[demo-e2e](../app/mobile/e2e/flows/ios-transfer-demo-e2e.mjs),
+[set-prefs](../app/mobile/e2e/flows/ios-transfer-set-prefs.mjs),
 [pair after setup](mobile/driver.py),
-[setup](../app/expo/e2e/flows/ios-transfer-setup.mjs),
-[tx01-auto-copy-on](../app/expo/e2e/flows/ios-transfer-tx01-auto-copy-on.mjs),
-[tx02-auto-copy-off](../app/expo/e2e/flows/ios-transfer-tx02-auto-copy-off.mjs),
-[tx03-placeholder-progress](../app/expo/e2e/flows/ios-transfer-tx03-placeholder-progress.mjs),
-[tx04-sheet-minimal](../app/expo/e2e/flows/ios-transfer-tx04-sheet-minimal.mjs),
-[tx05-auto-send-on](../app/expo/e2e/flows/ios-transfer-tx05-auto-send-on.mjs),
-[tx06-auto-send-off](../app/expo/e2e/flows/ios-transfer-tx06-auto-send-off.mjs),
-[tx07-concurrent-cancel](../app/expo/e2e/flows/ios-transfer-tx07-concurrent-cancel.mjs),
-[tx08-failed-retry](../app/expo/e2e/flows/ios-transfer-tx08-failed-retry.mjs),
-[tx09-list-layout](../app/expo/e2e/flows/ios-transfer-tx09-list-layout.mjs),
-[tx10-background-send](../app/expo/e2e/flows/ios-transfer-tx10-background-send.mjs)
+[setup](../app/mobile/e2e/flows/ios-transfer-setup.mjs),
+[tx01-auto-copy-on](../app/mobile/e2e/flows/ios-transfer-tx01-auto-copy-on.mjs),
+[tx02-auto-copy-off](../app/mobile/e2e/flows/ios-transfer-tx02-auto-copy-off.mjs),
+[tx03-placeholder-progress](../app/mobile/e2e/flows/ios-transfer-tx03-placeholder-progress.mjs),
+[tx04-sheet-minimal](../app/mobile/e2e/flows/ios-transfer-tx04-sheet-minimal.mjs),
+[tx05-auto-send-on](../app/mobile/e2e/flows/ios-transfer-tx05-auto-send-on.mjs),
+[tx06-auto-send-off](../app/mobile/e2e/flows/ios-transfer-tx06-auto-send-off.mjs),
+[tx07-concurrent-cancel](../app/mobile/e2e/flows/ios-transfer-tx07-concurrent-cancel.mjs),
+[tx08-failed-retry](../app/mobile/e2e/flows/ios-transfer-tx08-failed-retry.mjs),
+[tx09-list-layout](../app/mobile/e2e/flows/ios-transfer-tx09-list-layout.mjs),
+[tx10-background-send](../app/mobile/e2e/flows/ios-transfer-tx10-background-send.mjs)
 (`--case TX-10` with `--bin-dir` for P2P delivery or `--relay-lab` for offline Relay storage).
 
-### [Image intake](../app/expo/e2e/README.md#original-image-clipboard-intake)
+### [Image intake](../app/mobile/e2e/README.md#original-image-clipboard-intake)
 
-[android-invalid-image](../app/expo/e2e/flows/issue2738-android-invalid-image.mjs),
-[ios-explicit-open](../app/expo/e2e/flows/issue2738-ios-explicit-open.mjs),
-[ios-explicit-upload](../app/expo/e2e/flows/issue2738-ios-explicit-upload.mjs),
-[ios-image](../app/expo/e2e/flows/issue2738-ios-image.mjs),
-[ios-invalid-image](../app/expo/e2e/flows/issue2738-ios-invalid-image.mjs),
-[ios-limit](../app/expo/e2e/flows/issue2738-ios-limit.mjs).
+[android-invalid-image](../app/mobile/e2e/flows/issue2738-android-invalid-image.mjs),
+[ios-explicit-open](../app/mobile/e2e/flows/issue2738-ios-explicit-open.mjs),
+[ios-explicit-upload](../app/mobile/e2e/flows/issue2738-ios-explicit-upload.mjs),
+[ios-image](../app/mobile/e2e/flows/issue2738-ios-image.mjs),
+[ios-invalid-image](../app/mobile/e2e/flows/issue2738-ios-invalid-image.mjs),
+[ios-limit](../app/mobile/e2e/flows/issue2738-ios-limit.mjs).
 
 ### Shell, account, selection, pairing and clipboard fixtures
 
-On iOS, `--suite account` also runs [Cloud reauthorization](../app/expo/e2e/flows/ios-cloud-reauth.mjs)
+On iOS, `--suite account` also runs [Cloud reauthorization](../app/mobile/e2e/flows/ios-cloud-reauth.mjs)
 in the demo build. Check the screenshots for a yellow dot on the Settings icon
 from Clipboard, on Settings and after scrolling to collapse the bar. The dot
 and its accessibility value must clear after signing out.
 
-[account-deletion-disclosure](../app/expo/e2e/flows/account-deletion-disclosure.mjs),
-[android-pairing-sheet-keyboard](../app/expo/e2e/flows/android-pairing-sheet-keyboard.mjs),
-[developer-transport](../app/expo/e2e/flows/developer-transport.mjs) (stable smoothness row, last channel and reset),
-[ios-clipboard-fixture](../app/expo/e2e/flows/ios-clipboard-fixture.mjs),
-[search](../app/expo/e2e/flows/search.mjs),
-[selection](../app/expo/e2e/flows/selection.mjs),
-[shell](../app/expo/e2e/flows/shell.mjs) (Android phone navigation and FAB shrink on scroll and expand on tap or reverse scroll).
+[account-deletion-disclosure](../app/mobile/e2e/flows/account-deletion-disclosure.mjs),
+[android-pairing-sheet-keyboard](../app/mobile/e2e/flows/android-pairing-sheet-keyboard.mjs),
+[developer-transport](../app/mobile/e2e/flows/developer-transport.mjs) (stable smoothness row, last channel and reset),
+[ios-clipboard-fixture](../app/mobile/e2e/flows/ios-clipboard-fixture.mjs),
+[search](../app/mobile/e2e/flows/search.mjs),
+[selection](../app/mobile/e2e/flows/selection.mjs),
+[shell](../app/mobile/e2e/flows/shell.mjs) (Android phone navigation and FAB shrink on scroll and expand on tap or reverse scroll).
 
 ## Specialist checks and support code
 

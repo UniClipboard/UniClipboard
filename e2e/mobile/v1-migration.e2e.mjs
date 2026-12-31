@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, test } from '@e2e-dev/mobile';
 import { expect, secrets } from 'e2e';
-import clipboardFixture from '../../app/expo/e2e/flows/ios-clipboard-fixture.mjs';
+import clipboardFixture from '../../app/mobile/e2e/flows/ios-clipboard-fixture.mjs';
 import { androidFixtureAccess, shell } from './device.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');

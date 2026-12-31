@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 
 const root = resolve(import.meta.dirname, "../..");
 const paths = ["e2e/ios-sync-latency/send.mjs"];
-for (const dir of ["app/expo/e2e/flows", "app/expo/e2e/perf/flows", "e2e/mobile-to-desktop/flows"]) {
+for (const dir of ["app/mobile/e2e/flows", "app/mobile/e2e/perf/flows", "e2e/mobile-to-desktop/flows"]) {
   for (const file of readdirSync(join(root, dir))) {
     if (/\.ya?ml$/.test(file)) throw new Error("Unmigrated flow in " + dir);
     if (file.endsWith(".mjs")) paths.push(join(dir, file));
@@ -23,7 +23,7 @@ for (const file of paths) {
   titles.add(flow.title);
 }
 for (const file of ["device.mjs", "run-flow.mjs", "source.mjs", "flow.e2e.mjs", "v1-migration.e2e.mjs",
-  "../../app/expo/e2e/run.mjs"]) {
+  "../../app/mobile/e2e/run.mjs"]) {
   execFileSync(process.execPath, ["--check", join(import.meta.dirname, file)]);
 }
 console.log("Loaded", titles.size, "mobile flows");
@@ -34,7 +34,7 @@ const hostEnv = Object.fromEntries(["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"]
 
 // Ask the installed runner to collect the actual test modules on a host without simulators.
 for (const platform of ["ios", "android"]) {
-  for (const file of ["", "app/expo/e2e/flows/live-setup.mjs"]) {
+  for (const file of ["", "app/mobile/e2e/flows/live-setup.mjs"]) {
     const output = execFileSync(process.execPath, ["node_modules/.bin/e2e", "list"], {
       cwd: import.meta.dirname, encoding: "utf8",
       env: { ...hostEnv, E2E_TELEMETRY_DISABLED: "1", E2E_PLATFORM: platform,

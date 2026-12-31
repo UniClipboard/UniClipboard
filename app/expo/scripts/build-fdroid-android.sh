@@ -9,8 +9,8 @@ case "$PHASE" in all|prepare|assemble) ;; *)
   echo 'usage: build-fdroid-android.sh [prepare|assemble]' >&2
   exit 2
 esac
-if [[ "$(node --version)" != "v$(<"$EXPO_DIR/.nvmrc")" ]]; then
-  echo 'error: use the Node version in app/expo/.nvmrc' >&2
+if [[ "$(node --version)" != "v$(<"$ROOT_DIR/app/.nvmrc")" ]]; then
+  echo 'error: use the Node version in app/.nvmrc' >&2
   exit 1
 fi
 

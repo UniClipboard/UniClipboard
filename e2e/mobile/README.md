@@ -8,8 +8,8 @@ drivers.
 
 ## Run from the repository root
 
-Use Node from `app/expo/.nvmrc`, Bun 1.4.2, Python 3.11+, Go from
-`go.mod` and the [native prerequisites](../../app/expo/e2e/README.md).
+Use Node from `app/.nvmrc`, Bun 1.4.2, Python 3.11+, Go from
+`go.mod` and the [native prerequisites](../../app/mobile/e2e/README.md).
 Use disposable devices with synthetic content. Setup resets application data.
 These commands require an already booted device and an isolated Release build
 of `app.uniclipboard.UniClipboard.dev` on iOS or `app.uniclipboard.android.dev` on Android. The iOS controller installs the clipboard fixture.
@@ -17,8 +17,8 @@ of `app.uniclipboard.UniClipboard.dev` on iOS or `app.uniclipboard.android.dev` 
 ```sh
 (cd e2e/mobile && bun install --frozen-lockfile)
 node e2e/mobile/check.mjs
-node app/expo/e2e/run.mjs --platform ios --device "$UDID" --app "$APP" --suite v1
-node app/expo/e2e/run.mjs --platform android --device "$SERIAL" --app "$APK" --suite v1
+node app/mobile/e2e/run.mjs --platform ios --device "$UDID" --app "$APP" --suite v1
+node app/mobile/e2e/run.mjs --platform android --device "$SERIAL" --app "$APK" --suite v1
 ```
 
 Use absolute build paths. The `test:ios` and `test:android` package scripts
@@ -32,9 +32,9 @@ forward `--device` and `--app` to the same controller for `v1`.
 | `--suite live` | Engine setup, history intake, search, send, pairing cancellation, settings and diagnostics |
 | `--suite shell`, `--suite account` | Navigation, selection and account controls in the demo build |
 | `--suite transfer-demo` | iOS demo receive progress, send retry, cancellation, copy and list layout |
-| [Transfer UX](../../app/expo/e2e/transfer-ux/README.md), [conflicts](../../app/expo/e2e/conflict/README.md) | Real peers, transfer feedback, cancellation, retry and conflict resolution |
+| [Transfer UX](../../app/mobile/e2e/transfer-ux/README.md), [conflicts](../../app/mobile/e2e/conflict/README.md) | Real peers, transfer feedback, cancellation, retry and conflict resolution |
 | [Mobile to desktop](../mobile-to-desktop/README.md), [iOS latency](../ios-sync-latency/README.md) | Fingerprint verification, explicit approval, payload delivery and timing |
-| [Performance](../../app/expo/e2e/perf/README.md) | Native frame measurements around the same mobile driver |
+| [Performance](../../app/mobile/e2e/perf/README.md) | Native frame measurements around the same mobile driver |
 
 The v1 suite builds [v1fixturegen](cmd/v1fixturegen/main.go) from the checkout.
 Each test launches with its own source, data and cache directories. On Android
@@ -74,7 +74,7 @@ Use synthetic data only and keep raw observations private.
 
 ## Evidence
 
-The controller writes a timestamped directory under `app/expo/e2e/results/`.
+The controller writes a timestamped directory under `app/mobile/e2e/results/`.
 Its receipt identifies the app artifact, exact flow hashes and the test source.
 Source identities record the Git commit and a digest of tracked changes and
 nonignored untracked files. A clean checkout has a null worktree digest.
@@ -91,13 +91,13 @@ CI automatically keeps failed-attempt video for opted-in synthetic flows.
 A passing run discards its recording unless you requested it explicitly.
 The runner checks the MP4 header, size and hash before publishing it.
 
-Use [the suite controller](../../app/expo/e2e/README.md#builds-and-suites) to
+Use [the suite controller](../../app/mobile/e2e/README.md#builds-and-suites) to
 install a known demo artifact and capture feature evidence. If the matching build
 and fixtures are already installed, run a single flow directly:
 
 ```sh
 node e2e/mobile/run-flow.mjs --platform ios --device "$UDID" \
-  --flow app/expo/e2e/flows/search.mjs --output "$FRESH_EVIDENCE_DIR" --record-video
+  --flow app/mobile/e2e/flows/search.mjs --output "$FRESH_EVIDENCE_DIR" --record-video
 ```
 
 The driver records the whole simulator or emulator screen. Use disposable
@@ -138,7 +138,7 @@ an empty pasteboard and no real accounts or secrets. Keep raw output local.
 ```sh
 cd e2e/mobile
 export E2E_PLATFORM=ios E2E_DEVICE="$UDID" E2E_TELEMETRY_DISABLED=1
-export UNIC_FLOW="$(realpath ../../app/expo/e2e/flows/live-setup.mjs)"
+export UNIC_FLOW="$(realpath ../../app/mobile/e2e/flows/live-setup.mjs)"
 mkdir -p results
 export UNIC_OUTPUT="$(mktemp -d "$PWD/results/step-XXXXXX")"
 node_modules/.bin/e2e run --step --trace on --video retain-on-failure

@@ -148,7 +148,7 @@ def mobile(out, platform, selector, expected):
     args = ["--suite", suite]
     if flow:
         args.extend(["--flow", flow])
-    invoke("node", "app/expo/e2e/run.mjs", "--platform", platform,
+    invoke("node", "app/mobile/e2e/run.mjs", "--platform", platform,
            "--device", os.environ[platform.upper() + "_DEVICE"],
            "--app", os.environ[platform.upper() + "_APP"], "--output", out / "mobile", *args)
     report = read(out / "mobile/receipt.json")
@@ -253,7 +253,7 @@ def mobile_cases(out, suite, platform, cases):
             if cases[-1] == "wrong-mime":
                 args.append("--negative")
             args.extend(["--formats", ",".join(name for name in cases if name != "wrong-mime")])
-        invoke(sys.executable, "-B", "app/expo/e2e/" + IMAGE_SCRIPTS[suite], *args,
+        invoke(sys.executable, "-B", "app/mobile/e2e/" + IMAGE_SCRIPTS[suite], *args,
                "--output" if platform == "ios" else "--out", output)
         receipt = read(output / "receipt.json")
         require(receipt["source_commit"] == invoke("git", "rev-parse", "HEAD").strip(), "stale image receipt")
@@ -272,7 +272,7 @@ def mobile_cases(out, suite, platform, cases):
             args.extend(["--platform", platform])
         for case in cases:
             args.extend(["--case", case])
-        invoke(sys.executable, "-B", f"app/expo/e2e/{suite}/run.py", *args,
+        invoke(sys.executable, "-B", f"app/mobile/e2e/{suite}/run.py", *args,
                "--app", lab[platform.upper() + "_APP"], "--fixture", lab[platform.upper() + "_FIXTURE"],
                "--bin-dir", lab["UNIC_E2E_BIN"], "--derp-bin", lab["DERP_BIN"], "--output", output)
         receipt = read(output / "receipt.json")

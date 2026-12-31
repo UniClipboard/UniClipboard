@@ -9,7 +9,7 @@ import (
 func checkE2ECatalogs(catalogs map[string]map[string]int) {
 	const root = "e2e/CASES.md"
 	files, err := gitOut("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-		"e2e/", "app/desktop/e2e/cases/", "app/expo/e2e/flows/")
+		"e2e/", "app/desktop/e2e/cases/", "app/mobile/e2e/flows/")
 	if err != nil {
 		errorf("%s: cannot enumerate E2E inputs: %v", root, err)
 		return
@@ -51,7 +51,7 @@ func scriptCatalog(file string) string {
 		if path.Ext(file) == ".txtar" {
 			return path.Join(path.Dir(file), "../CASES.md")
 		}
-	case "app/expo/e2e/flows", "e2e/mobile-to-desktop/flows":
+	case "app/mobile/e2e/flows", "e2e/mobile-to-desktop/flows":
 		if path.Ext(file) == ".mjs" {
 			return "e2e/CASES.md"
 		}

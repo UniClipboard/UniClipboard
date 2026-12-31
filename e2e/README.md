@@ -47,7 +47,7 @@ The Expo `native` group runs live, v1 and migration in order.
 | mobile | `shell/search --platform ios` | IOS_DEVICE and IOS_APP or ANDROID_DEVICE and ANDROID_APP. Use the matching platform |
 | conflict | `E2E-01 E2E-03 --platform android` | Mobile inputs, matching ANDROID_FIXTURE or IOS_FIXTURE, UNIC_E2E_BIN and DERP_BIN |
 | transfer-ux | `TX-01 TX-02` | Same as Conflict on iOS |
-| intake | `png jpeg wrong-mime` | ANDROID_DEVICE with the [original-image prerequisites](../app/expo/e2e/android-original-image.py) |
+| intake | `png jpeg wrong-mime` | ANDROID_DEVICE with the [original-image prerequisites](../app/mobile/e2e/android-original-image.py) |
 | ios-intake | `png gif` | IOS_DEVICE with a preinstalled Shell and fixture on a disposable simulator |
 | shizuku | `minimal` | ANDROID_DEVICE, ANDROID_APP and ANDROID_FIXTURE on the isolated Shizuku image AVD |
 | delivery | `text png --platform ios` | Mobile inputs, WINDOWS_VM, HOST_IP and GUEST_IP. Use the matching iOS or Android platform |

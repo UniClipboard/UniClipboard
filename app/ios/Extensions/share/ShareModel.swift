@@ -68,7 +68,7 @@ final class ShareModel: ObservableObject {
     guard phase == .picking else { return }
     preparingDevices = true
     problem = nil
-    let startup = Task<AsyncStream<Void>?, Never> {
+    let startup = Task<AsyncStream<Void>?, Never> { [self] in
       do {
         guard Self.unreleased == nil else { throw ExtensionEngine.Failure.busy }
         return try await engine.start { [weak self] list in

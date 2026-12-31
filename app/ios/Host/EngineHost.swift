@@ -81,7 +81,10 @@ func callGoString(_ body: (NSErrorPointer) -> String) throws -> String {
   return result
 }
 
-public final class EngineHost: NSObject {
+// engineQueue serializes Engine state. foregroundLock protects admission and
+// cancellation tokens across queues. AppState installs onEvent before publishing
+// the host, and the main actor owns the UIKit coordinators.
+public final class EngineHost: NSObject, @unchecked Sendable {
   let engineQueue = DispatchQueue(label: "app.uniclipboard.engine", qos: .userInitiated)
   let keyboardBridge = KeyboardBridge()
   let resourceCollector = ResourcePowerCollector()
@@ -102,9 +105,9 @@ public final class EngineHost: NSObject {
   // notifications are spaced out so each full probe/redial can settle.
   static let networkChangeDebounce: TimeInterval = 1.5
   static let networkChangeMinInterval: TimeInterval = 8
-  var activeMediaPicker: MediaPickerCoordinator?
+  @MainActor var activeMediaPicker: MediaPickerCoordinator?
   var automaticCapture = true
-  var activePickerCoordinator: DocumentPickerCoordinator?
+  @MainActor var activePickerCoordinator: DocumentPickerCoordinator?
   var securityScopedSetupURL: URL?
 
   var clipboardObservation = IOSClipboardObservation()

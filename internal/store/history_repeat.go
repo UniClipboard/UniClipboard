@@ -37,14 +37,23 @@ func (s *Store) HistoryContentKey(ctx context.Context, seq int64) ([]byte, error
 	return key, err
 }
 
-// MatchHistory reads only the metadata needed for reuse or file verification.
-// Publication always repeats the lookup under the history writer lock.
+const matchColumns = `SELECT seq, id, last_seen_ms, expires_ms, origin_kind, source_application, content_key, device_id, plugin_id FROM clip_items `
+
 func (s *Store) MatchHistory(key []byte, now, beforeTime, beforeSeq int64, withInline bool) (HistoryItem, error) {
+	const live = ` AND (expires_ms=0 OR expires_ms>?) AND (last_seen_ms,seq)<(?,?)
+ORDER BY last_seen_ms DESC,seq DESC LIMIT 1`
+	return s.readMatch(s.db.QueryRow(matchColumns+"WHERE content_key=?"+live, key, now, beforeTime, beforeSeq), withInline)
+}
+
+// MatchEcho resolves only the original receipt's immutable row. Deleting and
+// re-copying the same rich text cannot redirect an older observation.
+func (s *Store) MatchEcho(id string, now int64, withInline bool) (HistoryItem, error) {
+	return s.readMatch(s.db.QueryRow(matchColumns+"WHERE id=? AND (expires_ms=0 OR expires_ms>?)", id, now), withInline)
+}
+
+func (s *Store) readMatch(row *sql.Row, withInline bool) (HistoryItem, error) {
 	var it HistoryItem
-	err := s.db.QueryRow(`SELECT seq, id, last_seen_ms, expires_ms, origin_kind, source_application FROM clip_items
-WHERE content_key=? AND (expires_ms=0 OR expires_ms>?) AND (last_seen_ms,seq)<(?,?)
-ORDER BY last_seen_ms DESC,seq DESC LIMIT 1`, key, now, beforeTime, beforeSeq).Scan(
-		&it.Seq, &it.ID, &it.LastSeenMs, &it.ExpiresMs, &it.OriginKind, &it.SourceApplication)
+	err := row.Scan(&it.Seq, &it.ID, &it.LastSeenMs, &it.ExpiresMs, &it.OriginKind, &it.SourceApplication, &it.ContentKey, &it.DeviceID, &it.PluginID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HistoryItem{}, nil
 	}

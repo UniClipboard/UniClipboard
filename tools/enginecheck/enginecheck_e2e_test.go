@@ -130,6 +130,19 @@ func Send(b Batch) { _ = make(map[string]bool, len(b.IDs)) }
 	}
 	// Accept only the reviewed timestamp. Reject incorrect tags, loss of
 	// the field on a later revision and simultaneous edits to older fields.
+	const oldOrigin = "type HistoryOriginKind string"
+	const handoffOrigin = oldOrigin + "; const OriginKindAppleHandoff HistoryOriginKind = \"apple_handoff\""
+	originBefore := contract("", oldOrigin)
+	check("handoff origin", originBefore, contract("", handoffOrigin), false)
+	check("wrong handoff origin", originBefore, contract("", strings.Replace(handoffOrigin, "apple_handoff", "other", 1)), true, "OriginKindAppleHandoff")
+	check("untyped handoff origin", originBefore, contract("", strings.Replace(handoffOrigin, " HistoryOriginKind =", " =", 1)), true, "OriginKindAppleHandoff")
+	const oldObservation = "type Observation struct { CopyID string; LocalOnly bool }"
+	const newObservation = "type Observation struct { CopyID string; AppleHandoff bool `json:\",omitempty\"`; LocalOnly bool }"
+	observationBefore, observationAfter := contract("", oldObservation), contract("", newObservation)
+	check("handoff observation", observationBefore, observationAfter, false)
+	check("wrong handoff tag", observationBefore, contract("", strings.Replace(newObservation, ",omitempty", "remote", 1)), true, "Observation")
+	check("changed local policy", observationBefore, contract("", strings.Replace(newObservation, "LocalOnly bool", "LocalOnly string", 1)), true, "Observation")
+	check("removed handoff", observationAfter, observationBefore, true, "Observation")
 	const oldHistory = "type HistoryItem struct { UpdatedAtMs int64; LastUsedAtMs int64 }"
 	const newHistory = "type HistoryItem struct { UpdatedAtMs int64; LastSeenAtMs int64 `json:\"last_seen_at_ms\"`; LastUsedAtMs int64 }"
 	historyBefore, historyAfter := contract("", oldHistory), contract("", newHistory)

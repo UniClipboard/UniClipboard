@@ -36,6 +36,11 @@ If a send fails, search the local logs for `sync.peer_send` and check `stage` an
 - `submission` means the iOS keyboard or share sheet couldn’t queue the transfer.
 - `failure` means a transfer to one device failed or the device declined it. For `lan_unreachable`, check the network and [LAN Direct approval](../core-features/devices#enable-lan-direct-for-paired-devices) on both devices.
 
+To investigate duplicate items or Handoff sync, search the local logs for these two entries. Unic excludes them from telemetry. They contain no clipboard content, file names, or device identifiers.
+
+- In `history.decision`, `decision=exact_reuse` means Unic updated an existing match. The value `rich_echo` means it kept the rich text original. The field `group=joined` indicates that an image joined a group. Check `members` for the number of originals at that time. Temporarily enable local `debug` logging for details about skipped groups.
+- On Mac, `clipboard.handoff` records how Unic handled the copy. The value `sync=duplicate_suppressed` means Unic recognized a duplicate and skipped the automatic send. The value `sync=queued` means Unic queued the send. Check sync status to confirm delivery.
+
 If a received item appears in history but you can’t paste it, search the receiving computer’s local logs for `desktop.clipboard_apply` with `trigger` set to `received`. These entries are available at the default `info` level. A report you share may include the write result. Clipboard contents are excluded.
 
 - A `result` of `applied` means Unic verified the clipboard update.

@@ -38,6 +38,8 @@ func (d *View) OriginLabel(id, fallback string) string {
 	switch id {
 	case "local":
 		return d.Tr("本机")
+	case "apple_handoff":
+		return "Apple Handoff"
 	case "migration":
 		return d.Tr("从旧版导入")
 	default:

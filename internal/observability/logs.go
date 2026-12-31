@@ -326,6 +326,10 @@ func (h *handler) WithGroup(name string) slog.Handler {
 	return &n
 }
 func (h *handler) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == "history.decision" || r.Message == "clipboard.handoff" {
+		h.historyDecision(r)
+		return nil
+	}
 	relayReceive := r.Message == "sync.relay_receive"
 	relay := relayReceive || r.Message == "sync.relay_send"
 	peerSend := r.Message == "sync.peer_send"

@@ -13,15 +13,19 @@ To check a screenshot before pasting, open **Settings → Copy feedback**. The [
 
 ## Copying or receiving the same content again
 
-When you copy the same content again or receive it from another device, Unic moves the existing item to the top. It shows the latest recording time and source device. The item keeps its original creation time, favorite status, tags, and notes.
+When you copy the same content again or receive it from another device, Unic moves the existing item to the top. It shows the latest recording time and source. The item keeps its original creation time, favorite status, tags, and notes.
 
 Unic compares all saved formats and their contents. Two items can look the same in the preview and still differ.
 
-- **Text** must match exactly, including formatting. If you copy rich text on your computer and your phone keeps only plain text, copying it back from the phone leaves both versions in your computer’s history.
+- **Text** usually needs to match exactly, including formatting. If Unic receives rich text from a paired device and then automatically detects the same plain text on your clipboard, it keeps the original formatting and source when it recognizes both as the same copy.
 - **Images** must contain identical data. Re-encoding an image can create a separate item.
 - **Files** must match in name, type, size, content, and selection order. If Unic cannot verify the contents, it saves a separate item.
 
 Upgrading keeps any duplicates already in your history. The next copy or receipt updates the most recently recorded match that is still available. Action results and items imported from an older version keep their own entries.
+
+**Why do several images appear as one item?** Unic groups individual images and image files from different sources when they arrive within 3 seconds of the first one and match in pixel width, height, and byte count. Local copies, Apple Handoff, each paired device, and each external channel count as separate sources. Unic keeps each original, even if two different pictures happen to match.
+
+History and search apply your filters first, then show the first matching item in each group in your current sort order. To copy another original on Desktop, type `@` in the search box, choose its source, select the item, and click **Copy**. If several originals came from different external channels, the **External** filter still shows one matching item per group. Try narrowing the results by file name, type, or tag. If none distinguishes the originals, Desktop currently cannot select them separately in the group. Deleting the displayed item removes only that original. Another matching item in the group can take its place.
 
 ## Browse & Restore
 

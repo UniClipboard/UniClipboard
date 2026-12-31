@@ -108,6 +108,8 @@ type Part struct {
 	PNGWidth, PNGHeight int            // from required import validation, never decode again for clipboard comparison
 	Source              api.FileSource // file the host keeps
 	Meta                api.FileMeta   // source identity observed at import
+
+	FileWidth, FileHeight int // dimensions from the existing received file stream, if available
 }
 
 // Object lives while a lease, reader, operation or received item holds it.

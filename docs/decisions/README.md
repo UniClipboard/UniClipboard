@@ -105,3 +105,4 @@
 | 0080 | [Quick Panel 键位布局](archive/0080-quick-panel-layouts.md) | archive | [Desktop runtime](../architecture/desktop-runtime.md) |
 | 0081 | [插件声明配置界面与交互式渠道授权](proposed/0081-plugin-management-ui.md) | 已采纳，实施中 | [管理操作](../contracts/sync-integration-contract.md#4-management-operations) |
 | 0082 | [Share diagnostic reports with support](proposed/0082-diagnostic-reports.md) | accepted (Desktop only, native acceptance pending) | [Observability](../architecture/observability.md), [Observability contract](../contracts/observability-contract.md) |
+| 0083 | [Image and image file groups in history](archive/0083-image-history-groups.md) | archive | [Clipboard pipeline](../architecture/pipeline.md) |

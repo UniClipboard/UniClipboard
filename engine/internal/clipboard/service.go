@@ -129,7 +129,8 @@ func (s *Service) SuspendLocked() {
 	s.state.ResetObservations()
 }
 
-func (s *PeerState) RememberEchoLocked(r Receipt, now time.Time) *Capture {
+func (s *PeerState) RememberEchoLocked(r Receipt, id api.HistoryID, now time.Time) *Capture {
+	r.historyID = id
 	return s.state.remember(r, now)
 }
 func (s *PeerState) AppliedAfterLocked(peer string, seq uint64) bool {
@@ -223,9 +224,18 @@ func (s *Service) admitObservationLocked(ctx context.Context, o api.Observation)
 			if local.valid {
 				local.committedAt = time.Now()
 				record.local, record.capture = local, &Capture{}
-				if !o.UserInitiated && s.matchesPeerLocked(local, o.CopyID != "") {
-					o.LocalOnly = true
+				if !o.UserInitiated {
+					if peer := s.matchingPeerLocked(s.state.recent, local, o.CopyID != ""); peer != nil {
+						o.LocalOnly = true
+						if local.key.plainOnly && !peer.key.plainOnly {
+							record.local.historyID = peer.historyID
+						}
+					}
 				}
+			} else if o.CopyID != "" && len(s.state.recent) != 0 && (!o.AppleHandoff || o.UserInitiated) {
+				// This independent copy retires earlier receipts at admission.
+				// Only automatic Handoff needs a staged key before it can claim them.
+				record.local.committedAt, record.capture = time.Now(), &Capture{}
 			}
 		}
 		return s.startObservationLocked(ctx, o, c, record)
@@ -246,6 +256,16 @@ func (s *Service) startObservationLocked(ctx context.Context, o api.Observation,
 		Origin:        api.OriginClipboard,
 		LocalOnly:     o.LocalOnly,
 		UserInitiated: o.UserInitiated,
+	}
+	if o.AppleHandoff {
+		req.Handoff = &submission.Handoff{Duplicate: o.LocalOnly && !record.localOnly}
+		if !o.LocalOnly && !o.UserInitiated && record.capture == nil && len(s.state.recent) != 0 &&
+			s.pol.Settings.Sync.Enabled && s.pol.Settings.Sync.Automatic {
+			req.Handoff.MatchBinary = s.handoffMatcher(record)
+		}
+	}
+	if record.local.historyID != "" {
+		req.RichEcho = &history.RichEcho{ID: record.local.historyID, Plain: record.local.key.plain}
 	}
 	entry, err := s.sub.AdmitObservationLocked(submission.Lifetime(ctx, o.CancelOnContext), req)
 	if err != nil {

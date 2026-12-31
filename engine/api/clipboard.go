@@ -20,6 +20,9 @@ type Observation struct {
 	// CopyID identifies a stable native clipboard snapshot within Epoch. Leave
 	// it empty if the host cannot distinguish copies from repeated reads.
 	CopyID string `json:",omitempty"`
+	// AppleHandoff indicates a macOS Universal Clipboard change. It is a
+	// source hint only and grants no trust or synchronization permission.
+	AppleHandoff bool `json:",omitempty"`
 	// LocalOnly retains an ambiguous post-write change under the ordinary
 	// history policy without dispatching it to a sync backend.
 	LocalOnly bool `json:",omitempty"`

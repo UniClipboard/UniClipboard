@@ -38,6 +38,9 @@ func (r Retention) planCommit(p *Prepared, c *content.Object) ([]Eviction, error
 		stored := p.Stored
 		if p.match != nil {
 			stored = int64(len(p.Item.SourceApplication) - len(p.match.SourceApplication))
+			if p.match.ID == p.richID {
+				stored = 0
+			}
 		}
 		sharedNeeded := r.Records.content.ReplacementShortfall(c, stored)
 		historyNeeded := r.Records.Bytes.Load() + stored - r.Records.MaxBytes
@@ -48,6 +51,11 @@ func (r Retention) planCommit(p *Prepared, c *content.Object) ([]Eviction, error
 		now := Now().UnixMilli()
 		if (p.match.ExpiresMs == 0 || p.match.ExpiresMs > now) && r.Records.unchanged(p.match, p.checked[p.match.Seq]) {
 			p.Item.ID, p.Item.Seq, p.Item.Tags = p.match.ID, p.match.Seq, p.match.Tags
+			p.Item.ContentKey = p.match.ContentKey
+			if p.match.ID == p.richID {
+				p.Item.OriginKind, p.Item.DeviceID, p.Item.PluginID = p.match.OriginKind, p.match.DeviceID, p.match.PluginID
+				p.Item.SourceApplication = p.match.SourceApplication
+			}
 			p.Item.LastSeenMs = now
 			return plan, err
 		}
@@ -73,6 +81,9 @@ func (r Retention) commitLocked(ctx context.Context, prepared *Prepared, dedup *
 	_, _, blobs, err := r.Records.db.CommitHistory(ctx, prepared.Item, dedup, seqs)
 	if err != nil {
 		return nil, StoreError(err)
+	}
+	if prepared.imageDebug {
+		r.Records.observeImage(prepared)
 	}
 	r.Records.releaseRemovedLocked(plan, blobs)
 	return plan, nil

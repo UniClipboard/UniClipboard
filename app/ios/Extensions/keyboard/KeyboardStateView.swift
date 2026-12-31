@@ -8,7 +8,7 @@ final class KeyboardStateView: UIView {
   private let titleLabel = UILabel()
   private let messageLabel = UILabel()
   private let chipsStack = UIStackView()
-  private let actionButton = UIButton(type: .system)
+  private let actionButton = ActionButton(type: .system)
   private var actionHandler: (() -> Void)?
 
   override init(frame: CGRect) {
@@ -57,6 +57,14 @@ final class KeyboardStateView: UIView {
     }
   }
 
+  // Keep the system button's title and highlight behavior with 16 × 7 pt padding.
+  private final class ActionButton: UIButton {
+    override var intrinsicContentSize: CGSize {
+      let title = titleLabel?.intrinsicContentSize ?? .zero
+      return CGSize(width: ceil(title.width) + 32, height: ceil(title.height) + 14)
+    }
+  }
+
   private func buildHierarchy() {
     translatesAutoresizingMaskIntoConstraints = false
 
@@ -74,7 +82,6 @@ final class KeyboardStateView: UIView {
     actionButton.backgroundColor = KeyboardTheme.accent
     actionButton.setTitleColor(KeyboardTheme.onAccent, for: .normal)
     actionButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
-    actionButton.contentEdgeInsets = UIEdgeInsets(top: 7, left: 16, bottom: 7, right: 16)
     actionButton.layer.cornerRadius = 15
     actionButton.layer.cornerCurve = .continuous
     actionButton.addTarget(self, action: #selector(handleAction), for: .touchUpInside)

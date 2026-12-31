@@ -188,7 +188,7 @@ func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, con
 	defer tt.Close()
 	tt.SetScale(ctx.Scale)
 	tt.Frame()
-	before := designspec.LayoutBounds(t, tt, tt.AccessAll())
+	before := designspec.LayoutBounds(tt.AccessAll())
 	for i := range qpMergeSeparators {
 		sep := qpMergeSeparators[(i+1)%len(qpMergeSeparators)]
 		if err := tt.Click(p.tr(sep.label)); err != nil {
@@ -207,7 +207,7 @@ func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, con
 		}
 		vs := designspec.EvaluateStateHeightStability(designspec.StateStabilityInput{
 			SpecID: contract.ID, StateLaws: spec.Laws.StateStability, Context: ctx, Transition: sep.id,
-			BaselineNodes: before, StatefulNodes: designspec.LayoutBounds(t, tt, tt.AccessAll()),
+			BaselineNodes: before, StatefulNodes: designspec.LayoutBounds(tt.AccessAll()),
 		})
 		if designspec.ShouldSaveShot(shotDir, len(vs) > 0) {
 			designspec.SaveShot(t, shotDir, strings.ReplaceAll(t.Name(), "/", "-")+"-"+sep.id+".png", tt.Image())

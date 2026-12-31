@@ -61,7 +61,7 @@ func contrastID(n ui.AccessInfo) contrastTarget { return contrastTarget{n.Role, 
 func (spec *CompiledSpec) checkContrast(t *testing.T, ctx EvalContext, tt *ui.Tester, state string, nodes []ui.AccessInfo, target int) {
 	t.Helper()
 	img := tt.Image()
-	visible := contrastNodes(nodes, LayoutBounds(t, tt, nodes), ctx.Viewport)
+	visible := contrastNodes(nodes, ctx.Viewport)
 	vs := EvaluateTargetContrast(spec, ctx, img, visible, target)
 	if len(vs) == 0 {
 		return
@@ -178,10 +178,11 @@ func checkQuickCopyHover(t *testing.T, tt *ui.Tester, spec *CompiledSpec, ctx Ev
 
 // Keep scroll clipping for pixel sampling. A card crossing the window edge
 // may expose only its illustration, with the entire label below the fold.
-func contrastNodes(visible, layout []ui.AccessInfo, vp Viewport) []ui.AccessInfo {
+func contrastNodes(visible []ui.AccessInfo, vp Viewport) []ui.AccessInfo {
 	nodes := append([]ui.AccessInfo(nil), visible...)
-	for i, n := range layout {
-		if n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > float32(vp.Height) {
+	for i := range nodes {
+		b := nodes[i].UnclippedBounds
+		if b.Y < 0 || b.Y+b.H > float32(vp.Height) {
 			nodes[i].Offscreen = true
 		}
 	}

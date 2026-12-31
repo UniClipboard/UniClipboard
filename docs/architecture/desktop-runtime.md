@@ -152,6 +152,11 @@ Settings navigation as the sidebar. It opens General on first use and keeps
 the selected section while the window is running. The Quick Panel's Settings
 command opens the Quick Panel section directly.
 
+Desktop imports `github.com/egoist/mygo`. The root `go.mod` pins the UniClipboard
+fork of beta.19 for the Windows D3D11 and Linux Vulkan backends. Check the
+resolved revision with `go list -m github.com/egoist/mygo`. Desktop view tests
+use one `AccessAll` snapshot for parent IDs, visible bounds and unclipped layout.
+
 The desktop renderer uses mygo's retained view model. Native events and completed
 service requests publish state on the window thread. Query and detail
 updates keep history selection and scroll position in the collection model.

@@ -83,10 +83,21 @@ func HasPixelColor(img *image.RGBA, target color.RGBA, tolerance int) bool {
 	return false
 }
 
+// AccessByID indexes one AccessAll snapshot. ParentID is a node ID, with
+// zero reserved for roots, so a lookup of a root's parent returns nil.
+func AccessByID(nodes []ui.AccessInfo) map[uint64]*ui.AccessInfo {
+	byID := make(map[uint64]*ui.AccessInfo, len(nodes))
+	for i := range nodes {
+		byID[nodes[i].ID] = &nodes[i]
+	}
+	return byID
+}
+
 func PopupEntries(tt *ui.Tester) []ui.AccessInfo {
-	tree, all := tt.Access(), tt.AccessAll()
+	all := tt.AccessAll()
+	byID := AccessByID(all)
 	var items []ui.AccessInfo
-	for i, node := range all {
+	for _, node := range all {
 		if node.Offscreen || node.Name == "" {
 			continue
 		}
@@ -99,9 +110,8 @@ func PopupEntries(tt *ui.Tester) []ui.AccessInfo {
 			}
 			// SelectBase exposes a top-level list and the dock places its
 			// options inside the toolbar or picker sheet.
-			for parent := tree.Nodes[i].Parent; parent >= 0; parent = tree.Nodes[parent].Parent {
-				owner := tree.Nodes[parent]
-				listPopup := owner.Role == ui.RoleList && owner.Parent < 0 && all[parent].Selectable
+			for owner := byID[node.ParentID]; owner != nil; owner = byID[owner.ParentID] {
+				listPopup := owner.Role == ui.RoleList && owner.ParentID == 0 && owner.Selectable
 				if owner.Role == ui.RolePopup || owner.Role == ui.RoleToolbar || listPopup {
 					items = append(items, node)
 					break

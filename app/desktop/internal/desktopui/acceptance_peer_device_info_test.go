@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -42,14 +43,15 @@ func mapSettingsNodes(t *testing.T, tt *ui.Tester) []ui.AccessInfo {
 	if canvas, ok := tt.AccessByRole(ui.RoleRegion, "连接地图"); !ok || canvas.Offscreen {
 		t.Fatal("device settings replaced the connection map")
 	}
-	tree, all := tt.Access(), tt.AccessAll()
+	all := tt.AccessAll()
+	byID := proof.AccessByID(all)
 	var nodes []ui.AccessInfo
-	for i, node := range all {
+	for _, node := range all {
 		if node.Offscreen {
 			continue
 		}
-		for p := tree.Nodes[i].Parent; p >= 0; p = tree.Nodes[p].Parent {
-			if all[p].Role == ui.RoleGroup && all[p].Name == "设备设置" {
+		for p := byID[node.ParentID]; p != nil; p = byID[p.ParentID] {
+			if p.Role == ui.RoleGroup && p.Name == "设备设置" {
 				nodes = append(nodes, node)
 				break
 			}
@@ -59,6 +61,24 @@ func mapSettingsNodes(t *testing.T, tt *ui.Tester) []ui.AccessInfo {
 		t.Fatal("missing visible on-map settings")
 	}
 	return nodes
+}
+
+func TestMapSettingsNodes(t *testing.T) {
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			ui.Box().Role(ui.RoleRegion).Label("连接地图").Style(s.Width(120), s.Height(40))
+			ui.Box().Role(ui.RoleText).Label("other peer").Style(s.Width(120), s.Height(20))
+			ui.Column().Role(ui.RoleGroup).Label("设备设置").Children(func() {
+				ui.Column().Role(ui.RoleGroup).Label("details").Style(s.Height(20), s.Overflow(s.Clip)).Children(func() {
+					for _, name := range []string{"selected peer", "hidden"} {
+						ui.Box().Role(ui.RoleText).Label(name).Style(s.Width(120), s.Height(20), s.NoShrink(true))
+					}
+				})
+			})
+		})
+	}, 240, 200)
+	defer tt.Close()
+	checkMapSettings(t, mapSettingsNodes(t, tt), []string{"details", "selected peer"}, []string{"设备设置", "other peer", "hidden"})
 }
 
 func checkMapSettings(t *testing.T, nodes []ui.AccessInfo, want, forbidden []string) {

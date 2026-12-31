@@ -482,9 +482,10 @@ def stage(args):
         else:
             (payload / "uniclip").symlink_to("unic")
         linker = f"-s -w -X github.com/uniclipboard/unic/internal/releaseinfo.Version={record['version']} -X github.com/uniclipboard/unic/internal/releaseinfo.BuildNumber={record['build_number']} -X github.com/uniclipboard/unic/internal/releaseinfo.Source={source} -X github.com/uniclipboard/unic/app/desktop/internal/desktophost.AppName={APP_NAME} -X github.com/uniclipboard/unic/internal/observability.ProductVersion={record['version']}"
-        if os_name != "darwin":
-            # Existing Windows Run values and Linux autostart files derive their key from mygo's previous name.
-            linker += " -X github.com/egoist/mygo.packageIdentifier=UniClipboard"
+        # mygo checks this identifier in each signed archive and delta.
+        # Preserve the existing Windows Run and Linux autostart keys.
+        update_id = APP_ID if os_name == "darwin" else "UniClipboard"
+        linker += f" -X github.com/egoist/mygo.packageIdentifier={update_id}"
         if not args.development:
             linker += " -X github.com/egoist/mygo.production=1 -X github.com/uniclipboard/unic/app/desktop/internal/appupdates.production=1"
         update_key = record.get("update_public_key", "")

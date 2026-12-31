@@ -38,7 +38,7 @@ if a.attribution:
  private_module=src/'research-mygo';shutil.copytree(mygo_module,private_module);private_module.chmod(0o700)
  for file in private_module.rglob('*'):
   file.chmod(0o700 if file.is_dir() else 0o600)
- mod=src/'go.mod';mod.write_text(mod.read_text()+'\nreplace github.com/egoist/mygo => ./research-mygo\n')
+ subprocess.run(['go','mod','edit','-replace=github.com/egoist/mygo=./research-mygo'],cwd=src,check=True)
  gpu=private_module/'internal/gpu/d3d11/d3d11.go';t=gpu.read_text()
  t=t.replace('type texture struct {','type texture struct {\n memoryOwner weak.Pointer[scene.Image]')
  t=t.replace('r.images[img.ID()] = t','r.images[img.ID()] = t\n t.memoryOwner = weak.Make(img)')

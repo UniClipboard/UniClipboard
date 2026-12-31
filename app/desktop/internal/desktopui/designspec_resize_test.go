@@ -120,7 +120,7 @@ func TestFloatingStackGridReflow(t *testing.T) {
 		for index, width := range []float32{901, 900, 899, 623, 622, 621, 600, 621, 622, 623, 899, 900, 901} {
 			view.Resize(width, 720)
 			var cursor, cue ui.AccessInfo
-			for _, node := range designspec.LayoutBounds(t, view, view.AccessAll()) {
+			for _, node := range designspec.LayoutBounds(view.AccessAll()) {
 				if node.Role == ui.RoleToggleButton && node.Name == first {
 					cursor = node
 				}
@@ -303,7 +303,7 @@ func TestAuditListResizeRetainsPosition(t *testing.T) {
 	label := desktop.audit.TraceTitle(page.Traces[4])
 	row := func() ui.AccessInfo {
 		t.Helper()
-		for _, node := range designspec.LayoutBounds(t, view, view.AccessAll()) {
+		for _, node := range designspec.LayoutBounds(view.AccessAll()) {
 			if node.Role != ui.RoleText && node.Name == label {
 				return node
 			}

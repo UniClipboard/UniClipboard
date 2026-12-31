@@ -20,10 +20,11 @@ type deltaIdentity struct {
 // Only project the verified match into mygo. Never relay a deltas array
 // supplied by the channel or by local IPC.
 type deltaOffer struct {
-	From      string `json:"from"`
-	URL       string `json:"url"`
-	Size      int64  `json:"size"`
-	Signature string `json:"signature"`
+	From       string `json:"from"`
+	URL        string `json:"url"`
+	Size       int64  `json:"size"`
+	Signature  string `json:"signature"`
+	Signature2 string `json:"signature2"`
 }
 
 func (s downloadSources) offers() []deltaOffer {
@@ -31,7 +32,7 @@ func (s downloadSources) offers() []deltaOffer {
 	if d == nil || d.Identity.Path == "" {
 		return nil
 	}
-	return []deltaOffer{{From: d.From, URL: d.DownloadURL, Size: d.Size, Signature: d.Signature}}
+	return []deltaOffer{{From: d.From, URL: d.DownloadURL, Size: d.Size, Signature: d.Signature, Signature2: d.Signature2}}
 }
 
 // Match the bounded, case-sensitive index read by mygo delta 1. mygo checks

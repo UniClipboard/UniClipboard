@@ -184,7 +184,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 					t.Fatal(err)
 				}
 				hash := sha256.Sum256(bytes)
-				receipt.Screenshots = append(receipt.Screenshots, screenshot{File: name, Theme: theme, Scenario: scenario, SHA256: hex.EncodeToString(hash[:]), Width: canvas.Bounds().Dx(), Height: canvas.Bounds().Dy(), Scale: scale, History: ui.Rect{X: float32(historyPoint.X), Y: float32(historyPoint.Y), W: 760, H: 732}, Satellite: ui.Rect{X: float32(satellitePoint.X), Y: float32(satellitePoint.Y), W: float32(width * scale), H: float32(height * scale)}})
+				receipt.Screenshots = append(receipt.Screenshots, screenshot{File: name, Theme: theme, Scenario: scenario, SHA256: hex.EncodeToString(hash[:]), Width: canvas.Bounds().Dx(), Height: canvas.Bounds().Dy(), Scale: scale, History: ui.Rect{X: float32(historyPoint.X), Y: float32(historyPoint.Y), W: float32(panelImage.Bounds().Dx()), H: float32(panelImage.Bounds().Dy())}, Satellite: ui.Rect{X: float32(satellitePoint.X), Y: float32(satellitePoint.Y), W: float32(width * scale), H: float32(height * scale)}})
 			})
 		}
 	}

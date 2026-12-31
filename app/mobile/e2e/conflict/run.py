@@ -22,13 +22,12 @@ from urllib.request import urlopen
 from uuid import uuid4
 from zipfile import ZipFile
 
-
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[3]
-MOBILE_E2E = HERE.parent
-sys.path.insert(0, str(ROOT / "e2e"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "e2e"))
 from mobile import driver, lab
 from mobile.lab import start
+
+ROOT = driver.REPO
+MOBILE_E2E = Path(__file__).resolve().parents[1]
 
 ALL_CASES = ("E2E-01", "E2E-02", "E2E-03")
 FIXTURE = "app.uniclipboard.e2e.clipboard"

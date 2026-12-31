@@ -24,13 +24,12 @@ import time
 from urllib.request import urlopen
 from uuid import uuid4
 
-
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[3]
-MOBILE_E2E = HERE.parent
-sys.path.insert(0, str(ROOT / "e2e"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "e2e"))
 from mobile import driver, lab
 from mobile.lab import checked, start, until
+
+ROOT = driver.REPO
+MOBILE_E2E = Path(__file__).resolve().parents[1]
 
 APP = driver.APP_IDS["ios"]
 FIXTURE = "app.uniclipboard.e2e.clipboard"

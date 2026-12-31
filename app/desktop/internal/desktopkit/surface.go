@@ -47,6 +47,68 @@ func (k Kit) WorkspaceSurface() s.Color {
 	return k.workspaceCanvas()
 }
 
+// PanelKind identifies a surface across the native host and the renderer.
+type PanelKind uint8
+
+const (
+	ClipboardPanel PanelKind = iota
+	ClipboardFlyout
+	RadarPanel
+)
+
+// PanelColor is also the opaque fallback and the base for blended text.
+func (k Kit) PanelColor(kind PanelKind) s.Color {
+	bg := k.Color("background-primary-default")
+	if kind == RadarPanel {
+		return bg.MixOklab(k.Color("accent-500"), .025)
+	}
+	return bg
+}
+
+// PanelMaterialActive tracks system material and accessibility changes.
+func PanelMaterialActive(c *ui.Context) bool {
+	if !c.Vibrancy().Get() {
+		return false
+	}
+	prefs := c.Preferences()
+	return !prefs.ReduceTransparency && !prefs.HighContrast
+}
+
+// PanelSurface tints the background only. The clipboard's smaller secondary
+// text needs a stronger tint than the radar, especially on a bright desktop.
+func (k Kit) PanelSurface(kind PanelKind) ui.Element {
+	c := ui.Current()
+	material := c.Vibrancy()
+	bg := k.PanelColor(kind)
+	glass := bg
+	tint := float32(.68)
+	if kind == RadarPanel {
+		tint = .52
+	} else if k.Dark {
+		tint = .8
+	} else {
+		glass = bg.Mix(k.Color("accent-500"), .05)
+	}
+
+	// Flyouts and the radar also need clear corners without a material.
+	if kind != ClipboardPanel {
+		c.Root().Style(s.Background(s.Transparent))
+	} else {
+		c.Root().Style(s.Dynamic(func() s.Attr {
+			if material.Get() {
+				return s.Background(s.Transparent)
+			}
+			return s.Attr{}
+		}))
+	}
+	return ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr {
+		if PanelMaterialActive(c) {
+			return s.Background(glass.Alpha(tint))
+		}
+		return s.Background(bg)
+	}))
+}
+
 // CardSurface returns the elevated card surface (grid cards, preview frames, inset lists).
 func (k Kit) CardSurface() s.Color {
 	return k.Color("background-primary-default")

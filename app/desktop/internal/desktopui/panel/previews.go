@@ -126,7 +126,7 @@ func (p *View) renderSatelliteTags(k desktopkit.Kit, a qpPalette, e qpEntry) {
 			s.Wrap(true),
 			s.Align(s.Center),
 			s.NoShrink(true),
-			s.BorderColor(borderCol),
+			s.BorderColor(a.divider(borderCol)),
 			s.BorderWidth(qpSatelliteTagBorderT, 0, 0, 0),
 		).Children(func() {
 			for _, tag := range tags {

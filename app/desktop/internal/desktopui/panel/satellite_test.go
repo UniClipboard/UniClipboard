@@ -213,6 +213,9 @@ func TestQuickPanelMenuMatchesPanelWidth(t *testing.T) {
 			t.Fatalf("zoom %d: actions width %d, want %d", zoom, w, want)
 		}
 		p.openSendMenu(true)
+		if p.menu != "send" {
+			t.Fatal("send submenu did not open")
+		}
 		if w, _ := p.SatelliteSize(); w != want {
 			t.Fatalf("zoom %d: send width %d, want %d", zoom, w, want)
 		}

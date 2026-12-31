@@ -1,0 +1,11 @@
+{
+  "app": {
+    "bundleName": "app.uniclipboard.harmony.dev",
+    "vendor": "UniClipboard",
+    "versionCode": 1,
+    "configuration": "$profile:configuration",
+    "versionName": "0.1.0",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}

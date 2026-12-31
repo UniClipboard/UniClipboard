@@ -59,6 +59,10 @@ python3 -B e2e/mobile/android_upgrade.py "$SERIAL" "$PREVIOUS_APK" "$SIGNED_CAND
 
 ## 构建
 
+最低支持 Android 10（API 29），编译和目标版本保持 API 36。应用 minSdk 与 Go 绑定的 -androidapi 必须一致。切换版本后重新构建 AAR，检查每个 ABI 的 ELF 对齐和最终 APK 的最低版本。
+
+用同一套 Dev 和测试 APK 在全新独占的 Android 10、11 和 Android 15（4 KiB、16 KiB）模拟器运行下方原生回归测试。用系统分享写入合成文本，冷启动后确认可读。在设备页打开扫码，检查预览方向、取消和返回。使用已获授权的 Shizuku 测试环境复核合成 HEIF 原图和拒绝读取两个分支，分别覆盖 Android 10、11、12 以上三种 Provider 签名。拒绝时不能新增历史或残留暂存。Android 15 另做下方两种页大小验收。
+
 使用 JDK 17、Android SDK 36、build-tools 35/36、NDK 27.1.12297006、Gradle 9.3.1。以下命令从仓库根目录执行。示例仅生成 x86_64，开发包可将目标改为 `android/arm64,android/arm,android/amd64`。Gradle 按 AAR 内实际提供的 `libgojni.so` 筛选 ABI，避免仅凭图形库误判支持的平台。不指定签名参数时使用本机 Android 调试密钥。同签名的开发测试可传 `-PdevStore=/path/to/debug.keystore`。
 
 ```sh

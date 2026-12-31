@@ -20,7 +20,10 @@ def check(aar):
         if not any(name.endswith("/libgojni.so") for name in libs):
             raise SystemExit("Android binding is missing libgojni.so")
         for name in libs:
-            report = subprocess.check_output([readelf, "-lW", "-"], input=archive.read(name))
+            report = subprocess.check_output([readelf, "-lW", "-d", "-"], input=archive.read(name))
+            # Android 10 understands Android RELR tags but ignores standard DT_RELR.
+            if b"(RELR)" in report:
+                raise SystemExit(f"{name}: standard RELR tags are incompatible with Android 10")
             loads = [line.split() for line in report.splitlines() if line.lstrip().startswith(b"LOAD ")]
             if not loads:
                 raise SystemExit(f"{name}: no ELF load segments")

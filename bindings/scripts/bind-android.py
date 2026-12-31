@@ -66,14 +66,15 @@ def page_env(tmp):
 
 
 def bind(targets, output, ldflags="-s -w"):
-    linker = "-Wl,--pack-dyn-relocs=android+relr,-z,max-page-size=16384,-z,common-page-size=16384"
+    # API 29 ignores the standard DT_RELR tags and jumps to unrelocated constructors.
+    linker = "-Wl,--pack-dyn-relocs=android+relr,--use-android-relr-tags,-z,max-page-size=16384,-z,common-page-size=16384"
     # Android defaults to MADV_FREE. Even after FreeOSMemory the process can
     # retain those pages until pressure. Use Go's Linux scavenging policy for
     # this AAR only. A runtime GODEBUG setting still takes precedence.
     ldflags += " -X=runtime.godebugDefault=madvdontneed=1"
     tool = Path(".bin", "gomobile.exe" if os.name == "nt" else "gomobile").absolute()
     args = [
-        tool, "bind", f"-target={targets}", "-androidapi=30", "-tags=sqlite_fts5",
+        tool, "bind", f"-target={targets}", "-androidapi=29", "-tags=sqlite_fts5",
         "-trimpath", f"-ldflags={ldflags} -extldflags={linker}", "-o", output,
         "github.com/uniclipboard/unic/bindings/mobile",
     ]

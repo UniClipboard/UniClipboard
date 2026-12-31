@@ -640,7 +640,7 @@ because SystemUI can send the unlock notification from a separate UID.
 Android release builds use R8 to reduce the code mapped by the background
 process.
 
-The native Android project requires Android 11 (API 30) or newer.
+The native Android project requires Android 10 (API 29) or newer.
 
 When Home stops outside a configuration change, the native UI drops its
 2 MiB history preview cache, cancels pending loads and releases preview results

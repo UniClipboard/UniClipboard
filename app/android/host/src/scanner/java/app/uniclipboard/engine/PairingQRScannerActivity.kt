@@ -34,7 +34,8 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.google.zxing.BarcodeFormat
@@ -166,8 +167,8 @@ open class PairingQRScannerActivity : ComponentActivity() {
     }
     root.addView(cancelButton)
 
-    root.setOnApplyWindowInsetsListener { _, insets ->
-      val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+    ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
       (cancelButton.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
         lp.topMargin = bars.top + dp(12)
         lp.marginStart = bars.left + dp(20)
@@ -439,7 +440,7 @@ open class PairingQRScannerActivity : ComponentActivity() {
   private fun configureTransform(viewWidth: Int, viewHeight: Int) {
     val size = previewSize ?: return
     if (viewWidth <= 0 || viewHeight <= 0) return
-    val rotation = display?.rotation ?: Surface.ROTATION_0
+    val rotation = window.decorView.display?.rotation ?: Surface.ROTATION_0
     val matrix = Matrix()
     val viewRect = RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
     val centerX = viewRect.centerX()

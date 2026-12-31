@@ -110,7 +110,7 @@ android {
         buildConfigField 'String', 'CLOUD_SCHEME', '"' + scheme + '"'
         buildConfigField 'String', 'CHANNEL', '"' + channel + '"'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        minSdk 30
+        minSdk 29
         targetSdk 36
         versionCode production ? product.build_number as int : 1
         versionName production ? product.version : (lab ? '0.1-lab' : '0.1-dev')

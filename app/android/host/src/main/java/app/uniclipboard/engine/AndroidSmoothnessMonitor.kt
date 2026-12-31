@@ -183,7 +183,7 @@ internal class AndroidSmoothnessMonitor {
 
   private fun resolveRefreshRate(activity: Activity): Double {
     val hz = try {
-      activity.display?.refreshRate
+      activity.window.decorView.display?.refreshRate
     } catch (_: Throwable) {
       null
     }

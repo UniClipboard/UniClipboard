@@ -203,7 +203,7 @@ under `artifacts/android/<version>/build.<build>/`, and registers all APKs in on
 numbered FlareRelease build. Promotion to `android/alpha` or `android/stable`
 checks the complete public APK list against the candidates, including each ABI,
 filename, download URL and SHA-256. GitHub Releases lists the same APKs and checksums.
-The website lists the Stable APKs. All APKs require Android 11 (API 30) or later.
+The website lists the Stable APKs. All APKs require Android 10 (API 29) or later.
 For both `alpha` and `stable`, `publish=true` also sends the signed AAB to
 Google Play internal testing. The Play job verifies the candidate archive
 independently of APK delivery. After upload, a separate job promotes that
@@ -219,8 +219,10 @@ testing. With both publication flags off, `build_aab=true` adds the signed
 bundle to the build artifacts without uploading it to Play.
 
 Direct and F-Droid APKs compress native libraries. Play uses uncompressed
-native libraries. The binding build checks ELF alignment and the APK signing
-step checks 16 KiB ZIP alignment. Android uses the native scanner. iOS keeps
+native libraries. The Go binding targets API 29 and uses Android RELR tags.
+Android 10 ignores standard DT_RELR entries and can crash when loading the
+library. The binding build rejects those entries and checks 16 KiB ELF
+alignment. APK signing checks 16 KiB ZIP alignment. Android uses the native scanner. iOS keeps
 Hermes source maps outside the app. The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. Alpha GitHub pages show the candidate

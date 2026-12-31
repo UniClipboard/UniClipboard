@@ -25,7 +25,7 @@ export function evaluateIosSwipeMotionCodeLaws(root, law) {
       "PROPORTIONAL-REVEAL", "Missing proportional reveal, resistance or full-swipe takeover");
   }
   if (law.require_spring_snap) {
-    check(["stiffness: 320, damping: 28", "origin = dx - offset", "abs(dx) >= 12",
+    check(["stiffness: 320, damping: 28", "origin = distanceX - offset", "abs(distanceX) >= 12",
       "abs(drag.translation.height) > 10", "settle(0, then: copy)", "completionCriteria: .removed",
       ".onChange(of: touching)", ".onDisappear", "stamp == generation"].every(token => logic.includes(token)),
       "SPRING-SNAP", "Keep dead zone, spring return, deferred copy and cancellation handling");

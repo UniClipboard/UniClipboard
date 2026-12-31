@@ -188,15 +188,19 @@ struct MigrationPage: View {
         }
         guard id == job else { return }
         report = result
-        switch result["status"] as? String {
-        case "complete", "done": phase = .done
-        case "partial": phase = .partial
-        case "cancelled": phase = .stopped
-        default: phase = .failed
-        }
+        updatePhase(result)
       } catch MigrationError.unlock { phase = .unlock; authError = true } catch MigrationError.busy {
         phase = .conflict
       } catch is CancellationError { phase = .stopped } catch { phase = .failed }
+    }
+  }
+
+  private func updatePhase(_ result: Fields) {
+    switch result["status"] as? String {
+    case "complete", "done": phase = .done
+    case "partial": phase = .partial
+    case "cancelled": phase = .stopped
+    default: phase = .failed
     }
   }
 }

@@ -188,12 +188,12 @@ private struct ZoomView: UIViewRepresentable {
 }
 
 struct FolderListing: View {
+  private struct Entry: Decodable {
+    let path: String
+    let directory: Bool
+    let size: Int64
+  }
   private struct Folder: Decodable {
-    struct Entry: Decodable {
-      let path: String
-      let directory: Bool
-      let size: Int64
-    }
     let entries: [Entry]
     let truncated: Bool
   }

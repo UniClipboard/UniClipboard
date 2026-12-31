@@ -1,6 +1,8 @@
 ---
 paths:
   - app/ios/Unic/Devices.swift
+  - app/ios/Unic/DeviceReview.swift
+  - app/ios/Unic/PairMethods.swift
   - engine/internal/devices/invite.go
   - engine/internal/devices/invite_runtime.go
   - engine/internal/devices/invite_reapproval.go

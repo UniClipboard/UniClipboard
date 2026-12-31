@@ -74,7 +74,11 @@ paths:
   - bindings/scripts/build-mobile.sh
   - app/ios/Host/ResourcePowerCollector.swift
   - app/ios/Host/MetricKitSubscriber.swift
+  - app/ios/Host/MetricKitReports.swift
   - app/ios/Host/EngineHost.swift
+  - app/ios/Host/EngineHostDiagnostics.swift
+  - app/ios/Host/EngineHostStartup.swift
+  - app/ios/Host/EngineHostLifecycle.swift
   - app/ios/Extensions/keyboard/KeyboardResourceCollector.swift
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
   - app/expo/src/screens/settings/useDiagnosticCapture.ts

@@ -193,11 +193,18 @@ struct Preferences: View {
     case .clipboard: ClipboardAccess()
     case .history: HistoryPreferences()
     case .externalAccess: ExternalAccess()
+    case .keyboard, .share, .shortcuts, .diagnostics, .privacy, .developer, .about:
+      supportingPage(item)
+    case .storage: StoragePage()
+    case .network: NetworkPage()
+    }
+  }
+
+  @ViewBuilder private func supportingPage(_ item: Destination) -> some View {
+    switch item {
     case .keyboard: KeyboardPage()
     case .shortcuts: ShortcutsPage()
-    case .storage: StoragePage()
     case .share: ShareGuide()
-    case .network: NetworkPage()
     case .diagnostics: DiagnosticPreferences()
     case .privacy:
       Form {
@@ -233,6 +240,7 @@ struct Preferences: View {
           value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
         NavigationLink(ux("settings.category.diagnostics"), value: Destination.diagnostics)
       }
+    default: EmptyView()
     }
   }
 }

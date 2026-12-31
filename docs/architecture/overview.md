@@ -404,6 +404,10 @@ startup, the host subscription, foreground restoration and close. Views
 request Engine work through that queue. The Engine owns trust decisions
 and validates approval revisions. Scanner results start requests only.
 
+The app and keyboard use [the same snapshot builder](../../app/ios/Host/KeyboardSnapshotBuilder.swift)
+and [snapshot types](../../app/ios/Host/KeyboardSnapshotModels.swift). Each host
+owns its Engine session and checks that it can still publish before saving.
+
 The native app reads the previous AsyncStorage preferences for capture,
 automatic application, history layout and appearance on first use. It preserves the
 released app's preference store. Setup uses the mobile migration session.
@@ -414,8 +418,8 @@ Its iOS receipt includes the Xcode project digest. Android records the npm lockf
 Both record the application, source and mobile driver identities.
 
 The iPhone interface retains the existing navigation and gestures. The [Swift shell](../../app/ios/Unic/Chrome.swift)
-owns the floating tab capsule, minimization, quick actions and global
-clipboard prompt. Clipboard, Devices and Settings share a root header.
+hosts [the floating tab bar](../../app/ios/Unic/FloatingBar.swift), which owns
+minimization, quick actions and the global clipboard prompt. Clipboard, Devices and Settings share a root header.
 Search owns its focus across detail navigation. The Swift target reuses
 the same UIKit menu and [avatar renderer](../../app/ios/Extensions/share/DeviceCat.swift)
 and builds mobile translations from the shared locale files. The app

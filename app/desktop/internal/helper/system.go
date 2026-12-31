@@ -20,7 +20,7 @@ var openDesktopRoute = func(string) {}
 var showQuickPanel = func() {}
 
 type trayController struct {
-	updateConfig      func(config.Desktop)
+	updateConfig      func(config.Config)
 	updatePending     func(notifications.PendingSummary)
 	updateUpdateCheck func(bool)
 }
@@ -36,6 +36,7 @@ type trayHost interface {
 }
 
 type trayHooks struct {
+	setSync            func(context.Context, bool) error
 	onThemeUpdated     func(func()) func()
 	watchTheme         func(context.Context, func())
 	onWillQuit         func(func())
@@ -53,10 +54,11 @@ func trayMenuOnRightClick(goos string) bool {
 	return goos == "darwin"
 }
 
-func setupTray(ctx context.Context, cfg config.Desktop) *trayController {
+func (r *trayRuntime) setupTray(ctx context.Context, cfg config.Config) *trayController {
 	return setupTrayWith(ctx, cfg, runtime.GOOS, func(opts resident.TrayOptions) (trayHost, error) {
 		return resident.NewTray(opts)
 	}, trayHooks{
+		setSync:            r.setTraySync,
 		onThemeUpdated:     resident.OnThemeUpdated,
 		watchTheme:         trayicon.WatchTheme,
 		onWillQuit:         resident.OnWillQuit,
@@ -71,7 +73,8 @@ func buildTooltip(lang string, p notifications.PendingSummary) string {
 	}
 	return host.ProductName
 }
-func trayMenu(lang string, p notifications.PendingSummary, updateCheckAvailable bool) resident.Menu {
+
+func trayMenu(lang string, p notifications.PendingSummary, updateCheckAvailable bool, syncItem resident.Item) resident.Menu {
 	tr := func(text string) string { return i18n.Translate(lang, text) }
 	var items resident.Menu
 	if p.Count > 0 {
@@ -90,6 +93,7 @@ func trayMenu(lang string, p notifications.PendingSummary, updateCheckAvailable 
 	items = append(items,
 		resident.Item{Label: tr("打开主窗口"), Click: func() { showDesktop() }},
 		resident.Item{Label: tr("快捷面板"), Click: func() { showQuickPanel() }},
+		syncItem,
 		resident.Item{Label: tr("设置"), Click: func() { openDesktopRoute("settings:workspace") }},
 	)
 	if updateCheckAvailable && checkDesktopUpdates != nil {
@@ -99,7 +103,7 @@ func trayMenu(lang string, p notifications.PendingSummary, updateCheckAvailable 
 	return items
 }
 
-func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createTray func(resident.TrayOptions) (trayHost, error), hooks trayHooks) *trayController {
+func setupTrayWith(ctx context.Context, cfg config.Config, goos string, createTray func(resident.TrayOptions) (trayHost, error), hooks trayHooks) *trayController {
 	resolveLang := func(configured string) string {
 		var preferred []string
 		if hooks.preferredLanguages != nil {
@@ -107,22 +111,35 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 		}
 		return i18n.ResolveLanguage(configured, preferred)
 	}
-	language := resolveLang(cfg.Language)
+	language := resolveLang(cfg.Desktop.Language)
 	var pending notifications.PendingSummary
 	updateCheckAvailable := false
 	rightClickMenu := trayMenuOnRightClick(goos)
 
 	noop := &trayController{
-		updateConfig:      func(config.Desktop) {},
+		updateConfig:      func(config.Config) {},
 		updatePending:     func(notifications.PendingSummary) {},
 		updateUpdateCheck: func(bool) {},
 	}
-	raw, template, err := trayicon.Render(cfg.TrayIcon)
+	raw, template, err := trayicon.Render(cfg.Desktop.TrayIcon)
 	if err != nil {
 		host.LogFailure()
 		return noop
 	}
-	currentMenu := trayMenu(language, pending, updateCheckAvailable)
+	trayCtx, cancel := context.WithCancel(ctx)
+	toggle := traySync{enabled: cfg.Sync.Enabled}
+	var tray trayHost
+	var currentMenu resident.Menu
+	refreshMenu := func() {
+		currentMenu = trayMenu(language, pending, updateCheckAvailable, toggle.item(language))
+		if tray != nil && !rightClickMenu {
+			tray.SetMenu(currentMenu)
+		}
+	}
+	toggle.change = func(enabled bool) {
+		toggle.start(trayCtx, enabled, hooks, refreshMenu)
+	}
+	refreshMenu()
 	opts := resident.TrayOptions{
 		ID:             "unic-desktop",
 		Icon:           raw,
@@ -132,8 +149,9 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 	if !rightClickMenu {
 		opts.Menu = currentMenu
 	}
-	tray, err := createTray(opts)
+	tray, err = createTray(opts)
 	if err != nil {
+		cancel()
 		// Some desktop sessions do not provide a tray host.
 		host.LogFailure()
 		return noop
@@ -146,11 +164,10 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 			tray.PopUpMenu()
 		})
 	}
-	icon := trayicon.NewDisplayed(cfg.TrayIcon, tray.SetIcon)
-	themeCtx, cancelTheme := context.WithCancel(ctx)
+	icon := trayicon.NewDisplayed(cfg.Desktop.TrayIcon, tray.SetIcon)
 	refresh := func() {
 		hooks.runOnMain(func() {
-			if themeCtx.Err() == nil {
+			if trayCtx.Err() == nil {
 				if err := icon.Refresh(); err != nil {
 					host.LogFailure()
 				}
@@ -158,30 +175,27 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 		})
 	}
 	stopTheme := hooks.onThemeUpdated(refresh)
-	hooks.watchTheme(themeCtx, refresh)
-	hooks.onWillQuit(func() { cancelTheme(); stopTheme(); tray.Destroy() })
+	hooks.watchTheme(trayCtx, refresh)
+	hooks.onWillQuit(func() { cancel(); stopTheme(); tray.Destroy() })
 	return &trayController{
 		updateUpdateCheck: func(available bool) {
 			if available == updateCheckAvailable {
 				return
 			}
 			updateCheckAvailable = available
-			currentMenu = trayMenu(language, pending, updateCheckAvailable)
-			if !rightClickMenu {
-				tray.SetMenu(currentMenu)
-			}
+			refreshMenu()
 		},
-		updateConfig: func(current config.Desktop) {
-			nextLanguage := resolveLang(current.Language)
-			if nextLanguage != language {
+		updateConfig: func(current config.Config) {
+			nextLanguage := resolveLang(current.Desktop.Language)
+			languageChanged := nextLanguage != language
+			if languageChanged {
 				language = nextLanguage
-				currentMenu = trayMenu(language, pending, updateCheckAvailable)
-				if !rightClickMenu {
-					tray.SetMenu(currentMenu)
-				}
 				tray.SetToolTip(buildTooltip(language, pending))
 			}
-			if err := icon.SetStyle(current.TrayIcon); err != nil {
+			if toggle.observe(current.Sync.Enabled) || languageChanged {
+				refreshMenu()
+			}
+			if err := icon.SetStyle(current.Desktop.TrayIcon); err != nil {
 				host.LogFailure()
 			}
 		},
@@ -190,10 +204,7 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 				return
 			}
 			pending = current
-			currentMenu = trayMenu(language, pending, updateCheckAvailable)
-			if !rightClickMenu {
-				tray.SetMenu(currentMenu)
-			}
+			refreshMenu()
 			tray.SetToolTip(buildTooltip(language, pending))
 		},
 	}

@@ -31,6 +31,8 @@ type startBoard struct {
 	err      error
 	reads    int
 	onRead   func() // runs once, before the next read
+	onWrite  func() // runs once, before the next write
+	busy     int    // writes to refuse
 }
 
 func (b *startBoard) copy(text string, err error) {
@@ -62,24 +64,41 @@ func (b *startBoard) Read() (clip.Snapshot, error) {
 	return s, err
 }
 
-func (b *startBoard) Write(s clip.Snapshot) error {
+func (b *startBoard) Write(s clip.Snapshot) error { return b.write(s, "") }
+
+// write replaces whatever is there, unless it expects a certain copy.
+func (b *startBoard) write(s clip.Snapshot, expected string) error {
+	if f := b.onWrite; f != nil {
+		b.onWrite = nil
+		f()
+	}
+	if b.busy > 0 {
+		b.busy--
+		return errTemporaryRead
+	}
+	if expected != "" && expected != b.ClipboardGeneration() {
+		return errors.New("clipboard changed")
+	}
 	b.copy(string(s.Parts[0].Data), nil)
 	return nil
 }
 
-// Windows names copies, but a write replaces whatever is there.
+// Windows names copies. Only RetryWrite refuses to replace another copy.
 type startBoardWindows struct{ *startBoard }
 
 func (startBoardWindows) HasCopyID() bool { return true }
 
-// macOS also refuses a write over another copy than the expected one.
-type startBoardMac struct{ startBoardWindows }
+func (b startBoardWindows) RetryWrite(_ context.Context, s clip.Snapshot, expected string) (string, error) {
+	return "", b.write(s, expected)
+}
+
+// On macOS every write can expect a certain copy.
+type startBoardMac struct{ *startBoard }
+
+func (startBoardMac) HasCopyID() bool { return true }
 
 func (b startBoardMac) WriteWithCopyID(s clip.Snapshot, expected string) (string, error) {
-	if expected != b.ClipboardGeneration() {
-		return "", errors.New("clipboard changed")
-	}
-	return "", b.Write(s)
+	return "", b.write(s, expected)
 }
 
 var startBoards = []struct {
@@ -88,7 +107,7 @@ var startBoards = []struct {
 	board                 func(*startBoard) Board
 }{
 	{"windows", true, true, func(b *startBoard) Board { return startBoardWindows{b} }},
-	{"macos", true, true, func(b *startBoard) Board { return startBoardMac{startBoardWindows{b}} }},
+	{"macos", true, true, func(b *startBoard) Board { return startBoardMac{b} }},
 	// Reconnecting to Wayland changes the number without a new copy.
 	{"wayland", true, false, func(b *startBoard) Board { return b }},
 	{"x11", false, false, func(b *startBoard) Board { return b }},
@@ -143,6 +162,7 @@ type startFixture struct {
 	*Clipboard
 	engine *startEngine
 	clock  time.Time
+	start  string // the copy that was there at launch
 }
 
 // newStartFixture returns an Engine whose history holds "saved".
@@ -176,9 +196,12 @@ func newStartFixture(t *testing.T) *startFixture {
 // connect replaces the adapter. launch is false when it only reconnects.
 func (f *startFixture) connect(t *testing.T, board Board, launch bool) {
 	t.Helper()
+	if source, ok := board.(interface{ ClipboardGeneration() string }); ok && launch {
+		f.start = source.ClipboardGeneration()
+	}
 	f.Clipboard = New(f.engine, board, 0, nil)
 	f.now = func() time.Time { return f.clock }
-	f.launching = launch
+	f.launchCopyID = f.start
 	f.name = func(context.Context, engineapi.DeviceID) string { return "peer" }
 	f.engine.receipt = ""
 	f.Initialize(t.Context())
@@ -480,6 +503,48 @@ func TestReceivedContentNeverReplacesNewerCopy(t *testing.T) {
 					t.Fatalf("replaced a copy made while running (%s)", interruption)
 				}
 			}
+		})
+	}
+}
+
+// The first two seconds can already contain a new copy.
+func TestCopyBeforeFirstBaselineIsNotTheStartupItem(t *testing.T) {
+	t.Parallel()
+	for _, platform := range startBoards[:3] {
+		t.Run(platform.name, func(t *testing.T) {
+			t.Parallel()
+			f, b := newStartFixture(t), &startBoard{numbered: true}
+			b.copy("", errTemporaryRead)
+			f.connect(t, platform.board(b), true)
+			b.copy("newer", errFinalRead)
+			f.wait(t, time.Millisecond)
+			if !f.Ready() {
+				t.Fatal("the newer copy held up the start")
+			}
+			f.receive(t, "one")
+			if b.text != "newer" {
+				t.Fatal("replaced a copy made after the start")
+			}
+		})
+	}
+}
+
+// The user can also copy after the last check, right before the write.
+func TestWriteOverSkippedItemExpectsThatItem(t *testing.T) {
+	t.Parallel()
+	for _, platform := range startBoards[:2] {
+		t.Run(platform.name, func(t *testing.T) {
+			t.Parallel()
+			f, b := newStartFixture(t), &startBoard{numbered: true}
+			b.copy("", errFinalRead)
+			f.connect(t, platform.board(b), true)
+			b.onWrite = func() { b.copy("newer", nil) }
+			f.receive(t, "one")
+			if b.text != "newer" {
+				t.Fatal("replaced a copy made during the write")
+			}
+			f.tick(t.Context())
+			f.wantHistory(t, "newer")
 		})
 	}
 }

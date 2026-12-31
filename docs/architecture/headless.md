@@ -165,9 +165,11 @@ content it can read. That content becomes the baseline and is not captured.
 X11 has no generation, so it always waits.
 
 A skipped copy is never captured. If it can be read later, its content completes
-the baseline. Received content and history restores can replace a copy that was
-skipped when `unicd` first connected the clipboard. They never replace an
-unreadable copy that appeared later or was skipped after a reconnect.
+the baseline. Received content and history restores can replace a skipped copy
+only if it was already there when `unicd` first connected the clipboard. The
+adapter compares its generation for that, also after a reconnect, and on Windows
+and macOS again during the write. They never replace an unreadable copy that
+appeared later.
 
 On Windows, the adapter checks the sequence before and after a read. A new
 stable sequence can represent another copy of the same bytes. Verified writes

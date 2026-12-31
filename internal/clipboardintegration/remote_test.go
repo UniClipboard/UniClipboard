@@ -31,6 +31,7 @@ type fakeAdapterServer struct {
 	receive          chan struct{} // offers one received item
 	applied          chan engineapi.ApplyResult
 	disconnect       chan struct{} // ends the session
+	refuseReady      func() bool
 }
 
 func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *fakeAdapterServer) {
@@ -102,6 +103,10 @@ func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *
 			srv.observed <- o
 			writeVal(engineapi.ObservationResult{})
 		case "ready":
+			if srv.refuseReady != nil && srv.refuseReady() {
+				reply.Error = &engine.Error{Code: engineapi.CodeUnavailable, Message: "unavailable"}
+				break
+			}
 			srv.ready <- struct{}{}
 			writeVal([]engineapi.ReceiptID{})
 		case "next":
@@ -237,7 +242,7 @@ func TestRunRemoteStartsWithoutUnreadableImage(t *testing.T) {
 }
 
 // Received content can replace the unreadable item that was there when Unic
-// started. After a reconnect, the same item could be one the user just copied.
+// started, but not one that the user copied before a reconnect.
 func TestRunRemoteReplacesUnreadableItemOnlyAtLaunch(t *testing.T) {
 	withFastRemoteTimings(t, 20*time.Millisecond, 20*time.Millisecond, 80*time.Millisecond)
 	client, srv := startFakeAdapterServer(t, false)
@@ -259,10 +264,46 @@ func TestRunRemoteReplacesUnreadableItemOnlyAtLaunch(t *testing.T) {
 	if got := receive(); got != engineapi.ApplyOutcomeFailed || board.writes.Load() != 1 {
 		t.Fatalf("at launch: outcome=%s after %d writes, want one write", got, board.writes.Load())
 	}
+	board.mu.Lock()
+	board.gen = "2"
+	board.mu.Unlock()
 	srv.disconnect <- struct{}{}
 	waitRemote(t, "reconnect", srv.ready)
 	if got := receive(); got != engineapi.ApplyOutcomeDeferred || board.writes.Load() != 1 {
 		t.Fatalf("after a reconnect: outcome=%s after %d writes, want no other write", got, board.writes.Load())
+	}
+	cancel()
+	waitRemote(t, "exit", done)
+}
+
+// The first session can fail after its baseline. A copy made before the next
+// one is not the item from startup.
+func TestRunRemoteKeepsCopyMadeBetweenFirstSessions(t *testing.T) {
+	withFastRemoteTimings(t, 20*time.Millisecond, 20*time.Millisecond, 80*time.Millisecond)
+	client, srv := startFakeAdapterServer(t, false)
+	board := &remoteTestBoard{gen: "1", err: &imagecapture.Error{Code: imagecapture.InvalidArgument}, changes: make(chan struct{})}
+	refused := false
+	srv.refuseReady = func() bool {
+		if refused {
+			return false
+		}
+		refused = true
+		board.mu.Lock()
+		board.gen = "2"
+		board.mu.Unlock()
+		return true
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = RunRemoteReady(ctx, client, board, make(chan struct{}), nil, nil, false)
+	}()
+	waitRemote(t, "the second session", srv.ready)
+	srv.receive <- struct{}{}
+	if got := waitRemote(t, "a received item", srv.applied).Outcome; got != engineapi.ApplyOutcomeDeferred || board.writes.Load() != 0 {
+		t.Fatalf("outcome=%s after %d writes, want no write", got, board.writes.Load())
 	}
 	cancel()
 	waitRemote(t, "exit", done)

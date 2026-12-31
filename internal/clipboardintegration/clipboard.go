@@ -47,7 +47,7 @@ type Clipboard struct {
 	seenFiles      []clip.File
 	failedCopyID   string // a terminal capture failure for one native generation
 	unread         unreadItem
-	launching      bool             // no baseline since Unic started
+	launchCopyID   string           // the copy that was there when Unic started
 	now            func() time.Time // for tests
 	blockedCopyID  string
 	uncertainWrite *unconfirmedWrite
@@ -93,7 +93,6 @@ type unreadItem struct {
 	copyID  string
 	since   time.Time // when the first failed read started
 	skipped bool
-	launch  bool // skipped, and on the clipboard since Unic started
 }
 
 func (u unreadItem) stands(copyID string) bool { return u.skipped && u.copyID == copyID }
@@ -179,7 +178,7 @@ func (c *Clipboard) release(l engineapi.LeaseID) {
 // Keep the native sequence for conditional writes even when OLE maintenance
 // does not represent a new user copy. Retain only the current file list.
 func (c *Clipboard) remember(s clip.Snapshot, hash string) {
-	c.failedCopyID, c.unread, c.launching = "", unreadItem{}, false
+	c.failedCopyID, c.unread = "", unreadItem{}
 	c.seen, c.seenCopyID = hash, s.CopyID
 	c.seenOLE, c.seenFiles = s.OLEFile, nil
 	if s.OLEFile != nil && s.OLEFile.Owner != 0 {
@@ -240,11 +239,10 @@ func (c *Clipboard) skipUnread(ctx context.Context, copyID string, started time.
 // is never saved or sent. If the copy can be read later, its content completes
 // this baseline.
 func (c *Clipboard) startWithout(ctx context.Context, copyID string, cause error) {
-	launch := c.launching
 	if err := c.rebase(ctx, clip.Snapshot{CopyID: copyID}, "", true); err != nil {
 		return
 	}
-	c.unread = unreadItem{copyID: copyID, skipped: true, launch: launch}
+	c.unread = unreadItem{copyID: copyID, skipped: true}
 	c.diag.result("baseline", "skipped", cause)
 }
 
@@ -670,7 +668,7 @@ func (c *Clipboard) checkBeforeWrite(ctx context.Context, tk engineapi.ApplyTick
 		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
 	// The copy from startup can be replaced like any other baseline, even though
 	// its content is unknown. A newer copy never can.
-	if c.unread.launch && marker == "" && c.unread.stands(generation) && c.generation() == generation &&
+	if generation == c.launchCopyID && marker == "" && c.unread.stands(generation) && c.generation() == generation &&
 		(readErr != nil || current.CopyID == generation) {
 		conflict, expected = false, c.copyID(clip.Snapshot{CopyID: generation})
 	}
@@ -731,6 +729,10 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 	var writeErr error
 	if attempt != nil && attempt.attempts > 0 {
 		written, writeErr = retryWrite(ctx, c.board, snap, attempt.copyID)
+	} else if c.unread.skipped && expected != "" {
+		// Nothing of this copy or a newer one is saved yet, so check again
+		// inside the write.
+		written, writeErr = retryWrite(ctx, c.board, snap, expected)
 	} else {
 		written, writeErr = writeBoard(c.board, snap, expected)
 	}

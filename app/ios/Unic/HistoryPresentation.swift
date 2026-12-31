@@ -3,14 +3,13 @@ import SwiftUI
 struct HistorySource: ViewModifier {
   let id: String
   let namespace: Namespace.ID
+  let active: Bool
 
   func body(content: Content) -> some View {
-    if #available(iOS 18, *) {
-      content.matchedTransitionSource(id: id, in: namespace) { source in
-        source.clipShape(RoundedRectangle(cornerRadius: 14))
+    content.background {
+      if #available(iOS 18, *), active {
+        Color.clear.matchedGeometryEffect(id: id, in: namespace)
       }
-    } else {
-      content
     }
   }
 }
@@ -21,33 +20,27 @@ struct HistoryPresentation: ViewModifier {
   let namespace: Namespace.ID
   @Environment(\.accessibilityReduceMotion) private var reduced
 
-  private struct Destination: Hashable {
-    let clip: Clip
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.clip.id == rhs.clip.id }
-    func hash(into hasher: inout Hasher) { hasher.combine(clip.id) }
-  }
-
-  private var destination: Binding<Destination?> {
-    Binding(get: { expanded ? nil : opened.map(Destination.init) }, set: {
-      if !expanded { opened = $0?.clip }
-    })
-  }
-
   func body(content: Content) -> some View {
-    if #available(iOS 18, *), !reduced {
-      content.navigationDestination(item: destination) { item in
-        Detail(clip: item.clip, nativeTransition: true)
-          .navigationTransition(.zoom(sourceID: item.clip.id, in: namespace))
-      }
-    } else {
-      content.allowsHitTesting(expanded || opened == nil)
-        .overlay {
-          if !expanded, let opened {
-            Detail(clip: opened, onClose: { self.opened = nil }).id(opened.id)
-              .transition(reduced ? .opacity : .move(edge: .trailing))
+    let presented = !expanded && opened != nil
+    content.allowsHitTesting(!presented).overlay {
+      ZStack {
+        if !expanded, let opened {
+          let detail = Detail(clip: opened, onClose: { self.opened = nil }).id(opened.id)
+          if #available(iOS 18, *), !reduced {
+            GeometryReader { bounds in
+              detail.frame(width: bounds.size.width, height: bounds.size.height)
+                .matchedGeometryEffect(id: opened.id, in: namespace)
+            }
+            .transition(.opacity)
+          } else {
+            detail.transition(reduced ? .opacity : .move(edge: .trailing))
           }
         }
-        .animation(reduced ? nil : .easeOut(duration: 0.26), value: opened?.id)
+      }
+      // Disable the entire outgoing layer at dismissal, even while SwiftUI
+      // retains the detail for its transition back to the source.
+      .allowsHitTesting(presented)
     }
+    .animation(reduced || expanded ? nil : .easeOut(duration: 0.26), value: opened?.id)
   }
 }

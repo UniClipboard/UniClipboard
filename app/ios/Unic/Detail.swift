@@ -34,7 +34,6 @@ struct Detail: View {
   @EnvironmentObject private var state: AppState
   @Environment(\.dismiss) private var dismiss
   let clip: Clip
-  var nativeTransition = false
   var onClose: (() -> Void)?
   private func close() {
     if let onClose { onClose() } else { dismiss() }
@@ -104,9 +103,7 @@ struct Detail: View {
     .onPreferenceChange(PreviewedImageID.self) { imageID = $0 }
     .offset(x: reduced || onClose == nil ? 0 : exitOffset ?? slide)
     .accessibilityAction(.escape, close)
-    .overlay {
-      if !nativeTransition { edgeSwipe }
-    }
+    .overlay { edgeSwipe }
     .toolbar(.hidden, for: .navigationBar)
     .sheet(isPresented: $sending) { SendSheet(clip: current) }
     .sheet(isPresented: $tagging) { TagEditor(clip: current) }

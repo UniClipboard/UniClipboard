@@ -301,7 +301,8 @@ extension History {
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
       .accessibilityIdentifier((workspace.expanded || layout == "grid" ? "history-card-" : "history-row-") + clip.id)
       .accessibilityAction { tap() }
-      .modifier(HistorySource(id: clip.id, namespace: details))
+      .modifier(HistorySource(id: clip.id, namespace: details,
+        active: !workspace.expanded && !reduced && opened?.id != clip.id))
       .modifier(HistoryPress(tap: tap, doubleTap: {
         guard !selecting else { return }
         if !workspace.side { opened = nil }

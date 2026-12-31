@@ -21,7 +21,6 @@ struct Preferences: View {
   @State private var account = ""
   @State private var email = ""
   private let teal = Color(red: 0.196, green: 0.678, blue: 0.902)
-  private let violet = Color(red: 0.686, green: 0.322, blue: 0.871)
   private var limit: Int { (state.settings["history"] as? Fields)?["max_items"] as? Int ?? 0 }
 
   var body: some View {
@@ -53,7 +52,7 @@ struct Preferences: View {
               row(.clipboard, "doc.on.clipboard", .orange)
               divider
               HStack(spacing: 12) {
-                TileIcon(icon: "circle.lefthalf.filled", color: .indigo)
+                TileIcon(icon: "circle.lefthalf.filled", color: .settingsIndigo)
                 Text(ux("settings.general.theme"))
                 Spacer()
                 Picker(ux("settings.general.theme"), selection: $theme) {
@@ -77,18 +76,18 @@ struct Preferences: View {
                 }.labelsHidden().tint(.secondary).accessibilityIdentifier("language")
               }.settingsRow()
               divider
-              row(.storage, "externaldrive", violet)
+              row(.storage, "externaldrive", .settingsViolet)
               divider
               row(.network, "network", teal)
             }
             group("settings.category.extensions", foot: "settingsIos.extensions.footer") {
-              row(.externalAccess, "network", .indigo)
+              row(.externalAccess, "network", .settingsIndigo)
               divider
-              row(.keyboard, "keyboard", .indigo)
+              row(.keyboard, "keyboard", .settingsIndigo)
               divider
               row(.share, "square.and.arrow.up", .green)
               divider
-              row(.shortcuts, "bolt.fill", violet)
+              row(.shortcuts, "bolt.fill", .settingsViolet)
             }
             group("settings.category.support") {
               let prefix =
@@ -219,17 +218,7 @@ struct Preferences: View {
           }.accessibilityIdentifier("privacy-telemetry")
         } footer: { Text(ux("settings.analytics.footer")) }
       }
-    case .about:
-      Form {
-        Brand(size: 72).frame(maxWidth: .infinity).padding()
-        LabeledContent(
-          ux("settings.about.version"),
-          value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-        Link(
-          ux("settings.about.projectHome"),
-          destination: URL(string: "https://github.com/UniClipboard/UniClipboard")!)
-        Link(ux("settings.about.privacyPolicy"), destination: privacyURL)
-      }
+    case .about: AboutPage()
     case .developer:
       Form {
         TransportPolicySection()

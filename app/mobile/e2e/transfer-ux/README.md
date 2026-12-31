@@ -72,7 +72,7 @@ IOS_APP_PATH="$WORK/paced/$(basename "$IOS_APP_PATH")"
 Run the full suite from the repository root.
 
 ```sh
-python3 -B app/expo/e2e/transfer-ux/run.py \
+python3 -B app/mobile/e2e/transfer-ux/run.py \
   --device "$IOS_SIMULATOR_UUID" \
   --app "$IOS_APP_PATH" \
   --fixture "$IOS_FIXTURE_PATH" \
@@ -90,7 +90,7 @@ TX-09 只需给模拟器应用限速。纯文本场景可用普通构建。
 
 ```sh
 CGO_ENABLED=0 GOWORK=off go build -o "$WORK/bin/latency-lab" ./e2e/ios-sync-latency/lab
-python3 -B app/expo/e2e/transfer-ux/run.py \
+python3 -B app/mobile/e2e/transfer-ux/run.py \
   --device "$IOS_SIMULATOR_UUID" \
   --app "$IOS_APP_PATH" \
   --fixture "$IOS_FIXTURE_PATH" \
@@ -102,7 +102,7 @@ python3 -B app/expo/e2e/transfer-ux/run.py \
 以下命令仅验证纯文本场景。
 
 ```sh
-python3 -B app/expo/e2e/transfer-ux/run.py \
+python3 -B app/mobile/e2e/transfer-ux/run.py \
   --device "$IOS_SIMULATOR_UUID" \
   --app "$IOS_APP_PATH" \
   --fixture "$IOS_FIXTURE_PATH" \

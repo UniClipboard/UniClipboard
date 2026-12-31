@@ -31,14 +31,14 @@ SOURCE_FILES = [
     "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ShizukuUriReader.kt",
     "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/OverlayClipboardController.kt",
     "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt",
-    "app/expo/e2e/fixtures/android-clipboard/ClipboardFixture.java",
-    "app/expo/e2e/fixtures/android-clipboard/ImageProvider.java",
-    "app/expo/e2e/fixtures/android-clipboard/AndroidManifest.xml",
-    "app/expo/e2e/fixtures/android-clipboard/build.sh",
-    "app/expo/e2e/fixtures/android-clipboard/images/still-alt6.heif",
-    "app/expo/e2e/android_image.py",
+    "app/mobile/e2e/fixtures/android-clipboard/ClipboardFixture.java",
+    "app/mobile/e2e/fixtures/android-clipboard/ImageProvider.java",
+    "app/mobile/e2e/fixtures/android-clipboard/AndroidManifest.xml",
+    "app/mobile/e2e/fixtures/android-clipboard/build.sh",
+    "app/mobile/e2e/fixtures/android-clipboard/images/still-alt6.heif",
+    "app/mobile/e2e/android_image.py",
     "e2e/mobile/driver.py",
-    "app/expo/e2e/android-shizuku-original-image.py",
+    "app/mobile/e2e/android-shizuku-original-image.py",
 ]
 
 

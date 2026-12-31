@@ -4,10 +4,10 @@ paths:
   - e2e/runner.py
   - e2e/scenarios.py
   - engine/delivery_route_matrix_e2e_test.go
-  - app/expo/e2e/android-original-image.py
-  - app/expo/e2e/android-shizuku-original-image.py
-  - app/expo/e2e/android_image.py
-  - app/expo/e2e/issue2738-ios-original-image.py
+  - app/mobile/e2e/android-original-image.py
+  - app/mobile/e2e/android-shizuku-original-image.py
+  - app/mobile/e2e/android_image.py
+  - app/mobile/e2e/issue2738-ios-original-image.py
   - e2e/mobile/delivery.py
   - e2e/make-pipelines.sh
   - e2e/mobile-to-desktop/run.py
@@ -165,9 +165,9 @@ publishes the final manifest after private cleanup and report generation.
 The caller verifies that the exact set passed on the selected revision.
 Mobile Flow receipts bind the selected device, platform, Flow file digest,
 driver lockfile and Git revision. The iOS and Android image harnesses use the same virtual-device
-check before the first fixture operation. The [Android image driver](../../app/expo/e2e/android_image.py)
+check before the first fixture operation. The [Android image driver](../../app/mobile/e2e/android_image.py)
 owns the shared format list, ADB operations and independent SQLite read.
-The Expo suite checks the Android package manager and focused window before
+The mobile suite checks the Android package manager and focused window before
 installation. Each Android emulator Flow and foreground image run repeats the
 check. An unhealthy emulator blocks execution. Cleanup still verifies device identity.
 Both foreground image harnesses verify fixture readback before checking Engine storage.

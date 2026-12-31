@@ -27,7 +27,7 @@ from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
-EXPO_E2E = HERE.parent
+MOBILE_E2E = HERE.parent
 sys.path.insert(0, str(ROOT / "e2e"))
 from mobile import driver, lab
 from mobile.lab import checked, start, until
@@ -73,7 +73,7 @@ class IOSSimulator:
         return checked("xcrun", "simctl", command, self.device, *args, **kwargs)
 
     def flow(self, name, step, timeout=180, **env):
-        root = driver.CROSS_APP if name.startswith("m2d-") else EXPO_E2E
+        root = driver.CROSS_APP if name.startswith("m2d-") else MOBILE_E2E
         path = root / "flows" / f"{name}.mjs"
         driver.run_flow("ios", self.device, path, env, self.output / step, timeout=timeout)
 
@@ -581,7 +581,7 @@ def main():
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True, help="Booted iOS Simulator UUID")
-    parser.add_argument("--app", type=Path, required=True, help="Release UniClipboardUIShell.app")
+    parser.add_argument("--app", type=Path, required=True, help="Release Unic.app")
     parser.add_argument("--fixture", type=Path, required=True, help="ClipboardFixture.app")
     peer = parser.add_mutually_exclusive_group(required=True)
     peer.add_argument("--bin-dir", type=Path, help="Dir containing unic & unicd")

@@ -26,7 +26,7 @@ const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
 const args = process.argv.slice(2);
 const shellFlows = ["shell", "search", "selection", "developer-transport"];
 const nativeSuites = ["live", "v1", "migration"];
-const suiteNames = ["external", "shell", "account", "transfer-demo", ...nativeSuites, "native"];
+const suiteNames = ["gestures", "tablet", "external", "shell", "account", "transfer-demo", ...nativeSuites, "native"];
 if (args.length === 1 && args[0] === "--list") {
   console.log(JSON.stringify({ suites: suiteNames, shellFlows, nativeSuites }));
   process.exit(0);
@@ -53,7 +53,9 @@ if (
 // The mobile engine appends the worker slot to the configured session name.
 const driver = join(dirname(flowRunner), "node_modules/.bin/agent-device");
 const appId = shell[options.platform];
-const suite = options.suite ?? "shell";
+const suite = options.suite ?? (options.platform === "ios" ? "native" : "shell");
+const isolatedIOS = suite === "tablet" || suite === "gestures";
+if (isolatedIOS && options.platform !== "ios") throw new Error("This suite requires an iOS simulator");
 if (!suiteNames.includes(suite)) throw new Error("Unknown E2E suite");
 if (suite === "transfer-demo" && options.platform !== "ios") throw new Error("Transfer demo requires iOS");
 if (options.flow !== undefined && (suite !== "shell" || !shellFlows.includes(options.flow))) {
@@ -153,9 +155,11 @@ try {
     fileName: artifact.split("/").at(-1),
     sha256: treeHash(artifact),
   };
-  receipt.packageLockSha256 = hash(
-    readFileSync(join(root, "package-lock.json")),
-  );
+  if (options.platform === "android") {
+    receipt.packageLockSha256 = hash(readFileSync(resolve(root, "../expo/package-lock.json")));
+  } else {
+    receipt.xcodeProjectSha256 = hash(readFileSync(resolve(root, "../ios/Unic.xcodeproj/project.pbxproj")));
+  }
   receipt.e2eLockSha256 = hash(readFileSync(join(dirname(flowRunner), "bun.lock")));
   receipt.e2e = await command(process.execPath, [flowRunner, "--version"], "e2e-version");
   if (options.platform === "ios") {
@@ -177,7 +181,13 @@ try {
     );
     if (actual !== appId)
       throw new SuiteError("Artifact is not the isolated UI shell");
-    if (suites.includes("live") || suite === "external") {
+    // Seeded demo cases belong to the archived comparison build. Never
+    // reset a profile or run live acceptance against the wrong product.
+    const comparison = ["shell", "account", "transfer-demo"].includes(suite);
+    const legacy = readdirSync(artifact).includes("main.jsbundle");
+    if (legacy !== comparison)
+      throw new SuiteError(comparison ? "This comparison needs an archived demo app" : "Expected the native Swift app");
+    if (suites.includes("live") || suite === "external" || isolatedIOS) {
       const installed = await command(
         "xcrun", ["simctl", "listapps", options.device], "ios-list-apps",
       );
@@ -190,7 +200,7 @@ try {
       ["simctl", "install", options.device, artifact],
       "install",
     );
-    if (suite === "external" || suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
+    if (isolatedIOS || suite === "external" || suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
   } else {
     if (!artifact.endsWith(".apk") || !/^emulator-\d+$/.test(options.device))
       throw new SuiteError(
@@ -253,7 +263,7 @@ try {
         "--device", options.device,
         "--flow", flow,
         "--output", flowOutput,
-        ...(options["record-video"] ? ["--record-video"] : []),
+        ...(options["record-video"] || isolatedIOS ? ["--record-video"] : []),
       ],
       stageName,
       { APP_ID: appId, ...env },
@@ -469,7 +479,9 @@ try {
     } else if (suite === "transfer-demo") {
       await runFlow("ios-transfer-demo-e2e");
     } else {
-      const flows = suite === "external" ? ["live-setup", "external-access"]
+      const flows = suite === "gestures" ? ["ios-native-history", "ios-list", "ios-settings"]
+        : suite === "tablet" ? ["live-setup", "ios-tablet"]
+        : suite === "external" ? ["live-setup", "external-access"]
         : suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]
         : options.flow ? [options.flow] : shellFlows;
       if (suite === "live" && options.platform === "android") {
@@ -483,7 +495,7 @@ try {
           await command("xcrun", ["simctl", "launch", "--terminate-running-process", options.device, appId],
             "ios-pair-scan-launch", { SIMCTL_CHILD_UNIC_E2E_EMPTY_SCANNER: "1" });
         }
-        if (options.platform === "ios" && name === "live-setup") {
+        if (options.platform === "ios" && (name === "live-setup" || name === "ios-native-history")) {
           const groupContainer = await iosGroupContainer("ios-live-group-container");
           rmSync(join(groupContainer, "Library/Application Support/unic-v2"), { recursive: true, force: true });
           rmSync(join(groupContainer, "keyboard-bridge"), { recursive: true, force: true });

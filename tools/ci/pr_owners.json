@@ -70,7 +70,7 @@
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },
   "e2e/headless": {
-    "inputs": ["plugins/examples/texttools/"],
+    "inputs": ["plugins/examples/texttools/", "app/mobile/e2e/fixtures/android-clipboard/images/"],
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },
   "e2e/cli": {
@@ -88,7 +88,7 @@
     ]
   },
   "job:headless": {
-    "inputs": ["plugins/examples/texttools/"],
+    "inputs": ["plugins/examples/texttools/", "app/mobile/e2e/fixtures/android-clipboard/images/"],
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },
   "job:quick_panel_memory": {

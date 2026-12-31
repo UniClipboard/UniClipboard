@@ -25,7 +25,7 @@ from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
-EXPO_E2E = HERE.parent
+MOBILE_E2E = HERE.parent
 sys.path.insert(0, str(ROOT / "e2e"))
 from mobile import driver, lab
 from mobile.lab import start
@@ -67,7 +67,7 @@ class Mobile:
 
     def flow(self, name, step, **env):
         driver.run_flow(
-            self.options.platform, self.device, EXPO_E2E / "flows" / f"{name}.mjs", env, self.output / step,
+            self.options.platform, self.device, MOBILE_E2E / "flows" / f"{name}.mjs", env, self.output / step,
         )
 
     def install(self, cleanup, derp, relay_port):
@@ -271,7 +271,7 @@ def mixed_share(mobile, signals, row, cli, control_cli, inputs):
     """Drive a real multi-provider activity and compare the receiver's raw parts."""
     samples = Path(mobile.simctl("get_app_container", FIXTURE, "data")) / "Documents" / "ShareSamples"
     samples.mkdir()
-    fixtures = EXPO_E2E / "fixtures"
+    fixtures = MOBILE_E2E / "fixtures"
     originals = ROOT / "engine/testdata/original-image-v2"
     sources = {
         "sample.png": ("image/png", fixtures / "history-delete.png"),

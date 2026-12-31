@@ -89,7 +89,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.quick.outputs.mobile == 'true'
         with:
-          node-version-file: app/expo/.nvmrc
+          node-version-file: app/.nvmrc
       - uses: actions/setup-python@v6
         if: steps.quick.outputs.mobile == 'true'
         with:

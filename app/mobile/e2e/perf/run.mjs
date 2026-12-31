@@ -343,7 +343,7 @@ async function detectIOSDevice() {
     receipt.warnings.push("Simulator frame timing is virtualized. Use a physical iPhone for release baselines.");
   }
   // xctrace --attach takes an executable name or PID, not a bundle ID.
-  let executable = "UniClipboardUIShell";
+  let executable = "Unic";
   if (opts.app) {
     const artifact = realpathSync(opts.app);
     receipt.artifact = { fileName: artifact.split("/").at(-1), sha256: treeHash(artifact) };

@@ -18,7 +18,7 @@ from mobile.driver import APP_IDS, mobile_version, run_flow, sha256_bytes, sha25
 APP = APP_IDS["ios"]
 FORMATS = ("png", "jpeg", "tiff", "webp", "gif", "heic", "heif")
 FIXTURE = "app.uniclipboard.e2e.clipboard"
-FLOW = ROOT / "app/expo/e2e/flows/issue2738-ios-image.mjs"
+FLOW = ROOT / "app/mobile/e2e/flows/issue2738-ios-image.mjs"
 
 
 def run(*args, check=True):

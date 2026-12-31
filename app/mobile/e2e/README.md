@@ -36,7 +36,7 @@ An unconfirmed write also fails the wrong-MIME case.
 
 ## Setup
 
-Use Node.js 22.23.4 from `app/expo/.nvmrc`, Bun 1.4.2 and Python 3.11+
+Use Node.js 22.23.4 from `app/.nvmrc`, Bun 1.4.2 and Python 3.11+
 (CI uses 3.13). Run these commands from the repository root before
 running either mobile harness.
 
@@ -65,16 +65,15 @@ tool list without opening a device session. No model credentials are needed.
 
 ## Builds and suites
 
-Prepare a Release build with the project's normal Expo toolchain. For example,
-from `app/expo`:
+Build the [native iOS app](../../ios/README.md#development-builds) from the repository root.
+Use an isolated iOS simulator. The shared test runner requires Node and Bun.
+The application itself only uses Xcode and the Go binding.
 
 ```sh
-npm run prebuild
-npx pod-install
-xcodebuild -workspace ios/UniClipboardUIShell.xcworkspace \
-  -scheme UniClipboardUIShell -configuration Release \
+UNIC_MOBILE_RELEASE_PLATFORM=ios ./bindings/scripts/build-mobile.sh
+xcodebuild -project app/ios/Unic.xcodeproj -scheme Unic -configuration Release \
   -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath /tmp/unic-expo-shell CODE_SIGN_IDENTITY=-
+  -derivedDataPath /tmp/unic-ios CODE_SIGN_IDENTITY=-
 ```
 
 For Android, from `app/expo`:
@@ -83,13 +82,13 @@ For Android, from `app/expo`:
 (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a)
 ```
 
-Select an already booted phone simulator/emulator, then run:
+From `app/mobile` select a disposable, already booted simulator or emulator.
 
 ```sh
 node e2e/run.mjs --platform ios --device <simulator-uuid> \
-  --app /tmp/unic-expo-shell/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app
+  --suite native --app /tmp/unic-ios/Build/Products/Release-iphonesimulator/Unic.app
 node e2e/run.mjs --platform android --device emulator-5554 \
-  --app android/app/build/outputs/apk/release/app-release.apk
+  --app ../expo/android/app/build/outputs/apk/release/app-release.apk
 ```
 
 Clear the Metro cache when changing the runtime (use `--reset-cache` with
@@ -108,7 +107,10 @@ node e2e/run.mjs --platform android --device emulator-5554 --app /path/to/demo.a
   --suite shell --flow search --record-video
 ```
 
-Use `--platform ios`, a simulator ID and a demo `.app` to run the same flow on iOS.
+The iOS runner defaults to `native` and requires the Swift product. Use
+`gestures` for iPhone or `tablet` for iPad. Only the historical `shell`, `account`
+and `transfer-demo` comparisons use an explicitly supplied archived demo binary.
+The standalone upgrade flow installs the old app first to preserve user preferences.
 Select `shell`, `search`, `selection` or `developer-transport` within the shell suite.
 The default demo seed starts with custom routing off and all three channels selected.
 Run `--suite shell --flow developer-transport --record-video` to check switch
@@ -187,14 +189,14 @@ intent overrides. The runner checks eight rows before repair and nine after.
 
 ### Android device sheet
 
-在 `app/expo` 下用已启动的专用 Pixel 7 模拟器和演示版 APK 运行。将 `ANDROID_SERIAL` 设为该模拟器的序列号，`DEMO_APK` 指向构建好的 APK，`BUILD_SOURCE` 指向构建时保存的 `node ../../e2e/mobile/source.mjs` 输出。启用 Android 过渡动画，保留完整竖屏录像。分析需要 FFmpeg。
+在 `app/mobile` 下用已启动的专用 Pixel 7 模拟器和演示版 APK 运行。将 `ANDROID_SERIAL` 设为该模拟器的序列号，`DEMO_APK` 指向构建好的 APK，`BUILD_SOURCE` 指向构建时保存的 `node ../../e2e/mobile/source.mjs` 输出。启用 Android 过渡动画，保留完整竖屏录像。分析需要 FFmpeg。
 
 ```sh
 output="$PWD/../../.artifacts/ui-evidence/android-device-sheet/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$(dirname "$output")"
 node e2e/run.mjs --suite shell --flow shell --platform android --device "$ANDROID_SERIAL" \
   --app "$DEMO_APK" --build-source "$BUILD_SOURCE" --record-video --output "$output"
-node scripts/designspec/run.mjs --device-sheet-video "$output/shell/video.mp4" --json > "$output/gate.json"
+node ../expo/scripts/designspec/run.mjs --device-sheet-video "$output/shell/video.mp4" --json > "$output/gate.json"
 ```
 
 `shell` 连续打开同一台已配对设备五次，每次检查重命名框后返回设备列表。CI 保留 `shell/video.mp4` 和 `device-sheet.json`。本地可单独重复最后一条命令回放录像。
@@ -225,7 +227,7 @@ with a fresh output directory.
 SIMCTL_CHILD_UNIC_E2E_EMPTY_SCANNER=1 xcrun simctl launch --terminate-running-process \
   "$UDID" app.uniclipboard.UniClipboard.dev
 node e2e/mobile/run-flow.mjs --platform ios --device "$UDID" \
-  --flow app/expo/e2e/flows/ios-pair-scan.mjs --record-video --output "$OUTPUT"
+  --flow app/mobile/e2e/flows/ios-pair-scan.mjs --record-video --output "$OUTPUT"
 ```
 
 Only the development app on Simulator accepts the empty preview flag.
@@ -272,7 +274,7 @@ on a dedicated simulator. Complete setup before running this command from
 the repository root. Use a new output directory.
 
 ```sh
-python3 -B app/expo/e2e/issue2738-ios-original-image.py \
+python3 -B app/mobile/e2e/issue2738-ios-original-image.py \
   --device "$ios_device" --output "$work/original-image"
 ```
 
@@ -298,7 +300,7 @@ node e2e/android-background-memory.mjs --device SERIAL \
   --app-id app.uniclipboard.android.dev --out /tmp/unic-android-memory-1
 ```
 
-Run from `app/expo` for three independent reboots. Use a new output directory
+Run from `app/mobile` for three independent reboots. Use a new output directory
 each time. The runner verifies the `HEADLESS_RECOVERY` foreground service and
 its native Engine startup log. It measures five samples, opens the app,
 presses normal Home, and measures five more samples after a 60-second wait. It sums resident PSS across
@@ -316,7 +318,7 @@ application settings, and permissions to the operator.
 
 ### Selecting scenarios
 
-Use `node app/expo/e2e/run.mjs --list` from the repository root. The
+Use `node app/mobile/e2e/run.mjs --list` from the repository root. The
 `native` batch keeps live history, v1 and SQLite migration in order.
 Partial import, repair and restart share one installation. They remain
 steps of migration. Shell, search and selection are individually selectable.

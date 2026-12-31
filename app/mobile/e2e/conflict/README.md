@@ -19,15 +19,15 @@ go build -trimpath -o "$work/bin/" ./app/service/cmd/unic \
   ./app/service/cmd/unicd ./cmd/unic-relay ./e2e/mobile-to-desktop/derp \
   ./e2e/mobile-sync-conflict/relayprobe
 
-bash app/expo/e2e/fixtures/android-clipboard/build.sh "$work/android-fixture"
+bash app/mobile/e2e/fixtures/android-clipboard/build.sh "$work/android-fixture"
 
 ios_fixture="$work/ClipboardFixture.app"
 mkdir "$ios_fixture"
-cp app/expo/e2e/fixtures/ios-clipboard/Info.plist "$ios_fixture/Info.plist"
+cp app/mobile/e2e/fixtures/ios-clipboard/Info.plist "$ios_fixture/Info.plist"
 xcrun --sdk iphonesimulator swiftc -parse-as-library \
   -target "$(uname -m)-apple-ios17.0-simulator" \
   -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-  app/expo/e2e/fixtures/ios-clipboard/ClipboardFixture.swift \
+  app/mobile/e2e/fixtures/ios-clipboard/ClipboardFixture.swift \
   -o "$ios_fixture/ClipboardFixture"
 codesign --force --sign - "$ios_fixture"
 ```
@@ -37,10 +37,10 @@ Select one case to repeat a specific scenario on a fresh device. Preserve the
 first output directory and specify a new directory for each subsequent run.
 
 ```sh
-python3 -B app/expo/e2e/conflict/run.py --platform ios --device "$ios_device" \
+python3 -B app/mobile/e2e/conflict/run.py --platform ios --device "$ios_device" \
   --app "$ios_app" --fixture "$ios_fixture" --bin-dir "$work/bin" \
   --derp-bin "$work/bin/derp" --output "$work/ios-run"
-python3 -B app/expo/e2e/conflict/run.py --platform android --device "$android_device" \
+python3 -B app/mobile/e2e/conflict/run.py --platform android --device "$android_device" \
   --app "$android_apk" --fixture "$work/android-fixture/ClipboardFixture.apk" \
   --bin-dir "$work/bin" --derp-bin "$work/bin/derp" --output "$work/android-run"
 ```
@@ -116,8 +116,8 @@ runner creates a unique pasteboard name and releases it after the test.
 
 ```sh
 go build -trimpath -tags unic_e2e -o "$work/bin/unicd" ./app/service/cmd/unicd
-xcrun swiftc app/expo/e2e/conflict/desktop-clipboard.swift -o "$work/desktop-clipboard"
-python3 -B app/expo/e2e/conflict/run.py --platform ios --device "$ios_device" \
+xcrun swiftc app/mobile/e2e/conflict/desktop-clipboard.swift -o "$work/desktop-clipboard"
+python3 -B app/mobile/e2e/conflict/run.py --platform ios --device "$ios_device" \
   --app "$ios_app" --fixture "$ios_fixture" --bin-dir "$work/bin" \
   --derp-bin "$work/bin/derp" --desktop-clipboard "$work/desktop-clipboard" \
   --case E2E-01 --case E2E-02 --output "$work/ios-relay-and-share"

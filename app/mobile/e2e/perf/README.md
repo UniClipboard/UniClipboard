@@ -56,7 +56,7 @@ output directory before repeating a failed measurement.
 
 ## Usage
 
-Run from `app/expo`:
+Run from `app/mobile`:
 
 ### Android (`dumpsys gfxinfo framestats`)
 
@@ -102,7 +102,7 @@ Set `IOS_TEST_UDID` to the exact hardware UDID. The harness uses
 `devicectl` for physical devices and `simctl` for simulators. Supply a
 provisioned device build with `--app` to install it before the benchmark.
 With a supplied build, Instruments attaches by `CFBundleExecutable`.
-For a preinstalled build, the expected executable is `UniClipboardUIShell`.
+For a preinstalled build, the expected executable is `Unic`.
 The target must support Animation Hitches and export a hitch table.
 A simulator may lack this template.
 
@@ -149,7 +149,7 @@ node e2e/perf/run.mjs --platform ios --device DEMO --dry-run
 
 ## Outputs
 
-Each run writes to `app/expo/e2e/results/perf-<timestamp>-<platform>-<pid>/`:
+Each run writes to `app/mobile/e2e/results/perf-<timestamp>-<platform>-<pid>/`:
 
 - `receipt.json` — full structured metrics, raw per-iteration stats, device info, artifact hash, budget verdicts, and baseline deltas
 - `summary.md` — concise Markdown table suitable for PR comments

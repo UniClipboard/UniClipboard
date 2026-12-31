@@ -368,7 +368,7 @@ mode = "block"
 				images := []clip.Part{
 					{Format: clip.PNG, Data: read(samples + "source.png")},
 					{Format: clip.TIFF, Data: tif.Bytes()},
-					{Format: clip.JPEG, Data: read("app/expo/e2e/fixtures/android-clipboard/images/source.jpg")},
+					{Format: clip.JPEG, Data: read("app/mobile/e2e/fixtures/android-clipboard/images/source.jpg")},
 					{Format: clip.WebP, Data: read(samples + "animation.webp")},
 					{Format: clip.GIF, Data: read(samples + "animation.gif")},
 					{Format: clip.HEIC, Data: read(samples + "still.heic")},

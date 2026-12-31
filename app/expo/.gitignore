@@ -3,5 +3,4 @@
 /ios/
 /android/
 /dist/
-/e2e/results/
 *.tsbuildinfo

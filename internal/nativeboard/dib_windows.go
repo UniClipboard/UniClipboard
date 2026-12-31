@@ -28,9 +28,10 @@ func readUnconvertedDIB(ctx context.Context, limit int64) (image.Image, error) {
 	return nil, errImageUnavailable
 }
 
-// decodeDIB decodes a CF_DIB image with a header longer than 40 bytes. The
-// clipboard library misreads those because it assumes 40 bytes. inspectBitmap
-// has checked the header size and the dimensions.
+// decodeDIB decodes a CF_DIB image whose pixels do not start 40 bytes in, where
+// the clipboard library expects them. The header is longer, or colors come
+// before the pixels. inspectBitmap has checked the header size and the
+// dimensions.
 func decodeDIB(dib []byte) (image.Image, error) {
 	word := func(offset int) uint32 { return binary.LittleEndian.Uint32(dib[offset:]) }
 	size := int64(word(0))

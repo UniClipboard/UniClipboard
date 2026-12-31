@@ -130,8 +130,9 @@ External adapters continue to use the private socket.
 
 For uncompressed 24-bit Windows CF_DIB images with a 40-byte header, the
 adapter checks the padded row length and decodes directly from locked clipboard
-memory with a synthetic BMP file header. It releases the clipboard before
-encoding the owned pixels as PNG. Encoded image offers still take precedence.
+memory with a synthetic BMP file header. It skips suggested colors before the
+pixels. It releases the clipboard before encoding the owned pixels as PNG.
+Encoded image offers still take precedence.
 
 The built-in adapter subscribes to the service event stream before the
 readiness snapshot. A new receipt wakes the same serialized application

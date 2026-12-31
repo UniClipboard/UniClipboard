@@ -262,10 +262,13 @@ func inspectBitmap(id uintptr, data []byte) (image.Image, error) {
 	if id == 17 && bitCount != 32 {
 		return nil, errTryDIB
 	}
-	if id == 8 && infoSize > 40 {
+	compression := binary.LittleEndian.Uint32(data[16:20])
+	// A 24-bit image can have suggested colors before its pixels.
+	suggested := bitCount == 24 && compression == 0 && binary.LittleEndian.Uint32(data[32:36]) != 0
+	if id == 8 && (infoSize > 40 || suggested) {
 		return decodeDIB(data)
 	}
-	if id != 8 || infoSize != 40 || bitCount != 24 || binary.LittleEndian.Uint32(data[16:20]) != 0 {
+	if id != 8 || infoSize != 40 || bitCount != 24 || compression != 0 {
 		return nil, nil
 	}
 	// Only the BMP file header is missing from the locked CF_DIB. Decode

@@ -49,7 +49,7 @@ func (f dibFixture) bytes() []byte {
 	le.PutUint32(masks[4:], 0xff00)
 	le.PutUint32(masks[8:], 0xff)
 	le.PutUint32(masks[12:], f.alphaMask)
-	copy(dib[40:], masks)
+	copy(dib[40:], masks) // A 40-byte header has no masks.
 	bgr := [][]byte{{0, 0, 255}, {0, 255, 0}, {255, 0, 0}, {255, 255, 255}}
 	rows := []int{1, 0}
 	if f.topDown {
@@ -118,9 +118,10 @@ func (f dibFixture) withColors(count int) []byte {
 func TestDecodeDIBSkipsSuggestedColors(t *testing.T) {
 	t.Parallel()
 	for name, dib := range map[string]dibFixture{
-		"24-bit":           {124, false, 24, 0, 0, 0, 0},
-		"32-bit":           {124, true, 32, 3, 0xff0000, 0xff000000, 255},
-		"32-bit, no alpha": {124, true, 32, 3, 0xff0000, 0, 0},
+		"24-bit":                 {124, false, 24, 0, 0, 0, 0},
+		"24-bit, 40-byte header": {40, false, 24, 0, 0, 0, 0},
+		"32-bit":                 {124, true, 32, 3, 0xff0000, 0xff000000, 255},
+		"32-bit, no alpha":       {124, true, 32, 3, 0xff0000, 0, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -129,6 +130,9 @@ func TestDecodeDIBSkipsSuggestedColors(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkFixture(t, img, 255)
+			if _, err := inspectBitmap(8, dib.withColors(3)[:dib.infoSize+4]); err == nil {
+				t.Fatal("accepted a missing color table")
+			}
 		})
 	}
 }

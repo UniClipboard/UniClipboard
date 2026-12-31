@@ -20,13 +20,13 @@ struct Submission: Decodable {
   let historyId: String?
   let syncDisposition: String?
   let operationId: String?
-  let syncError: SendOperation.Target.Failure?
+  let syncError: SendOperation.Failure?
 }
 
 struct SendOperation: Decodable {
+  struct Progress: Decodable { let bytesSent, totalBytes: Int64 }
+  struct Failure: Decodable { let code: String; let retryable: Bool? }
   struct Target: Decodable {
-    struct Progress: Decodable { let bytesSent, totalBytes: Int64 }
-    struct Failure: Decodable { let code: String; let retryable: Bool? }
     let targetId, peerId, receiptStage, transportRoute: String?
     let state: String
     let progress: Progress?
@@ -40,6 +40,10 @@ struct SendOperation: Decodable {
       case "local_written": return ended ? .unconfirmed : .confirming
       default: break
       }
+      return transferState(ended: ended)
+    }
+
+    private func transferState(ended: Bool) -> ShareDelivery {
       switch state {
       case "discarded": return error?.code == "limit_exceeded" ? .tooLarge : .declined
       // An explicit extension send can only be superseded while queued.
@@ -47,12 +51,20 @@ struct SendOperation: Decodable {
       case "superseded": return .failed
       case "interrupted": return .unconfirmed
       case "failed":
-        if error?.code == "unsupported" { return .unsupported }
-        if error?.code == "limit_exceeded" { return .tooLarge }
-        if ["timeout", "cancelled", "incomplete"].contains(error?.code) { return .unconfirmed }
-        return error?.retryable == true ? .failed : .blocked
+        return failure
       default: break
       }
+      return progressState(ended: ended)
+    }
+
+    private var failure: ShareDelivery {
+      if error?.code == "unsupported" { return .unsupported }
+      if error?.code == "limit_exceeded" { return .tooLarge }
+      if ["timeout", "cancelled", "incomplete"].contains(error?.code) { return .unconfirmed }
+      return error?.retryable == true ? .failed : .blocked
+    }
+
+    private func progressState(ended: Bool) -> ShareDelivery {
       if ended { return .unconfirmed }
       if state == "sent" { return .confirming }
       if state == "queued" { return .queued }

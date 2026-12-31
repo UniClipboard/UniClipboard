@@ -84,19 +84,23 @@ final class ShareModel: ObservableObject {
     }
     self.startup = startup
     watching = Task {
-      guard let updates = await startup.value else { return }
-      for await _ in updates {
+      await watchChanges(from: startup)
+    }
+  }
+
+  private func watchChanges(from startup: Task<AsyncStream<Void>?, Never>) async {
+    guard let updates = await startup.value else { return }
+    for await _ in updates {
+      guard phase == .picking else { continue }
+      do {
+        let list = try await engine.devices()
+        guard !Task.isCancelled, phase == .picking else { continue }
+        refresh(list)
+        preparingDevices = false
+      } catch {
         guard phase == .picking else { continue }
-        do {
-          let list = try await engine.devices()
-          guard !Task.isCancelled, phase == .picking else { continue }
-          refresh(list)
-          preparingDevices = false
-        } catch {
-          guard phase == .picking else { continue }
-          await connectionFailed(error)
-          return
-        }
+        await connectionFailed(error)
+        return
       }
     }
   }
@@ -147,61 +151,79 @@ final class ShareModel: ObservableObject {
         return targets.isEmpty ? nil : (item, targets)
       }
       let recipients = Set(tasks.flatMap { $0.1 })
-      do {
-        try await engine.validate(recipients)
-      } catch {
-        guard phase != .closing else { return }
-        selection.removeAll()
-        results.removeAll()
-        if let list = try? await engine.devices() { refresh(list) }
-        guard phase != .closing else { return }
-        problem = .trustChanged
-        phase = .picking
-        return
-      }
+      guard await validate(recipients) else { return }
       for (item, targets) in tasks { mark(item, targets, .preparing) }
-      // Commit each item once. A slow peer can only delay its own next item.
-      await withTaskGroup(of: Void.self) { group in
-        typealias Job = (item: ShareItem, history: String)
-        var queues = [String: AsyncStream<Job>.Continuation]()
-        for device in recipients {
-          let (jobs, queue) = AsyncStream<Job>.makeStream()
-          queues[device] = queue
-          group.addTask { [self] in
-            var timedOut = false
-            for await job in jobs {
-              if Task.isCancelled { return }
-              if timedOut {
-                await mark(job.item, [device], .timedOut)
-              } else {
-                let result = await deliver(job.item, history: job.history, to: device)
-                timedOut = result == .timedOut
-              }
-            }
-          }
-        }
-        defer { for queue in queues.values { queue.finish() } }
-        for (item, targets) in tasks {
-          guard !Task.isCancelled else { break }
-          do {
-            if history[item.id] == nil {
-              history[item.id] = try await engine.commit(item)
-            }
-            guard let saved = history[item.id] else { break }
-            mark(item, targets, .queued)
-            for device in targets { queues[device]?.yield((item, saved)) }
-          } catch is CancellationError {
-            break
-          } catch {
-            mark(item, targets, .notSaved)
-            break
-          }
-        }
-      }
+      await sendItems(tasks, recipients: recipients)
       for (item, targets) in tasks {
         for id in targets where results[item.id]?[id]?.active == true { mark(item, [id], .stopped) }
       }
       if phase != .closing { phase = .finished }
+    }
+  }
+}
+
+extension ShareModel {
+  private typealias Job = (item: ShareItem, history: String)
+
+  private func validate(_ recipients: Set<String>) async -> Bool {
+    do {
+      try await engine.validate(recipients)
+    } catch {
+      guard phase != .closing else { return false }
+      selection.removeAll()
+      results.removeAll()
+      if let list = try? await engine.devices() { refresh(list) }
+      guard phase != .closing else { return false }
+      problem = .trustChanged
+      phase = .picking
+      return false
+    }
+    return true
+  }
+
+  private func sendItems(_ tasks: [(ShareItem, Set<String>)], recipients: Set<String>) async {
+    // Commit each item once. A slow peer can only delay its own next item.
+    await withTaskGroup(of: Void.self) { group in
+      var queues = [String: AsyncStream<Job>.Continuation]()
+      for device in recipients {
+        let (jobs, queue) = AsyncStream<Job>.makeStream()
+        queues[device] = queue
+        group.addTask { [self] in
+          var timedOut = false
+          for await job in jobs {
+            if Task.isCancelled { return }
+            if timedOut {
+              await mark(job.item, [device], .timedOut)
+            } else {
+              let result = await deliver(job.item, history: job.history, to: device)
+              timedOut = result == .timedOut
+            }
+          }
+        }
+      }
+      defer { for queue in queues.values { queue.finish() } }
+      await enqueue(tasks, into: queues)
+    }
+  }
+
+  private func enqueue(
+    _ tasks: [(ShareItem, Set<String>)], into queues: [String: AsyncStream<Job>.Continuation]
+  ) async {
+    for (item, targets) in tasks {
+      guard !Task.isCancelled else { break }
+      do {
+        if history[item.id] == nil {
+          history[item.id] = try await engine.commit(item)
+        }
+        guard let saved = history[item.id] else { break }
+        mark(item, targets, .queued)
+        for device in targets { queues[device]?.yield((item, saved)) }
+      } catch is CancellationError {
+        break
+      } catch {
+        mark(item, targets, .notSaved)
+        break
+      }
     }
   }
 

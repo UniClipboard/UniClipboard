@@ -19,15 +19,7 @@ enum ExtensionEngine {
     let cache = mobileAppGroupCacheDirectory(group)
     try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true,
       attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-    let (name, kind) = DispatchQueue.main.sync {
-      let device = UIDevice.current
-      let kind: String = switch device.userInterfaceIdiom {
-      case .pad: "tablet"
-      case .phone: "phone"
-      default: "unknown"
-      }
-      return (device.name, kind)
-    }
+    let (name, kind) = deviceIdentity()
     let keyboard = host == .keyboard
     var config: [String: Any] = [
       "data_dir": data.resolvingSymlinksInPath().path,
@@ -62,5 +54,17 @@ enum ExtensionEngine {
       if attempt < 3 { Thread.sleep(forTimeInterval: 0.05) }
     }
     throw Failure.busy
+  }
+
+  private static func deviceIdentity() -> (String, String) {
+    DispatchQueue.main.sync {
+      let device = UIDevice.current
+      let kind: String = switch device.userInterfaceIdiom {
+      case .pad: "tablet"
+      case .phone: "phone"
+      default: "unknown"
+      }
+      return (device.name, kind)
+    }
   }
 }

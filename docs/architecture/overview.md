@@ -425,14 +425,20 @@ the same UIKit menu and [avatar renderer](../../app/ios/Extensions/share/DeviceC
 and builds mobile translations from the shared locale files. The app
 keeps the native setup screen separate from the three-page welcome flow.
 
-History cards and list rows recognize a 350 ms hold before tap actions.
-A compact history view keeps its content behind a sliding detail overlay.
-The back button and left-edge drag dismiss the same overlay. Larger windows
-keep the detail sheet or persistent tablet pane. Clipboard access and share
-favorites use a paged guide with scrollable instructions and fixed actions.
-The keyboard guide illustrates how to enable Unic, grant optional Full Access
-for sync and switch keyboards in a test field. Only system and keyboard
-extension observations update the completion indicators.
+History cards and list rows recognize a 350 ms hold. A single tap opens
+details immediately. A simultaneous double tap returns to history and
+requests a copy. In compact windows on iOS 18 and later, the
+[system zoom transition](../../app/ios/Unic/HistoryPresentation.swift)
+connects the detail to its source card or row. The system owns interactive
+dismissal. Older systems keep the sliding overlay. Reduce Motion skips the
+zoom and slide. Larger windows keep the detail sheet or persistent tablet pane.
+
+Clipboard access and share favorites use a paged guide with scrollable
+instructions and fixed actions. The [keyboard guide](../../app/ios/Unic/KeyboardSetup.swift)
+presents one illustrated step at a time. Users can tap a step or swipe the
+illustration to learn how to enable Unic, grant optional Full Access for sync,
+and try the keyboard in a test field. Browsing steps never grants access or
+marks a step complete. The app reads keyboard status on return from Settings.
 
 The native client opens Nearby on the foreground pairing methods screen. It selects a
 live handle within the current window and requires explicit fingerprint
@@ -967,7 +973,9 @@ and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
 
 The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) releases each
-card's bitmap when the card leaves the screen. The grid and both detail
+card's bitmap when the card scrolls off screen. A compact detail transition
+retains visible thumbnails so an interactive return can reveal the grid
+without waiting for another decode. The grid and both detail
 layouts share a [serial image decoder](../../app/ios/Unic/Media.swift)
 outside the main and Engine queues. It reads the preview source at
 the display width in pixels and accounts for orientation and square cropping.

@@ -126,7 +126,7 @@ def local_flow(library, root):
             assert not result.get("operation_id")
         assert len(peer.items()) == 3
         item = next(row for row in peer.items() if row["id"] == text["history_id"])
-        request = dict(id=item["id"], expected_revision=item["revision"], tags=["pinned", "starred", "review"])
+        request = dict(id=item["id"], expected_revision=item["revision"], tags=["pinned", "favorite", "review"])
         updated = peer.call("tags", request)
         assert set(updated["tags"]) == set(request["tags"])
         try:
@@ -151,7 +151,7 @@ def local_flow(library, root):
         assert len(peer.items()) == 3 and not peer.devices()
         hits = peer.call("search", {"query": {"text_terms": ["HarmonyOS"]}})["hits"]
         assert len(hits) == 1 and hits[0]["item"]["id"] == text["history_id"]
-        assert set(hits[0]["item"]["tags"]) == {"pinned", "starred", "review"}
+        assert set(hits[0]["item"]["tags"]) == {"pinned", "favorite", "review"}
         for result, src in ((image, picture), (binary, document)):
             staged = peer.call("stageShare", result["history_id"])
             assert len(staged["files"]) == 1

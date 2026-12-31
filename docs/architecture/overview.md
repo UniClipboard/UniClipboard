@@ -465,7 +465,8 @@ sheet waits for preview dismissal. A late read cannot replace a later presentati
 Both views use [RecordContent](../../app/harmonyos/entry/src/main/ets/RecordContent.ets).
 The private HarmonyOS bridge reuses mobile binding calls for tag revision checks,
 directory enumeration and original-byte staging for the system share and album
-panels. Pins and stars are independent tags. The native home query combines
+panels. The favorite action and retention switch both use the reserved `favorite` tag.
+Pins remain independent. The native home query combines
 the first page and pinned items only at a matching history revision. The Demo
 uses the existing Expo fixture entries and keeps changes in its in-memory provider.
 

@@ -171,7 +171,7 @@ export struct RecordView {
 
   private addTag(): void {
     const tag = this.input.trim();
-    if (!tag || Array.from(tag).length > 64 || ['starred', 'pinned', 'favorite'].includes(tag)) {
+    if (!tag || Array.from(tag).length > 64 || ['pinned', 'favorite'].includes(tag)) {
       this.issue = '请输入 1 至 64 个字符的非保留标签';
     } else if (this.tagged(tag)) {
       this.issue = '标签已存在';
@@ -254,7 +254,7 @@ export struct RecordView {
       case 'plain': this.copy(); break;
       case 'send': this.send(); break;
       case 'pin': this.changeTag('pinned'); break;
-      case 'star': this.changeTag('starred'); break;
+      case 'star': this.changeTag('favorite'); break;
       case 'select': this.close('select'); break;
       case 'delete': this.remove(); break;
       case 'tags': this.openEditor('tags'); break;
@@ -381,10 +381,10 @@ export struct RecordView {
         Blank()
         Row() {
           Button({ type: ButtonType.Circle }) {
-            if (this.tagged('starred')) { Image($r('app.media.ic_star_fill')).width(20).height(20) }
+            if (this.tagged('favorite')) { Image($r('app.media.ic_star_fill')).width(20).height(20) }
             else { Glyph($r('app.media.ic_star'), 20, ink) }
           }.width(42).height(44).backgroundColor(Color.Transparent).id('detail-star')
-            .accessibilitySelected(this.tagged('starred')).accessibilityText(this.tagged('starred') ? '取消收藏' : '收藏')
+            .accessibilitySelected(this.tagged('favorite')).accessibilityText(this.tagged('favorite') ? '取消收藏' : '收藏')
             .onClick(() => this.action('star'))
           Stack() { Glyph($r('app.media.ic_ellipsis'), 20, ink) }
             .width(42).height(44).borderRadius(22).clickEffect({ level: ClickEffectLevel.LIGHT })
@@ -709,7 +709,7 @@ export struct RecordView {
   }
 
   private visibleTags(): string[] {
-    return (this.item.tags ?? []).filter((tag: string) => tag !== 'pinned' && tag !== 'starred');
+    return (this.item.tags ?? []).filter((tag: string) => tag !== 'pinned' && tag !== 'favorite');
   }
 
   @Builder
@@ -727,7 +727,7 @@ export struct RecordView {
               .onSubmit(() => this.addTag())
             Button('添加标签').enabled(!this.busy && !!this.input.trim()).backgroundColor(card).fontColor(blue)
               .width('100%').onClick(() => this.addTag()).id('tag-add')
-            ForEach(this.visibleTags().filter((tag: string) => tag !== 'favorite'), (tag: string) => {
+            ForEach(this.visibleTags(), (tag: string) => {
               Row({ space: 12 }) {
                 Text(tag).fontSize(15).fontColor(ink).layoutWeight(1)
                 Button('移除').fontSize(14).fontColor(red).backgroundColor(soft)

@@ -950,12 +950,9 @@ def main():
         receipt["verdict"] = "PASS"
     finally:
         try:
-            phone.shell("aa force-stop", BUNDLE)
-            receipt["removed"] = "uninstall bundle successfully" in phone.hdc("uninstall", BUNDLE)
-            if not receipt["removed"]:
-                raise RuntimeError("failed to remove demo")
+            phone.remove_bundle(BUNDLE, receipt)
         finally:
-            if not receipt.get("removed"):
+            if not (receipt.get("stopped") and receipt.get("removed")):
                 receipt["verdict"] = "FAIL"
             (out / "result.json").write_text(json.dumps(receipt, indent=2) + "\n")
 

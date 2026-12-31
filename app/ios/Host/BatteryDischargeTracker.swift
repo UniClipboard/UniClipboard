@@ -34,14 +34,20 @@ final class BatteryDischargeTracker {
     segment = nil
   }
 
-  func onObservation(
-    powerSource: String,
-    batteryPct: Double?,
-    lowPowerMode: Bool,
-    appState: String,
-    contSec: Double,
-    active: Bool
-  ) {
+  struct Observation {
+    let powerSource: String
+    let batteryPct: Double?
+    let lowPowerMode: Bool
+    let appState: String
+    let contSec: Double
+  }
+
+  func onObservation(_ observation: Observation, active: Bool) {
+    let powerSource = observation.powerSource
+    let batteryPct = observation.batteryPct
+    let lowPowerMode = observation.lowPowerMode
+    let appState = observation.appState
+    let contSec = observation.contSec
     guard active,
           powerSource == "battery",
           let pct = batteryPct,
@@ -83,15 +89,11 @@ final class BatteryDischargeTracker {
     segment = seg
   }
 
-  func evaluateSample(
-    powerSource: String,
-    batteryPct: Double?,
-    lowPowerMode: Bool,
-    appState: String,
-    contSec: Double,
-    sleepJumped: Bool,
-    resetAfter: Bool
-  ) -> Result {
+  func evaluateSample(_ observation: Observation, sleepJumped: Bool, resetAfter: Bool) -> Result {
+    let powerSource = observation.powerSource
+    let batteryPct = observation.batteryPct
+    let appState = observation.appState
+    let contSec = observation.contSec
     guard !sleepJumped,
           !resetAfter,
           powerSource == "battery",
@@ -109,14 +111,7 @@ final class BatteryDischargeTracker {
       return Result(drainRate: nil, probeStatus: unsupported ? "unsupported" : "ok")
     }
 
-    onObservation(
-      powerSource: powerSource,
-      batteryPct: pct,
-      lowPowerMode: lowPowerMode,
-      appState: appState,
-      contSec: contSec,
-      active: true
-    )
+    onObservation(observation, active: true)
     guard var seg = segment else {
       return Result(drainRate: nil, probeStatus: "ok")
     }

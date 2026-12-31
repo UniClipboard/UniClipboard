@@ -22,6 +22,13 @@
       "title": "Bereit",
       "description": "Aktiviert, mit Vollzugriff"
     },
+    "illustration": {
+      "enable": "Öffne unten die Einstellungen, tippe auf „Tastaturen“ und aktiviere Unic.",
+      "access": "Aktiviere „Vollen Zugriff erlauben“ und tippe auf „Erlauben“. Für gespeicherte Texte und Links ist dies optional.",
+      "allow": "Erlauben",
+      "example": "Beispiel",
+      "keyboards": "Tastaturen"
+    },
     "setup": {
       "title": "Live-Synchronisierung einrichten · {{done}} von 3",
       "add": {

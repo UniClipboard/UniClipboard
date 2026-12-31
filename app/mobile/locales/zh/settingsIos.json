@@ -22,6 +22,13 @@
       "title": "已就绪",
       "description": "已开启，并允许完全访问"
     },
+    "illustration": {
+      "enable": "在下方打开系统设置，点「键盘」，再打开「Unic」开关。",
+      "access": "打开「允许完全访问」，在系统提示中点「允许」。只插入已保存的文字和链接时，可以跳过这一步。",
+      "allow": "允许",
+      "example": "示意图",
+      "keyboards": "键盘"
+    },
     "setup": {
       "title": "实时同步设置 · 已完成 {{done}}/3",
       "add": {

@@ -1,28 +1,24 @@
-# 0083 图片和图片文件的历史分组
+# 0083 Image and image file groups in history
 
-- 状态：已归档（2026-12-31）
-- 落地：[剪贴板流水线](../../architecture/pipeline.md)、[本机历史](../../contracts/history-contract.md#image-groups-in-history-views)
+- Archived on 2026-12-31
+- Implemented in the [clipboard pipeline](../../architecture/pipeline.md) and [history contract](../../contracts/history-contract.md#image-groups-in-history-views)
 
-最终采用跨来源的 3 秒固定窗口，只比较已有宽高和字节数。相同尺寸和字节数可能碰撞，因此只合并查询结果，保留各份原件和各自的历史 ID。没有宽高时跳过。取消下文建议的后台像素比较、30 秒候选队列、展开和整组操作。按来源、类型或文件名筛选可查看匹配的成员。
+## Decision
 
-## 用户看到的问题
+Group images from different sources when the available width, height and encoded byte count match within three seconds of the first arrival. Skip grouping when dimensions are missing. Different images can have the same measurements, so group only the results of a query. Keep each distinct original and its history ID. A source, type or filename filter can reveal other matching members.
 
-同一张图经设备、外部通道和系统剪贴板抵达时，可能分别是带文件名的 JPEG、导出的 PNG 和重新压缩的 PNG。文件名、编码、元数据及可用操作各有用途。只保留最后一份会丢失原件。按文件名、尺寸、缩略图或感知哈希自动合并会误伤相似截图、编辑后的图片和多帧内容。
+## Problem
 
-## 建议
+One picture can reach a device as a named JPEG, an exported PNG and a recompressed PNG through a peer, an external channel and the system clipboard. Keeping only the last copy can lose filenames, encodings, metadata and available actions. Similar screenshots, edits and multiframe images can also share a thumbnail or a perceptual hash.
 
-由 Engine 在本机提供可展开的历史分组。默认列表、搜索和计数按组展示，展开后可逐个选择原件。每个成员保留独立的 HistoryID、原始字节、来源、标签、收藏、过期、权限和接收凭据。默认操作针对最近一次匹配筛选条件的成员，显示其格式和来源。分别提供复制图片、复制文件及导出原件。删除默认只作用于选中的成员，删除整组需单独确认。成员独立过期，最后一个消失时组随之消失。分组不得影响发送、接收、自动应用或插件策略。
+## Earlier proposal
 
-仅考虑单张静态图片和已验证的单个图片文件。先在有限的近期候选中比较现成的原始字节摘要。跨文件与图片形式的相同字节可分组。字节不同时优先用本机已经记录的转换关系，关联一次确定的输入与输出。不能仅凭通道、时间或文件名推断转换关系。
+The proposal considered expandable groups with individual copy and export actions, separate confirmation for group deletion, and a way to split a group manually. Each member would retain its original bytes, origin, tags, favorite status, expiry, permissions and receipt. The default action would target the most recent member matching the filters. Membership would expire with the last remaining member. Grouping would have no effect on delivery, automatic application or plugin policy.
 
-没有转换关系时，可在后台对候选做无损比较。只处理经过验证的静态、同尺寸、同方向、同色彩空间图片，比较全分辨率的规范像素及透明度。尺寸和颜色信息不确定、动画、多页、HDR、超限、解码失败或像素不同都保留独立显示。不同有损编码的视觉相似性不作为自动分组依据。
+The initial design considered comparing existing digests across single static images and verified image files, then using known local conversion records. Without such records, a background worker could compare full-resolution pixels and alpha for compatible still images. Uncertain orientation, color space, animation, multiple pages, HDR or a decode failure would prevent grouping. The proposed worker would consider at most eight candidates over 30 seconds, check memory before decoding and revalidate membership before publishing results.
 
-## 负载和一致性
+## Cost and verification
 
-优先复用已有转换结果。禁止在剪贴板观察、接收、提交锁或列表渲染中同步解码。初版仅对最近 30 秒内至多 8 个候选尝试匹配，单工作线程、有限队列，队列满时跳过。单次任务按解码器的最坏内存需求准入，逐个解码，释放后再处理下一张。在低内存、后台受限或无法保证解码预算时，只用已有摘要和转换关系。摘要留在本机，随原件清理，不写日志。
+The adopted design avoids background decoding, extra file reads and a scan of old payloads. Search filters members before ranking them. Counts and pagination use the same grouping rules. The earlier proposal for expansion, manual splitting and group operations remains outside this change.
 
-后台发布前重新检查成员身份、内容和可见性，丢弃过期任务。搜索先筛选成员，再按组取最近命中项。使用同一分组版本生成计数和分页，版本变化时要求刷新。既有历史无需批量扫描。用户应能手动拆分误分的组并防止立即重新合并。
-
-## 实施前验证
-
-分别测量相同字节、无损重编码、带颜色配置的图片、仅一像素变化、文件转图片、删除与后台任务交错。对比关闭分组和启用分组时的提交延迟、内存峰值、CPU 时间、读盘量和保留空间。用真实 macOS 与 iOS 设备验证 Handoff，确认低内存下退回独立显示、原件可导出且不会多发。分组查询、分页、删除和可见交互须另行批准。
+Verification covers distinct originals with matching metadata, image and file representations, source changes, filtering, pagination and deletion. Physical Handoff timing needs separate validation with Apple devices.

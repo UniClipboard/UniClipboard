@@ -430,6 +430,36 @@ func TestStartLimitIncludesSlowImport(t *testing.T) {
 	}
 }
 
+// A copy that replaces what Unic just wrote is first read after that write. Its
+// two seconds must not count from an earlier look at the clipboard.
+func TestStartLimitStartsWithReadAfterWrite(t *testing.T) {
+	t.Parallel()
+	f, b := newStartFixture(t), &startBoard{numbered: true}
+	b.copy("start", nil)
+	f.connect(t, startBoardWindows{b}, true)
+	f.engine.suspend = 1
+	b.copy("during suspend", nil)
+	f.tick(t.Context())
+	if f.Ready() {
+		t.Fatal("the suspend did not end the baseline")
+	}
+
+	f.clock = f.clock.Add(startReadLimit)
+	b.onRead = func() { b.copy("newer", nil) }
+	f.engine.onImport = func() error { return &engine.Error{Code: engineapi.CodeResourceExhausted} }
+	err := f.Send(t.Context(), clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte("sent")}}})
+	if err == nil || b.text != "newer" {
+		t.Fatalf("text %q, err %v: the newer copy did not replace the sent one", b.text, err)
+	}
+	if f.Ready() {
+		t.Fatal("the newer copy was skipped after its first read")
+	}
+	f.tick(t.Context())
+	if !f.Ready() || f.unread.skipped || f.seen == "" {
+		t.Fatal("the newer copy did not become the baseline")
+	}
+}
+
 func TestUnavailableImageAtStartIsTemporary(t *testing.T) {
 	t.Parallel()
 	for _, platform := range startBoards[:3] {

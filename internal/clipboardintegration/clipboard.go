@@ -47,7 +47,7 @@ type Clipboard struct {
 	seenFiles      []clip.File
 	failedCopyID   string // a terminal capture failure for one native generation
 	unread         unreadItem
-	readStarted    time.Time // when the last look at the clipboard began
+	readStarted    time.Time // when the last read that can set a baseline began
 	launch         *launchCopies
 	now            func() time.Time // for tests
 	blockedCopyID  string
@@ -280,6 +280,13 @@ func (c *Clipboard) completeUnread(s clip.Snapshot) bool {
 	return true
 }
 
+// readCopy reads the clipboard and notes when it began, for the time limit in
+// skipUnread. c.mu held.
+func (c *Clipboard) readCopy() (clip.Snapshot, string, error) {
+	c.readStarted = c.now()
+	return readForCapture(c.board)
+}
+
 func (c *Clipboard) namesCopies() bool {
 	native, ok := c.board.(copyIdentity)
 	return ok && native.HasCopyID()
@@ -355,7 +362,6 @@ func (c *Clipboard) tick(ctx context.Context) {
 
 func (c *Clipboard) tickLocked(ctx context.Context) {
 	c.diag.start("poll")
-	c.readStarted = c.now()
 	var beforeGeneration string
 	if c.uncertainWrite == nil {
 		beforeGeneration = c.generation()
@@ -370,7 +376,7 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 		}
 	}
 	c.diag.start("read")
-	s, marker, err := readForCapture(c.board)
+	s, marker, err := c.readCopy()
 	defer s.ReleaseOriginalImages()
 	if err != nil {
 		phase := "read"
@@ -798,7 +804,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 
 	// The system may add representations of its own to what was written; what
 	// is on the clipboard now is the baseline, so that it does not bounce back.
-	back, marker, rerr := readForCapture(c.board)
+	back, marker, rerr := c.readCopy()
 	defer back.ReleaseOriginalImages()
 	if reason = applyReadbackFailure(snap, back, written, marker, writeErr, rerr); reason != "" {
 		c.endUnverifiedApply(ctx, tk, snap, back, rerr)
@@ -1141,7 +1147,7 @@ func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFi
 	if writeErr != nil && written == "" {
 		return clip.Snapshot{}, "", writeErr
 	}
-	back, marker, err := readForCapture(c.board)
+	back, marker, err := c.readCopy()
 	if err != nil {
 		back.ReleaseOriginalImages()
 		c.observeAfterUnverifiedWrite(ctx, back, err, written, writeErr)

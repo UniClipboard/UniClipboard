@@ -166,6 +166,23 @@ func TestDecodeDIBRejectsInvalidData(t *testing.T) {
 	}
 }
 
+// A header can promise far more pixels than the image has.
+func TestDecodeDIBChecksLengthBeforeAllocating(t *testing.T) {
+	dib := dibFixture{108, false, 24, 0, 0, 0, 0}.bytes()
+	binary.LittleEndian.PutUint32(dib[4:], 8192)
+	binary.LittleEndian.PutUint32(dib[8:], 2048)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := inspectBitmap(8, dib)
+	runtime.ReadMemStats(&after)
+	if failure, ok := errors.AsType[*imagecapture.Error](err); !ok || failure.Code != imagecapture.InvalidArgument {
+		t.Fatalf("error = %v, want %s", err, imagecapture.InvalidArgument)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
+		t.Fatalf("allocated %d bytes for an image without its pixels", used)
+	}
+}
+
 // Windows lists CF_DIBV5 for every CF_DIB image, but has no data for it when
 // the CF_DIB header is longer than 40 bytes.
 func TestNativeDIBWithLongHeader(t *testing.T) {

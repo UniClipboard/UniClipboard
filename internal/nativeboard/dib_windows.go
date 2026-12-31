@@ -44,6 +44,11 @@ func decodeDIB(dib []byte) (image.Image, error) {
 		}
 		pixels = pixels[colors:]
 	}
+	// The decoder allocates the whole image before it reads any pixels.
+	width, height := int64(word(4)), int64(int32(word(8)))
+	if stride := (width*int64(bitCount) + 31) / 32 * 4; stride*max(height, -height) > int64(len(pixels)) {
+		return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
+	}
 	if size < 108 {
 		// The decoder knows 40, 108 and 124 bytes. Shorter headers with color
 		// masks start like the 108-byte one.

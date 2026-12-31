@@ -22,11 +22,24 @@
       "title": "Bereit",
       "description": "Aktiviert, mit Vollzugriff"
     },
-    "illustration": {
-      "enable": "Öffne unten die Einstellungen, tippe auf „Tastaturen“ und aktiviere Unic.",
-      "access": "Aktiviere „Vollen Zugriff erlauben“ und tippe auf „Erlauben“. Für gespeicherte Texte und Links ist dies optional.",
-      "allow": "Erlauben",
+    "guide": {
+      "try": "Tastatur testen",
       "example": "Beispiel",
+      "enable": {
+        "tab": "Hinzufügen",
+        "title": "Unic-Tastatur hinzufügen",
+        "body": "Öffne unten die Einstellungen. Tippe auf „Tastaturen“ und aktiviere Unic."
+      },
+      "access": {
+        "tab": "Zugriff",
+        "title": "Live-Sync aktivieren (optional)",
+        "body": "Aktiviere „Vollen Zugriff erlauben“ und tippe auf „Erlauben“. Für gespeicherte Texte und Links kannst du diesen Schritt überspringen."
+      },
+      "use": {
+        "tab": "Wechseln",
+        "title": "Zu Unic wechseln",
+        "body": "Blende unten die Tastatur ein. Halte die Globustaste gedrückt und wähle Unic."
+      },
       "keyboards": "Tastaturen"
     },
     "setup": {

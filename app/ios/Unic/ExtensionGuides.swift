@@ -18,7 +18,7 @@ struct KeyboardPage: View {
       } header: {
         let done = added ? (fullAccess ? 3 : 1) : 0
         Text(ux("settingsIos.keyboard.setup.title", ["done": String(done)]))
-      } footer: { Text(label("openSettingsHint")) }
+      } footer: { Text(label("setup.fullAccess.readsOnly")) }
       Section {
         TextField(label("howToUse.tryPlaceholder"), text: $sample).focused($testing)
           .accessibilityIdentifier("keyboard-try-input")

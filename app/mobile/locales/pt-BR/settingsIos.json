@@ -22,11 +22,24 @@
       "title": "Pronto",
       "description": "Ativado, com Acesso Total"
     },
-    "illustration": {
-      "enable": "Abra os Ajustes abaixo, toque em Teclados e ative o Unic.",
-      "access": "Ative Permitir Acesso Total e toque em Permitir. Pule esta etapa se você só insere textos e links salvos.",
-      "allow": "Permitir",
+    "guide": {
+      "try": "Testar o teclado",
       "example": "Exemplo",
+      "enable": {
+        "tab": "Adicionar",
+        "title": "Adicione o teclado Unic",
+        "body": "Abra os Ajustes abaixo. Toque em Teclados e ative o Unic."
+      },
+      "access": {
+        "tab": "Acesso",
+        "title": "Ative a sincronização (opcional)",
+        "body": "Ative Permitir Acesso Total e toque em Permitir. Pule esta etapa se você só insere textos e links salvos."
+      },
+      "use": {
+        "tab": "Trocar",
+        "title": "Mude para o Unic",
+        "body": "Toque no botão abaixo para abrir o teclado. Mantenha a tecla de globo pressionada e selecione Unic."
+      },
       "keyboards": "Teclados"
     },
     "setup": {

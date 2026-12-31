@@ -20,7 +20,7 @@ let appOpen = false;
 
 // Use the same localized result strings as the native build. A partial result
 // must never pass through the complete branch just because it has an Enter CTA.
-const locales = path.join(REPO_ROOT, 'app/expo/src/i18n/locales');
+const locales = path.join(REPO_ROOT, 'app/mobile/locales');
 function localized(file, select) {
   const labels = fs.readdirSync(locales, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())

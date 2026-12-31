@@ -1,6 +1,7 @@
 const { getDefaultConfig } = require('expo/metro-config');
 const path = require('path');
 const config = getDefaultConfig(__dirname);
+config.watchFolders = [...config.watchFolders, path.resolve(__dirname, '../mobile/locales')];
 const shims = {
   '@expo/ui/jetpack-compose': 'expo-ui-jetpack-compose.tsx',
   '@expo/ui/jetpack-compose/modifiers': 'expo-ui-jetpack-compose-modifiers.ts',

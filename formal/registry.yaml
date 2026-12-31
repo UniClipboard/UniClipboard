@@ -13,6 +13,19 @@ shared:
   - tools/formalcheck/
   - docs/guidelines/formal-verification.md
 domains:
+  diagnostic-reports:
+    risk: F3
+    mode: model
+    inputs:
+      - docs/decisions/proposed/0082-diagnostic-reports.md
+      - docs/contracts/observability-contract.md
+      - app/desktop/internal/desktopapp/reports/
+      - app/desktop/internal/desktopui/reportui/
+      - app/desktop/internal/desktopui/acceptance_diagnostic_reports_test.go
+      - app/desktop/internal/desktopui/internal/settings/settings_diagnostics.go
+      - app/desktop/cmd/unic-desktop/diagnostics_actions.go
+      - app/desktop/cmd/unic-desktop/session_gui.go
+      - internal/logarchive/
   private-inbox:
     risk: F2
     mode: model

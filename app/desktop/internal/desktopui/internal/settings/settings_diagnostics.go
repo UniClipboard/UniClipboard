@@ -266,6 +266,18 @@ func (d *Page) diagnosticsFilesGroup(k desktopkit.Kit, c *ui.Context, hostBusy, 
 	s := &d.sessions.Diagnostics
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("诊断文件")}, func() {
 		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("诊断报告"),
+			Description: d.tr("预览后上传，仅需将报告编号发给支持团队。"),
+		}, nil, func() {
+			k.Button(d.tr("分享诊断报告"), desktopkit.ButtonProps{
+				Size: desktopkit.SizeSmall, Icon: desktopkit.IconSend, Variant: desktopkit.Primary, Disabled: hostBusy || d.host.Native.Reports == nil,
+			}).Key("share-diagnostic-report").OnClick(func() {
+				if !d.host.Busy() {
+					d.reports.Open(d.host.Native.Reports)
+				}
+			})
+		}).Key("share-report-row")
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("导出诊断日志"),
 			Description: d.tr("仅导出本机保留的脱敏日志、状态摘要与校验清单（.zip），不含配置、凭据或剪贴板历史。"),
 		}, nil, func() {

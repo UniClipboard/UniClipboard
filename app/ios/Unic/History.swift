@@ -1,57 +1,4 @@
 import SwiftUI
-import UnicCore
-
-struct Clip: Decodable, Identifiable {
-  let id, revision, kind: String
-  struct Origin: Decodable { let deviceId: String? }
-  struct Source: Decodable { let name: String? }
-  struct Part: Decodable { let kind: String }
-  let origin: Origin?
-  let sourceApplication: Source?
-  let parts: [Part]?
-  let tags: [String]?
-  let createdAtMs: Int64
-  let lastSeenAtMs: Int64?
-  let totalBytes: Int64
-  var text = ""
-  var title: String {
-    if !text.isEmpty { return text }
-    switch kind {
-    case "image": return String(localized: "Image")
-    case "file", "files": return String(localized: "Files")
-    case "directory", "directory_reference": return String(localized: "Folder")
-    default: return String(localized: "Text")
-    }
-  }
-  var pinned: Bool { tags?.contains("pinned") == true }
-  var date: Date { Date(timeIntervalSince1970: Double(lastSeenAtMs ?? createdAtMs) / 1000) }
-  var icon: String {
-    switch kind {
-    case "image": return "photo"
-    case "text", "html": return "text.alignleft"
-    case "directory", "directory_reference": return "folder"
-    default: return "doc"
-    }
-  }
-  enum CodingKeys: String, CodingKey {
-    case id, revision, kind, tags, createdAtMs, lastSeenAtMs, totalBytes, origin, sourceApplication, parts
-  }
-}
-
-private struct Page: Decodable {
-  struct Hit: Decodable { let item: Clip }
-  let items: [Clip]?
-  let hits: [Hit]?
-  let nextCursor: String?
-  let historyRevision: String
-}
-
-private struct HistoryKey: Equatable {
-  let query: String
-  let revision: Int
-  let active: Bool
-  let filter: SearchFilter
-}
 
 struct History: View {
   @AppStorage("unic.historyLayout") private var layout = "grid"
@@ -257,7 +204,9 @@ struct History: View {
         .trackDock(shell).refreshable { await load() }
     }
   }
+}
 
+extension History {
   private func closeSearch() {
     searchFocused = false
     state.query = ""
@@ -369,12 +318,18 @@ struct History: View {
     case .close: return
     case .details: opened = clip
     case .copy: copy(clip)
-    case .pin: state.pin(clip)
-    case .share: state.perform { try await state.shareClips([clip]) }
     case .send: sending = clip
     case .select: selection = [clip.id]; selecting = true
     case .words: picker = clip
     case .tags: editor = clip
+    case .pin, .share, .star, .delete, .plain: changeItem(action, clip: clip)
+    }
+  }
+
+  private func changeItem(_ action: HistoryContext.Action, clip: Clip) {
+    switch action {
+    case .pin: state.pin(clip)
+    case .share: state.perform { try await state.shareClips([clip]) }
     case .star: state.toggleTag(clip, "starred")
     case .delete: state.remove([clip])
     case .plain:
@@ -383,6 +338,7 @@ struct History: View {
         guard !truncated && !text.isEmpty else { throw NativeFailure.clipboard }
         try await state.host.copyLocalText(text)
       }
+    default: return
     }
   }
 
@@ -396,49 +352,13 @@ struct History: View {
     do {
       if !expected.query.isEmpty { try await Task.sleep(nanoseconds: 180_000_000) }
       let peerIDs = state.devices.map(\.id)
-      let (page, clips, availableTags) = try await state.host.withEngine { engine in
-        var payload: Fields = ["limit": 40]
-        if let after { payload["cursor"] = after }
-        let terms = expected.query.split(whereSeparator: \.isWhitespace).map(String.init)
-        var filter = expected.filter.fields(keyword: !terms.isEmpty, peers: peerIDs)
-        let json: String
-        if terms.isEmpty {
-          payload["filter"] = filter
-          let encoded = try request(payload)
-          json = try callGoString { engine.listHistory(encoded, error: $0) }
-        } else {
-          filter["text_terms"] = terms
-          payload["query"] = filter
-          let encoded = try request(payload)
-          json = try callGoString { engine.searchHistory(nil, reqJSON: encoded, error: $0) }
-        }
-        let page = try decode(Page.self, json)
-        var clips = page.items ?? page.hits?.map(\.item) ?? []
-        for index in clips.indices where ["text", "html", "mixed"].contains(clips[index].kind) {
-          let raw = try? callGoString { engine.readHistoryTextPreview(clips[index].id, maxBytes: 768, error: $0) }
-          if let raw { clips[index].text = (try? object(raw)["text"] as? String) ?? "" }
-        }
-        for index in clips.indices where [.file, .group].contains(clips[index].displayKind) {
-          let raw = try? callGoString { engine.historyFileMetadata(clips[index].id, error: $0) }
-          if let raw, let files = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [Fields] {
-            clips[index].text = files.first?["name"] as? String ?? ""
-          }
-        }
-        let raw = try? callGoString { engine.listHistoryTags($0) }
-        let labels = raw.flatMap { try? decode([String].self, $0) } ?? []
-        return (page, clips, labels)
+      let result = try await state.host.withEngine { engine in
+        try expected.fetch(engine, after: after, peers: peerIDs)
       }
+      let page = result.page
       guard requestID == id, !Task.isCancelled, expected == key else { return }
       if after != nil && page.historyRevision != pageRevision { await load(); return }
-      tags = availableTags
-      let matching = clips.filter { expected.filter.kind == "all" || $0.displayKind.rawValue == expected.filter.kind }
-      state.clips = after == nil ? matching : state.clips + matching
-      if selecting { selection.formIntersection(state.clips.map(\.id)) }
-      if expected.query.isEmpty && expected.filter.empty {
-        state.clips = state.clips.filter(\.pinned) + state.clips.filter { !$0.pinned }
-      }
-      pageRevision = page.historyRevision
-      cursor = page.nextCursor?.isEmpty == false ? page.nextCursor : nil
+      apply(result, expecting: expected, firstPage: after == nil)
       if after == nil && expected.query.isEmpty && expected.filter.empty {
         await Task.yield()
         if requestID == id && expected == key { UnicStartup.finish("") }
@@ -448,5 +368,19 @@ struct History: View {
       if after == nil { state.clips = []; cursor = nil }
       self.error = true
     }
+  }
+
+  private func apply(_ result: HistoryResults, expecting expected: HistoryKey, firstPage: Bool) {
+    let clips = result.clips
+    let page = result.page
+    tags = result.tags
+    let matching = clips.filter { expected.filter.kind == "all" || $0.displayKind.rawValue == expected.filter.kind }
+    state.clips = firstPage ? matching : state.clips + matching
+    if selecting { selection.formIntersection(state.clips.map(\.id)) }
+    if expected.query.isEmpty && expected.filter.empty {
+      state.clips = state.clips.filter(\.pinned) + state.clips.filter { !$0.pinned }
+    }
+    pageRevision = page.historyRevision
+    cursor = page.nextCursor?.isEmpty == false ? page.nextCursor : nil
   }
 }

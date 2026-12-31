@@ -10,17 +10,7 @@ struct SearchFilter: Equatable {
   func fields(keyword: Bool, peers: [String]) -> Fields {
     var filter: Fields = [:]
     if !tag.isEmpty { filter["tags"] = [tag] }
-    let calendar = Calendar.current
-    let today = calendar.startOfDay(for: Date())
-    func midnight(_ days: Int) -> Int64 {
-      Int64((calendar.date(byAdding: .day, value: days, to: today) ?? today).timeIntervalSince1970 * 1000)
-    }
-    switch date {
-    case "today": filter["created_from_ms"] = midnight(0); filter["created_before_ms"] = midnight(1)
-    case "yesterday": filter["created_from_ms"] = midnight(-1); filter["created_before_ms"] = midnight(0)
-    case "pastWeek": filter["created_from_ms"] = midnight(-6)
-    default: break
-    }
+    addDate(to: &filter)
     let types = keyword ? "types" : "kinds"
     switch kind {
     case "image": filter[types] = ["image"]
@@ -38,6 +28,20 @@ struct SearchFilter: Equatable {
       }
     }
     return filter
+  }
+
+  private func addDate(to filter: inout Fields) {
+    let calendar = Calendar.current
+    let today = calendar.startOfDay(for: Date())
+    func midnight(_ days: Int) -> Int64 {
+      Int64((calendar.date(byAdding: .day, value: days, to: today) ?? today).timeIntervalSince1970 * 1000)
+    }
+    switch date {
+    case "today": filter["created_from_ms"] = midnight(0); filter["created_before_ms"] = midnight(1)
+    case "yesterday": filter["created_from_ms"] = midnight(-1); filter["created_before_ms"] = midnight(0)
+    case "pastWeek": filter["created_from_ms"] = midnight(-6)
+    default: break
+    }
   }
 }
 

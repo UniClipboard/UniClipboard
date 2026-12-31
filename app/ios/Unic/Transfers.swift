@@ -39,22 +39,30 @@ final class Transfers: ObservableObject {
           return
         }
         change(state, key, .queued)
-        for _ in 0..<120 {
-          try await Task.sleep(nanoseconds: 500_000_000)
-          guard entries.contains(where: { $0.request == key }) else { return }
-          guard state.active else { continue }
-          let result = try decode(SendOperation.self, await state.host.operation(operationID))
-          guard result.matches(operation: operationID, request: key, history: history) else { break }
-          if let delivery = result.delivery(for: peer, ended: result.done) {
-            let route = result.targets?.first { ($0.targetId ?? $0.peerId) == peer }?.transportRoute
-            change(state, key, delivery, route)
-            if !delivery.active { return }
-          }
-          if result.done { break }
-        }
+        try await observe(state, key: key, operationID: operationID, target: id)
+        return
       } catch { /* A lost result is not proof of a failed delivery. */ }
       change(state, key, .unconfirmed)
     }
+  }
+
+  private func observe(_ state: AppState, key: String, operationID: String, target: Key) async throws {
+    let history = target.history
+    let peer = target.peer
+    for _ in 0..<120 {
+      try await Task.sleep(nanoseconds: 500_000_000)
+      guard entries.contains(where: { $0.request == key }) else { return }
+      guard state.active else { continue }
+      let result = try decode(SendOperation.self, await state.host.operation(operationID))
+      guard result.matches(operation: operationID, request: key, history: history) else { break }
+      if let delivery = result.delivery(for: peer, ended: result.done) {
+        let route = result.targets?.first { ($0.targetId ?? $0.peerId) == peer }?.transportRoute
+        change(state, key, delivery, route)
+        if !delivery.active { return }
+      }
+      if result.done { break }
+    }
+    change(state, key, .unconfirmed)
   }
 
   func reset() { entries.removeAll() }

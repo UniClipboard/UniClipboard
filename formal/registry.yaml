@@ -109,6 +109,7 @@ domains:
       - e2e/cli/lan_direct_cutover_e2e_test.go
       - e2e/mobile/device.mjs
       - app/harmonyos/entry/src/main/ets/
+      - app/harmonyos/entry/src/main/cpp/
       - bindings/harmony/main.go
       - e2e/mobile/harmony*
       - e2e/mobile-to-desktop/run.py
@@ -127,6 +128,7 @@ domains:
     inputs:
       - app/expo/modules/unic-engine/android/
       - app/harmonyos/entry/src/main/ets/
+      - app/harmonyos/entry/src/main/cpp/
       - bindings/harmony/
       - e2e/mobile/harmony*
       - app/expo/src/screens/useHomeController.tsx

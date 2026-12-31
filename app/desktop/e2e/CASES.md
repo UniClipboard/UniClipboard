@@ -51,7 +51,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [interaction-motion](cases/interaction-motion.txtar) | view | isolated | Favorite press at 0.96 scale, release during acknowledgement, cancellation, selection reversal, in-window popups and Reduce Motion. |
 | [nearby-pairing](cases/nearby-pairing.txtar) | process | local-lan | Pair two fresh local services through the real Desktop sheets in both directions. |
 | [pairing-inline-approval](cases/pairing-inline-approval.txtar) | native | isolated | Approve an incoming device from the invitation page of the real Desktop. |
-| [peer-device-info](cases/peer-device-info.txtar) | view | isolated | Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |
+| [peer-device-info](cases/peer-device-info.txtar) | view | isolated | Verify device information, pairing cat coats, live peer updates, isolated demo fixtures, and settings panel scrolling in software-rendered views. |
 | [plugin-management-admission](cases/plugin-management-admission.txtar) | process | isolated | Exercise the production Engine through two isolated instances. |
 | [plugin-management](cases/plugin-management.txtar) | native | isolated | Check instance availability, stale clicks and saved state across restart in native plugin settings. |
 | [plugin-workspace](cases/plugin-workspace.txtar) | view | isolated | Show skipped platform releases at minimum window size and refresh an instance's settings after replacing its implementation. |

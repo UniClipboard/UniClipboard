@@ -89,11 +89,19 @@ func (d *Page) deviceMapBody(k desktopkit.Kit) {
 			Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Overflow(s.Clip), s.Background(deviceCanvasBg(k)))
 		size := stage.Size()
 		var scene *mapScene
+		var panel ui.Element
 		var drag mapDrag
 		pulses := mapPulseClock{start: ui.Current().Now()}
 		dot := mapAccent(k).Alpha(.16)
 		stage.Draw(func(p *ui.Painter, r ui.Rect) { drawMapGrid(p, r, dot) })
 		stage.OnScroll(func(ev ui.ScrollEvent) bool {
+			// mygo runs ancestor handlers before the panel's ScrollView.
+			if panel.Valid() {
+				x, y := stage.LocalToWindow(ev.X, ev.Y)
+				if panel.Bounds().Contains(ui.Point{X: x, Y: y}) {
+					return false
+				}
+			}
 			if !drag.active && ev.DY != 0 {
 				m.popup.Set(mapGearTarget{})
 				factor := float32(math.Exp(float64(max(-120, min(120, -ev.DY))) * .003))
@@ -135,7 +143,7 @@ func (d *Page) deviceMapBody(k desktopkit.Kit) {
 				scene = d.newMapScene(view.size, view.pose)
 				d.renderMapScene(k, scene, view.size, pointer, &pulses)
 				d.mapTools(k, view.size)
-				d.mapPanel(k, scene, view.size)
+				panel = d.mapPanel(k, scene, view.size)
 			})
 			d.mapZoomButtons(k, size)
 		})

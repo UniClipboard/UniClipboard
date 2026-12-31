@@ -1328,8 +1328,16 @@ case "$1 $2" in
     exit 0 ;;
   "api "*/git/refs)
     [[ "$*" == *"ref=refs/tags/harmonyos/v2.5.0-build.207"* && "$*" == *"sha=$SOURCE_SHA"* ]] || exit 1
+    (set -C; echo "$SOURCE_SHA" > "$RUNNER_TEMP/tag")
     exit 0 ;;
-  "api "*/commits/refs/tags/*) echo "${{TAG_SOURCE:-${{EXISTING_SOURCE:-$SOURCE_SHA}}}}"; exit 0 ;;
+  "api "*/commits/refs/tags/*)
+    if [[ -n "${{TAG_SOURCE:-${{EXISTING_SOURCE:-}}}}" ]]; then
+      echo "${{TAG_SOURCE:-$EXISTING_SOURCE}}"
+    else
+      cat "$RUNNER_TEMP/tag"
+    fi
+    exit 0 ;;
+  "release create") test -s "$RUNNER_TEMP/tag" ;;
   "api "*) exit 1 ;;
 esac
 printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
@@ -1425,12 +1433,14 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
         for extra_env, expected_calls in cases:
             if log_file.exists():
                 log_file.unlink()
+            (self.tmp / "tag").unlink(missing_ok=True)
             run_bash(repo, dispatch_script, {**env, "SOURCE_SHA": source, **extra_env})
             if extra_env["PLATFORM"] in ("mobile", "harmonyos"):
                 run_bash(repo, publish, {**env, "SOURCE_SHA": source, **extra_env})
             actual = log_file.read_text(encoding="utf-8").strip().splitlines()
             self.assertEqual(actual, expected_calls)
             if extra_env["PLATFORM"] in ("harmonyos", "mobile"):
+                self.assertEqual((self.tmp / "tag").read_text().strip(), source)
                 content = (self.tmp / "harmonyos.md").read_text()
                 self.assertIn("Notes .md", content)
                 self.assertIn("Notes .zh.md", content)

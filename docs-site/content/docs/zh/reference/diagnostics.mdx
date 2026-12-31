@@ -36,6 +36,11 @@ unic doctor        # 对配置档与后台服务执行只读体检
 - `submission` 表示 iOS 键盘或分享面板未能将发送任务加入队列。
 - `failure` 表示向某台设备发送失败或内容被拒收。看到 `lan_unreachable` 时，请检查两端的网络和[局域网直连授权](../core-features/devices#为已配对设备开启局域网直连)。
 
+排查重复记录或接力同步时，请在本机日志中搜索以下两类记录。它们不会通过遥测上传，也不含剪贴板内容、文件名或设备标识。
+
+- `history.decision` 中的 `decision=exact_reuse` 表示更新了相同条目，`rich_echo` 表示保留了富文本原件。`group=joined` 表示图片加入了分组，`members` 是当时的原件数量。临时开启本机 `debug` 等级还可以查看跳过分组的原因。
+- Mac 上的 `clipboard.handoff` 会记录接力内容的发送决定。`sync=duplicate_suppressed` 表示已识别出重复内容，跳过了自动发送。`sync=queued` 表示已排队，接收方是否收到还需查看同步状态。
+
 如果收到的内容已出现在历史记录中，但无法粘贴，请在接收电脑的本机日志中搜索 `desktop.clipboard_apply`，查看 `trigger` 为 `received` 的记录。默认的 `info` 等级就能看到。手动分享的诊断报告可能包含写入结果，不含剪贴板内容。
 
 - `result` 为 `applied` 表示 Unic 已确认剪贴板更新成功。

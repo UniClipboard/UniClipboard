@@ -24,10 +24,18 @@ import (
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 const originAutomatic api.Origin = "automatic"
+
+// Handoff carries the source hint and the result of matching a trusted
+// receipt. Only the submission worker updates it after admission.
+type Handoff struct {
+	Duplicate   bool
+	MatchBinary func(*store.HistoryItem) bool
+}
 
 // SubmitRequest retains target selections for asynchronous dispatch and
 // carries routing and history state that the host cannot supply.
@@ -39,6 +47,8 @@ type SubmitRequest struct {
 	BackendIDs          []api.PluginID
 	DeviceIDs           []api.DeviceID
 	History             api.HistoryID
+	RichEcho            *history.RichEcho
+	Handoff             *Handoff
 	ExcludeOriginDevice api.DeviceID
 	Restored            bool
 	LocalOnly           bool
@@ -275,6 +285,9 @@ func (s *Service) runSubmission(ctx context.Context, req SubmitRequest, entry *o
 	}
 	prepared.history.Discard(s.hist.Dir)
 	s.recordSubmission(req, entry, prepared.content, &trace)
+	if req.Handoff != nil {
+		s.logHandoff(req, entry)
+	}
 	if prepared.dispatch != nil {
 		prepared.dispatch.Release(dispatchErr)
 	}
@@ -324,9 +337,16 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	var sequenceErr *fault.Error
 	if p.content.Policy.Persist {
 		p.content.CatchupCandidate, sequenceErr = s.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.LocalOnly, req.History != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.Policy.Sync, p.content.Content)
-		p.history, err = s.maint.PrepareProcessed(ctx, p.content.ProcessedContent, p.content.CatchupCandidate)
+		p.history, err = s.maint.PrepareProcessed(ctx, p.content.ProcessedContent, p.content.CatchupCandidate, req.RichEcho)
 		if err != nil {
 			return err
+		}
+		if h := req.Handoff; h != nil {
+			p.history.AppleHandoff = true
+			p.history.Item.OriginKind = string(api.OriginKindAppleHandoff)
+			if h.MatchBinary != nil && h.MatchBinary(&p.history.Item) {
+				h.Duplicate, req.LocalOnly = true, true
+			}
 		}
 	}
 	d := &p.result
@@ -730,4 +750,22 @@ func (s *Service) CancelSubmission(ctx context.Context, id api.RequestID) error 
 	}
 	entry.Cancel()
 	return nil
+}
+
+func (s *Service) logHandoff(req SubmitRequest, entry *operations.SubmissionEntry) {
+	log := s.obs.Logger()
+	if log == nil {
+		return
+	}
+	outcome := string(entry.SyncDisposition)
+	switch {
+	case entry.Error != nil:
+		outcome = "failed"
+	case req.Handoff.Duplicate:
+		outcome = "duplicate_suppressed"
+	case req.LocalOnly:
+		outcome = "local_only"
+	}
+	log.LogAttrs(context.Background(), slog.LevelInfo, "clipboard.handoff",
+		slog.String("origin", "apple_handoff"), slog.String("sync", outcome))
 }

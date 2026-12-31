@@ -9,9 +9,10 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
-// Only text can establish a cross-device match. Binary metadata cannot
-// establish byte equality or identify the origin of a fresh native copy.
+// Binary fingerprints come only from verified history staging, never from
+// clipboard metadata or image grouping.
 type fingerprint struct {
+	binary    bool
 	exact     [sha256.Size]byte
 	plain     [sha256.Size]byte
 	plainSize int
@@ -19,6 +20,9 @@ type fingerprint struct {
 }
 
 func (f fingerprint) matches(other fingerprint) bool {
+	if f.binary != other.binary {
+		return false
+	}
 	return f.exact == other.exact || (f.plainSize > 0 && f.plainSize == other.plainSize &&
 		f.plainOnly != other.plainOnly && f.plain == other.plain)
 }

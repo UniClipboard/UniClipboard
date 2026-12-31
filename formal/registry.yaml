@@ -26,6 +26,33 @@ domains:
       - app/desktop/cmd/unic-desktop/diagnostics_actions.go
       - app/desktop/cmd/unic-desktop/session_gui.go
       - internal/logarchive/
+  history-reuse:
+    risk: F2
+    mode: model
+    inputs:
+      - engine/internal/history/
+      - internal/nativeboard/board_darwin.go
+      - internal/clip/clip.go
+      - internal/clipboardintegration/clipboard.go
+      - engine/api/clipboard.go
+      - engine/api/history.go
+      - engine/internal/receive/admission.go
+      - engine/internal/clipboard/observation.go
+      - engine/internal/clipboard/echo_service.go
+      - engine/internal/clipboard/fingerprint.go
+      - engine/internal/clipboard/echo.go
+      - engine/internal/clipboard/service.go
+      - engine/internal/receive/install.go
+      - engine/internal/submission/service.go
+      - internal/store/history_repeat.go
+      - internal/store/history_images.go
+      - internal/store/history.go
+      - internal/store/search.go
+      - engine/internal/content/image_header.go
+      - engine/internal/content/file_cache.go
+      - engine/internal/content/store.go
+      - docs/contracts/history-contract.md
+      - engine/clipboard_echo_e2e_test.go
   private-inbox:
     risk: F2
     mode: model

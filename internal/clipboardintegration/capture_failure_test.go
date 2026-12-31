@@ -80,3 +80,21 @@ func TestFailedImageReadDoesNotAdvanceChangeOrRereadVersion(t *testing.T) {
 		t.Fatalf("failed read changed state: reads=%d seq=%d observations=%d", board.reads, c.seq, len(eng.observed))
 	}
 }
+
+func TestHandoffCaptureKeepsAutomaticPolicy(t *testing.T) {
+	board := &failingCaptureBoard{snapshot: clip.Snapshot{CopyID: "1"}}
+	eng := &failingCaptureEngine{}
+	c := New(eng, board, 0, nil)
+	c.tick(t.Context())
+	for i, remote := range []bool{true, false} {
+		board.snapshot = clip.Snapshot{CopyID: string(rune('2' + i)), AppleHandoff: remote, Parts: []clip.Part{{Format: clip.Text, Data: []byte{byte('a' + i)}}}}
+		c.tick(t.Context())
+		if len(eng.observed) != i+2 {
+			t.Fatal("missing observation")
+		}
+		o := eng.observed[i+1]
+		if o.AppleHandoff != remote || o.LocalOnly || o.Mode != engineapi.ObserveChange {
+			t.Fatal("incorrect origin or policy")
+		}
+	}
+}

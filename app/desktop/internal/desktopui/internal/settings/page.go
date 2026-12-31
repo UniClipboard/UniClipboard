@@ -5,6 +5,7 @@ import (
 	"context"
 	"iter"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
@@ -15,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/storage"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/update"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/reportui"
 )
 
 // Policy creates edits against the borrowed settings projection. It has
@@ -27,6 +29,8 @@ type Policy interface {
 
 // Native holds the optional host actions installed after window creation.
 type Native struct {
+	Reports                              *reports.Client
+	PreviewCopy                          func(context.Context, desktopmodel.FeedbackSample) error
 	CaretPosition                        bool
 	LoginStatus                          func() (bool, string)
 	RetryLogin, OpenMigration, OpenPanel func()
@@ -82,6 +86,7 @@ type Sessions struct {
 }
 
 type Page struct {
+	reports  reportui.Panel
 	host     Host
 	sessions Sessions
 
@@ -91,12 +96,14 @@ type Page struct {
 	deviceName, observedName string
 	wayland                  waylandShortcutUIState
 	shortcutEditor           shortcutEditor
+	layoutMode               string
 	cliFallbackCopied        bool
 	about                    aboutState
 	backup                   backupSettingsState
 	relay                    relaySettingsState
 	extAPI                   externalAPISettingsState
 	stackPreview             *stackModePreviewPair
+	feedbackKind             string
 }
 
 func New(s Sessions, host Host) *Page {
@@ -117,6 +124,7 @@ func (d *Page) ObserveName(name string) {
 func (d *Page) Dialogs(k desktopkit.Kit) {
 	d.waylandShortcutSheet(k)
 	d.backupImportDialog(k)
+	d.reports.Mount(k, d.tr, d.host.Copy)
 }
 
 func (d *Page) ConfigureCLI(read, install, remove commands.Action) {

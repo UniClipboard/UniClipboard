@@ -66,6 +66,7 @@ type View struct {
 	stopKeys  func() // Non-nil while the platform routes keys here.
 
 	revealSelection      bool
+	layout               *panelLayout
 	keySequence          shortcutkey.Sequence
 	bindings             []shortcutkey.Command
 	hints                map[string]string
@@ -132,6 +133,10 @@ func (p *View) update() {
 	} else if p.panelSignal != nil {
 		p.advanceRevision()
 	}
+	p.syncNativeWindow()
+}
+
+func (p *View) syncNativeWindow() {
 	if p.onUpdate != nil {
 		p.onUpdate()
 	}
@@ -653,7 +658,21 @@ func (p *View) tab(reverse bool) {
 	p.queryChanged()
 }
 
+func (p *View) copyOnly() bool {
+	return p.live != nil && p.live.binding != nil && p.live.binding.Settings.View().Config.Desktop.QuickPanelCopyOnly
+}
+func (p *View) canPaste() bool {
+	return p.live.system != nil && p.live.system.PasteAvailable() && !p.copyOnly()
+}
 func (p *View) restore(paste, plain, keep bool) {
+	p.restoreSelection(restoreOptions{paste: paste, plain: plain, keep: keep})
+}
+
+type restoreOptions struct {
+	paste, plain, keep, reopen bool
+}
+
+func (p *View) restoreSelection(action restoreOptions) {
 	if p.live.binding.Busy {
 		return
 	}
@@ -661,13 +680,17 @@ func (p *View) restore(paste, plain, keep bool) {
 	if e == nil || !p.queryDue.IsZero() {
 		return
 	}
-	if plain && e.kind != panelmodel.Text && e.kind != panelmodel.RichText {
+	if action.plain && e.kind != panelmodel.Text && e.kind != panelmodel.RichText {
 		return
 	}
 	if p.live.system == nil {
 		return
 	}
-	_ = p.live.system.Start(e.id, plain, paste, keep)
+	if action.reopen && !p.copyOnly() {
+		_ = p.live.system.StartPasteReopen(e.id)
+	} else {
+		_ = p.live.system.Start(e.id, action.plain, action.paste && !p.copyOnly(), action.keep)
+	}
 	p.closeMenu()
 	p.update()
 }
@@ -699,7 +722,7 @@ func (p *View) actions() []qpAction {
 	if p.inMultiSelect() {
 		canMerge, _ := p.mergeEligibility()
 		visualBusy := p.showMergeBusy()
-		canPaste := canMerge && !visualBusy && (p.live.system != nil && p.live.system.PasteAvailable())
+		canPaste := canMerge && !visualBusy && p.canPaste()
 		stackModeLabel := "悬浮形态：切换到底部固定胶囊"
 		if p.currentStackDisplayMode() == config.StackDisplayCue {
 			stackModeLabel = "悬浮形态：切换到跟随光标"
@@ -717,7 +740,7 @@ func (p *View) actions() []qpAction {
 	e := p.active()
 
 	available := e != nil && !p.live.binding.Busy && (p.live.system == nil || !p.live.system.IsBusy())
-	canPaste := available && p.live.system != nil && p.live.system.PasteAvailable()
+	canPaste := available && p.canPaste()
 	canSend := available && !e.lost && !p.ShowSendBusy() && len(p.live.binding.Devices.Peers()) > 0
 	favorite := "收藏"
 	if e != nil && e.favorite {
@@ -1034,6 +1057,10 @@ func (p *View) escape() {
 		p.search().Open = false
 		p.search().Refresh(p.live.binding.Browse)
 		p.suggestFocused = false
+	case p.mode() == desktopkeys.Insert:
+		p.setMode(p.browseMode())
+	case p.mode() == desktopkeys.Visual:
+		p.exitMultiSelect()
 	case p.hasActiveFilter():
 		p.clear()
 	case len(p.queue.IDs()) > 0:

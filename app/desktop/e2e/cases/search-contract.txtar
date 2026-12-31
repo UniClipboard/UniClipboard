@@ -17,6 +17,7 @@
 #   Each settled edit causes one result read per window. The predicted tag, type and favorite removals match the actual results.
 #   Removing a type preserves an unfinished suggestion and keeps its prefix out of the result query.
 #   Complete filter catalogues are reused across edits. The standalone panel only requests counts for visible suggestions.
+#   For 20 visible rows, History prefetches ten neighbors per side and Quick Panel prefetches three per side. The selected detail stays cached outside the viewport. Hovering a prefetched row shows its preview immediately.
 #   Favorites persist across a service restart, combine with search filters and remain hidden from tag catalogues. The suite emits a successful receipt.
 # Forbidden:
 #   Stale or single-term results, a UI dependency in the standalone process, service access during replay, a skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.

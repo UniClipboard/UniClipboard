@@ -207,6 +207,34 @@ time 使用 UTC RFC3339Nano；level 使用 `DEBUG`、`INFO`、`WARN`、`ERROR`�
 The local relay address field defined below is the only exception to the address rule.
 Exporter 降级日志只进入本机，按错误分类每分钟最多一条；禁止回送同一远程 exporter。
 
+Engine emits at most one local `history.decision` after a successful capture,
+submission or receive history commit. `INFO` reports `exact_reuse`, `rich_echo`
+or an image join (`group=joined`). Other `new` records require local `DEBUG`.
+The `origin` is local, apple_handoff, device or external. A rich echo reports the observing source even if history retains the paired origin. The `content_kind` is text, image or files.
+A join includes `elapsed_ms` from the first arrival (0–2999), `members`
+(stored originals at commit) and a process-scoped numeric `group_tag` based
+on the random group key. These three values are decimal strings. The tag
+can collide and cannot identify an original.
+An image miss at DEBUG can include `group=skipped` with `missing_dimensions`
+or `no_match`. A generic single file can also report `missing_dimensions`
+when no usable image header is available. Reasons prefixed by `previous_`
+compare only the last image with usable dimensions observed at DEBUG by
+this history instance. They indicate the same source (`previous_source`),
+different dimensions (`previous_dimensions`), a different byte count
+(`previous_size`) or at least three seconds since that sample's group
+started (`previous_window`). They do not describe every candidate.
+Never emit actual dimensions, byte counts, identifiers, fingerprints,
+MIME values, file names, error text or content. The bounded local queue
+can drop these records. Keep them outside the remote log bridge.
+
+A marked clipboard submission also emits a local INFO `clipboard.handoff`
+decision after processing, including when history persistence is disabled.
+Its only payload fields are `origin=apple_handoff` and `sync`. A trusted
+receipt match yields `duplicate_suppressed`. An explicit host restriction
+yields `local_only`. Otherwise report the commit sync disposition or
+`failed`. Queued means dispatch was scheduled, without implying remote
+receipt. The same privacy and local queue constraints apply.
+
 LAN listener, mDNS and native DNS-SD failures emit one local
 `sync.lan_discovery` warning per failed attempt. Cancellation stays silent.
 The record requires `stage` (link, listener, socket, configure, advertise,
@@ -795,6 +823,61 @@ delayed cleanup after re-enable cannot create recovery from a disabled-period cl
 The daily marker uses one reserved temporary filename. Startup and disable remove
 that temporary, bounding crash residue and clearing old identity state.
 
+## Desktop support reports
+
+Desktop offers a separate **Share report** action in Diagnostics & Privacy
+and on startup failure. A local preview, ZIP export, automatic telemetry,
+startup and opening existing receipts never authorize a report upload.
+This action requires no login. The user confirms each new snapshot.
+Mobile, CLI and the local service expose no report upload action.
+
+The [v1 schema](../../app/desktop/internal/desktopapp/reports/report.schema.json)
+and [owner API](https://github.com/UniClipboard/uc-cloud/blob/adc45995b1c8afe194564df48545db51a5b10e1f/docs/DIAGNOSTIC_REPORTS.md)
+define the wire format. This manual action may project the listed local
+events, including recorded debug events, outside the automatic OTLP log
+bridge. Keep all automatic telemetry switches and restrictions unchanged.
+Select complete Engine records from the last 24 hours using the file
+identity and snapshot bounds in section 12. Build a fresh object with the
+Desktop platform, release version and build, disk source, coverage flag
+and at most 10,000 events and 4 MiB. Filter names and fields by message.
+Validate combinations and integer ranges. Order by UTC milliseconds with
+stable source order for ties. Omit unknown events. Drop malformed lines
+and mark incomplete coverage. Exclude archives, manifests, stacks, audit
+records, clipboard data, raw errors, addresses including `blocked_ip`,
+`relay_ray`, identifiers, paths, credentials and tickets. The connection
+`path` enum describes only the transport. Empty reports cannot be sent.
+
+- Show the recipient, 24-hour scope, record count, size, omissions, privacy
+  exclusions and retention period in a single confirmation. Do not display
+  individual events or raw JSON. Reject previews older than five minutes.
+  Freeze the exact bytes for this foreground session only.
+- Read the saved [network proxy](local-service-config-contract.md#network-proxy)
+  before every POST (including retry), GET and DELETE from either entry point.
+  The local service need not be running. If the profile cannot be read or
+  validated, send no request. Never fall back to a direct connection when a
+  manual proxy fails. Keep the report key inside the HTTPS request.
+- Target only `https://reports.uniclipboard.app/v1/reports`. Reject redirects.
+  Use no cookies, support credentials or user-selected destinations.
+  After confirmation generate a fresh 32-byte random nonce. Persist the key
+  privately before dispatch. Use `Authorization: Report <unix-seconds>.<hex>`
+  for POST, GET and DELETE. No key or report enters application logs, exports
+  or telemetry.
+- POST has a 60-second deadline. A 201 or 200 needs a valid canonical ID and
+  UTC receipt with a seven-day lifetime. Copy only the ID on explicit
+  request. A support Agent with a valid reader key and gateway access can
+  read any live report whose full ID it knows. The ID alone grants no access.
+- A lost or invalid reply leaves an unconfirmed operation. GET can recover
+  its receipt after restart. Only a definitive 404 permits one manual
+  byte-identical retry with the original key in the creation window.
+  A local proxy configuration error before dispatch preserves that retry.
+  Once the request might have been sent, the retry is spent.
+  Never retry on startup. Respect method-specific Retry-After delays.
+- Persist deletion intent before DELETE. Suppress copy, upload and recovery
+  for that operation immediately. Retain only the deletion action on
+  uncertain completion. A 204 removes the local operation. GET and DELETE
+  each have a 10-second deadline. Prune expired state on the next visit.
+  Deletion cannot retract responses already released to support.
+
 ## 12. Offline local log export
 
 `unic dev logs export [--output FILE]` and Desktop diagnostic export call the
@@ -1004,11 +1087,11 @@ Enumerations:
   - Allows only `distinct_id`, `schema_version`, `product`, `product_version`, `os`, `arch`, `process_role`, `code`, `$exception_list` (1..4 items, `<= 32` frames per item), and optional `$exception_fingerprint` (`^[A-Za-z0-9._:/-]{1,128}$`).
   - Caps serialized `$exception` event size at `16 KiB` (product events remain `<= 2 KiB`).
 - **Sanitization**:
-  - Raw `err.Error()` and arbitrary `panic(string)` text never enter `$exception_list[*].value`; only allowlisted Go runtime panic prefixes and finite `api.Code` values are preserved, with all other values mapped to `"redacted"`.
+  - Raw `err.Error()` and arbitrary `panic(string)` text never enter `$exception_list[*].value`; allowlisted Go runtime prefixes map to fixed values. Repeated filtering preserves exact canonical values (including `SIGSEGV`, `SIGBUS` and `SIGABRT`) and finite `api.Code` values. Other nonempty values become `"redacted"`.
   - Stack frame filenames strip local filesystem prefixes (`/Users/...`, `/home/...`, `C:\Users\...`) before storage or export, retaining module-relative or source-relative paths.
 - **Crash persistence and next-startup pickup**:
   - `unicd`, `unic-desktop` roles, and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private `0600` files under `<profile>/logs/crash-<role>-<pid>-<ts>.txt` (via `os.Root`, bounded to 8 retained files, removed on clean exit if 0 bytes).
   - `unicd` exposes `POST /v1/diagnostics/exception` (`<= 16 KiB`, strict JSON decoding rejecting unknown fields) for Desktop role panic forwarding; if `unicd` is unreachable, Desktop writes a sanitized `crash-pending-*.json` file.
   - When PostHog analytics activates, the background worker asynchronously scans `<profile>/logs/crash-*.{txt,json}`, parses and sanitizes each artifact, enqueues `$exception` (`handled: false`), and removes the file. Disabling telemetry removes pending crash artifacts immediately.
-- **Mobile Go bridge**: `bindings/mobile` exposes `Engine.RecordException(payloadJSON)` for Expo JS (`ErrorBoundary` + `ErrorUtils.setGlobalHandler`) over `UnicEngineModule`, persisting unhandled JS crashes before exit when `mobile-telemetry.json` is enabled.
+- **Mobile Go bridge**: `bindings/mobile` exposes `Engine.RecordException(payloadJSON)` for Android Expo JS (`ErrorBoundary` + `ErrorUtils.setGlobalHandler`) over `UnicEngineModule`, persisting unhandled JS crashes before exit when `mobile-telemetry.json` is enabled.
 - **Rate limits**: Per-fingerprint 10-minute cooldown deduplication and a 20-exception/hour per-process cap protect against crash-loop flooding. Excess records drop non-blockingly and increment `analytics.dropped_records`.

@@ -27,7 +27,9 @@ Unic stores clipboard history locally on each device and never backs up your cli
 
 ## How do I pause sync?
 
-On desktop or mobile, open **Settings → Sync** and turn off **Enable sync**. This device stops sending and receiving items but stays paired with your other devices.
+On desktop, choose **Pause sync** from the system tray menu. To start syncing again, choose **Resume sync** from the same menu.
+
+On desktop or mobile, you can also open **Settings → Sync** and turn off **Enable sync**. This device stops sending and receiving items but stays paired with your other devices.
 
 To control just the automatic clipboard actions on your phone, go to **Settings → Clipboard sync**. You can turn off **Auto-send copied** and **Auto-copy received** separately. Your phone can still receive items when **Auto-copy received** is off.
 
@@ -60,7 +62,7 @@ See [History & Search: Auto-cleanup](../core-features/history-and-search#auto-cl
 
 ## Where is data stored?
 
-Unic saves history, settings, and local logs inside your local [data directory](../reference/environment#default-data-directory) rather than on a server.
+Unic saves history, settings, and local logs in your local [data directory](../reference/environment#default-data-directory). Exporting logs only creates a local file.
 
 Desktop and CLI save received files in your system Downloads folder by default (configurable via `storage.inbox`). [Local audit](../core-features/audit-log) is off by default; once enabled, records stay on disk for 30 days by default and can be cleared anytime on Desktop.
 
@@ -68,14 +70,14 @@ Desktop and CLI save received files in your system Downloads folder by default (
 
 Anonymous diagnostics and usage telemetry are on by default to help improve reliability, and **never include clipboard text, passwords, or device addresses**. The F-Droid build disables uploads by default.
 
-You can turn off uploads at any time.
+You can turn off automatic telemetry at any time.
 
 - On **desktop**, open **Settings → Diagnostics & Privacy** and turn off **Send usage data and diagnostics**.
 - On **mobile**, open **Settings → Privacy** and turn off **Share usage and diagnostics**.
 
 If you prefer the terminal, run `unic config set telemetry.enabled false`.
 
-See [Diagnostics and Logs](../reference/diagnostics#telemetry) and [Privacy & Security](../core-features/privacy-and-security).
+With telemetry off, you can still [share a report on Desktop](./export-diagnostic-logs#share-a-report-on-desktop). You confirm each upload separately. See [telemetry settings](../reference/diagnostics#telemetry) and [report privacy](../core-features/privacy-and-security#desktop-diagnostic-reports).
 
 ## Why is LAN file transfer very slow (especially from Android)?
 

@@ -47,6 +47,8 @@ type Records struct {
 	Bytes      atomic.Int64
 	Visibility sync.RWMutex
 	Writer     sync.Mutex
+
+	previousImage imageObservation // debug-only comparison under Writer
 }
 
 // Configure wires History's host reference resolver, migration mode flag, and
@@ -155,6 +157,7 @@ func (h *Records) expireLocked() []string {
 		return nil
 	}
 	if h.content != nil {
+		_ = h.content.PrivateInbox.Reap()
 		for _, id := range ids {
 			h.content.Blobs.Drop(content.PayloadRef{InlineID: id})
 		}

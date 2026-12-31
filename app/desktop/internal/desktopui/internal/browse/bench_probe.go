@@ -3,12 +3,17 @@
 package browse
 
 import (
+	"slices"
 	"sync"
 	"weak"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // BenchCacheSnapshot holds aggregated, privacy-safe counts of UI projection and image cache objects.
 type BenchCacheSnapshot struct {
+	ViewAlive         bool   `json:"view_alive"`
+	LiveBitmaps       int    `json:"live_bitmaps"`
 	Entries           int    `json:"entries"`
 	MetadataItems     int    `json:"metadata_items"`
 	Details           int    `json:"details"`
@@ -24,6 +29,7 @@ type BenchCacheSnapshot struct {
 var (
 	benchMu                sync.Mutex
 	benchActiveView        weak.Pointer[View]
+	benchBitmaps           []weak.Pointer[ui.Bitmap]
 	benchLastSelectionView weak.Pointer[View]
 	benchOriginal          func(uint64, uint64, int, int)
 	benchLastSelectedID    string
@@ -31,6 +37,16 @@ var (
 	benchEventSeq          uint64
 	benchSelectionSeq      uint64
 )
+
+// A renderer can retain a decoded preview after its owning view is gone.
+// Track each decode independently, including thumbnails and replaced images.
+func observeBenchBitmap(bitmap *ui.Bitmap) {
+	benchMu.Lock()
+	defer benchMu.Unlock()
+	if benchOriginal != nil {
+		benchBitmaps = append(benchBitmaps, weak.Make(bitmap))
+	}
+}
 
 // ObserveBenchOriginal records the first full-resolution bitmap per selection.
 func ObserveBenchOriginal(notify func(uint64, uint64, int, int)) {
@@ -95,11 +111,15 @@ func NotifyProbe(d *View) {
 func ReadBenchCacheSnapshot() (BenchCacheSnapshot, bool) {
 	benchMu.Lock()
 	wp := benchActiveView
+	benchBitmaps = slices.DeleteFunc(benchBitmaps, func(b weak.Pointer[ui.Bitmap]) bool {
+		return b.Value() == nil
+	})
+	live := len(benchBitmaps)
 	benchMu.Unlock()
 
 	d := wp.Value()
 	if d == nil {
-		return BenchCacheSnapshot{}, false
+		return BenchCacheSnapshot{LiveBitmaps: live}, wp != (weak.Pointer[View]{}) || live > 0
 	}
 	seen := make(map[*Image]struct{})
 	add := func(e Entry) {
@@ -133,6 +153,8 @@ func ReadBenchCacheSnapshot() (BenchCacheSnapshot, bool) {
 		lastPaint = d.lastHistoryPaint.UnixMilli()
 	}
 	return BenchCacheSnapshot{
+		ViewAlive:         true,
+		LiveBitmaps:       live,
 		Entries:           len(d.Rows),
 		MetadataItems:     len(d.Items),
 		Details:           d.Details.CacheSize(),

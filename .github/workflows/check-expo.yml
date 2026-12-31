@@ -18,13 +18,13 @@ permissions:
 
 concurrency:
   group: check-expo-${{ inputs.source_sha || github.sha }}
-  cancel-in-progress: false
+  queue: max
 
 env:
   EXPO_NO_TELEMETRY: '1'
 
 jobs:
-  engine:
+  build-engine:
     if: ${{ !inputs.packages_only }}
     runs-on: ubuntu-latest
     steps:
@@ -38,13 +38,55 @@ jobs:
           cache-dependency-path: |
             go.sum
             bindings/go.sum
-      - run: go test -race ./engine -run '^TestPublicEngineHasNoDesktopDependencies$'
-      - working-directory: bindings
+      - name: Compile Engine boundary, bindings tests and mobile scenarios
         run: |
-          go test -race ./...
-          go run ./e2e/local-commit
-          go run ./e2e/mobile-diagnostics
-          go run ./e2e/legacy-mobile-migration
+          out="$RUNNER_TEMP/mobile-engine"
+          mkdir -p "$out"
+          go test -race -c -o "$out/engine.test" ./engine
+          cd bindings
+          python3 -B ../tools/ci/pr_test_build.py build "$out/bindings" ./...
+          go build -o "$out/" ./e2e/local-commit ./e2e/mobile-diagnostics ./e2e/legacy-mobile-migration
+          git rev-parse HEAD > "$out/source"
+          cd "$out"
+          sha256sum source engine.test local-commit mobile-diagnostics legacy-mobile-migration > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-engine-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/mobile-engine
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  engine:
+    needs: build-engine
+    if: ${{ !inputs.packages_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bindings/go.mod
+          cache-dependency-path: |
+            go.sum
+            bindings/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-engine-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/mobile-engine
+      - name: Test Engine boundary and mobile bindings
+        run: |
+          out="$RUNNER_TEMP/mobile-engine"
+          test "$(git rev-parse HEAD)" = "$(cat "$out/source")"
+          (cd "$out" && sha256sum -c SHA256SUMS && chmod 700 engine.test local-commit mobile-diagnostics legacy-mobile-migration)
+          (cd engine && "$out/engine.test" -test.run='^TestPublicEngineHasNoDesktopDependencies$' -test.timeout=10m)
+          cd bindings
+          python3 -B ../tools/ci/pr_test_build.py run "$out/bindings" ./...
+          "$out/local-commit"
+          "$out/mobile-diagnostics"
+          "$out/legacy-mobile-migration"
 
   mobile-e2e-preflight:
     runs-on: ubuntu-latest
@@ -55,7 +97,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version-file: app/expo/.nvmrc
+          node-version-file: app/.nvmrc
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -80,7 +122,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version-file: app/expo/.nvmrc
+          node-version-file: app/.nvmrc
           cache: npm
           cache-dependency-path: app/expo/package-lock.json
       - run: npm ci --no-audit --no-fund
@@ -91,7 +133,6 @@ jobs:
           name: expo-bundle-acceptance
           path: |
             app/expo/dist/verification/
-            app/expo/dist/ios/
             app/expo/dist/android/
 
   native:
@@ -100,185 +141,15 @@ jobs:
       fail-fast: false
       matrix:
         platform: [ios, android]
-    runs-on: ${{ matrix.platform == 'ios' && 'xcode-27' || 'ubuntu-latest' }}
-    timeout-minutes: 60
-    env:
-      UNIC_MOBILE_RELEASE_PLATFORM: ${{ matrix.platform }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: app/expo/.nvmrc
-          cache: npm
-          cache-dependency-path: app/expo/package-lock.json
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.2'
-      - name: Install mobile E2E dependencies
-        working-directory: e2e/mobile
-        run: bun install --frozen-lockfile
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: bindings/go.mod
-          cache-dependency-path: |
-            go.sum
-            bindings/go.sum
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Select Xcode 27.2
-        if: matrix.platform == 'ios'
-        run: |
-          xcode_dir=/Applications/Xcode_27.2.app/Contents/Developer
-          DEVELOPER_DIR="$xcode_dir" xcodebuild -version
-          DEVELOPER_DIR="$xcode_dir" xcrun --sdk iphoneos --show-sdk-version
-          echo "DEVELOPER_DIR=$xcode_dir" >> "$GITHUB_ENV"
-      - name: Set up Android SDK
-        if: matrix.platform == 'android'
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: >-
-            platform-tools ndk;27.1.12297006 platforms;android-36 build-tools;36.0.0
-            emulator system-images;android-36;google_apis;x86_64
-      - name: Configure Android emulator
-        if: matrix.platform == 'android'
-        shell: bash
-        run: |
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/unic-avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          avdmanager create avd --force --name unic-ci --device pixel_7 --package 'system-images;android-36;google_apis;x86_64'
-          test -s "$ANDROID_AVD_HOME/unic-ci.ini"
-          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx unic-ci
-          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
-      - run: ./bindings/scripts/build-mobile.sh
-      - working-directory: app/expo
-        run: |
-          npm ci --no-audit --no-fund
-          npx expo prebuild --platform "$UNIC_MOBILE_RELEASE_PLATFORM" --no-install
-      - name: Build iOS Simulator app
-        if: matrix.platform == 'ios'
-        working-directory: app/expo
-        shell: bash
-        run: |
-          (cd ios && pod install)
-          node ../../e2e/mobile/source.mjs > "$RUNNER_TEMP/ios-build-source.json"
-          xcodebuild -workspace ios/UniClipboardUIShell.xcworkspace -scheme UniClipboardUIShell \
-            -configuration Release -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/unic-ios" ARCHS=arm64 CODE_SIGN_IDENTITY=-
-          app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
-          codesign --verify --strict "$app"
-      - name: Test iOS Simulator
-        if: matrix.platform == 'ios'
-        working-directory: app/expo
-        env:
-          AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
-        shell: bash
-        run: |
-          app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
-          device=$(xcrun simctl create 'Unic CI' com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
-          node e2e/run.mjs --suite native --platform ios --device "$device" \
-            --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
-      - name: Build Android emulator APK
-        if: matrix.platform == 'android'
-        working-directory: app/expo/android
-        run: |
-          node ../../../e2e/mobile/source.mjs > "$RUNNER_TEMP/android-native-source.json"
-          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unic-native.apk"
-      - name: Build Android demo APK
-        if: matrix.platform == 'android'
-        working-directory: app/expo/android
-        env:
-          EXPO_PUBLIC_UNIC_RUNTIME: demo
-        run: |
-          node ../../../e2e/mobile/source.mjs > "$RUNNER_TEMP/android-demo-source.json"
-          # Gradle and Metro can both reuse output from the native runtime.
-          export TMPDIR
-          TMPDIR=$(mktemp -d "$RUNNER_TEMP/unic-demo-metro.XXXXXX")
-          ./gradlew :app:clean :app:assembleRelease --no-build-cache -PreactNativeArchitectures=x86_64
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unic-demo.apk"
-          # Release the build JVM's memory before starting the emulator.
-          ./gradlew --stop
-      - name: Test Android emulator
-        if: matrix.platform == 'android'
-        working-directory: app/expo
-        env:
-          AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
-        shell: bash
-        run: |
-          mkdir -p e2e/results
-          if ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
-          fi
-          sudo chmod a+rw /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -avd unic-ci -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > e2e/results/emulator.log 2>&1 &
-          emulator_pid=$!
-
-          wait_for_emulator() {
-            local stable=0
-            for _ in {1..100}; do
-              if ! kill -0 "$emulator_pid" 2>/dev/null; then
-                echo 'Android emulator exited during boot' >&2
-                return 1
-              fi
-              if [[ $(timeout 5s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then
-                stable=$((stable + 1))
-                if [[ $stable == 5 ]]; then return 0; fi
-              else
-                stable=0
-              fi
-              sleep 2
-            done
-            echo 'Android emulator did not become ready' >&2
-            return 2
-          }
-
-          if wait_for_emulator; then
-            :
-          else
-            boot_status=$?
-            failure=EMULATOR_BOOT_TIMEOUT
-            if [[ "$boot_status" == 1 ]]; then failure=EMULATOR_EXITED; fi
-            mkdir -p e2e/results/android-bootstrap
-            printf '{"status":"failed","failure":"%s"}\n' "$failure" > e2e/results/android-bootstrap/receipt.json
-            exit 1
-          fi
-          adb -s emulator-5554 shell wm dismiss-keyguard
-          adb -s emulator-5554 shell settings put global window_animation_scale 0
-          adb -s emulator-5554 shell settings put global transition_animation_scale 0
-          adb -s emulator-5554 shell settings put global animator_duration_scale 0
-          status=0
-          node e2e/run.mjs --suite native --platform android --device emulator-5554 \
-            --app "$RUNNER_TEMP/unic-native.apk" --build-source "$RUNNER_TEMP/android-native-source.json" || status=1
-          adb -s emulator-5554 shell settings put global transition_animation_scale 1
-          node e2e/run.mjs --suite shell --platform android --device emulator-5554 \
-            --record-video --output e2e/results/android-shell \
-            --app "$RUNNER_TEMP/unic-demo.apk" --build-source "$RUNNER_TEMP/android-demo-source.json" || status=1
-          node scripts/designspec/run.mjs --device-sheet-video e2e/results/android-shell/shell/video.mp4 \
-            --json > e2e/results/device-sheet.json || status=1
-          jq '.deviceSheetReport, .violations' e2e/results/device-sheet.json
-          exit "$status"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mobile-native-${{ matrix.platform }}
-          path: |
-            app/expo/e2e/results/**/receipt.json
-            app/expo/e2e/results/**/junit.xml
-            app/expo/e2e/results/**/report.json
-            app/expo/e2e/results/device-sheet.json
-            app/expo/e2e/results/**/trace.md
-            app/expo/e2e/results/**/video.mp4
-            app/expo/e2e/results/**/results/**/*.png
+    uses: ./.github/workflows/mobile-native.yml
+    with:
+      platform: ${{ matrix.platform }}
+      macbook_ios: >-
+        ${{ matrix.platform == 'ios' && github.repository == 'UniClipboard/UniClipboard'
+            && github.ref == 'refs/heads/main' && github.ref_protected
+            && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_IOS == 'on'
+            && ((github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/check-expo.yml@refs/heads/main'
+                 && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))
+                || (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/batch-checks.yml@refs/heads/main'
+                    && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))) }}
+      source_sha: ${{ inputs.source_sha || github.sha }}

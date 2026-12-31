@@ -104,6 +104,7 @@ func SanitizeExceptionType(raw string) string {
 
 // SanitizeExceptionValue maps raw panic/error strings to safe allowlisted
 // canonical values or "redacted" so clipboard/path/identity text never leaks.
+// The transport filters already sanitized reports, so canonical values must survive unchanged.
 func SanitizeExceptionValue(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -113,7 +114,7 @@ func SanitizeExceptionValue(raw string) string {
 		return s
 	}
 	for _, entry := range safeRuntimeValuePrefixes {
-		if strings.HasPrefix(s, entry.prefix) {
+		if s == entry.canonical || strings.HasPrefix(s, entry.prefix) {
 			return entry.canonical
 		}
 	}

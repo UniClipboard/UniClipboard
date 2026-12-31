@@ -43,6 +43,7 @@ var runTrayClipboardFixture func(context.Context, *api.Client)
 // trayRuntime owns the service-lifetime pipe and the adapter on hosts where the service does not provide one.
 // runtimeMu serializes service transitions, including migration and shutdown.
 type trayRuntime struct {
+	feedback                copyFeedback
 	nativeReady             chan struct{}
 	wanted                  bool
 	paused                  bool

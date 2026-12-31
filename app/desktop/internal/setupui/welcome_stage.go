@@ -15,8 +15,15 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
+// DynamicOn builds the next view before disposing the previous one.
+// Only tour progress survives a rebuild. Each view owns its signal updates.
 type welcomeTourState struct {
-	shortcuts     ShortcutHints
+	*welcomeProgress
+	shortcuts ShortcutHints
+	changed   func()
+}
+
+type welcomeProgress struct {
 	page          int
 	originAt      time.Time
 	pageAt        time.Time
@@ -31,7 +38,6 @@ type welcomeTourState struct {
 	stackOffset   float64
 	stackRotExtra int
 	privacyOffset float64
-	changed       func()
 }
 
 func (st *welcomeTourState) ensureInit(now time.Time) {
@@ -206,8 +212,8 @@ type welcomeFrame struct {
 	reduced  bool
 }
 
-func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(string) string, compact bool, topBand float32, st *welcomeTourState) {
-	st.shortcuts = read().Shortcuts
+func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(string) string, compact bool, topBand float32, progress *welcomeProgress) {
+	st := &welcomeTourState{welcomeProgress: progress, shortcuts: read().Shortcuts}
 	c := ui.Current()
 	p := paletteFor(k)
 	pal := welcomePalette(k.Dark)
@@ -216,7 +222,7 @@ func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(strin
 	clock := ui.NewSignal(welcomeFrame{now: c.Now(), reduced: c.Preferences().ReduceMotion})
 	root := ui.Box().Key("welcome-pixel-root").Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip))
 	st.changed = func() {
-		page.Set(st.page)
+		page.Set(progress.page)
 		clock.Update(func(f welcomeFrame) welcomeFrame {
 			f.now = c.Now()
 			f.revision++
@@ -224,7 +230,6 @@ func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(strin
 		})
 		root.Repaint()
 	}
-	ui.OnCleanup(func() { st.changed = nil })
 
 	loop := ui.OnFrame(func(f ui.Frame) bool {
 		st.advance(f.Now)
@@ -266,18 +271,6 @@ func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(strin
 	})
 
 	root.Children(func() {
-		// Top macOS traffic-light clearance & drag band.
-		dragH := max(topBand, float32(36))
-		drag := ui.Row().Key("welcome-top-band").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(dragH), s.Padding(0, 20), s.Align(s.Center))
-		if topBand > 0 {
-			drag.DragWindow()
-		}
-		drag.Children(func() {
-			ui.Spacer()
-			ui.Text(func() string { return fmt.Sprintf("0%d / 0%d", page.Get()+1, welcomePageCount) }).
-				Key("welcome-step-meta").Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted)).AccessHidden(true)
-		})
-
 		topPad := max(topBand+12, float32(48))
 		ui.DynamicOn(page.Get, func(current int) {
 			if current == 0 {
@@ -315,6 +308,10 @@ func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(strin
 	})
 
 	renderWelcomeMigrationPrompt(k, p, read, a, tr)
+	renderSetupCaption(read(), topBand, func() {
+		ui.Text(func() string { return fmt.Sprintf("0%d / 0%d", page.Get()+1, welcomePageCount) }).
+			Key("welcome-step-meta").Style(s.MarginRight(20), s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted)).AccessHidden(true)
+	})
 }
 
 // animatedContent remounts decorative content only when a discrete cue changes.

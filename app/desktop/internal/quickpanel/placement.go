@@ -229,6 +229,19 @@ func selectCenterDisplay(anchor PlacementAnchor, displays []Display) (Display, b
 	return displays[0], true
 }
 
+// PlaceBesideCursor flips each overflowing axis before clamping to the
+// inset work area. All dimensions use the same logical coordinate space.
+func PlaceBesideCursor(cursor Point, work Rect, width, height int, gap Point, margin int) Point {
+	axis := func(at, start, span, extent, offset int) int {
+		pos := at + offset
+		if pos+extent+margin > start+span {
+			pos = at - offset - extent
+		}
+		return max(start+margin, min(pos, start+span-margin-extent))
+	}
+	return Point{axis(cursor.X, work.X, work.Width, width, gap.X), axis(cursor.Y, work.Y, work.Height, height, gap.Y)}
+}
+
 func placeAtCursor(cursor Point, panelW, panelH int, work Rect) (int, int, bool) {
 	rightLimit := work.X + work.Width - placementMarginDIP
 	bottomLimit := work.Y + work.Height - placementMarginDIP

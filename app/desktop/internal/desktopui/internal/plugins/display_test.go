@@ -94,9 +94,10 @@ func TestPluginsReleaseTransientState(t *testing.T) {
 		t.Fatal("order navigation was not applied")
 	}
 	page.state.form = &model.Form{}
-	page.state.channelPair = weTypePairing{code: "1234"}
+	dialog := &managementDialog{input: "1234"}
+	page.state.management = dialog
 	page.Leave()
-	if page.state.form != nil || page.state.channelPair.code != "" {
+	if page.state.form != nil || dialog.input != "" || page.state.management != nil {
 		t.Fatal("plugins retained a form or pairing code after leaving")
 	}
 }

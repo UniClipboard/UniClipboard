@@ -37,6 +37,10 @@ func (e *Engine) PairCandidate(ctx context.Context, req api.PairCandidateRequest
 // PairChannel pairs through the selected provider and records its private group
 // context. Retrying an existing group preserves the user's channel settings.
 func (e *Engine) PairChannel(ctx context.Context, req api.PairChannelRequest) (api.Channel, error) {
+	if !e.management.reservePairing(req.BackendID) {
+		return api.Channel{}, managementError(api.CodeConflict)
+	}
+	defer e.management.releasePairing(req.BackendID)
 	result, err := e.dev.PairChannel(ctx, req.BackendID, req.Code)
 	return result, publicError(err)
 }

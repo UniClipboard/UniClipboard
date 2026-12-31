@@ -1,11 +1,19 @@
 ---
 title: Diagnostics and Logs
-description: Check service status, view local logs, temporarily raise log levels, export logs, and manage telemetry settings.
+description: Learn what desktop reports include, check service status, view or export local logs, and manage telemetry.
 ---
 
 <Callout type="info">
-Just need to export logs for troubleshooting? Desktop and mobile users don't need the CLI—follow the step-by-step [Export Diagnostic Logs guide](../help/export-diagnostic-logs).
+Contacting support? Follow the [illustrated guide](../help/export-diagnostic-logs) to share a report on Desktop or export logs on a computer or phone.
 </Callout>
+
+## Desktop diagnostic reports
+
+Open **Settings → Diagnostics & Privacy → Diagnostic files → Share report**. The window shows only a summary before upload. You confirm each upload separately, regardless of your [telemetry settings](#telemetry). Mobile and the CLI only export files.
+
+- Unic selects startup, connection, transfer, and clipboard write events from the last 24 hours of local logs. This can include previously recorded debug events. Reports exclude the ZIP itself, hang snapshots, and local audit records.
+- Each report can contain up to **10,000 events** and **4 MiB** of data. If the report reaches a limit or some records are incomplete, the summary may indicate that some records were omitted.
+- The summary expires after **5 minutes**. An uploaded report expires after **7 days**. See [report privacy](../core-features/privacy-and-security#desktop-diagnostic-reports).
 
 ## Service Status
 
@@ -28,13 +36,35 @@ If a send fails, search the local logs for `sync.peer_send` and check `stage` an
 - `submission` means the iOS keyboard or share sheet couldn’t queue the transfer.
 - `failure` means a transfer to one device failed or the device declined it. For `lan_unreachable`, check the network and [LAN Direct approval](../core-features/devices#enable-lan-direct-for-paired-devices) on both devices.
 
-If a copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture`:
+To investigate duplicate items or Handoff sync, search the local logs for these two entries. Unic excludes them from telemetry. They contain no clipboard content, file names, or device identifiers.
+
+- In `history.decision`, `decision=exact_reuse` means Unic updated an existing match. The value `rich_echo` means it kept the rich text original. The field `group=joined` indicates that an image joined a group. Check `members` for the number of originals at that time. Temporarily enable local `debug` logging for details about skipped groups.
+- On Mac, `clipboard.handoff` records how Unic handled the copy. The value `sync=duplicate_suppressed` means Unic recognized a duplicate and skipped the automatic send. The value `sync=queued` means Unic queued the send. Check sync status to confirm delivery.
+
+If a received item appears in history but you can’t paste it, search the receiving computer’s local logs for `desktop.clipboard_apply` with `trigger` set to `received`. These entries are available at the default `info` level. A report you share may include the write result. Clipboard contents are excluded.
+
+- A `result` of `applied` means Unic verified the clipboard update.
+- A `reason` of `prewrite_read_failed` or `native_write_failed` means Unic couldn’t read or write the clipboard. Check the next entries to see whether a retry succeeded.
+- A `reason` of `local_changed` means Unic detected a change on this computer and kept the current clipboard contents.
+
+If a screenshot or another copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture` around the time you copied it.
 
 ```bash
 grep "desktop.clipboard_capture" "$UNIC_HOME"/logs/segment-*.jsonl
 ```
 
-This event stays strictly in local logs. `stalled` means the current capture phase made no progress for at least 5 seconds; `active` means the capture loop is running, though it does not by itself confirm a history write.
+Diagnostic reports exclude these entries. To share them, [export the logs](#exporting-logs). An `active` result means Unic is checking the clipboard. It does not confirm that Unic saved the item. A `stalled` result means the current step made no progress for at least 5 seconds.
+
+For a `failed` result, check `phase` to see which step failed. A `content_kind` of `image` identifies a step involving an image. If a `code` appears, `cancelled` means the request was cancelled and `closed` means Unic’s clipboard engine had already shut down.
+
+For a missing screenshot, check the minute summary for the time you copied it. The counts cover the whole interval and cannot identify a specific screenshot.
+
+- `image_reads` counts successful, unblocked image reads while Unic monitors the clipboard. It includes the initial check when Unic starts.
+- `image_imports` counts successful image imports after a clipboard change.
+- `image_observations` counts image changes that Unic accepted. It excludes results marked `unchanged`.
+- `image_persisted` counts image changes that Unic saved to history. Unic may reuse an existing entry. The log omits the entry ID.
+
+The last three counts exclude the initial check and images that Unic writes to the clipboard on request.
 
 The default log level comes from `logging.level` (default `info`); see [Configuration File](./configuration#logging-and-telemetry).
 
@@ -62,7 +92,9 @@ The ZIP includes retained log segments, a SHA-256 manifest, and redacted service
 
 ### Desktop Update Log
 
-Unic records the result locally at the end of each in-app installation attempt. The [exported diagnostic ZIP](../help/export-diagnostic-logs) excludes this log.
+If Unic started the update in the background, the log may have no entry for that installation. A missing entry doesn’t mean the installation failed. After Unic restarts, check the version and build number in **Settings → About**.
+
+Unic keeps the update log on your device. The [exported diagnostic ZIP](../help/export-diagnostic-logs) excludes this log.
 
 1. On Desktop, choose **Settings → Storage & Backup → Open data folder**. If Unic won’t start, open the [data directory](./environment#default-data-directory) directly.
 2. Open `desktop-runtime/update.log` in a text editor and search for `desktop_update_install`. Match `from` and `to` to the previous and target versions.
@@ -88,18 +120,20 @@ Local audit and performance sampling are off by default and configured separatel
 
 ## Telemetry
 
-Client telemetry is enabled by default, covering remote logs (`warn` and above), metrics, product events, and 1%-sampled traces. See [Privacy and Security](../core-features/privacy-and-security) for data boundaries.
+By default, Unic sends logs (`warn` and above), metrics, a 1% sample of traces, and anonymous analytics. If Unic crashes while analytics is on, it may send a [sanitized crash report](../core-features/privacy-and-security#telemetry--diagnostics) the next time it starts.
 
-Product analytics uses a separate random identifier never attached to logs or metrics. F-Droid builds disable telemetry upload while keeping local diagnostic export.
+Unic uses a separate random identifier for analytics and excludes it from logs and metrics. F-Droid builds disable uploads by default. You can still export local diagnostic logs.
 
-Desktop users can toggle telemetry in **Settings → Diagnostics & Privacy**; from the CLI, changes apply immediately:
+On Desktop, open **Settings → Diagnostics & Privacy**. Turn off **Anonymous analytics** to stop sending usage events, error reports, and crash reports. To stop all telemetry, turn off **Send usage data and diagnostics**.
+
+Changes from the CLI take effect immediately.
 
 ```bash
 unic dev diagnostics telemetry            # View effective state of each signal
-unic config set telemetry.enabled false   # Disable all uploads
+unic config set telemetry.enabled false   # Disable all telemetry uploads
 ```
 
-You can also disable individual signals, such as `telemetry.analytics.enabled = false`.
+In [`config.toml`](./configuration#logging-and-telemetry), set `telemetry.analytics.enabled = false` to turn off anonymous analytics.
 
 ### Advanced (Developers): Local Metrics Collection
 

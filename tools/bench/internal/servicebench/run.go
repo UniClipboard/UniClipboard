@@ -15,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
+	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 )
 
 // Missing performs local checks only. The controller checks machine identities
@@ -42,7 +43,11 @@ func Missing(id, inventory string) []string {
 			missing = append(missing, err.Error())
 		}
 		tools = append(tools, deps...)
-	case "sync.local", "service.memory-gate", "service.audit-memory", "service.reconnect":
+	case "service.capture-memory", "service.auto-memory", "service.auto-soak":
+		if runtime.GOOS == "linux" {
+			tools = append(tools, "xvfb-run", "Xvfb", "xauth")
+		}
+	case "service.text-memory", "service.search-memory", "service.alloc-memory", "service.sync-memory", "service.sync-soak", "sync.local", "service.memory-gate", "service.audit-memory", "service.reconnect":
 	default:
 		return []string{"unknown service or sync scenario"}
 	}
@@ -66,6 +71,10 @@ func Run(ctx context.Context, root, out, id, profile, inventory string) ([]sampl
 	}
 	r := run{root, out, profile}
 	switch id {
+	case "service.capture-memory":
+		return r.captureMemory(ctx)
+	case "service.alloc-memory":
+		return r.allocationMemory(ctx)
 	case report.ClipboardLatency:
 		return r.clipboardLatency(ctx)
 	case "service.memory-gate", "service.audit-memory", "service.reconnect":
@@ -76,10 +85,30 @@ func Run(ctx context.Context, root, out, id, profile, inventory string) ([]sampl
 		return r.images(ctx, id)
 	}
 	bin := filepath.Join(out, "bin")
-	if err := r.command(ctx, nil, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", bin+string(filepath.Separator), "./app/service/cmd/unic", "./app/service/cmd/unicd"); err != nil {
+	targets := []string{"build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", bin + string(filepath.Separator)}
+	driver := ""
+	if id == "service.auto-memory" || id == "service.auto-soak" {
+		targets = append(targets, "-tags", "unic_e2e", "./tools/bench/cmd/clipboard-memory")
+		driver = filepath.Join(bin, "clipboard-memory")
+		if runtime.GOOS == "windows" {
+			driver += ".exe"
+		}
+	}
+	targets = append(targets, "./app/service/cmd/unic", "./app/service/cmd/unicd")
+	if err := r.command(ctx, nil, "go", targets...); err != nil {
 		return nil, err
 	}
 	switch id {
+	case "service.text-memory", "service.search-memory", "service.sync-memory", "service.sync-soak", "service.auto-memory", "service.auto-soak":
+		ext := ""
+		if runtime.GOOS == "windows" {
+			ext = ".exe"
+		}
+		bins := scenarios.Binaries{Unic: filepath.Join(bin, "unic"+ext), Unicd: filepath.Join(bin, "unicd"+ext)}
+		if report.SyncCycles(id) == 0 {
+			return r.historyMemory(ctx, bins, id)
+		}
+		return scenarios.SyncMemory(ctx, bins, r.out, report.SyncCycles(id), driver)
 	case "service.lifecycle":
 		return r.lifecycle(ctx, bin)
 	case "service.audit":

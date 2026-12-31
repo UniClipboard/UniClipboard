@@ -1,7 +1,8 @@
-# Case: Shared download proxy in General settings
+# Case: Network proxy in General settings
 # Mode: view
-# Purpose: Verify that download routing is editable and local to this profile.
+# Purpose: Verify that the network proxy applies only to this profile and can be changed without restarting.
 # Steps: Open General with a private production service. Try an invalid URL. Save a SOCKS5 endpoint, reopen and restore automatic routing.
+#   Scroll to the proxy at 600 × 480 in German and Russian. Check the field and Save button.
 # Expected: Automatic is the default. Invalid input does not save. An explicit endpoint persists, can be cleared and never changes sync or the plugin mirror.
 # Forbidden: System proxy changes, external requests, system clipboard access or a native window.
 

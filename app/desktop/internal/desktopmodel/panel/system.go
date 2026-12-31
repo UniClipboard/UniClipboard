@@ -1,5 +1,7 @@
 package panel
 
+import "context"
+
 // PanelKey is one key press routed to a panel that does not hold keyboard focus.
 // Name is a command such as "enter". Text holds typed characters.
 type PanelKey struct {
@@ -28,5 +30,7 @@ type System interface {
 	Dismiss(bool)
 	Cancel()
 	Start(string, bool, bool, bool) error
+	StartPasteReopen(string) error
+	RequiresCopyOnly(context.Context) bool
 	StartLocalOnly(string, bool, bool, bool, func(bool)) error
 }

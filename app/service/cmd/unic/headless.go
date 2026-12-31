@@ -289,11 +289,28 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		}
 	}
 
+	wizard := *opts.interactive || (len(args) == 0 && !*opts.asJSON && sendTerminal())
+	if wizard && (!sendTerminal() || *opts.asJSON) {
+		return usageError("interactive send requires a terminal on stdin and stderr without --json")
+	}
+	if wizard && fs.Changed("to") {
+		return usageError("choose destinations interactively or use --to without -i")
+	}
+	if wizard && *opts.files && *opts.forceText {
+		return usageError("--file and --text cannot be combined")
+	}
+	if wizard && *opts.resend == "" && *opts.png == "" && len(pos) == 0 {
+		pos, err = chooseSendInput(ctx, c, opts)
+		if err != nil {
+			return err
+		}
+	}
+
 	if *opts.resend != "" {
 		if (*opts.files) || *opts.forceText || *opts.png != "" || len(pos) != 0 {
 			return usageError("--resend cannot be combined with positional input, -f/--file, --text, or --png")
 		}
-		if len((*opts.toTargets)) == 0 {
+		if !wizard && len((*opts.toTargets)) == 0 {
 			(*opts.toTargets) = stringSliceFlag{"all"}
 		}
 	}
@@ -309,14 +326,11 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		return usageError("--to all cannot be combined with specific devices")
 	}
 
-	if len((*opts.toTargets)) == 0 && *opts.request != "" {
+	if !wizard && len((*opts.toTargets)) == 0 && *opts.request != "" {
 		return usageError("--request-id applies only with --to or --resend")
 	}
-	if len((*opts.toTargets)) == 0 && hasConnectTimeout {
+	if !wizard && len((*opts.toTargets)) == 0 && hasConnectTimeout {
 		return usageError("--connect-timeout applies only with --to or --resend")
-	}
-	if *opts.request == "" {
-		*opts.request = rand.Text()
 	}
 
 	var s clip.Snapshot
@@ -327,6 +341,14 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 			return err
 		}
 	}
+	if wizard {
+		allowCode := !hasDirectory && *opts.resend == "" && *opts.request == "" && !hasConnectTimeout
+		*opts.toTargets, err = chooseSendTargets(ctx, c, allowCode)
+		if err != nil {
+			return err
+		}
+		sendAll = len(*opts.toTargets) == 1 && (*opts.toTargets)[0] == "all"
+	}
 	if len((*opts.toTargets)) == 0 && hasDirectory {
 		return fmt.Errorf("directory send requires --to all or a paired device")
 	}
@@ -334,9 +356,15 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		return runTemporaryTransfer(ctx, c, s, *opts.asJSON)
 	}
 
+	if *opts.request == "" {
+		*opts.request = rand.Text()
+	}
 	// Print the key before the request so a caller can query an interrupted submission.
 	fmt.Fprintln(os.Stderr, "request_id="+*opts.request)
 
+	prog := newSendProgress(errTTY && !*opts.asJSON)
+	stop := prog.Animate()
+	defer stop()
 	st, err := c.Status(ctx)
 	if err != nil {
 		return err
@@ -347,7 +375,10 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 	}
 
 	var devices []string
-	if !sendAll {
+	if wizard && !sendAll {
+		// Menu choices already hold stable IDs. Never resolve a removed ID as another device's name.
+		devices = *opts.toTargets
+	} else if !sendAll {
 		seen := map[string]bool{}
 		for _, ref := range *opts.toTargets {
 			id, err := resolveDeviceFromPeers(st.Peers, ref)
@@ -363,12 +394,12 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 
 	if hasConnectTimeout {
 		if connectTimeout > 0 {
-			if err := waitForSendTargets(ctx, c, devices, connectTimeout, *opts.asJSON); err != nil {
+			if err := waitForSendTargets(ctx, c, devices, connectTimeout); err != nil {
 				return err
 			}
 		}
 	} else {
-		connectOpportunityFor(ctx, c, devices)
+		connectOpportunityFor(ctx, c, devices, !prog.interactive)
 	}
 
 	var input api.SubmitInput
@@ -389,7 +420,7 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 	}
 	if out.Phase == engineapi.SubmissionProcessing {
 		out, err = c.WaitSubmission(ctx, *opts.request, func(stage string) {
-			if stage != "" {
+			if !prog.interactive && stage != "" {
 				fmt.Fprintln(os.Stderr, stage)
 			}
 		})
@@ -398,7 +429,8 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		}
 	}
 	// The submission is committed once. Only this command's own operation is observed.
-	outcome, op, err := awaitSendWithProgress(ctx, c, out.OperationID, !*opts.asJSON)
+	outcome, op, err := awaitSendWithProgress(ctx, c, out.OperationID, prog)
+	stop()
 	if err != nil {
 		return err
 	}
@@ -426,7 +458,9 @@ type sendReport struct {
 // runTemporaryTransfer offers the content to one receiver that has the code or the
 // link, and waits until it is delivered, fails or expires.
 func runTemporaryTransfer(ctx context.Context, c *api.Client, s clip.Snapshot, asJSON bool) error {
+	stop := newSendProgress(errTTY && !asJSON).Animate()
 	t, err := c.StartTransfer(ctx, api.StartTransferInput{Snapshot: s})
+	stop()
 	if err != nil {
 		return err
 	}
@@ -483,6 +517,7 @@ func runTemporaryTransfer(ctx context.Context, c *api.Client, s clip.Snapshot, a
 }
 
 type sendOptions struct {
+	interactive       *bool
 	request           *string
 	files             *bool
 	forceText         *bool
@@ -494,6 +529,9 @@ type sendOptions struct {
 }
 
 func sendFlags(fs *flag.FlagSet) sendOptions {
+	var interactive bool
+	fs.BoolVarP(&interactive, "i", "i", false, "choose the destination interactively")
+	fs.BoolVar(&interactive, "interactive", false, "choose the destination interactively")
 	request := fs.String("request-id", "", "idempotency key")
 	var files bool
 	fs.BoolVarP(&files, "f", "f", false, "submit files")
@@ -505,5 +543,5 @@ func sendFlags(fs *flag.FlagSet) sendOptions {
 	var toTargets stringSliceFlag
 	fs.Var(&toTargets, "to", "all, or paired device ID/name (repeatable); omit for temporary transfer")
 	connectTimeoutRaw := fs.String("connect-timeout", "", "wait up to DURATION for target devices before dispatch (e.g. 15s, 0 to skip)")
-	return sendOptions{request, &files, forceText, png, resend, asJSON, &toTargets, connectTimeoutRaw}
+	return sendOptions{&interactive, request, &files, forceText, png, resend, asJSON, &toTargets, connectTimeoutRaw}
 }

@@ -1,6 +1,6 @@
 /**
  * Motion tokens
- * 时长与缓动曲线,贴近 iOS 默认动画手感
+ * 时长与缓动曲线
  */
 
 import { Easing, type EasingFunction } from 'react-native';
@@ -14,13 +14,13 @@ export const duration = {
 } as const;
 
 export const easing: Record<string, EasingFunction> = {
-  // iOS 默认 ease-in-out 曲线
+  // Ease-in-out
   standard: Easing.bezier(0.4, 0.0, 0.2, 1),
   // 退场:加速消失
   accelerate: Easing.bezier(0.4, 0.0, 1, 1),
   // 入场:减速到位
   decelerate: Easing.bezier(0.0, 0.0, 0.2, 1),
-  // iOS spring 感觉的近似贝塞尔
+  // Spring approximation
   emphasized: Easing.bezier(0.2, 0.0, 0.0, 1),
 };
 

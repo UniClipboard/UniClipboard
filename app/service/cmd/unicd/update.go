@@ -22,6 +22,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -466,6 +467,11 @@ func (u *desktopUpdateService) present() {
 		return
 	}
 	cmd := exec.Command(program, "--role", "update", "--background")
+	if runtime.GOOS == "darwin" {
+		// Restart confirmation can stop unicd. Keep launchd's process-group
+		// termination signal away from the updater and its bundle swap helper.
+		servicelaunch.ConfigureProcess(cmd)
+	}
 	cmd.Env = append(os.Environ(), "UNIC_HOME="+u.dir, "UNIC_SOCK="+u.socket)
 	if os.Getenv("UNIC_DESKTOP_PROFILE_KIND") == "" {
 		name, customHome := paths.ActiveProfile()

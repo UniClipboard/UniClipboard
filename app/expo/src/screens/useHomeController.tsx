@@ -533,10 +533,6 @@ export function useHomeController(
       const selected = items.filter((item) => selectedIds.has(item.profileHash));
       if (selected.length > 0) runHistoryAction(() => shareHistoryItems(selected));
     },
-    handleBatchSendTo: () => {
-      const first = items.find((it) => selectedIds.has(it.profileHash));
-      if (first) openSendTo(first);
-    },
     handleBatchDelete: () => {
       void useEngineStore.getState().deleteHistoryItems([...selectedIds]);
       exitSelectMode();
@@ -579,8 +575,6 @@ export function useHomeController(
       setShowAddMenu(false);
       runHistoryAction(() => useEngineStore.getState().readSystemClipboardAndCommit());
     },
-    handleSyncHistory: () =>
-      runHistoryAction(() => useEngineStore.getState().readSystemClipboardAndCommit()),
     handleReadDetectedClipboard: (changeCount: number) =>
       runHistoryAction(() => useEngineStore.getState().readSystemClipboardAndCommit(false, changeCount)),
     receiveEntryCount: engineReceived.length,

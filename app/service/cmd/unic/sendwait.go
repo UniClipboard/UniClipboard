@@ -88,11 +88,11 @@ func targetReadiness(peers []api.PeerStatus, requested []string) (bool, string) 
 // connectOpportunity gives paired devices a finite chance to connect before the one dispatch decision.
 // Startup readiness does not mean peers are reachable. Offline devices cannot hold the command beyond the window.
 func connectOpportunity(ctx context.Context, c *api.Client) {
-	connectOpportunityFor(ctx, c, nil)
+	connectOpportunityFor(ctx, c, nil, true)
 }
 
 // connectOpportunityFor narrows the startup connect window to requested device IDs when specified.
-func connectOpportunityFor(ctx context.Context, c *api.Client, deviceIDs []string) {
+func connectOpportunityFor(ctx context.Context, c *api.Client, deviceIDs []string, announceWait bool) {
 	// The first request acquires the service, so the generation's start time is known only afterwards.
 	st, err := c.Status(ctx)
 	if err != nil {
@@ -104,27 +104,12 @@ func connectOpportunityFor(ctx context.Context, c *api.Client, deviceIDs []strin
 	}
 	announced := false
 	for {
-		waiting := 0
-		if len(deviceIDs) > 0 {
-			for _, id := range deviceIDs {
-				for _, p := range st.Peers {
-					if p.ID == id && !p.Connected {
-						waiting++
-					}
-				}
-			}
-		} else {
-			for _, p := range st.Peers {
-				if p.Kind == "" && !p.Connected {
-					waiting++
-				}
-			}
-		}
+		waiting := pendingConnections(st.Peers, deviceIDs)
 		left := connectWindow - time.Since(started)
 		if waiting == 0 || left <= 0 {
 			return
 		}
-		if !announced {
+		if announceWait && !announced {
 			fmt.Fprintf(os.Stderr, "waiting up to %s for %d paired device(s) to connect\n", left.Round(time.Second), waiting)
 			announced = true
 		}
@@ -141,22 +126,18 @@ func connectOpportunityFor(ctx context.Context, c *api.Client, deviceIDs []strin
 
 // waitForSendTargets waits up to timeout for requested targets to connect before dispatch.
 // On timeout or cancellation, it returns an error so nothing is dispatched.
-func waitForSendTargets(ctx context.Context, c *api.Client, deviceIDs []string, timeout time.Duration, asJSON bool) error {
+func waitForSendTargets(ctx context.Context, c *api.Client, deviceIDs []string, timeout time.Duration) error {
 	if timeout <= 0 {
 		return nil
 	}
 	deadline := time.Now().Add(timeout)
-	prog := newProgressLine(errTTY && !asJSON, "Waiting for target device(s) to connect...")
-	defer prog.Clear()
 	for {
 		if ctx.Err() != nil {
-			prog.Clear()
 			return errors.New("cancelled before dispatch; nothing was sent")
 		}
 		st, err := c.Status(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
-				prog.Clear()
 				return errors.New("cancelled before dispatch; nothing was sent")
 			}
 			// Let dispatch report the authoritative error if status is unreadable.
@@ -166,16 +147,13 @@ func waitForSendTargets(ctx context.Context, c *api.Client, deviceIDs []string, 
 		if ready {
 			return nil
 		}
-		prog.Update("Waiting for target device(s) to connect: "+waiting, 0, 0)
 		left := time.Until(deadline)
 		if left <= 0 {
-			prog.Clear()
 			return fmt.Errorf("timed out after %s waiting for target device(s) to connect: %s; nothing was sent", timeout.Round(time.Second), waiting)
 		}
 		pause := min(pollEvery, left)
 		select {
 		case <-ctx.Done():
-			prog.Clear()
 			return errors.New("cancelled before dispatch; nothing was sent")
 		case <-time.After(pause):
 		}
@@ -185,15 +163,13 @@ func waitForSendTargets(ctx context.Context, c *api.Client, deviceIDs []string, 
 // awaitSend observes only the operation this command created. It never replays the submission.
 // outcome is success, partial, failed, superseded, timeout, interrupted or none (no operation).
 func awaitSend(ctx context.Context, c *api.Client, id engineapi.OperationID) (outcome string, op *engine.Operation, err error) {
-	return awaitSendWithProgress(ctx, c, id, false)
+	return awaitSendWithProgress(ctx, c, id, newProgressLine(false, ""))
 }
 
-func awaitSendWithProgress(ctx context.Context, c *api.Client, id engineapi.OperationID, showProgress bool) (outcome string, op *engine.Operation, err error) {
+func awaitSendWithProgress(ctx context.Context, c *api.Client, id engineapi.OperationID, prog *progressLine) (outcome string, op *engine.Operation, err error) {
 	if id == "" {
 		return "none", nil, nil
 	}
-	prog := newProgressLine(showProgress && errTTY, "Sending...")
-	defer prog.Clear()
 	deadline := time.Now().Add(sendDeadline)
 	var lastLANUpdate int64
 	for {
@@ -203,7 +179,6 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engineapi.Oper
 		cancel()
 		switch {
 		case e == nil && v.Done():
-			prog.Clear()
 			out := string(v.Outcome)
 			if out == "" {
 				out = strings.ToLower(string(v.Phase))
@@ -221,10 +196,8 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engineapi.Oper
 			sent, total := aggregateSendProgress(v.Targets)
 			prog.Update(label, sent, total)
 		case waitErr == nil:
-			prog.Clear()
 			return "unknown", nil, e
 		default:
-			prog.Clear()
 			if ctx.Err() != nil {
 				return "interrupted", nil, nil
 			}
@@ -422,4 +395,24 @@ func holdOverride(ctx context.Context, c *api.Client, target string, set observa
 			return nil // reset or replaced by a newer override
 		}
 	}
+}
+
+func pendingConnections(peers []api.PeerStatus, deviceIDs []string) int {
+	waiting := 0
+	if len(deviceIDs) > 0 {
+		for _, id := range deviceIDs {
+			for _, p := range peers {
+				if p.ID == id && !p.Connected {
+					waiting++
+				}
+			}
+		}
+	} else {
+		for _, p := range peers {
+			if p.Kind == "" && !p.Connected {
+				waiting++
+			}
+		}
+	}
+	return waiting
 }

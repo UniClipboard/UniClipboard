@@ -120,13 +120,25 @@ func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry 
 	return p, tt, clip
 }
 
+// A paste preference read posts target validation back to the UI thread.
+// Keep pumping frames until the portal worker reaches the requested phase.
+func waitPanelPhase[T any](t *testing.T, tt *ui.Tester, ready <-chan T) T {
+	t.Helper()
+	var value T
+	proof.WaitView(t, tt, func() bool {
+		select {
+		case value = <-ready:
+			return true
+		default:
+			return false
+		}
+	})
+	return value
+}
+
 func simulatePortalBlurAfter(t *testing.T, p *View, tt *ui.Tester, plat *portalBlurTestPlatform, ready <-chan struct{}, advance time.Duration) {
 	t.Helper()
-	select {
-	case <-ready:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for PreparePaste stage")
-	}
+	waitPanelPhase(t, tt, ready)
 	plat.mu.Lock()
 	plat.focused = false
 	plat.mu.Unlock()
@@ -311,7 +323,7 @@ func TestQuickPanelPortalConsentOutcomes(t *testing.T) {
 		}
 		p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
 		p.restore(true, false, false)
-		<-inStart
+		waitPanelPhase(t, tt, inStart)
 		p.escape()
 		// Escape hides the panel before the portal worker can observe cancellation.
 		proof.WaitView(t, tt, func() bool { return !p.live.system.IsBusy() && !p.visible && ctxCanceled.Load() })
@@ -419,12 +431,7 @@ func TestQuickPanelFilteredEscapeDuringPortalPaste(t *testing.T) {
 			}
 			p.search().Favorite = true
 			p.restore(true, false, false)
-			var ctx context.Context
-			select {
-			case ctx = <-entered:
-			case <-time.After(2 * time.Second):
-				t.Fatal("paste did not reach the requested phase")
-			}
+			ctx := waitPanelPhase(t, tt, entered)
 			p.escape()
 			canceled := ctx.Err() != nil
 			close(release)
@@ -440,5 +447,102 @@ func TestQuickPanelFilteredEscapeDuringPortalPaste(t *testing.T) {
 				t.Fatal("canceled portal operation remained active")
 			}
 		})
+	}
+}
+
+func TestQuickPanelCopyOnlyNumberedResult(t *testing.T) {
+	var prepared atomic.Bool
+	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(context.Context) error { prepared.Store(true); return nil }}
+	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+	p.live.binding.Settings.View().Config.Desktop.QuickPanelCopyOnly = true
+	if len(p.rows) < 5 {
+		t.Fatal("fixture needs five items")
+	}
+	want := p.rows[4].id
+	if p.canPaste() || p.pasteTargetLabel() != p.tr("复制到剪贴板") {
+		t.Fatal("copy-only footer offered paste")
+	}
+	p.selectAndPaste(4, false)
+	proof.WaitView(t, tt, func() bool { return !p.live.system.IsBusy() })
+	if prepared.Load() || plat.pastes != 0 || p.visible || !slices.Equal(clip.applied, []string{want}) {
+		t.Fatal("expected only the fifth item to be copied and the panel dismissed")
+	}
+}
+
+func TestQuickPanelCopyOnlySavedAfterOpening(t *testing.T) {
+	t.Run("numbered", func(t *testing.T) { testCopyOnlySavedAfterOpening(t, false) })
+	t.Run("double-click", func(t *testing.T) { testCopyOnlySavedAfterOpening(t, true) })
+}
+
+func testCopyOnlySavedAfterOpening(t *testing.T, doubleClick bool) {
+	var prepared atomic.Bool
+	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(context.Context) error { prepared.Store(true); return nil }}
+	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+	savePanelCopyOnly(t, p)
+	if p.copyOnly() || !p.canPaste() {
+		t.Fatal("expected a stale panel that still offers paste")
+	}
+	want := p.rows[0].id
+	activateCopyOnlyResult(t, p, tt, doubleClick)
+	proof.WaitView(t, tt, func() bool { return !p.live.system.IsBusy() })
+	if prepared.Load() || plat.pastes != 0 || p.visible || !slices.Equal(clip.applied, []string{want}) {
+		t.Fatal("saved Copy only must suppress portal preparation and paste even with a stale panel")
+	}
+}
+
+func savePanelCopyOnly(t *testing.T, p *View) {
+	t.Helper()
+	client := fixtureSession(p.live.binding).Client
+	before, err := client.Config(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := client.SaveConfig(t.Context(), before.Revision, []byte("[desktop]\nquick_panel_copy_only = true\nquick_panel_double_click = \"paste_reopen\"\n"))
+	if err != nil || !saved.Config.Desktop.QuickPanelCopyOnly {
+		t.Fatalf("saving Copy only: %v", err)
+	}
+}
+
+func TestQuickPanelCopyOnlySavedDuringConsent(t *testing.T) {
+	t.Run("numbered", func(t *testing.T) { testCopyOnlySavedDuringConsent(t, false) })
+	t.Run("double-click", func(t *testing.T) { testCopyOnlySavedDuringConsent(t, true) })
+}
+
+func testCopyOnlySavedDuringConsent(t *testing.T, doubleClick bool) {
+	entered, approve := make(chan struct{}), make(chan struct{})
+	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(ctx context.Context) error {
+		quickpanel.NotifyPortalConsentWait(ctx, true)
+		close(entered)
+		select {
+		case <-approve:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
+	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+	want := p.rows[0].id
+	activateCopyOnlyResult(t, p, tt, doubleClick)
+	waitPanelPhase(t, tt, entered)
+	savePanelCopyOnly(t, p)
+	close(approve)
+	proof.WaitView(t, tt, func() bool { return !p.live.system.IsBusy() })
+	if plat.pastes != 0 || p.visible || p.live.system.(*quickpanel.Controller).Sent || !slices.Equal(clip.applied, []string{want}) {
+		t.Fatal("enabling Copy only during consent must stop after one clipboard write")
+	}
+}
+
+func activateCopyOnlyResult(t *testing.T, p *View, tt *ui.Tester, doubleClick bool) {
+	t.Helper()
+	if doubleClick {
+		row, ok := tt.AccessByRole(ui.RoleButton, p.tr("历史：")+p.rows[0].title)
+		if !ok {
+			t.Fatal("first result missing")
+		}
+		tt.ClickCount(row.Bounds.Center(), 1)
+		p.live.binding.Settings.View().Config.Desktop.QuickPanelDoubleClick = "paste_reopen"
+		tt.ClickCount(row.Bounds.Center(), 2)
+	} else {
+		p.selectAndPaste(0, false)
 	}
 }

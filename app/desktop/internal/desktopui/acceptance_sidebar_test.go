@@ -20,8 +20,10 @@ import (
 // including real Kit controls and the UI event/layout engine. No native window
 // is opened. Geometry checks do not establish visual/native acceptance.
 func scenarioSidebarCollapse(t *testing.T) {
+	t.Run("copy-feedback-resize", sweepFeedbackPreview)
 	d := newFixtureDesktop(t, "history", "dark")
 	tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: true})
+	t.Cleanup(tt.Close)
 	proof.Capture(t, tt)
 	type sample struct {
 		Stage    string  `json:"stage"`

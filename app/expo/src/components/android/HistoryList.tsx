@@ -30,6 +30,7 @@ export interface HistoryListProps
   /** 列表顶部、随内容滚动的页眉(如搜索结果数) */
   header?: React.ReactNode;
   refreshControl?: React.ReactElement<RefreshControlProps>;
+  onScrollOffsetChange?: (y: number) => void;
   onEndReached?: () => void;
 }
 
@@ -51,6 +52,7 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
       paddingBottom,
       header,
       refreshControl,
+      onScrollOffsetChange,
       onEndReached,
       onPress,
       onCopy,
@@ -142,6 +144,9 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
         ListHeaderComponent={header ? <>{header}</> : undefined}
         contentContainerStyle={contentContainerStyle}
         refreshControl={refreshControl}
+        onScroll={onScrollOffsetChange
+          ? (event) => onScrollOffsetChange(event.nativeEvent.contentOffset.y)
+          : undefined}
         onEndReached={onEndReached}
         onEndReachedThreshold={0.5}
         showsVerticalScrollIndicator={false}

@@ -13,8 +13,29 @@ type panelIdleLifetime struct {
 	retire    func()
 	deadline  time.Time
 	timer     *time.Timer
+	heapTimer *time.Timer
 	retiring  bool
 	keepAlive bool
+}
+
+// Only completed teardown arms reclamation. A hidden view may still be
+// pasting, and a windowless prewarm has no view allocations to reclaim.
+func (p *panelIdleLifetime) viewReleased(reclaim func()) {
+	if p.retiring {
+		return
+	}
+	p.touch()
+	p.cancelReclaim()
+	// Let cancelled decoders finish and skip rapid reopenings. The callback
+	// runs off the UI thread and holds no reference to the old opening.
+	p.heapTimer = time.AfterFunc(time.Second, reclaim)
+}
+
+func (p *panelIdleLifetime) cancelReclaim() {
+	if p.heapTimer != nil {
+		p.heapTimer.Stop()
+		p.heapTimer = nil
+	}
 }
 
 func (p *panelIdleLifetime) touch() {
@@ -38,6 +59,7 @@ func (p *panelIdleLifetime) expire() {
 
 func (p *panelIdleLifetime) stop() {
 	p.retiring = true
+	p.cancelReclaim()
 	if p.timer != nil {
 		p.timer.Stop()
 	}

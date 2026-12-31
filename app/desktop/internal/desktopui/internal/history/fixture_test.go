@@ -54,7 +54,7 @@ func (d *historySurface) publish() {
 func (d *historySurface) view() {
 	k := desktopkit.For(d.dark)
 	k.ScaledUiRoot(1, func() {
-		ws := d.Workspace(k, frame.Layout{Scale: 1, SidebarHidden: func() bool { return false }})
+		ws := d.Workspace(k, frame.Layout{Scale: 1})
 		k.SplitView(ws.Props, ws.Body).Key("workspace-shell")
 		if ws.Overlay != nil {
 			ws.Overlay()

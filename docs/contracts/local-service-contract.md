@@ -75,6 +75,54 @@ Clients must reconcile authoritative state after interrupted subscriptions and m
 
 The content-free event kind `clipboard-copy` signals a new eligible observation from a ready local clipboard adapter. It includes the event timestamp and omits both `Info` and `Peer`. Copies still emit the hint when sync is disabled or no targets are selected. Baselines, stale or repeated observations, empty snapshots, external writes and known or uncertain applied echoes do not emit it. Helper uses this hint for optional Quick Panel prewarming. Missing a hint leaves on-demand opening available.
 
+### Desktop copy feedback
+
+The built-in desktop adapter can publish a separate `desktop-copy-feedback`
+hint on the existing best-effort stream. It uses the same local change
+admission as `clipboard-copy`. The old hint is unchanged. The new hint has
+an opaque correlation ID in `info` or no ID when a filtered copy should
+clear the previous presentation. No content, filenames, source paths,
+adapter sessions or Engine lease IDs enter either event. Never replay a
+missed visual hint.
+
+`POST /v1/desktop/clipboard/feedback` accepts the ID as a JSON string
+(body limit 128 bytes) on the owner-only control socket. As with other
+desktop adapter operations, the user account controls access. The ID
+correlates the observation and does not confer an additional privilege.
+The external clipboard API does not expose this endpoint.
+
+- A successful response uses `Cache-Control: no-store` and contains
+  `kind` (`text`, `image` or `files`). Optional `count` reports Unicode
+  code points for a plain text representation up to 1 MiB or the number
+  of selected files. File `bytes` is the known total, zero when omitted
+  and negative when unavailable. Text and filenames are never returned.
+- Optional `width` and `height` describe the original image. `pixels` is
+  base64-encoded, tightly packed premultiplied RGBA with dimensions
+  `preview_width` and `preview_height`. Limit the longer edge to 192 pixels
+  for pointer feedback and 512 for corner cards. Prefer the PNG part.
+  In-memory PNG, JPEG and TIFF and staged JPEG and TIFF use the bounded
+  preview decoder. A disabled, busy, oversized or unsupported preview
+  can yield an image confirmation without pixels.
+- When image feedback and thumbnails are enabled, a single copied image
+  file may provide an image confirmation. Prefer the snapshot's PNG
+  alternate or the native alternate for its unchanged copy generation.
+  Without that alternate, only a regular PNG, JPEG or TIFF file under
+  the temporary directory, `/tmp` or directly inside the current macOS
+  user’s `Library/Application Support/PixPin/Temp` qualifies for a file preview. Check
+  file identity and size on open and cap the source at 16 MiB. Keep
+  multiple files, directories and ordinary file-only copies as files.
+  This presentation choice never changes the imported content, history
+  record, sync behavior or plugin capabilities.
+- Invalid input returns 400. Absent, expired, consumed or superseded
+  identifiers return 404. Only one reader can take the current result.
+  Each eligible copy retires its predecessor. A configuration change
+  affecting feedback or adapter reset also invalidates the slot.
+- The slot expires after two seconds. Decode at most one preview at a
+  time, outside the adapter lock, with a 1.2-second cancellation budget.
+  Recheck identity after decoding. The observer releases its original
+  lease normally. Staging descriptors belong either to the slot or to
+  its active reader and close on retirement or reader completion.
+
 ## Adapter session
 
 `POST /v1/adapter` accepts `{session?,method,value?}` and returns `{value?,error?}`.
@@ -221,7 +269,7 @@ On macOS, `POST /v1/desktop/notifications/enable` returns a boolean identifying 
 
 ## Desktop updates
 
-The [download proxy](local-service-config-contract.md#download-proxy)
+The [network proxy](local-service-config-contract.md#network-proxy)
 applies to scheduled and manual feed checks, signed metadata, mirror
 lookups, Range probes, resume, patches and full archives. The Update role
 uses the same profile for direct downloads and for a full archive after
@@ -234,7 +282,7 @@ admission or artifact verification.
 
 `GET /v1/desktop/update/status` returns the check and download preferences and the available version. `POST /v1/desktop/update/preferences` updates supplied preferences or the skipped version. `POST /v1/desktop/update/candidate` returns the cached eligible candidate for the registered identity without querying the feed. When no candidate is available, it returns an empty selection. These endpoints reject CLI-temporary and retiring services. macOS also requires an active console session.
 
-`GET /v1/desktop/update/delta/{token}` streams only the [signed patch](release-contract.md#numbered-desktop-updater-and-delivery) matching the selection’s registered Desktop version. It accepts no caller-selected URL. The same admission and transfer lock apply to both objects. An expired token or absent patch returns 404. Transfer or verification failure returns 502. Desktop verifies the received bytes again. The archive remains available under the same token. Desktop reconstructs the installer’s delta offer only from the verified signed envelope. Ignore independent delta offers in the local response.
+`GET /v1/desktop/update/delta/{token}` streams only the [signed patch](release-contract.md#numbered-desktop-updater-and-delivery) matching the selection’s registered Desktop version. It accepts no caller-selected URL. The same admission and transfer lock apply to both objects. An expired token or absent patch returns 404. Transfer or verification failure returns 502. Desktop verifies the received bytes again. The archive remains available under the same token. Desktop reconstructs the installer’s delta offer only from the verified signed envelope. Desktop also takes the archive and patch `signature2` values from that envelope. Ignore independent delta offers and file signatures in the local response.
 
 `GET /v1/desktop/update/archive/{token}` streams the selected archive after verifying its size, digest, signature and embedded numbered release identity. The daemon admits one feed query or archive transfer at a time. Periodic checks do not replace the active manual selection token. macOS Desktop verifies the completed local transfer with its embedded public key. Windows and Linux Desktop retrieve and verify the selected archive directly. On macOS the initial download also supports a patch through unicd. Approved preparation can stop unicd. If reconstruction then fails, Desktop downloads the same signed full selection directly. No fresh channel selection or second confirmation is allowed. A download failure before preparation leaves Desktop processes running.
 
@@ -246,7 +294,7 @@ Global flags `-p`/`--profile NAME` (env `UNIC_PROFILE`) and `--json` apply acros
 
 Both `unic` and `uniclip` generate scripts that register both names. Successful generation writes only the script to stdout. Unsupported shells return 2 and list supported shells on stderr. Help, version, script generation and completion callbacks work without a service. Generation and callbacks use static command metadata and never inspect profiles, user configuration or runtime data. Public text help and completion omit development commands. The JSON catalog retains their lifecycle declarations for compatibility.
 
-`unic send [text]` reads stdin when text is omitted. `-f` submits local file references; `--png PATH` imports PNG.
+With terminal stdin and stderr, bare `unic send` opens a content and destination picker. `-i` or `--interactive` also opens the destination picker for supplied input. Explicit interactive mode rejects `--to`, JSON, redirected stdin or stderr and dumb terminals. Piped input without `-i` still reads stdin. Selecting devices, all devices or a transfer code uses the existing named, broadcast or temporary send path respectively. No submission occurs until Enter confirms a destination. Esc or Ctrl+C in the picker exits 4 without sending. `-f` submits local file references; `--png PATH` imports PNG.
 `unic dev submission REQUEST_ID` queries a result. `unic recv list|show|dismiss` exposes transient receives.
 `unic device rename ID [NAME] [--clear]` updates or clears a custom peer name via `PATCH /v1/peers/{id}`. `unic device suggest [list|pair|ignore|restore]` manages introduced candidates (retaining `suggestions` and `suggest-*` aliases). `unic channel pair|add|pause|resume|remove` manages external channels.
 `GET /v1/status` and `unic status --json` expose the Engine's `sync_compatibility` result in trusted peer entries. `PATCH /v1/peers/{id}` returns the same result when renaming a trusted peer. The `peers` event tells hosts to refresh status. The CLI text list includes update guidance and the last confirmation time when the guidance comes from a cached report. External channels omit `sync_compatibility`. See the [Engine device projection](engine-contract.md#5-配对与设备).

@@ -1,6 +1,6 @@
 # iOS Share Extension verification
 
-Run the [mobile conflict suite](../../app/expo/e2e/conflict/README.md) on a
+Run the [mobile conflict suite](../../app/mobile/e2e/conflict/README.md) on a
 disposable simulator. Select `--case E2E-02` to exercise direct sending
 without Relay. The source is a separate UIKit app. It opens the system
 activity controller. Both receivers are real isolated services. Each one

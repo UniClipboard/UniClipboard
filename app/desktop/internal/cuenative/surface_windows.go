@@ -24,6 +24,7 @@ type point struct{ x, y int32 }
 type platform struct {
 	hwnd, defaultProc uintptr
 	frame, mask       bitmap
+	text              textRenderer
 	origin, size      point
 	scale             float64
 
@@ -38,6 +39,10 @@ func cueProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return r
 	}
 	switch msg {
+	case 0x84: // WM_NCHITTEST
+		// STATIC defaults to HTTRANSPARENT. The layered window already
+		// excludes fully transparent pixels before hit testing.
+		return 1 // HTCLIENT
 	case 0x21: // WM_MOUSEACTIVATE
 		return 3 // MA_NOACTIVATE
 	case 0x200, 0x201, 0x202: // WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP
@@ -107,8 +112,16 @@ func (w *surface) present(width float64, mode string) bool {
 	if width < 180 {
 		return false
 	}
-	pixels := point{int32(math.Round(width * scale)), int32(math.Round(height * scale))}
+	pixels := point{int32(math.Round(width * scale)), int32(math.Round(float64(w.frameHeight()) * scale))}
 	w.origin = point{work[0] + (work[2]-work[0]-pixels.x)/2, work[3] - pixels.y - int32(48*scale)}
+	if w.card != nil {
+		gap := int32(20 * scale)
+		w.origin.x = max(work[0], work[2]-pixels.x-gap)
+		if w.card.Position == "left" {
+			w.origin.x = min(work[2]-pixels.x, work[0]+gap)
+		}
+		w.origin.y = max(work[1], work[3]-pixels.y-gap)
+	}
 	if w.scale != scale || w.size != pixels {
 		w.dropBitmap()
 		w.countdown = false
@@ -143,22 +156,30 @@ func (w *surface) draw() bool {
 	from := 0
 	if w.countdown {
 		from = max(0, int(w.size.x)-int(math.Ceil(39*w.scale)))
-		_, _, _ = clipRect.Call(w.mask.dc, uintptr(2*from), 0, uintptr(2*w.size.x), uintptr(2*w.size.y))
-		for row := range int(w.size.y) {
+		rows := min(int(w.size.y), int(math.Ceil(height*w.scale)))
+		_, _, _ = clipRect.Call(w.mask.dc, uintptr(2*from), 0, uintptr(2*w.size.x), uintptr(2*rows))
+		for row := range rows {
 			clear(w.frame.data[row*int(w.size.x)+from : (row+1)*int(w.size.x)])
 		}
 	} else {
 		clear(w.frame.data)
 	}
-	w.paint(&painter{p: &w.platform, base: true, left: from}, w.countdown)
+	w.paint(&painter{p: &w.platform, base: true, left: from, lang: w.state.Language}, w.countdown)
 	if w.countdown {
 		_, _, _ = selectClip.Call(w.mask.dc, 0)
 	}
-	blend := [4]byte{0, 0, 255, 1}
+	blend := [4]byte{0, 0, byte(255 * w.cardOpacity()), 1}
 	zero := point{}
 	result, _, _ := updateLayered.Call(w.hwnd, 0, uintptr(unsafe.Pointer(&w.origin)), uintptr(unsafe.Pointer(&w.size)),
 		w.frame.dc, uintptr(unsafe.Pointer(&zero)), 0, uintptr(unsafe.Pointer(&blend)), 2)
 	return result != 0
+}
+
+func (w *surface) invalidateProgress() {
+	w.countdown = true
+	if !w.closed && !w.draw() {
+		w.input.Lost()
+	}
 }
 
 func (w *surface) invalidate() {
@@ -169,6 +190,7 @@ func (w *surface) invalidate() {
 }
 
 func (w *surface) dropBitmap() {
+	w.text.close()
 	w.frame.close()
 	w.mask.close()
 }

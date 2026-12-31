@@ -13,7 +13,7 @@ func TestExternalAPIValidate(t *testing.T) {
 		"0.0.0.0:8080",
 	}
 	for _, listen := range valid {
-		if err := (ExternalAPI{Listen: listen}).validate(); err != nil {
+		if err := (ExternalAPI{Listen: listen}).Validate(); err != nil {
 			t.Errorf("validate(%q) = %v, want nil", listen, err)
 		}
 	}
@@ -30,7 +30,7 @@ func TestExternalAPIValidate(t *testing.T) {
 		"0.0.0.0:abc",
 	}
 	for _, listen := range invalid {
-		if err := (ExternalAPI{Listen: listen}).validate(); err == nil {
+		if err := (ExternalAPI{Listen: listen}).Validate(); err == nil {
 			t.Errorf("validate(%q) = nil, want error", listen)
 		}
 	}

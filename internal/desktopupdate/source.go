@@ -214,7 +214,7 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 		language = s.Language()
 	}
 	m := selectionManifest{Deltas: sources.offers(), Signed: signed, Version: version, Notes: localizedNotes(feed.Notes, language),
-		URL: selected.DownloadURL, Size: selected.Size, Signature: selected.Signature, SHA256: selected.SHA256}
+		URL: selected.DownloadURL, Size: selected.Size, Signature: selected.Signature, Signature2: sources.signature2, SHA256: selected.SHA256}
 	encoded, e := json.Marshal(m)
 	if e != nil {
 		return nil, e

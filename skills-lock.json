@@ -14,6 +14,15 @@
       "sourceUrl": "https://archify.si",
       "wellKnownDigest": "sha256:49fb45625f6feee8fefcb6956930a847d13e3e9483debd1bff935bc8ba80d607"
     },
+    "swiftui-pro": {
+      "commit": "f2920b63995263f57b3e198674e89a602efba6d2",
+      "computedHash": "5ae476da16f2b0af60385b856cdcb121a4f4675ddc06c27e81259f12e987aeb1",
+      "installMode": "copy",
+      "ref": "f2920b63995263f57b3e198674e89a602efba6d2",
+      "skillPath": "swiftui-pro/SKILL.md",
+      "source": "twostraws/SwiftUI-Agent-Skill",
+      "sourceType": "github"
+    },
     "unic-untangle-codebase": {
       "commit": "d5b68dace378219890d821adb3685538e2c69b04",
       "computedHash": "155071ecc8389a72f9fd8fe75a99bf48f4209693128ab7abf240e10f7edba927",

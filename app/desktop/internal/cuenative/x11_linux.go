@@ -3,6 +3,8 @@ package cuenative
 import (
 	"image"
 	"math"
+	"strconv"
+	"strings"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/randr"
@@ -13,13 +15,15 @@ import (
 )
 
 type x11 struct {
-	conn                *xgb.Conn
-	window              xproto.Window
-	gc                  xproto.Gcontext
-	work                image.Rectangle
-	scale, limit, width int
-	mapped              bool
-	strip               []byte
+	conn         *xgb.Conn
+	window       xproto.Window
+	gc           xproto.Gcontext
+	work         image.Rectangle
+	scale        float64
+	limit, width int
+	mapped       bool
+	corner       string
+	strip        []byte
 }
 
 func openX11(w *surface) display {
@@ -29,10 +33,21 @@ func openX11(w *surface) display {
 	}
 	setup := xproto.Setup(c)
 	root := setup.DefaultScreen(c)
+	if w.scale == 0 {
+		w.scale = 1
+		// Xft.dpi is published on the root window in the X resource database.
+		prop, err := xproto.GetProperty(c, false, root.Root, xproto.AtomResourceManager, xproto.AtomString, 0, 65536).Reply()
+		if err == nil && prop != nil && prop.Format == 8 {
+			w.scale = resourceScale(string(prop.Value))
+		}
+	}
 	x := &x11{conn: c, scale: w.scale, limit: int(setup.MaximumRequestLength) - 6}
 	if root.RootDepth != 24 || setup.ImageByteOrder != xproto.ImageOrderLSBFirst || shape.Init(c) != nil || !x.create(root) {
 		c.Close()
 		return nil
+	}
+	if w.card != nil {
+		x.corner = w.card.Position
 	}
 	x.work = workArea(c, root)
 	go x.events(w)
@@ -96,17 +111,38 @@ func workArea(c *xgb.Conn, screen *xproto.ScreenInfo) image.Rectangle {
 	return work
 }
 
-func (x *x11) available() int { return x.work.Dx() }
+func resourceScale(resources string) float64 {
+	for line := range strings.SplitSeq(resources, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if ok && strings.EqualFold(strings.TrimSpace(key), "Xft.dpi") {
+			dpi, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err == nil && dpi >= 96 && dpi <= 768 {
+				return dpi / 96
+			}
+		}
+	}
+	return 1
+}
+
+func (x *x11) available() int { return int(float64(x.work.Dx()) / x.scale) }
 
 func (x *x11) resize(width, h int) bool {
 	posX := x.work.Min.X + (x.work.Dx()-width)/2
-	posY := max(x.work.Min.Y, x.work.Max.Y-h-48*x.scale)
+	posY := max(x.work.Min.Y, x.work.Max.Y-h-pixels(48, x.scale))
+	if x.corner != "" {
+		gap := pixels(20, x.scale)
+		posX = max(x.work.Min.X, x.work.Max.X-width-gap)
+		if x.corner == "left" {
+			posX = min(x.work.Max.X-width, x.work.Min.X+gap)
+		}
+		posY = max(x.work.Min.Y, x.work.Max.Y-h-gap)
+	}
 	const geometry = xproto.ConfigWindowX | xproto.ConfigWindowY | xproto.ConfigWindowWidth | xproto.ConfigWindowHeight
 	xproto.ConfigureWindow(x.conn, x.window, geometry, []uint32{uint32(posX), uint32(posY), uint32(width), uint32(h)})
 	rows := make([]xproto.Rectangle, h)
-	r := float64(h) / 2
+	r := min(float64(h)/2, radius*x.scale)
 	for y := range h {
-		dy := float64(y) + .5 - r
+		dy := max(0, r-float64(y)-.5, float64(y)+.5-float64(h)+r)
 		left := int(math.Round(r - math.Sqrt(r*r-dy*dy)))
 		rows[y] = xproto.Rectangle{X: int16(left), Y: int16(y), Width: uint16(width - 2*left), Height: 1}
 	}
@@ -157,7 +193,7 @@ func (x *x11) submit(data []byte, width, h, left int) bool {
 
 func (x *x11) events(w *surface) {
 	point := func(kind pointerEvent, px, py int16) {
-		w.event(kind, float64(px)/float64(x.scale), float64(py)/float64(x.scale))
+		w.event(kind, float64(px)/x.scale, float64(py)/x.scale)
 	}
 	for {
 		ev, err := x.conn.WaitForEvent()

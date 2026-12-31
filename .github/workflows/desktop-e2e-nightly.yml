@@ -40,7 +40,39 @@ jobs:
       source_sha: ${{ inputs.source_sha || github.sha }}
       full: true
 
+  build-desktop:
+    if: ${{ github.event_name != 'schedule' || github.repository == 'UniClipboard/UniClipboard' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install native display and recording dependencies
+        timeout-minutes: 5
+        uses: ./tools/ci/pr_linux
+        with:
+          profile: desktop
+      # Older source revisions can still be tested without requiring the new CI helper there.
+      - uses: actions/checkout@v6
+        if: ${{ inputs.source_sha != '' && inputs.source_sha != github.sha }}
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: python3 -B app/desktop/e2e/run.py build --out "$RUNNER_TEMP/desktop"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-desktop-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/desktop
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
   desktop-e2e:
+    needs: build-desktop
     name: Desktop E2E full (${{ matrix.shard }})
     if: ${{ github.event_name != 'schedule' || github.repository == 'UniClipboard/UniClipboard' }}
     runs-on: ubuntu-24.04
@@ -67,7 +99,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly-desktop-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/desktop
       - name: Execute the canonical Desktop suite
+        env:
+          UNIC_DESKTOP_E2E_PREBUILT: ${{ runner.temp }}/desktop
         run: xvfb-run -a -s '-screen 0 1600x1000x24' make desktop-e2e SHARD="${{ matrix.shard }}/$DESKTOP_E2E_SHARDS"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -10,7 +10,7 @@ import (
 )
 
 // ActionResult is the commit of the new item (for commit_text) or the validated
-// host intent (for open_url, where HistoryID is empty).
+// host intent (for open_url, notify or export_file, where HistoryID is empty).
 type ActionResult struct {
 	SubmissionResult
 	Effect *api.ActionEffect `json:"effect,omitempty"`
@@ -29,10 +29,11 @@ func (e *Engine) ListActions(ctx context.Context) ([]api.ActionInfo, error) {
 	return result, publicError(err)
 }
 
-// RunAction runs one action on a stored content item and commits the result as a
-// new item (origin "action"). Nothing is written to the system clipboard, the
-// source is unchanged and a failed run leaves nothing behind. The captured
-// processors still annotate the new item.
+// RunAction runs one action on a stored content item. A commit_text result is
+// committed as a new item (origin "action") and annotated by captured processors.
+// open_url, notify and export_file return validated host intents without a new
+// history item. Nothing is written to the system clipboard, the source is
+// unchanged and a failed run creates no history item.
 func (e *Engine) RunAction(ctx context.Context, req api.RunActionRequest) (ActionResult, error) {
 	result, err := e.sub.RunAction(ctx, req)
 	return outActionResult(result), publicError(err)

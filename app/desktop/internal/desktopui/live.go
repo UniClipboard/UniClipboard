@@ -78,7 +78,10 @@ func (s *Desktop) SetTextClipboard(copyText func(string) error) {
 func (s *Desktop) View() {
 	c := ui.Current()
 	d := s.d
-	d.live.Browse.TrackPreviewHeap = runtime.GOOS == "darwin"
+	if runtime.GOOS == "darwin" {
+		// Let preview uploads and the renderer's idle trim settle.
+		d.live.Browse.PreviewHeapDelay = 10 * time.Second
+	}
 	d.view().DrawOver(func(_ *ui.Painter, _ ui.Rect) {
 		if d.page == "history" && d.live.Browse.Loaded {
 			if d.live.Browse.NotePaint(time.Now()) {
@@ -115,6 +118,10 @@ func (s *Desktop) Prewarm() { s.d.live.advance(s.d) }
 // OnFirstHistoryFrame observes the first composed frame with current history.
 // Register it on the view thread before display.
 func (s *Desktop) OnFirstHistoryFrame(ready func()) { s.firstHistoryFrame = ready }
+
+// SetInitialLanguage supplies the host setting until the first history page
+// publishes the service configuration.
+func (s *Desktop) SetInitialLanguage(language string) { s.d.live.Browse.Language = language }
 
 // SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
 func (s *Desktop) SetPreferredLanguages(langs []string) {

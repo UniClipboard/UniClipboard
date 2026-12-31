@@ -8,6 +8,48 @@ import (
 // WorkspaceInset is the horizontal content margin in DIP.
 const WorkspaceInset = 24
 
+const (
+	settingsInset          = 16
+	settingsBorder         = 1
+	previewMedia           = 330
+	previewControls        = 242
+	previewGap             = 20
+	previewHeight          = 160
+	SettingsPreviewMinimum = 2*(WorkspaceInset+settingsBorder+settingsInset) + previewMedia + previewGap + previewControls
+)
+
+type SettingsPreviewProps struct {
+	Label                                string
+	AspectRatio                          float32
+	Media, Selector, Description, Action func()
+}
+
+func (k Kit) SettingsPreview(p SettingsPreviewProps) ui.Element {
+	row := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Padding(12, settingsInset), s.GapX(previewGap), s.GapY(12), s.Align(s.Center))
+	return row.Children(func() {
+		ui.Column().Key("media").Style(s.Basis(previewMedia), s.Grow(4), s.Shrink(1), s.MinWidth(0), s.MinHeight(previewHeight), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			stage := ui.Box().Role(ui.RoleImage).Label(p.Label).Style(s.Width(s.Fill), s.Radius(10), s.Overflow(s.Clip))
+			if p.AspectRatio > 0 {
+				stage.Style(s.MaxWidth(previewHeight*p.AspectRatio), s.AspectRatio(p.AspectRatio))
+			} else {
+				stage.Style(s.Height(previewHeight))
+			}
+			stage.Children(p.Media)
+		})
+		ui.Column().Key("controls").Style(s.Basis(previewControls), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(10)).Children(func() {
+			if p.Selector != nil {
+				ui.Row().Key("selector").Style(s.Wrap(true), s.MinWidth(0)).Children(p.Selector)
+			}
+			if p.Description != nil {
+				ui.Column().Key("description").Style(s.MinHeight(56), s.MinWidth(0), s.Justify(s.Center)).Children(p.Description)
+			}
+			if p.Action != nil {
+				ui.Row().Key("actions").Style(s.Wrap(true), s.Gap(8), s.NoShrink(true)).Children(p.Action)
+			}
+		})
+	})
+}
+
 type SettingsContentProps struct {
 	Label     string // accessible name of the page region
 	FullWidth bool   // use the available width inside the workspace margins
@@ -58,7 +100,7 @@ func (k Kit) SettingsGroup(p SettingsGroupProps, body func()) ui.Element {
 			})
 		}
 		g := ui.Column().Key("body").Style(s.MinWidth(0))
-		g.Style(s.Radius(12)).Style(s.Background(t.Card)).Style(s.BorderWidth(1), s.BorderColor(t.Border)).Dividers(s.Rule{Width: 1, Color: t.Border}).Style(s.Overflow(s.Clip))
+		g.Style(s.Radius(12)).Style(s.Background(t.Card)).Style(s.BorderWidth(settingsBorder), s.BorderColor(t.Border)).Dividers(s.Rule{Width: 1, Color: t.Border}).Style(s.Overflow(s.Clip))
 		g.Children(func() {
 			if body != nil {
 				body()
@@ -77,6 +119,7 @@ type SettingsRowProps struct {
 	Description        string
 	Dim                bool
 	KeepControlsInline bool
+	Embedded           bool
 }
 
 // SettingsRow is one setting: label (plus labelExtra inline, e.g. a status pill) and
@@ -84,9 +127,11 @@ type SettingsRowProps struct {
 func (k Kit) SettingsRow(p SettingsRowProps, labelExtra, control func()) ui.Element {
 	hasText := p.Label != "" || p.Description != ""
 	row := ui.Row().Style(s.Wrap(!p.KeepControlsInline), s.Align(s.Center), s.Justify(s.SpaceBetween), s.GapX(16), s.GapY(8), s.MinWidth(0))
-	row.Style(s.MinHeight(54)).Style(s.Padding(12, 16))
-	if !hasText {
-		row.Style(s.MinHeight(46))
+	if !p.Embedded {
+		row.Style(s.MinHeight(54), s.Padding(12, settingsInset))
+		if !hasText {
+			row.Style(s.MinHeight(46))
+		}
 	}
 	if p.Dim {
 		row.Style(ui.LiveOpacity(.62))

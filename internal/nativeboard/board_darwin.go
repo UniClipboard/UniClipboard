@@ -438,7 +438,10 @@ func pasteboardData(board, items, typ objc.ID, image, convertText bool) objc.ID 
 
 func hasConcealedType(board objc.ID) bool {
 	// A producer can add this type to the board itself after writing an item.
-	types := send(board, "types")
+	return concealedTypes(send(board, "types"))
+}
+
+func concealedTypes(types objc.ID) bool {
 	return objc.Send[bool](types, objc.RegisterName("containsObject:"), nsString("org.nspasteboard.ConcealedType"))
 }
 
@@ -473,8 +476,11 @@ func (b *Board) read(filterConcealed bool) (snapshot clip.Snapshot, marker strin
 		token := changeCount(board)
 		copyID := strconv.FormatUint(token, 10)
 		snapshot.CopyID = copyID
-		concealed := filterConcealed && hasConcealedType(board)
+		types := send(board, "types")
+		concealed := filterConcealed && concealedTypes(types)
 		if !concealed {
+			// Undocumented Universal Clipboard hint. Inspect presence only.
+			snapshot.AppleHandoff = objc.Send[bool](types, objc.RegisterName("containsObject:"), nsString("com.apple.is-remote-clipboard"))
 			files, hasReadableFile := readFiles(board)
 			if hasReadableFile {
 				snapshot.Files = files
@@ -493,7 +499,7 @@ func (b *Board) read(filterConcealed bool) (snapshot clip.Snapshot, marker strin
 					snapshot.WriteMarker = string(data)
 				}
 			}
-			if b.name == "" && !snapshot.Empty() {
+			if b.name == "" && !snapshot.Empty() && !snapshot.AppleHandoff {
 				_, snapshot.SourceApplication = pasteboardSource(board)
 			}
 		}

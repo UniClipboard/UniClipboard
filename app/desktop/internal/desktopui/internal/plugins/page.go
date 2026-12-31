@@ -43,7 +43,6 @@ type Host struct {
 	OpenPlugin                     func(string)
 	Translate, TagLabel            func(string) string
 	Language                       func() string
-	Scale                          func() float32
 	Toasts                         *desktopkit.ToastStore
 }
 
@@ -84,7 +83,6 @@ func (d *Page) selectView(id, section string) {
 	p := &d.state
 	p.id, p.view = id, section
 	p.form = nil
-	p.channelPair = weTypePairing{}
 	p.detailTechOpen, p.createInstanceOpen, p.marketDetailOpen = false, false, false
 	p.instanceName = ""
 	d.nav.SetValue(cmp.Or(id, section, "marketplace"))
@@ -126,7 +124,6 @@ const (
 	toastIDPluginFeedback      = "plugin-feedback"
 	toastIDPluginUnsaved       = "plugin-unsaved"
 	toastIDPluginInstallPrefix = "plugin-install:"
-	toastIDWeTypePair          = "wetype-pair"
 )
 
 var (

@@ -100,17 +100,24 @@ Add-Content -Path $PROFILE -Value 'uniclip completion powershell | Out-String | 
 ## send
 
 ```sh
+unic send
+unic send -i [TEXT|PATH]
 unic send [TEXT...] [--to all|DEVICE] [-f] [--png PATH] [--request-id KEY] [--json]
 ```
 
-需求：`service`。发送内容只能三选一：文本参数、`-f` 后跟的文件/目录，或 `--png`。不提供文本参数时从 stdin 读取（上限 64 MiB）。
+需要 `service`。在交互式终端中，`unic send` 会打开[发送菜单](./getting-started#用菜单发送)。通过管道传入文本（上限 64 MiB）会跳过菜单。直接提供文本或文件并省略 `-i` 和 `--to`，会发起[临时传输](../core-features/quick-transfer)。
+
+在菜单中按 `1`–`9` 可选择当前页对应的选项。在 **Send to** 列表中，用数字键或方向键配合空格勾选或取消勾选设备。最近发送过的设备排在前面。选择 **All devices**（全部设备）或 **Create a transfer code**（创建传输码）会替换之前的选择。按回车发送，按 Esc 或 Ctrl+C 取消并以退出码 `4` 退出。
+
+连接和准备期间，终端会显示 `Sending...`，有传输进度后会显示字节数。收发动画使用标准错误输出（stderr）。使用 `--json`、重定向 stderr、设置 `NO_COLOR` 或 `TERM=dumb` 时不显示动画。
 
 | 参数 | 说明 |
 |---|---|
-| `--to all\|DEVICE` | 发送给全部已配对设备，或按设备 ID / 名称指定一台；省略时发起[临时传输](../core-features/quick-transfer) |
+| `-i`、`--interactive` | 为已提供的内容选择发送目标。标准输入和 stderr 都要连接终端，不能与 `--to` 或 `--json` 合用 |
+| `--to all\|DEVICE` | 发送给全部已配对设备，或按设备名或 ID 指定一台。重复使用可指定多台设备 |
 | `-f` | 把位置参数作为文件或目录发送（只接受普通文件和目录） |
 | `--png PATH` | 发送一张 PNG 图片 |
-| `--request-id KEY` | 幂等键，仅与 `--to` 同用；省略时自动生成 |
+| `--request-id KEY` | 标识发给已配对设备的请求，便于重试。省略时自动生成 |
 | `--json` | 输出提交结果与网络结果 |
 
 **发给已配对设备（`--to`）**：
@@ -121,16 +128,17 @@ unic send [TEXT...] [--to all|DEVICE] [-f] [--png PATH] [--request-id KEY] [--js
 - 内容已写入历史但未全部送达时，退出码为 `4`。
 - 发送超过跨网上限的文件前，请先[在两台设备上批准局域网直连](../core-features/devices)，并用 `--to DEVICE` 指定同一局域网内的设备；直传持续传输数据时 CLI 会自动延长等待时间。
 
-**临时传输（不带 `--to`）**：
+**临时传输**
 
 - 打印 6 位码和接收链接，等待一个接收方，直到送达、失败或过期（按 `Ctrl+C` 取消）。
 - 使用 `--json` 时先输出携带码与链接的 JSON 行，结束时再输出最终状态行。
-- 未送达或被取消时退出码为 `4`。目录不支持[临时传输](../core-features/quick-transfer)，必须配合 `--to` 使用。
+- 未送达或被取消时退出码为 `4`。发送文件夹或历史条目时，请选择已配对的设备。
 
 ## recv
 
 ```sh
 unic recv CODE|LINK [--json]
+unic recv --wait [--type text|image|file] [--timeout 30s]
 unic recv [list]
 unic recv show ID [PART]
 unic recv dismiss ID
@@ -139,7 +147,8 @@ unic recv dismiss ID
 需求：`service`。
 
 - `recv CODE|LINK`：从[临时传输](../core-features/quick-transfer)接收（6 位码允许空格或短横线）。文本内容输出到 stdout，其他类型在 stderr 打印名称和大小，并写入本机历史。配对码不能用于 `recv`。
-- `recv` / `recv list`：以 JSON 列出最近收到的条目。
+- `recv --wait` 等待下一条符合条件的内容，按 Ctrl+C 停止等待。有字节进度后，等待提示会变为 `Receiving...`。使用传输码或链接接收时会立即显示 `Receiving...`。
+- `recv` / `recv list` 列出最近收到的条目。加上 `--json` 可输出 JSON。
 - `recv show ID [PART]`：将收到条目的指定部分（默认 `0`）输出到 stdout。
 - `recv dismiss ID`：从最近收到列表中移除该条目。
 
@@ -295,6 +304,8 @@ unic config path
 
 ## api
 
+这些命令只管理当前电脑上的令牌。要连接手机，请在手机的[外部访问](../core-features/mobile#外部访问)中点按 **显示访问令牌**（iOS）或 **显示或创建令牌**（Android）。
+
 ```sh
 unic api token show
 unic api token rotate
@@ -358,7 +369,7 @@ unic plugin settings save ID JSON-FILE|-
 - `uninstall`：卸载 GitHub 插件；`rollback`：回退到上一个已安装的提交。
 - `settings show` / `save`：查看 Schema 与脱敏设置，或从文件 / stdin（`-`）保存 `{"values": {...}}`。
 
-`unic plugin install` 和[插件市场](../plugins/marketplace)共用当前配置中的[下载代理](../reference/configuration#下载代理)（`desktop.download_proxy`）。使用 `--build` 时，Go 工具链自行下载依赖，不受此设置影响。
+`unic plugin install` 和[插件市场](../plugins/marketplace)共用当前配置中的[网络代理](../reference/configuration#网络代理)（`desktop.download_proxy`）。使用 `--build` 时，Go 工具链自行下载依赖，不受此设置影响。
 
 ## init
 

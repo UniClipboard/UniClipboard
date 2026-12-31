@@ -39,6 +39,7 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
   val telemetryState: String get() = call("getTelemetryState")
   val diagnosticLogLevelState: String get() = call("getDiagnosticLogLevelState")
   val fileCacheState: String get() = call("getFileCacheState")
+  fun prepareHistorySave(id: String): String = call("prepareHistorySave", id)
   val pairingCode: String get() = call("getPairingCode")
 
   fun setTelemetryEnabled(enabled: Boolean): String = call("setTelemetryEnabled", enabled)
@@ -104,6 +105,7 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
   fun countHistorySearches(token: Nothing?, requestJSON: String): String =
     call("countHistorySearches", requestJSON)
 
+  fun externalAccess(command: String): String = call("externalAccess", command)
   fun listReceived(): String = call("listReceived")
   fun dismissReceived(receiptID: String) = command("dismissReceived", receiptID)
   fun listActions(): String = call("listActions")
@@ -139,7 +141,8 @@ internal object AndroidEngineRpc {
       "getCapabilities" -> engine.capabilities
       "getTelemetryState" -> engine.telemetryState
       "getDiagnosticLogLevelState" -> engine.diagnosticLogLevelState
-      "getFileCacheState" -> engine.fileCacheState
+      "getFileCacheState" -> engine.storageUsage
+      "prepareHistorySave" -> engine.prepareHistorySave(args.getString(0))
       "getPairingCode" -> engine.pairingCode
       "setTelemetryEnabled" -> engine.setTelemetryEnabled(args.getBoolean(0))
       "exportRecentDiagnosticLogs" -> engine.exportRecentDiagnosticLogs()
@@ -185,6 +188,7 @@ internal object AndroidEngineRpc {
       "listHistoryTags" -> engine.listHistoryTags()
       "searchHistory" -> engine.searchHistory(null, args.getString(0))
       "countHistorySearches" -> engine.countHistorySearches(null, args.getString(0))
+      "externalAccess" -> engine.externalAccess(args.getString(0))
       "listReceived" -> engine.listReceived()
       "dismissReceived" -> command { engine.dismissReceived(args.getString(0)) }
       "listActions" -> engine.listActions()

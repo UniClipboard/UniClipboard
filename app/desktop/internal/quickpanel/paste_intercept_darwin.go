@@ -26,7 +26,7 @@ const (
 	macFlagControl             = 1 << 18
 	macFlagAlternate           = 1 << 19
 	macFlagCommand             = 1 << 20
-	macPasteModMask            = macFlagShift | macFlagControl | macFlagAlternate | macFlagCommand
+	macShortcutModifiers       = macFlagShift | macFlagControl | macFlagAlternate | macFlagCommand
 	macPasteMagicTag           = int64(0x554E494350535431)
 )
 
@@ -228,7 +228,7 @@ func macPasteTapProc(_, eventType, event, _ uintptr) uintptr {
 	if t.api.getIntField(event, cgKeyboardEventKeycode) != macKeyCodeV {
 		return event
 	}
-	if t.api.getFlags(event)&macPasteModMask != macFlagCommand {
+	if t.api.getFlags(event)&macShortcutModifiers != macFlagCommand {
 		return event
 	}
 	// Swallow key-repeat of Cmd+V without triggering duplicate pastes.

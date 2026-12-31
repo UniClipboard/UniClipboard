@@ -22,6 +22,7 @@ var settingsSections = []settingsSectionSpec{
 			{ID: "appearance", Label: "外观", Icon: desktopkit.IconSun},
 			{ID: "shortcuts", Label: "快捷键", Icon: desktopkit.IconKeyboard},
 			{ID: "quickPanel", Label: "快捷面板", Icon: desktopkit.IconQuickPanel},
+			{ID: "copyFeedback", Label: "复制反馈", Icon: desktopkit.IconCopy},
 			{ID: "notifications", Label: "通知", Icon: desktopkit.IconChat},
 		},
 	},
@@ -111,6 +112,13 @@ func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 	}
 	title := ui.Untrack(readTitle)
 	return frame.Workspace{
+		MinimumWidth: func() float32 {
+			d.revision.Signal().Get()
+			if d.nav.Value == "copyFeedback" {
+				return desktopkit.SettingsPreviewMinimum
+			}
+			return 0
+		},
 		Props: desktopkit.SplitViewProps{
 			ReadTitle: readTitle, SidebarToggleLabel: d.tr("切换设置侧栏"),
 			Sidebar: func() {

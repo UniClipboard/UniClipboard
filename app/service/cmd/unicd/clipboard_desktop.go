@@ -20,12 +20,15 @@ import (
 var openDesktopBoard = func() (clipboardintegration.Board, error) { return nativeboard.New() }
 var prepareDesktopClipboard = func(context.Context) bool { return true }
 
-func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket string, lifecycle *servicelifecycle.Service, n *host.Node) func() {
+func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle *servicelifecycle.Service, n *host.Node) func() {
 	var mu sync.Mutex
 	var board *clipboardintegration.TrackedBoard
 	var stopped chan struct{}
 	var ready chan struct{}
-	client := api.NewClient(socket)
+	// Keep the built-in observer on the daemon's lifetime. A cancelled
+	// socket request must not interrupt capture between import and observe.
+	// Use the same handlers for session, lease and request limit checks.
+	client := api.NewClientWithHandler(mux)
 	mux.HandleFunc("POST /v1/desktop/clipboard/enable", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		state := lifecycle.Info()
@@ -82,6 +85,33 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 		defer mu.Unlock()
 		return board
 	}
+	registerClipboardActions(mux, client, n, getBoard)
+	return func() {
+		mu.Lock()
+		done := stopped
+		mu.Unlock()
+		if done != nil {
+			<-done
+		}
+	}
+}
+
+func registerClipboardActions(mux *http.ServeMux, client *api.Client, n *host.Node, getBoard func() *clipboardintegration.TrackedBoard) {
+	mux.HandleFunc("POST /v1/desktop/clipboard/feedback", func(w http.ResponseWriter, r *http.Request) {
+		var id string
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128)).Decode(&id) != nil || id == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		value, ok := n.TakeCopyFeedback(r.Context(), id)
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(value)
+	})
 	mux.HandleFunc("POST /v1/desktop/clipboard/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req api.ClipboardApplicationRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || req.ID == "" {
@@ -128,14 +158,6 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(tracked != nil && tracked.Matches(mark))
 	})
-	return func() {
-		mu.Lock()
-		done := stopped
-		mu.Unlock()
-		if done != nil {
-			<-done
-		}
-	}
 }
 
 func replyWhenClipboardReady(ctx context.Context, w http.ResponseWriter, r *http.Request, ready <-chan struct{}) {

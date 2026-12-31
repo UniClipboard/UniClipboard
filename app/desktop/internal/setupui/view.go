@@ -98,7 +98,7 @@ func render(read func() Model, fields *Fields, a Actions) {
 		w := c.Size().Get().Width
 		return w > 0 && w < compactBreakpoint, captionBand()
 	}
-	tour := &welcomeTourState{}
+	tour := &welcomeProgress{}
 	migration := &migVisualState{}
 	type appearance struct {
 		dark     bool
@@ -129,27 +129,14 @@ func render(read func() Model, fields *Fields, a Actions) {
 				switch view.name {
 				case "welcome":
 					renderWelcome(k, read, a, tr, view.compact, view.topBand, tour)
+					return
 				case "accessibility":
 					renderAccessibility(k, read, a, tr, view.compact, view.topBand)
 				default:
 					renderMigration(k, read, fields, a, tr, view.compact, view.topBand, migration)
 				}
+				renderSetupCaption(initial, view.topBand, nil)
 			})
-			if initial.LeadingWindowControls != nil {
-				ui.Row().Key("setup-caption").
-					Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(captionBand), style.Padding(0, 0, 0, 8), style.Align(style.Center)).
-					DragWindow().Children(func() {
-					initial.LeadingWindowControls()
-					ui.Spacer()
-					if initial.WindowControls != nil {
-						initial.WindowControls()
-					}
-				})
-			} else if initial.WindowControls != nil {
-				ui.Row().Key("setup-caption").
-					Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(captionBand), style.Align(style.Center), style.Justify(style.End)).
-					DragWindow().Children(initial.WindowControls)
-			}
 			if initial.Toasts != nil {
 				k.Toaster(initial.Toasts, desktopkit.ToasterProps{
 					Position:   desktopkit.ToastTopCenter,
@@ -160,6 +147,34 @@ func render(read func() Model, fields *Fields, a Actions) {
 		})
 		if initial.DecorateRoot != nil {
 			initial.DecorateRoot(root)
+		}
+	})
+}
+
+func renderSetupCaption(m Model, topBand float32, step func()) {
+	if step == nil && m.LeadingWindowControls == nil && m.WindowControls == nil {
+		return
+	}
+	row := ui.Row().Key("setup-caption").Style(
+		style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0),
+		style.Height(max(topBand, 36)), style.Align(style.Center),
+	)
+	if topBand > 0 {
+		row.DragWindow()
+	}
+	if m.LeadingWindowControls != nil {
+		row.Style(style.PaddingLeft(8))
+	}
+	row.Children(func() {
+		if m.LeadingWindowControls != nil {
+			m.LeadingWindowControls()
+		}
+		ui.Spacer()
+		if step != nil {
+			step()
+		}
+		if m.WindowControls != nil {
+			m.WindowControls()
 		}
 	})
 }

@@ -22,17 +22,8 @@ func ResolveCursorStackPosition(cursor quickpanel.Point, winW, winH int, display
 	if work.Width <= 0 || work.Height <= 0 {
 		return 0, 0, false
 	}
-	x = cursor.X + cursorStackOffsetX
-	y = cursor.Y + cursorStackOffsetY
-	if x+winW+edgeMarginDIP > work.X+work.Width {
-		x = cursor.X - winW - cursorStackOffsetX
-	}
-	if y+winH+edgeMarginDIP > work.Y+work.Height {
-		y = cursor.Y - winH - cursorStackOffsetY
-	}
-	x = clampInt(x, work.X+edgeMarginDIP, max(work.X+edgeMarginDIP, work.X+work.Width-winW-edgeMarginDIP))
-	y = clampInt(y, work.Y+edgeMarginDIP, max(work.Y+edgeMarginDIP, work.Y+work.Height-winH-edgeMarginDIP))
-	return x, y, true
+	pos := quickpanel.PlaceBesideCursor(cursor, work, winW, winH, quickpanel.Point{X: cursorStackOffsetX, Y: cursorStackOffsetY}, edgeMarginDIP)
+	return pos.X, pos.Y, true
 }
 
 // ResolveControlBarPosition computes the 3-tier fallback bottom-center position

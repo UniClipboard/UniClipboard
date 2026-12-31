@@ -19,6 +19,7 @@
 
 <p>
   <a href="https://github.com/UniClipboard/UniClipboard/stargazers"><img alt="Звёзды на GitHub" src="https://img.shields.io/github/stars/UniClipboard/UniClipboard?style=flat-square&color=E5B650&logo=github&label=Stars" /></a>
+  <a href="https://github.com/UniClipboard/UniClipboard/releases"><img alt="Скачивания с GitHub Releases" src="https://img.shields.io/github/downloads/UniClipboard/UniClipboard/total?style=flat-square&logo=github" /></a>
   <a href="LICENSE"><img alt="Лицензия GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-22c55e?style=flat-square" /></a>
 </p>
 
@@ -186,6 +187,32 @@ v2 импортирует всю историю v1: текст, изображе
       <img alt="Спонсоры Unic" src="https://www.uniclipboard.app/api/sponsors.svg?theme=light" width="820" />
     </picture>
   </a>
+</p>
+
+## Участники проекта
+
+Спасибо всем, кто помогает улучшать Unic!
+
+### v2
+
+<p align="center">
+  <a href="https://github.com/UniClipboard/UniClipboard/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=UniClipboard/UniClipboard" alt="Участники проекта" />
+  </a>
+</p>
+
+### [v1](https://github.com/UniClipboard/UniClipboard/commits/v1/)
+
+<p align="center">
+  <a href="https://github.com/mkdir700"><img src="https://avatars.githubusercontent.com/u/56359329?s=96" width="48" height="48" alt="@mkdir700" title="@mkdir700" /></a>
+  <a href="https://github.com/tars623"><img src="https://avatars.githubusercontent.com/u/337245497?s=96" width="48" height="48" alt="@tars623" title="@tars623" /></a>
+  <a href="https://github.com/jimmy54"><img src="https://avatars.githubusercontent.com/u/1673958?s=96" width="48" height="48" alt="@jimmy54" title="@jimmy54" /></a>
+  <a href="https://github.com/cwxsss"><img src="https://avatars.githubusercontent.com/u/15844340?s=96" width="48" height="48" alt="@cwxsss" title="@cwxsss" /></a>
+  <a href="https://github.com/FLY2ED"><img src="https://avatars.githubusercontent.com/u/102470834?s=96" width="48" height="48" alt="@FLY2ED" title="@FLY2ED" /></a>
+  <a href="https://github.com/kittizz"><img src="https://avatars.githubusercontent.com/u/62899732?s=96" width="48" height="48" alt="@kittizz" title="@kittizz" /></a>
+  <a href="https://github.com/lixiaolong19890207"><img src="https://avatars.githubusercontent.com/u/31951207?s=96" width="48" height="48" alt="@lixiaolong19890207" title="@lixiaolong19890207" /></a>
+  <a href="https://github.com/luojiyin1987"><img src="https://avatars.githubusercontent.com/u/6524977?s=96" width="48" height="48" alt="@luojiyin1987" title="@luojiyin1987" /></a>
+  <a href="https://github.com/thanhtrung5763"><img src="https://avatars.githubusercontent.com/u/69342146?s=96" width="48" height="48" alt="@thanhtrung5763" title="@thanhtrung5763" /></a>
 </p>
 
 ## Участие в разработке

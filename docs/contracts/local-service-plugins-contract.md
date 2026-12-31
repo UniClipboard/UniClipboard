@@ -81,7 +81,7 @@ configuration remain intact.
 `configured_enabled`, `running_version` and `restart_required` fields remain
 the source of activation state.
 
-The [download proxy](local-service-config-contract.md#download-proxy)
+The [network proxy](local-service-config-contract.md#network-proxy)
 covers registry requests, ref resolution, repository archives and release
 assets for installation and replacement. The mirror URL chooses a source.
 An allowed fallback to GitHub keeps the manual proxy. Automatic mode can
@@ -196,3 +196,7 @@ External Go plugins declaring only `enricher` (or `action` + `enricher`) also re
 - When `desktop.cue.enabled` is false, `unicd` does not publish Cue slots. Otherwise `unicd` merges enabled plugin Cue matches (suppressing `local_system` unless allowed by `desktop.cue.allow_local_copy` or per-plugin `cue_allow_local_copy`) with enabled host-owned Quick Open actions (`desktop.quick_open.*`, `remote_device` only), sorts by priority descending (plugin actions ahead of host Quick Open on ties), caps at 3 items, replaces the active slot with TTL = `desktop.cue.duration_ms` (default 5000, range 2000..15000), and broadcasts `cue.updated`.
 - Expiry, dismissal, or trigger consumption clears the slot and broadcasts `cue.cleared`.
 - `POST /v1/cue/trigger` atomically consumes the slot before execution, ensuring concurrent click and shortcut triggers execute at most once. When `cue_id` is supplied it must match the active slot; when omitted it targets the active slot and returns `{triggered: false}` if none is active. When `action_key` is omitted it selects `actions[0]`. Host Quick Open returns a validated `result.host_open` (`{target: "uri"|"file"|"reveal", value}`); plugin actions return `result.effect` (`open_url` or `notify`) or a committed `commit_text` item, executed by the graphical-session Desktop caller.
+
+## Interactive channel registration
+
+POST `/v1/plugin-management` carries the authorized management command and snapshot. Form input is submitted only with the current step and revision. A channel candidate appears as a host-only `register` step. Use reveal once for its display name, then explicitly submit or cancel. The candidate context stays private.

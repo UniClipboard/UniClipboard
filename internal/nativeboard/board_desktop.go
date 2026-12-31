@@ -173,6 +173,10 @@ func (b *Board) Write(s clip.Snapshot) error {
 		}
 		return b.writeFiles(ctx, paths, markerOptions(s)...)
 	}
+	return b.writeParts(ctx, s)
+}
+
+func writeAllParts(ctx context.Context, s clip.Snapshot) error {
 	options := make([]clipboard.Option, 0, len(s.Parts))
 	for _, part := range s.Parts {
 		matched := false

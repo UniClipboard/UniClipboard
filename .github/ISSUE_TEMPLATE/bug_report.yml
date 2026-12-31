@@ -15,19 +15,21 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Logs
+      label: Diagnostic report ID or logs
       description: |
-        If possible, export logs after the problem occurs and drag the archive here (`.zip` or `.tar.gz`).
+        **Desktop** — Open **Settings → Diagnostics & Privacy → Diagnostic files → Share report**. After confirming the upload, choose **Copy ID** and paste the full ID here. No attachment is needed. Reports expire in 7 days and you can delete them sooner.
 
-        - **Desktop (v2)**: Open **Settings → Diagnostics & Privacy → Diagnostic files → Export diagnostic logs** (generates a diagnostic `.zip` archive).
+        If the button is unavailable or you prefer to inspect the logs locally, use one of these export options.
+
+        - **Desktop (v2)** — Select **Export diagnostic logs** on the same page to save a ZIP.
         - **CLI (v2)**: Run `unic dev logs export` (generates `unic-diagnostics-<timestamp>.zip` in the current directory; works even when the service is stopped).
         - **Mobile (iOS / Android)**: Open **Settings → Diagnostic logs → Export diagnostic bundle** (optionally start temporary capture before reproducing the issue, then export).
         - **v1 (legacy)**: Run `uniclip debug export-logs`.
 
         For illustrated steps, see [Export diagnostic logs](https://docs.uniclipboard.app/help/export-diagnostic-logs).
 
-        Diagnostic logs are designed to exclude clipboard content and secrets, but please still review before uploading if you are unsure. If you cannot export or share logs publicly, explain why instead.
-      placeholder: Drag the log archive here, or explain why you cannot provide logs.
+        Attachments are public. Check the archive and remove sensitive information before attaching it. You can leave this field blank.
+      placeholder: Paste a report ID or attach a reviewed log archive.
     validations:
       required: false
 

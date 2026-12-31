@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -629,16 +631,101 @@ func TestQuickPanelSuggestionFlyoutDownwardFallbackDirection(t *testing.T) {
 	}
 }
 
+func TestQuickPanelMoveListenerReleasesClosedScene(t *testing.T) {
+	var p View
+	moves := 0
+	// Model the scene held by the satellite animations. The native window
+	// can retain its listener until another window is created.
+	scene := func() weak.Pointer[ui.Bitmap] {
+		image := &ui.Bitmap{}
+		p.onUpdate = func() {
+			moves++
+			runtime.KeepAlive(image)
+		}
+		return weak.Make(image)
+	}()
+	move := p.syncNativeWindow
+	move()
+	if moves != 1 {
+		t.Fatal("move did not update the open satellite")
+	}
+	p.detachWindow()
+	runtime.GC()
+	move()
+	if moves != 1 || scene.Value() != nil {
+		t.Fatal("move listener still owns the closed satellite")
+	}
+}
+
 type fakeFlyoutHandle struct {
-	ops []string
+	ops           []string
+	width, height int
 }
 
 func (f *fakeFlyoutHandle) SetAnchor(mygo.Rectangle) { f.ops = append(f.ops, "anchor") }
-func (f *fakeFlyoutHandle) SetSize(int, int)         { f.ops = append(f.ops, "size") }
-func (f *fakeFlyoutHandle) Invalidate()              { f.ops = append(f.ops, "invalidate") }
-func (f *fakeFlyoutHandle) ShowInactive()            { f.ops = append(f.ops, "show") }
-func (f *fakeFlyoutHandle) Hide()                    { f.ops = append(f.ops, "hide") }
-func (f *fakeFlyoutHandle) Destroy()                 { f.ops = append(f.ops, "destroy") }
+func (f *fakeFlyoutHandle) Size() (int, int)         { return f.width, f.height }
+func (f *fakeFlyoutHandle) SetSize(width, height int) {
+	f.width, f.height = width, height
+	f.ops = append(f.ops, "size")
+}
+func (f *fakeFlyoutHandle) Invalidate()   { f.ops = append(f.ops, "invalidate") }
+func (f *fakeFlyoutHandle) ShowInactive() { f.ops = append(f.ops, "show") }
+func (f *fakeFlyoutHandle) Hide()         { f.ops = append(f.ops, "hide") }
+func (f *fakeFlyoutHandle) Destroy()      { f.ops = append(f.ops, "destroy") }
+
+func TestQuickPanelSatelliteWindowsDPI(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows flyout placement")
+	}
+	const width, height = qpSatellitePreviewWidth, 356
+	for _, percent := range []int{75, 100, 175} {
+		t.Run(fmt.Sprint(percent), func(t *testing.T) {
+			// Model WM_DPICHANGED scaling the already placed window a second time.
+			f := &fakeFlyoutHandle{width: width * percent / 100, height: height * percent / 100}
+			var host qpSatelliteHost
+			sync := func() {
+				host.sync(mygo.PlacementRight, mygo.Rectangle{Width: qpPanelWidth, Height: 30},
+					width, height, false, func(mygo.Placement, mygo.Rectangle, int, int) qpFlyoutHandle { return f })
+			}
+			sync()
+			if f.width != width || f.height != height {
+				t.Fatalf("shown at %dx%d DIP, want %dx%d", f.width, f.height, width, height)
+			}
+			want := "invalidate,show"
+			if percent != 100 {
+				want = "size," + want
+			}
+			if got := strings.Join(f.ops, ","); got != want {
+				t.Fatalf("first placement = %s, want %s", got, want)
+			}
+			f.ops = nil
+			sync()
+			if got := strings.Join(f.ops, ","); got != "invalidate" {
+				t.Fatalf("unchanged placement = %s", got)
+			}
+			// A parent move can also change DPI mid-animation. Keep the current
+			// frame, even when only one native dimension has drifted.
+			host.height = 210
+			f.ops = nil
+			host.restoreVisibleSize()
+			host.restoreVisibleSize()
+			if f.width != width || f.height != host.height || strings.Join(f.ops, ",") != "size" {
+				t.Fatalf("after move = %dx%d, ops %v", f.width, f.height, f.ops)
+			}
+			host.hide()
+			f.width = 700
+			f.ops = nil
+			host.restoreVisibleSize()
+			if len(f.ops) != 0 {
+				t.Fatalf("hidden flyout changed on move: %v", f.ops)
+			}
+			sync()
+			if f.width != width || f.height != height {
+				t.Fatalf("reopened at %dx%d DIP", f.width, f.height)
+			}
+		})
+	}
+}
 
 func TestQuickPanelActionMenuNavigationDoesNotOscillateOrRemapSatellite(t *testing.T) {
 	p := newFixtureQuick(t, "light", "history")

@@ -514,11 +514,24 @@ func suggestionFlyoutPlacedBelow(parentContent, anchor, flyoutBounds mygo.Rectan
 
 type qpFlyoutHandle interface {
 	SetAnchor(mygo.Rectangle)
+	Size() (int, int)
 	SetSize(int, int)
 	Invalidate()
 	ShowInactive()
 	Hide()
 	Destroy()
+}
+
+// mygo places flyouts in physical pixels at the parent's DPI. When that
+// changes, WM_DPICHANGED can scale the result a second time. Reapply the
+// requested DIPs once at the new DPI, letting mygo clamp to the work area.
+func restoreWindowsFlyoutSize(f qpFlyoutHandle, width, height int) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	if w, h := f.Size(); w != width || h != height {
+		f.SetSize(width, height)
+	}
 }
 
 type qpSatelliteHost struct {
@@ -531,6 +544,13 @@ type qpSatelliteHost struct {
 	preview                    bool
 	heightMotion, anchorMotion *ui.Animated
 	previewOrigin              *ui.Signal[int]
+}
+
+func (h *qpSatelliteHost) restoreVisibleSize() {
+	if h.visible {
+		// During animation these are the current frame's dimensions.
+		restoreWindowsFlyoutSize(h.flyout, h.width, h.height)
+	}
 }
 
 // The panel keeps the measured target for layout. Only the native flyout
@@ -663,6 +683,9 @@ func (h *qpSatelliteHost) sync(
 			h.flyout.SetSize(width, height)
 		}
 	}
+	if !h.visible {
+		restoreWindowsFlyoutSize(h.flyout, width, height)
+	}
 	h.flyout.Invalidate()
 	if !h.visible {
 		h.visible = true
@@ -720,6 +743,7 @@ func (p *View) bindSuggestions(history *mygo.Window) (hide, refresh func()) {
 			}
 		}
 		if !suggestVisible {
+			restoreWindowsFlyoutSize(suggestFlyout, anchor.Width, height)
 			suggestVisible = true
 			suggestFlyout.ShowInactive()
 			refreshSuggestionDirection()
@@ -728,7 +752,12 @@ func (p *View) bindSuggestions(history *mygo.Window) (hide, refresh func()) {
 		}
 	}
 
-	return hideSuggestFlyout, refreshSuggestionDirection
+	return hideSuggestFlyout, func() {
+		if suggestVisible {
+			restoreWindowsFlyoutSize(suggestFlyout, suggestAnchor.Width, suggestHeight)
+		}
+		refreshSuggestionDirection()
+	}
 }
 
 func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
@@ -766,8 +795,8 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 		p.satelliteAnchor = mygo.Rectangle{}
 		satelliteHost.hide()
 	}
-	hideSuggestFlyout, refreshSuggestionDirection := p.bindSuggestions(history)
-	syncWindow := func() {
+	hideSuggestFlyout, refreshSuggestions := p.bindSuggestions(history)
+	p.onUpdate = func() {
 		if !p.visible {
 			hideSuggestFlyout()
 			hideSatellite()
@@ -818,11 +847,21 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 			satelliteHost.previewOrigin.Set(history.ContentBounds().Y - flyout.ContentBounds().Y + p.satelliteAnchor.Height/2)
 		}
 	}
-	p.onUpdate = syncWindow
-	history.OnMove(syncWindow)
+	// A closed window can keep its listeners. Clear both callbacks that own
+	// the satellite animations and their last scene when the panel closes.
+	history.OnMove(p.syncNativeWindow)
 	// mygo places child flyouts before it delivers these parent notifications.
-	history.OnMove(refreshSuggestionDirection)
-	history.OnResize(refreshSuggestionDirection)
+	refreshFlyouts := func() {
+		satelliteHost.restoreVisibleSize()
+		refreshSuggestions()
+	}
+	onPlacement := func() {
+		if refreshFlyouts != nil {
+			refreshFlyouts()
+		}
+	}
+	history.OnMove(onPlacement)
+	history.OnResize(onPlacement)
 	p.nativeFocused = history.IsFocused
 	ignoreBlurUntil := time.Now().Add(300 * time.Millisecond)
 	history.OnBlur(func() {
@@ -833,15 +872,20 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 	})
 
 	history.OnClosed(func() {
+		refreshFlyouts = nil
 		detachBackdrop()
-		p.onUpdate = nil
-		p.previewLayoutHeight = nil
-		p.syncSuggestions = nil
-		p.satelliteMeasuredOK = false
-		p.nativeFocused = nil
+		p.detachWindow()
 		if closed != nil {
 			closed()
 		}
 	})
 	return history
+}
+
+func (p *View) detachWindow() {
+	p.onUpdate = nil
+	p.previewLayoutHeight = nil
+	p.syncSuggestions = nil
+	p.satelliteMeasuredOK = false
+	p.nativeFocused = nil
 }

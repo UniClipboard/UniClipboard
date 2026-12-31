@@ -1,11 +1,3 @@
-/**
- * 颜色工具函数(平台无关,纯字符串运算)
- *
- * 注意:iOS 平台色板里的值是 PlatformColor / DynamicColorIOS 返回的 OpaqueColorValue(对象),
- * 不是十六进制字符串。alpha()/blend() 只能作用于 `#RRGGBB` 字符串,遇到对象或 rgb() 字符串
- * 直接原样返回——避免在 iOS 上对 PlatformColor 调用字符串方法而崩溃。
- */
-
 import type { ColorValue } from 'react-native';
 
 /** 给十六进制颜色叠加 alpha;非 `#RRGGBB` 字符串(rgb()/PlatformColor 对象)原样返回 */

@@ -2,8 +2,45 @@ package main
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+func TestPanelHeapRelease(t *testing.T) {
+	for _, mode := range []string{"hot", "low"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := panelIdleLifetime{keepAlive: mode == "hot"}
+				var calls int
+				reclaim := func() { calls++ }
+				p.touch() // Prewarm.
+				time.Sleep(2 * time.Second)
+				p.viewReleased(reclaim)
+				time.Sleep(500 * time.Millisecond)
+				p.cancelReclaim() // Rapid reopen.
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				if calls != 0 {
+					t.Fatal("reclaimed during prewarm or reopen")
+				}
+				p.viewReleased(reclaim)
+				time.Sleep(3 * time.Second)
+				synctest.Wait()
+				if calls != 1 || p.deadline.IsZero() != p.keepAlive {
+					t.Fatalf("releases = %d, deadline = %v", calls, p.deadline)
+				}
+				p.viewReleased(reclaim)
+				p.stop()
+				p.viewReleased(reclaim)
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				if calls != 1 {
+					t.Fatal("reclaimed after shutdown")
+				}
+			})
+		})
+	}
+}
 
 func TestPanelIdleLifetimeLowOccupancyRetires(t *testing.T) {
 	var retired bool

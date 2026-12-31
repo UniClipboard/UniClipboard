@@ -1,0 +1,14 @@
+# Case: Desktop support report sharing
+# Mode: view
+# Purpose: Share an approved, filtered snapshot and recover its receipt after an uncertain upload.
+# Steps: Open Diagnostics with isolated logs. Check the summary without a details action, cancel the preview, approve a new one, lose the response, recover by key, copy the ID, reopen and delete.
+#   Without the service, refuse CONNECT, switch to an unavailable SOCKS5 endpoint and reject invalid and missing settings.
+#   Outside Windows, stall automatic selection beyond the request deadline. A manual check must work while that lookup remains blocked.
+#   Check through a private HTTP proxy. Invalidate the configuration after a 404, then repair it, retry and delete over TLS.
+#   A local proxy validation failure must leave the single upload retry available.
+# Expected: The preview is local, the confirmed request contains only approved fields, and only the ID is copied. The copy button keeps its bounds and the delete action requires confirmation. Deletion survives a lost acknowledgement.
+#   Each operation uses the latest profile proxy. No report credential reaches the CONNECT handler.
+# Forbidden: A direct fallback or dispatch with invalid settings.
+#   A real clipboard, a production request, local-only fields, an automatic upload, a duplicate POST or an old receipt after deletion.
+
+acceptance desktopui diagnostic-reports

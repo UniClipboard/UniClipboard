@@ -192,7 +192,11 @@ func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ap
 }
 
 func (s *Service) ListDevices() ([]api.Device, *fault.Error) {
-	ds, bindings, err := s.st.DevicesWithBindings()
+	return s.ListDevicesContext(context.Background())
+}
+
+func (s *Service) ListDevicesContext(ctx context.Context) ([]api.Device, *fault.Error) {
+	ds, bindings, err := s.st.DevicesWithBindingsContext(ctx)
 	if err != nil {
 		return nil, StoreError(err)
 	}
@@ -213,7 +217,7 @@ func (s *Service) ListDevices() ([]api.Device, *fault.Error) {
 		if _, exists := bindings[id]; exists {
 			continue
 		}
-		if proposed, e := s.GetDevice(id); e == nil && proposed.LANRequestID != "" {
+		if proposed, e := s.getDevice(ctx, id); e == nil && proposed.LANRequestID != "" {
 			out = append(out, proposed)
 		}
 	}
@@ -236,7 +240,11 @@ func (s *Service) ValidateTargets(targets []api.DeviceID) *fault.Error {
 }
 
 func (s *Service) GetDevice(id string) (api.Device, *fault.Error) {
-	d, err := s.st.Device(id)
+	return s.getDevice(context.Background(), id)
+}
+
+func (s *Service) getDevice(ctx context.Context, id string) (api.Device, *fault.Error) {
+	d, err := s.st.DeviceContext(ctx, id)
 	if err != nil {
 		return api.Device{}, StoreError(err)
 	}
@@ -249,7 +257,7 @@ func (s *Service) GetDevice(id string) (api.Device, *fault.Error) {
 		}
 		return api.Device{}, StoreError(store.ErrDeviceNotFound)
 	}
-	bs, err := s.st.Bindings(id)
+	bs, err := s.st.BindingsContext(ctx, id)
 	if err != nil {
 		return api.Device{}, StoreError(err)
 	}

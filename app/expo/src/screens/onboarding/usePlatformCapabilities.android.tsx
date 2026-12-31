@@ -78,7 +78,6 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
     {
       id: 'android-notify',
       icon: 'bell',
-      iosTileColor: '#6750A4',
       title: t('onboarding:guide.caps.androidNotifyTitle'),
       subtitle: t('onboarding:guide.caps.androidNotifySub'),
       actionLabel: notifyGranted
@@ -91,7 +90,6 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
     {
       id: 'android-battery',
       icon: 'battery',
-      iosTileColor: '#146C2E',
       title: t('onboarding:guide.caps.androidBatteryTitle'),
       subtitle: t('onboarding:guide.caps.androidBatterySub'),
       actionLabel: batteryExempt
@@ -104,7 +102,6 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
     {
       id: 'android-share',
       icon: 'share',
-      iosTileColor: '#0B57D0',
       title: t('onboarding:guide.caps.androidShareTitle'),
       subtitle: t('onboarding:guide.caps.androidShareSub'),
       actionLabel: t('onboarding:guide.caps.androidShareInfo'),
@@ -118,7 +115,6 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
     {
       id: 'android-notify',
       icon: 'bell',
-      iosTileColor: '#6750A4',
       title: t('onboarding:guide.ready.bgNotify'),
       statusLabel: notifyGranted
         ? t('onboarding:guide.ready.allowed')
@@ -128,7 +124,6 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
     {
       id: 'android-battery',
       icon: 'battery',
-      iosTileColor: '#146C2E',
       title: t('onboarding:guide.ready.batteryExempt'),
       statusLabel: batteryExempt
         ? t('onboarding:guide.ready.enabled')

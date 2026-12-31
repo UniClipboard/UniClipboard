@@ -34,6 +34,8 @@ type quickLive struct {
 func NewView(d *opening.Binding, queue panelmodel.Queue, theme string, root func(string)) *View {
 	p := &View{queue: queue, theme: theme, visible: true, hovered: -1, keyboard: true}
 	d.Browse.Multiple = true
+	// Only completed image jobs arm the panel's one-shot deadline.
+	d.Browse.PreviewHeapDelay = time.Second
 	d.Browse.Search.Initialized = true
 	browse.RegisterProbe(d.Browse)
 	p.live = &quickLive{binding: d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
@@ -172,7 +174,8 @@ func (q *quickLive) projectRows(p *View) {
 		})
 	}
 	wasEmpty := len(p.rows) == 0
-	p.rows = slices.Clone(p.entries)
+	// Both projections are read-only until the next revision replaces them.
+	p.rows = p.entries
 	p.refreshMultiEntriesCache()
 	if q.resetSelection {
 		q.resetSelection = false
@@ -334,7 +337,7 @@ func (p *View) startMergedApply(historyID string, paste, keep bool, gen uint64) 
 	if q == nil || q.system == nil || !p.visible || p.queue.Generation() != gen {
 		return
 	}
-	err := q.system.StartLocalOnly(historyID, false, paste, keep, func(succeeded bool) {
+	err := q.system.StartLocalOnly(historyID, false, paste && !p.copyOnly(), keep, func(succeeded bool) {
 		if succeeded && !keep && p.queue.Generation() == gen {
 			p.resetMultiSelect()
 			p.update()
@@ -353,12 +356,17 @@ func (p *View) liveMergeAndApply(paste, keep bool) {
 	if q == nil || p.queue.Busy() || q.binding.Busy || q.system == nil || q.system.IsBusy() {
 		return
 	}
-	if paste && !q.system.PasteAvailable() {
-		return
+	paste = paste && !p.copyOnly()
+	var allowSubmit func(context.Context) bool
+	if paste && !q.system.PasteAvailable() && p.queue.CommittedID() == "" {
+		// Only copy can proceed without a target. Confirm the preference
+		// in the merge worker before creating history.
+		allowSubmit = q.system.RequiresCopyOnly
+		paste = false
 	}
 
 	l := q.binding
-	p.queue.Merge(l.Context, l.Browse.Items, p.panelNow(), q.postMerge, func(id string, gen uint64) {
+	p.queue.Merge(l.Context, l.Browse.Items, p.panelNow(), allowSubmit, q.postMerge, func(id string, gen uint64) {
 		if id != "" {
 			p.startMergedApply(id, paste, keep, gen)
 		} else {

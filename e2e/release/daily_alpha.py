@@ -101,9 +101,10 @@ print(json.dumps(result))
     cases = {
         "docs-and-tests": (["docs/notes.md", "engine/content_test.go"], set()),
         "desktop-only": (["app/desktop/internal/settings.go"], {"desktop"}),
-        "ios-only": (["app/expo/src/components/Menu.ios.tsx"], {"ios"}),
+        "ios-only": (["app/ios/Unic/Chrome.swift"], {"ios"}),
         "android-only": (["app/expo/modules/unic-engine/android/src/Engine.kt"], {"android"}),
-        "expo-shared": (["app/expo/src/components/Menu.tsx"], {"ios", "android"}),
+        "android-ui": (["app/expo/src/components/Menu.tsx"], {"android"}),
+        "mobile-shared": (["app/mobile/locales/en/common.json"], {"ios", "android"}),
         "engine-shared": (["internal/store/entry.go"], set(PREVIOUS)),
     }
     evidence = {}

@@ -1,11 +1,19 @@
 ---
 title: 诊断与日志
-description: 查看服务状态、本机日志、临时调高日志等级、导出日志以及遥测设置。
+description: 了解桌面端诊断报告的范围，查看服务状态和本机日志，导出日志或调整遥测设置。
 ---
 
 <Callout type="info">
-只需导出日志发给开发者排查问题？普通桌面端和手机端用户无需使用命令行，请直接查看[导出诊断日志（图文教程）](../help/export-diagnostic-logs)。
+需要联系支持团队？请按[图文指南](../help/export-diagnostic-logs)在桌面端分享诊断报告，或在电脑和手机上导出日志。
 </Callout>
+
+## 桌面端诊断报告
+
+打开 **设置 → 诊断与隐私 → 诊断文件 → 分享诊断报告**。上传前只显示摘要。每次上传都需要确认，且独立于[遥测设置](#遥测)。手机端和命令行只能导出文件。
+
+- Unic 从本机最近 24 小时的日志中筛选启动、连接、传输和剪贴板写入等记录，也可能包含已记录的调试信息。报告不包含整个 ZIP、卡顿快照或本地审计记录。
+- 每份报告最多包含 **10,000 条记录**，大小不超过 **4 MiB**。达到上限或记录不完整时，摘要可能提示部分记录未能纳入报告。
+- 摘要在 **5 分钟**后过期。上传成功后，报告保留 **7 天**。详见[报告隐私说明](../core-features/privacy-and-security#桌面端诊断报告)。
 
 ## 服务状态
 
@@ -28,13 +36,35 @@ unic doctor        # 对配置档与后台服务执行只读体检
 - `submission` 表示 iOS 键盘或分享面板未能将发送任务加入队列。
 - `failure` 表示向某台设备发送失败或内容被拒收。看到 `lan_unreachable` 时，请检查两端的网络和[局域网直连授权](../core-features/devices#为已配对设备开启局域网直连)。
 
-如果复制后没有生成历史记录，可以在桌面端本机日志中搜索 `desktop.clipboard_capture` 事件：
+排查重复记录或接力同步时，请在本机日志中搜索以下两类记录。它们不会通过遥测上传，也不含剪贴板内容、文件名或设备标识。
+
+- `history.decision` 中的 `decision=exact_reuse` 表示更新了相同条目，`rich_echo` 表示保留了富文本原件。`group=joined` 表示图片加入了分组，`members` 是当时的原件数量。临时开启本机 `debug` 等级还可以查看跳过分组的原因。
+- Mac 上的 `clipboard.handoff` 会记录接力内容的发送决定。`sync=duplicate_suppressed` 表示已识别出重复内容，跳过了自动发送。`sync=queued` 表示已排队，接收方是否收到还需查看同步状态。
+
+如果收到的内容已出现在历史记录中，但无法粘贴，请在接收电脑的本机日志中搜索 `desktop.clipboard_apply`，查看 `trigger` 为 `received` 的记录。默认的 `info` 等级就能看到。手动分享的诊断报告可能包含写入结果，不含剪贴板内容。
+
+- `result` 为 `applied` 表示 Unic 已确认剪贴板更新成功。
+- `reason` 为 `prewrite_read_failed` 或 `native_write_failed` 表示读取或写入剪贴板失败。可以查看后续记录，确认重试是否成功。
+- `reason` 为 `local_changed` 表示 Unic 检测到本机剪贴板发生变化，保留了当前内容。
+
+如果截图或其他复制内容没有出现在历史记录中，请在桌面端本机日志中搜索 `desktop.clipboard_capture`，查看复制时间附近的记录。
 
 ```bash
 grep "desktop.clipboard_capture" "$UNIC_HOME"/logs/segment-*.jsonl
 ```
 
-该事件只留在本地日志中。结果里的 `stalled` 表示当前采集阶段至少 5 秒没有进展；`active` 仅表示采集循环仍在运行，不能单独证明内容已写入历史。
+诊断报告不包含这些记录。需要分享时，请[导出日志](#导出日志)。`active` 表示 Unic 仍在检查剪贴板，不能单独证明内容已写入历史。`stalled` 表示当前步骤至少 5 秒没有进展。
+
+如果结果为 `failed`，请查看 `phase`，确认哪一步失败了。`content_kind` 为 `image` 表示这一步涉及图片。如果记录中有 `code`，`cancelled` 表示请求被取消，`closed` 表示 Unic 的剪贴板引擎已关闭。
+
+如果找不到截图，请查看截图时间附近的每分钟汇总。以下计数涵盖整个统计时段，无法识别某一张截图。
+
+- `image_reads` 表示 Unic 监测剪贴板时成功读取图片的次数，包含启动时的首次检查，不含被拦截的读取。
+- `image_imports` 表示剪贴板变化后成功导入图片的次数。
+- `image_observations` 表示 Unic 接受的图片变更次数，不含结果为 `unchanged` 的记录。
+- `image_persisted` 表示图片变更成功保存到历史记录的次数。Unic 可能复用已有记录，日志中不包含记录 ID。
+
+后三项不统计启动时的首次检查，也不统计用户主动让 Unic 写入剪贴板的图片。
 
 默认日志等级由 `logging.level` 控制（默认 `info`），详见[配置文件](./configuration#logging-与-telemetry)。
 
@@ -62,7 +92,9 @@ unic dev logs export --output ./logs.zip
 
 ### 桌面端更新日志
 
-每次应用内安装尝试结束时，Unic 都会在本机记录结果。[导出的诊断 ZIP](../help/export-diagnostic-logs) 不包含这份日志。
+如果 Unic 在后台发起更新，更新日志中可能没有这次安装的记录。缺少记录不代表安装失败。Unic 重启后，请在 **设置 → 关于** 核对版本号和构建号。
+
+更新日志保存在本机。[导出的诊断 ZIP](../help/export-diagnostic-logs) 不包含这份日志。
 
 1. 在桌面端选择 **设置 → 存储与备份 → 打开数据目录**。如果 Unic 无法启动，请直接打开[数据目录](./environment#默认数据目录)。
 2. 用文本编辑器打开 `desktop-runtime/update.log`，搜索 `desktop_update_install`。用 `from` 和 `to` 核对原版本和目标版本。
@@ -88,16 +120,20 @@ unic dev logs export --output ./logs.zip
 
 ## 遥测
 
-客户端遥测默认开启，涵盖远程日志（`warn` 及以上）、指标、产品事件与 1% 采样链路追踪（数据边界见[隐私与安全](../core-features/privacy-and-security)）。产品分析使用独立随机 ID，不关联到日志或指标。F-Droid 构建默认关闭遥测上传并保留本地诊断导出。
+Unic 默认上传日志（`warn` 及以上）、指标、采样追踪（采样率为 1%）和匿名使用统计。如果 Unic 在开启匿名使用统计时崩溃，下次启动时可能会发送[脱敏后的崩溃报告](../core-features/privacy-and-security#遥测与诊断)。
 
-桌面端可在 **设置 → 诊断与隐私** 中开关，命令行也可直接调整（修改立即生效）：
+Unic 为匿名使用统计分配独立的随机标识，不关联日志或指标。F-Droid 构建默认关闭遥测上传，仍可导出本机诊断日志。
+
+在桌面端打开 **设置 → 诊断与隐私**。关闭 **匿名使用事件**，即可停止上传使用事件、错误报告和崩溃报告。如需停止全部遥测上传，请关闭 **发送使用数据与诊断**。
+
+通过命令行修改设置后立即生效。
 
 ```bash
 unic dev diagnostics telemetry            # 查看各信号的实际状态
-unic config set telemetry.enabled false   # 关闭所有上传
+unic config set telemetry.enabled false   # 关闭所有遥测上传
 ```
 
-也可以单独关闭某类信号，例如 `telemetry.analytics.enabled = false`。
+在 [`config.toml`](./configuration#logging-与-telemetry) 中设置 `telemetry.analytics.enabled = false`，即可关闭匿名使用统计。
 
 ### 开发者进阶：本机采集指标
 

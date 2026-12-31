@@ -18,22 +18,26 @@ function checkRefreshButtons(expoRoot, file, ios, law) {
   if (!existsSync(path)) {
     return [{ ruleId: "SPEC-MOB-REFRESH-FILE-MISSING", location: file, message: "Missing refresh controls" }];
   }
-  const source = ts.createSourceFile(file, readFileSync(path, "utf8"), ts.ScriptTarget.Latest);
+  const content = readFileSync(path, "utf8");
+  if (ios) {
+    // A single native header stays mounted above both ready and unavailable states.
+    const control = content.match(/Button \{ attempt \+= 1 \} label: \{[\s\S]*?devices-nearby-refresh/)?.[0] ?? "";
+    const duration = Number(control.match(/easeInOut\(duration: ([\d.]+)\), value: attempt/)?.[1]) * 1000;
+    if (control.includes('"arrow.clockwise"') && control.includes("360 * Double(attempt)") &&
+        duration >= Math.max(law.min_video_episode_ms, law.min_feedback_duration_ms) &&
+        duration <= law.max_feedback_duration_ms && content.includes(".task(id: state.active ? attempt : -1)")) return [];
+    return [{ruleId: "SPEC-MOB-REFRESH-IN-PLACE", location: file,
+      message: "Keep the native refresh arrow mounted and rotate it for the required feedback interval"}];
+  }
+  const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest);
   const printer = ts.createPrinter({ removeComments: true });
   const code = node => node ? printer.printNode(ts.EmitHint.Unspecified, node, source).replace(/\s+/g, "") : "";
   const controls = [];
-  let drivesTurns = false;
   function visit(node) {
-    if (ios && ts.isCallExpression(node) && node.expression.getText(source) === "useEffect") {
-      const [effect, deps] = node.arguments;
-      if (deps && ts.isArrayLiteralExpression(deps) && deps.elements.some(d => d.getText(source) === "nearbyRefreshing")) {
-        drivesTurns ||= /if\(!nearbyRefreshing\)return;setRefreshTurns\(\(?([\w$]+)\)?=>\1\+1\)/.test(code(effect));
-      }
-    }
     if (ts.isJsxElement(node)) {
       const id = node.openingElement.attributes.properties.find(
         a => ts.isJsxAttribute(a) && a.name.getText(source) === "testID");
-      if (/-nearby-refresh["'`]/.test(id?.initializer?.getText(source) ?? "")) controls.push(node);
+      if (/-nearby-(?:refresh|retry)["'`]/.test(id?.initializer?.getText(source) ?? "")) controls.push(node);
     }
     ts.forEachChild(node, visit);
   }
@@ -49,11 +53,7 @@ function checkRefreshButtons(expoRoot, file, ios, law) {
     const glyph = control.children.find(ts.isJsxSelfClosingElement);
     const jsx = code(glyph);
     let durationMs;
-    if (ios) {
-      if (drivesTurns && /systemName=["']arrow\.clockwise["']/.test(jsx) && jsx.includes("rotationEffect(refreshTurns*360)")) {
-        durationMs = Number(jsx.match(/animation\(Animation\.\w+\(\{duration:([\d.]+),?\}\),refreshTurns\)/)?.[1]) * 1000;
-      }
-    } else if (jsx.includes("spinning={nearbyRefreshing}")) {
+    if (jsx.includes("spinning={nearbyRefreshing}")) {
       const icon = source.statements.find(n =>
         ts.isFunctionDeclaration(n) && n.name?.text === glyph.tagName.getText(source));
       const body = code(icon?.body);
@@ -173,7 +173,7 @@ export function evaluateRefreshFeedbackCodeLaws(expoRoot, law) {
 
   return [
     ...violations,
-    ...checkRefreshButtons(expoRoot, "src/screens/ios/devices/PairingSheets.tsx", true, law),
+    ...checkRefreshButtons(expoRoot, "../ios/Unic/Devices.swift", true, law),
     ...checkRefreshButtons(expoRoot, "src/screens/pairing/NearbyPairingSection.tsx", false, law),
   ];
 }

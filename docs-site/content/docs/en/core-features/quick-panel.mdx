@@ -20,7 +20,7 @@ Go to **Settings → Quick Panel → Opening methods**. You can use several meth
 
 Holds and double taps require Accessibility permission on macOS. Wayland supports neither gesture.
 
-To go straight to your favorites, assign a separate shortcut to **Open Quick Panel with Favorites** on the same page.
+Under **Settings → Quick Panel → Other ways to open**, assign a separate shortcut to **Open Quick Panel with Favorites** to go straight to your favorites.
 
 To try the panel, click **Preview quick panel** next to **Opening methods** or open it from the system tray menu.
 
@@ -49,23 +49,49 @@ In normal mode, a new local copy prewarms Quick Panel silently in the background
 
 Some browser extension popups close as soon as they lose focus. You can open Quick Panel with a separate shortcut that keeps focus in the popup’s text field. This mode is off by default and has no default shortcut.
 
-1. Go to **Settings → Quick Panel** and find **Toggle Quick Panel without taking focus**.
+1. Go to **Settings → Quick Panel → Other ways to open** and find **Toggle Quick Panel without taking focus**.
 2. Click **Add shortcut** in that row, press your preferred key combination, then press `Enter` to confirm.
 3. Place the cursor in the target field and press your new shortcut.
-4. Type in English to search, select an item with `↑` or `↓`, and press `Enter` to paste.
+4. Type in English to search (press `i` first in the Vim layout), select an item with `↑` or `↓`, and press `Enter` to paste.
 
 Use the **regular Quick Panel** if you need to compose text with a system input method (IME), such as Pinyin for Chinese.
 
 - Unic clears the search text when you use this shortcut, except when restoring a selection after a failed merge. Filters carry over while the Quick Panel process stays running.
 - The panel only handles typed characters, `Backspace`, the arrow keys, `Enter`, `Shift+Enter`, and `Esc`. The current app or Windows still handles `Tab` and combinations with `Ctrl`, `Alt`, or `Win`.
 - If you use a key remapping tool, you can also use keys mapped to `Enter`, `Esc`, `Backspace`, or the arrow keys. Release the shortcut keys before selecting an item or pasting.
-- Press the same shortcut again to close the panel. Clicking outside leaves it open. Pressing `Esc` dismisses suggestions first, then clears the search text and filters, then closes the panel.
+- Press the same shortcut again to close the panel. Clicking outside leaves it open. In the Default layout, `Esc` dismisses suggestions first, then clears the search text and filters, then closes the panel.
+
+## Vim layout
+
+With **Default**, you can type as soon as Quick Panel opens. To use Vim keys, choose **Vim** in **Settings → Quick Panel → Keyboard layout** and reopen the panel. Your global shortcuts stay the same. Switch back to **Default** to use your previous custom shortcuts again.
+
+The letter at the far left of the search bar shows the current mode. Quick Panel opens in `N` unless it restores an existing selection in `V`.
+
+| Mode | What to do |
+|---|---|
+| `N` Normal | Move down with `j` and up with `k`. Press `g` twice for the first item or `Shift+G` for the last. Press `1` through `9` alone to paste the corresponding numbered item. Use `p` or `Enter` to paste the current item, `y` to copy, and `q` to close the panel. |
+| `I` Insert | Press `i` to type at the cursor, `/` to type at the end, or click the search field. Letters and numbers now enter text. Press `Esc` to resume browsing with your search intact. If suggestions are open, the first `Esc` dismisses them. |
+| `V` Visual | Press `v` to select the current item. Move with `j` and `k`, then press Space or a number to select or deselect an item. Press `p` to merge and paste, `y` to merge and copy, or `Esc` to clear the selection. |
+
+To filter by type, press `i` and then type `/` followed by the type name. In Normal mode, `/` alone enters Insert mode without typing a slash.
+
+In Normal or Visual mode, press `:` or `Shift+L` to open the **Actions** menu. Press `l` to enter a submenu and `h` or `Shift+H` to go back one level. At the top level, `Shift+H` closes the menu and leaves Quick Panel open. Press `?` to see your current shortcuts.
 
 ## Panel Controls
 
+The shortcuts below use the **Default** layout.
+
 In single-select mode, use `↑` or `↓` to select an item, or hover over it. The first preview appears beside the list after about half a second.
 
+To see which device the item came from, check the top of the preview pane. For images, hover over the image in the preview to see the device name.
+
 When you switch items on macOS or Windows, the preview pane moves smoothly to the new row and adjusts its height to fit the content. The new content fades in without stretching text or images. Unic skips this animation for the first preview, on Linux, and when your system requests reduced motion.
+
+To paste manually, turn on **Settings → Quick Panel → Panel behavior → Copy only**. It’s off by default. With it on, pressing `Enter`, using a numbered shortcut, double-clicking an item, or applying a merged selection copies the result to your clipboard. Switch to the app where you want it and press `Cmd+V` or `Ctrl+V`.
+
+While **Copy only** is on, **Double-click action** is locked to **Copy and close**. Turn **Copy only** off to restore your previous choice. Floating Stack works the same either way.
+
+If you edit `config.toml` directly, the panel can still paste until the service reloads the file. Before choosing an item, run `unic config` and check that `quick_panel_copy_only = true` appears under `[desktop]`. To apply the change directly, use Settings or run `unic config set desktop.quick_panel_copy_only true` and wait for it to succeed.
 
 To paste with the mouse, go to **Settings → Quick Panel → Panel behavior → Double-click action** and select **Paste and close**. Place the cursor where you want to paste, open the panel with its shortcut, and double-click a history row or image tile.
 
@@ -92,14 +118,12 @@ Choose **Delete** in the **Actions** menu to remove the active item. The panel s
 
 ### Paste by position on macOS
 
-1. Open Quick Panel and hold `⌘` (Command). By default, numbers appear on the right of the first nine list items. In the image grid, look for a number on a dark background in the lower-right corner of each image on the current page.
-2. Keep holding `⌘` and press the number beside the item you want. For example, `⌘2` pastes the second item. In multi-select mode, the same shortcut selects or deselects it.
-3. Release `⌘` to hide the numbers.
+1. Open Quick Panel. The first nine items show `⌘1` through `⌘9` by default. Look on the right of each list row or in the lower-right corner of each image on the current grid page.
+2. Press the shortcut shown for the item. For example, `⌘2` pastes the second item. In multi-select mode, the same shortcut selects or deselects it.
 
 To change a shortcut, go to **Settings → Shortcuts → Quick Panel · Paste by position**. Reopen the panel to see hints based on the first shortcut for each position.
 
-- If the shortcut starts with `⌘`, hold `⌘` to see the remaining keys. For example, if you assign `⌘G` to the first item, holding `⌘` reveals `G`.
-- Other shortcuts stay visible in full. Choose **Clear Binding** to remove the shortcut and its hint for that position.
+If you assign `⌘G` to the first item, the panel shows `⌘G` in place of `⌘1`. Choose **Clear Binding** to remove the shortcut and its hint for that position.
 
 ### Send to Another Device
 
@@ -118,6 +142,8 @@ Quick Panel shares the same [search syntax](../reference/search-syntax) and sort
 - Enter `Hi 你好` to match entries containing both terms, or `"Hi 你好"` for the contiguous phrase; scroll horizontally when applied filters exceed the bar width.
 - Type `#`, `/`, `@`, `on:`, or `ext:` to open suggestions in a flyout, navigate with arrow keys, and press `Enter` or `Tab` to accept.
 - Click the sort button to the left of **Multi-select** in the bottom bar, or open the **Actions** menu (`⌘K` / `Ctrl+K`) to switch between **Recently Used** and **Last Recorded**.
+
+If the list is empty during a search, **Searching…** appears in the center of Quick Panel. If you still see previous results, a thin progress bar in the search field shows that the list is updating. The match count appears when the search finishes.
 
 List rows, image tiles, multi-select queue rows, and preview headers display the source app icon when available (using a placeholder icon if only the app name is known, or a content-type icon when no app info is present), and list rows also show a content-type badge. When the built-in **Smart Preview** plugin (`builtin.preview`) is enabled, Quick Panel shares its preview capabilities:
 
@@ -152,7 +178,7 @@ While multi-select is active, the right-side queue panel expands automatically a
 - **Merge text items**: Available when at least 2 selected items are all text, rich text, code, or links (disabled if images or files are included).
   - Press `Alt+S` (`⌥S` on macOS) or click a **Separator** chip to switch between **Newline**, **Blank Line**, **Space**, **Comma**, **Tab**, and **None**.
   - Press `Enter` for **Merge & Paste**, or `Cmd+C` / `Ctrl+C` for **Merge & Copy**.
-- **Launch Floating Stack**: Click **Float** at the bottom of the right-side queue panel or press `Shift+Enter` (`⇧⏎`) to send the selected items (or an empty queue) straight into Floating Stack for sequential paste. In multi-select mode, press `Cmd+K` / `Ctrl+K` to toggle between **Follow cursor** and **Pinned capsule**.
+- **Launch Floating Stack**: Click **Float** at the bottom of the right-side queue panel or press `Shift+Enter` (`⇧⏎`) to send the selected items (or an empty queue) straight into Floating Stack for sequential paste.
 - **Local-only history**: The merged result is saved as a new local history entry without triggering cross-device sync or [Action Cue](./action-cue).
 
 ## Floating Stack (Sequential Paste)
@@ -163,7 +189,8 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
   - **Global shortcut**: Press `⌃⌘C` (macOS) or `Ctrl+Alt+C` (Windows / Linux) to open an empty collecting stack. Each copy enqueues in order (up to 50 items, ignoring consecutive duplicates). After pasting the final item, it stays listening; press the shortcut again or `Esc` to exit.
   - **From Quick Panel multi-select**: Select items in Quick Panel and press `Shift+Enter` (or click **Float**) to load them in selection order. The session exits automatically after the last item is pasted.
 - **Local-only sequential paste**: Each paste writes only to the local clipboard and pastes into the active app without triggering cross-device sync; [Action Cue](./action-cue) pauses automatically during Floating Stack.
-- **Two display modes** (switch visually in **Settings → Quick Panel → Floating Stack**, or toggle via `⌘K` in multi-select):
+- **Switch display modes** by clicking a card in **Settings → Quick Panel → Floating Stack**. In a narrow window, the cards stack vertically. Scroll down to see the second card.
+  - In Quick Panel multi-select mode, press `⌘K` on macOS or `Ctrl+K` on Windows or Linux to open the **Actions** menu. Choose **Floating style: switch to pinned capsule** or **Floating style: switch to follow cursor**, depending on your current mode.
   - **Follow cursor (default)**: A click-through stack of up to 3 cards with a perched pixel cat smoothly follows your pointer (falls back to the pinned bottom capsule on Wayland or when cursor coordinates are unavailable).
   - **Pinned capsule (Cue style)**: Anchored at the bottom center of the active screen for keyboard-only `Tab` + paste workflows, with clickable Previous / Next / Paste / Skip / Exit controls.
 - **How pasting works**:
@@ -175,6 +202,8 @@ On macOS, the floating cards and pinned capsule show `⌘V` while Unic takes ove
 ## Custom Shortcuts
 
 In **Settings → Shortcuts**, scroll to the **Quick Panel** groups. You can change shortcuts for actions, navigation, previews, and multiple selection. **Paste by position** and **Paste plain text by position** let you assign a shortcut to each numbered result.
+
+With **Vim** selected, choose **NORMAL**, **INSERT**, or **VISUAL** under **Edit shortcuts for** before recording a shortcut. You can reuse a key across modes. **Reset layout shortcuts** resets every mode in the current layout.
 
 To change the shortcut for showing the preview, follow these steps.
 
@@ -210,11 +239,11 @@ Unic also suggests 0.5 seconds for **Open Quick Panel with Favorites** and, on W
 
 Saved shortcuts keep their original duration. To change it, click the shortcut, edit **Duration (seconds)** and click **Confirm**.
 
-When you hold a Quick Panel shortcut, a small ring beside the mouse pointer fills clockwise. Release the key early to cancel the hold. The ring lets clicks pass through and leaves your current app in focus. If your desktop cannot show the ring, the shortcut still works.
+Brief taps skip the progress ring. For a 0.5-second hold, the ring appears beside the pointer after 0.2 seconds and fills clockwise. The panel still opens 0.5 seconds after you press the key. Release the key early to cancel. The ring lets clicks pass through and leaves your current app in focus. If your desktop cannot show the ring, the shortcut still works.
 
-On Windows, keyboard focus moves to Quick Panel when a hold opens the regular panel or your favorites. Release the key, then type to search or use `↑` and `↓` to select an item without clicking the panel. Press `Esc` to clear any search or filters and then close the panel. To keep the cursor in your original text field, use **Toggle Quick Panel without taking focus**.
+On macOS and Windows, when Unic detects a combination such as `⌘Tab` or `Alt+Tab`, it cancels the hold and hides the ring. On macOS, even a quick tap of `Tab` while holding `⌘` (Command) cancels the timer. On Windows, Unic can miss a very brief tap. To open the panel, release `⌘` or `Alt` and hold it again on its own. On X11, pressing another key leaves the timer running.
 
-Unic checks only the keys you set up for holds. Pressing another key does not stop the timer, and the active app still receives the keystrokes. If you often hold a modifier while typing, try a function key such as `F8`.
+On Windows, keyboard focus moves to Quick Panel when a hold opens the regular panel or your favorites. With the Default layout, release the key, then type to search or use `↑` and `↓` to select an item without clicking the panel. Press `Esc` to clear any search or filters and then close the panel. To keep the cursor in your original text field, use **Toggle Quick Panel without taking focus**.
 
 When your history is empty, Quick Panel lists your opening shortcuts. On macOS, setup and the empty History page in the main window show only the first one. If it’s a hold, the hint includes the duration. Clearing all opening shortcuts hides the hint.
 
@@ -237,6 +266,7 @@ Corresponding options in `config.toml`:
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # Default "Cmd+Ctrl+V" on macOS
 quick_panel_double_tap = ""           # off, alt, control, or meta
+quick_panel_copy_only = false         # Copy selections and paste manually
 quick_panel_double_click = "copy"     # copy, paste, or paste_reopen
 quick_panel_cache = "low"             # "low" low occupancy; "hot" hot cache
 
@@ -254,6 +284,8 @@ intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queu
 ## Popup position
 
 On macOS and Windows, open **Settings → Quick Panel → Panel behavior → Popup position** and choose **Screen center** (default), **Follow mouse pointer**, or **Follow text cursor**.
+
+On Windows, if your monitors use different display scales, previews, action menus, and search suggestions automatically match the scale of Quick Panel on each screen.
 
 **Follow text cursor** opens the panel below the insertion point, or above it when space below is limited. If the insertion point is unavailable, it tries a compact input field and then the mouse pointer. On macOS, locating the insertion point or input field requires Accessibility permission.
 

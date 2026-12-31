@@ -43,7 +43,7 @@ paths:
 ---
 # Win/Mac 桌面资源 Benchmark
 
-Scheduled and manual `darwin-arm64` benchmarks on protected upstream `main` use a disposable macOS VM. The ARM64 memory job in full and batch checks uses a fresh graphical MacBook VM on protected upstream `main` unless `UNIC_MACBOOK=off`. It runs the same service, clipboard and Desktop measurements with unchanged limits. Intel and other platforms retain their hosted runners. Compare results from the same runner environment. Establish a new baseline when switching between hosted hardware and the VM. The separate GitHub-hosted job publishes reports.
+Scheduled and manual `darwin-arm64` benchmarks on protected upstream `main` use a disposable macOS VM. The manual Full checks ARM64 memory job uses a fresh graphical MacBook VM on protected upstream `main` unless `UNIC_MACBOOK=off`. It runs the same service, clipboard and Desktop measurements with unchanged limits. Intel and other platforms retain their hosted runners. Compare results from the same runner environment. Establish a new baseline when switching between hosted hardware and the VM. The separate GitHub-hosted job publishes reports.
 
 The `service-lifecycle-bench` Make target requires a successful Go exit,
 a successful log write and the `TestServiceLifecycleResources` pass line.
@@ -113,7 +113,7 @@ time. These include transport, so only the seven client medians determine
 the absolute verdict. Ten samples per format do not support a P95 claim.
 The fixture uses embedded adapters. It excludes service socket overhead,
 source application icon lookup, Internet latency and rendering in a paste
-target. The batch benchmark job runs this check after the service memory gate
+target. The Full checks benchmark job runs this check after the service memory gate
 and retains the checksummed evidence on failure.
 
 ## 现状
@@ -128,6 +128,7 @@ and retains the checksummed evidence on failure.
   - **Track B (`interactive`)** adds `bench_probe` to `unicd` and `desktop_e2e,bench_probe` to the Desktop pair. The [Desktop fixture](../../app/desktop/internal/desktophost/automation_e2e.go) validates `UNIC_DESKTOP_E2E_PROFILE` and uses a directory clipboard. It sets `MYGO_AUTOMATION` to a separate socket for each supported window role. The five-second JSONL probe requires a nonempty `UNIC_BENCH_METRICS_DIR`. Helper reports runtime counters. Only the GUI and Quick Panel sample window caches on the main thread.
   - Track B `bench_probe` 采集 `runtime/metrics`（`heap_alloc`、`heap_inuse`、`heap_sys`、`heap_released`、`stack_inuse`、`num_gc`、`goroutines`）以及桌面 UI 缓存与 `weak.Pointer` 对象存活归因（条目数、detail 缓存、image owner、原图、GPU 纹理存活）。探针严禁监听端口、记录剪贴板/历史正文或调用 `runtime.GC()` / 覆盖 `GOGC` / `GOMEMLIMIT`。
   - The cache probe counts accepted details, viewport IDs and occupied read slots in the application scheduler. It counts distinct bitmap owners from the render binding, visible rows and retained selection. Cancelled reads remain occupied until dispatch.
+  - In the interactive runtime JSONL, `cache.view_alive` reports whether the last observed view is still reachable. `cache.live_bitmaps` counts weakly tracked history preview bitmaps across decodes, including replaced previews. After dismissal and the scheduled collection, check for a sample with both a released view and zero live bitmaps. A missing sample cannot establish release. These counters do not measure GPU memory.
   - The original-preview probe emits readiness once per selection within a view. Each warm Quick Panel reopen creates a new view, so selecting the same image emits a fresh event with process-wide monotonic sequence numbers.
 - **双平台指标物理口径与事后归因（不可混算）**：
   - **macOS**：headline 指标采用内核 `ri_phys_footprint`（`PhysFootprintBytes`，对齐 Activity Monitor 内存列），同步采样 `RSSBytes`、`LifetimeMaxPhysFootprintBytes`、`cpu_total_ns`、idle/interrupt wakeups、threads、FDs；阶段末采集 `footprint -j` 区域归因与 `top` 交叉校验。
@@ -244,15 +245,131 @@ for commands, results, and measurement limits.
 
 ### Fixed native memory checks
 
-Select these macOS ARM64 scenarios by ID. They each run one complete pass
+On Linux, macOS and Windows run
+`./bench run service.capture-memory,service.alloc-memory,service.sync-memory --json`
+`./bench run service.text-memory,service.search-memory --json`
+and `./bench run service.auto-memory --json`. Full checks select these
+for daemon memory changes. Scheduled full checks also run
+`./bench run service.sync-soak --json` and `./bench run service.auto-soak --json`
+in independent steps so one regression does not suppress the other checks. All limits are
+strict. Initial budgets use Windows measurements and require validation on
+the other runners. Compare like platforms only. Windows measures private
+working set, Linux measures PSS and macOS measures physical footprint.
+
+* `service.text-memory` starts an isolated production daemon with sync
+  disabled. Send 60 distinct 16 KiB texts through `unic`, require a
+  history ID for every submission and verify exactly 60 rows. The
+  elapsed time includes CLI startup and the final list request.
+* `service.search-memory` seeds 10,000 ordered SQLite records before
+  starting a separate daemon. Use the local API to repeat a common term,
+  a unique ID and a miss 12 times. Require a complete index and 20, 1
+  and 0 ordered hits respectively. Repeat all 36 queries after 13 seconds
+  of inactivity. Record both first-query times and the full series.
+  Both history checks use the same PID throughout each workload and
+  sample its natural footprint every 500 ms from 30 to 35 seconds after
+  verification. All 11 samples must be present and below 24,000,000
+  bytes. See `history-memory.jsonl` in each scenario directory.
+* `service.capture-memory` reads one image through the native adapter in a
+  dedicated process. Windows uses a private window station and 5120 ? 2880
+  24-bit DIB. macOS uses a named pasteboard and Linux uses a private X server
+  (`xvfb-run`, `Xvfb`, `xauth`), both with a 3840 ? 2160 PNG containing the same 1536px photo as the sync workload on a white background. Check dimensions
+  and SHA-256. During the read require sampled process peak below 192 MiB
+  (5 ms interval) and Go allocation below 96 MiB. See `capture.json`.
+* `service.alloc-memory` takes the worst bytes and allocations per operation
+  over three four-operation runs. A 7 MiB receive must stay below 9 MiB
+  and 32 allocations, submission JSON below 20 MiB and 512 allocations,
+  and QR processing below 4 MiB and 2,048 allocations. Check the 2 MiB
+  index operation below 3 MiB and 32 allocations. PNG reads with known
+  and unknown lengths must stay below 8 MiB and 16 allocations, and
+  16 MiB and 64 allocations respectively. For 1 KiB, 1 MiB plus tag and
+  4 MiB plus tag relay downloads require less than 64 KiB, 1.5 MiB and
+  5 MiB respectively, each below 256 allocations. These limits allow
+  transient HTTP setup costs while guarding against an extra full-size
+  buffer on large reads. See `allocation.txt` for B/op and allocs/op.
+* `service.sync-memory` runs three batches of six distinct 1536 ? 1536 PNGs
+  on the same pair of production daemons. `service.sync-soak` runs 52 batches
+  (at least 30 minutes). The sender uses the local submissions API. Verify
+  remote receipt and receiver history SHA-256 on every transfer. For each
+  PID require peak below 80 MB during transfer (25 ms sampling) and the next
+  30 seconds (200 ms sampling), then below 24 MB for five seconds. Each later
+  settled median must be less than 8 MB above the first. See `sync-memory.jsonl`.
+  Sampling can miss shorter spikes. Native capture and API submission are
+  separate experiments.
+* `service.auto-memory` and `service.auto-soak` use the same 3 or 52 batches,
+  sampling, per-daemon limits and growth rule. They build with `unic_e2e`
+  for private clipboard selection. Two external processes hold distinct
+  named pasteboards on macOS, Xvfb displays on Linux or noninteractive
+  window stations on Windows. The Windows fixture checks the station is
+  private before admitting the daemon and its normal child reader.
+  The benchmark enables the Desktop adapter on both services. An external
+  writer copies each PNG to the sender clipboard. The controller waits for
+  new peer history and an empty received queue before probing the peer
+  clipboard. Only a matching PNG SHA-256 read from that clipboard counts.
+  There is no submissions request, explicit send or manual apply. The
+  transfer window includes the external copy and readback. Driver memory
+  is excluded. On Windows, `Readers` in the timeline holds private working
+  sets in sender and receiver order. Require both child readers in every
+  transfer batch and a separate peak below 80 MB for each. They may exit
+  after inactivity. The daemon limit includes OS memory charged to the
+  clipboard owner while the last image is available for paste.
+
+The [mobile binding case](../../e2e/CASES.md) exercises the shared Android
+and iOS observation path with two embedded Engines on a host. It checks
+three batches of three unique 1024 ? 1024 PNGs, remote digests, combined
+Go heap peak below 80 MB, average allocations including fixture generation
+below 64 MiB per image, natural retained heap median below 24 MB after
+30 seconds and post-GC object growth below 8 MB from batch one. It does
+not measure native app memory, device clipboard access or UI overhead.
+
+**Windows Quick Panel.** On an idle, signed-in Windows amd64 desktop, set
+`UNIC_E2E_GUI=1` and run `sh ./bench run desktop.quick-panel-memory --json`.
+Reserve the desktop and leave Ctrl+Alt+V free for the temporary tray.
+The fixed standard run uses private profiles with 200 texts, 12 images
+(2048 × 1536) and five files. It rejects profile overrides. The independent
+`desktop.quick-panel` lifecycle comparison remains available on both desktop
+benchmark platforms.
+
+| Observation | Required result |
+| --- | --- |
+| First hidden panel and highest warm hidden median | Each < 40 MiB |
+| Highest visible median | < 60 MiB |
+| Settled growth across ten warm reopens | < 6 MiB |
+| Maximum live decoded bitmaps after dismissal | 0 |
+| Warm Ctrl+Alt+V to visible content, nearest-rank P95 of 25 | < 85 ms |
+
+The production run measures only the panel PID. The first opening and ten
+reopens each have five private working set observations 200 ms apart after
+one second visible and two seconds hidden. Use each window's median.
+Growth compares the median of the first three warm hidden windows to the
+last three, floored at zero. The first opening has its own absolute check.
+The tray, service and time before first use contribute no memory samples.
+
+A separate instrumented run requires a fresh full-resolution preview event
+and positive live bitmap count on every opening. The first runtime record
+after two seconds hidden must include an explicit count, even after the view
+is collected. Missing evidence, a changed PID, visibility mismatch, changed
+clipboard or an incomplete run fails the job. No extra GC runs for the gate.
+
+After the production memory windows, a calibration and a warm-up precede
+25 global shortcut samples with at least 1.3 seconds hidden. The timer runs
+from synthetic keyboard dispatch through the first matching desktop crop.
+Both panel fill and text edges must match. Verify the foreground PID and
+geometry, and discard all pixel buffers without writing screenshots. This
+includes capture overhead and excludes keyboard hardware and display
+scanout. The fixed ceiling applies even if a baseline was slower.
+See `candidate/desktop.quick-panel-memory/1/report.json` for raw windows,
+probe snapshots, executable hashes and latency samples. A missing desktop
+or unavailable shortcut cannot yield a passing result.
+
+Select these additional macOS ARM64 scenarios by ID. They each run one complete pass
 per source, including the internal warm-up and settling windows. They reject
 `--quick`, `--soak` and `--repetitions`. Group defaults stay unchanged.
 
 | ID | Scope | Strict limit per window |
 | --- | --- | ---: |
-| `service.memory-gate` | Audit, paired image transfer and reconnect, nine windows | 32,000,000 bytes |
-| `service.audit-memory` | Startup and post-query, two windows | 32,000,000 bytes |
-| `service.reconnect` | Offline, post-search and online, three windows | 32,000,000 bytes |
+| `service.memory-gate` | Audit, paired image transfer and reconnect, thirteen windows | 80,000,000 bytes active and early recovery, 24,000,000 otherwise |
+| `service.audit-memory` | Startup and post-query, two windows | 24,000,000 bytes |
+| `service.reconnect` | Offline, post-search and online, three windows | 24,000,000 bytes |
 | `desktop.helper-memory` | Resident Helper with a configured shortcut and notifications, no windows | 15,000,000 bytes |
 | `desktop.idle-memory` | Visible History GUI, quiet samples | 100,000,000 bytes |
 
@@ -266,8 +383,8 @@ Inspect `candidate/<id>/1/report.json` for native details. Keep the system
 clipboard unchanged throughout a measurement.
 
 The [full workflow](../../.github/workflows/full-checks.yml) runs
-`Bench memory (macOS ARM64)` for [ten-PR batches and daily checks](releases.md#ten-merged-prs)
-and manual Full checks runs. The protected upstream workflow uses the
+`Bench memory (macOS ARM64)` for nightly and manual runs, outside [release acceptance](releases.md#ten-merged-prs).
+Nightly runs use hosted macOS. Manual runs on protected upstream main use the
 disposable MacBook VM described above with a hosted `macos-15` fallback.
 Release packaging requests skip this benchmark.
 It runs service memory,
@@ -299,9 +416,10 @@ second apart.
 The same gate runs the paired image scenario with two isolated daemons and a
 loopback relay. It verifies delivery of six PNGs, then samples each daemon
 from 30 to 50 seconds after the transfer. Every physical footprint sample
-in the startup, paired idle, and settled windows must be below 32,000,000
-bytes per daemon. Equality fails. Active workload measurements and lifetime
-peaks are diagnostic.
+in the startup, paired idle, and settled windows must be below 24,000,000
+bytes per daemon. Transfer and the first 30 seconds of recovery must each
+stay below 80,000,000 bytes per daemon. Equality fails. Lifetime peaks are
+diagnostic.
 
 The paired scenario sets `BENCH_HEAP_TIMING=1` on the sender. On macOS,
 `heap3225` lines show the Unix timestamp in milliseconds, timer stage
@@ -337,7 +455,7 @@ daemon startup, pairing, readiness or shutdown records the setup step
 without exposing pairing data. After the hub restarts, the check measures
 three settled windows on this PID.
 Each window starts after 30 seconds of settling. Samples are 250 ms apart.
-Every hub footprint sample must be below the same 32,000,000 byte limit.
+Every hub footprint sample must be below the same 24,000,000 byte limit.
 The check verifies the expected peer count at the start, every five seconds
 and at the final sample of each window.
 

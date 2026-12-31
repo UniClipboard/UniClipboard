@@ -1,8 +1,8 @@
 # Case: Sidebar collapse
 # Mode: view
-# Purpose: Sidebar closing tail, reopening and interrupted-transition reversal.
-# Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
-# Expected: Animated content geometry remains continuous and preserves sidebar state.
-# Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+# Purpose: Sidebar closing tail, reopening, interrupted animation and full-shell Copy Feedback resize.
+# Steps: Toggle History navigation, then select Files at the pointer and resize Settings in both directions through docking and wrapping.
+# Expected: Continuous sidebar motion, one-way preview reflow, preserved focus, scroll context, selection and manual hiding.
+# Forbidden: Layout reversal during a one-way drag, unreachable controls or software-view images labeled as native evidence.
 
 acceptance desktopui sidebar-collapse

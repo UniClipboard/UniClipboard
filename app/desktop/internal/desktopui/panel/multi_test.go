@@ -16,6 +16,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
@@ -463,6 +465,18 @@ func (s *stubQuickPanelClipboard) ApplyLocalOnly(ctx context.Context, _ *api.Cli
 func (s *stubQuickPanelClipboard) Matches(_ string) bool { return true }
 
 func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
+	testPanelMergeText(t, true, false)
+}
+
+func TestQuickPanelCopyOnlyMergeWithoutTarget(t *testing.T) {
+	testPanelMergeText(t, false, true)
+}
+
+func TestQuickPanelMergeWithoutTargetRequiresCopyOnly(t *testing.T) {
+	testPanelMergeText(t, false, false)
+}
+
+func testPanelMergeText(t *testing.T, canPaste, copyOnly bool) {
 	longA := strings.Repeat("A", 2400) + "-tailA"
 	longB := strings.Repeat("B", 2400) + "-tailB"
 
@@ -471,6 +485,11 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 	submitCh := make(chan struct{}, 1)
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, _ *http.Request) {
+		cfg := config.Default()
+		cfg.Desktop.QuickPanelCopyOnly = copyOnly
+		_ = json.NewEncoder(w).Encode(config.State{Config: cfg})
+	})
 	// h2 is intentionally omitted from l.items (simulating filtered-out entry)
 	// and has HTML at part 0, text/plain at part 1.
 	mux.HandleFunc("GET /v1/history/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -555,6 +574,7 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 		Changed: func() {},
 	})
 	ctrl.Open()
+	ctrl.CanPaste = canPaste
 	p.live.system = ctrl
 	// Only h1 is in l.items; h2 must be resolved via GET /v1/history/h2.
 	p.live.binding.Browse.Items = map[string]api.HistoryItem{
@@ -571,6 +591,16 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 	p.setMergeSeparator("blank")
 
 	p.mergeAndApply(true, false)
+	if !canPaste && !copyOnly {
+		for deadline := time.Now().Add(3 * time.Second); p.queue.Busy() && time.Now().Before(deadline); {
+			p.Poll()
+			time.Sleep(time.Millisecond)
+		}
+		if p.queue.Busy() || ctrl.Busy || len(submitCh) != 0 || len(p.queue.IDs()) != 2 {
+			t.Fatal("missing target must preserve selection without submitting a merge")
+		}
+		return
+	}
 
 	select {
 	case <-submitCh:
@@ -621,6 +651,9 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 	inContent := make(chan struct{}, 1)
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(config.State{Config: config.Default()})
+	})
 	mux.HandleFunc("GET /v1/history/{id}/content", func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case inContent <- struct{}{}:
@@ -694,7 +727,7 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		p.Poll()
-		if !p.queue.Busy() {
+		if !p.queue.Busy() && !ctrl.Busy {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -826,7 +859,7 @@ func TestQuickPanelPostHidePasteFailurePreservesMergeQueueOnReopen(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	client := api.NewClient("/nonexistent.sock")
+	client := api.NewClientWithHandler(demoapi.New(fixtures.Desktop("light"), "history"))
 	pp := NewProcessPanel(panelhost.New(ctx, client, nil, config.Default, &stubQuickPanelPlatform{}), nil)
 	q := pp.newOpenState(false)
 	pp.state = q

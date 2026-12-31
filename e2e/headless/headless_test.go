@@ -192,11 +192,7 @@ func TestProductionHeadless(t *testing.T) {
 	})
 	for _, name := range []string{"unic", "unicd"} {
 		path := filepath.Join(bin, name)
-		cmd := exec.CommandContext(ctx, "go", "build", "-race", "-o", path, "./app/service/cmd/"+name)
-		cmd.Dir = root
-		if out, e := cmd.CombinedOutput(); e != nil {
-			t.Fatalf("build %s: %v\n%s", name, e, out)
-		}
+		installProductionBinary(ctx, t, root, name, path)
 		b, e := os.ReadFile(path)
 		need(t, e)
 		sum := sha256.Sum256(b)
@@ -907,4 +903,20 @@ func sourceHashes(root string) (map[string]string, error) {
 		}
 	}
 	return hashes, nil
+}
+
+func installProductionBinary(ctx context.Context, t *testing.T, root, name, dest string) {
+	t.Helper()
+	// CI verifies the archive before the suite. Each scenario owns its copy.
+	if dir := os.Getenv("UNIC_HEADLESS_RACE_BIN"); dir != "" {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		need(t, err)
+		need(t, os.WriteFile(dest, data, 0o700))
+		return
+	}
+	cmd := exec.CommandContext(ctx, "go", "build", "-race", "-o", dest, "./app/service/cmd/"+name)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v\n%s", name, err, out)
+	}
 }

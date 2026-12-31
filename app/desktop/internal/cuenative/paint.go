@@ -20,6 +20,10 @@ func (v ink) fade(a float32) ink {
 }
 
 func (w *surface) paint(g canvas, countdown bool) {
+	if w.card != nil {
+		w.paintCard(g, countdown)
+		return
+	}
 	s, p := w.state, w.colors
 	g.box(0, 0, w.width, height, radius, 0, p.CueBg)
 	action, transfer := s.ActionOpacity(), float32(1)
@@ -58,6 +62,9 @@ func (w *surface) paintActions(g canvas, alpha float32) {
 				bg = p.Accent600
 			}
 			g.box(r.x, 6, r.w, button, button/2, 0, bg.fade(alpha))
+			if w.hot == i && w.pressed == i {
+				g.box(r.x, 6, r.w, button, button/2, 0, rgba(0, 0, 0, .12*alpha))
+			}
 			if key := cueview.FormatShortcutBadge(w.state.Shortcut); key != "" {
 				r.w -= w.paintKey(g, r, key, alpha)
 			}
@@ -67,6 +74,9 @@ func (w *surface) paintActions(g canvas, alpha float32) {
 			}
 			if w.hot == i {
 				g.box(r.x, 6, r.w, button, button/2, 0, p.SubtleHover.fade(alpha))
+				if w.pressed == i {
+					g.box(r.x, 6, r.w, button, button/2, 0, p.Border.fade(alpha))
+				}
 			}
 		}
 		color = color.fade(alpha)

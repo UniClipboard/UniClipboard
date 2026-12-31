@@ -110,8 +110,11 @@ func scenarioQuickPanel(t *testing.T) {
 			proof.SavePNG(t, filepath.Join(dir, "view-shortcut-panel.png"), panel.Image())
 		}
 		if runtime.GOOS == "darwin" {
+			if !panel.HasExactText("⌘G") || panel.HasExactText("⌘1") {
+				t.Fatal("missing remapped shortcut before Command")
+			}
 			panel.HoldModifiers(ui.Cmd)
-			if !panel.HasExactText("G") || panel.HasExactText("1") {
+			if !panel.HasExactText("⌘G") || panel.HasExactText("⌘1") {
 				t.Fatal("result hint ignored custom Command+G")
 			}
 			if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
@@ -508,6 +511,8 @@ func scenarioQuickPanel(t *testing.T) {
 				p.live.system.(*quickpanel.Controller).CanPaste = false
 				tt.ClickCount(point, 1)
 				tt.ClickCount(point, 2)
+				// An open panel must resolve the active Copy only preference before rejecting the target.
+				waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
 			case "shift":
 				tt.Press(point, ui.Shift)
 				tt.Release(point)

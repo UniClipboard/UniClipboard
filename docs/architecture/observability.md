@@ -51,6 +51,8 @@ paths:
   - app/desktop/internal/desktophost/startup.go
   - app/desktop/internal/helper/startup_telemetry.go
   - app/desktop/cmd/unic-desktop/diagnostics_actions.go
+  - app/desktop/internal/desktopapp/reports
+  - app/desktop/internal/desktopui/reportui
   - internal/logarchive
   - e2e/cli/logs_export_e2e_test.go
   - app/service/cmd/unic/requirements.go
@@ -70,14 +72,17 @@ paths:
   - bindings/mobile/resource.go
   - bindings/e2e/mobile-diagnostics
   - bindings/scripts/build-mobile.sh
-  - app/expo/modules/unic-engine/ios/ResourcePowerCollector.swift
-  - app/expo/modules/unic-engine/ios/MetricKitSubscriber.swift
-  - app/expo/modules/unic-engine/ios/UnicEngineModule.swift
-  - app/expo/targets/keyboard/KeyboardResourceCollector.swift
+  - app/ios/Host/ResourcePowerCollector.swift
+  - app/ios/Host/MetricKitSubscriber.swift
+  - app/ios/Host/MetricKitReports.swift
+  - app/ios/Host/EngineHost.swift
+  - app/ios/Host/EngineHostDiagnostics.swift
+  - app/ios/Host/EngineHostStartup.swift
+  - app/ios/Host/EngineHostLifecycle.swift
+  - app/ios/Extensions/keyboard/KeyboardResourceCollector.swift
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
-  - app/expo/src/screens/settings/DiagnosticsSettings.tsx
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
-  - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
+  - app/ios/Unic/RootSettings.swift
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
   - app/expo/src/lib/errorTracking.tsx
 ---
@@ -107,9 +112,20 @@ At INFO it records readiness, reconnects and a minute summary of native read
 attempts, accepted change observations (excluding unchanged results), failures,
 the latest phase and time since the last poll. An active loop does not prove
 a history write. DEBUG records individual observation dispositions. WARN records
-failed phases with allowlisted codes and detects a phase without progress for
+failed phases with allowlisted codes, including `cancelled` for a cancelled
+request and `closed` for a closed Engine. It detects a phase without progress for
 at least five seconds, sampled every five seconds outside the observer lock.
-Repeated warnings for the same phase and result are limited to one per minute.
+Repeated warnings for the same phase and result are limited to one per minute
+with a separate slot for known images (`content_kind=image`). A preceding
+failure on another kind of copy cannot suppress the image warning.
+
+Each summary counts successful unblocked image reads including the initial
+baseline (`image_reads`), successful image imports for change processing
+(`image_imports`), accepted image changes excluding unchanged results
+(`image_observations`) and those returning a history ID (`image_persisted`).
+The last count includes reused records. Each step counts in the interval in
+which it finishes, so a single copy can span two reports. DEBUG includes
+successful image reads and change imports alongside observation dispositions.
 The adapter excludes native sequence numbers, application names, payloads, paths,
 identifiers and raw errors. These records never enter remote export.
 
@@ -120,7 +136,11 @@ elapsed milliseconds and a fixed failure reason when applicable. The reason
 distinguishes snapshot preparation, pre-write checks, native writes, read-back
 checks, baseline import and Engine confirmation. File read-back distinguishes
 count and path mismatches. Failures use `WARN`. Applied and deferred outcomes
-use `DEBUG`. These records use the local log level and contain no clipboard
+use `INFO` for received content and `DEBUG` for history. Before a ticket is
+issued, the adapter logs an `INFO` skip for a superseded newest receipt,
+disabled channel, unavailable baseline, unverified prior write, local change
+or rejected request. Repeated polls of the same superseded head stay quiet.
+These records use the local log level and contain no clipboard
 content, paths, identifiers or raw errors. They stay outside the remote log bridge.
 
 Reconnect catch-up records a fixed query outcome and elapsed time at local
@@ -169,6 +189,8 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - Receive admission records malformed part sizes, over-limit headers, or mismatched totals as categorical `rejected` outcomes (`invalid_argument`, `limit_exceeded`, `resource_exhausted`) before reserving resources. External channels supply their actual part byte lengths. No rejected bytes, source identity or raw error text enters the record.
 - Receive failures/rejections and failed peer sends emit `WARN` `pipeline.failed` logs using only the allowlisted `stage`, `result`, `backend`, `content_kind`, and `code` attributes. Built-in peer-session body read/write idle timeouts are preserved as `timeout` across session close reasons, Engine diagnostics, and Operation target errors.
 - Local `WARN` records named `sync.lan_discovery` identify the failed step, address family and reason category when LAN listener setup fails or the built-in mDNS responder or browser exits with an error. The Bonjour publisher, resolver and native browser bridge report terminal errors on the same local channel. Debug records distinguish a native registration or browse start from a portable multicast write. Preserve only approved operation names and numeric error codes. The [log handler](../../internal/observability/logs.go) drops incomplete records and excludes this event from telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
+- The local handler also accepts `clipboard.handoff` from marked clipboard submissions. It retains only origin and the sync decision. A queued decision does not confirm delivery.
+- After publication, History sends at most one `history.decision` through the [local handler](../../internal/observability/history_log.go). Joins and exact or rich-text reuse appear at INFO. At DEBUG a miss can compare against one previous in-memory sample. No clipboard bytes are read for diagnostics. The record excludes content, file names, device identities and stored IDs. The remote bridge never receives it. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - Local `INFO` records named `sync.peer_send` show queue wait, route decisions, time to first receiver progress and terminal failures, including failures before route selection. Mobile extensions also log rejected history submissions without a queued operation. Ordinary route decisions can include the LAN setup result, elapsed LAN time and the initial passive P2P observation before preflight. The [LAN readiness probe](../../engine/internal/transport/lan/approved.go) distinguishes a faster peer from a timeout or lost connection. Fallback retains the result and the time spent waiting for LAN. A later session replacement does not update that snapshot. An unknown path can carry a freshness or session reason. The local queue retains these records independently of telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - Desktop and mobile diagnostic archives include retained `sync.connection` startup failures (`network_start` and `listener_start` with `result=failed`) at local `WARN` level, and include all other `sync.connection` and `sync.transfer` records at local `DEBUG` level when local debug logging is active. `sync.connection` covers Tailcat startup, listening, dialing, identity handshake, session publication and termination, manual checks, network-change handling, and liveness probes (distinguishing local frame writes, received frames, and expired response waits). `sync.transfer` records per-transfer P2P direction, content kind, result, transport path (`direct`, `derp`, `peer_relay`, or `unknown`), declared/transferred byte counts, and stage durations (`total_ms`, `body_ms`, plus outgoing `write_slot_ms`, `ack_ms`, and `receipt_stage`). Both use the local log queue independently of telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. A storage address rejection can include the blocked IP in `blocked_ip` on local send or receive events, including in a user-exported archive. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
@@ -228,6 +250,26 @@ worker/SDK/transport cleanup. A child (including a pending receipt's retained
 trace context) cannot attach to a re-enabled generation. Local process totals
 expose drops and finite export failures in `traces` state; health metrics
 include `signal=traces` when metrics are enabled.
+
+## Desktop support reports
+
+Desktop shares a filtered report only after the user reviews the summary and
+confirms the upload. [Local log selection](../../internal/logarchive/export.go)
+is shared with offline export. [The client](../../app/desktop/internal/desktopapp/reports)
+uses the [support report contract](../contracts/observability-contract.md#desktop-support-reports)
+to select fields and contact the dedicated reports origin. It reads the
+[network proxy](../contracts/local-service-config-contract.md#network-proxy)
+from the active profile before each upload, status check, retry and deletion.
+The startup error screen uses the same client without relying on the service.
+The request deadline includes automatic proxy selection. A synchronous
+system lookup may finish later. It receives only the origin and cannot
+dispatch a request. Each client allows at most one such lookup at a time.
+A failed manual proxy never triggers a direct connection. If local proxy
+validation blocks a retry before dispatch, the same snapshot remains
+eligible within the original retry window. Each operation
+has its own key under the private profile's `support-reports` directory.
+Neither the ZIP nor the key is shared with support. Only an explicit copy
+action writes the public ID to the clipboard.
 
 ## Offline log archive
 
@@ -309,7 +351,7 @@ The service is the sole exporter; Desktop does not receive the analytics identif
 `analytics.go` uses the official PostHog Go SDK with one aggregate 1024-event admission bound, 64-event batches, five-second batching, no retries and a three-second HTTP timeout.
 A final transport filter removes SDK-added system properties. The transport bounds response reads and rejects destinations other than the selected origin and `/batch/`.
 Person processing and GeoIP are disabled. A separate random profile identifier supports installation retention without using device identity.
-The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exception_export.go` and `crash_collection.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop`, `unic-helper` and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable), and Expo JS forwards unhandled exceptions over `UnicEngineModule` (`app/expo/src/lib/errorTracking.tsx` → `bindings/mobile`). Raw panic/error text outside allowlisted runtime prefixes is replaced with `"redacted"`, local filesystem prefixes are stripped from stack frames, and per-fingerprint cooldown plus hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-contract.md#17-error-tracking-and-crash-reporting-exception).
+The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exception_export.go` and `crash_collection.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop`, `unic-helper` and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable), and Expo JS forwards unhandled exceptions over `UnicEngineModule` (`app/expo/src/lib/errorTracking.tsx` → `bindings/mobile`). Crash pickup and the final transport filter use the same allowlist. Both preserve exact canonical runtime values and discard private details. Stack frames omit local filesystem prefixes. Per-fingerprint cooldown and hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-contract.md#17-error-tracking-and-crash-reporting-exception).
 The identifier persists while enabled, rotates after disable, and is never attached to logs or metrics. A CLI-temporary service start counts as a process start (`app_started`), not an installation; the identifier persists across temporary restarts. Disabling the telemetry master or analytics switch suppresses product events and analytics-identifier creation.
 An invalidation marker prevents reuse after an interrupted identity cleanup where it can be persisted.
 

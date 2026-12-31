@@ -16,6 +16,7 @@ import (
 type managementState struct {
 	sync.Mutex
 	subjects map[api.PluginID]*managementSubject
+	pairing  map[api.PluginID]bool
 }
 
 type managementSubject struct {
@@ -26,18 +27,48 @@ type managementSubject struct {
 }
 
 type managementRun struct {
-	pluginStep string
-	owner      [32]byte
-	snapshot   api.ManagementSnapshot
-	requests   map[string]plugin.ManagementRequest
-	text, qr   string
-	deadline   time.Time
-	timer      *time.Timer
-	pending    chan struct{}
+	channelAllowed bool
+	candidate      *plugin.ChannelCandidate
+	pluginStep     string
+	owner          [32]byte
+	snapshot       api.ManagementSnapshot
+	requests       map[string]plugin.ManagementRequest
+	text, qr       string
+	deadline       time.Time
+	timer          *time.Timer
+	pending        chan struct{}
 }
 
 func managementError(code api.Code) error {
 	return &Error{Code: code, Message: "plugin management unavailable"}
+}
+
+// Reserve the same instance for legacy PairChannel and interactive enrollment,
+// including the gap between remote completion and local authorization.
+func (m *managementState) reservePairing(id api.PluginID) bool {
+	m.Lock()
+	defer m.Unlock()
+	if m.pairing[id] {
+		return false
+	}
+	if s := m.subjects[id]; s != nil {
+		for _, r := range s.runs {
+			if r.channelAllowed && (r.snapshot.Status == "running" || r.pending != nil) {
+				return false
+			}
+		}
+	}
+	if m.pairing == nil {
+		m.pairing = make(map[api.PluginID]bool)
+	}
+	m.pairing[id] = true
+	return true
+}
+
+func (m *managementState) releasePairing(id api.PluginID) {
+	m.Lock()
+	defer m.Unlock()
+	delete(m.pairing, id)
 }
 
 func (e *Engine) managementHandler(id api.PluginID) (plugin.Manager, any, []plugin.ManagementOperation) {
@@ -69,6 +100,9 @@ func (e *Engine) managePlugin(ctx context.Context, in api.ManagementCommand) (ap
 	var empty api.ManagementSnapshot
 	if in.Profile != "instance-display-wait-v1" {
 		return empty, managementError(api.CodeUnsupported)
+	}
+	if in.Input != "" && (in.Method != "submit" || len(in.Input) > 16) {
+		return empty, managementError(api.CodeInvalidArgument)
 	}
 	if len(in.Authorization) < 32 || len(in.Authorization) > 128 {
 		return empty, managementError(api.CodePermissionDenied)
@@ -106,11 +140,14 @@ func (e *Engine) manageSubject(ctx context.Context, in api.ManagementCommand, su
 	if subject.revision != in.Subject {
 		return empty, managementError(api.CodeConflict)
 	}
+	if in.Method == "start" && m.pairing[in.Instance] && slices.ContainsFunc(ops, func(op plugin.ManagementOperation) bool { return op.ID == in.Operation && op.Channel }) {
+		return empty, managementError(api.CodeConflict)
+	}
 	run, cached, err := m.admit(subject, in, ops)
 	if err != nil || cached {
 		return cachedManagement(run, err)
 	}
-	if in.Method == "read" && (run.snapshot.Kind == "display" || run.pending != nil) {
+	if in.Method == "read" && (run.snapshot.Kind != "wait" && !run.snapshot.Poll || run.pending != nil) {
 		return run.snapshot, nil
 	}
 	if in.Method == "cancel" && run.pending != nil {
@@ -182,7 +219,7 @@ func (m *managementState) admit(s *managementSubject, in api.ManagementCommand, 
 			if time.Now().After(r.deadline) {
 				return nil, false, managementError(api.CodeResourceExpired)
 			}
-			if req != in.ManagementRequest || r.owner != owner {
+			if req != requestIdentity(in.ManagementRequest, owner) || r.owner != owner {
 				return nil, false, managementError(api.CodeConflict)
 			}
 			return r, true, nil
@@ -192,7 +229,11 @@ func (m *managementState) admit(s *managementSubject, in api.ManagementCommand, 
 		if !slices.ContainsFunc(ops, func(op plugin.ManagementOperation) bool { return op.ID == in.Operation }) || in.Run != "" {
 			return nil, false, managementError(api.CodeUnsupported)
 		}
-		return m.start(s, owner)
+		r, cached, err := m.start(s, owner)
+		if err == nil {
+			r.channelAllowed = slices.ContainsFunc(ops, func(op plugin.ManagementOperation) bool { return op.ID == in.Operation && op.Channel })
+		}
+		return r, cached, err
 	}
 	r := s.runs[in.Run]
 	if r == nil || r.owner != owner || time.Now().After(r.deadline) {
@@ -201,10 +242,34 @@ func (m *managementState) admit(s *managementSubject, in api.ManagementCommand, 
 	if in.Method == "cancel" {
 		return r, r.snapshot.Status != "running", nil
 	}
-	if r.snapshot.Status != "running" || in.Method != "submit" || !in.Acknowledge || r.snapshot.Kind != "display" || in.Step != r.snapshot.Step || in.Revision != r.snapshot.Revision {
+	if r.snapshot.Status != "running" || in.Method != "submit" || !in.Acknowledge || !validSubmission(r.snapshot.ManagementResult, in.Input) || in.Step != r.snapshot.Step || in.Revision != r.snapshot.Revision {
 		return nil, false, managementError(api.CodeConflict)
 	}
 	return r, false, nil
+}
+
+// Keep only an owner-bound digest of transient form input for retry checks.
+func requestIdentity(req plugin.ManagementRequest, owner [32]byte) plugin.ManagementRequest {
+	if req.Input != "" {
+		h := sha256.Sum256(append(owner[:], req.Input...))
+		req.Input = string(h[:])
+	}
+	return req
+}
+
+func validSubmission(step plugin.ManagementResult, input string) bool {
+	if step.Kind == "form" {
+		if len(input) != step.Digits || step.Digits < 1 || step.Digits > 16 {
+			return false
+		}
+		for _, v := range input {
+			if v < '0' || v > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	return input == "" && (step.Kind == "register" || step.Kind == "confirm" || step.Kind == "display" && !step.Poll)
 }
 
 func (m *managementState) start(s *managementSubject, owner [32]byte) (*managementRun, bool, error) {
@@ -251,7 +316,7 @@ func (e *Engine) advanceManagement(ctx context.Context, in api.ManagementCommand
 		return empty, managementError(api.CodeConflict)
 	}
 	if in.Method != "read" {
-		r.requests[in.Request] = in.ManagementRequest
+		r.requests[in.Request] = requestIdentity(in.ManagementRequest, r.owner)
 	}
 	r.pending = make(chan struct{})
 	defer func() { close(r.pending); r.pending = nil }()
@@ -262,6 +327,10 @@ func (e *Engine) advanceManagement(ctx context.Context, in api.ManagementCommand
 	if in.Method == "submit" {
 		req.Step = r.pluginStep
 		req.Acknowledge = true
+		req.Input = in.Input
+	}
+	if r.candidate != nil {
+		return e.finishRegistration(ctx, in, r, generation)
 	}
 	e.management.Unlock()
 	result, err := callManagement(ctx, handler, req)
@@ -275,13 +344,61 @@ func (e *Engine) advanceManagement(ctx context.Context, in api.ManagementCommand
 		r.interrupt()
 		return r.snapshot, nil
 	}
-	r.update(&e.management, result)
+	if result.Channel != nil {
+		c := result.Channel
+		if !r.channelAllowed || result.Status != "succeeded" || req.Method == "cancel" || len(c.Context) == 0 || len(c.Context) > 256 || c.Name == "" || len(c.Name) > 256 {
+			r.interrupt()
+		} else {
+			r.candidate = &plugin.ChannelCandidate{Context: slices.Clone(c.Context), Name: c.Name}
+			result = plugin.ManagementResult{Status: "running", Kind: "confirm", Step: "register", Text: c.Name, TTLSeconds: 120}
+		}
+	}
+	if r.snapshot.Status == "running" {
+		if req.Method == "read" && result.Poll && result.Kind == r.snapshot.Kind && result.Step == r.pluginStep {
+			return r.snapshot, nil
+		}
+		r.update(&e.management, result)
+		if r.candidate != nil {
+			r.snapshot.Kind = "register"
+		}
+	}
 	if r.snapshot.Status != "running" || in.Method != "read" || result.Kind == "display" {
 		if err := e.management.subjects[in.Instance].save(); err != nil {
 			return empty, err
 		}
 	}
 	return r.snapshot, nil
+}
+
+// A provider may propose a group but only a fresh host confirmation can publish it.
+func (e *Engine) finishRegistration(ctx context.Context, in api.ManagementCommand, r *managementRun, generation any) (api.ManagementSnapshot, error) {
+	c := r.candidate
+	result := plugin.ManagementResult{Status: "cancelled", Effect: "remote"}
+	if in.Method == "submit" {
+		changes := &e.plugs.Registry().Changes
+		e.management.Unlock()
+		changes.Lock()
+		e.management.Lock()
+		defer changes.Unlock()
+		_, current, _ := e.managementHandler(in.Instance)
+		result.Status = "interrupted"
+		if current != generation || r.snapshot.Status != "running" {
+			r.interrupt()
+			return api.ManagementSnapshot{}, managementError(api.CodeConflict)
+		}
+		if time.Now().Before(r.deadline) && ctx.Err() == nil {
+			_, err := e.dev.AddChannel(api.AddChannelRequest{BackendID: in.Instance, RemoteContext: c.Context, ReportedName: c.Name}, e.obs.Generation(), false)
+			if err == nil {
+				result.Status = "succeeded"
+			} else {
+				result.Status = "failed"
+			}
+		}
+	}
+	r.candidate = nil
+
+	r.update(&e.management, result)
+	return r.snapshot, e.management.subjects[in.Instance].save()
 }
 
 func callManagement(ctx context.Context, h plugin.Manager, req plugin.ManagementRequest) (plugin.ManagementResult, error) {
@@ -302,7 +419,24 @@ func validManagementResult(v plugin.ManagementResult) bool {
 	}
 	switch v.Status {
 	case "running":
-		return (v.Kind == "wait" && v.Text == "" && v.QR == "") || (v.Kind == "display" && v.Step != "" && len(v.Step) <= 64)
+		if v.Kind != "form" && v.Digits != 0 {
+			return false
+		}
+		if v.Kind == "wait" {
+			return v.Text == "" && v.QR == "" && !v.Poll
+		}
+		if v.Step == "" || len(v.Step) > 64 {
+			return false
+		}
+		switch v.Kind {
+		case "display":
+			return v.Text != "" || v.QR != ""
+		case "confirm":
+			return !v.Poll && v.Text != "" && len(v.Text) <= 512 && v.QR == ""
+		case "form":
+			return v.Text != "" && !v.Poll && v.Digits >= 1 && v.Digits <= 16 && v.QR == "" && len(v.Text) <= 512
+		}
+		return false
 	case "failed", "succeeded", "cancelled", "interrupted":
 		return slices.Contains([]string{"none", "local", "remote", "unknown"}, v.Effect)
 	}
@@ -310,6 +444,8 @@ func validManagementResult(v plugin.ManagementResult) bool {
 }
 
 func (r *managementRun) interrupt() {
+	r.candidate = nil
+
 	if r.timer != nil {
 		r.timer.Stop()
 	}
@@ -335,7 +471,9 @@ func (r *managementRun) update(m *managementState, v plugin.ManagementResult) {
 		r.deadline = time.Now().Add(24 * time.Hour)
 		return
 	}
-	if v.Kind == "display" {
+	if v.Kind == "display" || v.Kind == "form" || v.Kind == "confirm" {
+		r.pluginStep = v.Step
+		r.snapshot.Step = rand.Text()
 		r.text, r.qr = v.Text, v.QR
 		r.deadline = earlier(r.deadline, time.Now().Add(5*time.Minute))
 	}
@@ -344,10 +482,8 @@ func (r *managementRun) update(m *managementState, v plugin.ManagementResult) {
 	}
 	r.snapshot.Expires = r.deadline.UnixMilli()
 	r.snapshot.Kind, r.snapshot.Progress = v.Kind, v.Progress
-	if v.Kind == "display" {
-		r.pluginStep = v.Step
-		r.snapshot.Step = rand.Text()
-	}
+	r.snapshot.Digits, r.snapshot.Poll = v.Digits, v.Poll
+
 	r.timer = time.AfterFunc(time.Until(r.deadline), func() {
 		m.Lock()
 		defer m.Unlock()

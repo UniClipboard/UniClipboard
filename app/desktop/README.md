@@ -309,9 +309,9 @@ To toggle Quick Panel by holding Alt (Option on macOS) for half a second, you ca
 "global.toggleQuickPanel" = ["hold:alt:500ms"]
 ```
 
-The list replaces the preset. To keep the preset, include its key combination in the same list. Use a single key and a duration for each hold, for example `hold:f8:750ms`. Helper fires once per press and leaves the key available to other applications. Holding Alt while using another key still counts. Holds work on Windows, macOS with Accessibility permission, and native X11. Wayland does not expose the required key state.
+The list replaces the preset. To keep the preset, include its key combination in the same list. Use a single key and a duration for each hold, for example `hold:f8:750ms`. Helper fires once per press and leaves the key available to other applications. On macOS and Windows, a detected combination such as Command-Tab or Alt+Tab cancels a Quick Panel hold until you release the held key. On X11, other keys leave the timer running. Holds work on Windows, macOS with Accessibility permission, and native X11. Wayland does not expose the required key state.
 
-When you hold a Quick Panel shortcut, a small ring beside the pointer fills clockwise. Release the key early to cancel. The ring lets clicks pass through and leaves the current application focused. If the desktop cannot display the ring, the hold still works.
+After a brief delay, a small ring beside the pointer fills clockwise until the configured hold time expires. Release the key early to cancel. The ring lets clicks pass through and leaves the current application focused. If the desktop cannot display the ring, the hold still works.
 
 On Windows, select Win+V in Settings > Quick Panel > Opening methods to use the Windows clipboard shortcut for Quick Panel while the tray runs. Deselect Win+V or stop the tray to return the shortcut to Windows.
 

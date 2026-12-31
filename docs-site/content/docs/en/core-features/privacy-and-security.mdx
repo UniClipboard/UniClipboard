@@ -19,7 +19,7 @@ flowchart TB
     E2["Hybrid Relay staging (10 min expiry default)"]
   end
   subgraph Telemetry["Optional Allowlisted Diagnostics (No Content, Toggleable)"]
-    T1["Redacted logs, performance metrics & anonymous events"]
+    T1["Redacted logs, metrics, sampled traces, anonymous events and crash reports"]
   end
   Local -->|"Only items you allow to sync"| E2EE
   Local -.->|"Disable anytime in Settings"| Telemetry
@@ -46,6 +46,8 @@ Device addresses, pairing codes, pairing tickets, [Quick Transfer](./quick-trans
 - Pairing codes, tickets, and Quick Transfer codes are single-use and expire within 5 minutes.
 - Target app names, window identifiers, and clipboard fingerprints used by the [Quick Panel](./quick-panel) stay strictly in memory and are never written to disk.
 
+The [External Clipboard API](../cli/external-clipboard-api) is off by default and uses a separate access token. End-to-end encryption for device sync does not cover HTTP requests or responses. Keep access limited to this device. If your phone’s token leaks, tap **Replace token** on iOS or **Rotate token** on Android in [External access](./mobile#external-access) and confirm.
+
 ## Local History
 
 Clipboard history lives in a local database on your device. You control retention periods and automatic cleanup; see [History & Search](./history-and-search). Tags and expiration rules stay local and are never synced to other devices.
@@ -61,11 +63,23 @@ Local audit and performance sampling are **off by default**. [Enable collection]
 
 See [how to export records](./audit-log#export-retention-and-clearing-records) and the [diagnostics reference](../reference/diagnostics#local-audit-log) for storage and export formats.
 
+## Desktop diagnostic reports
+
+Unic sends a report only when you click **Upload report** in the summary window. Enabling telemetry never shares a report automatically. You can still [share a report manually](../help/export-diagnostic-logs#share-a-report-on-desktop) with telemetry off.
+
+- **What gets sent?** The report includes your operating system platform, Unic version and build number, and selected activity from this computer over the last 24 hours. Examples include sync times and whether Unic successfully wrote to the clipboard.
+- **What stays out?** Reports exclude clipboard contents, device names and addresses, device IDs, file paths, credentials, pairing tickets, raw error messages, and local audit records.
+- **Who can read it?** Unic support and authorized AI assistants can use the full ID to find the report. The ID alone grants no access.
+- **When does access end?** Reports expire after 7 days. You can [delete a report early](../help/export-diagnostic-logs#find-an-id-or-delete-a-report) on the original computer. Successful deletion ends access but cannot recall information already read.
+
+**Export diagnostic logs** saves a local file. A ZIP can include information excluded from reports, such as a storage server IP address blocked during a relay transfer. Review the file before sharing it.
+
 ## Telemetry & Diagnostics
 
-Unic enables four redacted diagnostic upload signals by default: logs, metrics, sampled traces (fixed 1% sampling), and anonymous product events. The F-Droid build disables uploads by default.
+By default, Unic sends logs, performance metrics, a 1% sample of traces, and anonymous analytics. Analytics includes usage events and reports of errors and crashes. The F-Droid build disables uploads by default.
 
-- **Allowlist filtered**: Uploads **never include clipboard content**, device addresses, or tickets—only basic metadata such as app name, version, OS type, and CPU architecture.
+- **What stays private** — Unic excludes **clipboard content**, device addresses, and pairing tickets from telemetry.
+- **Crash reports** — Unic keeps only predefined error codes and labels, such as the signal name `SIGSEGV`. It removes any extra text from the error message. Reports can also include the sequence of calls that led to the crash, with local folder prefixes removed from source file paths.
 - **No personal tracking**: Product analytics uses a separate random ID unrelated to your device identity; toggling it off and on rotates the ID, with no user profiling or GeoIP lookup.
 - **Non-intrusive**: Failed uploads are never retried and never slow down clipboard sync.
 - **Relay quality metrics stay off by default**: Collected only when you configure a [local collector](../reference/diagnostics), grouped by category and size bucket with no node addresses, device IDs, or transfer IDs.
@@ -76,8 +90,9 @@ Unic enables four redacted diagnostic upload signals by default: logs, metrics, 
 <Tab value="Desktop">
 
 1. Open **Settings → Diagnostics & Privacy**.
-2. Under **Privacy & Telemetry**, turn off **Send usage data and diagnostics** to stop all uploads immediately.
-3. You can also keep the master switch on and turn off individual signals (logs, metrics, traces, or anonymous usage events).
+2. Under **Privacy & Telemetry**, choose which uploads to stop.
+   - **All telemetry** — Turn off **Send usage data and diagnostics**.
+   - **Usage events, error reports, and crash reports** — Turn off **Anonymous analytics**. You can keep logs, metrics, and traces enabled.
 
 </Tab>
 <Tab value="Mobile (iOS / Android)">
@@ -120,7 +135,9 @@ Local logs are separate from telemetry uploads: written as JSON Lines in your da
 
 ## Release Verification
 
-For an [in-app desktop update](../getting-started/install#update-the-desktop-app), Unic verifies the signed update manifest. It checks the signature, size, SHA-256 checksum, and version information for both patches and full updates. When applying a patch, Unic also checks each file it rebuilds. If the patch fails verification, Unic can download and verify the full update instead.
+For an [in-app desktop update](../getting-started/install#update-the-desktop-app), Unic verifies the signed update manifest. It checks the package’s signature, size, and SHA-256 checksum, and verifies that the package matches the app, the new version and build number, and your computer’s platform.
+
+A patch must also match the exact build already installed. As Unic applies the patch, it checks each file it rebuilds. If the patch fails verification, Unic can download and verify the full update instead.
 
 The mirror list has a separate signature. If Unic can’t fetch or verify the list, it uses official download sources. A mirror can’t change which package Unic accepts.
 

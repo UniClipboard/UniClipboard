@@ -19,7 +19,6 @@ import {
   Check,
   ClipboardPaste,
   Copy,
-  Keyboard,
   Laptop,
   Lock,
   Share,
@@ -29,12 +28,10 @@ import {
 import { AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { isFdroidBuild } from '@/lib/distribution';
-import { iosColors } from '@/theme/iosDesignTokens';
 import type { OnboardingScreenProps } from './OnboardingScreen.types';
 import { OnboardingBackButton } from './onboarding/OnboardingBackButton';
 import { OnboardingHeroArt } from './onboarding/OnboardingHeroArt';
 import { OnboardingTelemetryStep } from './onboarding/OnboardingTelemetryStep';
-import { ONBOARDING_PLATFORM_CONFIG } from './onboarding/onboardingPlatformCopy';
 import {
   deviceDisplayName,
   formatPairingCodeDisplay,
@@ -64,8 +61,6 @@ function CapabilityIcon({
   switch (kind) {
     case 'paste':
       return <ClipboardPaste size={size} color={color} />;
-    case 'keyboard':
-      return <Keyboard size={size} color={color} />;
     case 'share':
       return <Share size={size} color={color} />;
     case 'bell':
@@ -81,7 +76,6 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
   const c = theme.colors;
   const pagerRef = useRef<PagerView>(null);
   const digitRefs = useRef<Array<TextInput | null>>([]);
-  const segmented = ONBOARDING_PLATFORM_CONFIG.segmentedCards;
 
   const flow = useOnboardingFlow(onComplete);
   const finishOrRequestTelemetry = (from: 'intro' | 'ready') => {
@@ -112,7 +106,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
     },
   });
 
-  // Handle hardware back button cleanly (Android; safe no-op on iOS).
+  // Handle hardware back button cleanly.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (flow.step === 'intro') {
@@ -130,23 +124,10 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
     return () => sub.remove();
   }, [flow]);
 
-  const pageBg =
-    flow.step === 'intro'
-      ? c.background
-      : segmented
-        ? c.background
-        : (iosColors?.systemGroupedBackground ?? c.surface);
-  const cardBg = segmented ? c.surfaceMid : c.surfaceLow;
-  const iconBg = (iosColor: string) => (segmented ? c.accentContainer : iosColor);
-  const iconFg = () => (segmented ? (c.onAccentContainer as string) : '#FFFFFF');
+  const pageBg = c.background;
+  const cardBg = c.surfaceMid;
 
   const rowContainerStyle = (index: number, total: number) => {
-    if (!segmented) {
-      return [
-        s.iosRow,
-        index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },
-      ];
-    }
     const isFirst = index === 0;
     const isLast = index === total - 1;
     return [
@@ -193,7 +174,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
         <View
           style={[
             s.stepPill,
-            { backgroundColor: segmented ? c.surfaceHigh : c.fillQuaternary },
+            { backgroundColor: c.surfaceHigh },
           ]}
         >
           <View style={[s.stepDot, { backgroundColor: c.accent }]} />
@@ -221,7 +202,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               <Text
                 style={[
                   s.skipText,
-                  { color: segmented ? c.accent : c.textSecondary },
+                  { color: c.accent },
                 ]}
               >
                 {rightLabel}
@@ -336,10 +317,10 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               <OnboardingHeroArt kind="system" />
               <View style={s.slideCopy}>
                 <Text accessibilityRole="header" style={[s.heroTitle, { color: c.textPrimary }]}>
-                  {t(`onboarding:${ONBOARDING_PLATFORM_CONFIG.slide3TitleKey}`)}
+                  {t('onboarding:guide.slides.androidTitle')}
                 </Text>
                 <Text style={[s.heroBody, { color: c.textSecondary }]}>
-                  {t(`onboarding:${ONBOARDING_PLATFORM_CONFIG.slide3BodyKey}`)}
+                  {t('onboarding:guide.slides.androidBody')}
                 </Text>
               </View>
             </ScrollView>
@@ -436,7 +417,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
                 title={t('onboarding:guide.enterHistoryFirst')}
                 variant="text"
                 fullWidth
-                colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
+                colors={{ contentColor: c.accent }}
                 disabled={!isLast || flow.busy || flow.finishing}
                 onPress={() => finishOrRequestTelemetry('intro')}
               />
@@ -456,14 +437,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
         <View
           style={[
             s.myCodeCard,
-            segmented
-              ? { backgroundColor: c.surfaceMid, borderRadius: 22 }
-              : {
-                  backgroundColor: c.surfaceLow,
-                  borderRadius: 18,
-                  borderWidth: StyleSheet.hairlineWidth,
-                  borderColor: c.separator,
-                },
+            { backgroundColor: c.surfaceMid, borderRadius: 22 },
           ]}
         >
           <Text selectable style={[s.myCodeDigits, { color: c.textPrimary }]}>
@@ -479,8 +453,8 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               onPress={() => void flow.copyMyCode()}
               style={({ pressed }) => [s.inlineLink, pressed && { opacity: 0.6 }]}
             >
-              <Copy size={13} color={(segmented ? c.accent : c.info) as string} />
-              <Text style={[s.inlineLinkText, { color: segmented ? c.accent : c.info }]}>
+              <Copy size={13} color={(c.accent) as string} />
+              <Text style={[s.inlineLinkText, { color: c.accent }]}>
                 {flow.myCodeCopied
                   ? t('onboarding:guide.pair.myCodeCopied')
                   : t('settingsSync:pairing.copyCode')}
@@ -515,7 +489,6 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
           </View>
 
           <NearbyPairingSection
-            segmented={segmented}
             surface="onboarding"
             testIDPrefix="onboarding"
             localTempLabel={flow.nearby.localTempLabel}
@@ -632,8 +605,8 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             s.codePanel,
             {
               backgroundColor: cardBg,
-              borderRadius: segmented ? 24 : 20,
-              borderWidth: segmented ? 0 : StyleSheet.hairlineWidth,
+              borderRadius: 24,
+              borderWidth: 0,
               borderColor: c.separator,
             },
           ]}
@@ -663,7 +636,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
                   style={[
                     s.otpBox,
                     {
-                      backgroundColor: segmented ? c.background : pageBg,
+                      backgroundColor: c.background,
                       borderColor: digit ? c.accent : c.separator,
                       color: c.textPrimary,
                     },
@@ -687,7 +660,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               style={[
                 s.ticketInput,
                 {
-                  backgroundColor: segmented ? c.background : pageBg,
+                  backgroundColor: c.background,
                   borderColor: c.separator,
                   color: c.textPrimary,
                 },
@@ -706,7 +679,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               }}
               hitSlop={8}
             >
-              <Text style={[s.inlineLinkText, { color: segmented ? c.accent : c.info }]}>
+              <Text style={[s.inlineLinkText, { color: c.accent }]}>
                 {flow.ticketMode
                   ? t('onboarding:guide.pair.switchToCode')
                   : t('onboarding:guide.pair.pasteTicket')}
@@ -746,7 +719,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             title={t('onboarding:guide.pair.switchToScan')}
             variant="text"
             fullWidth
-            colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
+            colors={{ contentColor: c.accent }}
             onPress={scanner.openScanner}
           />
         </AppHost>
@@ -873,7 +846,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             <FingerprintVerifyPanel
               fingerprint={device?.fingerprint ?? ''}
               snapshotKey={device ? deviceApprovalKey(device) : undefined}
-              surfaceColor={segmented ? c.surfaceLow : c.fillQuaternary}
+              surfaceColor={c.surfaceLow}
               fingerprintTestID="onboarding-approve-fingerprint"
             />
             <Text style={[s.fpHint, { color: c.textSecondary }]}>
@@ -964,7 +937,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             title={t('onboarding:guide.pair.finishDirect')}
             variant="text"
             fullWidth
-            colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
+            colors={{ contentColor: c.accent }}
             onPress={() => flow.setStep('ready')}
           />
         </AppHost>
@@ -1014,8 +987,8 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
         <View
           style={[
             s.groupWrap,
-            !segmented && { backgroundColor: cardBg },
-            segmented && { gap: 2 },
+
+            { gap: 2 },
           ]}
         >
           {caps.rows.map((row, idx) => {
@@ -1024,11 +997,11 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               <View key={row.id} style={rowContainerStyle(idx, caps.rows.length)}>
                 <View
                   style={[
-                    segmented ? s.m3IconCircle : s.iosIconTile,
-                    { backgroundColor: iconBg(row.iosTileColor) },
+                    s.m3IconCircle,
+                    { backgroundColor: c.accentContainer },
                   ]}
                 >
-                  <CapabilityIcon kind={row.icon} color={iconFg()} />
+                  <CapabilityIcon kind={row.icon} color={c.onAccentContainer as string} />
                 </View>
                 <View style={s.flex1}>
                   <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
@@ -1079,7 +1052,6 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
       {
         id: 'device',
         icon: flow.pairedDevice ? ('laptop' as const) : ('phone' as const),
-        iosTileColor: flow.pairedDevice ? '#34C759' : '#8E8E93',
         title: flow.pairedDevice
           ? deviceDisplayName(flow.pairedDevice)
           : t('onboarding:guide.ready.deviceSync'),
@@ -1111,24 +1083,24 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
           <View
             style={[
               s.groupWrap,
-              !segmented && { backgroundColor: cardBg },
-              segmented && { gap: 2 },
+
+              { gap: 2 },
             ]}
           >
             {summaryRows.map((row, idx) => (
               <View key={row.id} style={rowContainerStyle(idx, summaryRows.length)}>
                 <View
                   style={[
-                    segmented ? s.m3IconCircle : s.iosIconTile,
-                    { backgroundColor: iconBg(row.iosTileColor) },
+                    s.m3IconCircle,
+                    { backgroundColor: c.accentContainer },
                   ]}
                 >
                   {row.icon === 'laptop' ? (
-                    <Laptop size={18} color={iconFg()} />
+                    <Laptop size={18} color={c.onAccentContainer as string} />
                   ) : row.icon === 'phone' ? (
-                    <Smartphone size={18} color={iconFg()} />
+                    <Smartphone size={18} color={c.onAccentContainer as string} />
                   ) : (
-                    <CapabilityIcon kind={row.icon} color={iconFg()} />
+                    <CapabilityIcon kind={row.icon} color={c.onAccentContainer as string} />
                   )}
                 </View>
                 <View style={s.flex1}>
@@ -1142,9 +1114,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
                     {
                       backgroundColor: row.isPositive
                         ? c.successContainer
-                        : segmented
-                          ? c.surfaceHigh
-                          : c.fillQuaternary,
+                        : c.surfaceHigh,
                     },
                   ]}
                 >
@@ -1316,14 +1286,6 @@ const s = StyleSheet.create({
     borderRadius: 20,
     overflow: 'hidden',
   },
-  iosRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 15,
-    paddingVertical: 14,
-    minHeight: 66,
-  },
   m3Row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1331,13 +1293,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     minHeight: 72,
-  },
-  iosIconTile: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   m3IconCircle: {
     width: 40,

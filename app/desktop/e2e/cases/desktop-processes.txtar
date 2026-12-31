@@ -1,7 +1,8 @@
 # Case: Independent Desktop role processes
 # Mode: process
-# Purpose: Verify independent Desktop role lifetimes and Quick Panel hold progress through the running Helper.
+# Purpose: Verify independent Desktop role lifetimes, refusal of a CLI temporary service and Quick Panel hold progress through the running Helper.
 # Steps:
+#   Start a CLI watch and run Helper against the same profile. Check its exit and the original service before stopping the watch.
 #   Start normal mode with explicit background intent and an initial clipboard baseline. Verify that neither the GUI nor Quick Panel starts.
 #   Run the update role against the private daemon with a simulated archive and installer. Change the download preference. Defer once and confirm twice on a new offer.
 #   On Unix, unlink the live Helper socket after GUI close and issue one manual launch. Verify GUI visibility and the original Helper and service identities.
@@ -9,6 +10,7 @@
 #   While the hot panel is hidden, save an Alt hold, sample the progress bitmap, interrupt the press, overlap Alt and F8 holds and remove them.
 #   Reject GUI quit during Helper shutdown. Verify the panel exits before closing the same GUI explicitly.
 # Expected:
+#   Helper exits with a temporary service error. The same live CLI service keeps its ID, PID and mode until explicitly stopped.
 #   Tray, GUI, quick panel and unicd have independent process identities; tray activation works with unicd already running.
 #   The 500 ms Alt hold cannot open the panel early. Each sustained press toggles the panel once. Initial, brief, unconfigured, interrupted and removed holds have no effect over two hold intervals.
 #   The ring follows the earliest deadline, fills clockwise before activation and disappears on release, loss of input, removal and activation. The bitmap does not establish native window placement or focus.

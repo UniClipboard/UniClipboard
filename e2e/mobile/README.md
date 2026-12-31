@@ -1,6 +1,6 @@
 # Mobile E2E
 
-The Expo app uses [e2e](https://github.com/e2e-inc/e2e) 0.26.1 and
+The native iOS app and Android Expo app use [e2e](https://github.com/e2e-inc/e2e) 0.26.1 and
 `@e2e-dev/mobile` 0.13.1. The CLI and the project MCP server share
 [e2e.config.ts](e2e.config.ts). The runner uses one worker, explicit
 locators, no model calls and no test retries. Desktop tests keep their own
@@ -8,8 +8,8 @@ drivers.
 
 ## Run from the repository root
 
-Use Node from `app/expo/.nvmrc`, Bun 1.4.2, Python 3.11+, Go from
-`go.mod` and the [native prerequisites](../../app/expo/e2e/README.md).
+Use Node from `app/.nvmrc`, Bun 1.4.2, Python 3.11+, Go from
+`go.mod` and the [native prerequisites](../../app/mobile/e2e/README.md).
 Use disposable devices with synthetic content. Setup resets application data.
 These commands require an already booted device and an isolated Release build
 of `app.uniclipboard.UniClipboard.dev` on iOS or `app.uniclipboard.android.dev` on Android. The iOS controller installs the clipboard fixture.
@@ -17,8 +17,8 @@ of `app.uniclipboard.UniClipboard.dev` on iOS or `app.uniclipboard.android.dev` 
 ```sh
 (cd e2e/mobile && bun install --frozen-lockfile)
 node e2e/mobile/check.mjs
-node app/expo/e2e/run.mjs --platform ios --device "$UDID" --app "$APP" --suite v1
-node app/expo/e2e/run.mjs --platform android --device "$SERIAL" --app "$APK" --suite v1
+node app/mobile/e2e/run.mjs --platform ios --device "$UDID" --app "$APP" --suite v1
+node app/mobile/e2e/run.mjs --platform android --device "$SERIAL" --app "$APK" --suite v1
 ```
 
 Use absolute build paths. The `test:ios` and `test:android` package scripts
@@ -31,10 +31,10 @@ forward `--device` and `--app` to the same controller for `v1`.
 | `--suite migration` | Legacy mobile SQLite import, missing attachment repair and restart |
 | `--suite live` | Engine setup, history intake, search, send, pairing cancellation, settings and diagnostics |
 | `--suite shell`, `--suite account` | Navigation, selection and account controls in the demo build |
-| `--suite transfer-demo` | iOS demo receive progress, send retry, cancellation, copy and list layout |
-| [Transfer UX](../../app/expo/e2e/transfer-ux/README.md), [conflicts](../../app/expo/e2e/conflict/README.md) | Real peers, transfer feedback, cancellation, retry and conflict resolution |
+| `--suite transfer-demo` | Archived iOS demo receive progress, send retry, cancellation, copy and list layout |
+| [Transfer UX](../../app/mobile/e2e/transfer-ux/README.md), [conflicts](../../app/mobile/e2e/conflict/README.md) | Real peers, transfer feedback, cancellation, retry and conflict resolution |
 | [Mobile to desktop](../mobile-to-desktop/README.md), [iOS latency](../ios-sync-latency/README.md) | Fingerprint verification, explicit approval, payload delivery and timing |
-| [Performance](../../app/expo/e2e/perf/README.md) | Native frame measurements around the same mobile driver |
+| [Performance](../../app/mobile/e2e/perf/README.md) | Native frame measurements around the same mobile driver |
 
 The v1 suite builds [v1fixturegen](cmd/v1fixturegen/main.go) from the checkout.
 Each test launches with its own source, data and cache directories. On Android
@@ -74,7 +74,7 @@ Use synthetic data only and keep raw observations private.
 
 ## Evidence
 
-The controller writes a timestamped directory under `app/expo/e2e/results/`.
+The controller writes a timestamped directory under `app/mobile/e2e/results/`.
 Its receipt identifies the app artifact, exact flow hashes and the test source.
 Source identities record the Git commit and a digest of tracked changes and
 nonignored untracked files. A clean checkout has a null worktree digest.
@@ -91,13 +91,13 @@ CI automatically keeps failed-attempt video for opted-in synthetic flows.
 A passing run discards its recording unless you requested it explicitly.
 The runner checks the MP4 header, size and hash before publishing it.
 
-Use [the suite controller](../../app/expo/e2e/README.md#builds-and-suites) to
+Use [the suite controller](../../app/mobile/e2e/README.md#builds-and-suites) to
 install a known demo artifact and capture feature evidence. If the matching build
 and fixtures are already installed, run a single flow directly:
 
 ```sh
 node e2e/mobile/run-flow.mjs --platform ios --device "$UDID" \
-  --flow app/expo/e2e/flows/search.mjs --output "$FRESH_EVIDENCE_DIR" --record-video
+  --flow app/mobile/e2e/flows/search.mjs --output "$FRESH_EVIDENCE_DIR" --record-video
 ```
 
 The driver records the whole simulator or emulator screen. Use disposable
@@ -138,7 +138,7 @@ an empty pasteboard and no real accounts or secrets. Keep raw output local.
 ```sh
 cd e2e/mobile
 export E2E_PLATFORM=ios E2E_DEVICE="$UDID" E2E_TELEMETRY_DISABLED=1
-export UNIC_FLOW="$(realpath ../../app/expo/e2e/flows/live-setup.mjs)"
+export UNIC_FLOW="$(realpath ../../app/mobile/e2e/flows/live-setup.mjs)"
 mkdir -p results
 export UNIC_OUTPUT="$(mktemp -d "$PWD/results/step-XXXXXX")"
 node_modules/.bin/e2e run --step --trace on --video retain-on-failure
@@ -149,3 +149,94 @@ Without a terminal use `node_modules/.bin/e2e run --step next` and then
 `node_modules/.bin/e2e run --step rest` from the same directory.
 Use `--step stop` to end a paused run. After it exits, use the MCP session
 probe above to observe the installed shell. CI never waits for a human.
+
+## HarmonyOS
+
+Use Python 3.11 or newer, the repository Go version, a C compiler and an Apple Silicon Mac. Build the [development HAP](../../app/harmonyos/README.md#build-on-apple-silicon) from the same checkout. Run the following commands from the repository root. The first one needs no emulator.
+
+```sh
+python3 -B e2e/mobile/harmony_peer.py
+python3 -B e2e/mobile/harmony.py --port "$PORT"
+```
+
+Use a dedicated API 24 phone emulator with Chinese system language, 1080 x 2340 at 480 dpi, a working network connection, clipboard sharing disabled, and no installed development bundle. The driver requires hdc on PATH. It binds only to the selected local emulator port. It installs the signed HAP, starts one real Engine at a time in an isolated host directory, and removes its installation on exit. It uses the normal short code service. The macOS peer operates on Engine content without changing the Mac clipboard. Keep the emulator exclusive and unlocked. The runner checks the screen lock and wakes the disposable display before installation. On a slow emulator use `hdc -t "$target" shell power-shell timeout -o 600000` during the run and restore the original timeout with `hdc -t "$target" shell power-shell timeout -r` on exit. No manual approvals of unknown peers are allowed.
+
+The host replay blocks an actual export on a full pipe. It checks that cancel,
+suspend and close complete before the reader goes away. It also verifies that a
+retired invitation cannot start a rendezvous request.
+
+The driver reads temporary UI hierarchies to compare pairing fingerprints. It never writes invitation values to reports. It checks rejection and refusal of an obsolete approval. While the peer withholds approval, it checks that one tap leaves the reviewed fingerprint in the waiting sheet, including after a return from the home screen. It then checks connection after mutual approval, text paste, a return transfer, reopening the application, image paste, and original-byte PNG and file returns. The runner records a HAP digest, host library digest, timing from ability launch through detection of the page title, one process PSS sample and screenshots in a new ignored `.artifacts/harmonyos/run-*` directory. The launch measurement includes UI observation time. A simulator result cannot establish physical LAN, background or power behavior.
+
+## HarmonyOS scenes
+
+Use Python 3.11 or later with Pillow for screenshot inspection. Build and sign both [HarmonyOS packages](../../app/harmonyos/README.md#demo-and-scene-capture) first. Use an unlocked, disposable Chinese API 24 arm64 emulator without the demo bundle installed. From the repository root run the suite with a dedicated emulator port.
+
+```sh
+python3 -B e2e/mobile/harmony_scenes.py --port "$PORT"
+```
+
+The suite verifies package separation, exercises catalog navigation and launches every applicable Expo scene by its own ID. Each case requires visible UI landmarks and a continuous background across the status bar on the 480 dpi phone profiles. The runner checks empty states and approval exclusions separately. It writes the exact images, HAP and source digests, observation results and cleanup status to `.artifacts/harmony-demo/scenes-*/`. Review the PNGs for layout and compare them with the iOS views. Demo results cannot establish native synchronization. Replay the live suite independently.
+
+Run the interaction replay at 1080 × 2340 and 480 dpi with the default font size and light appearance. It exercises native sheet drag, nested Back, swipe without opening details, a 21st synthetic record across the page boundary, tab return, paused send controls, explicit recipients, the clipboard entry and onboarding swipes. Use fresh Demo installs for dark appearance and larger font checks. Validate the review scope, action positions and navigation with the system font scale enabled. Keep the device and data set fixed for performance comparisons. A recording's frame sampling rate cannot establish presentation FPS.
+
+### HarmonyOS nearby pairing
+
+The live and Demo replays verify that Add Device keeps the Devices tab under
+one sheet. Stop, reopen and both code panes exercise window teardown and
+return. The live replay continues through actual code pairing. The Demo
+`devices-empty` case shows scanning. The `devices` case uses Expo's nearby
+samples to check both choices, the full fingerprint, unchanged sheet and
+action bounds after a vote, dismissal without a duplicate request and one-tap
+rejection. Use `--record-approvals` for the additional `nearby-review.mp4`.
+Only synthetic labels and fingerprints may appear in the recording. These
+checks do not establish discovery between two physical LAN peers.
+
+### HarmonyOS history motion
+
+Run `python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-history` on the same 1080 × 2340 lab. Install neither package manually before the suite. The runner checks the default two-column grid, native menu choice, regular and compact row heights, layout persistence after restart, scroll collapse, tap expansion, horizontal tab drag and the five add actions. It checks that selecting two records disables single-item copy and send. The list must still support the existing swipe, nested return and automatic append of record 21. The recorder captures only the shared Demo scene. The two MP4 files have adjacent timing reports.
+
+### HarmonyOS search
+
+Use the standard 1080 × 2340 phone lab. Configure the system software keyboard in advance with the owner's consent. The verified setup uses the basic Chinese 26-key layout. The runner does not accept keyboard terms. Keep the keyboard visible when the search input gains focus.
+
+The default scene replay opens search on the shared home seed. It checks keyboard clearance, link and time menus, a multi-term query, four simultaneous filters, empty results, separate clearing actions, detail return and short and long pulls. It also checks that closing a list search restores the last visible item. The live replay searches for the returned text after restart and opens the original record. The host-only flow checks a match beyond the initial text preview and first result page, calendar bounds, tag intersections and a read-only second page.
+
+### HarmonyOS content and settings
+
+Use the same keyboard, fresh install and 480 dpi lab as the search replay.
+Run the following command to include five display recordings. The same
+assertions run without capture by default.
+
+```sh
+python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-management
+```
+
+The home scene selects a range, changes granularity, joins noncontiguous
+text, edits the output, dismisses Send and checks the source. It reorders
+and hides shortcuts, checks the result after restart, opens hidden actions
+through complete menus and restores defaults. The devices scene opens
+the full fingerprint, pauses and resumes one binding, changes a local name
+and reopens the sheet. Settings checks nested return, retention limits and
+the secondary pages. The MP4 files retain real display sampling intervals.
+
+The live replay checks retention and device name persistence across process
+restarts. After comparing the returned media it opens the system chooser
+for text, a PNG and a document. It cancels without selecting a destination
+and checks that the three records remain selected. No receiving application
+or external delivery is exercised.
+
+### HarmonyOS record surfaces
+
+The standard scene replay includes detail and long-press preview for text, links, images, documents and directories in the shared home scene. It checks the native menu, tag editor, pin and star state, partial and complete return gestures, inline delete expiry, preview-to-detail transition and dismissal to the original list. A directory must offer no copy action. The regular list also exposes More by swipe. Opening Send and then returning must keep detail open. Use the normal scene replay without simultaneous video capture for these screenshots. The live replay checks text and PNG clipboard operations via the detail toolbar and compares file and image bytes on return.
+
+### HarmonyOS approval motion
+
+Use the same disposable 480 dpi lab as the scene suite. Use a portrait phone with at least 560 vp of usable height. Install FFmpeg on the host for optional recordings.
+
+```sh
+python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-approvals
+```
+
+The scene suite uses only the isolated Demo package. The two LAN scenarios and a code pairing each approve with one tap. A second prompt fails the case. The driver checks the same sheet, device name, title, dismiss action, primary control and footer bounds. For new and trusted LAN peers it checks both rejection before approval and cancellation after approval. Each takes one tap. The request disappears and a trusted peer keeps its cross-network path. Closing the waiting view after a local code approval keeps the pairing. The detailed view retains the fingerprint. No peer connection is made. A directly opened waiting state also checks the detailed height. A layout mismatch fails the run.
+
+Recording samples the emulator display continuously with hdc and snapshot_display. Each MP4 preserves wall-clock timing at 30 output frames per second without motion interpolation. The adjacent JSON records actual frame intervals. Approval clips must retain visible sheet edges and an undimmed header. Rejection and cancellation clips must return to the undimmed page without a second overlay. Each tar archive retains only the controlled emulator frames. Never record the live pairing suite. Run emulator suites serially.

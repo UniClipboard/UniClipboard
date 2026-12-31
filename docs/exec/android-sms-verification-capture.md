@@ -50,5 +50,5 @@ code. After permission revocation, the setting appeared off.
 The emulator APK SHA-256 was
 `8bdaf9156f367ca38d02d210a307af1184cb85eebfaf6eb717afa46b3c27ae59`.
 The local receipt and screenshots are in
-`app/expo/e2e/results/android-sms-capture/`. Physical-device delivery and
+`app/mobile/e2e/results/android-sms-capture/`. Physical-device delivery and
 system clipboard readback were not run.

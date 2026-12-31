@@ -97,6 +97,10 @@ func (Editor) DownloadProxy(value string) model.Edit {
 	return edit{apply: func(c *config.Config) { c.Desktop.DownloadProxy = value }}
 }
 
+func (Editor) PanelCopyOnly(enabled bool) model.Edit {
+	return edit{apply: func(c *config.Config) { c.Desktop.QuickPanelCopyOnly = enabled }}
+}
+
 func (Editor) PanelDoubleClick(action string) model.Edit {
 	return edit{apply: func(c *config.Config) { c.Desktop.QuickPanelDoubleClick = action }}
 }
@@ -121,6 +125,10 @@ func (Editor) PanelActions(stack config.DesktopStack, cue config.DesktopCue, ope
 	return edit{apply: func(c *config.Config) {
 		c.Desktop.Stack, c.Desktop.Cue, c.Desktop.QuickOpen = stack, cue, open
 	}}
+}
+
+func (Editor) CopyFeedback(options preferences.CopyFeedback) model.Edit {
+	return edit{apply: func(c *config.Config) { c.Desktop.CopyFeedback = options }}
 }
 
 func (Editor) Notifications(options config.DesktopNotifications) model.Edit {
@@ -203,5 +211,23 @@ func (Editor) TagSidebar(id string, visible bool) model.Edit {
 		maps.Copy(prefs, c.Desktop.TagSidebar)
 		prefs[model.TagKey(id)] = visible
 		c.Desktop.TagSidebar = prefs
+	}}
+}
+
+func (Editor) PanelLayouts(id string, layouts map[string]preferences.PanelLayout) model.Edit {
+	return edit{apply: func(c *config.Config) {
+		c.Desktop.QuickPanelLayout = id
+		c.Desktop.QuickPanelLayouts = maps.Clone(layouts)
+		for name, l := range layouts {
+			l.Modes = maps.Clone(l.Modes)
+			for mode, bindings := range l.Modes {
+				cloned := maps.Clone(bindings)
+				for action, keys := range bindings {
+					cloned[action] = slices.Clone(keys)
+				}
+				l.Modes[mode] = cloned
+			}
+			c.Desktop.QuickPanelLayouts[name] = l
+		}
 	}}
 }

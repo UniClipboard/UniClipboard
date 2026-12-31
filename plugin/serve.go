@@ -653,7 +653,7 @@ func (s *server) manage(ctx context.Context, c *rpc.Call) (any, error) {
 	}
 	var out ManagementResult
 	err := safely(func() (err error) {
-		out, err = m.Manage(ctx, ManagementRequest{Method: in.Method, Operation: in.Operation, Run: in.Run, Request: in.Request, Revision: uint64(in.Revision), Step: in.Step, Acknowledge: in.Acknowledge})
+		out, err = m.Manage(ctx, ManagementRequest{Method: in.Method, Operation: in.Operation, Run: in.Run, Request: in.Request, Revision: uint64(in.Revision), Step: in.Step, Acknowledge: in.Acknowledge, Input: in.Input})
 		return err
 	})
 	return out, err

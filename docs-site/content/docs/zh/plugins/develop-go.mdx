@@ -404,6 +404,10 @@ management = [{ id = "connect", label = "Connect" }]
 3. **按运行 ID 处理状态机（`start` / `read` / `submit` / `cancel`）**：收到 `start` 时启动一次新运行；后续按传入的运行 ID 响应状态轮询（`read`）、用户确认提交（`submit`）与取消请求（`cancel`）。
 4. **严守隐私数据边界**：私密文本和二维码数据只允许在展示步骤返回，桌面端仅读取一次；按钮标签和步骤 ID 中只放公开信息。
 
+可用 `group` 将相邻操作放在一起，用 `advanced = true` 折叠进阶选项。用 `form` 收集定长数字，用 `display` 显示配对码。设置 `poll = true` 后，桌面端会在显示配对码时检查进度。使用 `confirm` 让用户核对并批准新设备。
+
+如果操作可能创建[外部渠道](./external-channels)，请声明 `channel = true`。首次配对成功后返回渠道信息，由 Unic 单独征求同步许可。若已连接的共享空间允许邀请新设备，请在 `describe` 中保留邀请入口。邀请成功后无需再次创建渠道。
+
 ## 设置 Schema
 
 用 `plugin/settings` 从 Go struct 生成静态 JSON Schema：宿主据此渲染原生设置表单，插件 `Init` 用同一份 Schema 校验并补默认值。宿主**不会运行插件来获取 Schema**。

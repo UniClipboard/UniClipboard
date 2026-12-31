@@ -156,13 +156,21 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 }
 
 func safeCaptureAttr(a slog.Attr) (slog.Attr, bool) {
-	if (a.Key == "duration_ms" || a.Key == "poll_age_ms" || a.Key == "reads" || a.Key == "observations" || a.Key == "failures") && a.Value.Kind() == slog.KindInt64 && a.Value.Int64() >= 0 {
-		return slog.String(a.Key, a.Value.String()), true
+	switch a.Key {
+	case "duration_ms", "poll_age_ms", "reads", "observations", "failures",
+		"image_reads", "image_imports", "image_observations", "image_persisted":
+		if a.Value.Kind() == slog.KindInt64 && a.Value.Int64() >= 0 {
+			return slog.String(a.Key, a.Value.String()), true
+		}
 	}
 	if a.Value.Kind() != slog.KindString {
 		return slog.Attr{}, false
 	}
 	switch a.Key {
+	case "content_kind":
+		if a.Value.String() == "image" {
+			return a, true
+		}
 	case "phase":
 		switch a.Value.String() {
 		case "register", "session", "baseline", "poll", "listener", "read", "image", "import", "observe", "received", "reconcile", "heartbeat", "ready", "commands", "apply":
@@ -170,12 +178,12 @@ func safeCaptureAttr(a slog.Attr) (slog.Attr, bool) {
 		}
 	case "result":
 		switch a.Value.String() {
-		case "failed", "active", "stalled", "ready", "reconnecting", "blocked", "unchanged", "baseline", "empty", "echo", "submitted", "local_only", "preparing", "disabled", "no_targets", "too_large":
+		case "failed", "active", "stalled", "ready", "reconnecting", "blocked", "unchanged", "baseline", "empty", "echo", "submitted", "local_only", "preparing", "disabled", "no_targets", "too_large", "succeeded":
 			return a, true
 		}
 	case "code":
 		switch a.Value.String() {
-		case "unavailable", "invalid_argument", "limit_exceeded", "unsupported", "permission_denied", "source_changed", "conflict", "invalid_state", "suspended", "resource_expired", "resource_exhausted", "in_use", "timeout":
+		case "unavailable", "invalid_argument", "limit_exceeded", "unsupported", "permission_denied", "source_changed", "conflict", "invalid_state", "suspended", "resource_expired", "resource_exhausted", "in_use", "timeout", "cancelled", "closed":
 			return a, true
 		}
 	}
@@ -194,10 +202,12 @@ func safeClipboardApplyAttr(a slog.Attr) (slog.Attr, bool) {
 	case "trigger":
 		return a, v == "received" || v == "history"
 	case "result":
-		return a, v == "applied" || v == "failed" || v == "deferred"
+		return a, v == "applied" || v == "failed" || v == "deferred" || v == "skipped"
 	case "reason":
 		switch v {
-		case "snapshot_failed", "prewrite_changed", "prewrite_read_failed", "native_write_failed",
+		case "superseded", "channel_disabled", "baseline_unavailable", "unverified_write", "local_changed",
+			"sync_disabled", "begin_conflict", "begin_failed", "prewrite_cancelled",
+			"snapshot_failed", "prewrite_changed", "prewrite_read_failed", "native_write_failed",
 			"partial_write", "readback_failed", "readback_blocked", "readback_generation_changed",
 			"readback_file_count_mismatch", "readback_file_path_mismatch", "readback_content_mismatch",
 			"baseline_import_failed", "apply_result_rejected":
@@ -316,6 +326,10 @@ func (h *handler) WithGroup(name string) slog.Handler {
 	return &n
 }
 func (h *handler) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == "history.decision" || r.Message == "clipboard.handoff" {
+		h.historyDecision(r)
+		return nil
+	}
 	relayReceive := r.Message == "sync.relay_receive"
 	relay := relayReceive || r.Message == "sync.relay_send"
 	peerSend := r.Message == "sync.peer_send"

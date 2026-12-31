@@ -3,7 +3,7 @@ title: Troubleshooting
 description: Causes and fixes for common sync, connection, image, file, and CLI errors.
 ---
 
-If Unic fails to start or stops syncing, follow [Export diagnostic logs](./export-diagnostic-logs) to save a ZIP from each involved device. For CLI status checks, see [Diagnostics and Logs](../reference/diagnostics).
+If Unic fails to start or stops syncing, note the time. On Desktop, you can [share a report](./export-diagnostic-logs#share-a-report-on-desktop) and send its ID to support. On a phone, [export a diagnostic bundle](./export-diagnostic-logs#clipboard-does-not-sync-on-iphone-or-android). For CLI status checks, see [Diagnostics and Logs](../reference/diagnostics).
 
 ## Unic asks to run in the background on macOS
 
@@ -13,9 +13,34 @@ If you see this message at startup, Unic waits for you to grant permission and r
 2. Allow **UniClipboard** to run in the background. You can leave Unic’s **Launch at login** setting unchanged.
 3. Return to Unic and click **Retry** on the **Could not start the app** screen.
 
+## Couldn’t load history
+
+If you see **Couldn’t load history** when the main desktop window opens, follow these steps.
+
+1. Wait for Unic to retry automatically, or click **Retry** to try again immediately.
+2. Wait for the retry to finish. The message stays visible and the **Retry** button is temporarily disabled.
+3. If the error persists, note the time. Open **Settings → Diagnostics & Privacy → Diagnostic files** and choose **Share report** or **Export diagnostic logs**. If you can’t open Settings and have the Unic CLI installed, follow the [CLI export instructions](./export-diagnostic-logs#desktop-cannot-start).
+
+If you see **Search index unavailable** during a search, see [Search reports unavailable](#search-reports-unavailable).
+
+## No feedback after copying
+
+1. Keep the Unic desktop app running in the background. Open **Settings → Copy feedback**. Check that **Show feedback after copying** and the relevant option under **Content type** are on.
+2. Close [Quick Panel](../core-features/quick-panel), exit Floating Stack, and wait for [Action Cue](../core-features/action-cue) to disappear. These temporarily hide copy feedback.
+3. Click **Try it**. If the check mark disappears too quickly, set **Position** to **Bottom right**.
+4. Copy something new in another app. Receiving an item from another device does not trigger [copy feedback](../core-features/copy-feedback).
+
+If you see a confirmation without a thumbnail, check that **Images** and **Show image thumbnails** are both on. Unic may skip the thumbnail for large images or unsupported formats.
+
+If a Windows screenshot is missing from local history, try pasting it into Paint with **Ctrl+V**. If nothing appears, use the screenshot tool’s **Copy** command. If the image pastes but is still missing from Unic, note the time and [export diagnostic logs](./export-diagnostic-logs) on that computer.
+
+On Linux with Wayland, if Unic can’t follow the pointer, a compact confirmation may appear in the bottom right corner of the screen.
+
 ## Content is not syncing to other devices
 
-If the sender shows **Stored on relay**, the item may still be waiting for pickup. On the receiving phone, pull down on the Unic home screen to [check for pending items](../core-features/hybrid-relay#catch-up-after-an-outage).
+Desktop copy feedback only confirms a local copy. To find out whether another device received the item, check the [delivery status](../core-features/sync#cross-platform-real-device-demos) in history.
+
+If the sender shows **Stored on relay** or **Relay stored**, open Unic on the receiving device. iPhone and iPad pick up the latest item on reconnection. On Android, pull down on Home to [retrieve older items](../core-features/hybrid-relay#catch-up-after-an-outage).
 
 If the item is still missing, check the following in the desktop or mobile app.
 
@@ -37,7 +62,7 @@ If the item is still missing, check the following in the desktop or mobile app.
 
 ## A new device never appears
 
-- **Check pending approvals**: Devices added with a pairing code only appear after both sides approve. On Desktop, open **Devices → Pending requests**, verify the fingerprint, and confirm.
+- **Check pending approvals**. Pairing by code requires approval on both devices. On desktop, open **Devices** and click the shield icon (**Pending requests**) at the top right of the map. Verify that the fingerprints match, then select **Confirm & Connect** on both devices.
 - **Using nearby discovery**: Open **Add device** on both devices and allow local network access. On a Mac, check [Local Network permissions](#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy). See [Devices & Pairing](../core-features/devices).
 - **Already paired but no LAN invitation?**
   - Update Unic on both devices and make sure they’re on the same local network. If your computer uses both Wi-Fi and Ethernet, Unic tries available connections automatically. You don’t need to select a network adapter.
@@ -48,7 +73,7 @@ If the item is still missing, check the following in the desktop or mobile app.
 
 ## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled
 
-If your phone shows **Stored on relay**, check [Hybrid Relay](../core-features/hybrid-relay) first. This status confirms encrypted storage. It does not tell you whether P2P used DERP.
+If your phone shows **Stored on relay** or **Relay stored**, check [Hybrid Relay](../core-features/hybrid-relay) first. This status confirms encrypted storage. It does not tell you whether P2P used DERP.
 
 The steps below apply to Tailcat P2P connections. **LAN Direct** already keeps clipboard and file traffic strictly on your local network.
 
@@ -108,6 +133,8 @@ For devices already approved for LAN Direct, Unic automatically retries discover
 To check the actual transfer route, turn on **Local audit and performance statistics** in **Settings → Diagnostics & Privacy**. Send an item and check whether the [Audit Log](../core-features/audit-log) shows **LAN Direct**.
 
 ## An image appears twice or does not sync when copied again
+
+Images can appear separately if they come from the same source, arrive 3 seconds or more apart, or differ in dimensions or byte count. To find another [grouped original](../core-features/history-and-search#copying-or-receiving-the-same-content-again), filter by source. On a Mac, look for **Apple Handoff** too.
 
 - If another app removes Unic's marker or re-encodes the image, Unic may treat it as a new copy and send it again.
 - If the app keeps the marker and image details and the system cannot identify your deliberate copy, Unic may skip sending it.

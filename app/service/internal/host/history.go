@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"io"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
 func apiHistory(it engineapi.HistoryItem, deviceName string) api.HistoryItem {
@@ -81,14 +81,6 @@ func (n *Node) GetHistory(ctx context.Context, id string) (api.HistoryItem, erro
 	return apiHistory(it, n.names(ctx)[it.Origin.DeviceID]), nil
 }
 
-// releasing closes the reader and gives the lease back.
-type releasing struct {
-	io.ReadCloser
-	done func()
-}
-
-func (r releasing) Close() error { err := r.ReadCloser.Close(); r.done(); return err }
-
 func (n *Node) HistoryContent(ctx context.Context, id string, part int) (api.HistoryContent, error) {
 	h, err := n.e.RetainHistoryContent(ctx, engineapi.HistoryID(id))
 	if err != nil {
@@ -105,7 +97,7 @@ func (n *Node) HistoryContent(ctx context.Context, id string, part int) (api.His
 		release()
 		return api.HistoryContent{}, apiErr(err, false)
 	}
-	return api.HistoryContent{MIME: p.MIME, Name: p.Name, Size: p.Size, ReadCloser: releasing{r, release}}, nil
+	return api.HistoryContent{MIME: p.MIME, Name: p.Name, Size: p.Size, ReadCloser: localcontent.Releasing{ReadCloser: r, Release: release}}, nil
 }
 
 // folderListLimit bounds one folder listing shown in a preview.

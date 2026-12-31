@@ -69,26 +69,31 @@ func (h *Records) indexText(p store.HistoryPart) (string, bool) {
 	if p.Size < 0 || p.Size > limit {
 		return "", false
 	}
-	data := p.Inline
-	if data == nil && p.Blob != "" {
+	var text string
+	if p.Inline == nil && p.Blob != "" {
 		f, err := os.Open(filepath.Join(h.Dir, p.Blob, "data"))
 		if err != nil {
 			return "", false
 		}
-		data, err = io.ReadAll(io.LimitReader(f, p.Size+1))
+		// Build the indexed string directly, including room for the oversize probe.
+		var b strings.Builder
+		b.Grow(int(p.Size) + 1)
+		n, err := io.Copy(&b, io.LimitReader(f, p.Size+1))
 		_ = f.Close()
-		if err != nil {
+		if err != nil || n != p.Size || !utf8.ValidString(b.String()) {
 			return "", false
 		}
-	}
-	if int64(len(data)) != p.Size || !utf8.Valid(data) {
+		text = b.String()
+	} else if int64(len(p.Inline)) != p.Size || !utf8.Valid(p.Inline) {
 		return "", false
+	} else {
+		text = string(p.Inline)
 	}
 	if p.MIME == clip.HTML {
-		text, err := htmlSearchText(string(data))
+		text, err := htmlSearchText(text)
 		return text, err == nil
 	}
-	return string(data), true
+	return text, true
 }
 
 func (h *Records) IndexEnrichment(in *store.SaveEnrichmentInput, docs []plugin.EnrichmentSearchDoc, limit int64) {

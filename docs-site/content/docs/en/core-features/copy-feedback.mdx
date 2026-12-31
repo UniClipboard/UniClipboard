@@ -1,0 +1,60 @@
+---
+title: Copy feedback
+description: Check a screenshot beside the pointer before you paste, or see character and file counts in a corner of the screen.
+---
+
+Did you capture the right part of the screen? Turn on **Copy feedback** to see a thumbnail beside the pointer as soon as you copy an image. If you take several screenshots in a row, each new confirmation replaces the previous one.
+
+![Example animation showing a screenshot thumbnail with a green check mark following the pointer and fading away](/images/docs/core-features/copy-feedback-image-cursor.gif)
+
+Copy feedback is off by default. It confirms a copy on this computer without using system notifications. It works even when sync is off. To check whether another device received the item, see [Clipboard Sync](./sync).
+
+## Try it before turning it on
+
+<Callout type="warn">
+Anyone viewing your shared screen can see thumbnails. To hide them, first turn on **Show feedback after copying**. Then, under **Content type**, leave **Images** on and turn off **Show image thumbnails** before copying an image.
+</Callout>
+
+1. Open **Settings → Copy feedback** in the desktop app.
+2. Under **Display options**, check **Position** and **Duration**. For your first try, you can keep the defaults of **Follow cursor** and **2 s**.
+3. Select **Text**, **Images**, or **Files** and click **Try it**. In a narrow window, scroll below the preview to find these controls. You can try the sample while feedback is off. It leaves your clipboard and history unchanged.
+4. Turn on **Show feedback after copying**. You can now change the settings under **Content type**. Text, images, files, and image thumbnails are all on by default.
+5. Switch to another app and copy a screenshot to the clipboard.
+
+![Display options with feedback enabled, Follow cursor selected, a two-second duration and the Try it button beside the image example](/images/docs/core-features/copy-feedback-settings-en.png)
+
+## Show feedback for images only
+
+Under **Content type**, leave **Images** and **Show image thumbnails** on. Turn off **Text** and **Files** to skip confirmations for everyday text and file copies.
+
+![Content type settings with only Images and Show image thumbnails enabled](/images/docs/core-features/copy-feedback-images-only-en.png)
+
+Some screenshot tools copy both image data and a temporary file. Unic can show a thumbnail even if the screenshot appears as a file in [History](./history-and-search). The preview leaves the content type used for history and sync unchanged.
+
+## Choose where feedback appears
+
+### Follow cursor
+
+Image thumbnails appear for **2 seconds** by default. Copying text or files shows a green check mark beside the pointer without revealing the text or filenames. The check mark always lasts **0.85 seconds**, regardless of the duration setting.
+
+![Example animation showing a green check mark beside the pointer after copying selected text](/images/docs/core-features/copy-feedback-text-cursor.gif)
+
+### Bottom left or bottom right
+
+Choose a corner if you need more time or want to check how many files you copied. The card stays visible for **4 seconds** by default. It can show a character count, a file count and the total file size when known.
+
+![Example animation showing a card with a countdown and close button in the bottom right after copying several files](/images/docs/core-features/copy-feedback-files-right.gif)
+
+- Hover over the card to pause the countdown. Move the pointer away to resume it.
+- Click a thumbnail to enlarge it. The countdown stays paused while the image is enlarged. Click again to shrink it, then move the pointer away to resume the countdown.
+- Click **×** to dismiss the card immediately.
+
+You can set the duration of thumbnails and corner cards to **2, 4 or 8 seconds**.
+
+## Missing a confirmation or thumbnail?
+
+- Keep the desktop app running in the background. Close [Quick Panel](./quick-panel), exit Floating Stack and wait for [Action Cue](./action-cue) to disappear. Then copy again.
+- If you see only a check mark, check both image switches. Unic may also skip thumbnails for large images or unsupported formats.
+- On Linux with Wayland, a compact confirmation may appear in the bottom right on supported desktops when pointer tracking is unavailable.
+
+For more help, see [No feedback after copying](../help/troubleshooting#no-feedback-after-copying) or the [copy feedback configuration](../reference/configuration#desktopcopy_feedback).

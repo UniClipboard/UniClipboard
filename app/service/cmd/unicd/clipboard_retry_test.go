@@ -18,14 +18,14 @@ import (
 // Desktop asks once and may exit. The service has to remember the request if
 // it cannot open the clipboard yet.
 func TestDesktopClipboardOpensAfterFailedStart(t *testing.T) {
-	for name, fail := range map[string]func(*atomic.Int32){
-		"another user is active": func(left *atomic.Int32) {
-			prepareDesktopClipboard = func(context.Context) bool { return left.Add(-1) < 0 }
+	for name, fail := range map[string]func(*clipboardOutage){
+		"another user is active": func(o *clipboardOutage) {
+			prepareDesktopClipboard = func(context.Context) bool { return !o.fails() }
 		},
-		"clipboard cannot be opened": func(left *atomic.Int32) {
+		"clipboard cannot be opened": func(o *clipboardOutage) {
 			open := openDesktopBoard
 			openDesktopBoard = func() (clipboardintegration.Board, error) {
-				if left.Add(-1) >= 0 {
+				if o.fails() {
 					return nil, errors.New("clipboard cannot be opened")
 				}
 				return open()
@@ -33,24 +33,31 @@ func TestDesktopClipboardOpensAfterFailedStart(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			client, left := startWithoutClipboard(t, 3, fail)
+			client, outage := startWithoutClipboard(t, fail)
 			err := client.EnableDesktopClipboard(t.Context())
 			if failure, ok := errors.AsType[*api.Error](err); !ok || failure.Status != http.StatusServiceUnavailable {
 				t.Fatalf("first answer = %v, want HTTP 503", err)
 			}
+			eventually := func(what string, done func() bool) {
+				t.Helper()
+				for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal(what)
+					}
+				}
+			}
+			eventually("the service forgot the request", func() bool { return outage.failures.Load() >= 3 })
 			if _, err := client.Clipboard(t.Context()); err == nil {
-				t.Fatal("the clipboard was ready at once")
+				t.Fatal("the clipboard was ready during the outage")
 			}
-			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-				if _, err := client.Clipboard(t.Context()); err == nil {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("the service forgot the request")
-				}
-			}
-			if got := left.Load(); got != -1 {
-				t.Fatalf("opened the clipboard %d times, want once", -got)
+			outage.over.Store(true)
+			eventually("the clipboard did not open after the outage", func() bool {
+				_, err := client.Clipboard(t.Context())
+				return err == nil
+			})
+			time.Sleep(20 * clipboardRetryBase)
+			if got := outage.successes.Load(); got != 1 {
+				t.Fatalf("opened the clipboard %d times, want once", got)
 			}
 		})
 	}
@@ -58,9 +65,9 @@ func TestDesktopClipboardOpensAfterFailedStart(t *testing.T) {
 
 // A session that never has a clipboard is a final answer.
 func TestDesktopClipboardDoesNotRetryUnsupportedSession(t *testing.T) {
-	client, left := startWithoutClipboard(t, 1000, func(left *atomic.Int32) {
+	client, outage := startWithoutClipboard(t, func(o *clipboardOutage) {
 		openDesktopBoard = func() (clipboardintegration.Board, error) {
-			left.Add(-1)
+			o.fails()
 			return nil, nativeboard.ErrDesktopClipboardUnsupported
 		}
 	})
@@ -68,20 +75,34 @@ func TestDesktopClipboardDoesNotRetryUnsupportedSession(t *testing.T) {
 		t.Fatalf("answer = %v, want %s", err, api.ReasonClipboardUnsupported)
 	}
 	time.Sleep(20 * clipboardRetryBase)
-	if tries := 1000 - left.Load(); tries != 1 {
+	if tries := outage.failures.Load(); tries != 1 {
 		t.Fatalf("tried %d times, want once", tries)
 	}
 }
 
-func startWithoutClipboard(t *testing.T, failures int32, fail func(*atomic.Int32)) (*api.Client, *atomic.Int32) {
+// clipboardOutage lasts until the test ends it.
+type clipboardOutage struct {
+	over                atomic.Bool
+	failures, successes atomic.Int32
+}
+
+func (o *clipboardOutage) fails() bool {
+	if o.over.Load() {
+		o.successes.Add(1)
+		return false
+	}
+	o.failures.Add(1)
+	return true
+}
+
+func startWithoutClipboard(t *testing.T, fail func(*clipboardOutage)) (*api.Client, *clipboardOutage) {
 	t.Helper()
 	prepare, base := prepareDesktopClipboard, clipboardRetryBase
 	// Registered first, so it runs after the service has stopped.
 	t.Cleanup(func() { prepareDesktopClipboard, clipboardRetryBase = prepare, base })
 	clipboardRetryBase = 5 * time.Millisecond
 	client, _ := serveClipboardHTTP(t, nil)
-	left := &atomic.Int32{}
-	left.Store(failures)
-	fail(left)
-	return client, left
+	outage := &clipboardOutage{}
+	fail(outage)
+	return client, outage
 }

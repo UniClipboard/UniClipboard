@@ -47,6 +47,8 @@ type Records struct {
 	Bytes      atomic.Int64
 	Visibility sync.RWMutex
 	Writer     sync.Mutex
+
+	previousImage imageObservation // debug-only comparison under Writer
 }
 
 // Configure wires History's host reference resolver, migration mode flag, and

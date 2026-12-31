@@ -84,7 +84,7 @@ Plugin developers can follow [Original images over external channels](./develop-
 
 - **Auto-apply to clipboard**: **Auto-apply received items to clipboard** is on by default. Turn it off to save received items to history only.
 - **Separate origin label**: Received items run through processor plugins and enter history normally, marked as `external:<backend-instance>` with no device attribution.
-- **Deduplication**: If the same item arrives via both Tailcat and an external channel, history stores it only once.
+- **Duplicate copies**. If the same item arrives via Tailcat and an external channel, Unic updates one history entry when it verifies an exact match. Different versions of an image can also [appear together](../core-features/history-and-search#copying-or-receiving-the-same-content-again) while keeping each original.
 - **Delivery receipts**: Receipt semantics depend on the backend. Some services' receipts only mean "delivered to server", not written to the peer's clipboard.
 
 ## Disabling and Removing

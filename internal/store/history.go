@@ -128,6 +128,13 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	migrateReconnectCatchup,
 	migratePeerSyncCompatibility,
 	migrateHistoryOccurrences,
+	execStep(`CREATE TABLE IF NOT EXISTS history_images (
+ item_seq INTEGER PRIMARY KEY REFERENCES clip_items(seq) ON DELETE CASCADE,
+ width INTEGER NOT NULL, height INTEGER NOT NULL, bytes INTEGER NOT NULL,
+ first_ms INTEGER NOT NULL, source TEXT NOT NULL, group_id TEXT
+);
+CREATE INDEX IF NOT EXISTS history_image_match ON history_images(width,height,bytes,first_ms,item_seq);
+CREATE INDEX IF NOT EXISTS history_image_members ON history_images(group_id,source) WHERE group_id IS NOT NULL;`),
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -309,6 +316,11 @@ type TargetSync struct {
 
 // HistoryItem is a stored record. Seq is private commit order.
 type HistoryItem struct {
+	// Input to display grouping only. Never used for payload identity.
+	ImageWidth, ImageHeight int
+	ImageChannel            string
+	ImageDecision           *ImageDecision // optional output for a single publication
+
 	SearchDocs        []SearchDocument
 	SearchReady       bool
 	SearchBudget      int64
@@ -423,6 +435,9 @@ func (s *Store) CommitHistory(ctx context.Context, it HistoryItem, d *Dedup, evi
 		return 0, 0, nil, err
 	}
 	blobs, err = deleteSeqs(tx, evictions)
+	if err == nil && it.ImageWidth > 0 && it.ImageHeight > 0 && it.TotalBytes > 0 {
+		err = groupImage(tx, seq, &it)
+	}
 	if err != nil {
 		return 0, 0, nil, err
 	}

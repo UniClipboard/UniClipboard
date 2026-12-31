@@ -38,6 +38,7 @@ const (
 type HistoryOriginKind string
 
 const (
+	OriginKindAppleHandoff HistoryOriginKind = "apple_handoff"
 	OriginKindLocalSystem  HistoryOriginKind = "local_system"
 	OriginKindRemoteDevice HistoryOriginKind = "remote_device"
 	OriginKindAction       HistoryOriginKind = "action"
@@ -67,7 +68,7 @@ type HistoryFilter struct {
 	CreatedBeforeMs int64
 }
 
-// HistorySearchSource selects local, remote_device, external, migration or device.
+// HistorySearchSource selects local, apple_handoff, remote_device, external, migration or device.
 // The device kind requires an exact DeviceID. All other kinds require an
 // empty DeviceID. The remote_device kind includes retained history from
 // devices that have since been unpaired.

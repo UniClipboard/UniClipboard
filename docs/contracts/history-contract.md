@@ -18,8 +18,15 @@ Concurrent commits of the same content therefore resolve to the same local ID.
 Each device allocates its own IDs.
 
 Compare every representation by MIME, byte length and exact encoded bytes, independent of MIME order.
-A change to HTML, plain text or encoded image bytes produces different content.
+A change to HTML, plain text or encoded image bytes normally produces different content.
+If a trusted paired receipt has both plain text and HTML, a subsequent automatic
+plain-only observation identified as its echo prefers that receipt's live history ID. The final processed plain bytes
+must still match. Preserve the stored representations and current source metadata.
+Fall back to normal matching if the receipt did not persist or its record is gone,
+expired or unavailable. An explicit send, a user-initiated observation, a rich observation following a plain receipt,
+and two different HTML versions do not qualify for this exception.
 Compare immutable files by ordered name, MIME, size and verified bytes.
+Never reuse a file's ID for an image representation or vice versa. A preview cannot prove identity.
 A deferred directory or host reference without verified bytes remains separate.
 A matching file name and size alone cannot establish identity.
 The private SHA-256 index excludes origin, source application, time and user metadata.
@@ -28,6 +35,7 @@ Keep the index inside the database. Never expose it in IDs, logs, events or erro
 On a match, retain the original parts, creation time, favorite, complete tag set, annotations, assets,
 search documents and last successful history use. Update origin, device or plugin, source application,
 last occurrence, update time, item revision and collection revision. Clear stale origin fields.
+The plain-only echo exception above preserves the current origin and source application.
 Use the earlier nonzero expiry and retain any stored processor prohibition on resending.
 Keep existing delivery evidence. A new local send can update that evidence.
 A repeat emits `clipboard.updated` and skips automatic enrichment.
@@ -42,10 +50,38 @@ transport replays within their deduplication windows do not update recency.
 A `persist=false` occurrence neither inserts nor refreshes an item.
 Action results retain their own records. Offline import retains its source and record identity.
 
+### Image groups in history views
+
+After exact matching, a single image or image file may join a group if its
+positive pixel width, pixel height and encoded byte length match. The source
+must be new to the group. Local capture and explicit submission share one
+source. Apple Handoff has its own source, shared across Apple devices.
+Paired devices and external channels each have their own source.
+Compare arrival times on this device. The interval starts at the first
+arrival and ends just before 3,000 ms. Subsequent arrivals do not extend it.
+Exact matching continues independently of this interval.
+
+Use available dimensions or a bounded header from bytes already being
+stored. Skip grouping if dimensions are unavailable. Never open a file,
+decode pixels or re-encode an image for this comparison. Do not scan old
+payloads on upgrade. File names and MIME types may differ.
+
+Closing the window alone leaves existing groups intact. An exact repeat
+after the window can move that ID into a new group or show it separately.
+An external source without a channel ID uses the plugin ID. List and search first
+filter live items, then return the first matching member in the requested
+order. Apply pagination after grouping. Search counts use the same groups.
+Each distinct original keeps its own ID, payload, tags, expiry and quota
+usage. A source, type, tag or filename filter can reveal other members.
+Fetching or deleting an ID affects only that original. The next matching
+member becomes visible if the displayed one disappears.
+
+### Profile upgrades
+
 Before upgrading, stop all processes that use the profile and back up the entire profile directory.
 Protect the backup like the live profile. It contains private history and device credentials.
-Opening the profile upgrades the database to schema 16. Engines that support only earlier schemas
-cannot open it. To keep subsequent history and receipts, use an Engine that supports schema 16.
+Opening the profile upgrades the database to schema 17. Engines that support only earlier schemas
+cannot open it. To keep subsequent history and receipts, use an Engine that supports schema 17.
 To run the earlier Engine, stop all profile users and restore the complete pre-upgrade backup
 to a separate directory. That snapshot lacks history and receipts recorded after the backup.
 Never run both copies of the same device identity at once.
@@ -84,7 +120,7 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 | ID | HistoryID |
 | Revision | 持久化 uint64，创建为 1；每次有效元数据或同步摘要变更递增，CAS 使用此值 |
 | Kind | Use `directory_reference` for deferred selections and `directory` for immutable trees. Otherwise files take priority, then images (PNG, JPEG or TIFF), then text. |
-| Origin | Latest occurrence. The kind is `local_system`, `remote_device`, `explicit`, `action`, `external` or `migration`. A device receipt supplies DeviceID. An external receipt supplies the backend instance PluginID. |
+| Origin | Latest occurrence. The kind is `local_system`, `apple_handoff`, `remote_device`, `explicit`, `action`, `external` or `migration`. A device receipt supplies DeviceID. An external receipt supplies the backend instance PluginID. |
 | SourceApplication | Optional application identity, attribution, and bounded cached PNG; see the [source application contract](source-application-contract.md). |
 | CreatedAtMs | First local commit, or the imported creation time. Creation filters continue to use this value. |
 | LastSeenAtMs | Most recent persisted occurrence in local Unix milliseconds. Initialize from CreatedAtMs. A local clock rollback cannot decrease this value. Never use the sender clock. |
@@ -254,7 +290,7 @@ Durable storage alone does not complete reception.
 
 ## 7. commit、生命周期与事件恢复
 
-本机有效变化和 explicit 提交先处理/commit，再决定是否发送；同步关闭、无在线目标、插件禁发或无后端不应阻止 persist=true 写历史。baseline/empty/unchanged/echo 仍不入历史。远端先通过身份、同步过滤和资源准入，再进入 received/commit；persist=true 入库失败则不建立可应用条目。
+本机有效变化和 explicit 提交先处理/commit，再决定是否发送；同步关闭、无在线目标、插件禁发或无后端不应阻止 persist=true 写历史。baseline/empty/unchanged/写回回声 仍不入历史。远端先通过身份、同步过滤和资源准入，再进入 received/commit；persist=true 入库失败则不建立可应用条目。
 
 Use `CommitContent` or `GetSubmission` to check the local result under the [pipeline contract](pipeline-contract.md). A missing operation ID or a dispatch failure does not imply a missing history row. Never repeat a saved commit with a fresh request ID.
 

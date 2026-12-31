@@ -58,6 +58,7 @@ type Record struct {
 	capture         *Capture
 	pending         snapshot
 	localOnly       bool
+	appleHandoff    bool
 	userInitiated   bool
 	directoryCancel context.CancelFunc
 }
@@ -90,7 +91,7 @@ func validateObservation(o api.Observation) *fault.Error {
 // Cancellation ownership is fixed at admission and is not part of identity.
 func observationIdentity(o api.Observation) [sha256.Size]byte {
 	return sha256.Sum256([]byte(string(o.Mode) + "\x00" + string(o.LeaseID) + "\x00" + string(o.AppliedToken) +
-		"\x00" + o.CopyID + "\x00" + strconv.FormatBool(o.LocalOnly) + "\x00" + strconv.FormatBool(o.UserInitiated)))
+		"\x00" + o.CopyID + "\x00" + strconv.FormatBool(o.LocalOnly) + "\x00" + strconv.FormatBool(o.UserInitiated) + "\x00" + strconv.FormatBool(o.AppleHandoff)))
 }
 
 // Check precedes lease resolution. A replay survives both lease release and
@@ -173,7 +174,7 @@ func (s *State) Admit(o api.Observation, key string, imageEcho, explicitImage bo
 		}
 		disposition, a.Diagnostic = api.DispEcho, "loop_prevented"
 	case prev != nil && !supersedes && o.CopyID != "":
-		if o.LocalOnly != prev.localOnly || o.UserInitiated != prev.userInitiated {
+		if o.AppleHandoff != prev.appleHandoff || o.LocalOnly != prev.localOnly || o.UserInitiated != prev.userInitiated {
 			return Admission{}, fault.New(api.CodeConflict, "that copy is already being observed under another policy")
 		}
 		s.sequence, prev.params = o.Sequence, observationIdentity(o)
@@ -189,7 +190,7 @@ func (s *State) Admit(o api.Observation, key string, imageEcho, explicitImage bo
 	}
 	r := &Record{params: observationIdentity(o), done: make(chan struct{})}
 	if disposition == "" {
-		r.pending, r.localOnly, r.userInitiated = next, o.LocalOnly, o.UserInitiated
+		r.pending, r.localOnly, r.userInitiated, r.appleHandoff = next, o.LocalOnly, o.UserInitiated, o.AppleHandoff
 		if err := start(r); err != nil {
 			return Admission{}, err
 		}

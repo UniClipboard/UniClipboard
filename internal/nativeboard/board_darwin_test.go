@@ -642,3 +642,32 @@ func TestNativeImageEchoE2E(t *testing.T) {
 	writer.name = board.name
 	runNativeImageEcho(t, board, writer)
 }
+
+func TestHandoffDeclaredType(t *testing.T) {
+	b := newTestBoard(t)
+	for _, tc := range []struct{ remote, concealed bool }{{true, false}, {false, false}, {true, true}} {
+		err := b.use(func(board objc.ID) error {
+			send(board, "clearContents")
+			set := func(typ string) {
+				if !objc.Send[bool](board, objc.RegisterName("setString:forType:"), nsString("fixture"), nsString(typ)) {
+					t.Fatalf("cannot declare %s", typ)
+				}
+			}
+			set("public.utf8-plain-text")
+			if tc.remote {
+				set("com.apple.is-remote-clipboard")
+			}
+			if tc.concealed {
+				set("org.nspasteboard.ConcealedType")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, marker, err := b.ReadForCapture()
+		if err != nil || (marker == "concealed") != tc.concealed || s.Empty() != tc.concealed || s.AppleHandoff != (tc.remote && !tc.concealed) {
+			t.Fatalf("capture of %+v: handoff=%t, marker=%q, err=%v", tc, s.AppleHandoff, marker, err)
+		}
+	}
+}

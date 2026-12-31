@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		021EA03213E224FE98E81AC0 /* SendActivityPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04E8CB093399F4918A80F5F /* SendActivityPresentation.swift */; };
+		025B65E66D2C319FF400D783 /* HistoryPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A4F76889C2A8A8FE080B6D /* HistoryPreview.swift */; };
 		02FFEA4BBD9DE1457B87FEBA /* Developer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEC67B8B6898DECD816F5E74 /* Developer.swift */; };
 		05EA2F75C39E66FDCAD524B8 /* KeyboardSessionPeers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40484D5F9F9DC3CCE4DAB883 /* KeyboardSessionPeers.swift */; };
 		064BC9DBF06D4FC386EA8E832014F416 /* LANBrowserHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CB21D877E0464E55F831A47B86D69AC /* LANBrowserHost.swift */; };
@@ -338,6 +339,7 @@
 		DFB415CCB0C9D10C161DB449 /* TabletWorkspace.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TabletWorkspace.swift; path = Unic/TabletWorkspace.swift; sourceTree = "<group>"; };
 		E0F794A915C208E639487FFF /* HistoryPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HistoryPage.swift; path = Unic/HistoryPage.swift; sourceTree = "<group>"; };
 		E29766843FB68AAD591E4BCE /* EngineHostPasteboard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EngineHostPasteboard.swift; path = Host/EngineHostPasteboard.swift; sourceTree = "<group>"; };
+		E2A4F76889C2A8A8FE080B6D /* HistoryPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HistoryPreview.swift; path = Unic/HistoryPreview.swift; sourceTree = "<group>"; };
 		E5F66CF2EFCA31D1B699CBDE /* translations.py */ = {isa = PBXFileReference; includeInIndex = 1; name = translations.py; path = Config/translations.py; sourceTree = "<group>"; };
 		E63C4BB9B4CFBE1E6B4CCCDA /* EngineHostDiagnostics.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EngineHostDiagnostics.swift; path = Host/EngineHostDiagnostics.swift; sourceTree = "<group>"; };
 		E7961E6821C43E2AFFB4C69DE83FB920 /* ShareSheet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareSheet.swift; path = Extensions/share/ShareSheet.swift; sourceTree = "<group>"; };
@@ -545,6 +547,7 @@
 				4A9D39E0EEFE775122DB34F3 /* SettingsComponents.swift */,
 				51705A826E8B6C94AF0F3334 /* SettingsGuide.swift */,
 				8FE26DA5DC1CB7DFBEF30256 /* RelayQuota.swift */,
+				E2A4F76889C2A8A8FE080B6D /* HistoryPreview.swift */,
 				9F3546C3921F32AEA5E1968F /* KeyboardSetup.swift */,
 			);
 			name = Unic;
@@ -931,6 +934,7 @@
 				9383135E1A631EE5061FD044 /* SettingsComponents.swift in Sources */,
 				62CE65B7D07C708728B1B412 /* SettingsGuide.swift in Sources */,
 				5D57206AE81B248EE27F424F /* RelayQuota.swift in Sources */,
+				025B65E66D2C319FF400D783 /* HistoryPreview.swift in Sources */,
 				C3F8DD679DAFABFC752F017A /* KeyboardSetup.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

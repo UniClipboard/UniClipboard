@@ -85,7 +85,7 @@ struct TabletDetail: View {
   let edit: (Clip) -> Void
   let delete: (Clip) -> Void
   @State private var text = ""
-  @State private var imagePath: String?
+  @State private var imageID: String?
   @State private var copied = false
 
   var body: some View {
@@ -93,7 +93,8 @@ struct TabletDetail: View {
       if let item {
         VStack(spacing: 0) {
           HStack(spacing: 12) {
-            Glyph(item.displayKind == .text ? "file-text" : item.displayKind.icon, 20)
+            let kind = imageID == item.id ? HistoryKind.image : item.displayKind
+            Glyph(kind == .text ? "file-text" : kind.icon, 20)
               .frame(width: 40, height: 40).background(Color.page, in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 4) {
               Text(source(item)).font(.system(size: 17, weight: .semibold)).lineLimit(1)
@@ -103,12 +104,10 @@ struct TabletDetail: View {
           }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
           ScrollView {
             Group {
-              if let imagePath {
-                ImageDetail(path: imagePath).id(imagePath)
-              } else if item.kind.hasPrefix("directory") {
+              if item.kind.hasPrefix("directory") {
                 FolderListing(clip: item)
-              } else if [.file, .group].contains(item.displayKind) {
-                FileDetailCard(clip: item)
+              } else if [.image, .file, .group].contains(item.displayKind) {
+                ImageDetail(clip: item).id(item.id)
               } else {
                 Text(text.isEmpty ? item.title : text).font(.system(size: 15)).lineSpacing(4)
                   .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
@@ -148,15 +147,12 @@ struct TabletDetail: View {
               Button("Delete", role: .destructive) { delete(item) }
             } label: { Glyph("ellipsis", 21).frame(width: 50, height: 50) }.accessibilityLabel(ux("common.action.more"))
           }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 10)
-        }.task(id: item.id) {
-          imagePath = nil
+        }.onPreferenceChange(PreviewedImageID.self) { imageID = $0 }
+        .task(id: item.id) {
           text = ""
           copied = false
           do {
-            if item.displayKind == .image {
-              let raw = try await state.host.imagePreview(item.id)
-              if !Task.isCancelled { imagePath = try object(raw)["path"] as? String }
-            } else if item.displayKind == .text || item.displayKind == .url {
+            if item.displayKind == .text || item.displayKind == .url {
               let value = try await state.fullText(item.id)
               if !Task.isCancelled { text = value.0 }
             }

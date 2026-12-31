@@ -10,11 +10,14 @@ actor HistoryImageDecoder {
     case card, detail, zoom(displayedEdge: Int)
   }
 
-  func thumbnail(path: String, width: Int, target: Target) -> UIImage? {
+  func thumbnail(sourceFile: HistoryPreview, width: Int, target: Target) -> UIImage? {
+    defer { withExtendedLifetime(sourceFile) {} }
+    let path = sourceFile.path
     guard width > 0, !Task.isCancelled,
           let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL,
             [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
     let index = CGImageSourceGetPrimaryImageIndex(source)
+    guard !sourceFile.temporary || CGImageSourceGetStatus(source) == .statusComplete else { return nil }
     var edge = width
     if let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
        let sourceWidth = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -26,6 +29,11 @@ actor HistoryImageDecoder {
       let originalEdge = max(sourceWidth, sourceHeight)
       let ratio = min(2, Double(originalEdge) / Double(targetAxis))
       edge = min(originalEdge, Int(ceil(Double(width) * ratio)))
+      if sourceFile.temporary {
+        // Bound file preview bitmaps even for extreme zoom factors.
+        let aspect = Double(originalEdge) / Double(min(sourceWidth, sourceHeight))
+        edge = min(edge, Int((16_000_000 * aspect).squareRoot()))
+      }
       if case .zoom(let displayedEdge) = target {
         // Beyond 1:1 the scroll view can reuse the original pixels.
         guard edge != displayedEdge else { return nil }
@@ -77,7 +85,10 @@ actor HistoryImageDecoder {
 }
 
 struct ImageDetail: View {
-  let path: String
+  let clip: Clip
+  @EnvironmentObject private var state: AppState
+  @State private var source: HistoryPreview?
+  @State private var unavailable = false
   @Environment(\.displayScale) private var scale
   @State private var preview: UIImage?
   @State private var fullScreen = false
@@ -88,23 +99,35 @@ struct ImageDetail: View {
         Button { fullScreen = true } label: {
           Image(uiImage: preview).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 20))
         }.buttonStyle(.plain).accessibilityIdentifier("detail-image").accessibilityLabel("Image")
+      } else if unavailable {
+        FileDetailCard(clip: clip)
       } else {
-        Text("Image").frame(maxWidth: .infinity, alignment: .leading)
+        Color.card.frame(maxWidth: .infinity, minHeight: 160).clipShape(RoundedRectangle(cornerRadius: 20))
       }
     }
+    .preference(key: PreviewedImageID.self, value: preview == nil ? nil : clip.id)
     .background {
       GeometryReader { geo in
         let pixels = Int(ceil(geo.size.width * scale))
         Color.clear.task(id: pixels) {
           guard pixels > 0 else { return }
-          let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: pixels, target: .detail)
-          if !Task.isCancelled { preview = image }
+          let candidate: HistoryPreview?
+          if let source {
+            candidate = source
+          } else {
+            candidate = try? await HistoryPreview.load(clip, host: state.host)
+          }
+          let image = await candidate?.thumbnail(width: pixels, target: .detail)
+          guard !Task.isCancelled else { return }
+          unavailable = image == nil
+          source = unavailable ? nil : candidate
+          preview = image
         }
       }
     }
     .fullScreenCover(isPresented: $fullScreen) {
       ZStack(alignment: .topTrailing) {
-        ZoomView(path: path, preview: preview).ignoresSafeArea()
+        if let source { ZoomView(source: source, preview: preview).ignoresSafeArea() }
         Button { fullScreen = false } label: {
           Glyph("x", 22).frame(width: 44, height: 44).floatingGlass()
         }.accessibilityLabel("Close").padding()
@@ -115,11 +138,11 @@ struct ImageDetail: View {
 }
 
 private struct ZoomView: UIViewRepresentable {
-  let path: String
+  let source: HistoryPreview
   let preview: UIImage?
   func makeUIView(context: Context) -> ImageScroll {
     let view = ImageScroll()
-    view.path = path
+    view.source = source
     view.picture.image = preview
     view.addSubview(view.picture)
     view.delegate = view
@@ -139,7 +162,7 @@ private struct ZoomView: UIViewRepresentable {
 
   final class ImageScroll: UIScrollView, UIScrollViewDelegate {
     let picture = UIImageView()
-    var path = ""
+    var source: HistoryPreview?
     var decode: Task<Void, Never>?
     private var viewport = CGSize.zero
     override func layoutSubviews() {
@@ -166,12 +189,10 @@ private struct ZoomView: UIViewRepresentable {
     private func updateResolution() {
       decode?.cancel()
       let width = Int(ceil(picture.frame.width * traitCollection.displayScale))
-      guard width > 0, let current = picture.image?.cgImage, width != current.width else { return }
+      guard width > 0, let source, let current = picture.image?.cgImage, width != current.width else { return }
       let edge = max(current.width, current.height)
-      decode = Task { [weak self, path] in
-        let image = await HistoryImageDecoder.shared.thumbnail(
-          path: path, width: width, target: .zoom(displayedEdge: edge)
-        )
+      decode = Task { [weak self] in
+        let image = await source.thumbnail(width: width, target: .zoom(displayedEdge: edge))
         if !Task.isCancelled, let image { self?.picture.image = image }
       }
     }

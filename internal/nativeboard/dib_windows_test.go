@@ -237,8 +237,10 @@ func TestNativeDIBWithLongHeader(t *testing.T) {
 	defer runtime.UnlockOSThread()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	defer func() { // Later tests start from an empty clipboard.
-		if openClipboardUntil(ctx, 0) == nil {
+	defer func() { // Later tests start from an empty clipboard, even after a timeout.
+		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if openClipboardUntil(cleanup, 0) == nil {
 			_, _, _ = emptyClipboard.Call()
 			_, _, _ = closeClipboard.Call()
 		}

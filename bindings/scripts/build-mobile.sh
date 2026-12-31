@@ -36,7 +36,7 @@ if [[ $VARIANT == production ]]; then
   fi
 fi
 
-IOS_OUT="$ROOT_DIR/app/expo/modules/unic-engine/ios/Frameworks/UnicCore.xcframework"
+IOS_OUT="$ROOT_DIR/app/ios/Frameworks/UnicCore.xcframework"
 ANDROID_OUT="$ROOT_DIR/app/expo/modules/unic-engine/android/libs/unic-engine.aar"
 
 # The cache builder supplies a private output directory for each miss. Never

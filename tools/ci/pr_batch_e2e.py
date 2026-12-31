@@ -555,7 +555,7 @@ def mobile_archives(jobs):
             names = ["android-native", "android-demo"] if platform == "android" else ["ios-build"]
             for name in names:
                 (root / (name + "-source.json")).write_text(json.dumps({"commit": source}))
-            app = "unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app/Simulator"
+            app = "unic-ios/Build/Products/Release-iphonesimulator/Unic.app/Simulator"
             files = ["unic-native.apk", "unic-demo.apk"] if platform == "android" else [app]
             for name in files:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)

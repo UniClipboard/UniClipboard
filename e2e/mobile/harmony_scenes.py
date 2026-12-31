@@ -9,7 +9,7 @@ import zipfile
 
 from PIL import Image
 
-from harmony import APP, PROJECT, Phone, ROOT, digest, source_digest, wait
+from harmony import APP, PROJECT, Phone, ROOT, digest, nearby_methods, source_digest, wait
 
 BUNDLE = 'app.uniclipboard.harmony.demo.dev'
 DEMO = PROJECT / "build/demo/entry/build/default/outputs/default/entry-default-emulator.hap"
@@ -84,7 +84,7 @@ def observe(phone, key):
 
 # Profile density is 480 dpi. The same controls must stay anchored through
 # approval without a second confirmation surface.
-REVIEW_HEIGHT = {"lan-approval-new": 560, "pairing-approval": 560,
+REVIEW_HEIGHT = {"nearby": 560, "lan-approval-new": 560, "pairing-approval": 560,
                  "lan-approval-trusted": 352, "lan-approval-waiting": 560}
 
 
@@ -101,13 +101,13 @@ def geometry(nodes, key, waiting):
 
     anchored = {name: bounds(name) for name in
                 ("sheet-surface", "dismiss", "review-device", "review-name")}
-    closing = waiting and key == "pairing-approval"
+    closing = waiting and key in ("pairing-approval", "nearby")
     anchored["remove-peer"] = bounds("close-review" if closing else "remove-peer")
     if REVIEW_HEIGHT[key] == 560:
         anchored["identity"] = bounds("review-identity")
-    if key in ("lan-approval-new", "pairing-approval"):
+    if key in ("lan-approval-new", "pairing-approval", "nearby"):
         assert unique(nodes, "review-scope-label")["text"] == "自动同步"
-    if key == "lan-approval-new":
+    if key in ("lan-approval-new", "nearby"):
         anchored["scope"] = bounds("review-scope")
     title = bounds("sheet-title")
     anchored["title_center"] = [(title[0]+title[2]) / 2, (title[1]+title[3]) / 2]
@@ -642,6 +642,45 @@ def verify_shortcuts(phone, record):
     phone.element("history-grid-0")
 
 
+def verify_nearby_devices(phone, record):
+    from harmony_record import record_interaction
+
+    phone.tap("添加设备")
+    phone.element("nearby-connect-1")
+    before = phone.nodes()
+    sheet = unique(before, "sheet-surface")["bounds"]
+    assert {"4821", "7352", "9263"} <= {n["text"] for n in before}
+    phone.screenshot("nearby-ready")
+    with record_interaction(phone, "nearby-review") if record else nullcontext():
+        phone.tap("nearby-connect-0")
+        phone.element("approve")
+        nodes = phone.nodes()
+        assert unique(nodes, "sheet-title")["text"] == "核对配对指纹"
+        assert unique(nodes, "review-name")["text"] == "Mark 的 MacBook Pro"
+        positions = geometry(nodes, "nearby", False)
+        assert unique(nodes, "sheet-surface")["bounds"] == sheet
+        phone.screenshot("nearby-confirm")
+        phone.tap("完整指纹")
+        identity = phone.element("peer-fingerprint")["text"]
+        assert identity
+        phone.tap("approve")
+        waiting = phone.wait_for_vote()
+        assert unique(waiting, "peer-fingerprint")["text"] == identity
+        assert geometry(waiting, "nearby", True) == positions
+        phone.screenshot("nearby-waiting")
+    phone.tap("dismiss")
+    wait(lambda: not any(n.get("id") in ("review-peer", "peer-card", "sheet-surface") for n in phone.nodes()),
+         "nearby dismissal without stale approval")
+    phone.element("已配对设备 · 5")
+    phone.tap("添加设备")
+    phone.tap("nearby-connect-1")
+    assert phone.element("review-name")["text"] == "Mark 的 iPad"
+    phone.tap("remove-peer")
+    wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "one-tap rejection")
+    phone.element("已配对设备 · 5")
+    assert not any(n.get("id") in ("review-peer", "peer-card", "approve") for n in phone.nodes())
+
+
 def verify_devices(phone, record):
     from harmony_record import record_interaction
 
@@ -851,7 +890,14 @@ def main():
             if entry["status"] == "PASS" and key == "send-sheet":
                 verify_send_scope(phone)
                 entry["explicit_scope"] = True
+            if entry["status"] == "PASS" and key == "devices-empty":
+                nearby_methods(phone, capture=True)
+                entry["nearby_methods"] = True
             if entry["status"] == "PASS" and key == "devices":
+                verify_nearby_devices(phone, args.record_approvals)
+                entry["nearby_review"] = True
+                if args.record_approvals:
+                    entry["recording_sha256"] = digest(out / "nearby-review.mp4")
                 verify_devices(phone, args.record_management)
                 entry["device_management"] = True
             if entry["status"] == "PASS" and key == "settings":

@@ -2,6 +2,7 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { listDemoSceneDefinitions } from "../../expo/src/engine/demoScenes";
+import { DEMO_NEARBY_LABEL, DEMO_NEARBY_PEERS, demoNearbyDevice } from "../../expo/src/engine/demoNearby";
 import { resolveDemoSeedForScene } from "../../expo/src/engine/demoSeed";
 
 const root = resolve(import.meta.dir, "..");
@@ -51,7 +52,13 @@ for (const { id } of scenes) {
   ids.add(id);
   const seed = resolveDemoSeedForScene(id);
   if (!seed) throw Error("Missing scene " + id);
-  write(main + "/resources/rawfile/" + id + ".json", seed);
+  const nearby = {
+    label: DEMO_NEARBY_LABEL,
+    peers: id === "devices-empty" ? [] : DEMO_NEARBY_PEERS.map(({ label, handle }) => ({
+      label, handle, device: demoNearbyDevice(handle, handle, ""),
+    })),
+  };
+  write(main + "/resources/rawfile/" + id + ".json", { ...seed, nearby });
 }
 const catalog = scenes.map(({id, description, category}) => ({id, description, category}));
 write(main + "/resources/rawfile/catalog.json", catalog);

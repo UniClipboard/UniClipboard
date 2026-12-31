@@ -175,6 +175,18 @@ The suite verifies package separation, exercises catalog navigation and launches
 
 Run the interaction replay at 1080 × 2340 and 480 dpi with the default font size and light appearance. It exercises native sheet drag, nested Back, swipe without opening details, a 21st synthetic record across the page boundary, tab return, paused send controls, explicit recipients, the clipboard entry and onboarding swipes. Use fresh Demo installs for dark appearance and larger font checks. Validate the review scope, action positions and navigation with the system font scale enabled. Keep the device and data set fixed for performance comparisons. A recording's frame sampling rate cannot establish presentation FPS.
 
+### HarmonyOS nearby pairing
+
+The live and Demo replays verify that Add Device keeps the Devices tab under
+one sheet. Stop, reopen and both code panes exercise window teardown and
+return. The live replay continues through actual code pairing. The Demo
+`devices-empty` case shows scanning. The `devices` case uses Expo's nearby
+samples to check both choices, the full fingerprint, unchanged sheet and
+action bounds after a vote, dismissal without a duplicate request and one-tap
+rejection. Use `--record-approvals` for the additional `nearby-review.mp4`.
+Only synthetic labels and fingerprints may appear in the recording. These
+checks do not establish discovery between two physical LAN peers.
+
 ### HarmonyOS history motion
 
 Run `python3 -B e2e/mobile/harmony_scenes.py --port "$PORT" --record-history` on the same 1080 × 2340 lab. Install neither package manually before the suite. The runner checks the default two-column grid, native menu choice, regular and compact row heights, layout persistence after restart, scroll collapse, tap expansion, horizontal tab drag and the five add actions. It checks that selecting two records disables single-item copy and send. The list must still support the existing swipe, nested return and automatic append of record 21. The recorder captures only the shared Demo scene. The two MP4 files have adjacent timing reports.

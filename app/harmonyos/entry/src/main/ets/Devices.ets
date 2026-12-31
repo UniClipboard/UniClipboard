@@ -257,6 +257,7 @@ export struct FingerprintReview {
   @Prop detailed: boolean;
   @Prop busy: boolean;
   @Prop waiting: boolean;
+  @Prop closeWhileWaiting: boolean = false;
   allow: (peer: Device, local: boolean) => void = () => {};
   close: () => void = () => {};
   reject: (peer: Device) => void = () => {};
@@ -360,7 +361,7 @@ export struct FingerprintReview {
           .width('100%').height(49).fontSize(17).fontColor(bg).backgroundColor(ink).id('approve')
           .enabled(!this.busy && !!this.peer.fingerprint).clickEffect({ level: ClickEffectLevel.LIGHT }).onClick(() => this.allow(this.peer, this.local))
       }
-      if (this.waiting && !this.peer.lan_request_id) {
+      if (this.waiting && (this.closeWhileWaiting || !this.peer.lan_request_id)) {
         Button('关闭').fontSize(16).fontColor(blue).height(44).width('100%').backgroundColor(Color.Transparent).id('close-review')
           .enabled(!this.busy).clickEffect({ level: ClickEffectLevel.LIGHT }).onClick(this.close)
       } else if (this.peer.trust === 'pending' || this.peer.lan_request_id) {

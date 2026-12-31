@@ -516,8 +516,18 @@ trusted LAN addition, clamped to the available viewport. Only the middle
 section scrolls. An accepted local vote keeps the sheet open. The same
 device, fingerprint and live LAN request can advance to the Engine-reported
 waiting state even when the peer revision changes. The title, dismissal
-and footer keep their slots. Waiting never grants trust or reports delivery. [Nearby discovery](../../app/harmonyos/entry/src/main/ets/Nearby.ets)
-uses an explicit foreground window. Only Engine's connected state completes nearby pairing.
+and footer keep their slots. Waiting never grants trust or reports delivery.
+
+[Nearby discovery](../../app/harmonyos/entry/src/main/ets/Nearby.ets)
+runs in the Add Device sheet above the existing Devices tab. Opening the sheet
+starts one foreground discovery window. The scan, code or ticket entry and
+local invitation rows stay above the changing results. Stopping discovery
+keeps the other methods available. Switching methods retires the window.
+Back from a code pane returns to the methods and opens a fresh window.
+Dismissal and focus loss retire discovery and invalidate late observations.
+The same tall sheet hosts device selection, fingerprint review and waiting.
+Only Engine's connected state completes nearby pairing. The Demo uses
+[Expo's nearby fixtures](../../app/expo/src/engine/demoNearby.ts) in memory.
 
 [Clipboard access](../../app/harmonyos/entry/src/main/ets/native/Clipboard.ets) is manual.
 The host declares observation unavailable. Before a temporary paste grant, a

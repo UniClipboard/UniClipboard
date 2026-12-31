@@ -94,6 +94,13 @@ More in detail to find hidden commands. Restore Defaults resets every group.
 
 ## Devices and settings
 
+Tap Add Device to start a local search inside the sheet. On the other device
+open Add Device on the same network. Select the matching temporary label
+and compare fingerprints. Stop keeps the pairing methods available. Back
+from code entry or the local invitation returns to nearby search. Closing
+the sheet or leaving the foreground stops the search. A four-digit label
+identifies a nearby device only. Use the separate six-digit code for code pairing.
+
 Pull down to refresh devices. Open a paired device to inspect its fingerprint,
 change its local name or pause an authorized connection. Removing a paired
 device requires confirmation. Adding or accepting a suggested device still

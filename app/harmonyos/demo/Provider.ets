@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { Attachment, Binding, CacheUsage, Candidate, Cloud, Device, Discovery, Folder, FolderEntry, History, Item, Navigation,
-  PairCode, Part, Paste, Preferences, Preview, QRCode, Receipt, SearchHit, SearchPage, SearchQuery, SearchSource, Settings, Snapshot, Submission,
+  PairCode, Part, Paste, Peer, Preferences, Preview, QRCode, Receipt, SearchHit, SearchPage, SearchQuery, SearchSource, Settings, Snapshot, Submission,
   UnicEngineRuntime, Operation, pending, reviewScope } from './Engine';
 
 export interface Scene { id: string; description: string; category: string }
@@ -15,7 +15,10 @@ interface FixtureItem extends Item {
 }
 interface Share { history_id: string }
 interface Identity { id: string; name: string }
+interface DemoPeer extends Peer { device: Device }
+interface DemoNearby { label: string; peers: DemoPeer[] }
 interface Seed {
+  nearby: DemoNearby;
   self?: Identity;
   stage: string;
   ui?: Navigation;
@@ -58,7 +61,11 @@ class DemoRuntime implements UnicEngineRuntime {
   private board: Paste = { text: '' };
   private serial: number = 0;
 
+  private nearbySeed: DemoNearby;
+  private discovery?: Discovery;
+
   constructor(seed: Seed) {
+    this.nearbySeed = seed.nearby;
     const now = Date.now();
     this.navigation = seed.ui ?? {};
     this.navigation.onboarding = seed.stage === 'onboarding';
@@ -289,7 +296,37 @@ class DemoRuntime implements UnicEngineRuntime {
     this.change();
   }
   async nearby(action: string, token: string, handle?: string): Promise<Discovery> {
-    return { window: 'local', label: '', status: action === 'close' ? 'closed' : 'scanning', expires_at_ms: Date.now() + 120000, peers: [] };
+    if (action === 'open') {
+      if (this.discovery) throw new Error('conflict');
+      const peers = this.nearbySeed.peers.map((peer: DemoPeer): Peer => {
+        return { label: peer.label, handle: peer.handle };
+      });
+      this.discovery = { window: 'nearby-' + (++this.serial), label: this.nearbySeed.label,
+        status: peers.length ? 'ready' : 'scanning', peers: peers, expires_at_ms: Date.now() + 120000 };
+      return this.discovery;
+    }
+    const current = this.discovery;
+    if (!current || token !== current.window) throw new Error('conflict');
+    if (action === 'close' || Date.now() >= current.expires_at_ms) {
+      this.discovery = undefined;
+      if (current.peer_id) {
+        this.state.devices = this.state.devices?.filter((d: Device) => d.lan_request_id !== token);
+        this.change();
+      }
+      current.status = action === 'close' ? 'closed' : 'expired';
+    } else if (action === 'select') {
+      const peer = this.nearbySeed.peers.find((row: DemoPeer) => row.handle === handle);
+      if (current.status !== 'ready' || !peer) throw new Error('conflict');
+      const device = JSON.parse(JSON.stringify(peer.device)) as Device;
+      device.id = 'peer-' + token;
+      device.lan_request_id = token;
+      this.state.devices = [device].concat(this.state.devices ?? []);
+      current.peer_id = device.id;
+      current.status = 'review';
+      current.peers = [];
+      this.change();
+    }
+    return current;
   }
   async decide(d: Device, allow: boolean, both: boolean): Promise<void> {
     const peer = this.peer(d);

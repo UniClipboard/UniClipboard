@@ -217,8 +217,45 @@ class Phone:
         return int(re.search(r"^\s*Total\s+(\d+)", result, re.M)[1])
 
 
+def nearby_methods(phone, capture=False):
+    # Use the same transitions on the live build and the empty Demo. Never
+    # record an actual discovery label, pairing code or system invitation.
+    phone.tap("添加设备")
+    phone.element("nearby-status")
+    nodes = phone.nodes()
+    ids = {node.get("id") for node in nodes}
+    assert {"sheet-surface", "device-summary", "pair-scan", "pair-enter", "pair-show", "nearby-close"} <= ids
+    bounds = phone.element("sheet-surface")["bounds"]
+    if capture:
+        phone.screenshot("nearby-search")
+    phone.tap("nearby-close")
+    phone.element("pair-resume")
+    assert not any(n.get("id") in ("nearby-status", "nearby-label") for n in phone.nodes())
+    if capture:
+        phone.screenshot("nearby-stopped")
+    phone.tap("pair-resume")
+    phone.element("nearby-status")
+    phone.tap("pair-enter")
+    phone.element("pair-input")
+    assert not any(n.get("id") == "nearby" for n in phone.nodes())
+    if capture:
+        phone.screenshot("nearby-enter")
+    phone.shell("uitest uiInput keyEvent Back")
+    phone.element("nearby-status")
+    assert phone.element("sheet-surface")["bounds"] == bounds
+    phone.tap("pair-show")
+    phone.element("pair-generate")
+    phone.element("pair-qr")
+    phone.tap("pair-back")
+    phone.element("nearby-status")
+    phone.tap("dismiss")
+    wait(lambda: not any(n.get("id") in ("nearby", "sheet-surface") for n in phone.nodes()), "sheet closed")
+    phone.element("device-summary")
+
+
 def review(phone, peer, reject):
     phone.tap("添加设备")
+    phone.tap("pair-show")
     phone.tap("生成配对码")
     code = phone.element("pair-code", 30)["text"]
     op = peer.call("joinCode", dict(request_id=str(uuid.uuid4()), code=code))
@@ -507,11 +544,7 @@ def main():
             result["settings_restart"] = True
             phone.screenshot("settings")
             phone.tap("tab-1")
-            phone.tap("添加设备")
-            phone.tap("nearby")
-            phone.element("nearby-status")
-            phone.tap("nearby-close")
-            phone.element("添加设备")
+            nearby_methods(phone)
             result["nearby_open_close"] = True
             phone.screenshot("devices")
             result["stage"] = "review"

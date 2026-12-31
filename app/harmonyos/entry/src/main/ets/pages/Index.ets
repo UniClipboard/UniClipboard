@@ -71,6 +71,8 @@ struct Index {
   @State nickname: string = '';
   @State granted: boolean = false;
   @State operation: string = '';
+  @State pairMethod: string = '';
+  @State nearbyTitle: string = '';
   @State selected: Item | null = null;
   @State selectedText: string = '';
   @State selectedImage: ResourceStr = '';
@@ -325,6 +327,14 @@ struct Index {
   }
 
   private backInSheet(): boolean {
+    if (this.sheet === 'pair' && this.pairMethod) {
+      this.retireInvitation();
+      this.operation = '';
+      this.error = '';
+      this.pairMethod = '';
+      this.nearby = true;
+      return true;
+    }
     if (this.sheet === 'retry') {
       this.clearSelection();
       this.sheet = 'transfers';
@@ -357,6 +367,10 @@ struct Index {
     this.syncAfterPaste = false;
     this.excerpt = '';
     this.sourcePanel = '';
+    const wasNearby = this.nearby;
+    this.nearby = false;
+    this.pairMethod = '';
+    this.operation = '';
     this.sheet = '';
     this.waitingForPeer = false;
     this.peer = null;
@@ -366,7 +380,9 @@ struct Index {
     this.code = '';
     this.error = '';
     this.closing = false;
-    this.presentPending();
+    // Do not redisplay a nearby request from the snapshot preceding window closure.
+    if (wasNearby) this.refresh(true);
+    else this.presentPending();
   }
   private clearSelection(): void {
     this.retryFor = null;
@@ -592,6 +608,7 @@ struct Index {
   }
   private add(): void {
     if (this.busy || this.closing) return;
+    this.nearby = this.tab === 1;
     this.sheet = this.tab === 1 ? 'pair' : 'compose';
   }
   private switchTab(tab: number): void {
@@ -655,7 +672,6 @@ struct Index {
   onBackPress(): boolean {
     if (this.busy || this.closing) return true;
     if (this.quickOpen) this.quickOpen = false;
-    else if (this.nearby) this.nearby = false;
     else if (this.sheet) { if (!this.backInSheet()) this.dismiss(); }
     else if (this.viewing) this.recordBack++;
     else if (this.onboarding) {
@@ -686,7 +702,7 @@ struct Index {
   }
 
   private otherScroll(tab: number, y: number): void {
-    if (this.tab !== tab || this.section || this.sheet || this.nearby) return;
+    if (this.tab !== tab || this.section || this.sheet) return;
     const current = Math.max(0, y);
     const next = floatingBarMinimized(current, this.otherOffsets[tab - 1]);
     this.otherOffsets[tab - 1] = current;
@@ -978,15 +994,6 @@ struct Index {
   }
 
   @Builder
-  private action(icon: Resource, color: ResourceColor, text: string, handler: () => void) {
-    Row({ space: 12 }) {
-      Tile(icon, color, 28, true)
-      Text(text).layoutWeight(1).fontSize(16).fontColor(ink)
-      Arrow()
-    }.constraintSize({ minHeight: 56 }).padding({ left: 14, right: 12, top: 10, bottom: 10 }).width('100%').enabled(!this.busy).clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(handler)
-  }
-
-  @Builder
   private compose() {
     Column({ space: 12 }) {
       if (this.attachment) {
@@ -1082,54 +1089,99 @@ struct Index {
   }
 
   @Builder
+  private pairAction(key: string, icon: Resource, color: ResourceColor, title: string, hint: string, action: () => void) {
+    Row({ space: 12 }) {
+      Tile(icon, color, 32, true)
+      Column({ space: 3 }) {
+        Text(title).fontSize(16).fontColor(ink).fontWeight(FontWeight.Medium)
+        Text(hint).fontSize(13).fontColor(subtle).lineHeight(18)
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Arrow()
+    }.id('pair-' + key).padding({ left: 15, right: 13, top: 13, bottom: 13 })
+      .width('100%').enabled(!this.busy && !this.closing).clickEffect({ level: ClickEffectLevel.LIGHT })
+      .accessibilityRole(AccessibilityRoleType.BUTTON).onClick(action)
+  }
+
+  private selectMethod(method: string): void {
+    if (this.sheet !== 'pair' || this.closing || this.busy) return;
+    this.nearby = false;
+    this.error = '';
+    if (method === 'scan') this.run(() => this.join(true));
+    else this.pairMethod = method;
+  }
+
+  @Builder
+  private methods() {
+    Text('配对方式').fontSize(14).fontColor(subtle).fontWeight(FontWeight.Medium)
+      .width('100%').padding({ left: 14, top: 4, bottom: 8 })
+    Column() {
+      this.pairAction('scan', $r('app.media.ic_scan_line'), '#007AFF', '扫描配对二维码',
+        '扫描另一台设备显示的二维码', () => this.selectMethod('scan'))
+      DividerRow(59)
+      this.pairAction('enter', $r('app.media.ic_hash'), '#5856D6', '输入配对码',
+        '输入 6 位数字或粘贴一次性票据', () => this.selectMethod('enter'))
+      DividerRow(59)
+      this.pairAction('show', $r('app.media.ic_qr_code'), '#28B65B', '显示本机配对码',
+        '生成配对码或离线二维码', () => this.selectMethod('show'))
+    }.width('100%').backgroundColor(card).borderRadius(22).id('pair-methods')
+  }
+
+  @Builder
   private pair() {
-    Column({ space: 14 }) {
-      Text('输入配对码').alignSelf(ItemAlign.Start).fontSize(14).fontColor(subtle).padding({ left: 14 })
-      Row({ space: 8 }) {
-        TextInput({ text: this.code, placeholder: '六位数字或完整票据' }).id('pair-input').fontColor(ink)
-          .layoutWeight(1).height(44).fontSize(16).backgroundColor(card).borderRadius(15)
+    Column() {
+      if (this.pairMethod === 'enter') {
+        Text('输入另一台设备上显示的 6 位配对码，或粘贴完整票据。')
+          .fontSize(15).lineHeight(22).fontColor(subtle).margin({ bottom: 14 }).width('100%')
+        TextInput({ text: this.code, placeholder: '配对码或一次性票据' }).id('pair-input').fontColor(ink)
+          .width('100%').height(52).fontSize(17).backgroundColor(card).borderRadius(16)
           .onChange((value: string) => { this.code = value; })
-        Button('配对').id('join').backgroundColor(ink).fontColor(bg).height(44).enabled(!this.busy && this.code.length >= 6)
-          .onClick(() => this.run(() => this.join(false)))
-      }
-      Column() {
-        this.action($r('app.media.ic_scan_line'), blue, '扫描配对二维码', () => this.run(() => this.join(true)))
-        DividerRow(54)
-        if (!this.localCode && !this.qr) {
-          this.action($r('app.media.ic_hash'), '#5856D6', '生成配对码', () => this.run(() => this.invite(false)))
-          DividerRow(54)
-          this.action($r('app.media.ic_qr_code'), green, '显示本机二维码', () => this.run(() => this.invite(true)))
+        Row().height(16)
+        Button('配对').id('join').width('100%').height(50).backgroundColor(ink).fontColor(bg)
+          .enabled(!this.busy && this.code.trim().length >= 6).onClick(() => this.run(() => this.join(false)))
+      } else if (this.pairMethod === 'show') {
+        if (this.localCode || this.qr) {
+          Column({ space: 14 }) {
+            if (this.localCode) {
+              Text(this.localCode).id('pair-code').fontSize(36).fontWeight(FontWeight.Bold).fontColor(ink)
+            } else {
+              Image(this.qr).height(178).width(178)
+            }
+            Text('仅向要配对的设备展示，请在两端核对指纹。').fontColor(subtle).fontSize(14)
+          }.padding(20).width('100%').backgroundColor(card).borderRadius(22)
+          Button('关闭邀请').height(46).width('100%').margin({ top: 16 }).fontColor(blue).backgroundColor(card)
+            .enabled(!this.busy).onClick(() => this.run(async () => {
+              await this.session.cancelCode();
+              this.localCode = '';
+              this.qr = '';
+              this.expires = 0;
+              return '';
+            }))
         } else {
-          this.action($r('app.media.ic_x'), red, '关闭邀请', () => this.run(async () => {
-            await this.session.cancelCode();
-            this.localCode = '';
-            this.qr = '';
-            return '';
-          }))
+          Column() {
+            this.pairAction('generate', $r('app.media.ic_hash'), '#5856D6', '生成配对码',
+              '在另一台设备上输入 6 位数字', () => this.run(() => this.invite(false)))
+            DividerRow(59)
+            this.pairAction('qr', $r('app.media.ic_qr_code'), '#28B65B', '显示本机二维码',
+              '使用另一台设备扫码配对', () => this.run(() => this.invite(true)))
+          }.width('100%').backgroundColor(card).borderRadius(22)
         }
-      }.backgroundColor(card).borderRadius(22)
-      if (this.localCode || this.qr) {
-        if (this.localCode) {
-          Text(this.localCode).id('pair-code').fontSize(34).fontWeight(FontWeight.Bold).fontColor(ink)
-        } else {
-          Image(this.qr).height(178).width(178)
-        }
-        Text('仅向要配对的设备展示，请在两端核对指纹。').fontColor(subtle).fontSize(13)
+      } else {
+        this.methods()
+        Text('附近设备').fontSize(14).fontWeight(FontWeight.Medium).fontColor(subtle)
+          .width('100%').height(44).padding({ left: 14 }).margin({ top: 10 })
+        Row({ space: 12 }) {
+          Tile($r('app.media.ic_radio'), subtle, 32, false)
+          Text('已停止搜索').fontSize(16).fontColor(ink).layoutWeight(1)
+          Button('重新搜索').id('pair-resume').height(44).fontSize(14).fontColor(blue).backgroundColor(soft)
+            .enabled(!this.busy && !this.closing).onClick(() => { this.error = ''; this.nearby = true; })
+        }.width('100%').padding(14).backgroundColor(card).borderRadius(22)
       }
       ForEach((this.snapshot?.operations ?? []).filter((op: Operation) => op.id === this.operation), (op: Operation) => {
         Text(op.phase === 'failed' ? '配对未完成，请检查配对码和网络' :
           op.pairing?.awaiting_remote_approval ? '请在另一台设备上批准' : '正在连接…').fontSize(14).fontColor(subtle)
         if (op.pairing?.fingerprint) { Text(op.pairing.fingerprint).fontColor(ink).fontFamily('monospace') }
       }, (op: Operation) => JSON.stringify(op))
-      Row({ space: 10 }) {
-        Tile($r('app.media.ic_radio'), '#777780', 30, false)
-        Text('搜索附近设备').fontSize(16).fontColor(ink).layoutWeight(1)
-        Arrow()
-      }.id('nearby').enabled(!this.busy && !this.closing).clickEffect({ level: ClickEffectLevel.LIGHT }).padding(14).width('100%').backgroundColor(card).borderRadius(18).onClick(() => {
-        this.dismiss();
-        this.nearby = true;
-      })
-    }
+    }.width('100%')
   }
 
   @Builder
@@ -1245,6 +1297,8 @@ struct Index {
   }
 
   private panelTitle(): string {
+    if (this.sheet === 'pair' && this.nearby && this.nearbyTitle) return this.nearbyTitle;
+    if (this.sheet === 'pair' && this.pairMethod) return this.pairMethod === 'enter' ? '输入配对码' : '显示本机配对码';
     if (this.sheet === 'review') {
       if (this.waitingForPeer || this.peer?.lan_request_sent) return '等待对方确认';
       if (this.peer?.trust === 'trusted') return '已信任设备';
@@ -1258,7 +1312,6 @@ struct Index {
   @Builder
   private panelContent() {
     if (this.sheet === 'compose') { this.compose() }
-    else if (this.sheet === 'pair') { this.pair() }
     else if (this.sheet === 'name') {
       Column({ space: 14 }) {
         TextInput({ text: this.nickname }).fontColor(ink).onChange((value: string) => { this.nickname = value; })
@@ -1282,7 +1335,11 @@ struct Index {
       Row().width(36).height(5).backgroundColor(line).borderRadius(4).id('sheet-handle')
       Stack() {
         Row() {
-          if (this.sheet === 'send' && (this.multiple || this.destinations().length > 1)) {
+          if (this.sheet === 'pair' && this.pairMethod) {
+            Button({ type: ButtonType.Circle }) { Glyph($r('app.media.ic_chevron_left'), 21, ink) }
+              .id('pair-back').width(44).height(44).backgroundColor(card).accessibilityText('返回')
+              .enabled(!this.busy).onClick(() => this.backInSheet())
+          } else if (this.sheet === 'send' && (this.multiple || this.destinations().length > 1)) {
             Button(this.multiple ? '取消' : '多选').id('selection-mode').enabled(!this.busy).fontColor(ink).backgroundColor(card).height(40).responseRegion({ x: 0, y: -2, width: '100%', height: 44 })
               .fontSize(14).onClick(() => { this.multiple = !this.multiple; this.selection = []; })
           }
@@ -1304,13 +1361,19 @@ struct Index {
               close: () => { if (serial === this.reviewSerial) this.dismiss(); } })
           }
         }, (serial: number) => serial.toString())
+      } else if (this.sheet === 'pair' && this.nearby) {
+        Nearby({ title: $nearbyTitle, closing: this.closing, methods: () => { this.methods() },
+          onStop: () => { this.nearby = false; }, onClose: () => this.dismiss() })
+      } else if (this.sheet === 'pair') {
+        Scroll() { this.pair() }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
       } else if (this.sheet === 'send') { this.send() }
       else {
         Scroll() { this.panelContent() }.width('100%').constraintSize({ maxHeight: Math.max(160, this.viewport - 126) }).scrollBar(BarState.Off)
       }
     }.backgroundColor(bg).width('100%').padding({ left: 16, right: 16, top: 7, bottom: 32 })
       .id('sheet-surface').height(this.sheet === 'review' ? Math.min(this.reviewHeight, this.viewport) :
-        this.sheet === 'send' ? this.viewport * 0.92 : undefined).enabled(!this.closing)
+        this.sheet === 'pair' ? Math.min(this.pairMethod ? trustedHeight : fingerprintHeight, this.viewport) :
+          this.sheet === 'send' ? this.viewport * 0.92 : undefined).enabled(!this.closing)
   }
 
   @Builder
@@ -1385,8 +1448,6 @@ struct Index {
           if (this.error) { Button('重试').onClick(() => { this.error = ''; this.handleVisibility(); }) }
           else { LoadingProgress().color(blue).height(36).width(36) }
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
-      } else if (this.nearby) {
-        Nearby({ onClose: () => { this.nearby = false; this.refresh(true); } })
       } else { this.tabPages() }
     }.height('100%').width('100%').constraintSize({ maxWidth: 830 })
       .enabled(!this.viewing && !this.searching).accessibilityLevel(this.viewing || this.searching ? 'no-hide-descendants' : 'auto')
@@ -1423,7 +1484,7 @@ struct Index {
             },
             onChanged: () => { this.loaded = ''; this.refresh(true); } })
         } else if (this.selecting) { this.selectionBar() }
-        else if (!this.section && !this.nearby && !this.searching && this.snapshot) {
+        else if (!this.section && !this.searching && this.snapshot) {
           HistoryDock({ tab: this.tab, pending: this.peers().some((p: Device) => pending(p).length > 0),
             transfers: this.transfers, minimized: $minimized, quickOpen: $quickOpen,
             onTab: (index: number) => this.switchTab(index), onQuick: (key: string) => this.quickAction(key),

@@ -33,6 +33,9 @@ def validate_products_toml(path: Path) -> None:
     if len(cli_sha) != 64 or any(c not in "0123456789abcdef" for c in cli_sha):
         raise ValueError("desktop.cli_manifest_sha256 must be a 64-char lowercase hex digest")
 
+    harmony = cli_release.metadata(path, "harmonyos")
+    if harmony["targets"] != ["harmonyos-arm64"] or harmony["application_id"] != "app.uniclipboard.huawei":
+        raise ValueError("unexpected HarmonyOS release target or application ID")
     mobile_release.mobile_metadata("android", path)
     mobile_release.mobile_metadata("ios", path)
 

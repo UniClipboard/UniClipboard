@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: 'Target platform (desktop triggers joint CLI + Desktop release; mobile triggers Android + iOS)'
+        description: 'Target platform (desktop triggers joint CLI + Desktop release; mobile triggers Android + iOS + HarmonyOS invitation testing)'
         required: true
         type: choice
         options:
@@ -25,6 +25,7 @@ on:
           - mobile
           - android
           - ios
+          - harmonyos
         default: desktop
       channel:
         description: 'Release channel'
@@ -89,6 +90,9 @@ jobs:
       ios_previous_tag: ${{ steps.plan.outputs.ios_previous_tag }}
       ios_previous_version: ${{ steps.plan.outputs.ios_previous_version }}
       ios_range_expression: ${{ steps.plan.outputs.ios_range_expression }}
+      harmonyos_previous_tag: ${{ steps.plan.outputs.harmonyos_previous_tag }}
+      harmonyos_previous_version: ${{ steps.plan.outputs.harmonyos_previous_version }}
+      harmonyos_range_expression: ${{ steps.plan.outputs.harmonyos_range_expression }}
       needs_acceptance: ${{ steps.plan.outputs.needs_acceptance }}
       promotion_request: ${{ steps.metadata.outputs.promotion_request }}
     steps:
@@ -268,7 +272,7 @@ jobs:
     with:
       intent: >-
         ${{ (needs.prepare.outputs.platform == 'android' || needs.prepare.outputs.platform == 'ios' ||
-            needs.prepare.outputs.platform == 'mobile') && 'mobile' || 'desktop' }}
+            needs.prepare.outputs.platform == 'harmonyos' || needs.prepare.outputs.platform == 'mobile') && 'mobile' || 'desktop' }}
       source_sha: ${{ needs.prepare.outputs.base_sha }}
 
   changelog:
@@ -284,6 +288,10 @@ jobs:
         working-directory: source
     env:
       PLATFORM: ${{ needs.prepare.outputs.platform }}
+      CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
+      PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
+      PREVIOUS_VERSION: ${{ needs.prepare.outputs.previous_version }}
+      RANGE_EXPRESSION: ${{ needs.prepare.outputs.range_expression }}
       CHANNEL: ${{ needs.prepare.outputs.channel }}
       VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
@@ -292,8 +300,10 @@ jobs:
       BASE_SHA: ${{ needs.release_gate.outputs.source_sha }}
       RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
       CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+      OUTPUT_CHECKPOINT: ${{ needs.prepare.outputs.platform == 'mobile' && 'prepare-release-android' || '' }}
       PROMOTION_REQUEST: ${{ needs.prepare.outputs.promotion_request }}
-    steps:
+    # Run drop-sudo once per runner. Pass the accumulated bundle to the next product.
+    steps: &changelog_steps
       - name: Checkout pinned base
         uses: actions/checkout@v6
         with:
@@ -315,7 +325,7 @@ jobs:
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: ${{ env.VERSION_CHECKPOINT }}
+          name: ${{ env.INPUT_CHECKPOINT || env.VERSION_CHECKPOINT }}
           path: ${{ runner.temp }}/release-checkpoint
 
       - name: Restore release branch
@@ -335,11 +345,6 @@ jobs:
       - name: Render Codex changelog prompt
         if: env.PROMOTION_REQUEST == '' && env.CODEX_API_KEY != ''
         id: render-prompt
-        env:
-          CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
-          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
-          PREVIOUS_VERSION: ${{ needs.prepare.outputs.previous_version }}
-          RANGE_EXPRESSION: ${{ needs.prepare.outputs.range_expression }}
         run: |
           python3 ../workflow-source/tools/release/prepare_release.py render-prompt \
             --repo-root "$PWD" \
@@ -387,8 +392,6 @@ jobs:
         if: env.PROMOTION_REQUEST == ''
         env:
           GENERATED_CHANGELOG: ${{ steps.render-prompt.outputs.maintenance || steps.generate.outputs.final-message }}
-          CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
-          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
@@ -404,7 +407,7 @@ jobs:
             --previous-tag "$PREVIOUS_TAG"
 
       - name: Generate F-Droid changelogs
-        if: needs.prepare.outputs.channel == 'stable' && (needs.prepare.outputs.platform == 'android' || needs.prepare.outputs.platform == 'mobile')
+        if: env.CHANNEL == 'stable' && env.CHANGELOG_PLATFORM == 'android'
         run: |
           UNIC_RELEASE_SOURCE_ROOT="$PWD" python3 ../workflow-source/tools/release/prepare_release.py write-fdroid-changelog \
             --version "$VERSION" \
@@ -416,7 +419,7 @@ jobs:
         if: env.PROMOTION_REQUEST == '' && env.CODEX_API_KEY != ''
         run: |
           git add release/changelogs/
-          git diff --cached --quiet || git commit -m "docs(release): finalize changelog for ${PLATFORM} ${IDENTITY}"
+          git diff --cached --quiet || git commit -m "docs(release): finalize changelog for ${CHANGELOG_PLATFORM} ${IDENTITY}"
 
       - name: Save release checkpoint
         run: git bundle create "$RUNNER_TEMP/release.bundle" HEAD "^$BASE_SHA"
@@ -424,18 +427,16 @@ jobs:
       - name: Upload release checkpoint
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.FINALIZED_CHECKPOINT }}
+          name: ${{ env.OUTPUT_CHECKPOINT || env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
           retention-days: 14
           overwrite: true
 
   ios_changelog:
-    name: Generate iOS changelog with Codex
+    name: Generate iOS changelog for joint mobile release
     needs: [prepare, release_gate, changelog]
     if: needs.prepare.outputs.platform == 'mobile'
-    # codex-action drop-sudo can only run once per job, so a joint mobile
-    # release finalizes the Android and iOS changelogs in separate jobs.
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -444,6 +445,10 @@ jobs:
         working-directory: source
     env:
       PLATFORM: ${{ needs.prepare.outputs.platform }}
+      CHANGELOG_PLATFORM: ios
+      PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
+      PREVIOUS_VERSION: ${{ needs.prepare.outputs.ios_previous_version }}
+      RANGE_EXPRESSION: ${{ needs.prepare.outputs.ios_range_expression }}
       CHANNEL: ${{ needs.prepare.outputs.channel }}
       VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
@@ -452,122 +457,44 @@ jobs:
       BASE_SHA: ${{ needs.release_gate.outputs.source_sha }}
       RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
       CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
-    steps:
-      - name: Checkout pinned base
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.release_gate.outputs.source_sha }}
-          fetch-depth: 0
-          path: source
-          persist-credentials: false
+      INPUT_CHECKPOINT: prepare-release-android
+      OUTPUT_CHECKPOINT: prepare-release-ios
+    steps: *changelog_steps
 
-      - name: Checkout changelog tooling
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          sparse-checkout: |
-            .github/prompts
-            tools/release
-          path: workflow-source
-          persist-credentials: false
-
-      - name: Download release checkpoint
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ env.FINALIZED_CHECKPOINT }}
-          path: ${{ runner.temp }}/release-checkpoint
-
-      - name: Restore release branch
-        run: |
-          test "$(git rev-parse HEAD)" = "$BASE_SHA"
-          git fetch "$RUNNER_TEMP/release-checkpoint/release.bundle" HEAD
-          git merge-base --is-ancestor "$BASE_SHA" FETCH_HEAD
-          git checkout -B "$BRANCH" FETCH_HEAD
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-
-      - name: Render iOS changelog prompt for joint mobile release
-        if: env.CODEX_API_KEY != ''
-        id: render-ios-prompt
-        env:
-          PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
-          PREVIOUS_VERSION: ${{ needs.prepare.outputs.ios_previous_version }}
-          RANGE_EXPRESSION: ${{ needs.prepare.outputs.ios_range_expression }}
-        run: |
-          python3 ../workflow-source/tools/release/prepare_release.py render-prompt \
-            --repo-root "$PWD" \
-            --platform ios \
-            --channel "$CHANNEL" \
-            --version "$VERSION" \
-            --build-number "$BUILD_NUMBER" \
-            --previous-tag "$PREVIOUS_TAG" \
-            --previous-version "$PREVIOUS_VERSION" \
-            --range-expression "$RANGE_EXPRESSION" \
-            --date "$RELEASE_DATE" \
-            --github-output "$GITHUB_OUTPUT"
-
-      - name: Codex generate iOS changelog for joint mobile release
-        if: steps.render-ios-prompt.outputs.prompt != ''
-        id: generate
-        uses: openai/codex-action@v1
-        with:
-          safety-strategy: drop-sudo
-          sandbox: read-only
-          working-directory: source
-          model: ${{ env.RELEASE_CHANGELOG_MODEL }}
-          effort: ${{ env.RELEASE_CHANGELOG_EFFORT }}
-          responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
-          openai-api-key: ${{ env.CODEX_API_KEY }}
-          prompt: ${{ steps.render-ios-prompt.outputs.prompt }}
-          output-schema: ${{ env.RELEASE_CHANGELOG_SCHEMA }}
-
-      - name: Validate iOS changelog output
-        env:
-          GENERATED_CHANGELOG: ${{ steps.render-ios-prompt.outputs.maintenance || steps.generate.outputs.final-message }}
-          PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
-        run: |
-          if [ -z "${CODEX_API_KEY}" ]; then
-            echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
-            exit 1
-          fi
-
-          printf '%s' "$GENERATED_CHANGELOG" | python3 ../workflow-source/tools/release/prepare_release.py write-changelog \
-            --repo-root "$PWD" \
-            --platform ios \
-            --version "$VERSION" \
-            --build-number "$BUILD_NUMBER" \
-            --date "$RELEASE_DATE" \
-            --previous-tag "$PREVIOUS_TAG"
-
-      - name: Commit changelog changes
-        if: env.CODEX_API_KEY != ''
-        run: |
-          git add release/changelogs/
-          git diff --cached --quiet || git commit -m "docs(release): finalize ios changelog for ${IDENTITY}"
-
-      - name: Save release checkpoint
-        run: git bundle create "$RUNNER_TEMP/release.bundle" HEAD "^$BASE_SHA"
-
-      - name: Upload release checkpoint
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.FINALIZED_CHECKPOINT }}
-          path: ${{ runner.temp }}/release.bundle
-          if-no-files-found: error
-          retention-days: 14
-          overwrite: true
+  harmonyos_changelog:
+    name: Generate HarmonyOS changelog for joint mobile release
+    needs: [prepare, release_gate, ios_changelog]
+    if: needs.prepare.outputs.platform == 'mobile'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: source
+    env:
+      PLATFORM: ${{ needs.prepare.outputs.platform }}
+      CHANGELOG_PLATFORM: harmonyos
+      PREVIOUS_TAG: ${{ needs.prepare.outputs.harmonyos_previous_tag }}
+      PREVIOUS_VERSION: ${{ needs.prepare.outputs.harmonyos_previous_version }}
+      RANGE_EXPRESSION: ${{ needs.prepare.outputs.harmonyos_range_expression }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      IDENTITY: ${{ needs.prepare.outputs.identity }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+      BASE_SHA: ${{ needs.release_gate.outputs.source_sha }}
+      RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
+      CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+      INPUT_CHECKPOINT: prepare-release-ios
+    steps: *changelog_steps
 
   publish:
     name: Create release PR
-    needs: [prepare, release_gate, changelog, ios_changelog]
-    # A skipped ios_changelog job (every non-mobile platform) would otherwise
-    # skip this job, because a skipped dependency does not satisfy need.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_gate.result == 'success' && needs.changelog.result == 'success' && (needs.ios_changelog.result == 'success' || needs.ios_changelog.result == 'skipped') }}
+    needs: [prepare, release_gate, changelog, ios_changelog, harmonyos_changelog]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_gate.result == 'success' &&
+      needs.changelog.result == 'success' && (needs.prepare.outputs.platform != 'mobile' ||
+      (needs.ios_changelog.result == 'success' && needs.harmonyos_changelog.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -583,6 +510,7 @@ jobs:
       BASE_SHA: ${{ needs.release_gate.outputs.source_sha }}
       CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
       PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
+      HARMONYOS_PREVIOUS_TAG: ${{ needs.prepare.outputs.harmonyos_previous_tag }}
       IOS_PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
       NEEDS_ACCEPTANCE: ${{ needs.prepare.outputs.needs_acceptance }}
       PROMOTION_REQUEST: ${{ needs.prepare.outputs.promotion_request }}
@@ -654,8 +582,11 @@ jobs:
             cli)
               TRIGGER_DESC="Dispatches **Release CLI and Desktop** (\`release-cli.yml\`) in standalone CLI mode with \`channel=${CHANNEL}\`."
               ;;
+            harmonyos)
+              TRIGGER_DESC="Creates a GitHub prerelease and dispatches Huawei invitation testing only."
+              ;;
             mobile)
-              TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`) with Google Play internal and closed Alpha testing and **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
+              TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`) with Google Play internal and closed Alpha testing plus Huawei invitation testing and **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
               ;;
             android)
               TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`) with Google Play internal and closed Alpha testing."
@@ -672,7 +603,7 @@ jobs:
 
           COMPARISON="Compared against \`${PREVIOUS_TAG}\`."
           if [ "$PLATFORM" = "mobile" ]; then
-            COMPARISON="Android compared against \`${PREVIOUS_TAG}\`. iOS compared against \`${IOS_PREVIOUS_TAG}\`."
+            COMPARISON="Android compared against \`${PREVIOUS_TAG}\`. iOS compared against \`${IOS_PREVIOUS_TAG}\`. HarmonyOS compared against \`${HARMONYOS_PREVIOUS_TAG}\`."
           fi
 
           {

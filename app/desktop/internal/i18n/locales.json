@@ -21824,5 +21824,12 @@
     "pt-BR": "Envio único",
     "ru": "Разовая отправка",
     "de": "Einmaliger Upload"
+  },
+  "无法读取诊断日志，请重试。": {
+    "en": "Couldn’t read the diagnostic logs. Try again.",
+    "ja": "診断ログを読み取れません。もう一度お試しください。",
+    "pt-BR": "Não foi possível ler os registros de diagnóstico. Tente novamente.",
+    "ru": "Не удалось прочитать журналы диагностики. Повторите попытку.",
+    "de": "Diagnoseprotokolle konnten nicht gelesen werden. Bitte erneut versuchen."
   }
 }

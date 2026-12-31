@@ -108,6 +108,9 @@ func Export(ctx context.Context, profile, output, producer string, client *api.C
 	if err != nil {
 		return "", err
 	}
+	if len(selected) == 0 {
+		return "", errors.New("no local log segments to export")
+	}
 	hangs := selectHangSnapshots(logs)
 	absolute, err := filepath.Abs(output)
 	if err != nil {
@@ -161,6 +164,8 @@ func Export(ctx context.Context, profile, output, producer string, client *api.C
 	return absolute, nil
 }
 
+var errLogsMissing = errors.New("local logs are unavailable")
+
 func openLogs(profile string) (*os.Root, os.FileInfo, error) {
 	base, err := os.OpenRoot(profile)
 	if err != nil {
@@ -168,6 +173,9 @@ func openLogs(profile string) (*os.Root, os.FileInfo, error) {
 	}
 	defer func() { _ = base.Close() }()
 	info, err := base.Lstat("logs")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, errLogsMissing
+	}
 	if err != nil {
 		return nil, nil, errors.New("local logs are unavailable")
 	}
@@ -188,9 +196,13 @@ func openLogs(profile string) (*os.Root, os.FileInfo, error) {
 }
 
 // ReadSegments visits fixed-length Engine logs newest segment first. A rotated
-// segment is reported as nil. Hang snapshots and service data are never read.
+// segment is reported as nil. A missing or empty log directory yields no
+// segments. Other read failures propagate. Hang snapshots are never read.
 func ReadSegments(ctx context.Context, profile string, visit func([]byte) bool) error {
 	logs, _, err := openLogs(profile)
+	if errors.Is(err, errLogsMissing) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -254,9 +266,6 @@ func selectLocalLogs(root *os.Root) ([]selectedLog, error) {
 		}
 		total += size
 		selected = append(selected, selectedLog{name: name, info: info, sequence: sequence})
-	}
-	if len(selected) == 0 {
-		return nil, errors.New("no local log segments to export")
 	}
 	sort.Slice(selected, func(i, j int) bool {
 		if selected[i].sequence == selected[j].sequence {

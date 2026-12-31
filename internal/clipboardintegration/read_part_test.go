@@ -1,6 +1,7 @@
 package clipboardintegration
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -35,5 +36,28 @@ func TestReadPNGPartSizeHint(t *testing.T) {
 	part := engineapi.PartDescriptor{MIME: clip.PNG, Size: int64(len(data))}
 	if _, err := readPart(t.Context(), e, "lease", part); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("lost trailing error: %v", err)
+	}
+}
+
+// BenchmarkReadPNGPart measures encoded bytes only. The native automatic
+// clipboard workload covers decoding, publication and readback.
+func BenchmarkReadPNGPart(b *testing.B) {
+	data := bytes.Repeat([]byte{0x5c}, 7_082_626)
+	for _, tc := range []struct {
+		name string
+		size int64
+	}{{"unknown", 0}, {"exact", int64(len(data))}} {
+		b.Run(tc.name, func(b *testing.B) {
+			p := engineapi.PartDescriptor{MIME: clip.PNG, Size: tc.size}
+			b.SetBytes(int64(len(data)))
+			b.ReportAllocs()
+			for b.Loop() {
+				e := partReaderEngine{reader: bytes.NewReader(data)}
+				got, err := readPart(b.Context(), e, "lease", p)
+				if err != nil || !bytes.Equal(got, data) {
+					b.Fatalf("PNG read failed or bytes differed: %v", err)
+				}
+			}
+		})
 	}
 }

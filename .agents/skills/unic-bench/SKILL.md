@@ -12,6 +12,8 @@ job that runs the workload. Keep unresolved inputs broad. Run
 `python3 -B tools/ci/pr_selection_e2e.py` after changing these declarations.
 Check the actual execution report for the expected workload and result.
 
+For cache, clipboard or sync memory work, use the [memory comparison procedure](../../../docs/guidelines/memory-benchmark.md) to pair resident memory with delivery timing and correctness checks.
+
 ## Before editing
 
 For shared optimizations, trace Linux, macOS and Windows services and the

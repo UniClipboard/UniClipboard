@@ -139,7 +139,9 @@ constructors in `windowchrome` resolve native material, corners and inactive
 window appearance. Both request Acrylic on Windows. `desktopkit.Kit.PanelSurface`
 owns the canvas, tint and accessibility fallback. History, preview,
 multi-select, action menu and suggestion windows
-share a theme tint in focused and keep-focus openings. The mounted panel
+share a theme tint in focused and keep-focus openings. On Windows, the
+clipboard uses a cool light tint, softer dividers and a 1 DIP inner highlight
+when Acrylic is active. DWM supplies the outer outline and shadow. The mounted panel
 measures text before showing a satellite to avoid animating from an estimated
 height. Text and selection stay opaque. If the system material is unavailable,
 transparency is reduced or high contrast is enabled, the panel uses its solid

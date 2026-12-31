@@ -66,7 +66,7 @@ func scenarioQuickPanel(t *testing.T) {
 	}()
 	create := func(t *testing.T) (*View, *ui.Tester, *stubQuickPanelClipboard) {
 		p, clipboard := newFixtureQuickWithClipboard(t, "dark", "history")
-		return p, ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: true}), clipboard
+		return p, ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true}), clipboard
 	}
 	click := func(tt *ui.Tester, name string) {
 		t.Helper()
@@ -85,7 +85,7 @@ func scenarioQuickPanel(t *testing.T) {
 		data.Config.Desktop.Shortcuts = keys
 		p := &View{theme: "dark", visible: true, hovered: -1, keyboard: true}
 		clipboard := openFixtureQuick(t, p, "history", data)
-		panel := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: true})
+		panel := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
 		panel.Key(ui.Ctrl, ui.KeySpace)
 		panel.Key(0, ui.KeyDown)
 		panel.Key(ui.Cmd, ui.KeyC)
@@ -153,7 +153,7 @@ func scenarioQuickPanel(t *testing.T) {
 		data = fixtures.Desktop("light")
 		data.Config.Desktop.Shortcuts = map[string][]string{desktopkeys.PanelActions: {"ctrl+space"}}
 		openFixtureQuick(t, legacy, "history", data)
-		view := ui.NewTester(legacy.Draw, 380, 366)
+		view := ui.NewTester(legacy.Draw, qpPanelWidth, qpPanelHeight)
 		view.Key(ui.Ctrl, ui.KeySpace)
 		wantPreview := "Alt+Space"
 		if runtime.GOOS == "darwin" {
@@ -171,7 +171,7 @@ func scenarioQuickPanel(t *testing.T) {
 		if !ok {
 			t.Fatal("search missing")
 		}
-		if search.Bounds.Y >= 48 || search.Bounds.H > 48 {
+		if search.Bounds.Y < 0 || search.Bounds.Y+search.Bounds.H > qpSearchRowHeight {
 			t.Fatal("header geometry differs")
 		}
 		row, ok := tt.AccessByRole(ui.RoleButton, "历史：周一产品讨论")
@@ -246,7 +246,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Run(theme, func(t *testing.T) {
 				dark := theme == "dark"
 				p := newFixtureQuick(t, theme, "history")
-				tt := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: dark})
+				tt := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: dark})
 				tt.Type("#")
 				options := p.Suggestions()
 				if len(options) < 2 || options[1].Dimension != "tag" {
@@ -405,7 +405,7 @@ func scenarioQuickPanel(t *testing.T) {
 		if p.menu != "main" {
 			t.Fatal("menu missing")
 		}
-		satellite := ui.NewTesterWith(p.DrawSatellite, float32(380), float32(400), ui.TesterOptions{Dark: true})
+		satellite := ui.NewTesterWith(p.DrawSatellite, qpPanelWidth, 400, ui.TesterOptions{Dark: true})
 		proof.Capture(t, satellite)
 		receipt["actions_accessibility"] = satellite.AccessAll()
 		cursor := p.cursor
@@ -436,7 +436,7 @@ func scenarioQuickPanel(t *testing.T) {
 		data.Config.Desktop.QuickPanelDoubleClick = action
 		p := &View{theme: "dark", visible: true, hovered: -1, keyboard: true}
 		clipboard := openFixtureQuick(t, p, "history", data)
-		return p, ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: true}), clipboard
+		return p, ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true}), clipboard
 	}
 	checkDoubleClick := func(t *testing.T, action string, paste, reopen bool) {
 		t.Helper()
@@ -563,7 +563,7 @@ func scenarioQuickPanel(t *testing.T) {
 		p := &View{queue: fixtureQueue(), theme: "dark", visible: true, hovered: -1, keyboard: true}
 		p.entries = []qpEntry{{id: "large", title: "large.mp4", text: strings.Repeat("x", 1<<20+1), kind: panelmodel.Text}}
 		clipboard := bindFixtureQuick(t, p)
-		tt := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
 		proof.WaitView(t, tt, func() bool {
 			return len(p.rows) == 1 && p.live.binding.Browse.Details.(*historyapp.Details).Content["large"].Problem != history.ContentOK
 		})
@@ -595,7 +595,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatalf("Quick Panel must not render inline error alert: %+v", alert)
 		}
 		tt.Key(ui.Cmd, ui.KeyK)
-		satellite := ui.NewTesterWith(p.DrawSatellite, float32(380), float32(400), ui.TesterOptions{Dark: true})
+		satellite := ui.NewTesterWith(p.DrawSatellite, qpPanelWidth, 400, ui.TesterOptions{Dark: true})
 		click(satellite, "删除")
 		proof.WaitView(t, tt, func() bool { return !p.live.binding.Busy && len(p.rows) == 0 })
 		p, tt, _ = create(t)
@@ -618,7 +618,7 @@ func scenarioQuickPanel(t *testing.T) {
 			p.entries = append(p.entries, qpEntry{id: id, title: id, text: id, kind: panelmodel.Text})
 		}
 		bindFixtureQuick(t, p)
-		tt := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
 		command := ui.Cmd
 		if runtime.GOOS != "darwin" {
 			command = ui.Ctrl
@@ -682,7 +682,7 @@ func scenarioQuickPanel(t *testing.T) {
 	// delayed preview work completes or the panel reopens.
 	t.Run("image-echo-browse-only", func(t *testing.T) {
 		p, tt, clipboard := create(t)
-		defer tt.Close()
+		t.Cleanup(tt.Close)
 		for cycle := range 3 {
 			if cycle > 0 {
 				click(tt, "重新唤起")
@@ -790,7 +790,7 @@ func scenarioQuickPanel(t *testing.T) {
 		for _, skin := range []string{"boardui"} {
 			for _, theme := range []string{"light", "dark"} {
 				p, clipboard := newFixtureQuickWithClipboard(t, theme, "history")
-				tt := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if _, ok := tt.AccessByRole(ui.RoleTextField, "搜索快捷面板"); !ok {
 					t.Fatal("search missing")
@@ -836,7 +836,7 @@ func scenarioQuickPanel(t *testing.T) {
 			}
 			p := &View{theme: "light", visible: true, hovered: -1, keyboard: true}
 			openFixtureQuick(t, p, "empty", data)
-			tt := ui.NewTester(p.Draw, 380, 366)
+			tt := ui.NewTester(p.Draw, qpPanelWidth, qpPanelHeight)
 			shown := tt.HasExactText("随时唤起  " + tc.want)
 			if runtime.GOOS == "darwin" && tc.want != "" {
 				shown = tt.HasExactText("随时唤起") && p.hint(desktopkeys.TogglePanel) == tc.want
@@ -854,7 +854,7 @@ func scenarioQuickPanel(t *testing.T) {
 	t.Run("disconnected-empty", func(t *testing.T) {
 		for _, mode := range []string{"disconnected", "empty"} {
 			p := newFixtureQuick(t, "light", mode)
-			tt := ui.NewTester(p.Draw, 380, 366)
+			tt := ui.NewTester(p.Draw, qpPanelWidth, qpPanelHeight)
 			proof.Capture(t, tt)
 			tt.Key(ui.Cmd, ui.KeyK)
 			if p.menu != "" {
@@ -866,7 +866,7 @@ func scenarioQuickPanel(t *testing.T) {
 			host := newFixtureQuick(t, "light", mode)
 			var command string
 			host.live.root = func(action string) { command = action }
-			hostView := ui.NewTester(host.Draw, 380, 366)
+			hostView := ui.NewTester(host.Draw, qpPanelWidth, qpPanelHeight)
 			proof.Capture(t, hostView)
 			hostView.Key(ui.Cmd|ui.Shift, ui.KeyO)
 			if command != "main" || host.visible {

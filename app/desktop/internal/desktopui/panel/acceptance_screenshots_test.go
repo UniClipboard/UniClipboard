@@ -88,7 +88,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 			t.Run(scenario+"-"+theme, func(t *testing.T) {
 				p := newFixtureQuick(t, theme, "history")
 				options := ui.TesterOptions{Dark: theme == "dark"}
-				history := ui.NewTesterWith(p.Draw, 380, 366, options)
+				history := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, options)
 				proof.Capture(t, history)
 				history.SetScale(scale)
 				history.Advance(510 * time.Millisecond)
@@ -99,7 +99,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 					if p.menu != "main" {
 						t.Fatal("actions did not open")
 					}
-					width, height = 380, 44+len(p.actions())*32+34
+					width, height = p.SatelliteSize()
 				case "images":
 					history.Type("/图片")
 					history.Key(0, ui.KeyTab)
@@ -134,16 +134,16 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 				// centered placement even when its top extends above the history.
 				previewY := int(p.anchor.Y+p.anchor.H/2) - height/2
 				top := min(0, previewY)
-				bottom := max(366, previewY+height)
+				bottom := max(qpPanelHeight, previewY+height)
 				pad, gap := 16, 8
-				canvas := image.NewRGBA(image.Rect(0, 0, (pad*2+380+gap+width)*scale, (pad*2+bottom-top)*scale))
+				canvas := image.NewRGBA(image.Rect(0, 0, (pad*2+qpPanelWidth+gap+width)*scale, (pad*2+bottom-top)*scale))
 				backdrop := color.RGBA{235, 236, 239, 255}
 				if theme == "dark" {
 					backdrop = color.RGBA{20, 21, 24, 255}
 				}
 				draw.Draw(canvas, canvas.Bounds(), image.NewUniform(backdrop), image.Point{}, draw.Src)
 				historyPoint := image.Pt(pad*scale, (pad-top)*scale)
-				satellitePoint := image.Pt((pad+380+gap)*scale, (pad+previewY-top)*scale)
+				satellitePoint := image.Pt((pad+qpPanelWidth+gap)*scale, (pad+previewY-top)*scale)
 				panelImage, previewImage := history.Image(), satellite.Image()
 				if runtime.GOOS == "darwin" && (scenario == "history" || scenario == "images") {
 					checkShortcuts := func(phase string) {
@@ -162,7 +162,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 					history.HoldModifiers(0)
 					checkShortcuts("after releasing Command")
 				}
-				if panelImage.Bounds().Dx() != 380*scale || previewImage.Bounds().Dx() != width*scale {
+				if panelImage.Bounds().Dx() != qpPanelWidth*scale || previewImage.Bounds().Dx() != width*scale {
 					t.Fatal("unexpected raster scale")
 				}
 				draw.Draw(canvas, panelImage.Bounds().Add(historyPoint), panelImage, image.Point{}, draw.Over)
@@ -213,7 +213,7 @@ func checkFloatingHints(t *testing.T, dir string) {
 		snapshot.Config.Desktop.Language = lang
 		settings.Observe(snapshot)
 		options := ui.TesterOptions{Dark: true}
-		panel := ui.NewTesterWith(p.Draw, 380, 366, options)
+		panel := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, options)
 		stack := ui.NewTesterWith(func() {
 			stackui.Render(stack.DisplayCursorStack, snap, stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}, lang, stackui.Callbacks{})
 		}, float32(w), float32(h), options)

@@ -2,6 +2,7 @@ package panel
 
 import (
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -224,5 +225,46 @@ func TestPanelVimEdit(t *testing.T) {
 	tt.Key(0, ui.KeyC)
 	if p.mode() != desktopkeys.Insert || p.search().Buffer != "" || p.queryText.Peek() != "" {
 		t.Fatal("cc did not reset")
+	}
+}
+
+func TestQuickPanelCompactHistory(t *testing.T) {
+	if qpPanelWidth != 340 || qpPanelHeight != 366 {
+		t.Fatalf("panel %dx%d, want 340x366", qpPanelWidth, qpPanelHeight)
+	}
+	p := localizedHistoryPanel(t, "light", "zh-CN")
+	tt := ui.NewTester(p.Draw, qpPanelWidth, qpPanelHeight)
+	t.Cleanup(tt.Close)
+	row, ok := tt.AccessByRole(ui.RoleButton, "历史："+p.rows[8].title)
+	if !ok || row.Bounds.Y+row.Bounds.H > qpPanelHeight-34 {
+		t.Fatalf("ninth shortcut row must fit above footer: %+v", row.Bounds)
+	}
+}
+
+func TestQuickPanelCompactSearch(t *testing.T) {
+	for _, bottomUp := range []bool{false, true} {
+		for _, zoom := range []int{0, 3} {
+			p := localizedHistoryPanel(t, "light", "zh-CN")
+			p.bottomUp, p.textZoom = bottomUp, zoom
+			tt := ui.NewTester(p.Draw, qpPanelWidth, qpPanelHeight)
+			t.Cleanup(tt.Close)
+			search, ok := tt.AccessByRole(ui.RoleTextField, "搜索快捷面板")
+			center := float32(qpSearchRowHeight) / 2
+			if bottomUp {
+				center = qpPanelHeight - center
+			}
+			b := search.Bounds
+			if !ok || math.Abs(float64(b.Y+b.H/2-center)) > 1 || b.H > qpSearchRowHeight {
+				t.Fatalf("bottomUp=%v zoom=%d search bounds %+v, want center %v", bottomUp, zoom, b, center)
+			}
+			if qpSearchRowHeight != 36 || (zoom == 0 && b.H != 24) {
+				t.Fatalf("search height %v does not match header %d", b.H, qpSearchRowHeight)
+			}
+			tt.Type("设计")
+			typed, ok := tt.AccessByRole(ui.RoleTextField, "搜索快捷面板")
+			if !ok || typed.Bounds.Y != b.Y || typed.Bounds.H != b.H {
+				t.Fatalf("typing moved search field from %+v to %+v", b, typed.Bounds)
+			}
+		}
 	}
 }

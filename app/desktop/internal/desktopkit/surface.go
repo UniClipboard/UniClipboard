@@ -65,17 +65,29 @@ func (k Kit) PanelColor(kind PanelKind) s.Color {
 	return bg
 }
 
+// PanelMaterialActive tracks system material and accessibility changes.
+func PanelMaterialActive(c *ui.Context) bool {
+	if !c.Vibrancy().Get() {
+		return false
+	}
+	prefs := c.Preferences()
+	return !prefs.ReduceTransparency && !prefs.HighContrast
+}
+
 // PanelSurface tints the background only. The clipboard's smaller secondary
 // text needs a stronger tint than the radar, especially on a bright desktop.
 func (k Kit) PanelSurface(kind PanelKind) ui.Element {
 	c := ui.Current()
 	material := c.Vibrancy()
 	bg := k.PanelColor(kind)
+	glass := bg
 	tint := float32(.68)
 	if kind == RadarPanel {
 		tint = .52
 	} else if k.Dark {
 		tint = .8
+	} else {
+		glass = bg.Mix(k.Color("accent-500"), .05)
 	}
 
 	// Flyouts and the radar also need clear corners without a material.
@@ -90,11 +102,8 @@ func (k Kit) PanelSurface(kind PanelKind) ui.Element {
 		}))
 	}
 	return ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr {
-		if material.Get() {
-			prefs := c.Preferences()
-			if !prefs.ReduceTransparency && !prefs.HighContrast {
-				return s.Background(bg.Alpha(tint))
-			}
+		if PanelMaterialActive(c) {
+			return s.Background(glass.Alpha(tint))
 		}
 		return s.Background(bg)
 	}))

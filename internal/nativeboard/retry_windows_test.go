@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
 	"testing"
 	"unsafe"
 
@@ -53,6 +54,43 @@ func TestRetryFormats(t *testing.T) {
 	defer freeClipboardItems(files)
 	if len(files) != 1 || files[0].format != cfHDrop || files[0].mem == 0 {
 		t.Fatal("missing file drop")
+	}
+}
+
+// The caller compares the returned generation with the clipboard afterwards, and
+// Windows changes it once more when it adds its own formats.
+func TestNativeRetryWriteReturnsFinalGeneration(t *testing.T) {
+	if os.Getenv("UNIC_DISPOSABLE_CLIPBOARD") != "1" {
+		t.Skip("requires a disposable desktop session")
+	}
+	board, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	text := clip.Part{Format: clip.Text, Data: []byte("fixture")}
+	for name, snapshot := range map[string]clip.Snapshot{
+		"text":  {Parts: []clip.Part{text}},
+		"HTML":  {Parts: []clip.Part{text, {Format: clip.HTML, Data: []byte("<b>fixture</b>")}}},
+		"image": {Parts: []clip.Part{{Format: clip.PNG, Data: encoded.Bytes()}}},
+		"files": {Files: []clip.File{{Path: "C:/fixture.txt"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := board.ClipboardGeneration()
+			got, err := board.RetryWrite(t.Context(), snapshot, before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if now := board.ClipboardGeneration(); got != now {
+				t.Fatalf("returned generation %s, but the clipboard is at %s (it was at %s)", got, now, before)
+			}
+			if _, err := board.RetryWrite(t.Context(), snapshot, before); err == nil {
+				t.Fatal("replaced a newer copy")
+			}
+		})
 	}
 }
 

@@ -66,7 +66,8 @@ func (b *fileClipboard) publish(ctx context.Context, items []clipboardItem, expe
 	if err := openClipboardUntil(ctx, hwnd); err != nil {
 		return "", err
 	}
-	defer closeClipboard.Call()
+	closeOnce := sync.OnceFunc(func() { _, _, _ = closeClipboard.Call() })
+	defer closeOnce()
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -83,6 +84,13 @@ func (b *fileClipboard) publish(ctx context.Context, items []clipboardItem, expe
 		items[i].mem = 0 // Windows owns this handle.
 	}
 	revision := ClipboardOwnerRevision()
+	// Closing adds the formats Windows derives from these, which changes the
+	// sequence again. Keep the old one if another program has already copied.
+	closeOnce()
+	final := ClipboardOwnerRevision()
+	if owner, _, _ := clipboardOwner.Call(); owner == hwnd {
+		revision = final
+	}
 	if items[0].format == cfHDrop {
 		b.uncRevision.Store(revision)
 	}

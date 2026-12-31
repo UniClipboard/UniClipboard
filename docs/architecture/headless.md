@@ -172,6 +172,8 @@ unreadable copy that appeared later or was skipped after a reconnect.
 On Windows, the adapter checks the sequence before and after a read. A new
 stable sequence can represent another copy of the same bytes. Verified writes
 and Quick Panel read-backs establish the corresponding baseline to prevent echo.
+A conditional write takes its sequence after it closes the clipboard, because
+Windows changes the sequence once more when it adds the formats it derives.
 The adapter continues polling every 400 ms if the listener exits and retries
 registration after five seconds. A failed heartbeat gets one retry on transport
 failure. A new session always establishes a fresh baseline without replay.

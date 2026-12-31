@@ -335,6 +335,8 @@ and its accessibility value must clear after signing out.
   [Windows image](windowsimage/main_windows.go) probes. Confirm display isolation first.
   `TestNativeDIBWithLongHeader` in [nativeboard](../internal/nativeboard/dib_windows_test.go)
   checks a Windows image that `CF_DIBV5` lists without data. It replaces the clipboard.
+  So does `TestNativeRetryWriteReturnsFinalGeneration`, which
+  [checks](../internal/nativeboard/retry_windows_test.go) the sequence a conditional write returns.
 - [Packaging](packaging/README.md) and [release acceptance](release/README.md)
   have separate build prerequisites. A passing check grants no release authorization.
 - [Daily Alpha](release/daily_alpha.py) uses a temporary repository and a local GitHub

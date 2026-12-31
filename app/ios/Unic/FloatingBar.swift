@@ -116,7 +116,7 @@ struct FloatingBar: View {
           } else {
             Text(pending > 99 ? "99+" : String(pending)).font(.system(size: 11, weight: .bold))
               .foregroundStyle(.white).padding(.horizontal, 4).frame(minWidth: 17, minHeight: 17)
-              .background(.red, in: Capsule()).fixedSize().offset(x: 8, y: -3)
+              .background(.red, in: Capsule()).fixedSize().drawingGroup().offset(x: 8, y: -3)
           }
         }
       }

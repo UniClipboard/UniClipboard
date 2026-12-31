@@ -165,74 +165,88 @@ enum IOSClipboard {
     -> (snapshot: Snapshot, encodedImage: EncodedImage?)? {
     guard version(of: board) == expected,
           let metadata = metadata(of: board), metadata.changeCount == expected.changeCount else { return nil }
+    let capture: Capture
+    if !metadata.hasImages, metadata.hasStrings, let string = board.string, !string.isEmpty {
+      capture = Capture(content: .text(string))
+    } else {
+      capture = readImage(board, metadata: metadata, maxImageBytes: maxImageBytes)
+    }
+    guard version(of: board) == expected else { return nil }
+    let snapshot = Snapshot(version: expected, content: capture.content, metadata: metadata,
+                            encodedImage: capture.encodedImage, captureFailure: capture.failure)
+    return (snapshot, capture.encodedImage)
+  }
+
+  private struct Capture {
+    var content: Content?
+    var encodedImage: EncodedImage?
+    var failure: String?
+  }
+
+  private static func imageChoice(
+    _ board: UIPasteboard, metadata: Metadata, maxImageBytes: Int64
+  ) -> [String: Any]? {
+    // Keep native indices intact. An unknown image UTI blocks a bitmap
+    // fallback when no supported encoded representation is available.
+    var offers = board.types.map { ["token": $0] }
+    if metadata.hasImages {
+      offers.append(["token": "image/unsupported"])
+    }
+    let request: [String: Any] = [
+      "offers": offers,
+      "supported": IOSClipboardFormats.images,
+      // UIPasteboard.types order has not passed native owner-order acceptance.
+      "owner_ordered": false,
+      "bitmap_available": metadata.hasImages,
+      "host_max_bytes": maxImageBytes
+    ]
+    var error: NSError?
+    let raw: String?
+    if let payload = try? JSONSerialization.data(withJSONObject: request) {
+      raw = MobileDecideImageCapture(String(bytes: payload, encoding: .utf8) ?? "", &error)
+    } else {
+      raw = nil
+    }
+    guard error == nil, let data = raw?.data(using: .utf8) else { return nil }
+    return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+  }
+
+  private static func readImage(_ board: UIPasteboard, metadata: Metadata, maxImageBytes: Int64) -> Capture {
+    guard let choice = imageChoice(board, metadata: metadata, maxImageBytes: maxImageBytes),
+          let action = choice["action"] as? String else { return Capture(failure: "unavailable") }
     var content: Content?
     var encodedImage: EncodedImage?
     var captureFailure: String?
-    let imageOffered = metadata.hasImages
-    if !imageOffered, metadata.hasStrings, let string = board.string, !string.isEmpty {
-      content = .text(string)
-    } else {
-      // Keep native indices intact. An unknown image UTI blocks a bitmap
-      // fallback when no supported encoded representation is available.
-      var offers = board.types.map { ["token": $0] }
-      if imageOffered {
-        offers.append(["token": "image/unsupported"])
-      }
-      let request: [String: Any] = [
-        "offers": offers,
-        "supported": IOSClipboardFormats.images,
-        // UIPasteboard.types order has not passed native owner-order acceptance.
-        "owner_ordered": false,
-        "bitmap_available": metadata.hasImages,
-        "host_max_bytes": maxImageBytes
-      ]
-      var error: NSError?
-      let raw: String?
-      if let payload = try? JSONSerialization.data(withJSONObject: request) {
-        raw = MobileDecideImageCapture(String(bytes: payload, encoding: .utf8) ?? "", &error)
-      } else {
-        raw = nil
-      }
-      if error != nil || raw == nil || raw?.isEmpty == true {
+    switch action {
+    case "read_encoded":
+      guard let token = choice["token"] as? String,
+            let mime = choice["mime"] as? String,
+            let bytes = board.data(forPasteboardType: token), !bytes.isEmpty else {
         captureFailure = "unavailable"
-      } else if let data = raw?.data(using: .utf8),
-                let choice = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let action = choice["action"] as? String {
-        switch action {
-        case "read_encoded":
-          guard let token = choice["token"] as? String,
-                let mime = choice["mime"] as? String,
-                let bytes = board.data(forPasteboardType: token), !bytes.isEmpty else {
-            captureFailure = "unavailable"
-            break
-          }
-          let limit = choice["max_bytes"] as? Int64 ?? maxImageBytes
-          if Int64(bytes.count) > limit {
-            captureFailure = "limit_exceeded"
-          } else {
-            encodedImage = EncodedImage(data: bytes, mime: mime)
-            if mime == "image/png" { content = .png(bytes) }
-          }
-        case "derived_bitmap_png":
-          content = board.image.map(Content.image)
-          if content == nil { captureFailure = "unavailable" }
-        case "reject":
-          captureFailure = choice["code"] as? String ?? "unsupported"
-        case "none":
-          break
-        default:
-          captureFailure = "unavailable"
-        }
-      } else {
-        captureFailure = "unavailable"
+        break
       }
+      let limit = choice["max_bytes"] as? Int64 ?? maxImageBytes
+      if Int64(bytes.count) > limit {
+        captureFailure = "limit_exceeded"
+      } else {
+        encodedImage = EncodedImage(data: bytes, mime: mime)
+        if mime == "image/png" { content = .png(bytes) }
+      }
+    case "derived_bitmap_png":
+      content = board.image.map(Content.image)
+      if content == nil { captureFailure = "unavailable" }
+    case "reject":
+      captureFailure = choice["code"] as? String ?? "unsupported"
+    case "none":
+      break
+    default:
+      captureFailure = "unavailable"
     }
-    guard version(of: board) == expected else { return nil }
-    let snapshot = Snapshot(version: expected, content: content, metadata: metadata,
-                            encodedImage: encodedImage, captureFailure: captureFailure)
-    return (snapshot, encodedImage)
+    return Capture(content: content, encodedImage: encodedImage, failure: captureFailure)
   }
+}
 
+extension IOSClipboard {
   static func renderUploadPNG(_ image: UIImage) throws -> Data {
     let width = image.size.width * image.scale
     let height = image.size.height * image.scale

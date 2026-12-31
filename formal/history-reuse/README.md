@@ -42,7 +42,8 @@ for persistence, expiry, paging, filtering and counts.
 F2 models one marked observation racing one paired receipt. Automatic sync
 is enabled and the target is eligible. Capture samples prior receipts at
 admission. Prune evicts the live receipt during staging. Intervene retires
-it when a distinct stable generation was observed before capture. The prune
+it when a distinct stable generation was observed before capture, including
+an ordinary local image without the Apple marker. The prune
 and reuse mutations respectively lose a valid echo and suppress a fresh copy.
 Dispatch abstracts the existing text match and the later staged
 binary check in `handoffMatcher`. Exact denotes a current, unclaimed, trusted

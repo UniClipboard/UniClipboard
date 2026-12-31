@@ -6,12 +6,11 @@ struct FloatingBar: View {
   @EnvironmentObject private var state: AppState
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var scheme
-  @State private var dragging: CGFloat?
-  @State private var hover: Int?
+  @GestureState private var dragging: CGFloat?
+  private var hover: Int? { dragging.map { Int(($0 / slot).rounded()) } }
   let width: CGFloat
 
-  private var rail: Bool { shell.tabletTabs || (shell.workspace.expanded && shell.tab == .clipboard) }
-  private var mini: Bool { shell.minimized && !shell.expanded && !rail }
+  private var mini: Bool { shell.minimized && !shell.expanded && !shell.tabletTabs }
   private var size: CGFloat { mini ? 48 : 62 }
   private var inset: CGFloat { mini ? 29 : 21 }
   private var pillWidth: CGFloat { max(186, min(304, width - 114)) }
@@ -33,14 +32,13 @@ struct FloatingBar: View {
   }
 
   private var controls: some View {
-    ZStack(alignment: rail ? .bottomLeading : .bottomTrailing) {
+    ZStack(alignment: shell.tabletTabs ? .bottomLeading : .bottomTrailing) {
       if state.hint != nil && shell.tab == .clipboard && !mini && !shell.expanded {
         if shell.tabletTabs {
           ClipboardPrompt().frame(maxWidth: min(410, shell.workspace.grid - 32))
             .padding(.leading, 96).padding(.bottom, 26)
         } else {
-          ClipboardPrompt().frame(maxWidth: rail ? min(410, width - 365) : .infinity)
-            .padding(.leading, rail ? 310 : 0).padding(.bottom, rail ? 4 : 74)
+          ClipboardPrompt().padding(.bottom, 74)
         }
       }
       HStack(spacing: 0) {
@@ -51,11 +49,11 @@ struct FloatingBar: View {
             .allowsHitTesting(!shell.expanded).accessibilityHidden(shell.expanded)
         }
         Spacer(minLength: 10)
-        if !rail { addButton }
+        if !shell.tabletTabs { addButton }
       }
-      if rail { addButton.padding(.bottom, shell.tabletTabs ? 26 : 74) }
+      if shell.tabletTabs { addButton.padding(.bottom, 26) }
       if shell.expanded {
-        VStack(alignment: rail ? .leading : .trailing, spacing: 9) {
+        VStack(alignment: shell.tabletTabs ? .leading : .trailing, spacing: 9) {
           ForEach(AddAction.allCases, id: \.rawValue) { action in
             Button { choose(action) } label: {
               HStack(spacing: 11) {
@@ -68,11 +66,12 @@ struct FloatingBar: View {
                 .contentShape(Capsule()).floatingGlass()
             }.buttonStyle(.plain).accessibilityIdentifier("home-add-action-" + action.rawValue)
               .padding(.bottom, action == .sync ? 6 : 1)
-              .transition(.scale(scale: 0.68, anchor: rail ? .bottomLeading : .bottomTrailing).combined(with: .opacity)
+              .transition(.scale(scale: 0.68, anchor: shell.tabletTabs ? .bottomLeading : .bottomTrailing)
+                .combined(with: .opacity)
                 .animation(reduceMotion ? nil : .interpolatingSpring(mass: 0.72, stiffness: 300, damping: 20)
                   .delay(0.032 * Double(action.delay))))
           }
-        }.padding(.bottom, shell.tabletTabs ? 94 : rail ? 142 : 74)
+        }.padding(.bottom, shell.tabletTabs ? 94 : 74)
       }
     }.padding(.horizontal, inset).padding(.bottom, mini ? 7 : 0)
       .animation(reduceMotion ? nil : .interpolatingSpring(mass: 0.85, stiffness: 280, damping: 24), value: mini)
@@ -87,47 +86,79 @@ struct FloatingBar: View {
         .animation(
           reduceMotion ? nil : .interpolatingSpring(mass: 0.72, stiffness: 260, damping: 18), value: shell.expanded
         )
-            .foregroundStyle(ink).frame(width: rail ? 56 : size, height: rail ? 56 : size).contentShape(Circle())
+            .foregroundStyle(ink).frame(width: shell.tabletTabs ? 56 : size, height: shell.tabletTabs ? 56 : size)
+            .contentShape(Circle())
         }.buttonStyle(.plain).floatingGlass().accessibilityIdentifier("home-add-menu")
           .accessibilityLabel(ux(shell.expanded ? "home.a11y.closeMenu" : "home.a11y.addContent"))
+  }
+
+  private var pending: Int {
+    state.devices.filter { $0.trust == "pending" || $0.lanRequestId != nil }.count
+  }
+
+  private func tabStatus(_ tab: AppNavigation.Tab) -> String {
+    if tab == .devices && pending > 0 { return pair("overviewPendingTitle") + " \(pending)" }
+    if tab == .settings && state.cloudAccount?.reauthRequired == true {
+      return ux("settings.live.cloudReauthRequired")
+    }
+    return ""
+  }
+
+  private func tabIcon(_ tab: AppNavigation.Tab, active: Bool) -> some View {
+    Glyph(tab.icon + (active ? "-selected" : ""), mini ? 21 : 23).foregroundStyle(active ? tint : ink)
+      .overlay(alignment: .topTrailing) {
+        if tab == .settings && state.cloudAccount?.reauthRequired == true {
+          Circle().fill(.yellow).frame(width: 11, height: 11)
+            .overlay(Circle().stroke(Color.card, lineWidth: 1.5)).offset(x: 5, y: -5)
+        } else if tab == .devices && pending > 0 {
+          if mini {
+            Circle().fill(.red).frame(width: 8, height: 8).offset(x: 3, y: -3)
+          } else {
+            Text(pending > 99 ? "99+" : String(pending)).font(.system(size: 11, weight: .bold))
+              .foregroundStyle(.white).padding(.horizontal, 4).frame(minWidth: 17, minHeight: 17)
+              .background(.red, in: Capsule()).fixedSize().offset(x: 8, y: -3)
+          }
+        }
+      }
   }
 
   private var tabs: some View {
     ZStack(alignment: .leading) {
       if mini {
         Button { shell.minimized = false } label: {
-          Glyph(shell.tab.icon + "-selected", 21).foregroundStyle(tint).frame(width: 48, height: 48)
+          tabIcon(shell.tab, active: true).frame(width: 48, height: 48).contentShape(Circle())
         }.buttonStyle(.plain).accessibilityIdentifier("main-tab-expand").accessibilityLabel(shell.tab.title)
+          .accessibilityValue(tabStatus(shell.tab))
       } else {
         Capsule().fill(scheme == .dark ? Color(white: 0.075).opacity(0.56) : Color.black.opacity(0.075))
           .frame(width: slot, height: 54)
           .overlay(Capsule().stroke(Color.white.opacity(scheme == .dark ? 0.09 : 0.65), lineWidth: 0.5))
+          .scaleEffect(dragging == nil || reduceMotion ? 1 : 1.04)
           .offset(x: 4 + (dragging ?? CGFloat(shell.tab.rawValue) * slot))
           .animation(
             reduceMotion || dragging != nil ? nil : .interpolatingSpring(mass: 0.82, stiffness: 320, damping: 24),
-            value: shell.tab)
+            value: dragging ?? CGFloat(shell.tab.rawValue) * slot)
         HStack(spacing: 0) {
           ForEach(AppNavigation.Tab.allCases, id: \.rawValue) { tab in
             let active = (hover ?? shell.tab.rawValue) == tab.rawValue
             Button { shell.select(tab) } label: {
-              Glyph(tab.icon + (active ? "-selected" : "")).foregroundStyle(active ? tint : ink)
+              tabIcon(tab, active: active)
                 .frame(width: slot, height: 54).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityLabel(tab.title)
+            .buttonStyle(.plain).accessibilityLabel(tab.title).accessibilityValue(tabStatus(tab))
             .accessibilityIdentifier("main-tab-" + tab.identifier)
             .accessibilityAddTraits(tab == shell.tab ? .isSelected : [])
           }
         }.padding(4)
-        .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { drag in
+        .simultaneousGesture(DragGesture(minimumDistance: 8).updating($dragging) { drag, position, _ in
+          position = min(2 * slot, max(0, drag.location.x - 4 - slot / 2))
+        }.onEnded { drag in
           let position = min(2 * slot, max(0, drag.location.x - 4 - slot / 2))
-          dragging = position
-          let next = Int((position / slot).rounded())
-          if hover != next { UISelectionFeedbackGenerator().selectionChanged(); hover = next }
-        }.onEnded { _ in
-          if let hover, let next = AppNavigation.Tab(rawValue: hover) { shell.select(next) }
-          dragging = nil
-          hover = nil
+          if let next = AppNavigation.Tab(rawValue: Int((position / slot).rounded())) { shell.select(next) }
         })
+        .onChange(of: hover) { next in
+          if next != nil { UISelectionFeedbackGenerator().selectionChanged() }
+        }
       }
     }.frame(width: mini ? 48 : pillWidth, height: size).floatingGlass()
   }

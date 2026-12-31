@@ -44,8 +44,11 @@ CREATE TABLE IF NOT EXISTS history_import_limits (
 
 // The writer and the independent history reader each retain a page cache.
 func storeOptions(options string) string {
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		return options + "&_pragma=cache_size(-64)&_pragma=mmap_size(33554432)"
+	case "windows":
+		return options + "&_pragma=cache_size(-128)"
 	}
 	return options
 }

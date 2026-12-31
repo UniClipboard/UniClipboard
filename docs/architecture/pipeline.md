@@ -71,6 +71,7 @@ paths:
   - engine/internal/receive/
   - internal/peerbackend/
   - internal/wire/hedge.go
+  - internal/relayclient/client.go
   - internal/relayclient/shared.go
   - internal/relaycrypto/crypto.go
   - internal/cloudauth/relay_fleet.go
@@ -205,6 +206,7 @@ defines the size and format bounds.
 - **Relay reservation cancellation**. The Engine sends explicit sender cancellation for an online reservation even when the create response is lost. The Worker can fence a delayed create or finalize an existing reservation. A confirmed cancellation does not itself report a refund. The Worker retains committed ciphertext charges and retries pending accounting and object cleanup.
 - **Hybrid relay handoff**. Engine keeps the HTTP upload running during a single P2P probe. Negotiation can retry before the first chunk write. A write error or a lost acknowledgement ends the probe without resending the chunk because the peer may already have received it. Before closing or replacing a probe session, Engine checks queued discard and clip acknowledgements. A full chunk bitmap or a completed chunk acknowledgement proves staging only. The [receiver](../../engine/internal/receive/relay_service.go) sends `clip_ack` with status `received` after a [persistent or temporary commit](../../engine/internal/receive/install.go). The [sender](../../engine/internal/transport/relay/session.go) treats only `received` as confirmation of that commit. A full offer bitmap leaves HTTP active while the probe waits for the clip acknowledgement within its deadline. A failed probe leaves all outstanding HTTP commits eligible. A replacement offer supplies fresh receiver coverage and preserves independently committed Relay chunks. If HTTP fails while a probe loses its session, recovery waits up to the existing offer grace period for a replacement. It prefers a missing chunk that has neither been uploaded nor started over HTTP, then a missing chunk that has yet to complete its HTTP upload. Within each group it prefers the largest chunk so the probe better represents the remaining transfer. The receiver must record the probe chunk before Engine can use its timing to decide whether to switch. An active P2P probe can finish after an HTTP timeout. When a terminal Relay failure falls back to P2P recovery, Engine performs bounded retries on transient unavailable offer errors while waiting for a live handoff session. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#51-切换触发条件与-p2p-探测验证0040).
 - **Short-text Relay delivery**. Eligible single-chunk text can travel as bounded ciphertext through Relay when the receiver has a compatible live subscription. The receiver feeds the chunk through the same receive assembly. Relay can select presigned object storage when inline delivery is unavailable. See the [inline delivery contract](../contracts/hybrid-relay-contract.md#online-short-text-e2ee-inline-fast-path-single-chunk-text).
+- **Relay download buffers**. For binary HTTP responses from Relay or object storage, the client reserves a buffer when the content length exceeds 4 KiB and fits both the requested and protocol chunk limits. The reader still checks for an extra byte and propagates transport failures.
 - **Shared offline Relay upload**. Compatible offline targets in one dispatch can share an encrypted upload when their queues are idle, their final payload matches, and their mailbox origin supports the feature. Official Relay charges the sender once for that ciphertext. Committed chunks advance each active target’s progress. Only confirmed mailbox entries receive a stored receipt. When publish is interrupted, the sender retries the same request and keeps any confirmed target outcomes. Each target keeps a separately authorized mailbox entry and can release it independently. The shared payload expires or is removed after the last claim ends. Older peers and unsupported Relay origins use the ordinary per-device path. [Shared upload contract](../contracts/hybrid-relay-contract.md#shared-uploads-for-offline-recipients)
 - **Relay catch-up**. Each Engine uses one slot to buffer and commit an incoming Relay transfer. Startup and WebSocket reconnect scans select the newest eligible complete upload from the available mailboxes. The Engine remembers which older entries to skip until they expire, including across restarts. A manual refresh can claim all eligible pending uploads. A failed mailbox query retries even while the WebSocket connection is active. Receipts report whether the receiver admitted the transfer from the pending mailbox list or a live path. See the [Relay receive contract](../contracts/hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
 - **Relay recovery**. After the receiver processes available results successfully, the retry timer queries only the failed mailboxes. A fresh scan request can still query all active mailboxes. A recovered listing or manual refresh wakes a waiting subscription. If that probe fails, it skips the redundant scan. Credential changes can also interrupt the wait. Only a stable connection resets the subscription failure count, so intermittent listing success cannot prevent regional fallback.
@@ -481,13 +483,18 @@ Service routes live in `app/service/internal/server/`; CLI handling lives in `ap
 
 ## Explicit history search
 
-On macOS the store requests a 64 KiB SQLite page cache on each of the writer
-and the independent history reader. The cache target applies per connection.
-SQLite can read up to 32 MiB of each database through file-backed mappings
-to avoid copying clean pages into private memory. The search pool closes
-its reader after ten idle seconds and reopens it on demand.
+The store requests a SQLite page cache of 128 KiB on Windows and 64 KiB on
+macOS for each connection, including the writer and the independent history
+reader. On both platforms the search pool closes its reader after ten idle
+seconds and reopens it on demand. On macOS SQLite can also read up to 32 MiB
+of each database through file-backed mappings to avoid copying clean pages
+into private memory.
+On Linux, Android and iOS the independent history reader keeps its connection
+open with a 256 KiB page cache budget. This setting leaves the writer and
+the audit database unchanged.
 
 Engine persists base search documents and readiness state with each history record in the same transaction.
+When indexing a text or HTML blob, Engine builds the string directly from the bounded file stream. It checks the exact byte count and UTF-8 validity before using the text.
 Both normal pipeline commits and offline imports use this path. Startup can repair missing base documents from persisted representations and basenames.
 Base documents contain committed text or an HTML-text fallback and individual file basenames. Search reads the stored index.
 Search and prospective counts share source validation and match the origin stored on each item. Unpairing a device leaves its retained history searchable by exact device ID and by the aggregate `remote_device` source. External channels remain a separate source.

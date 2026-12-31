@@ -13,6 +13,10 @@ import (
 
 const desktopReadTimeout = 10 * time.Second
 
+func (*Board) writeParts(ctx context.Context, s clip.Snapshot) error {
+	return writeAllParts(ctx, s)
+}
+
 var desktopFormats = []desktopFormat{
 	{mime: clip.Text, format: clipboard.FmtText},
 	{mime: clip.HTML, format: clipboard.Register(clip.HTML)},

@@ -3,6 +3,7 @@
 package clipboardintegration
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -164,12 +165,21 @@ func (c *Clipboard) Read(ctx context.Context) (clip.Snapshot, error) {
 	return c.board.Read()
 }
 func randID() string { return rand.Text()[:16] }
-func readPart(ctx context.Context, e Engine, l engineapi.LeaseID, p engineapi.PartID) ([]byte, error) {
-	r, err := e.ReadContent(ctx, l, p)
+func readPart(ctx context.Context, e Engine, l engineapi.LeaseID, p engineapi.PartDescriptor) ([]byte, error) {
+	r, err := e.ReadContent(ctx, l, p.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = r.Close() }()
+	// Avoid holding a second encoded image while joining ReadAll's chunks.
+	// Size is only a hint. Leave room for ReadFrom to check for EOF or a
+	// trailing error without growing the buffer again.
+	if p.MIME == clip.PNG && p.Size > 4<<10 && p.Size <= 64<<20 {
+		var buf bytes.Buffer
+		buf.Grow(int(p.Size) + bytes.MinRead)
+		_, err = buf.ReadFrom(r)
+		return buf.Bytes(), err
+	}
 	return io.ReadAll(r)
 }
 

@@ -128,6 +128,7 @@
 		BE9B3BE946A43759B6E318B0 /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = B582D39493AF2F0AC1183EAA /* Media.swift */; };
 		C10C7F0C6DCD3159C2E5463EF07F5898 /* LANBrowserHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CB21D877E0464E55F831A47B86D69AC /* LANBrowserHost.swift */; };
 		C39194D4734029304CF24858D8696C9C /* UnicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0133795A166EEA82DA613819BD2B587F /* UnicApp.swift */; };
+		C3F8DD679DAFABFC752F017A /* KeyboardSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F3546C3921F32AEA5E1968F /* KeyboardSetup.swift */; };
 		C5FE508D693473870A52D4874CEA7E13 /* IOSClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2959F5D76AA96B6005511688DA21C4A3 /* IOSClipboard.swift */; };
 		CA51BEA6763656B306F5C6E3 /* KeyboardInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBC85471FE4E8431F8FBA100 /* KeyboardInteraction.swift */; };
 		D1026A9FE0ECAAD471661EE6BD2D4A13 /* Host.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E7852B462A351BA4FD5BBACE9B2EC00 /* Host.swift */; };
@@ -296,6 +297,7 @@
 		9C3FE41AED654C23FD5165DD0DE5F2C0 /* MetricKitSubscriber.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MetricKitSubscriber.swift; path = Host/MetricKitSubscriber.swift; sourceTree = "<group>"; };
 		9CC2D218E85AF9C792CF8E2C /* EngineHostStartup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EngineHostStartup.swift; path = Host/EngineHostStartup.swift; sourceTree = "<group>"; };
 		9EE3B8B6555E6DAA6BFECD553FA7C3AC /* UnicKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = UnicKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		9F3546C3921F32AEA5E1968F /* KeyboardSetup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardSetup.swift; path = Unic/KeyboardSetup.swift; sourceTree = "<group>"; };
 		A0AE1FAF1D8DBD684652BF65E60AB1DC /* ru */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = ru; path = Unic/ru.lproj/Localizable.strings; sourceTree = "<group>"; };
 		A0E5A292E2F0D8CF27047A599353D259 /* KeyboardEngineSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardEngineSession.swift; path = Extensions/keyboard/KeyboardEngineSession.swift; sourceTree = "<group>"; };
 		A856AA184A1D22C4F4066E202B7FCDD3 /* ResourcePowerCollector.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ResourcePowerCollector.swift; path = Host/ResourcePowerCollector.swift; sourceTree = "<group>"; };
@@ -543,6 +545,7 @@
 				4A9D39E0EEFE775122DB34F3 /* SettingsComponents.swift */,
 				51705A826E8B6C94AF0F3334 /* SettingsGuide.swift */,
 				8FE26DA5DC1CB7DFBEF30256 /* RelayQuota.swift */,
+				9F3546C3921F32AEA5E1968F /* KeyboardSetup.swift */,
 			);
 			name = Unic;
 			sourceTree = "<group>";
@@ -928,6 +931,7 @@
 				9383135E1A631EE5061FD044 /* SettingsComponents.swift in Sources */,
 				62CE65B7D07C708728B1B412 /* SettingsGuide.swift in Sources */,
 				5D57206AE81B248EE27F424F /* RelayQuota.swift in Sources */,
+				C3F8DD679DAFABFC752F017A /* KeyboardSetup.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

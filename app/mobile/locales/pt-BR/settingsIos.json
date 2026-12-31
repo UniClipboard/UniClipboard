@@ -22,6 +22,13 @@
       "title": "Pronto",
       "description": "Ativado, com Acesso Total"
     },
+    "illustration": {
+      "enable": "Abra os Ajustes abaixo, toque em Teclados e ative o Unic.",
+      "access": "Ative Permitir Acesso Total e toque em Permitir. Pule esta etapa se você só insere textos e links salvos.",
+      "allow": "Permitir",
+      "example": "Exemplo",
+      "keyboards": "Teclados"
+    },
     "setup": {
       "title": "Configuração da sincronização · {{done}} de 3",
       "add": {

@@ -8,36 +8,19 @@ struct KeyboardPage: View {
   @State private var added = false
   @State private var fullAccess = false
   @State private var sample = ""
+  @FocusState private var testing: Bool
   private func label(_ key: String) -> String { ux("settingsIos.keyboard." + key) }
 
   var body: some View {
     Form {
       Section {
-        let hero = added ? (fullAccess ? "ready" : "almostThere") : "hero"
-        let ready = added && fullAccess
-        VStack(alignment: .leading, spacing: 14) {
-          SettingsIntro(title: label(hero + ".title"), detail: label(hero + ".description"),
-                        icon: ready ? "checkmark.circle.fill" : "keyboard", color: ready ? .green : .settingsIndigo)
-          if !ready {
-            Button(action: openAppSettings) {
-              SettingsAction(title: label("openSettings"), icon: "gearshape.fill")
-            }.buttonStyle(.plain).accessibilityIdentifier("keyboard-open-settings")
-          }
-        }.padding(.vertical, 8)
-      }
-      Section {
-        step("add", 1, done: added, note: "subtitle", status: added ? "done" : "notAdded")
-          .accessibilityIdentifier("keyboard-step-add")
-        step("fullAccess", 2, done: fullAccess, note: "path", status: fullAccess ? "on" : "notChecked")
-          .accessibilityIdentifier("keyboard-step-full-access")
-        step("switch", 3, done: fullAccess, note: "instructions", status: fullAccess ? "detected" : "notChecked")
-          .accessibilityIdentifier("keyboard-step-switch")
+        KeyboardSetup(added: added, fullAccess: fullAccess) { testing = true }
       } header: {
-        let done = (added ? 1 : 0) + (fullAccess ? 2 : 0)
+        let done = added ? (fullAccess ? 3 : 1) : 0
         Text(ux("settingsIos.keyboard.setup.title", ["done": String(done)]))
       } footer: { Text(label("openSettingsHint")) }
       Section {
-        TextField(label("howToUse.tryPlaceholder"), text: $sample)
+        TextField(label("howToUse.tryPlaceholder"), text: $sample).focused($testing)
           .accessibilityIdentifier("keyboard-try-input")
         if !sample.isEmpty { Text(sample).font(.caption).foregroundStyle(.secondary).privacySensitive() }
       } header: {
@@ -71,16 +54,9 @@ struct KeyboardPage: View {
         guard !Task.isCancelled else { return }
         settings = value
         added = status["added"] as? Bool == true
-        fullAccess = status["has_full_access_seen"] as? Bool == true
+        fullAccess = added && status["has_full_access_seen"] as? Bool == true
       } catch { state.report(error) }
     }
-  }
-
-  private func step(_ key: String, _ number: Int, done: Bool, note: String, status: String) -> some View {
-    SettingsLabel(title: label("setup." + key + ".title"),
-                  icon: done ? "checkmark.circle.fill" : "\(number).circle.fill",
-                  color: done ? .green : .settingsIndigo, subtitle: label("setup." + key + "." + note),
-                  value: label("status." + status), status: done ? .green : key == "add" ? .orange : .secondary)
   }
 
   private func toggle(_ key: String, _ path: WritableKeyPath<KeyboardBridge.Preferences, Bool>) -> some View {

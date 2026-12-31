@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Discover your devices and sync clipboard content over your local network.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_uniclip._tcp</string>
+  </array>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key>
+    <string>com.apple.share-services</string>
+    <key>NSExtensionPrincipalClass</key>
+    <string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
+    <key>NSExtensionAttributes</key>
+    <dict>
+      <key>NSExtensionActivationRule</key>
+      <!-- The predefined text rule can omit HTML-only providers in mixed shares. -->
+      <string>SUBQUERY(
+        extensionItems, $item,
+        $item.attachments.@count &gt; 0 AND $item.attachments.@count &lt;= 20 AND
+        SUBQUERY(
+          $item.attachments, $attachment,
+          ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.data"
+        ).@count == $item.attachments.@count
+      ).@count == extensionItems.@count</string>
+    </dict>
+  </dict>
+</dict>
+</plist>

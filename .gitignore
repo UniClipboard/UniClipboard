@@ -56,7 +56,7 @@ __pycache__/
 /go.work
 /go.work.sum
 /bindings/.bin/
-/app/expo/modules/unic-engine/ios/Frameworks/
+/app/ios/Frameworks/
 /app/expo/modules/unic-engine/android/libs/
 /app/expo/modules/unic-engine/android/build/
 /app/expo/modules/unic-engine/android/.gradle/

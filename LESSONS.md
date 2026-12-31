@@ -144,12 +144,6 @@ Rules:
 - **Evidence**: `6387f4cd1` (2026-12-24, `Review-Source: coderabbit`) — a startup deadline canceled a live profile's shared registration; `4351e4caf` (2026-12-24, `Review-Source: coderabbit`) — delayed registration could complete after revocation; `d4b1a3081` (2026-12-24, `Review-Source: coderabbit`) — waiting for cancellation consumed the remote deletion deadline; `39c538070` (2026-12-24, `Review-Source: coderabbit`) — startup admission could register a token already removed by revocation.
 - **Seen**: 1× (2026-12-24)
 
-### L-034: Bind reusable CI artifacts to their producing execution and package
-- **Rule**: Identify reusable CI artifacts by their producer: carry a receipt only when the job name and execution window match a prior success that finished before the copied row; require a fresh receipt for a new execution, and store compiled test binaries under package paths with checksums for every output.
-- **Why**: An attempt number can misidentify a copied job, while a flat binary path can collide when packages share a basename.
-- **Evidence**: `7c43a4c70` (2026-12-24, `Review-Source: ci`, PR #3477) — copied successful jobs in a partial rerun were incorrectly required to produce new shard receipts until the validator matched their original execution windows; `c8ae3a933` (2026-12-29, `Review-Source: ci`, PR #3700) — the Text Tools module root and `cmd/texttools` collided when compiled into one file or a flat output directory.
-- **Seen**: 2× (2026-12-24, 2026-12-29)
-
 ### L-035: Keep controlled transport E2E on the intended session
 - **Rule**: When a transport E2E permits only one probe or holds a fallback route, establish the listener before the sender reconnects and prevent a competing reverse dial from replacing the session under test. Verify that the intended interruption hook and receipt are observed.
 - **Why**: A reverse dial can replace the only probe session before the hook fires, leaving the test waiting for a transition that its fixture prevented.

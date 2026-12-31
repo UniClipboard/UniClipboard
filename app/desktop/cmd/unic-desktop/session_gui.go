@@ -247,6 +247,17 @@ func (s *desktopSession) view() {
 			})
 			body := func() {
 				ui.DynamicOn(revision.Get, func(_ uint64) { s.preparingView() })
+				// The error stage owns the report, independent of refreshes of the preparing view.
+				ui.DynamicOn(func() bool {
+					revision.Get()
+					return s.message != ""
+				}, func(failed bool) {
+					if failed {
+						s.reports.Mount(desktopkit.For(c.Theme().Dark), func(key string) string {
+							return i18n.Translate(s.currentLanguage(), key)
+						}, func(id string) bool { mygo.Clipboard.WriteText(id); return true })
+					}
+				})
 			}
 			if s.startupChrome != nil {
 				s.startupChrome(body)
@@ -284,9 +295,6 @@ func (s *desktopSession) preparingView() {
 				s.exportStartupDiagnostics(lang)
 			},
 		})
-		if s.message != "" {
-			s.reports.Mount(k, func(key string) string { return i18n.Translate(lang, key) }, func(id string) bool { mygo.Clipboard.WriteText(id); return true })
-		}
 		k.Toaster(&s.toasts, desktopkit.ToasterProps{
 			Position:   desktopkit.ToastTopCenter,
 			Label:      i18n.Translate(lang, "通知"),

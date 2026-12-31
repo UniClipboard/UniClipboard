@@ -45,6 +45,18 @@ func scenarioStartupChrome(t *testing.T) {
 		if tt.HasText("上传报告") {
 			t.Fatal("empty snapshot offered an upload")
 		}
+		session.revision.Set(session.revision.Peek() + 1)
+		tt.Advance(400 * time.Millisecond)
+		if !tt.HasText("最近 24 小时内没有可分享的诊断记录。") {
+			t.Fatal("startup refresh discarded the open report")
+		}
+		session.message = ""
+		session.starting = true
+		session.revision.Set(session.revision.Peek() + 1)
+		tt.Advance(400 * time.Millisecond)
+		if tt.HasText("最近 24 小时内没有可分享的诊断记录。") {
+			t.Fatal("retry retained the old report")
+		}
 	})
 
 	for _, platform := range []string{"windows", "linux", "darwin"} {

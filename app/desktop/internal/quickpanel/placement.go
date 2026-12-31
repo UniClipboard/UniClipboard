@@ -503,3 +503,18 @@ func rectsIntersect(a, b Rect) bool {
 	bw, bh := max(b.Width, 1), max(b.Height, 1)
 	return a.X < b.X+bw && a.X+aw > b.X && a.Y < b.Y+bh && a.Y+ah > b.Y
 }
+
+// ResolveDropPlacement keeps the pointer in the safe center, never intentionally
+// over a device. Physical monitors and mixed-DPI fallback match Quick Panel.
+func ResolveDropPlacement(_ string, w, h int, a PlacementAnchor, displays []Display) (PlacementResult, bool) {
+	if len(displays) == 0 || w <= 0 || h <= 0 {
+		return PlacementResult{}, false
+	}
+	if a.HasCursor {
+		if pt, d, ok := cursorPointToDIP(a, displays); ok {
+			x, y := clampToWorkArea(pt.X-w/2, pt.Y-h/2, w, h, effectiveWorkArea(d), placementMarginDIP)
+			return PlacementResult{X: x, Y: y}, true
+		}
+	}
+	return resolveCenterPlacement(w, h, a, displays)
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
@@ -202,6 +203,22 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 	}
 }
 
+func TestQuickPanelMenuMatchesPanelWidth(t *testing.T) {
+	for _, zoom := range []int{-2, 0, 3} {
+		p := newFixtureQuick(t, "light", "history")
+		p.windowZoom = zoom
+		want := int(qpPanelWidth * desktopkit.ZoomScale(zoom))
+		p.openActions()
+		if w, _ := p.SatelliteSize(); w != want {
+			t.Fatalf("zoom %d: actions width %d, want %d", zoom, w, want)
+		}
+		p.openSendMenu(true)
+		if w, _ := p.SatelliteSize(); w != want {
+			t.Fatalf("zoom %d: send width %d, want %d", zoom, w, want)
+		}
+	}
+}
+
 func TestQuickPanelSatelliteMenuFitsWithoutOverflow(t *testing.T) {
 	for _, textZoom := range []int{0, 3} {
 		p := newFixtureQuick(t, "light", "history")
@@ -387,7 +404,7 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	if q.previewID != "hist-00" {
 		t.Fatalf("post-exit previewID = %q, want hist-00", q.previewID)
 	}
-	const headerBottom = 48
+	const headerBottom = qpSearchRowHeight
 	const footerTop = qpPanelHeight - 34
 	row0, ok := tt.AccessByRole(ui.RoleButton, "历史：hist item 00")
 	if !ok {
@@ -439,7 +456,7 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 	tt := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 	tt.Advance(510 * time.Millisecond)
 
-	const headerBottom = 48
+	const headerBottom = qpSearchRowHeight
 	const footerTop = qpPanelHeight - 34
 	if lastBounds.Y < headerBottom || lastBounds.Y+lastBounds.Height > footerTop {
 		t.Fatalf("initial anchor %+v outside [%d, %d]", lastBounds, headerBottom, footerTop)

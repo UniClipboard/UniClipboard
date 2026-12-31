@@ -441,6 +441,11 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 	screen.SetServiceStopper(s.stopServiceAndQuit)
 	screen.SetDismissedAnnouncements(flow.State().DismissedAnnouncements, s.dismissRemoteAnnouncement)
 	screen.SetLightweightCloseHandler(flow.State().DismissedLightweightClosePrompt, s.confirmLightweightClose)
+	screen.SetDropOpener(func() {
+		host.NativeAsync(func(ctx context.Context) error {
+			return desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "open-drop", nil, nil)
+		})
+	})
 	screen.SetQuickPanelOpener(func(string) {
 		host.NativeAsync(func(ctx context.Context) error {
 			return desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "open-quick-panel", nil, nil)

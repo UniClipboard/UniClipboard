@@ -25,6 +25,7 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/preferences"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
@@ -531,6 +532,9 @@ func (r *trayRuntime) openPanelWithOpening(ctx context.Context, action host.Pane
 	} else if flow.Required() {
 		return r.openGUILocked(ctx, "")
 	}
+	if action == host.PanelDrop && (!r.settings.Current().Desktop.Drop.Enabled || !preferences.DropSupported(runtime.GOOS, waylandDisplay())) {
+		return errors.New("drop unavailable")
+	}
 	capture := r.capture
 	if token != "" {
 		capture = func() host.PanelActivation {
@@ -632,6 +636,8 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		return nil, r.openGUIAction(ctx, action)
 	case "open-quick-panel":
 		return nil, r.openPanelActionTrigger(ctx, host.PanelOpen, "main_window")
+	case "open-drop":
+		return nil, r.openPanelActionTrigger(ctx, host.PanelDrop, "main_window")
 	case "start-runtime":
 		endRequest := observability.StartupPhase(ctx, "start_runtime_request")
 		defer func() { endRequest(resultErr) }()

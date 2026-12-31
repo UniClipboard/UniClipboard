@@ -14,10 +14,8 @@ import pathlib
 import subprocess
 import time
 
-
-ROOT = pathlib.Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "e2e"))
-from mobile.driver import sha256_file as digest, verify_virtual_device
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "e2e"))
+from mobile.driver import REPO as ROOT, sha256_file as digest, verify_virtual_device
 from android_image import APP_ID, CASES, HISTORY, adb, newest
 
 MODES = ("full", "minimal", "oversize")

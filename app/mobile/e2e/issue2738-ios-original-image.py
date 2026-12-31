@@ -10,10 +10,10 @@ import sqlite3
 import subprocess
 import time
 
-
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "e2e"))
-from mobile.driver import APP_IDS, mobile_version, run_flow, sha256_bytes, sha256_file, verify_virtual_device
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "e2e"))
+from mobile.driver import (
+    APP_IDS, REPO as ROOT, mobile_version, run_flow, sha256_bytes, sha256_file, verify_virtual_device,
+)
 
 APP = APP_IDS["ios"]
 FORMATS = ("png", "jpeg", "tiff", "webp", "gif", "heic", "heif")

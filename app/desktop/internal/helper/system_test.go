@@ -93,7 +93,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnDarwin(t *testing.T) {
 
 	var fake *fakeTrayHost
 	hooks, quit := testTrayHooks()
-	ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, "darwin", func(opts resident.TrayOptions) (trayHost, error) {
+	ctrl := setupTrayWith(context.Background(), config.Config{Desktop: config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}}, "darwin", func(opts resident.TrayOptions) (trayHost, error) {
 		fake = &fakeTrayHost{initOpts: opts, menu: opts.Menu}
 		return fake, nil
 	}, hooks)
@@ -138,7 +138,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnDarwin(t *testing.T) {
 	// Language and pending updates must NOT attach a persistent menu on darwin,
 	// and the next right-click must pop up the updated menu.
 	fake.events = nil
-	ctrl.updateConfig(config.Desktop{Language: "en", TrayIcon: "glyph"})
+	ctrl.updateConfig(config.Config{Desktop: config.Desktop{Language: "en", TrayIcon: "glyph"}})
 	ctrl.updatePending(notifications.PendingSummary{Count: 2, FirstID: "req-1"})
 	if fake.menu != nil || len(fake.events) != 0 {
 		t.Fatalf("updates attached persistent menu on darwin: menu=%v events=%v", fake.menu, fake.events)
@@ -182,7 +182,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnWindowsAndLinux(t *testing.T) {
 
 			var fake *fakeTrayHost
 			hooks, quit := testTrayHooks()
-			ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, goos, func(opts resident.TrayOptions) (trayHost, error) {
+			ctrl := setupTrayWith(context.Background(), config.Config{Desktop: config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}}, goos, func(opts resident.TrayOptions) (trayHost, error) {
 				fake = &fakeTrayHost{initOpts: opts, menu: opts.Menu}
 				return fake, nil
 			}, hooks)
@@ -207,13 +207,13 @@ func TestSetupTrayLeftClickOpensMainWindowOnWindowsAndLinux(t *testing.T) {
 
 			checkTraySettings(t, fake.initOpts.Menu, "设置")
 			// Icon style change alone must not rebuild tray menu.
-			ctrl.updateConfig(config.Desktop{Language: "zh-CN", TrayIcon: "cat"})
+			ctrl.updateConfig(config.Config{Desktop: config.Desktop{Language: "zh-CN", TrayIcon: "cat"}})
 			if len(fake.events) != 0 {
 				t.Fatalf("style-only update unexpectedly rebuilt menu: %v", fake.events)
 			}
 
 			// Language and pending updates refresh the persistent menu.
-			ctrl.updateConfig(config.Desktop{Language: "en", TrayIcon: "cat"})
+			ctrl.updateConfig(config.Config{Desktop: config.Desktop{Language: "en", TrayIcon: "cat"}})
 			ctrl.updatePending(notifications.PendingSummary{Count: 1, FirstID: "dev-1"})
 			if len(fake.events) != 2 || fake.menu == nil {
 				t.Fatalf("expected 2 menu refreshes, got events=%v menu=%v", fake.events, fake.menu)

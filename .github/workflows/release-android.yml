@@ -313,7 +313,27 @@ jobs:
             -feature -Vulkan > "$RUNNER_TEMP/upgrade-emulator.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          timeout 240 adb -s emulator-5554 wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
+          # ADB can reconnect during boot. Require consecutive ready probes
+          # like mobile-native.yml before starting the single upgrade attempt.
+          stable=0
+          deadline=$((SECONDS + 240))
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo 'Android emulator exited during boot' >&2
+              exit 1
+            fi
+            if ready=$(timeout 5s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null) && [[ ${ready%$'\r'} == 1 ]]; then
+              stable=$((stable + 1))
+              if (( stable == 5 )); then break; fi
+            else
+              stable=0
+            fi
+            sleep 2
+          done
+          if (( stable != 5 )); then
+            echo 'Android emulator did not become ready' >&2
+            exit 1
+          fi
           folder=dist/mobile-android
           apk=$(jq -er .artifact.name "$folder/x86_64-candidate.json")
           python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade.json --pages "$PAGES"

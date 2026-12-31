@@ -865,6 +865,27 @@ class WorkflowExecutionTests(unittest.TestCase):
         self.assertIn('echo "$DIGEST  previous.apk" | sha256sum -c -', commands)
         self.assertIn("e2e/mobile/android_upgrade.py", commands)
 
+    def test_android_upgrade_waits_for_stable_boot(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        step = workflow_step(workflow, "upgrade", "Check signed APK upgrade and retained data")
+        script = step["run"]
+        wait = script[script.index("stable=0"):script.index("folder=dist/mobile-android")]
+        # Simulate an ADB disconnect after two successful probes, then a new boot.
+        probes = """
+pid=$$
+tick=0
+sleep() { tick=$((tick + 1)); }
+timeout() {
+  if (( tick == 2 )); then return 255; fi
+  if (( tick == 3 )); then echo 0; else echo 1; fi
+}
+"""
+        subprocess.run(["bash", "-ec", probes + wait + 'test "$tick" = 8'], check=True, timeout=10)
+        failed = subprocess.run(["bash", "-ec", probes + "sleep() { SECONDS=999; }\n" + wait],
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("did not become ready", failed.stderr)
+
     def test_android_play_testing_tracks(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
         inputs = workflow_on(workflow)["workflow_dispatch"]["inputs"]

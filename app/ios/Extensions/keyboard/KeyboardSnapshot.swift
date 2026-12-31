@@ -42,38 +42,6 @@ struct KeyboardClipItem: Hashable, Identifiable {
   var pinned: Bool
 }
 
-struct KeyboardPreferences: Equatable, Codable {
-  var soundEnabled: Bool
-  var hapticEnabled: Bool
-  var autoSyncEnabled: Bool
-  var updatedAtMs: Int64
-
-  enum CodingKeys: String, CodingKey {
-    case soundEnabled = "sound_enabled"
-    case hapticEnabled = "haptic_enabled"
-    case autoSyncEnabled = "auto_sync_enabled"
-    case updatedAtMs = "updated_at_ms"
-  }
-
-  init(soundEnabled: Bool, hapticEnabled: Bool, autoSyncEnabled: Bool = true, updatedAtMs: Int64) {
-    self.soundEnabled = soundEnabled
-    self.hapticEnabled = hapticEnabled
-    self.autoSyncEnabled = autoSyncEnabled
-    self.updatedAtMs = updatedAtMs
-  }
-
-  init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
-    self.hapticEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticEnabled) ?? true
-    self.autoSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoSyncEnabled) ?? true
-    self.updatedAtMs = try container.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
-  }
-
-  static let defaults = KeyboardPreferences(
-    soundEnabled: true, hapticEnabled: true, autoSyncEnabled: true, updatedAtMs: 0)
-}
-
 enum KeyboardSnapshotLoadResult {
   case loaded(items: [KeyboardClipItem], generatedAtMs: Int64, revision: String)
   case empty
@@ -84,88 +52,6 @@ enum KeyboardSnapshotLoadResult {
 /// Holds fast first-paint / degraded-mode snapshots, preferences, cross-process
 /// anti-loopback pasteboard state, and locates the shared Engine DataDir (0035).
 final class KeyboardSnapshotStore {
-  private struct RawSnapshot: Codable {
-    let version: Int
-    let generatedAtMs: Int64
-    let historyRevision: String
-    let selfDeviceName: String
-    let items: [RawItem]
-
-    enum CodingKeys: String, CodingKey {
-      case version
-      case generatedAtMs = "generated_at_ms"
-      case historyRevision = "history_revision"
-      case selfDeviceName = "self_device_name"
-      case items
-    }
-  }
-
-  private struct RawItem: Codable {
-    let id: String
-    let revision: String
-    let kind: String
-    let title: String
-    let insertText: String?
-    let fullText: String?
-    let subtitle: String?
-    let domain: String?
-    let imageMeta: String?
-    let thumbnailFile: String?
-    let imageFile: String?
-    let deviceName: String
-    let createdAtMs: Int64
-    let pinned: Bool
-
-    enum CodingKeys: String, CodingKey {
-      case id, revision, kind, title, subtitle, domain, pinned
-      case insertText = "insert_text"
-      case fullText = "full_text"
-      case imageMeta = "image_meta"
-      case thumbnailFile = "thumbnail_file"
-      case imageFile = "image_file"
-      case deviceName = "device_name"
-      case createdAtMs = "created_at_ms"
-    }
-  }
-
-  private struct PinOverrideEntry: Codable {
-    let pinned: Bool
-    let atMs: Int64
-
-    enum CodingKeys: String, CodingKey {
-      case pinned
-      case atMs = "at_ms"
-    }
-  }
-
-  private struct PinOverridesFile: Codable {
-    var overrides: [String: PinOverrideEntry]
-  }
-
-  private struct PendingAction: Codable {
-    let id: String
-    let kind: String
-    let historyID: String
-    let pinned: Bool
-    let createdAtMs: Int64
-
-    enum CodingKeys: String, CodingKey {
-      case id, kind, pinned
-      case historyID = "history_id"
-      case createdAtMs = "created_at_ms"
-    }
-  }
-
-  private struct Heartbeat: Codable {
-    let hasFullAccess: Bool
-    let lastSeenAtMs: Int64
-
-    enum CodingKeys: String, CodingKey {
-      case hasFullAccess = "has_full_access"
-      case lastSeenAtMs = "last_seen_at_ms"
-    }
-  }
-
   private let fileManager = FileManager.default
   private let thumbnailCache: NSCache<NSString, UIImage> = {
     let cache = NSCache<NSString, UIImage>()
@@ -194,7 +80,8 @@ final class KeyboardSnapshotStore {
   func recordHeartbeat(hasFullAccess: Bool) {
     guard hasFullAccess, let root = rootURL, let url = heartbeatURL else { return }
     try? fileManager.createDirectory(at: root, withIntermediateDirectories: true)
-    let heartbeat = Heartbeat(hasFullAccess: hasFullAccess, lastSeenAtMs: Int64(Date().timeIntervalSince1970 * 1000))
+    let heartbeat = KeyboardHeartbeat(
+      hasFullAccess: hasFullAccess, lastSeenAtMs: Int64(Date().timeIntervalSince1970 * 1000))
     if let data = try? JSONEncoder().encode(heartbeat) {
       try? data.write(to: url, options: [.atomic])
     }
@@ -213,7 +100,7 @@ final class KeyboardSnapshotStore {
     guard let url = snapshotURL else { return .unavailable }
     guard fileManager.fileExists(atPath: url.path) else { return .empty }
     guard let data = try? Data(contentsOf: url),
-          let raw = try? JSONDecoder().decode(RawSnapshot.self, from: data) else {
+          let raw = try? JSONDecoder().decode(KeyboardSnapshotData.self, from: data) else {
       return .unavailable
     }
 
@@ -264,7 +151,7 @@ final class KeyboardSnapshotStore {
     guard let actions = actionsDir else { return }
     try? fileManager.createDirectory(at: actions, withIntermediateDirectories: true)
     let actionID = UUID().uuidString.lowercased()
-    let action = PendingAction(
+    let action = KeyboardPendingAction(
       id: actionID,
       kind: "set_pin",
       historyID: historyID,
@@ -308,7 +195,9 @@ final class KeyboardSnapshotStore {
   func clearImageMemoryCache() {
     thumbnailCache.removeAllObjects()
   }
+}
 
+extension KeyboardSnapshotStore {
   // MARK: - Cross-Process Anti-Loopback Pasteboard State
 
   func pasteboardHandling(for version: IOSClipboard.Version) -> IOSClipboard.Handling? {
@@ -344,7 +233,7 @@ final class KeyboardSnapshotStore {
       try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
     }
     let rawItems = items.map { item in
-      RawItem(
+      KeyboardSnapshotItem(
         id: item.id,
         revision: item.revision,
         kind: item.kind.rawValue,
@@ -361,7 +250,7 @@ final class KeyboardSnapshotStore {
         pinned: item.pinned
       )
     }
-    let raw = RawSnapshot(
+    let raw = KeyboardSnapshotData(
       version: 1,
       generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
       historyRevision: historyRevision,
@@ -419,4 +308,18 @@ final class KeyboardSnapshotStore {
       try? data.write(to: url, options: [.atomic])
     }
   }
+}
+
+private struct PinOverrideEntry: Codable {
+  let pinned: Bool
+  let atMs: Int64
+
+  enum CodingKeys: String, CodingKey {
+    case pinned
+    case atMs = "at_ms"
+  }
+}
+
+private struct PinOverridesFile: Codable {
+  var overrides: [String: PinOverrideEntry]
 }

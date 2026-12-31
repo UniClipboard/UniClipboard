@@ -78,46 +78,9 @@ final class KeyboardPreviewOverlayView: UIView {
     translatesAutoresizingMaskIntoConstraints = false
     backgroundColor = .clear
 
-    metaLabel.font = .systemFont(ofSize: 11, weight: .semibold)
-    metaLabel.textColor = .secondaryLabel
-    metaLabel.lineBreakMode = .byTruncatingTail
+    let headerStack = makeHeader()
 
-    pinnedBadge.font = .systemFont(ofSize: 11, weight: .semibold)
-    pinnedBadge.textColor = KeyboardTheme.tintPin
-
-    closeButton.translatesAutoresizingMaskIntoConstraints = false
-    closeButton.setImage(
-      UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)),
-      for: .normal
-    )
-    closeButton.tintColor = .label
-    closeButton.backgroundColor = KeyboardTheme.fill
-    closeButton.layer.cornerRadius = 13
-    closeButton.addTarget(self, action: #selector(handleClose), for: .touchUpInside)
-
-    let headerStack = UIStackView(arrangedSubviews: [metaLabel, pinnedBadge, UIView(), closeButton])
-    headerStack.axis = .horizontal
-    headerStack.alignment = .center
-    headerStack.spacing = 6
-    headerStack.translatesAutoresizingMaskIntoConstraints = false
-
-    imagePreviewContainer.translatesAutoresizingMaskIntoConstraints = false
-    imagePreviewView.translatesAutoresizingMaskIntoConstraints = false
-    imagePreviewView.layer.cornerRadius = 12
-    imagePreviewView.layer.cornerCurve = .continuous
-    imagePreviewView.clipsToBounds = true
-    imagePreviewView.tintColor = .secondaryLabel
-    imageMetaLabel.translatesAutoresizingMaskIntoConstraints = false
-    imageMetaLabel.font = .systemFont(ofSize: 11)
-    imageMetaLabel.textColor = .secondaryLabel
-    imageMetaLabel.textAlignment = .center
-    imageMetaLabel.lineBreakMode = .byTruncatingMiddle
-    imagePreviewContainer.addSubview(imagePreviewView)
-    imagePreviewContainer.addSubview(imageMetaLabel)
-
-    let contentSlot = UIView()
-    contentSlot.translatesAutoresizingMaskIntoConstraints = false
-    contentSlot.addSubview(imagePreviewContainer)
+    let contentSlot = makeContentSlot()
 
     KeyboardSheet.styleButton(pinButton, primary: false)
     pinButton.addTarget(self, action: #selector(handlePin), for: .touchUpInside)
@@ -167,5 +130,52 @@ final class KeyboardPreviewOverlayView: UIView {
   @objc private func handlePrimary() {
     guard let item = currentItem else { return }
     onPrimaryAction?(item)
+  }
+
+  private func makeHeader() -> UIStackView {
+    metaLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+    metaLabel.textColor = .secondaryLabel
+    metaLabel.lineBreakMode = .byTruncatingTail
+
+    pinnedBadge.font = .systemFont(ofSize: 11, weight: .semibold)
+    pinnedBadge.textColor = KeyboardTheme.tintPin
+
+    closeButton.translatesAutoresizingMaskIntoConstraints = false
+    closeButton.setImage(
+      UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)),
+      for: .normal
+    )
+    closeButton.tintColor = .label
+    closeButton.backgroundColor = KeyboardTheme.fill
+    closeButton.layer.cornerRadius = 13
+    closeButton.addTarget(self, action: #selector(handleClose), for: .touchUpInside)
+
+    let headerStack = UIStackView(arrangedSubviews: [metaLabel, pinnedBadge, UIView(), closeButton])
+    headerStack.axis = .horizontal
+    headerStack.alignment = .center
+    headerStack.spacing = 6
+    headerStack.translatesAutoresizingMaskIntoConstraints = false
+    return headerStack
+  }
+
+  private func makeContentSlot() -> UIView {
+    imagePreviewContainer.translatesAutoresizingMaskIntoConstraints = false
+    imagePreviewView.translatesAutoresizingMaskIntoConstraints = false
+    imagePreviewView.layer.cornerRadius = 12
+    imagePreviewView.layer.cornerCurve = .continuous
+    imagePreviewView.clipsToBounds = true
+    imagePreviewView.tintColor = .secondaryLabel
+    imageMetaLabel.translatesAutoresizingMaskIntoConstraints = false
+    imageMetaLabel.font = .systemFont(ofSize: 11)
+    imageMetaLabel.textColor = .secondaryLabel
+    imageMetaLabel.textAlignment = .center
+    imageMetaLabel.lineBreakMode = .byTruncatingMiddle
+    imagePreviewContainer.addSubview(imagePreviewView)
+    imagePreviewContainer.addSubview(imageMetaLabel)
+
+    let contentSlot = UIView()
+    contentSlot.translatesAutoresizingMaskIntoConstraints = false
+    contentSlot.addSubview(imagePreviewContainer)
+    return contentSlot
   }
 }

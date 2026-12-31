@@ -70,6 +70,12 @@ final class KeyboardResourceCollector: NSObject, MobileHostResourceProviderProto
     prevUptimeSec = nowUptime
     prevContSec = nowCont
 
+    return serialize(activeDelta: activeDelta, cpuDelta: cpuDelta, cpuStatus: cpuStatus, sleepJumped: sleepJumped)
+  }
+
+  private func serialize(
+    activeDelta: Double, cpuDelta: Double, cpuStatus: String, sleepJumped: Bool
+  ) -> String {
     var resource: [String: Any] = [
       "process_role": "ios_keyboard",
       "app_state": "foreground",

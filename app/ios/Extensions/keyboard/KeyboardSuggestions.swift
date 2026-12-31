@@ -40,7 +40,6 @@ enum KeyboardSuggestions {
     let source = item.message
     let text = String(source.prefix(expanded ? 2000 : 320))
     let clipped = text.utf8.count < source.utf8.count
-    let range = NSRange(text.startIndex..., in: text)
     var results: [KeyboardSuggestion] = []
     func add(_ value: String, _ symbol: String) {
       guard results.count < limit, !value.isEmpty, value.count <= 180,
@@ -51,6 +50,23 @@ enum KeyboardSuggestions {
     if item.kind == .otp && !text.contains("取件码") {
       add(item.insertText ?? item.title, "number")
     }
+    func full() -> Bool { results.count == limit }
+    findFields(text, clipped: clipped, add: add, full: full)
+    guard !full() else { return results }
+    if item.kind == .otp && !results.contains(where: { $0.symbol == "number" }) {
+      add(item.insertText ?? item.title, "number")
+    }
+    guard expanded else { return results }
+    findDetails(text, clipped: clipped, add: add, full: full)
+    guard !full() else { return results }
+    findNames(text, clipped: clipped, add: add, full: full)
+    return results
+  }
+
+  private static func findFields(
+    _ text: String, clipped: Bool, add: @escaping (String, String) -> Void, full: @escaping () -> Bool
+  ) {
+    let range = NSRange(text.startIndex..., in: text)
     for (regex, symbol) in fields {
       regex.enumerateMatches(in: text, range: range) { match, _, stop in
         guard let match, let matchRange = Range(match.range(at: 1), in: text),
@@ -61,14 +77,16 @@ enum KeyboardSuggestions {
           guard URL(string: value)?.host?.isEmpty == false else { return }
         }
         add(value, symbol)
-        stop.pointee = ObjCBool(results.count == limit)
+        stop.pointee = ObjCBool(full())
       }
-      if results.count == limit { return results }
+      if full() { return }
     }
-    if item.kind == .otp && !results.contains(where: { $0.symbol == "number" }) {
-      add(item.insertText ?? item.title, "number")
-    }
-    guard expanded else { return results }
+  }
+
+  private static func findDetails(
+    _ text: String, clipped: Bool, add: @escaping (String, String) -> Void, full: @escaping () -> Bool
+  ) {
+    let range = NSRange(text.startIndex..., in: text)
     detector?.enumerateMatches(in: text, range: range) { match, _, stop in
       guard let match, let matchRange = Range(match.range, in: text),
             !clipped || matchRange.upperBound != text.endIndex else { return }
@@ -80,9 +98,13 @@ enum KeyboardSuggestions {
       case .date: add(value, "clock")
       default: break
       }
-      stop.pointee = ObjCBool(results.count == limit)
+      stop.pointee = ObjCBool(full())
     }
-    guard results.count < limit else { return results }
+  }
+
+  private static func findNames(
+    _ text: String, clipped: Bool, add: @escaping (String, String) -> Void, full: @escaping () -> Bool
+  ) {
     let tagger = NLTagger(tagSchemes: [.nameType])
     tagger.string = text
     tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType,
@@ -95,8 +117,7 @@ enum KeyboardSuggestions {
         default: break
         }
       }
-      return results.count < limit
+      return !full()
     }
-    return results
   }
 }

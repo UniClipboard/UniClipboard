@@ -68,29 +68,7 @@ final class KeyboardStateView: UIView {
     container.layer.borderColor = KeyboardTheme.cardBorder.cgColor
     addSubview(container)
 
-    iconBox.translatesAutoresizingMaskIntoConstraints = false
-    iconBox.backgroundColor = KeyboardTheme.cardBackground
-    iconBox.layer.cornerRadius = 13
-    iconBox.layer.cornerCurve = .continuous
-    iconBox.layer.borderWidth = 0.5
-    iconBox.layer.borderColor = KeyboardTheme.cardBorder.cgColor
-    iconView.translatesAutoresizingMaskIntoConstraints = false
-    iconView.contentMode = .scaleAspectFit
-    iconBox.addSubview(iconView)
-
-    titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
-    titleLabel.textColor = .label
-    titleLabel.textAlignment = .center
-    titleLabel.numberOfLines = 2
-
-    messageLabel.font = .systemFont(ofSize: 11.5)
-    messageLabel.textColor = .secondaryLabel
-    messageLabel.textAlignment = .center
-    messageLabel.numberOfLines = 3
-
-    chipsStack.axis = .horizontal
-    chipsStack.alignment = .center
-    chipsStack.spacing = 6
+    configureMessage()
 
     actionButton.translatesAutoresizingMaskIntoConstraints = false
     actionButton.backgroundColor = KeyboardTheme.accent
@@ -135,5 +113,31 @@ final class KeyboardStateView: UIView {
 
   @objc private func handleAction() {
     actionHandler?()
+  }
+
+  private func configureMessage() {
+    iconBox.translatesAutoresizingMaskIntoConstraints = false
+    iconBox.backgroundColor = KeyboardTheme.cardBackground
+    iconBox.layer.cornerRadius = 13
+    iconBox.layer.cornerCurve = .continuous
+    iconBox.layer.borderWidth = 0.5
+    iconBox.layer.borderColor = KeyboardTheme.cardBorder.cgColor
+    iconView.translatesAutoresizingMaskIntoConstraints = false
+    iconView.contentMode = .scaleAspectFit
+    iconBox.addSubview(iconView)
+
+    titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+    titleLabel.textColor = .label
+    titleLabel.textAlignment = .center
+    titleLabel.numberOfLines = 2
+
+    messageLabel.font = .systemFont(ofSize: 11.5)
+    messageLabel.textColor = .secondaryLabel
+    messageLabel.textAlignment = .center
+    messageLabel.numberOfLines = 3
+
+    chipsStack.axis = .horizontal
+    chipsStack.alignment = .center
+    chipsStack.spacing = 6
   }
 }

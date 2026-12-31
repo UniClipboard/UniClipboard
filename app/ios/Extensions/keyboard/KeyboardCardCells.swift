@@ -111,22 +111,129 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     subtitleLabel.isHidden = true
   }
 
+  struct Flags {
+    let isLatest: Bool
+    let isActed: Bool
+    let canSend: Bool
+  }
+
   func configure(
     item: KeyboardClipItem,
-    isLatest: Bool,
-    isActed: Bool,
+    flags: Flags,
     strings: KeyboardStrings,
-    canSend: Bool,
     recommendations: [KeyboardSuggestion],
     thumbnail: UIImage?
   ) {
     actions.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    if canSend { addAction(.send, strings.sendTo, "paperplane") }
+    if flags.canSend { addAction(.send, strings.sendTo, "paperplane") }
     if item.kind != .image { addAction(.split, strings.words, "character.textbox") }
     more.isHidden = actions.arrangedSubviews.isEmpty
     more.accessibilityLabel = strings.more
     setExpanded(!more.isHidden && representedID == item.id && expanded, animated: false)
     representedID = item.id
+    setSuggestions(recommendations)
+
+    // Card surface styling
+    if item.kind == .otp {
+      cardContainer.backgroundColor = KeyboardTheme.cardOTPBackground
+      cardContainer.layer.borderColor = KeyboardTheme.otpBorder.cgColor
+      cardContainer.layer.borderWidth = 1
+    } else if flags.isLatest {
+      cardContainer.backgroundColor = KeyboardTheme.cardSpotlightBackground
+      cardContainer.layer.borderColor = KeyboardTheme.spotlightBorder.cgColor
+      cardContainer.layer.borderWidth = 1
+    } else {
+      cardContainer.backgroundColor = KeyboardTheme.cardBackground
+      cardContainer.layer.borderColor = KeyboardTheme.cardBorder.cgColor
+      cardContainer.layer.borderWidth = 0.5
+    }
+
+    if flags.isActed {
+      cardContainer.layer.borderColor = KeyboardTheme.tintGreen.cgColor
+      cardContainer.layer.borderWidth = 1.25
+    }
+
+    setContent(item, isLatest: flags.isLatest, strings: strings, thumbnail: thumbnail)
+
+    // Transient green checkmark badge (completely hidden at rest)
+    actedBadge.isHidden = !flags.isActed
+  }
+}
+
+extension KeyboardListRowCell {
+  private func buildHierarchy() {
+    contentView.backgroundColor = .clear
+
+    cardContainer.translatesAutoresizingMaskIntoConstraints = false
+    cardContainer.layer.cornerRadius = 14
+    cardContainer.layer.cornerCurve = .continuous
+    buildSwipeActions()
+
+    styleLabels()
+    suggestions.spacing = 5
+    let textStack = UIStackView(arrangedSubviews: [metaStack, titleLabel, subtitleLabel, suggestions])
+    textStack.axis = .vertical
+    textStack.spacing = 2
+    textStack.translatesAutoresizingMaskIntoConstraints = false
+
+    buildBadge()
+
+    let mainRow = UIStackView(arrangedSubviews: [kindBar, mediaThumb, textStack, actedBadge])
+    mainRow.axis = .horizontal
+    mainRow.alignment = .center
+    mainRow.spacing = 9
+    mainRow.translatesAutoresizingMaskIntoConstraints = false
+    cardContainer.addSubview(mainRow)
+
+    NSLayoutConstraint.activate([
+      cardContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      cardContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      cardContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
+      cardContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+
+      mainRow.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor, constant: 9),
+      mainRow.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -11),
+      mainRow.topAnchor.constraint(equalTo: cardContainer.topAnchor, constant: 8),
+      mainRow.bottomAnchor.constraint(equalTo: cardContainer.bottomAnchor, constant: -8),
+
+      kindBar.widthAnchor.constraint(equalToConstant: 3),
+      kindBar.heightAnchor.constraint(equalTo: textStack.heightAnchor, constant: -2),
+
+      mediaThumb.widthAnchor.constraint(equalToConstant: 62),
+      mediaThumb.heightAnchor.constraint(equalToConstant: 44),
+
+      actedBadge.widthAnchor.constraint(equalToConstant: 24),
+      actedBadge.heightAnchor.constraint(equalToConstant: 24),
+      actedIcon.centerXAnchor.constraint(equalTo: actedBadge.centerXAnchor),
+      actedIcon.centerYAnchor.constraint(equalTo: actedBadge.centerYAnchor)
+    ])
+  }
+
+  private func buildSwipeActions() {
+    cardContainer.clipsToBounds = true
+    contentView.clipsToBounds = true
+    actions.spacing = 6
+    actions.translatesAutoresizingMaskIntoConstraints = false
+    contentView.addSubview(actions)
+    NSLayoutConstraint.activate([
+      actions.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      actions.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+      actions.heightAnchor.constraint(equalToConstant: 44)
+    ])
+    contentView.addSubview(cardContainer)
+    // Touches start on labels and controls inside the cell. Gate the pan itself before it can claim a vertical drag.
+    revealPan.delegate = self
+    addGestureRecognizer(revealPan)
+    more.setImage(UIImage(systemName: "ellipsis"), for: .normal)
+    more.tintColor = .secondaryLabel
+    more.widthAnchor.constraint(equalToConstant: 32).isActive = true
+    more.addAction(UIAction { [weak self] _ in
+      guard let self else { return }
+      self.setExpanded(!self.expanded)
+    }, for: .touchUpInside)
+  }
+
+  private func setSuggestions(_ recommendations: [KeyboardSuggestion]) {
     suggestions.arrangedSubviews.forEach { $0.removeFromSuperview() }
     suggestions.isHidden = recommendations.isEmpty
     for suggestion in recommendations {
@@ -141,27 +248,11 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     let spacer = UIView()
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
     suggestions.addArrangedSubview(spacer)
+  }
 
-    // Card surface styling
-    if item.kind == .otp {
-      cardContainer.backgroundColor = KeyboardTheme.cardOTPBackground
-      cardContainer.layer.borderColor = KeyboardTheme.otpBorder.cgColor
-      cardContainer.layer.borderWidth = 1
-    } else if isLatest {
-      cardContainer.backgroundColor = KeyboardTheme.cardSpotlightBackground
-      cardContainer.layer.borderColor = KeyboardTheme.spotlightBorder.cgColor
-      cardContainer.layer.borderWidth = 1
-    } else {
-      cardContainer.backgroundColor = KeyboardTheme.cardBackground
-      cardContainer.layer.borderColor = KeyboardTheme.cardBorder.cgColor
-      cardContainer.layer.borderWidth = 0.5
-    }
-
-    if isActed {
-      cardContainer.layer.borderColor = KeyboardTheme.tintGreen.cgColor
-      cardContainer.layer.borderWidth = 1.25
-    }
-
+  private func setContent(
+    _ item: KeyboardClipItem, isLatest: Bool, strings: KeyboardStrings, thumbnail: UIImage?
+  ) {
     // Left leading indicator vs image thumbnail
     let isImage = item.kind == .image
     kindBar.isHidden = isImage
@@ -202,39 +293,9 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
       .components(separatedBy: .newlines).joined(separator: " ")
     subtitleLabel.isHidden = !isImage
     subtitleLabel.text = item.imageMeta.map { "\($0) · \(strings.imageCopyHint)" } ?? strings.imageCopyHint
-
-    // Transient green checkmark badge (completely hidden at rest)
-    actedBadge.isHidden = !isActed
   }
 
-  private func buildHierarchy() {
-    contentView.backgroundColor = .clear
-
-    cardContainer.translatesAutoresizingMaskIntoConstraints = false
-    cardContainer.layer.cornerRadius = 14
-    cardContainer.layer.cornerCurve = .continuous
-    cardContainer.clipsToBounds = true
-    contentView.clipsToBounds = true
-    actions.spacing = 6
-    actions.translatesAutoresizingMaskIntoConstraints = false
-    contentView.addSubview(actions)
-    NSLayoutConstraint.activate([
-      actions.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      actions.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-      actions.heightAnchor.constraint(equalToConstant: 44)
-    ])
-    contentView.addSubview(cardContainer)
-    // Touches start on labels and controls inside the cell. Gate the pan itself before it can claim a vertical drag.
-    revealPan.delegate = self
-    addGestureRecognizer(revealPan)
-    more.setImage(UIImage(systemName: "ellipsis"), for: .normal)
-    more.tintColor = .secondaryLabel
-    more.widthAnchor.constraint(equalToConstant: 32).isActive = true
-    more.addAction(UIAction { [weak self] _ in
-      guard let self else { return }
-      self.setExpanded(!self.expanded)
-    }, for: .touchUpInside)
-
+  private func styleLabels() {
     kindBar.translatesAutoresizingMaskIntoConstraints = false
     kindBar.layer.cornerRadius = 1.5
 
@@ -280,12 +341,9 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
     subtitleLabel.textColor = .tertiaryLabel
     subtitleLabel.lineBreakMode = .byTruncatingTail
 
-    suggestions.spacing = 5
-    let textStack = UIStackView(arrangedSubviews: [metaStack, titleLabel, subtitleLabel, suggestions])
-    textStack.axis = .vertical
-    textStack.spacing = 2
-    textStack.translatesAutoresizingMaskIntoConstraints = false
+  }
 
+  private func buildBadge() {
     actedBadge.translatesAutoresizingMaskIntoConstraints = false
     actedBadge.backgroundColor = KeyboardTheme.tintGreen
     actedBadge.layer.cornerRadius = 12
@@ -295,169 +353,5 @@ final class KeyboardListRowCell: UICollectionViewCell, UIGestureRecognizerDelega
       systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
     actedIcon.tintColor = .white
     actedBadge.addSubview(actedIcon)
-
-    let mainRow = UIStackView(arrangedSubviews: [kindBar, mediaThumb, textStack, actedBadge])
-    mainRow.axis = .horizontal
-    mainRow.alignment = .center
-    mainRow.spacing = 9
-    mainRow.translatesAutoresizingMaskIntoConstraints = false
-    cardContainer.addSubview(mainRow)
-
-    NSLayoutConstraint.activate([
-      cardContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-      cardContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      cardContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
-      cardContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-
-      mainRow.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor, constant: 9),
-      mainRow.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -11),
-      mainRow.topAnchor.constraint(equalTo: cardContainer.topAnchor, constant: 8),
-      mainRow.bottomAnchor.constraint(equalTo: cardContainer.bottomAnchor, constant: -8),
-
-      kindBar.widthAnchor.constraint(equalToConstant: 3),
-      kindBar.heightAnchor.constraint(equalTo: textStack.heightAnchor, constant: -2),
-
-      mediaThumb.widthAnchor.constraint(equalToConstant: 62),
-      mediaThumb.heightAnchor.constraint(equalToConstant: 44),
-
-      actedBadge.widthAnchor.constraint(equalToConstant: 24),
-      actedBadge.heightAnchor.constraint(equalToConstant: 24),
-      actedIcon.centerXAnchor.constraint(equalTo: actedBadge.centerXAnchor),
-      actedIcon.centerYAnchor.constraint(equalTo: actedBadge.centerYAnchor)
-    ])
-  }
-}
-
-/// 2-column visual media grid tile shown when rail filter == `.image`.
-@MainActor
-final class KeyboardImageTileCell: UICollectionViewCell {
-  static let reuseIdentifier = "KeyboardImageTileCell"
-
-  private let container = UIView()
-  private let imageView = UIImageView()
-  private let gradientLayer = CAGradientLayer()
-  private let badgeLabel = PaddingPillLabel()
-  private let nameLabel = UILabel()
-  private let metaLabel = UILabel()
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    buildHierarchy()
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-  override var isHighlighted: Bool {
-    didSet {
-      UIView.animate(withDuration: 0.1) {
-        self.container.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.96, y: 0.96) : .identity
-      }
-    }
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    gradientLayer.frame = CGRect(x: 0, y: container.bounds.height - 46, width: container.bounds.width, height: 46)
-  }
-
-  override func prepareForReuse() {
-    super.prepareForReuse()
-    imageView.image = nil
-  }
-
-  func configure(item: KeyboardClipItem, isActed: Bool, strings: KeyboardStrings, thumbnail: UIImage?) {
-    imageView.image = thumbnail ?? UIImage(systemName: "photo")
-    imageView.contentMode = thumbnail != nil ? .scaleAspectFill : .center
-    imageView.tintColor = .secondaryLabel
-
-    badgeLabel.text = isActed ? "✓ \(strings.copiedBadge)" : strings.tapToCopyImage
-    badgeLabel.backgroundColor = isActed ? KeyboardTheme.tintGreen : UIColor.black.withAlphaComponent(0.55)
-
-    nameLabel.text = item.title
-    metaLabel.text = "\(item.deviceName) · \(strings.relativeTime(fromMs: item.createdAtMs))"
-  }
-
-  private func buildHierarchy() {
-    container.translatesAutoresizingMaskIntoConstraints = false
-    container.layer.cornerRadius = 14
-    container.layer.cornerCurve = .continuous
-    container.layer.borderWidth = 0.5
-    container.layer.borderColor = KeyboardTheme.cardBorder.cgColor
-    container.backgroundColor = KeyboardTheme.fill
-    container.clipsToBounds = true
-    contentView.addSubview(container)
-
-    imageView.translatesAutoresizingMaskIntoConstraints = false
-    imageView.clipsToBounds = true
-    container.addSubview(imageView)
-
-    gradientLayer.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.72).cgColor]
-    gradientLayer.locations = [0, 1]
-    container.layer.addSublayer(gradientLayer)
-
-    badgeLabel.translatesAutoresizingMaskIntoConstraints = false
-    badgeLabel.font = .systemFont(ofSize: 9.5, weight: .semibold)
-    badgeLabel.textColor = .white
-    container.addSubview(badgeLabel)
-
-    nameLabel.font = .systemFont(ofSize: 11, weight: .semibold)
-    nameLabel.textColor = .white
-    nameLabel.lineBreakMode = .byTruncatingTail
-
-    metaLabel.font = .systemFont(ofSize: 9.5, weight: .regular)
-    metaLabel.textColor = UIColor.white.withAlphaComponent(0.82)
-    metaLabel.lineBreakMode = .byTruncatingTail
-
-    let footStack = UIStackView(arrangedSubviews: [nameLabel, metaLabel])
-    footStack.axis = .vertical
-    footStack.spacing = 1
-    footStack.translatesAutoresizingMaskIntoConstraints = false
-    container.addSubview(footStack)
-
-    NSLayoutConstraint.activate([
-      container.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-      container.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      container.topAnchor.constraint(equalTo: contentView.topAnchor),
-      container.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-
-      imageView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-      imageView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-      imageView.topAnchor.constraint(equalTo: container.topAnchor),
-      imageView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-
-      badgeLabel.topAnchor.constraint(equalTo: container.topAnchor, constant: 6),
-      badgeLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
-
-      footStack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
-      footStack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -8),
-      footStack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -6)
-    ])
-  }
-}
-
-final class PaddingPillLabel: UILabel {
-  private let insets = UIEdgeInsets(top: 1.5, left: 6, bottom: 1.5, right: 6)
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    clipsToBounds = true
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-  override func drawText(in rect: CGRect) {
-    super.drawText(in: rect.inset(by: insets))
-  }
-
-  override var intrinsicContentSize: CGSize {
-    let base = super.intrinsicContentSize
-    return CGSize(width: base.width + insets.left + insets.right, height: base.height + insets.top + insets.bottom)
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    layer.cornerRadius = bounds.height / 2
   }
 }

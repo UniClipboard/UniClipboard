@@ -85,6 +85,44 @@ final class KeyboardEditBarView: UIView {
     editingKeys.spacing = 6
     editingKeys.translatesAutoresizingMaskIntoConstraints = false
 
+    buildEditingKeys()
+
+    buildSystemKeys()
+
+    rootStack.addArrangedSubview(editRow)
+    rootStack.addArrangedSubview(globeBand)
+
+    let globeBandHeight = globeBand.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.globeStripHeight)
+    globeBandHeight.priority = .required - 1
+
+    NSLayoutConstraint.activate([
+      rootStack.leadingAnchor.constraint(equalTo: leadingAnchor),
+      rootStack.trailingAnchor.constraint(equalTo: trailingAnchor),
+      rootStack.topAnchor.constraint(equalTo: topAnchor),
+      rootStack.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+      editRow.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.editBarHeight),
+      editingKeys.leadingAnchor.constraint(equalTo: editRow.leadingAnchor),
+      editingKeys.trailingAnchor.constraint(equalTo: dismissButton.leadingAnchor, constant: -editingKeys.spacing),
+      editingKeys.topAnchor.constraint(equalTo: editRow.topAnchor),
+      editingKeys.bottomAnchor.constraint(equalTo: editRow.bottomAnchor),
+      undoButton.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
+      returnButton.widthAnchor.constraint(equalToConstant: 72),
+      deleteButton.widthAnchor.constraint(equalToConstant: 54),
+      dismissButton.trailingAnchor.constraint(equalTo: editRow.trailingAnchor),
+      dismissButton.topAnchor.constraint(equalTo: editRow.topAnchor),
+      dismissButton.bottomAnchor.constraint(equalTo: editRow.bottomAnchor),
+      dismissButton.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
+
+      globeBandHeight,
+      globeButton.leadingAnchor.constraint(equalTo: globeBand.leadingAnchor, constant: 4),
+      globeButton.centerYAnchor.constraint(equalTo: globeBand.centerYAnchor),
+      globeButton.widthAnchor.constraint(equalToConstant: 34),
+      globeButton.heightAnchor.constraint(equalToConstant: 30)
+    ])
+  }
+
+  private func buildEditingKeys() {
     undoButton.style = .mutedDisabled
     undoButton.setImage(
       UIImage(
@@ -121,7 +159,9 @@ final class KeyboardEditBarView: UIView {
     editingKeys.addArrangedSubview(returnButton)
     editingKeys.addArrangedSubview(deleteButton)
     editRow.addSubview(editingKeys)
+  }
 
+  private func buildSystemKeys() {
     dismissButton.style = .muted
     dismissButton.setImage(
       UIImage(
@@ -141,38 +181,6 @@ final class KeyboardEditBarView: UIView {
     globeButton.tintColor = .secondaryLabel
     globeButton.addTarget(self, action: #selector(handleGlobe), for: .touchUpInside)
     globeBand.addSubview(globeButton)
-
-    rootStack.addArrangedSubview(editRow)
-    rootStack.addArrangedSubview(globeBand)
-
-    let globeBandHeight = globeBand.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.globeStripHeight)
-    globeBandHeight.priority = .required - 1
-
-    NSLayoutConstraint.activate([
-      rootStack.leadingAnchor.constraint(equalTo: leadingAnchor),
-      rootStack.trailingAnchor.constraint(equalTo: trailingAnchor),
-      rootStack.topAnchor.constraint(equalTo: topAnchor),
-      rootStack.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-      editRow.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.editBarHeight),
-      editingKeys.leadingAnchor.constraint(equalTo: editRow.leadingAnchor),
-      editingKeys.trailingAnchor.constraint(equalTo: dismissButton.leadingAnchor, constant: -editingKeys.spacing),
-      editingKeys.topAnchor.constraint(equalTo: editRow.topAnchor),
-      editingKeys.bottomAnchor.constraint(equalTo: editRow.bottomAnchor),
-      undoButton.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
-      returnButton.widthAnchor.constraint(equalToConstant: 72),
-      deleteButton.widthAnchor.constraint(equalToConstant: 54),
-      dismissButton.trailingAnchor.constraint(equalTo: editRow.trailingAnchor),
-      dismissButton.topAnchor.constraint(equalTo: editRow.topAnchor),
-      dismissButton.bottomAnchor.constraint(equalTo: editRow.bottomAnchor),
-      dismissButton.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
-
-      globeBandHeight,
-      globeButton.leadingAnchor.constraint(equalTo: globeBand.leadingAnchor, constant: 4),
-      globeButton.centerYAnchor.constraint(equalTo: globeBand.centerYAnchor),
-      globeButton.widthAnchor.constraint(equalToConstant: 34),
-      globeButton.heightAnchor.constraint(equalToConstant: 30)
-    ])
   }
 
   @objc private func handleUndo() { onUndo?() }

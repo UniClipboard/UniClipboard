@@ -49,10 +49,21 @@ func groupImage(tx *sql.Tx, seq int64, it *HistoryItem) error {
 	cutoff := now - ImageWindow.Milliseconds()
 	if it.Seq != 0 {
 		var first int64
-		err := tx.QueryRow("SELECT first_ms FROM history_images WHERE item_seq=?", seq).Scan(&first)
+		var prior string
+		err := tx.QueryRow("SELECT first_ms,source FROM history_images WHERE item_seq=?", seq).Scan(&first, &prior)
 		if err == nil && first > cutoff && first <= now {
 			if it.ImageDecision != nil {
 				it.ImageDecision.FirstMs = first
+			}
+			if prior != source {
+				// Exact reuse updates the displayed source. A conflict must
+				// expose both originals without extending the group's window.
+				_, err = tx.Exec(`UPDATE history_images SET source=?,
+                    group_id=CASE WHEN EXISTS (
+                        SELECT 1 FROM history_images other
+                        WHERE other.group_id=history_images.group_id AND other.source=?
+                    ) THEN NULL ELSE group_id END WHERE item_seq=?`, source, source, seq)
+				return err
 			}
 			return nil
 		}

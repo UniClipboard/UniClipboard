@@ -157,3 +157,40 @@ func BenchmarkImageGroups(b *testing.B) {
 		}
 	})
 }
+
+func TestImageGroupRepeatChangesSource(t *testing.T) {
+	for _, grouped := range []bool{false, true} {
+		t.Run(fmt.Sprint(grouped), func(t *testing.T) {
+			s, _ := openTemp(t)
+			defer func() { _ = s.Close() }()
+			add := func(it HistoryItem) int64 {
+				seq, _, err := s.InsertHistory(it)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return seq
+			}
+			x := imageItem("x", "remote_device", 100)
+			x.DeviceID = "peer"
+			x.Seq = add(x)
+			if grouped {
+				add(imageItem("y", "local_system", 150))
+			}
+			x.OriginKind, x.DeviceID, x.LastSeenMs = "explicit", "", 200
+			add(x)
+			if !grouped {
+				add(imageItem("y", "local_system", 300))
+			}
+			items, _, _, err := s.ListHistory(HistoryQuery{Limit: 5})
+			if err != nil || len(items) != 2 {
+				t.Fatalf("local originals visible: %d, %v", len(items), err)
+			}
+			var source string
+			var first int64
+			err = s.db.QueryRow("SELECT source,first_ms FROM history_images WHERE item_seq=?", x.Seq).Scan(&source, &first)
+			if err != nil || source != "local" || first != 100 {
+				t.Fatalf("source=%q first=%d err=%v", source, first, err)
+			}
+		})
+	}
+}

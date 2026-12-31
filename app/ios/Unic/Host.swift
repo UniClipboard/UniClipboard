@@ -35,6 +35,10 @@ final class AppState: ObservableObject {
   enum Stage { case loading, welcome, migration, main, unavailable }
   let host = EngineHost()
   let transfers = Transfers()
+  @Published var cloudAccount: CloudAccount? {
+    didSet { if oldValue != cloudAccount { relayQuota = nil } }
+  }
+  @Published var relayQuota: RelayQuota?
   @Published var stage = Stage.loading
   @Published var source = SetupSource.none
   @Published var issue: String?

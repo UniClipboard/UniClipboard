@@ -18,8 +18,7 @@ struct Preferences: View {
   @AppStorage("unic.theme-mode") private var theme = "auto"
   @AppStorage("unic.language") private var language = ""
   @State private var path = [Destination]()
-  @State private var account = ""
-  @State private var email = ""
+  private var login = CloudLogin()
   private let teal = Color(red: 0.196, green: 0.678, blue: 0.902)
   private var limit: Int { (state.settings["history"] as? Fields)?["max_items"] as? Int ?? 0 }
 
@@ -29,8 +28,23 @@ struct Preferences: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
             group("settings.live.cloudSection", foot: "settings.live.cloudFooter") {
-              row(.account, "icloud", .blue, name: account.isEmpty ? ux("settings.live.cloudSignIn") : account,
-                  detail: email, id: account.isEmpty ? "cloud-sign-in" : "cloud-account")
+              if let account = state.cloudAccount, account.signedIn || account.reauthRequired == true {
+                let expired = account.reauthRequired == true
+                let empty = state.officialRelay && state.relayQuota?.exhausted == true
+                Button { path.append(.account) } label: {
+                  SettingsLabel(title: account.identity, icon: "icloud", color: expired ? .orange : .blue,
+                                value: expired ? ux("settings.live.cloudReauthRequired")
+                                  : empty ? ux("settings.live.relayQuotaExhaustedShort") : "",
+                                status: expired ? .orange : .red, arrow: "chevron.right")
+                    .settingsRow().contentShape(Rectangle())
+                }.buttonStyle(.plain).privacySensitive().accessibilityIdentifier("cloud-account")
+              } else {
+                Button { login.start() } label: {
+                  SettingsLabel(title: ux(login.busy ? "settings.live.cloudSigningIn" : "settings.live.cloudSignIn"),
+                                icon: "icloud", color: .blue, arrow: "chevron.right")
+                    .settingsRow().contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(login.busy).accessibilityIdentifier("cloud-sign-in")
+              }
             }
             group("settings.hub.clipboardSync.title", foot: "settingsIos.sync.footer") {
               syncToggle("autoApply", "arrow.down.doc", .green, "settings-auto-apply",
@@ -123,18 +137,7 @@ struct Preferences: View {
       .navigationDestination(for: Destination.self) { target in
         page(target).navigationTitle(target.title).navigationBarTitleDisplayMode(.inline)
       }
-      .task(id: path.isEmpty && state.active) {
-        guard path.isEmpty, state.active else { return }
-        let result = try? await state.host.withEngine { engine in
-          try object(callGoString { engine.getCloudStatus($0) })
-        }
-        guard !Task.isCancelled else { return }
-        let expired = result?["reauth_required"] as? Bool == true
-        account =
-          expired
-          ? ux("settings.live.cloudReauthRequired") : result?["signed_in"] as? Bool == true ? "Unic Cloud" : ""
-        email = result?["email"] as? String ?? ""
-      }
+      .onDisappear { login.cancel() }
     }.onChange(of: path) { next in
       shell.immersive = !next.isEmpty
       shell.minimized = false
@@ -158,17 +161,16 @@ struct Preferences: View {
     }
   }
 
-  private func row(_ destination: Destination, _ icon: String, _ color: Color, name: String? = nil,
-                   detail: String = "", id: String? = nil) -> some View {
+  private func row(_ destination: Destination, _ icon: String, _ color: Color, detail: String = "") -> some View {
     Button { path.append(destination) } label: {
       HStack(spacing: 12) {
         TileIcon(icon: icon, color: color)
-        Text(name ?? destination.title)
+        Text(destination.title)
         Spacer(minLength: 0)
         if !detail.isEmpty { Text(detail).foregroundStyle(.secondary).lineLimit(1) }
         Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
       }.settingsRow().contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityIdentifier(id ?? destination.rawValue)
+    }.buttonStyle(.plain).accessibilityIdentifier(destination.rawValue)
   }
 
   private func syncToggle(_ key: String, _ icon: String, _ color: Color, _ id: String, _ enabled: Binding<Bool>)

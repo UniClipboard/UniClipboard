@@ -3,27 +3,50 @@ import CryptoKit
 import Security
 import SwiftUI
 
+struct CloudAccount: Decodable, Equatable {
+  let signedIn: Bool
+  let reauthRequired: Bool?
+  let email, account: String?
+  var identity: String { email ?? account ?? "Unic Cloud" }
+  var authenticated: Bool { signedIn && reauthRequired != true }
+}
+
+extension AppState {
+  var officialRelay: Bool {
+    let relay = (settings["sync"] as? Fields)?["relay"] as? Fields
+    return (relay?["url"] as? String ?? "").isEmpty
+  }
+
+  func refreshCloud() async throws {
+    let result = try await host.withEngine { engine in
+      try decode(CloudAccount.self, callGoString { engine.getCloudStatus($0) })
+    }
+    try Task.checkCancellation()
+    cloudAccount = result
+  }
+
+  func fetchQuota() async throws -> RelayQuota {
+    try await host.withEngine { engine in
+      try RelayQuota(object(callGoString { engine.getCloudRelayUsage($0) }))
+    }
+  }
+}
+
 struct CloudPage: View {
   @EnvironmentObject private var state: AppState
-  @Environment(\.webAuthenticationSession) private var browser
-  @State private var account: Account?
+  private var login = CloudLogin()
+  @State private var account: CloudAccount?
   @State private var signOut = false
   @State private var busy = false
   @State private var failed = false
   @State private var requestTask: Task<Void, Never>?
 
-  private struct Account: Decodable {
-    let signedIn: Bool
-    let reauthRequired: Bool?
-    let email, account: String?
-  }
-
   @Environment(\.dismiss) private var dismiss
   @State private var expanded = false
-  @State private var confirmation: Account?
-  @State private var usage: Fields?
+  @State private var confirmation: CloudAccount?
+  @State private var usageFailed = false
   private func label(_ key: String) -> String { ux("settings.live." + key) }
-  private var identity: String { account?.email ?? account?.account ?? "Unic Cloud" }
+  private var identity: String { account?.identity ?? "Unic Cloud" }
 
   var body: some View {
     Form {
@@ -40,16 +63,11 @@ struct CloudPage: View {
             LabeledContent(label("cloudAccountDevice"), value: state.name).accessibilityIdentifier(
               "cloud-account-device")
             if account.reauthRequired == true {
-              Button(label("cloudReauthAction")) { authenticate() }.accessibilityIdentifier("cloud-reauth")
-            } else {
-              Button("Enable Cloud Relay") {
-                run { try await state.host.withEngine { engine in
-                  _ = try callGoString { engine.ensureCloudRelay($0) }
-                } }
-              }
+              Button(label("cloudReauthAction")) { run { try await login.signIn() } }
+                .accessibilityIdentifier("cloud-reauth")
             }
           }
-          if account.signedIn && account.reauthRequired != true { quota }
+          if account.authenticated && state.officialRelay { quota }
           Section {
             Button(label("cloudSignOut"), role: .destructive) { signOut = true }
               .accessibilityIdentifier("cloud-sign-out")
@@ -68,23 +86,24 @@ struct CloudPage: View {
             }
           }
         } else {
-          Button(label("cloudSignIn")) { authenticate() }.accessibilityIdentifier("cloud-sign-in")
+          Button(label("cloudSignIn")) { run { try await login.signIn() } }
+            .accessibilityIdentifier("cloud-sign-in")
           Text(label("cloudSignInDesc")).font(.footnote).foregroundStyle(.secondary)
         }
       }
       if busy { ProgressView() }
       if failed { Button("Try again") { run {} } }
     }
-    .navigationTitle("Unic Cloud").disabled(busy)
+    .navigationTitle(ux("settings.category.account")).disabled(busy)
     .onAppear { run {} }
     .onDisappear { requestTask?.cancel(); requestTask = nil; expanded = false }
     .sheet(isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } })) {
       if let expected = confirmation {
-        AccountDeletion(identity: expected.email ?? expected.account ?? "Unic Cloud") {
+        AccountDeletion(identity: expected.identity) {
           confirmation = nil
           run {
             try await state.host.withEngine { engine in
-              let current = try decode(Account.self, callGoString { engine.getCloudStatus($0) })
+              let current = try decode(CloudAccount.self, callGoString { engine.getCloudStatus($0) })
               guard current.signedIn, current.reauthRequired != true, current.account != nil,
                 current.account == expected.account, current.email == expected.email
               else { throw NativeFailure.malformed }
@@ -98,16 +117,17 @@ struct CloudPage: View {
 
   private var quota: some View {
     Section {
-      if let usage, let used = usage["used_bytes"] as? Int64, let limit = usage["quota_bytes"] as? Int64 {
-        LabeledContent(label("relayQuotaMonthly"), value: bytes(used) + " / " + bytes(limit))
-        ProgressView(value: limit > 0 ? min(1, Double(used) / Double(limit)) : 0)
-          .accessibilityIdentifier("relay-quota-meter")
+      if let usage = state.relayQuota {
+        QuotaMeter(quota: usage, cached: usageFailed)
+      } else {
+        Text(label(usageFailed ? "relayQuotaFetchError" : "relayQuotaLoading"))
+          .font(.footnote).foregroundStyle(usageFailed ? Color.orange : .secondary)
       }
-      Button(label("relayQuotaRefresh")) { run {} }.accessibilityIdentifier("relay-quota-refresh")
+      Button { run {} } label: {
+        SettingsLabel(title: label(busy ? "relayQuotaRefreshing" : "relayQuotaRefresh"))
+      }.buttonStyle(.plain).accessibilityIdentifier("relay-quota-refresh")
     } header: { Text(label("relayQuotaSection")) } footer: { Text(label("relayQuotaFooter")) }
   }
-
-  private func bytes(_ size: Int64) -> String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 
   private func run(_ action: @escaping () async throws -> Void) {
     guard !busy else { return }
@@ -119,62 +139,85 @@ struct CloudPage: View {
         try await action()
         try Task.checkCancellation()
         let status = try await state.host.withEngine { engine in
-          try decode(Account.self, callGoString { engine.getCloudStatus($0) })
+          try decode(CloudAccount.self, callGoString { engine.getCloudStatus($0) })
         }
         try Task.checkCancellation()
         let previouslySignedIn = account?.signedIn == true || account?.reauthRequired == true
+        if account != status { usageFailed = false }
         account = status
+        state.cloudAccount = status
         state.scheduleRefresh()
         if previouslySignedIn && !status.signedIn && status.reauthRequired != true { dismiss(); return }
-        if status.signedIn && status.reauthRequired != true {
-          let data = try? await state.host.withEngine { engine in
-            try object(callGoString { engine.getCloudRelayUsage($0) })
-          }
-          if !Task.isCancelled { usage = data }
+        if status.authenticated && state.officialRelay {
+          let data = try? await state.fetchQuota()
+          try Task.checkCancellation()
+          usageFailed = data == nil
+          if let data, state.cloudAccount == status { state.relayQuota = data }
         }
       } catch {
         if !Task.isCancelled { failed = true }
       }
     }
   }
+}
 
-  private func authenticate() {
-    run {
-      let scheme = Bundle.main.bundleIdentifier == "app.uniclipboard.UniClipboard.dev"
-        ? "uniclipboard-ui-shell" : "uniclipboard"
-      let redirect = scheme + "://auth/callback"
-      let verifier = try Self.randomValue()
-      let nonce = try Self.randomValue()
-      let challenge = Self.base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
-      let device = String(state.name.prefix(120))
-      var url = URLComponents(string: "https://cloud.uniclipboard.app/cli/authorize")!
-      url.queryItems = [
-        URLQueryItem(name: "redirect_uri", value: redirect),
-        URLQueryItem(name: "state", value: nonce),
-        URLQueryItem(name: "code_challenge", value: challenge),
-        URLQueryItem(name: "code_challenge_method", value: "S256"),
-        URLQueryItem(name: "device_name", value: device)
-      ]
-      guard let start = url.url else { throw NativeFailure.malformed }
-      let deadline = ContinuousClock.now.advanced(by: .seconds(300))
-      let callback: URL
+@MainActor
+struct CloudLogin: DynamicProperty {
+  @EnvironmentObject private var state: AppState
+  @Environment(\.webAuthenticationSession) private var browser
+  @State private var task: Task<Void, Never>?
+  var busy: Bool { task != nil }
+
+  func start(enableRelay: Bool = false) {
+    guard !busy else { return }
+    task = Task {
+      defer { task = nil }
       do {
-        callback = try await browser.authenticate(using: start, callbackURLScheme: scheme)
-      } catch ASWebAuthenticationSessionError.canceledLogin { return }
-      try Task.checkCancellation()
-      guard ContinuousClock.now < deadline,
-            let response = URLComponents(url: callback, resolvingAgainstBaseURL: false),
-            response.scheme == scheme, response.host == "auth", response.path == "/callback",
-            response.user == nil, response.password == nil, response.port == nil,
-            let items = response.queryItems, !items.contains(where: { $0.name == "error" }),
-            items.filter({ $0.name == "state" }).map(\.value) == [nonce],
-            items.filter({ $0.name == "code" }).count == 1,
-            let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty
-      else { throw NativeFailure.malformed }
-      let data = try request(["code": code, "code_verifier": verifier, "redirect_uri": redirect,
-                              "device_name": device, "auto_enable_relay": false])
-      try await state.host.completeLogin(data)
+        try await signIn(enableRelay: enableRelay)
+        try Task.checkCancellation()
+        try await state.refreshCloud()
+        state.scheduleRefresh()
+      } catch { state.report(error) }
     }
+  }
+
+  func cancel() { task?.cancel() }
+
+  func signIn(enableRelay: Bool = false) async throws {
+    let scheme = Bundle.main.bundleIdentifier == "app.uniclipboard.UniClipboard.dev"
+      ? "uniclipboard-ui-shell" : "uniclipboard"
+    let redirect = scheme + "://auth/callback"
+    let verifier = try Self.randomValue()
+    let nonce = try Self.randomValue()
+    let challenge = Self.base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
+    let device = String(state.name.prefix(120))
+    var url = URLComponents(string: "https://cloud.uniclipboard.app/cli/authorize")!
+    url.queryItems = [
+      URLQueryItem(name: "redirect_uri", value: redirect),
+      URLQueryItem(name: "state", value: nonce),
+      URLQueryItem(name: "code_challenge", value: challenge),
+      URLQueryItem(name: "code_challenge_method", value: "S256"),
+      URLQueryItem(name: "device_name", value: device)
+    ]
+    guard let start = url.url else { throw NativeFailure.malformed }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(300))
+    let callback: URL
+    do {
+      callback = try await browser.authenticate(using: start, callbackURLScheme: scheme)
+    } catch ASWebAuthenticationSessionError.canceledLogin { return }
+    try Task.checkCancellation()
+    guard ContinuousClock.now < deadline,
+          let response = URLComponents(url: callback, resolvingAgainstBaseURL: false),
+          response.scheme == scheme, response.host == "auth", response.path == "/callback",
+          response.user == nil, response.password == nil, response.port == nil,
+          let items = response.queryItems, !items.contains(where: { $0.name == "error" }),
+          items.filter({ $0.name == "state" }).map(\.value) == [nonce],
+          items.filter({ $0.name == "code" }).count == 1,
+          let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty
+    else { throw NativeFailure.malformed }
+    let data = try request(["code": code, "code_verifier": verifier, "redirect_uri": redirect,
+                            "device_name": device, "auto_enable_relay": enableRelay])
+    try await state.host.completeLogin(data)
   }
 
   private static func randomValue() throws -> String {

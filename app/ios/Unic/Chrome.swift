@@ -158,6 +158,9 @@ struct MainShell: View {
         state.host.smoothnessMonitor.start()
         state.host.smoothnessMonitor.setScreen(shell.tab.identifier)
       }
+      .task(id: state.active) {
+        if state.active { try? await state.refreshCloud() }
+      }
       .onChange(of: shell.tab) { state.host.smoothnessMonitor.setScreen($0.identifier) }
       .onDisappear { state.host.smoothnessMonitor.stop() }
       .onAppear { shell.workspace = WorkspaceLayout(width: geometry.size.width) }

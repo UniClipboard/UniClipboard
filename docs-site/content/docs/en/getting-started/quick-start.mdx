@@ -19,8 +19,8 @@ Follow [Installation](./install) to run Unic on both devices:
   - On macOS, **Enable auto-paste** is optional. Click **Enable now** and follow the floating guide to grant Accessibility permission in System Settings. If macOS asks for your password, enter it in the system prompt. To set this up later, click **Not now**.
   - On macOS, setup shows your first shortcut for opening [Quick Panel](../core-features/quick-panel#custom-shortcuts). The default is `⌃⌘V` (press Control, Command, and V together).
 - **Mobile (iOS / Android)**:
-  - On first launch, start pairing through nearby discovery, a QR code, or a 6-digit code. If Unic finds v1 history, first decide whether to [import it](../migration/v1-to-v2).
-  - On iPhone or iPad, tap **Pair Later** to add a device later. Set up clipboard access and the keyboard as needed, tap **Get Started**, and choose whether to share diagnostics.
+  - On iPhone or iPad, first launch opens a setup guide. If Unic finds v1 history, choose whether to [import it](../migration/v1-to-v2). Pair a device or tap **Pair Later**, then set up clipboard access and the keyboard as needed. Tap **Get Started** and choose whether to share diagnostics.
+  - On Android, open **Devices → Add device** from the main screen.
   - Your clipboard history stays stored locally on your device with no cloud account required.
 
 ![Desktop First-Install Setup wizard shown on initial launch](/images/docs/getting-started/first-install-setup.png)
@@ -29,7 +29,7 @@ Follow [Installation](./install) to run Unic on both devices:
 <Step>
 ### Pair a second device (Desktop ↔ Desktop / Desktop ↔ Mobile)
 
-When both devices are on the same local network, use **nearby discovery**. On desktop, open **Devices → Add device** (the button may show only `+` in a narrow window). On mobile, open **Devices → Add Device**. On either device, select the entry matching the other device’s 4-digit temporary label, verify the full fingerprint, and confirm on both sides. See [Devices & Pairing](../core-features/devices).
+When both devices are on the same local network, use **nearby discovery**. On desktop or iOS, open **Devices → Add device**. On Android 14 or later, open **Devices → Add device → Nearby**. Select the other device’s 4-digit temporary label, verify the full fingerprint, and confirm on both sides. See [Devices & Pairing](../core-features/devices).
 
 <div className="my-4 flex justify-center">
   <img
@@ -51,10 +51,9 @@ The one-time **6-digit pairing code** expires within 5 minutes. Use the digits o
     4. Keep the default **Automatic sync** (or open **Advanced Settings** and pick **LAN Direct only**), then click **Confirm & Connect** on both sides.
   </Tab>
   <Tab value="Desktop ↔ Mobile (iOS / Android)">
-    1. On your phone, open **Devices → Add Device** and tap **Enter 6-digit code** or **Scan pairing QR code**.
-    2. On iPhone or iPad, open **Devices → Devices awaiting approval** and tap the other device. On Android, expand **Full fingerprint** on the verification screen.
-    3. Compare the full fingerprint with the one on your computer. Only if every character matches, turn on **I verified the fingerprint** and tap **Approve and allow sync** on iOS, or tap **Confirm & Connect** on Android.
-    4. Click **Confirm & Connect** on your computer.
+    - On iPhone or iPad, open **Devices → Add Device** and choose **Enter 6-digit code** or **Scan pairing QR code**. Then open **Devices → Devices awaiting approval** and select the other device. Compare the full fingerprint with the one on the computer. If every character matches, turn on **I verified the fingerprint** and tap **Approve and allow sync**.
+    - On Android, open **Devices → Add device**, choose **Enter a pairing code** or **Scan a QR code**, and tap **Request pairing**. Open the pending request in **Devices**. Compare the full fingerprint on both screens, then tap **Approve connection**.
+    - Click **Confirm & Connect** on your computer to finish.
   </Tab>
   <Tab value="CLI">
     For headless Linux machines or SSH sessions, pair interactively from the terminal:
@@ -116,17 +115,9 @@ For supported content types and how duplicate copies are handled, see [Clipboard
     See [Mobile Guide: iOS Highlights](../core-features/mobile#ios-highlights) for full setup details.
   </Tab>
   <Tab value="Android">
-    - Open **Settings → Clipboard sync** to toggle **Auto-copy received** and **Auto-send copied** independently.
-    - Go to **Settings → Background**, turn on **Background auto-sync** and **Ignore battery optimization**, and configure [**Shizuku** (recommended) or **ADB events**](../core-features/mobile#background-clipboard-access-methods) so copies sync automatically from other apps.
+    - Under **Clipboard sync** in **Settings**, toggle **Auto-copy received** and **Auto-send copied** independently.
+    - Go to **Settings → Background**, turn on **Background**, allow notifications, and set up [**Shizuku** (recommended) or **ADB events**](../core-features/mobile#background-clipboard-access-methods) so copies sync automatically from other apps.
     - Tap `+` at the bottom of **Clipboard** to take a photo or choose photos or files to send. When the [bottom bar collapses](../core-features/mobile#bottom-navigation-and-the-add-button), you can still tap the smaller `+`.
-
-    <div className="my-4 flex justify-center">
-      <img
-        src="/images/docs/core-features/android-sync-settings.png"
-        alt="Android Clipboard Sync settings controlling Auto-copy received, Auto-send copied, and background access"
-        className="w-[240px] rounded-2xl border shadow-sm"
-      />
-    </div>
   </Tab>
 </Tabs>
 

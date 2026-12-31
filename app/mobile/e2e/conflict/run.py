@@ -108,7 +108,7 @@ class Mobile:
             env = {f"SIMCTL_CHILD_{key}": value for key, value in self.overrides.items()}
             self.simctl("launch", self.app_id, env=os.environ | env)
             return
-        args = ["am", "start", "-W", "-n", f"{self.app_id}/.MainActivity"]
+        args = ["am", "start", "-W", "-n", f"{self.app_id}/app.uniclipboard.engine.HomeActivity"]
         for key, value in self.overrides.items():
             args += ["--es", key, value]
         if share is not None:

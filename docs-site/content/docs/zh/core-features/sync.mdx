@@ -100,22 +100,9 @@ Unic 在已配对并互相批准的设备之间自动同步剪贴板。
 </Tab>
 <Tab value="Android 手机端">
 
-在 Android 端，可在 **设置 → 剪贴板同步** 分别开关「收到自动复制」和「复制自动发送」。
+在 Android 上，打开 **设置**，在 **剪贴板同步** 分组中分别设置 **收到自动复制** 和 **复制自动发送**。
 
-前往 **设置 → 后台运行 → 后台读取方式** 选择读取方案：**Shizuku**（推荐，无需悬浮窗）、**ADB 事件**（复制时触发）或 **定时轮询**（无需电脑）。配置步骤见[后台读取剪贴板方式](./mobile#后台读取剪贴板方式)。
-
-<div className="my-4 flex flex-wrap justify-center gap-6">
-  <img
-    src="/images/docs/core-features/android-clipboard-list.png"
-    alt="Android 端卡片式剪贴板历史列表：展示文本、链接、图片与文件"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-  <img
-    src="/images/docs/core-features/android-sync-settings.png"
-    alt="Android 端剪贴板同步设置：控制收到自动复制、复制自动发送与后台运行"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-</div>
+前往 **设置 → 后台运行 → 后台剪贴板访问方式**，选择 **Shizuku**（无需悬浮窗）、**ADB 事件**（复制时触发）或 **定时轮询**（无需电脑）。配置步骤见[后台读取剪贴板方式](./mobile#后台读取剪贴板方式)。
 
 </Tab>
 </Tabs>
@@ -176,8 +163,6 @@ unic config set sync.cross_network_file_max_bytes '"50MiB"'
 全部配置项见[配置文件](../reference/configuration)。
 
 ## 手动发送与局域网大文件
-
-在电脑上，可以直接用[闪传](./drop)发送。先拖动内容，再长按 `Alt`（macOS 为 `Option`）半秒，拖到目标设备头像上松开。
 
 关闭了自动同步，或只想把某条内容发给某一台设备时，可以在桌面端详情页或右键菜单点击 **发送到…**，在[快捷面板](./quick-panel)中按 `Cmd+Shift+D` / `Ctrl+Shift+D`，或在手机端使用 **发送到** 面板。命令行可执行 `unic send`：
 

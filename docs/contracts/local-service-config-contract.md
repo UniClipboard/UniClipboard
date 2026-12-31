@@ -124,15 +124,6 @@ The setting covers [plugin downloads](local-service-plugins-contract.md#marketpl
 Pairing, sync, LAN Direct, Relay, telemetry, plugin execution and external
 package managers remain independent. No proxy value is added to a pairing or sync message.
 
-## Desktop Drop
-
-`desktop.drop` is independent of Quick Panel shortcuts. Its TOML and JSON
-fields are `enabled` (default true), `key` (one of `alt`, `shift`, `ctrl`,
-default `alt`) and `hold_ms` (500, 750, 1000 or 1500, default 500).
-An unsupported session preserves the preference and disables the controls.
-The effective platforms are Windows, macOS and Linux X11. Wayland displays
-an unavailable notice. See [Drop](desktop-quick-panel-contract.md#drop).
-
 ## Desktop language configuration
 
 The existing configuration response and TOML save API include `desktop.language`.

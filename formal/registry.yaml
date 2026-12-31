@@ -90,6 +90,9 @@ domains:
     mode: model
     inputs:
       - internal/cloudauth/
+      - app/android/src/main/java/CloudLogin.kt
+      - app/android/src/main/java/SectionController.kt
+      - app/android/src/main/java/SectionRepository.kt
       - bindings/mobile/cloud_relay.go
       - bindings/mobile/relay_settings_test.go
       - docs/contracts/hybrid-relay-contract.md
@@ -97,6 +100,9 @@ domains:
     risk: F3
     mode: matrix
     inputs:
+      - app/android/src/main/java/Pairing*
+      - app/android/src/main/java/DevicesPage.kt
+      - app/android/src/main/java/SectionRepository.kt
       - docs/contracts/
       - engine/
       - internal/session/
@@ -137,20 +143,19 @@ domains:
     risk: F2
     mode: model
     inputs:
-      - app/expo/modules/unic-engine/android/
+      - app/android/host/
+      - app/android/src/main/java/Transfers.kt
+      - app/android/src/main/java/ShareCoordinator.kt
+      - app/android/src/main/java/SendCoordinator.kt
+      - app/android/src/main/java/HistoryRepository.kt
+      - app/android/src/main/java/HomeActivity.kt
+      - app/android/src/main/java/HomeViewModel.kt
+      - app/android/src/main/java/HomeRoute.kt
       - app/harmonyos/entry/src/main/ets/
       - app/harmonyos/entry/src/main/cpp/
       - bindings/harmony/
       - e2e/mobile/harmony*
-      - app/expo/src/screens/useHomeController.tsx
-      - app/expo/src/screens/usePhotoLibrary*
-      - app/expo/src/screens/HomeOverlays.tsx
-      - app/expo/src/components/AddActionsFab.android.tsx
-      - app/expo/src/components/MessageToast*
-      - app/expo/src/stores/messageStore.ts
-      - app/expo/src/screens/sendSheetStore.ts
-      - app/expo/src/engine/
-      - app/expo/src/stores/transferProgressStore.ts
+      - app/android/src/main/java/AddActions.kt
       - bindings/mobile/
       - app/desktop/internal/desktopkit/quicklook.go
       - app/desktop/internal/desktopapp/history/original_images.go

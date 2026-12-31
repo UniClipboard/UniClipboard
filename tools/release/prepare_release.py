@@ -429,8 +429,6 @@ def release_platforms(path):
         if name == "index.ts":
             return {"android"}
         return MOBILE_PLATFORMS
-    if path == "app/.nvmrc" or path.startswith("app/expo/"):
-        return {"android"}
     return set()
 
 
@@ -1081,7 +1079,7 @@ def cmd_render_prompt(args):
             "npm package behavior, and shared Go Engine in `engine/` and shared `internal/`)."
         ),
         "android": (
-            "Android app (`app/expo/` Android behavior, `bindings/mobile/`, and the in-process Go Engine compiled from "
+            "Android app (`app/android/` native UI and host, `bindings/mobile/`, and the in-process Go Engine compiled from "
             "`engine/`, shared `internal/`, `plugin/`, and `sourceapp/` — including sync, pairing, clipboard handling, "
             "Relay/LAN transport, Android migration, and sharing)."
         ),

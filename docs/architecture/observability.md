@@ -1,5 +1,7 @@
 ---
 paths:
+  - app/android/host/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
+  - app/android/src/main/java/SettingsDetail.kt
   - internal/diagnostics
   - engine/api/observability.go
   - engine/observability.go
@@ -80,11 +82,7 @@ paths:
   - app/ios/Host/EngineHostStartup.swift
   - app/ios/Host/EngineHostLifecycle.swift
   - app/ios/Extensions/keyboard/KeyboardResourceCollector.swift
-  - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
-  - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/ios/Unic/RootSettings.swift
-  - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
-  - app/expo/src/lib/errorTracking.tsx
 ---
 # Client logs, metrics, traces and product analytics
 
@@ -351,7 +349,7 @@ The service is the sole exporter; Desktop does not receive the analytics identif
 `analytics.go` uses the official PostHog Go SDK with one aggregate 1024-event admission bound, 64-event batches, five-second batching, no retries and a three-second HTTP timeout.
 A final transport filter removes SDK-added system properties. The transport bounds response reads and rejects destinations other than the selected origin and `/batch/`.
 Person processing and GeoIP are disabled. A separate random profile identifier supports installation retention without using device identity.
-The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exception_export.go` and `crash_collection.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop`, `unic-helper` and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable), and Expo JS forwards unhandled exceptions over `UnicEngineModule` (`app/expo/src/lib/errorTracking.tsx` → `bindings/mobile`). Crash pickup and the final transport filter use the same allowlist. Both preserve exact canonical runtime values and discard private details. Stack frames omit local filesystem prefixes. Per-fingerprint cooldown and hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-contract.md#17-error-tracking-and-crash-reporting-exception).
+The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exception_export.go` and `crash_collection.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop`, `unic-helper` and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable). Crash pickup and the final transport filter use the same allowlist. Both preserve exact canonical runtime values and discard private details. Stack frames omit local filesystem prefixes. Per-fingerprint cooldown and hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-contract.md#17-error-tracking-and-crash-reporting-exception).
 The identifier persists while enabled, rotates after disable, and is never attached to logs or metrics. A CLI-temporary service start counts as a process start (`app_started`), not an installation; the identifier persists across temporary restarts. Disabling the telemetry master or analytics switch suppresses product events and analytics-identifier creation.
 An invalidation marker prevents reuse after an interrupted identity cleanup where it can be persisted.
 

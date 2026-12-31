@@ -1,0 +1,82 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.READ_LOGS" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <application android:label="${appLabel}" android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/p0_data_extraction_rules"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".HomeActivity" android:launchMode="singleTask" android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${callbackScheme}" android:host="auth" android:path="/callback" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".PairingQRScannerActivity" android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar" />
+        <service android:name=".BackgroundSyncService" android:process=":sync" android:stopWithTask="false"
+            android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".EngineBridgeService" android:exported="false" android:process=":sync" />
+        <receiver android:name=".BootRecoveryReceiver" android:process=":sync" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+          android:name=".SmsCodeReceiver"
+          android:process=":sync"
+          android:enabled="false"
+          android:exported="true"
+          android:permission="android.permission.BROADCAST_SMS">
+          <intent-filter>
+            <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+          </intent-filter>
+        </receiver>
+
+        <provider
+          android:name="rikka.shizuku.ShizukuProvider"
+          android:process=":sync"
+          android:authorities="${applicationId}.shizuku"
+          android:enabled="true"
+          android:exported="true"
+          android:multiprocess="false"
+          android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <provider android:name="androidx.core.content.FileProvider" android:process=":sync"
+            android:authorities="${applicationId}.unic.fileprovider" android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/unic_file_paths" />
+        </provider>
+    </application>
+</manifest>

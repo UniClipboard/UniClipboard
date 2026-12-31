@@ -1,6 +1,6 @@
 # Agent Instructions
 
-`unic` synchronizes clipboard content across devices. The platform-independent Go core lives at the repo root (`engine/` public SDK, `internal/` implementation, using tailcat + SQLite); platform apps live under `app/<platform>/` (Desktop uses native mygo + BoardUI; Android uses Expo and iOS uses SwiftUI with the in-process Go Engine). Dependencies are strictly one-way: apps depend on core, never the reverse.
+`unic` synchronizes clipboard content across devices. The platform-independent Go core lives at the repo root (`engine/` public SDK, `internal/` implementation, using tailcat + SQLite). Platform apps live under `app/<platform>/`. Desktop uses mygo and BoardUI, Android uses Kotlin and Compose with a Go service, iOS uses SwiftUI with the in-process Go Engine, and HarmonyOS uses ArkUI and the Go Engine. Apps depend on the core.
 
 ## Development workflow
 
@@ -75,7 +75,7 @@ remaining check. Never claim unverified coverage.
 | **架构（活文档）** | [docs/architecture/README.md](docs/architecture/README.md) | 系统现状、不变量与代码地图（唯一叙述性事实源） |
 | **接口与协议契约** | [docs/contracts/README.md](docs/contracts/README.md) | Engine、流水线、历史、插件 RPC、同步/中转、本地服务、UI 与可观测性精确规格 |
 | **设计决策台账** | [docs/decisions/README.md](docs/decisions/README.md) | `proposed/` 进行中决策索引与文档落地/归档生命周期 |
-| **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](docs/guidelines/expo-development.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
+| **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](app/android/README.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
 | **Development and documentation** | [unic-maintain-docs](.agents/skills/unic-maintain-docs/SKILL.md) · [unic-doc-recall-eval](.agents/skills/unic-doc-recall-eval/SKILL.md) · [unic-knowledge-loop](.agents/skills/unic-knowledge-loop/SKILL.md) · [unic-ui-gate](.agents/skills/unic-ui-gate/SKILL.md) | Verification, decision archival, recall evaluation, nightly review and UI evidence |
 

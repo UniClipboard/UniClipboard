@@ -31,7 +31,7 @@ def put_image(device, filename, mimes):
     while time.monotonic() - started < 12:
         if adb(device, "shell", f"su 0 sh -c 'if [ -f {path} ]; then cat {path}; fi'", timeout=3) == token.encode():
             confirmed_ms = round((time.monotonic() - started) * 1000)
-            adb(device, "shell", "am", "start", "-n", f"{APP_ID}/.MainActivity")
+            adb(device, "shell", "am", "start", "-n", f"{APP_ID}/app.uniclipboard.engine.HomeActivity")
             return confirmed_ms
         time.sleep(0.1)
     return None

@@ -1,0 +1,23 @@
+<resources>
+    <string name="bg_continue">继续</string>
+    <string name="bg_light">后台运行中，未启用常驻通知</string>
+    <string name="bg_paused">已临时停止。重新打开应用后恢复，也可在此立即恢复。</string>
+    <string name="bg_directions">同步方向与网络</string>
+    <string name="bg_cellular">移动数据下继续后台同步</string>
+    <string name="bg_wifi_hint">关闭后仅通过 Wi-Fi 同步</string>
+    <string name="bg_reliable">后台运行保障</string>
+    <string name="bg_notification">后台服务常驻通知</string>
+    <string name="bg_notification_help">降低系统中断后台同步的可能性</string>
+    <string name="bg_power">忽略电池优化</string>
+    <string name="bg_power_help">允许 Unic 在省电模式下继续同步，可能增加耗电。请在系统页面确认。</string>
+    <string name="bg_recents">在最近任务中隐藏</string>
+    <string name="bg_recents_help">仍可从桌面图标或通知打开 Unic</string>
+    <string name="bg_start">开启后台接收、发送和常驻通知。仅运行已开启的同步方向，读取剪贴板需要另行授权。</string>
+    <string name="bg_upload_help">在后台将本机剪贴板变化发送给受信任的设备？</string>
+    <string name="bg_warning">关闭后仍会尝试后台同步，但系统可能随时停止应用。</string>
+    <string name="bg_poll">适合没有电脑时临时使用。需要悬浮窗权限，每秒短暂获取焦点，可能干扰键盘输入、游戏和全屏应用。</string>
+    <string name="bg_event">复制时才读取，更省电。需要悬浮窗、USB 调试和电脑。选择后按提示运行一次 ADB 命令，重新安装后需再次设置。</string>
+    <string name="bg_shizuku">无需悬浮窗，定期读取。先安装并启动 Shizuku，再授予 Unic 权限。设备重启后可能需要重新启动服务。</string>
+    <string name="bg_miui">通过 Shizuku 关闭 MIUI 智能剪贴板限制？这会更改系统设置。</string>
+    <string name="bg_current">当前使用中</string>
+</resources>

@@ -1,9 +1,9 @@
 // Materialize a separate application. No native library, OS grants or production profile.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { listDemoSceneDefinitions } from "../../expo/src/engine/demoScenes";
-import { DEMO_NEARBY_LABEL, DEMO_NEARBY_PEERS, demoNearbyDevice } from "../../expo/src/engine/demoNearby";
-import { resolveDemoSeedForScene } from "../../expo/src/engine/demoSeed";
+import { listDemoSceneDefinitions } from "../demo/demoScenes";
+import { DEMO_NEARBY_LABEL, DEMO_NEARBY_PEERS, demoNearbyDevice } from "../demo/demoNearby";
+import { resolveDemoSeedForScene } from "../demo/demoSeed";
 
 const root = resolve(import.meta.dir, "..");
 const out = join(root, "build", "demo");
@@ -62,4 +62,4 @@ for (const { id } of scenes) {
 }
 const catalog = scenes.map(({id, description, category}) => ({id, description, category}));
 write(main + "/resources/rawfile/catalog.json", catalog);
-console.log("Prepared", ids.size, "Expo scenes");
+console.log("Prepared", ids.size, "HarmonyOS scenes");

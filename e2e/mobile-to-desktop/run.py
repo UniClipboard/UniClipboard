@@ -965,7 +965,7 @@ def main():
                 installed_shell = pair
                 sim_env = None
                 launch = [
-                    "adb", "-s", device_id, "shell", "am", "start", "-W", "-n", f"{APP_IDS[pair]}/.MainActivity",
+                    "adb", "-s", device_id, "shell", "am", "start", "-W", "-n", f"{APP_IDS[pair]}/app.uniclipboard.engine.HomeActivity",
                     "--es", "UNIC_TAILCAT_DERP_MAP_URL", derp_info["map_url"],
                     "--es", "UNIC_UPDATE_BASE_URL", "http://127.0.0.1:1",
                 ]
@@ -1122,7 +1122,7 @@ def main():
                             shell_cmd = (
                                 f"am start -W -a android.intent.action.SEND -t text/plain "
                                 f"--es android.intent.extra.TEXT {shlex.quote(text_payload)} "
-                                f"-n {APP_IDS[pair]}/.MainActivity"
+                                f"-n {APP_IDS[pair]}/app.uniclipboard.engine.HomeActivity"
                             )
                             share = subprocess.run(
                                 ["adb", "-s", device_id, "shell", shell_cmd],
@@ -1237,7 +1237,7 @@ def main():
                                         "android.intent.extra.STREAM",
                                         content_uri,
                                         "-n",
-                                        f"{APP_IDS[pair]}/.MainActivity",
+                                        f"{APP_IDS[pair]}/app.uniclipboard.engine.HomeActivity",
                                     ],
                                     check=True,
                                 )

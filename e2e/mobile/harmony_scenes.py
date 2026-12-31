@@ -1,4 +1,4 @@
-"""Capture the complete Expo scene inventory on a disposable HarmonyOS emulator."""
+"""Capture the HarmonyOS scene inventory on a disposable HarmonyOS emulator."""
 import argparse
 from contextlib import nullcontext
 import json
@@ -14,7 +14,7 @@ from harmony import APP, PROJECT, Phone, ROOT, digest, nearby_methods, source_di
 
 BUNDLE = 'app.uniclipboard.harmony.demo.dev'
 DEMO = PROJECT / "build/demo/entry/build/default/outputs/default/entry-default-emulator.hap"
-SCENES = ROOT / "app/expo/src/engine/demoScenes.json"
+SCENES = ROOT / "app/harmonyos/demo/demoScenes.json"
 # Independent UI observations, not another set of fixture data.
 EXPECTED = {
     "lan-approval-new": ("核对配对指纹", "像素猫", "自动同步", "approve"),

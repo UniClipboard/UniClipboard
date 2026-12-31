@@ -47,7 +47,7 @@ controller coordinate participants. Keep the inventory private.
 
 [PR checks](../../.github/workflows/pr-checks.yml) already include headless and conditional
 Desktop smoke coverage. [Desktop nightly](../../.github/workflows/desktop-e2e-nightly.yml)
-runs broader shards and collects timings. [Expo checks](../../.github/workflows/check-expo.yml)
+runs broader shards and collects timings. [Expo checks](../../.github/workflows/check-mobile.yml)
 include mobile preflight and emulator work. None of these jobs alone demonstrates every
 cross-device path.
 

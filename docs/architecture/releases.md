@@ -72,7 +72,7 @@ paths:
   - .github/workflows/release-snap.yml
   - .github/workflows/release-winget.yml
   - .github/workflows/promote.yml
-  - .github/workflows/check-expo.yml
+  - .github/workflows/check-mobile.yml
   - .github/workflows/mobile-native.yml
   - .github/workflows/native-desktop-target.yml
   - .github/workflows/release-harmonyos.yml
@@ -81,7 +81,7 @@ paths:
   - app/harmonyos/invite-test.mjs
   - .github/workflows/release-android.yml
   - bindings/scripts/build-mobile.sh
-  - app/expo/scripts/build-fdroid-android.sh
+  - app/android/build-fdroid.sh
   - .github/workflows/submit-fdroid.yml
   - tools/release/fdroid_submit.py
   - release/fdroid/app.uniclipboard.android.yml
@@ -101,8 +101,8 @@ paths:
   - .github/prompts/prepare-release-changelog.codex.md
   - .github/prompts/ios-appstore-changelog.codex.md
   - tools/ci
-  - app/expo/app.config.js
-  - app/expo/plugins/withUnsignedAndroidRelease.js
+  - app/android/build.gradle
+  - app/android/build.gradle
 ---
 # Product builds and CLI releases
 
@@ -123,27 +123,23 @@ cat icon on Android and iOS. Android also supplies adaptive and monochrome
 layers. Production builds use the IDs from `release/products.toml` and the
 black and white icon in each platform’s production asset catalog.
 
-[Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs
+[Mobile build and acceptance](../../.github/workflows/check-mobile.yml) runs
 for each ten-PR batch, the daily fallback, weekly and on manual dispatch.
 Mobile release packaging also runs this workflow with the standalone Engine
 job disabled. The full workflow verifies mobile
-bindings, the Engine boundary and Android Expo bundle. It runs the native suite
-on iOS and Android and the demo `shell` suite on Android.
-Each platform calls [native acceptance](../../.github/workflows/mobile-native.yml)
-with its own build dependency. Android archives the native and demo APKs
-together. Native and shell tests use fresh emulators in independent jobs.
-iOS archives the signed Simulator app with its directory structure intact.
-Tests check the archive digest, source commit and iOS signature before use.
-The Android shell job enables transition animations for the
-demo suite and checks five paired-device sheet openings in the `shell`
-recording with [DesignSpec](../../app/mobile/e2e/README.md#android-device-sheet).
-The native artifacts include the video and `device-sheet.json`.
-CI uploads native receipts and Expo bundle
-verification artifacts separately.
+bindings, the Engine boundary and the native mobile builds. iOS runs its native
+Simulator suite. Android builds directly in `app/android` and archives the
+minified Dev APK, debug APK, instrumentation APK and source receipt together.
+Dev uses the Android version name and build number in `release/products.toml`
+with a separate application ID and development signature. Lab keeps its fixture version.
+After checking the digest and source revision, the emulator job runs Compose
+instrumentation, installs the minified build and checks a synthetic share
+through the UI. The old demo video and live paired-device scenarios require
+separate coverage. See [mobile cases](../../e2e/CASES.md).
 
 On protected upstream `main`, set `UNIC_MACBOOK_IOS=on` after verifying
 both disposable guests for iOS Simulator acceptance. Scheduled and manual
-`check-expo.yml` runs and push, scheduled and manual `batch-checks.yml` runs
+`check-mobile.yml` runs and push, scheduled and manual `batch-checks.yml` runs
 request `unic-mac-<run_id>-<run_attempt>-iosbuild` for the build and
 `unic-mac-<run_id>-<run_attempt>-iostest` for the native test. The controller
 must verify the caller, job, attempt and source. Both guests need Xcode 27.2
@@ -155,7 +151,7 @@ first on the test guest's PATH. The macOS 26 system CLI can fail with
 The iOS build compiles the [native project](../../app/ios/Unic.xcodeproj) with
 the Go XCFramework. Export uses the manifest version, build number,
 production icon, App Groups and Keychain group. The simulator uses the
-development identity. Android uses Expo prebuild and Gradle.
+development identity. Android builds its checked-in project with Gradle.
 
 The iOS live suite gives XCTest runner preparation seven minutes for the cold
 build, connection and health check. The emulator runs on a separate runner
@@ -166,28 +162,45 @@ The **Android release** workflow builds one production APK per target declared
 by the selected source. The current targets are `arm64-v8a`, `armeabi-v7a`
 and `x86_64`. The Go binding includes `android/amd64` once when either the
 `x86_64` APK or the Play bundle is selected. Each APK is zipaligned and
-signed with `apksigner` using APK Signature Scheme v3 key
-rotation from the legacy Expo `debug.keystore` to `ANDROID_UPLOAD_KEYSTORE`
-with `--rotation-min-sdk-version 28` and rollback disabled on the legacy key.
-The workflow checks each APK's single ABI, `libgojni.so`, `libreactnative.so`,
+signed using the existing `ANDROID_UPLOAD_KEYSTORE` and the
+[public v3 lineage](../../release/android-signing-lineage.b64) exported from
+builds 272 and 273. The build pins the decoded proof digest, uses
+`--rotation-min-sdk-version 28` and compares the embedded certificates and
+capabilities against that proof for every ABI. The legacy certificate retains
+installed-data access with rollback disabled. No old private key is needed.
+The workflow rejects React Native, Hermes and Android JS bundles in either
+format. It checks each APK's single ABI, `libgojni.so`,
 identity and signature lineage. ARM64 retains `candidate.json` for F-Droid.
 The other APKs use `armv7-candidate.json` and `x86_64-candidate.json`.
 When a release includes the additional x86_64 APK, publication and promotion
 receipts record all candidate file digests in `apk_candidate_sha256`. They omit
 the ARM-only `candidate_sha256` field so older tools reject the receipt before
 changing a channel. ARM-only releases keep their original receipt format.
+Before delivery or Play upload, a separate job with read-only access checks the
+signed x86_64 candidate against pinned prior APKs. The artifact omits local
+v4 `.idsig` sidecars. The upgrade driver uses `adb install --no-incremental`
+for both APKs and verifies full installation to match direct downloads.
+Two 4 KiB emulators verify
+history and device-name retention from builds 272 and 273. The 16 KiB case
+replaces build 273 without starting its incompatible native library, then
+saves and reloads a synthetic item. All cases verify the installed package
+hashes, increasing version code, unchanged UID and original install time.
+See [upgrade replay](../../app/android/README.md#直装-apk-覆盖升级).
 Every Android publication builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
-validated with `bundletool`. After staging the direct APKs, CI regenerates the
-Android project with `EXPO_PUBLIC_UNIC_PLAY=1` and a fresh Metro cache for
-the Play bundle. Expo removes
-`REQUEST_INSTALL_PACKAGES` and the candidate verifier rejects a bundle that
-still requests this permission. Google Play manages updates. The app skips
-update checks and hides the APK download and channel controls. Play keeps
-the standard telemetry consent flow.
+validated with `bundletool`. Gradle uses `-PunicChannel=play` and the explicit
+ABI pair. The verifier rejects `REQUEST_INSTALL_PACKAGES`. Google Play manages
+updates. The direct APK uses `-PunicChannel=direct` and one ABI per build.
+The direct build checks for updates in Settings → About and, by default,
+once per UTC day when the app enters the foreground. It imports the released
+Android client's update preferences once. Opting into alpha requires
+confirmation and triggers a check. Returning to stable never downgrades an
+installed build. The [controller](../../app/android/src/main/java/UpdateController.kt)
+selects the device ABI and passes the feed's SHA-256 to the Android host
+for both direct and GitHub downloads. Only the direct release declares
+APK installation permission. Android handles installation and consent.
+Dev supports manual checks only. Play and F-Droid own their updates.
 
-In direct APK builds, Android Settings → About includes an in-app updater that
-checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
-digests natively, and launches the system installer via `FileProvider`. When
+When
 `publish` is enabled, a separate `Production` delivery job stages an immutable
 GitHub Release (`android/v<version>-build.<build>`, prerelease for `alpha`),
 uploads each APK and its candidate receipt to R2 with create-only conditional writes
@@ -195,8 +208,7 @@ under `artifacts/android/<version>/build.<build>/`, and registers all APKs in on
 numbered FlareRelease build. Promotion to `android/alpha` or `android/stable`
 checks the complete public APK list against the candidates, including each ABI,
 filename, download URL and SHA-256. GitHub Releases lists the same APKs and checksums.
-The website lists the Stable APKs. The in-app updater selects the first available
-ABI in Android's supported ABI order. All APKs require Android 11 (API 30) or later.
+The website lists the Stable APKs. All APKs require Android 10 (API 29) or later.
 For both `alpha` and `stable`, `publish=true` also sends the signed AAB to
 Google Play internal testing. The Play job verifies the candidate archive
 independently of APK delivery. After upload, a separate job promotes that
@@ -211,14 +223,12 @@ With `publish=false`, `publish_play=true` builds and publishes only to internal
 testing. With both publication flags off, `build_aab=true` adds the signed
 bundle to the build artifacts without uploading it to Play.
 
-Direct-download APKs (and F-Droid) enable
-`expo.useLegacyPackaging=true` and `android.enableBundleCompression=true` so
-native libraries, DEX bytecode, and the Hermes bundle are deflated inside the
-APK, while the Google Play AAB keeps both flags `false` so Play handles wire
-compression and serves `mmap`-friendly uncompressed splits. Android restricts resources to the supported languages and packs Go relocations
-with `RELR` (`-androidapi=30`). The iOS archive embeds one stripped dynamic
-`UnicCore` framework and three native extensions. iOS symbolication uses dSYMs.
-The GitHub Release and numbered FlareRelease
+Direct and F-Droid APKs compress native libraries. Play uses uncompressed
+native libraries. The Go binding targets API 29 and uses Android RELR tags.
+Android 10 ignores standard DT_RELR entries and can crash when loading the
+library. The binding build rejects those entries and checks 16 KiB ELF
+alignment. APK signing checks 16 KiB ZIP alignment. Android uses the native scanner. iOS keeps
+Hermes source maps outside the app. The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. Alpha GitHub pages show the candidate
 build; Stable GitHub pages group every same-version build through the candidate
@@ -226,28 +236,20 @@ and link all source files. FlareRelease and the generated
 `android-notes.json` attachment use the bodies with section-heading markers removed.
 When the numbered Android feed receives a valid installed `from` identity, it groups eligible published builds through the selected target under one version heading and feature/fix sections. Each bullet includes its source version and build. The native updater sends the installed identity. The response keeps the selected artifact and manifest metadata. The plain-text dialog shows the grouped text.
 The public Android Alpha feed selects the newer build from the promoted Alpha
-and Stable pointers. The Stable feed uses only its promoted pointer. The app
-requests its saved channel and preserves Alpha after installing a Stable build.
+and Stable pointers. The Stable feed uses only its promoted pointer.
 
 The F-Droid build uses the production Android package ID and the version from
-`release/products.toml`. Run `bash app/expo/scripts/build-fdroid-android.sh`
-with the Node version in `app/.nvmrc`, JDK 17, Python 3.11 or later,
-Android SDK Platform 36, Build Tools 36.0.0, and NDK 27.1.12297006 installed
-under `ANDROID_HOME`. The script supports separate `prepare` and `assemble`
-phases so the packager can scan the prepared source tree before compilation.
-Use the Gradle version from the generated wrapper properties when the packager
-removes the wrapper itself.
+`release/products.toml`. Run `bash app/android/build-fdroid.sh` with JDK 17,
+Python 3.11 or later, Android SDK Platform 36, Build Tools 36.0.0 and NDK
+27.1.12297006 installed under `ANDROID_HOME`. Use the Gradle version from
+the wrapper properties when the packager removes the wrapper itself.
 The metadata pins the Linux archive and checksum for the Go version in
 `bindings/go.mod`. The build compiles the Go binding from source and produces an unsigned
-`arm64-v8a` APK at `app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk`.
+`arm64-v8a` APK at `app/android/build/outputs/apk/release/unic-android-release-unsigned.apk`.
 
-`EXPO_PUBLIC_UNIC_FDROID=1` selects the F-Droid Android distribution in
-the Expo config, Metro, and the mobile binding build. Preparation selects
-Expo module sources, removes legacy local Maven declarations, and removes the
-unused Google Play Install Referrer dependency from Expo Application. Pairing QR
-scanning uses the native Camera2 + ZXing Core scanner shared with standard
-Android builds, and the Engine's Android
-photo action uses the system camera. This distribution delegates app updates
+`UNIC_FDROID=1` keeps telemetry credentials out of the Go binding.
+`-PunicChannel=fdroid` selects the application resources. The build uses
+the native Camera2 and ZXing scanner. This distribution delegates updates
 to F-Droid. It omits the APK installation and microphone permissions. Telemetry
 upload is disabled. Local diagnostic capture and export remain available.
 
@@ -494,7 +496,7 @@ independently against the source tag of each product's highest published
 numbered GitHub Release. It skips a product when the source diff contains no
 production inputs for that product. Shared Engine changes affect all three.
 Shared translations and bindings affect both mobile products. Locale entry
-points in TypeScript and Expo sources affect Android. Swift sources and
+points in shared tools affect the corresponding native package. Swift sources and
 `settingsIos.json` affect iOS. Documentation, tests, release metadata, and CI orchestration do not
 trigger a daily Alpha.
 

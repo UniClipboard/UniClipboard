@@ -192,7 +192,7 @@ The sender remembers the retention period reported by each Relay server. If it h
 
 The server determines retention. The sender uses the reported duration to set the expiry when it creates a transfer. Changing the server setting does not extend existing transfers. Changing `S3_PRESIGN_TTL` only affects how long temporary links work.
 
-Relay removes items once all recipients confirm receipt or the items expire. When Unic reconnects, it automatically retrieves only the newest eligible item. To collect the remaining unexpired items, pull down on the Unic home screen on the receiving phone.
+Relay removes items once all recipients confirm receipt or the items expire. When Unic reconnects, it automatically retrieves only the newest eligible item. On Android, pull down on Home to collect other unexpired items. For missing older items on iPhone or iPad, resend them from the sending device.
 
 ## Option 2: Cloudflare Workers + Durable Objects
 

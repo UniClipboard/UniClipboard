@@ -40,7 +40,7 @@ On Linux with Wayland, if Unic can’t follow the pointer, a compact confirmatio
 
 Desktop copy feedback only confirms a local copy. To find out whether another device received the item, check the [delivery status](../core-features/sync#cross-platform-real-device-demos) in history.
 
-If the sender shows **Stored on relay**, the item may still be waiting for pickup. On the receiving phone, pull down on the Unic home screen to [check for pending items](../core-features/hybrid-relay#catch-up-after-an-outage).
+If the sender shows **Stored on relay** or **Relay stored**, open Unic on the receiving device. iPhone and iPad pick up the latest item on reconnection. On Android, pull down on Home to [retrieve older items](../core-features/hybrid-relay#catch-up-after-an-outage).
 
 If the item is still missing, check the following in the desktop or mobile app.
 
@@ -73,7 +73,7 @@ If the item is still missing, check the following in the desktop or mobile app.
 
 ## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled
 
-If your phone shows **Stored on relay**, check [Hybrid Relay](../core-features/hybrid-relay) first. This status confirms encrypted storage. It does not tell you whether P2P used DERP.
+If your phone shows **Stored on relay** or **Relay stored**, check [Hybrid Relay](../core-features/hybrid-relay) first. This status confirms encrypted storage. It does not tell you whether P2P used DERP.
 
 The steps below apply to Tailcat P2P connections. **LAN Direct** already keeps clipboard and file traffic strictly on your local network.
 

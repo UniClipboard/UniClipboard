@@ -1,19 +1,19 @@
 --------------------------- MODULE Drop ---------------------------
-EXTENDS Naturals, FiniteSets
+EXTENDS Naturals, Sequences
 CONSTANT Fault
 VARIABLES window, open, chosen, submitted, pending, shown
 vars == <<window, open, chosen, submitted, pending, shown>>
 Peers == {"a", "b"}
 Stages == {"remote", "relay", "written", "discarded"}
 Init == /\ window = 1 /\ open = TRUE /\ chosen = "-"
-        /\ submitted = {} /\ pending = {} /\ shown = {}
+        /\ submitted = <<>> /\ pending = {} /\ shown = {}
 
 \* A native callback fixes one device for this request. A second callback
-\* before completion must not admit a second target.
+\* before completion must not resubmit even to the same target.
 Accept(p) ==
-    /\ open /\ (chosen = "-" \/ Fault = "duplicate")
+    /\ open /\ (chosen = "-" \/ (Fault = "duplicate" /\ p = chosen /\ Len(submitted) < 2))
     /\ chosen' = IF chosen = "-" THEN p ELSE chosen
-    /\ submitted' = submitted \cup {p}
+    /\ submitted' = Append(submitted, p)
     /\ UNCHANGED <<window, open, pending, shown>>
 
 \* An observation can outlive its owner. Include other devices' results
@@ -38,14 +38,14 @@ Close ==
 
 Reopen ==
     /\ ~open /\ window = 1
-    /\ window' = 2 /\ open' = TRUE /\ chosen' = "-" /\ submitted' = {}
+    /\ window' = 2 /\ open' = TRUE /\ chosen' = "-" /\ submitted' = <<>>
     /\ UNCHANGED <<pending, shown>>
 
 Next == Close \/ Reopen \/ (\E p \in Peers : Accept(p))
         \/ (\E p \in Peers, stage \in Stages : Observe(p,stage))
         \/ (\E r \in pending : Apply(r))
 Spec == Init /\ [][Next]_vars
-DropSingleTarget == submitted \subseteq {chosen} /\ Cardinality(submitted) <= 1
+DropSingleTarget == submitted = <<>> \/ submitted = <<chosen>>
 DropRelease == \A r \in shown : open /\ r[1] = window
 DropReceipt == \A r \in shown : r[2] = chosen /\ r[3] = "remote"
 NeverDelivered == shown = {}

@@ -1041,7 +1041,10 @@ Explicit cleanup can partially succeed before returning an error. Regardless of
 its result, the client invalidates preview caches and superseded history
 requests, clears cached preview URLs, and releases the pagination loading state.
 A preview response from an older cache epoch cannot repopulate the cache.
-Opening Storage or completing cleanup refreshes the disk estimate. The binding
+Opening Storage or completing cleanup refreshes the disk estimate. On iOS,
+[Storage](../../app/ios/Unic/Preferences.swift) requests a fresh estimate
+when the cleanup attempt ends, including after partial removal. It restores
+the cleanup action and lets the original error reach the app alert. The binding
 measures the profile and cache. Android uses per-UID storage statistics and iOS
 counts the application bundle and private containers. The managed storage
 limit excludes the private inbox. A save reads the original private file directly.

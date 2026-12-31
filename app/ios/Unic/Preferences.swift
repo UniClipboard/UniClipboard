@@ -260,9 +260,12 @@ struct StoragePage: View {
             Button(label("cleanUp"), role: .destructive) {
               clearing = true
               state.perform {
-                defer { clearing = false }
+                defer {
+                  clearing = false
+                  // Cleanup can remove previews before reporting an error.
+                  refresh += 1
+                }
                 try await state.host.withEngine { try $0.clearHistoryPreviews() }
-                refresh += 1
               }
             }
           } message: { Text(label("cache.clearDialogMessage")) }

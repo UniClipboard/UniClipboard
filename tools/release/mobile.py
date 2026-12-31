@@ -38,6 +38,23 @@ def mobile_metadata(platform, metadata_path=METADATA):
     return product
 
 
+def _verify_android_runtime(entries, expected_abis):
+    for name in entries:
+        filename = name.rsplit("/", 1)[-1]
+        legacy_library = filename.endswith(".so") and filename.startswith(
+            ("libexpo-modules-", "libreactnative", "libhermes")
+        )
+        if legacy_library or filename == "index.android.bundle":
+            raise ValueError(f"retired Android runtime in candidate: {name}")
+    libraries = {name for name in entries if re.fullmatch(r"(?:base/)?lib/[^/]+/[^/]+\.so", name)}
+    abis = {name.split("/")[-2] for name in libraries}
+    if abis != expected_abis:
+        raise ValueError(f"Android ABIs {sorted(abis)} do not match {sorted(expected_abis)}")
+    for abi in abis:
+        if not any(name.endswith(f"/{abi}/libgojni.so") for name in libraries):
+            raise ValueError(f"Android candidate is missing lib/{abi}/libgojni.so")
+
+
 def _verify_android_apk(
     artifact,
     entries,
@@ -51,16 +68,7 @@ def _verify_android_apk(
         raise ValueError("Android APK candidate is missing AndroidManifest.xml")
     if not aapt2:
         raise ValueError("Android APK verification requires --aapt2")
-    abis = sorted({
-        parts[1]
-        for name in entries
-        if name.startswith("lib/") and len((parts := name.split("/"))) >= 3 and parts[2].endswith(".so")
-    })
-    if architecture and abis != [architecture]:
-        raise ValueError(f"Android APK ABIs {abis!r} do not match expected [{architecture!r}]")
-    for library in ("libgojni.so", "libreactnative.so"):
-        if f"lib/{architecture}/{library}" not in entries:
-            raise ValueError(f"Android APK is missing lib/{architecture}/{library}")
+    _verify_android_runtime(entries, {architecture})
     badging = subprocess.check_output([aapt2, "dump", "badging", str(artifact)], text=True)
     match = re.search(
         r"^package:\s+name='([^']+)'\s+versionCode='([^']+)'\s+versionName='([^']+)'",
@@ -100,6 +108,7 @@ def _verify_android_apk(
 def _verify_android_aab(artifact, entries, product, bundletool):
     if not {"BundleConfig.pb", "base/manifest/AndroidManifest.xml"} <= entries:
         raise ValueError("Android candidate must be an app bundle")
+    _verify_android_runtime(entries, {"arm64-v8a", "x86_64"})
     if not bundletool:
         raise ValueError("Android AAB verification requires --bundletool")
     manifest = ET.fromstring(subprocess.check_output([

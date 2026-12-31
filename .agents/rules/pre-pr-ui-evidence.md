@@ -4,7 +4,7 @@
 
 该要求覆盖：
 - **Desktop UI**：`app/desktop/boardui/**`、`app/desktop/internal/{desktopui,desktopkit,windowchrome}/**`、`app/desktop/**/*.swift`、`app/mac/**/*.swift` 等界面与交互代码（不含纯单元测试与 `testdata`）。
-- **Mobile UI** covers `app/expo/src/**` (excluding Engine internals), `app/ios/Unic/**`, `app/ios/Extensions/**` and native UI modules.
+- **Mobile UI** covers `app/android/src/main/**` and `app/harmonyos/entry/src/main/ets/**`, `app/ios/Unic/**`, `app/ios/Extensions/**` and native UI modules.
 - **其他前端界面**：`**/{ui,views,screens,components}/**` 与 `**/*.{tsx,jsx,css,vue,svelte}`（不含纯测试文件）。
 
 > PR 评论、CI 工件或本地路径不能替代 PR 描述中的媒体附件。
@@ -18,7 +18,7 @@
      - 优先使用本地真实渲染或 `unic-desktop-demo` / `tools/uipreview` 产出的 2x 截图与录屏；涉及系统级窗口、托盘、快捷面板或平台视觉问题时，在对应平台真实窗口采集，统一存放在 `.artifacts/ui-evidence/<topic>/`。
      - 桌面 CI 自动录屏（`.github/workflows/ui-preview.yml`）可作为补充，但 PR 描述必须包含可供人工直接审阅的截图或视频。
    - **Mobile（iOS / Android）**：
-     - For Android demo captures use `npm run scenes:capture -- --platform android --scene <id>` in `app/expo`. Use the native gestures or tablet suite for iOS. Keep evidence in `.artifacts/`.
+     - Use the [native Android acceptance guide](../../app/android/README.md) for Android captures. Use the native gestures or tablet suite for iOS. Keep evidence in `.artifacts/`.
      - **移动端 E2E**：按[移动端 E2E 指南](../../app/mobile/e2e/README.md#builds-and-suites)执行，在同一次测试中验证功能行为并采集截图或录像。
      - **iOS 模拟器**：
        - 截图：`xcrun simctl io booted screenshot .artifacts/ui-evidence/unic-ios-<scene>.png`

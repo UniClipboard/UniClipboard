@@ -21,14 +21,14 @@ from android_image import APP_ID, CASES, HISTORY, adb, newest
 MODES = ("full", "minimal", "oversize")
 STAGING = f"/data/user/0/{APP_ID}/cache/unic-shizuku-clip"
 SOURCE_FILES = [
-    "app/expo/modules/unic-engine/android/build.gradle",
-    "app/expo/modules/unic-engine/android/shizuku-provider-rules.pro",
-    "app/expo/modules/unic-engine/android/src/main/aidl/app/uniclipboard/engine/IClipboardUserService.aidl",
-    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ClipboardUserService.kt",
-    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ShizukuClipboardController.kt",
-    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ShizukuUriReader.kt",
-    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/OverlayClipboardController.kt",
-    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt",
+    "app/android/build.gradle",
+    "app/android/host/shizuku-provider-rules.pro",
+    "app/android/host/src/main/aidl/app/uniclipboard/engine/IClipboardUserService.aidl",
+    "app/android/host/src/main/java/app/uniclipboard/engine/ClipboardUserService.kt",
+    "app/android/host/src/main/java/app/uniclipboard/engine/ShizukuClipboardController.kt",
+    "app/android/host/src/main/java/app/uniclipboard/engine/ShizukuUriReader.kt",
+    "app/android/host/src/main/java/app/uniclipboard/engine/OverlayClipboardController.kt",
+    "app/android/host/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt",
     "app/mobile/e2e/fixtures/android-clipboard/ClipboardFixture.java",
     "app/mobile/e2e/fixtures/android-clipboard/ImageProvider.java",
     "app/mobile/e2e/fixtures/android-clipboard/AndroidManifest.xml",

@@ -8,7 +8,7 @@
 
 ## 背景与目标
 
-桌面端已完成 [0003](0003-engine-sdk.md) 落地与无头服务/图形客户端拆分（`unic` / `unicd` / `unic-desktop`），业务能力全部收敛在根模块公开包 `github.com/uniclipboard/unic/engine` 中。移动端已完成统一的 Expo 57 展示层迁移（[app/expo](../../../app/expo/README.md)，包含 iOS Liquid Glass 与 Android Material 3 Expressive 原生组件），但当前完全使用内存 demo 状态，未接入任何 Engine、数据库、网络同步或旧版迁移能力。
+桌面端已完成 [0003](0003-engine-sdk.md) 落地与无头服务/图形客户端拆分（`unic` / `unicd` / `unic-desktop`），业务能力全部收敛在根模块公开包 `github.com/uniclipboard/unic/engine` 中。移动端已完成统一的 Expo 57 展示层迁移（[app/expo](https://github.com/UniClipboard/UniClipboard/blob/c3158237900225c2d9190f1fb98699aff2da57b7/app/expo/README.md)，包含 iOS Liquid Glass 与 Android Material 3 Expressive 原生组件），但当前完全使用内存 demo 状态，未接入任何 Engine、数据库、网络同步或旧版迁移能力。
 
 移动端无法照搬桌面的 `unicd` 独立后台进程 + 本地 socket/HTTP 架构：iOS 禁止应用启动独立后台守护进程，Android 后台服务也受系统电源与生命周期策略严格限制；同时，移动端必须完整复用 Go 核心的身份、配对审批、会话传输、本机历史、流水线、容量清理与 v1 只读迁移语义，避免维护第二套业务实现。
 
@@ -34,7 +34,7 @@ bindings/mobile/ (嵌套 Go module，薄绑定层：句柄 / 取消 / 事件 / �
 ```
 
 - **仓库与模块约束**：延续 [仓库布局与依赖边界](../../architecture/overview.md) 的既有约定，`bindings/` 作为独立嵌套 Go module（`bindings/go.mod`，本地 `replace github.com/uniclipboard/unic => ..`）存在，仓库根目录不保留常驻 `go.work`；使用独立版本标签 `bindings/vX.Y.Z`。根模块的 `go test -race ./...` 与 `engine/boundary_test.go` 不受移动端工具链影响。
-- **单向依赖边界**：根模块 `engine/`、`internal/`、`plugin/` 不得依赖 `bindings/` 或 `app/expo/`。`app/ios` 与 `app/android` 继续仅保留平台说明文档，不建独立工程。
+- **单向依赖边界**：根模块 `engine/`、`internal/`、`plugin/` 不得依赖 `bindings/` 或 `app/expo/`。Expo 生成的原生工程位于 `app/expo/` 下。`app/ios` 保留平台说明，`app/android` 存放独立的 [Compose 首页实验](0086-android-native-home.md)。
 
 ### 2. `bindings/mobile` 薄绑定层设计
 

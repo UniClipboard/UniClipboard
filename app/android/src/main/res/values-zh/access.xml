@@ -1,0 +1,18 @@
+<resources>
+    <string name="access_method">后台剪贴板访问方式</string>
+    <string name="access_poll">定时轮询</string>
+    <string name="access_event">ADB 事件</string>
+    <string name="access_shizuku">Shizuku</string>
+    <string name="access_grant_overlay">允许显示在其他应用上层</string>
+    <string name="access_logs">事件监听需要读取系统日志。仅在可信设备上使用下方命令。</string>
+    <string name="access_shizuku_open">打开 Shizuku 或设置指南</string>
+    <string name="access_shizuku_grant">向 Shizuku 请求授权</string>
+    <string name="access_restricted">系统限制后台读取，请检查 Shizuku 或切换方式</string>
+    <string name="access_connecting">正在连接 Shizuku</string>
+    <string name="access_error">监听不可用，请检查授权并刷新</string>
+    <string name="access_ready">访问配置就绪</string>
+    <string name="access_help">后台监听还需要开启后台同步和剪贴板变化检测。选择方式不会自动授予权限。</string>
+    <string name="access_sms">提取短信验证码</string>
+    <string name="access_sms_help">开启剪贴板检测后，新短信中的验证码可进入历史并同步到可信设备。授予短信权限后，请再次打开此开关确认。</string>
+    <string name="access_diagnostics">该开关控制诊断数据上传。即使已开启，当前构建也可能不允许上传。</string>
+</resources>

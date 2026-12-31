@@ -100,22 +100,9 @@ Because iOS suspends background apps and limits silent clipboard reads, choose a
 </Tab>
 <Tab value="Android Mobile">
 
-On Android, toggle **Auto-copy received** and **Auto-send copied** separately under **Settings → Clipboard sync**.
+On Android, open **Settings** and look under **Clipboard sync** to toggle **Auto-copy received** and **Auto-send copied** separately.
 
-Open **Settings → Background → Background reading** to choose a method: **Shizuku** (recommended, no overlay), **ADB events** (triggered on copy), or **Timed polling** (no computer needed). See [Background Clipboard Access Methods](./mobile#background-clipboard-access-methods) for setup details.
-
-<div className="my-4 flex flex-wrap justify-center gap-6">
-  <img
-    src="/images/docs/core-features/android-clipboard-list.png"
-    alt="Android card-based clipboard history showing text, links, images, and files"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-  <img
-    src="/images/docs/core-features/android-sync-settings.png"
-    alt="Android Clipboard Sync settings for Auto-copy received, Auto-send copied, and background access"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-</div>
+Open **Settings → Background → Background clipboard access** to choose **Shizuku** (no overlay), **ADB events** (triggered on copy), or **Timed polling** (no computer needed). See [Background Clipboard Access Methods](./mobile#background-clipboard-access-methods) for setup details.
 
 </Tab>
 </Tabs>
@@ -176,8 +163,6 @@ unic config set sync.cross_network_file_max_bytes '"50MiB"'
 See [Configuration File](../reference/configuration) for all options.
 
 ## Explicit Send & Large Files on LAN
-
-To send from another app on your computer, start dragging the item, then hold `Alt` (`Option` on macOS) for half a second. Release over the paired device’s avatar in [Drop](./drop).
 
 When automatic sync is off, or you only want to send an item to one specific device, click **Send to…** in the desktop detail pane or context menu, press `Cmd+Shift+D` / `Ctrl+Shift+D` in the [Quick Panel](./quick-panel), or use the **Send to** sheet on mobile. In the CLI, run `unic send`:
 

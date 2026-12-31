@@ -38,7 +38,7 @@ with an authenticated, report-specific grant. The ID alone grants no access.
 
 Today [Desktop](../../../app/desktop/cmd/unic-desktop/diagnostics_actions.go)
 opens a save dialog. [iOS](../../../app/ios/Unic/RootSettings.swift)
-opens the system share sheet. [Android](../../../app/expo/src/screens/settings/android/DiagnosticsSection.tsx)
+opens the system share sheet. [Android](https://github.com/UniClipboard/UniClipboard/blob/c3158237900225c2d9190f1fb98699aff2da57b7/app/expo/src/screens/settings/android/DiagnosticsSection.tsx)
 also supports saving a document. The [issue form](../../../.github/ISSUE_TEMPLATE/bug_report.yml)
 asks for a file. All three flows end before support can confirm receipt.
 

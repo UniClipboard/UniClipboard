@@ -92,7 +92,7 @@ struct HistoryCard: View {
             .task(id: "\(clip.revision)-\(pixels)") {
               guard pixels > 0, let raw = try? await state.host.imagePreview(clip.id),
                     let path = try? object(raw)["path"] as? String, !Task.isCancelled else { return }
-              let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: pixels, fillSquare: true)
+              let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: pixels, target: .card)
               if !Task.isCancelled { preview = image }
             }
             .onDisappear { preview = nil }

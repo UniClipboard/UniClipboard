@@ -841,6 +841,8 @@ records, clipboard data, raw errors, addresses including `blocked_ip`,
 - A lost or invalid reply leaves an unconfirmed operation. GET can recover
   its receipt after restart. Only a definitive 404 permits one manual
   byte-identical retry with the original key in the creation window.
+  A local proxy configuration error before dispatch preserves that retry.
+  Once the request might have been sent, the retry is spent.
   Never retry on startup. Respect method-specific Retry-After delays.
 - Persist deletion intent before DELETE. Suppress copy, upload and recovery
   for that operation immediately. Retain only the deletion action on

@@ -549,6 +549,12 @@ func verifyReportProxy(t *testing.T) {
 	if !errors.Is(err, reports.ErrMissing) || !r.CanRetry() {
 		t.Fatal("proxy did not deliver the missing receipt response")
 	}
+	save("invalid")
+	r, err = c.Retry(ctx, r)
+	if !errors.Is(err, reports.ErrProxy) || !r.CanRetry() || requests.Load() != 1 || tunnels.Load() != 2 {
+		t.Fatal("local proxy validation dispatched or consumed the pending retry")
+	}
+	save(proxy.URL)
 	r, err = c.Retry(ctx, r)
 	if err != nil || r.ID == "" {
 		t.Fatal("retry through the restored proxy failed")

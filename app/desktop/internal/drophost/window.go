@@ -80,6 +80,10 @@ func openWithRuntime(parent context.Context, backend dropRuntime, language strin
 		}
 		schedule(delay, func() { win.Close() })
 	}
+	// Reuse the window timer after receive stops the release check.
+	state.delayBusy = func() {
+		schedule(desktopkit.LazyLoadDelay, func() { state.ShowBusy = true; state.update() })
+	}
 	if pressed != nil {
 		var check func()
 		check = func() {

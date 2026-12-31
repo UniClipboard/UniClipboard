@@ -19,8 +19,8 @@ func (f Feedback) Complete() bool {
 }
 
 type State struct {
-	Peers  []Device
-	Page   int
-	Busy   bool
-	Result Feedback
+	Peers                    []Device
+	Page                     int
+	Busy, ShowBusy, Retrying bool
+	Result                   Feedback
 }

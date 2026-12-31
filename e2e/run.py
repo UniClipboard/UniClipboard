@@ -25,13 +25,13 @@ def catalog(suite):
         from app.desktop.e2e.run import cases
         return {case["id"]: case for case in cases()}
     if suite == "mobile":
-        groups = json.loads(invoke("node", "app/expo/e2e/run.mjs", "--list"))
+        groups = json.loads(invoke("node", "app/mobile/e2e/run.mjs", "--list"))
         names = {name: groups["nativeSuites"] if name == "native" else [name] for name in groups["suites"]}
         names.update({"shell/" + flow: [flow] for flow in groups["shellFlows"]})
         return names
     if suite in ("conflict", "transfer-ux", *scenarios.IMAGE_SCRIPTS):
         script = scenarios.IMAGE_SCRIPTS.get(suite, f"{suite}/run.py")
-        cases = json.loads(invoke(sys.executable, "-B", "app/expo/e2e/" + script, "--list"))
+        cases = json.loads(invoke(sys.executable, "-B", "app/mobile/e2e/" + script, "--list"))
         return cases + ["wrong-mime"] if suite == "intake" else cases
     if suite == "real":
         return ["sync", "pairwise"]

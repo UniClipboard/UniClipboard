@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react';
 
-export type CapabilityIconKind = 'paste' | 'keyboard' | 'share' | 'bell' | 'battery';
+export type CapabilityIconKind = 'paste' | 'share' | 'bell' | 'battery';
 export type CapabilityButtonTone = 'primary' | 'soft' | 'ok' | 'warn';
 
 export interface CapabilityRowItem {
   id: string;
   icon: CapabilityIconKind;
-  iosTileColor: string;
   title: string;
   subtitle: string;
   actionLabel: string;
@@ -18,7 +17,6 @@ export interface CapabilityRowItem {
 export interface ReadySummaryItem {
   id: string;
   icon: CapabilityIconKind;
-  iosTileColor: string;
   title: string;
   statusLabel: string;
   isPositive: boolean;

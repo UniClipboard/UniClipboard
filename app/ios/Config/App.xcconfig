@@ -1,0 +1,14 @@
+// Development identity for Simulator and local device builds, including Release.
+UNIC_APP_ID = app.uniclipboard.UniClipboard.dev
+// Development defaults match release/products.toml [products.ios].
+CURRENT_PROJECT_VERSION = 273
+MARKETING_VERSION = 3.9.0
+TARGETED_DEVICE_FAMILY = 1,2
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+CODE_SIGN_STYLE = Automatic
+INFOPLIST_KEY_CFBundleDisplayName = Unic
+UNIC_SCHEME = uniclipboard-ui-shell
+UNIC_ICON = AppIcon
+UNIC_SHARED_GROUP = group.$(UNIC_APP_ID)
+UNIC_ENTITLEMENTS = Unic.entitlements

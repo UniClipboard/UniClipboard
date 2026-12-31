@@ -7,7 +7,7 @@ from .driver import REPO
 ORIGINALS = REPO / "engine/testdata/original-image-v2"
 HEVC_PIXELS = "91890868f5e1eecfa72229ecdc64ed3f3ccf7425173bbee749962aad6f6d67d0"
 PAINT_SAMPLES = {
-    "jpeg": (REPO / "app/expo/e2e/fixtures/android-clipboard/images/source.jpg",
+    "jpeg": (REPO / "app/mobile/e2e/fixtures/android-clipboard/images/source.jpg",
              "e972a1a0ce49fbb01ef10210f182499eb3eb132e4ca724e85b45f432fd3d26d4"),
     "gif": (ORIGINALS / "animation.gif", "0bcc07de1631aa0395013f35790f719bd754f61e4bb2847a86fdc2365d3d8d63"),
     "webp": (ORIGINALS / "animation.webp", "ec2f568506199cfde2c2c9088c25ee899e5dd56f941d94aa8b4b0900eedb80e9"),

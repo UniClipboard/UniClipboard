@@ -15,6 +15,7 @@ paths:
   - app/expo
   - app/android
   - app/ios
+  - app/mobile
   - app/mac/Package.swift
   - app/mac/Sources
   - .github/workflows
@@ -41,8 +42,9 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - Root `internal/v1migration/` provides old-history migration through the in-process `unic migrate` command. It includes desktop profile discovery and platform credential reads, such as macOS Security.framework. Engine does not import it. There is no separate migration program. CLI and Desktop setup share `Source.Run`, including automatic safe tag and color completion on every migration run.
 - `app/service/` contains the UI-free CLI and service. `app/desktop/` contains the `unic-desktop` launcher and window roles, the resident `unic-helper`, reusable native BoardUI controls, application composition and native integration. Shared local protocol, configuration, paths and content conversion live in root `internal/local*` packages.
 - `engine.Settings.Validate` validates Engine business settings. `internal/localconfig.Config.Validate` validates host settings and calls it. Engine does not parse TOML or watch configuration files.
-- `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine`, with a swappable in-memory demo runtime (`EXPO_PUBLIC_UNIC_RUNTIME=demo`) driving the exact same production UI for UI verification while production bundles strip demo modules at build time. `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
-- [Development builds](../../app/expo/README.md#development-builds-in-multiple-worktrees) keep generated projects and installed binding copies local to each worktree. The [binding cache](../../bindings/scripts/mobile-cache.py) keys private builds by the selected Go sources, embedded files, module metadata, build recipe, tool versions and target architectures. It verifies the files before reuse. Production builds bypass this cache. The [iOS build settings](../../app/expo/ios-cache.xcconfig) configure a shared compilation cache and path mapping. The simulator and scene scripts default to separate, worktree-local Xcode build directories.
+- `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。
+- The Android app in `app/expo/` uses Expo 57. The [iOS app](#native-ios-application) owns its Xcode project and native extensions. Both use [the mobile binding](../../bindings/mobile/engine.go) and `app/mobile/locales/`.
+- [Development builds](../../app/expo/README.md#development-builds-in-multiple-worktrees) keep generated projects and installed binding copies local to each worktree. The [binding cache](../../bindings/scripts/mobile-cache.py) keys private builds by the selected Go sources, embedded files, module metadata, build recipe, tool versions and target architectures. It verifies the files before reuse. Production builds bypass this cache. The [iOS build settings](../../app/ios/Config/App.xcconfig) default to the development identity.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
 - The [E2E catalog](../../e2e/CASES.md) routes behavior changes to the owning test suites. [Test plans](../guidelines/e2e-development.md#handoff-template) record coverage and replay evidence. Repository docs checks validate suite links and script membership. The runners own behavioral assertions.
 - [Local Git hooks](../../CONTRIBUTING.md) verify each pushed branch tip in a detached checkout. After a commit, documentation checks run alongside formatting of changed Go files and incremental lint of their owning packages. For TypeScript, JavaScript, Swift, Kotlin, Python and shell scripts, installed linters check only changed files. Missing tools produce warnings. Pre-push can consume one matching success for the same base and tip within ten minutes. Otherwise it checks the actual push range before sending the branch.
@@ -55,7 +57,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
   The repository docs check compares each reviewed page and its tracked paths between the PR branch tip and the merge preview. When `main` changes a tracked path, update the PR branch, review the page again, and wait for the new check before merging, even if the page text is unchanged. After a two-parent merge, the push check accepts the branch tip's verification only if the page and its tracked paths match the merged tree. See the [architecture verification procedure](README.md#verification).
 - The [isolated macOS build](../../.github/workflows/macbook.yml) checks the guest account and network before building a temporary CLI on manual dispatch. The controller verifies the caller, event, revision, run, attempt and job before provisioning a disposable Apple silicon VM.
 - The [release workflows](releases.md) and [Desktop benchmarks](desktop-benchmark.md) use the VM for selected ARM64 jobs, including packaging and update rollback in the [batch workflow](../../.github/workflows/batch-checks.yml) and memory checks in manual Full checks runs. iOS Simulator builds and tests use dedicated guests with `UNIC_MACBOOK_IOS=on`. Alpha IPA signing and TestFlight upload use separate guests with `UNIC_MACBOOK_IOS_SIGNING=on`. Only the signing job imports the distribution identity. Joint Desktop and CLI Alpha signing requires a separate `UNIC_MACBOOK_SIGNING=on` opt-in and dedicated disposable guests. Set the repository variable `UNIC_MACBOOK=off` to send new jobs back to GitHub-hosted runners. Cancel already queued jobs separately. The manual diagnostic remains available.
-- [Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs for each batch, weekly and on manual dispatch. It checks bindings and Expo bundles. Test jobs reuse the matching build for iOS native flows and for the separate Android native and demo suites. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes.
+- [Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs for each batch, weekly and on manual dispatch. It checks bindings, the Swift app and the Android bundle. Test jobs reuse the matching build for iOS native flows and for the separate Android native and demo suites. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes.
   The Android CI demo build isolates its Metro transform cache from the native build. The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on. With Auto-send copied off, the flow grants Paste from Other Apps in the disposable simulator's Settings and verifies that only an explicit read adds the next clipboard value to history.
   The [physical paste case](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android) uses a separate Android clipboard fixture. Its receiver accepts only a platform paste and reports a match without exporting clipboard data. The optional permission control targets the dedicated test UID.
   The iOS controller prepares the live suite with a fresh shell installation, an empty pasteboard, and a health check of the XCTest runner before the mobile engine opens the shell. Android requires an initial driver snapshot and the setup control before recording. Both platforms use the same device session as the single worker and leave the first assertion to the flow. The iOS live suite allows 60 seconds per driver action, including foreground requests. First-run taps are sent at most once. During the iOS transition to Settings, only the foreground request may repeat once on ACTION_FAILED. The mobile runner exports driver preparation timings, step durations, poll counts and accessibility node counts without arguments or screen text. It keeps sanitized failure traces and validated failed-attempt video for opted-in synthetic flows. It collects captures before checking JUnit counts, including separate run-level errors. Interactive stepping and MCP observation use a disposable device outside CI. The live and migration suites launch the standalone clipboard fixture with a synthetic sample or an empty pasteboard and verify the per-launch write marker and pasteboard read-back before driving Unic. The fixture may repeat a failed simulator inventory check once before launch. Both the controller and the flow report fixed fixture error codes. The fixture writes from a separate app, so the history flow still exercises iOS paste permissions.
@@ -148,8 +150,9 @@ methods and translates internal errors.
 | `app/desktop/cmd/`、`app/desktop/internal/` | Go 桌面命令入口与宿主实现 |
 | `app/mac/` | 停止推进的 SwiftUI 实验原型与设置表单样例 |
 | `bindings/` | Nested Go module exposing `gomobile`-compatible Engine & setup/v1 migration bindings (`UnicCore.xcframework` / `unic-engine.aar`) |
-| `app/expo/` | Shared Expo 57 mobile application (`modules/unic-engine` native host, `src/engine/` swappable native/demo runtime, Setup/migration & unified production UI) |
-| `app/android/`、`app/ios/` | Platform integration guidance; no separate application projects |
+| `app/expo/` | Android Expo 57 application (`modules/unic-engine` native host, `src/engine/` swappable native/demo runtime, Setup/migration & unified production UI) |
+| `app/android/` | Android integration guidance |
+| `app/ios/` | SwiftUI application, independent Xcode project and native extension targets |
 | `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档/知识闭环检查（含 `LESSONS.md` 格式、容量与晋升阈值校验） |
 | `e2e/real/` | Node-configured real-machine CLI testing over local processes and SSH; see [architecture](real-machine-testing.md) |
 | `tools/bench/` | Engine, Service, Desktop and Sync measurements through `./bench`, including native Desktop sampling and Parallels orchestration. See [architecture](desktop-benchmark.md) |
@@ -334,6 +337,11 @@ View-level E2E verifies mygo input and layout without opening a native app. Nati
 
 ## 缺口
 
+Native iOS device signing, hardware extensions, account sessions and peer
+delivery have separate acceptance requirements. Simulator evidence alone
+does not prove those release checks.
+
+
 - The [Engine verification record](../exec/archive/0066/0066-engine-verification.md#working-tree-follow-up) tracks outstanding complexity, performance, and external acceptance evidence.
 - The adopted demo supplies desktop composition and interaction. Native visual acceptance and the remaining live capabilities are recorded in the [execution receipt](../exec/desktop-live-data.md).
 - Mobile physical-device synchronization, system credential prompts and Store rollout have separate acceptance gates. See the [mobile completion plan](../exec/0031-mobile-completion-plan.md) and [release architecture](releases.md#mobile-candidates).
@@ -383,14 +391,80 @@ Run `make desktop-e2e CASE=production-boundary` to build both desktop commands a
 
 Desktop and CLI share the Engine-owned [directory content model](../contracts/directory-contract.md). Directory automatic sync defaults off. Desktop sends an existing history item to selected devices and shows progress, cancellation, and per-target delivery details in the History detail panel. See [Send from Desktop history](desktop-runtime.md#send-from-desktop-history). Directory references, snapshots, storage ownership and native acceptance limits are described in [pipeline](pipeline.md) and [desktop runtime](desktop-runtime.md).
 
-## Expo mobile client and in-process Engine
+## Native iOS application
+
+The [native application](../../app/ios/README.md) builds
+`Unic.xcodeproj` directly. Its Release configuration uses the isolated
+development identity. The app, Keyboard and Share support iOS 16.4.
+Live Activity requires iOS 17. The main app embeds one dynamic UnicCore
+framework. Keyboard and Share link it from the containing app.
+
+SwiftUI drives the native frontend in `app/ios/Unic`. [EngineHost](../../app/ios/Host/EngineHost.swift) serializes access to the in-process Engine. The same queue owns
+startup, the host subscription, foreground restoration and close. Views
+request Engine work through that queue. The Engine owns trust decisions
+and validates approval revisions. Scanner results start requests only.
+
+The app and keyboard use [the same snapshot builder](../../app/ios/Host/KeyboardSnapshotBuilder.swift)
+and [snapshot types](../../app/ios/Host/KeyboardSnapshotModels.swift). Each host
+owns its Engine session and checks that it can still publish before saving.
+
+The native app reads the previous AsyncStorage preferences for capture,
+automatic application, history layout and appearance on first use. It preserves the
+released app's preference store. Setup uses the mobile migration session.
+The development App Group retains the existing profile across an in-place upgrade.
+Android keeps the existing Expo SQLite and encrypted v1 import flows.
+[The shared runner](../../app/mobile/e2e/README.md) checks both platforms.
+Its iOS receipt includes the Xcode project digest. Android records the npm lockfile.
+Both record the application, source and mobile driver identities.
+
+The iPhone interface retains the existing navigation and gestures. The [Swift shell](../../app/ios/Unic/Chrome.swift)
+hosts [the floating tab bar](../../app/ios/Unic/FloatingBar.swift), which owns
+minimization, quick actions and the global clipboard prompt. Clipboard, Devices and Settings share a root header.
+Search owns its focus across detail navigation. The Swift target reuses
+the same UIKit menu and [avatar renderer](../../app/ios/Extensions/share/DeviceCat.swift)
+and builds mobile translations from the shared locale files. The app
+keeps the native setup screen separate from the three-page welcome flow.
+
+History cards and list rows recognize a 350 ms hold. A single tap opens
+details immediately. A simultaneous double tap returns to history and
+requests a copy. In compact windows on iOS 18 and later, the
+[system zoom transition](../../app/ios/Unic/HistoryPresentation.swift)
+connects the detail to its source card or row. The system owns interactive
+dismissal. Older systems keep the sliding overlay. Reduce Motion skips the
+zoom and slide. Larger windows keep the detail sheet or persistent tablet pane.
+
+Clipboard access and share favorites use a paged guide with scrollable
+instructions and fixed actions. The [keyboard guide](../../app/ios/Unic/KeyboardSetup.swift)
+presents one illustrated step at a time. Users can tap a step or swipe the
+illustration to learn how to enable Unic, grant optional Full Access for sync,
+and try the keyboard in a test field. Browsing steps never grants access or
+marks a step complete. The app reads keyboard status on return from Settings.
+
+The native client opens Nearby on the foreground pairing methods screen. It selects a
+live handle within the current window and requires explicit fingerprint
+review before approval. Settings and Advanced Network can start the system web
+authentication session directly. The account page also supports reauthorization.
+The app checks the callback URL and pending state before the binding exchanges
+the temporary grant. Only the Advanced Network relay switch requests relay
+activation during sign-in. The account page shows monthly usage for the official
+relay and keeps account management separate from network configuration. External access re-reads status on foreground admission and
+clears any displayed token when the scene becomes inactive.
+
+The [release workflow](../../.github/workflows/release-ios.yml) resolves the production
+identity from the release manifest. It signs one Swift application and three
+extensions. The [tablet workspace](../../app/ios/Unic/TabletWorkspace.swift)
+uses the window width to choose compact navigation, a detail sheet or a
+persistent detail pane. An inactive window uses the same foreground and
+clipboard admission rules after focus returns.
+
+## Mobile clients and in-process Engine
 
 Android 和 iOS 主应用通过事件订阅使用与桌面服务相同的[空闲回收策略](headless.md)。
-移动进程还承载原生界面和 JavaScript 运行时，因此只统计 Go 堆中的对象、页内空闲空间和未归还的空闲页。
+The memory check counts Go heap objects, idle space in active pages and unreleased idle pages. It excludes native UI and the Android JavaScript runtime.
 设备、操作、历史、应用和接收事件会重置计时器。收发期间推迟回收，订阅结束时停止计时。
 宿主显式指定的 GC 设置优先。扩展模式沿用宿主的独立内存预算。
 
-Only the main Expo host uses `SubscribeHost` in
+Only main application hosts use `SubscribeHost` in
 [the mobile binding](../../bindings/mobile/external.go). The iOS Engine queue
 and Android private sync process dispatch foreground clipboard requests.
 The event sink also dispatches clipboard requests without a second native proxy.
@@ -440,27 +514,25 @@ for UIKit or the Android content provider. Clipboard generation checks, write
 confirmation and original-byte sync remain independent of conversion. See the
 [image contract](../contracts/original-image-contract.md).
 
-`app/expo` is a single Expo 57 application for Android and iOS. It retains the
-imported UniClip presentation at `ac90f94805a9f2003f6e319aa84484cf0bd615c9` with
-MIT attribution and platform-resolved iOS SwiftUI/Liquid Glass and Android
-Compose/Material components.
+`app/expo` owns the Android Expo 57 application. It retains the MIT
+attribution for the imported UniClip presentation at
+`ac90f94805a9f2003f6e319aa84484cf0bd615c9`. The iOS build compiles the same
+JSON translations into native string tables.
 
-The shared mobile presentation supports Simplified Chinese (`zh-CN`), English
+The shared catalog supports Simplified Chinese (`zh-CN`), English
 (`en`), Russian (`ru`), Brazilian Portuguese (`pt-BR`) and German (`de`)
 resources. The language setting applies immediately. System preference uses
-the first supported device language and falls back to English. Android and
-iOS use the same resource namespaces. `app/expo/src/i18n/resources.ts`
+the first supported device language and falls back to English. The two clients share common namespaces. `app/expo/src/i18n/resources.ts`
 registers each language code and native name once and loads locale bundles on
 demand via static `require(...)` calls so Metro bundles every language into
 Hermes bytecode while startup initializes only the active language. Language
 switches load the target language synchronously and prune inactive languages
 from the `i18next` store; missing keys lazily load only the corresponding
 English namespace on demand. `languages.ts` resolves the device language and
-supplies the shared setting options. Each locale directory exports its
-namespaces through `index.ts`.
+supplies the shared setting options. Android loads the namespaces exported by `index.ts`. Swift compiles native string tables from the JSON files, including the iOS-only `settingsIos` namespace.
 
 Clipboard, Devices, and Settings align their root titles within each platform.
-On iOS, Clipboard, Devices, and Settings share the same `IosTabHeader` component
+On iOS, Clipboard, Devices, and Settings share the same `RootTitle` component
 using a compact `title2` (22pt bold) title on the leading edge aligned to the
 16pt content margin and detached 44-by-44-point native Liquid Glass circular
 action buttons on the trailing edge of the same row (Search and More on
@@ -471,7 +543,11 @@ to prevent outside-tap pass-through. Long titles can wrap within the leading
 area. See Apple's guidance on
 [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
-Bottom navigation on iOS uses an icon-only Liquid Glass floating capsule paired
+At window widths of 600 points or more on iPad, [TabletTabs](../../app/ios/Unic/TabletWorkspace.swift)
+centers the three root destinations in the header. Tap or drag across the text
+labels to switch sections. The clipboard title reflects the selected type.
+Add stays at the lower left. Search and selection replace the root controls.
+On iPhone and narrow iPad windows, bottom navigation uses an icon-only Liquid Glass floating capsule paired
 with a detached trailing `+` circle (62pt expanded, collapsing symmetrically to
 48pt circles on downward scroll and expanding on upward scroll, tap of the
 minimized active-tab circle, tab switch, or return from sub-pages). Tapping `+`
@@ -495,15 +571,13 @@ hidden state before a native picker opens.
 
 On iPhone, the history detail page hides the tab bar while open. Dismissing
 the send sheet leaves the detail page visible. The native entry animation
-slides the page into place and fades in the backdrop. React keeps the resting
-transform so a later render cannot replay a partial entrance. Edge swipes,
-returns and interrupted exits use the live horizontal transform.
+slides the page into place and fades in the backdrop. SwiftUI owns the navigation stack and interactive back gesture.
 
 On iOS and Android, the account page opens with Danger Zone collapsed. Expand
 the row to see the account deletion action and its explanation. Starting
 account deletion requires two confirmations.
 
-On iOS and Android, both the Add Device sheet (`PairingSheets.tsx`,
+On iOS and Android, both the Add Device sheet (`Devices.swift`,
 `PairingNearbySheet.tsx`) and Onboarding pairing step (`NearbyPairingSection.tsx`)
 anchor the static pairing methods (QR scan, 6-digit code/ticket entry, and local
 code/QR) at the top and place dynamic LAN Nearby discovery below them so
@@ -517,13 +591,13 @@ bottom-anchored sheets with dynamic lists, mode toggles, or lower sections keep 
 fixed top edge, header, and bottom action anchor (expanding to full screen
 automatically when the soft keyboard opens).
 
-Android 在 `AppBottomSheet` 首次测得有效高度后才开始入场。键盘关闭时，弹窗根视图至少占满窗口高度，避免原生窗口首次测量偏小时面板悬空。已配对设备详情使用 `0.88` 的固定高度比例，为 Compose 开关和按钮预留空间，内容可滚动。保存按钮所在的原生容器完成布局后，详情面板才开始展示。关闭时保留设备内容至退场结束，期间不再更新面板位移所用的高度。Android CI 在同一段 `shell` 录像中检查五次打开，拦截遮罩前提前露出的面板和入场回跳。参见[设备详情动效验收](../../app/expo/e2e/README.md#android-device-sheet)。
+Android 在 `AppBottomSheet` 首次测得有效高度后才开始入场。键盘关闭时，弹窗根视图至少占满窗口高度，避免原生窗口首次测量偏小时面板悬空。已配对设备详情使用 `0.88` 的固定高度比例，为 Compose 开关和按钮预留空间，内容可滚动。保存按钮所在的原生容器完成布局后，详情面板才开始展示。关闭时保留设备内容至退场结束，期间不再更新面板位移所用的高度。Android CI 在同一段 `shell` 录像中检查五次打开，拦截遮罩前提前露出的面板和入场回跳。参见[设备详情动效验收](../../app/mobile/e2e/README.md#android-device-sheet)。
 
 Both iOS and Android keep Clipboard
 history cards and list rows free of in-list receiving placeholder cards and
 sending progress overlays; on iOS, active and failed transfers surface through
-the floating bottom dock (`HomeTransferDock`) and the top-bar menu into the
-in-flight transfer panel (`ReceiveResultsSheet.ios.tsx`). Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section
+the floating bottom dock (`TransferDock`) and the top-bar menu into the
+in-flight transfer panel (`Transfers.swift`). Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section
 header and equal-height status/identity pills, a single left-anchored native
 progress indicator across probing/scanning/ready, and in-place 360° refresh-icon
 rotation. On a manual refresh, `useNearby.ts` holds fast idle results until
@@ -536,7 +610,7 @@ Cross-state layout stability and static structural guards for mobile sheets are
 enforced by `app/expo/designspec/laws.toml` (`[state_stability]`),
 `app/expo/designspec/stability.toml`, `app/expo/scripts/designspec/stability.mjs`,
 and `app/expo/scripts/designspec/stability.test.mjs`. On iOS, grouped clipboard
-history list rows (`HistoryListRow.tsx` and `historyRowSwipe.ts`) keep an
+history list rows (`History.swift` and `SwipeRow.swift`) keep an
 always-opaque card foreground with a UI-thread swipe-gated pressed overlay,
 reveal flush inset-grouped trailing More/Delete and leading Copy actions
 proportionally with spring-driven full-swipe delete takeover and rubber-band
@@ -547,9 +621,7 @@ stationary outside the translated surface; these invariants are enforced by
 `app/expo/scripts/designspec/swipe_motion.mjs`, and
 `app/expo/scripts/designspec/swipe_motion.test.mjs`.
 
-Long-pressing a history card opens a three-zone spatial context overlay shared
-through `useCardContextDock` and `useCardContextTransition` with platform
-presentations in `CardContextOverlay.ios.tsx` (Liquid Glass) and
+Long-pressing a history card opens a three-zone context overlay in `HistoryItem.swift` (Liquid Glass) and
 `CardContextOverlay.android.tsx` (Material 3 Expressive). A top rail shows the
 source device, relative time, tag entry, pin toggle, and close control; the
 centered preview card supports vertical scrolling, a detail shortcut, and
@@ -570,40 +642,23 @@ indicator starts indeterminate, shows progress when available and switches
 to installation preparation at completion. Dismissing the dialog leaves the
 download running. About shows progress and lets the user cancel the download.
 
-Native builds (`modules/unic-engine`) embed the root Go Engine via
-`bindings/mobile`. iOS links `UnicCore.xcframework` in its native host and
-implements pairing QR scanning in Swift (`PairingQRScanner`). Android loads
-`libgojni.so` from `unic-engine.aar` in the private `:sync` process and
-implements pairing QR scanning natively via Camera2 + ZXing Core
-(`PairingQRScannerActivity`) without `expo-camera` or ML Kit. Word-picker
-segmentation (`UnicEngine.segmentWords`) uses OS-native tokenizers
-(`NLTokenizer` on iOS and `android.icu.text.BreakIterator` on Android) without
-bundling static JS dictionaries. `src/engine/` drives live
-setup/v1 migration (`MigrationSession`), history queries/previews, pairing code
-and ticket approval with mandatory fingerprint review, device sync management,
-actions and streaming file commits. Demo and production share the same UI
-screens, Zustand stores, and event pipeline by swapping the internal
-`UnicEngineRuntime` (`src/engine/nativeRuntime.ts` vs `src/engine/demoRuntime.ts`).
-Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo`, passing dev-app-only launch overrides
-(`UNIC_RUNTIME=demo`, `UNIC_DEMO_SCENE`, `UNIC_DEMO_STAGE`, `UNIC_DEMO_LANGUAGE`,
-`UNIC_DEMO_THEME`, `UNIC_DEMO_TAB`, `UNIC_DEMO_SETTINGS_SECTION`,
-`UNIC_DEMO_SEED_JSON`, `UNIC_DEMO_SEED_B64` read synchronously via
-`UnicEngine.getDemoLaunchConfig()` only for `app.uniclipboard.UniClipboard.dev`
-and `app.uniclipboard.android.dev`), or running non-production JS-only sessions
-without the native module binds the in-memory demo runtime and declarative
-scenes (`src/engine/demoScenes.json` merged onto `src/engine/demoSeed.default.json`).
-`app/expo/scripts/capture-demo-scenes.mjs` (`npm run scenes:list` /
-`npm run scenes:capture`) drives iOS Simulators and Android Emulators through
-those native launch overrides (without URL schemes) to export deterministic PNG
-screenshots for PR visual review. Production release bundles
-(`UNIC_MOBILE_VARIANT=production`) redirect `demoRuntimeLoader` by resolved
-absolute path in `metro.config.js` to a no-op stub (`demoRuntimeLoader.prod.ts`)
-so demo runtime, scene registry, and fixtures are excluded from release
-artifacts, enforced by `app/expo/scripts/verify-shell.mjs`.
-Demo image history keeps source metadata and supplies prepared preview URIs
-through the same preview interface as the native runtime.
-The [mobile E2E runner](../../e2e/mobile/README.md#evidence) uses the same demo
-flows for assertions, screenshots, and opt-in local recordings for PR review.
+Both clients embed the Go Engine through `bindings/mobile`. The iOS host
+links `UnicCore.xcframework` directly, scans pairing codes in Swift and
+segments text with `NLTokenizer`. The Android module loads `libgojni.so`
+from `unic-engine.aar`, uses Camera2 and ZXing Core for pairing and uses
+`android.icu.text.BreakIterator` for text selection. The clients keep
+fingerprint approval and setup decisions in the Engine.
+
+Only the Android app has a swappable JavaScript runtime. Android demo and
+production builds share the same screens and Zustand stores. The development
+build accepts `EXPO_PUBLIC_UNIC_RUNTIME=demo` and isolated launch overrides
+via `UnicEngine.getDemoLaunchConfig()` for `app.uniclipboard.android.dev`.
+[The capture script](../../app/expo/scripts/capture-demo-scenes.mjs) drives
+Android emulator scenes from `demoScenes.json` and `demoSeed.default.json`.
+Production Metro builds replace the loader with `demoRuntimeLoader.prod.ts`
+and [bundle verification](../../app/expo/scripts/verify-shell.mjs) rejects
+demo modules. Use the [native iOS simulator suites](../../app/ios/README.md#simulator-acceptance)
+for live iOS screenshots and recordings.
 
 Android's `:sync` process owns the Engine, profile setup and migration, sync
 preferences, and the native clipboard controllers. The foreground service and
@@ -707,7 +762,7 @@ changes and continue after dismissal until completion or keyboard shutdown.
 An attempt that finishes offscreen leaves the button available on the next visit.
 
 Both extensions use the Swift sender in
-`app/expo/modules/unic-engine/ios/Extensions/`. It reads the selected device's
+`app/ios/Host/Extensions/`. It reads the selected device's
 enabled routes and submits the existing history ID on the host's Engine
 queue or actor. If that device has an approved LAN binding but no usable
 connection or Relay route, the picker waits before the first submission.
@@ -738,7 +793,7 @@ lock. An error in either step leaves release unconfirmed.
 
 The main app lets admitted sends, including Relay uploads, run for up to
 25 seconds in the background, reserving five seconds of the available time
-for Engine release. While JavaScript polling pauses, the iOS host updates
+for Engine release. While foreground polling pauses, the iOS host updates
 the existing Live Activity from Engine byte counts. It ends the activity
 when sends finish or the window closes. The host tracks up to 64 sends
 in memory. Final snapshots captured in the background survive Engine
@@ -872,16 +927,16 @@ Mobile shows a send state while byte counts are unavailable. Once byte counts
 arrive, the progress indicator uses the reported bytes and the total. The
 delivery state still follows the receipt.
 
-Mobile browser sign-in uses Expo Crypto's native random generator for the PKCE
+Browser sign-in uses SecRandomCopyBytes on iOS and Expo Crypto on Android for the PKCE
 verifier and OAuth state, and its native SHA-256 digest for the S256 challenge.
 On iOS a callback received in the background waits up to ten seconds for the
 host to resume the Engine in the foreground. The host keeps the grant in
 memory, exchanges it once after resumption, and discards it on timeout,
 shutdown, or resumption failure. The normal background release frees the
 shared profile for the Keyboard Extension.
-The JS login flow hands only temporary authorization parameters to the
-Go binding and receives secret-free status snapshots without retaining tokens or
-relay keys in JS storage, while official relay settings hide manual key
+The mobile clients pass only temporary authorization parameters to the
+Go binding and receive secret-free status snapshots without retaining tokens or
+relay keys in presentation state, while official relay settings hide manual key
 controls and self-hosted URLs keep write-only key entry (separate from Cloud web
 `/account/api-keys` and `/account/devices` acceptance). The native bridges run
 Cloud status and monthly relay usage reads outside the serial Engine queues.
@@ -900,18 +955,42 @@ and automatic application separately. Android observes clipboard changes only
 while the app can read the clipboard. iOS offers an explicit read after
 detecting a change.
 
-The history views obtain file names through short-lived content leases. The
-Android and iOS history views display single PNG and JPEG files with image
-previews. The mobile binding checks the image header against the file extension
+The history views obtain file names through short-lived content leases.
+Android history uses the mobile binding for single-image file previews. The mobile binding checks the image header against the file extension
 and limits each file preview input to 32 MiB and PNG or JPEG previews to
 16 million pixels. For a single HEIC or HEIF file, the history view asks the
 local system decoder for a PNG thumbnail with a longest edge of 1,024 pixels.
 Android uses its decoder on Android 9 and later when it supports the image.
 The binding publishes the validated thumbnail in the private preview cache.
-The file card remains usable if a preview is unavailable. Export and send
-use the original file. The iOS Keyboard Extension includes eligible PNG
+The [iOS app](../../app/ios/Unic/HistoryPreview.swift) checks up to 64 KiB
+of a single file with Image I/O, regardless of its name or declared MIME type.
+For supported images up to 32 MiB it stages a private temporary original
+for the lifetime of the preview. Grid, list and detail previews use the primary
+image. File preview bitmaps are limited to 16 million pixels. An unsupported
+or unavailable image keeps its file card. Filtering, saving, copying and sending
+preserve the original file. The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
+
+The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) releases each
+card's bitmap when the card scrolls off screen. A compact detail transition
+retains visible thumbnails so an interactive return can reveal the grid
+without waiting for another decode. The grid and both detail
+layouts share a [serial image decoder](../../app/ios/Unic/Media.swift)
+outside the main and Engine queues. It reads the preview source at
+the display width in pixels and accounts for orientation and square cropping.
+The requested long edge is at most twice that width. The full-screen viewer
+keeps the current bitmap during a gesture. At the end of a zoom it reuses
+the bitmap if its long edge already matches the requested pixel count,
+including further zooms beyond the source resolution.
+
+For upright RGB images with 8 or 16 integer bits per component, the viewer
+draws directly into a Core Graphics bitmap when the requested long edge
+exceeds half the source length. The bitmap keeps the source color space
+and component depth. At native resolution the draw uses no interpolation.
+Smaller thumbnails, rotated or mirrored images and unsupported bitmap
+formats use Image I/O thumbnail generation. Display resizing never rewrites
+a stored representation.
 
 An original TIFF representation uses the same private preview cache. The mobile
 binding stages the leased bytes on disk and serializes thumbnail generation. It
@@ -962,7 +1041,10 @@ Explicit cleanup can partially succeed before returning an error. Regardless of
 its result, the client invalidates preview caches and superseded history
 requests, clears cached preview URLs, and releases the pagination loading state.
 A preview response from an older cache epoch cannot repopulate the cache.
-Opening Storage or completing cleanup refreshes the disk estimate. The binding
+Opening Storage or completing cleanup refreshes the disk estimate. On iOS,
+[Storage](../../app/ios/Unic/Preferences.swift) requests a fresh estimate
+when the cleanup attempt ends, including after partial removal. It restores
+the cleanup action and lets the original error reach the app alert. The binding
 measures the profile and cache. Android uses per-UID storage statistics and iOS
 counts the application bundle and private containers. The managed storage
 limit excludes the private inbox. A save reads the original private file directly.
@@ -1030,7 +1112,7 @@ extension only requests app activation when the user taps **Unic ↗**. It
 never reads clipboard contents.
 
 The app, Shortcuts, keyboard and Share Extension use the same
-[iOS format list](../../app/expo/modules/unic-engine/ios/IOSClipboardFormats.swift)
+[iOS format list](../../app/ios/Host/IOSClipboardFormats.swift)
 for plain text, HTML, PNG, JPEG, TIFF, WebP, GIF, HEIC and HEIF. The
 clipboard and Shortcuts image selectors use the image subset. Native image
 write-back remains PNG-only. The Share Extension advertises no write
@@ -1190,7 +1272,7 @@ before loading the binding. SQLite uses this directory for temporary files
 during history deletion and other database operations. The store and backup
 reader retain the same schema and connection policies.
 
-The default Expo build keeps its isolated shell identity. The production
+The Android development build keeps its isolated shell identity. The production
 variant preserves the previous mobile package identities and resolves each
 platform's version independently from `release/products.toml`. The Android
 shell skips automatic update checks. Developers can still check for updates
@@ -1198,10 +1280,9 @@ manually in Settings. The mobile binding owns its observability controller
 and the profile's upload switch.
 See [release construction](releases.md) and [observability](observability.md).
 
-Generated native directories belong under `app/expo/ios` and `app/expo/android`
-and are ignored. `app/ios` and `app/android` are not build inputs. `npm run verify`
-checks source boundaries, TypeScript, pinned navigation patches, Expo prebuild
-and both Metro/Hermes bundles. The native live suite covers first install,
+Expo generates only `app/expo/android`. The iOS project is checked in.
+`npm run verify` checks source boundaries, TypeScript, design invariants,
+Android prebuild and the Android Metro/Hermes bundle. The native live suite covers first install,
 history and search, the device page, and diagnostics. Store candidate
 construction and physical-device sync soak have separate acceptance evidence.
 See [the UI shell receipt](../exec/expo-ui-shell.md),

@@ -4,9 +4,9 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import { unicEngineNative } from '@/engine/nativeModule';
 import type { ExternalAccess } from '@/engine/runtime';
-import type { SettingEdit } from './liveSettings';
+import type { AndroidSettingFieldEdit } from './android/SettingsFieldDialog';
 
-export function useExternalAccess(onEdit: (edit: SettingEdit) => void) {
+export function useExternalAccess(onEdit: (edit: AndroidSettingFieldEdit) => void) {
   const { t } = useTranslation();
   const [state, setState] = useState<ExternalAccess>();
   const [token, setToken] = useState('');

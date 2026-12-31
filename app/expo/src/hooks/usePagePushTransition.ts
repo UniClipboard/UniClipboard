@@ -28,7 +28,7 @@ const PUSH_OFFSET = 0.12;
 export function usePagePushTransition(
   onDismiss: () => void,
   onEnterComplete?: () => void,
-  /** 入场起点的水平偏移占屏宽比例:默认为 M3 shared axis 的少量位移,iOS 推入传 1(整屏宽) */
+  /** 入场起点的水平偏移占屏宽比例:默认为 M3 shared axis 的少量位移 */
   pushOffset: number = PUSH_OFFSET
 ) {
   const { width } = useWindowDimensions();

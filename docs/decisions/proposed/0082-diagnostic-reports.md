@@ -37,7 +37,7 @@ with an authenticated, report-specific grant. The ID alone grants no access.
 ## Why a separate action
 
 Today [Desktop](../../../app/desktop/cmd/unic-desktop/diagnostics_actions.go)
-opens a save dialog. [iOS](../../../app/expo/src/screens/settings/ios/DiagnosticsPage.tsx)
+opens a save dialog. [iOS](../../../app/ios/Unic/RootSettings.swift)
 opens the system share sheet. [Android](../../../app/expo/src/screens/settings/android/DiagnosticsSection.tsx)
 also supports saving a document. The [issue form](../../../.github/ISSUE_TEMPLATE/bug_report.yml)
 asks for a file. All three flows end before support can confirm receipt.
@@ -91,8 +91,8 @@ Update both [English](../../../.github/ISSUE_TEMPLATE/bug_report.yml) and
 [Chinese](../../../.github/ISSUE_TEMPLATE/bug_report_zh.yml) forms, support
 instructions, privacy disclosures and the [export guide](../../../docs-site/content/docs/en/help/export-diagnostic-logs.mdx)
 together with rollout. Revise the local-only recording notice on
-[iOS](../../../app/expo/src/i18n/locales/zh/settingsIos.json) and
-[Android](../../../app/expo/src/i18n/locales/zh/settingsAbout.json) in all
+[iOS](../../../app/mobile/locales/zh/settingsIos.json) and
+[Android](../../../app/mobile/locales/zh/settingsAbout.json) in all
 locales. Recording remains local until the user explicitly shares a filtered
 snapshot. A public issue needs no diagnostic attachment.
 
@@ -419,7 +419,7 @@ the exact source and build identities with each run.
 | Claim | Owner and evidence |
 | --- | --- |
 | DR01, DR02 on Desktop | Extend [diagnostic export](../../../app/desktop/e2e/cases/desktop-diagnostic-export.txtar) and [settings](../../../app/desktop/e2e/cases/settings-diagnostics.txtar) with isolated retained logs. Confirm zero upload traffic on local save or cancelled preview. With the daemon down, confirm a real support read of the shown ID. Repeat on the native settings and startup surfaces. |
-| DR01, DR02 on Mobile | Extend [Mobile diagnostics](../../../bindings/e2e/mobile-diagnostics/main.go) and the [live settings flow](../../../app/expo/e2e/flows/live-devices-settings.mjs) on iOS and Android. Verify telemetry stays off, memory fallback is marked, existing ZIP actions never contact the report service and **Share ID** sends only the ID. |
+| DR01, DR02 on Mobile | Extend [Mobile diagnostics](../../../bindings/e2e/mobile-diagnostics/main.go) and the [live settings flow](../../../app/mobile/e2e/flows/live-devices-settings.mjs) on iOS and Android. Verify telemetry stays off, memory fallback is marked, existing ZIP actions never contact the report service and **Share ID** sends only the ID. |
 | DR01, DR02 on the wire | Exercise a local service with both actual projectors. Inspect bytes before storage. Seed excluded fields, a torn last line and a hang stack. Reject malformed, oversized or over-budget requests. Interrupt after commit, restart, recover by key and check identical retries and conflicting bodies. |
 | DR03, DR04 | Hold a POST until after deletion. Pause a support page before release and separately delete, revoke or expire. Deny all four operations. Crash after server deletion before acknowledgement. Retry deletion on restart without showing the old ID. Reject a different report under the same grant, ID-only and owner-key reads against support. Verify no leak from error, cache, proxy, audit or tool output. |
 | DR05 | Check the last eligible instant and the exact expiry with controlled time. Stop the cleanup worker. Reads still fail. Resume it and verify deletion from storage within the stated bound. Measure peak memory, elapsed time and idle work with maximum input. |

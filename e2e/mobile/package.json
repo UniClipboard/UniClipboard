@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "doctor": "e2e doctor",
-    "test:ios": "node ../../app/expo/e2e/run.mjs --suite v1 --platform ios",
-    "test:android": "node ../../app/expo/e2e/run.mjs --suite v1 --platform android",
+    "test:ios": "node ../../app/mobile/e2e/run.mjs --suite v1 --platform ios",
+    "test:android": "node ../../app/mobile/e2e/run.mjs --suite v1 --platform android",
     "check": "node check.mjs"
   },
   "devDependencies": {

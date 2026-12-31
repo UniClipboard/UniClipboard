@@ -19,7 +19,7 @@ export interface ClipboardCardViewModel {
 }
 
 /**
- * 卡片内容分支所需的平台无关派生数据，被卡片本体与 iOS 长按预览共用，
+ * 卡片内容分支所需的平台无关派生数据，
  * 避免两处各自重新判定 displayKind。
  */
 export function useClipboardCardViewModel(item: ClipboardItem): ClipboardCardViewModel {

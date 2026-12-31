@@ -37,26 +37,5 @@ export type { AppCardProps } from './AppCard';
 export { AppBottomSheet } from './AppBottomSheet';
 export type { AppBottomSheetProps } from './AppBottomSheet.types';
 
-export { IosBottomSheet } from './IosBottomSheet';
-export type { IosBottomSheetProps } from './IosBottomSheet';
-
 export { AppDropdown } from './AppDropdown';
 export type { AppDropdownProps, AppDropdownOption } from './AppDropdown';
-
-export { GlassContainer } from './GlassContainer';
-export type { GlassContainerProps, GlassShape } from './GlassContainer';
-
-export { SheetHeader, SheetCircleButton } from './SheetHeader';
-export type { SheetHeaderProps, SheetCircleButtonProps } from './SheetHeader';
-
-export {
-  IosSheetPage,
-  IosSheetForm,
-  IosPageChromeProvider,
-  useIosPageChrome,
-} from './IosSheetPage';
-export type {
-  IosSheetPageProps,
-  IosSheetFormProps,
-  IosPageChrome,
-} from './IosSheetPage';

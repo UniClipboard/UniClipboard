@@ -114,16 +114,16 @@ New GitHub Release drafts use `Unic Desktop <version> (build <number>)`, `Unic A
 
 ### Mobile candidates
 
-Expo development builds use the `.dev` application IDs and the same colorful
+Mobile development builds use the `.dev` application IDs and the same colorful
 cat icon on Android and iOS. Android also supplies adaptive and monochrome
 layers. Production builds use the IDs from `release/products.toml` and the
-black and white icon from `app/expo/app.json`.
+black and white icon in each platform’s production asset catalog.
 
 [Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs
 for each ten-PR batch, the daily fallback, weekly and on manual dispatch.
 Mobile release packaging also runs this workflow with the standalone Engine
 job disabled. The full workflow verifies mobile
-bindings, the Engine boundary and Expo bundles. It runs the native suite
+bindings, the Engine boundary and Android Expo bundle. It runs the native suite
 on iOS and Android and the demo `shell` suite on Android.
 Each platform calls [native acceptance](../../.github/workflows/mobile-native.yml)
 with its own build dependency. Android archives the native and demo APKs
@@ -132,7 +132,7 @@ iOS archives the signed Simulator app with its directory structure intact.
 Tests check the archive digest, source commit and iOS signature before use.
 The Android shell job enables transition animations for the
 demo suite and checks five paired-device sheet openings in the `shell`
-recording with [DesignSpec](../../app/expo/e2e/README.md#android-device-sheet).
+recording with [DesignSpec](../../app/mobile/e2e/README.md#android-device-sheet).
 The native artifacts include the video and `device-sheet.json`.
 CI uploads native receipts and Expo bundle
 verification artifacts separately.
@@ -148,11 +148,10 @@ with the iOS 27.2 runtime before enabling the switch. Put Homebrew SQLite
 first on the test guest's PATH. The macOS 26 system CLI can fail with
 `SQLITE_CANTOPEN` when opening a WAL database read-only without its sidecar files.
 
-Allow Maven Central
-redirects to `repo.reactnative.dev` for both build roles. After CocoaPods
-installation, Simulator and release builds check for `React-Core-prebuilt`
-and `ReactNativeDependencies`. The precompiled Expo modules link both
-frameworks. A source fallback can produce a signed app that fails to launch.
+The iOS build compiles the [native project](../../app/ios/Unic.xcodeproj) with
+the Go XCFramework. Export uses the manifest version, build number,
+production icon, App Groups and Keychain group. The simulator uses the
+development identity. Android uses Expo prebuild and Gradle.
 
 The iOS live suite gives XCTest runner preparation seven minutes for the cold
 build, connection and health check. The emulator runs on a separate runner
@@ -212,12 +211,10 @@ Direct-download APKs (and F-Droid) enable
 `expo.useLegacyPackaging=true` and `android.enableBundleCompression=true` so
 native libraries, DEX bytecode, and the Hermes bundle are deflated inside the
 APK, while the Google Play AAB keeps both flags `false` so Play handles wire
-compression and serves `mmap`-friendly uncompressed splits. Both Android and
-iOS release builds shrink unused resources/locales (`resourceConfigurations`
-matching the five app languages), strip local symbols from `UnicCore`, pack
-Android Go dynamic relocations with `RELR` (`-androidapi=30`), implement QR
-scanning natively without `expo-camera` or ML Kit, and externalize iOS Hermes
-source maps out of the `.app` bundle. The GitHub Release and numbered FlareRelease
+compression and serves `mmap`-friendly uncompressed splits. Android restricts resources to the supported languages and packs Go relocations
+with `RELR` (`-androidapi=30`). The iOS archive embeds one stripped dynamic
+`UnicCore` framework and three native extensions. iOS symbolication uses dSYMs.
+The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. Alpha GitHub pages show the candidate
 build; Stable GitHub pages group every same-version build through the candidate
@@ -230,7 +227,7 @@ requests its saved channel and preserves Alpha after installing a Stable build.
 
 The F-Droid build uses the production Android package ID and the version from
 `release/products.toml`. Run `bash app/expo/scripts/build-fdroid-android.sh`
-with the Node version in `app/expo/.nvmrc`, JDK 17, Python 3.11 or later,
+with the Node version in `app/.nvmrc`, JDK 17, Python 3.11 or later,
 Android SDK Platform 36, Build Tools 36.0.0, and NDK 27.1.12297006 installed
 under `ANDROID_HOME`. The script supports separate `prepare` and `assemble`
 phases so the packager can scan the prepared source tree before compilation.
@@ -372,8 +369,8 @@ API (`submit_for_review=true`, supporting `MANUAL` or `AFTER_APPROVAL`).
 Android release jobs restore Gradle dependencies and task outputs through
 `setup-gradle`. Both APK and AAB builds enable Gradle's task-output cache. Only
 `main` writes Gradle cache entries. iOS release jobs on `main` cache the Xcode
-compilation store by runner architecture, Xcode build version, and the Expo
-lockfile. Xcode applies a 1 GiB compiler cache limit and logs compiler cache hits.
+compilation store by runner architecture, Xcode build version, and the Xcode
+project. Xcode applies a 1 GiB compiler cache limit and logs compiler cache hits.
 Each release builds, signs, and verifies its own candidate.
 
 The production variant retains `app.uniclipboard.android` and
@@ -478,9 +475,9 @@ default branch at 01:00 UTC+08:00. It checks Desktop, iOS, and Android
 independently against the source tag of each product's highest published
 numbered GitHub Release. It skips a product when the source diff contains no
 production inputs for that product. Shared Engine changes affect all three.
-Shared Expo and binding changes affect both mobile products. Host-specific
-source, native modules, and platform-specific Expo variants affect their own
-product. Documentation, tests, release metadata, and CI orchestration do not
+Shared translations and bindings affect both mobile products. Locale entry
+points in TypeScript and Expo sources affect Android. Swift sources and
+`settingsIos.json` affect iOS. Documentation, tests, release metadata, and CI orchestration do not
 trigger a daily Alpha.
 
 After a Stable release, the daily workflow advances the minor version and

@@ -11,21 +11,20 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 - **Send Directly**: Tap the bottom `+` menu to take a photo, pick images from your photo library, or select files from the system document picker.
   - On Android, if a device disconnects while you use **Photo library**, stay on the Unic home screen after choosing a photo. If Unic saves the photo but finds no available device, it can wait up to 30 seconds. It only waits for devices connected before you opened the library. It tries sending once to those that reconnect with file sync still enabled.
   - Tap **Cancel**, leave the home screen, or switch apps to stop waiting. The photo stays in your history. If you see **Saved on this device. Not sent.**, tap **Send to** to choose a device. Once the file arrives on Windows, [copy the picture or the original file from history](./history-and-search#browse--restore).
-- In **Devices → Add Device**, tap the [nearby device](./devices) that matches the other device’s 4-digit label. Verify the full fingerprint and tap **Confirm & Connect** on both devices. You can cancel anytime while waiting.
+- Open **Devices → Add Device** and select the [nearby device](./devices) matching the other device’s 4-digit label. Compare the full fingerprint on both devices. On iOS, turn on **I verified the fingerprint** and tap **Approve and allow sync**. Confirm on the other device too.
   - If the other device is missing, look under **Can’t find a nearby device? Try another way to connect**. Tap **Scan pairing QR code** or **Enter 6-digit code**. To enter the code on the other device instead, tap **Show This Device’s Code**.
   - On Android, opening **Devices → Scan QR** or canceling a scan won’t pause sync with paired devices. If you return to the phone’s home screen while scanning, Unic follows your background sync settings.
-  - New pairings default to **Automatic sync**; choose **LAN Direct only** under **Advanced** to restrict a pairing to your local network.
-  - After switching networks, open **Devices** to check the [connection status](./devices#manage-devices--pause-sync). A device shows **Connected** if any approved path is connected with automatic sync on.
+  - To limit sync to your local network, choose **Access → Local network** on iOS or **Advanced → LAN Direct only** on Android.
+  - After switching networks, open **Devices** to check the [connection status](./devices#manage-devices--pause-sync). A device shows **Online** on iOS or **Connected** on Android if any approved path is connected with automatic sync on.
   - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).
 - Devices already paired through Tailcat can [invite you to enable LAN Direct](./devices#enable-lan-direct-for-paired-devices). Keep Unic in the foreground and check **Devices** for requests. In the device details, you can toggle automatic sync separately for the local network and Tailcat.
-- **Export & Share**: For a single image or video file (including PNG or MP4 received from another device), long-press its card or open **More** in details and choose **Save to gallery**. Use **Save file** for other files. Details also open web links and the system share sheet.
+- **Save images and files**. On iOS, open the item and tap the down arrow. Save image entries to Photos and videos or other files to Files. On Android, long-press a card or tap **More** in details. Choose **Save to gallery** for a single image or video, or **Save file** for other files.
 - Open **Settings → Storage** to [check usage and free up space](#manage-files-received-over-lan), set a storage limit or [import v1 history](../migration/v1-to-v2). Export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
 - **Cloud & Hybrid Relay**
-  - Sign in to Unic Cloud at the top of **Settings** to enable offline delivery through [Hybrid Relay](./hybrid-relay).
+  - Sign in to Unic Cloud under **Settings → Cloud Services**. On iPhone or iPad, tap **Enable Cloud Relay** to use official [Hybrid Relay](./hybrid-relay).
   - To run your own relay, go to **Settings → Advanced network → Hybrid Relay** and tap **[Self-hosting guide](./self-hosting-relay)**. Once your relay is ready, enter and save the **Server URL**, then turn on **Enable Hybrid Relay**.
   - If you switch apps or lose your connection while Unic renews your session, reopen Unic when you’re back online. It can finish renewing your session automatically.
-  - On iOS, a yellow dot on the **Settings** icon means you need to sign in to Unic Cloud again. The dot stays visible when the navigation bar collapses with **Settings** selected. VoiceOver reads “Sign in again.”
-  - Under **Settings → Cloud Services**, tap your account and choose **Sign in again** or **Sign out**. The dot disappears after you sign in or out successfully.
+  - If your account under **Settings → Cloud Services** shows **Sign in again**, tap the account and choose **Sign in again**. Choosing **Sign out** stops official Hybrid Relay on this device.
 
 <div className="my-4 flex flex-wrap justify-center gap-6">
   <img
@@ -70,24 +69,28 @@ The [Plugin Marketplace](../plugins/marketplace) is currently available on Deskt
 Scripts and automation tools can use the [HTTP API](../cli/external-clipboard-api) to read or write your phone’s clipboard or subscribe to changes. External access is off by default. It works only while the main Unic app is in the foreground.
 
 <Callout type="warn">
-Keep the default listen address `127.0.0.1` to allow connections only from this device. Choosing `0.0.0.0` exposes the service on all network interfaces. HTTP sends the token and clipboard data without encryption. Choose this address only if another device needs access on a trusted network.
+HTTP sends the token and clipboard data without encryption. For access from other devices, use a trusted network. Turn on **Local network** on iOS or set **Listen address** to `0.0.0.0` on Android. Both options expose the service on all network interfaces.
 </Callout>
 
 1. Open **Settings** in Unic. On iOS or iPadOS, tap **Extensions & permissions → External access**. On Android, tap **Extensions → External access**.
 2. Check **Allow reading** and **Allow writing**. Both are on by default. Turn off any permission your tool doesn’t need. Subscriptions require read access.
-3. Check **Listen address** and **Port**. For a tool on the same device, keep the default `127.0.0.1:17420`.
-4. Tap **Show or create token**. Enter the token in your trusted tool’s Bearer token field, then tap **Hide token**. Turning on external access alone won’t create a token.
-5. Turn on **Enable external access** and check for **Listening**. Have your tool send [`GET /ext/v1/health`](../cli/external-clipboard-api#verify-the-connection). A `200` response confirms the connection and token work.
+3. For a tool on the same device, keep port `17420`. Leave **Local network** off on iOS. On Android, keep **Listen address** set to `127.0.0.1`.
+4. Tap **Show access token** on iOS or **Show or create token** on Android. Enter the token in your trusted tool’s Bearer token field, then hide it.
+5. Turn on **External access** on iOS or **Enable external access** on Android. Check for **Listening**. Have your tool send [`GET /ext/v1/health`](../cli/external-clipboard-api#verify-the-connection). A `200` response confirms the connection and token work.
 
-If Unic can’t listen, it keeps your settings. Tap **Port** and choose an unused port (`1–65535`). Update the port in your tool too. If the original port is free again, tap **Refresh status or retry**.
+If Unic can’t listen, choose an unused port (`1–65535`) and update your tool to match. On iOS, tap **Save**, then **Refresh** to check the status. On Android, tap **Refresh status or retry**.
 
 Moving Unic to the background closes connections even with Android background auto-sync on. When you return, Unic tries to listen again using your saved settings. The keyboard, share extension, and Shortcuts can’t start the API.
 
-If the token leaks, tap **Rotate token** and confirm. The old token stops working immediately and existing event streams close. Update the token in your tool and reconnect.
+If the token leaks, tap **Replace token** on iOS or **Rotate token** on Android and confirm. The old token stops working immediately and existing event streams close. Update the token in your tool and reconnect.
 
 ## iOS Highlights
 
-Because iOS limits background execution and silent clipboard reads, Unic gives you five practical workflows:
+### Browse history on iPad
+
+- In a wide window, use the tabs at the top to switch between **Clipboard**, **Devices**, and **Settings**. In **Clipboard**, filter by type on the left. Tap a card to see details on the right.
+- In a narrower window, details open in a sheet. Narrow the window further and the tabs move to the bottom. Tap the remaining icon to expand a collapsed bar.
+- Double-tap a history card to copy it. To zoom in on an image, open its details, tap the image to view it full screen, then double-tap or pinch.
 
 ### 1. Paste Without Repeated Prompts (iOS 16+)
 
@@ -217,14 +220,13 @@ If you see **Target device is unavailable**, Unic stops the send—check pairing
 
 ### 5. Live Transfer Progress & Dynamic Island
 
-When sending or receiving larger images or files on iOS, Unic keeps progress clear and unobtrusive:
+Open **Clipboard → … → Transfers** at the top right. During a transfer from **Send to**, you can also tap the sending bar at the bottom.
 
-- **Home screen progress**: Active transfers do not insert placeholder cards or progress overlays into the history grid or list. In both Grid and List views, a floating bar at the bottom summarizes send (`↑`) and receive (`↓`) activity and opens the transfer sheet on tap.
-- **Quick receive actions**: When **Auto-copy received** is on, a brief notice confirms the item was copied; when it is off, both the notice bar and the new item offer a one-tap **Copy** button.
-- **"Transferring" sheet**: Tap the bottom floating bar or top-right `…` → **Transfer results** (shown while transfers are active or failed) to view live progress, transferred bytes, speed, transport path (`LAN Direct`, `P2P`, or `Relay`), and per-device delivery status. You can cancel or retry tasks, and the sheet closes automatically once finished.
+- **Send** shows progress and results for each device. If **Retry** appears, tap it to resend to that device.
+- **Receive** lists incoming items. If an item wasn’t copied automatically, tap **Copy** when available.
 - If you switch apps or lock your screen after starting a transfer in the main Unic app, Unic can **keep sending in the background for up to 25 seconds**. iOS may pause Unic sooner, so keep it open when sending large files.
-- With Live Activities enabled on iOS 16.2 or later, you can track sending progress on the **Lock Screen** and, on supported models, in the **Dynamic Island**. The Live Activity disappears when sending ends or background time runs out.
-- Return to Unic and check each device in the original **Send to** panel. **Sent** means the device confirmed receipt. **Stored on relay** only confirms that [Hybrid Relay](./hybrid-relay) stored the encrypted item. The device may still need to pick it up. If you see **Delivery unconfirmed**, check the receiving device’s history before resending.
+- With Live Activities enabled on iOS 17 or later, you can track sending progress on the **Lock Screen** and, on supported models, in the **Dynamic Island**. The Live Activity disappears when sending ends or background time runs out.
+- **Delivered** means the device confirmed receipt. **Relay stored** means [Hybrid Relay](./hybrid-relay) has stored the encrypted item. If you see **Receipt unconfirmed**, check the receiving device’s history before resending.
 
 ## Android Highlights
 
@@ -285,7 +287,7 @@ After selecting Shizuku, **Ready** appears once the clipboard service connects. 
 
 Mobile operating systems (especially iOS) suspend background apps quickly, pausing active P2P links.
 
-With [Hybrid Relay](./hybrid-relay) enabled, copies sent while your phone is locked or suspended stage encrypted right away. When your phone reconnects to Relay, it automatically pulls the newest complete, unexpired item; pull to refresh on the home screen to fetch older unexpired items.
+With [Hybrid Relay](./hybrid-relay) enabled, Unic retrieves the newest complete, unexpired item when it reconnects. Pull down on Home on Android to fetch older unexpired items. On iPhone and iPad, pulling down refreshes local history only.
 
 ## Advanced: Custom Transport Policy
 

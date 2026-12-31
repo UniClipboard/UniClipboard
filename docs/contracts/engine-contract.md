@@ -5,7 +5,7 @@
 - Status: public Go SDK contract. The linked feature contracts specify the implemented history, submission, Action, plugin and device APIs. Section 14 records implementation scope.
 - 日期：2026-11-07
 - 依据：[0003 独立 Engine](../decisions/proposed/0003-engine-sdk.md)、[身份与信任](../architecture/identity-and-trust.md)、[0002 配置](../decisions/proposed/0002-config-file.md)。
-- Scope: the public Go packages `github.com/uniclipboard/unic/engine` and `github.com/uniclipboard/unic/engine/api` and their host-facing semantics. The [mobile binding](../architecture/overview.md#expo-mobile-client-and-in-process-engine) embeds the same Engine in the Expo host.
+- Scope: the public Go packages `github.com/uniclipboard/unic/engine` and `github.com/uniclipboard/unic/engine/api` and their host-facing semantics. The [mobile binding](../architecture/overview.md#mobile-clients-and-in-process-engine) embeds the same Engine in the Swift iOS host and the Android sync process.
 
 本文中的“必须”是实现和契约测试要求。“宿主”指调用 SDK 的平台集成层，不是 GUI。SDK 不直接访问系统剪贴板，不创建 UI，不提供后台常驻保证。
 
@@ -580,7 +580,7 @@ For a clipboard write and send, write once, read back the clipboard, establish t
 
 ## 13. 版本与后续修订
 
-The SDK, local service API and peer wire have separate version boundaries. The [mobile binding](../architecture/overview.md#expo-mobile-client-and-in-process-engine) adapts the same SDK semantics through a platform-specific interface. Update the corresponding contract and verification when a public boundary changes.
+The SDK, local service API and peer wire have separate version boundaries. The [mobile binding](../architecture/overview.md#mobile-clients-and-in-process-engine) adapts the same SDK semantics through a platform-specific interface. Update the corresponding contract and verification when a public boundary changes.
 
 ## 14. 实现进度与落地时的补充约定
 

@@ -77,7 +77,6 @@ export function HomeView({
       refreshTintColor={c.theme.colors.accent}
       gutterColor={c.theme.colors.background as string}
       paneColor={c.theme.colors.surfaceHigh}
-      filterPlacement="search"
       search={search}
       topBar={topBar}
     />

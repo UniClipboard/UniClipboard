@@ -598,20 +598,6 @@ export interface BackgroundSyncConfigPatch {
   exclude_from_recents?: boolean;
 }
 
-export interface KeyboardExtensionStatus {
-  added: boolean;
-  has_full_access_seen: boolean;
-  last_seen_at_ms?: number;
-  sound_enabled: boolean;
-  haptic_enabled: boolean;
-  auto_sync_enabled: boolean;
-  extension_bundle_id?: string;
-}
-
-export interface ShortcutPreferences {
-  default_target_device_id: string | null;
-}
-
 export interface NearbyPairingPeer {
   handle: string;
   instance: string;

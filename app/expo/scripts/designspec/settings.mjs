@@ -8,6 +8,18 @@ export function evaluateSettingsInteractions(expoRoot, law) {
   const violations = [];
   for (const file of law.developer_pages) {
     const path = resolve(expoRoot, file);
+    if (file.endsWith(".swift")) {
+      const swift = readFileSync(path, "utf8");
+      const policy = swift.match(/struct TransportPolicySection: View \{[\s\S]*?\n\}/)?.[0] ?? "";
+      const monitor = swift.match(/struct SmoothnessSection: View \{[\s\S]*?\n\}/)?.[0] ?? "";
+      if (!policy.includes("developer-transport-enabled") || !policy.includes("state.editSettings") ||
+          policy.includes("smoothnessMonitor") || policy.includes(".disabled(") ||
+          !monitor.includes("smoothnessMonitor.snapshotJSON()") || !monitor.includes("developer-smoothness-refresh")) {
+        violations.push({ruleId: "SPEC-MOB-SETTINGS-LOCAL-UPDATE", location: file,
+          message: "Keep transport writes local and independent of the frame monitor"});
+      }
+      continue;
+    }
     const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
     let hasPolicy = false;
     let hasMonitor = false;

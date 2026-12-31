@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import time
+import traceback
 import zipfile
 
 from PIL import Image
@@ -826,120 +827,128 @@ def main():
         for scene in scenes:
             key = scene["id"]
             assert re.fullmatch("[a-z0-9-]+", key)
-            phone.shell("aa force-stop", BUNDLE)
-            # Process exit alone can precede removal of the previous UI mission.
-            wait(lambda: not phone.shell("pidof", BUNDLE).strip() and BUNDLE not in phone.shell("aa dump -a"),
-                 "previous demo mission exit")
             start = time.monotonic()
-            cmd = phone.shell("aa start -a EntryAbility -b", BUNDLE, "--ps UNIC_DEMO_SCENE", key)
-            if "start ability successfully" not in cmd:
-                raise RuntimeError("could not launch " + key)
             entry = {"status": "FAIL"}
+            receipt["cases"][key] = entry
             try:
-                observe(phone, key)
-                entry["status"] = "PASS"
-            except RuntimeError as error:
-                entry["reason"] = str(error)
-            phone.screenshot(key)
-            try:
-                entry["status_rgb"] = check_system_bars(out / (key + ".png"))
-            except RuntimeError as error:
-                entry["status"] = "FAIL"
-                entry["reason"] = str(error)
-            if key in REVIEW_HEIGHT and entry["status"] == "PASS":
-                entry["geometry"] = geometry(phone.nodes(), key, key == "lan-approval-waiting")
-                if key in ("lan-approval-new", "lan-approval-trusted"):
+                phone.shell("aa force-stop", BUNDLE)
+                # Process exit alone can precede removal of the previous UI mission.
+                wait(lambda: not phone.shell("pidof", BUNDLE).strip() and BUNDLE not in phone.shell("aa dump -a"),
+                     "previous demo mission exit")
+                cmd = phone.shell("aa start -a EntryAbility -b", BUNDLE, "--ps UNIC_DEMO_SCENE", key)
+                if "start ability successfully" not in cmd:
+                    raise RuntimeError("could not launch " + key)
+                try:
+                    observe(phone, key)
+                    entry["status"] = "PASS"
+                except RuntimeError as error:
+                    entry["reason"] = str(error)
+                phone.screenshot(key)
+                try:
+                    entry["status_rgb"] = check_system_bars(out / (key + ".png"))
+                except RuntimeError as error:
+                    entry["status"] = "FAIL"
+                    entry["reason"] = str(error)
+                if key in REVIEW_HEIGHT and entry["status"] == "PASS":
+                    entry["geometry"] = geometry(phone.nodes(), key, key == "lan-approval-waiting")
+                    if key in ("lan-approval-new", "lan-approval-trusted"):
+                        entry["waiting"] = verify_vote(phone, key, entry["geometry"], args.record_approvals, scene["seed"])
+                        entry["cancelled"] = True
+                        if args.record_approvals:
+                            entry["recording_sha256"] = digest(out / (key + ".mp4"))
+                if key == "pairing-approval" and entry["status"] == "PASS":
+                    phone.tap("完整指纹")
+                    phone.element("peer-fingerprint")
+                    phone.screenshot("pairing-full")
+                    check_system_bars(out / "pairing-full.png")
+                    phone.tap("dismiss")
+                    phone.tap("tab-1")
+                    phone.element("review-peer")
+                    receipt["deferred_review"] = True
+                    phone.tap("review-peer")
+                    phone.element("approve")
                     entry["waiting"] = verify_vote(phone, key, entry["geometry"], args.record_approvals, scene["seed"])
-                    entry["cancelled"] = True
                     if args.record_approvals:
                         entry["recording_sha256"] = digest(out / (key + ".mp4"))
-            if key == "pairing-approval" and entry["status"] == "PASS":
-                phone.tap("完整指纹")
-                phone.element("peer-fingerprint")
-                phone.screenshot("pairing-full")
-                check_system_bars(out / "pairing-full.png")
-                phone.tap("dismiss")
-                phone.tap("tab-1")
-                phone.element("review-peer")
-                receipt["deferred_review"] = True
-                phone.tap("review-peer")
-                phone.element("approve")
-                entry["waiting"] = verify_vote(phone, key, entry["geometry"], args.record_approvals, scene["seed"])
-                if args.record_approvals:
-                    entry["recording_sha256"] = digest(out / (key + ".mp4"))
-            if entry["status"] == "PASS" and key == "home":
-                verify_picker(phone, args.record_management)
-                entry["selection_edit"] = True
-                verify_shortcuts(phone, args.record_management)
-                entry["action_preferences"] = True
-                verify_search(phone)
-                entry["history_search"] = True
-                verify_record_surfaces(phone)
-                entry["record_surfaces"] = True
-                entry["history"] = verify_home_controls(phone, args.record_history)
-                if args.record_history:
-                    entry["recordings"] = {name: digest(out / (name + ".mp4"))
-                                           for name in ("history-navigation", "history-layouts")}
-                verify_history(phone)
-                entry["swipe_back_pagination_and_tab"] = True
-            if entry["status"] == "PASS" and key == "onboarding":
-                phone.shell("uitest uiInput swipe 910 1150 166 1150 960")
-                phone.element("连接你的设备")
-                phone.shell("uitest uiInput keyEvent Back")
-                phone.element("欢迎使用 Unic")
-                entry["intro_swipe_back"] = True
-            if entry["status"] == "PASS" and key == "settings-permissions":
-                assert not any(n.get("text") == "粘贴" for n in phone.nodes())
-                phone.tap("前往剪贴板")
-                phone.element("draft")
-                entry["clipboard_entry"] = True
-            if entry["status"] == "PASS" and key == "send-sheet":
-                verify_send_scope(phone)
-                entry["explicit_scope"] = True
-            if entry["status"] == "PASS" and key == "devices-empty":
-                nearby_methods(phone, capture=True)
-                entry["nearby_methods"] = True
-                # This scene has no paired devices but retains the home records.
-                phone.tap("tab-0")
-                phone.tap("tool-搜索")
-                phone.tap("shortcut-remote")
-                phone.element("18 项结果")
-                assert "uniclipboard.app" in phone.element("result-row-0")["text"]
-                phone.screenshot("retained-remote")
-                entry["retained_remote"] = True
-                phone.tap("history-search-close")
-                phone.tap("add")
-                phone.tap("quick-file")
-                phone.element("移除")
-                phone.tap("dismiss")
-                phone.tap("history-row-3")
-                assert phone.element("record-filename")["text"] == "Design notes.pdf"
-                phone.tap("detail-more")
-                phone.tap("menu-delete")
-                phone.tap("add")
-                phone.tap("quick-clipboard")
-                phone.element("移除")
-                phone.tap("save")
-                wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "file saved")
-                phone.tap("history-row-1")  # The pinned note stays first.
-                assert phone.element("record-filename")["text"] == "Design notes.pdf"
-                entry["draft_survives_delete"] = True
-            if entry["status"] == "PASS" and key == "devices":
-                verify_nearby_devices(phone, args.record_approvals)
-                entry["nearby_review"] = True
-                if args.record_approvals:
-                    entry["recording_sha256"] = digest(out / "nearby-review.mp4")
-                verify_devices(phone, args.record_management)
-                entry["device_management"] = True
-            if entry["status"] == "PASS" and key == "settings":
-                verify_preferences(phone, args.record_management)
-                entry["preferences"] = True
-                verify_paused_sync(phone)
-                entry["paused_sync"] = True
-            entry["sha256"] = digest(out / (key + ".png"))
-            entry["elapsed_s"] = round(time.monotonic() - start, 2)
-            receipt["cases"][key] = entry
-            print(key, entry["status"], flush=True)
+                if entry["status"] == "PASS" and key == "home":
+                    verify_picker(phone, args.record_management)
+                    entry["selection_edit"] = True
+                    verify_shortcuts(phone, args.record_management)
+                    entry["action_preferences"] = True
+                    verify_search(phone)
+                    entry["history_search"] = True
+                    verify_record_surfaces(phone)
+                    entry["record_surfaces"] = True
+                    entry["history"] = verify_home_controls(phone, args.record_history)
+                    if args.record_history:
+                        entry["recordings"] = {name: digest(out / (name + ".mp4"))
+                                               for name in ("history-navigation", "history-layouts")}
+                    verify_history(phone)
+                    entry["swipe_back_pagination_and_tab"] = True
+                if entry["status"] == "PASS" and key == "onboarding":
+                    phone.shell("uitest uiInput swipe 910 1150 166 1150 960")
+                    phone.element("连接你的设备")
+                    phone.shell("uitest uiInput keyEvent Back")
+                    phone.element("欢迎使用 Unic")
+                    entry["intro_swipe_back"] = True
+                if entry["status"] == "PASS" and key == "settings-permissions":
+                    assert not any(n.get("text") == "粘贴" for n in phone.nodes())
+                    phone.tap("前往剪贴板")
+                    phone.element("draft")
+                    entry["clipboard_entry"] = True
+                if entry["status"] == "PASS" and key == "send-sheet":
+                    verify_send_scope(phone)
+                    entry["explicit_scope"] = True
+                if entry["status"] == "PASS" and key == "devices-empty":
+                    nearby_methods(phone, capture=True)
+                    entry["nearby_methods"] = True
+                    # This scene has no paired devices but retains the home records.
+                    phone.tap("tab-0")
+                    phone.tap("tool-搜索")
+                    phone.tap("shortcut-remote")
+                    phone.element("18 项结果")
+                    assert "uniclipboard.app" in phone.element("result-row-0")["text"]
+                    phone.screenshot("retained-remote")
+                    entry["retained_remote"] = True
+                    phone.tap("history-search-close")
+                    phone.tap("add")
+                    phone.tap("quick-file")
+                    phone.element("移除")
+                    phone.tap("dismiss")
+                    phone.tap("history-row-3")
+                    assert phone.element("record-filename")["text"] == "Design notes.pdf"
+                    phone.tap("detail-more")
+                    phone.tap("menu-delete")
+                    phone.tap("add")
+                    phone.tap("quick-clipboard")
+                    phone.element("移除")
+                    phone.tap("save")
+                    wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "file saved")
+                    phone.tap("history-row-1")  # The pinned note stays first.
+                    assert phone.element("record-filename")["text"] == "Design notes.pdf"
+                    entry["draft_survives_delete"] = True
+                if entry["status"] == "PASS" and key == "devices":
+                    verify_nearby_devices(phone, args.record_approvals)
+                    entry["nearby_review"] = True
+                    if args.record_approvals:
+                        entry["recording_sha256"] = digest(out / "nearby-review.mp4")
+                    verify_devices(phone, args.record_management)
+                    entry["device_management"] = True
+                if entry["status"] == "PASS" and key == "settings":
+                    verify_preferences(phone, args.record_management)
+                    entry["preferences"] = True
+                    verify_paused_sync(phone)
+                    entry["paused_sync"] = True
+                entry["sha256"] = digest(out / (key + ".png"))
+                print(key, entry["status"], flush=True)
+            except Exception as error:
+                entry["status"] = "FAIL"
+                # Avoid selector values, exception messages and local paths.
+                frame = traceback.extract_tb(error.__traceback__)[-1]
+                entry["failure"] = {"type": type(error).__name__, "function": frame.name, "line": frame.lineno}
+                raise
+            finally:
+                entry["elapsed_s"] = round(time.monotonic() - start, 2)
         if not all(v["status"] == "PASS" for v in receipt["cases"].values()):
             raise RuntimeError("at least one scene lacked its required observations")
         assert receipt["source"] == source_digest() and receipt["demo_hap"] == digest(DEMO)

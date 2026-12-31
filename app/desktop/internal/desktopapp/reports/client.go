@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -39,11 +40,12 @@ var (
 type Client struct {
 	profile   string
 	transport http.RoundTripper
+	lookup    chan struct{}
 	mu        sync.Mutex
 }
 
 func New(profile string, transport http.RoundTripper) *Client {
-	return &Client{profile: profile, transport: transport}
+	return &Client{profile: profile, transport: transport, lookup: make(chan struct{}, 1)}
 }
 
 // Read the saved profile for every request, including after a startup
@@ -60,7 +62,59 @@ func (c *Client) openTransport() (http.RoundTripper, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return downloadproxy.Open(cfg.Desktop.DownloadProxy)
+	value := cfg.Desktop.DownloadProxy
+	transport, closeIdle, err := downloadproxy.Open(value)
+	if err != nil || (value != "" && value != downloadproxy.Automatic) {
+		return transport, closeIdle, err
+	}
+	tr, ok := transport.(*http.Transport)
+	if !ok || tr.Proxy == nil {
+		return transport, closeIdle, nil
+	}
+	if tr == http.DefaultTransport {
+		tr = tr.Clone()
+		closeIdle = tr.CloseIdleConnections
+	}
+	selectProxy := tr.Proxy
+	tr.Proxy = func(req *http.Request) (*url.URL, error) {
+		return lookupProxy(req, selectProxy, c.lookup)
+	}
+	return tr, closeIdle, nil
+}
+
+// WinHTTP PAC discovery is synchronous. Allow at most one outstanding
+// lookup per client, and never give it a report body or an owner key.
+func lookupProxy(req *http.Request, resolve func(*http.Request) (*url.URL, error), slot chan struct{}) (*url.URL, error) {
+	ctx := req.Context()
+	select {
+	case slot <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-slot
+			return nil, err
+		}
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	origin := &http.Request{URL: &url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}}
+	type result struct {
+		proxy *url.URL
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		defer func() { <-slot }()
+		proxy, err := resolve(origin)
+		done <- result{proxy, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-done:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return r.proxy, r.err
+	}
 }
 
 type Receipt struct {

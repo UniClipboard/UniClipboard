@@ -256,6 +256,9 @@ to select fields and contact the dedicated reports origin. It reads the
 [network proxy](../contracts/local-service-config-contract.md#network-proxy)
 from the active profile before each upload, status check, retry and deletion.
 The startup error screen uses the same client without relying on the service.
+The request deadline includes automatic proxy selection. A synchronous
+system lookup may finish later. It receives only the origin and cannot
+dispatch a request. Each client allows at most one such lookup at a time.
 A failed manual proxy never triggers a direct connection. If local proxy
 validation blocks a retry before dispatch, the same snapshot remains
 eligible within the original retry window. Each operation

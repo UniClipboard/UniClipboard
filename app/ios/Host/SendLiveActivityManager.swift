@@ -5,10 +5,10 @@ import ActivityKit
 #endif
 
 struct BackgroundSend: Decodable {
+  struct Progress: Decodable {
+    let bytesSent, totalBytes: Int64
+  }
   struct Target: Decodable {
-    struct Progress: Decodable {
-      let bytesSent, totalBytes: Int64
-    }
     let progress: Progress?
     let transportRoute: String?
   }

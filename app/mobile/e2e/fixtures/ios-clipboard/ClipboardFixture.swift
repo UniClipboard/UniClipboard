@@ -81,11 +81,16 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   private func makeClipboardButtons() -> [UIButton] {
-    let actions: [(id: String, title: String, text: String?)] = [
-      ("clipboard-fixture-clear", "Clear clipboard", nil),
-      ("clipboard-fixture-permission", "Copy permission sample", "Unic Mobile Permission E2E"),
-      ("clipboard-fixture-confirmed", "Copy manual read sample", "Unic Mobile Confirmed E2E"),
-      ("clipboard-fixture-automatic", "Copy automatic read sample", "Unic Mobile E2E")
+    struct Action {
+      let id: String
+      let title: String
+      let text: String?
+    }
+    let actions = [
+      Action(id: "clipboard-fixture-clear", title: "Clear clipboard", text: nil),
+      Action(id: "clipboard-fixture-permission", title: "Copy permission sample", text: "Unic Mobile Permission E2E"),
+      Action(id: "clipboard-fixture-confirmed", title: "Copy manual read sample", text: "Unic Mobile Confirmed E2E"),
+      Action(id: "clipboard-fixture-automatic", title: "Copy automatic read sample", text: "Unic Mobile E2E")
     ]
     return actions.map { action in
       let button = UIButton(type: .system, primaryAction: UIAction(title: action.title) { [weak self] _ in

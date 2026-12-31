@@ -300,7 +300,8 @@ extension KeyboardEngineSession {
       self.activeSendBatch = batch
       self.emitActiveSendBatchLocked()
 
-      let result = try? ExtensionSender.submit(eng, history: historyID, device: deviceID,
+      let destination = ExtensionSender.Destination(history: historyID, device: deviceID)
+      let result = try? ExtensionSender.submit(eng, to: destination,
         request: "ios-kb-retry-\(UUID().uuidString)", token: nil, source: .keyboard)
       guard var updated = self.activeSendBatch, updated.historyID == historyID else { return }
       if let opID = result?.operationId, !opID.isEmpty {

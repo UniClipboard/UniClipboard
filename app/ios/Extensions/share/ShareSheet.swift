@@ -27,36 +27,6 @@ private extension ShareDelivery {
   }
 }
 
-// A waiting arc has no percentage or completion state. Only Engine bytes drive the transfer ring.
-private struct ConnectionArc: View {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var portion = 0.08
-
-  var body: some View {
-    Circle().trim(from: 0, to: reduceMotion ? 0.2 : portion)
-      .stroke(Color.blue, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-      .padding(1.25).rotationEffect(.degrees(-90))
-      .onAppear {
-        guard !reduceMotion else { return }
-        withAnimation(.timingCurve(0.08, 0.75, 0.2, 1, duration: 30)) { portion = 0.72 }
-      }
-      .accessibilityHidden(true)
-  }
-}
-
-private struct PlaceholderPulse: ViewModifier {
-  @State private var bright = false
-
-  func body(content: Content) -> some View {
-    content.opacity(bright ? 1 : 0.6)
-      .onAppear {
-        withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
-          bright = true
-        }
-      }
-  }
-}
-
 struct ShareSheet: View {
   // Keep recipient names visible in landscape and compact extension containers.
   private enum Height {
@@ -210,7 +180,9 @@ struct ShareSheet: View {
     }
     .background(card, in: RoundedRectangle(cornerRadius: 18))
   }
+}
 
+extension ShareSheet {
   private func tile(_ device: ExtensionDevice, height: Height) -> some View {
     let chosen = model.selection.contains(device.id)
     let states = model.deliveries(device.id)
@@ -223,34 +195,11 @@ struct ShareSheet: View {
     }
     let status = result?.text ?? (chosen && model.phase == .sending ? label("Preparing…") : route)
     let (tint, badge) = appearance(result, device: device)
-    let size = height.avatar
     let compact = height == .short && !large
     let shape = RoundedRectangle(cornerRadius: 18)
     return Button { model.toggle(device) } label: {
       deviceLayout {
-        ZStack {
-          Circle().strokeBorder(.secondary.opacity(0.2), lineWidth: 2.5)
-          if let result {
-            if result == .connecting {
-              ConnectionArc()
-            } else if case .sending(let portion?) = result {
-              ring(tint, portion).animation(reduceMotion ? nil : .linear(duration: 0.18), value: portion)
-            } else if result.active {
-              ProgressView().tint(tint).scaleEffect(size / 22)
-            } else { ring(tint, 1) }
-          }
-          Circle().fill(card).padding(5)
-          Circle().fill(.secondary.opacity(0.09)).padding(7)
-          DeviceCat(features: .init(fingerprint: device.fingerprint, id: device.id)).frame(
-            width: height == .short ? 26 : 36, height: height == .short ? 24 : 33)
-        }
-        .frame(width: size, height: size)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: result == .connecting)
-        .overlay(alignment: .bottomTrailing) {
-          Image(systemName: badge).font(.system(size: result == nil ? 12 : 16, weight: .semibold))
-            .foregroundStyle(result == nil ? Color.secondary : tint).frame(width: 21, height: 21)
-            .background(card, in: Circle()).padding(3)
-        }
+        avatar(device, height: height, result: result, tint: tint, badge: badge)
         VStack(alignment: large ? .leading : .center, spacing: 3) {
           Text(verbatim: device.name).font(.subheadline.weight(.semibold)).lineLimit(1)
           Text(status).font(.footnote).foregroundStyle(result == nil ? Color.secondary : tint)
@@ -283,6 +232,34 @@ struct ShareSheet: View {
     .accessibilityIdentifier("send-device-tile-" + device.id)
   }
 
+  private func avatar(
+    _ device: ExtensionDevice, height: Height, result: ShareDelivery?, tint: Color, badge: String
+  ) -> some View {
+    let size = height.avatar
+    return ZStack {
+      Circle().strokeBorder(.secondary.opacity(0.2), lineWidth: 2.5)
+      if let result {
+        if result == .connecting {
+          ConnectionArc()
+        } else if case .sending(let portion?) = result {
+          ring(tint, portion).animation(reduceMotion ? nil : .linear(duration: 0.18), value: portion)
+        } else if result.active {
+          ProgressView().tint(tint).scaleEffect(size / 22)
+        } else { ring(tint, 1) }
+      }
+      Circle().fill(card).padding(5)
+      Circle().fill(.secondary.opacity(0.09)).padding(7)
+      DeviceCat(features: .init(fingerprint: device.fingerprint, id: device.id)).frame(
+        width: height == .short ? 26 : 36, height: height == .short ? 24 : 33)
+    }
+    .frame(width: size, height: size)
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: result == .connecting)
+    .overlay(alignment: .bottomTrailing) {
+      Image(systemName: badge).font(.system(size: result == nil ? 12 : 16, weight: .semibold))
+        .foregroundStyle(result == nil ? Color.secondary : tint).frame(width: 21, height: 21)
+        .background(card, in: Circle()).padding(3)
+    }
+  }
   private func appearance(_ status: ShareDelivery?, device: ExtensionDevice) -> (Color, String) {
     let kind = switch device.kind {
     case "phone": "iphone"

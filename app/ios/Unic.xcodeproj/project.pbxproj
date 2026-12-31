@@ -101,6 +101,7 @@
 		A888F95DE0FF5E967283B97DCF58E972 /* KeyboardPreviewOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70A71EEC4618B61D6409F6DD47BAE29 /* KeyboardPreviewOverlayView.swift */; };
 		A9A470B5449AEEBAF9D1C5C05A961012 /* PairingQRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C3C86088EB066E46FCE2A71222631D /* PairingQRScanner.swift */; };
 		AB1876AB8C7CD4017983417B6103CC53 /* ExternalAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FCBEB5F9052A19288998E7AD6F5E7E5 /* ExternalAccess.swift */; };
+		AF3667E014E74E424744C043 /* ShareConnectionFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 801329C9EA75B04BF538D824 /* ShareConnectionFeedback.swift */; };
 		AF4CC2CED55512EA5617AAEDB7665B06 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69A979E4BACEEEA77FFC9D182A52E9E9 /* ShareViewController.swift */; };
 		AFB8C42DCC2E303DD616A18F /* KeyboardActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ECAC3F6A3E26108595D10A5 /* KeyboardActions.swift */; };
 		B4514C673874771A07C39DD3E9149C3F /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCCC9A903C3A5609145F611AA9B241CE /* ShareModel.swift */; };
@@ -251,6 +252,7 @@
 		7C7BD2C08E57C0DBE211C05F651AB6AC /* Unic.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = Unic.entitlements; path = "Config/$(UNIC_ENTITLEMENTS)"; sourceTree = "<group>"; };
 		7D7B6709C4C9606A9879D52AB3BF4578 /* ExtensionEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExtensionEngine.swift; path = Host/Extensions/ExtensionEngine.swift; sourceTree = "<group>"; };
 		7DDFAD8CD27A90AD4E6FE693 /* NetworkPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = NetworkPage.swift; path = Unic/NetworkPage.swift; sourceTree = "<group>"; };
+		801329C9EA75B04BF538D824 /* ShareConnectionFeedback.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareConnectionFeedback.swift; path = Extensions/share/ShareConnectionFeedback.swift; sourceTree = "<group>"; };
 		814DFA7136938A3C79147006 /* SendPanel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SendPanel.swift; path = Unic/SendPanel.swift; sourceTree = "<group>"; };
 		87CF2B4D745039B19CD1E2D8 /* KeyboardPillLayout.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardPillLayout.swift; path = Extensions/keyboard/KeyboardPillLayout.swift; sourceTree = "<group>"; };
 		88501C349A83B723FE87561D /* Chrome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Chrome.swift; path = Unic/Chrome.swift; sourceTree = "<group>"; };
@@ -378,6 +380,7 @@
 				E7961E6821C43E2AFFB4C69DE83FB920 /* ShareSheet.swift */,
 				69A979E4BACEEEA77FFC9D182A52E9E9 /* ShareViewController.swift */,
 				CCB1F0A44146B8AC73BB446ECBBDC7C1 /* Localizable.strings */,
+				801329C9EA75B04BF538D824 /* ShareConnectionFeedback.swift */,
 			);
 			name = Share;
 			sourceTree = "<group>";
@@ -748,6 +751,7 @@
 				064BC9DBF06D4FC386EA8E832014F416 /* LANBrowserHost.swift in Sources */,
 				150CB324926BFCF6249F2FD712229643 /* MobileAppGroup.swift in Sources */,
 				77667DDD254CE26FCFFD587F3481A68A /* ShareDraft.swift in Sources */,
+				AF3667E014E74E424744C043 /* ShareConnectionFeedback.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

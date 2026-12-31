@@ -48,9 +48,21 @@ final class ExtensionSender: NSObject, MobileEventSinkProtocol, @unchecked Senda
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     return decoder
   }
+  struct Destination: Sendable {
+    let history: String
+    let device: String
+  }
 
-  static func submit(_ engine: MobileEngine, history: String, device: String, request: String,
+  private struct Operation {
+    let id: String
+    let request: String
+    let destination: Destination
+  }
+
+  static func submit(_ engine: MobileEngine, to destination: Destination, request: String,
                      token: MobileCancelToken?, source: ExtensionEngine.Host) throws -> Submission? {
+    let history = destination.history
+    let device = destination.device
     var payload: [String: Any] = ["request_id": request, "history_id": history, "device_ids": [device]]
     if token != nil { payload["cancel_on_context"] = true }
     if source == .share { payload["send_intent"] = "share" }
@@ -69,6 +81,7 @@ final class ExtensionSender: NSObject, MobileEventSinkProtocol, @unchecked Senda
             report: @MainActor (ShareDelivery) -> Void) async throws -> ShareDelivery {
     guard !history.isEmpty, !device.isEmpty else { return .blocked }
     guard let token = MobileNewCancelToken() else { throw ExtensionEngine.Failure.unavailable }
+    let destination = Destination(history: history, device: device)
     return try await withTaskCancellationHandler {
       defer { token.cancel() }
       let deadline = ContinuousClock.now.advanced(by: .seconds(30))
@@ -77,12 +90,12 @@ final class ExtensionSender: NSObject, MobileEventSinkProtocol, @unchecked Senda
         try Task.checkCancellation()
         let previous = waitingFor
         let decision = try await host.withSendEngine(self) { [self] engine in
-          try prepare(engine, history: history, device: device, previous: previous, token: token, deadline: deadline)
+          try prepare(engine, destination: destination, previous: previous, token: token, deadline: deadline)
         }
         switch decision {
         case .observe(let request, let id):
-          return await observe(host, id: id, request: request, history: history,
-                               device: device, token: token, report: report)
+          let operation = Operation(id: id, request: request, destination: destination)
+          return await observe(host, operation: operation, token: token, report: report)
         case .finish(let state):
           return state
         case .wait(let current):
@@ -101,8 +114,11 @@ final class ExtensionSender: NSObject, MobileEventSinkProtocol, @unchecked Senda
   }
 
   // Read and submit on the same host executor. No sleeping inside the Engine queue.
-  private func prepare(_ engine: MobileEngine, history: String, device: String, previous: ExtensionDevice?,
-                       token: MobileCancelToken, deadline: ContinuousClock.Instant) throws -> Decision {
+  private func prepare(
+    _ engine: MobileEngine, destination: Destination, previous: ExtensionDevice?,
+    token: MobileCancelToken, deadline: ContinuousClock.Instant
+  ) throws -> Decision {
+    let device = destination.device
     guard let current = try ExtensionDevice.list(engine).first(where: { $0.id == device }) else {
       throw Failure.trustChanged
     }
@@ -117,8 +133,12 @@ final class ExtensionSender: NSObject, MobileEventSinkProtocol, @unchecked Senda
     }
 
     let request = UUID().uuidString.lowercased()
-    guard let result = try Self.submit(engine, history: history, device: device, request: request,
-                                       token: token, source: source) else { return .finish(.unconfirmed) }
+    guard let result = try Self.submit(engine, to: destination, request: request, token: token, source: source)
+    else { return .finish(.unconfirmed) }
+    return decide(result, current: current, request: request)
+  }
+
+  private func decide(_ result: Submission, current: ExtensionDevice, request: String) -> Decision {
     if result.phase == "committed", result.syncDisposition == "queued",
        let id = result.operationId, !id.isEmpty {
       return .observe(request, id)
@@ -137,9 +157,14 @@ final class ExtensionSender: NSObject, MobileEventSinkProtocol, @unchecked Senda
     }
   }
 
-  private func observe(_ host: ExtensionSendHost, id: String, request: String, history: String,
-                       device: String, token: MobileCancelToken,
-                       report: @MainActor (ShareDelivery) -> Void) async -> ShareDelivery {
+  private func observe(
+    _ host: ExtensionSendHost, operation: Operation, token: MobileCancelToken,
+    report: @MainActor (ShareDelivery) -> Void
+  ) async -> ShareDelivery {
+    let id = operation.id
+    let request = operation.request
+    let history = operation.destination.history
+    let device = operation.destination.device
     let (updates, wake) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     lock.withLock { observers[request] = wake }
     let ticks = Task {

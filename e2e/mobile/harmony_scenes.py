@@ -173,6 +173,38 @@ def verify_lan_end(phone, key, action, record):
         phone.tap("dismiss")
 
 
+def open_search_suggestions(phone, keys):
+    # During keyboard entrance a tap at the initial tile coordinates can
+    # hit the input instead. Keep the original nodes for uniqueness checks.
+    phone.tap("tool-搜索")
+    previous = None
+
+    def settled():
+        nonlocal previous
+        nodes = phone.nodes()
+        by_id = {n["id"]: n for n in nodes if n.get("id")}
+        dock = by_id.get("history-search-dock")
+        tiles = [by_id.get("shortcut-" + key) for key in keys]
+        if (not dock or not all(tiles) or "search-suggestions" not in by_id
+                or by_id.get("history-search-input", {}).get("focused") != "true"):
+            previous = None
+            return None
+        top = int(re.findall(r"\d+", dock["bounds"])[1])
+        if top >= 1800 or any(int(re.findall(r"\d+", tile["bounds"])[3]) > top for tile in tiles):
+            previous = None
+            return None
+        bounds = [dock["bounds"], *(tile["bounds"] for tile in tiles)]
+        stable = previous == bounds
+        previous = bounds
+        return nodes if stable else None
+
+    return wait(settled, "stable search shortcuts above the software keyboard")
+
+
+def open_search_shortcut(phone, key):
+    phone.click(unique(open_search_suggestions(phone, [key]), "shortcut-" + key))
+
+
 def verify_search(phone):
     """Use the shared home seed, including two links and the work-tagged notes."""
     def results(count):
@@ -187,19 +219,18 @@ def verify_search(phone):
         phone.tap("filter-" + field)
         phone.tap("option-" + field + "-" + option)
 
-    phone.tap("tool-搜索")
-    phone.element("search-suggestions")
-    nodes = phone.nodes()
+    keys = ("text", "url", "image", "file", "group", "today", "yesterday", "week", "local", "remote")
+    nodes = open_search_suggestions(phone, keys)
     dock = unique(nodes, "history-search-dock")
     top = int(re.findall(r"\d+", dock["bounds"])[1])
     assert top < 1800, "expected a visible software keyboard"
-    for key in ("text", "url", "image", "file", "group", "today", "yesterday", "week", "local", "remote"):
+    for key in keys:
         tile = unique(nodes, "shortcut-" + key)
         assert int(re.findall(r"\d+", tile["bounds"])[3]) <= top
     assert not any(n.get("id") in ("add", "transfer-progress", "navigation-capsule", "filter-kind") for n in nodes)
     phone.screenshot("search-suggestions")
 
-    phone.tap("shortcut-url")
+    phone.click(unique(nodes, "shortcut-url"))
     nodes = results(2)
     assert "uniclipboard.app" in unique(nodes, "result-row-0")["text"]
     assert "github.com" in unique(nodes, "result-row-1")["text"]
@@ -252,9 +283,7 @@ def verify_search(phone):
     phone.shell("uitest uiInput swipe 540 470 540 1250 1200")
     phone.element("add")
     phone.element("history-grid-0")
-    phone.tap("tool-搜索")
-    phone.element("search-suggestions")
-    phone.tap("shortcut-group")
+    open_search_shortcut(phone, "group")
     nodes = results(2)
     groups = [unique(nodes, f"result-row-{i}")["text"] for i in range(2)]
     assert "Project assets" in groups[0] and "CHANGELOG" in groups[1]
@@ -476,8 +505,7 @@ def verify_history(phone):
     phone.element("still.bmp")
     phone.screenshot("appended")
     before = phone.element("history-row-20")["bounds"]
-    phone.tap("tool-搜索")
-    phone.tap("shortcut-url")
+    open_search_shortcut(phone, "url")
     phone.element("result-list-0")
     phone.tap("history-search-close")
     phone.element("tool-搜索")
@@ -646,30 +674,6 @@ def verify_shortcuts(phone, record):
     phone.element("quick-photo")
     phone.shell("uitest uiInput keyEvent Back")
     phone.element("history-grid-0")
-
-
-def open_search_shortcut(phone, key):
-    # The keyboard moves the source controls up during its entrance. A tap
-    # at the initial layout can hit the search field and open its paste menu.
-    phone.tap("tool-搜索")
-    previous = None
-
-    def settled():
-        nonlocal previous
-        nodes = {n["id"]: n for n in phone.nodes() if n.get("id")}
-        tile = nodes.get("shortcut-" + key)
-        dock = nodes.get("history-search-dock")
-        if not tile or not dock or nodes.get("history-search-input", {}).get("focused") != "true":
-            previous = None
-            return None
-        top = int(re.findall(r"\d+", dock["bounds"])[1])
-        bottom = int(re.findall(r"\d+", tile["bounds"])[3])
-        current = (tile["bounds"], dock["bounds"])
-        stable = current == previous and bottom <= top < 1800
-        previous = current
-        return tile if stable else None
-
-    phone.click(wait(settled, "search shortcut above keyboard"))
 
 
 def verify_file_draft(phone):

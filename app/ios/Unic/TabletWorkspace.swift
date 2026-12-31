@@ -107,6 +107,8 @@ struct TabletDetail: View {
                 ImageDetail(path: imagePath).id(imagePath)
               } else if item.kind.hasPrefix("directory") {
                 FolderListing(clip: item)
+              } else if [.file, .group].contains(item.displayKind) {
+                FileDetailCard(clip: item)
               } else {
                 Text(text.isEmpty ? item.title : text).font(.system(size: 15)).lineSpacing(4)
                   .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)

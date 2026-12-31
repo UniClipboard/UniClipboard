@@ -306,8 +306,11 @@ func runPanel(settings *config.Manager) error {
 				p.drop.ShowInactive()
 				return nil
 			}
-			p.idle.cancelReclaim()
 			pos, _ := p.native.DropPosition(drophost.Width, drophost.Height)
+			if held && pos == nil {
+				return nil
+			}
+			p.idle.cancelReclaim()
 			p.drop = drophost.Open(ctx, c, cfg.Language, pos, pressed, func(openSettings bool) {
 				p.drop = nil
 				if !openSettings || ctx.Err() != nil {

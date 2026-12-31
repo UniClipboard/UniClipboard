@@ -504,17 +504,28 @@ func rectsIntersect(a, b Rect) bool {
 	return a.X < b.X+bw && a.X+aw > b.X && a.Y < b.Y+bh && a.Y+ah > b.Y
 }
 
-// ResolveDropPlacement keeps the pointer in the safe center, never intentionally
-// over a device. Physical monitors and mixed-DPI fallback match Quick Panel.
+// ResolveDropPlacement leaves the pointer on the plane or outside the
+// radar. Clamping a centered window alone can put a peer under the cursor.
 func ResolveDropPlacement(_ string, w, h int, a PlacementAnchor, displays []Display) (PlacementResult, bool) {
 	if len(displays) == 0 || w <= 0 || h <= 0 {
 		return PlacementResult{}, false
 	}
-	if a.HasCursor {
-		if pt, d, ok := cursorPointToDIP(a, displays); ok {
-			x, y := clampToWorkArea(pt.X-w/2, pt.Y-h/2, w, h, effectiveWorkArea(d), placementMarginDIP)
-			return PlacementResult{X: x, Y: y}, true
+	pt, d, ok := cursorPointToDIP(a, displays)
+	if !a.HasCursor || !ok {
+		return PlacementResult{}, false
+	}
+	work := effectiveWorkArea(d)
+	cx, cy := pt.X-w/2, pt.Y-h/2
+	x, y := clampToWorkArea(cx, cy, w, h, work, placementMarginDIP)
+	if x == cx && y == cy {
+		return PlacementResult{X: x, Y: y}, true
+	}
+	const gap = placementMarginDIP
+	for _, candidate := range [...]Point{{pt.X + gap, y}, {pt.X - w - gap, y}, {x, pt.Y + gap}, {x, pt.Y - h - gap}} {
+		left, top := clampToWorkArea(candidate.X, candidate.Y, w, h, work, placementMarginDIP)
+		if pt.X < left || pt.X >= left+w || pt.Y < top || pt.Y >= top+h {
+			return PlacementResult{X: left, Y: top}, true
 		}
 	}
-	return resolveCenterPlacement(w, h, a, displays)
+	return PlacementResult{}, false
 }

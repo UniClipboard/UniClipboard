@@ -1701,6 +1701,7 @@ samples modifiers during the drag. Wayland skips registration. The gesture in
 `app/desktop/internal/helper/drop.go` shares the hold indicator. Only the
 mouse-first gesture claims the configured hold. Drop adds no idle sampling loop.
 
+For held drags the radar opens centered on the pointer or beside it near a work area edge. If neither placement is safe the gesture ends without opening a window.
 The private Drop command enters the Quick Panel role before clipboard panel
 activation. `app/desktop/internal/drophost` creates an inactive window and
 selects a `dropRuntime` for that opening. The production runtime queries paired

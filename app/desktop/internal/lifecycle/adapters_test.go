@@ -52,6 +52,7 @@ func TestAttachOpensWithoutClipboard(t *testing.T) {
 		opensAfter  time.Duration
 		status      int // of the error that ends the start
 		unsupported bool
+		failsLater  bool // after Desktop has opened
 	}{
 		"ready":                   {reply: enabled},
 		"ready late":              {reply: after(5*time.Second, enabled), opensAfter: clipboardGrace},
@@ -61,6 +62,7 @@ func TestAttachOpensWithoutClipboard(t *testing.T) {
 		"no support, slow answer": {reply: after(5*time.Second, noSupport), opensAfter: clipboardGrace, unsupported: true},
 		"service is retiring":     {reply: answer(http.StatusConflict, ""), status: http.StatusConflict},
 		"service is broken":       {reply: answer(http.StatusInternalServerError, ""), status: http.StatusInternalServerError},
+		"retiring, slow answer":   {reply: after(5*time.Second, answer(http.StatusConflict, "")), opensAfter: clipboardGrace, failsLater: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -84,6 +86,9 @@ func TestAttachOpensWithoutClipboard(t *testing.T) {
 					t.Errorf("asked %d times, unsupported = %v, want once, %v", calls, unsupported.Load(), tc.unsupported)
 				}
 				if a != nil {
+					if a.Failed() != tc.failsLater {
+						t.Errorf("failed later = %v, want %v", a.Failed(), tc.failsLater)
+					}
 					a.Stop()
 				}
 			})

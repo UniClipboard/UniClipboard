@@ -157,10 +157,10 @@ func (r *trayRuntime) isRetiring() bool {
 func (r *trayRuntime) supervise() {
 	supervisor := lifecycle.Supervisor{
 		Client: r.client(),
-		Current: func() (*lifecycle.Process, bool, bool) {
+		Current: func() (*lifecycle.Process, *lifecycle.Adapters, bool) {
 			r.runtimeMu.Lock()
 			defer r.runtimeMu.Unlock()
-			return r.service, r.adapters != nil, r.wanted
+			return r.service, r.adapters, r.wanted
 		},
 		Pause: func() { _ = r.pause(false) },
 		Start: func(ctx context.Context) error { return r.start(ctx, host.StartNormally) },

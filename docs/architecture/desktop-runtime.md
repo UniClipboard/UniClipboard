@@ -159,6 +159,8 @@ healthy while it waits for the clipboard, so the Helper opens Desktop after at
 most two seconds without an answer. HTTP 503, or a session without a supported
 clipboard, does not stop it either. Any other failure ends the start, for
 example HTTP 409 from a service that is retiring or belongs to a CLI command.
+If such an answer arrives after Desktop has opened, the Helper's supervisor
+restarts the runtime.
 The Helper and lightweight background startup ask once. `unicd` keeps the
 request and [retries on its own](headless.md). Until the
 clipboard is ready, new copies are not captured, but history, settings and

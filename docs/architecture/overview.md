@@ -425,12 +425,20 @@ the same UIKit menu and [avatar renderer](../../app/ios/Extensions/share/DeviceC
 and builds mobile translations from the shared locale files. The app
 keeps the native setup screen separate from the three-page welcome flow.
 
+History cards and list rows recognize a 350 ms hold before tap actions.
+File details reuse the history preview on phones and tablets. A drag from the
+left edge dismisses a pushed detail or a compact detail sheet. It leaves the
+persistent tablet detail pane in place. Clipboard access and share favorites
+use a paged guide with scrollable instructions and fixed actions.
+
 The native client opens Nearby on the foreground pairing methods screen. It selects a
 live handle within the current window and requires explicit fingerprint
-review before approval. The system web authentication session starts from
-the Cloud page. The app checks the callback URL and pending state before the
-binding exchanges the temporary grant. Relay activation remains an explicit
-user choice. External access re-reads status on foreground admission and
+review before approval. Settings and Advanced Network can start the system web
+authentication session directly. The account page also supports reauthorization.
+The app checks the callback URL and pending state before the binding exchanges
+the temporary grant. Only the Advanced Network relay switch requests relay
+activation during sign-in. The account page shows monthly usage for the official
+relay and keeps account management separate from network configuration. External access re-reads status on foreground admission and
 clears any displayed token when the scene becomes inactive.
 
 The [release workflow](../../.github/workflows/release-ios.yml) resolves the production

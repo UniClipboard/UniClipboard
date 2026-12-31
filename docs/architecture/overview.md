@@ -614,8 +614,10 @@ Only Engine's connected state completes nearby pairing. The Demo uses
 [Expo's nearby fixtures](../../app/expo/src/engine/demoNearby.ts) in memory.
 
 [Clipboard access](../../app/harmonyos/entry/src/main/ets/native/Clipboard.ets) is manual.
-The host declares observation unavailable. Before a temporary paste grant, a
-manual text write ends with a deferred ticket. A verified write requires a
+The host declares observation unavailable. Before a temporary paste grant,
+`copyContent` reports a deferred Engine ticket for history and receipt copies.
+The word picker uses `copyDraft` to write the edited text directly, without
+an Engine ticket. Both paths skip read-back without a grant. A verified write requires a
 stable generation and matching text or encoded PNG on read-back. The PNG
 route offers encoded bytes together with a native pixel map. When only pixels
 are available, paste creates a separately labeled, bounded PNG draft.

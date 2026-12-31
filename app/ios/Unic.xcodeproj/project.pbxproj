@@ -17,6 +17,7 @@
 		093DF68B8FC30FFBAB905AF66CC1D6C6 /* KeyboardUndo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 743A72652EF4E78DDB1C7ABD39DFF617 /* KeyboardUndo.swift */; };
 		0F69E0A0EC30A01FEAA29BEFD35E1C1E /* KeyboardRailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6B75DCC8A66D77ABF3B8476674C1CF6 /* KeyboardRailView.swift */; };
 		0F9F9D9805E9A784478323C4A6898320 /* SendOperation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB03FBF36786CED675D2CA599797A5C3 /* SendOperation.swift */; };
+		10209CA1561F608C9DD7EEC0 /* ShortcutBackgroundSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BB23D1A37691817A7F99470 /* ShortcutBackgroundSync.swift */; };
 		1091C993083F73B07ACAC4CE3F6D2B80 /* SendOperation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB03FBF36786CED675D2CA599797A5C3 /* SendOperation.swift */; };
 		130449A8684F6E992A5B3E4FAE0DCF51 /* KeyboardTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F4DA019361753DD98FCD8FE9DD0CC6 /* KeyboardTheme.swift */; };
 		150CB324926BFCF6249F2FD712229643 /* MobileAppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB7E8FE98E234B1223621CC108140334 /* MobileAppGroup.swift */; };
@@ -96,6 +97,7 @@
 		A035ED7A1F945CCFC9BA1DE7EED1D00A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C9DF85B5C16D3305AF8F79554C3629BF /* Assets.xcassets */; };
 		A0961B284E8E110B08498CA4 /* SwipeRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974E6357105F0D7672BD02BF /* SwipeRow.swift */; };
 		A143871DB8549506C24F8D8A0B94D498 /* MetricKitSubscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3FE41AED654C23FD5165DD0DE5F2C0 /* MetricKitSubscriber.swift */; };
+		A156E7EF0D557501411DE810 /* ShortcutEngineOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 614CA2FB2E98B58FBF7A42A2 /* ShortcutEngineOperations.swift */; };
 		A18CA7C06CEFA3F2AD6D4098 /* KeyboardSessionHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90E21262E6C2C6D15FBA9AB /* KeyboardSessionHistory.swift */; };
 		A4A379D5AD2FB2FBC548E45354769148 /* IOSClipboardFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00C1D4180E4ABBF7BDEF709C6489B81 /* IOSClipboardFormats.swift */; };
 		A4BB54CCA35A83A2ECFE7668AD2D4C81 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 027747143C4093117B233803E1FDACB8 /* Preferences.swift */; };
@@ -139,6 +141,7 @@
 		F1842A38D65B302894BA694570CF859A /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = E4246F3FF0F5B09FFC227660DD0C3C03 /* Localizable.strings */; };
 		F37BD57F618CC8D91AFBE614D3711428 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FA97B5043384665135FB4128A418547 /* KeyboardViewController.swift */; };
 		F4573F0E7775B73790669CD0DA5EBBBF /* SmoothnessMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C461050DB56AFCE33DC893AFA593BD55 /* SmoothnessMonitor.swift */; };
+		F522A166F06352779F13A58B /* ShortcutDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5002FC6590AF95525A20AE8F /* ShortcutDelivery.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -228,12 +231,14 @@
 		4832808860C3FC182F8A2A30 /* KeyboardSessionCapture.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardSessionCapture.swift; path = Extensions/keyboard/KeyboardSessionCapture.swift; sourceTree = "<group>"; };
 		4FA97B5043384665135FB4128A418547 /* KeyboardViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardViewController.swift; path = Extensions/keyboard/KeyboardViewController.swift; sourceTree = "<group>"; };
 		4FCBEB5F9052A19288998E7AD6F5E7E5 /* ExternalAccess.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExternalAccess.swift; path = Unic/ExternalAccess.swift; sourceTree = "<group>"; };
+		5002FC6590AF95525A20AE8F /* ShortcutDelivery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShortcutDelivery.swift; path = Host/ShortcutDelivery.swift; sourceTree = "<group>"; };
 		50F789E724E80FD3FD4CB06E271D5006 /* Devices.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Devices.swift; path = Unic/Devices.swift; sourceTree = "<group>"; };
 		530DCFEC526A717DDD227F13 /* KeyboardSessionSending.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardSessionSending.swift; path = Extensions/keyboard/KeyboardSessionSending.swift; sourceTree = "<group>"; };
 		54B402CA2009C6737C883B1D05B365E7 /* BatteryDischargeTracker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BatteryDischargeTracker.swift; path = Host/BatteryDischargeTracker.swift; sourceTree = "<group>"; };
 		569457BE9E30D3AFB64D4C94 /* RailItemButton.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RailItemButton.swift; path = Extensions/keyboard/RailItemButton.swift; sourceTree = "<group>"; };
 		58C3C86088EB066E46FCE2A71222631D /* PairingQRScanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingQRScanner.swift; path = Host/PairingQRScanner.swift; sourceTree = "<group>"; };
 		5C622145CDA5E63808CB1C12FCDA3645 /* DeviceCat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DeviceCat.swift; path = Extensions/share/DeviceCat.swift; sourceTree = "<group>"; };
+		614CA2FB2E98B58FBF7A42A2 /* ShortcutEngineOperations.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShortcutEngineOperations.swift; path = Host/ShortcutEngineOperations.swift; sourceTree = "<group>"; };
 		624D1800C22421C28ED0CBB8 /* Lucide-LICENSE.txt */ = {isa = PBXFileReference; includeInIndex = 1; name = "Lucide-LICENSE.txt"; path = "Unic/Lucide-LICENSE.txt"; sourceTree = "<group>"; };
 		64976AEBF5F5E73721550F5A18ED4B7B /* KeyboardActionPanel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardActionPanel.swift; path = Extensions/keyboard/KeyboardActionPanel.swift; sourceTree = "<group>"; };
 		66E99222B43CD87A757A3805FA975500 /* SendLiveActivityWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SendLiveActivityWidget.swift; path = "Extensions/live-activity/SendLiveActivityWidget.swift"; sourceTree = "<group>"; };
@@ -241,6 +246,7 @@
 		69A979E4BACEEEA77FFC9D182A52E9E9 /* ShareViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareViewController.swift; path = Extensions/share/ShareViewController.swift; sourceTree = "<group>"; };
 		6A2AB5B45E36EE5CD884A893798CEB7A /* SendLiveActivityManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SendLiveActivityManager.swift; path = Host/SendLiveActivityManager.swift; sourceTree = "<group>"; };
 		6B822236AFA1CFE70E2D3281 /* MediaPickerCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MediaPickerCoordinator.swift; path = Host/MediaPickerCoordinator.swift; sourceTree = "<group>"; };
+		6BB23D1A37691817A7F99470 /* ShortcutBackgroundSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShortcutBackgroundSync.swift; path = Host/ShortcutBackgroundSync.swift; sourceTree = "<group>"; };
 		6BB455ED856ED415101E5E39EE95427F /* ShareEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareEngine.swift; path = Extensions/share/ShareEngine.swift; sourceTree = "<group>"; };
 		6D8162191629519F71E778A7 /* EngineFileAccess.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EngineFileAccess.swift; path = Host/EngineFileAccess.swift; sourceTree = "<group>"; };
 		6E7852B462A351BA4FD5BBACE9B2EC00 /* Host.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Host.swift; path = Unic/Host.swift; sourceTree = "<group>"; };
@@ -472,6 +478,9 @@
 				6B822236AFA1CFE70E2D3281 /* MediaPickerCoordinator.swift */,
 				CDEE9CB250247606564746D4 /* AVCaptureQRScannerViewController.swift */,
 				3091370938BDEBB322F9DDA7 /* MetricKitReports.swift */,
+				6BB23D1A37691817A7F99470 /* ShortcutBackgroundSync.swift */,
+				5002FC6590AF95525A20AE8F /* ShortcutDelivery.swift */,
+				614CA2FB2E98B58FBF7A42A2 /* ShortcutEngineOperations.swift */,
 			);
 			name = "iOS Host";
 			sourceTree = "<group>";
@@ -876,6 +885,9 @@
 				79A3A2EE52B285C3453108F4 /* MediaPickerCoordinator.swift in Sources */,
 				248BF64B78EDEC27BDC53355 /* AVCaptureQRScannerViewController.swift in Sources */,
 				B37444E1CEFF8DB07863D78F /* MetricKitReports.swift in Sources */,
+				10209CA1561F608C9DD7EEC0 /* ShortcutBackgroundSync.swift in Sources */,
+				F522A166F06352779F13A58B /* ShortcutDelivery.swift in Sources */,
+				A156E7EF0D557501411DE810 /* ShortcutEngineOperations.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

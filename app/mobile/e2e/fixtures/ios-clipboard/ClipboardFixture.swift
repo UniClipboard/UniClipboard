@@ -37,7 +37,7 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
     viewController.view.addSubview(content)
     NSLayoutConstraint.activate([
       content.centerXAnchor.constraint(equalTo: viewController.view.centerXAnchor),
-      content.centerYAnchor.constraint(equalTo: viewController.view.centerYAnchor),
+      content.centerYAnchor.constraint(equalTo: viewController.view.centerYAnchor)
     ])
     let window = UIWindow(windowScene: windowScene)
     window.rootViewController = viewController
@@ -85,7 +85,7 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
       ("clipboard-fixture-clear", "Clear clipboard", nil),
       ("clipboard-fixture-permission", "Copy permission sample", "Unic Mobile Permission E2E"),
       ("clipboard-fixture-confirmed", "Copy manual read sample", "Unic Mobile Confirmed E2E"),
-      ("clipboard-fixture-automatic", "Copy automatic read sample", "Unic Mobile E2E"),
+      ("clipboard-fixture-automatic", "Copy automatic read sample", "Unic Mobile E2E")
     ]
     return actions.map { action in
       let button = UIButton(type: .system, primaryAction: UIAction(title: action.title) { [weak self] _ in
@@ -110,7 +110,7 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
       "has_images": board.hasImages,
       "change_count": board.changeCount,
       "source_sha256": SHA256.hash(data: source).map { String(format: "%02x", $0) }.joined(),
-      "readback_sha256": readback.map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() } ?? "",
+      "readback_sha256": readback.map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() } ?? ""
     ]
     guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
           let json = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
@@ -143,7 +143,8 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
       }
       providers.append(NSItemProvider(object: link as NSURL))
-      controller = UIActivityViewController(activityItemsConfiguration: UIActivityItemsConfiguration(itemProviders: providers))
+      controller = UIActivityViewController(
+        activityItemsConfiguration: UIActivityItemsConfiguration(itemProviders: providers))
     } else {
       controller = UIActivityViewController(activityItems: [text], applicationActivities: nil)
     }

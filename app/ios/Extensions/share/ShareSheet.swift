@@ -206,8 +206,7 @@ struct ShareSheet: View {
     .frame(maxWidth: .infinity, minHeight: large ? 100 : height.tileHeight)
 
     Group {
-      if reduceMotion { silhouette }
-      else { silhouette.modifier(PlaceholderPulse()) }
+      if reduceMotion { silhouette } else { silhouette.modifier(PlaceholderPulse()) }
     }
     .background(card, in: RoundedRectangle(cornerRadius: 18))
   }
@@ -242,7 +241,8 @@ struct ShareSheet: View {
           }
           Circle().fill(card).padding(5)
           Circle().fill(.secondary.opacity(0.09)).padding(7)
-          DeviceCat(features: .init(fingerprint: device.fingerprint, id: device.id)).frame(width: height == .short ? 26 : 36, height: height == .short ? 24 : 33)
+          DeviceCat(features: .init(fingerprint: device.fingerprint, id: device.id)).frame(
+            width: height == .short ? 26 : 36, height: height == .short ? 24 : 33)
         }
         .frame(width: size, height: size)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: result == .connecting)
@@ -291,7 +291,8 @@ struct ShareSheet: View {
     default: "display"
     }
     switch status {
-    case .received: return (scheme == .dark ? .green : Color(red: 0.09, green: 0.47, blue: 0.23), "checkmark.circle.fill")
+    case .received:
+      return (scheme == .dark ? .green : Color(red: 0.09, green: 0.47, blue: 0.23), "checkmark.circle.fill")
     case .stored: return (.blue, "cloud.fill")
     case .unconfirmed: return (scheme == .dark ? .orange : .brown, "questionmark.circle.fill")
     case nil: return (ink, kind)
@@ -365,9 +366,7 @@ struct ShareSheet: View {
     let disabled = model.locked || (picking && !model.ready && !model.canRetryStart)
     let done = model.phase == .finished && !model.canRetrySend
     return Button {
-      if model.canRetryStart { model.connect() }
-      else if done { model.close() }
-      else { model.send() }
+      if model.canRetryStart { model.connect() } else if done { model.close() } else { model.send() }
     } label: {
       HStack(spacing: 8) {
         if picking && !model.canRetryStart { Image(systemName: "paperplane") }

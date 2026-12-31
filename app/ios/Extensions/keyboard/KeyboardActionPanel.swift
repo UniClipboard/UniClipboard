@@ -183,8 +183,7 @@ final class KeyboardActionPanel: UIView {
     }
     session.listSendTargets { [weak self] targets in
       guard let self, self.superview != nil, displayed == nil else { return }
-      if let targets { self.updateDevices?(targets) }
-      else { self.status.text = self.strings.unavailable }
+      if let targets { self.updateDevices?(targets) } else { self.status.text = self.strings.unavailable }
     }
   }
 

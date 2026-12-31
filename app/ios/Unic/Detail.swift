@@ -14,7 +14,7 @@ extension AppState {
 
   func pin(_ clip: Clip) { toggleTag(clip, "pinned") }
 
-  func fullText(_ id: String) async throws -> (String,Bool) {
+  func fullText(_ id: String) async throws -> (String, Bool) {
     let fields = try await host.withEngine { engine in
       try object(callGoString { engine.readHistoryFullText(id, maxBytes: 2_097_152, error: $0) })
     }
@@ -48,7 +48,7 @@ struct Detail: View {
   private var source: String {
     let peer = state.devices.first { $0.id == clip.origin?.deviceId }
     if let name = peer?.title ?? clip.sourceApplication?.name, !name.isEmpty {
-      return ux("home.detail.fromDevice",["device":name])
+      return ux("home.detail.fromDevice", ["device": name])
     }
     return ux("home.detail.unknownDevice")
   }
@@ -60,35 +60,35 @@ struct Detail: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-              Glyph(clip.origin?.deviceId == nil ? "smartphone" : "laptop",22)
-                .frame(width: 40,height: 40).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+              Glyph(clip.origin?.deviceId == nil ? "smartphone" : "laptop", 22)
+                .frame(width: 40, height: 40).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
               VStack(alignment: .leading, spacing: 3) {
                 Text(source).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 Text(clip.age + " · " + clip.bytes).font(.system(size: 12)).foregroundStyle(.secondary)
               }
               Spacer(minLength: 0)
               HStack(spacing: 5) {
-                Glyph(kind.icon,14).foregroundStyle(kind.tint)
+                Glyph(kind.icon, 14).foregroundStyle(kind.tint)
                 Text(kind.title).font(.system(size: 12, weight: .medium))
-              }.padding(.horizontal,10).frame(height: 28).background(.quaternary, in: Capsule())
-            }.padding(.horizontal,4)
+              }.padding(.horizontal, 10).frame(height: 28).background(.quaternary, in: Capsule())
+            }.padding(.horizontal, 4)
             if let imagePath {
               ImageDetail(path: imagePath)
             } else if clip.kind.hasPrefix("directory") {
               FolderListing(clip: clip)
             } else {
               Text(text.isEmpty ? clip.title : text).lineSpacing(6).textSelection(.enabled)
-                .font(.system(size:17)).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                .font(.system(size: 17)).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                 .padding(18).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
             }
             if kind == .text || kind == .url {
               HStack(spacing: 14) {
-                Text(ux("home.detail.stats.chars",["count":"\(text.utf16.count)"]))
-                Text(ux("home.detail.stats.lines",["count":"\(text.components(separatedBy: .newlines).count)"]))
-              }.font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal,6)
+                Text(ux("home.detail.stats.chars", ["count": "\(text.utf16.count)"]))
+                Text(ux("home.detail.stats.lines", ["count": "\(text.components(separatedBy: .newlines).count)"]))
+              }.font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 6)
             }
             if truncated { Text("Preview truncated").font(.footnote).foregroundStyle(.secondary) }
-          }.padding(.horizontal,16).padding(.vertical,12)
+          }.padding(.horizontal, 16).padding(.vertical, 12)
         }
         bar
       }
@@ -107,7 +107,7 @@ struct Detail: View {
           if !Task.isCancelled { imagePath = path }
         } else if kind == .text || kind == .url {
           let result = try await state.fullText(clip.id)
-          if !Task.isCancelled { (text,truncated) = result }
+          if !Task.isCancelled { (text, truncated) = result }
         }
       } catch { if !Task.isCancelled { state.report(error) } }
     }
@@ -115,43 +115,47 @@ struct Detail: View {
 
   private var title: some View {
     HStack(spacing: 10) {
-      Button { dismiss() } label: { Glyph("chevron-left", 22).frame(width:44,height:44) }
+      Button { dismiss() } label: { Glyph("chevron-left", 22).frame(width: 44, height: 44) }
         .accessibilityIdentifier("detail-back").accessibilityLabel("Back")
-        .background(Color.card.opacity(0.68),in: Circle())
-      Text(kind.title).font(.system(size:17,weight:.semibold)).frame(maxWidth: .infinity)
+        .background(Color.card.opacity(0.68), in: Circle())
+      Text(kind.title).font(.system(size: 17, weight: .semibold)).frame(maxWidth: .infinity)
       HStack(spacing: 0) {
-        Button { state.toggleTag(current,"starred") } label: {
+        Button { state.toggleTag(current, "starred") } label: {
           Group {
-            if starred { Image(systemName:"star.fill").foregroundStyle(.orange) } else { Glyph("star",20) }
-          }.frame(width:40,height:40)
+            if starred { Image(systemName: "star.fill").foregroundStyle(.orange) } else { Glyph("star", 20) }
+          }.frame(width: 40, height: 40)
         }.accessibilityIdentifier("detail-star").accessibilityLabel(ux("home.detail.star"))
         Menu {
-          Button { state.pin(current) } label: { Label(current.pinned ? "Unpin" : "Pin",systemImage:"pin") }
-          Button { tagging = true } label: { Label(ux("history.tags.filter"), systemImage:"tag") }
-          Button(role: .destructive) { delete = true } label: { Label("Delete",systemImage:"trash") }
-        } label: { Glyph("ellipsis",20).frame(width:40,height:40) }
+          Button { state.pin(current) } label: { Label(current.pinned ? "Unpin" : "Pin", systemImage: "pin") }
+          Button { tagging = true } label: { Label(ux("history.tags.filter"), systemImage: "tag") }
+          Button(role: .destructive) { delete = true } label: { Label("Delete", systemImage: "trash") }
+        } label: { Glyph("ellipsis", 20).frame(width: 40, height: 40) }
           .accessibilityIdentifier("detail-overflow").accessibilityLabel(ux("home.a11y.more"))
-      }.padding(2).background(Color.card.opacity(0.68),in: Capsule())
-    }.buttonStyle(.plain).padding(.horizontal,16).frame(height:44)
+      }.padding(2).background(Color.card.opacity(0.68), in: Capsule())
+    }.buttonStyle(.plain).padding(.horizontal, 16).frame(height: 44)
   }
 
   private var bar: some View {
     HStack(spacing: 10) {
       HStack(spacing: 2) {
         if kind == .url, let url = clip.link {
-          Link(destination: url) { Glyph("link",21).frame(width:44,height:44) }
+          Link(destination: url) { Glyph("link", 21).frame(width: 44, height: 44) }
             .foregroundStyle(.primary).accessibilityIdentifier("detail-open-browser")
             .accessibilityLabel(ux("history.menu.openBrowser"))
         } else if kind == .text {
-          Button { selectingText = true } label: { Glyph("text-cursor",21).frame(width:44, height:44) }
+          Button { selectingText = true } label: { Glyph("text-cursor", 21).frame(width: 44, height: 44) }
             .accessibilityIdentifier("detail-quick-selectText").accessibilityLabel(ux("history.menu.selectText"))
         }
         if [.file, .group, .image].contains(kind) { SaveAction(clip: current) }
-        Button { sending = true } label: { Glyph("send",21).frame(width:44, height:44) }
+        Button { sending = true } label: { Glyph("send", 21).frame(width: 44, height: 44) }
           .accessibilityIdentifier("detail-quick-sendTo").accessibilityLabel("Send to")
-        Button { state.perform { try await state.shareClips([current]) } } label: { Glyph("share",21).frame(width:44, height:44) }
+        Button {
+          state.perform { try await state.shareClips([current]) }
+        } label: {
+          Glyph("share", 21).frame(width: 44, height: 44)
+        }
           .accessibilityIdentifier("detail-quick-share").accessibilityLabel("Share")
-      }.padding(4).background(Color.card.opacity(0.72),in: Capsule())
+      }.padding(4).background(Color.card.opacity(0.72), in: Capsule())
       Button {
         state.perform {
           try await state.host.copyHistory(clip.id)
@@ -161,12 +165,14 @@ struct Detail: View {
         }
       } label: {
         HStack(spacing: 8) {
-          Glyph(copied ? "check" : "copy",20)
-          Text(copied ? ux("home.card.copied") : ux("common.action.copy")).font(.system(size:16,weight:.semibold)).lineLimit(1)
-        }.foregroundStyle(Color(uiColor:.systemBackground)).frame(minWidth: 106,minHeight:52)
-          .background(Color.ink,in: Capsule()).shadow(color:.black.opacity(0.17), radius:10,y:4)
+          Glyph(copied ? "check" : "copy", 20)
+          Text(copied ? ux("home.card.copied") : ux("common.action.copy")).font(
+            .system(size: 16, weight: .semibold)
+          ).lineLimit(1)
+        }.foregroundStyle(Color(uiColor: .systemBackground)).frame(minWidth: 106, minHeight: 52)
+          .background(Color.ink, in: Capsule()).shadow(color: .black.opacity(0.17), radius: 10, y: 4)
       }.accessibilityIdentifier("detail-copy")
-    }.buttonStyle(.plain).padding(.horizontal,12)
+    }.buttonStyle(.plain).padding(.horizontal, 12)
   }
 }
 
@@ -186,28 +192,32 @@ struct TagEditor: View {
           TextField(ux("history.tags.name"), text: $entry).onSubmit { add() }
           Button(ux("common.action.add")) { add() }
         }
-        ForEach(tags.filter { !["pinned","starred"].contains($0) }, id: \.self) { value in
+        ForEach(tags.filter { !["pinned", "starred"].contains($0) }, id: \.self) { value in
           HStack {
             Text(value)
             Spacer()
-            Button { tags.removeAll { $0 == value } } label: { Image(systemName:"minus.circle.fill").foregroundStyle(.red) }
-              .accessibilityLabel(ux("history.tags.remove",["tag":value]))
+            Button {
+              tags.removeAll { $0 == value }
+            } label: {
+              Image(systemName: "minus.circle.fill").foregroundStyle(.red)
+            }
+              .accessibilityLabel(ux("history.tags.remove", ["tag": value]))
           }
         }
         if failed { Text("Couldn’t save. Try again.").foregroundStyle(.red) }
       }.navigationTitle(ux("history.tags.edit")).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-          ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
-          ToolbarItem(placement:.confirmationAction) {
+          ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+          ToolbarItem(placement: .confirmationAction) {
             Button("Save") {
               add()
               busy = true
               Task {
                 defer { busy = false }
                 do {
-                  let json = try request(["id":clip.id, "expected_revision":clip.revision, "tags":tags])
+                  let json = try request(["id": clip.id, "expected_revision": clip.revision, "tags": tags])
                   try await state.host.withEngine { engine in
-                    _ = try callGoString { engine.updateHistoryItem(json, error:$0) }
+                    _ = try callGoString { engine.updateHistoryItem(json, error: $0) }
                   }
                   state.scheduleRefresh()
                   dismiss()
@@ -221,7 +231,7 @@ struct TagEditor: View {
   }
 
   private func add() {
-    let value = entry.trimmingCharacters(in:.whitespacesAndNewlines)
+    let value = entry.trimmingCharacters(in: .whitespacesAndNewlines)
     if !value.isEmpty && !tags.contains(value) { tags.append(value) }
     entry = ""
   }
@@ -237,23 +247,23 @@ private struct TokenFlow: Layout {
   }
 
   private func arrange(_ items: Subviews, width: CGFloat, origin: CGPoint?) -> CGSize {
-    var x: CGFloat = 0, y: CGFloat = 0, height: CGFloat = 0
+    var left: CGFloat = 0, top: CGFloat = 0, height: CGFloat = 0
     for item in items {
       let size = item.sizeThatFits(ProposedViewSize(width: width, height: nil))
-      if x > 0 && x + size.width > width { x = 0; y += height + 7; height = 0 }
+      if left > 0 && left + size.width > width { left = 0; top += height + 7; height = 0 }
       if let origin {
-        item.place(at: CGPoint(x:origin.x+x,y:origin.y+y), proposal: ProposedViewSize(size))
+        item.place(at: CGPoint(x: origin.x+left, y: origin.y+top), proposal: ProposedViewSize(size))
       }
-      x += size.width + 6
-      height = max(height,size.height)
+      left += size.width + 6
+      height = max(height, size.height)
     }
-    return CGSize(width:width,height:y+height)
+    return CGSize(width: width, height: top+height)
   }
 }
 
 private struct TokenFrames: PreferenceKey {
-  static var defaultValue: [Int:CGRect] = [:]
-  static func reduce(value: inout [Int:CGRect], nextValue: () -> [Int:CGRect]) {
+  static var defaultValue: [Int: CGRect] = [:]
+  static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
     value.merge(nextValue()) { _, new in new }
   }
 }
@@ -269,7 +279,7 @@ struct WordPicker: View {
   @State private var selected = Set<Int>()
   @State private var preview = ""
   @State private var expanded = false
-  @State private var frames = [Int:CGRect]()
+  @State private var frames = [Int: CGRect]()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var joinMode = "original"
   @GestureState private var dragging = false
@@ -288,10 +298,11 @@ struct WordPicker: View {
         lower = upper
       }
     }
-    if characters { add(original.startIndex..<original.endIndex) }
-    else {
+    if characters { add(original.startIndex..<original.endIndex) } else {
       var end = original.startIndex
-      original.enumerateSubstrings(in: original.startIndex..., options: [.byWords,.substringNotRequired]) { _, range, _, _ in
+      original.enumerateSubstrings(
+        in: original.startIndex..., options: [.byWords, .substringNotRequired]
+      ) { _, range, _, _ in
         add(end..<range.lowerBound)
         parts.append(range)
         end = range.upperBound
@@ -310,13 +321,19 @@ struct WordPicker: View {
     for id in selected.sorted() where pieces.indices.contains(id) {
       if let previous {
         let gap = original[pieces[previous].upperBound..<pieces[id].lowerBound]
-        if previous + 1 == id { result += gap }
-        else if joinMode == "space" { result += " " }
-        else if joinMode == "newline" { result += "\n" }
-        else {
+        if previous + 1 == id {
+          result += gap
+        } else if joinMode == "space" {
+          result += " "
+        } else if joinMode == "newline" {
+          result += "\n"
+        } else {
           let lines = gap.filter { $0 == "\n" }.count
-          if lines > 0 { result += String(repeating: "\n", count: min(2, lines)) }
-          else if gap.contains(where: \.isWhitespace) { result += " " }
+          if lines > 0 {
+            result += String(repeating: "\n", count: min(2, lines))
+          } else if gap.contains(where: \.isWhitespace) {
+            result += " "
+          }
         }
       }
       result += original[pieces[id]]
@@ -328,30 +345,36 @@ struct WordPicker: View {
   var body: some View {
     VStack(spacing: 12) {
       HStack {
-        Button { dismiss() } label: { Glyph("chevron-left",22).frame(width:44,height:44).floatingGlass() }.accessibilityLabel("Back")
+        Button {
+          dismiss()
+        } label: {
+          Glyph("chevron-left", 22).frame(width: 44, height: 44).floatingGlass()
+        }.accessibilityLabel("Back")
         Spacer()
         Text(ux("history.menu.selectText")).font(.headline)
         Spacer()
         Button(ux(selected.count == pieces.count ? "history.wordPicker.deselectAll" : "common.action.selectAll")) {
           update(selected.count == pieces.count ? [] : Set(pieces.indices))
-        }.font(.system(size:16, weight:.semibold)).padding(.horizontal,16).frame(height:44).floatingGlass()
+        }.font(.system(size: 16, weight: .semibold)).padding(.horizontal, 16).frame(height: 44).floatingGlass()
       }
-      Picker("",selection:$characters) {
+      Picker("", selection: $characters) {
         Text(ux("history.wordPicker.granularity.word")).tag(false)
         Text(ux("history.wordPicker.granularity.char")).tag(true)
-      }.pickerStyle(.segmented).frame(width:168).frame(maxWidth:.infinity,alignment:.leading)
-        .onChange(of:characters) { _ in split() }
-      Text(["tap","swipe","hold"].map { ux("history.wordPicker.hints." + $0) }.joined(separator:" · "))
-        .font(.system(size:13)).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+      }.pickerStyle(.segmented).frame(width: 168).frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: characters) { _ in split() }
+      Text(["tap", "swipe", "hold"].map { ux("history.wordPicker.hints." + $0) }.joined(separator: " · "))
+        .font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
       ScrollView {
-        if truncated { Text(ux("history.wordPicker.truncated", ["count":"2000"])).font(.footnote).foregroundStyle(.secondary) }
+        if truncated {
+          Text(ux("history.wordPicker.truncated", ["count": "2000"])).font(.footnote).foregroundStyle(.secondary)
+        }
         TokenFlow {
-          ForEach(pieces.indices,id:\.self) { index in
+          ForEach(pieces.indices, id: \.self) { index in
             let chosen = selected.contains(index)
             Button { if held == nil { update(selected.symmetricDifference([index])) } } label: {
-              Text(String(original[pieces[index]])).padding(.horizontal, 9).padding(.vertical,9)
-                .foregroundStyle(chosen ? Color(uiColor:.systemBackground) : .primary)
-                .background(chosen ? Color.ink : Color.secondary.opacity(0.12),in:RoundedRectangle(cornerRadius:8))
+              Text(String(original[pieces[index]])).padding(.horizontal, 9).padding(.vertical, 9)
+                .foregroundStyle(chosen ? Color(uiColor: .systemBackground) : .primary)
+                .background(chosen ? Color.ink : Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }.accessibilityAddTraits(chosen ? .isSelected : [])
               .accessibilityIdentifier("word-picker-token-\(index)")
               .simultaneousGesture(LongPressGesture(minimumDuration: 0.25, maximumDistance: 10).onEnded { _ in
@@ -363,13 +386,13 @@ struct WordPicker: View {
                 update(selected.symmetricDifference([index]))
               })
               .background(GeometryReader { geo in Color.clear.preference(key: TokenFrames.self,
-                value:[index:geo.frame(in:.named("words"))]) })
+                value: [index: geo.frame(in: .named("words"))]) })
           }
         }
-        .coordinateSpace(name:"words")
+        .coordinateSpace(name: "words")
         .onPreferenceChange(TokenFrames.self) { frames = $0 }
         .onChange(of: dragging) { if !$0 { start = nil; held = nil; vertical = false } }
-        .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace:.named("words"))
+        .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("words"))
           .updating($dragging) { _, value, _ in value = true }
           .onChanged { drag in
             guard !vertical else { return }
@@ -381,7 +404,7 @@ struct WordPicker: View {
                   let last = frames.first(where: { $0.value.contains(drag.location) })?.key else { return }
             if start == nil { start = first; previous = selected }
             let anchor = start ?? first
-            let range = Set(min(anchor,last)...max(anchor,last))
+            let range = Set(min(anchor, last)...max(anchor, last))
             let base = held == nil ? selected : previous
             update(previous.contains(anchor) ? base.subtracting(range) : base.union(range))
           }.onEnded { _ in start = nil })
@@ -389,20 +412,23 @@ struct WordPicker: View {
       }
       tray.animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.86), value: expanded)
     }
-    .padding(.horizontal,16).buttonStyle(.plain).background(Color.page.ignoresSafeArea())
-    .toolbar(.hidden,for:.navigationBar)
+    .padding(.horizontal, 16).buttonStyle(.plain).background(Color.page.ignoresSafeArea())
+    .toolbar(.hidden, for: .navigationBar)
     .task {
       do {
         let value = try await state.fullText(clip.id)
-        if !Task.isCancelled { truncated = value.1 || value.0.count > 2000; original = String(value.0.prefix(2000)); split() }
+        if !Task.isCancelled {
+          truncated = value.1 || value.0.count > 2000; original = String(value.0.prefix(2000)); split()
+        }
       } catch { state.report(error) }
     }
   }
 
   private var tray: some View {
-    VStack(alignment:.leading,spacing:14) {
+    VStack(alignment: .leading, spacing: 14) {
       Button { expanded.toggle() } label: {
-        Capsule().fill(.tertiary).frame(width:36,height:5).frame(maxWidth:.infinity,minHeight:22).contentShape(Rectangle())
+        Capsule().fill(.tertiary).frame(width: 36, height: 5).frame(maxWidth: .infinity, minHeight: 22)
+          .contentShape(Rectangle())
       }.accessibilityIdentifier("word-picker-grip")
         .accessibilityLabel(ux(expanded ? "history.wordPicker.collapsePreview" : "history.wordPicker.expandPreview"))
         .simultaneousGesture(DragGesture(minimumDistance: 10).onEnded { value in
@@ -410,26 +436,31 @@ struct WordPicker: View {
         })
       if expanded {
         Picker(ux("history.wordPicker.joinLabel"), selection: $joinMode) {
-          ForEach(["original","space","newline"], id: \.self) { Text(ux("history.wordPicker.join." + $0)).tag($0) }
+          ForEach(["original", "space", "newline"], id: \.self) { Text(ux("history.wordPicker.join." + $0)).tag($0) }
         }.pickerStyle(.segmented).onChange(of: joinMode) { _ in update(selected) }
       }
-      Text(ux(selected.isEmpty ? "history.wordPicker.noneSelected" : "history.wordPicker.summary.charsOnly",["count":"\(preview.count)"]))
-        .font(.system(size:14,weight:.medium)).foregroundStyle(.secondary)
-      TextField(ux("history.wordPicker.placeholder"),text:$preview,axis:.vertical)
-        .lineLimit(expanded ? 3...6 : 1...1).padding(14).background(Color.card,in:RoundedRectangle(cornerRadius:16))
-      HStack(spacing:10) {
+      Text(
+        ux(
+          selected.isEmpty ? "history.wordPicker.noneSelected" : "history.wordPicker.summary.charsOnly",
+          ["count": "\(preview.count)"])
+      )
+        .font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+      TextField(ux("history.wordPicker.placeholder"), text: $preview, axis: .vertical)
+        .lineLimit(expanded ? 3...6 : 1...1).padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+      HStack(spacing: 10) {
         Button {
-          var components = URLComponents(string:"https://www.google.com/search")
-          components?.queryItems = [.init(name:"q",value:preview)]
+          var components = URLComponents(string: "https://www.google.com/search")
+          components?.queryItems = [.init(name: "q", value: preview)]
           if let url = components?.url { UIApplication.shared.open(url) }
-        } label: { Image(systemName:"globe").frame(width:50,height:50).floatingGlass() }
+        } label: { Image(systemName: "globe").frame(width: 50, height: 50).floatingGlass() }
           .accessibilityLabel(ux("history.wordPicker.webSearch"))
-        ShareLink(item:preview) { Glyph("share",22).frame(width:50,height:50).floatingGlass() }.accessibilityLabel("Share")
-        primary(ux("common.action.copy"), id:"word-picker-copy") {
+        ShareLink(item: preview) { Glyph("share", 22).frame(width: 50, height: 50).floatingGlass() }
+          .accessibilityLabel("Share")
+        primary(ux("common.action.copy"), id: "word-picker-copy") {
           state.perform { try await state.host.copyLocalText(preview); dismiss() }
         }
       }.disabled(preview.isEmpty).opacity(preview.isEmpty ? 0.24 : 1)
-    }.padding(16).background(.regularMaterial,in:RoundedRectangle(cornerRadius:34))
-      .shadow(color:.black.opacity(0.08),radius:16,y:-5).padding(.horizontal,-8).padding(.bottom,-20)
+    }.padding(16).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 34))
+      .shadow(color: .black.opacity(0.08), radius: 16, y: -5).padding(.horizontal, -8).padding(.bottom, -20)
   }
 }

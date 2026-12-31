@@ -33,7 +33,9 @@ struct Clip: Decodable, Identifiable {
     default: return "doc"
     }
   }
-  enum CodingKeys: String, CodingKey { case id, revision, kind, tags, createdAtMs, lastSeenAtMs, totalBytes, origin, sourceApplication, parts }
+  enum CodingKeys: String, CodingKey {
+    case id, revision, kind, tags, createdAtMs, lastSeenAtMs, totalBytes, origin, sourceApplication, parts
+  }
 }
 
 private struct Page: Decodable {
@@ -79,34 +81,37 @@ struct History: View {
   private var key: HistoryKey {
     HistoryKey(query: state.query, revision: state.historyVersion, active: state.active, filter: filter)
   }
-  private var showSuggestions: Bool { searching && state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filter.empty }
+  private var showSuggestions: Bool {
+    searching && state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filter.empty
+  }
   private var selected: [Clip] { state.clips.filter { selection.contains($0.id) } }
   private var workspace: WorkspaceLayout { shell.workspace }
-  private var immersive: Bool { searching || selecting || (opened != nil && !workspace.side) || context != nil || picker != nil }
+  private var immersive: Bool {
+    searching || selecting || (opened != nil && !workspace.side) || context != nil || picker != nil
+  }
 
   var body: some View {
     NavigationStack {
       GeometryReader { geo in
-        if workspace.expanded { tablet }
-        else { compactHistory(geo) }
+        if workspace.expanded { tablet } else { compactHistory(geo) }
       }
       .blur(radius: context == nil ? 0 : 16)
       .accessibilityHidden(context != nil)
       .overlay {
         if let context {
           HistoryContext(clip: context) { perform($0, on: context) }
-            .transition(.scale(scale: 0.94).combined(with:.opacity))
+            .transition(.scale(scale: 0.94).combined(with: .opacity))
         }
       }
-      .animation(reduced ? nil : .spring(response:0.32,dampingFraction:0.85),value:context?.id)
+      .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.85), value: context?.id)
       .toolbar(.hidden, for: .navigationBar)
       .navigationDestination(isPresented: Binding(get: { picker != nil }, set: { if !$0 { picker = nil } })) {
         if let picker { WordPicker(clip: picker) }
       }
-      .sheet(item: $editor) { TagEditor(clip:$0) }
+      .sheet(item: $editor) { TagEditor(clip: $0) }
       .sheet(isPresented: Binding(get: { workspace.expanded && !workspace.side && opened != nil },
         set: { if !$0 && shell.workspace.expanded && !shell.workspace.side { opened = nil } })) {
-        if let opened { NavigationStack { Detail(clip:opened) }.presentationDragIndicator(.visible) }
+        if let opened { NavigationStack { Detail(clip: opened) }.presentationDragIndicator(.visible) }
       }
       .navigationDestination(isPresented: Binding(get: { !workspace.expanded && opened != nil },
          set: { if !$0 && !shell.workspace.expanded { opened = nil } })) {
@@ -158,7 +163,10 @@ struct History: View {
           } else {
             RootTitle(tab: .clipboard) {
               TopActions(layout: $layout,
-                search: { searching = true; searchFocused = true }, select: { selecting = true }, received: { receiving = true })
+            search: {
+              searching = true; searchFocused = true
+            }, select: { selecting = true }, received: { receiving = true }
+          )
                 .frame(width: 98, height: 44)
             }
           }
@@ -177,32 +185,36 @@ struct History: View {
   }
 
   private var tablet: some View {
-    VStack(spacing:0) {
-      if selecting { selectionBar.padding(.top,4) }
-      else if searching {
-        WideSearch(query:$state.query,focus:$searchFocused,count:state.clips.count,
-          reset: { state.query = ""; filter = SearchFilter() }, close:closeSearch)
+    VStack(spacing: 0) {
+      if selecting { selectionBar.padding(.top, 4) } else if searching {
+        WideSearch(query: $state.query, focus: $searchFocused, count: state.clips.count,
+          reset: { state.query = ""; filter = SearchFilter() }, close: closeSearch)
       } else {
-        RootTitle(tab: .clipboard, title: filter.kind == "all" ? Text("All items") : Text(ux("history.kind." + filter.kind))) {
-          TopActions(layout:$layout,showLayout:false,
-            search:{ searching = true; searchFocused = true },select:{ selecting = true },received:{ receiving = true })
-            .frame(width:98,height:44)
+        RootTitle(
+          tab: .clipboard, title: filter.kind == "all" ? Text("All items") : Text(ux("history.kind." + filter.kind))
+        ) {
+          TopActions(layout: $layout, showLayout: false,
+            search: {
+              searching = true; searchFocused = true
+            }, select: { selecting = true }, received: { receiving = true }
+          )
+            .frame(width: 98, height: 44)
         }
       }
-      HStack(spacing:12) {
-        FilterRail(filter:$filter)
+      HStack(spacing: 12) {
+        FilterRail(filter: $filter)
         ZStack {
           Color.card
-          collection(width:workspace.grid)
+          collection(width: workspace.grid)
           if state.clips.isEmpty && !loading && !error {
-            EmptyHistory(searching:searching,query:state.query).allowsHitTesting(false)
+            EmptyHistory(searching: searching, query: state.query).allowsHitTesting(false)
           }
-          if selecting { selectionActions.frame(maxHeight:.infinity,alignment:.bottom).padding(.bottom,12) }
-        }.frame(width:workspace.grid).clipShape(RoundedRectangle(cornerRadius:22))
+          if selecting { selectionActions.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 12) }
+        }.frame(width: workspace.grid).clipShape(RoundedRectangle(cornerRadius: 22))
         if workspace.side {
-          TabletDetail(item:opened.flatMap { item in state.clips.first { $0.id == item.id } },
-            showWords:{ picker = $0 },send:{ sending = $0 },edit:{ editor = $0 },delete:{ deleting = [$0] })
-            .frame(width:workspace.detail)
+          TabletDetail(item: opened.flatMap { item in state.clips.first { $0.id == item.id } },
+            showWords: { picker = $0 }, send: { sending = $0 }, edit: { editor = $0 }, delete: { deleting = [$0] })
+            .frame(width: workspace.detail)
         }
       }.padding(12)
     }.background(Color.page.ignoresSafeArea())
@@ -211,14 +223,14 @@ struct History: View {
   @ViewBuilder private func collection(width: CGFloat) -> some View {
     let top: CGFloat = workspace.expanded ? 14 : selecting ? 58 : searching ? 90 : 62
     if workspace.expanded || layout == "grid" {
-      let columns = WorkspaceLayout.columns(for:width)
+      let columns = WorkspaceLayout.columns(for: width)
       ScrollView {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
           ForEach(state.clips) { clip in
             link(clip) {
               HistoryCard(clip: clip, latest: state.clips.first?.id == clip.id, selecting: selecting,
-                          selected: selecting ? selection.contains(clip.id) : workspace.expanded && opened?.id == clip.id,
-                          copied: copiedID == clip.id, recessed:workspace.expanded)
+                selected: selecting ? selection.contains(clip.id) : workspace.expanded && opened?.id == clip.id,
+                          copied: copiedID == clip.id, recessed: workspace.expanded)
             }
           }
         }.padding(.horizontal, 16).padding(.top, top)
@@ -230,11 +242,13 @@ struct History: View {
           Section(group.title) {
             ForEach(group.items) { clip in
               SwipeRow(id: clip.id, open: $openRow, enabled: !selecting, compact: layout == "compact",
-                       copy: { copy(clip) }, more: { context = clip }, delete: { state.remove([clip]) }) {
+                       copy: { copy(clip) }, more: { context = clip }, delete: { state.remove([clip]) }, content: {
                 link(clip) {
-                  HistoryRow(clip: clip, compact: layout == "compact", selecting: selecting, selected: selection.contains(clip.id))
+                    HistoryRow(
+                      clip: clip, compact: layout == "compact", selecting: selecting,
+                      selected: selection.contains(clip.id))
                 }
-              }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+              }).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
             }
           }
         }
@@ -267,18 +281,20 @@ struct History: View {
         Text(ux(all ? "home.topBar.deselectAll" : "common.action.selectAll"))
           .font(.system(size: 16, weight: .semibold)).padding(.horizontal, 16).frame(height: 44)
       }.floatingGlass().accessibilityIdentifier("history-select-all")
-      Text(ux("home.topBar.selectedCount", ["n":"\(selected.count)"])).font(.system(size: 17, weight: .semibold))
+      Text(ux("home.topBar.selectedCount", ["n": "\(selected.count)"])).font(.system(size: 17, weight: .semibold))
         .lineLimit(1).frame(maxWidth: .infinity)
       Button(action: leaveSelection) {
-        Glyph("check",22).foregroundStyle(Color(uiColor: .systemBackground)).frame(width: 44, height: 44)
+        Glyph("check", 22).foregroundStyle(Color(uiColor: .systemBackground)).frame(width: 44, height: 44)
           .background(Color.ink, in: Circle())
       }.accessibilityIdentifier("history-select-done").accessibilityLabel(ux("common.action.done"))
-    }.padding(.horizontal,16).buttonStyle(.plain)
+    }.padding(.horizontal, 16).buttonStyle(.plain)
   }
 
   private var selectionActions: some View {
     HStack(spacing: 20) {
-      batchButton("copy", "copy", ux("common.action.copy")) { if let first = selected.first { copy(first); leaveSelection() } }
+      batchButton("copy", "copy", ux("common.action.copy")) {
+        if let first = selected.first { copy(first); leaveSelection() }
+      }
       batchButton("share", "share", ux("common.action.share")) {
         let items = selected
         state.perform { try await state.shareClips(items) }
@@ -313,10 +329,15 @@ struct History: View {
     }
     return grouped.keys.sorted(by: >).map { day in
       let title: String
-      if day == .distantFuture { title = ux("history.tags.pin") }
-      else if calendar.isDateInToday(day) { title = ux("history.filter.date.today") }
-      else if calendar.isDateInYesterday(day) { title = ux("history.filter.date.yesterday") }
-      else { title = day.formatted(date: .abbreviated, time: .omitted) }
+      if day == .distantFuture {
+        title = ux("history.tags.pin")
+      } else if calendar.isDateInToday(day) {
+        title = ux("history.filter.date.today")
+      } else if calendar.isDateInYesterday(day) {
+        title = ux("history.filter.date.yesterday")
+      } else {
+        title = day.formatted(date: .abbreviated, time: .omitted)
+      }
       return DayGroup(title: title, items: grouped[day] ?? [])
     }
   }
@@ -336,7 +357,7 @@ struct History: View {
       .onTapGesture { tap() }
       .onLongPressGesture(minimumDuration: 0.42) {
         guard !selecting else { return }
-        UIImpactFeedbackGenerator(style:.medium).impactOccurred()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         context = clip
       }
       .accessibilityAction(named: Text(ux("common.action.more"))) { context = clip }
@@ -393,14 +414,14 @@ struct History: View {
         }
         let page = try decode(Page.self, json)
         var clips = page.items ?? page.hits?.map(\.item) ?? []
-        for i in clips.indices where ["text", "html", "mixed"].contains(clips[i].kind) {
-          let raw = try? callGoString { engine.readHistoryTextPreview(clips[i].id, maxBytes: 768, error: $0) }
-          if let raw { clips[i].text = (try? object(raw)["text"] as? String) ?? "" }
+        for index in clips.indices where ["text", "html", "mixed"].contains(clips[index].kind) {
+          let raw = try? callGoString { engine.readHistoryTextPreview(clips[index].id, maxBytes: 768, error: $0) }
+          if let raw { clips[index].text = (try? object(raw)["text"] as? String) ?? "" }
         }
-        for i in clips.indices where [.file, .group].contains(clips[i].displayKind) {
-          let raw = try? callGoString { engine.historyFileMetadata(clips[i].id, error: $0) }
+        for index in clips.indices where [.file, .group].contains(clips[index].displayKind) {
+          let raw = try? callGoString { engine.historyFileMetadata(clips[index].id, error: $0) }
           if let raw, let files = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [Fields] {
-            clips[i].text = files.first?["name"] as? String ?? ""
+            clips[index].text = files.first?["name"] as? String ?? ""
           }
         }
         let raw = try? callGoString { engine.listHistoryTags($0) }

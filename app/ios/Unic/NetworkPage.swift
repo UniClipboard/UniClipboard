@@ -27,7 +27,7 @@ struct NetworkPage: View {
     guard let bytes = relay["max_bytes"] as? Int, bytes > 0 else { return 25 }
     return min(100, max(1, Int((Double(bytes) / 1_048_576).rounded())))
   }
-  private func label(_ key: String, _ values: [String:String] = [:]) -> String { ux("settings.live." + key, values) }
+  private func label(_ key: String, _ values: [String: String] = [:]) -> String { ux("settings.live." + key, values) }
 
   var body: some View {
     Form {
@@ -45,7 +45,10 @@ struct NetworkPage: View {
           Button(label("relayResetUrl")) { change("url", "") }.accessibilityIdentifier("relay-url-reset")
         }
         let prefix = locale.identifier.hasPrefix("zh") ? "/zh" : ""
-        Link(label("relaySelfHosting"), destination: URL(string: "https://docs.uniclipboard.app" + prefix + "/core-features/self-hosting-relay")!)
+        Link(
+          label("relaySelfHosting"),
+          destination: URL(string: "https://docs.uniclipboard.app" + prefix + "/core-features/self-hosting-relay")!
+        )
           .accessibilityIdentifier("relay-self-hosting")
         field(.relayMaxSize, String(limit), "relay-max-bytes")
         if url.isEmpty {
@@ -57,7 +60,9 @@ struct NetworkPage: View {
               .accessibilityIdentifier("relay-monthly-usage")
           }
         } else {
-          field(.relayAccessKey, "", "relay-access-key", fallback: label(hasKey ? "relayKeyConfigured" : "relayKeyNotSet"))
+          field(
+            .relayAccessKey, "", "relay-access-key",
+            fallback: label(hasKey ? "relayKeyConfigured" : "relayKeyNotSet"))
           if hasKey {
             Button(label("relayClearAccessKey"), role: .destructive) { clearing = true }
               .accessibilityIdentifier("relay-access-key-clear")
@@ -67,7 +72,9 @@ struct NetworkPage: View {
       if let lan = sync["lan_direct"] as? Fields {
         Toggle(pair("lanPathName"), isOn: Binding(get: { lan["enabled"] as? Bool == true }, set: { value in
           state.editSettings { root in
-            guard var sync = root["sync"] as? Fields, var local = sync["lan_direct"] as? Fields else { throw NativeFailure.malformed }
+                guard var sync = root["sync"] as? Fields, var local = sync["lan_direct"] as? Fields else {
+                  throw NativeFailure.malformed
+                }
             local["enabled"] = value
             sync["lan_direct"] = local
             root["sync"] = sync
@@ -79,7 +86,7 @@ struct NetworkPage: View {
       Button(label("relayClearAccessKey"), role: .destructive) { setKey("") }
     }
     .navigationDestination(isPresented: $cloud) { CloudPage() }
-    .sheet(item: $editing, onDismiss: { draft = "" }) { entry in
+    .sheet(item: $editing, onDismiss: { draft = "" }, content: { entry in
       NavigationStack {
         Form {
           if entry == .relayAccessKey {
@@ -98,7 +105,7 @@ struct NetworkPage: View {
             }
           }
       }.presentationDetents([.large])
-    }
+    })
     .onChange(of: state.active) { if !$0 && editing == .relayAccessKey { draft = ""; editing = nil } }
     .task(id: state.active && !cloud && url.isEmpty) {
       guard state.active && !cloud && url.isEmpty else { usage = nil; return }
@@ -106,7 +113,9 @@ struct NetworkPage: View {
       guard !Task.isCancelled else { return }
       signedIn = status?["signed_in"] as? Bool == true
       guard signedIn else { usage = nil; return }
-      let data = try? await state.host.withEngine { engine in try object(callGoString { engine.getCloudRelayUsage($0) }) }
+      let data = try? await state.host.withEngine { engine in
+        try object(callGoString { engine.getCloudRelayUsage($0) })
+      }
       if !Task.isCancelled { usage = data }
     }
   }
@@ -115,9 +124,22 @@ struct NetworkPage: View {
     Section {
       LabeledContent(label("runtime"), value: state.runtime.isEmpty ? "—" : label("status." + state.runtime))
         .accessibilityIdentifier("network-runtime")
-      LabeledContent(label("tailcat"), value: label("connected", ["connected": String(bindings.filter { $0.connection == "connected" }.count), "total": String(bindings.count)]))
+      LabeledContent(
+        label("tailcat"),
+        value: label(
+          "connected",
+          [
+            "connected": String(bindings.filter { $0.connection == "connected" }.count),
+            "total": String(bindings.count)
+          ])
+      )
         .accessibilityIdentifier("network-tailcat")
-      LabeledContent(label("relayReadyTitle"), value: label("relayReadyCount", ["ready": String(bindings.filter { $0.relayRouteReady == true }.count), "total": String(bindings.count)]))
+      LabeledContent(
+        label("relayReadyTitle"),
+        value: label(
+          "relayReadyCount",
+          ["ready": String(bindings.filter { $0.relayRouteReady == true }.count), "total": String(bindings.count)])
+      )
         .accessibilityIdentifier("network-relay-ready")
     }
   }
@@ -161,9 +183,10 @@ struct NetworkPage: View {
     }
   }
   private func toggleRelay(_ enabled: Bool) {
-    if !enabled || !url.isEmpty || hasKey { change("enabled", enabled) }
-    else if signedIn {
-      state.perform { try await state.host.withEngine { engine in _ = try callGoString { engine.ensureCloudRelay($0) } } }
+    if !enabled || !url.isEmpty || hasKey { change("enabled", enabled) } else if signedIn {
+      state.perform {
+        try await state.host.withEngine { engine in _ = try callGoString { engine.ensureCloudRelay($0) } }
+      }
     } else { cloud = true }
   }
 }

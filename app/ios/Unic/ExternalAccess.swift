@@ -38,8 +38,7 @@ struct ExternalAccess: View {
       if config != nil {
         Section("Network") {
           Toggle("Local network", isOn: Binding(get: { !local }, set: { enabled in
-            if enabled { confirmLAN = true }
-            else { update(["listen": "127.0.0.1:" + portNumber]) }
+            if enabled { confirmLAN = true } else { update(["listen": "127.0.0.1:" + portNumber]) }
           })).confirmationDialog("Allow other devices on this network to connect?", isPresented: $confirmLAN) {
             Button("Allow", role: .destructive) { update(["listen": "0.0.0.0:" + portNumber]) }
           }
@@ -78,8 +77,7 @@ struct ExternalAccess: View {
 
   private func toggle(_ label: LocalizedStringKey, _ key: String) -> some View {
     Toggle(label, isOn: Binding(get: { config?[key] as? Bool == true }, set: { enabled in
-      if key == "enabled" && enabled && !local { enableLAN = true }
-      else { update([key: enabled]) }
+      if key == "enabled" && enabled && !local { enableLAN = true } else { update([key: enabled]) }
     })).accessibilityIdentifier("external-" + key)
   }
 
@@ -110,8 +108,7 @@ struct ExternalAccess: View {
           try callGoString { engine.externalAccess(action, error: $0) }
         }
         guard epoch == generation, state.active else { return }
-        if action == "show" || action == "rotate" { token = response }
-        else {
+        if action == "show" || action == "rotate" { token = response } else {
           config = try object(response)
           port = portNumber
         }

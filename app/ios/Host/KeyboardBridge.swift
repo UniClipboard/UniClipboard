@@ -82,11 +82,11 @@ final class KeyboardBridge {
     }
 
     init(from decoder: Decoder) throws {
-      let c = try decoder.container(keyedBy: CodingKeys.self)
-      self.soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
-      self.hapticEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticEnabled) ?? true
-      self.autoSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoSyncEnabled) ?? true
-      self.updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
+      self.hapticEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticEnabled) ?? true
+      self.autoSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoSyncEnabled) ?? true
+      self.updatedAtMs = try container.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
     }
   }
 
@@ -135,13 +135,13 @@ final class KeyboardBridge {
 
   private func ensureDirectories() throws -> URL {
     guard let root = rootURL, let thumbs = thumbnailsDir, let imgs = imagesDir, let actions = actionsDir else {
-      throw NSError(domain: "app.uniclipboard.keyboard", code: -1, userInfo: [NSLocalizedDescriptionKey: "app group unavailable"])
+      throw NSError(
+        domain: "app.uniclipboard.keyboard", code: -1,
+        userInfo: [NSLocalizedDescriptionKey: "app group unavailable"])
     }
     let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-    for dir in [root, thumbs, imgs, actions] {
-      if !fileManager.fileExists(atPath: dir.path) {
-        try fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
-      }
+    for dir in [root, thumbs, imgs, actions] where !fileManager.fileExists(atPath: dir.path) {
+      try fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
     }
     return root
   }
@@ -157,9 +157,9 @@ final class KeyboardBridge {
     var lastSeenAtMs: Int64 = 0
     if let hbURL = heartbeatURL,
        let data = try? Data(contentsOf: hbURL),
-       let hb = try? JSONDecoder().decode(Heartbeat.self, from: data) {
-      hasFullAccessSeen = hb.hasFullAccess
-      lastSeenAtMs = hb.lastSeenAtMs
+       let heartbeat = try? JSONDecoder().decode(Heartbeat.self, from: data) {
+      hasFullAccessSeen = heartbeat.hasFullAccess
+      lastSeenAtMs = heartbeat.lastSeenAtMs
     }
 
     let prefs = loadPreferences()
@@ -169,7 +169,7 @@ final class KeyboardBridge {
       "sound_enabled": prefs.soundEnabled,
       "haptic_enabled": prefs.hapticEnabled,
       "auto_sync_enabled": prefs.autoSyncEnabled,
-      "extension_bundle_id": extensionID,
+      "extension_bundle_id": extensionID
     ]
     if lastSeenAtMs > 0 {
       payload["last_seen_at_ms"] = lastSeenAtMs
@@ -178,7 +178,9 @@ final class KeyboardBridge {
        let text = String(data: data, encoding: .utf8) {
       return text
     }
-    return "{\"added\":false,\"has_full_access_seen\":false,\"sound_enabled\":true,\"haptic_enabled\":true,\"auto_sync_enabled\":true}"
+    return
+      "{\"added\":false,\"has_full_access_seen\":false,"
+        + "\"sound_enabled\":true,\"haptic_enabled\":true,\"auto_sync_enabled\":true}"
   }
 
   func loadPreferences() -> Preferences {
@@ -263,7 +265,7 @@ final class KeyboardBridge {
       let updateReq: [String: Any] = [
         "id": action.historyID,
         "expected_revision": rev,
-        "tags": tags,
+        "tags": tags
       ]
       guard let reqData = try? JSONSerialization.data(withJSONObject: updateReq),
             let reqStr = String(data: reqData, encoding: .utf8) else { continue }
@@ -306,10 +308,10 @@ final class KeyboardBridge {
         selfDeviceName = name
       }
       if let devices = obj["devices"] as? [[String: Any]] {
-        for d in devices {
-          if let id = d["id"] as? String {
-            let name = (d["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-              ?? (d["reported_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        for device in devices {
+          if let id = device["id"] as? String {
+            let name = (device["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+              ?? (device["reported_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
               ?? String(id.prefix(8))
             deviceNames[id] = name
           }
@@ -375,12 +377,13 @@ final class KeyboardBridge {
 
         let imgName = "\(safeID).\(ext)"
         let imgDest = imgsDir.appendingPathComponent(imgName)
-        var copiedImageName: String? = nil
+        var copiedImageName: String?
         if let sizeVal = (try? srcURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
            Int64(sizeVal) <= Self.maxImageBytes {
           if !fileManager.fileExists(atPath: imgDest.path) {
             try? fileManager.copyItem(at: srcURL, to: imgDest)
-            try? fileManager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: imgDest.path)
+            try? fileManager.setAttributes(
+              [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: imgDest.path)
           }
           if fileManager.fileExists(atPath: imgDest.path) {
             copiedImageName = imgName
@@ -497,7 +500,7 @@ final class KeyboardBridge {
 
     // 2. Single-line HTTP(S) URL detection
     if !trimmed.contains("\n"),
-       (trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://")),
+       trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://"),
        let url = URL(string: trimmed),
        let host = url.host, !host.isEmpty {
       let cleanDomain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
@@ -549,8 +552,8 @@ final class KeyboardBridge {
     // Pick the first 6-digit match if available, otherwise first 4-8 digit match.
     var chosen: String?
     for match in matches {
-      guard let r = Range(match.range(at: 1), in: trimmed) else { continue }
-      let candidate = String(trimmed[r])
+      guard let matchRange = Range(match.range(at: 1), in: trimmed) else { continue }
+      let candidate = String(trimmed[matchRange])
       if candidate.count == 6 {
         chosen = candidate
         break
@@ -616,14 +619,16 @@ final class KeyboardBridge {
     }
   }
 
-  private func generateThumbnailIfNeeded(from srcURL: URL, to destURL: URL, maxPixel: Int) -> (width: Int, height: Int)? {
+  private func generateThumbnailIfNeeded(from srcURL: URL, to destURL: URL, maxPixel: Int) -> (
+    width: Int, height: Int
+  )? {
     guard let source = CGImageSourceCreateWithURL(srcURL as CFURL, nil) else { return nil }
     var dims: (width: Int, height: Int)?
     if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-       let w = props[kCGImagePropertyPixelWidth] as? Int,
-       let h = props[kCGImagePropertyPixelHeight] as? Int,
-       w > 0, h > 0 {
-      dims = (w, h)
+       let pixelWidth = props[kCGImagePropertyPixelWidth] as? Int,
+       let pixelHeight = props[kCGImagePropertyPixelHeight] as? Int,
+       pixelWidth > 0, pixelHeight > 0 {
+      dims = (pixelWidth, pixelHeight)
     }
 
     if !fileManager.fileExists(atPath: destURL.path) {
@@ -631,7 +636,7 @@ final class KeyboardBridge {
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: maxPixel,
-        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceShouldCacheImmediately: true
       ]
       if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
         let uiImg = UIImage(cgImage: cgThumb)
@@ -644,9 +649,11 @@ final class KeyboardBridge {
   }
 
   private func writeAtomic(data: Data, to url: URL) throws {
-    let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
+    let tmp = url.deletingLastPathComponent().appendingPathComponent(
+      ".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
     try data.write(to: tmp, options: [.atomic])
-    try? fileManager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: tmp.path)
+    try? fileManager.setAttributes(
+      [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: tmp.path)
     if fileManager.fileExists(atPath: url.path) {
       _ = try fileManager.replaceItemAt(url, withItemAt: tmp)
     } else {

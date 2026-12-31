@@ -245,10 +245,13 @@ final class KeyboardViewController: UIInputViewController {
     view.addSubview(previewOverlay)
 
     NSLayoutConstraint.activate([
-      rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: KeyboardLayoutMetrics.outerPaddingHorizontal),
-      rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -KeyboardLayoutMetrics.outerPaddingHorizontal),
+      rootStack.leadingAnchor.constraint(
+        equalTo: view.leadingAnchor, constant: KeyboardLayoutMetrics.outerPaddingHorizontal),
+      rootStack.trailingAnchor.constraint(
+        equalTo: view.trailingAnchor, constant: -KeyboardLayoutMetrics.outerPaddingHorizontal),
       rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: KeyboardLayoutMetrics.outerPaddingTop),
-      rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -KeyboardLayoutMetrics.outerPaddingBottom),
+      rootStack.bottomAnchor.constraint(
+        equalTo: view.bottomAnchor, constant: -KeyboardLayoutMetrics.outerPaddingBottom),
 
       collectionView.leadingAnchor.constraint(equalTo: canvasContainer.leadingAnchor),
       collectionView.trailingAnchor.constraint(equalTo: canvasContainer.trailingAnchor),
@@ -275,7 +278,7 @@ final class KeyboardViewController: UIInputViewController {
       previewOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       previewOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       previewOverlay.topAnchor.constraint(equalTo: view.topAnchor),
-      previewOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      previewOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     ])
   }
 
@@ -302,10 +305,10 @@ final class KeyboardViewController: UIInputViewController {
         existing.constant = target
       }
     } else {
-      let c = view.heightAnchor.constraint(equalToConstant: target)
-      c.priority = .required - 1
-      c.isActive = true
-      heightConstraint = c
+      let constraint = view.heightAnchor.constraint(equalToConstant: target)
+      constraint.priority = .required - 1
+      constraint.isActive = true
+      heightConstraint = constraint
     }
   }
 
@@ -751,7 +754,9 @@ final class KeyboardViewController: UIInputViewController {
       let progress = sendsByHistory[item.id] ?? KeyboardSendProgress()
       sendsByHistory[item.id] = progress
       panelProgress = progress
-      panel.showDevices(item: item, session: engineSession, progress: progress) { [weak self, weak panel] deviceID, report in
+      panel.showDevices(
+        item: item, session: engineSession, progress: progress
+      ) { [weak self, weak panel] deviceID, report in
         guard let self, let panel, self.actionPanel === panel, self.hasFullAccess,
               self.itemsByID[item.id] != nil else {
           report(.blocked)

@@ -12,9 +12,13 @@ func ux(_ key: String, _ values: [String: String] = [:]) -> String {
     let form: String
     if locale.hasPrefix("ru") {
       let last = count % 10, lastTwo = count % 100
-      if last == 1 && lastTwo != 11 { form = "one" }
-      else if (2...4).contains(last) && !(12...14).contains(lastTwo) { form = "few" }
-      else { form = "many" }
+      if last == 1 && lastTwo != 11 {
+        form = "one"
+      } else if (2...4).contains(last) && !(12...14).contains(lastTwo) {
+        form = "few"
+      } else {
+        form = "many"
+      }
     } else { form = count == 1 || (count == 0 && locale.hasPrefix("pt")) ? "one" : "other" }
     text = bundle.localizedString(forKey: key + "_" + form, value: nil, table: "Mobile")
   }
@@ -58,8 +62,8 @@ extension View {
 
   @ViewBuilder func trackDock(_ shell: AppNavigation) -> some View {
     if #available(iOS 18.0, *) {
-      onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { old, y in
-        shell.scrolled(y, previous: max(0, old))
+      onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { old, offset in
+        shell.scrolled(offset, previous: max(0, old))
       }
     } else {
       simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { drag in
@@ -91,8 +95,11 @@ final class AppNavigation: ObservableObject {
 
   func scrolled(_ offset: CGFloat, previous: CGFloat) {
     guard !tabletTabs, !expanded, !immersive else { return }
-    if offset <= 18 || offset - previous < -8 { minimized = false }
-    else if offset > 44 && offset - previous > 4 { minimized = true }
+    if offset <= 18 || offset - previous < -8 {
+      minimized = false
+    } else if offset > 44 && offset - previous > 4 {
+      minimized = true
+    }
   }
 
   func select(_ next: Tab) {
@@ -169,7 +176,7 @@ struct MainShell: View {
 struct RootTitle<Actions: View>: View {
   @EnvironmentObject private var shell: AppNavigation
   let tab: AppNavigation.Tab
-  var title: Text? = nil
+  var title: Text?
   @ViewBuilder let actions: () -> Actions
   var body: some View {
     HStack(spacing: 12) {
@@ -211,7 +218,9 @@ private struct FloatingBar: View {
   private var pillWidth: CGFloat { max(186, min(304, width - 114)) }
   private var slot: CGFloat { (pillWidth - 8) / 3 }
   private var ink: Color { scheme == .dark ? Color(white: 0.96) : Color(white: 0.11) }
-  private var tint: Color { scheme == .dark ? Color(red: 0.416, green: 0.663, blue: 1) : Color(red: 0, green: 0.478, blue: 1) }
+  private var tint: Color {
+    scheme == .dark ? Color(red: 0.416, green: 0.663, blue: 1) : Color(red: 0, green: 0.478, blue: 1)
+  }
 
   var body: some View {
     if shell.tabletTabs {
@@ -276,7 +285,9 @@ private struct FloatingBar: View {
           shell.expanded.toggle()
         } label: {
           Glyph("plus", mini ? 21.5 : 25).rotationEffect(.degrees(shell.expanded ? 45 : 0))
-            .animation(reduceMotion ? nil : .interpolatingSpring(mass: 0.72, stiffness: 260, damping: 18), value: shell.expanded)
+        .animation(
+          reduceMotion ? nil : .interpolatingSpring(mass: 0.72, stiffness: 260, damping: 18), value: shell.expanded
+        )
             .foregroundStyle(ink).frame(width: rail ? 56 : size, height: rail ? 56 : size).contentShape(Circle())
         }.buttonStyle(.plain).floatingGlass().accessibilityIdentifier("home-add-menu")
           .accessibilityLabel(ux(shell.expanded ? "home.a11y.closeMenu" : "home.a11y.addContent"))
@@ -293,7 +304,9 @@ private struct FloatingBar: View {
           .frame(width: slot, height: 54)
           .overlay(Capsule().stroke(Color.white.opacity(scheme == .dark ? 0.09 : 0.65), lineWidth: 0.5))
           .offset(x: 4 + (dragging ?? CGFloat(shell.tab.rawValue) * slot))
-          .animation(reduceMotion || dragging != nil ? nil : .interpolatingSpring(mass: 0.82, stiffness: 320, damping: 24), value: shell.tab)
+          .animation(
+            reduceMotion || dragging != nil ? nil : .interpolatingSpring(mass: 0.82, stiffness: 320, damping: 24),
+            value: shell.tab)
         HStack(spacing: 0) {
           ForEach(AppNavigation.Tab.allCases, id: \.rawValue) { tab in
             let active = (hover ?? shell.tab.rawValue) == tab.rawValue
@@ -307,9 +320,9 @@ private struct FloatingBar: View {
           }
         }.padding(4)
         .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { drag in
-          let x = min(2 * slot, max(0, drag.location.x - 4 - slot / 2))
-          dragging = x
-          let next = Int((x / slot).rounded())
+          let position = min(2 * slot, max(0, drag.location.x - 4 - slot / 2))
+          dragging = position
+          let next = Int((position / slot).rounded())
           if hover != next { UISelectionFeedbackGenerator().selectionChanged(); hover = next }
         }.onEnded { _ in
           if let hover, let next = AppNavigation.Tab(rawValue: hover) { shell.select(next) }
@@ -323,7 +336,13 @@ private struct FloatingBar: View {
   private enum AddAction: String, CaseIterable {
     case sync, camera, image, file, clipboard
     var delay: Int {
-      switch self { case .sync: return 4; case .camera: return 3; case .image: return 2; case .file: return 1; case .clipboard: return 0 }
+      switch self {
+      case .sync: return 4
+      case .camera: return 3
+      case .image: return 2
+      case .file: return 1
+      case .clipboard: return 0
+      }
     }
     var icon: String { ["clipboard", "file-text", "image", "camera", "refresh-cw"][delay] }
     var title: String { ["uploadClipboard", "pickFile", "pickImage", "takePhoto", "syncNow"][delay] }
@@ -354,23 +373,26 @@ private struct ClipboardPrompt: View {
     HStack(spacing: 10) {
       Button { state.readPasteboard() } label: {
         HStack(spacing: 10) {
-          Glyph(image ? "image" : "clipboard", 17).foregroundStyle(Color(uiColor:.systemBackground)).frame(width:36,height:36)
+          Glyph(image ? "image" : "clipboard", 17).foregroundStyle(Color(uiColor: .systemBackground)).frame(
+            width: 36, height: 36
+          )
             .background(tint, in: Circle())
-          VStack(alignment:.leading,spacing:1) {
-            Text(ux("history.media." + state.hintKind)).font(.system(size:13.5,weight:.semibold))
+          VStack(alignment: .leading, spacing: 1) {
+            Text(ux("history.media." + state.hintKind)).font(.system(size: 13.5, weight: .semibold))
             Text(ux(auto ? "history.transfer.clipboardReadAndSendSub" : "history.transfer.clipboardReadLocalSub"))
-              .font(.system(size:11.5,weight:.medium)).foregroundStyle(.secondary)
-          }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+              .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+          }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }.contentShape(Rectangle())
       }.accessibilityIdentifier("home-read-detected-clipboard")
       Button(ux(auto ? "history.transfer.readAndSendAction" : "history.transfer.readAction")) { state.readPasteboard() }
-        .font(.system(size:12.5,weight:.semibold)).lineLimit(1).padding(.horizontal,13).frame(height:32)
-        .foregroundStyle(Color(uiColor:.systemBackground)).background(tint, in:Capsule()).accessibilityIdentifier("home-read-detected-clipboard-cta")
-      Divider().frame(height:22)
-      Button { state.hint = nil } label: { Glyph("x",15).frame(width:32,height:32).contentShape(Circle()) }
+        .font(.system(size: 12.5, weight: .semibold)).lineLimit(1).padding(.horizontal, 13).frame(height: 32)
+      .foregroundStyle(Color(uiColor: .systemBackground)).background(tint, in: Capsule()).accessibilityIdentifier(
+        "home-read-detected-clipboard-cta")
+      Divider().frame(height: 22)
+      Button { state.hint = nil } label: { Glyph("x", 15).frame(width: 32, height: 32).contentShape(Circle()) }
         .accessibilityIdentifier("home-dismiss-detected-clipboard").accessibilityLabel("Close")
-    }.buttonStyle(.plain).padding(.leading, 9).padding(.trailing,8).frame(height:54).floatingGlass()
-      .padding(.horizontal,-5)
+    }.buttonStyle(.plain).padding(.leading, 9).padding(.trailing, 8).frame(height: 54).floatingGlass()
+      .padding(.horizontal, -5)
   }
 }
 
@@ -397,17 +419,20 @@ struct TopActions: UIViewRepresentable {
     let choose = UIAction(title: ux("common.action.select"), image: UIImage(systemName: "checkmark.circle"),
                           identifier: UIAction.Identifier("select")) { _ in select() }
     choose.accessibilityIdentifier = "home-menu-select"
-    let transfers = UIAction(title: ux("history.transfer.centerTitle"), image: UIImage(systemName: "arrow.up.arrow.down"),
+    let transfers = UIAction(
+      title: ux("history.transfer.centerTitle"), image: UIImage(systemName: "arrow.up.arrow.down"),
                              identifier: UIAction.Identifier("receive-results")) { _ in received() }
     var items: [UIMenuElement] = [choose, transfers]
     if showLayout {
       let options = [("list", "list.bullet"), ("compact", "list.dash"), ("grid", "square.grid.2x2")].map { id, icon in
         let action = UIAction(title: ux("history.layout." + id), image: UIImage(systemName: icon),
-                              identifier: UIAction.Identifier(id), state: layout == id ? .on : .off) { _ in layout = id }
+          identifier: UIAction.Identifier(id), state: layout == id ? .on : .off
+        ) { _ in layout = id }
         action.accessibilityIdentifier = "home-layout-" + id
         return action
       }
-      let layouts = UIMenu(title: ux("history.layout.title"), options: [.displayInline, .singleSelection], children: options)
+      let layouts = UIMenu(
+        title: ux("history.layout.title"), options: [.displayInline, .singleSelection], children: options)
       layouts.accessibilityIdentifier = "home-menu-layout"
       items.append(layouts)
     }

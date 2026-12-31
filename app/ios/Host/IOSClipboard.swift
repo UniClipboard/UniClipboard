@@ -155,12 +155,14 @@ enum IOSClipboard {
     }
   }
 
-  static func read(_ board: UIPasteboard, expected: Version? = nil, maxImageBytes: Int64 = maxCaptureImageBytes) -> Snapshot? {
+  static func read(_ board: UIPasteboard, expected: Version? = nil, maxImageBytes: Int64 = maxCaptureImageBytes)
+    -> Snapshot? {
     guard let before = version(of: board), expected == nil || expected == before else { return nil }
     return readForUpload(board, expected: before, maxImageBytes: maxImageBytes)?.snapshot
   }
 
-  static func readForUpload(_ board: UIPasteboard, expected: Version, maxImageBytes: Int64 = maxCaptureImageBytes) -> (snapshot: Snapshot, encodedImage: EncodedImage?)? {
+  static func readForUpload(_ board: UIPasteboard, expected: Version, maxImageBytes: Int64 = maxCaptureImageBytes)
+    -> (snapshot: Snapshot, encodedImage: EncodedImage?)? {
     guard version(of: board) == expected,
           let metadata = metadata(of: board), metadata.changeCount == expected.changeCount else { return nil }
     var content: Content?
@@ -182,12 +184,12 @@ enum IOSClipboard {
         // UIPasteboard.types order has not passed native owner-order acceptance.
         "owner_ordered": false,
         "bitmap_available": metadata.hasImages,
-        "host_max_bytes": maxImageBytes,
+        "host_max_bytes": maxImageBytes
       ]
       var error: NSError?
       let raw: String?
       if let payload = try? JSONSerialization.data(withJSONObject: request) {
-        raw = MobileDecideImageCapture(String(decoding: payload, as: UTF8.self), &error)
+        raw = MobileDecideImageCapture(String(bytes: payload, encoding: .utf8) ?? "", &error)
       } else {
         raw = nil
       }
@@ -255,7 +257,8 @@ enum IOSClipboard {
     }
   }
 
-  static func write(_ content: Content, to board: UIPasteboard, expected: Version? = nil, expires: Date? = nil) -> WriteResult {
+  static func write(_ content: Content, to board: UIPasteboard, expected: Version? = nil, expires: Date? = nil)
+    -> WriteResult {
     guard var item = content.item, let before = version(of: board),
           expected == nil || expected == before else { return .unavailable }
     let id = UUID().uuidString
@@ -272,7 +275,8 @@ enum IOSClipboard {
     return .applied(snapshot)
   }
 
-  static func stage(_ content: Content, in engine: MobileEngine, copyID: String, maxTextBytes: Int = 4_194_304) throws -> String? {
+  static func stage(_ content: Content, in engine: MobileEngine, copyID: String, maxTextBytes: Int = 4_194_304)
+    throws -> String? {
     var error: NSError?
     let raw: String
     switch content {
@@ -316,7 +320,8 @@ struct IOSClipboardObservation {
     requestSequence = 1
   }
 
-  mutating func observe(_ engine: MobileEngine, leaseID: String?, version: IOSClipboard.Version, localOnly: Bool) throws -> String {
+  mutating func observe(_ engine: MobileEngine, leaseID: String?, version: IOSClipboard.Version, localOnly: Bool)
+    throws -> String {
     try begin(engine)
     // The Engine can admit an observation before processing reports a failure.
     // The next observation must use a new sequence even if the call fails.
@@ -327,13 +332,14 @@ struct IOSClipboardObservation {
       "mode": "change",
       "lease_id": leaseID ?? "",
       "copy_id": version.copyID,
-      "local_only": localOnly,
+      "local_only": localOnly
     ])
     sequence = requestSequence
     return result
   }
 
-  mutating func reportApplied(_ engine: MobileEngine, token: String, leaseID: String, version: IOSClipboard.Version) throws {
+  mutating func reportApplied(_ engine: MobileEngine, token: String, leaseID: String, version: IOSClipboard.Version)
+    throws {
     requestSequence += 1
     let payload = [
       "token": token,
@@ -341,23 +347,23 @@ struct IOSClipboardObservation {
       "baseline_lease_id": leaseID,
       "epoch": epoch,
       "sequence": String(requestSequence),
-      "copy_id": version.copyID,
+      "copy_id": version.copyID
     ]
     let data = try JSONSerialization.data(withJSONObject: payload)
-    try engine.reportApplyResult(String(decoding: data, as: UTF8.self))
+    try engine.reportApplyResult(String(bytes: data, encoding: .utf8) ?? "")
     sequence = requestSequence
   }
 
   static func endApply(_ engine: MobileEngine, token: String, errorCode: String, outcome: String) {
     let payload = ["token": token, "outcome": outcome, "error_code": errorCode, "sequence": "0"]
     guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
-    try? engine.reportApplyResult(String(decoding: data, as: UTF8.self))
+    try? engine.reportApplyResult(String(bytes: data, encoding: .utf8) ?? "")
   }
 
   private func send(_ engine: MobileEngine, _ payload: [String: Any]) throws -> String {
     let data = try JSONSerialization.data(withJSONObject: payload)
     var error: NSError?
-    let result = engine.observeClipboard(String(decoding: data, as: UTF8.self), error: &error)
+    let result = engine.observeClipboard(String(bytes: data, encoding: .utf8) ?? "", error: &error)
     if let error { throw error }
     return result
   }

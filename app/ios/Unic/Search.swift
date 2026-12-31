@@ -24,16 +24,17 @@ struct SearchFilter: Equatable {
     let types = keyword ? "types" : "kinds"
     switch kind {
     case "image": filter[types] = ["image"]
-    case "url", "text": filter[types] = keyword ? ["text","richtext"] : ["text"]
-    case "file","group": filter[types] = ["files","directory","directory_reference"]
+    case "url", "text": filter[types] = keyword ? ["text", "richtext"] : ["text"]
+    case "file", "group": filter[types] = ["files", "directory", "directory_reference"]
     default: break
     }
     if source != "all" {
       if keyword {
-        let remote = peers.map { ["kind":"device", "device_id":$0] } + [["kind":"external"]]
-        filter["sources"] = source == "local" ? [["kind":"local"],["kind":"migration"]] : remote
+        let remote = peers.map { ["kind": "device", "device_id": $0] } + [["kind": "external"]]
+        filter["sources"] = source == "local" ? [["kind": "local"], ["kind": "migration"]] : remote
       } else {
-        filter["origin_kinds"] = source == "local" ? ["local_system","explicit","action","migration"] : ["remote_device","external"]
+        filter["origin_kinds"] =
+          source == "local" ? ["local_system", "explicit", "action", "migration"] : ["remote_device", "external"]
       }
     }
     return filter
@@ -76,11 +77,15 @@ struct SearchDock: View {
           .textInputAutocapitalization(.never).submitLabel(.search)
           .accessibilityIdentifier("history-search-input")
         if !query.isEmpty {
-          Button { query = "" } label: { Glyph("circle-x", 20).foregroundStyle(.secondary).frame(width: 36,height: 44) }
+          Button {
+            query = ""
+          } label: {
+            Glyph("circle-x", 20).foregroundStyle(.secondary).frame(width: 36, height: 44)
+          }
             .accessibilityIdentifier("history-search-clear").accessibilityLabel(ux("home.a11y.clearSearch"))
         }
       }.padding(.leading, 18).padding(.trailing, 10).frame(height: 56).floatingGlass()
-      Button(action: close) { Glyph("x", 24).frame(width: 56,height: 56).contentShape(Circle()) }
+      Button(action: close) { Glyph("x", 24).frame(width: 56, height: 56).contentShape(Circle()) }
         .accessibilityIdentifier("history-search-close").accessibilityLabel("Cancel").floatingGlass()
     }.buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 16).padding(.bottom, 30)
 
@@ -91,7 +96,8 @@ struct Suggestions: View {
   @Binding var filter: SearchFilter
   var body: some View {
     VStack(alignment: .leading, spacing: 22) {
-      Text(ux("home.search.suggestions")).font(.system(size: 22, weight: .bold)).frame(height:28).padding(.horizontal, 4)
+      Text(ux("home.search.suggestions")).font(.system(size: 22, weight: .bold)).frame(height: 28).padding(
+        .horizontal, 4)
       section("kind") {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
           ForEach(HistoryKind.allCases, id: \.rawValue) { kind in
@@ -104,8 +110,8 @@ struct Suggestions: View {
           }
         }
       }
-      section("date") { chips("date", ["today","yesterday","pastWeek"], $filter.date) }
-      section("source") { chips("source", ["local","remote"], $filter.source) }
+      section("date") { chips("date", ["today", "yesterday", "pastWeek"], $filter.date) }
+      section("source") { chips("source", ["local", "remote"], $filter.source) }
     }.buttonStyle(.plain).padding(.horizontal, 16)
   }
 
@@ -143,12 +149,12 @@ struct Filters: View {
         HStack(spacing: 8) {
           menu("kind", values: HistoryKind.allCases.map(\.rawValue), value: $filter.kind)
           menu("date", values: ["today", "yesterday", "pastWeek"], value: $filter.date)
-          menu("source", values: ["local","remote"], value: $filter.source)
+          menu("source", values: ["local", "remote"], value: $filter.source)
           if !tags.isEmpty { menu("tag", values: tags, value: $filter.tag) }
         }.padding(.horizontal, 16)
       }.frame(height: 44)
       HStack {
-        Text(ux("home.search.resultCount", ["count":"\(count)"])).foregroundStyle(.secondary)
+        Text(ux("home.search.resultCount", ["count": "\(count)"])).foregroundStyle(.secondary)
           .accessibilityIdentifier("history-search-result-count")
         Spacer()
         if !filter.empty {

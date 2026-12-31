@@ -6,7 +6,7 @@ enum KeyboardHistoryTests {
     func page(_ ids: [Int]) throws -> String {
       let rows = ids.map { ["id": String($0)] }
       let data = try JSONSerialization.data(withJSONObject: ["items": rows, "history_revision": "7"])
-      return String(decoding: data, as: UTF8.self)
+      return String(bytes: data, encoding: .utf8) ?? ""
     }
 
     func check(_ recent: [Int], _ pins: [Int], expected: [Int]) throws {

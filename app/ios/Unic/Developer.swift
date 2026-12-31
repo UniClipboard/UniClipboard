@@ -78,15 +78,20 @@ struct SmoothnessSection: View {
   var body: some View {
     Section {
       if let overall = snapshot["overall"] as? Fields {
-        LabeledContent(label("refreshRate"), value: value(snapshot,"refresh_rate_hz") + " Hz · " + value(snapshot,"frame_budget_ms") + " ms")
+        LabeledContent(
+          label("refreshRate"),
+          value: value(snapshot, "refresh_rate_hz") + " Hz · " + value(snapshot, "frame_budget_ms") + " ms"
+        )
           .accessibilityIdentifier("developer-smoothness-refresh-rate")
-        LabeledContent(label("hitchRatio"), value: value(overall,"hitch_time_ratio_ms_per_sec") + " ms/s")
+        LabeledContent(label("hitchRatio"), value: value(overall, "hitch_time_ratio_ms_per_sec") + " ms/s")
           .accessibilityIdentifier("developer-smoothness-hitch")
-        LabeledContent(label("jankyFrames"), value: value(overall,"janky_pct") + "%")
+        LabeledContent(label("jankyFrames"), value: value(overall, "janky_pct") + "%")
           .accessibilityIdentifier("developer-smoothness-janky")
-        LabeledContent(label("framePercentiles"), value: value(overall,"p95_ms") + " / " + value(overall,"p99_ms") + " ms")
+        LabeledContent(
+          label("framePercentiles"), value: value(overall, "p95_ms") + " / " + value(overall, "p99_ms") + " ms"
+        )
           .accessibilityIdentifier("developer-smoothness-percentiles")
-        LabeledContent(label("frozenFrames"), value: value(overall,"frozen_frames"))
+        LabeledContent(label("frozenFrames"), value: value(overall, "frozen_frames"))
           .accessibilityIdentifier("developer-smoothness-frozen")
       } else { Text(label("unavailable")) }
       Button(label("refresh")) { update() }.accessibilityIdentifier("developer-smoothness-refresh")
@@ -98,7 +103,9 @@ struct SmoothnessSection: View {
       Section(label("perScreen")) {
         ForEach(screens.keys.sorted(), id: \.self) { name in
           let data = screens[name] ?? [:]
-          LabeledContent(name, value: value(data,"hitch_time_ratio_ms_per_sec") + " ms/s · " + value(data,"janky_pct") + "%")
+          LabeledContent(
+            name, value: value(data, "hitch_time_ratio_ms_per_sec") + " ms/s · " + value(data, "janky_pct") + "%"
+          )
             .accessibilityIdentifier("developer-smoothness-screen-" + name)
         }
       }

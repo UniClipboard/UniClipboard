@@ -29,7 +29,7 @@ final class ShareViewController: UIViewController {
       host.view.topAnchor.constraint(equalTo: view.topAnchor),
       host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
     ])
     host.didMove(toParent: self)
     model.openHost = { [weak self] in
@@ -44,8 +44,11 @@ final class ShareViewController: UIViewController {
       // This metadata access neither requests paste permission nor reads
       // content. Preserve the host's manual-only rule across process launch.
       try? recordMobileShareVersion(UIPasteboard.general.changeCount)
-      if completed { context.completeRequest(returningItems: nil) }
-      else { context.cancelRequest(withError: CocoaError(.userCancelled)) }
+      if completed {
+        context.completeRequest(returningItems: nil)
+      } else {
+        context.cancelRequest(withError: CocoaError(.userCancelled))
+      }
     }
     model.prepare(providers)
   }

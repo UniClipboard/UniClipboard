@@ -7,13 +7,18 @@ import os
 public struct UnicShortcutDevice: Codable, Sendable, Equatable {
   public let id: String
   public let name: String
-  public let os: String
+  public let operatingSystem: String
+
+  private enum CodingKeys: String, CodingKey {
+    case id, name, kind
+    case operatingSystem = "os"
+  }
   public let kind: String
 
-  public init(id: String, name: String, os: String, kind: String) {
+  public init(id: String, name: String, os operatingSystem: String, kind: String) {
     self.id = id
     self.name = name
-    self.os = os
+    self.operatingSystem = operatingSystem
     self.kind = kind
   }
 }
@@ -180,13 +185,13 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
       let reportedName = ((item["reported_name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       let displayName = !rawName.isEmpty ? rawName : (!reportedName.isEmpty ? reportedName : id)
       let info = item["device_info"] as? [String: Any]
-      let os = (info?["os"] as? String) ?? ""
+      let operatingSystem = (info?["os"] as? String) ?? ""
       let kind = (info?["kind"] as? String) ?? ""
       devices.append(
         UnicShortcutDevice(
           id: id,
           name: displayName,
-          os: os,
+          os: operatingSystem,
           kind: kind
         )
       )
@@ -353,7 +358,8 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
       while isAvailable() && .now() < graceDeadline {
         let connected = self.connectedTrustedDeviceIDs(engine: engine, filter: explicitIDs)
         if !connected.isEmpty {
-          if let resend = self.resendHistory(engine: engine, historyID: historyID, deviceIDs: explicitIDs ?? connected) {
+          if let resend = self.resendHistory(
+            engine: engine, historyID: historyID, deviceIDs: explicitIDs ?? connected) {
             disposition = resend.syncDisposition
             dispatchedTargets = max(dispatchedTargets, resend.targetCount)
           }
@@ -431,7 +437,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
       "device_name": deviceName,
       "device_info": [
         "kind": deviceKind,
-        "os": "ios",
+        "os": "ios"
       ],
       "extension_mode": true,
       "host_capabilities": [
@@ -440,8 +446,8 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
         "read_files": true,
         "write_files": false,
         "observe": "unavailable",
-        "apply": "unavailable",
-      ],
+        "apply": "unavailable"
+      ]
     ]
     guard let cfgData = try? JSONSerialization.data(withJSONObject: cfg),
           let cfgJSON = String(data: cfgData, encoding: .utf8) else {
@@ -566,11 +572,11 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
       "supported": IOSClipboardFormats.images,
       "owner_ordered": false,
       "bitmap_available": false,
-      "host_max_bytes": maxImageBytes,
+      "host_max_bytes": maxImageBytes
     ]
     guard let payload = try? JSONSerialization.data(withJSONObject: request) else { return nil }
     var error: NSError?
-    let raw: String? = MobileDecideImageCapture(String(decoding: payload, as: UTF8.self), &error)
+    let raw: String? = MobileDecideImageCapture(String(bytes: payload, encoding: .utf8) ?? "", &error)
     guard error == nil, let data = raw?.data(using: .utf8),
           let choice = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           choice["action"] as? String == "read_encoded" else { return nil }
@@ -586,7 +592,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
   private func commitLease(engine: MobileEngine, leaseID: String, deviceIDs: [String]?) -> CommitOutcome? {
     var req: [String: Any] = [
       "request_id": "ios-shortcut-\(UUID().uuidString)",
-      "lease_id": leaseID,
+      "lease_id": leaseID
     ]
     if let ids = deviceIDs, !ids.isEmpty {
       req["device_ids"] = ids
@@ -605,7 +611,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     let req: [String: Any] = [
       "request_id": "ios-shortcut-resend-\(UUID().uuidString)",
       "history_id": historyID,
-      "device_ids": deviceIDs,
+      "device_ids": deviceIDs
     ]
     guard let reqData = try? JSONSerialization.data(withJSONObject: req),
           let reqJSON = String(data: reqData, encoding: .utf8) else {
@@ -668,8 +674,8 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
         continue
       }
       if let bindings = item["bindings"] as? [[String: Any]] {
-        let isConnected = bindings.contains { b in
-          (b["connection"] as? String) == "connected" && (b["sync_enabled"] as? Bool ?? true)
+        let isConnected = bindings.contains { binding in
+          (binding["connection"] as? String) == "connected" && (binding["sync_enabled"] as? Bool ?? true)
         }
         if isConnected {
           connected.append(id)

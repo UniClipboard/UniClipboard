@@ -54,7 +54,8 @@ struct SwipeRow<Content: View>: View {
                   .frame(width: takeover ? 0 : reveal / 2).clipped()
                 action("delete", "trash-2", .red) { commitDelete() }
               }.frame(width: reveal).clipped().accessibilityHidden(reveal < 74)
-                .animation(reduced ? nil : .interpolatingSpring(mass: 0.72, stiffness: 360, damping: 22), value: takeover)
+                .animation(
+                  reduced ? nil : .interpolatingSpring(mass: 0.72, stiffness: 360, damping: 22), value: takeover)
             }
           }
           .onAppear { width = geo.size.width }
@@ -109,17 +110,17 @@ struct SwipeRow<Content: View>: View {
       .updating($touching) { _, value, _ in value = true }
       .onChanged { drag in
         guard enabled, !vertical, width > 0 else { return }
-        let dx = drag.translation.width
+        let distanceX = drag.translation.width
         if origin == nil {
           if abs(drag.translation.height) > 10 { vertical = true; return }
-          guard abs(dx) >= 12 else { return }
+          guard abs(distanceX) >= 12 else { return }
           generation += 1
           showActions = true
           startedOpen = offset < -1
-          origin = dx - offset
+          origin = distanceX - offset
           open = id
         }
-        let raw = dx - (origin ?? dx)
+        let raw = distanceX - (origin ?? distanceX)
         let value = resisted(startedOpen ? min(raw, 0) : raw)
         let full = -value >= width * 0.55
         if (full && !takeover) || (value >= 88 && !armed) {
@@ -132,10 +133,15 @@ struct SwipeRow<Content: View>: View {
         vertical = false
         guard origin != nil else { return }
         let velocity = (drag.predictedEndTranslation.width - drag.translation.width) / 0.5
-        if takeover { commitDelete() }
-        else if armed { settle(0, then: copy) }
-        else if offset <= 0 && velocity <= 700 && (reveal >= 74 || velocity < -700) { settle(-148) }
-        else { settle(0) }
+        if takeover {
+          commitDelete()
+        } else if armed {
+          settle(0, then: copy)
+        } else if offset <= 0 && velocity <= 700 && (reveal >= 74 || velocity < -700) {
+          settle(-148)
+        } else {
+          settle(0)
+        }
       }
   }
 
@@ -172,7 +178,9 @@ struct SwipeRow<Content: View>: View {
       withAnimation(animation, completionCriteria: .removed, update, completion: finish)
     } else {
       withAnimation(animation, update)
-      if action != nil || target == 0 { DispatchQueue.main.asyncAfter(deadline: .now() + (deleting ? 0.2 : 0.5), execute: finish) }
+      if action != nil || target == 0 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (deleting ? 0.2 : 0.5), execute: finish)
+      }
     }
   }
 }

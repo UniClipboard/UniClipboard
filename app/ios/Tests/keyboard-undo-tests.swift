@@ -1,4 +1,6 @@
-// From app/ios: swiftc Extensions/keyboard/KeyboardUndo.swift Tests/keyboard-undo-tests.swift -o /tmp/keyboard-undo && /tmp/keyboard-undo
+// From app/ios:
+// swiftc Extensions/keyboard/KeyboardUndo.swift Tests/keyboard-undo-tests.swift -o /tmp/keyboard-undo
+// /tmp/keyboard-undo
 import Foundation
 
 @main
@@ -23,7 +25,7 @@ enum KeyboardUndoTests {
 
     for changed in [
       cursor("ABC", "xy"), cursor("ABCxy", selected: "z"), cursor("ABCxy", id: UUID()),
-      cursor("ABCxy", "!"), cursor("DEFxy"), cursor(nil), cursor("xy"), cursor("ABC"),
+      cursor("ABCxy", "!"), cursor("DEFxy"), cursor(nil), cursor("xy"), cursor("ABC")
     ] {
       undo.record("C", at: cursor("AB"))
       undo.record("xy", at: cursor("ABC"))

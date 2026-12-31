@@ -258,7 +258,7 @@ final class PairingQRScanner {
         lessThanOrEqualTo: container.trailingAnchor,
         constant: -24
       ),
-      hintLabel.topAnchor.constraint(equalTo: reticle.bottomAnchor, constant: 24),
+      hintLabel.topAnchor.constraint(equalTo: reticle.bottomAnchor, constant: 24)
     ])
   }
 }

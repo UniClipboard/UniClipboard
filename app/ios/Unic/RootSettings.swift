@@ -34,21 +34,23 @@ struct Preferences: View {
                   detail: email, id: account.isEmpty ? "cloud-sign-in" : "cloud-account")
             }
             group("settings.hub.clipboardSync.title", foot: "settingsIos.sync.footer") {
-              syncToggle("autoApply","arrow.down.doc", .green, "settings-auto-apply",
+              syncToggle("autoApply", "arrow.down.doc", .green, "settings-auto-apply",
                          Binding(get: { state.apply }, set: { enabled in
                 state.apply = enabled
                 UserDefaults.standard.set(enabled, forKey: AppState.applyKey)
               }))
               divider
-              syncToggle("autoPush","arrow.up.doc", teal,"settings-auto-push",
+              syncToggle("autoPush", "arrow.up.doc", teal, "settings-auto-push",
                          Binding(get: { state.sync["automatic"] == true }, set: { state.setSync("automatic", $0) }))
               divider
-              row(.sync,"arrow.triangle.2.circlepath", .blue)
+              row(.sync, "arrow.triangle.2.circlepath", .blue)
             }
             group("settings.general.sectionTitle") {
-              row(.history,"clock.arrow.circlepath",.blue, detail: limit == 0 ? ux("settings.live.unlimited") : limit.formatted())
+              row(
+                .history, "clock.arrow.circlepath", .blue,
+                detail: limit == 0 ? ux("settings.live.unlimited") : limit.formatted())
               divider
-              row(.clipboard,"doc.on.clipboard",.orange)
+              row(.clipboard, "doc.on.clipboard", .orange)
               divider
               HStack(spacing: 12) {
                 TileIcon(icon: "circle.lefthalf.filled", color: .indigo)
@@ -80,33 +82,38 @@ struct Preferences: View {
               row(.network, "network", teal)
             }
             group("settings.category.extensions", foot: "settingsIos.extensions.footer") {
-              row(.externalAccess,"network",.indigo)
+              row(.externalAccess, "network", .indigo)
               divider
-              row(.keyboard,"keyboard",.indigo)
+              row(.keyboard, "keyboard", .indigo)
               divider
-              row(.share,"square.and.arrow.up",.green)
+              row(.share, "square.and.arrow.up", .green)
               divider
-              row(.shortcuts,"bolt.fill",violet)
+              row(.shortcuts, "bolt.fill", violet)
             }
             group("settings.category.support") {
-              let prefix = (language.isEmpty ? Bundle.main.preferredLocalizations.first ?? "" : language).hasPrefix("zh") ? "/zh" : ""
+              let prefix =
+                (language.isEmpty ? Bundle.main.preferredLocalizations.first ?? "" : language).hasPrefix("zh")
+                ? "/zh" : ""
               Link(destination: URL(string: "https://docs.uniclipboard.app" + prefix + "/getting-started/install")!) {
                 HStack(spacing: 12) {
                   TileIcon(icon: "laptopcomputer", color: teal)
                   Text(ux("settings.category.useOnDesktop"))
                   Spacer()
-                  Image(systemName: "arrow.up.right").font(.system(size: 13,weight: .semibold)).foregroundStyle(.secondary)
+                  Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(
+                    .secondary)
                 }.settingsRow()
               }.foregroundStyle(.primary).accessibilityIdentifier("use-on-desktop")
               divider
-              row(.diagnostics,"waveform.path.ecg",.red)
+              row(.diagnostics, "waveform.path.ecg", .red)
             }
             group("settings.category.other") {
-              row(.privacy,"hand.raised.fill",.blue)
+              row(.privacy, "hand.raised.fill", .blue)
               divider
-              row(.about,"info.circle",.gray, detail: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+              row(
+                .about, "info.circle", .gray,
+                detail: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
               divider
-              row(.developer,"wrench.and.screwdriver",.gray)
+              row(.developer, "wrench.and.screwdriver", .gray)
             }
           }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 52).padding(.bottom, 105)
         }.trackDock(shell)
@@ -124,7 +131,9 @@ struct Preferences: View {
         }
         guard !Task.isCancelled else { return }
         let expired = result?["reauth_required"] as? Bool == true
-        account = expired ? ux("settings.live.cloudReauthRequired") : result?["signed_in"] as? Bool == true ? "Unic Cloud" : ""
+        account =
+          expired
+          ? ux("settings.live.cloudReauthRequired") : result?["signed_in"] as? Bool == true ? "Unic Cloud" : ""
         email = result?["email"] as? String ?? ""
       }
     }.onChange(of: path) { next in
@@ -135,7 +144,8 @@ struct Preferences: View {
 
   private var divider: some View { Divider().padding(.leading, 56) }
 
-  private func group<Content: View>(_ header: String, foot: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+  private func group<Content: View>(_ header: String, foot: String? = nil, @ViewBuilder content: () -> Content)
+    -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(ux(header)).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
         .padding(.horizontal, 16).frame(minHeight: 40)
@@ -157,12 +167,13 @@ struct Preferences: View {
         Text(name ?? destination.title)
         Spacer(minLength: 0)
         if !detail.isEmpty { Text(detail).foregroundStyle(.secondary).lineLimit(1) }
-        Image(systemName: "chevron.right").font(.system(size: 13,weight: .semibold)).foregroundStyle(.tertiary)
+        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
       }.settingsRow().contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityIdentifier(id ?? destination.rawValue)
   }
 
-  private func syncToggle(_ key: String, _ icon: String, _ color: Color, _ id: String, _ enabled: Binding<Bool>) -> some View {
+  private func syncToggle(_ key: String, _ icon: String, _ color: Color, _ id: String, _ enabled: Binding<Bool>)
+    -> some View {
     HStack(spacing: 12) {
       TileIcon(icon: icon, color: color)
       Toggle(isOn: enabled) {
@@ -204,16 +215,22 @@ struct Preferences: View {
     case .about:
       Form {
         Brand(size: 72).frame(maxWidth: .infinity).padding()
-        LabeledContent(ux("settings.about.version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-        Link(ux("settings.about.projectHome"),destination: URL(string: "https://github.com/UniClipboard/UniClipboard")!)
-        Link(ux("settings.about.privacyPolicy"),destination: privacyURL)
+        LabeledContent(
+          ux("settings.about.version"),
+          value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+        Link(
+          ux("settings.about.projectHome"),
+          destination: URL(string: "https://github.com/UniClipboard/UniClipboard")!)
+        Link(ux("settings.about.privacyPolicy"), destination: privacyURL)
       }
     case .developer:
       Form {
         TransportPolicySection()
         SmoothnessSection()
         LabeledContent("iOS", value: UIDevice.current.systemVersion)
-        LabeledContent(ux("settings.about.version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+        LabeledContent(
+          ux("settings.about.version"),
+          value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
         NavigationLink(ux("settings.category.diagnostics"), value: Destination.diagnostics)
       }
     }
@@ -222,7 +239,7 @@ struct Preferences: View {
 
 private extension View {
   func settingsRow() -> some View {
-    padding(.horizontal,16).frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+    padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
   }
 }
 
@@ -245,11 +262,11 @@ private struct DiagnosticPreferences: View {
           let seconds = (until ?? .distantPast).timeIntervalSince(time.date)
           Button { Task { await load(enable: seconds <= 0) } } label: {
             HStack(spacing: 12) {
-              Image(systemName:"waveform.path.ecg").font(.title2)
-              VStack(alignment:.leading) {
+              Image(systemName: "waveform.path.ecg").font(.title2)
+              VStack(alignment: .leading) {
                 Text(ux("settingsIos.diagnostics.capture." + (seconds > 0 ? "stop" : "start")))
                 if seconds > 0 {
-                  Text(ux("settingsIos.diagnostics.capture.remaining", ["count":"\(Int(ceil(seconds/60)))"]))
+                  Text(ux("settingsIos.diagnostics.capture.remaining", ["count": "\(Int(ceil(seconds/60)))"]))
                     .font(.footnote).foregroundStyle(.secondary)
                 }
               }
@@ -267,13 +284,13 @@ private struct DiagnosticPreferences: View {
             do { try await state.host.exportDiagnostics() } catch { state.report(error) }
           }
         } label: {
-          HStack(spacing:12) {
-            Image(systemName:"square.and.arrow.up").font(.title2)
-            VStack(alignment:.leading,spacing:2) {
+          HStack(spacing: 12) {
+            Image(systemName: "square.and.arrow.up").font(.title2)
+            VStack(alignment: .leading, spacing: 2) {
               Text(ux(exporting ? "settings.mobileDiagnostics.preparing" : "settings.mobileDiagnostics.export"))
               Text(ux("settings.live.sessionLogsSummary")).font(.footnote).foregroundStyle(.secondary)
             }
-          }.padding(.vertical,4)
+          }.padding(.vertical, 4)
         }.disabled(exporting).foregroundStyle(.primary).accessibilityIdentifier("diagnostics-export")
       } header: { Text(ux("settingsAbout.log.title")) } footer: { Text(ux("settings.live.sessionLogsFooter")) }
     }
@@ -287,7 +304,10 @@ private struct DiagnosticPreferences: View {
     do {
       let data = try await state.host.withEngine { engine in
         try object(callGoString { err in
-          if let enable { return engine.setLocalLogLevelOverride(enable ? "debug" : "", durationSeconds:enable ? 600 : 0, reset:!enable, error:err) }
+            if let enable {
+              return engine.setLocalLogLevelOverride(
+                enable ? "debug" : "", durationSeconds: enable ? 600 : 0, reset: !enable, error: err)
+            }
           return engine.getDiagnosticLogLevelState(err)
         })
       }

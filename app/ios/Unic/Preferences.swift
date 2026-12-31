@@ -20,14 +20,20 @@ extension AppState {
           guard let fields = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Fields
           else { throw NativeFailure.malformed }
           var values = [String: String]()
-          for key in ["unic.automatic-capture", "unic.auto-apply-received", "unic.theme-mode", "unic.history-display-settings"] {
-            if let value = fields[key] as? String { values[key] = value }
-            else if fields[key] != nil { throw NativeFailure.malformed }
+          for key in [
+            "unic.automatic-capture", "unic.auto-apply-received", "unic.theme-mode", "unic.history-display-settings"
+          ] {
+            if let value = fields[key] as? String {
+              values[key] = value
+            } else if fields[key] != nil {
+              throw NativeFailure.malformed
+            }
           }
           return values
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [:] }
       }.value
-      for (key, fallback) in [(Self.captureKey, true), (Self.applyKey, false)] where defaults.object(forKey: key) == nil {
+      for (key, fallback) in [(Self.captureKey, true), (Self.applyKey, false)]
+      where defaults.object(forKey: key) == nil {
         if let value = old[key], value != "true" && value != "false" { throw NativeFailure.malformed }
         defaults.set(old[key].map { $0 == "true" } ?? fallback, forKey: key)
       }
@@ -83,10 +89,10 @@ struct SyncPreferences: View {
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
           }
         }.buttonStyle(.plain).accessibilityIdentifier("device-name")
-        toggle("syncEnabled","enabled")
-        toggle("syncRestore","on_restore")
-        toggle("syncFiles","files")
-        toggle("syncIntroductions","introductions")
+        toggle("syncEnabled", "enabled")
+        toggle("syncRestore", "on_restore")
+        toggle("syncFiles", "files")
+        toggle("syncIntroductions", "introductions")
       }
       Section {
         Toggle(ux("settings.live.capture"), isOn: Binding(get: { state.capture }, set: { value in
@@ -126,11 +132,13 @@ struct HistoryPreferences: View {
       Section {
         Toggle(ux("settings.live.cleanup"), isOn: Binding(get: { settings["auto_cleanup"] as? Bool == true },
           set: { change("auto_cleanup", $0) })).accessibilityIdentifier("history-cleanup")
-        option("retention_days","settings.live.retention",[0,7,30,90,180,365],"retention-days")
-        option("max_items","settingsStorage.history.maxItemsLabel",[0,100,200,500,1000,2000,5000,10000],"history-max-items")
+        option("retention_days", "settings.live.retention", [0, 7, 30, 90, 180, 365], "retention-days")
+        option(
+          "max_items", "settingsStorage.history.maxItemsLabel", [0, 100, 200, 500, 1000, 2000, 5000, 10000],
+          "history-max-items")
       }
       Section {
-        ForEach(["starred","pinned"], id: \.self) { tag in
+        ForEach(["starred", "pinned"], id: \.self) { tag in
           let excluded = settings["excluded_tags"] as? [String] ?? []
           Toggle(ux("settings.live." + tag), isOn: Binding(get: { excluded.contains(tag) }, set: { value in
             change("excluded_tags", excluded.filter { $0 != tag } + (value ? [tag] : []))
@@ -142,9 +150,10 @@ struct HistoryPreferences: View {
   private func option(_ key: String, _ title: String, _ values: [Int], _ id: String) -> some View {
     let current = settings[key] as? Int ?? 0
     return Picker(ux(title), selection: Binding(get: { current }, set: { change(key, $0) })) {
-      ForEach(Set(values + [current]).sorted(), id: \.self) { n in
-        Text(n == 0 ? ux("settings.live.unlimited") :
-          ux(key == "max_items" ? "settings.live.itemsValue" : "settings.live.daysValue", ["count":"\(n)"])).tag(n)
+      ForEach(Set(values + [current]).sorted(), id: \.self) { value in
+        Text(value == 0 ? ux("settings.live.unlimited") :
+            ux(key == "max_items" ? "settings.live.itemsValue" : "settings.live.daysValue", ["count": "\(value)"])
+        ).tag(value)
       }
     }.accessibilityIdentifier(id)
   }
@@ -162,74 +171,76 @@ struct ClipboardAccess: View {
   var body: some View {
     Form {
       Section {
-        VStack(alignment:.leading, spacing:16) {
-          HStack(spacing:12) {
-            TileIcon(icon:"doc.on.clipboard",color:.blue)
-            Text(label("hero.title")).font(.system(size:20,weight:.bold))
+        VStack(alignment: .leading, spacing: 16) {
+          HStack(spacing: 12) {
+            TileIcon(icon: "doc.on.clipboard", color: .blue)
+            Text(label("hero.title")).font(.system(size: 20, weight: .bold))
           }
-          Text(label("hero.description")).font(.system(size:15)).foregroundStyle(.secondary)
-          VStack(spacing:6) {
-            Text(label("prompt.title")).font(.system(size:15,weight:.semibold))
-            Text(label("prompt.message")).font(.system(size:13))
+          Text(label("hero.description")).font(.system(size: 15)).foregroundStyle(.secondary)
+          VStack(spacing: 6) {
+            Text(label("prompt.title")).font(.system(size: 15, weight: .semibold))
+            Text(label("prompt.message")).font(.system(size: 13))
             HStack {
-              Text(label("prompt.allow")).foregroundStyle(.blue).frame(maxWidth:.infinity,minHeight:40)
-                .background(.blue.opacity(0.1),in:Capsule())
-              Text(label("prompt.deny")).foregroundStyle(.secondary).frame(maxWidth:.infinity,minHeight:40)
-                .background(.quaternary,in:Capsule())
-            }.font(.system(size:14,weight:.medium)).padding(.top,6)
-          }.padding(12).background(Color.card,in:RoundedRectangle(cornerRadius:24))
-            .shadow(color:.black.opacity(0.12),radius:12,y:6).padding(18)
-            .background(Color.page,in:RoundedRectangle(cornerRadius:18)).accessibilityHidden(true)
+              Text(label("prompt.allow")).foregroundStyle(.blue).frame(maxWidth: .infinity, minHeight: 40)
+                .background(.blue.opacity(0.1), in: Capsule())
+              Text(label("prompt.deny")).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 40)
+                .background(.quaternary, in: Capsule())
+            }.font(.system(size: 14, weight: .medium)).padding(.top, 6)
+          }.padding(12).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
+            .shadow(color: .black.opacity(0.12), radius: 12, y: 6).padding(18)
+            .background(Color.page, in: RoundedRectangle(cornerRadius: 18)).accessibilityHidden(true)
           Button {
             let board = UIPasteboard.general
             if board.hasStrings { _ = board.string } else if board.hasImages { _ = board.image }
             requested = true
             state.scheduleRefresh()
           } label: {
-            Label(label(requested ? "hero.triggerAgain" : "hero.trigger"),systemImage:"hand.tap")
-              .font(.system(size:17,weight:.semibold)).foregroundStyle(Color(uiColor:.systemBackground))
-              .frame(maxWidth:.infinity,minHeight:50).background(Color.ink,in:Capsule())
+            Label(label(requested ? "hero.triggerAgain" : "hero.trigger"), systemImage: "hand.tap")
+              .font(.system(size: 17, weight: .semibold)).foregroundStyle(Color(uiColor: .systemBackground))
+              .frame(maxWidth: .infinity, minHeight: 50).background(Color.ink, in: Capsule())
           }.buttonStyle(.plain).accessibilityIdentifier("clipboard-access-trigger")
           Text(label(requested ? "hero.triggered" : "hero.emptyClipboardHint"))
-            .font(.system(size:13)).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth:.infinity)
-        }.padding(.vertical,8)
+            .font(.system(size: 13)).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(
+              maxWidth: .infinity)
+        }.padding(.vertical, 8)
       }
       Section {
-        ForEach(["observe","apply"],id:\.self) { key in
+        ForEach(["observe", "apply"], id: \.self) { key in
           let status = state.capabilities[key] ?? "unavailable"
           LabeledContent(ux("settings.live." + key)) {
-            Text(ux("settings.live.status." + status)).foregroundStyle(status == "available" ? Color.green : Color.orange)
+            Text(ux("settings.live.status." + status)).foregroundStyle(
+              status == "available" ? Color.green : Color.orange)
           }.accessibilityIdentifier("clipboard-" + key)
         }
       }
       Section {
         Button { step = 0; guide = true } label: {
           HStack {
-            TileIcon(icon:"list.number",color:.gray)
-            VStack(alignment:.leading) {
+            TileIcon(icon: "list.number", color: .gray)
+            VStack(alignment: .leading) {
               Text(label("fallbackSection.guideRow"))
               Text(label("fallbackSection.guideRowSubtitle")).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
-            Image(systemName:"chevron.right").foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
           }
         }.foregroundStyle(.primary).accessibilityIdentifier("clipboard-access-settings-guide")
-        Button(action:systemSettings) {
-          HStack { TileIcon(icon:"gearshape.fill",color:.gray); Text(label("fallbackSection.openSettings")) }
+        Button(action: systemSettings) {
+          HStack { TileIcon(icon: "gearshape.fill", color: .gray); Text(label("fallbackSection.openSettings")) }
         }.foregroundStyle(.primary).accessibilityIdentifier("clipboard-system-settings")
       } header: { Text(label("fallbackSection.header")) } footer: { Text(label("fallbackSection.footer")) }
     }
-    .sheet(isPresented:$guide) {
+    .sheet(isPresented: $guide) {
       NavigationStack {
-        let key = "guide.steps." + ["findApp","openPaste","chooseAllow"][step] + "."
-        VStack(spacing:18) {
+        let key = "guide.steps." + ["findApp", "openPaste", "chooseAllow"][step] + "."
+        VStack(spacing: 18) {
           Text(label(key + "title")).font(.title2.bold())
           Text(label(key + "description"))
           Text(label(key + "tip")).font(.footnote).foregroundStyle(.secondary)
           HStack {
             if step > 0 { Button(label("guide.back")) { step -= 1 } }
             Spacer()
-            Button(label("guide.openSettings"),action:systemSettings)
+            Button(label("guide.openSettings"), action: systemSettings)
             Spacer()
             Button(label(step == 2 ? "guide.done" : "guide.next")) {
               if step == 2 { guide = false } else { step += 1 }
@@ -271,7 +282,7 @@ struct KeyboardPage: View {
           .accessibilityIdentifier("keyboard-step-switch")
       } header: {
         let done = (added ? 1 : 0) + (fullAccess ? 2 : 0)
-        Text(ux("settingsIos.keyboard.setup.title", ["done":String(done)]))
+        Text(ux("settingsIos.keyboard.setup.title", ["done": String(done)]))
       } footer: { Text(label("openSettingsHint")) }
       Section {
         TextField(label("howToUse.tryPlaceholder"), text: $sample)
@@ -323,7 +334,7 @@ struct KeyboardPage: View {
         Text(label("setup." + key + "." + note)).font(.footnote).foregroundStyle(.secondary)
         if key == "fullAccess" {
           DisclosureGroup(label("setup.fullAccess.subtitle")) {
-            ForEach(["readsOnly","sendsOnly","systemWarning"], id: \.self) { item in
+            ForEach(["readsOnly", "sendsOnly", "systemWarning"], id: \.self) { item in
               Text(label("setup.fullAccess." + item)).font(.footnote)
             }
           }.font(.footnote)
@@ -355,7 +366,7 @@ struct ShortcutsPage: View {
   private var link: URL? {
     guard let raw = Bundle.main.object(forInfoDictionaryKey: "UnicShortcutImportURL") as? String,
           let url = URL(string: raw), url.scheme?.lowercased() == "https",
-          ["www.icloud.com","icloud.com"].contains(url.host?.lowercased() ?? ""),
+          ["www.icloud.com", "icloud.com"].contains(url.host?.lowercased() ?? ""),
           url.user == nil, url.password == nil, url.port == nil,
           url.path.range(of: "^/shortcuts/[A-Za-z0-9_-]+/?$", options: .regularExpression) != nil else { return nil }
     return url
@@ -366,7 +377,10 @@ struct ShortcutsPage: View {
       Section {
         Label(label("hero.title"), systemImage: "bolt.fill").font(.headline)
         Text(label("hero.description")).foregroundStyle(.secondary)
-        Link(label(link == nil ? "openShortcutsButton" : "importButton"), destination: link ?? URL(string:"shortcuts://")!)
+        Link(
+          label(link == nil ? "openShortcutsButton" : "importButton"),
+          destination: link ?? URL(string: "shortcuts://")!
+        )
           .accessibilityIdentifier("shortcuts-primary-action")
       }
       Section {
@@ -377,8 +391,8 @@ struct ShortcutsPage: View {
           UnicShortcutSyncCoordinator.shared.setDefaultTargetDeviceID(id.isEmpty ? nil : id)
         }.accessibilityIdentifier("shortcuts-default-target")
       } header: { Text(label("target.sectionTitle")) } footer: { Text(label("target.footer")) }
-      instructions("steps", ["step1","step2","step3"])
-      instructions("triggers", ["actionButton","backTap","controlCenter"])
+      instructions("steps", ["step1", "step2", "step3"])
+      instructions("triggers", ["actionButton", "backTap", "controlCenter"])
     }
   }
 
@@ -458,7 +472,10 @@ struct StoragePage: View {
       }
     })) {
       ForEach(Set(presets + [current]).sorted(), id: \.self) { value in
-        Text(value == 0 ? ux(section == "sync" ? "settings.live.crossNetworkFilesDisabled" : "settings.live.unlimited") :
+        Text(
+          value == 0
+            ? ux(section == "sync" ? "settings.live.crossNetworkFilesDisabled" : "settings.live.unlimited")
+            :
           ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .binary)).tag(value)
       }
     }
@@ -466,7 +483,9 @@ struct StoragePage: View {
 
   @ViewBuilder private func bytes(_ name: String, _ key: String, _ value: Fields) -> some View {
     if let size = value[key] as? NSNumber {
-      LabeledContent(label("overview." + name), value: ByteCountFormatter.string(fromByteCount: size.int64Value, countStyle: .file))
+      LabeledContent(
+        label("overview." + name),
+        value: ByteCountFormatter.string(fromByteCount: size.int64Value, countStyle: .file))
     }
   }
 }
@@ -482,11 +501,11 @@ struct ShareGuide: View {
       Section {
         Label(label("hero.title"), systemImage: "square.and.arrow.up").font(.headline)
         Text(label("hero.description")).foregroundStyle(.secondary)
-        ForEach(["tapShare","pickApp","chooseDevices"],id: \.self) { Text(label("flow." + $0)) }
+        ForEach(["tapShare", "pickApp", "chooseDevices"], id: \.self) { Text(label("flow." + $0)) }
         ShareLink(item: label("testMessage")) { Text(label("tryButton")) }
       }
       Section(label("worksWith.title")) {
-        ForEach(["text","links","images","files"], id: \.self) { Text(label("worksWith." + $0)) }
+        ForEach(["text", "links", "images", "files"], id: \.self) { Text(label("worksWith." + $0)) }
       }
       Section {
         Button { index = 0; showing = true } label: {
@@ -501,22 +520,23 @@ struct ShareGuide: View {
       NavigationStack {
         VStack {
           TabView(selection: $index) {
-            ForEach(pages.indices, id: \.self) { i in
+            ForEach(pages.indices, id: \.self) { index in
               ScrollView {
                 VStack(spacing: 20) {
-                  Image(systemName: icons[i]).font(.system(size: 52)).foregroundStyle(.blue)
-                    .frame(width: 96, height: 96).background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 24))
-                  Text(label("guide.steps." + pages[i] + ".title")).font(.title2.bold())
-                  Text(label("guide.steps." + pages[i] + ".description"))
+                  Image(systemName: icons[index]).font(.system(size: 52)).foregroundStyle(.blue)
+                    .frame(width: 96, height: 96).background(
+                      .secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 24))
+                  Text(label("guide.steps." + pages[index] + ".title")).font(.title2.bold())
+                  Text(label("guide.steps." + pages[index] + ".description"))
                   ShareLink(item: label("testMessage")) { Text(label("guide.openShareSheet")) }
                 }.multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
-              }.tag(i)
+              }.tag(index)
             }
           }.tabViewStyle(.page)
           HStack {
             Button(label("guide.back")) { index -= 1 }.disabled(index == 0)
             Spacer()
-            Text(ux("settingsIos.share.guide.progress", ["current":String(index + 1), "total":String(pages.count)]))
+            Text(ux("settingsIos.share.guide.progress", ["current": String(index + 1), "total": String(pages.count)]))
               .font(.footnote).foregroundStyle(.secondary)
             Spacer()
             Button(label(index == pages.count - 1 ? "guide.done" : "guide.next")) {

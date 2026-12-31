@@ -75,7 +75,8 @@ private func formatGoError(_ error: Error) -> String {
   }
   let fallback = ["code": "internal", "message": "operation failed"]
   let fallbackData = (try? JSONSerialization.data(withJSONObject: fallback)) ?? Data()
-  let fallbackJSON = String(data: fallbackData, encoding: .utf8) ?? "{\"code\":\"internal\",\"message\":\"operation failed\"}"
+  let fallbackJSON =
+    String(data: fallbackData, encoding: .utf8) ?? "{\"code\":\"internal\",\"message\":\"operation failed\"}"
   return "[unic:internal] \(fallbackJSON)"
 }
 
@@ -103,21 +104,25 @@ private final class MigrationProgressBridge: NSObject, MobileMigrationProgressSi
 private final class KeychainSecretBridge: NSObject, MobileSecretProviderProtocol, @unchecked Sendable {
   func readSecret(_ service: String?, account: String?) throws -> Data {
     guard let service = service, let account = account else {
-      throw NSError(domain: "app.uniclipboard.engine", code: -1, userInfo: [NSLocalizedDescriptionKey: "missing credential identifier"])
+      throw NSError(
+        domain: "app.uniclipboard.engine", code: -1,
+        userInfo: [NSLocalizedDescriptionKey: "missing credential identifier"])
     }
     let query: [CFString: Any] = [
       kSecClass: kSecClassGenericPassword,
       kSecAttrService: service,
       kSecAttrAccount: account,
       kSecReturnData: true,
-      kSecMatchLimit: kSecMatchLimitOne,
+      kSecMatchLimit: kSecMatchLimitOne
     ]
     var result: AnyObject?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecSuccess, let data = result as? Data, !data.isEmpty {
       return data
     }
-    throw NSError(domain: "app.uniclipboard.engine", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "keychain credential unavailable"])
+    throw NSError(
+      domain: "app.uniclipboard.engine", code: Int(status),
+      userInfo: [NSLocalizedDescriptionKey: "keychain credential unavailable"])
   }
 }
 
@@ -226,7 +231,8 @@ private struct PickedImageFile: Sendable {
     let type = [values.contentType, sourceExtensionType, advertisedType].compactMap { $0 }.first {
       $0 != .image && $0.conforms(to: .image)
     }
-    let fileExtension = sourceExtensionType == type && type != nil ? sourceExtension : type?.preferredFilenameExtension ?? ""
+    let fileExtension =
+      sourceExtensionType == type && type != nil ? sourceExtension : type?.preferredFilenameExtension ?? ""
     var name = suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? source.lastPathComponent
     let nameType = UTType(filenameExtension: (name as NSString).pathExtension)
     if !fileExtension.isEmpty && nameType != type {
@@ -237,7 +243,8 @@ private struct PickedImageFile: Sendable {
     }
 
     let manager = FileManager.default
-    let directory = manager.temporaryDirectory.appendingPathComponent("unic-picked-\(UUID().uuidString)", isDirectory: true)
+    let directory = manager.temporaryDirectory.appendingPathComponent(
+      "unic-picked-\(UUID().uuidString)", isDirectory: true)
     let url = directory.appendingPathComponent(source.lastPathComponent)
     try manager.createDirectory(at: directory, withIntermediateDirectories: false)
     do {
@@ -352,7 +359,7 @@ private final class HEIFPreviewEncoder: NSObject, MobileImagePreviewEncoderProto
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceThumbnailMaxPixelSize: maxEdge,
-      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceShouldCacheImmediately: true
     ] as CFDictionary
     guard let preview = CGImageSourceCreateThumbnailAtIndex(source, primary, options),
           preview.width <= maxEdge, preview.height <= maxEdge,
@@ -541,7 +548,7 @@ public final class EngineHost: NSObject {
       "read_files": true,
       "write_files": true,
       "observe": foreground ? observe : "unavailable",
-      "apply": foreground ? "available" : "unavailable",
+      "apply": foreground ? "available" : "unavailable"
     ]
   }
 
@@ -581,7 +588,8 @@ public final class EngineHost: NSObject {
     if !explicit && (handling == .applied || handling == .captured) {
       return #"{"skipped":true,"reason":"self_applied"}"#
     }
-    let capture = DispatchQueue.main.sync { () -> (snapshot: IOSClipboard.Snapshot, encodedImage: IOSClipboard.EncodedImage?)? in
+    let capture = DispatchQueue.main.sync {
+      () -> (snapshot: IOSClipboard.Snapshot, encodedImage: IOSClipboard.EncodedImage?)? in
       let board = UIPasteboard.general
       return IOSClipboard.readForUpload(board, expected: version)
     }
@@ -605,11 +613,15 @@ public final class EngineHost: NSObject {
     )
   }
 
-  private func stageEncodedClipboardImage(_ encoded: IOSClipboard.EncodedImage, in eng: MobileEngine, copyID: String) throws -> String? {
+  private func stageEncodedClipboardImage(
+    _ encoded: IOSClipboard.EncodedImage, in eng: MobileEngine, copyID: String
+  ) throws -> String? {
     let size = Int64(encoded.data.count)
     let files = FileManager.default
-    let directory = files.temporaryDirectory.appendingPathComponent("unic-clipboard-\(UUID().uuidString)", isDirectory: true)
-    let unavailable = "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"clipboard image file could not be staged\"}"
+    let directory = files.temporaryDirectory.appendingPathComponent(
+      "unic-clipboard-\(UUID().uuidString)", isDirectory: true)
+    let unavailable =
+      "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"clipboard image file could not be staged\"}"
     do {
       try files.createDirectory(at: directory, withIntermediateDirectories: false)
     } catch {
@@ -641,7 +653,8 @@ public final class EngineHost: NSObject {
         switch code {
         case "limit_exceeded": throw IOSClipboard.UploadImageError.sizeLimit
         case "unsupported":
-          throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"unsupported clipboard image\"}")
+          throw UnicModuleException(
+            "[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"unsupported clipboard image\"}")
         default: throw IOSClipboard.UploadImageError.invalidImage
         }
       }
@@ -669,9 +682,12 @@ public final class EngineHost: NSObject {
         return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
       }
     } catch IOSClipboard.UploadImageError.invalidImage {
-      throw UnicModuleException("[unic:invalid_argument] {\"code\":\"invalid_argument\",\"message\":\"invalid clipboard image\"}")
+      throw UnicModuleException(
+        "[unic:invalid_argument] {\"code\":\"invalid_argument\",\"message\":\"invalid clipboard image\"}")
     } catch IOSClipboard.UploadImageError.sizeLimit {
-      throw UnicModuleException("[unic:limit_exceeded] {\"code\":\"limit_exceeded\",\"message\":\"clipboard image exceeds the size limit\"}")
+      throw UnicModuleException(
+        "[unic:limit_exceeded] {\"code\":\"limit_exceeded\",\"message\":\"clipboard image exceeds the size limit\"}"
+      )
     }
     defer { if let leaseID { try? eng.releaseContent(leaseID) } }
     if !explicit && self.isShareSessionActiveLocked() {
@@ -683,7 +699,9 @@ public final class EngineHost: NSObject {
       guard current == version else { return #"{"skipped":true,"reason":"stale"}"# }
       let request: [String: Any] = ["request_id": "mobile-clipboard-\(UUID().uuidString)", "lease_id": leaseID]
       let data = try JSONSerialization.data(withJSONObject: request)
-      result = try callGoString { eng.commitContent(nil, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
+      result = try callGoString {
+        eng.commitContent(nil, reqJSON: String(bytes: data, encoding: .utf8) ?? "", error: $0)
+      }
     } else {
       result = try self.clipboardObservation.observe(eng, leaseID: leaseID, version: version, localOnly: localOnly)
     }
@@ -750,7 +768,8 @@ public final class EngineHost: NSObject {
               !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("unic-pair:") else { return false }
         request.complete(version, text: text, html: "", png: nil)
       case .png(let data): request.complete(version, text: "", html: "", png: data)
-      case .image(let image): request.complete(version, text: "", html: "", png: try IOSClipboard.renderUploadPNG(image))
+      case .image(let image):
+        request.complete(version, text: "", html: "", png: try IOSClipboard.renderUploadPNG(image))
       case nil:
         guard !snapshot.hasSupportedType else { return false }
         request.complete(version, text: "", html: "", png: nil)
@@ -763,7 +782,11 @@ public final class EngineHost: NSObject {
       guard let image = IOSClipboard.Content.receivedImage(data, mime: "image/png") else { return false }
       content = image
     } else {
-      content = .text(String(decoding: data, as: UTF8.self))
+      // Keep the clipboard's replacement-character behavior for malformed UTF-8.
+      let text =
+        String(bytes: data, encoding: .utf8)
+        ?? String(unsafeUninitializedCapacity: data.count) { data.copyBytes(to: $0) }
+      content = .text(text)
     }
     let result: IOSClipboard.WriteResult = DispatchQueue.main.sync {
       guard request.active(), self.isForeground else { return .unavailable }
@@ -791,7 +814,8 @@ public final class EngineHost: NSObject {
     }
   }
 
-  private func completeClipboardApply(_ eng: MobileEngine, token: String, result: IOSClipboard.WriteResult) throws -> Bool {
+  private func completeClipboardApply(_ eng: MobileEngine, token: String, result: IOSClipboard.WriteResult) throws
+    -> Bool {
     switch result {
     case .unavailable:
       IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
@@ -843,9 +867,13 @@ public final class EngineHost: NSObject {
     self.probePasteboardIfNeededLocked()
   }
 
-  private func mayWriteReceivedClipboard(_ clipboard: UIPasteboard, version: IOSClipboard.Version, automatic: Bool, catchup: Bool) -> Bool {
+  private func mayWriteReceivedClipboard(
+    _ clipboard: UIPasteboard, version: IOSClipboard.Version, automatic: Bool, catchup: Bool
+  ) -> Bool {
     guard automatic else { return true }
-    guard self.isForeground, !self.isShareSessionActiveLocked(), self.unconfirmedClipboardWrite?.includes(version) != true else { return false }
+    guard self.isForeground, !self.isShareSessionActiveLocked(),
+      self.unconfirmedClipboardWrite?.includes(version) != true
+    else { return false }
     let handling = self.keyboardBridge.pasteboardHandling(for: version)
     let known = version == self.lastObservedPasteboardVersion || handling == .captured || handling == .applied
     return (known || clipboard.numberOfItems == 0) && !(catchup && self.localClipboardChanged)
@@ -854,7 +882,8 @@ public final class EngineHost: NSObject {
   private func probePasteboardIfNeededLocked(consumeShortcutRequest: Bool = false) {
     guard self.isForeground, self.initialClipboardProbeReady, self.engine != nil,
           !self.isShareSessionActiveLocked() else { return }
-    let forcedShortcutSync = consumeShortcutRequest && UnicShortcutSyncCoordinator.shared.consumePendingForegroundClipboardSync()
+    let forcedShortcutSync =
+      consumeShortcutRequest && UnicShortcutSyncCoordinator.shared.consumePendingForegroundClipboardSync()
     guard self.automaticCapture || forcedShortcutSync else { return }
     // The UI probe only reads metadata. Content and the private write marker
     // are read when the host actually handles an observation or application.
@@ -871,7 +900,9 @@ public final class EngineHost: NSObject {
     let state = self.keyboardBridge.pasteboardState()
     let alreadyHandled = state.map { $0.handling != .unconfirmed && metadata.matches($0.version) } ?? false
     let known = self.lastObservedPasteboardVersion.map(metadata.matches) == true || alreadyHandled
-    if !known && (metadata.hasStrings || metadata.hasImages || (metadata.isEmpty && self.lastObservedPasteboardVersion != nil)) {
+    if !known
+      && (metadata.hasStrings || metadata.hasImages
+        || (metadata.isEmpty && self.lastObservedPasteboardVersion != nil)) {
       self.localClipboardChanged = true
     }
     if metadata.isEmpty {
@@ -889,7 +920,7 @@ public final class EngineHost: NSObject {
       "changeCount": changeCount,
       "hasStrings": metadata.hasStrings,
       "hasImages": metadata.hasImages,
-      "manualOnly": manualOnly,
+      "manualOnly": manualOnly
     ])
   }
 
@@ -914,11 +945,15 @@ public final class EngineHost: NSObject {
     }
   }
 
-  private func applyClipboardContent(_ eng: MobileEngine, token: String, content: IOSClipboard.Content, expectedVersion: IOSClipboard.Version, automatic: Bool = false, catchup: Bool = false) throws -> Bool {
+  private func applyClipboardContent(
+    _ eng: MobileEngine, token: String, content: IOSClipboard.Content, expectedVersion: IOSClipboard.Version,
+    automatic: Bool = false, catchup: Bool = false
+  ) throws -> Bool {
     let write = DispatchQueue.main.sync { () -> IOSClipboard.WriteResult? in
       let board = UIPasteboard.general
       guard IOSClipboard.version(of: board) == expectedVersion,
-            self.mayWriteReceivedClipboard(board, version: expectedVersion, automatic: automatic, catchup: catchup) else {
+        self.mayWriteReceivedClipboard(board, version: expectedVersion, automatic: automatic, catchup: catchup)
+      else {
         return nil
       }
       return IOSClipboard.write(content, to: board, expected: expectedVersion)
@@ -941,7 +976,8 @@ public final class EngineHost: NSObject {
     }
     self.recordLocalClipboardWrite(eng, result: result)
     guard case .applied = result else {
-      throw UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"clipboard write could not be confirmed\"}")
+      throw UnicModuleException(
+        "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"clipboard write could not be confirmed\"}")
     }
   }
 
@@ -968,19 +1004,22 @@ public final class EngineHost: NSObject {
       if automatic && (self.isShareSessionActiveLocked() || self.shareReceipts.contains(receiptID)) {
         return #"{"applied":false}"#
       }
-      guard let expectedVersion = DispatchQueue.main.sync(execute: { IOSClipboard.version(of: UIPasteboard.general) }) else {
+      guard
+        let expectedVersion = DispatchQueue.main.sync(execute: { IOSClipboard.version(of: UIPasteboard.general) })
+      else {
         if automatic { return #"{"applied":false}"# }
-        throw UnicModuleException("[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard changed before copy\"}")
+        throw UnicModuleException(
+          "[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard changed before copy\"}")
       }
       try self.clipboardObservation.begin(eng)
       let beginPayload: [String: Any] = [
         "receipt_id": receiptID,
         "expected_epoch": self.clipboardObservation.epoch,
         "expected_sequence": String(self.clipboardObservation.sequence),
-        "automatic": automatic,
+        "automatic": automatic
       ]
       let beginData = try JSONSerialization.data(withJSONObject: beginPayload)
-      let ticketJSON = try callGoString { eng.beginApply(String(decoding: beginData, as: UTF8.self), error: $0) }
+      let ticketJSON = try callGoString { eng.beginApply(String(bytes: beginData, encoding: .utf8) ?? "", error: $0) }
       guard let ticket = try JSONSerialization.jsonObject(with: Data(ticketJSON.utf8)) as? [String: Any],
             let token = ticket["token"] as? String,
             let leaseID = ticket["lease_id"] as? String else {
@@ -998,7 +1037,9 @@ public final class EngineHost: NSObject {
       let payload: IOSClipboard.Content?
       if ticket["derive_png"] as? Bool == true {
         payload = try derivedClipboardImage(eng, ticketJSON: ticketJSON)
-      } else if let image = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true) }) {
+      } else if let image = parts.first(where: {
+        ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true)
+      }) {
         if (image["mime"] as? String) == "image/png", let partID = image["id"] as? String {
           let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
           let dest = cacheDir.appendingPathComponent("apply-recv-\(UUID().uuidString).img")
@@ -1009,7 +1050,10 @@ public final class EngineHost: NSObject {
         } else {
           payload = nil
         }
-      } else if let text = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html") }),
+      } else if let text = parts.first(where: {
+        ($0["kind"] as? String) == "representation"
+          && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html")
+      }),
                 let partID = text["id"] as? String {
         let textJSON = try callGoString { eng.readLeasedText(leaseID, partID: partID, maxBytes: 4_194_304, error: $0) }
         let preview = try JSONSerialization.jsonObject(with: Data(textJSON.utf8)) as? [String: Any]
@@ -1021,7 +1065,10 @@ public final class EngineHost: NSObject {
       guard let payload else {
         IOSClipboardObservation.endApply(eng, token: token, errorCode: "unsupported", outcome: "failed")
         reported = true
-        throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"received content cannot be applied to clipboard\"}")
+        throw UnicModuleException(
+          "[unic:unsupported] {\"code\":\"unsupported\","
+            + "\"message\":\"received content cannot be applied to clipboard\"}"
+        )
       }
 
       let applied = try self.applyClipboardContent(
@@ -1030,7 +1077,8 @@ public final class EngineHost: NSObject {
       )
       reported = true
       if !automatic && !applied {
-        throw UnicModuleException("[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard write could not be confirmed\"}")
+        throw UnicModuleException(
+          "[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard write could not be confirmed\"}")
       }
       return "{\"applied\":\(applied)}"
     } catch let err as UnicModuleException {
@@ -1043,8 +1091,11 @@ public final class EngineHost: NSObject {
   private func applyHistoryToClipboard(_ historyID: String) throws -> String {
     do {
       let eng = try self.requireEngine()
-      guard let expectedVersion = DispatchQueue.main.sync(execute: { IOSClipboard.version(of: UIPasteboard.general) }) else {
-        throw UnicModuleException("[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard changed before copy\"}")
+      guard
+        let expectedVersion = DispatchQueue.main.sync(execute: { IOSClipboard.version(of: UIPasteboard.general) })
+      else {
+        throw UnicModuleException(
+          "[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard changed before copy\"}")
       }
       try self.clipboardObservation.begin(eng)
       let ticketJSON = try callGoString {
@@ -1074,7 +1125,8 @@ public final class EngineHost: NSObject {
         payload = try derivedClipboardImage(eng, ticketJSON: ticketJSON)
       } else if item?["kind"] as? String == "image" {
         let parts = item?["parts"] as? [[String: Any]]
-        let firstImageMIME = parts?.first(where: { (($0["mime"] as? String)?.hasPrefix("image/") == true) })?["mime"] as? String
+        let firstImageMIME =
+          parts?.first(where: { (($0["mime"] as? String)?.hasPrefix("image/") == true) })?["mime"] as? String
         if firstImageMIME == "image/png" {
           let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
           let dest = cacheDir.appendingPathComponent("apply-\(UUID().uuidString).img")
@@ -1095,13 +1147,16 @@ public final class EngineHost: NSObject {
       guard let payload else {
         IOSClipboardObservation.endApply(eng, token: token, errorCode: "unsupported", outcome: "failed")
         reported = true
-        throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"clipboard content could not be applied\"}")
+        throw UnicModuleException(
+          "[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"clipboard content could not be applied\"}")
       }
 
-      let applied = try self.applyClipboardContent(eng, token: token, content: payload, expectedVersion: expectedVersion)
+      let applied = try self.applyClipboardContent(
+        eng, token: token, content: payload, expectedVersion: expectedVersion)
       reported = true
       guard applied else {
-        throw UnicModuleException("[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard write could not be confirmed\"}")
+        throw UnicModuleException(
+          "[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard write could not be confirmed\"}")
       }
       return #"{"applied":true}"#
     } catch let err as UnicModuleException {
@@ -1111,18 +1166,20 @@ public final class EngineHost: NSObject {
     }
   }
 
-  private func resolveDirectory(overrideEnv: String, fallbackSubdir: String, searchPath: FileManager.SearchPathDirectory) throws -> String {
-    let fm = FileManager.default
+  private func resolveDirectory(
+    overrideEnv: String, fallbackSubdir: String, searchPath: FileManager.SearchPathDirectory
+  ) throws -> String {
+    let fileManager = FileManager.default
     let url: URL
     if let raw = mobileLaunchOverride(overrideEnv) {
       url = URL(fileURLWithPath: raw, isDirectory: true)
     } else {
-      guard let base = fm.urls(for: searchPath, in: .userDomainMask).first else {
+      guard let base = fileManager.urls(for: searchPath, in: .userDomainMask).first else {
         throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"unavailable app container\"}")
       }
       url = base.appendingPathComponent(fallbackSubdir, isDirectory: true)
     }
-    try fm.createDirectory(at: url, withIntermediateDirectories: true)
+    try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
     return url.resolvingSymlinksInPath().path
   }
 
@@ -1130,15 +1187,15 @@ public final class EngineHost: NSObject {
     if let raw = mobileLaunchOverride("UNIC_MOBILE_V1_DIR") {
       return URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath().path
     }
-    let fm = FileManager.default
-    if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+    let fileManager = FileManager.default
+    if let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
       return appSupport.appendingPathComponent("UniClipboard", isDirectory: true).resolvingSymlinksInPath().path
     }
     return ""
   }
 
   private func legacyMobileConfigJSON() -> String {
-    let fm = FileManager.default
+    let fileManager = FileManager.default
     var databaseCandidates: [String] = []
     var attachmentRoots: [String] = []
 
@@ -1162,7 +1219,7 @@ public final class EngineHost: NSObject {
       }
     }
     for groupID in groupIDs {
-      if let container = fm.containerURL(forSecurityApplicationGroupIdentifier: groupID) {
+      if let container = fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID) {
         let dbURL = container
           .appendingPathComponent("Databases", isDirectory: true)
           .appendingPathComponent("uniclipboard.db")
@@ -1172,7 +1229,7 @@ public final class EngineHost: NSObject {
       }
     }
 
-    if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+    if let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
       let sandboxDB = docs
         .appendingPathComponent("SQLite", isDirectory: true)
         .appendingPathComponent("uniclipboard.db")
@@ -1180,14 +1237,14 @@ public final class EngineHost: NSObject {
       let clipboardsDir = docs.appendingPathComponent("clipboards", isDirectory: true)
       attachmentRoots.append(clipboardsDir.resolvingSymlinksInPath().path)
     }
-    if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+    if let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first {
       let tempFilesDir = caches.appendingPathComponent("temp_files", isDirectory: true)
       attachmentRoots.append(tempFilesDir.resolvingSymlinksInPath().path)
     }
 
     let payload: [String: Any] = [
       "database_candidates": databaseCandidates,
-      "attachment_roots": attachmentRoots,
+      "attachment_roots": attachmentRoots
     ]
     guard let data = try? JSONSerialization.data(withJSONObject: payload),
           let text = String(data: data, encoding: .utf8) else {
@@ -1197,12 +1254,12 @@ public final class EngineHost: NSObject {
   }
 
   private func applyExtensionReadableProtection(at rootURL: URL) {
-    let fm = FileManager.default
+    let fileManager = FileManager.default
     let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-    try? fm.setAttributes(attrs, ofItemAtPath: rootURL.path)
-    if let enumerator = fm.enumerator(at: rootURL, includingPropertiesForKeys: nil) {
+    try? fileManager.setAttributes(attrs, ofItemAtPath: rootURL.path)
+    if let enumerator = fileManager.enumerator(at: rootURL, includingPropertiesForKeys: nil) {
       for case let itemURL as URL in enumerator {
-        try? fm.setAttributes(attrs, ofItemAtPath: itemURL.path)
+        try? fileManager.setAttributes(attrs, ofItemAtPath: itemURL.path)
       }
     }
   }
@@ -1213,38 +1270,38 @@ public final class EngineHost: NSObject {
   private func migrateLegacyPrivateDataDirIfNeeded(to targetURL: URL) {
     guard !legacyDataMigrated else { return }
     legacyDataMigrated = true
-    let fm = FileManager.default
+    let fileManager = FileManager.default
     let targetDB = targetURL.appendingPathComponent("unic.db")
     let targetSetup = targetURL.appendingPathComponent("mobile-setup.json")
-    if fm.fileExists(atPath: targetDB.path) || fm.fileExists(atPath: targetSetup.path) {
+    if fileManager.fileExists(atPath: targetDB.path) || fileManager.fileExists(atPath: targetSetup.path) {
       return
     }
-    guard let privateBase = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+    guard let privateBase = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
       return
     }
     let legacyURL = privateBase.appendingPathComponent("unic-v2", isDirectory: true)
     let legacyDB = legacyURL.appendingPathComponent("unic.db")
     let legacySetup = legacyURL.appendingPathComponent("mobile-setup.json")
-    guard fm.fileExists(atPath: legacyDB.path) || fm.fileExists(atPath: legacySetup.path) else {
+    guard fileManager.fileExists(atPath: legacyDB.path) || fileManager.fileExists(atPath: legacySetup.path) else {
       return
     }
     let parent = targetURL.deletingLastPathComponent()
     let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
     do {
-      try fm.createDirectory(at: parent, withIntermediateDirectories: true, attributes: attrs)
+      try fileManager.createDirectory(at: parent, withIntermediateDirectories: true, attributes: attrs)
       let stagingURL = parent.appendingPathComponent(".unic-v2-migrate-\(UUID().uuidString)", isDirectory: true)
-      defer { try? fm.removeItem(at: stagingURL) }
-      try fm.copyItem(at: legacyURL, to: stagingURL)
+      defer { try? fileManager.removeItem(at: stagingURL) }
+      try fileManager.copyItem(at: legacyURL, to: stagingURL)
       // Remove any transient lock file copied from legacy dir before activating target.
-      try? fm.removeItem(at: stagingURL.appendingPathComponent("unic.lock"))
+      try? fileManager.removeItem(at: stagingURL.appendingPathComponent("unic.lock"))
       applyExtensionReadableProtection(at: stagingURL)
-      if fm.fileExists(atPath: targetURL.path) {
-        try fm.removeItem(at: targetURL)
+      if fileManager.fileExists(atPath: targetURL.path) {
+        try fileManager.removeItem(at: targetURL)
       }
-      try fm.moveItem(at: stagingURL, to: targetURL)
+      try fileManager.moveItem(at: stagingURL, to: targetURL)
       // Remove legacy copy only after target DB/setup is verified in place.
-      if fm.fileExists(atPath: targetDB.path) || fm.fileExists(atPath: targetSetup.path) {
-        try? fm.removeItem(at: legacyURL)
+      if fileManager.fileExists(atPath: targetDB.path) || fileManager.fileExists(atPath: targetSetup.path) {
+        try? fileManager.removeItem(at: legacyURL)
       }
     } catch {
       // Preserve legacy directory intact on any migration error.
@@ -1258,14 +1315,15 @@ public final class EngineHost: NSObject {
       return url.resolvingSymlinksInPath().path
     }
     if let group = mobileSharedAppGroupContainerURL() {
-      let fm = FileManager.default
+      let fileManager = FileManager.default
       let target = mobileAppGroupDataDirectory(group)
       migrateLegacyPrivateDataDirIfNeeded(to: target)
       let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-      try fm.createDirectory(at: target, withIntermediateDirectories: true, attributes: attrs)
+      try fileManager.createDirectory(at: target, withIntermediateDirectories: true, attributes: attrs)
       return target.resolvingSymlinksInPath().path
     }
-    return try resolveDirectory(overrideEnv: "UNIC_MOBILE_DATA_DIR", fallbackSubdir: "unic-v2", searchPath: .applicationSupportDirectory)
+    return try resolveDirectory(
+      overrideEnv: "UNIC_MOBILE_DATA_DIR", fallbackSubdir: "unic-v2", searchPath: .applicationSupportDirectory)
   }
 
   private func cacheDirectoryPath() throws -> String {
@@ -1275,13 +1333,14 @@ public final class EngineHost: NSObject {
       return url.resolvingSymlinksInPath().path
     }
     if let group = mobileSharedAppGroupContainerURL() {
-      let fm = FileManager.default
+      let fileManager = FileManager.default
       let target = mobileAppGroupCacheDirectory(group)
       let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-      try fm.createDirectory(at: target, withIntermediateDirectories: true, attributes: attrs)
+      try fileManager.createDirectory(at: target, withIntermediateDirectories: true, attributes: attrs)
       return target.resolvingSymlinksInPath().path
     }
-    return try resolveDirectory(overrideEnv: "UNIC_MOBILE_CACHE_DIR", fallbackSubdir: "unic-cache", searchPath: .cachesDirectory)
+    return try resolveDirectory(
+      overrideEnv: "UNIC_MOBILE_CACHE_DIR", fallbackSubdir: "unic-cache", searchPath: .cachesDirectory)
   }
 
   private func ensureSetupSession() throws -> MobileMigrationSession {
@@ -1340,17 +1399,18 @@ public final class EngineHost: NSObject {
       "device_name": resolvedName,
       "device_info": [
         "kind": deviceKind,
-        "os": "ios",
+        "os": "ios"
       ],
       "foreground": isForeground,
-      "host_capabilities": hostCapabilities(foreground: true),
+      "host_capabilities": hostCapabilities(foreground: true)
     ]
     if let rawDerp = mobileLaunchOverride("UNIC_TAILCAT_DERP_MAP_URL"),
        let url = URL(string: rawDerp),
        let scheme = url.scheme?.lowercased(),
-       (scheme == "http" || scheme == "https"),
+       scheme == "http" || scheme == "https",
        let host = url.host?.lowercased(),
-       (host == "localhost" || host == "127.0.0.1" || host.hasPrefix("10.") || host.hasPrefix("192.168.") || host.hasPrefix("172.")) {
+      host == "localhost" || host == "127.0.0.1" || host.hasPrefix("10.") || host.hasPrefix("192.168.")
+        || host.hasPrefix("172.") {
       cfg["derp_map_url"] = rawDerp
     }
     let cfgData = try JSONSerialization.data(withJSONObject: cfg)
@@ -1406,7 +1466,8 @@ public final class EngineHost: NSObject {
          let cfgEnabled = tObj["configured_enabled"] as? Bool {
         telemetryEnabled = cfgEnabled
       }
-      self.metricKitSubscriber.attach(engine: eng, queue: self.engineQueue, cacheDir: cacheDir, telemetryEnabled: telemetryEnabled)
+      self.metricKitSubscriber.attach(
+        engine: eng, queue: self.engineQueue, cacheDir: cacheDir, telemetryEnabled: telemetryEnabled)
       self.clipboardObservation = IOSClipboardObservation()
       self.startNetworkMonitor()
       self.startPasteboardObserver()
@@ -1431,7 +1492,8 @@ public final class EngineHost: NSObject {
 
   private func requireEngine() throws -> MobileEngine {
     guard isForeground else {
-      throw UnicModuleException("[unic:suspended] {\"code\":\"suspended\",\"message\":\"engine is unavailable in the background\"}")
+      throw UnicModuleException(
+        "[unic:suspended] {\"code\":\"suspended\",\"message\":\"engine is unavailable in the background\"}")
     }
     if let eng = engine {
       return eng
@@ -1440,19 +1502,24 @@ public final class EngineHost: NSObject {
       do {
         _ = try openEngineInternal(deviceName: lastInitDeviceName, retryOnInUse: true)
       } catch ForegroundEngineOpen.deferred {
-        throw UnicModuleException("[unic:suspended] {\"code\":\"suspended\",\"message\":\"engine is unavailable in the background\"}")
+        throw UnicModuleException(
+          "[unic:suspended] {\"code\":\"suspended\",\"message\":\"engine is unavailable in the background\"}")
       }
       self.sendEvent("onEngineResync", ["reason": "reopened"])
       if let reopened = engine {
         return reopened
       }
     }
-    throw UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"engine is not initialized\"}")
+    throw UnicModuleException(
+      "[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"engine is not initialized\"}")
   }
 
   private func resumeLogin(_ reqJSON: String, promise: HostReply) throws {
     guard self.pendingCloudLogin == nil else {
-      throw UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"cloud sign-in is already waiting for the app to return to the foreground\"}")
+      throw UnicModuleException(
+        "[unic:invalid_state] {\"code\":\"invalid_state\","
+          + "\"message\":\"cloud sign-in is already waiting for the app to return to the foreground\"}"
+      )
     }
     if !self.isForeground && self.engineShouldResumeOnForeground {
       // The browser callback can arrive before the foreground lifecycle event.
@@ -1460,7 +1527,8 @@ public final class EngineHost: NSObject {
       let timeout = DispatchWorkItem { [weak self] in
         self?.settlePendingCloudLogin(.failure(UnicModuleException(Self.cloudLoginForegroundTimeoutError)))
       }
-      self.pendingCloudLogin = PendingCloudLogin(request: reqJSON, promise: promise, deadline: deadline, timeout: timeout)
+      self.pendingCloudLogin = PendingCloudLogin(
+        request: reqJSON, promise: promise, deadline: deadline, timeout: timeout)
       self.engineQueue.asyncAfter(deadline: deadline, execute: timeout)
       return
     }
@@ -1494,7 +1562,10 @@ public final class EngineHost: NSObject {
       engineShouldResumeOnForeground = false
       initialClipboardProbeReady = false
       self.settlePendingCloudLogin(.failure(
-        UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"engine was shut down during cloud sign-in\"}")
+          UnicModuleException(
+            "[unic:invalid_state] {\"code\":\"invalid_state\","
+              + "\"message\":\"engine was shut down during cloud sign-in\"}"
+          )
       ))
     }
     keyboardSyncWorkItem?.cancel()
@@ -1522,7 +1593,8 @@ public final class EngineHost: NSObject {
 
   private func checkEngineReleased() throws {
     guard closingEngine == nil else {
-      throw UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"engine shutdown could not be confirmed\"}")
+      throw UnicModuleException(
+        "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"engine shutdown could not be confirmed\"}")
     }
   }
 
@@ -1737,7 +1809,9 @@ public final class EngineHost: NSObject {
   }
 
   @MainActor private func exportDocuments(_ urls: [URL]) async throws -> Bool {
-    guard isForeground, let presenter = presenter(), activePickerCoordinator == nil else { throw NativeFailure.malformed }
+    guard isForeground, let presenter = presenter(), activePickerCoordinator == nil else {
+      throw NativeFailure.malformed
+    }
     return await withCheckedContinuation { completion in
       let picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
       let coordinator = DocumentPickerCoordinator { [weak self] result in
@@ -1761,7 +1835,7 @@ public final class EngineHost: NSObject {
     guard var usage = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Int] else {
       return json
     }
-    let fm = FileManager.default
+    let fileManager = FileManager.default
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .fileResourceIdentifierKey]
     var cachedBytesByID: [AnyHashable: Int] = [:]
     var total = 0
@@ -1769,7 +1843,7 @@ public final class EngineHost: NSObject {
     let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     let bundle = Bundle.main.bundleURL
     for root in [bundle, home, mobileSharedAppGroupContainerURL()].compactMap({ $0 }) {
-      guard let files = fm.enumerator(at: root, includingPropertiesForKeys: Array(keys)) else { return json }
+      guard let files = fileManager.enumerator(at: root, includingPropertiesForKeys: Array(keys)) else { return json }
       let caches = root.appendingPathComponent("Library/Caches").path + "/"
       for case let file as URL in files {
         guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true,
@@ -1793,12 +1867,14 @@ public final class EngineHost: NSObject {
     }
     usage["total_bytes"] = total
     usage["cache_bytes"] = cache
-    return String(decoding: try JSONSerialization.data(withJSONObject: usage), as: UTF8.self)
+    return String(bytes: try JSONSerialization.data(withJSONObject: usage), encoding: .utf8) ?? ""
   }
 
   private func stageExport(_ id: String, save: Bool = false) throws -> (URL, [StagedExportFile], () -> Void) {
     let eng = try requireEngine()
-    let json = try callGoString { save ? eng.prepareHistorySave(id, error: $0) : eng.stageHistoryExport(id, imagesOnly: false, error: $0) }
+    let json = try callGoString {
+      save ? eng.prepareHistorySave(id, error: $0) : eng.stageHistoryExport(id, imagesOnly: false, error: $0)
+    }
     guard let value = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
           let dir = value["directory"] as? String,
           let files = value["files"] as? [[String: String]] else {
@@ -1848,7 +1924,7 @@ public final class EngineHost: NSObject {
     }
     defer { try? eng.releaseContent(lease) }
     let request = ["request_id": requestID, "lease_id": lease]
-    let requestJSON = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+    let requestJSON = String(bytes: try JSONSerialization.data(withJSONObject: request), encoding: .utf8) ?? ""
     let submission = try callGoString { eng.commitContent(nil, reqJSON: requestJSON, error: $0) }
     return "{\"cancelled\":false,\"submission\":\(trackSendSubmission(submission))}"
   }
@@ -1862,9 +1938,12 @@ public final class EngineHost: NSObject {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let eng = try self.requireEngine()
-        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .contentTypeKey, .nameKey])
+        let values = try url.resourceValues(forKeys: [
+          .fileSizeKey, .contentModificationDateKey, .contentTypeKey, .nameKey
+        ])
         guard let size = values.fileSize else {
-          throw UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"selected file size unavailable\"}")
+          throw UnicModuleException(
+            "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"selected file size unavailable\"}")
         }
         let fileSize = Int64(size)
         let mtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
@@ -1872,7 +1951,9 @@ public final class EngineHost: NSObject {
         let mime = (staged?.type ?? values.contentType)?.preferredMIMEType ?? "application/octet-stream"
         let name = staged?.name ?? values.name ?? url.lastPathComponent
         let opener = SecurityScopedFileOpener(url: url, fileSize: fileSize, version: version)
-        let handle = try callGoString { eng.importFileSource(name, mime: mime, copyIntoEngine: true, opener: opener, error: $0) }
+        let handle = try callGoString {
+          eng.importFileSource(name, mime: mime, copyIntoEngine: true, opener: opener, error: $0)
+        }
         promise.resolve(try self.commitPickedContent(
           eng, handleJSON: handle, requestID: "mobile-file-\(UUID().uuidString)"
         ))
@@ -1898,7 +1979,8 @@ public final class EngineHost: NSObject {
           image.draw(in: CGRect(origin: .zero, size: size))
         }
         guard !data.isEmpty else {
-          throw UnicModuleException("[unic:invalid_argument] {\"code\":\"invalid_argument\",\"message\":\"invalid image\"}")
+          throw UnicModuleException(
+            "[unic:invalid_argument] {\"code\":\"invalid_argument\",\"message\":\"invalid image\"}")
         }
         let handle = try callGoString { eng.importBytes("image/png", fileName: "", data: data, error: $0) }
         promise.resolve(try self.commitPickedContent(eng, handleJSON: handle, requestID: "mobile-image-\(UUID())"))
@@ -1913,11 +1995,14 @@ public final class EngineHost: NSObject {
   @MainActor
   private func presentImagePicker(camera: Bool, promise: HostReply) {
     guard let presenter = presenter(), activeMediaPicker == nil else {
-      promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
+      promise.reject(
+        UnicModuleException(
+          "[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
       return
     }
     if camera && !UIImagePickerController.isSourceTypeAvailable(.camera) {
-      promise.reject(UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"camera unavailable\"}"))
+      promise.reject(
+        UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"camera unavailable\"}"))
       return
     }
     let coordinator = MediaPickerCoordinator { [weak self] image in
@@ -1935,9 +2020,13 @@ public final class EngineHost: NSObject {
       case .cancelled:
         promise.resolve("{\"cancelled\":true}")
       case .unavailable:
-        promise.reject(UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"selected image file unavailable\"}"))
+        promise.reject(
+          UnicModuleException(
+            "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"selected image file unavailable\"}"))
       case .limitExceeded:
-        promise.reject(UnicModuleException("[unic:limit_exceeded] {\"code\":\"limit_exceeded\",\"message\":\"a file is over the size limit\"}"))
+        promise.reject(
+          UnicModuleException(
+            "[unic:limit_exceeded] {\"code\":\"limit_exceeded\",\"message\":\"a file is over the size limit\"}"))
       }
     }
     activeMediaPicker = coordinator
@@ -2062,7 +2151,8 @@ public final class EngineHost: NSObject {
       var stageDirURL: URL?
       do {
         guard !self.outgoingShareActive else {
-          throw UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"share already active\"}")
+          throw UnicModuleException(
+            "[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"share already active\"}")
         }
         let eng = try self.requireEngine()
         let bundle = Bundle.main
@@ -2072,7 +2162,7 @@ public final class EngineHost: NSObject {
           "app_build": (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "",
           "bundle_id": bundle.bundleIdentifier ?? "",
           "platform": "ios",
-          "os_version": osVersion,
+          "os_version": osVersion
         ]
         let metaData = try JSONSerialization.data(withJSONObject: meta)
         let metaJSON = String(data: metaData, encoding: .utf8) ?? "{}"
@@ -2082,7 +2172,8 @@ public final class EngineHost: NSObject {
               let dirPath = payload["directory"] as? String,
               let filePath = payload["path"] as? String,
               let fileName = payload["file_name"] as? String else {
-          throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid diagnostic archive payload\"}")
+          throw UnicModuleException(
+            "[unic:internal] {\"code\":\"internal\",\"message\":\"invalid diagnostic archive payload\"}")
         }
         let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
         let fileURL = URL(fileURLWithPath: filePath)
@@ -2097,11 +2188,13 @@ public final class EngineHost: NSObject {
             "file_name": fileName,
             "size_bytes": sizeBytes,
             "log_file_count": logFileCount,
-            "warnings": warnings,
+            "warnings": warnings
           ]
           guard let encoded = try? JSONSerialization.data(withJSONObject: response),
                 let text = String(data: encoded, encoding: .utf8) else {
-            return "{\"saved\":\(saved ? "true" : "false"),\"file_name\":\"\",\"size_bytes\":0,\"log_file_count\":0,\"warnings\":[]}"
+            return
+              "{\"saved\":\(saved ? "true" : "false"),\"file_name\":\"\","
+                + "\"size_bytes\":0,\"log_file_count\":0,\"warnings\":[]}"
           }
           return text
         }
@@ -2110,20 +2203,27 @@ public final class EngineHost: NSObject {
         if action != "save" {
           self.presentShare(files: [fileURL]) { completed, error in
             cleanup()
-            if let error { promise.reject(UnicModuleException(formatGoError(error))) }
-            else { promise.resolve(buildResult(completed)) }
+            if let error {
+              promise.reject(UnicModuleException(formatGoError(error)))
+            } else {
+              promise.resolve(buildResult(completed))
+            }
           }
           return
         }
         DispatchQueue.main.async {
           guard let presenter = self.presenter() else {
             cleanup()
-            promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
+            promise.reject(
+              UnicModuleException(
+                "[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
             return
           }
           guard self.activePickerCoordinator == nil else {
             cleanup()
-            promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"document picker already active\"}"))
+            promise.reject(
+              UnicModuleException(
+                "[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"document picker already active\"}"))
             return
           }
           let picker = UIDocumentPickerViewController(forExporting: [fileURL], asCopy: true)
@@ -2176,7 +2276,7 @@ public final class EngineHost: NSObject {
       let scoped = url.startAccessingSecurityScopedResource()
       do {
         let session = try self.ensureSetupSession()
-        let raw = try callGoString { session.selectSource(url.resolvingSymlinksInPath().path, error:$0) }
+        let raw = try callGoString { session.selectSource(url.resolvingSymlinksInPath().path, error: $0) }
         let source = try SetupSource(detection: raw)
         self.stopSecurityScopedSetupURL()
         if scoped { self.securityScopedSetupURL = url }
@@ -2325,8 +2425,7 @@ public final class EngineHost: NSObject {
   func completeLogin(_ payload: String) async throws {
     let _: String = try await withCheckedThrowingContinuation { result in
       engineQueue.async {
-        do { try self.resumeLogin(payload, promise: HostReply(result)) }
-        catch { result.resume(throwing: error) }
+        do { try self.resumeLogin(payload, promise: HostReply(result)) } catch { result.resume(throwing: error) }
       }
     }
   }
@@ -2350,8 +2449,7 @@ public final class EngineHost: NSObject {
           }
           self.presentShare(files: files, text: text) { _, error in
             cleanups.forEach { $0() }
-            if let error { continuation.resume(throwing: error) }
-            else { continuation.resume() }
+            if let error { continuation.resume(throwing: error) } else { continuation.resume() }
           }
         } catch {
           cleanups.forEach { $0() }

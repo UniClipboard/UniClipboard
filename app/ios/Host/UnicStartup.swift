@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import UnicCore
 
-
 enum UnicStartup {
   private static let queue = DispatchQueue(label: "app.uniclipboard.startup", qos: .utility)
   private static var nativeEntry: DispatchTime?
@@ -45,10 +44,10 @@ enum UnicStartup {
 
   private static func beginForExistingProfile() {
     guard let directory = mobileDataDirectoryCandidate() else { return }
-    let fm = FileManager.default
+    let fileManager = FileManager.default
     // A pre-App Group profile may still move into this directory during setup.
-    if fm.fileExists(atPath: directory.appendingPathComponent("unic.db").path) ||
-      fm.fileExists(atPath: directory.appendingPathComponent("mobile-setup.json").path) {
+    if fileManager.fileExists(atPath: directory.appendingPathComponent("unic.db").path) ||
+      fileManager.fileExists(atPath: directory.appendingPathComponent("mobile-setup.json").path) {
       begin(directory.resolvingSymlinksInPath().path)
     }
   }
@@ -121,10 +120,10 @@ func mobileDataDirectoryCandidate() -> URL? {
 
 func mobileLaunchOverride(_ key: String) -> String? {
   let args = ProcessInfo.processInfo.arguments
-  for i in 0..<args.count {
-    let arg = args[i]
-    if (arg == "-\(key)" || arg == "--\(key)"), i + 1 < args.count {
-      let val = args[i + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+  for index in 0..<args.count {
+    let arg = args[index]
+    if arg == "-\(key)" || arg == "--\(key)", index + 1 < args.count {
+      let val = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
       if !val.isEmpty {
         return val
       }

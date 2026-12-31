@@ -221,7 +221,7 @@ final class KeyboardRailView: UIView {
       selectionIndicator.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railButtonSize.width),
       selectionIndicator.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railButtonSize.height),
       separator.widthAnchor.constraint(equalToConstant: 24),
-      separatorHeight,
+      separatorHeight
     ])
   }
 
@@ -335,7 +335,7 @@ private final class RailItemButton: UIControl {
       statusDot.topAnchor.constraint(equalTo: topAnchor, constant: 5),
       statusDot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
       statusDot.widthAnchor.constraint(equalToConstant: 6),
-      statusDot.heightAnchor.constraint(equalToConstant: 6),
+      statusDot.heightAnchor.constraint(equalToConstant: 6)
     ])
   }
 
@@ -367,9 +367,9 @@ private final class RailItemButton: UIControl {
     accessibilityTraits = selected ? [.button, .selected] : [.button]
 
     backgroundColor = .clear
-    let fg: UIColor = selected ? KeyboardTheme.onAccent : .secondaryLabel
-    iconView.tintColor = fg
-    titleLabel.textColor = fg
+    let foreground: UIColor = selected ? KeyboardTheme.onAccent : .secondaryLabel
+    iconView.tintColor = foreground
+    titleLabel.textColor = foreground
 
     if badgeCount > 0 {
       badgeLabel.isHidden = false

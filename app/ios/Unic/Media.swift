@@ -17,13 +17,13 @@ actor HistoryImageDecoder {
     let index = CGImageSourceGetPrimaryImageIndex(source)
     var edge = width
     if let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
-       let w = properties[kCGImagePropertyPixelWidth] as? Int,
-       let h = properties[kCGImagePropertyPixelHeight] as? Int, min(w, h) > 0 {
+       let sourceWidth = properties[kCGImagePropertyPixelWidth] as? Int,
+       let sourceHeight = properties[kCGImagePropertyPixelHeight] as? Int, min(sourceWidth, sourceHeight) > 0 {
       // Square cards crop the long axis. Bound the extra pixels for panoramas.
       let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
-      let displayWidth = (5...8).contains(orientation) ? h : w
-      let targetAxis = target == .card ? min(w, h) : displayWidth
-      let originalEdge = max(w, h)
+      let displayWidth = (5...8).contains(orientation) ? sourceHeight : sourceWidth
+      let targetAxis = target == .card ? min(sourceWidth, sourceHeight) : displayWidth
+      let originalEdge = max(sourceWidth, sourceHeight)
       let ratio = min(2, Double(originalEdge) / Double(targetAxis))
       edge = min(originalEdge, Int(ceil(Double(width) * ratio)))
       if case .zoom(let displayedEdge) = target {
@@ -41,7 +41,7 @@ actor HistoryImageDecoder {
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceThumbnailMaxPixelSize: edge,
-      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceShouldCacheImmediately: true
     ]
     guard !Task.isCancelled,
           let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
@@ -210,7 +210,10 @@ struct FolderListing: View {
           HStack {
             Label(item.path, systemImage: item.directory ? "folder" : "doc").lineLimit(2)
             Spacer()
-            if !item.directory { Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)).foregroundStyle(.secondary) }
+            if !item.directory {
+              Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)).foregroundStyle(
+                .secondary)
+            }
           }.font(.footnote)
         }
         if folder.truncated { Text(ux("history.media.folderTruncated")) }

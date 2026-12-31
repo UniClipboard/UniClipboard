@@ -19,19 +19,20 @@ final class ShareDraft {
   private let root: URL
   private let directory: URL
   private let lease: Int32
-  private let fs = FileManager.default
+  private let fileManager = FileManager.default
   private(set) var items: [ShareItem] = []
 
   init() throws {
     guard let group = mobileSharedAppGroupContainerURL() else { throw CocoaError(.fileNoSuchFile) }
     root = group.appendingPathComponent("incoming-share", isDirectory: true)
-    try fs.createDirectory(at: root, withIntermediateDirectories: true)
+    try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
     let draft = root.appendingPathComponent(".draft-" + UUID().uuidString, isDirectory: true)
     directory = draft
     lease = try Self.withInboxLock(root) {
       let manager = FileManager.default
       for url in try manager.contentsOfDirectory(at: draft.deletingLastPathComponent(), includingPropertiesForKeys: nil)
-      where url.lastPathComponent.hasPrefix(".draft-") && UUID(uuidString: String(url.lastPathComponent.dropFirst(7))) != nil {
+      where url.lastPathComponent.hasPrefix(".draft-")
+        && UUID(uuidString: String(url.lastPathComponent.dropFirst(7))) != nil {
         if let abandoned = try? Self.lock(url) {
           try? manager.removeItem(at: url)
           close(abandoned)
@@ -43,23 +44,23 @@ final class ShareDraft {
   }
 
   deinit {
-    try? fs.removeItem(at: directory)
+    try? fileManager.removeItem(at: directory)
     close(lease)
   }
 
   private static func lock(_ url: URL) throws -> Int32 {
-    let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-    guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
-    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-      close(fd)
+    let descriptor = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard descriptor >= 0 else { throw CocoaError(.fileReadNoPermission) }
+    guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+      close(descriptor)
       throw CocoaError(.fileLocking)
     }
-    return fd
+    return descriptor
   }
 
   private static func withInboxLock<T>(_ root: URL, _ body: () throws -> T) throws -> T {
-    let fd = try lock(root)
-    defer { close(fd) }
+    let descriptor = try lock(root)
+    defer { close(descriptor) }
     return try body()
   }
 
@@ -68,11 +69,11 @@ final class ShareDraft {
   private func reserve(_ bytes: Int, at item: URL) throws {
     try Self.withInboxLock(root) {
       var entries = [URL]()
-      for url in try fs.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+      for url in try fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
         if UUID(uuidString: url.lastPathComponent) != nil {
           entries.append(url)
         } else if url.lastPathComponent.hasPrefix(".draft-") {
-          entries += try fs.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+          entries += try fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
         }
       }
       guard entries.count < 64 else { throw CocoaError(.fileWriteOutOfSpace) }
@@ -85,7 +86,7 @@ final class ShareDraft {
         remaining -= size
       }
       guard bytes >= 0 && bytes <= remaining else { throw CocoaError(.fileWriteOutOfSpace) }
-      try fs.createDirectory(at: item, withIntermediateDirectories: false)
+      try fileManager.createDirectory(at: item, withIntermediateDirectories: false)
       try Data(String(bytes).utf8).write(to: item.appendingPathComponent("size"))
     }
   }
@@ -95,11 +96,11 @@ final class ShareDraft {
       var published = [ShareItem]()
       do {
         for item in items {
-          try fs.moveItem(at: item.directory, to: root.appendingPathComponent(item.id))
+          try fileManager.moveItem(at: item.directory, to: root.appendingPathComponent(item.id))
           published.append(item)
         }
       } catch {
-        for item in published { try? fs.removeItem(at: root.appendingPathComponent(item.id)) }
+        for item in published { try? fileManager.removeItem(at: root.appendingPathComponent(item.id)) }
         throw error
       }
     }
@@ -148,7 +149,8 @@ final class ShareDraft {
   }
 
   private func write(_ entry: [String: String], to dir: URL) throws {
-    try JSONSerialization.data(withJSONObject: entry).write(to: dir.appendingPathComponent("entry.json"), options: .atomic)
+    try JSONSerialization.data(withJSONObject: entry).write(
+      to: dir.appendingPathComponent("entry.json"), options: .atomic)
   }
 
   private func copy(_ provider: NSItemProvider, type: UTType, to dir: URL) async throws -> ShareItem {
@@ -167,7 +169,7 @@ final class ShareDraft {
           if type.conforms(to: .html), size > Self.maxTextBytes { throw CocoaError(.fileWriteOutOfSpace) }
           try reserve(size, at: dir)
           let payload = dir.appendingPathComponent("payload")
-          try fs.copyItem(at: url, to: payload)
+          try fileManager.copyItem(at: url, to: payload)
           guard try payload.resourceValues(forKeys: [.fileSizeKey]).fileSize == size else {
             throw CocoaError(.fileReadCorruptFile)
           }

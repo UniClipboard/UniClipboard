@@ -41,11 +41,14 @@ for persistence, expiry, paging, filtering and counts.
 
 F2 models one marked observation racing one paired receipt. Automatic sync
 is enabled and the target is eligible. Capture samples prior receipts at
-admission. Dispatch abstracts the existing text match and the later staged
+admission. Prune evicts the live receipt during staging. Intervene retires
+it when a distinct stable generation was observed before capture. The prune
+and reuse mutations respectively lose a valid echo and suppress a fresh copy.
+Dispatch abstracts the existing text match and the later staged
 binary check in `handoffMatcher`. Exact denotes a current, unclaimed, trusted
 match, including a recognized text projection. Bridge protects forwarding
 against blanket blocking, size-only matches, late arrivals and manual
 suppression. NoRepeat rejects sending a confirmed duplicate. Done assumes
 fair scheduling and successful staging. The model excludes board writes,
-failures, restarts and multiple generations. Replay the bridge case with
+failures, restarts and overlapping submissions. Replay the bridge case with
 `go test -race ./engine -run '^TestClipboardEchoE2E$/apple-handoff-bridge' -count=1 -artifacts`.

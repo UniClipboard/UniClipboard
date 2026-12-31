@@ -225,7 +225,7 @@ func (s *Service) admitObservationLocked(ctx context.Context, o api.Observation)
 				local.committedAt = time.Now()
 				record.local, record.capture = local, &Capture{}
 				if !o.UserInitiated {
-					if peer := s.matchingPeerLocked(local, o.CopyID != ""); peer != nil {
+					if peer := s.matchingPeerLocked(s.state.recent, local, o.CopyID != ""); peer != nil {
 						o.LocalOnly = true
 						if local.key.plainOnly && !peer.key.plainOnly {
 							record.local.historyID = peer.historyID

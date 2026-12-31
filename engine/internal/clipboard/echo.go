@@ -48,9 +48,10 @@ func (r Receipt) expired(at time.Time) bool {
 type echoes struct {
 	recent         []Receipt
 	writtenThrough time.Time
+	generation     uint64
 }
 
-func (e *echoes) ResetEchoes() { *e = echoes{} }
+func (e *echoes) ResetEchoes() { *e = echoes{generation: e.generation + 1} }
 
 // Only the current local observation may veto a returning write. An older
 // local A cannot prevent delivery of a new A after the board changed to B.
@@ -75,9 +76,9 @@ func (s *State) remember(r Receipt, now time.Time) *Capture {
 // A stable new native generation can be an intentional repeat. Consume
 // each incoming representation once. A rich copy and its plain projection
 // can arrive independently. Hosts without generations retain the time limit.
-func (s *PeerState) matchingPeerLocked(local Receipt, stable bool) *Receipt {
-	for i := len(s.state.recent) - 1; i >= 0; i-- {
-		r := &s.state.recent[i]
+func (s *PeerState) matchingPeerLocked(receipts []Receipt, local Receipt, stable bool) *Receipt {
+	for i := len(receipts) - 1; i >= 0; i-- {
+		r := &receipts[i]
 		if r.committedAt.After(local.committedAt) || r.expired(local.committedAt) || !r.matches(local) {
 			continue
 		}

@@ -67,7 +67,16 @@ func (s *PeerState) trustedReceipt(r *Receipt) bool {
 // Staging can finish after another observation or receipt. A superseded
 // observation cannot claim a receipt, nor can one that arrived later match.
 func (s *Service) handoffMatcher(record *Record) func(*store.HistoryItem) bool {
-	at := time.Now()
+	at, generation := time.Now(), s.state.generation
+	// The live ring may prune or evict these receipts while a large file
+	// stages. Retain only active binary candidates, never payloads.
+	var candidates []Receipt
+	for i := range s.state.recent {
+		r := &s.state.recent[i]
+		if r.key.binary && !r.expired(at) {
+			candidates = append(candidates, *r)
+		}
+	}
 	return func(it *store.HistoryItem) bool {
 		local := binaryFingerprint(it)
 		if !local.valid {
@@ -76,11 +85,13 @@ func (s *Service) handoffMatcher(record *Record) func(*store.HistoryItem) bool {
 		local.committedAt = at
 		s.rt.Lock()
 		defer s.rt.Unlock()
-		if s.state.latest != record || s.matchingPeerLocked(local, record.pending.copyID != "") == nil {
+		if s.state.latest != record || s.state.generation != generation {
 			return false
 		}
+		matched := s.matchingPeerLocked(candidates, local, record.pending.copyID != "") != nil
+		// An intervening B must retire A even when B itself is sent.
 		record.local, record.capture = local, &Capture{}
 		s.state.claimReceipts(record)
-		return true
+		return matched
 	}
 }

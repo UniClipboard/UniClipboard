@@ -139,3 +139,19 @@ groups:
           SPECIFICATION Spec
           CONSTANT Fault = "send"
           INVARIANT NoRepeat
+      - name: prune
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoRepeat is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "prune"
+          INVARIANT NoRepeat
+      - name: reuse
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Bridge is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "reuse"
+          INVARIANT Bridge

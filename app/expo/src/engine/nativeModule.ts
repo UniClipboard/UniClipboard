@@ -26,7 +26,6 @@ export type {
   EngineRuntimeKind,
   RecordExceptionPayload,
   RuntimeSubscription,
-  SendLiveActivityPayload,
   SmoothnessBucketMetrics,
   SmoothnessSnapshot,
   TelemetryState,

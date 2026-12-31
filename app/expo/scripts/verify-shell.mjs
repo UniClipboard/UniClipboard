@@ -34,11 +34,6 @@ function files(directory) {
           "results",
         ].includes(entry.name) &&
           directory === root) ||
-        (directory === join(root, "e2e") && entry.name === "results") ||
-        (directory.startsWith(join(root, "targets") + "/") &&
-          entry.name === "generated.entitlements") ||
-        (directory === join(root, "modules", "unic-engine", "ios") &&
-          entry.name === "Frameworks") ||
         (directory === join(root, "modules", "unic-engine", "android") &&
           ["libs", "build", ".cxx", ".gradle"].includes(entry.name))
       )
@@ -68,7 +63,9 @@ function run(name, args, command = process.execPath) {
 const forbidden =
   /^(?:uc-engine|android-util|app-group-store|clipboard-overlay|foreground-service|native-timer|shortcut|shizuku-clipboard|sms-verification-code|document-exporter|qr-scanner|axios|posthog-react-native|segmentit|expo-(?:sqlite|clipboard|sharing|camera|file-system|notifications))(?:\/|$)|^@\/(?:features|platform|support|app)\//;
 try {
-  const inputs = files(root).filter(
+  const inputs = [
+    ...files(root), ...files(resolve("../mobile/locales")), ...files(resolve("../ios/Unic")),
+  ].filter(
     (file) => !file.endsWith("migration-source.json"),
   );
   report.sourceTreeSha256 = hash(
@@ -134,14 +131,6 @@ try {
   const pkg = JSON.parse(readFileSync("package.json"));
   if (Object.keys(pkg.dependencies).some((name) => forbidden.test(name)))
     throw new Error("Integration package in dependencies");
-  if (process.platform === "darwin") {
-    const test = join(output, "keyboard-history-tests");
-    run("keyboard-history-build", [
-      "swiftc", "modules/unic-engine/ios/KeyboardHistory.swift",
-      "scripts/KeyboardHistoryTests.swift", "-o", test,
-    ], "xcrun");
-    run("keyboard-history", [], test);
-  }
   run("types", ["node_modules/typescript/bin/tsc", "--noEmit"]);
   run("designspec", ["scripts/designspec/run.mjs", "--json"]);
   run("designspec-tests", [
@@ -150,65 +139,58 @@ try {
     "scripts/designspec/swipe_motion.test.mjs",
     "scripts/designspec/refresh_feedback.test.mjs",
   ]);
-  run("search-tab-patch", [
-    "scripts/patch-react-native-screens-search-tab.cjs",
-  ]);
-  run("tab-animation-patch", [
-    "scripts/patch-react-native-screens-tab-bar-animation.cjs",
-  ]);
   run("prebuild", [
     "node_modules/expo/bin/cli",
     "prebuild",
     "--no-install",
     "--platform",
-    "all",
+    "android",
   ]);
-  for (const platform of ["ios", "android"]) {
-    run(`bundle-${platform}`, [
-      "node_modules/expo/bin/cli",
-      "export",
-      "--platform",
-      platform,
-      "--output-dir",
-      `dist/${platform}`,
-      "--source-maps",
-      "--max-workers",
-      "2",
-    ]);
-    const bundleFiles = files(resolve(`dist/${platform}`));
-    const maps = bundleFiles.filter((file) => file.endsWith(".map"));
-    if (!maps.length || !bundleFiles.some((file) => file.endsWith(".hbc")))
-      throw new Error(`Missing ${platform} bundle/map`);
-    const sources = maps.flatMap(
-      (file) => JSON.parse(readFileSync(file)).sources,
-    );
-    if (
-      sources.some((file) =>
-        /(?:^|\/)src\/(?:features|platform|support|app)\//.test(file),
-      )
+  const platform = "android";
+  run(`bundle-${platform}`, [
+    "node_modules/expo/bin/cli",
+    "export",
+    "--platform",
+    platform,
+    "--output-dir",
+    `dist/${platform}`,
+    "--source-maps",
+    "--max-workers",
+    "2",
+  ]);
+  const bundleFiles = files(resolve(`dist/${platform}`));
+  const maps = bundleFiles.filter((file) => file.endsWith(".map"));
+  if (!maps.length || !bundleFiles.some((file) => file.endsWith(".hbc")))
+    throw new Error(`Missing ${platform} bundle/map`);
+  const sources = maps.flatMap(
+    (file) => JSON.parse(readFileSync(file)).sources,
+  );
+  if (
+    sources.some((file) =>
+      /(?:^|\/)src\/(?:features|platform|support|app)\//.test(file),
     )
-      throw new Error(`Legacy runtime in ${platform} bundle`);
-    if (
-      process.env.UNIC_MOBILE_VARIANT === "production" &&
-      sources.some((file) =>
-        /(?:^|\/)src\/engine\/(?:demo(?:Runtime|RuntimeLoader|Fixtures|Scenes|LaunchConfig)\.ts|demo(?:Seed|Scenes).*\.json)$/.test(
-          file,
-        ),
-      )
+  )
+    throw new Error(`Legacy runtime in ${platform} bundle`);
+  if (
+    process.env.UNIC_MOBILE_VARIANT === "production" &&
+    sources.some((file) =>
+      /(?:^|\/)src\/engine\/(?:demo(?:Runtime|RuntimeLoader|Fixtures|Scenes|LaunchConfig)\.ts|demo(?:Seed|Scenes).*\.json)$/.test(
+        file,
+      ),
     )
-      throw new Error(`Demo runtime leaked into production ${platform} bundle`);
-    const checksums =
-      bundleFiles
-        .map((file) => `${hash(readFileSync(file))}  ${relative(root, file)}`)
-        .join("\n") + "\n";
-    writeFileSync(join(output, `${platform}.sha256`), checksums);
-    report.checks.push({
-      name: `bundle-boundary-${platform}`,
-      sourceModules: sources.length,
-      artifacts: bundleFiles.length,
-      exitCode: 0,
-    });
-  }
+  )
+    throw new Error(`Demo runtime leaked into production ${platform} bundle`);
+  const checksums =
+    bundleFiles
+      .map((file) => `${hash(readFileSync(file))}  ${relative(root, file)}`)
+      .join("\n") + "\n";
+  writeFileSync(join(output, `${platform}.sha256`), checksums);
+  report.checks.push({
+    name: `bundle-boundary-${platform}`,
+    sourceModules: sources.length,
+    artifacts: bundleFiles.length,
+    exitCode: 0,
+  });
   report.status = "passed";
 } catch (error) {
   report.status = "failed";

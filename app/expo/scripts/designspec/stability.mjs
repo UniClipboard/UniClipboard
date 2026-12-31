@@ -743,40 +743,12 @@ function evaluateNearbyHeaderHeightLaw(expoRoot, law) {
     const content = readFileSync(absPath, "utf8");
     const sourceFile = ts.createSourceFile(absPath, content, ts.ScriptTarget.Latest, true);
 
-    if (relPath.endsWith("PairingSheets.tsx")) {
-      // Find the <Section header={...}> containing nearbySectionHeading and verify
-      // its outer <HStack> and all capsule chips lock to the same integer height.
-      let foundNearbyHeader = false;
-      const visit = (node) => {
-        if (ts.isJsxAttribute(node) && node.name.getText(sourceFile) === "header") {
-          const text = node.getText(sourceFile);
-          if (text.includes("nearbySectionHeading")) {
-            foundNearbyHeader = true;
-            const heights = [...text.matchAll(/frame\(\{[^}]*\bheight:\s*(\d+)\b[^}]*\}\)/g)].map((m) =>
-              Number(m[1]),
-            );
-            // Expect outer HStack + inner title HStack + probing + expired + unavailable + idChip (6 frames of equal height, >= 24pt, excluding 22x22 refresh icon button).
-            const capsuleHeights = heights.filter((h) => h >= 24);
-            const unique = new Set(capsuleHeights);
-            if (capsuleHeights.length < 6 || unique.size !== 1) {
-              violations.push({
-                ruleId: "SPEC-MOB-STAB-NEARBY-HEADER-HEIGHT",
-                location: `${relPath}:${lineNumberOf(sourceFile, node)}`,
-                message: `iOS nearby Section header and all status/identity capsules must lock to one identical height >= 24pt (found heights: [${capsuleHeights.join(", ")}])`,
-              });
-            }
-          }
-        }
-        ts.forEachChild(node, visit);
-      };
-      visit(sourceFile);
-
-      if (!foundNearbyHeader) {
-        violations.push({
-          ruleId: "SPEC-MOB-STAB-NEARBY-HEADER-HEIGHT",
-          location: relPath,
-          message: "Could not locate nearby Section header containing nearbySectionHeading",
-        });
+    if (relPath.endsWith("Devices.swift")) {
+      const header = content.match(/Text\(pair\("nearbySectionHeading"\)[\s\S]*?devices-nearby-refresh[^\n]*\n[^\n]*/)?.[0] ?? "";
+      const heights = [...header.matchAll(/\.frame\(height:\s*(\d+)\)/g)].map(m => Number(m[1]));
+      if (heights.length < 2 || heights[0] < 24 || new Set(heights).size !== 1) {
+        violations.push({ruleId: "SPEC-MOB-STAB-NEARBY-HEADER-HEIGHT", location: relPath,
+          message: "Fix the nearby header and status capsule at the same height of at least 24pt"});
       }
     } else if (relPath.endsWith("NearbyPairingSection.tsx")) {
       // Verify StyleSheet entries nearbySecHead, secTitleWrap, liveChip, idChip all declare
@@ -849,7 +821,7 @@ export function scanDynamicSheetRisks(expoRoot) {
           if (/\.map\s*\(/.test(bodyText)) triggers.push("dynamic-list(.map)");
           if (/\bScrollView\b|\bFlatList\b|\bFlashList\b/.test(bodyText)) triggers.push("scrollable-body");
           if (/\bActivityIndicator\b/.test(bodyText)) triggers.push("loading-spinner");
-          if (/\?\s*[\(\<]/.test(bodyText)) triggers.push("conditional-branches");
+          if (/\?\s*[(<]/.test(bodyText)) triggers.push("conditional-branches");
           if (/\btab\b|\bphase\b|\bmultiSelect\b|\bmode\b/i.test(bodyText)) triggers.push("multi-state-switch");
 
           const pinned = hasFullScreen || fixedHeightRatio !== null;

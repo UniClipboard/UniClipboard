@@ -1,6 +1,6 @@
 /**
  * 隐私二级页(Android) — 对齐原仓库 UniClip AnalyticsConsentControl.android.tsx
- * 与 iOS PrivacyPage.tsx，接入 v2 Engine 遥测偏好。
+ * 接入 v2 Engine 遥测偏好。
  */
 import { memo, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';

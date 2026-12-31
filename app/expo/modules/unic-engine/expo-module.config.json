@@ -1,10 +1,10 @@
 {
-  "platforms": ["ios", "android"],
-  "ios": {
-    "modules": ["UnicEngineModule"],
-    "appDelegateSubscribers": ["UnicStartupSubscriber"]
-  },
+  "platforms": [
+    "android"
+  ],
   "android": {
-    "modules": ["app.uniclipboard.engine.UnicEngineModule"]
+    "modules": [
+      "app.uniclipboard.engine.UnicEngineModule"
+    ]
   }
 }

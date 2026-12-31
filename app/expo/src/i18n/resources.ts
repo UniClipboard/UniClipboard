@@ -22,7 +22,6 @@ export const NS_LIST = [
   'settingsStorage',
   'settingsAbout',
   'settingsPermissions',
-  'settingsIos',
   'shell',
 ] as const;
 
@@ -58,49 +57,47 @@ function unwrapDefault<T>(mod: unknown): T {
 export function loadLanguageNamespaces(language: AppLanguage): Namespaces {
   switch (language) {
     case 'zh-CN':
-      return unwrapDefault<Namespaces>(require('./locales/zh'));
+      return unwrapDefault<Namespaces>(require('../../../mobile/locales/zh'));
     case 'en':
-      return unwrapDefault<Namespaces>(require('./locales/en'));
+      return unwrapDefault<Namespaces>(require('../../../mobile/locales/en'));
     case 'ru':
-      return unwrapDefault<Namespaces>(require('./locales/ru'));
+      return unwrapDefault<Namespaces>(require('../../../mobile/locales/ru'));
     case 'pt-BR':
-      return unwrapDefault<Namespaces>(require('./locales/pt-BR'));
+      return unwrapDefault<Namespaces>(require('../../../mobile/locales/pt-BR'));
     case 'de':
-      return unwrapDefault<Namespaces>(require('./locales/de'));
+      return unwrapDefault<Namespaces>(require('../../../mobile/locales/de'));
   }
 }
 
 export function loadFallbackNamespace(ns: Namespace): NamespaceBundle {
   switch (ns) {
     case 'common':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/common.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/common.json'));
     case 'onboarding':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/onboarding.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/onboarding.json'));
     case 'home':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/home.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/home.json'));
     case 'share':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/share.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/share.json'));
     case 'sync':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/sync.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/sync.json'));
     case 'history':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/history.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/history.json'));
     case 'errors':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/errors.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/errors.json'));
     case 'settings':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/settings.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settings.json'));
     case 'settingsSync':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsSync.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settingsSync.json'));
     case 'settingsBackground':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsBackground.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settingsBackground.json'));
     case 'settingsStorage':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsStorage.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settingsStorage.json'));
     case 'settingsAbout':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsAbout.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settingsAbout.json'));
     case 'settingsPermissions':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsPermissions.json'));
-    case 'settingsIos':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsIos.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/settingsPermissions.json'));
     case 'shell':
-      return unwrapDefault<NamespaceBundle>(require('./locales/en/shell.json'));
+      return unwrapDefault<NamespaceBundle>(require('../../../mobile/locales/en/shell.json'));
   }
 }

@@ -1,0 +1,274 @@
+{
+  "keyboard": {
+    "title": "Teclado",
+    "status": {
+      "done": "Concluído",
+      "undetectable": "Não é possível detectar",
+      "notAdded": "Não adicionado",
+      "on": "Ativado",
+      "off": "Desativado",
+      "notChecked": "Não verificado",
+      "detected": "Detectado"
+    },
+    "hero": {
+      "title": "Seus clipes onde você digita",
+      "description": "Use o teclado do Unic para inserir textos e links do histórico da área de transferência em outros apps."
+    },
+    "almostThere": {
+      "title": "Teclado adicionado",
+      "description": "Você já pode inserir textos e links salvos. Ative o Acesso Total para sincronizar com o teclado aberto."
+    },
+    "ready": {
+      "title": "Pronto",
+      "description": "Ativado, com Acesso Total"
+    },
+    "guide": {
+      "try": "Testar o teclado",
+      "example": "Exemplo",
+      "enable": {
+        "tab": "Adicionar",
+        "title": "Adicione o teclado Unic",
+        "body": "Abra os Ajustes abaixo. Toque em Teclados e ative o Unic."
+      },
+      "access": {
+        "tab": "Acesso",
+        "title": "Ative a sincronização (opcional)",
+        "body": "Ative Permitir Acesso Total e toque em Permitir. Pule esta etapa se você só insere textos e links salvos."
+      },
+      "use": {
+        "tab": "Trocar",
+        "title": "Mude para o Unic",
+        "body": "Toque no botão abaixo para abrir o teclado. Mantenha a tecla de globo pressionada e selecione Unic."
+      },
+      "keyboards": "Teclados"
+    },
+    "setup": {
+      "title": "Configuração da sincronização · {{done}} de 3",
+      "add": {
+        "title": "Adicione o teclado do Unic",
+        "subtitle": "Ajustes › Apps › Unic › Teclados"
+      },
+      "fullAccess": {
+        "title": "Permita o Acesso Total",
+        "subtitle": "Opcional para inserir textos e links salvos",
+        "path": "Teclados › Unic › Permitir Acesso Total",
+        "readsOnly": "Lê e sincroniza a área de transferência apenas enquanto aberto; nunca registra digitação",
+        "sendsOnly": "Envia apenas para dispositivos do seu espaço",
+        "systemWarning": "O iOS mostra um aviso genérico ao ativar."
+      },
+      "switch": {
+        "title": "Mude para ele uma vez",
+        "subtitle": "Confirma que tudo funciona",
+        "instructions": "Toque no campo, mantenha pressionada a tecla de globo e escolha Unic.",
+        "placeholder": "Toque para abrir o teclado",
+        "detected": "Detectado, com Acesso Total. Tudo pronto.",
+        "stillOffHint": "Você pode inserir textos e links salvos com o Acesso Total desativado."
+      }
+    },
+    "openSettings": "Abrir Ajustes do iOS",
+    "openSettingsHint": "O iOS não permite que apps adicionem teclados por você. Esta página é atualizada quando você voltar.",
+    "howToUse": {
+      "title": "Como usar",
+      "switchTitle": "Trocar de teclado",
+      "switchDescription": "Em qualquer app, mantenha pressionada a tecla de globo e escolha Unic.",
+      "tryLabel": "Experimente aqui",
+      "tryPlaceholder": "Toque para abrir o teclado"
+    },
+    "sync": {
+      "title": "Sincronização em tempo real",
+      "autoCapture": "Sincronizar área de transferência",
+      "footer": "A sincronização em tempo real requer Acesso Total. Enquanto aberto, o teclado do Unic lê automaticamente textos e imagens da área de transferência e os envia para seus dispositivos. Itens recebidos atualizam a lista e são copiados para a área de transferência. O Unic nunca registra a digitação.",
+      "pastePermissionTitle": "Evitar alertas de colagem",
+      "pastePermissionSubtitle": "Ajustes › Unic › Colar de Outros Apps › Permitir"
+    },
+    "feedback": {
+      "title": "Feedback das teclas",
+      "footer": "As alterações entram em vigor na próxima vez que você abrir o teclado.",
+      "sound": "Som das teclas",
+      "haptic": "Feedback tátil"
+    },
+    "systemSettings": {
+      "row": "Ajustes do teclado no iOS",
+      "footer": "Lá você pode remover o teclado ou desativar o Acesso Total."
+    }
+  },
+  "share": {
+    "title": "Compartilhar",
+    "testMessage": "Teste de compartilhamento do Unic",
+    "hero": {
+      "title": "Envie de qualquer app",
+      "description": "Escolha Unic ao compartilhar, selecione os dispositivos e toque em Enviar. Confira o resultado sem sair do app atual."
+    },
+    "flow": {
+      "tapShare": "Toque em Compartilhar",
+      "pickApp": "Escolha o Unic",
+      "chooseDevices": "Escolha os dispositivos"
+    },
+    "tryButton": "Experimentar agora",
+    "worksWith": {
+      "title": "Funciona com",
+      "text": "Texto",
+      "links": "Links",
+      "images": "Imagens",
+      "files": "Arquivos"
+    },
+    "quickAccess": {
+      "title": "Acesso rápido",
+      "footer": "Não há nada para ativar. O Unic aparece na folha de compartilhamento assim que é instalado.",
+      "favoritesRow": "Fixar nos Favoritos",
+      "favoritesRowSubtitle": "Deixe o Unic primeiro na linha de apps · 4 passos"
+    },
+    "guide": {
+      "title": "Fixar nos Favoritos",
+      "progress": "Passo {{current}} de {{total}}",
+      "back": "Passo anterior",
+      "close": "Fechar",
+      "next": "Próximo passo",
+      "done": "OK",
+      "openShareSheet": "Abrir folha de compartilhamento",
+      "steps": {
+        "openSheet": {
+          "title": "Abra qualquer folha de compartilhamento",
+          "description": "Toque em Compartilhar em qualquer app ou use o botão abaixo para praticar com um exemplo."
+        },
+        "findMore": {
+          "title": "Deslize até Mais",
+          "description": "Deslize a linha de ícones de apps totalmente para a esquerda e toque em Mais no final."
+        },
+        "addFavorite": {
+          "title": "Adicione o Unic aos Favoritos",
+          "description": "Toque em Editar e depois no sinal de mais verde ao lado do Unic."
+        },
+        "moveToTop": {
+          "title": "Mova-o para o topo",
+          "description": "Arraste o Unic pela alça acima dos outros e toque em OK."
+        }
+      },
+      "illustration": {
+        "noteTitle": "Notas da reunião",
+        "noteSubtitle": "Notas · Texto simples",
+        "airDrop": "AirDrop",
+        "messages": "Mensagens",
+        "notes": "Notas",
+        "reminders": "Lembretes",
+        "more": "Mais",
+        "apps": "Apps",
+        "done": "OK",
+        "favorites": "Favoritos",
+        "suggestions": "Sugestões"
+      }
+    }
+  },
+  "diagnostics": {
+    "title": "Diagnóstico",
+    "package": {
+      "appVersion": "Versão do app",
+      "format": "Formato do arquivo",
+      "zipArchive": "Arquivo ZIP",
+      "logRange": "Período dos registros",
+      "lastThreeDays": "Últimos 3 dias",
+      "appLogs": "Registros do app",
+      "engineLogs": "Registros do Engine",
+      "shareAttempts": "Registros de compartilhamento",
+      "included": "Incluídos",
+      "footer": "O ZIP contém registros do app e do Engine sem dados sensíveis, o estado do app e registros de compartilhamento. O conteúdo da área de transferência e as credenciais não são incluídos.",
+      "summary": "ZIP dos últimos 3 dias, sem conteúdo da área de transferência"
+    },
+    "action": {
+      "generate": "Exportar logs",
+      "sendTo": "Enviar para"
+    },
+    "error": {
+      "title": "Não foi possível criar o diagnóstico",
+      "message": "Tente novamente mais tarde."
+    },
+    "warning": {
+      "engineLogsMissing": "Os registros do Engine não foram encontrados, então o pacote não contém dados do Engine. Reinicie o Unic e exporte novamente.",
+      "engineLogsUnreadable": "Alguns ou todos os registros do Engine foram encontrados, mas não puderam ser lidos; o pacote pode estar incompleto. Reinicie o Unic e exporte novamente.",
+      "engineLogsWrittenNotFound": "O Engine informa registros gravados, mas os arquivos não existem no disco. O pacote está incompleto; reinicie o Unic e exporte novamente.",
+      "networkLogsIncomplete": "Os registros de rede podem estar incompletos: alguns arquivos não puderam ser descarregados, lidos ou verificados. Apenas este processo foi descarregado; outros processos, como o teclado, não foram."
+    },
+    "capture": {
+      "title": "Diagnóstico detalhado",
+      "start": "Iniciar registro detalhado (10 minutos)",
+      "stop": "Parar registro detalhado",
+      "description": "Inicie antes de reproduzir o problema e depois exporte os logs. Os detalhes ficam neste dispositivo, com captura de até 10 minutos. Atividades anteriores não são recuperadas e outras extensões não são ativadas automaticamente.",
+      "remaining": "Registrando, cerca de {{count}} minutos restantes",
+      "failed": "Não foi possível concluir. Tente novamente.",
+      "unavailable": "Indisponível até o serviço estar pronto."
+    }
+  },
+  "shortcuts": {
+    "title": "Atalhos",
+    "hero": {
+      "title": "Sincronizar área de transferência em um toque",
+      "description": "Envie a área de transferência ao Unic pelo app Atalhos da Apple em segundo plano, sem trocar de app nem esbarrar nas restrições do iOS."
+    },
+    "flow": {
+      "getClipboard": "Obter área de transf.",
+      "syncToUnic": "Sync to Unic",
+      "instantDone": "Em segundo plano"
+    },
+    "importButton": "Adicionar atalho",
+    "openShortcutsButton": "Abrir Atalhos para criar",
+    "openFailedTitle": "Não foi possível abrir o Atalhos",
+    "openFailedBody": "Verifique se o app Atalhos da Apple está instalado e abra-o manualmente.",
+    "target": {
+      "sectionTitle": "Dispositivo padrão",
+      "label": "Destino",
+      "allDevices": "Todos os dispositivos pareados",
+      "footer": "Usado quando a ação do atalho não especifica um dispositivo.",
+      "saveFailed": "Não foi possível salvar o dispositivo padrão"
+    },
+    "steps": {
+      "sectionTitle": "Configure em 2 passos",
+      "step1": {
+        "title": "Adicione \"Obter Área de Transferência\"",
+        "detail": "Crie um novo atalho no app Atalhos e adicione a ação nativa \"Obter Área de Transferência\"."
+      },
+      "step2": {
+        "title": "Adicione \"Sync to Unic\"",
+        "detail": "Procure o Unic e adicione \"Sync to Unic\". A entrada se conecta automaticamente à área de transferência (texto, links, imagens e arquivos)."
+      },
+      "step3": {
+        "title": "Toque em \"Sempre Permitir\" uma vez",
+        "detail": "O iOS pede confirmação apenas na primeira execução; depois o envio ocorre silenciosamente em segundo plano."
+      },
+      "relayNote": "Com o Relay Híbrido ativado (Unic Cloud ou servidor próprio), o envio em segundo plano começa imediatamente sem esperar a reconexão P2P."
+    },
+    "triggers": {
+      "sectionTitle": "Formas rápidas de acionar",
+      "actionButton": {
+        "title": "Botão de Ação",
+        "detail": "Configure em Ajustes → Botão de Ação → Atalho para sincronizar com um toque."
+      },
+      "backTap": {
+        "title": "Tocar Atrás",
+        "detail": "Configure em Ajustes → Acessibilidade → Toque → Tocar Atrás."
+      },
+      "controlCenter": {
+        "title": "Central de Controle / Widgets",
+        "detail": "Adicione à Central de Controle ou à Tela de Início para enviar rapidamente."
+      }
+    }
+  },
+  "sync": {
+    "footer": "Com \"Copiar recebidos automaticamente\" ativado, o conteúdo novo dos dispositivos pareados é gravado imediatamente no clipboard deste dispositivo; quando desativado, ele só é destacado na tela inicial. \"Enviar cópias automaticamente\" lê cada cópia; defina primeiro Acesso à área de transferência como Permitir, ou o iOS perguntará toda vez.",
+    "autoApply": "Copiar recebidos automaticamente",
+    "autoPush": "Enviar cópias automaticamente",
+    "sse": "Envio ao vivo (SSE)"
+  },
+  "extensions": {
+    "footer": "A extensão de compartilhamento permite enviar itens ao Unic diretamente pelo menu Compartilhar de outros apps.",
+    "keyboard": "Teclado",
+    "share": "Compartilhar",
+    "shortcuts": "Atalhos"
+  },
+  "keyboardHint": {
+    "needsFullAccess": "Requer acesso total",
+    "notEnabled": "Não ativado"
+  },
+  "general": {
+    "checkUpdateOnLaunch": "Verificar atualizações ao iniciar"
+  }
+}

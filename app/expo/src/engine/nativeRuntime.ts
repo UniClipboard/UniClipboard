@@ -5,7 +5,6 @@ import type {
   DiagnosticArchiveResult,
   DiagnosticLogLevelState,
   RecordExceptionPayload,
-  SendLiveActivityPayload,
   SmoothnessSnapshot,
   TelemetryState,
   UnicEngineRuntime,
@@ -26,16 +25,13 @@ import {
   type EngineDevice,
   type EngineErrorPayload,
   type EngineOperation,
-  type EngineSettings,
   type EngineStateSnapshot,
   type FileCacheState,
   type HistoryFolder,
   type HistoryItem,
   type HistoryPage,
-  type HistorySearchCountsResult,
   type HistorySearchPage,
   type ImagePreviewResult,
-  type KeyboardExtensionStatus,
   type MigrationProgress,
   type MigrationRunResult,
   type NearbyState,
@@ -47,7 +43,6 @@ import {
   type SensitiveTicket,
   type SettingsState,
   type SetupFlowState,
-  type ShortcutPreferences,
   type SourceDetectionResult,
   type SubmissionResult,
   type TextPreview,
@@ -122,16 +117,6 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   listIncomingShares(): Promise<string>;
   setShareSessionActive(active: boolean): Promise<void>;
   saveIncomingShare(id: string): Promise<string>;
-  getKeyboardExtensionStatus?(): Promise<string>;
-  setKeyboardPreferences?(
-    soundEnabled: boolean,
-    hapticEnabled: boolean,
-    autoSyncEnabled: boolean,
-  ): Promise<string>;
-  syncKeyboardSnapshot?(): Promise<string>;
-  getShortcutPreferences?(): Promise<string>;
-  setShortcutDefaultTargetDevice?(deviceId: string | null): Promise<string>;
-  openShortcutsApp?(importUrl: string | null): Promise<boolean>;
   copyPlainText(text: string): Promise<void>;
   copyPairingTicket(text: string, expiresAtMs: number): Promise<void>;
   pickAndCommitImage(camera: boolean): Promise<string>;
@@ -180,8 +165,6 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   getOperation(opID: string): Promise<string>;
   listOperations?(): Promise<string>;
   discardReceive?(opID: string): Promise<void>;
-  updateSendLiveActivity?(payloadJSON: string): Promise<boolean>;
-  endSendLiveActivity?(): Promise<boolean>;
   listDevices(): Promise<string>;
   approveDevice(reqJSON: string): Promise<string>;
   renameDevice(reqJSON: string): Promise<string>;
@@ -396,70 +379,6 @@ export function createNativeEngineRuntime(): UnicEngineRuntime {
     setShareSessionActive: (active) => callVoid(() => requireMod(mod).setShareSessionActive(active)),
     saveIncomingShare: (id) =>
       callJSON<SubmissionResult | null>(() => requireMod(mod).saveIncomingShare(id)),
-    getKeyboardExtensionStatus: async () => {
-      if (!mod?.getKeyboardExtensionStatus) {
-        return {
-          added: false,
-          has_full_access_seen: false,
-          sound_enabled: true,
-          haptic_enabled: true,
-          auto_sync_enabled: true,
-        };
-      }
-      const status = await callJSON<KeyboardExtensionStatus>(() => mod.getKeyboardExtensionStatus!());
-      return {
-        ...status,
-        auto_sync_enabled: status.auto_sync_enabled ?? true,
-      };
-    },
-    setKeyboardPreferences: async (soundEnabled, hapticEnabled, autoSyncEnabled = true) => {
-      const current = requireMod(mod);
-      if (!current.setKeyboardPreferences) {
-        throw new EngineError({ code: "unsupported", message: "keyboard preferences unavailable" });
-      }
-      const status = await callJSON<KeyboardExtensionStatus>(() =>
-        current.setKeyboardPreferences!(soundEnabled, hapticEnabled, autoSyncEnabled),
-      );
-      return {
-        ...status,
-        auto_sync_enabled: status.auto_sync_enabled ?? autoSyncEnabled,
-      };
-    },
-    syncKeyboardSnapshot: async () => {
-      if (!mod?.syncKeyboardSnapshot) return { count: 0 };
-      return callJSON<{ count: number }>(() => mod.syncKeyboardSnapshot!());
-    },
-    getShortcutPreferences: async () => {
-      if (!mod?.getShortcutPreferences) {
-        return { default_target_device_id: null };
-      }
-      const raw = await callJSON<{ default_target_device_id?: string | null }>(() =>
-        mod.getShortcutPreferences!(),
-      );
-      return {
-        default_target_device_id: raw.default_target_device_id ?? null,
-      };
-    },
-    setShortcutDefaultTargetDevice: async (deviceId) => {
-      const current = requireMod(mod);
-      if (!current.setShortcutDefaultTargetDevice) {
-        throw new EngineError({ code: "unsupported", message: "shortcut preferences unavailable" });
-      }
-      const raw = await callJSON<{ default_target_device_id?: string | null }>(() =>
-        current.setShortcutDefaultTargetDevice!(deviceId),
-      );
-      return {
-        default_target_device_id: raw.default_target_device_id ?? null,
-      };
-    },
-    openShortcutsApp: async (importUrl = null) => {
-      if (!mod?.openShortcutsApp) return false;
-      try {
-        return await mod.openShortcutsApp(importUrl);
-      } catch {
-        return false;
-      }
-    },
     addEventListener: (cb) => {
       if (!mod) return { remove: () => {} };
       return mod.addListener("onEngineEvent", ({ event }) => cb(event));
@@ -718,26 +637,6 @@ export function createNativeEngineRuntime(): UnicEngineRuntime {
         return;
       }
       await callVoid(() => mod.discardReceive!(opID));
-    },
-    updateSendLiveActivity: async (payload: SendLiveActivityPayload) => {
-      if (!mod || typeof mod.updateSendLiveActivity !== "function") {
-        return false;
-      }
-      try {
-        return await mod.updateSendLiveActivity(JSON.stringify(payload));
-      } catch {
-        return false;
-      }
-    },
-    endSendLiveActivity: async () => {
-      if (!mod || typeof mod.endSendLiveActivity !== "function") {
-        return false;
-      }
-      try {
-        return await mod.endSendLiveActivity();
-      } catch {
-        return false;
-      }
     },
     listDevices: () => callJSON<EngineDevice[]>(() => requireMod(mod).listDevices()),
     approveDevice: (req) =>

@@ -366,9 +366,9 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         self.assertEqual(key, "maintenance")
         self.assertEqual(json.loads(value), prepare_release.MAINTENANCE_CHANGELOG)
 
-        (self.repo / "app/expo").mkdir(parents=True)
-        (self.repo / "app/expo/share.ts").write_text("// Share UI", encoding="utf-8")
-        run_git(self.repo, "add", "app/expo/share.ts")
+        (self.repo / "app/mobile/locales/en").mkdir(parents=True)
+        (self.repo / "app/mobile/locales/en/share.json").write_text('{"share": "Share UI"}', encoding="utf-8")
+        run_git(self.repo, "add", "app/mobile/locales/en/share.json")
         run_git(self.repo, "commit", "-m", "Improve mobile sharing (#2445)")
         source_commit = run_git(self.repo, "rev-parse", "HEAD")
         self.run_cli(
@@ -401,7 +401,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             self.assertNotIn("{{", prompt)
             self.assertIn(f"{product}/v3.0.0-build.206..HEAD", prompt)
             self.assertIn(f"{source_commit} Improve mobile sharing (#2445)", prompt)
-            self.assertIn("app/expo/share.ts", prompt)
+            self.assertIn("app/mobile/locales/en/share.json", prompt)
             self.assertNotIn("initial", prompt)
             self.assertNotIn("android-notes.json", prompt)
             bodies = {
@@ -636,13 +636,13 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         )
         ios_sha = commit_files(
             {
-                "app/expo/src/screens/HomeView.ios.tsx": "export const Home = () => null;\n",
+                "app/ios/Unic/History.swift": "struct History {}\n",
             },
             "feat(ios): unify floating root header",
         )
         both_mobile_sha = commit_files(
             {
-                "app/expo/src/engine/runtime.ts": "export const sync = true;\n",
+                "app/mobile/locales/en/sync.json": "{}\n",
                 "engine/api/devices.go": "package api\n",
             },
             "feat(shared): unify device pairing across paths",

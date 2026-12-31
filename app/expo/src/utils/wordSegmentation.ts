@@ -4,8 +4,7 @@ import { segmentNativeWords } from '@/engine/nativeRuntime';
  * 分词选择浮层的纯逻辑核心：切词、字符区间、选区映射、复制文本拼装。
  *
  * 关键不变式：任何切词函数返回的 tokens 连续覆盖 [0, text.length)，
- * 即 tokens.map(t => t.text).join('') === text。原生分词器（iOS NLTokenizer /
- * Android ICU BreakIterator）会跳过空白和标点，直接累加 token 长度推算字符位置
+ * 即 tokens.map(t => t.text).join('') === text。原生分词器（Android ICU BreakIterator）会跳过空白和标点，直接累加 token 长度推算字符位置
  * 会在含空白或标点的文本上整体漂移——所以这里把分词结果对齐回原文，
  * 丢掉的空隙物化成显式的 whitespace / punctuation / char token。
  */
@@ -230,7 +229,7 @@ export interface BandSlot {
  * 使相邻选中词读起来是一整段文字；含换行的空白断开高亮带。
  */
 export function getBandLayout(tokens: SegToken[], runs: SelectionRun[]): Array<BandSlot | null> {
-  const band: Array<BandSlot | null> = new Array(tokens.length).fill(null);
+  const band: Array<BandSlot | null> = Array.from({ length: tokens.length }, () => null);
   const breaksLine = (t: SegToken) => t.isWhitespace && t.text.includes('\n');
   for (const run of runs) {
     for (let i = run.first; i <= run.last; i++) {

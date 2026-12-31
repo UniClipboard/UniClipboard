@@ -1,241 +1,42 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import ts from "typescript";
 import { decodePng } from "./pixel.mjs";
 
-// ---------------------------------------------------------------------------
-// 1. Static TypeScript AST Structural Laws for iOS History Row Swipe Motion
-// ---------------------------------------------------------------------------
-
-function lineNumberOf(sourceFile, node) {
-  return sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
-}
-
-function getJsxTagName(tagName) {
-  if (ts.isIdentifier(tagName)) return tagName.text;
-  if (ts.isPropertyAccessExpression(tagName)) return tagName.name.text;
-  return null;
-}
-
-/**
- * Evaluates permanent code invariants for iOS history list swipe motion & iOS 26
- * padded capsule actions against `HistoryListRow.tsx` and `historyRowSwipe.ts`.
- */
-export function evaluateIosSwipeMotionCodeLaws(expoRoot, law) {
-  if (!law?.enabled) return [];
+// Check the native row and its call site. The frame analysis below is independent
+// of SwiftUI and also applies to recordings from the earlier iOS client.
+export function evaluateIosSwipeMotionCodeLaws(root, law) {
+  const row = readFileSync(resolve(root, law.row_file), "utf8");
+  const logic = readFileSync(resolve(root, law.logic_file), "utf8");
   const violations = [];
-  const rowRel = law.row_file;
-  const logicRel = law.logic_file;
-  const rowAbs = resolve(expoRoot, rowRel);
-  const logicAbs = resolve(expoRoot, logicRel);
-
-  if (!existsSync(rowAbs)) {
-    violations.push({
-      ruleId: "SPEC-MOB-SWIPE-FILE-MISSING",
-      location: rowRel,
-      message: `Missing iOS swipe row file: ${rowRel}`,
-    });
-    return violations;
-  }
-  if (!existsSync(logicAbs)) {
-    violations.push({
-      ruleId: "SPEC-MOB-SWIPE-FILE-MISSING",
-      location: logicRel,
-      message: `Missing iOS swipe logic file: ${logicRel}`,
-    });
-    return violations;
-  }
-
-  const rowContent = readFileSync(rowAbs, "utf8");
-  const logicContent = readFileSync(logicAbs, "utf8");
-  const rowSf = ts.createSourceFile(rowAbs, rowContent, ts.ScriptTarget.Latest, true);
-  const logicSf = ts.createSourceFile(logicAbs, logicContent, ts.ScriptTarget.Latest, true);
-
-  // ---- Rule 1: Opaque foreground & no translucent pressed swap ----
+  const check = (ok, rule, message) => {
+    if (!ok) violations.push({ruleId: "SPEC-MOB-SWIPE-" + rule, location: law.logic_file, message});
+  };
+  check(row.includes("SwipeRow(id: clip.id") && !row.includes(".swipeActions("),
+    "FILE-MISSING", "History must use the native gesture owner");
   if (law.forbid_translucent_pressed_swap) {
-    const translucentFillPattern =
-      /backgroundColor\s*:\s*pressed\s*\?\s*iosColors\?\.(?:tertiarySystemFill|secondarySystemFill|quaternarySystemFill|systemFill)/;
-    const match = translucentFillPattern.exec(rowContent);
-    if (match) {
-      const line = rowSf.getLineAndCharacterOfPosition(match.index).line + 1;
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-OPAQUE-SURFACE",
-        location: `${rowRel}:${line}`,
-        message:
-          "Row Pressable replaces opaque card surface with translucent systemFill when pressed, causing action buttons underneath to bleed through during swipe",
-      });
-    }
-
-    // Require an opaque foreground container (`secondarySystemGroupedBackground`)
-    // plus a UI-thread swipe-aware guard that hides pressed highlight once swiping begins.
-    const hasOpaqueRowSurface =
-      /rowSurface|foreground/.test(rowContent) &&
-      rowContent.includes("secondarySystemGroupedBackground");
-    const hasSwipePressedGuard =
-      /pressedOverlayStyle|pressedHighlightStyle/.test(rowContent) &&
-      /isSwiping\.value/.test(rowContent);
-    if (!hasOpaqueRowSurface || !hasSwipePressedGuard) {
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-OPAQUE-SURFACE",
-        location: rowRel,
-        message:
-          "Row foreground must keep an always-opaque secondarySystemGroupedBackground surface and gate pressed highlight overlay on UI-thread isSwiping/offset state",
-      });
-    }
+    check(/\.background\(Color\.card\)[\s\S]*?\.offset\(x: offset\)/.test(logic) &&
+      !/\.opacity\(|systemFill/.test(logic), "OPAQUE-SURFACE", "Keep the moving surface opaque");
   }
-
-  // ---- Rule 2: Proportional native UITableView reveal + full-swipe takeover + resistance ----
   if (law.require_proportional_actions) {
-    // Reject static curtain-wipe width floors (`Math.max(TRAILING_ACTIONS_WIDTH, ...)` or
-    // `Math.max(LEADING_ACTION_WIDTH, ...)`).
-    const staticCurtainPattern =
-      /Math\.max\(\s*(?:TRAILING_ACTIONS_WIDTH|LEADING_ACTION_WIDTH)\s*,/g;
-    for (const m of rowContent.matchAll(staticCurtainPattern)) {
-      const line = rowSf.getLineAndCharacterOfPosition(m.index).line + 1;
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-PROPORTIONAL-REVEAL",
-        location: `${rowRel}:${line}`,
-        message:
-          "Action container uses a fixed full-width floor (curtain-wipe reveal) instead of proportional expansion from 0",
-      });
-    }
-
-    // Verify full-swipe destructive takeover transition exists (spring-driven fullSwipe/takeover shared value).
-    const hasFullSwipeTakeover =
-      /fullSwipe|deleteTakeover/.test(rowContent) &&
-      /withSpring/.test(rowContent);
-    if (!hasFullSwipeTakeover) {
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-PROPORTIONAL-REVEAL",
-        location: rowRel,
-        message:
-          "Missing spring-driven full-swipe destructive takeover transition when crossing FULL_SWIPE_RATIO",
-      });
-    }
-
-    // Verify rubber-band resistance helper exists in historyRowSwipe.ts.
-    const hasResistanceHelper =
-      /applySwipeResistance|applyLeadingResistance|rubberBand/.test(logicContent);
-    if (!hasResistanceHelper) {
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-PROPORTIONAL-REVEAL",
-        location: logicRel,
-        message:
-          "historyRowSwipe.ts must apply rubber-band resistance past leading/trailing thresholds",
-      });
-    }
+    check(["reveal / 2", "width * 0.55", "resisted(", "width * 0.72", "target < -148",
+      "stiffness: 360, damping: 22"].every(token => logic.includes(token)),
+      "PROPORTIONAL-REVEAL", "Missing proportional reveal, resistance or full-swipe takeover");
   }
-
-  // ---- Rule 3: Physics spring snap + deadzone subtraction + lifecycle + deferred copy ----
   if (law.require_spring_snap) {
-    // Must import and use withSpring for snap open/close.
-    if (!/\bwithSpring\b/.test(rowContent)) {
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-SPRING-PHYSICS",
-        location: rowRel,
-        message: "Swipe snap open/close must use velocity-preserving withSpring instead of fixed withTiming",
-      });
-    }
-    // Check Pan.onStart cancels running animations & captures dragOriginX to eliminate 12pt jump.
-    const onStartBlock = /\.onStart\s*\(\s*\(([^)]*)\)\s*=>\s*\{([\s\S]*?)\n\s*\}\)/m.exec(rowContent);
-    if (!onStartBlock || !onStartBlock[2].includes("cancelAnimation(offset)")) {
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-SPRING-PHYSICS",
-        location: rowRel,
-        message: "Pan.onStart must call cancelAnimation(offset) so mid-spring re-grabs stay seamless",
-      });
-    }
-    if (!onStartBlock || !/dragOriginX|activationOffset/.test(onStartBlock[2])) {
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-SPRING-PHYSICS",
-        location: rowRel,
-        message:
-          "Pan.onStart must record initial activation translationX (dragOriginX) and subtract it in onUpdate to prevent the 12pt activation jump",
-      });
-    }
-
-    // Check Pan.onEnd guards cancellation (`success`), passes `velocity: event.velocityX` to withSpring,
-    // and defers `onCopy` into the spring completion callback so pasteboard IPC never freezes snap frames.
-    const onEndBlock = /\.onEnd\s*\(\s*\(([^)]*)\)\s*=>\s*\{([\s\S]*?)\n\s*\}\)/m.exec(rowContent);
-    if (!onEndBlock) {
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-SPRING-PHYSICS",
-        location: rowRel,
-        message: "Could not locate Pan.onEnd handler in HistoryListRow.tsx",
-      });
-    } else {
-      const params = onEndBlock[1];
-      const body = onEndBlock[2];
-      if (!/success/.test(params) || !/!success/.test(body)) {
-        violations.push({
-          ruleId: "SPEC-MOB-SWIPE-SPRING-PHYSICS",
-          location: rowRel,
-          message: "Pan.onEnd must inspect the `success` parameter and abort actions when the gesture is cancelled",
-        });
-      }
-      if (!/withSpring\([\s\S]*velocity\s*:\s*event\.velocityX/.test(body)) {
-        violations.push({
-          ruleId: "SPEC-MOB-SWIPE-SPRING-PHYSICS",
-          location: rowRel,
-          message: "Pan.onEnd must pass `velocity: event.velocityX` into withSpring for natural iOS momentum",
-        });
-      }
-      // Reject synchronous `scheduleOnRN(onCopy)` outside the spring completion callback.
-      const syncCopyCall = /if\s*\(\s*outcome\.kind\s*===\s*['"]copy['"]\s*\)\s*scheduleOnRN\(\s*onCopy\s*\)/.test(
-        body,
-      );
-      if (syncCopyCall) {
-        violations.push({
-          ruleId: "SPEC-MOB-SWIPE-COPY-DEFERRED",
-          location: rowRel,
-          message:
-            "Pan.onEnd fires scheduleOnRN(onCopy) synchronously alongside snap-back start, stalling the UI thread for ~80ms mid-animation; fire onCopy from the snap completion callback instead",
-        });
-      }
-    }
+    check(["stiffness: 320, damping: 28", "origin = distanceX - offset", "abs(distanceX) >= 12",
+      "abs(drag.translation.height) > 10", "settle(0, then: copy)", "completionCriteria: .removed",
+      ".onChange(of: touching)", ".onDisappear", "stamp == generation"].every(token => logic.includes(token)),
+      "SPRING-SNAP", "Keep dead zone, spring return, deferred copy and cancellation handling");
   }
-
-  // ---- Rule 4: Stationary separator outside translated GestureDetector/rowStyle ----
   if (law.require_stationary_separator) {
-    let separatorInsideGesture = false;
-    let separatorLine = 0;
-
-    const walk = (node, insideGesture) => {
-      let nextInside = insideGesture;
-      if (ts.isJsxElement(node)) {
-        const tag = getJsxTagName(node.openingElement.tagName);
-        if (tag === "GestureDetector") nextInside = true;
-      }
-      if (
-        insideGesture &&
-        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))
-      ) {
-        const text = node.getText(rowSf);
-        if (/\bstyles\.separator\b/.test(text)) {
-          separatorInsideGesture = true;
-          separatorLine = lineNumberOf(rowSf, node);
-        }
-      }
-      ts.forEachChild(node, (child) => walk(child, nextInside));
-    };
-    walk(rowSf, false);
-
-    if (separatorInsideGesture) {
-      violations.push({
-        ruleId: "SPEC-MOB-SWIPE-STATIONARY-SEPARATOR",
-        location: `${rowRel}:${separatorLine}`,
-        message:
-          "Row separator is rendered inside GestureDetector/translated row and drifts into the leading margin during swipe; mount it on the stationary clip container instead",
-      });
-    }
+    check(logic.indexOf(".offset(x: offset)") < logic.indexOf("Color(uiColor: .separator).frame(height: 0.5).padding(.leading"),
+      "STATIONARY-SEPARATOR", "Render an inset divider outside the moving surface");
   }
-
   return violations;
 }
 
-// ---------------------------------------------------------------------------
 // 2. Rendered Pixel & Frame-Sequence Evaluator (PNG directory or MP4 video)
 // ---------------------------------------------------------------------------
 
@@ -425,7 +226,6 @@ function analyzeSwipeFrame(img, restImg, geom) {
 
   // Refine row outer vertical span by comparing against restImg along the revealed side
   // (where the row tray transitions cleanly from rest cardSurface to backdrop/capsule).
-  const midY = Math.round((activeTop + activeBottom) / 2);
   let rowTop = activeTop;
   let rowBottom = activeBottom;
   const maxExpand = Math.round((activeBottom - activeTop) * 0.35) + 24;
@@ -475,7 +275,6 @@ function analyzeSwipeFrame(img, restImg, geom) {
     const revealedRightEdge = redEnd >= 0 ? redEnd : cardRight;
     const revealedLeftEdge = greyStart >= 0 ? greyStart : redStart >= 0 ? redStart : cardRight;
     const revealedSpan = Math.max(0, revealedRightEdge - revealedLeftEdge + 1);
-    const interGap = greyEnd >= 0 && redStart >= 0 ? Math.max(0, redStart - greyEnd - 1) : 0;
 
     // Bleed-through check: sample foreground interior left of the action tray.
     // Translucent pressed grey tint while trailing actions are already exposed is a direct bleed defect.

@@ -53,7 +53,7 @@
   - 采用 **经 Go 桥接上报**，不引入 `posthog-react-native` SDK。
   - 在 JS 侧接入顶层 `ErrorBoundary`、`ErrorUtils.setGlobalHandler` 与未处理 Promise rejection 钩子，将结构化异常（错误类型名、脱敏错误码/分类、解析后的帧列表与构建版本）通过现有 `UnicEngineModule` 原生模块传给 `bindings/mobile`，优先同步落盘或入队再由 `observability.Controller` 统一导出。
   - **取舍**：不在 JS 侧暴露 PostHog token、不维护第二套网络客户端与授权同步逻辑、避免 RN SDK 自动采集或创建 Person Profile 的隐私风险；代价是现阶段 PostHog UI 展示的是原始/最小化 JS 栈帧，不在本次引入 Metro debug ID 注入与 CI Hermes source map 上传（后续若 JS 排查需求明确再单独评估）。
-- **iOS 原生崩溃（Swift/ObjC/系统终止）**：复用现有 [MetricKitSubscriber.swift](../../../app/expo/modules/unic-engine/ios/MetricKitSubscriber.swift)，扩展实现 `didReceive(_ payloads: [MXDiagnosticPayload])`，提取脱敏后的 `MXCrashDiagnostic` / `MXHangDiagnostic` 摘要并经同一 Go 准入通道上报。
+- **iOS 原生崩溃（Swift/ObjC/系统终止）**：复用现有 [MetricKitSubscriber.swift](../../../app/ios/Host/MetricKitSubscriber.swift)，扩展实现 `didReceive(_ payloads: [MXDiagnosticPayload])`，提取脱敏后的 `MXCrashDiagnostic` / `MXHangDiagnostic` 摘要并经同一 Go 准入通道上报。
 
 ### 5. 隐私脱敏与防泄漏红线
 

@@ -35,7 +35,7 @@ function getRailPriority(key: string, displayKind: DisplayKind): number {
 }
 
 /**
- * 方案四（四周分布式动作底座）的跨端共享状态机与动作编排，iOS / Android 共用。
+ * 方案四（四周分布式动作底座）的跨端共享状态机与动作编排。
  *
  * 将扁平分组菜单重排为：
  * - 顶部轻信息栏快捷入口：pinAction / editTagsAction

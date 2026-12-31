@@ -246,7 +246,7 @@ func (c *controller) checkIOSLatency(ctx context.Context, lab iosLatencyLab) err
 		evidence.Endpoints[role] = d.Runtime
 	}
 	evidence.App = make(map[string]string, 3)
-	for _, name := range []string{"UniClipboardUIShell", "main.jsbundle", "Frameworks/UnicCore.framework/UnicCore"} {
+	for _, name := range []string{"Unic", "Assets.car", "Frameworks/UnicCore.framework/UnicCore"} {
 		sha := observed.App[name]
 		if !validIOSChecksum(sha) {
 			return errors.New("iOS Shell hash preflight failed")

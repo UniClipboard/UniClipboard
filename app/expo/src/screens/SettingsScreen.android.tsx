@@ -371,7 +371,7 @@ export function SettingsScreen() {
               key="clipboard"
               section="clipboard"
               icon={ICONS.clipboard}
-              label={t('settings:ios.extensions.clipboardAccess')}
+              label={t('settings:category.clipboard')}
               summary={clipboardSummary}
               onNavigate={handleNavigate}
             />

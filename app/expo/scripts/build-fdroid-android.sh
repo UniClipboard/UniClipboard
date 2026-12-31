@@ -9,8 +9,8 @@ case "$PHASE" in all|prepare|assemble) ;; *)
   echo 'usage: build-fdroid-android.sh [prepare|assemble]' >&2
   exit 2
 esac
-if [[ "$(node --version)" != "v$(<"$EXPO_DIR/.nvmrc")" ]]; then
-  echo 'error: use the Node version in app/expo/.nvmrc' >&2
+if [[ "$(node --version)" != "v$(<"$ROOT_DIR/app/.nvmrc")" ]]; then
+  echo 'error: use the Node version in app/.nvmrc' >&2
   exit 1
 fi
 
@@ -35,7 +35,8 @@ if [[ $PHASE != prepare ]]; then
     exit 1
   fi
 
-  export GOTOOLCHAIN="go$(awk '/^go / { print $2; exit }' "$ROOT_DIR/bindings/go.mod")"
+  GOTOOLCHAIN="go$(awk '/^go / { print $2; exit }' "$ROOT_DIR/bindings/go.mod")"
+  export GOTOOLCHAIN
   export ANDROID_NDK_HOME="${ANDROID_HOME:?Set ANDROID_HOME to your Android SDK}/ndk/27.1.12297006"
   UNIC_ANDROID_ABI_TARGETS=android/arm64 "$ROOT_DIR/bindings/scripts/build-mobile.sh"
   if [[ -x ./gradlew && -f ./gradle/wrapper/gradle-wrapper.jar ]]; then

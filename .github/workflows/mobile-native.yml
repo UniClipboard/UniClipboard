@@ -37,8 +37,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version-file: app/expo/.nvmrc
-          cache: npm
+          node-version-file: app/.nvmrc
+          cache: ${{ inputs.platform == 'android' && 'npm' || '' }}
           cache-dependency-path: app/expo/package-lock.json
       - uses: actions/setup-go@v5
         with:
@@ -72,29 +72,28 @@ jobs:
         with:
           bun-version: '1.4.2'
       - run: ./bindings/scripts/build-mobile.sh
-      - working-directory: app/expo
+      - if: inputs.platform == 'android'
+        working-directory: app/expo
         run: |
           npm ci --no-audit --no-fund
           npx expo prebuild --platform "$UNIC_MOBILE_RELEASE_PLATFORM" --no-install
       - name: Build iOS Simulator app
         if: inputs.platform == 'ios'
-        working-directory: app/expo
         shell: bash
         run: |
-          (cd ios && pod install)
-          # Precompiled Expo modules dynamically link both React Native frameworks.
-          for pod in React-Core-prebuilt ReactNativeDependencies; do
-            grep -q "^  - $pod (" ios/Pods/Manifest.lock || {
-              echo "::error::Missing $pod. Check access to React Native binary downloads."
-              exit 1
-            }
-          done
-          node ../../e2e/mobile/source.mjs > "$RUNNER_TEMP/ios-build-source.json"
-          xcodebuild -workspace ios/UniClipboardUIShell.xcworkspace -scheme UniClipboardUIShell \
+          node e2e/mobile/source.mjs > "$RUNNER_TEMP/ios-build-source.json"
+          xcodebuild -project app/ios/Unic.xcodeproj -scheme Unic \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/unic-ios" ARCHS=arm64 CODE_SIGN_IDENTITY=-
-          app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
+          app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/Unic.app"
           codesign --verify --strict "$app"
+          test ! -e "$app/main.jsbundle"
+          test -f "$app/Frameworks/UnicCore.framework/UnicCore"
+          test "$(find "$app/PlugIns" -maxdepth 1 -name '*.appex' | wc -l)" -eq 3
+          xcrun swiftc app/ios/Host/KeyboardHistory.swift app/ios/Tests/KeyboardHistoryTests.swift -o "$RUNNER_TEMP/keyboard-history"
+          "$RUNNER_TEMP/keyboard-history"
+          xcrun swiftc app/ios/Extensions/keyboard/KeyboardUndo.swift app/ios/Tests/keyboard-undo-tests.swift -o "$RUNNER_TEMP/keyboard-undo"
+          "$RUNNER_TEMP/keyboard-undo"
       - name: Build Android emulator APK
         if: inputs.platform == 'android'
         working-directory: app/expo/android
@@ -122,7 +121,7 @@ jobs:
           cd "$RUNNER_TEMP"
           case "$UNIC_MOBILE_RELEASE_PLATFORM" in
             android) files=(unic-native.apk unic-demo.apk android-native-source.json android-demo-source.json) ;;
-            ios) files=(unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app ios-build-source.json) ;;
+            ios) files=(unic-ios/Build/Products/Release-iphonesimulator/Unic.app ios-build-source.json) ;;
             *) exit 1 ;;
           esac
           for file in "${files[@]}"; do test -s "$file" || test -d "$file"; done
@@ -155,8 +154,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version-file: app/expo/.nvmrc
-          cache: npm
+          node-version-file: app/.nvmrc
+          cache: ${{ inputs.platform == 'android' && 'npm' || '' }}
           cache-dependency-path: app/expo/package-lock.json
       - uses: actions/download-artifact@v4
         with:
@@ -218,16 +217,17 @@ jobs:
           test -s "$ANDROID_AVD_HOME/unic-ci.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx unic-ci
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-      - working-directory: app/expo
+      - if: inputs.platform == 'android'
+        working-directory: app/expo
         run: npm ci --no-audit --no-fund
       - name: Test iOS Simulator
         if: inputs.platform == 'ios'
-        working-directory: app/expo
+        working-directory: app/mobile
         env:
           AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
         run: |
-          app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
+          app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/Unic.app"
           codesign --verify --strict "$app"
           device=$(xcrun simctl create 'Unic CI' com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)
           xcrun simctl boot "$device"
@@ -237,7 +237,7 @@ jobs:
             --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
       - name: Test Android emulator
         if: inputs.platform == 'android'
-        working-directory: app/expo
+        working-directory: app/mobile
         env:
           AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
@@ -294,7 +294,7 @@ jobs:
           node e2e/run.mjs --suite shell --platform android --device emulator-5554 \
             --record-video --output e2e/results/android-shell \
             --app "$RUNNER_TEMP/unic-demo.apk" --build-source "$RUNNER_TEMP/android-demo-source.json" || status=1
-          node scripts/designspec/run.mjs --device-sheet-video e2e/results/android-shell/shell/video.mp4 \
+          node ../expo/scripts/designspec/run.mjs --device-sheet-video e2e/results/android-shell/shell/video.mp4 \
             --json > e2e/results/device-sheet.json || status=1
           jq '.deviceSheetReport, .violations' e2e/results/device-sheet.json
           exit "$status"
@@ -303,10 +303,10 @@ jobs:
         with:
           name: mobile-${{ inputs.platform }}-${{ matrix.suite }}-${{ github.run_attempt }}
           path: |
-            app/expo/e2e/results/**/receipt.json
-            app/expo/e2e/results/**/junit.xml
-            app/expo/e2e/results/**/report.json
-            app/expo/e2e/results/device-sheet.json
-            app/expo/e2e/results/**/trace.md
-            app/expo/e2e/results/**/video.mp4
-            app/expo/e2e/results/**/results/**/*.png
+            app/mobile/e2e/results/**/receipt.json
+            app/mobile/e2e/results/**/junit.xml
+            app/mobile/e2e/results/**/report.json
+            app/mobile/e2e/results/device-sheet.json
+            app/mobile/e2e/results/**/trace.md
+            app/mobile/e2e/results/**/video.mp4
+            app/mobile/e2e/results/**/results/**/*.png

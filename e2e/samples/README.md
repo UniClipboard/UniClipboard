@@ -49,7 +49,7 @@ already established by the operator. It grants no permissions or locks.
 | Argument | Scenario and required observation | Driver | Lab inputs |
 |---|---|---|---|
 | `desktop desktop-native-processes` | [Independent windows](../../app/desktop/e2e/cases/desktop-native-processes.txtar) reopen with distinct process roles and retained history | [Desktop native](../../app/desktop/e2e/README.md) | Authorized interactive desktop, isolated directory board, recording tools |
-| `mobile shell/search --platform ios` | [Search](../../app/expo/e2e/flows/search.mjs) shows results and an empty state | [Expo shell](../../app/expo/e2e/README.md) | IOS_DEVICE and IOS_APP on a disposable booted simulator. Demo data only |
+| `mobile shell/search --platform ios` | [Search](../../app/mobile/e2e/flows/search.mjs) shows results and an empty state | [Archived iOS demo](../../app/mobile/e2e/README.md) | IOS_DEVICE and IOS_APP on a disposable booted simulator. Use a previously built demo with synthetic data |
 | `webinterop browser` | [Browser interoperability](../webinterop/webinterop_test.go) transfers in both directions | Bun and website protocol modules | UC_WEBSITE checkout and permission for public network transfers |
 | `real pairwise` | [Pairwise](../real/scenarios.go) verifies one matching delivery per direction | [Real workers](../real/README.md) | REAL_LAB with two authorized distinct hosts |
 | `ios-sync-latency hybrid_commit_tail` | [Image receipt](../ios-sync-latency/README.md) verifies the paced receiver and authenticated receipt | Real iOS controller | IOS_LAB from the [iOS template](../real/lab.ios.example.toml), two dedicated simulators and a paced build. Select only `cases = ["hybrid_commit_tail"]` |

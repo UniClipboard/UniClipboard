@@ -70,7 +70,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     };
   }, [demoInitialTheme]);
 
-  // themeMode 变化时通知原生层，让 PlatformColor / DynamicColorIOS / SwiftUI / Compose 联动
+  // themeMode 变化时通知原生层，同步 Compose 主题
   useEffect(() => {
     Appearance.setColorScheme(themeMode === 'auto' ? 'unspecified' : themeMode);
   }, [themeMode]);

@@ -40,7 +40,6 @@ Builds:
     scanignore:
       - app/expo/node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
     scandelete:
-      - app/expo/node_modules/@bacons/apple-targets/prebuild-blank.tgz
       - app/expo/node_modules/@expo/expo-modules-macros-plugin/apple
       - app/expo/node_modules/expo/template.tgz
       - app/expo/node_modules/expo-file-system/prebuilds

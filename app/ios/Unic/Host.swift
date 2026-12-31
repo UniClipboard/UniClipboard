@@ -1,0 +1,314 @@
+import Foundation
+import SwiftUI
+import UnicCore
+
+// The existing picker and startup callbacks complete on the host queue.
+struct HostReply {
+  let result: CheckedContinuation<String, Error>
+  init(_ result: CheckedContinuation<String, Error>) { self.result = result }
+  func resolve(_ value: String) { result.resume(returning: value) }
+  func reject(_ error: Error) { result.resume(throwing: error) }
+}
+
+enum NativeFailure: Error { case malformed, migration, clipboard, camera }
+
+typealias Fields = [String: Any]
+
+func object(_ json: String) throws -> Fields {
+  guard let value = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? Fields
+  else { throw NativeFailure.malformed }
+  return value
+}
+
+func request(_ fields: Fields) throws -> String {
+  String(bytes: try JSONSerialization.data(withJSONObject: fields), encoding: .utf8) ?? ""
+}
+
+func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+  let decoder = JSONDecoder()
+  decoder.keyDecodingStrategy = .convertFromSnakeCase
+  return try decoder.decode(type, from: Data(json.utf8))
+}
+
+@MainActor
+final class AppState: ObservableObject {
+  enum Stage { case loading, welcome, migration, main, unavailable }
+  let host = EngineHost()
+  let transfers = Transfers()
+  @Published var cloudAccount: CloudAccount? {
+    didSet { if oldValue != cloudAccount { relayQuota = nil } }
+  }
+  @Published var relayQuota: RelayQuota?
+  @Published var stage = Stage.loading
+  @Published var source = SetupSource.none
+  @Published var issue: String?
+  @Published private(set) var active = false
+  @Published private(set) var devices = [Peer]()
+  @Published private(set) var name = ""
+  @Published private(set) var runtime = ""
+  @Published private(set) var localID = ""
+  @Published private(set) var settings = Fields()
+  @Published private(set) var capabilities = [String: String]()
+  @Published private(set) var hintKind = "clipboardChanged"
+  @Published private(set) var sync = [String: Bool]()
+  @Published private(set) var telemetry = false
+  @Published private(set) var historyVersion = 0
+  @Published var incoming: Clip?
+  private var scanNeeded = true
+  @Published var hint: Int?
+  @Published var received = [Receipt]()
+  @Published var query = ""
+  @Published var clips = [Clip]()
+  @Published var capture = false
+  @Published var apply = false
+  private var applied = Set<String>()
+  private var ready = false
+  private var instance: String?
+  private var revision: String?
+  private var generation = 0
+  private var refreshTask: Task<Void, Never>?
+  private var pendingRefresh = false
+  private var booting = false
+
+  init() {
+    host.onEvent = { [weak self] name, body in
+      Task { @MainActor in self?.event(name, body) }
+    }
+    UnicShortcutSyncCoordinator.shared.attach(host)
+  }
+
+  func activate() {
+    // A visible iPad window can lose focus without entering the background.
+    // Probe again on focus. The host deduplicates unchanged clipboard metadata.
+    if active {
+      if ready && stage == .main { host.probeClipboard() }
+      return
+    }
+    active = true
+    scanNeeded = true
+    generation += 1
+    UnicStartup.willEnterForeground()
+    host.appBecameActive()
+    if stage == .loading && !booting {
+      Task { await boot() }
+    } else if ready {
+      UnicStartup.resumeFocusedHome()
+      scheduleRefresh()
+    }
+  }
+
+  func suspend() {
+    guard active else { return }
+    active = false
+    generation += 1
+    refreshTask?.cancel()
+    refreshTask = nil
+    UnicStartup.cancelOnBackground()
+    host.appEnteredBackground()
+  }
+
+  // Admit pairing only after a clean source check.
+  // Clipboard capture and automatic application wait for the main screen.
+  func preparePairing() async throws {
+    guard stage == .welcome, source == .none else { throw NativeFailure.migration }
+    if !ready {
+      try await host.start(capture: false)
+      ready = true
+    }
+    scheduleRefresh()
+  }
+
+  func importBackup() async {
+    guard stage == .main else { return }
+    transfers.reset()
+    ready = false
+    generation += 1
+    refreshTask?.cancel()
+    refreshTask = nil
+    stage = .loading
+    do {
+      try await host.beginLaterMigration()
+      source = try await host.setupState().source
+      stage = .migration
+    } catch { stage = .unavailable }
+  }
+
+  func enterHistory() async {
+    guard stage == .migration else { return }
+    stage = .loading
+    do {
+      try await host.completeSetup()
+      await boot()
+    } catch { stage = .unavailable }
+  }
+
+  func boot(consent: Bool? = nil) async {
+    guard !booting else { return }
+    booting = true
+    defer { booting = false }
+    stage = .loading
+    do {
+      try await restorePreferences()
+      let state = try await host.setupState()
+      if !state.complete {
+        source = state.source
+        guard consent != nil else {
+          UnicStartup.kind("setup")
+          stage = source == .none ? .welcome : .migration
+          return
+        }
+        try await host.completeSetup()
+      }
+      if !ready { try await host.start(capture: capture) }
+      if let consent { try await host.setTelemetry(consent) }
+      ready = true
+      instance = nil
+      stage = .main
+      scheduleRefresh()
+    } catch {
+      UnicStartup.finish("unavailable")
+      stage = .unavailable
+    }
+  }
+
+  private func event(_ name: String, _ body: Fields) {
+    guard ready, active else { return }
+    if name == "onIncomingShare" { scanNeeded = true }
+    if name == "onClipboardChanged" {
+      guard stage == .main, capture, let count = body["changeCount"] as? Int else { return }
+      let text = body["hasStrings"] as? Bool == true
+      let image = body["hasImages"] as? Bool == true
+      hintKind = text == image ? "clipboardChanged" : image ? "clipboardChangedImage" : "clipboardChangedText"
+      hint = count
+      if sync["automatic"] == true, body["manualOnly"] as? Bool != true {
+        readPasteboard(automatically: true)
+      }
+      return
+    }
+    if name == "onEngineEvent", let json = body["event"] as? String, let event = try? object(json) {
+      if let instance, event["instance_id"] as? String != instance { return }
+      if event["kind"] as? String == "operations" { return }
+    }
+    scheduleRefresh()
+  }
+
+  func readPasteboard(automatically: Bool = false, current: Bool = false) {
+    // A prompt refers to the observed change. The Add menu requests the
+    // current version, which the host pins across the entire snapshot read.
+    let shown = hint
+    let expected = current ? nil : shown
+    let ticket = generation
+    Task {
+      do {
+        try await host.capture(expected: expected, automatic: automatically)
+        if generation == ticket && shown == hint { hint = nil }
+        scheduleRefresh()
+      } catch {
+        if !automatically && generation == ticket { issue = String(localized: "Couldn’t read the clipboard.") }
+      }
+    }
+  }
+
+  func shareDismissed() {
+    scanNeeded = true
+    scheduleRefresh()
+  }
+
+  func scheduleRefresh() {
+    guard active, ready else { return }
+    pendingRefresh = true
+    guard refreshTask == nil else { return }
+    let epoch = generation
+    refreshTask = Task {
+      defer { if epoch == generation { refreshTask = nil } }
+      while pendingRefresh && !Task.isCancelled {
+        pendingRefresh = false
+        do {
+          try await refresh(epoch: epoch)
+          try await Task.sleep(nanoseconds: 120_000_000)
+        } catch {
+          if !Task.isCancelled && epoch == generation { report(error) }
+          break
+        }
+      }
+    }
+  }
+
+  private func refresh(epoch: Int) async throws {
+    let (state, diagnostics) = try await host.withEngine { engine in
+      let snapshot = try object(callGoString { engine.getState($0) })
+      let telemetry = try object(callGoString { engine.getTelemetryState($0) })
+      return (snapshot, telemetry)
+    }
+    guard epoch == generation else { return }
+    guard let id = state["instance_id"] as? String, let settings = state["settings"] as? Fields,
+      let values = settings["value"] as? Fields, let policy = values["sync"] as? Fields
+    else { throw NativeFailure.malformed }
+    let first = instance != id
+    instance = id
+    telemetry = diagnostics["configured_enabled"] as? Bool == true
+    name = (state["self"] as? Fields)?["name"] as? String ?? ""
+    localID = (state["self"] as? Fields)?["id"] as? String ?? ""
+    runtime = state["runtime"] as? String ?? ""
+    self.settings = values
+    capabilities =
+      ((state["capabilities"] as? Fields)?["effective"] as? Fields)?.compactMapValues { $0 as? String } ?? [:]
+    sync = policy.compactMapValues { $0 as? Bool }
+    devices = try decode([Peer].self, requestArray(state["devices"]))
+    received = try decode([Receipt].self, requestArray(state["received"]))
+    let current = state["history_revision"] as? String
+    if first || current != revision || current == nil {
+      revision = current
+      historyVersion += 1
+    }
+    guard stage == .main else { return }
+    if scanNeeded && incoming == nil {
+      scanNeeded = false
+      if let saved = try await host.nextIncomingShare() {
+        incoming = try decode(Clip.self, saved)
+      }
+    }
+    if first { try await host.enableProbe(capture) }
+    guard epoch == generation else { return }
+    applied.formIntersection(received.map(\.receiptId))
+    if incoming == nil, apply, let caps = state["capabilities"] as? Fields,
+      let effective = caps["effective"] as? Fields,
+       effective["apply"] as? String == "available",
+       let next = received.first(where: { $0.autoApplySuperseded != true }),
+       next.applyState == "available", applied.insert(next.receiptId).inserted {
+      try? await host.applyReceipt(next.receiptId, automatic: true)
+    }
+  }
+
+  func perform(_ work: @escaping () async throws -> Void) {
+    let epoch = generation
+    Task {
+      do {
+        try await work()
+        scheduleRefresh()
+      } catch {
+        if epoch == generation { report(error) }
+      }
+    }
+  }
+
+  func report(_ error: Error) {
+    guard active, !(error is CancellationError) else { return }
+    if case NativeFailure.camera = error {
+      issue = String(localized: "Camera access is unavailable.")
+    } else {
+      issue = String(localized: "Couldn’t complete the action. Please try again.")
+    }
+  }
+}
+
+private func requestArray(_ value: Any?) throws -> String {
+  String(bytes: try JSONSerialization.data(withJSONObject: value as? [Fields] ?? []), encoding: .utf8) ?? ""
+}
+
+struct Receipt: Decodable {
+  let receiptId: String
+  let peerId: String?
+  let autoApplySuperseded: Bool?
+  let applyState: String
+}

@@ -121,7 +121,6 @@ function normalizeDeliveryRoute(mode?: string): TransferRoute {
 
 /**
  * Android / cross-platform Receive Activity sheet — Proposal A (Minimalist Status Stream):
- * - Pure read-only status viewer aligned with iOS (`ReceiveResultsSheet.ios.tsx`):
  *   no redundant per-row Copy buttons and no duplicate Auto-Apply toggle (already in Settings).
  * - Fixed-height detent (`fixedHeightRatio={0.44}`) so transitions across active transfers,
  *   completed items, failed receives, and cleared empty states stay locked at 0px vertical shift.

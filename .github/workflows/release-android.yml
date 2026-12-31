@@ -104,7 +104,7 @@ jobs:
             bindings/go.sum
       - uses: actions/setup-node@v4
         with:
-          node-version-file: app/expo/.nvmrc
+          node-version-file: app/.nvmrc
           cache: npm
           cache-dependency-path: app/expo/package-lock.json
       - uses: actions/setup-java@v4

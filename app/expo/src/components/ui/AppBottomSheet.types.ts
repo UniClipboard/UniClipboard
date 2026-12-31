@@ -9,7 +9,7 @@ export interface AppBottomSheetProps {
   contentReady?: boolean;
   children: ReactNode;
   containerColor?: ColorValue;
-  /** Android 打开全屏弹层。iOS 使用 large 档位。 */
+  /** Android 打开全屏弹层。 */
   fullScreen?: boolean;
   /** Android 端固定面板高度占窗口高度的比例（如 0.78），用于含动态内容区时锁死顶部位置，消除垂直跳动。 */
   fixedHeightRatio?: number;

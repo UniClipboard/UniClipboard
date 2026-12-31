@@ -283,7 +283,7 @@ def inspect_lab(args):
     }
     if args.sender not in booted or args.receiver not in booted:
         raise RuntimeError("use two booted disposable iOS Simulators")
-    app_files = (info["CFBundleExecutable"], "main.jsbundle", "Frameworks/UnicCore.framework/UnicCore")
+    app_files = (info["CFBundleExecutable"], "Assets.car", "Frameworks/UnicCore.framework/UnicCore")
     return {
         "devices": {role: booted[getattr(args, role)] for role in ("sender", "receiver")},
         "xcode_version": command(["xcodebuild", "-version"]).strip(),

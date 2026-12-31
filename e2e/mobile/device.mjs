@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -33,6 +34,38 @@ export function tapAndroidBounds(device, box, deadline) {
   const y = Math.floor(box.y + box.height / 2);
   if (x < 0 || y < 0 || performance.now() >= deadline) throw new Error("Stale Android tap target");
   read("adb", "-s", device, "shell", "input", "tap", String(x), String(y));
+}
+
+// Only the disposable development simulator may supply this fixture. Leave
+// both files readable so the real storage scan still counts the locked child.
+export async function withIOSPreviewCleanupFault(device, exercise) {
+  checkDevice("ios", device);
+  const groups = read("xcrun", "simctl", "get_app_container", device, shell.ios, "groups");
+  const container = groups.split("\n").find(line => line.startsWith(`group.${shell.ios}\t`))?.split("\t")[1];
+  if (!container?.startsWith("/")) throw new Error("Missing iOS test App Group");
+  const previews = join(container, "Library/Caches/unic-cache/previews");
+  mkdirSync(previews, { recursive: true });
+  const root = mkdtempSync(join(previews, "cleanup-"));
+  const locked = join(root, "locked");
+  const removable = join(root, "preview.png");
+  const retained = join(locked, "preview.png");
+  try {
+    mkdirSync(locked);
+    // Sparse files exercise the reported logical size without allocating the payload.
+    for (const [file, size] of [[removable, 32_000_000], [retained, 16_000_000]]) {
+      writeFileSync(file, "");
+      truncateSync(file, size);
+    }
+    chmodSync(locked, 0o555);
+    await exercise({
+      removed: () => !existsSync(removable),
+      retained: () => existsSync(retained),
+      unlock: () => chmodSync(locked, 0o755),
+    });
+  } finally {
+    if (existsSync(locked)) chmodSync(locked, 0o755);
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 function inventory(tool, ...args) {

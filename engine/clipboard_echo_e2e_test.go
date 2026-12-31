@@ -261,6 +261,8 @@ func TestClipboardEchoE2E(t *testing.T) {
 			}
 			return false
 		})
+		// A different stable generation retired the previous peer image.
+		observe(img(43), false, api.DispSubmitted)
 		photo := func() api.ContentInput {
 			f := fileIn("handoff.png", string(pngBytes(t)))
 			f.MIME = "application/octet-stream"

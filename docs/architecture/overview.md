@@ -436,6 +436,7 @@ Each search generation owns its input, local calendar bounds and cursor.
 The native provider reads Engine search hits and the tag catalogue. The Demo
 provider evaluates the same conditions on the shared scene records. The UI
 narrows web links and file groups from bounded previews and part metadata.
+The remote filter includes retained records from unpaired devices and external sources.
 Search snippets stay on result rows. Detail and copy still use the record ID.
 Changing the query, leaving search or suspending invalidates outstanding reads.
 The count labels loaded results and indicates when the cursor can advance.

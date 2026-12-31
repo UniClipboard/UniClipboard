@@ -1,7 +1,7 @@
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { accessibility } from '@kit.AccessibilityKit';
 import { util } from '@kit.ArkTS';
-import { Device, Item, Part, SearchHit, SearchQuery, SearchSource } from './Engine';
+import { Item, Part, SearchHit, SearchQuery, SearchSource } from './Engine';
 import { runtime } from './Provider';
 import { HistoryFeed } from './Cards';
 import { webDomain } from './RecordContent';
@@ -58,7 +58,6 @@ export struct HistorySearch {
   @Consume('historySelecting') selecting: boolean;
   @Consume('historyChecked') checked: string[];
   @Prop @Watch('revisionChanged') revision: string;
-  @Prop peers: Device[];
   @Prop @Watch('onCovered') covered: boolean = false;
   @Require results?: HistoryFeed;
   @Require scroller?: ListScroller;
@@ -165,12 +164,7 @@ export struct HistorySearch {
     }
     const origins: SearchSource[] = [];
     if (this.source === 'local') origins.push({ kind: 'local' }, { kind: 'migration' });
-    // The API accepts at most 64 sources, including external. Never truncate
-    // a longer device list. In that case filter returned origins per page.
-    if (this.source === 'remote' && this.peers.length <= 63) {
-      this.peers.forEach((peer: Device) => origins.push({ kind: 'device', device_id: peer.id }));
-      origins.push({ kind: 'external' });
-    }
+    if (this.source === 'remote') origins.push({ kind: 'remote_device' }, { kind: 'external' });
     const query: SearchQuery = {
       text_terms: terms, types: types(this.kind), tags: this.tag ? [this.tag] : [], sources: origins
     };
@@ -219,7 +213,6 @@ export struct HistorySearch {
         const page = await runtime.search(query, cursor);
         if (epoch !== this.epoch) return;
         for (const hit of page.hits ?? []) {
-          if (this.source === 'remote' && !['remote_device', 'external'].includes(hit.item.origin.kind)) continue;
           if (!matchesDisplay(hit, this.kind)) continue;
           items.push(hit.item);
           if (hit.item.kind === 'text' && hit.preview.text) snippets.set(hit.item.id, hit.preview.text);

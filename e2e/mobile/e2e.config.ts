@@ -8,8 +8,8 @@ const { E2E_PLATFORM: platform, E2E_DEVICE: device, UNIC_FLOW, UNIC_OUTPUT } = p
 if (!device || (platform !== "ios" && platform !== "android")) {
   throw new Error("Set E2E_PLATFORM and E2E_DEVICE to an isolated device");
 }
-const liveIOS = platform === "ios" && UNIC_FLOW?.startsWith(resolve(import.meta.dirname, "../../app/expo/e2e/flows/live-"));
-const perf = !!UNIC_FLOW && dirname(UNIC_FLOW) === resolve(import.meta.dirname, "../../app/expo/e2e/perf/flows");
+const liveIOS = platform === "ios" && UNIC_FLOW?.startsWith(resolve(import.meta.dirname, "../../app/mobile/e2e/flows/live-"));
+const perf = !!UNIC_FLOW && dirname(UNIC_FLOW) === resolve(import.meta.dirname, "../../app/mobile/e2e/perf/flows");
 // The list command only collects test declarations. A run or MCP session must bind a live device.
 const selected = process.argv[2] === "list" ? device : checkDevice(platform, device, perf);
 

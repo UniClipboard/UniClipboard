@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { userFrame } from "@e2e-dev/core/lib/internal/source";
 import { androidExitRecord, checkDevice, failureDeviceStatus, shell, waitForEmulator } from "./device.mjs";
-import { clipboardFailureCode } from "../../app/expo/e2e/flows/ios-clipboard-fixture.mjs";
+import { clipboardFailureCode } from "../../app/mobile/e2e/flows/ios-clipboard-fixture.mjs";
 import { repo, sourceIdentity } from "./source.mjs";
 
 const root = import.meta.dirname;
@@ -17,7 +17,7 @@ const cli = join(root, "node_modules/.bin/e2e");
 const sensitive = Boolean(process.env.TICKET || process.env.RELAY_URL);
 // Also withhold failure captures when a required secret was missing at startup.
 const privateFlows = new Set(["m2d-pair-join.mjs", "conflict-setup.mjs"]);
-const flowPath = /^(?:(?:app\/expo\/e2e\/(?:perf\/)?|e2e\/mobile-to-desktop\/)flows\/[\w-]+|e2e\/ios-sync-latency\/send)\.mjs$/;
+const flowPath = /^(?:(?:app\/mobile\/e2e\/(?:perf\/)?|e2e\/mobile-to-desktop\/)flows\/[\w-]+|e2e\/ios-sync-latency\/send)\.mjs$/;
 const v1Path = "e2e/mobile/v1-migration.e2e.mjs";
 
 const codes = new Set([
@@ -232,7 +232,7 @@ async function runFlow() {
     if (flow.only && platform !== flow.only) throw new Error("Wrong platform");
     if (process.env.APP_ID && process.env.APP_ID !== shell[platform]) throw new Error("Unexpected app ID");
     const canRecord = !privateCapture && !v1 && flow.recordVideo === true &&
-      name.startsWith("app/expo/e2e/flows/");
+      name.startsWith("app/mobile/e2e/flows/");
     if (options["record-video"] && !canRecord) {
       failure = "VIDEO_NOT_ALLOWED";
       receipt.video.status = "blocked";
@@ -241,7 +241,7 @@ async function runFlow() {
 
     failure = "DEVICE_CHECK_FAILED";
     if (device) receipt.deviceSha256 = createHash("sha256").update(device).digest("hex");
-    checkDevice(platform, device, name.startsWith("app/expo/e2e/perf/flows/"));
+    checkDevice(platform, device, name.startsWith("app/mobile/e2e/perf/flows/"));
     if (platform === "android" && /^emulator-\d+$/.test(device)) {
       receipt.emulatorHealth = await waitForEmulator(device);
       if (receipt.emulatorHealth.state !== "ready") throw new Error("Android emulator health check failed");

@@ -1,6 +1,5 @@
 /**
  * Typography tokens
- * 对齐 iOS HIG Text Styles
  */
 
 import type { TextStyle } from 'react-native';
@@ -74,7 +73,7 @@ export const typography = {
     fontWeight: '400',
     letterSpacing: 0.07,
   },
-  // 区段标题(iOS 设置页那种 UPPERCASE 灰字)
+  // Uppercase section labels.
   sectionHeader: {
     fontSize: 13,
     lineHeight: 18,

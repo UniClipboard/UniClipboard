@@ -7,7 +7,7 @@ Run the baseline mobile-to-Desktop synchronization suite against a booted dispos
 - macOS with Go, Python 3.10+, Node.js, Bun, Xcode (`xcrun simctl`), Android SDK (`adb`), and Parallels (`prlctl`).
 - A booted disposable iOS Simulator and a running disposable Android Emulator.
 - A running Parallels Windows 11 ARM64 VM with Parallels Tools, Shared Network, an active interactive desktop session, and `\\Mac\Home` reachable.
-- Release Simulator `.app` and Release Android `.apk` built from the same source snapshot (see [the Expo E2E guide](../../app/expo/e2e/README.md)).
+- Release Simulator `.app` and Release Android `.apk` built from the same source snapshot (see [the Expo E2E guide](../../app/mobile/e2e/README.md)).
 
 Install the [mobile E2E dependencies](../mobile/README.md) from the repository root
 with `(cd e2e/mobile && bun install --frozen-lockfile)`. Check the runner with
@@ -23,7 +23,7 @@ host_ip='<macOS Parallels bridge IPv4>'
 guest_ip='<Windows VM IPv4 on the same bridge>'
 ios_device='<booted disposable iOS Simulator UUID>'
 android_device='<running disposable Android Emulator serial>'
-ios_app='<path to UniClipboardUIShell.app>'
+ios_app='<path to Unic.app>'
 android_app='<path to app-release.apk>'
 out_dir='.build/mobile-to-desktop/run-01'
 
@@ -156,7 +156,7 @@ Parallels. Close Paint and unrelated apps. Dismiss any first-run Paint dialogs
 before the test. Leave the desktop unlocked and idle. Do not copy anything
 during the test. Use a new output directory under the macOS home directory.
 
-Build the [iOS Simulator release shell](../../app/expo/e2e/README.md#builds-and-suites)
+Build the [iOS Simulator release shell](../../app/mobile/e2e/README.md#builds-and-suites)
 from the candidate source with `EXPO_PUBLIC_UNIC_RUNTIME=native` and a clean
 Metro cache. Both iOS builds use `app.uniclipboard.UniClipboard.dev`. The demo shell cannot pair
 with Windows. Prepare the mobile runner as above. From the
@@ -169,7 +169,7 @@ work=$(mktemp -d "$HOME/.unic-paint.XXXXXX")
 export AGENT_DEVICE_STATE_DIR="$(mktemp -d)"
 fixture="$work/ClipboardFixture.app"
 mkdir "$fixture"
-src=app/expo/e2e/fixtures/ios-clipboard
+src=app/mobile/e2e/fixtures/ios-clipboard
 cp "$src/Info.plist" "$fixture/Info.plist"
 xcrun --sdk iphonesimulator swiftc -parse-as-library \
   -target "$(uname -m)-apple-ios17.0-simulator" \
@@ -211,7 +211,7 @@ file hashes, it exports the result. The controller compares dimensions and
 the SHA-256 of all decoded RGBA pixels.
 
 TIFF and PNG use fresh randomized opaque pixels. The other cases use the
-[mobile JPEG](../../app/expo/e2e/fixtures/android-clipboard/images/source.jpg)
+[mobile JPEG](../../app/mobile/e2e/fixtures/android-clipboard/images/source.jpg)
 and [Engine originals](../../engine/testdata/original-image-v2/README.md).
 Their fixed 64 × 64 RGBA8 hashes were computed from the source with
 `imagecodec.DecodeFull` and an unpremultiplied NRGBA raster. GIF and WebP
@@ -276,7 +276,7 @@ resource reservation through cleanup. Only the owner handles OS prompts.
    Disable Tailcat, Relay, telemetry and login launch. Enable audit, automatic
    send and automatic apply. Build the desktop pair and daemon without test
    tags. Do not use the application in the daily profile.
-2. Follow the [native build guide](../../app/expo/e2e/README.md) in a private
+2. Follow the [native build guide](../../app/mobile/e2e/README.md) in a private
    checkout. Use the native release runtime and a dedicated
    `app.uniclipboard.android.dev.<suffix>` application ID. Use a fresh test identity.
    Enable automatic capture, send and apply. Record whether the user enabled
@@ -295,7 +295,7 @@ resource reservation through cleanup. Only the owner handles OS prompts.
 go build -o "$BIN/unicd" ./app/service/cmd/unicd
 go run ./app/desktop/build -out "$BIN"
 swiftc e2e/mobile-to-desktop/MacPaste.swift -o "$LAB/MacPaste"
-bash app/expo/e2e/fixtures/android-clipboard/build.sh "$LAB/fixture"
+bash app/mobile/e2e/fixtures/android-clipboard/build.sh "$LAB/fixture"
 adb -s "$ANDROID_DEVICE" install "$LAB/fixture/ClipboardFixture.apk"
 # Start the private pair as above, then run from the repository root.
 python3 -B e2e/mobile-to-desktop/run.py lan-paste --authorized \

@@ -1,5 +1,5 @@
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -77,7 +77,7 @@ export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
           onPress={handlePress}
           onLongPress={handleLongPress}
           delayLongPress={350}
-          // M3 按压反馈:前景 ripple(盖在图片/文字之上),不做 iOS 式按压缩放
+          // M3 按压反馈:前景 ripple(盖在图片/文字之上)
           android_ripple={{
             color: theme.colors.fillSecondary as string,
             foreground: true,

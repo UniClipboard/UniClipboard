@@ -68,7 +68,7 @@ export interface SendDeviceAvatarProps {
   progress: number;
   /** Outer ring diameter (dp/pt). */
   ringSize?: number;
-  /** Stroke width of the progress ring (2.5 on iOS, 4 on Android). */
+  /** Stroke width of the progress ring. */
   strokeWidth?: number;
   /** Outer ring corner radius; omit for a circular ring (default). */
   ringBorderRadius?: number;

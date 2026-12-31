@@ -48,7 +48,7 @@ apps when testing new source.
 
 ```sh
 bash e2e/ios-sync-latency/prepare-paced-app.sh \
-  "$latency_build_dir/DerivedData/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app" \
+  "$latency_build_dir/DerivedData/Build/Products/Release-iphonesimulator/Unic.app" \
   "$latency_build_dir/paced-app"
 ```
 
@@ -61,7 +61,7 @@ earlier runs and returns a nonzero status if a case fails.
 ```sh
 latency_output=$(mktemp -d /private/tmp/unic-ios-latency-replay.XXXXXXXX)/run
 python3 e2e/ios-sync-latency/run.py \
-  --app "$latency_build_dir/paced-app/UniClipboardUIShell.app" \
+  --app "$latency_build_dir/paced-app/Unic.app" \
   --sender "$(cat "$latency_build_dir/sender.uuid")" \
   --receiver "$(cat "$latency_build_dir/receiver.uuid")" \
   --output "$latency_output"

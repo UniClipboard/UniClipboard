@@ -48,9 +48,7 @@ import {
   type HistorySearchHit,
   type HistorySearchPage,
   type ImagePreviewResult,
-  type KeyboardExtensionStatus,
   type MigrationProgress,
-  type MigrationRunResult,
   type NearbyState,
   type NearbyPairingPeer,
   type PairingCode,
@@ -60,7 +58,6 @@ import {
   type SensitiveTicket,
   type SettingsState,
   type SetupFlowState,
-  type ShortcutPreferences,
   type SourceDetectionResult,
   type SubmissionResult,
   type TextPreview,
@@ -141,8 +138,6 @@ interface DemoInternalState {
   cloudUsage: CloudRelayUsageSnapshot | null;
   backgroundSync: BackgroundSyncStatus;
   smsCodeAutoCapture: boolean;
-  keyboardStatus: KeyboardExtensionStatus;
-  shortcutPreferences: ShortcutPreferences;
   telemetry: TelemetryState;
   diagnosticLogLevel: DiagnosticLogLevelState;
   activeScreen: string;
@@ -212,12 +207,6 @@ function buildDemoState(seed?: DemoRuntimeSeed): DemoInternalState {
       ? clone(seed.backgroundSync)
       : clone(hydrated.backgroundSync),
     smsCodeAutoCapture: false,
-    keyboardStatus: seed?.keyboardStatus
-      ? clone(seed.keyboardStatus)
-      : clone(hydrated.keyboardStatus),
-    shortcutPreferences: seed?.shortcutPreferences
-      ? clone(seed.shortcutPreferences)
-      : clone(hydrated.shortcutPreferences),
     telemetry: seed?.telemetry ? clone(seed.telemetry) : clone(hydrated.telemetry),
     diagnosticLogLevel: {
       local: {
@@ -538,7 +527,6 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
     const peer =
       state.devices.find((d) => d.trust === "trusted") ?? state.devices[0];
     const peerId = peer?.id ?? "macbook-pro";
-    const peerName = peer?.name ?? "MacBook Pro";
     const sampleFiles = [
       { name: "Q4_Design_Review.pdf", bytes: 24_600_000, mime: "application/pdf" },
       { name: "Release_Assets_2026.zip", bytes: 38_400_000, mime: "application/zip" },
@@ -819,23 +807,6 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
         phase: "succeeded",
       };
     },
-    getKeyboardExtensionStatus: async () => clone(state.keyboardStatus),
-    setKeyboardPreferences: async (soundEnabled, hapticEnabled, autoSyncEnabled = true) => {
-      state.keyboardStatus = {
-        ...state.keyboardStatus,
-        sound_enabled: soundEnabled,
-        haptic_enabled: hapticEnabled,
-        auto_sync_enabled: autoSyncEnabled,
-      };
-      return clone(state.keyboardStatus);
-    },
-    syncKeyboardSnapshot: async () => ({ count: state.history.length }),
-    getShortcutPreferences: async () => clone(state.shortcutPreferences),
-    setShortcutDefaultTargetDevice: async (deviceId) => {
-      state.shortcutPreferences = { default_target_device_id: deviceId };
-      return clone(state.shortcutPreferences);
-    },
-    openShortcutsApp: async () => true,
     addEventListener: (cb) => subscribe(eventListeners, cb),
     addResyncListener: (cb) => subscribe(resyncListeners, cb),
     addMigrationProgressListener: (cb) => subscribe(migrationListeners, cb),
@@ -1529,8 +1500,6 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       state.operations = state.operations.filter((op) => op.id !== opID);
       emitEvent("operations");
     },
-    updateSendLiveActivity: async () => false,
-    endSendLiveActivity: async () => false,
     listDevices: async () => clone(state.devices),
     approveDevice: async (req): Promise<EngineDevice> => {
       if (req.lan_request_id || req.lan_action) {

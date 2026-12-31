@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Unic</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+				<string>$(UNIC_SCHEME)</string>
+			</array>
+		</dict>
+	</array>
+	<key>UnicShortcutImportURL</key>
+	<string>$(UNIC_SHORTCUT_URL)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock an existing backup when a compatible credential is available.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>shortcuts</string>
+	</array>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_uniclip._tcp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo for clipboard history or scan a pairing code.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Discover your devices and sync clipboard content over your local network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save photos and videos from clipboard history to Photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose an image to add to clipboard history.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+	</array>
+</dict>
+</plist>

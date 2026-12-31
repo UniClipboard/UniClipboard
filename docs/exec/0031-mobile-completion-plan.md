@@ -277,7 +277,7 @@ configuration, diagnostics, candidate workflows, and remaining activation checks
 - [ ] 扩展 `.github/workflows/`：
   - 新增 `bindings/mobile` Go 测试作业（`cd bindings && go test -race ./...`）及根模块边界测试联动。
   - 新增移动端原生构建校验工作流（`gomobile bind` + iOS Simulator `xcodebuild` + Android `assembleRelease`），替换仅跑前端 bundle 的单一检查。
-  - 升级 `app/expo/e2e/flows/` Maestro 用例覆盖真实 live Engine 路径（Setup、历史读写、搜索、配对页、设置），并在 macOS runner 上定期/按需执行产出 `receipt.json`。
+  - 升级 `app/mobile/e2e/flows/` Maestro 用例覆盖真实 live Engine 路径（Setup、历史读写、搜索、配对页、设置），并在 macOS runner 上定期/按需执行产出 `receipt.json`。
 - [ ] 补齐独立移动发布工作流（写入 `release/products.toml` 的 `android`/`ios` targets）：
   - iOS：代码签名（Provisioning Profile / App Store Connect API Key）→ IPA 构建 → TestFlight / App Store 上传。
   - Android：发布 Keystore 签名 → AAB 构建 → Google Play 内部测试轨道 / 正式轨道上传 + GitHub Release 校验和清单。

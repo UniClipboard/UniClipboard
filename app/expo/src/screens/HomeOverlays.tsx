@@ -1,5 +1,4 @@
 import { useIsFocused } from "@react-navigation/native";
-import { Platform } from "react-native";
 import { FAB_SIZE } from "@/components/AddActionsFab.types";
 import { CardContextOverlay } from "@/components/CardContextOverlay";
 import { ClipboardDetailModal } from "@/components/ClipboardDetailModal";
@@ -13,7 +12,7 @@ export function HomeOverlays({ c }: { c: HomeController }) {
   const focused = useIsFocused();
   return (
     <>
-      {Platform.OS === "android" && focused && (
+      {focused && (
         <ConnectedMessageToast bottomOffset={c.insets.bottom + FAB_SIZE + 24} />
       )}
       {c.wordPickerTarget && (

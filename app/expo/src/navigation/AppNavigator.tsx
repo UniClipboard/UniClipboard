@@ -7,7 +7,7 @@ import {
   type InitialState,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { ActivityIndicator, Platform, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { M3IconButton } from "@/components/android/M3IconButton";
 import { getDemoInitialNavigation } from "@/engine/demoRuntimeLoader";
@@ -42,12 +42,10 @@ export function AppNavigator() {
   const completeSetupAndEnterMain = useEngineStore((s) => s.completeSetupAndEnterMain);
   const splashHiddenRef = useRef(false);
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
-  const isAndroid = Platform.OS === "android";
   const demoNav = useMemo(() => getDemoInitialNavigation(), []);
-  const demoNavAppliedRef = useRef(false);
 
   const initialNavigationState = useMemo<InitialState | undefined>(() => {
-    if (!isAndroid || !demoNav) return undefined;
+    if (!demoNav) return undefined;
     const tabRoutes = [{ name: "Clipboard" }, { name: "Devices" }, { name: "Preferences" }];
     const tabIndex = Math.max(
       0,
@@ -73,7 +71,7 @@ export function AppNavigator() {
       index: 0,
       routes: [mainRoute],
     };
-  }, [demoNav, isAndroid]);
+  }, [demoNav]);
 
   const syncSmoothnessScreen = useCallback(() => {
     const route = navigationRef.getCurrentRoute();
@@ -85,25 +83,6 @@ export function AppNavigator() {
         : route.name;
     unicEngineNative.setSmoothnessScreen(screenName);
   }, [navigationRef]);
-
-  const handleNavigationReady = useCallback(() => {
-    syncSmoothnessScreen();
-    if (isAndroid || !demoNav || demoNavAppliedRef.current) return;
-    demoNavAppliedRef.current = true;
-    const navigateToTarget = () => {
-      if (!navigationRef.isReady()) return;
-      if (demoNav.tab === "Preferences") {
-        navigationRef.navigate("Main", {
-          screen: "Preferences",
-          params: demoNav.settingsSection ? { section: demoNav.settingsSection } : undefined,
-        });
-      } else if (demoNav.tab === "Devices") {
-        navigationRef.navigate("Main", { screen: "Devices" });
-      }
-    };
-    // Defer one tick so iOS UITabBarController confirms initial provenance before programmatic switch.
-    setTimeout(navigateToTarget, 150);
-  }, [demoNav, isAndroid, navigationRef, syncSmoothnessScreen]);
 
   useEffect(() => {
     void bootstrap();
@@ -161,18 +140,14 @@ export function AppNavigator() {
   }
 
   const subScreenTitle = (section: SettingsSubSection) =>
-    section === "clipboard"
-      ? t("settings:ios.extensions.clipboardAccess")
-      : section === "keyboard" || section === "share"
-        ? t(`settings:ios.extensions.${section}`)
-        : t(`settings:category.${section}`, { defaultValue: section });
+    t(`settings:category.${section}`, { defaultValue: section });
 
   const navigator = (
     <>
       <NavigationContainer
         ref={navigationRef}
         initialState={initialNavigationState}
-        onReady={handleNavigationReady}
+        onReady={syncSmoothnessScreen}
         onStateChange={syncSmoothnessScreen}
         theme={{
           ...base,
@@ -193,46 +168,38 @@ export function AppNavigator() {
           <Stack.Screen
             name="Settings"
             component={SettingsScreen}
-            options={
-              isAndroid
-                ? {
-                    headerShown: true,
-                    title: t("common:action.settings"),
-                    presentation: "card",
-                    animation: "slide_from_right",
-                    headerStyle: { backgroundColor: theme.colors.background as string },
-                    headerShadowVisible: false,
-                    headerTintColor: theme.colors.textPrimary as string,
-                  }
-                : undefined
-            }
+            options={{
+              headerShown: true,
+              title: t("common:action.settings"),
+              presentation: "card",
+              animation: "slide_from_right",
+              headerStyle: { backgroundColor: theme.colors.background as string },
+              headerShadowVisible: false,
+              headerTintColor: theme.colors.textPrimary as string,
+            }}
           />
           <Stack.Screen
             name="SettingsSub"
             component={SettingsSubScreen}
-            options={
-              isAndroid
-                ? ({ navigation, route }) => ({
-                    headerShown: true,
-                    title: subScreenTitle(route.params.section),
-                    presentation: "card",
-                    animation: "slide_from_right",
-                    headerStyle: { backgroundColor: theme.colors.background as string },
-                    headerShadowVisible: false,
-                    headerTintColor: theme.colors.textPrimary as string,
-                    headerLeft: () => (
-                      <M3IconButton
-                        testID="settings-back"
-                        icon="arrow-back"
-                        accessibilityLabel={t("common:action.back")}
-                        onPress={() => navigation.goBack()}
-                        colors={theme.colors}
-                        iconColor={theme.colors.textPrimary}
-                      />
-                    ),
-                  })
-                : undefined
-            }
+            options={({ navigation, route }) => ({
+              headerShown: true,
+              title: subScreenTitle(route.params.section),
+              presentation: "card",
+              animation: "slide_from_right",
+              headerStyle: { backgroundColor: theme.colors.background as string },
+              headerShadowVisible: false,
+              headerTintColor: theme.colors.textPrimary as string,
+              headerLeft: () => (
+                <M3IconButton
+                  testID="settings-back"
+                  icon="arrow-back"
+                  accessibilityLabel={t("common:action.back")}
+                  onPress={() => navigation.goBack()}
+                  colors={theme.colors}
+                  iconColor={theme.colors.textPrimary}
+                />
+              ),
+            })}
           />
         </Stack.Navigator>
       </NavigationContainer>

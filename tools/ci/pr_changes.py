@@ -161,7 +161,7 @@ CODEQL_LANGUAGES = {
 # cannot opt out of the core checks by extension alone.
 EXTERNAL_DIRS = (
     ".agents/", ".archify/", ".claude/", ".codex/", ".github/", "app/android/",
-    "app/expo/", "app/ios/", "app/mac/", "bindings/", "docs-site/", "docs/assets/",
+    "app/expo/", "app/ios/", "app/mobile/", "app/mac/", "bindings/", "docs-site/", "docs/assets/",
     "fastlane/", "nix/", "packaging/", "prototype/", "release/", "tools/dev/",
     "tools/directorye2e/", "tools/enginecheck/", "tools/hooks/", "tools/monitoring/",
     "tools/package/", "tools/release/", "tools/research/", "tools/uipreview/",

@@ -99,6 +99,9 @@ domains:
       - internal/lan/
       - internal/landirect/
       - internal/localapi/api.go
+      - app/ios/Unic/Devices.swift
+      - app/ios/Unic/DeviceReview.swift
+      - app/ios/Unic/PairMethods.swift
       # The catalog below is matched automatically. Keep its shared runners,
       # approval fixtures and native drivers in scope as well.
       - e2e/run.py

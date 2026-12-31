@@ -1,5 +1,8 @@
 ---
 paths:
+  - app/ios/Unic/Devices.swift
+  - app/ios/Unic/DeviceReview.swift
+  - app/ios/Unic/PairMethods.swift
   - engine/internal/devices/invite.go
   - engine/internal/devices/invite_runtime.go
   - engine/internal/devices/invite_reapproval.go
@@ -59,13 +62,10 @@ paths:
   - app/desktop/internal/desktopui/internal/devices/fingerprint_cat.go
   - app/desktop/internal/desktopui/internal/devices/pairing_qr.go
   - app/expo/src/screens/pairing/pairingUtils.ts
-  - app/expo/src/screens/ios/devices/DevicesRootPage.tsx
-  - app/expo/src/screens/ios/devices/deviceRows.tsx
   - app/expo/src/screens/DevicesScreen.android.tsx
   - app/expo/src/screens/pairing/fingerprintCat.ts
   - app/expo/src/screens/pairing/FingerprintCatSvg.tsx
   - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
-  - app/expo/src/screens/ios/devices/IosFingerprintSection.tsx
   - internal/session/engine.go
   - internal/session/catchup.go
   - internal/store/reconnect_catchup.go
@@ -162,7 +162,7 @@ Changing the invitation, opening inline approval or leaving the workspace
 discards the invitation bitmap and its payload.
 The [approval workflow](../../app/desktop/internal/desktopapp/devices/approval.go) checks the displayed identity, revision and review version before building an approval from the private snapshot. The view submits the user's choice. A pending request never admits itself. Service replacement invalidates outstanding device results.
 While an invitation or a join-wait task is open and a request is pending, the desktop shows the approval (name, fingerprint, Accept and Reject) inside that task panel. The user does not return to the device sheet. A successful `Approve` closes the task and selects the new device. Reject closes the task. The device sheet still lists pending requests as a fallback.
-The Desktop and Expo add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
+The Desktop, Android and iOS add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
 
 Inside the desktop invitation panel (`desktopui/internal/devices/devices.go`, `desktopui/internal/devices/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
 When a visible six-digit code expires, `desktopapp/devices` clears the code and its wake deadline. The Devices page clears the QR image before requesting a replacement. If renewal fails, the user can refresh, change pairing channels or reopen the invitation. Ordinary UI updates cannot retry the expired code.

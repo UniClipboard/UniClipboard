@@ -54,10 +54,6 @@ export function HomeTopBarArea({
               : undefined
           }
           theme={c.theme}
-          onSelectMode={() => {
-            c.setIsSelectMode(true);
-            c.clearSelection();
-          }}
         />
       )}
       {accessory}

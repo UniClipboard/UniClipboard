@@ -139,7 +139,6 @@ export function PairingNearbySheet({
       >
         {tab === 'nearby' ? (
           <NearbyPairingSection
-            segmented
             surface="sheet"
             testIDPrefix="devices"
             localTempLabel={localTempLabel}

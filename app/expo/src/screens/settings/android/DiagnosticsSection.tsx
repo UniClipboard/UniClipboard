@@ -149,7 +149,7 @@ export const DiagnosticsSection = memo(function DiagnosticsSection() {
           <Spacer modifiers={[widthModifier(8)]} />
           <ComposeText>
             {exporting
-              ? t('settingsIos:diagnostics.action.preparing')
+              ? t('settings:mobileDiagnostics.preparing')
               : t('settings:mobileDiagnostics.export')}
           </ComposeText>
         </FilledTonalButton>

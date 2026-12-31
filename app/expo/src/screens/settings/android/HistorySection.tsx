@@ -19,7 +19,7 @@ function sortedWithCurrent(presets: number[], current: number): number[] {
   return presets.includes(current) ? presets : [...presets, current].sort((a, b) => a - b);
 }
 
-/** 历史记录二级页(Android) — M3 Expressive grouped 分组，保留天数与最大条数走下拉预设，与 iOS 对齐。 */
+/** 历史记录二级页(Android) — M3 Expressive grouped 分组，保留天数与最大条数走下拉预设。 */
 export const HistorySection = memo(function HistorySection({
   onEdit,
 }: {

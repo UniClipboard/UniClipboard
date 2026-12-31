@@ -101,7 +101,7 @@ function buildRowIndex(frames: Map<number, TokenFrame>, tokens: SegToken[]): Row
 }
 
 /**
- * 分词选择浮层的交互状态机，iOS/Android 两个渲染层共用：
+ * 分词选择浮层的交互状态机，Android：
  * token 化（延迟到入场动画后）、选区、粒度切换重映射、
  * 涂选手势（横扫立即涂、原地长按 250ms 涂、竖滑让给滚动）、复制/分享。
  *

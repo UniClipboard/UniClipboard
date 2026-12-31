@@ -31,12 +31,17 @@ jobs:
       intent: >-
         ${{ (startsWith(github.event.pull_request.head.ref, 'release/android-') ||
             startsWith(github.event.pull_request.head.ref, 'release/ios-') ||
+            startsWith(github.event.pull_request.head.ref, 'release/harmonyos-') ||
             startsWith(github.event.pull_request.head.ref, 'release/mobile-')) && 'mobile' || 'desktop' }}
       source_sha: ${{ github.event.pull_request.head.sha }}
 
   dispatch:
     needs: release_gate
     name: Validate and dispatch release
+    outputs:
+      platform: ${{ steps.release.outputs.platform }}
+      version: ${{ steps.release.outputs.version }}
+      build_number: ${{ steps.release.outputs.build_number }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     if: >-
@@ -126,6 +131,10 @@ jobs:
                 -f expected_source="$SOURCE_SHA" \
                 -f publish=true
               ;;
+            harmonyos)
+              # The separate job below can be retried without dispatching Android or iOS.
+              :
+              ;;
             android)
               gh workflow run release-android.yml \
                 --repo "$GITHUB_REPOSITORY" \
@@ -148,14 +157,6 @@ jobs:
               ;;
           esac
 
-      - name: Delete release branch
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: |
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$PR_HEAD_REF"
-
       - name: Summary
         env:
           PLATFORM: ${{ steps.release.outputs.platform }}
@@ -171,5 +172,72 @@ jobs:
             echo "- **Channel:** ${CHANNEL}"
             echo "- **Identity:** ${IDENTITY}"
             echo "- **Commit:** \`${SOURCE_SHA}\`"
-            echo "- **Dispatched workflows:** \`${WORKFLOWS}\`"
+            echo "- **Release workflows:** \`${WORKFLOWS}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  harmonyos:
+    name: Publish HarmonyOS prerelease and dispatch invitation testing
+    needs: [release_gate, dispatch]
+    if: needs.dispatch.outputs.platform == 'mobile' || needs.dispatch.outputs.platform == 'harmonyos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release_gate.outputs.source_sha }}
+          persist-credentials: false
+          sparse-checkout: release/changelogs/harmonyos
+      - name: Publish and dispatch HarmonyOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.release_gate.outputs.source_sha }}
+          VERSION: ${{ needs.dispatch.outputs.version }}
+          BUILD_NUMBER: ${{ needs.dispatch.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          identity="v${VERSION}-build.${BUILD_NUMBER}"
+          tag="harmonyos/$identity"
+          notes="$RUNNER_TEMP/harmonyos.md"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease > "$RUNNER_TEMP/release.json"; then
+            test "$GITHUB_RUN_ATTEMPT" -gt 1
+            jq -e '.isDraft == false and .isPrerelease == true' "$RUNNER_TEMP/release.json"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)" = "$SOURCE_SHA"
+          else
+            {
+              echo "HarmonyOS invitation testing only. Availability requires Huawei approval."
+              echo
+              cat "release/changelogs/harmonyos/$identity.md"
+              echo
+              cat "release/changelogs/harmonyos/$identity.zh.md"
+            } > "$notes"
+            # Reserve the exact ref. A competing creation must fail instead of changing the release target.
+            exists=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+              --jq "any(.[]; .ref == \"refs/tags/$tag\")")
+            if [[ "$exists" == false ]]; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent -f ref="refs/tags/$tag" -f sha="$SOURCE_SHA"
+            fi
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)" = "$SOURCE_SHA"
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --prerelease --latest=false \
+              --title "Unic HarmonyOS $VERSION (build $BUILD_NUMBER)" --notes-file "$notes"
+          fi
+          # GITHUB_TOKEN suppresses the release event. Dispatch directly on main.
+          gh workflow run release-harmonyos.yml --repo "$GITHUB_REPOSITORY" \
+            --ref main -f tag="$tag" -f expected_source="$SOURCE_SHA"
+
+  cleanup:
+    needs: [dispatch, harmonyos]
+    if: >-
+      ${{ !cancelled() && needs.dispatch.result == 'success' &&
+          (needs.harmonyos.result == 'success' || needs.harmonyos.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete release branch
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$PR_HEAD_REF"

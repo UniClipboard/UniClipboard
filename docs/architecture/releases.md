@@ -390,11 +390,26 @@ before rollout.
 
 ### HarmonyOS invitation testing
 
+Select `harmonyos` to prepare only this product. Select `mobile` to advance
+all three products past their highest recorded build, using the Android
+version by default. Both channels keep Huawei distribution invitation-only.
+Daily Alpha still selects Desktop, Android and iOS independently.
+For a pinned source, choose a commit that includes the HarmonyOS product
+record. A direct Huawei tag above the nine-digit planning limit blocks
+preparation instead of allowing a lower build number.
+
+The merge workflow creates a HarmonyOS GitHub prerelease from the accepted
+PR head and its bilingual changelog. It explicitly dispatches the main workflow
+with that same source. If dispatch fails after publication, check for an
+existing invitation workflow run before retrying only the failed HarmonyOS
+job. It verifies the existing prerelease and tag commit. The mobile gate covers the existing mobile package
+checks. HarmonyOS compilation and signing run during delivery.
+
 The GitHub `release.published` event for `harmonyos/vX.Y.Z-build.N` dispatches
 [invitation testing](../../.github/workflows/release-harmonyos.yml) on main.
 Publishers using `GITHUB_TOKEN` must dispatch the workflow explicitly because
 GitHub suppresses the downstream release event.
-The job checks that the published tag points into main history, builds the
+The job verifies the tag against main history or a verified squash merge, checks any supplied source, builds the
 tagged native client for phone and tablet, and verifies the bundle name and
 version before signing. The main-only `harmony-internal` environment holds
 the distribution credentials. [Huawei delivery](../../app/harmonyos/invite-test.mjs)
@@ -466,7 +481,7 @@ the approved catalogue to the CLI manifest digest. CLI publication checks
 the CLI source separately. Package-channel publication requires a successful
 product gate on the canonical publication run, including on manual retries. See [publication authority](../contracts/release-contract.md#publication-authority).
 
-Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
+Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, `ios`, or `harmonyos`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android, iOS and HarmonyOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
 When a Desktop Stable promotion already has its metadata and bilingual build
 changelogs on the base branch, preparation records the request in
@@ -475,11 +490,15 @@ the release PR diff. The workflow validates and previews the existing build
 changelogs without regenerating them. Stable publication still requires the
 native acceptance receipts.
 
-The changelog jobs use `openai/codex-action@v1` with the repository variable `CODEX_MODEL` (default `gpt-6-luna`), optional `CODEX_REASONING_EFFORT`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md`. Before calling Codex, `tools/release/prepare_release.py render-prompt` pre-filters non-merge commits in the pinned comparison range using the shared product path classifier, strips commit trailers, and annotates each matching commit with its full hash, summary, matched direct or shared-engine paths (marking shared Go Engine packages compiled into Android and iOS via `bindings/mobile`), and any non-target platform paths. Codex runs read-only and returns structured English and Simplified Chinese Markdown bodies. Release tooling from the workflow revision resolves PR citations from both ASCII and full-width Chinese `(commit <sha>)` / `（commit <sha>）` suffixes, rejects unresolved commit references, and validates both bodies before writing the two files with their generated release headings. Validation rejects placeholders and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes.
+The changelog jobs use `openai/codex-action@v1` with the repository variable `CODEX_MODEL` (default `gpt-6-luna`), optional `CODEX_REASONING_EFFORT`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md`. Before calling Codex, `tools/release/prepare_release.py render-prompt` pre-filters non-merge commits in the pinned comparison range using the shared product path classifier, strips commit trailers, and annotates each matching commit with its full hash, summary, matched direct or shared-engine paths (marking shared Go Engine packages compiled into Android, iOS and HarmonyOS via `bindings/mobile`), and any non-target platform paths. Codex runs read-only and returns structured English and Simplified Chinese Markdown bodies. Release tooling from the workflow revision resolves PR citations from both ASCII and full-width Chinese `(commit <sha>)` / `（commit <sha>）` suffixes, rejects unresolved commit references, and validates both bodies before writing the two files with their generated release headings. Validation rejects placeholders and limits each Desktop, Android and HarmonyOS body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes.
 
-When the comparison has no Desktop, Android, or iOS release input changes for the selected product, the tooling writes the bilingual maintenance entry without calling Codex. It uses the same product path classification as daily Alpha planning.
+When the comparison has no Desktop, Android, iOS or HarmonyOS release input changes for the selected product, the tooling writes the bilingual maintenance entry without calling Codex. It uses the same product path classification as daily Alpha planning.
 
-For `mobile`, the `changelog` job generates the Android changelog and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job. The iOS job replaces the finalized checkpoint before `publish` runs. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
+For `mobile`, Android, iOS and HarmonyOS run the same changelog steps on
+separate runners in that order. Each job restores the previous Git bundle
+and adds its two localized files. The jobs use distinct checkpoint names
+because `codex-action` can drop sudo only once per runner. All three jobs
+must succeed before the PR can be published. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
 
 Prepare Release takes a source commit from each generated changelog entry and
 resolves its PR from the product's comparison range. A GitHub merge
@@ -534,7 +553,8 @@ each workflow. It deletes the release branch after dispatch.
 | Standalone CLI | `release-cli.yml` | `channel` |
 | Android | `release-android.yml` | `channel`, `publish=true` |
 | iOS | `release-ios.yml` | `channel`, `publish=true` |
-| Mobile | Both mobile workflows | Same SHA, `channel`, `publish=true` |
+| HarmonyOS | `release-harmonyos.yml` | GitHub prerelease tag and `expected_source`, invitation testing only |
+| Mobile | Android, iOS and HarmonyOS workflows | Same SHA, version and build. Android and iOS keep their channel and publish inputs. |
 
 Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The batch headless checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
 

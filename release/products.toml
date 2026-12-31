@@ -29,3 +29,10 @@ build_number = 273
 targets = ["ios-arm64"]
 application_id = "app.uniclipboard.UniClipboard"
 legacy_build_floor = 204
+
+[products.harmonyos]
+version = "0.1.0"
+build_number = 3
+targets = ["harmonyos-arm64"]
+application_id = "app.uniclipboard.huawei"
+legacy_build_floor = 0

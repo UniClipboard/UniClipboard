@@ -50,10 +50,39 @@ func NewFramelessWindow(opts mygo.WindowOptions) *mygo.Window {
 	return win
 }
 
-// NewFlyout keeps the native parent, placement and focus behavior.
-func NewFlyout(opts mygo.FlyoutOptions) *mygo.Window {
-	opts.CornerRadius = defaultCornerRadius
-	return withLinuxChrome(true, func() *mygo.Window { return mygo.NewFlyout(opts) })
+const windowsPanelRadius = 8
+
+// panelMaterial is shared by both native constructors. Flyouts need their
+// own constructor to preserve parent ownership and anchor placement.
+func panelMaterial(platform string, kind desktopkit.PanelKind) (mygo.Vibrancy, int) {
+	switch {
+	case platform == "windows":
+		return mygo.VibrancyAcrylic, windowsPanelRadius
+	case platform == "darwin" && kind == desktopkit.RadarPanel:
+		return mygo.VibrancyNone, 26
+	case kind == desktopkit.ClipboardFlyout:
+		return mygo.VibrancyNone, defaultCornerRadius
+	default:
+		return mygo.VibrancyNone, 0
+	}
+}
+
+// NewPanelWindow applies the panel policy only to Quick Panel and Drop.
+// Transparent overlays such as Cue use NewFramelessWindow directly.
+func NewPanelWindow(opts mygo.WindowOptions, kind desktopkit.PanelKind) *mygo.Window {
+	opts.Panel = runtime.GOOS == "darwin" || runtime.GOOS == "linux"
+	opts.Vibrancy, opts.CornerRadius = panelMaterial(runtime.GOOS, kind)
+	win := NewFramelessWindow(opts)
+	bindPanelMaterial(win, opts.Vibrancy, !opts.DisableFocus)
+	return win
+}
+
+// NewPanelFlyout inherits the clipboard panel's material.
+func NewPanelFlyout(opts mygo.FlyoutOptions) *mygo.Window {
+	opts.Vibrancy, opts.CornerRadius = panelMaterial(runtime.GOOS, desktopkit.ClipboardFlyout)
+	win := withLinuxChrome(true, func() *mygo.Window { return mygo.NewFlyout(opts) })
+	bindPanelMaterial(win, opts.Vibrancy, opts.Focusable)
+	return win
 }
 
 func withLinuxChrome(floating bool, create func() *mygo.Window) *mygo.Window {

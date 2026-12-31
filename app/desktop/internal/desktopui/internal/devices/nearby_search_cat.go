@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
 // Draw only the search illustration at ten frames per second. The session
@@ -23,9 +25,9 @@ func nearbySearchCat(start time.Time, dark bool) {
 			if frame/50%2 != 0 {
 				x = 80 - x - w
 			}
-			c := catPalette[ink]
+			c := desktopkit.CatInk(ink)
 			if !dark && ink == 'w' {
-				c = catPalette['q']
+				c = desktopkit.CatInk('q')
 			}
 			p.Fill(ui.Rect{X: r.X + float32(3*x), Y: r.Y + float32(3*y), W: float32(3 * w), H: float32(3 * h)}, style.RGB(c.R, c.G, c.B), 0)
 		}

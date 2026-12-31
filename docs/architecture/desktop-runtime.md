@@ -19,6 +19,8 @@ paths:
   - app/desktop/internal/desktopmodel
   - app/desktop/internal/previewhost
   - app/desktop/internal/panelhost
+  - app/desktop/internal/drophost
+  - app/desktop/internal/dropui
   - app/desktop/internal/waylandbinds
   - internal/localdata
   - internal/preferences
@@ -131,6 +133,19 @@ process exit. An explicit release leaves the same service generation in
 standalone mode. A missing approval stops automatic retry until an explicit
 startup request. Named profiles, custom sockets and unbundled programs
 retain their existing launch path.
+
+Quick Panel and Drop share a panel material policy. The window and flyout
+constructors in `windowchrome` resolve native material, corners and inactive
+window appearance. Both request Acrylic on Windows. `desktopkit.Kit.PanelSurface`
+owns the canvas, tint and accessibility fallback. History, preview,
+multi-select, action menu and suggestion windows
+share a theme tint in focused and keep-focus openings. On Windows, the
+clipboard uses a cool light tint, softer dividers and a 1 DIP inner highlight
+when Acrylic is active. DWM supplies the outer outline and shadow. The mounted panel
+measures text before showing a satellite to avoid animating from an estimated
+height. Text and selection stay opaque. If the system material is unavailable,
+transparency is reduced or high contrast is enabled, the panel uses its solid
+theme background.
 
 Quick Panel reads its [keyboard layout](../contracts/desktop-quick-panel-contract.md#optional-modal-layout)
 once per opening. `internal/desktopkeys` resolves mode-specific bindings
@@ -1676,6 +1691,64 @@ Quick Panel keeps its compact field, horizontally scrollable filters, separate s
 Search edits that cancel a request keep the latest query pending until a search slot is available, even when trimming whitespace leaves the query key unchanged.
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
 Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) for current checks. The [original acceptance record](../exec/desktop-search-implementation.md) covers the earlier implementation.
+
+## Drop
+
+Settings > Drop (闪传 in Chinese) edits [desktop.drop](../contracts/local-service-config-contract.md#desktop-drop).
+Helper registers a modifier transition callback on Windows or macOS. On X11
+the resident shortcut connection watches XDND ownership through XFixes and
+samples modifiers during the drag. Wayland skips registration. The gesture in
+`app/desktop/internal/helper/drop.go` shares the hold indicator. Only the
+mouse-first gesture claims the configured hold. Drop adds no idle sampling loop.
+
+The private Drop command enters the Quick Panel role before clipboard panel
+activation. `app/desktop/internal/drophost` creates an inactive window and
+selects a `dropRuntime` for that opening. The production runtime queries paired
+devices, submits content and observes receipts. A preview can supply an isolated
+runtime before opening without changing the renderer or accessing the service.
+The session publishes `desktopmodel/drop` snapshots. The `dropui` renderer reads those snapshots
+and emits drop, retry, paging and close actions. It caches fingerprint traits
+for the lifetime of the window and draws compact vector cat portraits around
+a clear center. Pairing retains the full verification artwork. A monochrome
+badge uses the shared device icon from `desktopkit` or the unknown icon.
+The 320 × 518 DIP window shows up to eight devices per page. The opening
+snapshot puts connected devices first and sorts each group by most recent
+binding activity, preserving the service order for ties. Five to eight
+devices follow an oval. Seven and eight use smaller portraits and targets.
+During a copy drag, hovering for 500 ms over an available side arrow turns
+the page. Leaving the edge or dropping there cancels the pending turn.
+Only an avatar can submit. Busy windows disable both paging controls.
+The progress ring follows one continuous path around the avatar. Once the
+remote device receives the item or the relay stores it, a check replaces
+only that avatar and its badge. Over 350 ms the portrait shrinks and fades,
+the disc expands and settles, and the check draws from left to right.
+Reduced motion shows the final check immediately. The footer distinguishes
+the two outcomes.
+Reaching 100% alone does not show the check.
+The radar uses the window paint clock for a nine-second clockwise sweep and a
+4.4-second ripple. The sweep briefly lights each portrait as it passes, then
+fades over 1.6 seconds. Progress updates preserve the animation phase. The
+center always shows a paper plane and the footer reports outcomes. Reduced motion
+keeps the background static. Removing the view stops its frame requests.
+On Windows, the frameless window requests system corners and Acrylic.
+When shown without focus, it requests active nonclient appearance to keep
+the material visible without activating the window. The renderer keeps an
+opaque background if the material is unavailable, transparency is reduced
+or high contrast is enabled. macOS rounds the window at 26 DIPs.
+
+The header gear closes the radar and opens Settings > Drop through the
+existing main-window route. The panel role waits for this request to finish
+before retiring. The close button dismisses the radar without navigating.
+
+The role checks the button again on gesture opening. A late release can
+dismiss the window but cannot synthesize a drop. Closing cancels UI work.
+A cold Drop-only role retires immediately under normal cache policy, while a
+prewarmed or already used clipboard role retains its existing idle policy.
+
+`desktopapp/delivery.SubmitDrop` rechecks the selected peer and uses the
+existing explicit submission API. The service owns admitted work. The client
+never calls clipboard apply, capture or paste. See the
+[Drop interaction contract](../contracts/desktop-quick-panel-contract.md#drop).
 
 ## Quick-panel system interaction
 

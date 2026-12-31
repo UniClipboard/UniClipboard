@@ -306,7 +306,7 @@ func (c *Client) Preview(ctx context.Context) (*Preview, error) {
 	}
 	body, err := json.Marshal(r)
 	if err != nil || len(body) > 4<<20 {
-		return nil, ErrEmpty
+		return nil, ErrRejected
 	}
 	return &Preview{body: body, created: now, Count: len(r.Events), Partial: r.Partial}, nil
 }

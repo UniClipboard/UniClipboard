@@ -1,6 +1,9 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +59,38 @@ func scenarioStartupChrome(t *testing.T) {
 		tt.Advance(400 * time.Millisecond)
 		if tt.HasText("最近 24 小时内没有可分享的诊断记录。") {
 			t.Fatal("retry retained the old report")
+		}
+	})
+
+	t.Run("session/read-failure", func(t *testing.T) {
+		dir := t.TempDir()
+		logs := filepath.Join(dir, "logs")
+		if err := os.Mkdir(logs, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// A directory in place of a segment reliably fails the private reader
+		// even on hosts where the test process can read mode-zero files.
+		if err := os.Mkdir(filepath.Join(logs, "segment-1.jsonl"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		session := &desktopSession{dir: dir, settings: config.Static(config.Config{Desktop: config.Desktop{Language: "zh-CN"}})}
+		session.startFailed()
+		tt := ui.NewTester(session.view, 920, 600)
+		proof.Capture(t, tt)
+		if err := tt.Click("分享诊断报告"); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for !tt.HasText("无法读取诊断日志，请重试。") {
+			if tt.HasText("最近 24 小时内没有可分享的诊断记录。") || time.Now().After(deadline) {
+				t.Fatal("unreadable diagnostic input must be distinguished from an empty report")
+			}
+			time.Sleep(5 * time.Millisecond)
+			tt.Frame()
+		}
+		tt.Advance(400 * time.Millisecond)
+		if tt.HasText("上传报告") || strings.Contains(strings.Join(tt.Texts(), " "), dir) {
+			t.Fatal("unexpected upload or path disclosure")
 		}
 	})
 

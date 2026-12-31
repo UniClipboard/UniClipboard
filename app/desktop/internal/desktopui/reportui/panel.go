@@ -122,8 +122,10 @@ func problem(err error, r reports.Record) string {
 		return "报告未被接受。请检查系统时间或导出本地日志。"
 	case errors.Is(err, reports.ErrUnconfirmed):
 		return "报告可能已经上传。请先检查状态，避免重复发送。"
-	default:
+	case errors.Is(err, reports.ErrEmpty):
 		return "最近 24 小时内没有可分享的诊断记录。"
+	default:
+		return "无法读取诊断日志，请重试。"
 	}
 }
 

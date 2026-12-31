@@ -431,11 +431,13 @@ keeps the native setup screen separate from the three-page welcome flow.
 
 History cards and list rows recognize a 350 ms hold. A single tap opens
 details immediately. A simultaneous double tap returns to history and
-requests a copy. In compact windows on iOS 18 and later, the
-[system zoom transition](../../app/ios/Unic/HistoryPresentation.swift)
-connects the detail to its source card or row. The system owns interactive
-dismissal. Older systems keep the sliding overlay. Reduce Motion skips the
-zoom and slide. Larger windows keep the detail sheet or persistent tablet pane.
+requests a copy. In compact windows, the
+[detail overlay](../../app/ios/Unic/HistoryPresentation.swift) keeps the grid
+or list mounted. Back and a completed edge swipe restore hit testing to
+history immediately, including while the detail retreats and the floating
+bar returns. A cancelled swipe keeps the detail active. On iOS 18 and later,
+matched geometry connects the detail to its source card or row. Older systems
+use a slide. Reduce Motion skips both animations. Larger windows keep the detail sheet or persistent tablet pane.
 
 Clipboard access and share favorites use a paged guide with scrollable
 instructions and fixed actions. The [keyboard guide](../../app/ios/Unic/KeyboardSetup.swift)

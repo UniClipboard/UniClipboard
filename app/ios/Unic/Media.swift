@@ -1,30 +1,85 @@
+import ImageIO
 import SwiftUI
 
+// Serialize bitmap decoding outside the main and Engine queues. A fast scroll
+// can enqueue several large originals before the first card finishes drawing.
+actor HistoryImageDecoder {
+  static let shared = HistoryImageDecoder()
+
+  func thumbnail(path: String, width: Int, fillSquare: Bool) -> UIImage? {
+    guard width > 0, !Task.isCancelled,
+          let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL,
+            [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+    let index = CGImageSourceGetPrimaryImageIndex(source)
+    var edge = width
+    if let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+       let w = properties[kCGImagePropertyPixelWidth] as? Int,
+       let h = properties[kCGImagePropertyPixelHeight] as? Int, min(w, h) > 0 {
+      // Square cards crop the long axis. Bound the extra pixels for panoramas.
+      let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+      let displayWidth = (5...8).contains(orientation) ? h : w
+      let targetAxis = fillSquare ? min(w, h) : displayWidth
+      let ratio = min(2, Double(max(w, h)) / Double(targetAxis))
+      edge = min(max(w, h), Int(ceil(Double(width) * ratio)))
+    }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: edge,
+      kCGImageSourceShouldCacheImmediately: true,
+    ]
+    guard !Task.isCancelled,
+          let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
+    else { return nil }
+    return UIImage(cgImage: image)
+  }
+}
+
 struct ImageDetail: View {
-  let image: UIImage
+  let path: String
+  @Environment(\.displayScale) private var scale
+  @State private var preview: UIImage?
   @State private var fullScreen = false
 
   var body: some View {
-    Button { fullScreen = true } label: {
-      Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 20))
-    }.buttonStyle(.plain).accessibilityIdentifier("detail-image").accessibilityLabel("Image")
-      .fullScreenCover(isPresented: $fullScreen) {
-        ZStack(alignment: .topTrailing) {
-          ZoomView(image: image).ignoresSafeArea()
-          Button { fullScreen = false } label: {
-            Glyph("x", 22).frame(width: 44, height: 44).floatingGlass()
-          }.accessibilityLabel("Close").padding()
-        }.background(.black).preferredColorScheme(.dark)
-          .accessibilityAction(.escape) { fullScreen = false }
+    Group {
+      if let preview {
+        Button { fullScreen = true } label: {
+          Image(uiImage: preview).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 20))
+        }.buttonStyle(.plain).accessibilityIdentifier("detail-image").accessibilityLabel("Image")
+      } else {
+        Text("Image").frame(maxWidth: .infinity, alignment: .leading)
       }
+    }
+    .background {
+      GeometryReader { geo in
+        let pixels = Int(ceil(geo.size.width * scale))
+        Color.clear.task(id: pixels) {
+          guard pixels > 0 else { return }
+          let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: pixels, fillSquare: false)
+          if !Task.isCancelled { preview = image }
+        }
+      }
+    }
+    .fullScreenCover(isPresented: $fullScreen) {
+      ZStack(alignment: .topTrailing) {
+        ZoomView(path: path, preview: preview).ignoresSafeArea()
+        Button { fullScreen = false } label: {
+          Glyph("x", 22).frame(width: 44, height: 44).floatingGlass()
+        }.accessibilityLabel("Close").padding()
+      }.background(.black).preferredColorScheme(.dark)
+        .accessibilityAction(.escape) { fullScreen = false }
+    }
   }
 }
 
 private struct ZoomView: UIViewRepresentable {
-  let image: UIImage
+  let path: String
+  let preview: UIImage?
   func makeUIView(context: Context) -> ImageScroll {
     let view = ImageScroll()
-    view.picture.image = image
+    view.path = path
+    view.picture.image = preview
     view.addSubview(view.picture)
     view.delegate = view
     view.maximumZoomScale = 6
@@ -37,9 +92,14 @@ private struct ZoomView: UIViewRepresentable {
     return view
   }
   func updateUIView(_ view: ImageScroll, context: Context) {}
+  static func dismantleUIView(_ view: ImageScroll, coordinator: ()) {
+    view.decode?.cancel()
+  }
 
   final class ImageScroll: UIScrollView, UIScrollViewDelegate {
     let picture = UIImageView()
+    var path = ""
+    var decode: Task<Void, Never>?
     private var viewport = CGSize.zero
     override func layoutSubviews() {
       super.layoutSubviews()
@@ -50,11 +110,28 @@ private struct ZoomView: UIViewRepresentable {
         let fit = min(bounds.width / size.width, bounds.height / size.height)
         picture.frame = CGRect(x: 0, y: 0, width: size.width * fit, height: size.height * fit)
         contentSize = picture.bounds.size
+        updateResolution()
       }
       picture.center = CGPoint(x: max(bounds.width, contentSize.width) / 2,
                                y: max(bounds.height, contentSize.height) / 2)
     }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+      updateResolution()
+    }
+
+    // Keep the existing pixels during the gesture. Replace just the bitmap
+    // once the scale settles, without resetting the zoom or scroll position.
+    private func updateResolution() {
+      decode?.cancel()
+      let width = Int(ceil(picture.frame.width * traitCollection.displayScale))
+      guard width > 0, width != picture.image?.cgImage?.width else { return }
+      decode = Task { [weak self, path] in
+        let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: width, fillSquare: false)
+        if !Task.isCancelled, let image { self?.picture.image = image }
+      }
+    }
+
     @objc func doubleTap(_ gesture: UITapGestureRecognizer) {
       let animated = !UIAccessibility.isReduceMotionEnabled
       if zoomScale > 1 { setZoomScale(1, animated: animated); return }

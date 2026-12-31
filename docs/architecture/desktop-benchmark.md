@@ -247,6 +247,7 @@ for commands, results, and measurement limits.
 
 On Linux, macOS and Windows run
 `./bench run service.capture-memory,service.alloc-memory,service.sync-memory --json`
+`./bench run service.text-memory,service.search-memory --json`
 and `./bench run service.auto-memory --json`. Full checks select these
 for daemon memory changes. Scheduled full checks also run
 `./bench run service.sync-soak --json` and `./bench run service.auto-soak --json`
@@ -255,6 +256,19 @@ strict. Initial budgets use Windows measurements and require validation on
 the other runners. Compare like platforms only. Windows measures private
 working set, Linux measures PSS and macOS measures physical footprint.
 
+* `service.text-memory` starts an isolated production daemon with sync
+  disabled. Send 60 distinct 16 KiB texts through `unic`, require a
+  history ID for every submission and verify exactly 60 rows. The
+  elapsed time includes CLI startup and the final list request.
+* `service.search-memory` seeds 10,000 ordered SQLite records before
+  starting a separate daemon. Use the local API to repeat a common term,
+  a unique ID and a miss 12 times. Require a complete index and 20, 1
+  and 0 ordered hits respectively. Repeat all 36 queries after 13 seconds
+  of inactivity. Record both first-query times and the full series.
+  Both history checks use the same PID throughout each workload and
+  sample its natural footprint every 500 ms from 30 to 35 seconds after
+  verification. All 11 samples must be present and below 24,000,000
+  bytes. See `history-memory.jsonl` in each scenario directory.
 * `service.capture-memory` reads one image through the native adapter in a
   dedicated process. Windows uses a private window station and 5120 ? 2880
   24-bit DIB. macOS uses a named pasteboard and Linux uses a private X server
@@ -264,13 +278,20 @@ working set, Linux measures PSS and macOS measures physical footprint.
 * `service.alloc-memory` takes the worst bytes and allocations per operation
   over three four-operation runs. A 7 MiB receive must stay below 9 MiB
   and 32 allocations, submission JSON below 20 MiB and 512 allocations,
-  and QR processing below 4 MiB and 2,048 allocations. See `allocation.txt`.
+  and QR processing below 4 MiB and 2,048 allocations. Check the 2 MiB
+  index operation below 3 MiB and 32 allocations. PNG reads with known
+  and unknown lengths must stay below 8 MiB and 16 allocations, and
+  16 MiB and 64 allocations respectively. For 1 KiB, 1 MiB plus tag and
+  4 MiB plus tag relay downloads require less than 64 KiB, 1.5 MiB and
+  5 MiB respectively, each below 256 allocations. These limits allow
+  transient HTTP setup costs while guarding against an extra full-size
+  buffer on large reads. See `allocation.txt` for B/op and allocs/op.
 * `service.sync-memory` runs three batches of six distinct 1536 ? 1536 PNGs
   on the same pair of production daemons. `service.sync-soak` runs 52 batches
   (at least 30 minutes). The sender uses the local submissions API. Verify
   remote receipt and receiver history SHA-256 on every transfer. For each
   PID require peak below 80 MB during transfer (25 ms sampling) and the next
-  30 seconds (200 ms sampling), then below 32 MB for five seconds. Each later
+  30 seconds (200 ms sampling), then below 24 MB for five seconds. Each later
   settled median must be less than 8 MB above the first. See `sync-memory.jsonl`.
   Sampling can miss shorter spikes. Native capture and API submission are
   separate experiments.
@@ -296,7 +317,7 @@ The [mobile binding case](../../e2e/CASES.md) exercises the shared Android
 and iOS observation path with two embedded Engines on a host. It checks
 three batches of three unique 1024 ? 1024 PNGs, remote digests, combined
 Go heap peak below 80 MB, average allocations including fixture generation
-below 64 MiB per image, natural retained heap median below 32 MB after
+below 64 MiB per image, natural retained heap median below 24 MB after
 30 seconds and post-GC object growth below 8 MB from batch one. It does
 not measure native app memory, device clipboard access or UI overhead.
 
@@ -346,9 +367,9 @@ per source, including the internal warm-up and settling windows. They reject
 
 | ID | Scope | Strict limit per window |
 | --- | --- | ---: |
-| `service.memory-gate` | Audit, paired image transfer and reconnect, thirteen windows | 80,000,000 bytes active and early recovery, 32,000,000 otherwise |
-| `service.audit-memory` | Startup and post-query, two windows | 32,000,000 bytes |
-| `service.reconnect` | Offline, post-search and online, three windows | 32,000,000 bytes |
+| `service.memory-gate` | Audit, paired image transfer and reconnect, thirteen windows | 80,000,000 bytes active and early recovery, 24,000,000 otherwise |
+| `service.audit-memory` | Startup and post-query, two windows | 24,000,000 bytes |
+| `service.reconnect` | Offline, post-search and online, three windows | 24,000,000 bytes |
 | `desktop.helper-memory` | Resident Helper with a configured shortcut and notifications, no windows | 15,000,000 bytes |
 | `desktop.idle-memory` | Visible History GUI, quiet samples | 100,000,000 bytes |
 
@@ -395,7 +416,7 @@ second apart.
 The same gate runs the paired image scenario with two isolated daemons and a
 loopback relay. It verifies delivery of six PNGs, then samples each daemon
 from 30 to 50 seconds after the transfer. Every physical footprint sample
-in the startup, paired idle, and settled windows must be below 32,000,000
+in the startup, paired idle, and settled windows must be below 24,000,000
 bytes per daemon. Transfer and the first 30 seconds of recovery must each
 stay below 80,000,000 bytes per daemon. Equality fails. Lifetime peaks are
 diagnostic.
@@ -434,7 +455,7 @@ daemon startup, pairing, readiness or shutdown records the setup step
 without exposing pairing data. After the hub restarts, the check measures
 three settled windows on this PID.
 Each window starts after 30 seconds of settling. Samples are 250 ms apart.
-Every hub footprint sample must be below the same 32,000,000 byte limit.
+Every hub footprint sample must be below the same 24,000,000 byte limit.
 The check verifies the expected peer count at the start, every five seconds
 and at the final sample of each window.
 

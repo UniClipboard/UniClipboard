@@ -78,6 +78,20 @@ var (
 // failure until we have bytes to validate or know the size is over budget.
 var errImageUnavailable = errors.New("clipboard image unavailable")
 
+// Windows can keep the published PNG and DIBV5 in the writer's working set
+// until that process next opens the clipboard. Give it one chance to release
+// those copies without fetching data or waiting for another clipboard user.
+func releaseImageBuffers(s clip.Snapshot) {
+	if len(s.Files) != 0 || !s.ImageCandidate() {
+		return
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if ok, _, _ := openClipboard.Call(0); ok != 0 {
+		_, _, _ = closeClipboard.Call()
+	}
+}
+
 func desktopReadImage(ctx context.Context, format clipboard.Format, limit int64) ([]byte, error) {
 	if format == clipboard.FmtImage {
 		img, err := prepareBitmap(ctx, limit)
@@ -142,6 +156,17 @@ func readWriteMarker(ctx context.Context) []byte {
 	return data[:clip.WriteMarkerSize]
 }
 
+// lockClipboardMemory returns a view of a Win32 movable block. The caller
+// bounds size by GlobalSize or its own allocation and must call GlobalUnlock
+// after the last access. The slice cannot outlive the lock.
+func lockClipboardMemory(handle uintptr, size int) ([]byte, error) {
+	ptr, _, err := globalLock.Call(handle)
+	if ptr == 0 {
+		return nil, err
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(ptr)), size), nil //nolint:govet // GlobalLock returns a process pointer as uintptr.
+}
+
 func readBoundedGlobal(id uintptr, limit int64) ([]byte, error) {
 	handle, _, _ := getClipboardData.Call(id)
 	if handle == 0 {
@@ -154,13 +179,12 @@ func readBoundedGlobal(id uintptr, limit int64) ([]byte, error) {
 	if uint64(size) > uint64(limit) {
 		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 	}
-	ptr, _, _ := globalLock.Call(handle)
-	if ptr == 0 {
+	data, err := lockClipboardMemory(handle, int(size))
+	if err != nil {
 		return nil, errImageUnavailable
 	}
 	defer func() { _, _, _ = globalUnlock.Call(handle) }()
-	// GlobalLock returns a process pointer as uintptr. GlobalSize was checked.
-	return bytes.Clone(unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size))), nil //nolint:govet // Win32 returns this pointer as uintptr.
+	return bytes.Clone(data), nil
 }
 
 func prepareBitmap(ctx context.Context, limit int64) (image.Image, error) {
@@ -199,13 +223,11 @@ func readBitmap(ctx context.Context, id uintptr, limit int64) (image.Image, erro
 	if uint64(size) > uint64(limit) {
 		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 	}
-	ptr, _, _ := globalLock.Call(handle)
-	if ptr == 0 {
+	data, err := lockClipboardMemory(handle, int(size))
+	if err != nil {
 		return nil, errImageUnavailable
 	}
 	defer func() { _, _, _ = globalUnlock.Call(handle) }()
-	// GlobalLock returns a process pointer as uintptr. GlobalSize bounds the view.
-	data := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size)) //nolint:govet // Win32 returns this pointer as uintptr.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

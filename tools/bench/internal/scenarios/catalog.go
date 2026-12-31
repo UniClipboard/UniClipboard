@@ -93,6 +93,8 @@ func Catalog() []Workload {
 		case id == "service.auto-memory" || id == "service.auto-soak":
 			w.Tags = []string{"unic_e2e"}
 			w.Effects = append(w.Effects, "private native clipboards", "local peers")
+		case id == "service.text-memory" || id == "service.search-memory":
+			// Isolated local daemon on all desktop platforms.
 		case report.SyncCycles(id) > 0:
 			w.Effects = append(w.Effects, "local peers")
 		case w.Limit != 0:
@@ -111,11 +113,13 @@ func Catalog() []Workload {
 	add("engine.contention", "Profile concurrent commits", "", "pprof", "3 batches of 20", "cumulative mutex delay", true)
 	add("engine.lifecycle", "Reopen after failed starts", "", "test", "6 failures", "heap, goroutines", true)
 	add("service.capture-memory", "Read a private native clipboard image", "", "native", "5K CF_DIB on Windows, 4K PNG on macOS and X11", "peak <192 MiB and allocated <96 MiB", false)
-	add("service.alloc-memory", "Bound allocations per image operation", "", "test", "7 MiB receive and JSON, 1536px QR", "allocated bytes and objects per operation", false)
-	add("service.auto-memory", "Check native clipboard to clipboard automatic sync", "", "unic_e2e", "3 batches of six 1536px PNGs", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
-	add("service.auto-soak", "Check sustained automatic clipboard sync", "", "unic_e2e", "52 batches of six 1536px PNGs", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
-	add("service.sync-memory", "Check repeated sync peaks and settled growth", "", "production", "3 bursts of six unique 1536px PNGs on one pair", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
-	add("service.sync-soak", "Check sustained sync on one daemon pair", "", "production", "52 bursts of six unique 1536px PNGs, at least 30 minutes", "per daemon: active <80 MB, settled <32 MB, growth <8 MB", false)
+	add("service.text-memory", "Check settled daemon memory after CLI writes", "", "production", "60 distinct 16 KiB text submissions with sync off", "settled <24 MB, write and verification time", false)
+	add("service.search-memory", "Check settled daemon memory after reopening history search", "", "production", "10000 rows, 36 queries before and after 13s idle", "settled <24 MB, first and reopened search time", false)
+	add("service.alloc-memory", "Bound Go allocations per operation", "", "test", "7 MiB receive and JSON, 1536px QR, 2 MiB index, PNG reads and three relay sizes", "allocated bytes and objects per operation", false)
+	add("service.auto-memory", "Check native clipboard to clipboard automatic sync", "", "unic_e2e", "3 batches of six 1536px PNGs", "per daemon: active <80 MB, settled <24 MB, growth <8 MB", false)
+	add("service.auto-soak", "Check sustained automatic clipboard sync", "", "unic_e2e", "52 batches of six 1536px PNGs", "per daemon: active <80 MB, settled <24 MB, growth <8 MB", false)
+	add("service.sync-memory", "Check repeated sync peaks and settled growth", "", "production", "3 bursts of six unique 1536px PNGs on one pair", "per daemon: active <80 MB, settled <24 MB, growth <8 MB", false)
+	add("service.sync-soak", "Check sustained sync on one daemon pair", "", "production", "52 bursts of six unique 1536px PNGs, at least 30 minutes", "per daemon: active <80 MB, settled <24 MB, growth <8 MB", false)
 	add("service.memory-gate", "Check thirteen daemon footprint windows", "", "production+probe", "audit, production paired images, search and eight peers", "13 peak footprints, search P95 and recovery time", false)
 	add(report.ClipboardLatency, "Check clipboard processing on both sides of a local Relay", "", "test", "10 copies each of 128-byte text, 1 MiB PNG and 5 MiB file", "median ms from copy to first Relay request and receive commit to clipboard write, including first writes to 5 fresh pasteboards, plus transfer and copy to readback observations", false)
 	add("service.audit-memory", "Check startup and settled audit footprint", "", "production", "12 segments, 60000 samples, 3 queries", "2 peak footprints", false)

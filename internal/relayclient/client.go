@@ -1583,17 +1583,7 @@ func (c *Client) DownloadChunk(ctx context.Context, owner relaycrypto.Signer, ma
 	}
 	ctHeader := strings.ToLower(strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0]))
 	if ctHeader == "application/octet-stream" {
-		data, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
-		if rerr != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, &Error{Code: "unavailable"}
-		}
-		if int64(len(data)) > maxBytes {
-			return nil, &Error{Code: "limit_exceeded"}
-		}
-		return data, nil
+		return readChunkBody(ctx, resp, maxBytes)
 	}
 	var pd PresignedDownload
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&pd); err != nil {
@@ -1655,7 +1645,24 @@ func (c *Client) downloadPresignedChunk(ctx context.Context, pd *PresignedDownlo
 		_, _ = io.Copy(io.Discard, io.LimitReader(sResp.Body, 4096))
 		return nil, mapHTTPStatus(sResp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(sResp.Body, maxBytes+1))
+	return readChunkBody(ctx, sResp, maxBytes)
+}
+
+func readChunkBody(ctx context.Context, resp *http.Response, maxBytes int64) ([]byte, error) {
+	// Content-Length is only a bounded allocation hint. Read through EOF
+	// to preserve transport errors and detect an extra byte independently.
+	r := io.LimitReader(resp.Body, maxBytes+1)
+	var data []byte
+	var err error
+	// Small messages get little benefit from reserving a separate buffer.
+	if size := resp.ContentLength; size > 4<<10 && size <= maxBytes && size <= relaycrypto.MaxChunkSize+relaycrypto.GCMTagSize {
+		var buf bytes.Buffer
+		buf.Grow(int(size) + bytes.MinRead)
+		_, err = buf.ReadFrom(r)
+		data = buf.Bytes()
+	} else {
+		data, err = io.ReadAll(r)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

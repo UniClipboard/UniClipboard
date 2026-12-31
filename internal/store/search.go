@@ -60,13 +60,20 @@ func openSearch(db *sql.DB, path string) (*sql.DB, error) {
 	if _, err := db.Exec(searchSchema); err != nil {
 		return nil, err
 	}
-	r, err := sql.Open(sqldb.Driver, "file:"+path+storeOptions(sqldb.SearchOptions))
+	options := storeOptions(sqldb.SearchOptions)
+	switch runtime.GOOS {
+	case "linux", "android", "ios":
+		// Bound the independent reader without evicting the writer's pages
+		// or forcing the next search to reopen the database.
+		options += sqldb.HistorySearchCache
+	}
+	r, err := sql.Open(sqldb.Driver, "file:"+path+options)
 	if err != nil {
 		return nil, err
 	}
 	r.SetMaxOpenConns(1)
 	r.SetMaxIdleConns(1)
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		r.SetConnMaxIdleTime(10 * time.Second)
 	}
 	if err = r.Ping(); err != nil {

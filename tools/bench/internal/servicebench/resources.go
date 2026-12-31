@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 )
 
@@ -46,7 +47,11 @@ func (r run) captureMemory(ctx context.Context) ([]sample.Metric, error) {
 }
 
 func (r run) allocationMemory(ctx context.Context) ([]sample.Metric, error) {
-	cmd := exec.CommandContext(ctx, "go", "test", "-p=1", "-run=^$", "-bench=^Benchmark(ReceivePNG|SubmissionJSON|QRImage)$", "-benchmem", "-benchtime=4x", "-count=3", "./engine/internal/receive", "./app/service/internal/server", "./internal/plugins/builtinpreview")
+	cmd := exec.CommandContext(ctx, "go", "test", "-p=1", "-run=^$",
+		"-bench=^Benchmark(ReceivePNG|SubmissionJSON|QRImage|IndexBlob|ReadPNGPart|DownloadGrantedChunk)$",
+		"-benchmem", "-benchtime=4x", "-count=3",
+		"./engine/internal/receive", "./app/service/internal/server", "./internal/plugins/builtinpreview",
+		"./engine/internal/history", "./internal/clipboardintegration", "./internal/relayclient")
 	cmd.Dir = r.root
 	cmd.Env = append(cmd.Environ(), "GOFLAGS=", "GOWORK=off")
 	out, err := cmd.Output()
@@ -61,7 +66,7 @@ func (r run) allocationMemory(ctx context.Context) ([]sample.Metric, error) {
 
 func allocationMetrics(out string) ([]sample.Metric, error) {
 	var metrics []sample.Metric
-	for _, bench := range []struct{ name, key string }{{"ReceivePNG", "receive"}, {"SubmissionJSON", "submission"}, {"QRImage", "qr"}} {
+	for _, bench := range report.AllocationCases() {
 		count := 0
 		var bytes, allocs uint64
 		for line := range strings.SplitSeq(out, "\n") {
@@ -70,10 +75,14 @@ func allocationMetrics(out string) ([]sample.Metric, error) {
 				continue
 			}
 			name, _, _ := strings.Cut(fields[0], "-")
-			if name != "Benchmark"+bench.name {
+			if name != "Benchmark"+bench.Benchmark {
 				continue
 			}
-			if len(fields) != 8 || fields[1] != "4" || fields[5] != "B/op" || fields[7] != "allocs/op" {
+			// SetBytes adds a throughput column before B/op.
+			if len(fields) == 10 && fields[5] == "MB/s" {
+				fields = append(fields[:4], fields[6:]...)
+			}
+			if len(fields) != 8 || fields[1] != "4" || fields[3] != "ns/op" || fields[5] != "B/op" || fields[7] != "allocs/op" {
 				return nil, errors.New("invalid allocation sample")
 			}
 			b, e := strconv.ParseUint(fields[4], 10, 64)
@@ -86,9 +95,9 @@ func allocationMetrics(out string) ([]sample.Metric, error) {
 			count++
 		}
 		if count != 3 {
-			return nil, fmt.Errorf("expected three measurements for %s", bench.name)
+			return nil, fmt.Errorf("expected three measurements for %s", bench.Benchmark)
 		}
-		metrics = append(metrics, sample.Metric{Name: bench.key + "_bytes", Unit: "bytes", Value: float64(bytes)}, sample.Metric{Name: bench.key + "_allocations", Unit: "allocations", Value: float64(allocs)})
+		metrics = append(metrics, sample.Metric{Name: bench.Key + "_bytes", Unit: "bytes", Value: float64(bytes)}, sample.Metric{Name: bench.Key + "_allocations", Unit: "allocations", Value: float64(allocs)})
 	}
 	return metrics, nil
 }

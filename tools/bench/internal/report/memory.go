@@ -10,7 +10,7 @@ import (
 // Fixed native checks use strict byte ceilings for their specified windows.
 const (
 	QuickPanelMemory = "desktop.quick-panel-memory"
-	ServiceLimit     = 32_000_000
+	ServiceLimit     = 24_000_000
 	HelperLimit      = 15_000_000
 	DesktopLimit     = 100_000_000
 )
@@ -33,7 +33,7 @@ func MemoryLimit(id string) uint64 {
 		return 192 << 20
 	case "service.alloc-memory":
 		return 20 << 20
-	case "service.auto-memory", "service.auto-soak", "service.sync-memory", "service.sync-soak", "service.memory-gate", "service.audit-memory", "service.reconnect":
+	case "service.text-memory", "service.search-memory", "service.auto-memory", "service.auto-soak", "service.sync-memory", "service.sync-soak", "service.memory-gate", "service.audit-memory", "service.reconnect":
 		return ServiceLimit
 	case QuickPanelMemory:
 		return 40 << 20
@@ -46,10 +46,34 @@ func MemoryLimit(id string) uint64 {
 	}
 }
 
+// AllocationCase identifies one required -benchmem result.
+type AllocationCase struct {
+	Benchmark, Key string
+	Bytes, Objects uint64
+}
+
+// AllocationCases binds every required Go benchmark to both per-operation
+// limits. The runner and offline reports must require the same subcases.
+func AllocationCases() []AllocationCase {
+	return []AllocationCase{
+		{"ReceivePNG", "receive", 9 << 20, 32},
+		{"SubmissionJSON", "submission", 20 << 20, 512},
+		{"QRImage", "qr", 4 << 20, 2048},
+		{"IndexBlob", "index_blob", 3 << 20, 32},
+		{"ReadPNGPart/unknown", "png_unknown", 16 << 20, 64},
+		{"ReadPNGPart/exact", "png_exact", 8 << 20, 16},
+		{"DownloadGrantedChunk/1024", "relay_1k", 64 << 10, 256},
+		{"DownloadGrantedChunk/1048592", "relay_1m", 1536 << 10, 256},
+		{"DownloadGrantedChunk/4194320", "relay_4m", 5 << 20, 256},
+	}
+}
+
 func memoryWindows(id string) []string {
 	audit := []string{"startup_peak_bytes", "after_audit_peak_bytes"}
 	hub := []string{"offline_peak_bytes", "after_search_peak_bytes", "online_peak_bytes"}
 	switch id {
+	case "service.text-memory", "service.search-memory":
+		return []string{"settled_peak_bytes"}
 	case "service.audit-memory":
 		return audit
 	case "service.reconnect":
@@ -57,7 +81,11 @@ func memoryWindows(id string) []string {
 	case "service.capture-memory":
 		return []string{"capture_peak_bytes", "capture_allocated_bytes"}
 	case "service.alloc-memory":
-		return []string{"receive_bytes", "receive_allocations", "submission_bytes", "submission_allocations", "qr_bytes", "qr_allocations"}
+		var keys []string
+		for _, c := range AllocationCases() {
+			keys = append(keys, c.Key+"_bytes", c.Key+"_allocations")
+		}
+		return keys
 	case "service.auto-memory", "service.auto-soak", "service.sync-memory", "service.sync-soak":
 		var keys []string
 		for cycle := 1; cycle <= SyncCycles(id); cycle++ {
@@ -101,22 +129,18 @@ func memoryRule(id, name string, value float64) (string, bool) {
 		}
 		return fmt.Sprintf("value < %d bytes", limit), value >= float64(limit)
 	}
-	switch name {
-	case "capture_allocated_bytes":
-		limit = 96 << 20
-	case "receive_bytes":
-		limit = 9 << 20
-	case "qr_bytes":
-		limit = 4 << 20
-	case "qr_allocations":
-		limit = 2048
-	case "receive_allocations":
-		limit = 32
-	case "submission_allocations":
-		limit = 512
+	if id == "service.alloc-memory" {
+		for _, c := range AllocationCases() {
+			switch name {
+			case c.Key + "_allocations":
+				return fmt.Sprintf("allocations < %d", c.Objects), value >= float64(c.Objects)
+			case c.Key + "_bytes":
+				return fmt.Sprintf("value < %d bytes", c.Bytes), value >= float64(c.Bytes)
+			}
+		}
 	}
-	if strings.HasSuffix(name, "_allocations") {
-		return fmt.Sprintf("allocations < %d", limit), value >= float64(limit)
+	if name == "capture_allocated_bytes" {
+		limit = 96 << 20
 	}
 	if strings.HasSuffix(name, "_growth_bytes") {
 		limit = 8_000_000
@@ -136,7 +160,7 @@ func MemoryFindings(r *Report) ([]CompareFinding, error) {
 			continue
 		}
 		supported := r.Environment.OS == "darwin" && r.Environment.HostArch == "arm64"
-		if s.ID == "service.capture-memory" || s.ID == "service.alloc-memory" || SyncCycles(s.ID) > 0 {
+		if s.ID == "service.capture-memory" || s.ID == "service.alloc-memory" || s.ID == "service.text-memory" || s.ID == "service.search-memory" || SyncCycles(s.ID) > 0 {
 			supported = slices.Contains([]string{"windows", "linux", "darwin"}, r.Environment.OS)
 		}
 		if s.ID == QuickPanelMemory {
@@ -194,7 +218,7 @@ func (r *Report) MemorySummary() string {
 				checks = append(checks, k+" "+rule)
 			}
 		} else if SyncCycles(s.ID) > 0 || s.ID == "service.memory-gate" {
-			checks = append(checks, s.ID+" requires idle < 32 MB and active or early recovery < 80 MB per daemon")
+			checks = append(checks, s.ID+" requires idle < 24 MB and active or early recovery < 80 MB per daemon")
 			if SyncCycles(s.ID) > 0 {
 				checks = append(checks, "Settled growth must stay below 8 MB")
 			}

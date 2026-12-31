@@ -258,9 +258,9 @@ Noninteractive `send` without `--to`, the interactive transfer code option and `
 
 The receiver submits an `api.TransferOffer` through `Engine.AdmitTransfer` before reading data, writes files into a private inbox directory and completes into the ordinary received pipeline. The host may reuse representation buffers after `TransferInbox.Complete` returns. History origin is `external` with plugin ID `unic.transfer`. The transfer never creates a device or trust. The sender keeps its prepared transfer payload in memory. Delivery means that the receiver verified payload hashes and sent a protocol ACK. The ACK precedes receiver file placement and pipeline completion; it does not prove history persistence or system clipboard application. Addresses, tokens, codes and links are never logged.
 
-The marketplace, standalone CLI installer and Desktop updater use
+The marketplace, standalone CLI installer, Desktop updater and report client use
 [downloadproxy](../../internal/downloadproxy) for outbound HTTP requests.
-The service reads the [local setting](../contracts/local-service-config-contract.md#download-proxy)
+The service reads the [local setting](../contracts/local-service-config-contract.md#network-proxy)
 for catalog refreshes and plugin installations, including installations
 from a repository URL. Standalone `unic plugin install` reads the profile
 itself. Each manual operation uses its own connection pool. No process proxy variables or shared HTTP defaults change.

@@ -823,6 +823,11 @@ records, clipboard data, raw errors, addresses including `blocked_ip`,
   exclusions and retention period in a single confirmation. Do not display
   individual events or raw JSON. Reject previews older than five minutes.
   Freeze the exact bytes for this foreground session only.
+- Read the saved [network proxy](local-service-config-contract.md#network-proxy)
+  before every POST (including retry), GET and DELETE from either entry point.
+  The local service need not be running. If the profile cannot be read or
+  validated, send no request. Never fall back to a direct connection when a
+  manual proxy fails. Keep the report key inside the HTTPS request.
 - Target only `https://reports.uniclipboard.app/v1/reports`. Reject redirects.
   Use no cookies, support credentials or user-selected destinations.
   After confirmation generate a fresh 32-byte random nonce. Persist the key
@@ -836,6 +841,8 @@ records, clipboard data, raw errors, addresses including `blocked_ip`,
 - A lost or invalid reply leaves an unconfirmed operation. GET can recover
   its receipt after restart. Only a definitive 404 permits one manual
   byte-identical retry with the original key in the creation window.
+  A local proxy configuration error before dispatch preserves that retry.
+  Once the request might have been sent, the retry is spent.
   Never retry on startup. Respect method-specific Retry-After delays.
 - Persist deletion intent before DELETE. Suppress copy, upload and recovery
   for that operation immediately. Retain only the deletion action on

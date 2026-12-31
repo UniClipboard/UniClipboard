@@ -89,7 +89,7 @@ idle window or keeps its process-level runtime warm. The setting does not
 retain hidden windows, history payloads, preview caches, captured target
 identity or temporary clipboard state.
 
-## Download proxy
+## Network proxy
 
 The revision-checked `/v1/config` accepts `desktop.download_proxy` as one
 profile-local string. The default is `"auto"`. An omitted or empty value
@@ -110,16 +110,19 @@ cleared. The setting is excluded from portable settings backups.
   Reject invalid saves without changing the previous revision. Never echo
   invalid input in diagnostics.
 - Saving takes effect without restarting. Each new marketplace refresh,
-  installation, feed request or download reads the current setting.
-  A manual check can reuse a matching scheduled check already in flight.
-  In manual mode, retries keep the selected proxy, ignore environment
-  exclusions such as `NO_PROXY` and never fall back to a direct connection.
+  installation, feed request, download or diagnostic report request reads
+  the current setting. A manual update check can reuse a matching scheduled
+  check already in flight. Retries within one download keep its proxy.
+  A user-initiated report retry reads the setting again.
+  Manual proxy selection ignores environment exclusions such as `NO_PROXY`
+  and never falls back to a direct connection.
   Existing cache and installed content remain available.
 
-The only consumers are [plugin downloads](local-service-plugins-contract.md#marketplace-and-installation-lifecycle)
-and [Desktop updates](local-service-contract.md#desktop-updates). Pairing,
-sync, LAN Direct, Relay, plugin execution and external package managers
-are independent. No proxy value is added to a pairing or sync message.
+The setting covers [plugin downloads](local-service-plugins-contract.md#marketplace-and-installation-lifecycle),
+[Desktop updates](local-service-contract.md#desktop-updates) and
+[Desktop diagnostic reports](observability-contract.md#desktop-support-reports).
+Pairing, sync, LAN Direct, Relay, telemetry, plugin execution and external
+package managers remain independent. No proxy value is added to a pairing or sync message.
 
 ## Desktop language configuration
 

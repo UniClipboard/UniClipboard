@@ -382,6 +382,9 @@ def verify_record_surfaces(phone):
             assert any(n.get("text") == "icons/app-icon.png" for n in nodes)
         phone.screenshot("detail-" + name)
         if i == 0:
+            assert unique(nodes, "detail-star")["selected"] == "true"
+            phone.tap("detail-star")
+            assert unique(detail(kind), "detail-star")["selected"] == "false"
             phone.tap("detail-star")
             assert unique(detail(kind), "detail-star")["selected"] == "true"
             phone.screenshot("detail-starred")
@@ -724,6 +727,7 @@ def verify_preferences(phone, record):
         visit("sync")
         phone.tap("settings-history")
         phone.element("history-cleanup")
+        assert phone.element("exclude-favorite")["checked"] == "true"
         phone.screenshot("preferences-history")
         phone.tap("retention-days")
         phone.element("retention-days-90")

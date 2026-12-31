@@ -86,7 +86,7 @@ export struct PreferencesPage {
         if (epoch !== this.epoch) return;
         const excluded = this.state.settings.value.history?.excluded_tags ?? [];
         this.tags = Array.from(new Set<string>(names.concat(excluded)))
-          .filter((tag: string) => !['pinned', 'starred', 'favorite'].includes(tag));
+          .filter((tag: string) => !['pinned', 'favorite'].includes(tag));
       }
     } catch {
       if (epoch === this.epoch) this.usage = -1;
@@ -276,7 +276,7 @@ export struct PreferencesPage {
     Explanation('缩短保留时间或降低上限可能清除旧记录。选择“不限”可取消对应限制。')
     SectionTitle('自动清理时保留')
     Column() {
-      this.excludeRow('starred', '收藏', 'exclude-starred')
+      this.excludeRow('favorite', '收藏', 'exclude-favorite')
       DividerRow(16)
       this.excludeRow('pinned', '置顶', 'exclude-pinned')
       ForEach(this.tags, (name: string, index: number) => {

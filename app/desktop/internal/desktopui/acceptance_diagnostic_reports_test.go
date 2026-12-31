@@ -487,9 +487,19 @@ func verifyReportProxy(t *testing.T) {
 	const down = "127.0.0.1:1"
 	base := origin.Client().Transport.(*http.Transport).Clone()
 	base.TLSClientConfig.ServerName = "127.0.0.1"
-	base.Proxy = func(*http.Request) (*url.URL, error) {
+	release := make(chan struct{})
+	defer close(release)
+	base.Proxy = func(req *http.Request) (*url.URL, error) {
 		automatic.Add(1)
-		return nil, net.ErrClosed
+		if req.Header.Get("Authorization") != "" || req.Body != nil || req.URL.Path != "" {
+			t.Error("proxy lookup received more than the report origin")
+		}
+		select {
+		case <-release:
+		case <-time.After(3 * time.Second):
+			t.Error("report client waited for the stalled proxy lookup")
+		}
+		return nil, nil
 	}
 	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		switch addr {
@@ -538,9 +548,11 @@ func verifyReportProxy(t *testing.T) {
 	// Do not invoke the real Windows system proxy or PAC discovery in this lab.
 	if runtime.GOOS != "windows" {
 		save("auto")
-		r, err = c.Check(ctx, r)
-		if !errors.Is(err, reports.ErrUnconfirmed) || automatic.Load() != 1 {
-			t.Fatal("clearing the proxy did not restore the default selector")
+		short, stop := context.WithTimeout(ctx, 250*time.Millisecond)
+		r, err = c.Check(short, r)
+		stop()
+		if !errors.Is(err, reports.ErrUnconfirmed) || !errors.Is(short.Err(), context.DeadlineExceeded) || automatic.Load() != 1 {
+			t.Fatal("automatic selection did not respect the report deadline")
 		}
 	}
 	before := automatic.Load()

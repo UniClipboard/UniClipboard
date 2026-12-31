@@ -386,7 +386,7 @@ struct HistoryPress: ViewModifier {
       .animation(reduced ? nil : .easeOut(duration: touching ? 0.18 : 0.15), value: touching)
       // Register the hold first so it does not wait for the double-tap timeout.
       .onLongPressGesture(minimumDuration: 0.35, perform: hold, onPressingChanged: { touching = $0 })
-      .onTapGesture(count: 2, perform: doubleTap)
       .onTapGesture(perform: tap)
+      .simultaneousGesture(TapGesture(count: 2).onEnded { doubleTap() })
   }
 }

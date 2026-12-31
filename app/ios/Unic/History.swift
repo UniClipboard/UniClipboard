@@ -310,7 +310,11 @@ extension History {
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
       .accessibilityIdentifier((workspace.expanded || layout == "grid" ? "history-card-" : "history-row-") + clip.id)
       .accessibilityAction { tap() }
-      .modifier(HistoryPress(tap: tap, doubleTap: { if selecting { tap() } else { copy(clip) } }, hold: {
+      .modifier(HistoryPress(tap: tap, doubleTap: {
+        guard !selecting else { return }
+        if !workspace.side { opened = nil }
+        copy(clip)
+      }, hold: {
         guard !selecting else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         context = clip

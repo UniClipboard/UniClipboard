@@ -27,6 +27,7 @@
 		1C8292F78C4F0E7C4526A03B /* KeyboardPillContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F757AB6B58910F7482BB95A0 /* KeyboardPillContent.swift */; };
 		1EE685AD712695CBA55C4C442753E56E /* MobileAppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB7E8FE98E234B1223621CC108140334 /* MobileAppGroup.swift */; };
 		1FED1C717C1107C766D3EC1E /* EngineHostDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = E63C4BB9B4CFBE1E6B4CCCDA /* EngineHostDiagnostics.swift */; };
+		248BF64B78EDEC27BDC53355 /* AVCaptureQRScannerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDEE9CB250247606564746D4 /* AVCaptureQRScannerViewController.swift */; };
 		2822843327E275E667F7B4D0 /* NetworkPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DDFAD8CD27A90AD4E6FE693 /* NetworkPage.swift */; };
 		2C57626BC16EA874FFEDD9E594E85159 /* SendActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 778C59ED66D8E24768602B2B161AA1F2 /* SendActivityAttributes.swift */; };
 		2D354836DA106F48B5E78336E4AFF277 /* ExtensionDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A15A0EE58E9429B6F4AA89A027543A /* ExtensionDevice.swift */; };
@@ -296,6 +297,7 @@
 		CBC85471FE4E8431F8FBA100 /* KeyboardInteraction.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardInteraction.swift; path = Extensions/keyboard/KeyboardInteraction.swift; sourceTree = "<group>"; };
 		CBFF45A27918992084398EC8A2912965 /* zh-Hans */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "Extensions/share/zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		CC448AB3D4780E566972B6EC /* EngineHostSetup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EngineHostSetup.swift; path = Host/EngineHostSetup.swift; sourceTree = "<group>"; };
+		CDEE9CB250247606564746D4 /* AVCaptureQRScannerViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AVCaptureQRScannerViewController.swift; path = Host/AVCaptureQRScannerViewController.swift; sourceTree = "<group>"; };
 		CEC67B8B6898DECD816F5E74 /* Developer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Developer.swift; path = Unic/Developer.swift; sourceTree = "<group>"; };
 		D2A15A0EE58E9429B6F4AA89A027543A /* ExtensionDevice.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExtensionDevice.swift; path = Host/Extensions/ExtensionDevice.swift; sourceTree = "<group>"; };
 		D2CCD2A83482283C90FB44D5E8876316 /* ShortcutSyncCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShortcutSyncCoordinator.swift; path = Host/ShortcutSyncCoordinator.swift; sourceTree = "<group>"; };
@@ -468,6 +470,7 @@
 				3C855327B9EDCA1679D352FF /* EngineHostStorage.swift */,
 				681B391875AF35DBA7273EAE /* EngineMigrationBridge.swift */,
 				6B822236AFA1CFE70E2D3281 /* MediaPickerCoordinator.swift */,
+				CDEE9CB250247606564746D4 /* AVCaptureQRScannerViewController.swift */,
 				3091370938BDEBB322F9DDA7 /* MetricKitReports.swift */,
 			);
 			name = "iOS Host";
@@ -871,6 +874,7 @@
 				B76F4F0B8F4B816FE46E6F5F /* EngineHostStorage.swift in Sources */,
 				9739ECA39C9C73C1D4D19331 /* EngineMigrationBridge.swift in Sources */,
 				79A3A2EE52B285C3453108F4 /* MediaPickerCoordinator.swift in Sources */,
+				248BF64B78EDEC27BDC53355 /* AVCaptureQRScannerViewController.swift in Sources */,
 				B37444E1CEFF8DB07863D78F /* MetricKitReports.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

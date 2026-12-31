@@ -4,7 +4,7 @@ import VisionKit
 
 #if targetEnvironment(simulator)
 // Exercise the real full-screen presentation and cancellation without a camera.
-private let emptyScannerPreview = Bundle.main.bundleIdentifier == "app.uniclipboard.UniClipboard.dev"
+let emptyScannerPreview = Bundle.main.bundleIdentifier == "app.uniclipboard.UniClipboard.dev"
   && mobileLaunchOverride("UNIC_E2E_EMPTY_SCANNER") == "1"
 #endif
 
@@ -190,31 +190,14 @@ final class PairingQRScanner {
     return topViewController
   }
 
-  fileprivate static func installOverlay(
+  static func installOverlay(
     in container: UIView,
     buttonContainer: UIView,
     cancelLabel: String,
     hint: String,
-    target: AnyObject,
-    cancelAction: Selector
+    cancel: (target: AnyObject, action: Selector)
   ) {
-    let cancelButton = UIButton(type: .system)
-    var config = UIButton.Configuration.filled()
-    config.title = cancelLabel
-    config.baseBackgroundColor = UIColor.black.withAlphaComponent(0.48)
-    config.baseForegroundColor = .white
-    config.cornerStyle = .capsule
-    config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = .systemFont(ofSize: 17, weight: .semibold)
-      return outgoing
-    }
-    cancelButton.configuration = config
-    cancelButton.addTarget(target, action: cancelAction, for: .touchUpInside)
-    cancelButton.translatesAutoresizingMaskIntoConstraints = false
-    cancelButton.accessibilityLabel = cancelLabel
-    buttonContainer.addSubview(cancelButton)
+    let cancelButton = makeCancelButton(in: buttonContainer, label: cancelLabel, cancel: cancel)
 
     let reticle = UIView()
     reticle.isUserInteractionEnabled = false
@@ -261,6 +244,29 @@ final class PairingQRScanner {
       hintLabel.topAnchor.constraint(equalTo: reticle.bottomAnchor, constant: 24)
     ])
   }
+
+  private static func makeCancelButton(
+    in buttonContainer: UIView, label cancelLabel: String, cancel: (target: AnyObject, action: Selector)
+  ) -> UIButton {
+    let cancelButton = UIButton(type: .system)
+    var config = UIButton.Configuration.filled()
+    config.title = cancelLabel
+    config.baseBackgroundColor = UIColor.black.withAlphaComponent(0.48)
+    config.baseForegroundColor = .white
+    config.cornerStyle = .capsule
+    config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
+    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+      var outgoing = incoming
+      outgoing.font = .systemFont(ofSize: 17, weight: .semibold)
+      return outgoing
+    }
+    cancelButton.configuration = config
+    cancelButton.addTarget(cancel.target, action: cancel.action, for: .touchUpInside)
+    cancelButton.translatesAutoresizingMaskIntoConstraints = false
+    cancelButton.accessibilityLabel = cancelLabel
+    buttonContainer.addSubview(cancelButton)
+    return cancelButton
+  }
 }
 
 @available(iOS 16.0, *)
@@ -293,8 +299,7 @@ private final class VisionKitScanCoordinator: NSObject, DataScannerViewControlle
       buttonContainer: scanner.view,
       cancelLabel: cancelLabel,
       hint: hint,
-      target: self,
-      cancelAction: #selector(cancel)
+      cancel: (self, #selector(cancel))
     )
   }
 
@@ -359,161 +364,6 @@ private final class VisionKitScanCoordinator: NSObject, DataScannerViewControlle
   nonisolated func dataScannerDidCancel(_ dataScanner: DataScannerViewController) {
     Task { @MainActor in
       finish(with: nil)
-    }
-  }
-}
-
-@MainActor
-private final class AVCaptureQRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
-  private let cancelLabel: String
-  private let hint: String
-  private let onResult: (String?) -> Void
-  private let onError: (String, String) -> Void
-  private let session = AVCaptureSession()
-  private let sessionQueue = DispatchQueue(label: "app.uniclipboard.qrscanner")
-  private var previewLayer: AVCaptureVideoPreviewLayer?
-  private var completed = false
-
-  init(
-    cancelLabel: String,
-    hint: String,
-    onResult: @escaping (String?) -> Void,
-    onError: @escaping (String, String) -> Void
-  ) {
-    self.cancelLabel = cancelLabel
-    self.hint = hint
-    self.onResult = onResult
-    self.onError = onError
-    super.init(nibName: nil, bundle: nil)
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
-  }
-
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    view.backgroundColor = .black
-
-    #if targetEnvironment(simulator)
-    if emptyScannerPreview {
-      addOverlay()
-      return
-    }
-    #endif
-
-    guard let videoDevice = AVCaptureDevice.default(for: .video),
-          let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
-          session.canAddInput(videoInput) else {
-      fail(code: "unsupported", message: "QR scanning is unavailable on this device")
-      return
-    }
-    session.addInput(videoInput)
-
-    let metadataOutput = AVCaptureMetadataOutput()
-    guard session.canAddOutput(metadataOutput) else {
-      fail(code: "unsupported", message: "QR scanning is unavailable on this device")
-      return
-    }
-    session.addOutput(metadataOutput)
-    metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
-    if metadataOutput.availableMetadataObjectTypes.contains(.qr) {
-      metadataOutput.metadataObjectTypes = [.qr]
-    } else {
-      fail(code: "unsupported", message: "QR scanning is unavailable on this device")
-      return
-    }
-
-    let preview = AVCaptureVideoPreviewLayer(session: session)
-    preview.videoGravity = .resizeAspectFill
-    preview.frame = view.bounds
-    view.layer.addSublayer(preview)
-    previewLayer = preview
-    addOverlay()
-
-    let captureSession = session
-    sessionQueue.async {
-      captureSession.startRunning()
-    }
-  }
-
-  private func addOverlay() {
-    PairingQRScanner.installOverlay(
-      in: view,
-      buttonContainer: view,
-      cancelLabel: cancelLabel,
-      hint: hint,
-      target: self,
-      cancelAction: #selector(cancel)
-    )
-  }
-
-  override func viewDidLayoutSubviews() {
-    super.viewDidLayoutSubviews()
-    previewLayer?.frame = view.bounds
-  }
-
-  override func viewDidDisappear(_ animated: Bool) {
-    super.viewDidDisappear(animated)
-    stopSession()
-    if isBeingDismissed && !completed {
-      completed = true
-      onResult(nil)
-    }
-  }
-
-  @objc private func cancel() {
-    finish(with: nil)
-  }
-
-  private func stopSession() {
-    let captureSession = session
-    sessionQueue.async {
-      if captureSession.isRunning {
-        captureSession.stopRunning()
-      }
-    }
-  }
-
-  private func finish(with value: String?) {
-    guard !completed else { return }
-    completed = true
-    stopSession()
-    if presentingViewController != nil {
-      dismiss(animated: true) {
-        self.onResult(value)
-      }
-    } else {
-      onResult(value)
-    }
-  }
-
-  private func fail(code: String, message: String) {
-    guard !completed else { return }
-    completed = true
-    stopSession()
-    if presentingViewController != nil {
-      dismiss(animated: true) {
-        self.onError(code, message)
-      }
-    } else {
-      onError(code, message)
-    }
-  }
-
-  nonisolated func metadataOutput(
-    _ output: AVCaptureMetadataOutput,
-    didOutput metadataObjects: [AVMetadataObject],
-    from connection: AVCaptureConnection
-  ) {
-    guard let readable = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-          readable.type == .qr,
-          let value = readable.stringValue else {
-      return
-    }
-    Task { @MainActor in
-      self.finish(with: value)
     }
   }
 }

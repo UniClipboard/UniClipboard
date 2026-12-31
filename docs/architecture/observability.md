@@ -256,7 +256,9 @@ to select fields and contact the dedicated reports origin. It reads the
 [network proxy](../contracts/local-service-config-contract.md#network-proxy)
 from the active profile before each upload, status check, retry and deletion.
 The startup error screen uses the same client without relying on the service.
-A failed manual proxy never triggers a direct connection. Each operation
+A failed manual proxy never triggers a direct connection. If local proxy
+validation blocks a retry before dispatch, the same snapshot remains
+eligible within the original retry window. Each operation
 has its own key under the private profile's `support-reports` directory.
 Neither the ZIP nor the key is shared with support. Only an explicit copy
 action writes the public ID to the clipboard.

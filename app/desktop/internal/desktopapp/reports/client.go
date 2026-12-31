@@ -142,10 +142,15 @@ func (c *Client) Retry(ctx context.Context, r Record) (Record, error) {
 		r.canRetry = false
 		return r, ErrExpired
 	}
-	p := r.frozen
-	r.frozen = nil
-	r.canRetry = false
-	return c.send(ctx, r, p)
+	retry := r
+	retry.frozen = nil
+	retry.canRetry = false
+	result, err := c.send(ctx, retry, r.frozen)
+	if errors.Is(err, ErrProxy) {
+		// Local proxy validation failed before dispatch. Keep the original retry.
+		return r, err
+	}
+	return result, err
 }
 
 func (c *Client) Check(ctx context.Context, r Record) (Record, error) {

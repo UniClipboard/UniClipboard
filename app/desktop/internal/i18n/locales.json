@@ -188,12 +188,12 @@
     "ru": "Примеры не изменяют буфер обмена.",
     "de": "Beispiele ändern die Zwischenablage nicht."
   },
-  "下载代理": {
-    "en": "Download proxy",
-    "ja": "ダウンロード用プロキシ",
-    "pt-BR": "Proxy de download",
-    "ru": "Прокси для загрузок",
-    "de": "Download-Proxy"
+  "网络代理": {
+    "en": "Network proxy",
+    "ja": "ネットワークプロキシ",
+    "pt-BR": "Proxy de rede",
+    "ru": "Сетевой прокси",
+    "de": "Netzwerkproxy"
   },
   "自动": {
     "en": "Automatic",
@@ -202,12 +202,19 @@
     "ru": "Автоматически",
     "de": "Automatisch"
   },
-  "仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。": {
-    "en": "Only for the plugin marketplace and app updates. Enter an HTTP or SOCKS5 URL, or leave blank for automatic settings.",
-    "ja": "プラグインストアとアプリの更新にのみ使用します。HTTP または SOCKS5 の URL を入力してください。空欄にすると自動設定になります。",
-    "pt-BR": "Somente para a loja de plugins e as atualizações do aplicativo. Insira uma URL HTTP ou SOCKS5 ou deixe em branco para usar a configuração automática.",
-    "ru": "Только для каталога плагинов и обновлений приложения. Введите адрес HTTP или SOCKS5. Оставьте поле пустым для автоматической настройки.",
-    "de": "Nur für den Plugin-Marktplatz und App-Updates. Geben Sie eine HTTP- oder SOCKS5-URL ein. Für automatische Einstellungen lassen Sie das Feld leer."
+  "用于插件市场、应用更新和诊断报告。支持 HTTP 和 SOCKS5，留空使用自动设置。": {
+    "en": "For the plugin marketplace, app updates and diagnostic reports. Enter an HTTP or SOCKS5 URL, or leave blank for automatic settings.",
+    "ja": "プラグインストア、アプリの更新、診断レポートに使います。HTTP または SOCKS5 の URL を入力してください。空欄で自動設定になります。",
+    "pt-BR": "Para a loja de plugins, atualizações e relatórios de diagnóstico. Insira uma URL HTTP ou SOCKS5 ou deixe em branco para usar a configuração automática.",
+    "ru": "Для каталога плагинов, обновлений и отчётов о диагностике. Укажите адрес HTTP или SOCKS5. Оставьте поле пустым для автонастройки.",
+    "de": "Für Plugin-Marktplatz, Updates und Diagnoseberichte. Geben Sie eine HTTP- oder SOCKS5-URL ein. Für automatische Einstellungen lassen Sie das Feld leer."
+  },
+  "无法读取网络代理设置。请检查配置文件。": {
+    "en": "Could not read network proxy settings. Check the configuration file.",
+    "ja": "ネットワークプロキシの設定を読み込めません。設定ファイルを確認してください。",
+    "pt-BR": "Não foi possível ler as configurações do proxy de rede. Verifique o arquivo de configuração.",
+    "ru": "Не удалось прочитать настройки сетевого прокси. Проверьте файл конфигурации.",
+    "de": "Die Netzwerkproxy-Einstellungen konnten nicht gelesen werden. Prüfen Sie die Konfigurationsdatei."
   },
   "请输入 HTTP 或 SOCKS5 代理地址和端口。请勿包含账号或密码。": {
     "en": "Enter an HTTP or SOCKS5 proxy URL with a port. Omit the username and password.",

@@ -106,6 +106,8 @@ func (p *Panel) run(action func(context.Context) (state, error)) {
 
 func problem(err error, r reports.Record) string {
 	switch {
+	case errors.Is(err, reports.ErrProxy):
+		return "无法读取网络代理设置。请检查配置文件。"
 	case errors.Is(err, reports.ErrStorage):
 		return "无法在本机保存或读取报告编号。请检查数据目录。"
 	case errors.Is(err, reports.ErrDenied):

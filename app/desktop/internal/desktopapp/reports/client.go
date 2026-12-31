@@ -9,10 +9,16 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/uniclipboard/unic/internal/downloadproxy"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 const endpoint = "https://reports.uniclipboard.app/v1/reports"
@@ -21,6 +27,7 @@ const maxClockLead = 5 * time.Minute
 
 var (
 	ErrStorage     = errors.New("private report state unavailable")
+	ErrProxy       = errors.New("network proxy settings unavailable")
 	ErrDenied      = errors.New("report access denied")
 	ErrUnconfirmed = errors.New("unconfirmed report")
 	ErrMissing     = errors.New("receipt unavailable")
@@ -31,13 +38,83 @@ var (
 )
 
 type Client struct {
-	profile string
-	http    http.Client
-	mu      sync.Mutex
+	profile   string
+	transport http.RoundTripper
+	lookup    chan struct{}
+	mu        sync.Mutex
 }
 
 func New(profile string, transport http.RoundTripper) *Client {
-	return &Client{profile: profile, http: http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Client{profile: profile, transport: transport, lookup: make(chan struct{}, 1)}
+}
+
+// Read the saved profile for every request, including after a startup
+// failure when unicd is unavailable. Never assume auto on a read error.
+func (c *Client) openTransport() (http.RoundTripper, func(), error) {
+	if c.transport != nil {
+		return c.transport, func() {}, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(c.profile, "config.toml"))
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg, err := config.Parse(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	value := cfg.Desktop.DownloadProxy
+	transport, closeIdle, err := downloadproxy.Open(value)
+	if err != nil || (value != "" && value != downloadproxy.Automatic) {
+		return transport, closeIdle, err
+	}
+	tr, ok := transport.(*http.Transport)
+	if !ok || tr.Proxy == nil {
+		return transport, closeIdle, nil
+	}
+	if tr == http.DefaultTransport {
+		tr = tr.Clone()
+		closeIdle = tr.CloseIdleConnections
+	}
+	selectProxy := tr.Proxy
+	tr.Proxy = func(req *http.Request) (*url.URL, error) {
+		return lookupProxy(req, selectProxy, c.lookup)
+	}
+	return tr, closeIdle, nil
+}
+
+// WinHTTP PAC discovery is synchronous. Allow at most one outstanding
+// lookup per client, and never give it a report body or an owner key.
+func lookupProxy(req *http.Request, resolve func(*http.Request) (*url.URL, error), slot chan struct{}) (*url.URL, error) {
+	ctx := req.Context()
+	select {
+	case slot <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-slot
+			return nil, err
+		}
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	origin := &http.Request{URL: &url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}}
+	type result struct {
+		proxy *url.URL
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		defer func() { <-slot }()
+		proxy, err := resolve(origin)
+		done <- result{proxy, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-done:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return r.proxy, r.err
+	}
 }
 
 type Receipt struct {
@@ -119,10 +196,15 @@ func (c *Client) Retry(ctx context.Context, r Record) (Record, error) {
 		r.canRetry = false
 		return r, ErrExpired
 	}
-	p := r.frozen
-	r.frozen = nil
-	r.canRetry = false
-	return c.send(ctx, r, p)
+	retry := r
+	retry.frozen = nil
+	retry.canRetry = false
+	result, err := c.send(ctx, retry, r.frozen)
+	if errors.Is(err, ErrProxy) {
+		// Local proxy validation failed before dispatch. Keep the original retry.
+		return r, err
+	}
+	return result, err
 }
 
 func (c *Client) Check(ctx context.Context, r Record) (Record, error) {
@@ -184,6 +266,11 @@ func (c *Client) request(ctx context.Context, r *Record, method string, body []b
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	transport, closeIdle, err := c.openTransport()
+	if err != nil {
+		return ErrProxy
+	}
+	defer closeIdle()
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return ErrUnconfirmed
@@ -193,7 +280,10 @@ func (c *Client) request(ctx context.Context, r *Record, method string, body []b
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return ErrUnconfirmed
 	}

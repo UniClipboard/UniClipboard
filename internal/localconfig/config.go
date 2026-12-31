@@ -709,7 +709,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Desktop launcher settings. Mode and background visibility apply on next launch.
 # Login registration is applied by a running normal desktop session.
 # [desktop]
-# download_proxy = "auto"  # Marketplace and Desktop updates only. Use http://host:port or socks5://host:port.
+# download_proxy = "auto"  # Plugin downloads, Desktop updates and diagnostic reports. Use http://host:port or socks5://host:port.
 # update_channel = "stable"  # "stable" or "alpha"; applies on the next update check
 # language = ""  # "zh-CN", "en", "ja", "pt-BR", "ru", "de", or "" for OS language; applies immediately
 # mode = "normal"  # "normal" or "lightweight"

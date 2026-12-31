@@ -11,7 +11,7 @@ import (
 // Health checks run outside that lock. Only an owned process has an exit pipe.
 type Supervisor struct {
 	Client  *api.Client
-	Current func() (owned *Process, active, wanted bool)
+	Current func() (owned *Process, adapters *Adapters, wanted bool)
 	Pause   func()
 	Start   func(context.Context) error
 }
@@ -52,12 +52,12 @@ func (s Supervisor) superviseWith(ctx context.Context, poll, maxBackoff time.Dur
 }
 
 func (s Supervisor) step(ctx context.Context) (startFailed bool) {
-	owned, active, wanted := s.Current()
+	owned, adapters, wanted := s.Current()
 	if !wanted || ctx.Err() != nil {
 		return false
 	}
-	if active {
-		if !s.serviceFailed(ctx, owned) || ctx.Err() != nil {
+	if adapters != nil {
+		if !adapters.Failed() && !s.serviceFailed(ctx, owned) || ctx.Err() != nil {
 			return false
 		}
 		s.Pause()

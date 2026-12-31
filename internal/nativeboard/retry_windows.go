@@ -134,13 +134,17 @@ func clipboardItems(s clip.Snapshot, pngName string) ([]clipboardItem, error) {
 	return items, nil
 }
 
+// maxBitmapPixels allows for 1 GiB of pixels. A small PNG can claim any size, and
+// the Engine does not limit it.
+const maxBitmapPixels = 1 << 28
+
 // CF_DIBV5 with straight alpha and bottom-up BGRA rows for bitmap consumers.
 func bitmapMemory(data []byte) (uintptr, error) {
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return 0, err
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Height > (16<<20)/cfg.Width {
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Height > maxBitmapPixels/cfg.Width {
 		return 0, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 	}
 	img, err := png.Decode(bytes.NewReader(data))

@@ -130,8 +130,9 @@ External adapters continue to use the private socket.
 
 For uncompressed 24-bit Windows CF_DIB images with a 40-byte header, the
 adapter checks the padded row length and decodes directly from locked clipboard
-memory with a synthetic BMP file header. It releases the clipboard before
-encoding the owned pixels as PNG. Encoded image offers still take precedence.
+memory with a synthetic BMP file header. It skips suggested colors before the
+pixels. It releases the clipboard before encoding the owned pixels as PNG.
+Encoded image offers still take precedence.
 
 The built-in adapter subscribes to the service event stream before the
 readiness snapshot. A new receipt wakes the same serialized application
@@ -153,9 +154,32 @@ read after 25 ms. Two empty reads of the same generation confirm it.
 Before writing, the adapter still checks the live contents and privacy
 markers. A confirmed empty generation needs no second delay.
 
+If the copy on the clipboard cannot be read when an adapter session starts, the
+adapter can skip it and establish an empty baseline, so that the next copy is
+captured. A failed image read or import is final and skipped at once, unless
+the image is only unavailable for now. On Windows and macOS, a copy with any
+other failure is skipped two seconds after its first read started. A read that
+blocks for longer delays the skip until it returns. Elsewhere the same copy
+could come back under another generation and look new, so the adapter waits for
+content it can read. That content becomes the baseline and is not captured.
+X11 has no generation, so it always waits.
+
+A skipped copy is never captured. If it can be read later, its content
+completes the baseline in the adapter and does not count as a newer copy. The
+Engine keeps its epoch, so received content can still be applied, including
+text that a reconnecting device was already sending. Received content and
+history restores can replace a skipped copy only if it was already there when
+`unicd` first connected the clipboard. The adapter compares its generation for
+that, also after a reconnect, and on Windows and macOS again during the write.
+They never replace an unreadable copy that appeared later. Once that copy can
+be read, a history restore can replace it, but received content still cannot,
+because the copy may be saved nowhere.
+
 On Windows, the adapter checks the sequence before and after a read. A new
 stable sequence can represent another copy of the same bytes. Verified writes
 and Quick Panel read-backs establish the corresponding baseline to prevent echo.
+A conditional write takes its sequence after it closes the clipboard, because
+Windows changes the sequence once more when it adds the formats it derives.
 The adapter continues polling every 400 ms if the listener exits and retries
 registration after five seconds. A failed heartbeat gets one retry on transport
 failure. A new session always establishes a fresh baseline without replay.
@@ -169,9 +193,13 @@ timeout or broken pipe retires the child. The next poll retries the current
 sequence after the old process exits. The daemon reuses one child and retires
 it after 30 seconds idle. A kill-on-close Windows job covers daemon exit.
 Shell icon extraction has one separate slot and a 50 ms
-budget. A busy clipboard or an unavailable Windows image handle is
-retryable within the same generation. Invalid image data still ends the
-attempt without partial capture.
+budget. If Windows lists `CF_DIBV5` but has no data for it, the reader decodes
+`CF_DIB` during the same clipboard open. This happens when an app copies only a
+`CF_DIB` whose header is longer than 40 bytes. If the reader cannot decode that
+data, the image stays retryable because `CF_DIBV5` may become available. A size
+over the limit is final. A busy clipboard or an image with no available handle is
+retryable within the same generation. Invalid image data in any other format
+still ends the attempt without partial capture.
 See [local capture diagnostics](observability.md).
 
 ### External clipboard API
@@ -208,6 +236,10 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
+If the daemon cannot open the clipboard, for example because another macOS user
+is active, it answers HTTP 503 and keeps the request. It tries again after
+pauses that grow from two to thirty seconds, until the clipboard opens, the
+session turns out to have no supported clipboard, or the service stops.
 The built-in adapter imports snapshots without file references directly
 into the service. For file references it calls the adapter import handler
 in process. External adapters reach that handler over the private socket.

@@ -46,6 +46,10 @@ type Clipboard struct {
 	seenOLE        *clip.OLEFileCopy
 	seenFiles      []clip.File
 	failedCopyID   string // a terminal capture failure for one native generation
+	unread         unreadItem
+	readStarted    time.Time // when the last read that can set a baseline began
+	launch         *launchCopies
+	now            func() time.Time // for tests
 	blockedCopyID  string
 	uncertainWrite *unconfirmedWrite
 	heldPaths      []string
@@ -84,6 +88,32 @@ func (c *Clipboard) retryAfterFailure(ctx context.Context, a *applyRetry, err, r
 	c.retry = a
 }
 
+// unreadItem is a copy that cannot be read while there is no baseline. Once
+// skipped, the baseline stands for the copy without its content.
+type unreadItem struct {
+	copyID  string
+	since   time.Time // when the first read that failed, or whose import failed, began
+	skipped bool
+}
+
+func (u unreadItem) stands(copyID string) bool { return u.skipped && u.copyID == copyID }
+
+// launchCopies outlives the adapter, which is replaced on every reconnect.
+type launchCopies struct {
+	first string // the copy that was there when Unic started
+	// missed is a later copy that was skipped. It may be saved nowhere, even once
+	// it can be read, so only the user can replace it.
+	missed string
+}
+
+func newLaunchCopies(b Board) *launchCopies {
+	launch := &launchCopies{}
+	if source, ok := b.(interface{ ClipboardGeneration() string }); ok {
+		launch.first = source.ClipboardGeneration()
+	}
+	return launch
+}
+
 type unconfirmedWrite struct {
 	// Set if the native write completed under this generation but its
 	// read-back could not confirm it as the current snapshot.
@@ -102,7 +132,7 @@ func (c *Clipboard) lost(err error) bool {
 }
 
 // importSnap leases the content of a snapshot. A failed image import must not
-// become an empty observation, because that would advance the native baseline.
+// become an empty change, because that would advance the native baseline.
 func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engineapi.LeaseID, error) {
 	c.diag.start("import")
 	in, closeReaders, err := localcontent.InputWithStaging(s)
@@ -134,6 +164,16 @@ func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engineapi.
 	return h.LeaseID, nil
 }
 
+// finalImport reports an import that fails again for the same content.
+func finalImport(err error) bool {
+	if failure, ok := errors.AsType[*imagecapture.Error](err); ok {
+		return failure.Code != imagecapture.Unavailable
+	}
+	failure, ok := errors.AsType[*engine.Error](err)
+	return ok && (failure.Code == engineapi.CodeLimitExceeded || failure.Code == engineapi.CodeUnsupported ||
+		failure.Code == engineapi.CodeInvalidArgument || failure.Code == engineapi.CodeSourceChanged)
+}
+
 func hasImagePart(s clip.Snapshot) bool {
 	for _, part := range s.Parts {
 		if part.Format == clip.PNG || clip.IsOriginalImage(part.Format) {
@@ -149,9 +189,16 @@ func (c *Clipboard) release(l engineapi.LeaseID) {
 	}
 }
 
+// remember sets the baseline. Everything known about a failed read belongs to
+// the baseline before it.
+//
 // Keep the native sequence for conditional writes even when OLE maintenance
 // does not represent a new user copy. Retain only the current file list.
 func (c *Clipboard) remember(s clip.Snapshot, hash string) {
+	c.failedCopyID, c.unread = "", unreadItem{}
+	if s.CopyID != c.launch.missed {
+		c.launch.missed = ""
+	}
 	c.seen, c.seenCopyID = hash, s.CopyID
 	c.seenOLE, c.seenFiles = s.OLEFile, nil
 	if s.OLEFile != nil && s.OLEFile.Owner != 0 {
@@ -186,11 +233,77 @@ func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease en
 	c.epoch, c.seq = epoch, 1
 	c.remember(snap, snap.ObservationHash())
 	c.blockedCopyID = ""
-	c.failedCopyID = ""
 	return nil
 }
 
+// skipUnread keeps a copy that cannot be read from holding up the first
+// baseline. A final failure is skipped at once and not read again. Any other
+// failure gets startReadLimit, counted from readStarted of the first one, but
+// only where a copy ID names one copy for good. Elsewhere the same copy could
+// come back under a new ID and look like a new one. c.mu held.
+func (c *Clipboard) skipUnread(ctx context.Context, copyID string, cause error, final bool) {
+	if c.epoch == "" && copyID != "" && c.uncertainWrite == nil {
+		if c.unread.copyID != copyID {
+			c.unread = unreadItem{copyID: copyID, since: c.readStarted}
+		}
+		if final || c.namesCopies() && c.now().Sub(c.unread.since) >= startReadLimit {
+			c.startWithout(ctx, copyID, cause)
+		}
+	}
+	if final {
+		c.failedCopyID = copyID
+	}
+}
+
+// startWithout sets a baseline for a copy whose content is unknown. A baseline
+// is never saved or sent. If the copy can be read later, completeUnread adds its
+// content.
+func (c *Clipboard) startWithout(ctx context.Context, copyID string, cause error) {
+	if err := c.rebase(ctx, clip.Snapshot{CopyID: copyID}, "", true); err != nil {
+		return
+	}
+	c.unread = unreadItem{copyID: copyID, skipped: true}
+	if copyID != c.launch.first {
+		c.launch.missed = copyID
+	}
+	c.diag.result("baseline", "skipped", cause)
+}
+
+// completeUnread adds the content of a skipped copy to the baseline that already
+// stands for it. The Engine is not told. It would need a new epoch for that, and
+// then refuse text that a reconnecting device is still sending.
+func (c *Clipboard) completeUnread(s clip.Snapshot) bool {
+	if c.epoch == "" || !c.unread.stands(s.CopyID) {
+		return false
+	}
+	c.remember(s, s.ObservationHash())
+	return true
+}
+
+// readCopy reads the clipboard and notes when it began, for the time limit in
+// skipUnread. c.mu held.
+func (c *Clipboard) readCopy() (clip.Snapshot, string, error) {
+	c.readStarted = c.now()
+	return readForCapture(c.board)
+}
+
+func (c *Clipboard) namesCopies() bool {
+	native, ok := c.board.(copyIdentity)
+	return ok && native.HasCopyID()
+}
+
+func (c *Clipboard) generation() string {
+	if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok {
+		return source.ClipboardGeneration()
+	}
+	return ""
+}
+
 func (c *Clipboard) observeCaptureBlock(ctx context.Context, copyID, marker string) {
+	if c.completeUnread(clip.Snapshot{CopyID: copyID}) {
+		c.blockedCopyID = copyID
+		return
+	}
 	if c.epoch == "" {
 		if err := c.rebase(ctx, clip.Snapshot{CopyID: copyID}, "", true); err != nil {
 			c.epoch = ""
@@ -234,7 +347,7 @@ func (c *Clipboard) observationID(s clip.Snapshot) string {
 }
 
 func (c *Clipboard) copyID(s clip.Snapshot) string {
-	if native, ok := c.board.(copyIdentity); ok && native.HasCopyID() {
+	if c.namesCopies() {
 		return s.CopyID
 	}
 	return ""
@@ -250,29 +363,36 @@ func (c *Clipboard) tick(ctx context.Context) {
 func (c *Clipboard) tickLocked(ctx context.Context) {
 	c.diag.start("poll")
 	var beforeGeneration string
-	if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok && c.uncertainWrite == nil {
-		beforeGeneration = source.ClipboardGeneration()
+	if c.uncertainWrite == nil {
+		beforeGeneration = c.generation()
 		if beforeGeneration != "" {
-			if beforeGeneration == c.failedCopyID || c.epoch != "" && beforeGeneration == c.seenCopyID {
+			if beforeGeneration == c.failedCopyID {
+				c.skipUnread(ctx, beforeGeneration, nil, true)
+				return
+			}
+			if c.epoch != "" && beforeGeneration == c.seenCopyID && !c.unread.stands(beforeGeneration) {
 				return
 			}
 		}
 	}
 	c.diag.start("read")
-	s, marker, err := readForCapture(c.board)
+	s, marker, err := c.readCopy()
 	defer s.ReleaseOriginalImages()
 	if err != nil {
-		if _, ok := errors.AsType[*imagecapture.Error](err); ok {
-			c.diag.record("image", "failed", err, captureDetails{image: true})
-			if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok {
-				if afterGeneration := source.ClipboardGeneration(); beforeGeneration != "" && beforeGeneration == afterGeneration {
-					c.failedCopyID = afterGeneration
-				}
-			}
-		} else {
-			c.diag.result("read", "failed", err)
+		phase := "read"
+		failure, image := errors.AsType[*imagecapture.Error](err)
+		if image {
+			phase = "image"
 		}
-		return // Only a terminal image failure suppresses another read of this generation.
+		c.diag.record(phase, "failed", err, captureDetails{image: image})
+		if beforeGeneration == "" || beforeGeneration != c.generation() {
+			return
+		}
+		// Only a terminal image failure suppresses another read of this
+		// generation. Without a baseline, an unavailable image can still arrive.
+		final := image && (c.epoch != "" || failure.Code != imagecapture.Unavailable)
+		c.skipUnread(ctx, beforeGeneration, err, final)
+		return
 	}
 	if marker != "" {
 		c.diag.result("read", "blocked", nil)
@@ -283,6 +403,21 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 		c.diag.record("read", "succeeded", nil, captureDetails{image: true})
 	}
 	c.observeSnapshotLocked(ctx, s)
+}
+
+func (c *Clipboard) observeBaseline(ctx context.Context, s clip.Snapshot) bool {
+	if c.completeUnread(s) {
+		return true
+	}
+	err := c.rebase(ctx, s, "", false)
+	if err == nil {
+		return true
+	}
+	final := hasImagePart(s) && finalImport(err)
+	if final || !c.lost(err) { // A suspended Engine says nothing about the copy.
+		c.skipUnread(ctx, s.CopyID, err, final)
+	}
+	return false
 }
 
 func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) {
@@ -298,18 +433,12 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 		c.uncertainWrite = nil
 	}
 	localOnly := c.uncertainWrite != nil
-	if c.epoch == "" {
+	if c.epoch == "" || c.unread.stands(s.CopyID) {
 		baseline := s
 		if localOnly {
 			baseline = clip.Snapshot{}
 		}
-		if err := c.rebase(ctx, baseline, "", false); err != nil {
-			if hasImagePart(baseline) {
-				c.failedCopyID = baseline.CopyID
-			}
-			return
-		}
-		if !localOnly {
+		if !c.observeBaseline(ctx, baseline) || !localOnly {
 			return
 		}
 	}
@@ -364,7 +493,6 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 			c.offerCopy(lease, s)
 		}
 		c.remember(s, h)
-		c.failedCopyID = ""
 		c.uncertainWrite = nil
 		if res.Disposition == engineapi.DispSubmitted {
 			c.emit(api.Event{Kind: "sent", Info: describe(s)})
@@ -480,7 +608,7 @@ func (c *Clipboard) applyReceived(ctx context.Context, poll bool) {
 	}
 
 	// Pick up whatever the user copied since the last poll first.
-	epoch, sequence, blocked := c.epoch, c.seq, c.blockedCopyID
+	epoch, sequence, blocked, skipped := c.epoch, c.seq, c.blockedCopyID, c.unread
 	c.tickLocked(ctx) // starts an epoch if there is none, or reports a newer copy
 	switch {
 	case c.epoch == "":
@@ -489,7 +617,7 @@ func (c *Clipboard) applyReceived(ctx context.Context, poll bool) {
 	case c.uncertainWrite != nil:
 		c.logApplySkip(ctx, "unverified_write")
 		return
-	case blocked != c.blockedCopyID || (epoch != "" && (epoch != c.epoch || sequence != c.seq)):
+	case blocked != c.blockedCopyID && !skipped.stands(c.blockedCopyID) || epoch != "" && (epoch != c.epoch || sequence != c.seq):
 		c.logApplySkip(ctx, "local_changed")
 		return
 	}
@@ -579,11 +707,22 @@ func (c *Clipboard) logApplySkip(ctx context.Context, reason string) {
 
 // checkBeforeWrite closes the ticket on conflict and returns a diagnostic reason.
 func (c *Clipboard) checkBeforeWrite(ctx context.Context, tk engineapi.ApplyTicket, attempt *applyRetry) (expected, reason string) {
+	generation := c.generation()
 	current, marker, readErr := readForCapture(c.board)
 	expected = c.copyID(current)
 	retrying := attempt != nil && attempt.attempts > 0
 	conflict := readErr != nil || (retrying && current.CopyID != attempt.copyID) || current.ObservationHash() != c.seen || (expected != "" && expected != c.seenCopyID) ||
 		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
+	// The copy from startup can be replaced like any other baseline, even though
+	// its content is unknown. A newer copy never can.
+	if generation == c.launch.first && marker == "" && c.unread.stands(generation) && c.generation() == generation &&
+		(readErr != nil || current.CopyID == generation) {
+		conflict, expected = false, c.copyID(clip.Snapshot{CopyID: generation})
+	}
+	// A user can restore something over a readable copy. Received content waits.
+	if attempt != nil && c.launch.missed != "" && c.launch.missed == current.CopyID {
+		conflict = true
+	}
 	current.ReleaseOriginalImages()
 	if conflict || ctx.Err() != nil {
 		reason = "prewrite_changed"
@@ -641,6 +780,10 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 	var writeErr error
 	if attempt != nil && attempt.attempts > 0 {
 		written, writeErr = retryWrite(ctx, c.board, snap, attempt.copyID)
+	} else if c.unread.skipped && expected != "" {
+		// Nothing of this copy or a newer one is saved yet, so check again
+		// inside the write.
+		written, writeErr = retryWrite(ctx, c.board, snap, expected)
 	} else {
 		written, writeErr = writeBoard(c.board, snap, expected)
 	}
@@ -661,7 +804,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 
 	// The system may add representations of its own to what was written; what
 	// is on the clipboard now is the baseline, so that it does not bounce back.
-	back, marker, rerr := readForCapture(c.board)
+	back, marker, rerr := c.readCopy()
 	defer back.ReleaseOriginalImages()
 	if reason = applyReadbackFailure(snap, back, written, marker, writeErr, rerr); reason != "" {
 		c.endUnverifiedApply(ctx, tk, snap, back, rerr)
@@ -1004,7 +1147,7 @@ func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFi
 	if writeErr != nil && written == "" {
 		return clip.Snapshot{}, "", writeErr
 	}
-	back, marker, err := readForCapture(c.board)
+	back, marker, err := c.readCopy()
 	if err != nil {
 		back.ReleaseOriginalImages()
 		c.observeAfterUnverifiedWrite(ctx, back, err, written, writeErr)

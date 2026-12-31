@@ -20,15 +20,70 @@ import (
 var openDesktopBoard = func() (clipboardintegration.Board, error) { return nativeboard.New() }
 var prepareDesktopClipboard = func(context.Context) bool { return true }
 
+// The delay between attempts to open the clipboard grows between these limits.
+const clipboardRetryMax = 30 * time.Second
+
+var clipboardRetryBase = 2 * time.Second
+
+var errClipboardNotReady = errors.New("desktop clipboard is not ready")
+
 func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle *servicelifecycle.Service, n *host.Node) func() {
 	var mu sync.Mutex
 	var board *clipboardintegration.TrackedBoard
-	var stopped chan struct{}
-	var ready chan struct{}
+	var retrying bool
+	var tasks sync.WaitGroup
+	ready := make(chan struct{})
 	// Keep the built-in observer on the daemon's lifetime. A cancelled
 	// socket request must not interrupt capture between import and observe.
 	// Use the same handlers for session, lease and request limit checks.
 	client := api.NewClientWithHandler(mux)
+	// Call open with mu held.
+	open := func(autoReview bool) error {
+		if !prepareDesktopClipboard(ctx) {
+			return errClipboardNotReady
+		}
+		native, err := openDesktopBoard()
+		if err != nil {
+			return err
+		}
+		tracked := clipboardintegration.NewTrackedBoard(native)
+		stopTracking := func() {}
+		if source, ok := native.(interface{ TrackClipboardSelections() func() }); ok {
+			stopTracking = source.TrackClipboardSelections()
+		}
+		board = tracked
+		tasks.Go(func() {
+			defer stopTracking()
+			if closer, ok := native.(interface{ Close() }); ok {
+				defer closer.Close()
+			}
+			_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n, n.Diagnostics().Logger(), autoReview)
+		})
+		return nil
+	}
+	// Desktop asks once and may exit, so the daemon keeps the request until the
+	// clipboard opens or can never open.
+	retry := func(autoReview bool) {
+		for delay := clipboardRetryBase; ; delay = min(delay*2, clipboardRetryMax) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+			mu.Lock()
+			if board == nil && !lifecycle.Info().Retiring {
+				err := open(autoReview)
+				retrying = err != nil && !errors.Is(err, nativeboard.ErrDesktopClipboardUnsupported)
+			} else {
+				retrying = false
+			}
+			again := retrying
+			mu.Unlock()
+			if !again {
+				return
+			}
+		}
+	}
 	mux.HandleFunc("POST /v1/desktop/clipboard/enable", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		state := lifecycle.Info()
@@ -38,15 +93,15 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle
 			return
 		}
 		if board == nil {
-			if !prepareDesktopClipboard(ctx) {
+			autoReview := r.URL.Query().Get("auto_lan_review_v1") == "1"
+			if err := open(autoReview); err != nil {
+				unsupported := errors.Is(err, nativeboard.ErrDesktopClipboardUnsupported)
+				if !unsupported && !retrying {
+					retrying = true
+					tasks.Go(func() { retry(autoReview) })
+				}
 				mu.Unlock()
-				http.Error(w, "desktop clipboard is unavailable", http.StatusServiceUnavailable)
-				return
-			}
-			native, err := openDesktopBoard()
-			if err != nil {
-				mu.Unlock()
-				if errors.Is(err, nativeboard.ErrDesktopClipboardUnsupported) {
+				if unsupported {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusNotImplemented)
 					_ = json.NewEncoder(w).Encode(api.ErrorBody{
@@ -58,27 +113,9 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle
 				}
 				return
 			}
-			tracked := clipboardintegration.NewTrackedBoard(native)
-			stopTracking := func() {}
-			if source, ok := native.(interface{ TrackClipboardSelections() func() }); ok {
-				stopTracking = source.TrackClipboardSelections()
-			}
-			board = tracked
-			stopped = make(chan struct{})
-			ready = make(chan struct{})
-			autoReview := r.URL.Query().Get("auto_lan_review_v1") == "1"
-			go func() {
-				defer close(stopped)
-				defer stopTracking()
-				if closer, ok := native.(interface{ Close() }); ok {
-					defer closer.Close()
-				}
-				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n, n.Diagnostics().Logger(), autoReview)
-			}()
 		}
-		awaitReady := ready
 		mu.Unlock()
-		replyWhenClipboardReady(ctx, w, r, awaitReady)
+		replyWhenClipboardReady(ctx, w, r, ready)
 	})
 	getBoard := func() *clipboardintegration.TrackedBoard {
 		mu.Lock()
@@ -88,10 +125,10 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle
 	registerClipboardActions(mux, client, n, getBoard)
 	return func() {
 		mu.Lock()
-		done := stopped
+		started := board != nil || retrying
 		mu.Unlock()
-		if done != nil {
-			<-done
+		if started {
+			tasks.Wait()
 		}
 	}
 }

@@ -271,7 +271,7 @@ func startLightweightBackground(ctx context.Context, dir, socket string) (bool, 
 		return false, err
 	}
 	if host.UseDaemonClipboard {
-		if err := host.EnableClipboard(ctx, api.NewClient(socket)); err != nil {
+		if err := host.EnableClipboard(ctx, api.NewClient(socket)); err != nil && !lifecycle.CanStartWithoutClipboard(err) {
 			if owned != nil {
 				_ = owned.Stop()
 			}

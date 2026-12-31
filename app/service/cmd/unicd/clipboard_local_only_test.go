@@ -27,6 +27,16 @@ import (
 
 func startClipboardHTTP(t *testing.T, cancelAdapter *atomic.Bool) (*api.Client, testboard.Dir) {
 	t.Helper()
+	client, board := serveClipboardHTTP(t, cancelAdapter)
+	if err := client.EnableDesktopClipboard(t.Context()); err != nil {
+		t.Fatalf("EnableDesktopClipboard: %v", err)
+	}
+	return client, board
+}
+
+// serveClipboardHTTP starts a service before Desktop asks for the clipboard.
+func serveClipboardHTTP(t *testing.T, cancelAdapter *atomic.Bool) (*api.Client, testboard.Dir) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "uc-local-apply-")
 	if err != nil {
 		t.Fatal(err)
@@ -97,11 +107,7 @@ func startClipboardHTTP(t *testing.T, cancelAdapter *atomic.Bool) (*api.Client, 
 		waitClip()
 	})
 
-	client := api.NewClient(sock)
-	if err := client.EnableDesktopClipboard(ctx); err != nil {
-		t.Fatalf("EnableDesktopClipboard: %v", err)
-	}
-	return client, board
+	return api.NewClient(sock), board
 }
 
 func TestDesktopClipboardCaptureSurvivesSocketCancellation(t *testing.T) {

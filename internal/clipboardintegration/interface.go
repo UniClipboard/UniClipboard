@@ -157,7 +157,7 @@ func New(e Engine, b Board, poll time.Duration, emit func(api.Event)) *Clipboard
 	if emit == nil {
 		emit = func(api.Event) {}
 	}
-	return &Clipboard{e: e, board: b, poll: poll, emit: emit, name: func(context.Context, engineapi.DeviceID) string { return "" }, channelName: func(context.Context, string) string { return "" }}
+	return &Clipboard{e: e, board: b, poll: poll, emit: emit, now: time.Now, launch: newLaunchCopies(b), name: func(context.Context, engineapi.DeviceID) string { return "" }, channelName: func(context.Context, string) string { return "" }}
 }
 func (c *Clipboard) Read(ctx context.Context) (clip.Snapshot, error) {
 	c.mu.Lock()

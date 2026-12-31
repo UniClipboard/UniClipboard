@@ -93,6 +93,9 @@ var (
 	remotePoll      = defaultRemotePoll
 )
 
+// A copy that cannot be read when the adapter starts gets this long.
+const startReadLimit = 2 * time.Second
+
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
 	return runRemote(ctx, c, b, emit, nil, nil, nil, false)
@@ -160,6 +163,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 	diag, stopDiagnostics := startCaptureLog(logger)
 	defer stopDiagnostics()
 	registration := api.AdapterRegistration{LaunchID: randID()}
+	launch := newLaunchCopies(b)
 	retryDelay := remoteRetryBase
 	nextBackoff := func() time.Duration {
 		delay := retryDelay
@@ -182,7 +186,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 			}
 			continue
 		}
-		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, host, diag, autoReview)
+		healthy := runRemoteSession(ctx, c, b, session, launch, &registration, emit, markReady, host, diag, autoReview)
 		if ctx.Err() == nil {
 			diag.result("session", "reconnecting", nil)
 		}
@@ -197,7 +201,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 	return nil
 }
 
-func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), host AdapterHost, diag *captureLog, autoReview bool) bool {
+func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, launch *launchCopies, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), host AdapterHost, diag *captureLog, autoReview bool) bool {
 	diag.start("session")
 	run, stop := context.WithCancel(ctx)
 	r := &Remote{Client: c, Session: session, host: host}
@@ -217,6 +221,7 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 		}
 	}
 	cb := New(r, b, remotePoll, activity)
+	cb.launch = launch
 	cb.diag = diag
 	if receiver, ok := host.(interface {
 		OfferCopyFeedback(string, engineapi.LeaseID, clip.Snapshot, func(string) []byte)

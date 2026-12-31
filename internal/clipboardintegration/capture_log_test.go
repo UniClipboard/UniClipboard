@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
@@ -36,9 +37,9 @@ func TestImageCaptureSummary(t *testing.T) {
 		c.tick(t.Context())
 	}
 	copyImage("private-baseline")
-	e.failImport = true
+	e.importErr = &engine.Error{Code: engineapi.CodeLimitExceeded}
 	copyImage("private-import")
-	e.failImport = false
+	e.importErr = nil
 	e.err = context.Canceled
 	diag.result("observe", "failed", context.Canceled)
 	copyImage("private-cancelled")

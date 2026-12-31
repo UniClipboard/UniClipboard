@@ -6,7 +6,7 @@ See the [host map](../../docs/architecture/overview.md#native-harmonyos-client) 
 
 ## Build on Apple Silicon
 
-Install DevEco Studio or [Huawei Command Line Tools](https://developer.huawei.com/consumer/cn/download/command-line-tools-for-hmos) with the API 24 SDK, including the native toolchain. The verified CLI version is 6.1.1.280. Use a JDK with `java` and `keytool`, plus `jq`. Use the repository Go version for host checks.
+Install DevEco Studio or [Huawei Command Line Tools](https://developer.huawei.com/consumer/cn/download/command-line-tools-for-hmos) with the API 24 SDK, including the native toolchain. The verified CLI versions are 6.1.1.280 and 6.1.1.460. Use a JDK with `java` and `keytool`, plus `jq`. Use the repository Go version for host checks.
 
 Obtain the [OpenHarmony Go port](https://github.com/sysit/ohos-go/releases/tag/v1.27.5-ohos) in a separate directory. This is a community toolchain. Verify the downloaded archive before use. The SHA-256 of the tested `go1.27.5-ohos-darwin-arm64.tar.gz` is `7182346a02a270ed1784b3fb3202da9f5725218dc6089faf405e1bbbfc474244`.
 Do not change the system Go installation.
@@ -126,3 +126,38 @@ hdc -t "$target" shell aa start -a EntryAbility -b app.uniclipboard.harmony.demo
 Choose a scene from the catalog. Use Back to close an overlay or subpage and return to the catalog. To launch a specific scene, pass `--ps UNIC_DEMO_SCENE home` to the start command. The supported main and onboarding scenes come from [Expo's registry](../expo/src/engine/demoScenes.json). Only the demo entry point reads the selector. Unknown names open the catalog.
 
 The demo contains no native library or network grants. It stores changes in memory and simulates local copy, saving, peer review and sending. It cannot authenticate, scan, pair real devices, modify the system clipboard, export files or migrate a profile. The native package does not contain the catalog or demo seed. The HarmonyOS application starts with a new profile. The catalog omits the legacy setup stage used by other platforms. The settings and permission copy describe HarmonyOS behavior. For a reproducible screenshot set see [the scene suite](../../e2e/mobile/README.md#harmonyos-scenes).
+
+## Invitation testing
+
+Publish a GitHub release on a main commit with a unique tag such as
+`harmonyos/v0.1.0-build.3`. Use an increasing positive build number.
+The version name is `0.1.0` and the version code is `3` in this example.
+The workflow also accepts a published tag manually on main. Use that entry
+point when publishing with GitHub Actions' built-in token, which suppresses
+downstream release events. Check the dispatched run as well as the dispatcher.
+
+The native release builds in a separate directory with bundle ID
+`app.uniclipboard.huawei`. To check packaging locally, use the build environment
+above and run `./build-release.sh 0.1.0 3` from this directory. Inspect
+`unzip -p build/Unic-0.1.0-3-unsigned.app pack.info`. The emulator identity
+and demo are independent. Keep signed packages and credentials private.
+
+Restrict the GitHub environment `harmony-internal` to the main branch.
+Store the Huawei CLI download URL as `HUAWEI_CLI_URL` and its SHA-256 in the
+workflow. For signing, use base64 secrets `HUAWEI_KEYSTORE_B64` (PKCS12 alias
+`unic`), `HUAWEI_CERT_B64` (distribution chain) and `HUAWEI_PROFILE_B64`.
+Set `HUAWEI_PASSWORD` to the shared store and key password directly as 48
+lowercase hexadecimal characters. Do not base64-encode this password.
+Use `HUAWEI_CLIENT_B64` for the base64 developer-level API client JSON.
+This APP administrator credential can manage other apps. Limit its use to
+the fixed Unic app ID. Use the environment variable `HUAWEI_GROUP_ID` for the
+Unic CI invitation group.
+
+The [Testing API](https://developer.huawei.com/consumer/cn/doc/doccenter-connect-api/agc-help-test-api-guide-0000002236015562)
+uses the previous version's metadata and a 14-day invitation window.
+It binds the existing group without adding members, creating a public link
+or sending notifications. Keep the group empty until testers are authorized.
+Review the package and version IDs in the run summary and check the Huawei
+test version list. If upload or submission is uncertain, reconcile the IDs
+in Huawei before retrying. Resume an existing draft in the console. A fresh
+run uploads a new package and requires an unused version code.

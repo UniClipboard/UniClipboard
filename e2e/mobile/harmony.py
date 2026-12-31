@@ -95,6 +95,17 @@ class Phone:
         if "install bundle successfully" not in self.hdc("install", app):
             raise RuntimeError("HAP installation failed")
 
+    def remove_bundle(self, bundle, receipt):
+        receipt["stopped"] = False
+        receipt["removed"] = False
+        try:
+            self.shell("aa force-stop", bundle)
+            receipt["stopped"] = not self.shell("pidof", bundle).strip()
+        finally:
+            receipt["removed"] = "uninstall bundle successfully" in self.hdc("uninstall", bundle).lower()
+        if not receipt["stopped"] or not receipt["removed"]:
+            raise RuntimeError("test bundle cleanup failed")
+
     def launch(self):
         start = time.monotonic()
         reply = self.shell("aa start -a EntryAbility -b", BUNDLE)
@@ -564,12 +575,9 @@ def main():
                     if result["verdict"] == "FAIL" and (result.get("text_paste") or result.get("stage") == "settings"):
                         phone.screenshot("failure")
                 finally:
-                    phone.shell("aa force-stop", BUNDLE)
-                    result["removed"] = "uninstall bundle successfully" in phone.hdc("uninstall", BUNDLE).lower()
-                    if not result["removed"]:
-                        raise RuntimeError("failed to remove test bundle")
+                    phone.remove_bundle(BUNDLE, result)
         finally:
-            if installed and not result.get("removed"):
+            if installed and not (result.get("stopped") and result.get("removed")):
                 result["verdict"] = "FAIL"
             result["elapsed_s"] = round(time.monotonic() - start, 1)
             (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")

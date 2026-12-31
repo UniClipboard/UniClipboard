@@ -204,6 +204,12 @@ final class ResourcePowerCollector: NSObject, MobileHostResourceProviderProtocol
       resource["memory_probe_status"] = "error"
     }
 
+    return makeSnapshot(resource: resource, powerSource: powerSource, sleepJumped: sleepJumped, contDelta: contDelta)
+  }
+
+  private func makeSnapshot(
+    resource: [String: Any], powerSource: String, sleepJumped: Bool, contDelta: Double
+  ) -> String? {
     var power: [String: Any] = [
       "process_role": "mobile_app",
       "app_state": currentAppState,

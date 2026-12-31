@@ -104,6 +104,7 @@
 		AF3667E014E74E424744C043 /* ShareConnectionFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 801329C9EA75B04BF538D824 /* ShareConnectionFeedback.swift */; };
 		AF4CC2CED55512EA5617AAEDB7665B06 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69A979E4BACEEEA77FFC9D182A52E9E9 /* ShareViewController.swift */; };
 		AFB8C42DCC2E303DD616A18F /* KeyboardActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ECAC3F6A3E26108595D10A5 /* KeyboardActions.swift */; };
+		B37444E1CEFF8DB07863D78F /* MetricKitReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3091370938BDEBB322F9DDA7 /* MetricKitReports.swift */; };
 		B4514C673874771A07C39DD3E9149C3F /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCCC9A903C3A5609145F611AA9B241CE /* ShareModel.swift */; };
 		B67D2BD77C5F149D5AC54711 /* EngineHostSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC448AB3D4780E566972B6EC /* EngineHostSetup.swift */; };
 		B76F4F0B8F4B816FE46E6F5F /* EngineHostStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C855327B9EDCA1679D352FF /* EngineHostStorage.swift */; };
@@ -204,6 +205,7 @@
 		2959F5D76AA96B6005511688DA21C4A3 /* IOSClipboard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IOSClipboard.swift; path = Host/IOSClipboard.swift; sourceTree = "<group>"; };
 		2CB21D877E0464E55F831A47B86D69AC /* LANBrowserHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LANBrowserHost.swift; path = Host/LANBrowserHost.swift; sourceTree = "<group>"; };
 		2FCE31415246672C743CDF67 /* UnicNativeMenuView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = UnicNativeMenuView.swift; path = Host/UnicNativeMenuView.swift; sourceTree = "<group>"; };
+		3091370938BDEBB322F9DDA7 /* MetricKitReports.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MetricKitReports.swift; path = Host/MetricKitReports.swift; sourceTree = "<group>"; };
 		34357DE63781917F37766122 /* EngineHostSharing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EngineHostSharing.swift; path = Host/EngineHostSharing.swift; sourceTree = "<group>"; };
 		37A8D8EFD221E9D572A2B180CE63EDB2 /* KeyboardSendProgress.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardSendProgress.swift; path = Extensions/keyboard/KeyboardSendProgress.swift; sourceTree = "<group>"; };
 		3905DCA11FEB45177A689149 /* Search.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Search.swift; path = Unic/Search.swift; sourceTree = "<group>"; };
@@ -466,6 +468,7 @@
 				3C855327B9EDCA1679D352FF /* EngineHostStorage.swift */,
 				681B391875AF35DBA7273EAE /* EngineMigrationBridge.swift */,
 				6B822236AFA1CFE70E2D3281 /* MediaPickerCoordinator.swift */,
+				3091370938BDEBB322F9DDA7 /* MetricKitReports.swift */,
 			);
 			name = "iOS Host";
 			sourceTree = "<group>";
@@ -868,6 +871,7 @@
 				B76F4F0B8F4B816FE46E6F5F /* EngineHostStorage.swift in Sources */,
 				9739ECA39C9C73C1D4D19331 /* EngineMigrationBridge.swift in Sources */,
 				79A3A2EE52B285C3453108F4 /* MediaPickerCoordinator.swift in Sources */,
+				B37444E1CEFF8DB07863D78F /* MetricKitReports.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

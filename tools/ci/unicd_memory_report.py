@@ -13,7 +13,7 @@ import zipfile
 
 MARKER = "<!-- unicd-memory-gate -->"
 MB = 1_000_000
-SERVICE_BUDGET = 32 * MB
+SERVICE_BUDGET = 24 * MB
 
 
 def api(path, *options):

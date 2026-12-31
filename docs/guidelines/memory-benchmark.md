@@ -26,16 +26,16 @@ Keep `BASE` across commits. For branch review use the merge base with the target
 After editing, run the following commands in the same shell. Inspect the recommended paths, including `unmatched`. Check that the plan describes the intended fixture and the doctor reports the prerequisites. On Linux install Xvfb and xauth for private clipboard access. A remote device or an interactive desktop needs its own authorization.
 
 ```bash
-ids=service.auto-memory,sync.local
-bash ./bench affected --base "$BASE" --add service.auto-memory --add sync.local --json >"$out/affected.json"
+ids=service.auto-memory,sync.local,service.text-memory,service.search-memory,service.alloc-memory
+bash ./bench affected --base "$BASE" --add service.auto-memory --add sync.local --add service.text-memory --add service.search-memory --add service.alloc-memory --json >"$out/affected.json"
 bash ./bench plan "$ids" --json >"$out/plan.json"
 bash ./bench doctor "$ids" --json >"$out/doctor.json"
 ```
 
-Run the two comparisons separately so that a failed memory budget stays visible. Use a fresh output directory for each attempt. Each command records its own exit status. Inspect nonzero results before any retry.
+Run the comparisons separately so that a failed memory budget stays visible. Use a fresh output directory for each attempt. Each command records its own exit status. Inspect nonzero results before any retry.
 
 ```bash
-for id in service.auto-memory sync.local; do
+for id in service.auto-memory sync.local service.text-memory service.search-memory service.alloc-memory; do
   rc=0
   bash ./bench compare "$id" --base "$BASE" --output "$out/$id" --json \
     >"$out/$id.json" 2>"$out/$id.stderr" || rc=$?
@@ -74,7 +74,13 @@ done
 - Inspect actual `Benchmark` lines. A successful command with no matching cases provides no evidence. If a benchmark is new, use a disposable checkout with only compatible test files copied from the candidate. Record those files and their hashes. If the underlying API differs, report the new baseline separately.
 - The index benchmark checks the full 2 MiB string. The relay benchmark verifies bytes at 1 KiB and at 1 MiB and 4 MiB plus the authentication tag. Recheck small-message timing with `-bench '^BenchmarkDownloadGrantedChunk$/^1024$' -benchtime=1s` for eight interleaved rounds per arm. The PNG benchmark compares unknown and exact size hints on identical encoded-length input. Report ns/op and B/op separately from resident bytes.
 - The store benchmark seeds deterministic history, checks misses and the newest 20 ordered hits, waits 12 seconds and records the first and eight warm searches. The warm metric is their mean within one run. It explicitly releases free Go heap pages at both memory checkpoints to isolate caches. Use the labeled memory basis only on supported hosts. Never compare these numbers directly with naturally settled daemons or silently substitute RSS for PSS.
-- To check the service separately, use a fresh private profile per arm. Measure 60 unique 16 KiB text writes with sync disabled and verify all history rows. For a large database preseed 10,000 ordered rows outside the timed window. Run 12 repetitions of a common term, one unique ID and a miss, expecting 20, 1 and 0 ordered results. Wait 13 seconds, repeat the 36 queries and sample the same PID 32 seconds after the last request. Record CLI startup separately. These are diagnostic recipes, not registered scenarios.
+For a standalone check on Windows, macOS or Linux, run the three fixed gates without profile flags.
+
+```bash
+bash ./bench run service.text-memory,service.search-memory,service.alloc-memory --output "$out/history-alloc" --json
+```
+
+Inspect `history-memory.jsonl` for 60 verified 16 KiB CLI writes or two passes of 36 ordered queries over 10,000 records separated by 13 seconds. Check every sample in the 30?35 second window. The per-daemon ceiling is strictly below 24 MB (24,000,000 bytes). Inspect `allocation.txt` for three four-operation runs of each of nine cases. The [per-operation budgets](../architecture/desktop-benchmark.md#fixed-native-memory-checks) apply to worst-case B/op and allocs/op. Keep these separate from process footprint. A baseline without the new Go benchmarks cannot supply complete allocation evidence. Use a standalone run to establish its successor.
 
 ## 4. Mobile and stability checks
 

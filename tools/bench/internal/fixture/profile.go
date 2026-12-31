@@ -413,7 +413,7 @@ func SeedProfile(ctx context.Context, p *Profile, fixtureDir string, manifest *M
 		if err := seedStartupHistory(ctx, p, fixtureDir, manifest, res); err != nil {
 			return nil, err
 		}
-	} else if err := seedHistoryViaCLI(ctx, p, fixtureDir, manifest, res); err != nil {
+	} else if err := SeedHistoryViaCLI(ctx, p, fixtureDir, manifest, res); err != nil {
 		return nil, err
 	}
 
@@ -433,7 +433,8 @@ func SeedProfile(ctx context.Context, p *Profile, fixtureDir string, manifest *M
 	return res, nil
 }
 
-func seedHistoryViaCLI(ctx context.Context, p *Profile, fixtureDir string, manifest *Manifest, res *SeedResult) error {
+// SeedHistoryViaCLI commits and verifies a manifest without restarting the daemon.
+func SeedHistoryViaCLI(ctx context.Context, p *Profile, fixtureDir string, manifest *Manifest, res *SeedResult) error {
 	for _, t := range manifest.Texts {
 		if err := p.sendExpectCommit(ctx, strings.NewReader(t.Content), "send", "--to", "all", "--json"); err != nil {
 			return fmt.Errorf("seed text %d: %w", t.Index, err)

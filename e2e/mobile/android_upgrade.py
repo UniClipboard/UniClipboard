@@ -46,17 +46,21 @@ class Emulator:
         self.shell("wm", "density", "440")
 
     def install(self, apk, replace=False):
-        result = self.adb("install", *(["-r"] if replace else []), str(apk), timeout=120)
+        # Reproduce a direct APK download even when apksigner left a v4
+        # sidecar nearby. Incremental delivery can SIGBUS in the 16 KiB linker.
+        result = self.adb("install", "--no-incremental", *(["-r"] if replace else []), str(apk), timeout=120)
         require("Success" in result, "Package installation failed")
         path = self.shell("pm", "path", PACKAGE).removeprefix("package:")
         require(path.endswith("/base.apk"), "Missing direct installation")
+        incremental = "incremental install" in result.lower() or path.startswith("/data/incremental/")
+        require(not incremental, "Expected a full APK installation")
         digest = hashlib.sha256(apk.read_bytes()).hexdigest()
         require(self.shell("sha256sum", path).split()[0] == digest, "Installed APK mismatch")
         info = self.shell("dumpsys", "package", PACKAGE)
         uid = self.shell("pm", "list", "packages", "-U", PACKAGE)
         return {
             "sha256": digest,
-            "incremental": "incremental install" in result.lower() or path.startswith("/data/incremental/"),
+            "incremental": incremental,
             "versionCode": int(re.search(r"versionCode=(\d+)", info)[1]),
             "firstInstallTime": re.search(r"firstInstallTime=([^\r\n]+)", info)[1],
             "uid": int(re.search(re.escape("package:" + PACKAGE) + r"\s+uid:(\d+)", uid)[1]),

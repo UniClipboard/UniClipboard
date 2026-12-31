@@ -24,7 +24,8 @@
 python3 -B e2e/mobile/android_upgrade.py "$SERIAL" "$PREVIOUS_APK" "$SIGNED_CANDIDATE_APK" "$RECEIPT" --pages 4096
 ```
 
-- 4 KiB 分别安装 272 和 273，在旧版保存合成文本和设备名，用 `adb install -r` 覆盖安装，验证两次冷启动后历史仍在，并在设置页读回原设备名。
+- 新旧 APK 均使用 `adb install --no-incremental` 完整安装，覆盖时追加 `-r`。直装用户只下载 APK。CI 产物排除本地签名产生的 `.idsig`，避免 ADB 自动选择增量安装。增量安装在 16 KiB 模拟器中曾导致系统加载原生库时触发 `SIGBUS`。
+- 4 KiB 分别安装 272 和 273，在旧版保存合成文本和设备名。覆盖后两次冷启动都要读回历史，首次启动时还要在设置页核对设备名。
 - 16 KiB 将参数改为 `--pages 16384`，从已安装的 273 直接覆盖。旧版 x86_64 的 `libgojni.so` 在该系统上无法正常加载，此项只验证覆盖安装、新版写入和重启读回。旧数据留存由 4 KiB 两项验证。
 - 三项均核对实际安装的 APK 哈希、版本号递增、应用 UID 和首次安装时间。任一失败就停止发布。模拟器测试不覆盖真机配对、所有历史类型或 Play 商店更新。
 

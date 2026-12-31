@@ -849,6 +849,9 @@ class WorkflowExecutionTests(unittest.TestCase):
 
     def test_android_publication_requires_in_place_upgrade(self):
         jobs = load_yaml(ROOT / ".github/workflows/release-android.yml")["jobs"]
+        upload = next(step for step in jobs["build"]["steps"]
+                      if step.get("with", {}).get("name") == "mobile-android-candidate")
+        self.assertIn("!dist/mobile-android/*.idsig", upload["with"]["path"].splitlines())
         self.assertEqual(jobs["deliver"]["needs"], ["build", "upgrade"])
         check = jobs["upgrade"]
         self.assertEqual(check["needs"], "build")

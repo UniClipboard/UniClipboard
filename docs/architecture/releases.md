@@ -172,7 +172,10 @@ receipts record all candidate file digests in `apk_candidate_sha256`. They omit
 the ARM-only `candidate_sha256` field so older tools reject the receipt before
 changing a channel. ARM-only releases keep their original receipt format.
 Before delivery or Play upload, a separate job with read-only access checks the
-signed x86_64 candidate against pinned prior APKs. Two 4 KiB emulators verify
+signed x86_64 candidate against pinned prior APKs. The artifact omits local
+v4 `.idsig` sidecars. The upgrade driver uses `adb install --no-incremental`
+for both APKs and verifies full installation to match direct downloads.
+Two 4 KiB emulators verify
 history and device-name retention from builds 272 and 273. The 16 KiB case
 replaces build 273 without starting its incompatible native library, then
 saves and reloads a synthetic item. All cases verify the installed package

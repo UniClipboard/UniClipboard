@@ -243,7 +243,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: mobile-android-candidate
-          path: dist/mobile-android/
+          # Direct downloads contain the APK alone. Keep ADB from selecting
+          # incremental installation when testing an extracted artifact.
+          path: |
+            dist/mobile-android/
+            !dist/mobile-android/*.idsig
           if-no-files-found: error
 
   upgrade:

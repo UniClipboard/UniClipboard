@@ -60,8 +60,8 @@ func (s *State) remember(r Receipt, now time.Time) *Capture {
 		return nil
 	}
 	r.committedAt = now
-	if current := s.latest; r.backend == "" && current != nil && current.capture.Current() && !current.local.expired(now) &&
-		r.key.exact == current.local.key.exact {
+	if current := s.latest; r.backend == "" && current != nil && current.local.valid && current.capture.Current() &&
+		!current.local.expired(now) && r.key.exact == current.local.key.exact {
 		current.capture.crossed = true
 		r.returnOf = current.capture
 	}
@@ -99,8 +99,8 @@ func (r Receipt) representation() int {
 	return 0
 }
 
-// Claim text at admission and verified binary keys before dispatch. Other
-// native generations remain independent even while this one is pending.
+// Claim at admission unless a Handoff key needs staging. A capture without
+// a fingerprint can retire old receipts but can never match a returning write.
 func (s *State) claimReceipts(record *Record) {
 	if record.capture == nil || record.pending.copyID == "" {
 		return

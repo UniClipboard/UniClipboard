@@ -196,8 +196,10 @@ func TestClipboardEchoE2E(t *testing.T) {
 		if _, err := bridge.e.ObserveClipboard(ctx, api.Observation{Epoch: epoch, Sequence: seq, Mode: api.ObserveBaseline}); err != nil {
 			t.Fatal(err)
 		}
+		var handoffs uint64
 		observe := func(in api.ContentInput, manual bool, want api.Disposition) api.HistoryID {
 			t.Helper()
+			handoffs++
 			before := sendCount(t, bridge)
 			seq++
 			o := api.Observation{Epoch: epoch, Sequence: seq, Mode: api.ObserveChange, CopyID: fmt.Sprint(seq), LeaseID: stage(t, bridge, in), AppleHandoff: true, UserInitiated: manual}
@@ -218,7 +220,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 				for _, r := range log.records {
 					if r.msg == "clipboard.handoff" {
 						count++
-						if count == seq-1 {
+						if count == handoffs {
 							return len(r.attrs) == 2 && r.attrs["origin"] == "apple_handoff" && r.attrs["sync"] == outcome
 						}
 					}
@@ -245,11 +247,6 @@ func TestClipboardEchoE2E(t *testing.T) {
 		peer(text("manual"))
 		observe(text("manual"), true, api.DispSubmitted)
 		img := func(v uint8) api.ContentInput { return picture(t, v, png.NoCompression) }
-		if got := peer(img(41)); observe(img(41), false, api.DispLocalOnly) != got {
-			t.Fatal("exact image duplicated history")
-		}
-		// The preceding receipt was consumed by one stable generation.
-		observe(img(41), false, api.DispSubmitted)
 		if got := peer(img(43)); observe(img(44), false, api.DispSubmitted) == got {
 			t.Fatal("size collision lost original")
 		}
@@ -263,6 +260,11 @@ func TestClipboardEchoE2E(t *testing.T) {
 		})
 		// A different stable generation retired the previous peer image.
 		observe(img(43), false, api.DispSubmitted)
+		if got := peer(img(41)); observe(img(41), false, api.DispLocalOnly) != got {
+			t.Fatal("exact image duplicated history")
+		}
+		// The preceding receipt was consumed by one stable generation.
+		observe(img(41), false, api.DispSubmitted)
 		photo := func() api.ContentInput {
 			f := fileIn("handoff.png", string(pngBytes(t)))
 			f.MIME = "application/octet-stream"
@@ -270,6 +272,19 @@ func TestClipboardEchoE2E(t *testing.T) {
 		}
 		if got := peer(photo()); observe(photo(), false, api.DispLocalOnly) != got {
 			t.Fatal("image file echo duplicated history")
+		}
+		// A native copy without the Apple marker must also retire older receipts.
+		first := peer(img(45))
+		before := sendCount(t, bridge)
+		seq++
+		o := api.Observation{Epoch: epoch, Sequence: seq, Mode: api.ObserveChange, CopyID: fmt.Sprint(seq), LeaseID: stage(t, bridge, img(46))}
+		got, err := bridge.e.ObserveClipboard(ctx, o)
+		check(t, bridge, got, err, api.DispSubmitted, before)
+		if observe(img(45), false, api.DispSubmitted) != first {
+			t.Fatal("independent repeat lost the original history item")
+		}
+		if got := peer(img(47)); observe(img(47), false, api.DispLocalOnly) != got {
+			t.Fatal("later receipt lost its independent match")
 		}
 	})
 	run("receipt-first-after-deferred-apply", func(t *testing.T) {

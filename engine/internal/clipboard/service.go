@@ -232,6 +232,10 @@ func (s *Service) admitObservationLocked(ctx context.Context, o api.Observation)
 						}
 					}
 				}
+			} else if o.CopyID != "" && len(s.state.recent) != 0 && (!o.AppleHandoff || o.UserInitiated) {
+				// This independent copy retires earlier receipts at admission.
+				// Only automatic Handoff needs a staged key before it can claim them.
+				record.local.committedAt, record.capture = time.Now(), &Capture{}
 			}
 		}
 		return s.startObservationLocked(ctx, o, c, record)

@@ -149,19 +149,7 @@ struct SyncContentToUnicIntent: AppIntent {
   }
 
   private static func localized(_ key: MessageKey) -> String {
-    if isChinese {
-      switch key {
-      case .emptyContent: return "剪贴板为空，没有可同步的内容。"
-      case .notInitialized: return "请先打开 Unic 完成初始化设置。"
-      case .noDevices: return "已保存到 Unic，但尚未配对其他设备。"
-      case .targetUnavailable: return "目标设备不可用。"
-      case .busy: return "Unic 正忙，请稍后重试。"
-      case .tooLarge: return "内容过大，超出快捷指令同步限制。"
-      case .unsupported: return "此图片格式暂不支持同步。"
-      case .savedLocally: return "已保存到 Unic，尚未确认送达。"
-      case .failed: return "同步失败，请打开 Unic 检查连接状态。"
-      }
-    }
+    if isChinese { return chineseMessage(key) }
     switch key {
     case .emptyContent: return "Clipboard is empty."
     case .notInitialized: return "Open Unic first to finish setup."
@@ -175,18 +163,24 @@ struct SyncContentToUnicIntent: AppIntent {
     }
   }
 
+  private static func chineseMessage(_ key: MessageKey) -> String {
+    switch key {
+    case .emptyContent: return "剪贴板为空，没有可同步的内容。"
+    case .notInitialized: return "请先打开 Unic 完成初始化设置。"
+    case .noDevices: return "已保存到 Unic，但尚未配对其他设备。"
+    case .targetUnavailable: return "目标设备不可用。"
+    case .busy: return "Unic 正忙，请稍后重试。"
+    case .tooLarge: return "内容过大，超出快捷指令同步限制。"
+    case .unsupported: return "此图片格式暂不支持同步。"
+    case .savedLocally: return "已保存到 Unic，尚未确认送达。"
+    case .failed: return "同步失败，请打开 Unic 检查连接状态。"
+    }
+  }
+
   private static func dialogText(for outcome: UnicShortcutSyncOutcome, targetName: String?) -> String {
     switch outcome.status {
     case .synced:
-      if let targetName, !targetName.isEmpty {
-        return isChinese ? "已同步到 \(targetName)。" : "Synced to \(targetName)."
-      }
-      if outcome.targetCount > 1 {
-        return isChinese
-          ? "已同步到 \(outcome.targetCount) 台设备。"
-          : "Synced to \(outcome.targetCount) devices."
-      }
-      return isChinese ? "已同步到 Unic 设备。" : "Synced to your Unic device."
+      return syncedMessage(for: outcome, targetName: targetName)
     case .savedLocally:
       return localized(.savedLocally)
     case .noDevices:
@@ -206,6 +200,18 @@ struct SyncContentToUnicIntent: AppIntent {
     case .failed:
       return localized(.failed)
     }
+  }
+
+  private static func syncedMessage(for outcome: UnicShortcutSyncOutcome, targetName: String?) -> String {
+    if let targetName, !targetName.isEmpty {
+      return isChinese ? "已同步到 \(targetName)。" : "Synced to \(targetName)."
+    }
+    if outcome.targetCount > 1 {
+      return isChinese
+        ? "已同步到 \(outcome.targetCount) 台设备。"
+        : "Synced to \(outcome.targetCount) devices."
+    }
+    return isChinese ? "已同步到 Unic 设备。" : "Synced to your Unic device."
   }
 }
 

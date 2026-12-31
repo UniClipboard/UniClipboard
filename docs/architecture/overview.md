@@ -394,11 +394,19 @@ The [Stage ability](../../app/harmonyos/entry/src/main/ets/entryability/EntryAbi
 loads the shared [ArkUI page](../../app/harmonyos/entry/src/main/ets/pages/Index.ets).
 The page and its children use [UnicEngineRuntime](../../app/harmonyos/entry/src/main/ets/Engine.ets).
 The [native provider](../../app/harmonyos/entry/src/main/ets/Provider.ets) delegates to
-the [serialized adapter](../../app/harmonyos/entry/src/main/ets/native/Bridge.ets)
+the [ArkTS adapter](../../app/harmonyos/entry/src/main/ets/native/Bridge.ets)
 and [Node-API bridge](../../app/harmonyos/entry/src/main/cpp/bridge.cpp).
 Its worker invokes the [private Go adapter](../../bindings/harmony/main.go)
 and the same [mobile binding](../../bindings/mobile/engine.go) as Android and iOS.
-One process owns the profile. Engine events invalidate the snapshot. The visible
+One process owns the profile. The ArkTS queue orders ordinary commands and
+reserves an invitation before dispatching its cancellable request separately.
+Suspending, closing or cancelling retires that reservation. A late response
+cannot publish an invitation to a replacement session. Saving a document
+pins or stages the original and opens its source descriptor before releasing
+Engine resources. Picker writes and flushes can finish independently of profile
+shutdown. Closing the profile waits for outstanding Engine calls.
+
+Engine events invalidate the snapshot. The visible
 page polls the dirty flag once per second and requests another subscription
 after event overflow. Backgrounding requests network suspension. Destruction
 requests close. The OS can terminate the process before asynchronous work finishes.
@@ -450,7 +458,7 @@ clipboard entry retain the system paste grant and explicit destination choice.
 The Demo provider uses the shared scene media and never opens system pickers.
 
 The page caches up to 32 short previews by record revision and feeds the
-serialized bridge one speculative read at a time. Opening details can request
+bridge one speculative read at a time. Opening details can request
 the full text or missing media immediately. The active selection and detail
 version guard late results. Backgrounding clears the preview cache.
 

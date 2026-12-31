@@ -1,5 +1,5 @@
 // Package main exports the private, process-local HarmonyOS host entry point.
-// The ArkTS host serializes calls. Engine owns all device and content policy.
+// The host owns profile lifetime. Engine owns device and content policy.
 package main
 
 /*
@@ -8,6 +8,7 @@ package main
 import "C"
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -18,11 +19,21 @@ import (
 
 func main() {}
 
+// lifecycle serializes profile replacement. host protects admission and the
+// pending invitation only. Never hold host while calling Engine or a picker.
+type session struct {
+	engine     *mobile.Engine
+	calls      sync.WaitGroup
+	invitation string
+	creating   *mobile.CancelToken
+}
+
 var (
-	host     sync.Mutex
-	current  *mobile.Engine
-	changed  atomic.Bool
-	overflow atomic.Bool
+	lifecycle sync.Mutex
+	host      sync.Mutex
+	current   *session
+	changed   atomic.Bool
+	overflow  atomic.Bool
 )
 
 type events struct{}
@@ -32,8 +43,6 @@ func (events) OnResyncRequired(string) { overflow.Store(true); changed.Store(tru
 
 //export UnicRequest
 func UnicRequest(method, body *C.char) *C.char {
-	host.Lock()
-	defer host.Unlock()
 	result, err := call(C.GoString(method), C.GoString(body))
 	if err != nil {
 		// Never propagate a system message, path, payload or ticket.
@@ -59,8 +68,13 @@ func quoted(v string) string {
 var errInvalidArgument = errors.New(`{"code":"invalid_argument"}`)
 
 func open(config string) (string, error) {
-	if current != nil {
-		return current.GetState()
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	host.Lock()
+	existing := current
+	host.Unlock()
+	if existing != nil {
+		return existing.engine.GetState()
 	}
 	m, err := mobile.NewEngine(config)
 	if err != nil {
@@ -77,22 +91,110 @@ func open(config string) (string, error) {
 		_ = m.Close(nil)
 		return "", err
 	}
-	current = m
+	host.Lock()
+	current = &session{engine: m}
+	host.Unlock()
 	return snapshot, nil
 }
 
-func call(method, body string) (string, error) {
-	if method == "open" {
-		return open(body)
+func closeProfile() error {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	host.Lock()
+	s := current
+	current = nil
+	if s != nil {
+		s.cancelInvitation()
 	}
-	m := current
-	if m == nil {
+	host.Unlock()
+	if s == nil {
+		return nil
+	}
+	s.calls.Wait()
+	return s.engine.Close(nil)
+}
+
+// Called under host. A cancellation also fences work that the native worker
+// pool has accepted but has not started yet.
+func (s *session) cancelInvitation() {
+	s.invitation = ""
+	if s.creating != nil {
+		s.creating.Cancel()
+	}
+}
+
+func (s *session) reserve() (string, error) {
+	host.Lock()
+	defer host.Unlock()
+	if current != s || s.invitation != "" || s.creating != nil {
+		return "", errors.New(`{"code":"in_use"}`)
+	}
+	s.invitation = rand.Text()
+	return quoted(s.invitation), nil
+}
+
+func (s *session) create(id string, qr bool) (string, error) {
+	host.Lock()
+	if id == "" || s.invitation != id || s.creating != nil {
+		host.Unlock()
+		return "", errors.New(`{"code":"cancelled"}`)
+	}
+	token := mobile.NewCancelToken()
+	s.creating = token
+	host.Unlock()
+	var value string
+	var err error
+	if qr {
+		value, err = s.engine.ExportPairingTicket(token)
+	} else {
+		value, err = s.engine.CreatePairingCode(token)
+	}
+	host.Lock()
+	if s.invitation == id {
+		s.creating = nil
+		s.invitation = ""
+		host.Unlock()
+		return value, err
+	}
+	host.Unlock()
+	// A server response can race cancellation after Engine has installed
+	// the offer. Withdraw it before admitting a replacement.
+	if err == nil {
+		err = s.engine.CancelPairingCode()
+	}
+	host.Lock()
+	s.creating = nil
+	host.Unlock()
+	if err != nil {
+		return "", err
+	}
+	return "", errors.New(`{"code":"cancelled"}`)
+}
+
+func call(method, body string) (string, error) {
+	switch method {
+	case "open":
+		return open(body)
+	case "close":
+		return "", closeProfile()
+	}
+	host.Lock()
+	s := current
+	if s == nil {
+		host.Unlock()
 		return "", errors.New(`{"code":"not_running"}`)
 	}
+	s.calls.Add(1)
+	if method == "suspend" || method == "cancelCode" {
+		s.cancelInvitation()
+	}
+	host.Unlock()
+	if method == "saveFile" {
+		return "", exportFile(s, body)
+	}
+	defer s.calls.Done()
+	m := s.engine
 	switch method {
-	case "close":
-		current = nil
-		return "", m.Close(nil)
 	case "suspend":
 		return "", m.SetRuntimeState("suspended")
 	case "resume":
@@ -153,8 +255,6 @@ func call(method, body string) (string, error) {
 		return mobile.DecideImageCapture(body)
 	case "commit":
 		return commit(m, body)
-	case "saveFile":
-		return "", exportFile(m, body)
 	case "copy":
 		return prepareCopy(m, body)
 	case "finishCopy":
@@ -163,14 +263,14 @@ func call(method, body string) (string, error) {
 		return "", remove(m, method, body)
 	case "settings":
 		return m.UpdateSettings(body)
-	case "createCode":
-		return m.CreatePairingCode(nil)
+	case "reserveInvitation":
+		return s.reserve()
+	case "createCode", "ticket":
+		return s.create(body, method == "ticket")
 	case "code":
 		return m.GetPairingCode()
 	case "cancelCode":
 		return "", m.CancelPairingCode()
-	case "ticket":
-		return m.ExportPairingTicket(nil)
 	case "joinCode", "joinTicket":
 		var id string
 		var err error

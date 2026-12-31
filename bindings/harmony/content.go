@@ -99,66 +99,88 @@ func commit(m *mobile.Engine, body string) (string, error) {
 	return m.CommitContent(nil, string(data))
 }
 
-func exportFile(m *mobile.Engine, body string) error {
-	var req struct {
-		ID   string
-		FD   int
-		Part string
-	}
-	if json.Unmarshal([]byte(body), &req) != nil {
-		return errInvalidArgument
-	}
-	raw, err := m.RetainHistoryContent(req.ID)
-	if err != nil {
-		return err
-	}
-	var h api.ContentHandle
-	if err := json.Unmarshal([]byte(raw), &h); err != nil {
-		return err
-	}
-	lease := string(h.LeaseID)
-	defer func() { _ = m.ReleaseContent(lease) }()
-	for _, p := range h.Content.Parts {
-		if req.Part != "" && string(p.ID) != req.Part {
-			continue
-		}
-		if req.Part == "" && p.Kind == api.PartFile {
-			continue
-		}
-		return exportPart(m, lease, p, req.FD)
-	}
-	return errInvalidArgument
+type saveRequest struct {
+	ID   string
+	FD   int
+	Part string
 }
 
-func exportPart(m *mobile.Engine, lease string, p api.PartDescriptor, fd int) error {
-	src, err := m.OpenPart(lease, string(p.ID))
+func exportFile(s *session, body string) error {
+	var req saveRequest
+	src, err := s.openExport(body, &req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = src.Close() }()
-	dst, err := duplicate(fd)
+	dst, err := duplicate(req.FD)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = dst.Close() }()
-	var n int64
-	for {
-		chunk, readErr := src.ReadChunk(256 << 10)
-		if readErr != nil {
-			return readErr
-		}
-		if len(chunk) == 0 {
-			break
-		}
-		if _, err := dst.Write(chunk); err != nil {
-			return err
-		}
-		n += int64(len(chunk))
+	info, err := src.Stat()
+	if err != nil {
+		return err
 	}
-	if n != p.Size {
+	n, err := io.Copy(dst, src)
+	if err != nil {
+		return err
+	}
+	if n != info.Size() {
 		return io.ErrUnexpectedEOF
 	}
 	return dst.Sync()
+}
+
+// PrepareHistorySave pins direct inputs or stages managed originals. On
+// POSIX the open descriptor survives unlink, lease release and Engine close.
+func (s *session) openExport(body string, req *saveRequest) (*os.File, error) {
+	defer s.calls.Done()
+	if json.Unmarshal([]byte(body), req) != nil || req.FD <= 2 || req.ID == "" {
+		return nil, errInvalidArgument
+	}
+	raw, err := s.engine.PrepareHistorySave(req.ID)
+	if err != nil {
+		return nil, err
+	}
+	var saved struct {
+		Directory string
+		Lease     string `json:"lease_id"`
+		Files     []struct{ Path string }
+	}
+	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(saved.Directory) }()
+	if saved.Lease != "" {
+		defer func() { _ = s.engine.ReleaseContent(saved.Lease) }()
+	}
+	index, err := exportIndex(s.engine, req, len(saved.Files))
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(saved.Files[index].Path)
+}
+
+// Both binding calls enumerate file parts in descriptor order. Fail closed
+// on an ambiguous match rather than picking by a non-unique display name.
+func exportIndex(m *mobile.Engine, req *saveRequest, count int) (int, error) {
+	if req.Part == "" && count == 1 {
+		return 0, nil
+	}
+	raw, err := m.HistoryFileMetadata(req.ID)
+	if err != nil {
+		return 0, err
+	}
+	var files []api.PartDescriptor
+	if json.Unmarshal([]byte(raw), &files) != nil || len(files) != count {
+		return 0, errInvalidArgument
+	}
+	for i, part := range files {
+		if string(part.ID) == req.Part {
+			return i, nil
+		}
+	}
+	return 0, errInvalidArgument
 }
 
 func prepareCopy(m *mobile.Engine, body string) (string, error) {

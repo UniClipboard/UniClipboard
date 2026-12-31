@@ -161,6 +161,10 @@ python3 -B e2e/mobile/harmony.py --port "$PORT"
 
 Use a dedicated API 24 phone emulator with Chinese system language, 1080 x 2340 at 480 dpi, a working network connection, clipboard sharing disabled, and no installed development bundle. The driver requires hdc on PATH. It binds only to the selected local emulator port. It installs the signed HAP, starts one real Engine at a time in an isolated host directory, and removes its installation on exit. It uses the normal short code service. The macOS peer operates on Engine content without changing the Mac clipboard. Keep the emulator exclusive and unlocked. The runner checks the screen lock and wakes the disposable display before installation. On a slow emulator use `hdc -t "$target" shell power-shell timeout -o 600000` during the run and restore the original timeout with `hdc -t "$target" shell power-shell timeout -r` on exit. No manual approvals of unknown peers are allowed.
 
+The host replay blocks an actual export on a full pipe. It checks that cancel,
+suspend and close complete before the reader goes away. It also verifies that a
+retired invitation cannot start a rendezvous request.
+
 The driver reads temporary UI hierarchies to compare pairing fingerprints. It never writes invitation values to reports. It checks rejection and refusal of an obsolete approval. While the peer withholds approval, it checks that one tap leaves the reviewed fingerprint in the waiting sheet, including after a return from the home screen. It then checks connection after mutual approval, text paste, a return transfer, reopening the application, image paste, and original-byte PNG and file returns. The runner records a HAP digest, host library digest, timing from ability launch through detection of the page title, one process PSS sample and screenshots in a new ignored `.artifacts/harmonyos/run-*` directory. The launch measurement includes UI observation time. A simulator result cannot establish physical LAN, background or power behavior.
 
 ## HarmonyOS scenes

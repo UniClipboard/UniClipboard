@@ -1,6 +1,6 @@
 # Mobile E2E
 
-The Expo app uses [e2e](https://github.com/e2e-inc/e2e) 0.26.1 and
+The native iOS app and Android Expo app use [e2e](https://github.com/e2e-inc/e2e) 0.26.1 and
 `@e2e-dev/mobile` 0.13.1. The CLI and the project MCP server share
 [e2e.config.ts](e2e.config.ts). The runner uses one worker, explicit
 locators, no model calls and no test retries. Desktop tests keep their own
@@ -31,7 +31,7 @@ forward `--device` and `--app` to the same controller for `v1`.
 | `--suite migration` | Legacy mobile SQLite import, missing attachment repair and restart |
 | `--suite live` | Engine setup, history intake, search, send, pairing cancellation, settings and diagnostics |
 | `--suite shell`, `--suite account` | Navigation, selection and account controls in the demo build |
-| `--suite transfer-demo` | iOS demo receive progress, send retry, cancellation, copy and list layout |
+| `--suite transfer-demo` | Archived iOS demo receive progress, send retry, cancellation, copy and list layout |
 | [Transfer UX](../../app/mobile/e2e/transfer-ux/README.md), [conflicts](../../app/mobile/e2e/conflict/README.md) | Real peers, transfer feedback, cancellation, retry and conflict resolution |
 | [Mobile to desktop](../mobile-to-desktop/README.md), [iOS latency](../ios-sync-latency/README.md) | Fingerprint verification, explicit approval, payload delivery and timing |
 | [Performance](../../app/mobile/e2e/perf/README.md) | Native frame measurements around the same mobile driver |

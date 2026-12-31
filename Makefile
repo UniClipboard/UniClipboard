@@ -28,7 +28,7 @@ run-desktop-demo:
 trigger-cue:
 	@bash tools/dev/trigger-cue.sh "$${CUE}"
 
-# Boot an iOS Simulator, build the current Go XCFramework + Expo iOS app,
+# Boot an iOS Simulator, build the current Go XCFramework and Swift app,
 # install the freshly built .app onto the simulator, and launch it.
 run-ios:
 	@bash tools/dev/run-ios.sh

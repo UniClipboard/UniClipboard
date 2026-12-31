@@ -47,8 +47,8 @@ output directory before repeating a failed measurement.
 
 | Scenario | What it stresses |
 |---|---|
-| `history-scroll` | Fast vertical inertial scrolling on `FlashList` (cell recycling, image/text layout, deceleration) |
-| `tab-and-detail` | Card → Detail push/pop and bottom tab switching (`react-native-screens`, `expo-blur` / `expo-glass-effect`, Reanimated) |
+| `history-scroll` | Fast vertical scrolling, cell reuse, image and text layout, deceleration |
+| `tab-and-detail` | Opening and closing a detail view and switching between tabs |
 | `settings-subpages` | Settings root scroll + push/pop navigation across Sync, History, Storage, and Network subpages |
 | `search-typing` | Opening search, live typing/erasing queries, and list re-filtering (Engine search) |
 
@@ -67,7 +67,7 @@ For an emulator, substitute its explicit serial, such as `emulator-5554`.
 node e2e/perf/run.mjs \
   --platform android \
   --device "$ANDROID_TEST_SERIAL" \
-  --app android/app/build/outputs/apk/release/app-release.apk \
+  --app ../expo/android/app/build/outputs/apk/release/app-release.apk \
   --iterations 3
 ```
 

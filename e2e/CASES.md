@@ -243,13 +243,15 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 Run the [devices scene](../app/expo/src/engine/demoScenes.json) with the
 [demo capture tool](../app/expo/README.md#demo-scenes-and-pr-screenshot-capture).
-From `app/expo`, run `npm run scenes:capture -- --platform both --scene devices,devices-empty,devices-pending --language zh-CN,de --theme light`
-on disposable simulators with the development builds installed. Inspect the
+From `app/expo`, run `npm run scenes:capture -- --platform android --scene devices,devices-empty,devices-pending --language zh-CN,de --theme light`
+on a disposable Android emulator with the demo build installed. Inspect the
 first settled screenshot for each scene. MacBook Pro and ThinkPad Linux must
 both appear connected before the other devices despite opposite path orders.
 Require two online, one connecting, one paused and one offline. Reject a grey
 dot on either computer or an inflated offline count. Check that the empty
 scene offers pairing and that pending approval takes priority over counts.
+For native iOS, use the [live device flow](#live-history-device-settings-and-paste-access).
+The live flow does not reproduce the seeded device counts.
 
 ### Live history, device settings and paste access
 

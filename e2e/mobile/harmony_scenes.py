@@ -648,6 +648,30 @@ def verify_shortcuts(phone, record):
     phone.element("history-grid-0")
 
 
+def open_search_shortcut(phone, key):
+    # The keyboard moves the source controls up during its entrance. A tap
+    # at the initial layout can hit the search field and open its paste menu.
+    phone.tap("tool-搜索")
+    previous = None
+
+    def settled():
+        nonlocal previous
+        nodes = {n["id"]: n for n in phone.nodes() if n.get("id")}
+        tile = nodes.get("shortcut-" + key)
+        dock = nodes.get("history-search-dock")
+        if not tile or not dock or nodes.get("history-search-input", {}).get("focused") != "true":
+            previous = None
+            return None
+        top = int(re.findall(r"\d+", dock["bounds"])[1])
+        bottom = int(re.findall(r"\d+", tile["bounds"])[3])
+        current = (tile["bounds"], dock["bounds"])
+        stable = current == previous and bottom <= top < 1800
+        previous = current
+        return tile if stable else None
+
+    phone.click(wait(settled, "search shortcut above keyboard"))
+
+
 def verify_file_draft(phone):
     """The only single file in the seed must disappear and return exactly once."""
     phone.tap("add")
@@ -659,8 +683,7 @@ def verify_file_draft(phone):
     phone.tap("detail-more")
     phone.tap("menu-delete")
     phone.element("add")
-    phone.tap("tool-搜索")
-    phone.tap("shortcut-file")
+    open_search_shortcut(phone, "file")
     phone.element("search-empty")
     assert phone.element("result-count")["text"] == "0 项结果"
     assert not any(n.get("id") == "result-row-0" for n in phone.nodes())
@@ -670,8 +693,7 @@ def verify_file_draft(phone):
     phone.element("移除")
     phone.tap("save")
     wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "file saved")
-    phone.tap("tool-搜索")
-    phone.tap("shortcut-file")
+    open_search_shortcut(phone, "file")
     phone.element("result-row-0")
     assert phone.element("result-count")["text"] == "1 项结果"
     phone.tap("result-row-0")
@@ -934,8 +956,7 @@ def main():
                     entry["nearby_methods"] = True
                     # This scene has no paired devices but retains the home records.
                     phone.tap("tab-0")
-                    phone.tap("tool-搜索")
-                    phone.tap("shortcut-remote")
+                    open_search_shortcut(phone, "remote")
                     phone.element("18 项结果")
                     assert "uniclipboard.app" in phone.element("result-row-0")["text"]
                     phone.screenshot("retained-remote")

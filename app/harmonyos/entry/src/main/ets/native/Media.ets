@@ -62,7 +62,7 @@ export async function exportPart(host: common.UIAbilityContext, item: Item, part
   options.newFileNames = [part?.name?.replace(/[\\/]/g, '_') || 'Unic.' + ext.replace(/[^a-zA-Z0-9]/g, '')];
   const uris = await new picker.DocumentViewPicker(host).save(options);
   if (!uris.length) return false;
-  const file = await fs.open(uris[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+  const file = await fs.open(uris[0], fs.OpenMode.WRITE_ONLY);
   try {
     await invoke<void>('saveFile', JSON.stringify({ id: item.id, fd: file.fd, part: part?.id ?? '' }));
     return true;

@@ -32,7 +32,8 @@ class Peer:
         self.free.restype = None
 
     def __enter__(self):
-        self.call("open", dict(data_dir=str(self.directory), device_name="Unic Lab",
+        self.call("open", dict(data_dir=str(self.directory), cache_dir=str(self.directory / "cache"),
+                               device_name="Unic Lab",
                                device_info=dict(kind="computer", os="macos"),
                                host_capabilities=dict(observe="unavailable", apply="available",
                                                       read_formats=["text/plain"], write_formats=["text/plain", "image/png"])))
@@ -69,7 +70,7 @@ class Peer:
 
     def export(self, item, target, image=False):
         part = "" if image else self.call("files", item)[0]["id"]
-        with target.open("wb") as dst:
+        with target.open("r+b" if target.exists() else "wb") as dst:
             self.call("saveFile", dict(id=item, fd=dst.fileno(), part=part))
 
 
@@ -184,10 +185,22 @@ def local_flow(library, root):
         hits = peer.call("search", {"query": {"text_terms": ["HarmonyOS"]}})["hits"]
         assert len(hits) == 1 and hits[0]["item"]["id"] == text["history_id"]
         assert set(hits[0]["item"]["tags"]) == {"pinned", "favorite", "review"}
+        # A missing selection must not truncate an existing destination.
+        existing = root / "existing"
+        existing.write_bytes(b"keep")
+        with existing.open("r+b") as dst:
+            try:
+                peer.call("saveFile", dict(id=binary["history_id"], fd=dst.fileno(), part="missing"))
+            except ValueError as error:
+                assert str(error) == "saveFile/invalid_argument"
+            else:
+                raise AssertionError("unknown part saved")
+        assert existing.read_bytes() == b"keep"
         for result, src in ((image, picture), (binary, document)):
             staged = peer.call("stageShare", result["history_id"])
             assert len(staged["files"]) == 1
             assert Path(staged["files"][0]["path"]).read_bytes() == src.read_bytes()
+            (root / "saved").write_bytes(b"x" * (src.stat().st_size + 1))
             peer.export(result["history_id"], root / "saved", result == image)
             assert src.read_bytes() == (root / "saved").read_bytes()
         assert not any(x["kind"] == "send" for x in (peer.call("state").get("operations") or []))

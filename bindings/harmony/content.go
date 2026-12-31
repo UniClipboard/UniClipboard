@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/uniclipboard/unic/bindings/mobile"
@@ -121,6 +123,16 @@ func exportFile(s *session, body string) error {
 	if err != nil {
 		return err
 	}
+	// Only truncate a regular picker destination after staging succeeds.
+	target, err := dst.Stat()
+	if err != nil {
+		return err
+	}
+	if target.Mode().IsRegular() && target.Size() > 0 {
+		if err := dst.Truncate(0); err != nil {
+			return err
+		}
+	}
 	n, err := io.Copy(dst, src)
 	if err != nil {
 		return err
@@ -131,56 +143,54 @@ func exportFile(s *session, body string) error {
 	return dst.Sync()
 }
 
-// PrepareHistorySave pins direct inputs or stages managed originals. On
-// POSIX the open descriptor survives unlink, lease release and Engine close.
+// Resolve the exact part under one lease. An unavailable sibling in a group
+// must not affect this save. The picker never receives a private path.
 func (s *session) openExport(body string, req *saveRequest) (*os.File, error) {
 	defer s.calls.Done()
-	if json.Unmarshal([]byte(body), req) != nil || req.FD <= 2 || req.ID == "" {
+	if json.Unmarshal([]byte(body), req) != nil || req.FD <= 2 || req.ID == "" || s.cacheDir == "" {
 		return nil, errInvalidArgument
 	}
-	raw, err := s.engine.PrepareHistorySave(req.ID)
+	raw, err := s.engine.RetainHistoryContent(req.ID)
 	if err != nil {
 		return nil, err
 	}
-	var saved struct {
-		Directory string
-		Lease     string `json:"lease_id"`
-		Files     []struct{ Path string }
-	}
-	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
+	var h api.ContentHandle
+	if err := json.Unmarshal([]byte(raw), &h); err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(saved.Directory) }()
-	if saved.Lease != "" {
-		defer func() { _ = s.engine.ReleaseContent(saved.Lease) }()
-	}
-	index, err := exportIndex(s.engine, req, len(saved.Files))
-	if err != nil {
-		return nil, err
-	}
-	return os.Open(saved.Files[index].Path)
-}
-
-// Both binding calls enumerate file parts in descriptor order. Fail closed
-// on an ambiguous match rather than picking by a non-unique display name.
-func exportIndex(m *mobile.Engine, req *saveRequest, count int) (int, error) {
-	if req.Part == "" && count == 1 {
-		return 0, nil
-	}
-	raw, err := m.HistoryFileMetadata(req.ID)
-	if err != nil {
-		return 0, err
-	}
-	var files []api.PartDescriptor
-	if json.Unmarshal([]byte(raw), &files) != nil || len(files) != count {
-		return 0, errInvalidArgument
-	}
-	for i, part := range files {
-		if string(part.ID) == req.Part {
-			return i, nil
+	lease := string(h.LeaseID)
+	defer func() { _ = s.engine.ReleaseContent(lease) }()
+	for _, part := range h.Content.Parts {
+		image := req.Part == "" && part.Kind == api.PartRepresentation && strings.HasPrefix(part.MIME, "image/")
+		file := req.Part != "" && part.Kind == api.PartFile && string(part.ID) == req.Part
+		if image || file {
+			return s.stagePart(lease, part)
 		}
 	}
-	return 0, errInvalidArgument
+	return nil, errInvalidArgument
+}
+
+// Use the mobile save cache so startup pruning covers interrupted saves.
+// The open descriptor survives unlink and profile shutdown on POSIX.
+func (s *session) stagePart(lease string, part api.PartDescriptor) (*os.File, error) {
+	root := filepath.Join(s.cacheDir, "exports")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(root, "save-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := filepath.Join(dir, "content")
+	n, err := s.engine.ExportPartToFile(lease, string(part.ID), path)
+	if err != nil {
+		return nil, err
+	}
+	if n != part.Size {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return os.Open(path)
 }
 
 func prepareCopy(m *mobile.Engine, body string) (string, error) {

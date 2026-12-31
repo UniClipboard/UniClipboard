@@ -18,10 +18,11 @@ import (
 // Only this private file contains the owner key. The frozen request is never
 // serialized. One file per operation avoids replacing unrelated receipts.
 type diskRecord struct {
-	Key      string
-	Receipt  Receipt
-	Deleting bool
-	Waits    delays
+	Key       string
+	CreatedAt time.Time
+	Receipt   Receipt
+	Deleting  bool
+	Waits     delays
 }
 
 func (r Record) filename() string {
@@ -77,7 +78,7 @@ func (c *Client) save(r Record) error {
 		return err
 	}
 	defer func() { _ = root.Remove(tmp) }()
-	err = json.NewEncoder(f).Encode(diskRecord{r.key, r.Receipt, r.Deleting, r.waits})
+	err = json.NewEncoder(f).Encode(diskRecord{Key: r.key, CreatedAt: r.CreatedAt, Receipt: r.Receipt, Deleting: r.Deleting, Waits: r.waits})
 	if err == nil {
 		err = f.Sync()
 	}
@@ -125,8 +126,8 @@ func loadRecord(root *os.Root, name string) (Record, error) {
 	}
 	issued, _, _ := strings.Cut(d.Key, ".")
 	unix, err := strconv.ParseInt(issued, 10, 64)
-	r := Record{Receipt: d.Receipt, Issued: unix, key: d.Key, Deleting: d.Deleting, waits: d.Waits}
-	if err != nil || r.filename() != name || r.ID != "" && (!idPattern.MatchString(r.ID) || r.Deleting || r.Expires.Sub(r.Received) != lifetime) {
+	r := Record{Receipt: d.Receipt, CreatedAt: d.CreatedAt, key: d.Key, Deleting: d.Deleting, waits: d.Waits}
+	if err != nil || d.CreatedAt.Unix() != unix || r.filename() != name || r.ID != "" && (!idPattern.MatchString(r.ID) || r.Deleting || r.Expires.Sub(r.Received) != lifetime) {
 		return Record{}, ErrStorage
 	}
 	return r, nil
@@ -162,7 +163,7 @@ func (c *Client) History() ([]Record, error) {
 		}
 		expires := r.Expires
 		if expires.IsZero() {
-			expires = time.Unix(r.Issued+900, 0).Add(lifetime)
+			expires = time.Unix(r.CreatedAt.Unix()+900, 0).Add(lifetime)
 		}
 		// A fast device clock must not remove the owner's ability to delete
 		// while support can still read the report on the server.
@@ -174,6 +175,6 @@ func (c *Client) History() ([]Record, error) {
 		}
 		history = append(history, r)
 	}
-	slices.SortFunc(history, func(a, b Record) int { return time.Unix(b.Issued, 0).Compare(time.Unix(a.Issued, 0)) })
+	slices.SortFunc(history, func(a, b Record) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	return history, nil
 }

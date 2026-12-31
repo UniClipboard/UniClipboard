@@ -111,7 +111,7 @@ func (p *Panel) body(k desktopkit.Kit, tr func(string) string, copyID func(strin
 	}
 	if r.Pending() || r.Deleting {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			supportingText(k, fmt.Sprintf(tr("提交时间 %s"), time.Unix(r.Issued, 0).Local().Format("2006-01-02 15:04")))
+			supportingText(k, fmt.Sprintf(tr("提交时间 %s"), r.CreatedAt.Local().Format("2006-01-02 15:04")))
 			ui.Spacer()
 			k.Button(tr("新建报告"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Variant: desktopkit.Subtle, Icon: desktopkit.IconAdd, Disabled: p.working}).OnClick(p.prepare)
 		})
@@ -203,7 +203,7 @@ func (p *Panel) footer(k desktopkit.Kit, tr func(string) string) {
 		action("上传报告", desktopkit.Primary, desktopkit.IconUpdate, p.submit)
 		return
 	}
-	if r.Issued != 0 && !r.Deleting {
+	if !r.CreatedAt.IsZero() && !r.Deleting {
 		action("删除报告", desktopkit.Subtle, desktopkit.IconDelete, func() { p.view.confirm = true; p.view.message = ""; p.refresh() })
 	}
 	ui.Spacer()

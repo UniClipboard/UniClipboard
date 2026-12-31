@@ -26,6 +26,7 @@ import (
 
 func scenarioDiagnosticReports(t *testing.T) {
 	t.Run("owner-recovery", verifyOwnerRecovery)
+	t.Run("history-order", verifyReportHistoryOrder)
 	for _, lang := range []string{"zh-CN", "en", "de", "ru", "ja", "pt-BR"} {
 		t.Run(lang, func(t *testing.T) { runReportFlow(t, lang) })
 	}
@@ -335,6 +336,52 @@ func verifyOwnerRecovery(t *testing.T) {
 		}
 		if _, err = c.Delete(t.Context(), list[0]); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// Exercise rapid successive confirmations through the real owner journal.
+// Reopening must use creation order even when wire timestamps are identical.
+func verifyReportHistoryOrder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "logs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	line := fmt.Sprintf(`{"time":%q,"level":"INFO","msg":"engine.started"}`, now.Add(-time.Minute).Format(time.RFC3339))
+	if err := os.WriteFile(filepath.Join(dir, "logs", "segment-1.jsonl"), []byte(line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	index := 0
+	transport := browsingTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method != "POST" {
+			t.Fatal("expected upload")
+		}
+		_ = req.Body.Close()
+		index++
+		body := fmt.Sprintf(`{"reportId":"UR-7K3M-4F6T-X9Q2-%04d","receivedAt":%q,"expiresAt":%q}`, index, now.Format(time.RFC3339), now.Add(168*time.Hour).Format(time.RFC3339))
+		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})
+	client := reports.New(dir, transport)
+	var ids []string
+	for range 12 {
+		preview, err := client.Preview(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := client.Upload(t.Context(), preview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.ID)
+	}
+	list, err := reports.New(dir, transport).History()
+	if err != nil || len(list) != len(ids) {
+		t.Fatal("lost report history")
+	}
+	for i, r := range list {
+		if r.ID != ids[len(ids)-1-i] {
+			t.Fatal("reopened receipts are not newest first")
 		}
 	}
 }

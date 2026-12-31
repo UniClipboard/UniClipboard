@@ -63,17 +63,17 @@ func (d *delays) forMethod(method string) *time.Time {
 
 type Record struct {
 	Receipt
-	Deleting bool
-	Issued   int64
-	key      string
-	waits    delays
-	frozen   *Preview
-	canRetry bool
+	Deleting  bool
+	CreatedAt time.Time
+	key       string
+	waits     delays
+	frozen    *Preview
+	canRetry  bool
 }
 
 func (r Record) Pending() bool { return r.key != "" && r.ID == "" && !r.Deleting }
 func (r Record) CanRetry() bool {
-	return r.Pending() && r.canRetry && r.frozen != nil && time.Now().Unix() < r.Issued+900
+	return r.Pending() && r.canRetry && r.frozen != nil && time.Now().Unix() < r.CreatedAt.Unix()+900
 }
 
 func (c *Client) Upload(ctx context.Context, p *Preview) (Record, error) {
@@ -84,8 +84,9 @@ func (c *Client) Upload(ctx context.Context, p *Preview) (Record, error) {
 	}
 	var nonce [32]byte
 	rand.Read(nonce[:])
-	issued := time.Now().Unix()
-	r := Record{Issued: issued, key: strconv.FormatInt(issued, 10) + "." + hex.EncodeToString(nonce[:]), frozen: p}
+	// Keep local ordering precision. Only whole seconds belong on the wire.
+	created := time.Now().UTC()
+	r := Record{CreatedAt: created, key: strconv.FormatInt(created.Unix(), 10) + "." + hex.EncodeToString(nonce[:]), frozen: p}
 	if ctx.Err() != nil || c.save(r) != nil {
 		return Record{}, ErrStorage
 	}
@@ -243,8 +244,8 @@ func parseReceipt(r *Record, method string, status int, data []byte, fields map[
 	var receipt Receipt
 	if len(fields) != 3 || fields["reportId"] == nil || fields["receivedAt"] == nil || fields["expiresAt"] == nil ||
 		json.Unmarshal(data, &receipt) != nil || !idPattern.MatchString(receipt.ID) ||
-		receipt.Received.Location() != time.UTC || receipt.Expires.Location() != time.UTC || receipt.Expires.Sub(receipt.Received) != lifetime || receipt.Received.Unix() < r.Issued-int64(maxClockLead/time.Second) ||
-		receipt.Received.Unix() >= r.Issued+900 || !receipt.Expires.After(time.Now()) {
+		receipt.Received.Location() != time.UTC || receipt.Expires.Location() != time.UTC || receipt.Expires.Sub(receipt.Received) != lifetime || receipt.Received.Unix() < r.CreatedAt.Unix()-int64(maxClockLead/time.Second) ||
+		receipt.Received.Unix() >= r.CreatedAt.Unix()+900 || !receipt.Expires.After(time.Now()) {
 		return ErrUnconfirmed
 	}
 	r.Receipt = receipt

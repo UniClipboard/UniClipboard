@@ -139,7 +139,7 @@ func (p *Panel) submit() {
 	c, v := p.client, p.view
 	p.run(func(ctx context.Context) (state, error) {
 		r, err := c.Upload(ctx, v.preview)
-		if r.Issued == 0 {
+		if r.CreatedAt.IsZero() {
 			return state{history: v.history, index: -1}, err
 		}
 		return state{history: append([]reports.Record{r}, v.history...)}, err
@@ -152,7 +152,7 @@ func (p *Panel) change(action func(context.Context, reports.Record) (reports.Rec
 		r, err := action(ctx, v.current())
 		history := append([]reports.Record(nil), v.history...)
 		next := state{history: history, index: v.index}
-		if err == nil && r.Issued == 0 {
+		if err == nil && r.CreatedAt.IsZero() {
 			next.history = slices.Delete(history, v.index, v.index+1)
 			next.index = min(v.index, len(next.history)-1)
 			next.message = "报告已删除"

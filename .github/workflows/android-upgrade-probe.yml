@@ -11,7 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
+      fail-fast: false
       matrix:
+        delivery: [sidecar, apk]
         include:
           - previous: 3.10.0-273
             tag: android/v3.10.0-build.273
@@ -101,7 +103,14 @@ jobs:
           grep Pkg.Revision "$ANDROID_HOME/emulator/source.properties" "$ANDROID_HOME/system-images/android-35/google_apis_playstore_ps16k/x86_64/source.properties"
           lscpu | grep -E '^Model name:|^Vendor ID:'
           adb -s emulator-5554 shell getprop ro.build.version.incremental
-          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade.json --pages "$PAGES" || {
+          adb version | head -2
+          test -s "$folder/$apk.idsig"
+          input="$folder/$apk"
+          if [[ '${{ matrix.delivery }}' == apk ]]; then
+            cp "$input" "$RUNNER_TEMP/update.apk"
+            input="$RUNNER_TEMP/update.apk"
+          fi
+          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$input" upgrade.json --pages "$PAGES" || {
             python3 - <<'PY'
           import re,subprocess
           def adb(*args):
@@ -112,7 +121,8 @@ jobs:
                   continue
               print("sync process", ">>> app.uniclipboard.android:sync" in section)
               print("signal", re.findall(r"signal [0-9]+ \((SIG[A-Z]+)\)",section))
-              print("frames", re.findall(r"#\d+ pc ([0-9a-f]+)\s+\S*?/(lib[a-zA-Z_0-9.-]+\.so|base\.apk)\b",section)[:14])
+              print("frames", re.findall(r"#\d+ pc ([0-9a-f]+)\s+\S*?/(linker64|lib[a-zA-Z_0-9.-]+\.so|base\.apk)\b",section)[:14])
+              print("detail", re.findall(r"code [-0-9]+ \(([A-Z_]+)\)",section), re.findall(r"#\d+ pc [0-9a-f]+\s+\S+/linker64\s+\(([a-zA-Z0-9_:]+)", section)[:8])
               print("causes", [k for k in ['Scudo','Check failed','FORTIFY','JNI DETECTED','stack corruption','out of memory'] if k in section])
           go=adb("logcat","-d","-v","raw","Go:E","GoLog:E","*:S")
           print("Go runtime errors", [k for k in ['panic:', 'invalid memory address','fatal error:', 'SIGSEGV','SIGILL','SIGBUS','out of memory','signal arrived','unexpected fault','bad pointer'] if k in go])
@@ -120,9 +130,11 @@ jobs:
           PY
             exit 1
           }
+      - if: always()
+        run: jq -c '[.before.incremental, .after.incremental]' upgrade.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-upgrade-${{ matrix.previous }}-${{ matrix.pages }}
+          name: android-upgrade-${{ matrix.previous }}-${{ matrix.pages }}-${{ matrix.delivery }}
           path: upgrade.json
           if-no-files-found: warn

@@ -56,6 +56,7 @@ class Emulator:
         uid = self.shell("pm", "list", "packages", "-U", PACKAGE)
         return {
             "sha256": digest,
+            "incremental": "incremental install" in result.lower() or path.startswith("/data/incremental/"),
             "versionCode": int(re.search(r"versionCode=(\d+)", info)[1]),
             "firstInstallTime": re.search(r"firstInstallTime=([^\r\n]+)", info)[1],
             "uid": int(re.search(re.escape("package:" + PACKAGE) + r"\s+uid:(\d+)", uid)[1]),

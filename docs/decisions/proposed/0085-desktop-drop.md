@@ -1,43 +1,45 @@
-# 0085 桌面闪传（Drop）定向发送
+# 0085 Targeted delivery with Desktop Drop
 
-- 状态：已采纳，实施中
-- 日期：2026-12-31
-- 关联：[桌面运行时](../../architecture/desktop-runtime.md)、[Quick Panel](../../contracts/desktop-quick-panel-contract.md)、[本地提交](../../contracts/local-service-contract.md)、[LAN Direct](../../contracts/engine-contract.md#lan-direct-transfers)
+- Status: Accepted, implementation in progress
+- Date: 2026-12-31
+- Related: [Desktop runtime](../../architecture/desktop-runtime.md), [Quick Panel](../../contracts/desktop-quick-panel-contract.md), [Local submissions](../../contracts/local-service-contract.md), [LAN Direct](../../contracts/engine-contract.md#lan-direct-transfers)
 
-## 需求与选择
+## Context and choice
 
-用户在另一个应用中按住选中的内容，希望拖给指定的已配对设备，同时保留本机正在使用的剪贴板。发送内容进入本机剪贴板历史。再次发送沿用同一历史项。新内容复用复制同步的内容处理与传输能力，目标选择遵循显式定向发送语义。不能从系统剪贴板猜测拖放内容，也不能先广播再过滤。
+Users can drag a selection from another app to one paired device while keeping their system clipboard intact. New content enters local history through the existing content and transfer pipeline. Resends use the same history item. Explicit targeting rules apply throughout. Never infer content from the clipboard or broadcast before filtering.
 
-普通 Quick Panel 的打开路径要捕获粘贴目标、加载历史、接管键盘并在结束时恢复焦点。直接切页容易中断系统拖放。另开常驻进程又会增加空闲开销。选择复用 Quick Panel 的角色、单实例启动和服务连接，在进程内按需创建独立的非激活闪传窗口。内部激活动作在普通面板的捕获和聚焦之前分流。保留普通面板和收藏的行为，不增加公开 CLI 参数。
+Quick Panel normally captures the paste target, loads history, takes keyboard focus and later restores it. Switching pages during a drag could interrupt that gesture. A separate resident process would add idle cost. Reuse the role, single-instance launch and service connection. Dispatch the private command before capture and focus, creating a separate non-activating window on demand. Clipboard and favorites behavior and public CLI arguments stay unchanged.
 
-窗口创建时注入运行时。生产运行时负责设备列表、定向提交与回执观察，演示运行时可用隔离数据复用同一套界面。一次投放始终归属于创建窗口时的运行时。雷达只渲染状态快照并回传操作，头像特征随窗口释放。扫描线经过设备时，头像微微亮起再淡出。中央始终保留纸飞机，传输进度由目标头像外圈表示。送达或中转存储成功后，对勾覆盖目标头像和角标，底部文字区分已送达和中转待取。
+Each window keeps its injected runtime for its lifetime. Production obtains peers, submits to one target and observes receipts. Demos use isolated data with the same renderer. The radar reads snapshots and emits actions. Cached avatar features expire with the window. The sweep briefly lights each portrait. A paper plane stays in the center. Progress surrounds the target. A check covers its portrait and badge on receipt or relay storage. The footer distinguishes those outcomes.
 
-## 设置和手势
+## Settings and gesture
 
-中文界面使用「闪传」，英文界面使用 Drop。独立的闪传设置页包含开关、按键、时长、操作说明和平台可用性。Windows、macOS 和 Linux X11 默认开启。Wayland 显示暂不支持，禁止启用且不注册触发器，切换会话时保留用户偏好。配置位于 `desktop.drop`。默认按住鼠标左键后长按 Alt（macOS 为 Option）500 毫秒。单独按键沿用已有快捷键，先按下左键时闪传优先，同一手势至多触发一个动作。
+Settings calls this feature 闪传 in Chinese and Drop in English. The page includes the switch, modifier, duration, instructions and availability. Windows, macOS and X11 enable it by default. Wayland explains the limitation, disables activation and registers no trigger while preserving the preference across sessions. Settings live in `desktop.drop`.
 
-1. 左键按住，随后按下配置键。只在本次手势期间计时。沿用 Helper 的长按反馈延迟和进度环。提前松开、组合键干扰、失去输入源或配置变更立即结束本次手势。
-2. 达到阈值，在指针附近展开雷达。中央留出安全区，边缘避让屏幕工作区。松开修饰键后继续拖动。打开期间固定设备位置和身份，更新状态不移动投放目标。
-3. 只有已配对设备头像收到原生复制型 Drop 才可提交。空白处释放、Esc、源取消和过期激活均不得发送。拒绝移动语义，保持源文件不变。左键释放信号可能先于目标窗口的 Drop 回调到达，不能据此合成投递。
+1. Hold the primary mouse button, then hold Alt (Option on macOS) for 500 ms by default. Keyboard-only shortcuts retain their bindings. A mouse-first hold takes priority and each gesture claims at most one action. Reuse Helper's delayed progress ring. Early release, another chord, input loss or a settings change ends the hold.
+2. Open the radar with its safe center under the pointer or beside it near a work area edge. Cancel a held activation if neither fits. The user can release the modifier while dragging. Peer identities and positions stay fixed during status updates.
+3. Only a native copy drop onto a paired avatar can submit. Blank space, Escape, source cancellation and stale activation send nothing. Reject moves to preserve source files. Mouse release can precede the native callback and cannot synthesize a submission.
 
-## 提交边界
+## Submission boundary
 
-原生文件列表保留图片文件、多文件和目录的身份。纯图片、文字按来源实际提供的表示处理。只接收明确的本地文件列表，不把文本或外部 URL 解释为本机路径。悬停时不读取正文、不遍历目录。拖放结束后交给现有内容管线检查路径、大小和资源限制。日志、事件和错误均不得包含正文、文件路径、设备地址或原始后端错误。
+Keep image files, multiple files and directories as native file lists. Accept raw images and text in the offered representation. Never interpret text or external URLs as local paths. Hover reads no payload and traverses no directories. After drop, the existing pipeline checks paths, sizes and resource limits. Logs, events and errors exclude content, paths, device addresses and raw backend errors.
 
-一次有效投放生成一个请求 ID，以内容快照和唯一、非空的设备 ID 异步提交。沿用现有本地历史、同步开关、授权和接收策略。未配对、外部渠道、目标丢失或撤销不得改投其他设备。禁止写本机系统剪贴板或合成复制、粘贴。只引用历史重发时提交历史 ID。请求应答丢失时按原请求 ID 对账，不自动重复提交。关闭窗口只停止观察，已受理传输由服务继续。
+Submit a snapshot asynchronously with one request ID and one nonempty device ID. Honor history, sync settings, authorization and receive policy. Missing, external, revoked or unpaired targets cannot redirect delivery. Never write the system clipboard or synthesize copy or paste. History retries submit the history ID. Reconcile a lost response by request ID without automatically resubmitting. Closing stops observation. The service continues admitted transfers.
 
-## 雷达与回执
+## Radar and receipts
 
-按设备合并可用绑定。每页最多八台，在线优先，同组内按最近活跃时间倒序。五至八台沿椭圆排列，七至八台缩小头像。拖动时在可用的左右边缘停留 500 毫秒翻页，移开取消，边缘松开不发送。头像旁显示局域网直连、P2P 直连、P2P 中继、节点中继、P2P 在线但路径未知、离线可中转、不可达或已暂停。中转路由就绪不保证配额充足。预期路径只用于提示，实际路径和准入由 Engine 决定。文件批次受[跨网络限制](../../contracts/local-service-config-contract.md#cross-network-file-and-storage-configuration)，离线中转还受[密文大小和配额](../../contracts/hybrid-relay-contract.md)限制。超限时考虑已授权的局域网独立文件传输。未知大小保持待检查，禁止承诺一定能送达。
+Group bindings by device. Show up to eight peers per page, online first and then by descending recent activity within each group. Arrange five to eight on an ellipse with smaller portraits for seven or eight. Hover over an available side edge for 500 ms to turn a page. Leaving cancels the turn and releasing there sends nothing.
 
-头像环按当前目标的字节进度绘制。总量未知时显示准备中，字节传完等待回执。只有 `remote_received` 可显示已送达。`relay_stored` 显示中转待取，`local_written` 显示尚未确认，`remote_discarded` 显示未接收。超限、额度不足、权限、网络或文件失效在原位解释，提供适用的改选、重新选择或历史重试。结果不确定时只提供查看记录。迟到回调不得覆盖下一次投放。
+Labels distinguish LAN Direct, direct or relayed P2P, node relay, online with unknown route, offline relay, unreachable and paused. Relay availability cannot guarantee quota. Engine determines admission and actual route. Apply [cross-network limits](../../contracts/local-service-config-contract.md#cross-network-file-and-storage-configuration) and [relay ciphertext and quota limits](../../contracts/hybrid-relay-contract.md). Consider authorized standalone LAN transfer for oversized batches. Unknown sizes remain pending.
 
-## 空闲成本和验证
+Show byte progress for the target, preparation for unknown totals and confirmation pending after upload. Only `remote_received` means delivered. Show `relay_stored` as awaiting pickup, `local_written` as unconfirmed and `remote_discarded` as unaccepted. Explain size, quota, permission, network and missing-file failures in place. Offer another target, reselection or history retry where applicable. For ambiguous results only offer record inspection. Late callbacks cannot replace the next result.
 
-目标为首次使用前、取消后、使用结束后均无闪传专属常驻负载。复用宿主事件源，只保留触发所需注册。禁止为闪传增设空闲采样、常驻窗口、设备订阅、额外进程或后台动画。关闭后释放 UI、位图、定时器和观察任务。仅为闪传启动的进程在窗口关闭后退出。既有 Quick Panel 缓存和服务中正在传输的任务单独核算。
+## Idle cost and acceptance
 
-本地手势按 F1 检查。跨窗口和服务的时序按 F2 验证。[有界模型](../../../formal/desktop-drop/README.md)检查 `DropSingleTarget`（同一在途请求不能多发或改投）、`DropRelease`（关闭后旧回调不能复活窗口）、`DropReceipt`（仅展示当前请求和目标的确认阶段）。不改配对、授权或传输协议。
+Reuse native events and keep only trigger registrations before first use, after cancellation and after completion. Add no idle sampling, hidden window, peer subscription, resident process or background animation. Release UI, bitmaps, timers and observers on close. A cold Drop-only process exits. Account for existing Quick Panel caches and service transfers separately.
 
-当前实现的 X11 入口依赖 XFixes 和已经开始的 XDND 拖动。macOS 需要系统输入权限。设备路线取自开窗快照，提交时重新检查授权。首版按服务返回的上限错误提示，不推算中转密文大小。实时刷新、按路径预估余量、真机拖放与空闲占用仍需验收。
+Local gestures are F1. Window and service ordering is F2. The [bounded model](../../../formal/desktop-drop/README.md) checks `DropSingleTarget` for duplicate or redirected submissions, `DropRelease` for stale callbacks and `DropReceipt` for current target confirmation. Pairing, authorization and transport protocols remain unchanged.
 
-验收需在真实来源应用中覆盖三种受支持平台、冷暖启动、Alt 绑定冲突、取消和目录拖放。对照另一台未选设备与本机原剪贴板，核对历史、回执和重试。Wayland 验证禁用提示。在同一配置下比较使用前、重复取消和完成后的进程、内存、线程和唤醒，执行 [Helper 空闲成本检查](../../architecture/desktop-benchmark.md#helper-ui-idle-memory-checks)。HTML 原型不构成原生验收证据。
+X11 relies on XFixes and active XDND. macOS needs input permission. Routes come from the opening snapshot with authorization rechecked on submission. The first version reports service limits without predicting encrypted size. Live refresh, route-specific estimates, native drag tests and idle costs remain open.
+
+Test real source apps on all three supported platforms, cold and warm opens, Alt conflicts, cancellation and folders. Check an unselected peer, the original clipboard, history, receipts and retries. Verify the Wayland notice. Compare processes, memory, threads and wakeups before use, after repeated cancellation and after completion under the same configuration using [Helper idle checks](../../architecture/desktop-benchmark.md#helper-ui-idle-memory-checks). HTML prototypes cannot establish native acceptance.

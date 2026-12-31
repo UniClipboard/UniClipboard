@@ -127,7 +127,7 @@ With recording enabled, each flow also writes `video.mp4` and records its relati
 path and SHA-256 in the flow receipt. Use media from the affected platforms in the
 [PR visual evidence workflow](../../../.agents/rules/pre-pr-ui-evidence.md).
 
-Use the same demo build on iOS with `--suite transfer-demo`. The flow retries
+Historical comparison requires an archived iOS demo binary for `--suite transfer-demo`. The flow retries
 the seeded failed send, verifies a new operation, and cancels the two active
 transfers. It also checks automatic sheet dismissal, the receiving placeholder,
 the copy action and list progress. Run [Transfer UX](transfer-ux/README.md)

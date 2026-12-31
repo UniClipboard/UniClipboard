@@ -72,14 +72,13 @@ paths:
   - bindings/mobile/resource.go
   - bindings/e2e/mobile-diagnostics
   - bindings/scripts/build-mobile.sh
-  - app/expo/modules/unic-engine/ios/ResourcePowerCollector.swift
-  - app/expo/modules/unic-engine/ios/MetricKitSubscriber.swift
-  - app/expo/modules/unic-engine/ios/UnicEngineModule.swift
-  - app/expo/targets/keyboard/KeyboardResourceCollector.swift
+  - app/ios/Host/ResourcePowerCollector.swift
+  - app/ios/Host/MetricKitSubscriber.swift
+  - app/ios/Host/EngineHost.swift
+  - app/ios/Extensions/keyboard/KeyboardResourceCollector.swift
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
-  - app/expo/src/screens/settings/DiagnosticsSettings.tsx
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
-  - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
+  - app/ios/Unic/RootSettings.swift
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
   - app/expo/src/lib/errorTracking.tsx
 ---

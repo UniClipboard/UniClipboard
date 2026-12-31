@@ -159,7 +159,7 @@
 
 | 阶段 / 用例 | 结果 | 关键证据与可复跑命令 |
 |---|---|---|
-| **Phase 1 · Android 后台剪贴板保护（Overlay）** | **PASS** | `emulator-5560` 授予 `SYSTEM_ALERT_WINDOW` 运行 `python3 -B app/expo/e2e/conflict/run.py --platform android --device emulator-5560 --grant-overlay ...`：分享期间暂停自动捕获与自动写入（E2E-01、E2E-02 通过），退出后手动复制 B 到系统剪贴板验证通过。 |
+| **Phase 1 · Android 后台剪贴板保护（Overlay）** | **PASS** | `emulator-5560` 授予 `SYSTEM_ALERT_WINDOW` 运行 `python3 -B app/mobile/e2e/conflict/run.py --platform android --device emulator-5560 --grant-overlay ...`：分享期间暂停自动捕获与自动写入（E2E-01、E2E-02 通过），退出后手动复制 B 到系统剪贴板验证通过。 |
 | **Phase 1 · Android 后台剪贴板保护（Shizuku）** | **NOT_RUN（运行时）** | `ClipboardUserService.kt` / `ShizukuClipboardController.kt` / `AndroidClipboardVersion.kt` 已实现空剪贴板 / 无法读取 / 不支持非空内容区分及分享态抑制，并随 `./gradlew :app:assembleRelease` 编译通过；当前模拟器未安装 Shizuku 服务，需在已启 Shizuku 的设备上补测运行时行为。 |
 | **Phase 2 · 发送队列契约 & Relay 取消竞态** | **PASS** | `TMPDIR=/private/tmp go test -race ./engine -run 'TestExplicitSendPreservesRelayCommitE2E|TestExplicitSendPriorityAndRelayCatchupE2E' -count=1 -v` 全绿（覆盖单块与 3 分块最后一块已提交但回执未到时发 C 仍保留并收到 A，sender `DELETE` 计数为 0）。 |
 | **Phase 3 · 协议兼容 & 多设备自动应用** | **PASS** | `TMPDIR=/private/tmp go test -race ./engine -run '^TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E$' -count=1 -v`、`TMPDIR=/private/tmp go test -race ./engine/... ./internal/clipboardintegration/... ./internal/store/... ./internal/wire/... ./internal/relayclient/... ./internal/relaycrypto/... ./plugin/rpc/... ./internal/session/...`、`(cd bindings && go test -race ./mobile/...)`、`npm --prefix app/expo run type-check` 全绿；新旧版本双向传输与旧版 RPC 插件兼容验证通过。 |

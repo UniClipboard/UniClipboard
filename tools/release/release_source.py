@@ -9,7 +9,8 @@ import tomllib
 
 REPO = "UniClipboard/UniClipboard"
 PRODUCTS = "release/products.toml"
-PLATFORMS = ("desktop", "cli", "mobile", "android", "ios")
+MOBILE_PRODUCTS = ("android", "ios", "harmonyos")
+PLATFORMS = ("desktop", "cli", "mobile", *MOBILE_PRODUCTS)
 CHANNELS = ("alpha", "stable")
 BUILD_RE = r"[1-9][0-9]{0,8}"
 BRANCH_RE = re.compile(
@@ -28,7 +29,9 @@ def git(root, *args):
 def metadata(sha, root):
     data = tomllib.loads(git(root, "show", sha + ":" + PRODUCTS))
     allowed = {PRODUCTS}
-    for name in ("cli", "desktop", "android", "ios"):
+    for name in ("cli", "desktop", *MOBILE_PRODUCTS):
+        if name == "harmonyos" and name not in data["products"]:
+            continue  # Historical release heads predate this product.
         product = data["products"][name]
         version = product.pop("version")
         build = product.pop("build_number")

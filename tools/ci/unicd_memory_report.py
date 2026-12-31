@@ -5,11 +5,11 @@ import io
 import json
 import math
 import os
-from pathlib import Path
 import re
 import subprocess
-from urllib.parse import urlencode
 import zipfile
+from pathlib import Path
+from urllib.parse import urlencode
 
 MARKER = "<!-- unicd-memory-gate -->"
 MB = 1_000_000

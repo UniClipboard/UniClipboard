@@ -133,6 +133,50 @@ func TestDecodeDIBSkipsSuggestedColors(t *testing.T) {
 	}
 }
 
+// An indexed image has its palette between the header and the pixels.
+func TestDecodeDIBWithPalette(t *testing.T) {
+	t.Parallel()
+	le := binary.LittleEndian
+	for name, tc := range map[string]struct {
+		infoSize, bitCount, listed int
+		pixels                     []byte // two rows, bottom row first
+	}{
+		"8-bit":                  {124, 8, 0, []byte{2, 3, 0, 0, 0, 1, 0, 0}},
+		"8-bit, four colors":     {124, 8, 4, []byte{2, 3, 0, 0, 0, 1, 0, 0}},
+		"4-bit":                  {108, 4, 0, []byte{0x23, 0, 0, 0, 0x01, 0, 0, 0}},
+		"8-bit, 56-byte header":  {56, 8, 0, []byte{2, 3, 0, 0, 0, 1, 0, 0}},
+		"4-bit, only the colors": {124, 4, 4, []byte{0x23, 0, 0, 0, 0x01, 0, 0, 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dib := make([]byte, tc.infoSize)
+			le.PutUint32(dib, uint32(tc.infoSize))
+			le.PutUint32(dib[4:], 2)
+			le.PutUint32(dib[8:], 2)
+			le.PutUint16(dib[12:], 1)
+			le.PutUint16(dib[14:], uint16(tc.bitCount))
+			le.PutUint32(dib[32:], uint32(tc.listed))
+			palette := make([]byte, 4<<tc.bitCount)
+			if tc.listed > 0 {
+				palette = palette[:4*tc.listed]
+			}
+			copy(palette, []byte{0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0})
+			dib = slices.Concat(dib, palette, tc.pixels)
+			img, err := inspectBitmap(8, dib)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkFixture(t, img, 255)
+			if _, err := inspectBitmap(8, dib[:len(dib)-1]); err == nil {
+				t.Fatal("accepted missing pixels")
+			}
+			if _, err := inspectBitmap(8, dib[:tc.infoSize+4]); err == nil {
+				t.Fatal("accepted a missing palette")
+			}
+		})
+	}
+}
+
 func TestDecodeDIBRejectsInvalidData(t *testing.T) {
 	t.Parallel()
 	valid := dibFixture{124, true, 32, 3, 0xff0000, 0xff000000, 255}.bytes()

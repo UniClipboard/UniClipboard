@@ -34,20 +34,19 @@ func readUnconvertedDIB(ctx context.Context, limit int64) (image.Image, error) {
 func decodeDIB(dib []byte) (image.Image, error) {
 	word := func(offset int) uint32 { return binary.LittleEndian.Uint32(dib[offset:]) }
 	size := int64(word(0))
-	header, pixels := bytes.Clone(dib[:size]), dib[size:]
+	header, body := bytes.Clone(dib[:size]), dib[size:]
 	bitCount := binary.LittleEndian.Uint16(dib[14:])
-	if bitCount >= 24 {
-		// These images can list suggested palette colors before the pixels.
-		colors := 4 * int64(word(32))
-		if colors > int64(len(pixels)) {
-			return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
-		}
-		pixels = pixels[colors:]
+	colors := 4 * int64(word(32))
+	if bitCount <= 8 && colors == 0 {
+		colors = 4 << bitCount // The full palette.
 	}
 	// The decoder allocates the whole image before it reads any pixels.
 	width, height := int64(word(4)), int64(int32(word(8)))
-	if stride := (width*int64(bitCount) + 31) / 32 * 4; stride*max(height, -height) > int64(len(pixels)) {
+	if stride := (width*int64(bitCount) + 31) / 32 * 4; colors+stride*max(height, -height) > int64(len(body)) {
 		return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
+	}
+	if bitCount > 8 {
+		body, colors = body[colors:], 0 // Only suggestions, which the decoder does not expect.
 	}
 	if size < 108 {
 		// The decoder knows 40, 108 and 124 bytes. Shorter headers with color
@@ -67,8 +66,8 @@ func decodeDIB(dib []byte) (image.Image, error) {
 	}
 	file := make([]byte, 14) // BMP file header
 	copy(file, "BM")
-	binary.LittleEndian.PutUint32(file[10:], uint32(len(file)+len(header)))
-	img, err := bmp.Decode(io.MultiReader(bytes.NewReader(file), bytes.NewReader(header), bytes.NewReader(pixels)))
+	binary.LittleEndian.PutUint32(file[10:], uint32(len(file)+len(header)+int(colors)))
+	img, err := bmp.Decode(io.MultiReader(bytes.NewReader(file), bytes.NewReader(header), bytes.NewReader(body)))
 	if errors.Is(err, bmp.ErrUnsupported) {
 		return nil, &imagecapture.Error{Code: imagecapture.Unsupported}
 	}

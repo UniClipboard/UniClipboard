@@ -658,3 +658,49 @@ func benchmarkRadarProgress(b *testing.B, ids string) {
 		tt.Image()
 	}
 }
+
+func TestRadarRetryControls(t *testing.T) {
+	var radar dropui.View
+	phase := ui.NewSignal(0)
+	var session session
+	session.ctx = t.Context()
+	for i := range 9 {
+		id := fmt.Sprint(i)
+		session.Peers = append(session.Peers, model.Device{ID: id, Name: id})
+	}
+	tt := ui.NewTesterWith(func() {
+		k := desktopkit.For(false)
+		k.Apply()
+		ui.DynamicOn(phase.Get, func(n int) {
+			session.Result = model.Feedback{ID: "0", Message: "retry"}
+			if n == 0 {
+				session.Result.Retry = "history"
+			}
+			session.Busy = n != 0
+			session.Retrying = n != 0
+			session.ShowBusy = n == 2
+			radar.Render(k, func(v string) string { return v }, session.State, session.actions(func() {}))
+		})
+	}, Width, Height, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	for _, label := range []string{"重试", "›"} {
+		phase.Set(0)
+		tt.Frame()
+		initial, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok || initial.Disabled {
+			t.Fatalf("missing %s", label)
+		}
+		for _, n := range []int{1, 2} {
+			phase.Set(n)
+			tt.Frame()
+			el, ok := tt.AccessByRole(ui.RoleButton, label)
+			if !ok || el.Bounds != initial.Bounds || el.Disabled != (n == 2) {
+				t.Fatalf("unstable %s phase %d", label, n)
+			}
+			tt.ClickAt(el.Bounds.Center())
+			if session.Page != 0 {
+				t.Fatal("paged during retry")
+			}
+		}
+	}
+}

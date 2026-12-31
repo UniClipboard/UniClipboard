@@ -15,11 +15,12 @@ import (
 // CancelSubmission. Only the service can decide admission and actual route.
 type session struct {
 	model.State
-	ctx     context.Context
-	backend dropRuntime
-	post    func(func())
-	update  func()
-	dismiss func(time.Duration)
+	ctx       context.Context
+	backend   dropRuntime
+	post      func(func())
+	update    func()
+	dismiss   func(time.Duration)
+	delayBusy func()
 }
 
 func (s *session) actions(closeWindow func()) dropui.Actions {
@@ -69,6 +70,10 @@ func (s *session) receive(id string, drop transfer.Drop, history string) {
 		s.dismiss(0)
 	}
 	s.Busy = true
+	s.Retrying = history != ""
+	if s.delayBusy != nil {
+		s.delayBusy()
+	}
 	s.Result = model.Feedback{ID: id, Message: "正在准备"}
 	s.update()
 	go s.send(id, drop, history)
@@ -93,6 +98,13 @@ func (s *session) publish(f model.Feedback, done bool) {
 	s.post(func() {
 		if s.ctx.Err() != nil {
 			return
+		}
+		if done {
+			s.ShowBusy = false
+			s.Retrying = false
+			if s.dismiss != nil {
+				s.dismiss(0)
+			}
 		}
 		s.Busy = !done
 		s.Result = f

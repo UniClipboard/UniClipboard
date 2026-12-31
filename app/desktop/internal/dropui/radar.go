@@ -89,8 +89,8 @@ func (v *View) Render(k desktopkit.Kit, tr func(string) string, state model.Stat
 		ui.Box().Style(s.Grow(1))
 		ui.Row().Style(s.Width(s.Fill), s.Height(44), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 			k.Text(tr(state.Result.Message), desktopkit.TextProps{Role: desktopkit.RoleCallout, Truncate: true}).Style(s.MinWidth(0), s.TextColor(k.Color("text-primary").MixOklab(surface, .35)))
-			if state.Result.Retry != "" && !state.Busy {
-				k.Button(tr("重试"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).OnClick(actions.Retry)
+			if state.Result.Retry != "" || state.Retrying {
+				k.Button(tr("重试"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: state.ShowBusy}).OnClick(actions.Retry)
 			}
 		})
 	})
@@ -102,9 +102,9 @@ func radarHeader(k desktopkit.Kit, tr func(string) string, state model.State, ac
 		k.Text(tr("闪传"), desktopkit.TextProps{Role: desktopkit.RoleHeadline, Emphasized: true})
 		ui.Box().Style(s.Grow(1))
 		if len(state.Peers) > PerPage {
-			k.Button("‹", desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: state.Page == 0 || state.Busy}).OnClick(func() { actions.Page(state.Page - 1) })
+			k.Button("‹", desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: state.Page == 0 || state.ShowBusy}).OnClick(func() { actions.Page(state.Page - 1) })
 			k.Text(fmt.Sprintf("%d / %d", state.Page+1, (len(state.Peers)+PerPage-1)/PerPage), desktopkit.TextProps{})
-			k.Button("›", desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: (state.Page+1)*PerPage >= len(state.Peers) || state.Busy}).OnClick(func() { actions.Page(state.Page + 1) })
+			k.Button("›", desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: (state.Page+1)*PerPage >= len(state.Peers) || state.ShowBusy}).OnClick(func() { actions.Page(state.Page + 1) })
 		}
 		ui.DynamicOn(func() bool { return c.Preferences().HighContrast }, func(high bool) { headerActions(k, tr, actions, high) })
 	})

@@ -166,6 +166,13 @@ EOF
   mv "$DYN_TMP/UnicCore-sim-universal" "$SIM_FW/UnicCore"
   write_fw_plist "$SIM_FW/Info.plist" "iPhoneSimulator"
 
+  # NewCancelToken always returns a token. Match NSObject's nonnull init
+  # without changing gomobile's failable Engine initializers.
+  for framework in "$DEV_FW" "$SIM_FW"; do
+    sed -i '' '/^@interface MobileCancelToken :/,/^@end$/s/^- (nullable instancetype)init;$/- (nonnull instancetype)init;/' \
+      "$framework/Headers/Mobile.objc.h"
+  done
+
   find "$IOS_OUT" -name "UnicCore" -type f -exec file {} + -exec shasum -a 256 {} +
 fi
 

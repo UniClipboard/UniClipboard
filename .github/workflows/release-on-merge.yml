@@ -202,7 +202,7 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease > "$RUNNER_TEMP/release.json"; then
             test "$GITHUB_RUN_ATTEMPT" -gt 1
             jq -e '.isDraft == false and .isPrerelease == true' "$RUNNER_TEMP/release.json"
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$SOURCE_SHA"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)" = "$SOURCE_SHA"
           else
             {
               echo "HarmonyOS invitation testing only. Availability requires Huawei approval."
@@ -211,8 +211,15 @@ jobs:
               echo
               cat "release/changelogs/harmonyos/$identity.zh.md"
             } > "$notes"
+            # Reserve the exact ref. A competing creation must fail instead of changing the release target.
+            exists=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+              --jq "any(.[]; .ref == \"refs/tags/$tag\")")
+            if [[ "$exists" == false ]]; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent -f ref="refs/tags/$tag" -f sha="$SOURCE_SHA"
+            fi
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)" = "$SOURCE_SHA"
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-              --target "$SOURCE_SHA" --prerelease --latest=false \
+              --verify-tag --prerelease --latest=false \
               --title "Unic HarmonyOS $VERSION (build $BUILD_NUMBER)" --notes-file "$notes"
           fi
           # GITHUB_TOKEN suppresses the release event. Dispatch directly on main.

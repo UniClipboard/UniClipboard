@@ -47,6 +47,7 @@ type Clipboard struct {
 	seenFiles      []clip.File
 	failedCopyID   string // a terminal capture failure for one native generation
 	unread         unreadItem
+	readStarted    time.Time        // when the last look at the clipboard began
 	baseline       string           // new for each baseline, but not when a skipped copy completes it
 	launchCopyID   string           // the copy that was there when Unic started
 	now            func() time.Time // for tests
@@ -92,7 +93,7 @@ func (c *Clipboard) retryAfterFailure(ctx context.Context, a *applyRetry, err, r
 // skipped, the baseline stands for the copy without its content.
 type unreadItem struct {
 	copyID  string
-	since   time.Time // when the first failed read started
+	since   time.Time // when the first read that failed, or whose import failed, began
 	skipped bool
 }
 
@@ -222,13 +223,13 @@ func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease en
 
 // skipUnread keeps a copy that cannot be read from holding up the first
 // baseline. A final failure is skipped at once and not read again. Any other
-// failure gets startReadLimit, counted from the start of the first read, but
+// failure gets startReadLimit, counted from readStarted of the first one, but
 // only where a copy ID names one copy for good. Elsewhere the same copy could
 // come back under a new ID and look like a new one. c.mu held.
-func (c *Clipboard) skipUnread(ctx context.Context, copyID string, started time.Time, cause error, final bool) {
+func (c *Clipboard) skipUnread(ctx context.Context, copyID string, cause error, final bool) {
 	if c.epoch == "" && copyID != "" && c.uncertainWrite == nil {
 		if c.unread.copyID != copyID {
-			c.unread = unreadItem{copyID: copyID, since: started}
+			c.unread = unreadItem{copyID: copyID, since: c.readStarted}
 		}
 		if final || c.namesCopies() && c.now().Sub(c.unread.since) >= startReadLimit {
 			c.startWithout(ctx, copyID, cause)
@@ -321,13 +322,13 @@ func (c *Clipboard) tick(ctx context.Context) {
 
 func (c *Clipboard) tickLocked(ctx context.Context) {
 	c.diag.start("poll")
-	started := c.now()
+	c.readStarted = c.now()
 	var beforeGeneration string
 	if c.uncertainWrite == nil {
 		beforeGeneration = c.generation()
 		if beforeGeneration != "" {
 			if beforeGeneration == c.failedCopyID {
-				c.skipUnread(ctx, beforeGeneration, started, nil, true)
+				c.skipUnread(ctx, beforeGeneration, nil, true)
 				return
 			}
 			if c.epoch != "" && beforeGeneration == c.seenCopyID && !c.unread.stands(beforeGeneration) {
@@ -351,7 +352,7 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 		// Only a terminal image failure suppresses another read of this
 		// generation. Without a baseline, an unavailable image can still arrive.
 		final := image && (c.epoch != "" || failure.Code != imagecapture.Unavailable)
-		c.skipUnread(ctx, beforeGeneration, started, err, final)
+		c.skipUnread(ctx, beforeGeneration, err, final)
 		return
 	}
 	if marker != "" {
@@ -372,7 +373,7 @@ func (c *Clipboard) observeBaseline(ctx context.Context, s clip.Snapshot) bool {
 	}
 	final := hasImagePart(s) && finalImport(err)
 	if final || !c.lost(err) { // A suspended Engine says nothing about the copy.
-		c.skipUnread(ctx, s.CopyID, c.now(), err, final)
+		c.skipUnread(ctx, s.CopyID, err, final)
 	}
 	return false
 }

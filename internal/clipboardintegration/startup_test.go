@@ -124,6 +124,16 @@ type startEngine struct {
 	receipt engineapi.ReceiptID
 	suspend int // observations and applications to refuse
 	blocks  int
+	// onImport runs once, instead of the next import.
+	onImport func() error
+}
+
+func (e *startEngine) ImportContent(ctx context.Context, in engineapi.ContentInput) (engineapi.ContentHandle, error) {
+	if f := e.onImport; f != nil {
+		e.onImport = nil
+		return engineapi.ContentHandle{}, f()
+	}
+	return e.Local.ImportContent(ctx, in)
 }
 
 func (e *startEngine) refuse() error {
@@ -390,6 +400,20 @@ func TestStartLimitIncludesSlowRead(t *testing.T) {
 	f, b := newStartFixture(t), &startBoard{numbered: true}
 	b.copy("", errTemporaryRead)
 	b.onRead = func() { f.clock = f.clock.Add(startReadLimit) }
+	f.connect(t, startBoardWindows{b}, true)
+	if !f.Ready() || b.reads != 1 {
+		t.Fatalf("ready=%v after %d reads, want one", f.Ready(), b.reads)
+	}
+}
+
+func TestStartLimitIncludesSlowImport(t *testing.T) {
+	t.Parallel()
+	f, b := newStartFixture(t), &startBoard{numbered: true}
+	b.copy("start", nil)
+	f.engine.onImport = func() error {
+		f.clock = f.clock.Add(startReadLimit)
+		return &engine.Error{Code: engineapi.CodeResourceExhausted}
+	}
 	f.connect(t, startBoardWindows{b}, true)
 	if !f.Ready() || b.reads != 1 {
 		t.Fatalf("ready=%v after %d reads, want one", f.Ready(), b.reads)

@@ -12,8 +12,10 @@ struct NetworkPage: View {
   @State private var editing: Field?
   @State private var draft = ""
   @State private var cloud = false
-  @State private var signedIn = false
-  @State private var usage: Fields?
+  private var login = CloudLogin()
+  private var signedIn: Bool { state.cloudAccount?.authenticated == true }
+  private var usage: RelayQuota? { state.relayQuota }
+  @State private var loading = false
   @State private var clearing = false
   private var sync: Fields { state.settings["sync"] as? Fields ?? [:] }
   private var relay: Fields { sync["relay"] as? Fields ?? [:] }
@@ -39,26 +41,19 @@ struct NetworkPage: View {
       }
       Section {
         Toggle(label("relayEnabled"), isOn: Binding(get: { relay["enabled"] as? Bool == true }, set: toggleRelay))
-          .accessibilityIdentifier("relay-enabled")
+          .disabled(login.busy).accessibilityIdentifier("relay-enabled")
         field(.relayUrl, url, "relay-url", fallback: label("relayDefault"))
         if !url.isEmpty {
           Button(label("relayResetUrl")) { change("url", "") }.accessibilityIdentifier("relay-url-reset")
         }
         let prefix = locale.identifier.hasPrefix("zh") ? "/zh" : ""
-        Link(
-          label("relaySelfHosting"),
-          destination: URL(string: "https://docs.uniclipboard.app" + prefix + "/core-features/self-hosting-relay")!
-        )
-          .accessibilityIdentifier("relay-self-hosting")
+        let docs = "https://docs.uniclipboard.app" + prefix + "/core-features/self-hosting-relay"
+        Link(destination: URL(string: docs)!) {
+          SettingsLabel(title: label("relaySelfHosting"), arrow: "arrow.up.right")
+        }.accessibilityIdentifier("relay-self-hosting")
         field(.relayMaxSize, String(limit), "relay-max-bytes")
         if url.isEmpty {
-          Button { cloud = true } label: {
-            LabeledContent("Unic Cloud", value: label(signedIn ? "cloudSignedIn" : "cloudSignIn"))
-          }.accessibilityIdentifier("relay-cloud-login")
-          if let usage, let used = usage["used_bytes"] as? Int64, let quota = usage["quota_bytes"] as? Int64 {
-            LabeledContent(label("relayQuotaMonthly"), value: bytes(used) + " / " + bytes(quota))
-              .accessibilityIdentifier("relay-monthly-usage")
-          }
+          accountRows
         } else {
           field(
             .relayAccessKey, "", "relay-access-key",
@@ -82,6 +77,8 @@ struct NetworkPage: View {
         }))
       }
     }
+    .buttonStyle(.plain)
+    .onDisappear { login.cancel() }
     .confirmationDialog(label("relayClearAccessKey"), isPresented: $clearing, titleVisibility: .visible) {
       Button(label("relayClearAccessKey"), role: .destructive) { setKey("") }
     }
@@ -107,22 +104,46 @@ struct NetworkPage: View {
       }.presentationDetents([.large])
     })
     .onChange(of: state.active) { if !$0 && editing == .relayAccessKey { draft = ""; editing = nil } }
-    .task(id: state.active && !cloud && url.isEmpty) {
-      guard state.active && !cloud && url.isEmpty else { usage = nil; return }
-      let status = try? await state.host.withEngine { engine in try object(callGoString { engine.getCloudStatus($0) }) }
+    .task(id: state.active && !cloud && url.isEmpty && signedIn ? state.cloudAccount : nil) {
+      loading = false
+      guard state.active && !cloud && url.isEmpty && signedIn else { return }
+      loading = true
+      let data = try? await state.fetchQuota()
       guard !Task.isCancelled else { return }
-      signedIn = status?["signed_in"] as? Bool == true
-      guard signedIn else { usage = nil; return }
-      let data = try? await state.host.withEngine { engine in
-        try object(callGoString { engine.getCloudRelayUsage($0) })
-      }
-      if !Task.isCancelled { usage = data }
+      if let data { state.relayQuota = data }
+      loading = false
     }
+  }
+
+  @ViewBuilder private var accountRows: some View {
+    if signedIn, let account = state.cloudAccount {
+      Button { cloud = true } label: {
+        SettingsLabel(title: account.identity, value: label("cloudSignedIn"), status: .green, arrow: "chevron.right")
+      }.privacySensitive().accessibilityIdentifier("relay-cloud-login")
+      Button { cloud = true } label: {
+        let value = usage.flatMap { $0.limit > 0 ? $0.bytes($0.used) + " / " + $0.bytes($0.limit) : nil }
+        SettingsLabel(title: label("relayQuotaMonthly"), value: value ?? (loading ? label("loading") : "—"),
+                      status: quotaColor, arrow: "chevron.right")
+      }.accessibilityIdentifier("relay-monthly-usage")
+    } else {
+      let expired = state.cloudAccount?.reauthRequired == true
+      Button { login.start() } label: {
+        SettingsLabel(title: label(login.busy ? "cloudSigningIn" : expired ? "cloudReauthAction" : "cloudSignIn"),
+                      value: expired ? label("cloudReauthRequired") : hasKey ? label("relayManualFallbackShort") : "",
+                      status: expired ? .orange : .secondary, arrow: "chevron.right")
+      }.disabled(login.busy).accessibilityIdentifier("relay-cloud-login")
+    }
+  }
+
+  private var quotaColor: Color {
+    guard let usage, usage.exhausted || usage.warning else { return .secondary }
+    return usage.color
   }
 
   private var summary: some View {
     Section {
-      LabeledContent(label("runtime"), value: state.runtime.isEmpty ? "—" : label("status." + state.runtime))
+      SettingsLabel(title: label("runtime"), value: state.runtime.isEmpty ? "—" : label("status." + state.runtime),
+                    status: state.runtime == "active" ? .green : .secondary)
         .accessibilityIdentifier("network-runtime")
       LabeledContent(
         label("tailcat"),
@@ -144,13 +165,12 @@ struct NetworkPage: View {
     }
   }
 
-  private func bytes(_ size: Int64) -> String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
   private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var validLimit: Bool { (1...100).contains(Int(trimmed) ?? 0) && trimmed.allSatisfy(\.isNumber) }
   private func field(_ field: Field, _ value: String, _ id: String, fallback: String = "") -> some View {
     Button { draft = value; editing = field } label: {
-      LabeledContent(field.title, value: value.isEmpty ? fallback : value + (field == .relayMaxSize ? " MiB" : ""))
-        .lineLimit(1).foregroundStyle(.primary).privacySensitive()
+      let detail = value.isEmpty ? fallback : value + (field == .relayMaxSize ? " MiB" : "")
+      SettingsLabel(title: field.title, value: detail, arrow: "chevron.right").privacySensitive()
     }.accessibilityIdentifier(id)
   }
   private func save(_ field: Field) {
@@ -187,6 +207,6 @@ struct NetworkPage: View {
       state.perform {
         try await state.host.withEngine { engine in _ = try callGoString { engine.ensureCloudRelay($0) } }
       }
-    } else { cloud = true }
+    } else { login.start(enableRelay: true) }
   }
 }

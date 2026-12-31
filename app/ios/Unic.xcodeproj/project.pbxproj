@@ -58,6 +58,7 @@
 		5CA3F676FCE7824561BF368D02C00C80 /* ExtensionSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E8338A4C59C1AECFFC30EF737CDAC4A /* ExtensionSender.swift */; };
 		5CD52C9BD1E199C60E0EAE77 /* KeyboardItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = B28F215071A966D959B41D23 /* KeyboardItems.swift */; };
 		5CF7BC9664F6E582505EBD8F /* RootSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B658F627A9305C075E04EBA4 /* RootSettings.swift */; };
+		5D57206AE81B248EE27F424F /* RelayQuota.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FE26DA5DC1CB7DFBEF30256 /* RelayQuota.swift */; };
 		6045CEF793B012F4B0202FC771C15283 /* KeyboardActionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64976AEBF5F5E73721550F5A18ED4B7B /* KeyboardActionPanel.swift */; };
 		6149BB24B7AA524DD330802F9A4A8BF1 /* KeyboardHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DA7DAAB2909C141B07691AAF8F43E78 /* KeyboardHistory.swift */; };
 		62CE65B7D07C708728B1B412 /* SettingsGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51705A826E8B6C94AF0F3334 /* SettingsGuide.swift */; };
@@ -284,6 +285,7 @@
 		8DA7DAAB2909C141B07691AAF8F43E78 /* KeyboardHistory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardHistory.swift; path = Host/KeyboardHistory.swift; sourceTree = "<group>"; };
 		8DB83666BFD180C25B6F7A46958FFD91 /* UnicShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = UnicShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8FACDB19FB8622DCD38D8AF5AC5E03B9 /* KeyboardStateView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardStateView.swift; path = Extensions/keyboard/KeyboardStateView.swift; sourceTree = "<group>"; };
+		8FE26DA5DC1CB7DFBEF30256 /* RelayQuota.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RelayQuota.swift; path = Unic/RelayQuota.swift; sourceTree = "<group>"; };
 		9019878D3E4AEFD3FB8BE79E9BEB90ED /* UnicStartup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = UnicStartup.swift; path = Host/UnicStartup.swift; sourceTree = "<group>"; };
 		901AB8F28A9BA2C27DB71C24 /* Transfers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Transfers.swift; path = Unic/Transfers.swift; sourceTree = "<group>"; };
 		90C69A0C5DD026C3823726C2485D4113 /* ShareDraft.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareDraft.swift; path = Host/ShareDraft.swift; sourceTree = "<group>"; };
@@ -540,6 +542,7 @@
 				8C5D544CE5136482CA1D3324 /* WordPicker.swift */,
 				4A9D39E0EEFE775122DB34F3 /* SettingsComponents.swift */,
 				51705A826E8B6C94AF0F3334 /* SettingsGuide.swift */,
+				8FE26DA5DC1CB7DFBEF30256 /* RelayQuota.swift */,
 			);
 			name = Unic;
 			sourceTree = "<group>";
@@ -924,6 +927,7 @@
 				28B008D9A28F8713AB57F584 /* WordPicker.swift in Sources */,
 				9383135E1A631EE5061FD044 /* SettingsComponents.swift in Sources */,
 				62CE65B7D07C708728B1B412 /* SettingsGuide.swift in Sources */,
+				5D57206AE81B248EE27F424F /* RelayQuota.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

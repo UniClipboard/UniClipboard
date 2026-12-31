@@ -568,7 +568,7 @@ struct Index {
   private async join(scan: boolean): Promise<string> {
     const version = this.generation;
     const value = scan ? await this.session.scan() : this.code.trim();
-    if (!this.active(version) || this.tab !== 1) return '';
+    if (value === null || !this.active(version) || this.tab !== 1) return '';
     const joined = await this.session.join(value);
     if (this.active(version)) { this.operation = joined; this.code = ''; this.sheet = 'pair'; }
     return '';

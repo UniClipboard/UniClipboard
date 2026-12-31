@@ -34,6 +34,10 @@ struct Detail: View {
   @EnvironmentObject private var state: AppState
   @Environment(\.dismiss) private var dismiss
   let clip: Clip
+  var onClose: (() -> Void)?
+  private func close() {
+    if let onClose { onClose() } else { dismiss() }
+  }
   @State private var text = ""
   @State private var imagePath: String?
   @State private var sending = false
@@ -42,7 +46,8 @@ struct Detail: View {
   @State private var selectingText = false
   @State private var delete = false
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @GestureState private var slide: CGFloat = 0
+  @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2))) private var slide: CGFloat = 0
+  @State private var exitOffset: CGFloat?
   @State private var tagging = false
   private var current: Clip { state.clips.first { $0.id == clip.id } ?? clip }
   private var starred: Bool { current.tags?.contains("starred") == true }
@@ -97,8 +102,8 @@ struct Detail: View {
         bar
       }
     }
-    .offset(x: reduced ? 0 : slide)
-    .animation(reduced || slide > 0 ? nil : .easeOut(duration: 0.2), value: slide)
+    .offset(x: reduced || onClose == nil ? 0 : exitOffset ?? slide)
+    .accessibilityAction(.escape, close)
     .overlay {
       GeometryReader { bounds in
         Color.clear.frame(width: 28).contentShape(Rectangle())
@@ -111,7 +116,11 @@ struct Detail: View {
             .onEnded { drag in
               let distance = drag.translation.width
               guard distance >= 8, distance > abs(drag.translation.height) else { return }
-              if distance > bounds.size.width * 0.35 || drag.velocity.width > 800 { dismiss() }
+              if distance > bounds.size.width * 0.35 || drag.velocity.width > 800 {
+                // Hold the last drag position as SwiftUI resets its gesture state.
+                exitOffset = distance
+                close()
+              }
             })
       }.accessibilityHidden(true)
     }
@@ -120,7 +129,7 @@ struct Detail: View {
     .sheet(isPresented: $tagging) { TagEditor(clip: current) }
     .navigationDestination(isPresented: $selectingText) { WordPicker(clip: current) }
     .confirmationDialog(ux("home.deleteConfirm.singleTitle"), isPresented: $delete, titleVisibility: .visible) {
-      Button("Delete", role: .destructive) { state.remove([current]); dismiss() }
+      Button("Delete", role: .destructive) { state.remove([current]); close() }
     }
     .task(id: clip.id) {
       do {
@@ -137,7 +146,7 @@ struct Detail: View {
 
   private var title: some View {
     HStack(spacing: 10) {
-      Button { dismiss() } label: { Glyph("chevron-left", 22).frame(width: 44, height: 44) }
+      Button { close() } label: { Glyph("chevron-left", 22).frame(width: 44, height: 44) }
         .accessibilityIdentifier("detail-back").accessibilityLabel("Back")
         .background(Color.card.opacity(0.68), in: Circle())
       Text(kind.title).font(.system(size: 17, weight: .semibold)).frame(maxWidth: .infinity)

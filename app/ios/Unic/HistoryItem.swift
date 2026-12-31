@@ -71,6 +71,7 @@ struct EmptyHistory: View {
 }
 
 struct HistoryCard: View {
+  @EnvironmentObject private var shell: AppNavigation
   @EnvironmentObject private var state: AppState
   @Environment(\.displayScale) private var scale
   let clip: Clip
@@ -103,8 +104,10 @@ struct HistoryCard: View {
               if !Task.isCancelled { preview = image; renderedKey = image == nil ? nil : key }
             }
             .onDisappear {
-              // The native pop gesture reveals this grid before new thumbnails could decode.
-              if !covered { preview = nil; renderedKey = nil }
+              // Tab switches and detail navigation hide the grid without scrolling it.
+              guard shell.tab == .clipboard, !covered else { return }
+              preview = nil
+              renderedKey = nil
             }
           }
         } else if kind == .url {

@@ -973,9 +973,9 @@ and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
 
 The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) releases each
-card's bitmap when the card scrolls off screen. A compact detail transition
-retains visible thumbnails so an interactive return can reveal the grid
-without waiting for another decode. The grid and both detail
+card's bitmap when the card scrolls off screen. Tab switches and compact detail
+transitions retain visible thumbnails in the cards. Returning to the grid
+reuses each bitmap when the record revision and pixel width still match. The grid and both detail
 layouts share a [serial image decoder](../../app/ios/Unic/Media.swift)
 outside the main and Engine queues. It reads the preview source at
 the display width in pixels and accounts for orientation and square cropping.

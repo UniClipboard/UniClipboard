@@ -66,6 +66,7 @@ type Desktop struct {
 	StartInBackground     bool                 `toml:"start_in_background" json:"start_in_background"`
 	SystemWindowFrame     bool                 `toml:"system_window_frame" json:"system_window_frame"`
 	CopyFeedback          CopyFeedback         `toml:"copy_feedback" json:"copy_feedback"`
+	Drop                  DesktopDrop          `toml:"drop" json:"drop"`
 	Notifications         DesktopNotifications `toml:"notifications" json:"notifications"`
 	Cue                   DesktopCue           `toml:"cue" json:"cue"`
 	Stack                 DesktopStack         `toml:"stack" json:"stack"`

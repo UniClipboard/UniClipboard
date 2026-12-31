@@ -91,7 +91,7 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	if !ok {
 		t.Fatal("first row missing from accessibility tree")
 	}
-	const headerBottom = 48
+	const headerBottom = qpSearchRowHeight
 	const footerTop = qpPanelHeight - 34
 	if row0.Bounds.Y < headerBottom || row0.Bounds.Y+row0.Bounds.H > footerTop {
 		t.Fatalf("first row bounds %+v outside visible viewport [%d, %d]", row0.Bounds, headerBottom, footerTop)
@@ -140,7 +140,7 @@ func TestQuickPanelLiveApplySearchScrollsBackToFirstRow(t *testing.T) {
 	if !ok {
 		t.Fatal("row 0 missing after applySearch")
 	}
-	const headerBottom = 48
+	const headerBottom = qpSearchRowHeight
 	const footerTop = qpPanelHeight - 34
 	if row0.Bounds.Y < headerBottom || row0.Bounds.Y+row0.Bounds.H > footerTop {
 		t.Fatalf("row 0 bounds %+v not scrolled back into viewport [%d, %d]", row0.Bounds, headerBottom, footerTop)

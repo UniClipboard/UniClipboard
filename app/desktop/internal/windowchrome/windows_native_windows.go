@@ -11,6 +11,7 @@ import (
 
 var (
 	chromeUser32            = windows.NewLazySystemDLL("user32.dll")
+	chromeSendMessageW      = chromeUser32.NewProc("SendMessageW")
 	chromeGetWindowLongPtrW = chromeUser32.NewProc("GetWindowLongPtrW")
 	chromeSetWindowLongPtrW = chromeUser32.NewProc("SetWindowLongPtrW")
 	chromeSetWindowPos      = chromeUser32.NewProc("SetWindowPos")
@@ -19,18 +20,31 @@ var (
 	chromeDwmSetWindowAttribute = chromeDwmapi.NewProc("DwmSetWindowAttribute")
 )
 
-// configureWindowsFramelessWindow suppresses DWM rounded-corner borders, system
-// shadows, and legacy non-client frame painting on transparent shadowless
-// frameless overlays (such as the floating Action Cue pill).
-//
+func configureWindowsFramelessWindow(win *mygo.Window, opts mygo.WindowOptions) {
+	if win != nil && needsWindowsPlainTransparentOverlay(opts) {
+		configurePlainOverlay(win, opts)
+	}
+}
+
+// ShowInactive leaves DWM's acrylic solid. Request active frame appearance
+// only, so the window never takes keyboard focus or interrupts a drag.
+func bindPanelMaterial(win *mygo.Window, material mygo.Vibrancy, focusable bool) {
+	if win == nil || focusable || material != mygo.VibrancyAcrylic {
+		return
+	}
+	win.OnShow(func() {
+		const wmNCActivate = 0x0086
+		if hwnd := win.NativeHandle(); hwnd != 0 {
+			_, _, _ = chromeSendMessageW.Call(hwnd, wmNCActivate, 1, ^uintptr(0))
+		}
+	})
+}
+
 // mygo v0.9.2 rounds Panel windows with DWMWCP_ROUND and skips DWMNCRP_DISABLED
 // for native UI surfaces (o.Surface == true), while keeping WS_CAPTION in
 // GWL_STYLE. On Windows 11 that draws a rounded gray border and drop shadow
 // around the outer transparent HWND rectangle.
-func configureWindowsFramelessWindow(win *mygo.Window, opts mygo.WindowOptions) {
-	if win == nil || !needsWindowsPlainTransparentOverlay(opts) {
-		return
-	}
+func configurePlainOverlay(win *mygo.Window, opts mygo.WindowOptions) {
 	hwnd := win.NativeHandle()
 	if hwnd == 0 {
 		return

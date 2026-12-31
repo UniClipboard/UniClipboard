@@ -66,6 +66,7 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform) func() {
 		}
 	}
 	return func() {
+		shortcuts.drop.stop()
 		if shortcuts.stopModifier != nil {
 			shortcuts.stopModifier()
 		}
@@ -110,6 +111,11 @@ func (r *trayRuntime) refreshShortcuts(shortcuts *globalShortcuts, nativePlatfor
 	runtimeReady := r.state.Ready
 	r.mu.Unlock()
 	message := ""
+	shortcuts.bindDrop(desktop.Drop, paused || wayland, func() {
+		host.NativeAsync(func(ctx context.Context) error {
+			return r.openPanelActionTrigger(ctx, host.PanelDrop, host.PanelHoldTrigger)
+		})
+	})
 	modifier := desktop.QuickPanelDoubleTap
 	if paused {
 		modifier = ""

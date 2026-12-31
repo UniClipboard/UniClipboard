@@ -14,12 +14,13 @@ import (
 	"golang.org/x/image/draw"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/internal/identity/fingerprint"
 )
 
 func TestRenderCatImageDistinctSingleFeature(t *testing.T) {
 	base := fingerprint.CatFeatures{Ears: 0, Eyes: 0, Mouth: 0, Tail: 0, Accessory: 0}
-	baseImg := renderCatImage(base, 4)
+	baseImg := desktopkit.RenderFingerprintCat(base, 4)
 	if baseImg.Bounds().Dx() == 0 || baseImg.Bounds().Dy() == 0 {
 		t.Fatal("renderCatImage returned empty image")
 	}
@@ -32,7 +33,7 @@ func TestRenderCatImageDistinctSingleFeature(t *testing.T) {
 		{Ears: 0, Eyes: 0, Mouth: 0, Tail: 0, Accessory: 1},
 	}
 	for i, v := range variants {
-		img := renderCatImage(v, 4)
+		img := desktopkit.RenderFingerprintCat(v, 4)
 		if bytes.Equal(baseImg.Pix, img.Pix) {
 			t.Fatalf("variant %d produced identical pixels to base", i)
 		}

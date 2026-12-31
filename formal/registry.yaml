@@ -53,6 +53,14 @@ domains:
       - engine/internal/content/store.go
       - docs/contracts/history-contract.md
       - engine/clipboard_echo_e2e_test.go
+  desktop-drop:
+    risk: F2
+    mode: model
+    inputs:
+      - app/desktop/internal/drophost/
+      - app/desktop/internal/desktopapp/delivery/drop.go
+      - app/desktop/internal/helper/drop.go
+      - app/desktop/cmd/unic-desktop/roles_panel.go
   private-inbox:
     risk: F2
     mode: model

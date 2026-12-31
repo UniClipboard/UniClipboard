@@ -1,123 +1,196 @@
 import SwiftUI
 
+private enum KeyboardStep: Int, CaseIterable {
+  case enable, access, use
+
+  var key: String { ["enable", "access", "use"][rawValue] }
+  var identifier: String { ["add", "full-access", "switch"][rawValue] }
+  var title: String { keyboardCopy("guide." + key + ".title") }
+  var detail: String { keyboardCopy("guide." + key + ".body") }
+  var tab: String { keyboardCopy("guide." + key + ".tab") }
+}
+
+private func keyboardCopy(_ key: String) -> String { ux("settingsIos.keyboard." + key) }
+
 struct KeyboardSetup: View {
   let added: Bool
   let fullAccess: Bool
   let tryTyping: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @State private var selected: Int?
-  private var step: Int { selected ?? (added ? (fullAccess ? 2 : 1) : 0) }
-  private var accent: Color { .settingsIndigo }
-  private func label(_ key: String) -> String { ux("settingsIos.keyboard." + key) }
+  @State private var selected: KeyboardStep?
+  private var next: KeyboardStep { fullAccess ? .use : added ? .access : .enable }
+  private var step: KeyboardStep { selected ?? next }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack(spacing: 10) {
-        Brand(size: 32)
-        Text(label(fullAccess ? "ready.title" : added ? "almostThere.title" : "hero.title"))
-          .font(.title3.bold())
+    VStack(spacing: 18) {
+      steps
+      if fullAccess && step == .use {
+        Label(keyboardCopy("setup.switch.detected"), systemImage: "checkmark.circle.fill")
+          .font(.subheadline.weight(.medium)).foregroundStyle(.green)
       }
-      VStack(spacing: 0) {
-        ForEach(0..<3) { index in
-          if index > 0 { Divider().padding(.leading, 38) }
-          stepButton(index)
-          if step == index {
-            VStack(alignment: .leading, spacing: 10) {
-              Text(label(["illustration.enable", "illustration.access", "setup.switch.instructions"][index]))
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-              illustration(index)
-              if index == 1 {
-                Label(label("setup.fullAccess.readsOnly"), systemImage: "lock.shield")
-                  .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-              }
-            }.padding(.bottom, 12)
-          }
+      TabView(selection: Binding(get: { step }, set: { selected = $0 })) {
+        ForEach(KeyboardStep.allCases, id: \.self) { page in
+          KeyboardIllustration(step: page).tag(page)
         }
-      }
-      if step == 2 {
+      }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: 194)
+        .clipShape(RoundedRectangle(cornerRadius: 20)).accessibilityHidden(true)
+      instructions
+      if step == .use {
         Button(action: tryTyping) {
-          SettingsAction(title: label("howToUse.tryLabel"), icon: "keyboard")
-        }.buttonStyle(.plain).accessibilityIdentifier("keyboard-try-button")
+          SettingsAction(title: keyboardCopy("guide.try"), icon: "keyboard")
+        }.accessibilityIdentifier("keyboard-try-button")
       } else {
         Button(action: openAppSettings) {
-          SettingsAction(title: label("openSettings"), icon: "gearshape.fill")
-        }.buttonStyle(.plain).accessibilityIdentifier("keyboard-open-settings")
+          SettingsAction(title: keyboardCopy("openSettings"), icon: "arrow.up.right", trailing: true)
+        }.accessibilityIdentifier("keyboard-open-settings")
       }
-    }.padding(.vertical, 8)
-      .onChange(of: added) { _ in selected = nil }
-      .onChange(of: fullAccess) { _ in selected = nil }
+    }.buttonStyle(.plain).padding(.vertical, 6)
+      .onChange(of: next) { _ in selected = nil }
   }
 
-  private func stepButton(_ index: Int) -> some View {
-    let completed = index == 0 ? added : fullAccess
-    let key = ["add", "fullAccess", "switch"][index]
-    let status = completed ? ["done", "on", "detected"][index] : index == 0 ? "notAdded" : "notChecked"
-    return Button {
-      withAnimation(reduced ? nil : .easeInOut(duration: 0.2)) { selected = step == index ? -1 : index }
-    } label: {
-      HStack(spacing: 10) {
-        Image(systemName: completed ? "checkmark.circle.fill" : "\(index + 1).circle.fill")
-          .font(.system(size: 23)).foregroundStyle(completed ? .green : step == index ? accent : Color.secondary)
-          .frame(width: 28)
-        Text(label("setup." + key + ".title")).font(.body.weight(step == index ? .semibold : .regular))
-        Spacer(minLength: 0)
-        Text(label("status." + status)).font(.footnote)
-          .foregroundStyle(completed ? Color.green : .secondary)
-        Image(systemName: step == index ? "chevron.up" : "chevron.down")
-          .font(.caption.bold()).foregroundStyle(.secondary)
-      }.frame(minHeight: 50).contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityAddTraits(step == index ? .isSelected : [])
-      .accessibilityIdentifier("keyboard-step-" + ["add", "full-access", "switch"][index])
+  private var steps: some View {
+    HStack(spacing: 4) {
+      ForEach(KeyboardStep.allCases, id: \.self) { page in
+        let active = page == step
+        let complete = page == .enable ? added : fullAccess
+        Button {
+          withAnimation(reduced ? nil : .easeInOut(duration: 0.22)) { selected = page }
+        } label: {
+          HStack(spacing: 6) {
+            Image(systemName: complete ? "checkmark.circle.fill" : "\(page.rawValue + 1).circle.fill")
+              .font(.body).foregroundStyle(complete ? .green : active ? Color.settingsIndigo : .secondary)
+            Text(page.tab).font(.subheadline.weight(active ? .semibold : .regular))
+              .lineLimit(1).minimumScaleFactor(0.75)
+              .foregroundStyle(active ? Color.primary : .secondary)
+          }.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }.accessibilityIdentifier("keyboard-step-" + page.identifier)
+          .accessibilityLabel(page.title)
+          .accessibilityValue(complete ? keyboardCopy("status.done") : "")
+          .accessibilityAddTraits(active ? .isSelected : [])
+      }
+    }.background {
+      GeometryReader { geo in
+        let width = (geo.size.width - 8) / 3
+        Capsule().fill(Color.card).shadow(color: .black.opacity(0.09), radius: 3, y: 1)
+          .frame(width: width).offset(x: CGFloat(step.rawValue) * (width + 4))
+          .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: step)
+      }
+    }.padding(3).background(Color.page, in: Capsule())
   }
 
-  private func illustration(_ index: Int) -> some View {
-    VStack(spacing: 10) {
-      HStack {
-        Label(index == 2 ? label("howToUse.switchTitle") : label("illustration.keyboards"),
-              systemImage: index == 2 ? "globe" : "chevron.left").font(.footnote.weight(.medium))
-        Spacer()
-        Text(label("illustration.example")).font(.caption2).foregroundStyle(.secondary)
+  // Measure every translation to keep the settings action in place while paging.
+  private var instructions: some View {
+    ZStack(alignment: .topLeading) {
+      ForEach(KeyboardStep.allCases, id: \.self) { page in
+        VStack(alignment: .leading, spacing: 8) {
+          Text(page.title).font(.title3.bold())
+          Text(page.detail).font(.subheadline).foregroundStyle(.secondary).lineSpacing(2)
+        }.fixedSize(horizontal: false, vertical: true)
+          .opacity(page == step ? 1 : 0)
       }
-      if index == 2 {
-        HStack {
-          Image(systemName: "globe").font(.title2).foregroundStyle(accent).padding(10)
-            .background(accent.opacity(0.12), in: Circle())
-          Image(systemName: "arrow.right").foregroundStyle(.secondary)
-          HStack {
-            Brand(size: 24)
-            Text("Unic").font(.subheadline.bold())
-            Spacer()
-            Image(systemName: "checkmark").foregroundStyle(accent)
-          }.padding(10).background(Color.card, in: RoundedRectangle(cornerRadius: 12))
+    }.frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(step.title + ". " + step.detail)
+  }
+}
+
+private struct KeyboardIllustration: View {
+  let step: KeyboardStep
+  @Environment(\.colorScheme) private var scheme
+  private let tint = Color.settingsIndigo
+  private var surface: Color { Color(uiColor: .secondarySystemGroupedBackground) }
+
+  var body: some View {
+    ZStack {
+      Color.page
+      LinearGradient(colors: [tint.opacity(0.13), tint.opacity(0.035)], startPoint: .topLeading,
+                     endPoint: .bottomTrailing)
+      if step == .use { keyboard } else { settings }
+    }.dynamicTypeSize(.medium).accessibilityHidden(true)
+  }
+
+  private var settings: some View {
+    VStack(spacing: 14) {
+      ZStack {
+        Text(keyboardCopy("guide.keyboards")).font(.system(size: 15, weight: .semibold))
+        HStack(spacing: 3) {
+          Image(systemName: "chevron.left").font(.footnote.bold())
+          Text("Unic").font(.footnote)
+          Spacer()
+          Text(keyboardCopy("guide.example")).font(.caption2).foregroundStyle(Color.secondary)
+        }.foregroundStyle(.blue)
+      }
+      VStack(spacing: 0) {
+        toggle("Unic", active: step == .enable)
+        Divider().padding(.leading, 14)
+        toggle(keyboardCopy("setup.fullAccess.title"), active: step == .access)
+      }.background(surface, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(color: tint.opacity(0.12), radius: 10, y: 6)
+    }.padding(.horizontal, 20).frame(maxWidth: 390)
+  }
+
+  private func toggle(_ name: String, active: Bool) -> some View {
+    HStack(spacing: 8) {
+      Text(name).font(.system(size: 15, weight: active ? .semibold : .regular))
+        .foregroundStyle(active ? Color.primary : .secondary)
+      Spacer(minLength: 0)
+      let enabled = active || step == .access
+      Capsule().fill(enabled ? Color.green : Color(uiColor: .systemGray4)).frame(width: 48, height: 28)
+        .overlay(alignment: enabled ? .trailing : .leading) {
+          Circle().fill(.white).padding(2).shadow(color: .black.opacity(0.14), radius: 2, y: 1)
         }
-      } else {
-        VStack(spacing: 0) {
-          switchRow("Unic", highlight: index == 0)
-          if index == 1 {
-            Divider()
-            switchRow(label("setup.fullAccess.title"), highlight: true)
+        .overlay {
+          if active {
+            Capsule().stroke(tint, lineWidth: 2).padding(-5)
+            Capsule().stroke(tint.opacity(0.13), lineWidth: 5).padding(-8)
           }
-        }.background(Color.card, in: RoundedRectangle(cornerRadius: 12))
-        if index == 1 {
-          HStack {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-            Text(label("setup.fullAccess.systemWarning")).foregroundStyle(.secondary)
-            Spacer(minLength: 2)
-            Text(label("illustration.allow")).fontWeight(.semibold).foregroundStyle(.blue)
-          }.font(.caption)
         }
-      }
-    }.padding(12).background(Color.page, in: RoundedRectangle(cornerRadius: 16))
-      .allowsHitTesting(false).accessibilityHidden(true)
+    }.padding(.horizontal, 16).frame(height: 54)
   }
 
-  private func switchRow(_ title: String, highlight: Bool) -> some View {
-    HStack {
-      Text(title).font(.subheadline.weight(highlight ? .semibold : .regular))
-      Spacer()
-      if highlight { Image(systemName: "arrow.right").font(.footnote.bold()).foregroundStyle(accent) }
-      Capsule().fill(Color.green).frame(width: 44, height: 26)
-        .overlay(alignment: .trailing) { Circle().fill(.white).padding(2) }
-    }.padding(10).overlay(RoundedRectangle(cornerRadius: 12).stroke(highlight ? accent : .clear, lineWidth: 1.5))
+  private var keyboard: some View {
+    VStack(spacing: 7) {
+      ForEach(["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"], id: \.self) { row in
+        HStack(spacing: 5) {
+          ForEach(Array(row), id: \.self) { letter in
+            key.overlay(Text(String(letter)).font(.caption2).foregroundStyle(.secondary))
+          }
+        }.padding(.horizontal, CGFloat(10 - row.count) * 14)
+      }
+      HStack(spacing: 5) {
+        key.frame(width: 48).overlay(Text("123").font(.caption))
+        key
+        key.frame(width: 62).overlay(Image(systemName: "return"))
+      }
+      HStack {
+        Image(systemName: "globe").font(.title2).foregroundStyle(tint).frame(width: 38, height: 38)
+          .background(surface, in: Circle()).overlay(Circle().stroke(tint, lineWidth: 2))
+        Spacer()
+        Image(systemName: "mic").font(.title3).foregroundStyle(.secondary)
+      }.padding(.horizontal, 9)
+    }.padding(.horizontal, 10).frame(maxWidth: 380)
+      .overlay(alignment: .bottomLeading) {
+        VStack(spacing: 0) {
+          HStack(spacing: 10) {
+            Brand(size: 25)
+            Text("Unic").font(.body.weight(.semibold))
+            Spacer()
+            Image(systemName: "checkmark").font(.subheadline.bold()).foregroundStyle(tint)
+          }.padding(12)
+          Divider()
+          HStack {
+            Image(systemName: "face.smiling")
+            Text("Emoji").font(.subheadline)
+            Spacer()
+          }.foregroundStyle(.secondary).padding(12)
+        }.frame(width: 175).background(surface, in: RoundedRectangle(cornerRadius: 18))
+          .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 12, y: 6)
+          .padding(.leading, 14).padding(.bottom, 46)
+      }
+  }
+
+  private var key: some View {
+    RoundedRectangle(cornerRadius: 5).fill(surface).frame(height: 26)
+      .shadow(color: .black.opacity(0.2), radius: 0, y: 1)
   }
 }

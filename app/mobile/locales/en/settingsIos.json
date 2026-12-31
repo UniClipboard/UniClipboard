@@ -22,11 +22,24 @@
       "title": "Ready",
       "description": "On, with Full Access"
     },
-    "illustration": {
-      "enable": "Open Settings below, tap Keyboards, then turn on Unic.",
-      "access": "Turn on Allow Full Access and tap Allow in the system alert. Skip this step if you only insert saved text and links.",
-      "allow": "Allow",
+    "guide": {
+      "try": "Try the keyboard",
       "example": "Example",
+      "enable": {
+        "tab": "Add",
+        "title": "Add the Unic keyboard",
+        "body": "Open Settings below. Tap Keyboards and turn on Unic."
+      },
+      "access": {
+        "tab": "Access",
+        "title": "Enable live sync (optional)",
+        "body": "Turn on Allow Full Access, then tap Allow. Skip this step if you only insert saved text and links."
+      },
+      "use": {
+        "tab": "Switch",
+        "title": "Switch to Unic",
+        "body": "Tap the button below to show the keyboard. Touch and hold the globe key, then choose Unic."
+      },
       "keyboards": "Keyboards"
     },
     "setup": {

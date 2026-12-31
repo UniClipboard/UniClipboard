@@ -13,6 +13,9 @@ interface FixtureItem extends Item {
   imageAsset?: string;
   imageUri?: string;
 }
+// The draft owns its snapshot. Discarding the attachment releases it without
+// retaining an entry in the history list or a second URI registry.
+interface DemoAttachment extends Attachment { content: FixtureItem }
 interface Share { history_id: string }
 interface Identity { id: string; name: string }
 interface DemoPeer extends Peer { device: Device }
@@ -204,7 +207,7 @@ class DemoRuntime implements UnicEngineRuntime {
       revision: '1', origin: { kind: 'explicit' }, parts: [], total_bytes: text.length, last_seen_at_ms: Date.now(),
       created_offset_ms: 0, sync_state: targets.length ? 'sent' : 'not_requested' };
     if (file) {
-      const source = this.get(file.uri);
+      const source = (file as DemoAttachment).content;
       item.kind = source.kind;
       item.text = source.text;
       item.files = source.files;
@@ -230,6 +233,10 @@ class DemoRuntime implements UnicEngineRuntime {
     if (this.state.capabilities) this.state.capabilities.effective.observe = 'available';
     this.dirty = true;
   }
+  private attachment(item: FixtureItem): DemoAttachment {
+    return { uri: item.id, name: item.files?.[0]?.name ?? item.id, asImage: item.kind === 'image',
+      content: JSON.parse(JSON.stringify(item)) as FixtureItem };
+  }
   async copy(id: string, receipt: string, valid: () => boolean, granted: boolean): Promise<boolean> {
     if (!valid()) return false;
     const received = receipt ? this.state.received?.find((r: Receipt) => r.receipt_id === receipt) : undefined;
@@ -239,14 +246,14 @@ class DemoRuntime implements UnicEngineRuntime {
       this.dirty = true;
     }
     this.board = { text: item.text ?? '' };
-    if (item.kind === 'image') this.board.image = { name: item.files?.[0]?.name ?? 'Unic.png', uri: item.id, asImage: true };
+    if (item.kind === 'image') this.board.image = this.attachment(item);
     return true;
   }
   async choose(source: string): Promise<Attachment | null> {
     const photo = source !== 'file';
     const file = this.items.find((i: FixtureItem) => i.kind === (photo ? 'image' : 'files'));
     if (!file) return null;
-    return { uri: file.id, name: file.files?.[0]?.name ?? file.id, asImage: photo };
+    return this.attachment(file);
   }
   async discard(file: Attachment): Promise<void> {}
   async exportPart(item: Item, part?: Part): Promise<boolean> { throw new Error('unsupported'); }

@@ -11,7 +11,7 @@ struct ShareGuide: View {
           SettingsIntro(title: label("hero.title"), detail: label("hero.description"))
           SettingsFlow(steps: [
             ("square.and.arrow.up", label("flow.tapShare")),
-            ("doc.on.clipboard", label("flow.pickApp")),
+            ("brand", label("flow.pickApp")),
             ("laptopcomputer.and.iphone", label("flow.chooseDevices"))
           ], color: .blue)
           ShareLink(item: label("testMessage")) {
@@ -159,7 +159,7 @@ private struct PasteIllustration: View {
               if row == 2 { Image(systemName: "checkmark").foregroundStyle(.blue) }
             } else {
               if row == 2 {
-                TileIcon(icon: "doc.on.clipboard", color: .blue, size: 26)
+                Brand(size: 26)
                 Text(step == 0 ? "Unic" : label("pasteFromOtherApps")).fontWeight(.semibold)
                 Spacer()
                 if step == 1 { Text(label("ask")).foregroundStyle(.secondary) }
@@ -210,7 +210,7 @@ private struct ShareIllustration: View {
             VStack(spacing: 4) {
               Group {
                 if selected {
-                  TileIcon(icon: step == 0 ? "doc.on.clipboard" : "ellipsis", color: .blue, size: 48)
+                  if step == 0 { Brand(size: 48) } else { TileIcon(icon: "ellipsis", color: .gray, size: 48) }
                 } else {
                   RoundedRectangle(cornerRadius: 10).fill([Color.blue, .gray, .green, .orange][index].opacity(0.55))
                     .frame(width: 48, height: 48)
@@ -228,7 +228,7 @@ private struct ShareIllustration: View {
           if row == 2 && step == 2 { Text(label("suggestions")).foregroundStyle(.secondary) }
           HStack {
             if selected && step == 2 { Image(systemName: "plus.circle.fill").foregroundStyle(.green) }
-            TileIcon(icon: selected ? "doc.on.clipboard" : "message.fill", color: selected ? .blue : .green)
+            if selected { Brand(size: 28) } else { TileIcon(icon: "message.fill", color: .green) }
             Text(selected ? "Unic" : label(row == 1 ? "messages" : "notes"))
             Spacer()
             Image(systemName: "line.3.horizontal")

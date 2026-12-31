@@ -81,8 +81,13 @@ struct SettingsFlow: View {
           Image(systemName: "chevron.right").font(.caption.bold()).frame(height: 40)
         }
         VStack(spacing: 6) {
-          Image(systemName: steps[index].0).font(.system(size: 18)).foregroundStyle(color)
-            .frame(width: 40, height: 40).background(Color.page, in: Circle())
+          Group {
+            if steps[index].0 == "brand" {
+              Brand(size: 26)
+            } else {
+              Image(systemName: steps[index].0).font(.system(size: 18)).foregroundStyle(color)
+            }
+          }.frame(width: 40, height: 40).background(Color.page, in: Circle())
           Text(steps[index].1).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity)
       }

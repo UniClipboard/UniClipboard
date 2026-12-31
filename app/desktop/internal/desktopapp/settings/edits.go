@@ -127,6 +127,10 @@ func (Editor) PanelActions(stack config.DesktopStack, cue config.DesktopCue, ope
 	}}
 }
 
+func (Editor) Drop(options preferences.DesktopDrop) model.Edit {
+	return edit{apply: func(c *config.Config) { c.Desktop.Drop = options }}
+}
+
 func (Editor) CopyFeedback(options preferences.CopyFeedback) model.Edit {
 	return edit{apply: func(c *config.Config) { c.Desktop.CopyFeedback = options }}
 }

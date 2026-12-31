@@ -28,14 +28,10 @@ type qpPalette struct {
 	suggestionHighlight, onAccent                                s.Color
 }
 
-func (p *View) palette() qpPalette {
-	c := ui.Current()
-	dark := c.Theme().Dark
-	if p.theme != "system" {
-		dark = p.theme == "dark"
-	}
+func (p *View) panelTheme() (desktopkit.Kit, qpPalette) {
+	dark := p.theme == "dark" || (p.theme == "system" && ui.Untrack(ui.Current().Theme).Dark)
 	k := desktopkit.Kit{Dark: dark, Colors: p.colors}
-	return qpPalette{
+	return k, qpPalette{
 		background:          k.Color("background-primary-default"),
 		foreground:          k.Color("text-primary"),
 		muted:               k.Color("background-tertiary-default"),
@@ -139,15 +135,18 @@ func (p *View) Draw() {
 	p.renderPanel(nil)
 }
 
+func panelRoot(win *mygo.Window, k desktopkit.Kit, a qpPalette, kind desktopkit.PanelKind) ui.Element {
+	root := k.PanelSurface(kind).Style(s.TextColor(a.foreground))
+	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, kind == desktopkit.ClipboardFlyout)
+	return root
+}
+
 func (p *View) renderPanel(win *mygo.Window) {
-	c := ui.Current()
-	a := p.palette()
-	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
+	k, a := p.panelTheme()
 	k.Apply()
 	p.bindPanel(win)
 	p.loadShortcuts()
-	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
-	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, false)
+	root := panelRoot(win, k, a, desktopkit.ClipboardPanel)
 	root.Children(func() {
 		ui.Show(func() bool { p.observePanel(); return p.visible }, func() {
 			if p.bottomUp {
@@ -831,12 +830,9 @@ var qpSuggestDimensionLabels = map[string]string{
 }
 
 func (p *View) renderSuggestions(win *mygo.Window) {
-	c := ui.Current()
-	a := p.palette()
-	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
+	k, a := p.panelTheme()
 	k.Apply()
-	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
-	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, true)
+	root := panelRoot(win, k, a, desktopkit.ClipboardFlyout)
 	root.Children(func() {
 		options := func() []browse.Candidate {
 			p.observePanel()
@@ -1553,11 +1549,9 @@ func (p *View) DrawSatellite() {
 
 func (p *View) renderSatellite(win *mygo.Window) {
 	c := ui.Current()
-	a := p.palette()
-	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
+	k, a := p.panelTheme()
 	k.Apply()
-	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
-	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, true)
+	root := panelRoot(win, k, a, desktopkit.ClipboardFlyout)
 	type satelliteMode uint8
 	const (
 		previewMode satelliteMode = iota

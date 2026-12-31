@@ -151,12 +151,21 @@ func (p *View) SatelliteSize() (width, height int) {
 		return p.satelliteMeasuredW, p.satelliteMeasuredH
 	}
 
-	width, height = p.computeSatelliteSize(scale, minHeight, maxHeight)
-	if p.measureText != nil {
-		p.satelliteMeasuredKey = key
-		p.satelliteMeasuredW = width
-		p.satelliteMeasuredH = height
-		p.satelliteMeasuredOK = true
+	measure := func() {
+		width, height = p.computeSatelliteSize(scale, minHeight, maxHeight)
+		if p.measureText != nil {
+			p.satelliteMeasuredKey = key
+			p.satelliteMeasuredW = width
+			p.satelliteMeasuredH = height
+			p.satelliteMeasuredOK = true
+		}
+	}
+	// Measure before showing the Windows flyout. Animating from an estimated
+	// height leaves a strip of bare Acrylic while DWM resizes the surface.
+	if m := p.panelMount; runtime.GOOS == "windows" && m != nil && m.window != nil && p.measureText == nil {
+		p.withPanelTextMeasure(m.context, measure)
+	} else {
+		measure()
 	}
 	return width, height
 }
@@ -724,7 +733,7 @@ func (p *View) bindSuggestions(history *mygo.Window) (hide, refresh func()) {
 		sizeChanged := anchor.Width != suggestAnchor.Width || height != suggestHeight
 		suggestAnchor, suggestHeight = anchor, height
 		if suggestFlyout == nil {
-			suggestFlyout = windowchrome.NewFlyout(mygo.FlyoutOptions{
+			suggestFlyout = windowchrome.NewPanelFlyout(mygo.FlyoutOptions{
 				Parent: history, Width: anchor.Width, Height: height, Hidden: true, Focusable: false,
 				Placement: mygo.PlacementTopStart, Gap: qpSuggestGap, Shadow: true,
 				Anchor: anchor, Content: ui.View(func() { p.renderSuggestions(suggestFlyout) }),
@@ -774,7 +783,6 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 	opts := mygo.WindowOptions{
 		Title: title, Width: int(qpPanelWidth * scale), Height: int(qpPanelHeight * scale), UseContentSize: true,
 		DisableResize: true, AlwaysOnTop: true, DisableFocus: p.keepFocus, Hidden: p.keepFocus,
-		Panel: (runtime.GOOS == "darwin" || runtime.GOOS == "linux"),
 		Content: ui.View(func() {
 			satelliteHost.bindPreviewMotion(p)
 			p.renderPanel(history)
@@ -786,7 +794,7 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 			opts.X, opts.Y = pos.X, pos.Y
 		}
 	}
-	history = windowchrome.NewFramelessWindow(opts)
+	history = windowchrome.NewPanelWindow(opts, desktopkit.ClipboardPanel)
 	if pos != nil && pos.X == 0 && pos.Y == 0 {
 		history.SetPosition(0, 0)
 	}
@@ -835,7 +843,7 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 		}
 		satelliteHost.sync(placement, bounds, width, height, p.stableSatellite, func(pl mygo.Placement, b mygo.Rectangle, w, h int) qpFlyoutHandle {
 			var flyout *mygo.Window
-			flyout = windowchrome.NewFlyout(mygo.FlyoutOptions{
+			flyout = windowchrome.NewPanelFlyout(mygo.FlyoutOptions{
 				Parent: history, Width: w, Height: h, Hidden: true, Focusable: false,
 				Placement: pl, Gap: 8, Shadow: true,
 				Anchor: b, Content: ui.View(func() { satelliteHost.renderContent(p, flyout) }),

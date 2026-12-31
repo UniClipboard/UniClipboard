@@ -330,3 +330,16 @@ func TestResolvePlacementLogicalCursor(t *testing.T) {
 		t.Fatalf("logical edge flip = (%d, %d, %v), want (%d, %d, true)", x, y, ok, wantX, wantY)
 	}
 }
+
+func TestDropPlacement(t *testing.T) {
+	displays := []Display{{Bounds: Rect{Width: 1200, Height: 900}, WorkArea: Rect{Width: 1200, Height: 860}, Primary: true, ScaleFactor: 1}}
+	for _, pt := range []Point{{X: 600, Y: 450}, {X: 1, Y: 1}, {X: 1199, Y: 899}} {
+		res, ok := ResolveDropPlacement(PositionCursor, 320, 518, PlacementAnchor{HasCursor: true, Cursor: pt, Logical: true}, displays)
+		if !ok || res.X < 8 || res.Y < 8 || res.X+320 > 1192 || res.Y+518 > 852 {
+			t.Fatal("radar outside work area")
+		}
+		if pt.X == 600 && (res.X+160 != pt.X || res.Y+259 != pt.Y) {
+			t.Fatal("pointer outside safe center")
+		}
+	}
+}

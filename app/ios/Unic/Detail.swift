@@ -41,6 +41,8 @@ struct Detail: View {
   @State private var truncated = false
   @State private var selectingText = false
   @State private var delete = false
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @GestureState private var slide: CGFloat = 0
   @State private var tagging = false
   private var current: Clip { state.clips.first { $0.id == clip.id } ?? clip }
   private var starred: Bool { current.tags?.contains("starred") == true }
@@ -76,6 +78,8 @@ struct Detail: View {
               ImageDetail(path: imagePath)
             } else if clip.kind.hasPrefix("directory") {
               FolderListing(clip: clip)
+            } else if [.file, .group].contains(clip.displayKind) {
+              FileDetailCard(clip: clip)
             } else {
               Text(text.isEmpty ? clip.title : text).lineSpacing(6).textSelection(.enabled)
                 .font(.system(size: 17)).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
@@ -92,6 +96,24 @@ struct Detail: View {
         }
         bar
       }
+    }
+    .offset(x: reduced ? 0 : slide)
+    .animation(reduced || slide > 0 ? nil : .easeOut(duration: 0.2), value: slide)
+    .overlay {
+      GeometryReader { bounds in
+        Color.clear.frame(width: 28).contentShape(Rectangle())
+          .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($slide) { drag, offset, _ in
+              if offset > 0 || abs(drag.translation.height) < 20 {
+                offset = max(0, drag.translation.width)
+              }
+            }
+            .onEnded { drag in
+              let distance = drag.translation.width
+              guard distance >= 8, distance > abs(drag.translation.height) else { return }
+              if distance > bounds.size.width * 0.35 || drag.velocity.width > 800 { dismiss() }
+            })
+      }.accessibilityHidden(true)
     }
     .toolbar(.hidden, for: .navigationBar)
     .sheet(isPresented: $sending) { SendSheet(clip: current) }

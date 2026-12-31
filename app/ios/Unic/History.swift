@@ -302,13 +302,11 @@ extension History {
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
       .accessibilityIdentifier((workspace.expanded || layout == "grid" ? "history-card-" : "history-row-") + clip.id)
       .accessibilityAction { tap() }
-      .onTapGesture(count: 2) { if selecting { tap() } else { copy(clip) } }
-      .onTapGesture { tap() }
-      .onLongPressGesture(minimumDuration: 0.42) {
+      .modifier(HistoryPress(tap: tap, doubleTap: { if selecting { tap() } else { copy(clip) } }, hold: {
         guard !selecting else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         context = clip
-      }
+      }))
       .accessibilityAction(named: Text(ux("common.action.more"))) { context = clip }
   }
 

@@ -127,7 +127,7 @@ struct HistoryCard: View {
             Text(clip.link?.host ?? "").font(.system(size: 10, weight: .medium)).opacity(0.8).lineLimit(1)
             Text(clip.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2)
           } else if kind == .file || kind == .group {
-            filePreview
+            FilePreview(clip: clip)
             Text(clip.bytes).font(.system(size: 11)).foregroundStyle(.tertiary)
           } else if preview == nil {
             Glyph("image", 34).foregroundStyle(.green).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,16 +153,36 @@ struct HistoryCard: View {
         }
       }
   }
+}
 
-  private var filePreview: some View {
+struct FileDetailCard: View {
+  let clip: Clip
+  var body: some View {
+    VStack(spacing: 12) {
+      FilePreview(clip: clip).frame(height: 118)
+      Text(clip.text.isEmpty ? clip.title : clip.text).font(.headline).textSelection(.enabled)
+        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+      Text(clip.bytes).font(.subheadline).foregroundStyle(.secondary)
+    }.padding(22).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
+      .accessibilityIdentifier("detail-file-card")
+  }
+}
+
+struct FilePreview: View {
+  private func suffix(_ filename: NSString) -> String {
+    filename.pathExtension.isEmpty ? clip.displayKind.title : filename.pathExtension.uppercased()
+  }
+  let clip: Clip
+  var body: some View {
+    let kind = clip.displayKind
     let filename = clip.text as NSString
-    return ZStack {
+    ZStack {
       if kind == .group {
         RoundedRectangle(cornerRadius: 5).fill(.tertiary).rotationEffect(.degrees(-6))
         RoundedRectangle(cornerRadius: 5).fill(.tertiary).rotationEffect(.degrees(6))
       }
       VStack(spacing: 6) {
-        Text(kind == .group ? kind.title : filename.pathExtension.uppercased())
+        Text(kind == .group ? kind.title : suffix(filename))
           .font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
           .padding(.vertical, 3).padding(.horizontal, 8).background(
             kind == .group
@@ -345,5 +365,23 @@ struct HistoryContext: View {
       }.padding(.horizontal, 12).frame(minHeight: 36).background(Color.card, in: Capsule())
     }.accessibilityIdentifier("history-action-" + id).accessibilityLabel(
       title.isEmpty ? ux("common.action.share") : title)
+  }
+}
+
+struct HistoryPress: ViewModifier {
+  let tap: () -> Void
+  let doubleTap: () -> Void
+  let hold: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var touching = false
+
+  func body(content: Content) -> some View {
+    content
+      .scaleEffect(touching && !reduced ? 0.97 : 1)
+      .animation(reduced ? nil : .easeOut(duration: touching ? 0.18 : 0.15), value: touching)
+      // Register the hold first so it does not wait for the double-tap timeout.
+      .onLongPressGesture(minimumDuration: 0.35, perform: hold, onPressingChanged: { touching = $0 })
+      .onTapGesture(count: 2, perform: doubleTap)
+      .onTapGesture(perform: tap)
   }
 }

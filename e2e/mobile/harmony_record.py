@@ -103,13 +103,16 @@ def record_interaction(phone, key, verify=None):
 i=0
 stop=$(($(date +%s) + 30))
 while [ $(date +%s) -lt $stop ]; do
-    if [ -f done ] && [ $i -ge 20 ]; then break; fi
+    if [ -f done ] && [ $i -ge 20 ]; then
+        tar -cf frames.tar timing *.jpeg && echo saved
+        exit
+    fi
     start=$(date +%s%N)
     snapshot_display -f {remote}/$i.jpeg -w 780 -h 1688 >/dev/null || exit 1
     echo "$i $start" >> timing
     i=$((i+1))
 done
-tar -cf frames.tar timing *.jpeg && echo saved"""
+echo expired"""
     phone.shell("mkdir", remote)
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -121,7 +124,10 @@ tar -cf frames.tar timing *.jpeg && echo saved"""
                 time.sleep(1.5)
             finally:
                 phone.shell("touch", remote + "/done")
-                if "saved" not in recorder.result(timeout=40):
+                result = recorder.result(timeout=40).splitlines()
+                if "expired" in result:
+                    raise RuntimeError("capture deadline elapsed before the interaction finished")
+                if "saved" not in result:
                     raise RuntimeError("recording failed")
                 phone.hdc("file", "recv", remote + "/frames.tar", archive)
     finally:

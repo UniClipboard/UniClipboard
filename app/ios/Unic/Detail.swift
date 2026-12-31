@@ -35,7 +35,7 @@ struct Detail: View {
   @Environment(\.dismiss) private var dismiss
   let clip: Clip
   @State private var text = ""
-  @State private var image: UIImage?
+  @State private var imagePath: String?
   @State private var sending = false
   @State private var copied = false
   @State private var truncated = false
@@ -72,8 +72,8 @@ struct Detail: View {
                 Text(kind.title).font(.system(size: 12, weight: .medium))
               }.padding(.horizontal,10).frame(height: 28).background(.quaternary, in: Capsule())
             }.padding(.horizontal,4)
-            if let image {
-              ImageDetail(image: image)
+            if let imagePath {
+              ImageDetail(path: imagePath)
             } else if clip.kind.hasPrefix("directory") {
               FolderListing(clip: clip)
             } else {
@@ -104,7 +104,7 @@ struct Detail: View {
       do {
         if kind == .image {
           let path = try object(await state.host.imagePreview(clip.id))["path"] as? String
-          if let path, !Task.isCancelled { image = UIImage(contentsOfFile: path) }
+          if !Task.isCancelled { imagePath = path }
         } else if kind == .text || kind == .url {
           let result = try await state.fullText(clip.id)
           if !Task.isCancelled { (text,truncated) = result }

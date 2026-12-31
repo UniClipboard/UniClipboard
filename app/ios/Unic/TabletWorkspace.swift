@@ -85,7 +85,7 @@ struct TabletDetail: View {
   let edit: (Clip) -> Void
   let delete: (Clip) -> Void
   @State private var text = ""
-  @State private var image: UIImage?
+  @State private var imagePath: String?
   @State private var copied = false
 
   var body: some View {
@@ -103,7 +103,7 @@ struct TabletDetail: View {
           }.padding(.horizontal,20).padding(.top,20).padding(.bottom,12)
           ScrollView {
             Group {
-              if let image { ImageDetail(image: image) }
+              if let imagePath { ImageDetail(path: imagePath).id(imagePath) }
               else if item.kind.hasPrefix("directory") { FolderListing(clip: item) }
               else {
                 Text(text.isEmpty ? item.title : text).font(.system(size:15)).lineSpacing(4)
@@ -138,13 +138,13 @@ struct TabletDetail: View {
             } label: { Glyph("ellipsis",21).frame(width:50,height:50) }.accessibilityLabel(ux("common.action.more"))
           }.buttonStyle(.plain).padding(.horizontal,16).padding(.vertical,10)
         }.task(id:item.id) {
-          image = nil
+          imagePath = nil
           text = ""
           copied = false
           do {
             if item.displayKind == .image {
               let raw = try await state.host.imagePreview(item.id)
-              if !Task.isCancelled, let file = try object(raw)["path"] as? String { image = UIImage(contentsOfFile:file) }
+              if !Task.isCancelled { imagePath = try object(raw)["path"] as? String }
             } else if item.displayKind == .text || item.displayKind == .url {
               let value = try await state.fullText(item.id)
               if !Task.isCancelled { text = value.0 }

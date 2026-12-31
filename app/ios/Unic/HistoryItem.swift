@@ -69,6 +69,7 @@ struct EmptyHistory: View {
 
 struct HistoryCard: View {
   @EnvironmentObject private var state: AppState
+  @Environment(\.displayScale) private var scale
   let clip: Clip
   let latest, selecting, selected, copied: Bool
   var recessed = false
@@ -79,10 +80,23 @@ struct HistoryCard: View {
   var body: some View {
     (recessed ? Color(uiColor:.tertiarySystemGroupedBackground) : Color.card).aspectRatio(1, contentMode: .fit)
       .overlay {
-        if let preview {
+        if kind == .image {
           GeometryReader { geo in
-            Image(uiImage: preview).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height)
-          }.overlay(LinearGradient(colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
+            let pixels = Int(ceil(geo.size.width * scale))
+            Color.clear.overlay {
+              if let preview {
+                Image(uiImage: preview).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height)
+                  .overlay(LinearGradient(colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
+              }
+            }
+            .task(id: "\(clip.revision)-\(pixels)") {
+              guard pixels > 0, let raw = try? await state.host.imagePreview(clip.id),
+                    let path = try? object(raw)["path"] as? String, !Task.isCancelled else { return }
+              let image = await HistoryImageDecoder.shared.thumbnail(path: path, width: pixels, fillSquare: true)
+              if !Task.isCancelled { preview = image }
+            }
+            .onDisappear { preview = nil }
+          }
         } else if kind == .url {
           LinearGradient(colors: [Color(red: 0.28, green: 0.49, blue: 0.33), .black.opacity(0.93)],
                          startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -129,12 +143,6 @@ struct HistoryCard: View {
       }
       .overlay {
         if copied { Label(ux("home.card.copied"), systemImage: "checkmark").font(.caption.bold()).padding(9).floatingGlass() }
-      }
-      .task(id: clip.revision) {
-        if kind == .image, let raw = try? await state.host.imagePreview(clip.id),
-           let path = try? object(raw)["path"] as? String, !Task.isCancelled {
-          preview = UIImage(contentsOfFile: path)
-        }
       }
   }
 

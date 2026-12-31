@@ -947,6 +947,15 @@ use the original file. The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
 
+The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) releases each
+card's bitmap when the card leaves the screen. The grid and both detail
+layouts share a [serial Image I/O decoder](../../app/ios/Unic/Media.swift)
+outside the main and Engine queues. It reads the binding's preview file at
+the display width in pixels and accounts for orientation and square cropping.
+The requested long edge is at most twice that width. The full-screen viewer
+keeps the current bitmap during a gesture and requests the new resolution
+when zooming ends. Display resizing never rewrites a stored representation.
+
 An original TIFF representation uses the same private preview cache. The mobile
 binding stages the leased bytes on disk and serializes thumbnail generation. It
 accepts TIFF supported by the Go codec up to 128 MiB, 20 million pixels and 8,192

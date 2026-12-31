@@ -852,9 +852,12 @@ def main():
     print(out.relative_to(ROOT), flush=True)
     phone = Phone(args.port, out)
     receipt = {"source": source_digest(), "demo_hap": digest(DEMO), "native_hap": digest(APP),
-               "registry": digest(SCENES), "cases": {}, "verdict": "FAIL"}
-    phone.install(BUNDLE, DEMO)
+               "registry": digest(SCENES), "cases": {}, "verdict": "NOT_RUN"}
+    installed = False
     try:
+        phone.install(BUNDLE, DEMO)
+        installed = True
+        receipt["verdict"] = "FAIL"
         # Exercise the real launcher, return path and in-memory scene reset.
         phone.shell("aa start -a EntryAbility -b", BUNDLE)
         phone.element("演示场景")
@@ -1000,9 +1003,10 @@ def main():
         receipt["verdict"] = "PASS"
     finally:
         try:
-            phone.remove_bundle(BUNDLE, receipt)
+            if installed:
+                phone.remove_bundle(BUNDLE, receipt)
         finally:
-            if not (receipt.get("stopped") and receipt.get("removed")):
+            if installed and not (receipt.get("stopped") and receipt.get("removed")):
                 receipt["verdict"] = "FAIL"
             (out / "result.json").write_text(json.dumps(receipt, indent=2) + "\n")
 

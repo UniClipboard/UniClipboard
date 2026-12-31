@@ -243,7 +243,7 @@ History retention and automatic cleanup rules; see [History and Search](../core-
 
 | Key | Default | Description |
 |---|---|---|
-| `max_bytes` | `"4GiB"` | Budget for app-managed history and cache data (1–8 GiB); applies on save |
+| `max_bytes` | `"4GiB"` | Budget for Engine-managed content (1–8 GiB), including managed file payloads and reservations, not total app disk usage; applies on save |
 | `inbox` | `""` | Absolute folder path for received files on Desktop and CLI; empty uses system Downloads; requires restart |
 
 On Desktop, open **Settings → Storage & Backup → App storage** to set the **App storage limit**. Under **Folder for received files**, choose a folder or restore the default. Restart the sync service after changing the folder.

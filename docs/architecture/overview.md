@@ -958,6 +958,10 @@ subsequent device events use the new instance ID. The client discards device
 reads superseded by a newer request or an Engine instance change.
 Image previews use a private cache limited to 120 files and 100 MiB.
 Reconciliation removes previews for deleted or expired history.
+Explicit cleanup can partially succeed before returning an error. Regardless of
+its result, the client invalidates preview caches and superseded history
+requests, clears cached preview URLs, and releases the pagination loading state.
+A preview response from an older cache epoch cannot repopulate the cache.
 Opening Storage or completing cleanup refreshes the disk estimate. The binding
 measures the profile and cache. Android uses per-UID storage statistics and iOS
 counts the application bundle and private containers. The managed storage

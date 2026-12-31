@@ -51,9 +51,9 @@ On Android and iOS, Unic keeps files received through LAN Direct in the app. **T
 
 When you or [automatic cleanup](./history-and-search#auto-cleanup) remove the last history item linked to a file or folder, Unic removes its copy as soon as it’s no longer in use. Your saved copy stays where you put it.
 
-Open **Settings → Storage** to see estimated usage for the app, files received over LAN, database, cache and other data. **Files received over LAN** count toward the total but are outside the **App storage limit**.
+Open **Settings → Storage** to see estimated usage for the app, files received over LAN, database, cache and other data. The **App storage limit** (4 GiB by default) limits Engine-managed content, not the total disk usage of Unic. Files received through LAN Direct and kept in the private inbox, the app itself, database overhead and temporary previews or exports can add to the total outside that limit. If the app size is unavailable, Unic displays an estimate of local data instead.
 
-Tap **Clean up temporary files** and confirm to remove previews, expired exports and unused received files with no history items left. This keeps your history and saved copies.
+Tap **Clean up temporary files** and confirm to remove previews, share and diagnostic exports older than 24 hours, and unused received files with no history items left. This keeps your history and saved copies. Received files still in use or being received are not removed. If cleanup cannot finish, some files may already have been removed; check the updated usage and try again later.
 
 ### File and image sync notes
 

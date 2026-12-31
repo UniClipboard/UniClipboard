@@ -28,6 +28,7 @@ type globalShortcuts struct {
 	holdSource holdSource
 	panelHold  func(host.PanelAction)
 	holdRing   *holdRing
+	drop       dropGesture
 
 	listeningModifier string
 	stopModifier      context.CancelFunc

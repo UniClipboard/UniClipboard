@@ -31,6 +31,13 @@ func (g *globalShortcuts) registerHold(hold desktopkeys.Hold, id string, trigger
 			chord = source.PanelHoldChord(hold.Key)
 		}
 	}
+	keyboardChord := chord
+	chord = func(down bool) bool {
+		if key := g.drop.claimed.Load(); down && key != nil && *key == hold.Key {
+			return true
+		}
+		return keyboardChord != nil && keyboardChord(down)
+	}
 	return watchHold(g.ctx, hold, read, chord, g.holdHandler(id, trigger), ring)
 }
 

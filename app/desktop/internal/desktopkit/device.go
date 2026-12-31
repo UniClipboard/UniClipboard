@@ -1,6 +1,8 @@
 package desktopkit
 
 import (
+	s "github.com/egoist/mygo/style"
+
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
@@ -14,6 +16,20 @@ func DeviceCategoryIcon(kind engineapi.DeviceKind) IconName {
 		return IconTablet
 	default:
 		return IconUnknown
+	}
+}
+
+// DeviceCategoryTint supplies the device list badge colors.
+func (k Kit) DeviceCategoryTint(kind engineapi.DeviceKind) (background, foreground s.Color) {
+	switch kind {
+	case engineapi.DeviceKindComputer:
+		return k.TagTint("blue")
+	case engineapi.DeviceKindPhone:
+		return k.TagTint("green")
+	case engineapi.DeviceKindTablet:
+		return k.TagTint("purple")
+	default:
+		return k.CardSurface(), k.Color("text-secondary")
 	}
 }
 

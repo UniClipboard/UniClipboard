@@ -24,18 +24,20 @@ import (
 )
 
 type qpPalette struct {
+	dividerOpacity                                               float32
 	background, foreground, muted, quiet, border, primary, white s.Color
 	suggestionHighlight, onAccent                                s.Color
 }
 
-func (p *View) palette() qpPalette {
-	c := ui.Current()
-	dark := c.Theme().Dark
-	if p.theme != "system" {
-		dark = p.theme == "dark"
-	}
+func (p *View) panelTheme() (desktopkit.Kit, qpPalette) {
+	dark := p.theme == "dark" || (p.theme == "system" && ui.Untrack(ui.Current().Theme).Dark)
 	k := desktopkit.Kit{Dark: dark, Colors: p.colors}
-	return qpPalette{
+	dividerOpacity := float32(.55)
+	if dark {
+		dividerOpacity = .20
+	}
+	return k, qpPalette{
+		dividerOpacity:      dividerOpacity,
 		background:          k.Color("background-primary-default"),
 		foreground:          k.Color("text-primary"),
 		muted:               k.Color("background-tertiary-default"),
@@ -139,15 +141,29 @@ func (p *View) Draw() {
 	p.renderPanel(nil)
 }
 
-func (p *View) renderPanel(win *mygo.Window) {
+// Keep structural dividers subtle on glass without weakening control borders.
+func (a qpPalette) divider(color s.Color) func() s.Color {
 	c := ui.Current()
-	a := p.palette()
-	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
+	return func() s.Color {
+		if desktopkit.PanelMaterialActive(c) {
+			return color.Alpha(a.dividerOpacity)
+		}
+		return color
+	}
+}
+
+func panelRoot(win *mygo.Window, k desktopkit.Kit, a qpPalette, kind desktopkit.PanelKind) ui.Element {
+	root := k.PanelSurface(kind).Style(s.TextColor(a.foreground))
+	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, kind == desktopkit.ClipboardFlyout)
+	return root
+}
+
+func (p *View) renderPanel(win *mygo.Window) {
+	k, a := p.panelTheme()
 	k.Apply()
 	p.bindPanel(win)
 	p.loadShortcuts()
-	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
-	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, false)
+	root := panelRoot(win, k, a, desktopkit.ClipboardPanel)
 	root.Children(func() {
 		ui.Show(func() bool { p.observePanel(); return p.visible }, func() {
 			if p.bottomUp {
@@ -394,7 +410,7 @@ func (p *View) panelFooter(k desktopkit.Kit, a qpPalette) {
 	if p.bottomUp {
 		footerBorder = s.BorderWidth(0, 0, 1, 0)
 	}
-	ui.Row().Style(s.Height(34), s.NoShrink(true), s.Padding(0, 10, 0, 12), s.BorderColor(a.border), s.Align(s.Center), s.Gap(7), footerBorder).Children(func() {
+	ui.Row().Style(s.Height(34), s.NoShrink(true), s.Padding(0, 10, 0, 12), s.BorderColor(a.divider(a.border)), s.Align(s.Center), s.Gap(7), footerBorder).Children(func() {
 		ui.Row().Style(s.Width(16), s.Height(16), s.Radius(4), s.Background(a.foreground), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text("T").Style(s.FontSize(p.scaledPanelText(9)), s.TextColor(a.background))
 		})
@@ -502,11 +518,11 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 	if p.bottomUp {
 		searchBorder = s.BorderWidth(1, 0, 0, 0)
 	}
-	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.border), searchBorder).Children(func() {
+	ui.Row().Style(s.Height(qpSearchRowHeight), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.divider(a.border)), searchBorder).Children(func() {
 		if p.modal() {
 			ui.Text(func() string { p.observePanel(); return p.modeLabel() }).Key("layout-mode").Style(s.FontSize(11), s.TextColor(a.primary), s.Width(12), s.TextAlign(s.Center), s.SingleLine(true), s.NoShrink(true))
 		}
-		k.Icon(desktopkit.IconSearch, 16).Style(s.TextColor(a.foreground))
+		k.Icon(desktopkit.IconSearch, 15).Style(s.TextColor(a.foreground))
 		// Keep the editor and actions reachable even for long translated
 		// labels. Only the accepted filters scroll horizontally.
 		chips := ui.NewMemoFunc(func() []browse.Candidate {
@@ -575,7 +591,7 @@ func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 
 func (p *View) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextInputElement {
 	in := ui.TextInputBase(p.queryText).ReadOnly(func() bool { p.observePanel(); return p.menu != "" || p.browsingMode() })
-	placeholder := p.tr("搜索，或输入 # 标签  / 类型  @ 设备  on: 时间")
+	placeholder := p.tr("搜索或筛选…")
 	if p.modal() {
 		in.Placeholder(func() string {
 			p.observePanel()
@@ -590,7 +606,7 @@ func (p *View) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextInputElement
 	} else {
 		in.Placeholder(placeholder)
 	}
-	in.Key("search").Label(p.tr("搜索快捷面板")).Style(s.PlaceholderColor(a.quiet), s.FontSize(p.scaledPanelText(15)), s.Height(32), s.Grow(1), s.MinWidth(66)).Ref(&p.input).AutoFocus()
+	in.Key("search").Label(p.tr("搜索快捷面板")).Style(s.PlaceholderColor(a.quiet), s.FontSize(p.scaledPanelText(qpSearchFontSize)), s.Height(p.scaledPanelText(qpSearchInputHeight)), s.Grow(1), s.MinWidth(66)).Ref(&p.input).AutoFocus()
 	ui.Watch(p.panelRevision().Get, func(_, _ uint64) {
 		model := p.search()
 		if model.Restore && in.Valid() {
@@ -831,12 +847,9 @@ var qpSuggestDimensionLabels = map[string]string{
 }
 
 func (p *View) renderSuggestions(win *mygo.Window) {
-	c := ui.Current()
-	a := p.palette()
-	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
+	k, a := p.panelTheme()
 	k.Apply()
-	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
-	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, true)
+	root := panelRoot(win, k, a, desktopkit.ClipboardFlyout)
 	root.Children(func() {
 		options := func() []browse.Candidate {
 			p.observePanel()
@@ -1101,7 +1114,7 @@ func qpKindIcon(kind panelmodel.Kind) desktopkit.IconName {
 func (p *View) renderImageLeadIcon(k desktopkit.Kit, e qpEntry, hasSourceApp bool, rowBg, quiet s.Color) {
 	if img := p.quickImage(e); img.Source != nil {
 		img.Element().Fit(ui.Cover).Style(s.Width(24), s.Height(16), s.Radius(3))
-	} else if e.previewError != "" {
+	} else if e.previewError != "" || !hasSourceApp {
 		k.Icon(desktopkit.IconImage, 14).Style(s.TextColor(quiet))
 	} else {
 		k.ShimmerBox(3).Key("thumb-skel").Style(s.Width(24), s.Height(16))
@@ -1367,7 +1380,7 @@ func (p *View) bindPanelRow(b ui.Element, item *ui.Store[qpIndexedEntry]) {
 }
 
 func (p *View) imageGrid(k desktopkit.Kit, a qpPalette, rememberRow func(string, ui.Element)) {
-	grid := ui.Column().Key("image-wall").Style(s.Width(s.Fill)).OnScroll(func(ev ui.ScrollEvent) bool {
+	grid := ui.Column().Key("image-wall").Style(s.Width(s.Fill), s.Grow(1), s.Gap(4)).OnScroll(func(ev ui.ScrollEvent) bool {
 		rows := int(math.Round(float64(ev.DY) / 30))
 		if p.bottomUp {
 			rows = -rows
@@ -1385,7 +1398,7 @@ func (p *View) imageGrid(k desktopkit.Kit, a qpPalette, rememberRow func(string,
 			}
 			return rows
 		}, func(i int) int { return i }, func(row int) {
-			ui.Row().Key(row).Style(s.Width(s.Fill), s.Height(90), s.Gap(4)).Children(func() {
+			ui.Row().Key(row).Style(s.Width(s.Fill), s.Grow(1), s.Gap(4)).Children(func() {
 				for col := range 3 {
 					ui.ForStore(func() []qpIndexedEntry {
 						p.observePanel()
@@ -1396,7 +1409,7 @@ func (p *View) imageGrid(k desktopkit.Kit, a qpPalette, rememberRow func(string,
 						return []qpIndexedEntry{{index: at, entry: p.rows[at]}}
 					}, func(item qpIndexedEntry) string { return item.entry.id }, func(item *ui.Store[qpIndexedEntry]) {
 						if item.Peek().index < 0 {
-							ui.Column().Style(s.Grow(1), s.Height(86))
+							ui.Column().Style(s.Grow(1), s.Height(s.Fill))
 							return
 						}
 						tile := p.imageTile(k, a, item, row*3+col)
@@ -1412,7 +1425,7 @@ func (p *View) imageTile(k desktopkit.Kit, a qpPalette, item *ui.Store[qpIndexed
 	id := item.Peek().entry.id
 	order := ui.NewMemo(func() int { p.observePanel(); return p.multiOrder(id) })
 	b := ui.ButtonBase().Key(id).Label(func() string { return p.tr("图片：") + item.Get().entry.title }).KeepFocus().
-		Style(s.Grow(1), s.MinWidth(0), s.Height(86), s.Padding(2), s.Radius(7), s.BorderWidth(2), s.Overflow(s.Clip), s.BorderColor(func() s.Color {
+		Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(2), s.Radius(7), s.BorderWidth(2), s.Overflow(s.Clip), s.BorderColor(func() s.Color {
 			p.observePanel()
 			if item.Get().index == p.selected {
 				return a.primary
@@ -1553,11 +1566,9 @@ func (p *View) DrawSatellite() {
 
 func (p *View) renderSatellite(win *mygo.Window) {
 	c := ui.Current()
-	a := p.palette()
-	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
+	k, a := p.panelTheme()
 	k.Apply()
-	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
-	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, true)
+	root := panelRoot(win, k, a, desktopkit.ClipboardFlyout)
 	type satelliteMode uint8
 	const (
 		previewMode satelliteMode = iota
@@ -1626,7 +1637,7 @@ func (p *View) renderMenuRow(k desktopkit.Kit, a qpPalette, item *ui.Store[menuR
 			sepCol = k.Color("border-button-default")
 		}
 		ui.Box().Key(item.Peek().action.id).Style(s.Width(s.Fill), s.Height(qpSatelliteMenuSepHeight), s.Padding(0, 10), s.Justify(s.Center), s.NoShrink(true)).AccessHidden(true).Children(func() {
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(sepCol))
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.divider(sepCol)))
 		})
 		return
 	}

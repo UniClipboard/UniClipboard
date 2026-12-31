@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/xfixes"
 	"github.com/jezek/xgb/xproto"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
@@ -22,6 +23,8 @@ type xKeyboard struct {
 	keycodes map[xproto.Keysym]xproto.Keycode
 	locks    uint16
 	handlers map[xKey]func()
+	dragAtom xproto.Atom
+	onDrag   func(bool)
 }
 
 var keyboard *xKeyboard
@@ -65,6 +68,13 @@ func (k *xKeyboard) events() {
 		ev, err := k.conn.WaitForEvent()
 		if err != nil || ev == nil {
 			return
+		}
+		if selection, ok := ev.(xfixes.SelectionNotifyEvent); ok {
+			Post(func() {
+				if selection.Selection == k.dragAtom && k.onDrag != nil {
+					k.onDrag(selection.Owner != 0)
+				}
+			})
 		}
 		if key, ok := ev.(xproto.KeyPressEvent); ok {
 			binding := xKey{key.Detail, (key.State & 0xff) &^ k.locks}

@@ -1,4 +1,207 @@
 {
+  "离线可中转": {
+    "en": "Offline · relay available",
+    "ja": "オフライン・中継可",
+    "pt-BR": "Offline · retransmissão",
+    "ru": "Офлайн · доступен сервер",
+    "de": "Offline · Relay verfügbar"
+  },
+  "P2P 直连": {
+    "en": "P2P direct",
+    "ja": "P2P 直接接続",
+    "pt-BR": "P2P direto",
+    "ru": "P2P напрямую",
+    "de": "P2P direkt"
+  },
+  "P2P 中继": {
+    "en": "P2P relay",
+    "ja": "P2P リレー",
+    "pt-BR": "Retransmissão P2P",
+    "ru": "Ретрансляция P2P",
+    "de": "P2P-Relay"
+  },
+  "无法读取设备": {
+    "en": "Couldn’t load devices",
+    "ja": "デバイスを取得できません",
+    "pt-BR": "Falha ao listar dispositivos",
+    "ru": "Не удалось загрузить устройства",
+    "de": "Geräte konnten nicht geladen werden"
+  },
+  "暂无已配对设备": {
+    "en": "No paired devices",
+    "ja": "ペアリング済みのデバイスはありません",
+    "pt-BR": "Nenhum dispositivo pareado",
+    "ru": "Нет сопряжённых устройств",
+    "de": "Keine gekoppelten Geräte"
+  },
+  "正在准备": {
+    "en": "Preparing…",
+    "ja": "準備中…",
+    "pt-BR": "Preparando…",
+    "ru": "Подготовка…",
+    "de": "Vorbereitung…"
+  },
+  "无法读取拖放内容": {
+    "en": "Can’t read the selection. Drag it again.",
+    "ja": "読み取れません。もう一度ドラッグしてください。",
+    "pt-BR": "Não foi possível ler. Arraste novamente.",
+    "ru": "Не удалось прочитать. Перетащите ещё раз.",
+    "de": "Auswahl nicht lesbar. Erneut ziehen."
+  },
+  "送达未确认": {
+    "en": "Delivery unconfirmed",
+    "ja": "配信未確認",
+    "pt-BR": "Entrega não confirmada",
+    "ru": "Доставка не подтверждена",
+    "de": "Zustellung nicht bestätigt"
+  },
+  "设备不可用，请检查同步设置": {
+    "en": "Device unavailable. Check sync settings.",
+    "ja": "デバイスを利用できません。同期設定を確認してください。",
+    "pt-BR": "Dispositivo indisponível. Verifique a sincronização.",
+    "ru": "Устройство недоступно. Проверьте синхронизацию.",
+    "de": "Gerät nicht verfügbar. Synchronisierung prüfen."
+  },
+  "无法发送": {
+    "en": "Couldn’t send",
+    "ja": "送信できません",
+    "pt-BR": "Falha ao enviar",
+    "ru": "Не удалось отправить",
+    "de": "Senden fehlgeschlagen"
+  },
+  "对方未接收": {
+    "en": "Recipient didn’t accept",
+    "ja": "受信されませんでした",
+    "pt-BR": "O destinatário não aceitou",
+    "ru": "Получатель не принял",
+    "de": "Empfang abgelehnt"
+  },
+  "超过传输上限，请尝试局域网直连": {
+    "en": "Transfer limit exceeded. Try a direct LAN connection.",
+    "ja": "上限を超えました。LAN 直接接続をお試しください。",
+    "pt-BR": "Limite excedido. Tente uma conexão LAN direta.",
+    "ru": "Превышен лимит. Попробуйте прямое LAN-соединение.",
+    "de": "Limit überschritten. Direkte LAN-Verbindung versuchen."
+  },
+  "可用空间或额度不足": {
+    "en": "Not enough storage or quota",
+    "ja": "空き容量または利用枠が不足しています",
+    "pt-BR": "Espaço ou cota insuficiente",
+    "ru": "Недостаточно места или квоты",
+    "de": "Speicherplatz oder Kontingent erschöpft"
+  },
+  "没有发送权限": {
+    "en": "No permission to send",
+    "ja": "送信権限がありません",
+    "pt-BR": "Sem permissão para enviar",
+    "ru": "Нет разрешения на отправку",
+    "de": "Keine Sendeberechtigung"
+  },
+  "局域网连接不可用": {
+    "en": "LAN connection unavailable",
+    "ja": "LAN 接続を利用できません",
+    "pt-BR": "Conexão LAN indisponível",
+    "ru": "Локальная сеть недоступна",
+    "de": "LAN-Verbindung nicht verfügbar"
+  },
+  "正在读取设备…": {
+    "en": "Loading devices…",
+    "ja": "デバイスを取得中…",
+    "pt-BR": "Carregando dispositivos…",
+    "ru": "Загрузка устройств…",
+    "de": "Geräte werden geladen…"
+  },
+  "打开闪传": {
+    "en": "Open Drop",
+    "ja": "Drop を開く",
+    "pt-BR": "Abrir Drop",
+    "ru": "Открыть Drop",
+    "de": "Drop öffnen"
+  },
+  "闪传设置": {
+    "en": "Drop settings",
+    "ja": "Drop の設定",
+    "pt-BR": "Configurações do Drop",
+    "ru": "Настройки Drop",
+    "de": "Drop-Einstellungen"
+  },
+  "闪传": {
+    "en": "Drop",
+    "ja": "Drop",
+    "pt-BR": "Drop",
+    "ru": "Drop",
+    "de": "Drop"
+  },
+  "唤起方式": {
+    "en": "Activation",
+    "ja": "起動方法",
+    "pt-BR": "Ativação",
+    "ru": "Вызов",
+    "de": "Aktivierung"
+  },
+  "按住鼠标左键，再长按下方按键。": {
+    "en": "Hold the left mouse button, then hold the key below.",
+    "ja": "マウスの左ボタンを押したまま、下のキーを長押しします。",
+    "pt-BR": "Mantenha o botão esquerdo do mouse pressionado e segure a tecla abaixo.",
+    "ru": "Удерживая левую кнопку мыши, зажмите указанную ниже клавишу.",
+    "de": "Halten Sie die linke Maustaste und dann die folgende Taste gedrückt."
+  },
+  "Wayland 暂不支持闪传，请使用 X11 会话。": {
+    "en": "Drop is unavailable on Wayland. Use an X11 session.",
+    "ja": "Wayland は未対応です。X11 セッションをお使いください。",
+    "pt-BR": "O Drop não está disponível no Wayland. Use uma sessão X11.",
+    "ru": "В Wayland функция Drop пока недоступна. Используйте сеанс X11.",
+    "de": "Drop ist unter Wayland noch nicht verfügbar. Verwenden Sie eine X11-Sitzung."
+  },
+  "启用闪传": {
+    "en": "Enable Drop",
+    "ja": "Drop を有効にする",
+    "pt-BR": "Ativar Drop",
+    "ru": "Включить Drop",
+    "de": "Drop aktivieren"
+  },
+  "唤起键": {
+    "en": "Activation key",
+    "ja": "起動キー",
+    "pt-BR": "Tecla de ativação",
+    "ru": "Клавиша вызова",
+    "de": "Aktivierungstaste"
+  },
+  "长按时长": {
+    "en": "Hold duration",
+    "ja": "長押し時間",
+    "pt-BR": "Duração do toque",
+    "ru": "Длительность удержания",
+    "de": "Haltedauer"
+  },
+  "拖到设备头像上松开发送": {
+    "en": "Drop on a device avatar to send",
+    "ja": "デバイスのアイコンにドロップして送信",
+    "pt-BR": "Solte sobre o avatar do dispositivo para enviar",
+    "ru": "Перетащите на аватар устройства для отправки",
+    "de": "Zum Senden auf dem Gerätebild ablegen"
+  },
+  "选中文字、图片、文件或文件夹。唤出雷达后可松开按键，继续拖动。松在空白处可取消。": {
+    "en": "Select text, an image, files or a folder. Once the radar opens, release the key and keep dragging. Drop on empty space to cancel.",
+    "ja": "テキスト、画像、ファイル、フォルダを選びます。レーダーが開いたらキーを放してドラッグします。空白部分で放すとキャンセルできます。",
+    "pt-BR": "Selecione texto, imagem, arquivos ou uma pasta. Quando o radar abrir, solte a tecla e continue arrastando. Solte em uma área vazia para cancelar.",
+    "ru": "Выберите текст, изображение, файлы или папку. Когда появится радар, отпустите клавишу и продолжайте перетаскивать. Для отмены отпустите в пустом месте.",
+    "de": "Wählen Sie Text, ein Bild, Dateien oder einen Ordner aus. Wenn das Radar erscheint, lassen Sie die Taste los und ziehen Sie weiter. Zum Abbrechen auf einer freien Fläche loslassen."
+  },
+  "只发送给选中的设备": {
+    "en": "Send only to the selected device",
+    "ja": "選択したデバイスにのみ送信",
+    "pt-BR": "Enviar apenas ao dispositivo selecionado",
+    "ru": "Отправка только на выбранное устройство",
+    "de": "Nur an das ausgewählte Gerät senden"
+  },
+  "内容会加入剪贴板历史，保持本机系统剪贴板不变。": {
+    "en": "Drop adds the item to history and leaves your system clipboard unchanged.",
+    "ja": "履歴に追加しても、この端末のクリップボードは変わりません。",
+    "pt-BR": "O item entra no histórico sem alterar a área de transferência do sistema.",
+    "ru": "Элемент добавляется в историю. Системный буфер обмена не изменяется.",
+    "de": "Der Eintrag wird im Verlauf gespeichert. Die Zwischenablage bleibt unverändert."
+  },
   "展示方式": {
     "en": "Display options",
     "ja": "表示方法",

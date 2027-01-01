@@ -51,8 +51,11 @@ export default async function run(ctx) {
   await first.tap();
   await expect(id("detail-image")).toBeVisible();
   await expect(id("detail-quick-saveFile")).toBeVisible();
-  await expect(id("detail-copy")).toBeHidden();
+  await expect(id("detail-copy")).toBeEnabled();
   await app.screenshot("file-image-detail");
+  await id("detail-copy").tap();
+  await expect(id("detail-copy")).toHaveText(/^(Copied|已复制)$/);
+  await app.screenshot("file-image-copied");
   await back.tap();
   await receive(file("sample-broken.png"), png.subarray(0, 33));
   await receive(file("sample-archive.zip"), Buffer.from([80, 75, 5, 6, ...Array(18).fill(0)]));

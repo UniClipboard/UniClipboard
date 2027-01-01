@@ -1213,12 +1213,7 @@ internal object UnicEngineHost {
     try {
       if (originalImage != null) {
         val version = originalImage.version
-        val currentVersion = runCatching {
-          onMainSync {
-            val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.let { androidClipboardVersion(it.primaryClip) }
-          }
-        }.getOrNull()
+        val currentVersion = foregroundClipboardVersion(ctx)
         if (version == null || currentVersion != version) {
           return "{\"skipped\":true,\"reason\":\"stale\"}"
         }
@@ -1552,39 +1547,71 @@ internal object UnicEngineHost {
     }
   }
 
+  private fun foregroundClipboardVersion(ctx: Context): String? = runCatching {
+    onMainSync {
+      val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      clipboard?.let { androidClipboardVersion(it.primaryClip) }
+    }
+  }.getOrNull()
+
   fun applyHistoryToClipboard(context: Context, historyID: String): String {
     val app = ensureInitialized(context)
     val eng = engine ?: throw IllegalStateException("engine is not initialized")
+    val kind = JSONObject(eng.getHistoryItem(historyID)).getString("kind")
+    val fileImage = kind == "files"
+    val before = if (fileImage) {
+      ensureEmptyObservationBaseline(eng)
+      foregroundClipboardVersion(app) ?: return "{\"applied\":false}"
+    } else null
     val expectedEpoch = observationEpoch
     val expectedSeq = observationSequence.toString()
-    val ticketJSON = eng.beginApplyHistory(historyID, expectedEpoch, expectedSeq, true)
+    val ticketJSON = if (fileImage) {
+      eng.beginCopyFileImage(historyID, expectedEpoch, expectedSeq)
+    } else {
+      eng.beginApplyHistory(historyID, expectedEpoch, expectedSeq, true)
+    }
     val ticket = JSONObject(ticketJSON)
     val token = ticket.getString("token")
     val leaseID = ticket.getString("lease_id")
 
+    var pngLease: String? = null
     var reported = false
     try {
       var applied = false
       var appliedFingerprint: String? = null
-      val itemObj = JSONObject(eng.getHistoryItem(historyID))
-      val kind = itemObj.optString("kind", "")
-      if (kind == "image") {
+      val image = kind == "image" || fileImage
+      if (image) {
         val cacheRoot = resolvedCacheDir ?: File(app.cacheDir, "unic-cache").apply { mkdirs() }.canonicalPath
         val clipDir = File(cacheRoot, "clipboard").apply { mkdirs() }
         val tmpFile = File(clipDir, "clip-${UUID.randomUUID()}.png")
-        if (ticket.optBoolean("derive_png")) {
-          eng.deriveClipboardPNG(ticketJSON, tmpFile.canonicalPath)
-        } else {
-          val expObj = JSONObject(eng.exportHistoryPartToFile(historyID, "image/png", tmpFile.canonicalPath))
-          if (expObj.optJSONObject("part")?.optString("mime") != "image/png") {
-            tmpFile.delete()
-            reportApplyFailure(eng, token, "unsupported")
-            reported = true
-            throw UnsupportedOperationException("history image MIME cannot be applied to clipboard")
+        if (fileImage) {
+          // The verified FileProvider URI serves the same PNG as this lease.
+          val staged = JSONObject(eng.prepareFileImage(ticketJSON, tmpFile.canonicalPath))
+          pngLease = staged.getString("lease_id")
+          appliedFingerprint = staged.getString("fingerprint")
+          applied = writeImageToClipboardAware(app, tmpFile) { version ->
+            clipboardAvailable() && version == before
           }
+          if (!applied) {
+            reportApplyFailure(eng, token, "conflict", outcome = "deferred")
+            reported = true
+            return "{\"applied\":false}"
+          }
+        } else {
+          if (ticket.optBoolean("derive_png")) {
+            eng.deriveClipboardPNG(ticketJSON, tmpFile.canonicalPath)
+          } else {
+            val expObj = JSONObject(eng.exportHistoryPartToFile(historyID, "image/png", tmpFile.canonicalPath))
+            if (expObj.optJSONObject("part")?.optString("mime") != "image/png") {
+              tmpFile.delete()
+              reportApplyFailure(eng, token, "unsupported")
+              reported = true
+              throw UnsupportedOperationException("history image MIME cannot be applied to clipboard")
+            }
+          }
+          appliedFingerprint = fileImageFingerprint(tmpFile)
+          applied = writeImageToClipboardAware(app, tmpFile)
         }
-        appliedFingerprint = fileImageFingerprint(tmpFile)
-        applied = writeImageToClipboardAware(app, tmpFile)
         cleanupOldClipboardFiles(clipDir)
       } else {
         val previewJSON = eng.readHistoryFullText(historyID, 4194304L)
@@ -1621,11 +1648,11 @@ internal object UnicEngineHost {
         JSONObject()
           .put("token", token)
           .put("outcome", "applied")
-          .put("baseline_lease_id", leaseID)
+          .put("baseline_lease_id", pngLease ?: leaseID)
           .put("epoch", expectedEpoch)
           .put("sequence", nextSeq.toString())
       }
-      if (kind == "image" && expectedEpoch.isNotEmpty()) {
+      if (image && expectedEpoch.isNotEmpty()) {
         observedClipboardVersion?.let { reportPayload.put("copy_id", imageCopyId(it)) }
       }
       eng.reportApplyResult(reportPayload.toString())
@@ -1635,6 +1662,7 @@ internal object UnicEngineHost {
       if (!reported) {
         reportApplyFailure(eng, token, "internal")
       }
+      pngLease?.let { try { eng.releaseContent(it) } catch (_: Exception) {} }
       try { eng.releaseContent(leaseID) } catch (_: Exception) {}
     }
   }

@@ -114,6 +114,11 @@ final class HistoryPreview {
   private static func key(_ clip: Clip) -> NSString { "\(clip.id):\(clip.revision)" as NSString }
 
   @MainActor
+  static func canCopy(_ clip: Clip, state: AppState) -> Bool {
+    clip.canCopy || clip.displayKind == .file && state.previews.decoded.object(forKey: key(clip)) != nil
+  }
+
+  @MainActor
   static func matchesFile(_ clip: Clip, state: AppState) async throws -> Bool {
     if state.previews.decoded.object(forKey: key(clip)) != nil { return true }
     guard let source = try await load(clip, state: state) else { return false }

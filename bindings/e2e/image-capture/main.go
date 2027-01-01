@@ -239,6 +239,7 @@ func main() {
 	require(errorCode(err) == "invalid_argument", "invalid HEIC container must be rejected")
 
 	output := struct {
+		FileCopy     map[string]string `json:"file_copy"`
 		Rendering    map[string]string `json:"clipboard_png_sha256_or_status"`
 		Selection    string            `json:"selection"`
 		Kind         string            `json:"kind"`
@@ -247,7 +248,7 @@ func main() {
 		UnknownLimit string            `json:"unknown_length_limit"`
 		HEICDecision string            `json:"heic_only_with_legacy_host_formats"`
 		InvalidHEIC  string            `json:"invalid_heic"`
-	}{renders, "image/jpeg@1", "image", hashes,
+	}{copyFiles(m, root), renders, "image/jpeg@1", "image", hashes,
 		"invalid_argument", "limit_exceeded", "unsupported", "invalid_argument"}
 	fmt.Println(encode(output))
 }

@@ -199,7 +199,7 @@ struct Detail: View {
         }
           .accessibilityIdentifier("detail-quick-share").accessibilityLabel("Share")
       }.padding(4).background(Color.card.opacity(0.72), in: Capsule())
-      if current.canCopy {
+      if current.canCopy || imageID == current.id && current.displayKind == .file {
         Button {
           state.perform {
             try await state.host.copyHistory(clip.id)

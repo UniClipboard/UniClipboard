@@ -242,6 +242,7 @@ struct HistoryRow: View {
 }
 
 struct HistoryContext: View {
+  @EnvironmentObject private var state: AppState
   @Environment(\.dynamicTypeSize) private var typeSize
   enum Action { case close, details, copy, pin, share, send, select, words, plain, tags, star, delete }
   let clip: Clip
@@ -333,7 +334,7 @@ struct HistoryContext: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
           : AnyLayout(HStackLayout(spacing: 8))
         layout {
-          if clip.canCopy { main(.copy, "copy", "copy", ux("common.action.copy")) }
+          if HistoryPreview.canCopy(clip, state: state) { main(.copy, "copy", "copy", ux("common.action.copy")) }
           main(.send, "sendTo", "send", ux("home.detail.sendTo"))
           HStack(spacing: 8) {
             Button { more.toggle() } label: {

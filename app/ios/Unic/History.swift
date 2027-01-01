@@ -203,7 +203,7 @@ struct History: View {
           Section(group.title) {
             ForEach(group.items) { clip in
               SwipeRow(id: clip.id, open: $openRow, enabled: !selecting, compact: layout == "compact",
-                       copy: clip.canCopy ? { copy(clip) } : nil, more: { context = clip },
+                       copy: HistoryPreview.canCopy(clip, state: state) ? { copy(clip) } : nil, more: { context = clip },
                        delete: { state.remove([clip]) }, content: {
                 link(clip) {
                     HistoryRow(
@@ -233,7 +233,7 @@ extension History {
   private func leaveSelection() { selecting = false; selection.removeAll() }
 
   private func copy(_ clip: Clip) {
-    guard clip.canCopy else { return }
+    guard HistoryPreview.canCopy(clip, state: state) else { return }
     historyEvent("copy")
     state.perform {
       try await state.host.copyHistory(clip.id)
@@ -249,6 +249,7 @@ extension History {
 
   private var selectionActions: some View {
     let single = selection.count == 1 ? selection.first.flatMap { items[$0] } : nil
+    let copyEnabled = single.map { HistoryPreview.canCopy($0, state: state) } ?? false
     return VStack(spacing: 8) {
       if selection.count > 1 {
         Text("Select one item to copy or send.").font(.footnote).multilineTextAlignment(.center)
@@ -257,10 +258,10 @@ extension History {
       }
       HStack(spacing: 20) {
         batchButton("copy", "copy", ux("common.action.copy")) {
-          guard let single, single.canCopy else { return }
+          guard let single, HistoryPreview.canCopy(single, state: state) else { return }
           copy(single)
           leaveSelection()
-        }.disabled(single?.canCopy != true).opacity(single?.canCopy == true ? 1 : 0.48)
+        }.disabled(!copyEnabled).opacity(copyEnabled ? 1 : 0.48)
         batchButton("share", "share", ux("common.action.share")) {
           let batch = selected
           state.perform { try await state.shareClips(batch) }
@@ -317,7 +318,7 @@ extension History {
       .modifier(HistorySource(id: clip.id, namespace: details))
       .accessibilityActions {
         if !selecting {
-          if clip.canCopy { Button(ux("common.action.copy")) { copy(clip) } }
+          if HistoryPreview.canCopy(clip, state: state) { Button(ux("common.action.copy")) { copy(clip) } }
           Button(ux("common.action.more")) { taps.cancel(); context = clip }
         }
       }

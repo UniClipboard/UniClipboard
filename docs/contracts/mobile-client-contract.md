@@ -351,8 +351,21 @@ fresh export. History changes, suspension, migration and preview cleanup
 discard the cache. A viewer or decoder can finish with an evicted file.
 The last reference schedules deletion. Grid, list and detail previews use
 the primary image. File preview bitmaps are limited to 16 million pixels. An unsupported
-or unavailable image keeps its file card. Filtering, saving, copying and sending
-preserve the original file. The iOS Keyboard Extension includes eligible PNG
+or unavailable image keeps its file card. Filtering, saving and sending preserve the original file.
+
+Android and iOS route explicit Copy on a single image file through
+`BeginCopyFileImage` and the Engine's local-only `AsImage` ticket. The shared
+codec validates the leased original by content, preserves valid PNG bytes
+and converts JPEG, TIFF, GIF, WebP, HEIC or HEIF to a full-resolution PNG
+(first frame for animations). A preview never supplies clipboard bytes.
+The binding hashes the PNG as it writes it and takes a temporary file-backed
+lease before publishing the output. Android verifies the write marker on the
+FileProvider URI. iOS compares the pasteboard bytes with the rendered PNG.
+Only a confirmed write reports the PNG lease and the native copy ID as the
+observation baseline. Both hosts release the lease on success or failure. The file stays in history. The write cannot
+trigger restore sync or a new clipboard submission.
+
+The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
 

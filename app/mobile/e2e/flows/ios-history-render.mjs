@@ -38,7 +38,7 @@ export default async function run(ctx) {
     const detail = events.find(e => e.event === "detail");
     if (!tap || !detail || detail.ms - tap.ms >= 340) throw new Error("Detail response");
     await expect(id("detail-image")).toBeVisible();
-    await expect(id("detail-copy")).toBeHidden();
+    await expect(id("detail-copy")).toBeEnabled();
     if (i === 1) {
       await id("detail-image").tap();
       const close = id("history-zoom-close");
@@ -71,8 +71,10 @@ export default async function run(ctx) {
   }
   const events = await record(() => doubleTapIOS(device, card));
   if (!events.some(e => e.event === "double") ||
-      events.some(e => ["open", "detail", "detailImage", "copy"].includes(e.event))) {
-    throw new Error("Double tap activated file");
+      events.some(e => ["open", "detail", "detailImage"].includes(e.event)) ||
+      events.filter(e => e.event === "copy").length !== 1 ||
+      events.filter(e => e.event === "copied").length !== 1) {
+    throw new Error("Expected one local image copy without opening detail");
   }
   await app.screenshot("returned");
 }

@@ -34,8 +34,7 @@ struct Clip: Decodable, Identifiable {
 
   var canCopyPlain: Bool { canCopy && (plainTextBytes ?? .max) <= 2_097_152 }
 
-  // ApplyHistory restores one representation. An image preview of a
-  // file does not give the mobile binding permission to restore that file.
+  // Ordinary restore eligibility. Decoded file previews use a separate local image copy.
   var canCopy: Bool {
     guard let parts else { return false }
     switch kind {

@@ -109,11 +109,12 @@ type Options struct {
 		Apply(context.Context, *api.Client, string, bool) (string, error)
 		Matches(string) bool
 	}
-	Platform  Platform
-	Dispatch  func(func())
-	Visible   func(bool)
-	Changed   func()
-	Telemetry func(observability.QuickPanelSample)
+	Platform               Platform
+	Dispatch               func(func())
+	Visible                func(bool)
+	Changed                func()
+	Telemetry              func(observability.QuickPanelSample)
+	RequestPastePermission func()
 }
 type actionTelemetry struct {
 	kind             string
@@ -457,6 +458,10 @@ func (c *Controller) start(id string, plain, paste bool, opts actionOptions) err
 		if paste {
 			if err := c.checkPasteTarget(); err != nil {
 				c.finish(err, false)
+				// Finish before System Settings can take focus. Never resume this paste.
+				if errors.Is(err, ErrPermission) && generation == c.generation && c.options.RequestPastePermission != nil {
+					c.options.RequestPastePermission()
+				}
 				return err
 			}
 		}

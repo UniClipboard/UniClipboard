@@ -63,14 +63,105 @@ class SectionUiTest {
                     page = SettingPage.Background, data = data)), { action = it })
             }
         }
+        ui.onNodeWithText(label(R.string.bg_pair)).performScrollTo().performClick()
         ui.onNodeWithText(label(R.string.sec_bg_send)).performScrollTo().assertIsNotEnabled()
         ui.onNodeWithText(label(R.string.sec_bg_receive)).performScrollTo().assertIsNotEnabled()
+        ui.onNodeWithText(label(R.string.done)).performClick()
+        ui.onNodeWithText(label(R.string.sec_bg_send)).assertDoesNotExist()
         ui.onNodeWithText(label(R.string.access_method)).performScrollTo().performClick()
-        ui.onNodeWithText(label(R.string.access_event)).performClick()
+        ui.onNodeWithText(label(R.string.access_poll)).assertIsSelected()
+        ui.onNodeWithText(label(R.string.access_shizuku)).performScrollTo().performClick()
+        ui.onNodeWithText(label(R.string.cancel)).performClick()
+        assertNull(action)
+        ui.onNodeWithText(label(R.string.access_method)).performScrollTo().performClick()
+        ui.onNodeWithText(label(R.string.access_poll)).assertIsSelected()
+        ui.onNodeWithText(label(R.string.access_event)).performScrollTo().performClick()
         ui.onNodeWithText(label(R.string.bg_event)).assertExists()
         assertNull(action)
-        ui.onNodeWithText(label(R.string.bg_continue)).performScrollTo().performClick()
+        val switch = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.bg_switch, label(R.string.access_event))
+        ui.onNodeWithText(switch).assertIsDisplayed().performClick()
         assertEquals(SectionAction.Save("v1", SettingChange.Access(ClipboardAccessMethod.OVERLAY_EVENT)), action)
+    }
+
+    @Test fun adbSetupTracksOnlyTheCurrentAuthorization() {
+        if (BuildConfig.LAB) return
+        val data = runBlocking { repository.load(AppTab.Settings, SettingPage.Background) }
+        var host by mutableStateOf(requireNotNull(data.hostSync).copy(background = true, running = true,
+            persistent = true, capture = true, applyReceived = true, method = ClipboardAccessMethod.OVERLAY_EVENT,
+            authorization = "ready", monitor = "setup-required", setupCommand = "fixture"))
+        val actions = mutableListOf<HomeAction>()
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = SectionState(tab = AppTab.Settings,
+                    page = SettingPage.Background, data = data.copy(hostSync = host))), { actions.add(it) })
+            }
+        }
+        ui.onNodeWithText(label(R.string.bg_steps)).performClick()
+        ui.onNodeWithText(label(R.string.bg_copy)).performScrollTo().performClick()
+        ui.onNodeWithText(label(R.string.bg_check)).performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(SectionAction.CopySetup, SectionAction.Refresh), actions)
+            host = host.copy(monitor = "ready", setupCommand = null)
+        }
+        ui.onNodeWithText(label(R.string.bg_copy)).assertDoesNotExist()
+        ui.onNodeWithText(label(R.string.bg_steps)).assertDoesNotExist()
+        ui.onNodeWithText(label(R.string.access_ready), substring = true).assertExists()
+        ui.runOnIdle { host = host.copy(monitor = "setup-required", setupCommand = "another fixture") }
+        ui.onNodeWithText(label(R.string.bg_steps)).assertIsDisplayed()
+        ui.onNodeWithText(label(R.string.bg_copy)).assertDoesNotExist()
+    }
+
+    @Test fun methodPickerKeepsConfirmationInPlace() {
+        ui.setContent {
+            MaterialTheme {
+                MethodSheet(ClipboardAccessMethod.SHIZUKU, true, {}, { error("Unexpected save") })
+            }
+        }
+        val button = ui.onNode(hasText(label(R.string.bg_current)) and hasClickAction() and !isSelectable())
+        val initial = button.assertIsDisplayed().assertIsNotEnabled().fetchSemanticsNode().boundsInWindow
+        for (method in listOf(R.string.access_event, R.string.access_poll)) {
+            ui.onNodeWithText(label(method)).performScrollTo().performClick().assertIsSelected()
+            val title = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.bg_switch, label(method))
+            val bounds = ui.onNodeWithText(title).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+            PixelGate.requireRule(Law.Geometry, initial == bounds, "Method confirmation moved")
+        }
+    }
+
+    @Test fun backgroundSheetsRouteOnlyConfirmedChanges() {
+        if (BuildConfig.LAB) return
+        val data = runBlocking { repository.load(AppTab.Settings, SettingPage.Background) }
+        val host = requireNotNull(data.hostSync).copy(background = true, capture = true, upload = false)
+        val actions = mutableListOf<HomeAction>()
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = SectionState(tab = AppTab.Settings,
+                    page = SettingPage.Background, data = data.copy(hostSync = host))), { actions.add(it) })
+            }
+        }
+        fun tap(id: Int) = ui.onNodeWithText(label(id)).performScrollTo().performClick()
+        fun done() = ui.onNodeWithText(label(R.string.done)).performClick()
+        tap(R.string.bg_pair)
+        tap(R.string.sec_bg_send)
+        ui.onNodeWithText(label(R.string.cancel)).performClick()
+        ui.onNodeWithText(label(R.string.sec_bg_send)).assertIsOff()
+        assertTrue(actions.isEmpty())
+        tap(R.string.sec_bg_send)
+        ui.onNodeWithText(label(R.string.bg_continue)).performClick()
+        done()
+        tap(R.string.bg_network)
+        tap(R.string.bg_cellular)
+        done()
+        tap(R.string.bg_sms)
+        tap(R.string.access_sms)
+        done()
+        tap(R.string.bg_system)
+        tap(R.string.sec_notifications)
+        ui.runOnIdle {
+            assertEquals(listOf(SectionAction.Save("v1", SettingChange.Host(HostOption.Upload, true)),
+                SectionAction.Save("v1", SettingChange.Host(HostOption.Wifi, true)),
+                SectionAction.RequestSms, SectionAction.Visit(Destination.Notifications)), actions)
+        }
     }
 
     @Test fun permissionActionsDoNotWritePreferences() {

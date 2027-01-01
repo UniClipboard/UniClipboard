@@ -256,6 +256,11 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 E3, disposable emulator. [Replay the native suite](../app/android/README.md#android-pixel-gate) with animations enabled. Require both themes, all root pairs, intermediate frames and every [counterexample](../app/android/src/androidTest/assets/designspec/counterexamples.tsv) rejected by its own law. Check the associated real Compose tests ran.
 
+For Android background settings, run `SectionUiTest.backgroundDirectionsAndMethodChoiceRespectUserConsent`
+and `SectionUiTest.adbSetupTracksOnlyTheCurrentAuthorization` on the Dev build.
+Verify disabled directions, cancellation without writes, explicit method confirmation
+and removal of stale ADB instructions after refresh. The synthetic host does not grant OS permissions.
+
 ### Mobile device status
 
 Run the Android `SectionUiTest` from the [native Android acceptance guide](../app/android/README.md). The suite checks that device refresh keeps the ready card stable.

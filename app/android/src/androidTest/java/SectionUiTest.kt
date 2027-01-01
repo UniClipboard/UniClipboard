@@ -397,6 +397,7 @@ class SectionUiTest {
     }
 
     @Test fun developerStatsRefreshAndResetWithoutChangingTransport() {
+        val actions = mutableListOf<SectionAction>()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as android.app.Application
         val history = HistoryRepository(app)
         val data = runBlocking { repository.load(AppTab.Settings, null) }
@@ -406,7 +407,10 @@ class SectionUiTest {
             controller = remember { SectionController(app, scope, scope, history, { false }, {}, {}, {}) }
             MaterialTheme {
                 HomeContent(HomeUiState(ready = true, section = controller.state.copy(data = data)), {
-                    if (it is SectionAction) controller.handle(it)
+                    if (it is SectionAction) {
+                        actions.add(it)
+                        controller.handle(it)
+                    }
                 })
             }
         }
@@ -424,11 +428,12 @@ class SectionUiTest {
         ui.onNodeWithText(label(R.string.search)).assertDoesNotExist()
         ui.onNodeWithText(label(R.string.frames_refresh)).performScrollTo().performClick()
         ui.onNodeWithText(label(R.string.search)).performScrollTo().assertIsDisplayed()
+        ui.runOnIdle { assertEquals(listOf(SectionAction.RefreshFrames), actions) }
         ui.onNodeWithText(label(R.string.frames_reset)).performScrollTo().performClick()
         ui.onNodeWithText(label(R.string.frames_empty)).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText(label(R.string.frames_pages)).assertDoesNotExist()
         ui.onNodeWithText(label(R.string.sec_direct)).assertIsOn().assertIsNotEnabled()
-        ui.runOnIdle { assertTrue(writes.isEmpty()) }
+        ui.runOnIdle { assertEquals(listOf(SectionAction.RefreshFrames, SectionAction.ResetFrames), actions) }
     }
 
     @Test fun switchesDispatchVersionedChangesAndKeepLastChannel() {

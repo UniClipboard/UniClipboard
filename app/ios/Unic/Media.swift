@@ -36,7 +36,10 @@ actor HistoryImageDecoder {
         if originalEdge <= 8192, sourceWidth <= 20_000_000 / sourceHeight,
            let type = CGImageSourceGetType(source) as String?,
            let mime = UTType(type)?.preferredMIMEType {
-          copyable = IOSClipboardFormats.images.contains(mime)
+          // TIFFConfig rejects high-depth TIFF even when Image I/O can render it.
+          let depth = properties[kCGImagePropertyDepth] as? Int
+          copyable = IOSClipboardFormats.images.contains(mime) &&
+            (mime != "image/tiff" || depth.map { $0 <= 8 } == true)
         }
         // Bound file preview bitmaps even for extreme zoom factors.
         let aspect = Double(originalEdge) / Double(min(sourceWidth, sourceHeight))

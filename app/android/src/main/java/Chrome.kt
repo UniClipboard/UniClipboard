@@ -134,7 +134,7 @@ private fun Modifier.searchPress(interaction: MutableInteractionSource): Modifie
 private val types = listOf(R.string.text, R.string.link, R.string.image, R.string.file, R.string.archive)
 private val kinds = listOf("document-text-outline", "link-outline", "image-outline", "document-outline", "folder-outline")
 private val dates = listOf(R.string.today, R.string.yesterday, R.string.week)
-private val sources = listOf(R.string.local, R.string.external_source, R.string.imported)
+private val sources = listOf(R.string.local, R.string.remote, R.string.external_source, R.string.imported)
 
 @Composable
 private fun Chip(label: String, icon: String? = null, trailing: Boolean = false, expanded: Boolean = false,
@@ -151,7 +151,8 @@ private fun Chip(label: String, icon: String? = null, trailing: Boolean = false,
         Row(Modifier.animateContentSize(motion.fastSpatialSpec()).padding(start = if (icon == null) 17.dp else 9.dp, end = if (trailing) 9.dp else 17.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (icon != null) Glyph(icon, 18)
-            Text(label, style = MaterialTheme.typography.labelLarge, fontSize = scaled(14f), maxLines = 1)
+            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
+                fontSize = scaled(14f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (trailing) {
                 val angle by animateFloatAsState(if (expanded) 180f else 0f, motion.fastSpatialSpec(), label = "Filter menu")
                 Box(Modifier.graphicsLayer { rotationZ = angle }) { Glyph("chevron-down", 18) }
@@ -211,7 +212,9 @@ internal fun FilterRow(filters: Filters, tags: List<String>, change: (Filters) -
     val res = androidx.compose.ui.platform.LocalResources.current
     val values = listOf(filters.kind, filters.date, filters.source).map { if (it == 0) "" else res.getString(it) } + filters.tag
     Row(Modifier.searchReveal().height(40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilterMenus(values, tags, filters, change, Modifier.weight(1f))
+        BoxWithConstraints(Modifier.weight(1f)) {
+            FilterMenus(values, tags, filters, change, maxWidth)
+        }
         val filtered = values.any { it.isNotEmpty() }
         AnimatedVisibility(filtered,
             enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
@@ -229,9 +232,9 @@ internal fun FilterRow(filters: Filters, tags: List<String>, change: (Filters) -
 
 @Composable
 private fun FilterMenus(values: List<String>, tags: List<String>, filters: Filters,
-                        change: (Filters) -> Unit, modifier: Modifier) {
+                        change: (Filters) -> Unit, maxChipWidth: Dp) {
     val res = androidx.compose.ui.platform.LocalResources.current
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((i, title) in listOf(res.getString(R.string.kind), res.getString(R.string.time), res.getString(R.string.source), res.getString(R.string.tags)).withIndex()) {
             if (i == 3 && tags.isEmpty()) continue
             var open by remember { mutableStateOf(false) }
@@ -239,12 +242,12 @@ private fun FilterMenus(values: List<String>, tags: List<String>, filters: Filte
                 0 -> kinds.getOrNull(types.indexOf(filters.kind))
                 2 -> when (filters.source) {
                     R.string.local -> "phone-portrait-outline"
-                    R.string.external_source, R.string.imported -> "desktop-outline"
+                    R.string.remote, R.string.external_source, R.string.imported -> "desktop-outline"
                     else -> null
                 }
                 else -> null
             }
-            Box {
+            Box(Modifier.widthIn(max = maxChipWidth)) {
                 Chip(values[i].ifEmpty { title }, icon, trailing = true, expanded = open, selected = values[i].isNotEmpty()) { open = true }
                 DropdownMenu(open, { open = false }) {
                     val options = listOf(types, dates, sources).getOrNull(i)

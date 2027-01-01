@@ -584,20 +584,7 @@ def main():
         data = load_yaml(path)
         trigger = workflow_on(data)
         if "pull_request" in trigger and (trigger["pull_request"] or {}).get("types") != ["closed"]:
-            assert path.name in ("pr-checks.yml", "release-checks.yml", "android-ui-gate.yml"), path
-            if path.name == "android-ui-gate.yml":
-                assert data["permissions"] == {"contents": "read"}
-                assert "app/android/**" in trigger["pull_request"]["paths"]
-                assert data["jobs"] == {
-                    "android": {
-                        "uses": "./.github/workflows/mobile-native.yml",
-                        "with": {"platform": "android", "source_sha": "${{ github.sha }}"},
-                    }
-                }
-                native = load_yaml(workflows / "mobile-native.yml")["jobs"]
-                assert set(native) == {"build", "test"}
-                for job in native.values():
-                    assert job["runs-on"].strip().endswith("|| 'ubuntu-latest' }}")
+            assert path.name in ("pr-checks.yml", "release-checks.yml"), path
             if path.name == "release-checks.yml":
                 for key, job in data["jobs"].items():
                     if key == "release-preview":

@@ -14,12 +14,11 @@ import (
 )
 
 const (
-	qpSatelliteTagPadY    = 8
-	qpSatelliteTagGap     = 6
-	qpSatelliteTagHeight  = 22
-	qpSatelliteTagPadX    = 20
-	qpSatelliteTagFontSz  = 12
-	qpSatelliteTagBorderT = 1
+	qpSatelliteTagPadY   = 8
+	qpSatelliteTagGap    = 6
+	qpSatelliteTagHeight = 22
+	qpSatelliteTagPadX   = 20
+	qpSatelliteTagFontSz = 12
 )
 
 type qpSatelliteTag struct {
@@ -92,10 +91,10 @@ func (p *View) measureSatelliteTagsHeight(e qpEntry, maxWidth float32) float32 {
 			lineW += chipW
 		}
 	}
-	return float32(qpSatelliteTagBorderT + 2*qpSatelliteTagPadY + rows*qpSatelliteTagHeight + max(0, rows-1)*qpSatelliteTagGap)
+	return float32(desktopkit.MaterialDividerHeight + 2*qpSatelliteTagPadY + rows*qpSatelliteTagHeight + max(0, rows-1)*qpSatelliteTagGap)
 }
 
-func (p *View) renderSatelliteTags(k desktopkit.Kit, a qpPalette, e qpEntry) {
+func (p *View) renderSatelliteTags(k desktopkit.Kit, e qpEntry) {
 	ui.DynamicOn(func() string {
 		p.observePanel()
 		cur := e
@@ -115,19 +114,13 @@ func (p *View) renderSatelliteTags(k desktopkit.Kit, a qpPalette, e qpEntry) {
 		if len(tags) == 0 {
 			return
 		}
-		borderCol := a.border
-		if k.Dark {
-			borderCol = k.Color("border-button-default")
-		}
-		ui.Row().Key("sat-tags").Style(
+		k.MaterialSectionDivider(ui.Row()).Key("sat-tags").Style(
 			s.Width(s.Fill),
 			s.Padding(qpSatelliteTagPadY, qpSatelliteBodyPadSide),
 			s.Gap(qpSatelliteTagGap),
 			s.Wrap(true),
 			s.Align(s.Center),
 			s.NoShrink(true),
-			s.BorderColor(a.divider(borderCol)),
-			s.BorderWidth(qpSatelliteTagBorderT, 0, 0, 0),
 		).Children(func() {
 			for _, tag := range tags {
 				k.Tag(tag.label, desktopkit.TagProps{Color: tag.color}).Key("sat-tag:" + tag.id)

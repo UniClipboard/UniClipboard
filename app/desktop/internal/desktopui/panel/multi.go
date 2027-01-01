@@ -348,9 +348,9 @@ func (p *View) startFloatingStack() {
 	p.update()
 }
 
-func (p *View) renderMultiFooter(a qpPalette, count func() int) {
+func (p *View) renderMultiFooter(k desktopkit.Kit, a qpPalette, count func() int) {
 	c := ui.Current()
-	ui.Column().Key("multi-footer").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(7, 10, 8, 12), style.Gap(6), style.Background(a.muted.Alpha(.45)), style.BorderColor(a.divider(a.border)), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	k.MaterialDivider(ui.Column(), true).Key("multi-footer").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(7, 10, 8, 12), style.Gap(6), style.Background(a.muted.Alpha(.45))).Children(func() {
 		p.renderMultiFooterTop(a, count)
 		type actionState struct {
 			count, textZoom, windowZoom int
@@ -559,7 +559,7 @@ func (p *View) renderMultiSatellite(k desktopkit.Kit, a qpPalette) {
 		return p.multiSelectedEntries()
 	}
 	count := ui.NewMemo(func() int { return len(items()) })
-	ui.Row().Key("multi-sat-hdr").Style(style.Width(style.Fill), style.Padding(10, 14, 8, 14), style.BorderColor(a.divider(a.border)), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+	k.MaterialDivider(ui.Row(), false).Key("multi-sat-hdr").Style(style.Width(style.Fill), style.Padding(10, 14, 8, 14), style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
 		ui.Text(p.tr("队列顺序与内置合并预览")).Style(style.FontSize(p.scaledPanelText(12)), style.FontWeight(600), style.TextColor(a.foreground), style.Grow(1))
 		ui.Show(func() bool { return count.Get() >= 2 }, func() {
 			revBtn := ui.ButtonBase().Key("multi-reverse").Label(p.tr("反转顺序")).KeepFocus().
@@ -587,7 +587,7 @@ func (p *View) renderMultiSatellite(k desktopkit.Kit, a qpPalette) {
 				})
 			})
 		})
-		p.renderMultiMergeBox(a)
+		p.renderMultiMergeBox(k, a)
 	}, func() {
 		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(150), style.Padding(10, 14, 12, 14), style.Gap(6), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 			ui.Text(p.tr("在左侧按顺序勾选记录")).Style(style.FontSize(p.scaledPanelText(13.5)), style.FontWeight(600), style.TextColor(a.foreground))
@@ -595,7 +595,7 @@ func (p *View) renderMultiSatellite(k desktopkit.Kit, a qpPalette) {
 			ui.Textf(p.tr("点击行或按住修饰键点击（%s）"), p.commandLabel()).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
 		})
 	})
-	p.renderMultiFooter(a, count.Get)
+	p.renderMultiFooter(k, a, count.Get)
 }
 
 func (p *View) renderMultiQueueRow(k desktopkit.Kit, a qpPalette, idx int, entry qpEntry) {
@@ -663,10 +663,10 @@ func mergePreviewHeight(textScale float32) float32 {
 	return mergePreviewLines*max(float32(17), 12*textScale*1.45) + 2*(8+1)
 }
 
-func (p *View) renderMultiMergeBox(a qpPalette) {
+func (p *View) renderMultiMergeBox(k desktopkit.Kit, a qpPalette) {
 	warnBg := p.colors.Color(ui.Current().Theme().Dark, "status-yellow-background")
 	warnFg := p.colors.Color(ui.Current().Theme().Dark, "status-yellow-text")
-	ui.Column().Key("multi-merge-box").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(10, 14, 12, 14), style.Background(a.background), style.BorderColor(a.divider(a.border)), style.Gap(7), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	k.MaterialDivider(ui.Column(), true).Key("multi-merge-box").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(10, 14, 12, 14), style.Background(a.background), style.Gap(7)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(p.tr("合并分隔符")).Style(style.FontSize(p.scaledPanelText(11.5)), style.FontWeight(600), style.TextColor(a.quiet))
 			qpKeycap(p.hint(desktopkeys.PanelSeparator), a)

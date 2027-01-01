@@ -10,6 +10,7 @@ import (
 
 	"github.com/uniclipboard/unic/internal/downloadproxy"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/logarchive"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/supportreports"
 )
@@ -29,7 +30,7 @@ func New(profile string, transport http.RoundTripper) *supportreports.Client {
 		open = func() (http.RoundTripper, func(), error) { return transport, func() {}, nil }
 	}
 	app := supportreports.App{Platform: platform, Version: releaseinfo.Version, Build: releaseinfo.BuildNumber}
-	return supportreports.New(profile, profile, app, open)
+	return supportreports.New(logarchive.Profile(profile).ReadSegments, profile, app, open)
 }
 
 // Read the saved profile for every request, including after a startup

@@ -89,6 +89,7 @@ final class AppNavigation: ObservableObject {
   @Published var expanded = false
   @Published var immersive = false
   @Published var importing = false
+  @Published var showingTransfers = false
 
   // A landscape phone can have the same window width as a small iPad.
   var tabletTabs: Bool { workspace.expanded && UIDevice.current.userInterfaceIdiom == .pad }
@@ -159,7 +160,7 @@ struct MainShell: View {
         state.host.smoothnessMonitor.setScreen(shell.tab.identifier)
       }
       .task(id: state.active) {
-        if state.active { try? await state.refreshCloud() }
+        if state.active { _ = try? await state.refreshCloud() }
       }
       .onChange(of: shell.tab) { state.host.smoothnessMonitor.setScreen($0.identifier) }
       .onDisappear { state.host.smoothnessMonitor.stop() }
@@ -169,6 +170,8 @@ struct MainShell: View {
         shell.expanded = false
         shell.minimized = false
       }
+      // The transfer center must outlive its dock when the last send ends.
+      .sheet(isPresented: $shell.showingTransfers) { ReceivedSheet() }
       .fileImporter(isPresented: $shell.importing, allowedContentTypes: [.item]) { result in
         state.perform { try await state.host.importFile(result.get()) }
       }

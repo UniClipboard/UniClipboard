@@ -10,7 +10,6 @@ struct History: View {
   @State private var selecting = false
   @State private var selection = Set<String>()
   @State private var tags = [String]()
-  @State private var receiving = false
   @Namespace private var details
   @State private var opened: Clip?
   @State private var cursor: String?
@@ -75,7 +74,6 @@ struct History: View {
         }
       }
       .sheet(item: $sending) { SendSheet(clip: $0) }
-      .sheet(isPresented: $receiving) { ReceivedSheet() }
       .task(id: key) { if state.active && state.historyVersion > 0 { await load() } }
       .task(id: copiedID) {
         guard let id = copiedID else { return }
@@ -110,7 +108,7 @@ struct History: View {
               TopActions(layout: $layout,
             search: {
               searching = true; searchFocused = true
-            }, select: { selecting = true }, received: { receiving = true }
+            }, select: { selecting = true }, received: { shell.showingTransfers = true }
           )
                 .frame(width: 98, height: 44)
             }
@@ -141,7 +139,7 @@ struct History: View {
           TopActions(layout: $layout, showLayout: false,
             search: {
               searching = true; searchFocused = true
-            }, select: { selecting = true }, received: { receiving = true }
+            }, select: { selecting = true }, received: { shell.showingTransfers = true }
           )
             .frame(width: 98, height: 44)
         }

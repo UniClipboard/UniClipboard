@@ -4,20 +4,7 @@ import Foundation
 import ActivityKit
 #endif
 
-struct BackgroundSend: Decodable {
-  struct Progress: Decodable {
-    let bytesSent, totalBytes: Int64
-  }
-  struct Target: Decodable {
-    let progress: Progress?
-    let transportRoute: String?
-  }
-
-  let id, kind, phase: String
-  let targets: [Target]?
-
-  var finished: Bool { ["completed", "succeeded", "failed"].contains(phase) }
-
+extension SendOperation {
   var byteCounts: (sent: Int64, total: Int64) {
     var sent: Int64 = 0
     var total: Int64 = 0
@@ -130,7 +117,7 @@ final class SendLiveActivityManager {
     }
   }
 
-  func updateBackground(_ sends: [BackgroundSend]) {
+  func updateBackground(_ sends: [SendOperation]) {
     guard let active = currentActivity, var state = lastState, !sends.isEmpty else { return }
     var routes = Set<String>()
     var sent: Int64 = 0
@@ -185,7 +172,7 @@ final class SendLiveActivityManager {
 #endif
 
 enum SendLiveActivityBridge {
-  static func updateBackground(_ sends: [BackgroundSend]) {
+  static func updateBackground(_ sends: [SendOperation]) {
     #if canImport(ActivityKit)
     if #available(iOS 16.2, *) {
       SendLiveActivityManager.shared.updateBackground(sends)

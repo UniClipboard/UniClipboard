@@ -35,6 +35,7 @@ final class AppState: ObservableObject {
   enum Stage { case loading, welcome, migration, main, unavailable }
   let host = EngineHost()
   let transfers = Transfers()
+  var cloudRequest: UInt64 = 0
   @Published var cloudAccount: CloudAccount? {
     didSet { if oldValue != cloudAccount { relayQuota = nil } }
   }
@@ -65,7 +66,7 @@ final class AppState: ObservableObject {
   private var ready = false
   private var instance: String?
   private var revision: String?
-  private var generation = 0
+  private(set) var generation = 0
   private var refreshTask: Task<Void, Never>?
   private var pendingRefresh = false
   private var booting = false
@@ -93,6 +94,7 @@ final class AppState: ObservableObject {
       Task { await boot() }
     } else if ready {
       UnicStartup.resumeFocusedHome()
+      transfers.observe(self)
       scheduleRefresh()
     }
   }
@@ -174,6 +176,8 @@ final class AppState: ObservableObject {
   private func event(_ name: String, _ body: Fields) {
     guard ready, active else { return }
     if name == "onIncomingShare" { scanNeeded = true }
+    if name == "onSendSubmitted" { transfers.observe(self); return }
+    if name == "onEngineResync" { transfers.observe(self) }
     if name == "onClipboardChanged" {
       guard stage == .main, capture, let count = body["changeCount"] as? Int else { return }
       let text = body["hasStrings"] as? Bool == true
@@ -187,7 +191,10 @@ final class AppState: ObservableObject {
     }
     if name == "onEngineEvent", let json = body["event"] as? String, let event = try? object(json) {
       if let instance, event["instance_id"] as? String != instance { return }
-      if event["kind"] as? String == "operations" { return }
+      if event["kind"] as? String == "operations" {
+        transfers.observe(self)
+        return
+      }
     }
     scheduleRefresh()
   }
@@ -233,7 +240,9 @@ final class AppState: ObservableObject {
       }
     }
   }
+}
 
+extension AppState {
   private func refresh(epoch: Int) async throws {
     let (state, diagnostics) = try await host.withEngine { engine in
       let snapshot = try object(callGoString { engine.getState($0) })
@@ -262,13 +271,12 @@ final class AppState: ObservableObject {
       historyVersion += 1
     }
     guard stage == .main else { return }
-    if scanNeeded && incoming == nil {
-      scanNeeded = false
-      if let saved = try await host.nextIncomingShare() {
-        incoming = try decode(Clip.self, saved)
-      }
+    if first {
+      transfers.observe(self)
+      try await host.enableProbe(capture)
     }
-    if first { try await host.enableProbe(capture) }
+    guard epoch == generation else { return }
+    if scanNeeded && incoming == nil { await scanShares(epoch: epoch) }
     guard epoch == generation else { return }
     applied.formIntersection(received.map(\.receiptId))
     if incoming == nil, apply, let caps = state["capabilities"] as? Fields,
@@ -277,6 +285,20 @@ final class AppState: ObservableObject {
        let next = received.first(where: { $0.autoApplySuperseded != true }),
        next.applyState == "available", applied.insert(next.receiptId).inserted {
       try? await host.applyReceipt(next.receiptId, automatic: true)
+    }
+  }
+
+  private func scanShares(epoch: Int) async {
+    scanNeeded = false
+    do {
+      if let saved = try await host.nextIncomingShare(), epoch == generation {
+        incoming = saved.clip
+        host.acceptedShare(saved.id)
+      }
+    } catch {
+      guard epoch == generation else { return }
+      scanNeeded = true
+      report(error)
     }
   }
 

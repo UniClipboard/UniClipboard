@@ -46,8 +46,10 @@ In **Clipboard**, tap the search field.
 On Android and iOS, you can paste a picture into a chat or document even if you received it as a file.
 
 1. Open **Clipboard** and tap an item that contains just one image file.
-2. On Android, tap **Copy**. TIFF files can show only a filename. On iOS, wait for the image preview, then tap **Copy**. The iOS button requires an image no larger than 8192 pixels per side and 20 million pixels in total.
+2. On Android, tap **Copy**. TIFF files can show only a filename. On iOS, wait for the image preview, then tap **Copy**.
 3. Switch to an app that supports pasting images and tap **Paste**.
+
+On both platforms, the image must be at most 8192 pixels per side and 20 million pixels in total. If it exceeds either limit, Unic cannot copy it as an image. Android accepts files up to 128 MiB for conversion. On iOS, files larger than 32 MiB have no preview or **Copy** action. A preview alone does not guarantee support. For example, iOS can preview BMP files but cannot copy them as images.
 
 Unic copies PNG files directly and converts JPEG, TIFF, GIF, WebP, HEIC, and HEIF images to PNG. For animated GIFs and WebP images, Unic copies only the first frame. To keep the animation, share the original file.
 

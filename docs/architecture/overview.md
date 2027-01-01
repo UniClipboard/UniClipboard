@@ -883,6 +883,8 @@ process.
 
 The native Android project requires Android 10 (API 29) or newer. Its [pixel gate](../../app/android/README.md#android-pixel-gate) exercises Compose routes in both themes.
 
+Android and iOS include both `remote_device` and `external` in **Other devices** with or without a keyword. The [source filter](../contracts/history-search-contract.md) uses stored origins, so unpairing a device leaves its retained history searchable. Android also offers **External source** alone. Its search shortcuts and source menu share the same options, and results and counts use the same query.
+
 When Home stops outside a configuration change, the native UI drops its
 2 MiB history preview cache, cancels pending loads and releases preview results
 except full text in an open overlay. On reconnect it reloads missing results

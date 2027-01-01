@@ -9,12 +9,15 @@ final class HistoryPreview {
   private static let byteLimit: Int64 = 32 << 20
 
   final class Cache {
-    fileprivate let decoded = NSCache<NSString, NSNumber>()
+    fileprivate let decoded: NSCache<NSString, NSNumber>
     // Lookups, exports and eviction all run on the host's serial Engine queue.
     fileprivate var files = [HistoryPreview]()
     fileprivate let host: EngineHost
 
-    init(_ host: EngineHost) {
+    // Keep only revision-keyed eligibility across suspension. Temporary files
+    // and image data still belong to the previous cache.
+    init(_ host: EngineHost, keepingDecodedFrom previous: Cache? = nil) {
+      decoded = previous?.decoded ?? NSCache<NSString, NSNumber>()
       self.host = host
       decoded.countLimit = 160
     }

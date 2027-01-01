@@ -106,7 +106,7 @@ final class AppState: ObservableObject {
   func suspend() {
     guard active else { return }
     active = false
-    invalidatePreviews()
+    previews = HistoryPreview.Cache(host, keepingDecodedFrom: previews)
     generation += 1
     refreshTask?.cancel()
     refreshTask = nil
@@ -279,7 +279,7 @@ extension AppState {
     update(\.received, try decode([Receipt].self, requestArray(state["received"])))
     let current = state["history_revision"] as? String
     if first || current != revision || current == nil {
-      invalidatePreviews()
+      previews = HistoryPreview.Cache(host, keepingDecodedFrom: previews)
       revision = current
       historyVersion += 1
     }

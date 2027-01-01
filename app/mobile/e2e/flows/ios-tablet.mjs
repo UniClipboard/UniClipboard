@@ -1,3 +1,4 @@
+import { doubleTapIOS, observeIOSHistory } from "../../../../e2e/mobile/device.mjs";
 import allowPaste from "./live-paste-access.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
 
@@ -75,6 +76,11 @@ export default async function run(ctx) {
   if (await allow.isVisible()) await allow.tap();
   await expect(card).toBeVisible({ timeout: 20000 });
   await shot("tablet-grid");
+  const taps = await observeIOSHistory(device.unstable_raw.deviceId, () => doubleTapIOS(device, card));
+  if (taps.some(step => ["open", "detail", "detailImage"].includes(step.event)) ||
+      taps.filter(step => step.event === "copied").length !== 1) throw new Error("iPad double tap changed selection");
+  await expect(preview).toBeHidden();
+  await expect(id("detail-back")).toBeHidden();
   await card.tap();
   if (narrow) {
     await expect(id("detail-back")).toBeVisible();

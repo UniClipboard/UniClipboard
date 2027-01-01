@@ -7,20 +7,20 @@ struct SearchFilter: Equatable {
   var tag = ""
   var empty: Bool { self == SearchFilter() }
 
-  func fields(keyword: Bool, peers: [String]) -> Fields {
+  func fields(keyword: Bool) -> Fields {
     var filter: Fields = [:]
     if !tag.isEmpty { filter["tags"] = [tag] }
     addDate(to: &filter)
     let types = keyword ? "types" : "kinds"
     switch kind {
-    case "image": filter[types] = ["image"]
+    case "image": filter[types] = ["image", "files"]
     case "url", "text": filter[types] = keyword ? ["text", "richtext"] : ["text"]
     case "file", "group": filter[types] = ["files", "directory", "directory_reference"]
     default: break
     }
     if source != "all" {
       if keyword {
-        let remote = peers.map { ["kind": "device", "device_id": $0] } + [["kind": "external"]]
+        let remote = [["kind": "remote_device"], ["kind": "external"]]
         filter["sources"] = source == "local" ? [["kind": "local"], ["kind": "migration"]] : remote
       } else {
         filter["origin_kinds"] =
@@ -146,7 +146,7 @@ struct Suggestions: View {
 struct Filters: View {
   @Binding var filter: SearchFilter
   let tags: [String]
-  let count: Int
+  let count: Int?
   var body: some View {
     VStack(spacing: 0) {
       ScrollView(.horizontal, showsIndicators: false) {
@@ -158,8 +158,10 @@ struct Filters: View {
         }.padding(.horizontal, 16)
       }.frame(height: 44)
       HStack {
-        Text(ux("home.search.resultCount", ["count": "\(count)"])).foregroundStyle(.secondary)
-          .accessibilityIdentifier("history-search-result-count")
+        if let count {
+          Text(ux("home.search.resultCount", ["count": "\(count)"])).foregroundStyle(.secondary)
+            .accessibilityIdentifier("history-search-result-count")
+        }
         Spacer()
         if !filter.empty {
           Button(ux("home.search.clear")) { filter = SearchFilter() }.accessibilityIdentifier("history-filter-clear")

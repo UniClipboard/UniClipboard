@@ -321,3 +321,41 @@ export function androidFixtureAccess(device) {
     }
   };
 }
+
+// The simulator writes monotonic timestamps and event names only. A snapshot
+// of the final view cannot distinguish a transient detail from no detail.
+export async function observeIOSHistory(device, exercise) {
+  checkDevice("ios", device);
+  const root = read("xcrun", "simctl", "get_app_container", device, shell.ios, "data");
+  const path = join(root, "tmp/history-events");
+  writeFileSync(path, "", { flag: "wx", mode: 0o600 });
+  try {
+    await exercise();
+    await delay(600);
+    return readFileSync(path, "utf8").trim().split("\n").map(line => {
+      const [time, event] = line.split(" ");
+      return { ms: Number(time) / 1e6, event };
+    });
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
+// The high-level locator sends two separate commands for React Native.
+// SwiftUI needs XCTest's single, native double-tap gesture.
+export async function doubleTapIOS(device, locator) {
+  const box = await locator.boundingBox();
+  if (!box || box.width <= 0 || box.height <= 0) throw new Error("Missing double tap target");
+  await device.unstable_raw.client.interactions.press({
+    x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), doubleTap: true,
+  });
+}
+
+// Install one synthetic Share Extension handoff in the disposable App Group.
+export function stageIOSShare(device, entry, payload) {
+  const root = join(iosTestContainer(device), "incoming-share");
+  const dir = join(root, randomUUID());
+  mkdirSync(dir, { recursive: true });
+  if (payload) writeFileSync(join(dir, "payload"), payload, { flag: "wx" });
+  writeFileSync(join(dir, "entry.json"), JSON.stringify(entry), { flag: "wx" });
+}

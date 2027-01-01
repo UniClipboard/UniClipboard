@@ -18,7 +18,10 @@ extension AppState {
     let fields = try await host.withEngine { engine in
       try object(callGoString { engine.readHistoryFullText(id, maxBytes: 2_097_152, error: $0) })
     }
-    return (fields["text"] as? String ?? "", fields["truncated"] as? Bool == true)
+    guard let text = fields["text"] as? String, let truncated = fields["truncated"] as? Bool else {
+      throw NativeFailure.malformed
+    }
+    return (text, truncated)
   }
 
   func remove(_ clips: [Clip]) {
@@ -42,6 +45,7 @@ struct Detail: View {
   @State private var sending = false
   @State private var copied = false
   @State private var truncated = false
+  @State private var destination: (id: String, url: URL)?
   @State private var selectingText = false
   @State private var delete = false
   @Environment(\.accessibilityReduceMotion) private var reduced
@@ -104,6 +108,7 @@ struct Detail: View {
     .offset(x: reduced || onClose == nil ? 0 : exitOffset ?? slide)
     .accessibilityAction(.escape, close)
     .overlay { edgeSwipe }
+    .onAppear { historyEvent("detail") }
     .toolbar(.hidden, for: .navigationBar)
     .sheet(isPresented: $sending) { SendSheet(clip: current) }
     .sheet(isPresented: $tagging) { TagEditor(clip: current) }
@@ -112,11 +117,14 @@ struct Detail: View {
       Button("Delete", role: .destructive) { state.remove([current]); close() }
     }
     .task(id: clip.id) {
+      destination = nil
+      guard kind == .text || kind == .url else { return }
       do {
-        if kind == .text || kind == .url {
-          let result = try await state.fullText(clip.id)
-          if !Task.isCancelled { (text, truncated) = result }
-        }
+        let (body, clipped) = try await state.fullText(clip.id)
+        guard !Task.isCancelled else { return }
+        text = body
+        truncated = clipped
+        if !clipped, let url = Clip.webLink(body) { destination = (clip.id, url) }
       } catch { if !Task.isCancelled { state.report(error) } }
     }
   }
@@ -167,8 +175,8 @@ struct Detail: View {
   private var bar: some View {
     HStack(spacing: 10) {
       HStack(spacing: 2) {
-        if kind == .url, let url = clip.link {
-          Link(destination: url) { Glyph("link", 21).frame(width: 44, height: 44) }
+        if let destination, destination.id == clip.id, state.active {
+          Link(destination: destination.url) { Glyph("link", 21).frame(width: 44, height: 44) }
             .foregroundStyle(.primary).accessibilityIdentifier("detail-open-browser")
             .accessibilityLabel(ux("history.menu.openBrowser"))
         } else if kind == .text {
@@ -185,22 +193,24 @@ struct Detail: View {
         }
           .accessibilityIdentifier("detail-quick-share").accessibilityLabel("Share")
       }.padding(4).background(Color.card.opacity(0.72), in: Capsule())
-      Button {
-        state.perform {
-          try await state.host.copyHistory(clip.id)
-          copied = true
-          try await Task.sleep(nanoseconds: 1_300_000_000)
-          copied = false
-        }
-      } label: {
-        HStack(spacing: 8) {
-          Glyph(copied ? "check" : "copy", 20)
-          Text(copied ? ux("home.card.copied") : ux("common.action.copy")).font(
-            .system(size: 16, weight: .semibold)
-          ).lineLimit(1)
-        }.foregroundStyle(Color(uiColor: .systemBackground)).frame(minWidth: 106, minHeight: 52)
-          .background(Color.ink, in: Capsule()).shadow(color: .black.opacity(0.17), radius: 10, y: 4)
-      }.accessibilityIdentifier("detail-copy")
+      if current.canCopy {
+        Button {
+          state.perform {
+            try await state.host.copyHistory(clip.id)
+            copied = true
+            try await Task.sleep(nanoseconds: 1_300_000_000)
+            copied = false
+          }
+        } label: {
+          HStack(spacing: 8) {
+            Glyph(copied ? "check" : "copy", 20)
+            Text(copied ? ux("home.card.copied") : ux("common.action.copy")).font(
+              .system(size: 16, weight: .semibold)
+            ).lineLimit(1)
+          }.foregroundStyle(Color(uiColor: .systemBackground)).frame(minWidth: 106, minHeight: 52)
+            .background(Color.ink, in: Capsule()).shadow(color: .black.opacity(0.17), radius: 10, y: 4)
+        }.accessibilityIdentifier("detail-copy")
+      }
     }.buttonStyle(.plain).padding(.horizontal, 12)
   }
 }

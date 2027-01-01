@@ -11,6 +11,7 @@ struct History: View {
   @State private var selection = Set<String>()
   @State private var tags = [String]()
   @Namespace private var details
+  @StateObject private var taps = HistoryTaps()
   @State private var opened: Clip?
   @State private var cursor: String?
   @State private var pageRevision = ""
@@ -32,6 +33,9 @@ struct History: View {
     searching && state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filter.empty
   }
   private var selected: [Clip] { state.clips.filter { selection.contains($0.id) } }
+  private var resultCount: Int? {
+    state.clips.isEmpty && (cursor != nil || loading || error) ? nil : state.clips.count
+  }
   private var workspace: WorkspaceLayout { shell.workspace }
   private var immersive: Bool {
     searching || selecting || (opened != nil && !workspace.side) || context != nil || picker != nil
@@ -61,6 +65,13 @@ struct History: View {
         NavigationStack { Detail(clip: item) }.presentationDragIndicator(.visible)
       }
       .modifier(HistoryPresentation(opened: $opened, expanded: workspace.expanded, namespace: details))
+      .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in taps.cancel() })
+      .onChange(of: shell.showingTransfers) { _ in taps.cancel() }
+      .onChange(of: shell.tab) { _ in taps.cancel() }
+      .onChange(of: key) { _ in taps.cancel() }
+      .onChange(of: selecting) { _ in taps.cancel() }
+      .onChange(of: searching) { _ in taps.cancel() }
+      .onChange(of: openRow) { _ in taps.cancel() }
       .onChange(of: immersive) { hide in
         shell.immersive = hide
         shell.minimized = false
@@ -92,7 +103,7 @@ struct History: View {
             }.accessibilityIdentifier("history-search-shortcuts")
           } else {
             collection(width: geo.size.width)
-            if state.clips.isEmpty && !loading && !error {
+            if state.clips.isEmpty && cursor == nil && !loading && !error {
               EmptyHistory(searching: searching, query: state.query)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .offset(y: searching ? 0 : 2.5 + geo.safeAreaInsets.bottom / 2)
@@ -102,7 +113,7 @@ struct History: View {
           if selecting {
             selectionBar
           } else if searching {
-            if !showSuggestions { Filters(filter: $filter, tags: tags, count: state.clips.count) }
+            if !showSuggestions { Filters(filter: $filter, tags: tags, count: resultCount) }
           } else {
             RootTitle(tab: .clipboard) {
               TopActions(layout: $layout,
@@ -130,7 +141,7 @@ struct History: View {
   private var tablet: some View {
     VStack(spacing: 0) {
       if selecting { selectionBar.padding(.top, 4) } else if searching {
-        WideSearch(query: $state.query, focus: $searchFocused, count: state.clips.count,
+        WideSearch(query: $state.query, focus: $searchFocused, count: resultCount,
           reset: { state.query = ""; filter = SearchFilter() }, close: closeSearch)
       } else {
         RootTitle(
@@ -149,7 +160,7 @@ struct History: View {
         ZStack {
           Color.card
           collection(width: workspace.grid)
-          if state.clips.isEmpty && !loading && !error {
+          if state.clips.isEmpty && cursor == nil && !loading && !error {
             EmptyHistory(searching: searching, query: state.query).allowsHitTesting(false)
           }
           if selecting { selectionActions.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 12) }
@@ -182,11 +193,12 @@ struct History: View {
       }.trackDock(shell).refreshable { await load() }
     } else {
       List {
-        ForEach(groups, id: \.title) { group in
+        ForEach(state.clips.groups, id: \.title) { group in
           Section(group.title) {
             ForEach(group.items) { clip in
               SwipeRow(id: clip.id, open: $openRow, enabled: !selecting, compact: layout == "compact",
-                       copy: { copy(clip) }, more: { context = clip }, delete: { state.remove([clip]) }, content: {
+                       copy: clip.canCopy ? { copy(clip) } : nil, more: { context = clip },
+                       delete: { state.remove([clip]) }, content: {
                 link(clip) {
                     HistoryRow(
                       clip: clip, compact: layout == "compact", selecting: selecting,
@@ -213,8 +225,11 @@ extension History {
   private func leaveSelection() { selecting = false; selection.removeAll() }
 
   private func copy(_ clip: Clip) {
+    guard clip.canCopy else { return }
+    historyEvent("copy")
     state.perform {
       try await state.host.copyHistory(clip.id)
+      historyEvent("copied")
       copiedID = clip.id
       UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
@@ -237,18 +252,29 @@ extension History {
   }
 
   private var selectionActions: some View {
-    HStack(spacing: 20) {
-      batchButton("copy", "copy", ux("common.action.copy")) {
-        if let first = selected.first { copy(first); leaveSelection() }
+    let items = selected
+    let single = items.count == 1 ? items[0] : nil
+    return VStack(spacing: 8) {
+      if items.count > 1 {
+        Text("Select one item to copy or send.").font(.footnote).multilineTextAlignment(.center)
+          .padding(.horizontal, 12).padding(.vertical, 6).floatingGlass()
+          .accessibilityIdentifier("history-single-only")
       }
-      batchButton("share", "share", ux("common.action.share")) {
-        let items = selected
-        state.perform { try await state.shareClips(items) }
-      }
-      batchButton("send", "send", ux("home.detail.sendTo")) { sending = selected.first }
-      batchButton("delete", "trash-2", ux("common.action.delete")) { deleting = selected }
-    }.disabled(selected.isEmpty).opacity(selected.isEmpty ? 0.48 : 1)
-      .padding(.bottom, 2)
+      HStack(spacing: 20) {
+        batchButton("copy", "copy", ux("common.action.copy")) {
+          guard let single, single.canCopy else { return }
+          copy(single)
+          leaveSelection()
+        }.disabled(single?.canCopy != true).opacity(single?.canCopy == true ? 1 : 0.48)
+        batchButton("share", "share", ux("common.action.share")) {
+          state.perform { try await state.shareClips(items) }
+        }
+        batchButton("send", "send", ux("home.detail.sendTo")) {
+          sending = single
+        }.disabled(single == nil).opacity(single == nil ? 0.48 : 1)
+        batchButton("delete", "trash-2", ux("common.action.delete")) { deleting = items }
+      }.disabled(items.isEmpty).padding(.bottom, 2)
+    }
   }
 
   private func batchButton(_ id: String, _ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
@@ -259,33 +285,10 @@ extension History {
 
   @ViewBuilder private var footer: some View {
     if error { Button("Couldn’t load history. Try again.") { Task { await load() } } }
-    if let cursor, !loading { Button("Load more") { Task { await load(after: cursor) } } }
+    if let cursor, !loading {
+      Button("Load more") { Task { await load(after: cursor) } }.accessibilityIdentifier("history-load-more")
+    }
     if loading { ProgressView().frame(maxWidth: .infinity) }
-  }
-
-  private struct DayGroup {
-    let title: String
-    var items: [Clip]
-  }
-
-  private var groups: [DayGroup] {
-    let calendar = Calendar.current
-    let grouped = Dictionary(grouping: state.clips) { item in
-      item.pinned ? Date.distantFuture : calendar.startOfDay(for: item.date)
-    }
-    return grouped.keys.sorted(by: >).map { day in
-      let title: String
-      if day == .distantFuture {
-        title = ux("history.tags.pin")
-      } else if calendar.isDateInToday(day) {
-        title = ux("history.filter.date.today")
-      } else if calendar.isDateInYesterday(day) {
-        title = ux("history.filter.date.yesterday")
-      } else {
-        title = day.formatted(date: .abbreviated, time: .omitted)
-      }
-      return DayGroup(title: title, items: grouped[day] ?? [])
-    }
   }
 
   private func link<Content: View>(_ clip: Clip, @ViewBuilder content: () -> Content) -> some View {
@@ -293,24 +296,32 @@ extension History {
       if openRow != nil { openRow = nil; return }
       if selecting {
         if !selection.insert(clip.id).inserted { selection.remove(clip.id) }
-      } else { searchFocused = false; opened = clip }
+      } else {
+        historyEvent("open")
+        searchFocused = false
+        opened = clip
+      }
     }
     return content().contentShape(Rectangle())
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
       .accessibilityIdentifier((workspace.expanded || layout == "grid" ? "history-card-" : "history-row-") + clip.id)
-      .accessibilityAction { tap() }
+      .accessibilityAction { taps.cancel(); tap() }
       .modifier(HistorySource(id: clip.id, namespace: details,
         active: !workspace.expanded && !reduced && opened?.id != clip.id))
-      .modifier(HistoryPress(tap: tap, doubleTap: {
-        guard !selecting else { return }
-        if !workspace.side { opened = nil }
+      .modifier(HistoryPress(id: clip.id, taps: taps, immediate: selecting || openRow != nil, tap: tap, doubleTap: {
         copy(clip)
       }, hold: {
         guard !selecting else { return }
+        historyEvent("hold")
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         context = clip
       }))
-      .accessibilityAction(named: Text(ux("common.action.more"))) { context = clip }
+      .accessibilityActions {
+        if !selecting {
+          if clip.canCopy { Button(ux("common.action.copy")) { copy(clip) } }
+          Button(ux("common.action.more")) { taps.cancel(); context = clip }
+        }
+      }
   }
 
   private func perform(_ action: HistoryContext.Action, on clip: Clip) {
@@ -334,6 +345,7 @@ extension History {
     case .star: state.toggleTag(clip, "starred")
     case .delete: state.remove([clip])
     case .plain:
+      guard clip.canCopyPlain else { return }
       state.perform {
         let (text, truncated) = try await state.fullText(clip.id)
         guard !truncated && !text.isEmpty else { throw NativeFailure.clipboard }
@@ -352,14 +364,15 @@ extension History {
     defer { if id == requestID { loading = false } }
     do {
       if !expected.query.isEmpty { try await Task.sleep(nanoseconds: 180_000_000) }
-      let peerIDs = state.devices.map(\.id)
       let result = try await state.host.withEngine { engine in
-        try expected.fetch(engine, after: after, peers: peerIDs)
+        try expected.fetch(engine, after: after)
       }
       let page = result.page
       guard requestID == id, !Task.isCancelled, expected == key else { return }
       if after != nil && page.historyRevision != pageRevision { await load(); return }
-      apply(result, expecting: expected, firstPage: after == nil)
+      let matching = try await result.matching(expected.filter.kind, host: state.host)
+      guard requestID == id, !Task.isCancelled, expected == key else { return }
+      apply(result, matching: matching, firstPage: after == nil)
       if after == nil && expected.query.isEmpty && expected.filter.empty {
         await Task.yield()
         if requestID == id && expected == key { UnicStartup.finish("") }
@@ -371,14 +384,12 @@ extension History {
     }
   }
 
-  private func apply(_ result: HistoryResults, expecting expected: HistoryKey, firstPage: Bool) {
-    let clips = result.clips
+  private func apply(_ result: HistoryResults, matching: [Clip], firstPage: Bool) {
     let page = result.page
     tags = result.tags
-    let matching = clips.filter { expected.filter.kind == "all" || $0.displayKind.rawValue == expected.filter.kind }
     state.clips = firstPage ? matching : state.clips + matching
     if selecting { selection.formIntersection(state.clips.map(\.id)) }
-    if expected.query.isEmpty && expected.filter.empty {
+    if key.query.isEmpty && key.filter.empty {
       state.clips = state.clips.filter(\.pinned) + state.clips.filter { !$0.pinned }
     }
     pageRevision = page.historyRevision

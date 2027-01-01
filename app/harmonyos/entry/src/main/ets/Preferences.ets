@@ -96,7 +96,8 @@ export struct PreferencesPage {
   }
 
   @Builder
-  private row(label: string, icon: Resource, color: ResourceColor, target: string, detail: string = '') {
+  private row(label: string, icon: Resource, color: ResourceColor, target: string, detail: string = '',
+    action?: () => void) {
     Row({ space: 12 }) {
       Tile(icon, color, 29, true)
       Text(label).layoutWeight(1).fontSize(16).fontColor(ink).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -106,7 +107,11 @@ export struct PreferencesPage {
       }
       Arrow()
     }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 15, right: 12, top: 10, bottom: 10 }).id('settings-' + target)
-      .clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON).onClick(() => this.page(target))
+      .clickEffect({ level: ClickEffectLevel.LIGHT }).accessibilityRole(AccessibilityRoleType.BUTTON)
+      .enabled(!action || !this.busy).onClick(() => {
+        if (action) action();
+        else this.page(target);
+      })
   }
 
   @Builder
@@ -439,12 +444,12 @@ export struct PreferencesPage {
     }.width('100%').backgroundColor(card).borderRadius(21)
     SectionTitle('联系支持')
     Column() {
-      this.row('分享诊断报告', $r('app.media.ic_bug'), '#FF9500', 'reports')
+      this.row('分享诊断报告', $r('app.media.ic_bug'), '#FF9500', 'reports', '获取编号')
+      DividerRow(55)
+      this.row(this.busy ? '正在准备诊断包…' : '分享诊断包', $r('app.media.ic_share'), '#007AFF',
+        'diagnostic-zip', 'ZIP 文件', this.shareDiagnostics)
     }.borderRadius(21).backgroundColor(card)
-    Explanation('确认后上传筛选过的日志，获取可发给支持团队的报告编号。')
-    SectionTitle('导出 ZIP 文件')
-    Explanation('诊断包包含近期运行日志、应用和系统版本及运行状态，不包含剪贴板正文和配对码。请仅分享给可信任的人。')
-    Primary(this.busy ? '正在准备诊断包…' : '分享诊断包', () => this.shareDiagnostics(), !this.busy)
+    Explanation('请仅将诊断包分享给可信任的人。')
   }
 
   @Builder

@@ -437,13 +437,14 @@ History cards and rows show local press feedback and recognize a 350 ms hold.
 action for 180 ms after a tap. A native double tap recognized in this window
 cancels the pending action before requesting a single copy. Slower taps can
 open the detail. Selection and the default accessibility action bypass the
-wait. In compact windows, the
-[detail overlay](../../app/ios/Unic/HistoryPresentation.swift) keeps the grid
-or list mounted. Back and a completed edge swipe restore hit testing to
-history immediately, including while the detail retreats and the floating
-bar returns. A cancelled swipe keeps the detail active. On iOS 18 and later,
-matched geometry connects the detail to its source card or row. Older systems
-use a slide. Reduce Motion skips both animations. Larger windows keep the detail sheet or persistent tablet pane.
+wait. Tapping a compact search result starts dismissing the keyboard
+during this window. In compact windows, the
+[detail presentation](../../app/ios/Unic/HistoryPresentation.swift) uses
+SwiftUI's native zoom navigation transition on iOS 18 and later. Each card
+or row is a transition source keyed by record ID. The system handles Back,
+interactive dismissal, cancellation and Reduce Motion. Older systems use
+a sliding overlay and skip the slide with Reduce Motion. Larger windows
+keep the detail sheet or persistent tablet pane.
 
 [History actions](../../app/ios/Unic/HistoryPage.swift) offer copy for available
 plain text within the 4 MiB restore limit and supported image representations.
@@ -889,6 +890,8 @@ Android release builds use R8 to reduce the code mapped by the background
 process.
 
 The native Android project requires Android 10 (API 29) or newer. Its [pixel gate](../../app/android/README.md#android-pixel-gate) exercises Compose routes in both themes.
+
+Android and iOS include both `remote_device` and `external` in **Other devices** with or without a keyword. The [source filter](../contracts/history-search-contract.md) uses stored origins, so unpairing a device leaves its retained history searchable. Android also offers **External source** alone. Its search shortcuts and source menu share the same options, and results and counts use the same query.
 
 When Home stops outside a configuration change, the native UI drops its
 2 MiB history preview cache, cancels pending loads and releases preview results

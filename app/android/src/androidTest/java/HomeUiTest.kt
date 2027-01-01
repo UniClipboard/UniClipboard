@@ -208,12 +208,64 @@ class HomeUiTest {
         ui.onNodeWithText("Send").assertIsDisplayed()
     }
 
+    @Test fun otherDevicesKeepsBothOriginsAcrossKeywordAndMenuChanges() {
+        var filters by mutableStateOf(Filters())
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(search = SearchState(active = true, filters = filters), ready = true),
+                    { if (it is HomeAction.Filter) filters = it.value })
+            }
+        }
+        val remote = ui.onNodeWithText(label(R.string.remote))
+        remote.performScrollTo().performClick()
+        fun checkRemote(term: String) = ui.runOnIdle {
+            assertEquals(Filters(term = term, source = R.string.remote), filters)
+            val query = filters.query()
+            assertEquals(term.isNotEmpty(), query.has("text_terms"))
+            val sources = query.getJSONArray("sources")
+            assertEquals(2, sources.length())
+            assertEquals(setOf("remote_device", "external"), (0 until sources.length()).map {
+                val source = sources.getJSONObject(it)
+                assertFalse(source.has("device_id"))
+                source.getString("kind")
+            }.toSet())
+        }
+        checkRemote("")
+        ui.onNodeWithContentDescription(label(R.string.search)).performClick().performTextInput("needle")
+        checkRemote("needle")
+        ui.onNodeWithText(label(R.string.clear)).performClick()
+        ui.runOnIdle { assertEquals(Filters(term = "needle"), filters) }
+        ui.onNodeWithText(label(R.string.source)).performScrollTo().performClick()
+        remote.performClick()
+        checkRemote("needle")
+        remote.assertIsSelected()
+    }
+
+    @Test fun longFilterFitsBesideClearInNarrowSearch() {
+        val tag = "Long filter ".repeat(8)
+        ui.setContent {
+            MaterialTheme {
+                Column(Modifier.width(320.dp)) {
+                    FilterRow(Filters(tag = tag), listOf(tag), {}, 0)
+                }
+            }
+        }
+        val chip = ui.onNodeWithText(tag).performScrollTo().assertIsDisplayed()
+        val clear = ui.onNodeWithText(label(R.string.clear)).assertIsDisplayed()
+        val bounds = chip.getUnclippedBoundsInRoot()
+        assertTrue(bounds.left >= 0.dp)
+        assertTrue(bounds.right <= clear.getUnclippedBoundsInRoot().left)
+        chip.performClick()
+        ui.onNodeWithText(label(R.string.all_tags)).assertIsDisplayed()
+    }
+
     @Test fun sourceLabelsMatchTheEngineFilters() {
         val row = Entry("fixture", false, 0, 1, "1", emptyList())
         for (kind in listOf("external", "migration")) {
             val source = row.copy(origin = kind).source
             assertNotEquals(R.string.remote, source)
             val query = Filters(source = source).query().getJSONArray("sources")
+            assertEquals(1, query.length())
             assertEquals(kind, query.getJSONObject(0).getString("kind"))
         }
     }

@@ -79,13 +79,16 @@ internal data class Filters(
             query.put("created_before_ms", start(if (date == R.string.yesterday) today else today.plusDays(1)))
         }
         if (source != 0) {
-            val kind = when (source) {
-                R.string.local -> "local"
-                R.string.imported -> "migration"
-                R.string.external_source -> "external"
+            val kinds = when (source) {
+                R.string.local -> listOf("local")
+                R.string.remote -> listOf("remote_device", "external")
+                R.string.imported -> listOf("migration")
+                R.string.external_source -> listOf("external")
                 else -> error("Unsupported history source")
             }
-            query.put("sources", JSONArray().put(JSONObject().put("kind", kind)))
+            val sources = JSONArray()
+            for (kind in kinds) sources.put(JSONObject().put("kind", kind))
+            query.put("sources", sources)
         }
         return query
     }

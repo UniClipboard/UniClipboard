@@ -104,7 +104,7 @@ struct Detail: View {
             }
             if truncated { Text("Preview truncated").font(.footnote).foregroundStyle(.secondary) }
           }.padding(.horizontal, 16).padding(.vertical, 12)
-        }.overlay { edgeSwipe }
+        }.overlay { if onClose != nil { edgeSwipe } }
         bar
       }
     }
@@ -146,7 +146,6 @@ struct Detail: View {
             let distance = drag.translation.width
             guard distance >= 8, distance > abs(drag.translation.height) else { return }
             if distance > bounds.size.width * 0.35 || drag.velocity.width > 800 {
-              // Hold the last drag position as SwiftUI resets its gesture state.
               exitOffset = distance
               close()
             }

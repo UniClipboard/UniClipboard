@@ -261,6 +261,10 @@ and `SectionUiTest.adbSetupTracksOnlyTheCurrentAuthorization` on the Dev build.
 Verify disabled directions, cancellation without writes, explicit method confirmation
 and removal of stale ADB instructions after refresh. The synthetic host does not grant OS permissions.
 
+### Android remote history search
+
+The [native Android suite](../app/android/README.md#原生回归测试) also runs `HomeUiTest.otherDevicesKeepsBothOriginsAcrossKeywordAndMenuChanges` on a disposable emulator. Select Other devices from shortcuts, enter a keyword, clear the filter and reselect it from the menu. Both paths keep the two origin kinds without a device ID. The [store regression](../internal/store/search_revoked_source_test.go) checks retained and excluded records separately.
+
 ### Mobile device status
 
 Run the Android `SectionUiTest` from the [native Android acceptance guide](../app/android/README.md). The suite checks that device refresh keeps the ready card stable.

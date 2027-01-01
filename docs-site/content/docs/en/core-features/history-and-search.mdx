@@ -108,9 +108,11 @@ Search rules:
 - `%`, `_`, `and` and `or` match literally. Entering `Hi and 你好` requires the term `and` too.
 - Text search skips pinyin matching, OCR, accent folding, and web fetching. Filter suggestions support pinyin.
 
-You can filter by type (text, rich text, image, file, folder), tag, source (local, a specific device, external, migrated), file extension, and time range. See [Search Syntax](../reference/search-syntax) for the exact input syntax.
+On Desktop, you can filter by type (text, rich text, image, file, folder), tag, source (local, a specific device, external, migrated), file extension, and time range. See [Search Syntax](../reference/search-syntax) for the exact input syntax.
 
 ![Filtering local history in Desktop using keywords and #tag, @device, and /type syntax](/images/docs/core-features/history-search-filters.png)
+
+On Android and iOS, select **Other devices** to [find received items](./mobile#find-received-items) with or without a keyword. This filter includes items from external channels.
 
 <Callout>
 The CLI does not currently have a full-text search command; `unic history list` only supports filtering by type, tag, and source.

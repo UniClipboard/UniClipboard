@@ -255,7 +255,7 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 ### Native Android pixel gate
 
-Developer options uses the [smoothness replay](../app/android/README.md#开发者选项中的流畅度检测).
+Developer options uses the [smoothness replay](../app/android/README.md#ui-smoothness-in-developer-options).
 `SectionUiTest.developerStatsRefreshAndResetWithoutChangingTransport` checks
 that passive refresh preserves the snapshot, explicit refresh adds a sampled
 page and reset removes the samples without writing transport settings.

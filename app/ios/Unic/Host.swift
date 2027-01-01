@@ -60,6 +60,8 @@ final class AppState: ObservableObject {
   @Published private(set) var sync = [String: Bool]()
   @Published private(set) var telemetry = false
   @Published private(set) var historyVersion = 0
+  @Published private(set) var pendingPhotos = [UUID]()
+  private var committedPhotos = [UUID: String]()
   @Published var incoming: Clip?
   private var scanNeeded = true
   @Published var hint: Int?
@@ -70,7 +72,12 @@ final class AppState: ObservableObject {
   private var ready = false
   private var instance: String?
   private var revision: String?
-  private(set) var generation = 0
+  private(set) var generation = 0 {
+    didSet {
+      if !pendingPhotos.isEmpty { pendingPhotos.removeAll() }
+      committedPhotos.removeAll()
+    }
+  }
   private var refreshTask: Task<Void, Never>?
   private var pendingRefresh = false
   private var booting = false
@@ -311,6 +318,35 @@ extension AppState {
       scanNeeded = true
       report(error)
     }
+  }
+
+  func pickImage(camera: Bool, isCurrent: @escaping @MainActor () -> Bool) {
+    let id = UUID()
+    perform {
+      do {
+        let historyID = try await self.host.pickImage(camera: camera, photoSelected: {
+          if isCurrent() { self.pendingPhotos.insert(id, at: 0) }
+        }, isCurrent: isCurrent)
+        guard self.pendingPhotos.contains(id) else { return }
+        guard let historyID, !historyID.isEmpty else {
+          self.pendingPhotos.removeAll { $0 == id }
+          return
+        }
+        self.committedPhotos[id] = historyID
+        self.historyVersion += 1
+      } catch {
+        if self.pendingPhotos.contains(id) { self.pendingPhotos.removeAll { $0 == id } }
+        throw error
+      }
+    }
+  }
+
+  func historyPageFinished() -> Set<String> {
+    guard !committedPhotos.isEmpty else { return [] }
+    let ids = Set(committedPhotos.values)
+    pendingPhotos.removeAll { committedPhotos[$0] != nil }
+    committedPhotos.removeAll()
+    return ids
   }
 
   func perform(_ work: @escaping () async throws -> Void) {

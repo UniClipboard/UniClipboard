@@ -83,7 +83,7 @@ extension EngineHost {
   }
 
   @MainActor
-  private func presentImagePicker(camera: Bool, promise: HostReply) {
+  private func presentImagePicker(camera: Bool, photoSelected: @escaping @MainActor () -> Void, promise: HostReply) {
     guard let presenter = presenter(), activeMediaPicker == nil else {
       promise.reject(
         UnicModuleException(
@@ -95,7 +95,7 @@ extension EngineHost {
         UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"camera unavailable\"}"))
       return
     }
-    let coordinator = MediaPickerCoordinator { [weak self] image in
+    let coordinator = MediaPickerCoordinator(photoSelected: photoSelected) { [weak self] image in
       guard let self else {
         if case .file(let file) = image { file.remove() }
         promise.resolve("{\"cancelled\":true}")
@@ -142,16 +142,20 @@ extension EngineHost {
     }
   }
 
-  @MainActor func pickImage(camera: Bool, isCurrent: @MainActor () -> Bool) async throws {
+  @MainActor func pickImage(
+    camera: Bool, photoSelected: @escaping @MainActor () -> Void, isCurrent: @MainActor () -> Bool
+  ) async throws -> String? {
     guard isCurrent() else { throw CancellationError() }
     if camera {
       let authorized = await AVCaptureDevice.requestAccess(for: .video)
       guard isCurrent() else { throw CancellationError() }
       guard authorized, isForeground else { throw NativeFailure.camera }
     }
-    let _: String = try await withCheckedThrowingContinuation {
-      presentImagePicker(camera: camera, promise: HostReply($0))
+    let result: String = try await withCheckedThrowingContinuation {
+      presentImagePicker(camera: camera, photoSelected: photoSelected, promise: HostReply($0))
     }
+    let submission = try? object(result)["submission"] as? Fields
+    return submission?["history_id"] as? String
   }
 
   func imagePreview(_ id: String) async throws -> String {

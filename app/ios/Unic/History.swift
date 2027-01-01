@@ -21,6 +21,7 @@ struct History: View {
   @State private var cursor: String?
   @State private var pageRevision = ""
   @State private var loading = true
+  @State private var decodingPhotos = Set<String>()
   @State private var error = false
   @State private var deleting = [Clip]()
   @State private var sending: Clip?
@@ -38,6 +39,13 @@ struct History: View {
     searching && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filter.empty
   }
   private var selected: [Clip] { items.clips.filter { selection.contains($0.id) } }
+  private var pendingPhotos: [UUID] {
+    guard !searching, !selecting, filter.empty || filter.kind == "image" || filter.kind == "file" else { return [] }
+    return state.pendingPhotos
+  }
+  private var showEmpty: Bool {
+    pendingPhotos.isEmpty && items.clips.isEmpty && cursor == nil && !loading && !error
+  }
   private var resultCount: Int? {
     items.clips.isEmpty && (cursor != nil || loading || error) ? nil : items.clips.count
   }
@@ -111,7 +119,7 @@ struct History: View {
             }.accessibilityIdentifier("history-search-shortcuts")
           } else {
             collection(width: geo.size.width)
-            if items.clips.isEmpty && cursor == nil && !loading && !error {
+            if showEmpty {
               EmptyHistory(searching: searching, query: query)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .offset(y: searching ? 0 : 2.5 + geo.safeAreaInsets.bottom / 2)
@@ -167,7 +175,7 @@ struct History: View {
         ZStack {
           Color.card
           collection(width: workspace.grid)
-          if items.clips.isEmpty && cursor == nil && !loading && !error {
+          if showEmpty {
             EmptyHistory(searching: searching, query: query).allowsHitTesting(false)
           }
           if selecting { selectionActions.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 12) }
@@ -181,26 +189,47 @@ struct History: View {
     }.background(Color.page.ignoresSafeArea())
   }
 
-  @ViewBuilder private func collection(width: CGFloat) -> some View {
+  private func collection(width: CGFloat) -> some View {
+    ScrollViewReader { reader in
+      historyContent(width: width)
+        .onValueChange(of: state.pendingPhotos.first) { id in
+          if let id, pendingPhotos.contains(id) { reader.scrollTo(id, anchor: .top) }
+        }
+    }
+  }
+
+  @ViewBuilder private func historyContent(width: CGFloat) -> some View {
     if workspace.expanded || layout == "grid" {
       let columns = typeSize.isAccessibilitySize ? max(1, Int(width / 300)) : WorkspaceLayout.columns(for: width)
       ScrollView {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
+          ForEach(pendingPhotos, id: \.self) { _ in
+            PhotoSkeleton(row: false, compact: false, recessed: workspace.expanded)
+          }
           ForEach(items.clips) { clip in
             link(clip) {
               HistoryCard(clip: clip, latest: items.clips.first?.id == clip.id, selecting: selecting,
                 selected: selecting ? selection.contains(clip.id) : workspace.expanded && opened?.id == clip.id,
                 copied: copiedID == clip.id, recessed: workspace.expanded,
-                covered: !workspace.expanded && opened != nil)
+                covered: !workspace.expanded && opened != nil, previewFinished: previewCompletion(clip))
             }
           }
         }.padding(.horizontal, 16).padding(.top, 14)
         footer.padding(.bottom, 116)
       }.accessibilityHidden(covered).trackDock(shell).refreshable { await load() }
     } else {
+      let today = calendar.startOfDay(for: .now)
       List {
-        ForEach(items.groups(calendar: calendar, locale: locale)) { group in
+        ForEach(dayGroups(today: today)) { group in
           Section(group.title) {
+            if group.id == today {
+              ForEach(pendingPhotos, id: \.self) { _ in
+                PhotoSkeleton(row: true, compact: layout == "compact", recessed: false)
+                  .historyRowFrame(compact: layout == "compact")
+                  .historyRowSeparator(compact: layout == "compact")
+                  .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+              }
+            }
             ForEach(group.items) { clip in
               SwipeRow(id: clip.id, open: $openRow, enabled: !selecting, compact: layout == "compact",
                        copy: HistoryPreview.canCopy(clip, state: state) ? { copy(clip) } : nil, more: { context = clip },
@@ -208,7 +237,7 @@ struct History: View {
                 link(clip) {
                     HistoryRow(
                       clip: clip, compact: layout == "compact", selecting: selecting,
-                      selected: selection.contains(clip.id))
+                      selected: selection.contains(clip.id), previewFinished: previewCompletion(clip))
                 }
               }).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
             }
@@ -224,6 +253,20 @@ struct History: View {
 }
 
 extension History {
+  private func dayGroups(today: Date) -> [HistoryItems.DayGroup] {
+    var groups = items.groups(calendar: calendar, locale: locale)
+    if !pendingPhotos.isEmpty && !groups.contains(where: { $0.id == today }) {
+      let index = groups.first?.id == .distantFuture ? 1 : 0
+      groups.insert(.init(id: today, title: ux("history.filter.date.today"), items: []), at: index)
+    }
+    return groups
+  }
+
+  private func previewCompletion(_ clip: Clip) -> (() -> Void)? {
+    guard decodingPhotos.contains(clip.id) else { return nil }
+    return { decodingPhotos.remove(clip.id) }
+  }
+
   private func closeSearch() {
     searchFocused = false
     query = ""
@@ -286,7 +329,7 @@ extension History {
     if let cursor, !loading {
       Button("Load more") { Task { await load(after: cursor) } }.accessibilityIdentifier("history-load-more")
     }
-    if loading { ProgressView().frame(maxWidth: .infinity) }
+    if loading && pendingPhotos.isEmpty { ProgressView().frame(maxWidth: .infinity) }
   }
 
   private func link<Content: View>(_ clip: Clip, @ViewBuilder content: () -> Content) -> some View {
@@ -300,7 +343,14 @@ extension History {
         opened = clip
       }
     }
-    return content().contentShape(Rectangle())
+    return content().opacity(decodingPhotos.contains(clip.id) ? 0 : 1)
+      .overlay {
+        if decodingPhotos.contains(clip.id) {
+          PhotoSkeleton(row: !workspace.expanded && layout != "grid", compact: layout == "compact",
+                        recessed: workspace.expanded)
+        }
+      }
+      .contentShape(Rectangle())
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
       .accessibilityIdentifier((workspace.expanded || layout == "grid" ? "history-card-" : "history-row-") + clip.id)
       .accessibilityAddTraits(selecting && selection.contains(clip.id) ? .isSelected : [])
@@ -373,6 +423,13 @@ extension History {
       let matching = try await result.matching(expected.filter.kind, state: state)
       guard requestID == id, !Task.isCancelled, expected == key else { return }
       apply(result, matching: matching, firstPage: after == nil)
+      if after == nil {
+        let imported = state.historyPageFinished()
+        if !imported.isEmpty || !decodingPhotos.isEmpty {
+          decodingPhotos = decodingPhotos.union(imported).intersection(
+            matching.lazy.filter { $0.displayKind == .file || $0.displayKind == .image }.map(\.id))
+        }
+      }
       if after == nil && expected.query.isEmpty && expected.filter.empty {
         await Task.yield()
         if requestID == id && expected == key { UnicStartup.finish("") }
@@ -380,6 +437,8 @@ extension History {
     } catch {
       guard !Task.isCancelled, requestID == id, expected == key else { return }
       if after == nil {
+        _ = state.historyPageFinished()
+        decodingPhotos.removeAll()
         items.apply([], first: true, pinsFirst: false)
         selection.removeAll()
         cursor = nil

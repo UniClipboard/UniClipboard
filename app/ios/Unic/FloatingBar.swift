@@ -231,11 +231,9 @@ struct FloatingBar: View {
     case .file: shell.importing = true
     case .image, .camera:
       let epoch = state.generation
-      state.perform {
-        try await state.host.pickImage(camera: action == .camera) {
-          menuID == id && !shell.expanded && shell.tab == .clipboard && !shell.immersive
-            && !shell.showingTransfers && state.generation == epoch && state.active && state.incoming == nil
-        }
+      state.pickImage(camera: action == .camera) {
+        menuID == id && !shell.expanded && shell.tab == .clipboard && !shell.immersive
+          && !shell.showingTransfers && state.generation == epoch && state.active && state.incoming == nil
       }
     }
   }

@@ -152,6 +152,7 @@ struct HistoryThumbnail: View {
   @Environment(\.displayScale) private var scale
   let clip: Clip
   let edge: CGFloat
+  var previewFinished: (() -> Void)? = nil
   @State private var thumbnail: (key: String, image: UIImage)?
   var body: some View {
     let pixels = Int(ceil(edge * scale))
@@ -166,8 +167,9 @@ struct HistoryThumbnail: View {
     }.frame(width: edge, height: edge).background(clip.displayKind.tint.opacity(0.11))
       .clipShape(RoundedRectangle(cornerRadius: 10))
       .preference(key: PreviewedImageID.self, value: image == nil ? nil : clip.id)
-      .task(id: state.active ? key : "") {
+      .task(id: state.active ? "\(key)-\(previewFinished != nil)" : "") {
         guard state.active else { return }
+        defer { if !Task.isCancelled { previewFinished?() } }
         if image != nil {
           if clip.displayKind == .file { _ = try? await HistoryPreview.matchesFile(clip, state: state) }
           return

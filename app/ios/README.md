@@ -116,6 +116,22 @@ replacement. The live suite owns paste permission, scanner cancellation,
 diagnostic sharing and native history intake. The external suite checks authenticated clipboard access, suspension,
 stream closure and restart. The Go Engine retains the authority to validate device fingerprints, revisions and explicit approval.
 
+### Image file copy
+
+Use a fresh signed development installation on a disposable iPhone simulator
+with clipboard sharing disabled. Start in grid mode with an empty profile.
+Supply a small synthetic JPEG. The flow stages the file with a generic MIME,
+opens detail, checks the success label after native PNG read-back and resumes the app.
+A second card fails acceptance. Check the binding receipt separately for
+the original bytes and absence of a send operation.
+
+```sh
+IOS_HISTORY_JPEG=/absolute/path/to/fixture.jpg node e2e/mobile/run-flow.mjs \
+  --platform ios --device "$UDID" --flow app/mobile/e2e/flows/ios-file-copy.mjs \
+  --output "$evidence/file-copy"
+go -C bindings run ./e2e/image-capture
+```
+
 ### History response workload
 
 Use the same isolated iPhone after the gestures suite. Set
@@ -137,7 +153,7 @@ node e2e/mobile/run-flow.mjs --platform ios --device "$UDID" \
 For each of eight opens, subtract `tap` from `detail` in the same row.
 These are simulator uptime milliseconds through SwiftUI appearance.
 Report the median and range alongside the raw events. The final row must
-contain `double` without `open`, `detail`, `detailImage` or `copy`.
+contain `double`, one `copy` and one `copied` without `open`, `detail` or `detailImage`.
 Review the recording for press feedback and input after dismissal. Compare
 both zoom screenshots for the same content at different scales. A missing
 sample, failed flow or unavailable image invalidates the run.

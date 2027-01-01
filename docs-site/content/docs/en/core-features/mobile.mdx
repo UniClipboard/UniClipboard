@@ -41,6 +41,20 @@ In **Clipboard**, tap the search field.
 - **Already typed a keyword?** Choose **Source → Other devices** to filter the results without retyping it.
 - **Only want items from external channels?** On Android, choose **External source** from the search shortcuts or the **Source** menu.
 
+### Copy an image from a file
+
+On Android and iOS, you can paste a picture into a chat or document even if you received it as a file.
+
+1. Open **Clipboard** and tap an item that contains just one image file.
+2. On Android, tap **Copy**. TIFF files can show only a filename. On iOS, wait for the image preview, then tap **Copy**.
+3. Switch to an app that supports pasting images and tap **Paste**.
+
+On both platforms, the image must be at most 8192 pixels per side and 20 million pixels in total. If it exceeds either limit, Unic cannot copy it as an image. Android accepts files up to 128 MiB for conversion. On iOS, files larger than 32 MiB have no preview or **Copy** action. A preview alone does not guarantee support. For example, iOS can preview BMP files but cannot copy them as images.
+
+Unic copies PNG files directly and converts JPEG, TIFF, GIF, WebP, HEIC, and HEIF images to PNG. For TIFF, use an 8-bit image. Unic cannot convert 16-bit TIFF files. For animated GIFs and WebP images, Unic copies only the first frame. To keep the animation, share the original file.
+
+This action only updates the clipboard on this device. Unic keeps the original file without adding a new history item or syncing the copied image again.
+
 ### Share an image from your phone to your computer
 
 Want to paste an image on your computer and keep the original file too? Update Unic on both devices, then [pair them](./devices).
@@ -104,7 +118,7 @@ In **Clipboard**, tap a card or list row to see its details. Long-press it to op
 - **Quick copy**. Double-tap a supported text or image item to copy it. If the text exceeds 4 MiB, copying the whole item or automatically copying incoming text leaves your clipboard unchanged.
 - **Open a link**. The **Open in browser** icon appears in details only when the entire text is a single valid HTTP or HTTPS URL.
 - **Work with several items**. **Share** and **Delete** apply to all selected items. To use **Copy** or **Send to**, select just one item.
-- **Find image files**. In search, choose **Type → Image** to include single image files that Unic can preview (up to 32 MiB). They still appear under **File**. You can save or share the original file, but you can’t copy the image directly. Tap **Load more** to look for older images.
+- **Find image files**. In search, choose **Type → Image** to include single image files that Unic can preview (up to 32 MiB). They still appear under **File**. You can [copy the image](#copy-an-image-from-a-file) or keep the original format by saving or sharing the file. Tap **Load more** to look for older images.
 
 When you switch from the **Clipboard** grid to **Devices** or **Settings**, Unic keeps the thumbnails that were on screen. When you return to **Clipboard**, those thumbnails don’t need to reload if the items and card widths are unchanged.
 

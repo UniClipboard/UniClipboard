@@ -570,6 +570,8 @@ Gradle builds debug, release and instrumentation APKs. The release workflow
 and F-Droid use this project directly. Native acceptance runs the Android
 instrumentation suite and checks the exact standalone release APK.
 
+<a id="native-ios-application"></a>
+
 ## Mobile clients and in-process Engine
 
 See the [native iOS application](../contracts/mobile-client-contract.md#native-ios-application), [mobile client contract](../contracts/mobile-client-contract.md) and [iOS extensions](../contracts/ios-extensions-contract.md) for UI, clipboard access and App Group ownership.

@@ -328,7 +328,7 @@ jobs:
             [[ ${ready%$'\r'} == 1 ]] || return 1
             if [[ "$PAGES" == 16384 ]]; then
               timeout 5s adb -s emulator-5554 shell \
-                'test "$(settings get global device_provisioned)" = 1 && test "$(settings get secure user_setup_complete)" = 1' 2>/dev/null
+                "test \"\$(settings get global device_provisioned)\" = 1 && test \"\$(settings get secure user_setup_complete)\" = 1" 2>/dev/null
             fi
           }
           stable=0

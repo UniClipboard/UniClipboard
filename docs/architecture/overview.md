@@ -584,8 +584,9 @@ instrumentation suite and checks the exact standalone release APK.
 [HomeContent](../../app/android/src/main/java/HomeContent.kt) uses Material
 [Fade Through](https://m3.material.io/styles/motion/transitions/transition-patterns)
 between top-level destinations. The outgoing tab fades out before the new tab
-fades in. The navigation bar stays mounted. If the first snapshot is pending,
-the previous body stays visible until data or an error arrives. The outgoing
+fades in. The navigation bar stays mounted. When switching root tabs, the previous
+body stays visible during loading only if the destination has no snapshot
+and no error. A retained snapshot lets the transition start immediately. The outgoing
 tab releases its preview subscriptions and stops dispatching actions. Each
 outgoing card keeps its last displayed preview in the composition until the
 card leaves the screen. The preview store can release the live result immediately.

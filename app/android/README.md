@@ -248,3 +248,30 @@ adb -s "$SERIAL" shell am instrument -w app.uniclipboard.android.dev.test/androi
 10. 点加号，依次拍照、选取相册中的合成图片、从下载目录选择测试文档。每次先取消再确认。取消后首项不变，确认后应看到图片或带扩展名的文件卡片。查看文件详情，核对名称、大小和本地状态。
 11. 在搜索框输入一个唯一测试词，用系统复制菜单复制，然后退出搜索，点「上传剪贴板」。检查新首项。长按记录或从详情打开「发送到」，空设备列表应显示「暂无设备」。分词后点纸飞机，检查可编辑的草稿和文件选择取消后草稿保留。无设备时保存后返回首页，检查新增文本。
 12. 在获准的双端实验配置中，用一次性样本分别验证点按直发、长按多选、取消和一键群发。提交前撤销的目标不得收到内容。关闭面板后从首页右下角恢复进行中的传输。对照接收端历史与发送端回执，仅 remote_received 表示远端已接收。检查接收前的排队、等待确认和中转暂存不会提前标为已发送。
+
+## Android pixel gate
+
+Use the [Android gate skill](../../.agents/skills/unic-android-ui-gate/SKILL.md) for the eight invariants and how to add a scene.
+The [PR workflow](../../.github/workflows/android-ui-gate.yml) reuses mobile native acceptance.
+Run from the repository root on a fresh disposable x86_64 emulator with clipboard sharing disabled and animator duration scale 1. Use the dev debug APK and its matching test APK. Lab skips host checks.
+
+```bash
+export UNIC_MOBILE_RELEASE_PLATFORM=android UNIC_ANDROID_ABI_TARGETS=android/amd64
+./bindings/scripts/build-mobile.sh
+(cd app/android && sh gradlew -PunicAbiFilters=x86_64 assembleDebug assembleDebugAndroidTest)
+serial=emulator-5554
+out=.artifacts/android-designspec/$(date +%s)
+mkdir -p "$out"
+adb -s "$serial" install app/android/build/outputs/apk/debug/unic-android-debug.apk
+adb -s "$serial" install app/android/build/outputs/apk/androidTest/debug/unic-android-debug-androidTest.apk
+adb -s "$serial" shell am instrument -w -r app.uniclipboard.android.dev.test/androidx.test.runner.AndroidJUnitRunner > "$out/instrumentation.txt"
+python3 -B e2e/mobile/android_ui_gate.py "$out/instrumentation.txt"
+```
+
+Each root, settings route and device detail receives two equivalent revisions in light and dark mode.
+Compare the first three Compose frames of each revision and the settled output. Verify node identity,
+bounds and toggle state alongside pixels. Motion and action cases use separate windows and regions.
+[PixelGate](src/androidTest/java/PixelGate.kt) saves before, after and magenta pixel differences
+for failed frame comparisons under the debug app's files/ui-gate. CI collects them in ui-gate.tar.
+These comparisons detect changes within the sampled sequence. A consistently incorrect static
+layout, an unregistered overlay or a frame outside the sample window still needs targeted coverage.

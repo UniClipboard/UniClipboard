@@ -1,0 +1,23 @@
+# id	law	fault	test	sample
+AND-FLICKER-001	Continuity	drop	dismissCompletedSendKeepsCardObserversAcrossRepeatedRefreshes	History disappears on delivery
+AND-FLICKER-002	Locality	black	pinKeepsTheScrimAndPreview	Pin toggles a black scrim
+AND-FLICKER-003	Identity	detach	fileThumbnailSurvivesRevisionAndPlacement	Pin evicts a visible thumbnail
+AND-FLICKER-004	Idempotency	read	reselectingRootTabsNeverStartsRefresh	Reselect Devices
+AND-FLICKER-005	Idempotency	read	reselectingRootTabsNeverStartsRefresh	Reselect Settings
+AND-FLICKER-006	Authenticity	unknown	settingsWaitForHostValuesAndKeepSwitchColorsDuringRefresh	Unknown switch displayed as off
+AND-FLICKER-007	Refresh	dim	syncReadyCardStaysStillAcrossTwoRefreshes	Ready card dims twice
+AND-MOTION-001	Motion	jump	navigationTravelsBetweenEveryOrderedPair	Clipboard and Devices hard cut
+AND-MOTION-002	Identity	recreate	rootTabsKeepTheSameNavigationNodesInAllSixDirections	Clipboard and Settings recreate navigation
+AND-MOTION-003	Motion	gap	navigationTravelsBetweenEveryOrderedPair	First transition misses frames
+AND-MOTION-004	Motion	jump	searchAndFilterHaveIntermediateFrames	Search and filter jump
+AND-MOTION-005	Motion	rush	navigationTravelsBetweenEveryOrderedPair	Animation ends too early
+AND-VISUAL-001	Locality	bleed	pressIsClippedToThePill	Square press feedback
+AND-VISUAL-002	Geometry	move	recipientTrackStartsAtTopAndFollowsConcentricCornersClockwise	Avatar loses inset track
+AND-VISUAL-003	Continuity	blank	genericImageFileShowsPreviewAndKeepsFileIdentity	Image file falls back to placeholder
+AND-GEOMETRY-001	Geometry	move	everyRouteInLight	Control displaced by metadata refresh
+AND-LOCALITY-001	Locality	bleed	onlyTheChangedSwitchMayPaint	An unrelated switch repaints
+AND-IDENTITY-001	Identity	recreate	onlyMatchingPreviewChangesInvalidateACard	Unrelated preview recreated
+AND-STATE-001	Authenticity	wrong	everyRouteInDark	Same snapshot changes a toggle
+AND-STATE-002	Identity	detach	dismissCompletedSendKeepsCardObserversAcrossRepeatedRefreshes	Closing sheet restarts subscriptions
+AND-MOTION-006	Motion	reverse	navigationTravelsBetweenEveryOrderedPair	Uncommanded reversal during travel
+AND-FLICKER-008	Refresh	dim	settingsWaitForHostValuesAndKeepSwitchColorsDuringRefresh	Switch dims during passive read

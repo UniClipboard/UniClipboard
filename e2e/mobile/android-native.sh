@@ -22,8 +22,14 @@ PY
 receipt failed
 device install -r "$packages/unic-debug.apk"
 device install -r "$packages/unic-tests.apk"
-device shell am instrument -w "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.txt"
-grep -Eq '^OK \([1-9][0-9]* tests?\)' "$out/instrumentation.txt"
+# Preserve the first failure before installing the minified APK.
+device shell am instrument -w -r "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.txt"
+if ! "${PYTHON:-python3}" "$(dirname "$0")/android_ui_gate.py" "$out/instrumentation.txt"; then
+  if device shell run-as "$pkg" test -d files/ui-gate; then
+    device exec-out run-as "$pkg" tar -C files -cf - ui-gate > "$out/ui-gate.tar"
+  fi
+  exit 1
+fi
 
 # Exercise the minified app through the public intent and observe the Engine result in Compose.
 device shell am force-stop "$pkg"

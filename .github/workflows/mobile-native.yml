@@ -257,7 +257,7 @@ jobs:
           adb -s emulator-5554 shell wm dismiss-keyguard
           adb -s emulator-5554 shell settings put global window_animation_scale 0
           adb -s emulator-5554 shell settings put global transition_animation_scale 0
-          adb -s emulator-5554 shell settings put global animator_duration_scale 0
+          adb -s emulator-5554 shell settings put global animator_duration_scale 1
           bash e2e/mobile/android-native.sh emulator-5554 "$RUNNER_TEMP" e2e/results/android-native
       - uses: actions/upload-artifact@v4
         if: always()

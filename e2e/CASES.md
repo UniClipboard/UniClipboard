@@ -244,6 +244,10 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 Use the [mobile acceptance guide](../app/mobile/e2e/README.md) and [mobile runner](mobile/README.md).
 Use the controller for multi-step suites. Individual modules include setup and fixture steps.
 
+### Native Android pixel gate
+
+E3, disposable emulator. [Replay the native suite](../app/android/README.md#android-pixel-gate) with animations enabled. Require both themes, all root pairs, intermediate frames and every [counterexample](../app/android/src/androidTest/assets/designspec/counterexamples.tsv) rejected by its own law. Check the associated real Compose tests ran.
+
 ### Mobile device status
 
 Run the Android `SectionUiTest` from the [native Android acceptance guide](../app/android/README.md). The suite checks that device refresh keeps the ready card stable.

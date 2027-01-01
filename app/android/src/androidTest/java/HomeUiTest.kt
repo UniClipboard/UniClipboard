@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
@@ -273,18 +274,21 @@ class HomeUiTest {
         ui.onNodeWithText("Desktop").assertIsDisplayed()
         ui.runOnIdle { state = state.copy(send = SendUiState()) }
         ui.runOnIdle { events.clear() }
-        repeat(3) {
+        fun shot() = Shot(ui.onRoot().captureToImage().asAndroidBitmap())
+        val visible = shot()
+        repeat(3) { round ->
             ui.runOnIdle { state = state.revalidate() }
             ui.runOnIdle {
                 assertSame(state.feed, events.filterIsInstance<HomeAction.LoadPage>().last().feed)
                 state = state.withFeed(state.feed.copy(loading = true))
             }
             ui.onNodeWithText("Sample card1").assertIsDisplayed()
+            PixelGate.compare("delivery-loading-$round", visible, shot(), Law.Continuity)
             ui.runOnIdle { state = state.withFeed(state.feed.loaded(Page(rows.map { it.copy() }, ""), 0)) }
         }
         ui.runOnIdle {
             assertEquals(3, events.filterIsInstance<HomeAction.LoadPage>().size)
-            assertTrue(events.none { it is HomeAction.Observe })
+            PixelGate.repeated(0, events.count { it is HomeAction.Observe })
         }
     }
 

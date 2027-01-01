@@ -1,0 +1,26 @@
+name: Android pixel gate
+
+on:
+  pull_request:
+    paths:
+      - 'app/android/**'
+      - 'bindings/**'
+      - 'e2e/mobile/android*'
+      - '.github/workflows/android-ui-gate.yml'
+      - '.github/workflows/mobile-native.yml'
+      - '.agents/skills/unic-android-ui-gate/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    uses: ./.github/workflows/mobile-native.yml
+    with:
+      platform: android
+      source_sha: ${{ github.sha }}

@@ -272,6 +272,15 @@ final class PixelScenes {
     moves.append(["from": start.rawValue, "to": target.rawValue, "turn": turn, "samples": samples])
   }
 
+  // A parent can reappear before the outgoing page detaches from the window.
+  private func waitForDismissal(_ route: String, parent: String) async throws {
+    for _ in 0..<150 {
+      if visible(route) == nil, let view = visible(parent), !view.bounds.isEmpty { return }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    throw Failure.missing("dismiss-" + route)
+  }
+
   private func presentations(_ state: AppState, _ shell: AppNavigation) async throws {
     func settle() async throws { try await Task.sleep(for: .milliseconds(850)) }
 
@@ -290,13 +299,7 @@ final class PixelScenes {
       begin(route + "-close", target: route)
       command.send((route, false))
       try await settle()
-      // Interactive zoom can outlive the ordinary sheet transition. Never
-      // dismiss a parent while its child is still attached to the window.
-      for _ in 0..<150 {
-        if visible(route) == nil, let view = visible(parent), !view.bounds.isEmpty { break }
-        try await Task.sleep(for: .milliseconds(50))
-      }
-      guard visible(route) == nil, visible(parent) != nil else { throw Failure.missing("dismiss-" + route) }
+      try await waitForDismissal(route, parent: parent)
       try end()
       records[index]["exit"] = sample()
       try capture(route + "-exit")
@@ -401,7 +404,7 @@ final class PixelScenes {
         begin("settings-" + route + "-close", target: "settings-" + route)
         open.send("")
         try await Task.sleep(for: .milliseconds(550))
-        _ = try await wait("settings-auto-apply")
+        try await waitForDismissal("settings-" + route, parent: "settings-auto-apply")
         try end()
       }
       try await presentations(state, shell)

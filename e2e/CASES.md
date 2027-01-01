@@ -267,7 +267,7 @@ The [native Android suite](../app/android/README.md#原生回归测试) also run
 
 ### Mobile device status
 
-Run the Android `SectionUiTest` from the [native Android acceptance guide](../app/android/README.md). The suite checks that device refresh keeps the ready card stable.
+Run the Android `SectionUiTest` from the [native Android acceptance guide](../app/android/README.md). The suite checks that device refresh keeps the ready card stable. It also checks the ZIP action, local report preview, back navigation, explicit upload and deletion confirmation using synthetic receipts.
 
 ### Live history, device settings and paste access
 

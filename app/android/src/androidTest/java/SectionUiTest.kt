@@ -224,6 +224,55 @@ class SectionUiTest {
         push.assertIsOff().assertIsEnabled()
     }
 
+    @Test fun reportsRequireExplicitUploadAndReturnToDiagnostics() {
+        if (BuildConfig.LAB) return
+        val data = runBlocking { repository.load(AppTab.Settings, null) }
+        var section by mutableStateOf(SectionState(AppTab.Settings, SettingPage.Diagnostics, data = data))
+        val commands = mutableListOf<ReportOperation>()
+        var archives = 0
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = section), { action ->
+                    when (action) {
+                        ReportAction.Open -> section = section.copy(reports = ReportPanel(preview = ReportSummary(12, 3040, true)))
+                        ReportAction.Export -> archives++
+                        ReportAction.Dismiss -> section = section.copy(reports = null)
+                        is ReportAction.Command -> commands.add(action.operation)
+                        else -> Unit
+                    }
+                })
+            }
+        }
+        ui.onNodeWithText(label(R.string.report_zip)).performScrollTo().performClick()
+        val entry = ui.onNodeWithText(label(R.string.report_entry)).performScrollTo()
+        val original = entry.fetchSemanticsNode()
+        entry.performClick()
+        assertEquals(original.id, entry.fetchSemanticsNode().id)
+        ui.onNodeWithTag("support-report-summary").assertIsDisplayed()
+        ui.onNodeWithText(label(R.string.report_partial)).assertExists()
+        ui.onNodeWithTag("support-report-id").assertDoesNotExist()
+        ui.onNodeWithText(label(R.string.cancel)).assertDoesNotExist()
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        ui.runOnIdle { assertNull(section.reports) }
+        ui.onNodeWithTag("support-report-summary").assertDoesNotExist()
+        assertEquals(original.id, entry.fetchSemanticsNode().id)
+        ui.onNodeWithText(label(R.string.report_entry)).performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(1, archives); assertTrue(commands.isEmpty()) }
+        ui.onNodeWithTag("support-report-upload").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(ReportOperation.Upload), commands)
+            section = section.copy(reports = ReportPanel(listOf(ReportReceipt("demo", 1, 100, false, false)), 0))
+        }
+        ui.onNodeWithText(label(R.string.report_delete)).performScrollTo().performClick()
+        ui.onNodeWithText(label(R.string.cancel)).performClick()
+        ui.runOnIdle { assertEquals(1, commands.size) }
+        ui.onNodeWithText(label(R.string.report_delete)).performScrollTo().performClick()
+        val confirmation = isDialog() and hasAnyDescendant(hasText(label(R.string.report_delete_title)))
+        ui.onNode(hasText(label(R.string.report_delete)) and hasAnyAncestor(confirmation)).performClick()
+        ui.runOnIdle { assertEquals(listOf(ReportOperation.Upload, ReportOperation.Delete), commands) }
+    }
+
     @Test fun tabsOpenDevicesAndEverySettingsDetail() {
         val data = runBlocking { repository.load(AppTab.Devices, null) }
         val settings = runBlocking { repository.load(AppTab.Settings, null) }

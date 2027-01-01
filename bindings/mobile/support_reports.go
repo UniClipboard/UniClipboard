@@ -9,7 +9,7 @@ import (
 	"github.com/uniclipboard/unic/internal/supportreports"
 )
 
-// SupportReports owns one foreground iOS sheet's frozen previews and retry
+// SupportReports owns one foreground mobile session's frozen previews and retry
 // state. Only the shared client writes owner credentials to its private journal.
 type SupportReports struct {
 	mu      sync.Mutex
@@ -19,10 +19,10 @@ type SupportReports struct {
 }
 
 func NewSupportReports(logDirectory, ownerDirectory, version, build string) *SupportReports {
-	if runtime.GOOS != "ios" {
+	if runtime.GOOS != "ios" && runtime.GOOS != "android" {
 		return nil
 	}
-	app := supportreports.App{Platform: "ios", Version: version, Build: build}
+	app := supportreports.App{Platform: runtime.GOOS, Version: version, Build: build}
 	return &SupportReports{client: supportreports.New(logDirectory, ownerDirectory, app, nil)}
 }
 

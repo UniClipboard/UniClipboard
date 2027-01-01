@@ -23,6 +23,7 @@ class EngineBridgeService : Service() {
   @Volatile private var client: IEngineUi? = null
   @Volatile private var migrationCancel: CancelToken? = null
   private var clientDeath: IBinder.DeathRecipient? = null
+  private val reports = AndroidSupportReports()
   private var migration: MigrationSession? = null
   private val sendSessions = mutableMapOf<String, CancelToken>()
 
@@ -80,6 +81,7 @@ class EngineBridgeService : Service() {
     clientDeath?.let { binder.unlinkToDeath(it, 0) }
     clientDeath = null
     client = null
+    reports.close()
     migrationCancel?.cancel()
     sendSessions.values.forEach { it.cancel() }
     sendSessions.clear()
@@ -102,6 +104,12 @@ class EngineBridgeService : Service() {
       checkClient(ui)
       val args = JSONArray(input.text())
       val result = when (method) {
+        "openReports" -> synchronized(this@EngineBridgeService) {
+          checkClient(ui)
+          reports.open(applicationContext, args.getString(0))
+        }
+        "closeReports" -> effect { reports.close(args.getString(0)) }
+        "reportAction" -> reports.run(args.getString(0), args.getString(1), args.getLong(2))
         // A submission may still occupy the engine dispatcher when the sheet closes.
         "beginSendSession" -> beginSendSession(ui)
         "cancelSendSession" -> effect { cancelSendSession(ui, args.getString(0)) }
@@ -191,7 +199,10 @@ class EngineBridgeService : Service() {
     return when (method) {
       "foreground" -> effect {
         if (args.getBoolean(0)) UnicEngineHost.onActivityEntersForeground(app, ::hasWindowFocus)
-        else UnicEngineHost.onActivityEntersBackground(app)
+        else {
+          reports.close()
+          UnicEngineHost.onActivityEntersBackground(app)
+        }
       }
       "foregroundFocus" -> effect { UnicEngineHost.onActivityWindowFocusGained(app, ::hasWindowFocus) }
       "initialize" -> UnicEngineHost.initializeEngine(

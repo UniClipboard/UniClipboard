@@ -39,6 +39,7 @@ internal class SectionController(
     private var grant: JSONObject? = null
     private var loginTimeout: Job? = null
     private var preparingLogin: Job? = null
+    private val diagnostics = ReportController(history, scope, lifetime, { state }, { state = it }, message, emit)
 
     private fun cancelLogin() {
         preparingLogin?.cancel()
@@ -117,6 +118,7 @@ internal class SectionController(
     }
 
     fun stop() {
+        diagnostics.close()
         updates.stop()
         closePairing()
         if (login == null && grant == null) cancelLogin()
@@ -127,6 +129,7 @@ internal class SectionController(
 
     fun handle(action: SectionAction) {
         when (action) {
+            is ReportAction -> if (ready() && !BuildConfig.LAB) diagnostics.handle(action)
             is ExternalAction -> external(action)
             is UpdateAction -> updates.handle(action)
             SectionAction.Login -> beginLogin()
@@ -138,7 +141,7 @@ internal class SectionController(
             }
             is SectionAction.Page -> go(state.navigate(AppTab.Settings, action.page))
             is SectionAction.Device -> go(state.navigate(AppTab.Devices, device = action.id))
-            SectionAction.Back -> go(state.back())
+            SectionAction.Back -> if (state.reports != null) diagnostics.close() else go(state.back())
             SectionAction.Refresh -> refresh()
             is SectionAction.Theme -> {
                 prefs.edit { putString("theme", action.value.name) }
@@ -259,6 +262,7 @@ internal class SectionController(
     }
 
     private fun go(next: SectionState) {
+        diagnostics.close()
         if (state.page == SettingPage.About) updates.leaveAbout()
         closePairing()
         cancelLogin()
@@ -294,7 +298,7 @@ internal class SectionController(
     }
 
     private fun refresh() {
-        if (state.saving) return
+        if (state.saving || state.reports != null) return
         val request = ++generation
         read?.cancel()
         val target = state

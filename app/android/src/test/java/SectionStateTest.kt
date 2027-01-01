@@ -4,6 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SectionStateTest {
+    @Test fun reportBackDiscardsTheSnapshotAndStaleCommands() {
+        val page = SectionState().navigate(AppTab.Settings, SettingPage.Diagnostics)
+        val panel = ReportPanel(preview = ReportSummary(12, 1024, false))
+        val upload = ReportAction.Command(panel, ReportOperation.Upload)
+        assertTrue(panel.allows(upload))
+        assertFalse(panel.copy().allows(upload))
+        val busy = panel.copy(busy = true)
+        assertFalse(busy.allows(ReportAction.Command(busy, ReportOperation.Upload)))
+        assertEquals(page, page.copy(reports = busy).back())
+        assertNull(page.copy(reports = panel).navigate(AppTab.Devices).reports)
+        val empty = ReportPanel()
+        assertFalse(empty.allows(ReportAction.Command(empty, ReportOperation.Upload)))
+    }
+
+    @Test fun reportIdExpiresAndCannotBeCopiedDuringWithdrawal() {
+        val live = ReportReceipt("demo", 10, 50, false, false)
+        assertTrue(live.canCopy(49))
+        assertFalse(live.canCopy(50))
+        val removing = ReportReceipt("demo", 10, 50, true, false)
+        assertFalse(removing.canCopy(20))
+        val panel = ReportPanel(listOf(removing), 0)
+        assertFalse(panel.allows(ReportAction.Command(panel, ReportOperation.Copy)))
+        assertTrue(panel.allows(ReportAction.Command(panel, ReportOperation.Delete)))
+    }
+
     @Test fun everySettingsPageReturnsToHubThenClipboard() {
         val root = SectionState().navigate(AppTab.Settings)
         for (page in SettingPage.entries) {

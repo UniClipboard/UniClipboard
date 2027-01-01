@@ -23,6 +23,7 @@ internal fun SectionContent(home: HomeUiState, rootScroll: ScrollState, onAction
     val scroll = if (state.atRoot) rootScroll else key(state.page, state.selectedDevice) { rememberScrollState() }
     val busy = state.loading || state.saving
     state.pairing?.let { PairingDialog(it, onAction) }
+    state.reports?.let { ReportSheet(it, onAction) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {

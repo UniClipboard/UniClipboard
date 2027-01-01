@@ -209,6 +209,14 @@ adb -s "$SERIAL" shell am start -W -a android.intent.action.SEND -t text/plain -
 2. 剪贴板访问权限页选择悬浮窗轮询、事件监听、Shizuku，检查缺少权限时的具体提示。选项本身不代表已授权。系统拒绝短信权限后开关必须保持关闭。授权成功仍需再次主动开启，验证码可能进入历史及同步路径。只在明确授权的专用设备验证正向路径。
 3. 账号页的 Dev 回调限定为 `uniclipboard-ui-shell://auth/callback`。只用合成回调验证状态值、过期、取消及重复提交。真实登录会在当前中转地址为空时启用云中转，需专用授权账号。不要记录授权请求、回调地址参数或令牌。隐私页只回读配置与实际状态，不要为验证而开启远端上传。
 
+### 诊断分享验收
+
+在隔离的 Dev 模拟器使用合成数据，打开 **设置 → 诊断日志**。
+
+1. 选择 **分享诊断包**，确认系统分享面板显示 ZIP，返回且不选接收方。
+2. 选择 **分享诊断报告**，在底部面板检查最近 24 小时的摘要、脱敏范围和保留期限。下滑、轻触遮罩或返回应关闭面板并保留诊断日志页面。重开及切换前后台均不得上传。已有报告时可从面板打开 **以往报告**。
+3. `SectionUiTest` 用合成回执检查显式上传和删除确认。用 `go -C bindings test -race ./mobile -run TestSupportReport` 验证模拟网络上的取消、回执丢失与恢复。无人值守验收不向线上上传。
+
 ## 原生回归测试
 
 [CI](../../.github/workflows/mobile-native.yml) 归档 `unic-debug.apk`、`unic-tests.apk`、`unic-native.apk` 和 `android-native-source.json`。解压后从仓库根目录执行 `bash e2e/mobile/android-native.sh emulator-5554 解压目录 .artifacts/android-replay-1`，按实际序列号替换。仅限独占测试模拟器，关闭宿主剪贴板共享。每次使用新输出目录，保留首轮现场。

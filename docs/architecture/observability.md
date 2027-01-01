@@ -306,6 +306,11 @@ Long-lived `unicd` instances (desktop-owned and standalone) run a periodic hang 
 that probes both `/v1/status` and `/v1/service`, emits a categorical `WARN` `service.hang_detected`
 event (`service_probe`, `status_probe`, `goroutines`), and writes up to `4` path-redacted
 goroutine stack snapshots (`<= 512 KiB` each) to `logs/hang-*.txt`.
+
+On Android and HarmonyOS, the local log writer verifies the opened directory
+identity and sets mode 0700 through its file descriptor. This avoids the
+sandbox-restricted fchmodat2 system call during startup.
+
 Desktop-launched `unicd` captures its Go stdout and stderr in `desktop-daemon.log`.
 The daemon rotates this log during writes, including after the Desktop owner exits.
 It retains the active file and one `.1` backup, each at most `2 MiB`.

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -114,7 +113,7 @@ func openLogRoot(dir string) *os.Root {
 	if err != nil || !st.IsDir() {
 		return nil
 	}
-	if runtime.GOOS != "android" {
+	if !logDirChmodByFD {
 		if err := base.Chmod("logs", 0o700); err != nil {
 			return nil
 		}
@@ -123,8 +122,8 @@ func openLogRoot(dir string) *os.Root {
 	if err != nil {
 		return nil
 	}
-	if runtime.GOOS == "android" {
-		if err := chmodAndroidLogDirectory(root, st); err != nil {
+	if logDirChmodByFD {
+		if err := chmodLogDirectoryByFD(root, st); err != nil {
 			_ = root.Close()
 			return nil
 		}
@@ -230,8 +229,8 @@ func (c *localLog) localWorker() {
 	}
 }
 
-func chmodAndroidLogDirectory(root *os.Root, expected fs.FileInfo) error {
-	// Android blocks the fchmodat2 syscall used by Root.Chmod.
+func chmodLogDirectoryByFD(root *os.Root, expected fs.FileInfo) error {
+	// Android and HarmonyOS can block the fchmodat2 syscall used by Root.Chmod.
 	dir, err := root.Open(".")
 	if err != nil {
 		return err

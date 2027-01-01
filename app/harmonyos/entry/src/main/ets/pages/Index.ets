@@ -7,6 +7,7 @@ import { card, line, fade, softEdge, dockSurface, Arrow, Avatar, bg, blue, bytes
   PageBackground, peerStatus, Primary, red, soft, subtle, Tile } from '../Components';
 import { DevicesPage, FingerprintReview, PeerPanel } from '../Devices';
 import { applyAppearance, Introduction, PreferencesPage } from '../Preferences';
+import { SupportReports } from '../SupportReports';
 import { HistorySearch } from '../HistorySearch';
 import { RecordView } from '../RecordView';
 import { HistoryDock, tabs } from '../HistoryDock';
@@ -133,6 +134,7 @@ struct Index {
     this.clearFile();
   }
   private handleVisibility(): void {
+    if (!this.visible && this.sheet === 'reports') this.dismiss();
     clearInterval(this.timer);
     this.generation++;
     this.cancelHistoryRead();
@@ -660,6 +662,10 @@ struct Index {
       this.switchTab(section === 'home' ? 0 : 1);
       return;
     }
+    if (section === 'reports') {
+      if (!this.busy && !this.sheet && !this.closing) this.sheet = 'reports';
+      return;
+    }
     if (section === 'name') {
       this.nickname = this.snapshot?.settings.value.device_name ?? '';
       this.sheet = 'name';
@@ -670,7 +676,14 @@ struct Index {
     this.sections.push(this.section);
     this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => { this.section = section; });
   }
+  private shareDiagnostics(): void {
+    const version = this.generation;
+    const active = (): boolean => this.active(version) && this.tab === 2 && this.section === 'diagnostics' && !this.sheet;
+    if (active()) this.run(() => this.session.shareDiagnostics(active));
+  }
+
   private backSection(): void {
+    if (this.busy && this.section === 'diagnostics') return;
     const parent = this.sections.pop() ?? '';
     this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, () => { this.section = parent; });
   }
@@ -1313,14 +1326,16 @@ struct Index {
       return '核对配对指纹';
     }
     const names: Record<string, string> = { 'retry': '重试传输', 'send': '发送到', 'compose': '添加内容',
-      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'transfers': '传输任务' };
+      'peer': '设备详情', 'pair': '添加设备', 'name': '本机名称', 'reports': '诊断报告', 'transfers': '传输任务' };
     return names[this.sheet] ?? '';
   }
 
   @Builder
   private panelContent() {
     if (this.sheet === 'compose') { this.compose() }
-    else if (this.sheet === 'name') {
+    else if (this.sheet === 'reports') {
+      SupportReports({ active: !this.closing && this.visible, granted: this.granted })
+    } else if (this.sheet === 'name') {
       Column({ space: 14 }) {
         TextInput({ text: this.nickname }).fontColor(ink).onChange((value: string) => { this.nickname = value; })
           .maxLength(60).backgroundColor(card).height(54)
@@ -1419,6 +1434,7 @@ struct Index {
           PreferencesPage({ state: this.snapshot, section: this.section, busy: this.busy, granted: this.granted,
             page: (value: string) => this.move(value), change: (modify: (s: Preferences) => void) => this.run(() => this.changeSettings(modify)),
             move: (y: number) => this.otherScroll(2, y), back: () => this.backSection(), clear: () => this.clearPreviews(),
+            shareDiagnostics: () => this.shareDiagnostics(),
             compose: () => { this.switchTab(0); this.add(); } })
         }
       }

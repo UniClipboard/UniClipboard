@@ -1,11 +1,11 @@
 ---
 title: Share a diagnostic report or export logs
-description: Share a one-time report on Desktop, Android or iPhone, copy its ID, or delete it. Export a diagnostic ZIP on a computer or phone.
+description: Share a one-time report on Desktop, Android, iPhone or the HarmonyOS development build, copy its ID, or delete it. Export a diagnostic ZIP on a computer or phone.
 ---
 
-On Desktop, Android and iPhone, you can send Unic support a report ID without attaching a file.
+On Desktop, Android, iPhone and the HarmonyOS development build, you can upload a report and send Unic support its ID. On HarmonyOS, [review the report and confirm the upload](#share-a-report-on-harmonyos).
 
-To review logs locally or skip the upload, choose **Export diagnostic logs** on Desktop, **Export diagnostic bundle** on iPhone, or [Share diagnostic ZIP](#share-a-zip-on-android) on Android.
+To review logs locally or skip the upload, choose **Export diagnostic logs** on Desktop, **Export diagnostic bundle** on iPhone, [Share diagnostic ZIP](#share-a-zip-on-android) on Android, or [Share diagnostic bundle](#share-a-diagnostic-bundle-on-harmonyos) on the HarmonyOS development build.
 
 ## Share a report on Desktop
 
@@ -144,6 +144,32 @@ On iOS 16.4 or later, you can also choose **Unic** in the share sheet to send th
     <figcaption className="mt-2">Choose a location and tap Save in the iPhone file picker.</figcaption>
   </figure>
 </div>
+
+## Share a report on HarmonyOS
+
+The HarmonyOS development build includes **Share report** (分享诊断报告). The demo never uploads reports.
+
+1. Open **Settings → Diagnostics → Share report** (设置 → 诊断信息 → 分享诊断报告). The bottom sheet opens with a preview.
+2. Check the log count for the last 24 hours, the report size, and any notice about missing records. Previewing the report does not upload it. The report includes only filtered logs, which may contain debug entries. It excludes clipboard contents, device addresses, pairing codes, and credentials.
+3. If you agree to let Unic support and its authorized diagnostic assistants read the report, tap **Confirm upload** (确认上传).
+4. After the upload succeeds, tap **Copy report ID** (复制报告编号) and send the full ID to support. The screen shows when the report expires, 7 days after upload.
+
+Reopen **Share report** on the same device, expand **Previous reports** (以往报告) and select a report by date. You can copy its ID again before it expires.
+
+- If you see **Upload unconfirmed** (等待确认上传), tap **Check status** (查询状态) first to avoid a duplicate upload. Retry only when **Retry upload** (重试上传) appears.
+- To end access early, tap **Delete report → Confirm deletion** (删除报告 → 确认删除). If deletion is unconfirmed, tap **Retry deletion** (再次删除). Support may still have access until deletion succeeds. Deleting the report cannot retract information already seen.
+
+## Share a diagnostic bundle on HarmonyOS
+
+The [HarmonyOS development build](../getting-started/install) lets you share a ZIP. The demo only shows a message and creates no file.
+
+The ZIP includes recent logs, app and system versions, and the app’s running state. It excludes clipboard contents and pairing codes. Share it only with someone you trust.
+
+1. Reproduce the problem and note the time.
+2. Open **Settings → Diagnostics** (设置 → 诊断信息) and tap **Share diagnostic bundle** (分享诊断包).
+3. Wait for the system share sheet. Choose an app and confirm the recipient, or cancel.
+
+Sharing the ZIP does not upload a report to Unic, generate a report ID, or change telemetry settings.
 
 ## Report sync issues on Android
 

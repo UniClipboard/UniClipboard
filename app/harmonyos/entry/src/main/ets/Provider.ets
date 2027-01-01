@@ -1,17 +1,31 @@
 import { camera, cameraPicker } from '@kit.CameraKit';
-import { common } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { util } from '@kit.ArkTS';
 import { Attachment, Binding, CacheUsage, Device, Discovery, Folder, History, Item, Navigation, PairCode, Part, Paste, Picture,
-  Preview, QRCode, SearchPage, SearchQuery, Settings, Snapshot, Submission, UnicEngineRuntime } from './Engine';
+  Preview, QRCode, ReportPreview, ReportSession, ReportState, SearchPage, SearchQuery, Settings, Snapshot, Submission, UnicEngineRuntime } from './Engine';
 import { capabilities, invoke, start } from './native/Bridge';
 import { approve, records } from './native/Requests';
 import { copyContent, copyDraft, discardTemp, readPaste } from './native/Clipboard';
-import { chooseFile, choosePhoto, exportPart, savePhoto, shareMedia, submit } from './native/Media';
+import { chooseFile, choosePhoto, exportPart, savePhoto, shareDiagnostics, shareMedia, submit } from './native/Media';
 
 interface Selection { id: string; expected_revision: number }
+
+class NativeReports implements ReportSession {
+  private id: string;
+  constructor(id: string) { this.id = id; }
+  prepare(): Promise<ReportPreview> {
+    return invoke<ReportPreview>('reportAction', JSON.stringify({ id: this.id, action: 'prepare' }));
+  }
+  update(action: string, index: number): Promise<ReportState> {
+    return invoke<ReportState>('reportAction', JSON.stringify({ id: this.id, action: action, index: index }));
+  }
+  close(): Promise<void> {
+    return invoke<void>('reportsClose', JSON.stringify({ id: this.id }));
+  }
+}
 
 class NativeRuntime implements UnicEngineRuntime {
   readonly navigation: Navigation = {};
@@ -48,6 +62,17 @@ class NativeRuntime implements UnicEngineRuntime {
   async openWeb(url: string): Promise<string> {
     await this.host.openLink(url);
     return '';
+  }
+  async openReports(active: () => boolean): Promise<ReportSession | null> {
+    const bundle = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+    if (!active()) return null;
+    const id = await invoke<string>('reportsOpen', JSON.stringify({
+      version: bundle.versionName, build: String(bundle.versionCode)
+    }));
+    return new NativeReports(id);
+  }
+  shareDiagnostics(active: () => boolean): Promise<string> {
+    return shareDiagnostics(this.host, active);
   }
   share(text: string, media: string[], active: () => boolean): Promise<string> {
     return shareMedia(this.host, text, media, active);

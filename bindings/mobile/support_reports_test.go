@@ -35,7 +35,7 @@ func readReportResult[T any](t *testing.T, call func() (string, error)) T {
 // DR01–DR03: verify the mobile binding over the owner protocol with telemetry
 // off. Lose the POST response after publication and the first DELETE response.
 func TestSupportReportRecoverAndDelete(t *testing.T) {
-	for _, platform := range []string{"ios", "android"} {
+	for _, platform := range []string{"ios", "android", "harmonyos"} {
 		t.Run(platform, func(t *testing.T) { exerciseReportRecovery(t, platform) })
 	}
 }

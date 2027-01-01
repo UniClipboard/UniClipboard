@@ -1,0 +1,47 @@
+// Compiled only by the disposable emulator lab through a Go build overlay.
+package supportreports
+
+import (
+	"crypto/x509"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"time"
+)
+
+func localReportService() string {
+	var mu sync.Mutex
+	var owner string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		key := r.Header.Get("Authorization")
+		if key == "" || r.URL.Path != "/v1/reports" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.Method == http.MethodDelete && key == owner {
+			owner = ""
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var body report
+		if r.Method != http.MethodPost || owner != "" || json.NewDecoder(r.Body).Decode(&body) != nil ||
+			body.Platform != "harmonyos" || len(body.Events) == 0 || body.Version == "" ||
+			(body.Source != "disk" && (body.Source != "memory" || !body.Partial)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || len(pool.Subjects()) == 0 {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		owner = key
+		now := time.Now().UTC().Truncate(time.Second)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(Receipt{ID: "UR-TEST-0000-0000-0001", Received: now, Expires: now.Add(lifetime)})
+	}))
+	return server.URL + "/v1/reports"
+}

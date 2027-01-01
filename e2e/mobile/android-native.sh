@@ -37,7 +37,7 @@ device install -r "$packages/unic-native.apk"
 fixture="native-share-$(date +%s)"
 device shell am start -W -a android.intent.action.SEND -t text/plain \
   --es android.intent.extra.TEXT "$fixture" -n "$pkg/app.uniclipboard.engine.HomeActivity"
-for attempt in {1..12}; do
+for _ in {1..12}; do
   if device exec-out uiautomator dump /dev/tty | grep -F "$fixture" >/dev/null; then
     device exec-out screencap -p > "$out/share.png"
     receipt passed

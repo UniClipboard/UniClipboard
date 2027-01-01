@@ -1,6 +1,6 @@
 # 0035 · iOS 键盘扩展实时同步：自动捕获外发与激活期接收
 
-> 本文保留最初的设计与验证条件。主应用进入后台后可限时完成在途发送，当前锁交接与时限见 [iOS 扩展契约](../../contracts/ios-extensions-contract.md#app-group-ownership-and-background-sends)。
+> This decision records the original design and validation conditions. The main app can finish admitted sends within a limited background window. See the [iOS extension contract](../../contracts/ios-extensions-contract.md#app-group-ownership-and-background-sends) for current lock handoff rules and deadlines.
 
 - 状态：已采纳，待实现
 - 日期：2026-11-27

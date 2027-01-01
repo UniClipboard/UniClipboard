@@ -2,17 +2,17 @@
 
 本目录存放 `unic` 的接口、DTO、协议与运行边界的精确规格。修改核心、本地服务、插件协议或各端集成前，请先阅读对应契约；涉及公开契约变更时，须先向用户展示复现证据、受影响条款与变更方案，待确认后再实施。
 
-| 要查的接口或操作 | 规格入口 |
+| Interface or operation | Specification |
 |---|---|
-| `Engine`、`Nearby`、`SubscribeEvents` | [公共 SDK](engine-contract.md) · [宿主 SDK 操作、提交自动文本、剪贴板观察与再次发送历史项](engine-contract.md#submission-and-actions) · [提交、租约和剪贴板](engine-clipboard-contract.md) · [本地审计](local-audit-contract.md) |
-| `unicd`、`/v1/config`、`unic init` | [本地服务](local-service-contract.md) · [请求体上限与 received 记录](local-service-contract.md#headless-operations) · [配置与初始化](local-service-config-contract.md) |
-| 配对、`/v1/pending`、LAN | [桌面宿主 GET /v1/status 与配对票据](engine-contract.md#11-桌面宿主) · [审批快照](local-service-contract.md#device-approval) · [局域网请求](local-service-contract.md#scoped-lan-requests) |
-| `desktopui`、Cue、Quick Panel、历史 | [窗口和原生提示](desktop-workspace-contract.md) · [Desktop 接收传输 Cue、文件进度与丢弃](desktop-workspace-contract.md#inbound-receive-progress) · [快捷面板与 Stack](desktop-quick-panel-contract.md) · [历史与文件](desktop-history-contract.md) |
-| 桌面 Settings、Audit、配对与市场 | [设置和诊断](desktop-settings-contract.md) · [设备与插件](desktop-devices-plugins-contract.md) |
-| 外部 Go 同步实例、凭据、首次启动和即时停用 | [桌面实例](desktop-devices-plugins-contract.md#external-sync-instances) · [启停接口](local-service-plugins-contract.md#marketplace-and-installation-lifecycle) · [CLI 禁用 `unic plugin disable` 与卸载](plugin-contract.md#cli-禁用与卸载) |
-| 原生移动端、App Group、键盘、Share Extension | [移动端交互](mobile-client-contract.md) · [移动端保存常规设置与手动 Relay 凭据的文件和 JSON 字段](mobile-client-contract.md#settings-persistence-and-relay) · [iOS 扩展与发送](ios-extensions-contract.md) |
-| `telemetry.enabled`、日志 ZIP、PostHog、`traceparent` | [计费保护 §1.1](observability-contract.md#11-telemetry-billing-safeguards) · [日志与诊断](observability-contract.md) · [指标、事件和追踪](observability-signals-contract.md) · [Metrics 聚合、属性集合上限与 overflow 标记](observability-signals-contract.md#32-聚合丢失与重启) · [桌面和服务资源指标的采样及报告窗口](observability-signals-contract.md#141-control-aggregation-and-disable-semantics) |
-| `release/products.toml`、打包和发布 | [构建身份与联合发布](release-contract.md) · [桌面包与升级](release-desktop-contract.md) · [Android 与 iOS](release-mobile-contract.md) |
+| `Engine`, `Nearby`, `SubscribeEvents` | [Public SDK](engine-contract.md) · [Host SDK calls, automatic text, clipboard observation and history resends](engine-contract.md#submission-and-actions) · [Submission, leases and clipboard](engine-clipboard-contract.md) · [Local audit](local-audit-contract.md) |
+| `unicd`, `/v1/config`, `unic init` | [Local service](local-service-contract.md) · [Request limits and received records](local-service-contract.md#headless-operations) · [Configuration and initialization](local-service-config-contract.md) |
+| Pairing, `/v1/pending`, LAN | [Desktop GET /v1/status and pairing tickets](engine-contract.md#11-桌面宿主) · [Approval snapshots](local-service-contract.md#device-approval) · [LAN requests](local-service-contract.md#scoped-lan-requests) |
+| `desktopui`, Cue, Quick Panel, history | [Windows and native notifications](desktop-workspace-contract.md) · [Desktop incoming Cue, file progress and dismissal](desktop-workspace-contract.md#inbound-receive-progress) · [Quick Panel and Stack](desktop-quick-panel-contract.md) · [History and files](desktop-history-contract.md) |
+| Desktop settings, audit, pairing and marketplace | [Settings and diagnostics](desktop-settings-contract.md) · [Devices and plugins](desktop-devices-plugins-contract.md) |
+| External Go sync instances, credentials, first start and immediate disable | [Desktop instances](desktop-devices-plugins-contract.md#external-sync-instances) · [Start and stop API](local-service-plugins-contract.md#marketplace-and-installation-lifecycle) · [CLI `unic plugin disable` and uninstall](plugin-contract.md#cli-禁用与卸载) |
+| Native mobile, App Group, keyboard and Share Extension | [Mobile interactions](mobile-client-contract.md) · [Files and JSON fields for mobile settings and manual Relay credentials](mobile-client-contract.md#settings-persistence-and-relay) · [iOS extensions and sending](ios-extensions-contract.md) |
+| `telemetry.enabled`, log ZIP, PostHog, `traceparent` | [Billing safeguards §1.1](observability-contract.md#11-telemetry-billing-safeguards) · [Logs and diagnostics](observability-contract.md) · [Metrics, events and traces](observability-signals-contract.md) · [Metric aggregation, attribute limits and overflow](observability-signals-contract.md#32-聚合丢失与重启) · [Desktop and service resource sampling and reporting windows](observability-signals-contract.md#141-control-aggregation-and-disable-semantics) |
+| `release/products.toml`, packaging and publication | [Build identity and joint delivery](release-contract.md) · [Desktop packaging and upgrades](release-desktop-contract.md) · [Android and iOS](release-mobile-contract.md) |
 
 ## 核心与流水线
 

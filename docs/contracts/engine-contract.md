@@ -14,17 +14,17 @@ and [LAN Direct transfers](engine-clipboard-contract.md#lan-direct-transfers).
 
 本文中的“必须”是实现和契约测试要求。“宿主”指调用 SDK 的平台集成层，不是 GUI。SDK 不直接访问系统剪贴板，不创建 UI，不提供后台常驻保证。
 
-| 任务 | 查阅位置 |
+| Task | Reference |
 |---|---|
-| `engine/api`、方法签名、生命周期 | [公共类型](#public-data-contracts) · [接口总览](#2-接口总览) · [生命周期](#4-生命周期) |
-| `Options`、`DataDir`、`Resources` | [创建参数](#31-创建参数) · [诊断回调](#logs-与-metrics-诊断扩展) |
-| Go 宿主实现 | [接口类型与 DirectorySource.ReadDirectory](#host-callback-types) · [目录引用](sdk-extension-contract.md#directory-sdk-extension) |
-| Go SDK 方法的参数和返回类型 | [设备列表与审批](#pairing-device-lists-and-approval-requests) · [历史与 Action](#history-queries-and-action-requests) · [剪贴板与订阅](#clipboard-observation-writes-and-subscriptions) |
-| 配对、设备、LAN、Nearby | [设备审批](#5-配对与设备) · [局域网授权](#scoped-lan-decisions) · [Nearby 窗口](#nearby-pairing) |
-| `CommitContent`、`SendHistory`、`BeginApply` | [内容、租约和剪贴板](engine-clipboard-contract.md) · [历史](history-contract.md) |
-| `SubscribeEvents`、重建状态、错误处理 | [事件与快照](#9-状态与事件) · [错误](#10-错误契约) |
-| `SetAuditEnabled`、采样、保留 | [Engine 本地审计](local-audit-contract.md#local-audit) |
-| 多后端、`Options.RelayAuth` | [后端实例](#configured-sync-backend-instances) · [中转凭据](#dynamic-relay-admission-credentials-optionsrelayauth) |
+| `engine/api`, signatures and lifecycle | [Public types](#public-data-contracts) · [API overview](#2-接口总览) · [Lifecycle](#4-生命周期) |
+| `Options`, `DataDir`, `Resources` | [Creation options](#31-创建参数) · [Diagnostic callbacks](#logs-与-metrics-诊断扩展) |
+| Go host implementations | [Interfaces and DirectorySource.ReadDirectory](#host-callback-types) · [Directory references](sdk-extension-contract.md#directory-sdk-extension) |
+| Go SDK parameters and return types | [Device lists and approval](#pairing-device-lists-and-approval-requests) · [History and Actions](#history-queries-and-action-requests) · [Clipboard and subscriptions](#clipboard-observation-writes-and-subscriptions) |
+| Pairing, devices, LAN, Nearby | [Device approval](#5-配对与设备) · [LAN authorization](#scoped-lan-decisions) · [Nearby window](#nearby-pairing) |
+| `CommitContent`, `SendHistory`, `BeginApply` | [Content, leases and clipboard](engine-clipboard-contract.md) · [History](history-contract.md) |
+| `SubscribeEvents`, state recovery and errors | [Events and snapshots](#9-状态与事件) · [Errors](#10-错误契约) |
+| `SetAuditEnabled`, sampling and retention | [Engine local audit](local-audit-contract.md#local-audit) |
+| Multiple backends and `Options.RelayAuth` | [Backend instances](#configured-sync-backend-instances) · [Relay credentials](#dynamic-relay-admission-credentials-optionsrelayauth) |
 
 ## 1. 边界与通用约定
 

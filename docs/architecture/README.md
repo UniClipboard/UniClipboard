@@ -4,22 +4,22 @@
 
 ## 索引
 
-| 从任务出发 | 架构与对应规格 |
+| Task | Architecture and specifications |
 |---|---|
-| `engine/api`、依赖边界、`bindings/mobile` | [总览](overview.md) · [HarmonyOS](overview.md#native-harmonyos-client) · [移动端进程](overview.md#mobile-clients-and-in-process-engine) · [iOS 扩展](../contracts/ios-extensions-contract.md) |
-| `CommitContent`、历史、Action | [流水线](pipeline.md) · [历史清理与存储预算](../contracts/history-contract.md#unified-cleanup-and-storage-budgets) |
-| 排查重复复制、漏收和断线 | [macOS 与 Windows 剪贴板监听和轮询](headless.md#native-clipboard-observation) · [移动端订阅溢出、快照重试与剪贴板归属](overview.md#host-subscription-and-clipboard-ownership) · [接收失败的诊断依据](pipeline.md#receive-boundaries-and-diagnostics) |
-| 配对与设备发现 | [配对码有效期、一次性使用与信任状态，设备介绍 `introduce`、候选配额与 peer 地址](identity-and-trust.md#现状) |
-| 已配对的设备不在线 | [连接状态刷新](identity-and-trust.md#device-connection-refresh) · [自动重连](identity-and-trust.md#automatic-peer-reconnection) · [局域网直连](pipeline.md#lan-direct) |
-| `unicd`、`unic-helper`、Quick Panel | [无头服务与 CLI](headless.md) · [桌面进程和工作区](desktop-runtime.md) · [桌面分栏布局、侧栏与单页断点（DIP）](overview.md#desktop-layout-demo) · [快捷面板](../contracts/desktop-quick-panel-contract.md) |
-| 桌面外部 Go 同步实例、`Setup required`、即时启停 | [实例设置与激活](../contracts/desktop-devices-plugins-contract.md#external-sync-instances) · [本地服务接口](../contracts/local-service-plugins-contract.md#marketplace-and-installation-lifecycle) |
-| `logs/engine`、OTLP、PostHog | [可观测性](observability.md) · [日志与开关](../contracts/observability-contract.md) · [事件与追踪](../contracts/observability-signals-contract.md) · [分布式追踪 span 属性、根采样和 OTLP 导出](../contracts/observability-signals-contract.md#133-attributes-sampling-bounds-and-lifecycle) · [追踪工作器、span 批量发送与队列](observability.md#distributed-pipeline-and-mobile-traces) |
-| 导出或分享诊断信息 | [离线 CLI `unic dev logs export`](headless.md#offline-cli-operations) · [本机 ZIP、服务挂起探测和快照限频](observability.md#offline-log-archive) · [Share report](observability.md#desktop-support-reports) |
-| 排查剪贴板与网络故障 | [桌面采集](observability.md#desktop-clipboard-capture) · [桌面写入](observability.md#desktop-clipboard-writes) · [移动端诊断](observability.md#mobile-diagnostics) · [传输日志](observability.md#engine-and-transport-logs) |
-| 查 PR 测试遗漏或超时 | [触发范围与耗时目标](releases.md#pr-check-trigger-boundaries) · [每十次合并的检查台账](releases.md#ten-merged-prs) · [全量及形式化检查的失败证据与恢复](releases.md#full-check-concurrency-and-recovery) |
-| PR 检查、GitHub Release、TestFlight | [构建与检查](releases.md) · [版本与发布工作流](../contracts/release-contract.md) · [CLI 构建候选包、macOS 签名校验与来源运行 ID](releases.md#accepted-cli-acquisition) · [桌面附件与校验清单](../contracts/release-desktop-contract.md#attachments-and-publication) · [移动端候选包](../contracts/release-mobile-contract.md) |
-| 测试与性能验证 | [E2E 分工](e2e.md) · [实机测试](real-machine-testing.md) · [桌面资源基准](desktop-benchmark.md) |
-| 排查常驻内存和启动开销 | [macOS 守护进程空闲与传输内存门槛](desktop-benchmark.md#macos-unicd-memory-gate) · [万条历史冷启动](desktop-benchmark.md#cold-start-with-10000-history-entries) · [前台启动指标](observability.md#foreground-startup-performance) |
+| `engine/api`, dependencies, `bindings/mobile` | [Overview](overview.md) · [HarmonyOS](overview.md#native-harmonyos-client) · [Mobile processes](overview.md#mobile-clients-and-in-process-engine) · [iOS extensions](../contracts/ios-extensions-contract.md) |
+| `CommitContent`, history and Actions | [Pipeline](pipeline.md) · [History cleanup and storage budgets](../contracts/history-contract.md#unified-cleanup-and-storage-budgets) |
+| Duplicate copies, missed receives and disconnects | [macOS and Windows clipboard monitoring and polling](headless.md#native-clipboard-observation) · [Mobile subscription overflow, snapshot retries and clipboard ownership](overview.md#host-subscription-and-clipboard-ownership) · [Receive failure diagnostics](pipeline.md#receive-boundaries-and-diagnostics) |
+| Pairing and discovery | [Code lifetime, single use, trust, `introduce`, candidate limits and peer addresses](identity-and-trust.md#现状) |
+| Paired device offline | [Refresh connection status](identity-and-trust.md#device-connection-refresh) · [Automatic reconnect](identity-and-trust.md#automatic-peer-reconnection) · [LAN Direct](pipeline.md#lan-direct) |
+| `unicd`, `unic-helper`, Quick Panel | [Headless service and CLI](headless.md) · [Desktop processes and workspace](desktop-runtime.md) · [Split view, sidebar and single-page breakpoints in DIP](overview.md#desktop-layout-demo) · [Quick Panel](../contracts/desktop-quick-panel-contract.md) |
+| External Go sync instances, `Setup required`, immediate start and stop | [Configuration and activation](../contracts/desktop-devices-plugins-contract.md#external-sync-instances) · [Local service API](../contracts/local-service-plugins-contract.md#marketplace-and-installation-lifecycle) |
+| `logs/engine`, OTLP, PostHog | [Observability](observability.md) · [Logs and switches](../contracts/observability-contract.md) · [Events and traces](../contracts/observability-signals-contract.md) · [Span attributes, root sampling and OTLP export](../contracts/observability-signals-contract.md#133-attributes-sampling-bounds-and-lifecycle) · [Trace workers, span batches and queues](observability.md#distributed-pipeline-and-mobile-traces) |
+| Export or share diagnostics | [Offline CLI `unic dev logs export`](headless.md#offline-cli-operations) · [Local ZIP, service hang detection and snapshot rate limits](observability.md#offline-log-archive) · [Share report](observability.md#desktop-support-reports) |
+| Clipboard and network failures | [Desktop capture](observability.md#desktop-clipboard-capture) · [Desktop writes](observability.md#desktop-clipboard-writes) · [Mobile diagnostics](observability.md#mobile-diagnostics) · [Transport logs](observability.md#engine-and-transport-logs) |
+| Missing or slow PR checks | [Triggers and timing targets](releases.md#pr-check-trigger-boundaries) · [Ledger for every ten merges](releases.md#ten-merged-prs) · [Full and formal check failures and recovery](releases.md#full-check-concurrency-and-recovery) |
+| PR checks, GitHub Release, TestFlight | [Builds and checks](releases.md) · [Versioning and release workflows](../contracts/release-contract.md) · [CLI candidates, macOS signatures and source run IDs](releases.md#accepted-cli-acquisition) · [Desktop attachments and checksums](../contracts/release-desktop-contract.md#attachments-and-publication) · [Mobile candidates](../contracts/release-mobile-contract.md) |
+| Testing and performance | [E2E responsibilities](e2e.md) · [Real machines](real-machine-testing.md) · [Desktop resource benchmarks](desktop-benchmark.md) |
+| Resident memory and startup cost | [macOS daemon idle and transfer memory limits](desktop-benchmark.md#macos-unicd-memory-gate) · [Cold start with 10,000 items](desktop-benchmark.md#cold-start-with-10000-history-entries) · [Foreground startup metrics](observability.md#foreground-startup-performance) |
 
 ## 页面格式
 

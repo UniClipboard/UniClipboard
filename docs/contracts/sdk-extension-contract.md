@@ -271,24 +271,28 @@ Resources retain MaxSubmissions/SubmissionTTL and MaxSyncDedupEntries/SyncDedupT
 
 ### Go and Lua plugin options
 
-宿主通过 [`engine.Options`](../../engine/options.go) 装配插件。未提供插件时，Engine 仅运行本机功能。发行版由宿主显式装配 `builtin.tailcat`。
+Hosts configure plugins through [`engine.Options`](../../engine/options.go).
+Without plugins, Engine runs locally. Release hosts explicitly register `builtin.tailcat`.
 
-| 选项字段 | 类型 | 宿主提供的值 |
+| Option | Type | Host input |
 |---|---|---|
-| `Plugins` | `[]api.PluginInstance` | [Go 实例](../../engine/api/plugins.go)使用进程内 `Plugin` 或外部 `Process`，二选一。 |
-| `LuaPlugins` | `[]api.LuaPluginSpec` | 宿主读取脚本并将源码文本传给 [`LuaPluginSpec.Source`](../../engine/api/actions.go)，Go 类型为 `string`，上限 256 KiB。 |
-| `PluginOrder` | `[]string` | 可只指定部分实例 ID。未列出的实例排在显式列出的实例之前。 |
-| `Resources.MaxSyncBackends` | `int` | 同时启用的后端数上限。0 取默认值 8，可设 1 到 32。 |
+| `Plugins` | `[]api.PluginInstance` | Each [Go instance](../../engine/api/plugins.go) supplies either an in-process `Plugin` or an external `Process`. |
+| `LuaPlugins` | `[]api.LuaPluginSpec` | Read the script and pass its source as a Go `string` in [`LuaPluginSpec.Source`](../../engine/api/actions.go), up to 256 KiB. |
+| `PluginOrder` | `[]string` | List all or some instance IDs. Unlisted instances come first. |
+| `Resources.MaxSyncBackends` | `int` | Limit concurrently enabled backends to 1–32. Zero selects the default of 8. |
 
-装配顺序分三组。每组保留对应切片中的顺序。
+Engine loads three groups, preserving the order of each source slice.
 
-1. `Plugins` 中未列入 `PluginOrder` 的 Go 实例。
-2. `LuaPlugins` 中未列入 `PluginOrder` 的 Lua 实例。
-3. 显式列入 `PluginOrder` 的实例，按该列表排序。
+1. Go instances from `Plugins` omitted from `PluginOrder`.
+2. Lua instances from `LuaPlugins` omitted from `PluginOrder`.
+3. Listed instances in `PluginOrder` order.
 
-例如 `Plugins` 依次为 `example.a`、`example.b`，`LuaPlugins` 为 `example.c`，只指定 `PluginOrder: []string{"example.a"}` 时，装配顺序为 `example.b`、`example.c`、`example.a`。
+For Go instances `example.a`, `example.b` and Lua instance `example.c`,
+`PluginOrder: []string{"example.a"}` yields `example.b`, `example.c`, `example.a`.
 
-**处理器执行顺序**固定。处理器仍然先执行 `guard` 阶段再执行 `annotate` 阶段。`PluginOrder` 只调整[同一阶段内的顺序](plugin-contract.md#processor-stage-and-pluginsorder)。装配顺序不要求跨目标发送串行。
+Processors run `guard` before `annotate`. `PluginOrder` controls only the
+[order within a stage](plugin-contract.md#processor-stage-and-pluginsorder).
+Load order does not serialize delivery across targets.
 
 实例 ID 必须唯一。`Disabled` 实例保留 ID 并校验描述，但不启动进程。`OnError` 支持 `continue`（默认）和 `block_sync`。Lua 插件不能声明 `sync_backend`。脚本重载与配置替换分别通过 `ReloadLuaPlugin`、`ConfigureLuaPlugin` 在回调边界生效，见 [Lua 运行时](lua-runtime-contract.md#4-失败与热替换)和[设置 API](plugin-settings-contract.md#4-runtime-configuration)。
 

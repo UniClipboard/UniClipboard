@@ -36,13 +36,13 @@ paths:
 
 unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主位于 `app/<平台>/`，由宿主装配核心并负责系统集成。
 
-| 要修改的部分 | 从这里开始 |
+| Component | Start here |
 |---|---|
-| `engine/api`、生命周期、依赖检查 | [Engine state ownership](#engine-state-ownership) · [不变量](#不变量) · [代码地图](#代码地图) |
-| `unic-desktop`、BoardUI、Quick Panel | [主窗口装配](#live-desktop-composition) · [桌面进程与工作区](desktop-runtime.md) · [面板演示](#desktop-quick-panel-demo) |
-| 原生客户端、`bindings/mobile`、Android `:sync` | [进程与宿主](#mobile-clients-and-in-process-engine) · [移动端交互与数据](../contracts/mobile-client-contract.md) |
-| iOS 主应用、键盘、Share Extension | [App Group 锁与后台发送](../contracts/ios-extensions-contract.md#app-group-ownership-and-background-sends) · [共用发送器](../contracts/ios-extensions-contract.md#shared-extension-sender) |
-| CI、PR、发布 | [检查边界](releases.md#pr-check-trigger-boundaries) · [构建与发布](releases.md) · [iOS 上传重试与产物校验](../contracts/release-mobile-contract.md#testflight-upload-and-retry) |
+| `engine/api`, lifecycle and dependency checks | [Engine state ownership](#engine-state-ownership) · [Invariants](#不变量) · [Code map](#代码地图) |
+| `unic-desktop`, BoardUI, Quick Panel | [Main window composition](#live-desktop-composition) · [Desktop processes and workspace](desktop-runtime.md) · [Panel demo](#desktop-quick-panel-demo) |
+| Native clients, `bindings/mobile`, Android `:sync` | [Host processes](#mobile-clients-and-in-process-engine) · [Mobile UI and data](../contracts/mobile-client-contract.md) |
+| iOS app, keyboard and Share Extension | [App Group lock and background sends](../contracts/ios-extensions-contract.md#app-group-ownership-and-background-sends) · [Shared sender](../contracts/ios-extensions-contract.md#shared-extension-sender) |
+| CI, PRs and releases | [Check boundaries](releases.md#pr-check-trigger-boundaries) · [Builds and releases](releases.md) · [iOS upload retries and artifact verification](../contracts/release-mobile-contract.md#testflight-upload-and-retry) |
 | HarmonyOS | [ArkUI and the Go bridge](#native-harmonyos-client) |
 
 ## 现状

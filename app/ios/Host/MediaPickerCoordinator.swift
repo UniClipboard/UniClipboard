@@ -97,9 +97,11 @@ enum PickedImage: Sendable {
 
 final class MediaPickerCoordinator: NSObject, UIImagePickerControllerDelegate,
   UINavigationControllerDelegate, PHPickerViewControllerDelegate {
+  let photoSelected: @MainActor () -> Void
   let completion: @MainActor (PickedImage) -> Void
 
-  init(completion: @escaping @MainActor (PickedImage) -> Void) {
+  init(photoSelected: @escaping @MainActor () -> Void, completion: @escaping @MainActor (PickedImage) -> Void) {
+    self.photoSelected = photoSelected
     self.completion = completion
   }
 
@@ -122,6 +124,7 @@ final class MediaPickerCoordinator: NSObject, UIImagePickerControllerDelegate,
   }
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    if !results.isEmpty { photoSelected() }
     picker.dismiss(animated: true) {
       guard let provider = results.first?.itemProvider else {
         self.completion(.cancelled)

@@ -62,6 +62,7 @@ extension EngineHost {
   }
 
   private func finishCloudLogin(_ request: String, using eng: MobileEngine, promise: HostReply) throws {
+    cloudRevision &+= 1
     promise.resolve(try callGoString { eng.finishCloudLogin(request, error: $0) })
   }
 
@@ -77,6 +78,53 @@ extension EngineHost {
       try self.finishCloudLogin(pending.request, using: eng, promise: pending.promise)
     } catch {
       pending.promise.reject((error as? UnicModuleException) ?? UnicModuleException(formatGoError(error)))
+    }
+  }
+
+  func signOutCloud() async throws {
+    try await withEngine { engine in
+      self.cloudRevision &+= 1
+      _ = try callGoString { engine.logoutCloud($0) }
+    }
+  }
+
+  func deleteCloudAccount(_ expected: CloudAccount) async throws {
+    _ = try await readCloud { engine in
+      try decode(CloudAccount.self, callGoString { engine.getCloudStatus($0) })
+    } validated: { engine, current in
+      guard current.authenticated, current.account?.isEmpty == false, current == expected
+      else { throw NativeFailure.malformed }
+      self.cloudRevision &+= 1
+      _ = try callGoString { engine.deleteCloudAccount($0) }
+    }
+  }
+
+  // Status may wait for the profile lock. Usage also waits for the network
+  // and is cancelled by the binding when the original Engine closes.
+  func readCloud<T>(
+    _ read: @escaping (MobileEngine) throws -> T,
+    validated: @escaping (MobileEngine, T) throws -> Void = { _, _ in }
+  ) async throws -> T {
+    try Task.checkCancellation()
+    guard let generation = foregroundAdmission else { throw CancellationError() }
+    let (engine, revision) = try await queued {
+      guard self.foregroundAdmission == generation, let engine = self.engine else { throw CancellationError() }
+      return (engine, self.cloudRevision)
+    }
+    try Task.checkCancellation()
+    let value: Result<T, Error> = await withCheckedContinuation { result in
+      let work = DispatchWorkItem {
+        result.resume(returning: Result { try read(engine) })
+      }
+      DispatchQueue.global(qos: .userInitiated).async(execute: work)
+    }
+    try Task.checkCancellation()
+    return try await queued {
+      guard self.engine === engine, self.foregroundAdmission == generation,
+            self.cloudRevision == revision else { throw CancellationError() }
+      let current = try value.get()
+      try validated(engine, current)
+      return current
     }
   }
 

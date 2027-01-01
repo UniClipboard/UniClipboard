@@ -118,7 +118,7 @@ struct DeviceReview: View {
               Picker("Access", selection: $localOnly) {
                 Text("Local and cross-network").tag(false)
                 Text("Local network").tag(true)
-              }.onChange(of: localOnly) { _ in verified = false }
+              }.onValueChange(of: localOnly) { _ in verified = false }
             } else { Text("Local network") }
             Toggle("I verified the fingerprint", isOn: $verified)
             Button(pair("approve")) { decide("allow") }
@@ -139,8 +139,8 @@ struct DeviceReview: View {
           }
       }
       .onAppear { name = peer.title }
-      .onChange(of: state.active) { if !$0 { verified = false } }
-      .onChange(of: state.devices.first(where: { $0.id == peer.id })?.revision) { _ in
+      .onValueChange(of: state.active) { if !$0 { verified = false } }
+      .onValueChange(of: state.devices.first(where: { $0.id == peer.id })?.revision) { _ in
         if !busy { dismiss() }
       }
       .disabled(busy).interactiveDismissDisabled(busy).navigationTitle(peer.title).navigationBarTitleDisplayMode(

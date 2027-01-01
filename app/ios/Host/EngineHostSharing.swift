@@ -193,24 +193,55 @@ extension EngineHost {
     }
   }
 
-  func nextIncomingShare() async throws -> String? {
+  func nextIncomingShare() async throws -> (id: String, clip: Clip)? {
     try await withEngine { engine in
-      guard self.isForeground, !self.outgoingShareActive else { return nil }
+      guard let generation = self.foregroundAdmission, !self.outgoingShareActive else { return nil }
       let inbox = IncomingShare()
-      let ids = inbox.ids()
-      _ = IncomingShare.hasHandoff(consume: true)
-      self.offeredShareIDs = Set(ids)
-      guard let id = ids.first, let item = inbox.item(id) else {
-        self.endShareSessionLocked()
-        return nil
+      if IncomingShare.hasHandoff(consume: true) {
+        self.shareSessionActive = true
+        self.deferredShareIDs.removeAll()
       }
-      self.shareSessionActive = true
-      let raw = try callGoString { engine.commitSharedItem(item.path, deviceIDsJSON: "", error: $0) }
-      let result = try decode(Submission.self, raw)
-      guard result.phase == "committed", result.requestId == "mobile-share-" + id,
-            let saved = result.historyId, !saved.isEmpty else { throw NativeFailure.malformed }
-      try inbox.remove(id)
-      return try callGoString { engine.getHistoryItem(saved, error: $0) }
+      // Retry only cleanup for items the main actor has already presented.
+      self.removeOfferedShares(inbox)
+      var failure: Error?
+      for id in inbox.ids() where !self.offeredShareIDs.contains(id) && !self.deferredShareIDs.contains(id) {
+        guard self.foregroundAdmission == generation else { throw CancellationError() }
+        guard let item = inbox.item(id) else { continue }
+        self.shareSessionActive = true
+        do {
+          let raw = try callGoString { engine.commitSharedItem(item.path, deviceIDsJSON: "", error: $0) }
+          let result = try decode(Submission.self, raw)
+          guard result.phase == "committed", result.requestId == "mobile-share-" + id,
+                let saved = result.historyId, !saved.isEmpty else { throw NativeFailure.malformed }
+          let clip = try decode(Clip.self, callGoString { engine.getHistoryItem(saved, error: $0) })
+          guard clip.id == saved else { throw NativeFailure.malformed }
+          return (id, clip)
+        } catch {
+          // Leave failed inputs in place for the next activation. A broken
+          // first entry must not starve later items or hold the clipboard gate.
+          self.deferredShareIDs.insert(id)
+          failure = error
+        }
+      }
+      self.endShareSessionLocked()
+      if let failure { throw failure }
+      return nil
+    }
+  }
+
+  func acceptedShare(_ id: String) {
+    engineQueue.async {
+      self.offeredShareIDs.insert(id)
+      self.removeOfferedShares(IncomingShare())
+    }
+  }
+
+  private func removeOfferedShares(_ inbox: IncomingShare) {
+    for id in offeredShareIDs {
+      do {
+        try inbox.remove(id)
+        offeredShareIDs.remove(id)
+      } catch { continue }
     }
   }
 }

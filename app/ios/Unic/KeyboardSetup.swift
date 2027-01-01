@@ -13,21 +13,17 @@ private enum KeyboardStep: Int, CaseIterable {
 private func keyboardCopy(_ key: String) -> String { ux("settingsIos.keyboard." + key) }
 
 struct KeyboardSetup: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let added: Bool
-  let fullAccess: Bool
   let tryTyping: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var selected: KeyboardStep?
-  private var next: KeyboardStep { fullAccess ? .use : added ? .access : .enable }
+  private var next: KeyboardStep { added ? .access : .enable }
   private var step: KeyboardStep { selected ?? next }
 
   var body: some View {
     VStack(spacing: 18) {
       steps
-      if fullAccess && step == .use {
-        Label(keyboardCopy("setup.switch.detected"), systemImage: "checkmark.circle.fill")
-          .font(.subheadline.weight(.medium)).foregroundStyle(.green)
-      }
       TabView(selection: Binding(get: { step }, set: { selected = $0 })) {
         ForEach(KeyboardStep.allCases, id: \.self) { page in
           KeyboardIllustration(step: page).tag(page)
@@ -45,14 +41,16 @@ struct KeyboardSetup: View {
         }.accessibilityIdentifier("keyboard-open-settings")
       }
     }.buttonStyle(.plain).padding(.vertical, 6)
-      .onChange(of: next) { _ in selected = nil }
+      .onValueChange(of: next) { _ in selected = nil }
   }
 
   private var steps: some View {
-    HStack(spacing: 4) {
+    let vertical = typeSize.isAccessibilitySize
+    let layout = vertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+    return layout {
       ForEach(KeyboardStep.allCases, id: \.self) { page in
         let active = page == step
-        let complete = page == .enable ? added : fullAccess
+        let complete = page == .enable && added
         Button {
           withAnimation(reduced ? nil : .easeInOut(duration: 0.22)) { selected = page }
         } label: {
@@ -60,22 +58,25 @@ struct KeyboardSetup: View {
             Image(systemName: complete ? "checkmark.circle.fill" : "\(page.rawValue + 1).circle.fill")
               .font(.body).foregroundStyle(complete ? .green : active ? Color.settingsIndigo : .secondary)
             Text(page.tab).font(.subheadline.weight(active ? .semibold : .regular))
-              .lineLimit(1).minimumScaleFactor(0.75)
+              .multilineTextAlignment(.center)
               .foregroundStyle(active ? Color.primary : .secondary)
           }.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            .background(active && vertical ? Color.card : .clear, in: RoundedRectangle(cornerRadius: 18))
         }.accessibilityIdentifier("keyboard-step-" + page.identifier)
           .accessibilityLabel(page.title)
           .accessibilityValue(complete ? keyboardCopy("status.done") : "")
           .accessibilityAddTraits(active ? .isSelected : [])
       }
     }.background {
-      GeometryReader { geo in
-        let width = (geo.size.width - 8) / 3
-        Capsule().fill(Color.card).shadow(color: .black.opacity(0.09), radius: 3, y: 1)
-          .frame(width: width).offset(x: CGFloat(step.rawValue) * (width + 4))
-          .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: step)
+      if !vertical {
+        GeometryReader { geo in
+          let width = (geo.size.width - 8) / 3
+          Capsule().fill(Color.card).shadow(color: .black.opacity(0.09), radius: 3, y: 1)
+            .frame(width: width).offset(x: CGFloat(step.rawValue) * (width + 4))
+            .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: step)
+        }
       }
-    }.padding(3).background(Color.page, in: Capsule())
+    }.padding(3).background(Color.page, in: RoundedRectangle(cornerRadius: 24))
   }
 
   // Measure every translation to keep the settings action in place while paging.

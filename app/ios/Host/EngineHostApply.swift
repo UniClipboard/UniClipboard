@@ -117,8 +117,7 @@ extension EngineHost {
     }),
               let partID = text["id"] as? String {
       let textJSON = try callGoString { eng.readLeasedText(leaseID, partID: partID, maxBytes: 4_194_304, error: $0) }
-      let preview = try JSONSerialization.jsonObject(with: Data(textJSON.utf8)) as? [String: Any]
-      payload = (preview?["text"] as? String).flatMap { $0.isEmpty ? nil : .text($0) }
+      payload = try IOSClipboard.Content.completeText(textJSON)
     } else {
       payload = nil
     }
@@ -182,15 +181,13 @@ extension EngineHost {
     _ eng: MobileEngine, historyID: String, ticket: [String: Any], json ticketJSON: String
   ) throws -> IOSClipboard.Content? {
     let itemJSON = try callGoString { eng.getHistoryItem(historyID, error: $0) }
-    let item = try JSONSerialization.jsonObject(with: Data(itemJSON.utf8)) as? [String: Any]
+    let item = try decode(Clip.self, itemJSON)
+    guard item.canCopy else { return nil }
     let payload: IOSClipboard.Content?
     if ticket["derive_png"] as? Bool == true {
       payload = try derivedClipboardImage(eng, ticketJSON: ticketJSON)
-    } else if item?["kind"] as? String == "image" {
-      let parts = item?["parts"] as? [[String: Any]]
-      let firstImageMIME =
-        parts?.first(where: { (($0["mime"] as? String)?.hasPrefix("image/") == true) })?["mime"] as? String
-      if firstImageMIME == "image/png" {
+    } else if item.kind == "image" {
+      if item.parts?.first(where: { $0.mime?.hasPrefix("image/") == true })?.mime == "image/png" {
         let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
         let dest = cacheDir.appendingPathComponent("apply-\(UUID().uuidString).img")
         defer { try? FileManager.default.removeItem(at: dest) }
@@ -203,8 +200,7 @@ extension EngineHost {
       }
     } else {
       let previewJSON = try callGoString { eng.readHistoryFullText(historyID, maxBytes: 4_194_304, error: $0) }
-      let preview = try JSONSerialization.jsonObject(with: Data(previewJSON.utf8)) as? [String: Any]
-      payload = (preview?["text"] as? String).flatMap { $0.isEmpty ? nil : .text($0) }
+      payload = try IOSClipboard.Content.completeText(previewJSON)
     }
     return payload
   }

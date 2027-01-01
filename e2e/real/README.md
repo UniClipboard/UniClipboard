@@ -13,11 +13,12 @@ This is the entry point for physical-host and native simulator testing. `e2e/two
 Use an Apple silicon Mac with Xcode, the selected iOS runtime, Go, Python
 3.11 or later, Node.js from [`app/.nvmrc`](../../app/.nvmrc),
 and Bun 1.4.2. Prepare a signed simulator Shell with the
-[receiver body pacer](../ios-sync-latency/README.md#run-the-simulator-comparison).
-Keep two dedicated iOS simulators booted. Copy
+[simulator body pacer](../ios-sync-latency/README.md#run-the-simulator-comparison).
+Keep two dedicated iOS simulators booted with clipboard sharing disabled.
+The clipboard case replaces the sender simulator clipboard with a generated PNG. Copy
 [`lab.ios.example.toml`](lab.ios.example.toml) to `lab.ios.local.toml` and
 set the sender UUID, receiver UUID, and prepared `.app` location. Relative app
-paths resolve from the lab file. Omit `cases` to run all five cases.
+paths resolve from the lab file. Omit `cases` to run the complete catalog.
 
 ```sh
 go run ./e2e/real plan --suite ios-sync-latency --lab e2e/real/lab.ios.local.toml
@@ -38,7 +39,7 @@ records and rechecks the frozen file hashes instead.
 
 `doctor` checks the tools, bundled Shell, and booted devices without installing
 or launching the App. `run` installs the configured App and verifies the installed
-executable, JavaScript bundle, and embedded Engine hashes. The App is a
+executable, asset catalog and embedded Engine hashes. The App is a
 prebuilt input. To choose an output directory, use `go run ./e2e/real run`
 with the same suite and lab flags plus `--out NEW_DIR`. The default is a new
 directory under `.cache/real`.

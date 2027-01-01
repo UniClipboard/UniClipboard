@@ -107,15 +107,17 @@ enum UnicStartup {
   }
 }
 
-func mobileDataDirectoryCandidate() -> URL? {
+func mobileSharedDataDirectory() -> URL? {
   if let raw = mobileLaunchOverride("UNIC_MOBILE_DATA_DIR") {
     return URL(fileURLWithPath: raw, isDirectory: true)
   }
-  if let group = mobileSharedAppGroupContainerURL() {
-    return mobileAppGroupDataDirectory(group)
-  }
-  return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-    .appendingPathComponent("unic-v2", isDirectory: true)
+  return mobileSharedAppGroupContainerURL().map(mobileAppGroupDataDirectory)
+}
+
+func mobileDataDirectoryCandidate() -> URL? {
+  mobileSharedDataDirectory() ??
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("unic-v2", isDirectory: true)
 }
 
 func mobileLaunchOverride(_ key: String) -> String? {

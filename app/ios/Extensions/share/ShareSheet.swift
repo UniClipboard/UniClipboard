@@ -91,11 +91,11 @@ struct ShareSheet: View {
     .foregroundStyle(ink)
     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     .interactiveDismissDisabled(model.locked)
-    .onChange(of: model.phase) { next in
+    .onValueChange(of: model.phase) { next in
       confirmStop = false
       if next != .closing { UIAccessibility.post(notification: .announcement, argument: summary) }
     }
-    .onChange(of: model.confirming) { waiting in
+    .onValueChange(of: model.confirming) { waiting in
       if waiting { UIAccessibility.post(notification: .announcement, argument: label("Waiting for receipt")) }
     }
     .alert(label("Stop sending?"), isPresented: $confirmStop) {

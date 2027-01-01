@@ -61,7 +61,9 @@
         "subtitle": "Confirma que tudo funciona",
         "instructions": "Toque no campo, mantenha pressionada a tecla de globo e escolha Unic.",
         "placeholder": "Toque para abrir o teclado",
-        "detected": "Detectado, com Acesso Total. Tudo pronto.",
+        "detected": "Acesso Total detectado recentemente. Confira o acesso atual nos Ajustes.",
+        "waiting": "Teclado adicionado. Mude para o Unic para verificar o Acesso Total.",
+        "unconfirmed": "Teclado adicionado. Não foi possível confirmar o Acesso Total.",
         "stillOffHint": "Você pode inserir textos e links salvos com o Acesso Total desativado."
       }
     },

@@ -10,38 +10,59 @@ extension EngineHost {
     self.backgroundTask = nil
   }
 
-  func trackSendSubmission(_ result: String) -> String {
-    if let id = try? sendDecoder.decode(SendSubmission.self, from: Data(result.utf8)).operationId,
-       !id.isEmpty, !trackedSends.contains(where: { $0.id == id }) {
-      if trackedSends.count == Self.retainedSendLimit {
-        trackedSends.remove(at: trackedSends.firstIndex { $0.result != nil } ?? 0)
-      }
-      trackedSends.append((id, nil))
-    }
+  func trackSendSubmission(_ result: String, resend: Bool = false) -> String {
+    guard let submission = try? decode(SendSubmission.self, result), !submission.operationId.isEmpty,
+          !trackedSends.contains(where: { $0.id == submission.operationId }) else { return result }
+    trackedSends.append(TrackedSend(submission: submission, resend: resend))
+    // The operation may already be terminal before registration.
+    sendEvent("onSendSubmitted", [:])
     return result
   }
 
-  func refreshBackgroundSendsLocked(_ eng: MobileEngine) {
-    var active: [BackgroundSend] = []
-    for index in trackedSends.indices where trackedSends[index].result == nil {
-      let id = trackedSends[index].id
-      guard let json = try? callGoString({ eng.getOperation(id, error: $0) }),
-            let send = try? sendDecoder.decode(BackgroundSend.self, from: Data(json.utf8)),
-            send.id == id, send.kind == "send" else { continue }
-      if send.finished {
-        trackedSends[index].result = json
-      } else {
-        active.append(send)
+  // Keep the last snapshot across background drain. A closed instance can
+  // never resolve a missing receipt by looking up its ID on the next Engine.
+  private func refreshSendsLocked(_ eng: MobileEngine) {
+    for index in trackedSends.indices where !trackedSends[index].ended {
+      let item = trackedSends[index].submission
+      do {
+        let raw = try callGoString { eng.getOperation(item.operationId, error: $0) }
+        let send = try decode(SendOperation.self, raw)
+        guard send.id == item.operationId, send.kind == "send", !send.requestId.isEmpty,
+              item.requestId == nil || item.requestId == send.requestId,
+              send.historyId == nil || item.historyId?.isEmpty != false || item.historyId == send.historyId
+        else { throw NativeFailure.malformed }
+        trackedSends[index].operation = send
+      } catch let error as UnicModuleException where !["resource_expired", "not_found"].contains(error.code) {
+        // A temporary read failure says nothing about the running send.
+        continue
+      } catch {
+        trackedSends[index].released = true
       }
     }
-    SendLiveActivityBridge.updateBackground(active)
+  }
+
+  func refreshBackgroundSendsLocked(_ eng: MobileEngine) {
+    refreshSendsLocked(eng)
+    SendLiveActivityBridge.updateBackground(trackedSends.compactMap { $0.ended ? nil : $0.operation })
+  }
+
+  func sendSnapshots() async throws -> [TrackedSend] {
+    try await queued {
+      guard self.isForeground, let engine = self.engine else { throw CancellationError() }
+      self.refreshSendsLocked(engine)
+      return self.trackedSends
+    }
+  }
+
+  func forgetSends(_ ids: Set<String>) {
+    guard !ids.isEmpty else { return }
+    engineQueue.async { self.trackedSends.removeAll { ids.contains($0.id) } }
   }
 
   func finishBackgroundReleaseLocked() {
     self.stopPasteboardObserver()
     self.stopNetworkMonitor()
     if let eng = engine { refreshBackgroundSendsLocked(eng) }
-    trackedSends.removeAll { $0.result == nil }
     let task = backgroundTask
     backgroundTask = nil
     bgDrainWorkItem?.cancel()
@@ -72,7 +93,9 @@ extension EngineHost {
   }
 
   func shutdownEngineInternal(keepResumeIntent: Bool = false) {
-    if !keepResumeIntent {
+    if keepResumeIntent {
+      for index in trackedSends.indices { trackedSends[index].released = true }
+    } else {
       trackedSends.removeAll()
       SendLiveActivityBridge.end()
       engineShouldResumeOnForeground = false
@@ -160,16 +183,22 @@ extension EngineHost {
     }
   }
 
-  func submit(_ request: String) async throws -> String {
+  func submit(_ key: String, history: String, peer: String, share: Bool) async throws -> Submission {
     try await withEngine { engine in
-      self.trackSendSubmission(try callGoString { engine.resendHistoryItem(nil, reqJSON: request, error: $0) })
-    }
-  }
-
-  func operation(_ id: String) async throws -> String {
-    try await withEngine { engine in
-      if let result = self.trackedSends.first(where: { $0.id == id })?.result { return result }
-      return try callGoString { engine.getOperation(id, error: $0) }
+      var fields: Fields = ["request_id": key, "history_id": history, "device_ids": [peer]]
+      if share { fields["send_intent"] = "share" }
+      let payload = try request(fields)
+      var error: NSError?
+      let raw = engine.resendHistoryItem(nil, reqJSON: payload, error: &error)
+      let result = error == nil ? raw : try callGoString { engine.getSubmission(key, error: $0) }
+      let item = try decode(Submission.self, result)
+      guard item.requestId == key, item.historyId == history, item.phase == "committed" else {
+        throw NativeFailure.malformed
+      }
+      if item.syncDisposition == "queued" {
+        _ = self.trackSendSubmission(result, resend: true)
+      }
+      return item
     }
   }
 }

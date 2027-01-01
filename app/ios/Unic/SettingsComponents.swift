@@ -10,6 +10,7 @@ func openAppSettings() {
 }
 
 struct SettingsLabel: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let title: String
   var icon: String?
   var color: Color = .gray
@@ -24,12 +25,13 @@ struct SettingsLabel: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(title).foregroundStyle(Color.primary)
         if let subtitle {
-          Text(subtitle).font(.system(size: 13)).foregroundStyle(Color.secondary)
+          Text(subtitle).font(.footnote).foregroundStyle(Color.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
+        if typeSize.isAccessibilitySize && !value.isEmpty { Text(value).foregroundStyle(status) }
       }
       Spacer(minLength: 0)
-      if !value.isEmpty {
+      if !typeSize.isAccessibilitySize && !value.isEmpty {
         Text(value).foregroundStyle(status).lineLimit(1).truncationMode(.middle)
       }
       if let arrow {
@@ -46,11 +48,11 @@ struct SettingsAction: View {
   var body: some View {
     HStack(spacing: 9) {
       if !trailing { Image(systemName: icon) }
-      Text(title).multilineTextAlignment(.center)
+      Text(title).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
       if trailing { Image(systemName: icon) }
     }.font(.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground))
-      .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 50).background(Color.ink, in: Capsule())
-      .contentShape(Capsule())
+      .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 50)
+      .background(Color.ink, in: RoundedRectangle(cornerRadius: 25)).contentShape(Rectangle())
   }
 }
 
@@ -64,23 +66,28 @@ struct SettingsIntro: View {
     VStack(alignment: .leading, spacing: icon == nil ? 7 : spacing) {
       HStack(spacing: 12) {
         if let icon { TileIcon(icon: icon, color: color) }
-        Text(title).font(.system(size: icon == nil ? 22 : 20, weight: .bold))
+        Text(title).font(icon == nil ? .title2.bold() : .title3.bold())
       }
-      Text(detail).font(.system(size: 15)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      Text(detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
 struct SettingsFlow: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let steps: [(String, String)]
   let color: Color
   var body: some View {
-    HStack(alignment: .top, spacing: 6) {
+    let vertical = typeSize.isAccessibilitySize
+    let flow = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+      : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
+    let step = vertical ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 6))
+    flow {
       ForEach(steps.indices, id: \.self) { index in
-        if index > 0 {
+        if index > 0 && !vertical {
           Image(systemName: "chevron.right").font(.caption.bold()).frame(height: 40)
         }
-        VStack(spacing: 6) {
+        step {
           Group {
             if steps[index].0 == "brand" {
               Brand(size: 26)
@@ -88,8 +95,10 @@ struct SettingsFlow: View {
               Image(systemName: steps[index].0).font(.system(size: 18)).foregroundStyle(color)
             }
           }.frame(width: 40, height: 40).background(Color.page, in: Circle())
-          Text(steps[index].1).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }.frame(maxWidth: .infinity)
+          Text(steps[index].1).font(.footnote).foregroundStyle(.secondary)
+            .multilineTextAlignment(vertical ? .leading : .center).fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, alignment: vertical ? .leading : .center)
+          .accessibilityElement(children: .ignore).accessibilityLabel(steps[index].1)
       }
     }
   }
@@ -107,7 +116,7 @@ struct AboutPage: View {
       Section {
         VStack(spacing: 6) {
           Brand(size: 84).padding(.bottom, 6)
-          Text("Unic").font(.system(size: 22, weight: .bold))
+          Text("Unic").font(.title2.bold())
           Text(ux("settings.about.version") + " " + version).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity).padding(.vertical, 8)
       }.listRowBackground(Color.clear)

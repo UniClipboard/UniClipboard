@@ -1,6 +1,5 @@
-import UIKit
+import Foundation
 import UnicCore
-import os
 
 extension UnicShortcutSyncCoordinator {
   func commitAndWait(
@@ -11,99 +10,133 @@ extension UnicShortcutSyncCoordinator {
     deadline: DispatchTime,
     isAvailable: () -> Bool = { true }
   ) -> UnicShortcutSyncOutcome {
-    guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
-    let trustedDevices = self.readTrustedDeviceIDs(engine: engine)
-    let explicitIDs: [String]?
-    if let requestedID = targetDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines), !requestedID.isEmpty {
-      guard trustedDevices.contains(requestedID) else {
-        return UnicShortcutSyncOutcome(status: .targetUnavailable)
-      }
-      explicitIDs = [requestedID]
-    } else {
-      if trustedDevices.isEmpty {
-        return saveWithoutTargets(engine, payload: payload, isAvailable: isAvailable)
-      }
-      explicitIDs = nil
+    guard isAvailable(), .now() < deadline else { return .init(status: .busy) }
+    guard let trusted = readTrustedDeviceIDs(engine: engine) else {
+      return .init(status: .failed("devices_unavailable"))
     }
-
-    guard let leaseID = self.importPayload(engine: engine, payload: payload) else {
-      return UnicShortcutSyncOutcome(status: .failed("import_failed"))
+    if let targetDeviceID, !trusted.contains(targetDeviceID) { return .init(status: .targetUnavailable) }
+    let recipients = Set(targetDeviceID.map { [$0] } ?? trusted)
+    guard let leaseID = importPayload(engine: engine, payload: payload) else {
+      return .init(status: .failed("import_failed"))
     }
     defer { try? engine.releaseContent(leaseID) }
 
-    guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
-    guard let commitResult = self.commitLease(engine: engine, leaseID: leaseID, deviceIDs: explicitIDs) else {
-      return UnicShortcutSyncOutcome(status: .failed("commit_failed"))
-    }
+    guard isAvailable(), .now() < deadline else { return .init(status: .busy) }
+    guard var result = commit(engine, leaseID: leaseID, target: targetDeviceID, localOnly: recipients.isEmpty)
+    else { return .init(status: .failed("commit_failed")) }
 
-    let historyID = commitResult.historyID
-    var disposition = commitResult.syncDisposition
-    var dispatchedTargets = commitResult.targetCount
-
-    // If neither P2P nor Hybrid Relay dispatched immediately (e.g., relay disabled & P2P cold-starting),
-    // wait briefly for P2P peer connection and issue a single resend.
-    if allowP2PConnectGrace && disposition == "no_targets" && !historyID.isEmpty {
-      if let resend = resendWhenConnected(
-        engine, historyID: historyID, explicitIDs: explicitIDs, deadline: deadline, isAvailable: isAvailable) {
-        disposition = resend.syncDisposition
-        dispatchedTargets = max(dispatchedTargets, resend.targetCount)
+    let history = result.phase == "committed" ? result.historyId.flatMap { $0.isEmpty ? nil : $0 } : nil
+    var submitted = recipients
+    // Cold start only. A committed no-target decision created no operation.
+    // Never resubmit queued, failed or ambiguous work, or widen the original selection.
+    if !recipients.isEmpty, allowP2PConnectGrace, result.phase == "committed", result.syncDisposition == "no_targets",
+       result.operationId == nil, result.syncError == nil, let history,
+       let connected = waitForConnection(engine, recipients, deadline: deadline, isAvailable: isAvailable) {
+      let fields: Fields = ["history_id": history, "device_ids": connected]
+      guard let resend = submit(engine, fields: fields, send: {
+        engine.resendHistoryItem(nil, reqJSON: $0, error: $1)
+      }), resend.historyId == history else {
+        return .init(status: .delivery(stored: 0, unconfirmed: recipients.count, failed: 0), historyID: history)
       }
+      submitted = Set(connected)
+      result = resend
     }
 
-    // Drain active sends (Hybrid Relay HTTPS upload or P2P stream) until completion or deadline.
-    while isAvailable() && .now() < deadline && engine.hasActiveSends() {
-      Thread.sleep(forTimeInterval: Self.drainPollSeconds)
-    }
+    if let outcome = immediateOutcome(result, history: history, localOnly: recipients.isEmpty) { return outcome }
+    let deliveries = observeDelivery(
+      engine, submission: result, submitted: submitted, deadline: deadline, isAvailable: isAvailable)
+    return deliveryOutcome(deliveries, expected: recipients.count, history: history)
+  }
 
-    return deliveryOutcome(
-      disposition: disposition, historyID: historyID, dispatchedTargets: dispatchedTargets,
-      expectedTargets: explicitIDs?.count ?? trustedDevices.count, available: isAvailable())
+  private func commit(
+    _ engine: MobileEngine, leaseID: String, target: String?, localOnly: Bool
+  ) -> Submission? {
+    var fields: Fields = ["lease_id": leaseID]
+    if let target { fields["device_ids"] = [target] }
+    if localOnly { fields["local_only"] = true }
+    return submit(engine, fields: fields, send: { engine.commitContent(nil, reqJSON: $0, error: $1) })
+  }
+
+  private func immediateOutcome(
+    _ result: Submission, history: String?, localOnly: Bool
+  ) -> UnicShortcutSyncOutcome? {
+    if localOnly {
+      guard result.phase == "committed", let history, result.syncDisposition == "not_requested",
+            result.operationId == nil else { return .init(status: .failed("save_failed")) }
+      return .init(status: .noDevices, historyID: history)
+    }
+    if result.phase == "failed" || result.syncDisposition == "failed" {
+      return .init(status: .failed("send_failed"), historyID: history)
+    }
+    if result.phase == "committed", result.operationId == nil,
+       ["not_requested", "no_targets", "no_backend", "disabled", "policy_filtered"].contains(result.syncDisposition) {
+      guard let history else { return .init(status: .failed("not_saved")) }
+      return .init(status: .savedLocally, historyID: history)
+    }
+    return nil
+  }
+
+  private func waitForConnection(
+    _ engine: MobileEngine, _ recipients: Set<String>, deadline: DispatchTime, isAvailable: () -> Bool
+  ) -> [String]? {
+    let end = min(deadline, .now() + Self.p2pConnectGraceSeconds)
+    while isAvailable(), .now() < end {
+      guard let connected = readTrustedDeviceIDs(engine: engine, connectedTo: recipients) else { return nil }
+      if !connected.isEmpty { return isAvailable() && .now() < end ? connected : nil }
+      pause(until: end)
+    }
+    return nil
+  }
+
+  private func pause(until deadline: DispatchTime) {
+    let now = DispatchTime.now().uptimeNanoseconds
+    guard deadline.uptimeNanoseconds > now else { return }
+    Thread.sleep(forTimeInterval: min(Self.drainPollSeconds, Double(deadline.uptimeNanoseconds - now) / 1e9))
+  }
+
+  private func observeDelivery(
+    _ engine: MobileEngine, submission: Submission, submitted: Set<String>,
+    deadline: DispatchTime, isAvailable: () -> Bool
+  ) -> [String: ShareDelivery] {
+    guard submission.phase == "committed", submission.syncDisposition == "queued",
+          let id = submission.operationId, !id.isEmpty else { return [:] }
+    var deliveries = [String: ShareDelivery]()
+    while isAvailable(), .now() < deadline {
+      var error: NSError?
+      let raw = engine.getOperation(id, error: &error)
+      guard error == nil, let operation = try? decode(SendOperation.self, raw),
+            operation.matches(operation: id, request: submission.requestId, history: submission.historyId ?? "")
+      else { break }
+      for target in operation.targets ?? [] {
+        guard target.targetKind == nil || target.targetKind == "device",
+              let peer = target.targetId ?? target.peerId, submitted.contains(peer),
+              target.peerId == nil || target.peerId == peer else { continue }
+        let next = target.delivery(ended: operation.done)
+        if deliveries[peer] != .received && (deliveries[peer] != .stored || next == .received) {
+          deliveries[peer] = next
+        }
+      }
+      if operation.done || !isAvailable() { break }
+      pause(until: deadline)
+    }
+    return deliveries
   }
 
   private func deliveryOutcome(
-    disposition: String, historyID: String, dispatchedTargets: Int, expectedTargets: Int, available: Bool
+    _ deliveries: [String: ShareDelivery], expected: Int, history: String?
   ) -> UnicShortcutSyncOutcome {
-    if !available && disposition == "queued" {
-      return UnicShortcutSyncOutcome(status: .savedLocally, historyID: historyID.isEmpty ? nil : historyID)
-    }
-    if disposition == "queued" || disposition == "sent" || dispatchedTargets > 0 {
-      return UnicShortcutSyncOutcome(
-        status: .synced,
-        targetCount: max(dispatchedTargets, expectedTargets),
-        historyID: historyID.isEmpty ? nil : historyID
-      )
-    }
-
-    return UnicShortcutSyncOutcome(
-      status: .savedLocally,
-      targetCount: 0,
-      historyID: historyID.isEmpty ? nil : historyID
-    )
-  }
-
-  private func saveWithoutTargets(
-    _ engine: MobileEngine, payload: UnicShortcutSyncPayload, isAvailable: () -> Bool
-  ) -> UnicShortcutSyncOutcome {
-    guard let leaseID = self.importPayload(engine: engine, payload: payload) else {
-      return UnicShortcutSyncOutcome(status: .failed("import_failed"))
-    }
-    defer { try? engine.releaseContent(leaseID) }
-    guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
-    _ = self.commitLease(engine: engine, leaseID: leaseID, deviceIDs: nil)
-    return UnicShortcutSyncOutcome(status: .noDevices)
-  }
-
-  private func resendWhenConnected(
-    _ engine: MobileEngine, historyID: String, explicitIDs: [String]?, deadline: DispatchTime, isAvailable: () -> Bool
-  ) -> CommitOutcome? {
-    let graceDeadline = min(deadline, .now() + Self.p2pConnectGraceSeconds)
-    while isAvailable() && .now() < graceDeadline {
-      let connected = self.connectedTrustedDeviceIDs(engine: engine, filter: explicitIDs)
-      if !connected.isEmpty {
-        return resendHistory(engine: engine, historyID: historyID, deviceIDs: explicitIDs ?? connected)
+    var received = 0, stored = 0, failed = 0
+    for delivery in deliveries.values {
+      switch delivery {
+      case .received: received += 1
+      case .stored: stored += 1
+      case .declined, .tooLarge, .unsupported, .failed, .blocked: failed += 1
+      default: break
       }
-      Thread.sleep(forTimeInterval: Self.drainPollSeconds)
     }
-    return nil
+    let unconfirmed = expected - received - stored - failed
+    let status: UnicShortcutSyncOutcome.Status = received == expected
+      ? .synced : .delivery(stored: stored, unconfirmed: unconfirmed, failed: failed)
+    return .init(status: status, targetCount: received, historyID: history)
   }
 }

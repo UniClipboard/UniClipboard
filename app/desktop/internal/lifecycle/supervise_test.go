@@ -3,10 +3,55 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
+
+// The service can refuse the clipboard after Desktop has opened without it.
+func TestSuperviseRestartsAfterLateRefusal(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var asked atomic.Int32
+		client := api.NewClientWithHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path != "/v1/desktop/clipboard/enable":
+				_, _ = w.Write([]byte("{}")) // The service still answers.
+			case asked.Add(1) == 1:
+				after(5*time.Second, answer(http.StatusConflict, ""))(w, r)
+			}
+		}))
+		var adapters *Adapters
+		starts := 0
+		start := func(ctx context.Context) (err error) {
+			starts++
+			adapters, err = Attach(ctx, t.Context(), client, Integrations{DaemonClipboard: true})
+			return err
+		}
+		if err := start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		Supervisor{
+			Client:  client,
+			Current: func() (*Process, *Adapters, bool) { return nil, adapters, true },
+			Pause:   func() { adapters.Stop(); adapters = nil },
+			Start:   start,
+		}.Run(ctx)
+		if adapters != nil {
+			adapters.Stop()
+		}
+		if starts != 2 || asked.Load() != 2 {
+			t.Fatalf("started %d times and asked %d times, want 2 and 2", starts, asked.Load())
+		}
+	})
+}
 
 func TestTraySuperviseBacksOffAfterFailedStarts(t *testing.T) {
 	t.Parallel()
@@ -14,7 +59,7 @@ func TestTraySuperviseBacksOffAfterFailedStarts(t *testing.T) {
 	defer cancel()
 
 	r := Supervisor{
-		Current: func() (*Process, bool, bool) { return nil, false, true },
+		Current: func() (*Process, *Adapters, bool) { return nil, nil, true },
 	}
 
 	var mu sync.Mutex

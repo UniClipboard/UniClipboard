@@ -2,6 +2,11 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
@@ -12,14 +17,20 @@ type Integrations struct {
 	DaemonClipboard, DaemonNotifications bool
 	WatchEvents                          func(context.Context)
 	RunClipboard                         func(context.Context, *api.Client)
+	// ClipboardUnsupported reports a session without background clipboard access.
+	ClipboardUnsupported func()
 }
+
+// Desktop opens without the clipboard after clipboardGrace. The first answer
+// normally takes a fraction of a second.
+const clipboardGrace = 2 * time.Second
 
 // Adapters last for one acquired generation, including a borrowed service.
 type Adapters struct {
-	Context              context.Context
-	ClipboardUnavailable bool
-	cancel               context.CancelFunc
-	done                 chan struct{}
+	Context context.Context
+	cancel  context.CancelFunc
+	tasks   sync.WaitGroup
+	failed  atomic.Bool
 }
 
 // Attach runs after acquisition. Waiting until now to open the event stream
@@ -32,11 +43,10 @@ func Attach(startup, lifetime context.Context, client *api.Client, host Integrat
 	}
 	if host.DaemonClipboard {
 		endClipboard := observability.StartupPhase(startup, "clipboard_enable")
-		err := client.EnableDesktopClipboard(startup)
+		err := a.enableClipboard(startup, client, host.ClipboardUnsupported)
 		endClipboard(err)
-		a.ClipboardUnavailable = api.ReasonOf(err) == api.ReasonClipboardUnsupported
-		if err != nil && !a.ClipboardUnavailable {
-			cancel()
+		if err != nil && !CanStartWithoutClipboard(err) {
+			a.Stop()
 			return nil, err
 		}
 	}
@@ -45,18 +55,52 @@ func Attach(startup, lifetime context.Context, client *api.Client, host Integrat
 		_ = client.DisableDesktopNotifications(startup)
 	}
 	if host.RunClipboard != nil {
-		a.done = make(chan struct{})
-		go func() {
-			defer close(a.done)
-			host.RunClipboard(ctx, client)
-		}()
+		a.tasks.Go(func() { host.RunClipboard(ctx, client) })
 	}
 	return a, nil
 }
 
+// enableClipboard asks unicd for clipboard access and waits at most
+// clipboardGrace for the answer. It never asks again. unicd keeps the request
+// and retries on its own, and another generation needs a new Attach. A later
+// answer counts too, see Failed.
+func (a *Adapters) enableClipboard(startup context.Context, client *api.Client, unsupported func()) error {
+	answer := make(chan error, 1)
+	a.tasks.Go(func() {
+		err := client.EnableDesktopClipboard(a.Context)
+		if unsupported != nil && api.ReasonOf(err) == api.ReasonClipboardUnsupported {
+			unsupported()
+		}
+		if err != nil && !CanStartWithoutClipboard(err) && a.Context.Err() == nil {
+			a.failed.Store(true)
+		}
+		answer <- err
+	})
+	select {
+	case err := <-answer:
+		return err
+	case <-time.After(clipboardGrace):
+		return errClipboardSlow
+	case <-startup.Done():
+		return startup.Err()
+	}
+}
+
+var errClipboardSlow = errors.New("the clipboard is not ready yet")
+
+// CanStartWithoutClipboard reports that a failed clipboard request leaves a
+// healthy service. Its clipboard is not ready yet, or this session has none.
+func CanStartWithoutClipboard(err error) bool {
+	failure, ok := errors.AsType[*api.Error](err)
+	return errors.Is(err, errClipboardSlow) ||
+		ok && (failure.Status == http.StatusServiceUnavailable || failure.Reason == api.ReasonClipboardUnsupported)
+}
+
+// Failed reports that the clipboard request ended with an error that ends a
+// start, although Desktop had already opened without waiting for it.
+func (a *Adapters) Failed() bool { return a.failed.Load() }
+
 func (a *Adapters) Stop() {
 	a.cancel()
-	if a.done != nil {
-		<-a.done
-	}
+	a.tasks.Wait()
 }

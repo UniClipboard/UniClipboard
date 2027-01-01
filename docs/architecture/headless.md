@@ -130,8 +130,9 @@ External adapters continue to use the private socket.
 
 For uncompressed 24-bit Windows CF_DIB images with a 40-byte header, the
 adapter checks the padded row length and decodes directly from locked clipboard
-memory with a synthetic BMP file header. It releases the clipboard before
-encoding the owned pixels as PNG. Encoded image offers still take precedence.
+memory with a synthetic BMP file header. It skips suggested colors before the
+pixels. It releases the clipboard before encoding the owned pixels as PNG.
+Encoded image offers still take precedence.
 
 The built-in adapter subscribes to the service event stream before the
 readiness snapshot. A new receipt wakes the same serialized application
@@ -169,9 +170,13 @@ timeout or broken pipe retires the child. The next poll retries the current
 sequence after the old process exits. The daemon reuses one child and retires
 it after 30 seconds idle. A kill-on-close Windows job covers daemon exit.
 Shell icon extraction has one separate slot and a 50 ms
-budget. A busy clipboard or an unavailable Windows image handle is
-retryable within the same generation. Invalid image data still ends the
-attempt without partial capture.
+budget. If Windows lists `CF_DIBV5` but has no data for it, the reader decodes
+`CF_DIB` during the same clipboard open. This happens when an app copies only a
+`CF_DIB` whose header is longer than 40 bytes. If the reader cannot decode that
+data, the image stays retryable because `CF_DIBV5` may become available. A size
+over the limit is final. A busy clipboard or an image with no available handle is
+retryable within the same generation. Invalid image data in any other format
+still ends the attempt without partial capture.
 See [local capture diagnostics](observability.md).
 
 ### External clipboard API
@@ -208,6 +213,10 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
+If the daemon cannot open the clipboard, for example because another macOS user
+is active, it answers HTTP 503 and keeps the request. It tries again after
+pauses that grow from two to thirty seconds, until the clipboard opens, the
+session turns out to have no supported clipboard, or the service stops.
 The built-in adapter imports snapshots without file references directly
 into the service. For file references it calls the adapter import handler
 in process. External adapters reach that handler over the private socket.

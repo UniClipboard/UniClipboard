@@ -1715,6 +1715,12 @@ Unsupported OS paste and semantic classifications remain separate from retrieval
 ## Drop
 
 Settings > Drop (闪传 in Chinese) edits [desktop.drop](../contracts/local-service-config-contract.md#desktop-drop).
+The settings preview uses synthetic portraits and the radar's device badges
+and completion mark. It shows the configured shake when enabled, then a
+file dragged onto one phone. With shake disabled it starts on the open radar.
+Reduced motion shows a still frame. The preview has no drop handlers and
+does not read clipboard data or contact devices.
+
 Helper watches both drag motion and the optional modifier hold. On macOS,
 AppKit requires a fresh drag pasteboard with an advertised supported format
 after primary-button down. Helper reads no payload. Windows samples only

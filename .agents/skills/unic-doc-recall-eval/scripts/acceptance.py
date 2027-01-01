@@ -11,7 +11,6 @@ from pathlib import Path
 
 from lookup import anchors, documents, linked_text, links
 
-
 QUOTAS = {"core": 12, "topic": 10, "history": 6, "negative": 6, "holdout": 6}
 PHASES = ("red", "green")
 
@@ -371,8 +370,8 @@ def retrieval_ceiling(plan, library):
         critical = task["id"] in plan["critical"]
         repeats = 2 if critical else 1
         located, present = zip(*(support(fact, passages, "green") for fact in task["facts"]))
-        counts = dict(tasks=1, complete=int(all(present)), samples=repeats, located=repeats * all(located),
-                      assertions=repeats * len(present), evidence=repeats * sum(present))
+        counts = {"tasks": 1, "complete": int(all(present)), "samples": repeats, "located": repeats * all(located),
+                      "assertions": repeats * len(present), "evidence": repeats * sum(present)}
         totals.update(counts)
         if task["group"] == "holdout":
             holdout.update(counts)

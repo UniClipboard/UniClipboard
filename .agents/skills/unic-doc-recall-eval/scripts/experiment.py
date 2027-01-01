@@ -13,12 +13,26 @@ import tempfile
 from pathlib import Path
 from shutil import copyfile
 
-from acceptance import (PHASES, audit, check_proofs, check_retrieval, coverage, digest, ensure, gates,
-                        read, retrieval_ceiling, save, schedule, score, structure, summarize)
+from acceptance import (
+    PHASES,
+    audit,
+    check_proofs,
+    check_retrieval,
+    coverage,
+    digest,
+    ensure,
+    gates,
+    read,
+    retrieval_ceiling,
+    save,
+    schedule,
+    score,
+    structure,
+    summarize,
+)
 from lookup import Library, documents, render
 from passages import PassageSearch
 from semantic import BoundedSearch, Encoder, PackedSearch, SemanticSearch
-
 
 HERE = Path(__file__).resolve().parent
 VECTOR_READERS = {"semantic": SemanticSearch, "packed": PackedSearch, "bounded": BoundedSearch}

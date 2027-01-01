@@ -11,7 +11,6 @@ from acceptance import digest, ensure
 from lookup import Library, headings, merge_ranges, render
 from passages import PassageSearch, vocabulary
 
-
 TOKENIZER = "tokenizer.json"
 MODEL = "model_qint8_avx512_vnni.onnx"
 HASHES = {
@@ -115,7 +114,7 @@ class Encoder:
     def load(self, path, pages):
         names = sorted(pages)
         with self.np.load(path, allow_pickle=False) as data:
-            self.routes = data["routes"] if "routes" in data else None
+            self.routes = data.get("routes", None)
             self.places = [(names[index], int(pos)) for index, pos in data["places"]]
             self.vectors = data["vectors"]
         ensure(self.vectors.shape == (len(self.places), 384) and self.np.isfinite(self.vectors).all(),

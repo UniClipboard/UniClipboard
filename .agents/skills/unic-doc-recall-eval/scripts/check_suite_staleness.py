@@ -81,10 +81,7 @@ def scan_long_living_docs(root, max_lines):
     long_docs = []
     for rel in pages:
         if not (
-            rel.startswith("docs/architecture/")
-            or rel.startswith("docs/contracts/")
-            or rel in ("AGENTS.md", "LESSONS.md")
-            or rel.endswith("/CASES.md")
+            rel.startswith(("docs/architecture/", "docs/contracts/")) or rel in ("AGENTS.md", "LESSONS.md") or rel.endswith("/CASES.md")
         ):
             continue
         full = os.path.join(root, rel)

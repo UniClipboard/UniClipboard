@@ -7,15 +7,39 @@ from concurrent.futures import Future
 from pathlib import Path
 from unittest.mock import patch
 
-from acceptance import (QUOTAS, audit, check_literal_holdouts, check_proofs, check_question, check_retrieval,
-                        classify, coverage, gates, minimum_counts, retrieval_ceiling, review_holdout, reviewer_copy, schedule,
-                        score, summarize, validate_answer_key)
-from experiment import (fingerprints, inspect_run, parse_answer, pending_samples, retrieve, run,
-                        verify_retrieval, verify_sources, wait_for_readers)
+from acceptance import (
+    QUOTAS,
+    audit,
+    check_literal_holdouts,
+    check_proofs,
+    check_question,
+    check_retrieval,
+    classify,
+    coverage,
+    gates,
+    minimum_counts,
+    retrieval_ceiling,
+    review_holdout,
+    reviewer_copy,
+    schedule,
+    score,
+    summarize,
+    validate_answer_key,
+)
+from experiment import (
+    fingerprints,
+    inspect_run,
+    parse_answer,
+    pending_samples,
+    retrieve,
+    run,
+    verify_retrieval,
+    verify_sources,
+    wait_for_readers,
+)
 from lookup import Library, anchors, code_words, links, terms
 from passages import PassageSearch
 from semantic import BoundedSearch, Encoder, PackedSearch, SemanticSearch, routes
-
 
 INDEX = "docs/architecture/README.md"
 POLICY = "docs/contracts/example.md"
@@ -81,15 +105,15 @@ class AcceptanceTests(unittest.TestCase):
         check_retrieval(self.plan, library)
         self.plan["questions"][-2]["prompt"] = "unindexed"
         summary = retrieval_ceiling(self.plan, library)
-        self.assertEqual(summary["required"], dict(complete=38, located=51, evidence=204, hits=202))
-        self.assertEqual(summary["shortfall"], dict(complete=0, located=1, evidence=4, critical=0, negative=0))
+        self.assertEqual(summary["required"], {"complete": 38, "located": 51, "evidence": 204, "hits": 202})
+        self.assertEqual(summary["shortfall"], {"complete": 0, "located": 1, "evidence": 4, "critical": 0, "negative": 0})
         self.assertNotIn("hits", summary["totals"])
         with self.assertRaisesRegex(ValueError, "location.*evidence"):
             check_retrieval(self.plan, library)
 
     def test_integer_thresholds_use_weighted_assertions(self):
-        totals = dict(tasks=40, samples=52, assertions=269)
-        self.assertEqual(minimum_counts(totals), dict(complete=38, located=51, evidence=264, hits=261))
+        totals = {"tasks": 40, "samples": 52, "assertions": 269}
+        self.assertEqual(minimum_counts(totals), {"complete": 38, "located": 51, "evidence": 264, "hits": 261})
         for count in range(160, 401):
             result = minimum_counts(dict(totals, assertions=count))
             for name, percentage in (("evidence", 98), ("hits", 97)):
@@ -114,8 +138,8 @@ class AcceptanceTests(unittest.TestCase):
         summary = retrieval_ceiling(self.plan, Library(self.pages))
         self.assertEqual(summary["totals"]["samples"], 52)
         self.assertEqual(summary["totals"]["evidence"], 207)
-        self.assertEqual(summary["holdout"], dict(tasks=6, complete=5, samples=6, located=6,
-                                                  assertions=24, evidence=23))
+        self.assertEqual(summary["holdout"], {"tasks": 6, "complete": 5, "samples": 6, "located": 6,
+                                                  "assertions": 24, "evidence": 23})
         self.assertEqual(summary["unreachable"], [])
         self.assertNotIn("holdout5", str(summary))
         self.assertNotIn("private", str(summary))
@@ -802,6 +826,7 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_bounded_expansion_limits_extra_text(self):
         from unittest.mock import patch
+
         from lookup import render
         self.pages[POLICY] += "\n" + "\n".join(["long paragraph" * 4] * 60)
         reader = self.bounded_reader()

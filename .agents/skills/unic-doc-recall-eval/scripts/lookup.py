@@ -8,10 +8,8 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
-
 STOP_WORDS = frozenset(
-    "a an and are as at be by can do does for from how if in is it may of on or "
-    "should that the their these this to was what when where which who why with".split())
+    ["a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from", "how", "if", "in", "is", "it", "may", "of", "on", "or", "should", "that", "the", "their", "these", "this", "to", "was", "what", "when", "where", "which", "who", "why", "with"])
 
 GLOSSARY = {
     "默认": "default defaults", "上限": "limit limits maximum max", "字节": "byte bytes",
@@ -93,7 +91,10 @@ def terms(text):
     tokens = set()
     for phrase in re.findall(r"[a-z0-9_]+(?:[ \t]+[a-z0-9_]+)+", text.lower()):
         words = phrase.split()
-        tokens.update(" ".join(pair) for pair in zip(words, words[1:]) if STOP_WORDS.isdisjoint(pair))
+        for index in range(1, len(words)):
+            pair = words[index - 1:index + 1]
+            if STOP_WORDS.isdisjoint(pair):
+                tokens.add(" ".join(pair))
     for part in re.findall(r"[a-z0-9_]+(?:[./:-][a-z0-9_]+)*|[\u3400-\u9fff]+", text.lower()):
         if part.isascii():
             tokens.add(part)
@@ -108,7 +109,7 @@ def code_words(text):
 
 
 def english_question(query):
-    if re.match(r"\s*(?:read|consult|refer to|see|open)\b", query, re.I):
+    if re.match(r"\s*(?:read|consult|refer to|see|open)\b", query, re.IGNORECASE):
         return False
     return ("?" in query and not re.search(r"[`\u3400-\u9fff]", query)
             and len(re.findall(r"\b[a-z]{3,}\b", query)) >= 5)
@@ -433,8 +434,7 @@ class Library:
         words = terms(query)
         narrative = english_question(query) and not self.named_section(query)
         if narrative:
-            words.difference_update("also any could does each have many much need please some still such "
-                                    "than those through want whether will would".split())
+            words.difference_update(["also", "any", "could", "does", "each", "have", "many", "much", "need", "please", "some", "still", "such", "than", "those", "through", "want", "whether", "will", "would"])
         elif any(word.isascii() and 0 < len(self.occurrences.get(word, ())) < 10 for word in words):
             return []
         subject = terms(re.split(r"[。？?；;]", query, maxsplit=1)[0])
@@ -529,7 +529,7 @@ class Library:
         named = set()
         for name in self.pages:
             title = Path(name).stem.replace("-", " ")
-            if " " in title and re.search(r"\b" + re.escape(title) + r"\b", query, re.I):
+            if " " in title and re.search(r"\b" + re.escape(title) + r"\b", query, re.IGNORECASE):
                 named.add((name, ""))
         choices = {(name, anchor): 100 for name, anchor in named if name not in selected and self.pages[name]}
         if not choices and len(ranges) == limit:

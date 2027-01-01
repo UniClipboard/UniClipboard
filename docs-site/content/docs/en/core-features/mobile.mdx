@@ -140,10 +140,18 @@ To check whether another device received the photo, open [**Clipboard → … �
 
 ### 1. Paste Without Repeated Prompts (iOS 16+)
 
-When you return to Unic, iOS may ask for permission to paste content copied in another app. This permission is separate from **Allow Full Access** for the keyboard.
+In Unic, open **Settings → Clipboard sync** to choose when to send and copy items.
 
-1. In Unic, open **Settings → Clipboard access** and tap **Show the prompt**.
-2. If **Paste from Other Apps** appears, you can choose **Allow** under **Settings → Apps → Unic → Paste from Other Apps**. On iOS 17 and earlier, find Unic in the main Settings list.
+- **Auto-send copied**. In **Settings → Sync**, turn on **Enable sync** and **Detect clipboard changes**. Then turn on **Auto-send copied**. When you return to Unic, it can read newly copied text or images and send them to paired devices. For other files, choose Unic in the source app’s Share menu. To choose when the main app reads the clipboard, turn off **Auto-send copied** and tap **Read** on Home when needed.
+- **Auto-copy received**. When this is on, incoming items replace what's on your clipboard. Turn it off to prevent the main app from replacing your clipboard.
+
+**The Unic keyboard has separate controls.** If you enabled **Allow Full Access**, the keyboard can read your clipboard when you open it. To stop automatic reads, also turn off **Settings → Keyboard → Auto-sync system clipboard** in Unic. Even with auto-sync off, incoming items can still replace the clipboard while the keyboard is open. To prevent this, turn off **Allow Full Access** for Unic in iOS keyboard settings.
+
+If iOS repeatedly asks for permission to paste, follow these steps. Paste permission is separate from **Allow Full Access** for the keyboard.
+
+1. Copy a short piece of non-sensitive text in another app.
+2. In Unic, open **Settings → Clipboard access** and tap **Show the prompt**. **Paste from Other Apps** appears in iOS Settings only after Unic requests permission to paste.
+3. Open **Settings → Apps → Unic → Paste from Other Apps** and choose **Allow**. On iOS 17 and earlier, find Unic in the main Settings list.
 
 ### 2. Unic Keyboard Extension (Works Offline, Optional Live Sync)
 

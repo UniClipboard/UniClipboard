@@ -255,13 +255,13 @@
     }
   },
   "sync": {
-    "footer": "Com \"Copiar recebidos automaticamente\" ativado, o conteúdo novo dos dispositivos pareados é gravado imediatamente no clipboard deste dispositivo; quando desativado, ele só é destacado na tela inicial. \"Enviar cópias automaticamente\" lê cada cópia; defina primeiro Acesso à área de transferência como Permitir, ou o iOS perguntará toda vez.",
+    "footer": "Se o iOS sempre pedir permissão para colar, verifique o acesso à área de transferência.",
     "autoApply": "Copiar recebidos automaticamente",
     "autoPush": "Enviar cópias automaticamente",
     "sse": "Envio ao vivo (SSE)"
   },
   "extensions": {
-    "footer": "A extensão de compartilhamento permite enviar itens ao Unic diretamente pelo menu Compartilhar de outros apps.",
+    "footer": "Em outro app, toque em Compartilhar e escolha Unic.",
     "keyboard": "Teclado",
     "share": "Compartilhar",
     "shortcuts": "Atalhos"

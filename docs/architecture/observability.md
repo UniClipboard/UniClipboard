@@ -290,8 +290,10 @@ To measure iOS report uploads over the last seven days, query the report
 service's private Durable Object for `SELECT object_key FROM reports WHERE
 received > unixepoch() - 604800`. Count the retained objects with
 `platform=ios` in their validated metadata. Each row represents one published
-report. Preview, cancellation, status checks, failed uploads and idempotent
-retries create no additional row. Deletions and purges remove rows from this
+report. Preview, cancellation before dispatch, status checks and idempotent
+retries create no additional row. After dispatch, the service may publish a
+report even if the app cancels the request or loses the response. That report
+counts as soon as the service publishes it. Deletions and purges remove rows from this
 count. This measures retained uploads and uses no new product event.
 
 ## Offline log archive

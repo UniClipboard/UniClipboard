@@ -783,10 +783,17 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 	if err := ctx.Err(); err != nil {
 		return Info{}, nil, err
 	}
-	if existing, err := Probe(ctx, dir, role); err == nil {
+	existing, probeErr := Probe(ctx, dir, role)
+	if probeErr == nil {
 		return existing, nil, nil
-	} else if !errors.Is(err, ErrUnavailable) {
-		return Info{}, nil, err
+	}
+	// A concurrent upgrade launcher may have already stopped the old
+	// Helper between connecting and looking up its executable. Re-probe
+	// under install.lock before deciding whether anything can be replaced.
+	recheck := role == Helper && runtime.GOOS == "linux" &&
+		(errors.Is(probeErr, ErrStaleBuild) || errors.Is(probeErr, errPeerExecutableUnavailable))
+	if !errors.Is(probeErr, ErrUnavailable) && !recheck {
+		return Info{}, nil, probeErr
 	}
 	if role == Helper {
 		unlock, err := HoldUpdateInstallation(ctx, dir)
@@ -797,8 +804,11 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 		// Another launcher can create the tray while we wait for the lock.
 		if existing, err := Probe(ctx, dir, role); err == nil {
 			return existing, nil, nil
-		} else if !errors.Is(err, ErrUnavailable) {
-			return Info{}, nil, err
+		} else if !errors.Is(err, ErrUnavailable) || recheck {
+			current, err := helperAfterProbe(ctx, dir, err)
+			if err != nil || current.PID != 0 {
+				return current, nil, err
+			}
 		}
 	}
 	program, err := Executable(role)

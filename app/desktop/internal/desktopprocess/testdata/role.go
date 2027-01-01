@@ -8,7 +8,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 )
@@ -26,6 +29,8 @@ func main() {
 		var result any
 		var err error
 		switch *command {
+		case "launch":
+			result, err = desktopprocess.Launch(ctx, dir, "", desktopprocess.Role(*role))
 		case "status":
 			result, err = desktopprocess.Probe(ctx, dir, desktopprocess.Role(*role))
 		case "probe-stale":
@@ -51,6 +56,17 @@ func main() {
 		}
 		_ = json.NewEncoder(os.Stdout).Encode(result)
 		return
+	}
+	// Native views can cancel their listener before releasing the role lock.
+	if os.Getenv("UNIC_TEST_DELAY_VIEW_EXIT") == "1" && *role == "gui" {
+		closing, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+		defer stop()
+		go func() {
+			<-closing.Done()
+			cancel()
+			time.Sleep(300 * time.Millisecond)
+			os.Exit(0)
+		}()
 	}
 	done := make(chan struct{}, 1)
 	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Role(*role), func(_ context.Context, command string, _ json.RawMessage) (any, error) {

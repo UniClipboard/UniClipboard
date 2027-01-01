@@ -518,6 +518,26 @@ and [Helper memory check](desktop-benchmark.md#macos-helper-memory-gate).
 The service protocol stays unchanged. [Release packages](releases.md) install
 both executables and the receipt together.
 
+On Linux, replacing the installed files while Helper is running can leave
+the old process listening on the profile socket. The next Desktop launch
+rechecks that socket under the installation lock. It requests a graceful
+shutdown only when the kernel identifies the same user's peer, the expected
+Helper executable has been unlinked and the peer still has this profile's
+background lock file open. The launcher signals and waits on the socket's
+process handle (`SO_PEERPIDFD`). Without that handle it returns an error.
+It never signals the daemon. A standalone daemon can keep running its
+previous version until separately restarted.
+
+If the old Helper exits between the locked probe and peer lookup, the
+launcher checks again without sending another signal. It reuses a verified
+successor or waits for the background lock to clear.
+
+For unlinked views on kernels with `SO_PEERPIDFD`, the launcher waits for
+the process to exit before reusing the role. If the kernel returns
+`ENOPROTOOPT`, views use the existing numeric PID fallback. That path can
+treat a closed listener as exit while the view still holds its lock.
+Only views allow forced shutdown.
+
 During final shutdown, Helper asks the GUI, Quick Panel, standalone Cue
 and Stack to quit independently under one eight-second deadline. A GUI
 that disconnects or rejects the request cannot block the other requests.

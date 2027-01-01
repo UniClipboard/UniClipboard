@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -46,6 +47,12 @@ func retireStalePeer(ctx context.Context, conn net.Conn, root string, expected I
 		}
 	} else if !isReplacedExecutable(rawPath, expected.BinaryPath) {
 		return false, errors.New("desktop IPC peer executable mismatch")
+	}
+	if runtime.GOOS == "linux" && expected.Role != legacyTray && rawPath == expected.BinaryPath+" (deleted)" {
+		err := retireUnlinked(ctx, conn, root, expected)
+		if !errors.Is(err, syscall.ENOPROTOOPT) {
+			return err == nil, err
+		}
 	}
 	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
 		if errors.Is(err, syscall.ESRCH) {

@@ -513,6 +513,12 @@ Desktop also releases the owned generation on exit if CLI login startup was enab
 
 Role ownership uses live kernel locks and private IPC rather than PID files. Unix roles keep owner-only sockets in the profile's private `desktop-runtime` directory. Overlong addresses use the hashed per-user temporary path. The [Desktop runtime](desktop-runtime.md) restores a missing socket while the original lock remains intact. Windows endpoints are named pipes restricted to the current user SID. Requests bind the canonical profile, role, executable path and SHA-256. The transport verifies the peer PID and executable through the OS, reusing the cached executable SHA-256 only while the resolved path keeps its initial OS file identity (device/volume, inode/file index, size and timestamps) and re-hashing on any change. A different profile, installation or executable build cannot activate an existing role. Runtime state stays profile-scoped; Engine remains the only history owner.
 
+After a live Linux package upgrade, the next Desktop launch can replace a
+verified obsolete Helper through its normal shutdown path. A borrowed
+standalone service keeps its lifetime. See [Desktop runtime](desktop-runtime.md)
+for the peer checks. The public Quick Panel command still requires a usable
+service and does not start a replacement Helper.
+
 A GUI or quick-panel crash leaves tray integration active. The next request creates the missing UI role. A tray crash releases its native registrations and closes its owned-service pipe. Existing UI clients reconnect after a later desktop launch recreates the tray. Service recovery renews the adapter session and establishes a fresh clipboard baseline; it never applies disconnected backlog. See the [process design](../exec/desktop-process-design.md) for ownership and failure policy. Native focus, tray clicks and receiving-application paste require separate platform evidence.
 
 Migration pauses tray integration and closes the quick panel before offline import. Tray admission serializes pause with panel activation and persists pending setup before import. It stops only its owned service; an independent service blocks migration. Completion requires explicit entry and a ready service. Cancellation keeps the pending setup marker.

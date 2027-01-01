@@ -205,8 +205,10 @@ See the [live binding execution receipt](../exec/desktop-live-data.md) for suppo
 Desktop and CLI imports publish the same profile-scoped migration receipt under
 the service transition lock. A partial or cancelled Desktop import remains
 pending for CLI initialization, including custom sources outside default
-discovery. Only a verified complete import publishes completion. Desktop
-welcome/skip and history navigation do not publish CLI completion. See the
+discovery. Only a verified complete import records a successful import.
+Choosing to skip migration and enter Desktop can write a `fresh` receipt
+that initializes the profile for both Desktop and CLI. Opening the welcome
+screen or browsing history alone does not complete setup. See the
 [initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 ## Resident Helper

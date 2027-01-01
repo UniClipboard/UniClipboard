@@ -16,7 +16,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 
-const defaultCornerRadius = 12
+const defaultCornerRadius = desktopkit.PanelCornerRadius
 
 // EdgeFlags identifies which edges of a window are tiled/snapped against a screen or workarea edge.
 type EdgeFlags struct {

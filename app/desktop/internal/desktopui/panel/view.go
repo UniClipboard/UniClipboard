@@ -32,16 +32,20 @@ type qpPalette struct {
 func (p *View) panelTheme() (desktopkit.Kit, qpPalette) {
 	dark := p.theme == "dark" || (p.theme == "system" && ui.Untrack(ui.Current().Theme).Dark)
 	k := desktopkit.Kit{Dark: dark, Colors: p.colors}
+	quiet := k.ControlInk()
 	dividerOpacity := float32(.55)
 	if dark {
 		dividerOpacity = .20
+	} else if ui.Current().NativeGlassSupported() {
+		// Keep timestamps and shortcuts readable over dark backdrops.
+		quiet = quiet.MixOklab(k.Color("text-primary"), .45)
 	}
 	return k, qpPalette{
 		dividerOpacity:      dividerOpacity,
 		background:          k.Color("background-primary-default"),
 		foreground:          k.Color("text-primary"),
 		muted:               k.Color("background-tertiary-default"),
-		quiet:               k.ControlInk(),
+		quiet:               quiet,
 		border:              k.Color("separator-border"),
 		primary:             k.Color("accent-500"),
 		white:               k.Color("text-white"),

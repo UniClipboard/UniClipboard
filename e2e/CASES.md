@@ -256,6 +256,11 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 E3, disposable emulator. [Replay the native suite](../app/android/README.md#android-pixel-gate) with animations enabled. Require both themes, all root pairs, intermediate frames and every [counterexample](../app/android/src/androidTest/assets/designspec/counterexamples.tsv) rejected by its own law. Check the associated real Compose tests ran.
 
+For Android background settings, run `SectionUiTest.backgroundDirectionsAndMethodChoiceRespectUserConsent`
+and `SectionUiTest.adbSetupTracksOnlyTheCurrentAuthorization` on the Dev build.
+Verify disabled directions, cancellation without writes, explicit method confirmation
+and removal of stale ADB instructions after refresh. The synthetic host does not grant OS permissions.
+
 ### Android remote history search
 
 The [native Android suite](../app/android/README.md#原生回归测试) also runs `HomeUiTest.otherDevicesKeepsBothOriginsAcrossKeywordAndMenuChanges` on a disposable emulator. Select Other devices from shortcuts, enter a keyword, clear the filter and reselect it from the menu. Both paths keep the two origin kinds without a device ID. The [store regression](../internal/store/search_revoked_source_test.go) checks retained and excluded records separately.

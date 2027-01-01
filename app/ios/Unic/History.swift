@@ -80,10 +80,6 @@ struct History: View {
       .onValueChange(of: selecting) { _ in taps.cancel() }
       .onValueChange(of: searching) { _ in taps.cancel() }
       .onValueChange(of: openRow) { _ in taps.cancel() }
-      .onValueChange(of: immersive) { hide in
-        shell.immersive = hide
-        shell.minimized = false
-      }
       .confirmationDialog(ux(deleting.count > 1 ? "home.deleteConfirm.batchTitle" : "home.deleteConfirm.singleTitle"),
         isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }),
         titleVisibility: .visible, presenting: deleting) { items in
@@ -93,12 +89,16 @@ struct History: View {
         }
       }
       .sheet(item: $sending) { SendSheet(clip: $0) }
-      .task(id: key) { if state.active && state.historyVersion > 0 { await load() } }
       .task(id: copiedID) {
         guard let id = copiedID else { return }
         try? await Task.sleep(nanoseconds: 1_200_000_000)
         if !Task.isCancelled && copiedID == id { copiedID = nil }
       }
+    }
+    .task(id: key) { if state.active && state.historyVersion > 0 { await load() } }
+    .onValueChange(of: immersive) { hide in
+      shell.immersive = hide
+      shell.minimized = false
     }
   }
 
@@ -304,9 +304,9 @@ extension History {
       .accessibilityIdentifier((workspace.expanded || layout == "grid" ? "history-card-" : "history-row-") + clip.id)
       .accessibilityAddTraits(selecting && selection.contains(clip.id) ? .isSelected : [])
       .accessibilityHidden(covered).accessibilityAction { taps.cancel(); tap() }
-      .modifier(HistorySource(id: clip.id, namespace: details,
-        active: !workspace.expanded && !reduced && opened?.id != clip.id))
-      .modifier(HistoryPress(id: clip.id, taps: taps, immediate: selecting || openRow != nil, tap: tap, doubleTap: {
+      .modifier(HistoryPress(id: clip.id, taps: taps, immediate: selecting || openRow != nil, prepare: {
+        if searching && !workspace.expanded { searchFocused = false }
+      }, tap: tap, doubleTap: {
         copy(clip)
       }, hold: {
         guard !selecting else { return }
@@ -314,6 +314,7 @@ extension History {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         context = clip
       }))
+      .modifier(HistorySource(id: clip.id, namespace: details))
       .accessibilityActions {
         if !selecting {
           if clip.canCopy { Button(ux("common.action.copy")) { copy(clip) } }

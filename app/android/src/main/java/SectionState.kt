@@ -55,7 +55,8 @@ internal data class DeviceRow(
     val online get() = trusted && paths.any { it.authorized && it.connected }
 }
 
-internal data class StorageUsage(val total: Long, val database: Long, val cache: Long, val files: Long)
+internal data class StorageUsage(val total: Long, val database: Long, val cache: Long, val received: Long,
+                                val app: Long? = null)
 
 internal data class TelemetryChoice(val configured: Boolean, val effective: Boolean)
 

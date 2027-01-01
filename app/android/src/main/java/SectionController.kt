@@ -344,6 +344,9 @@ internal class SectionController(
                 history.sections.save(action)
                 ensureActive()
                 val setting = action.change
+                if (setting == SettingChange.ClearPreviews && state.page == SettingPage.Storage) {
+                    message(R.string.sec_cleared)
+                }
                 if (setting is SettingChange.Host && setting.option == HostOption.Apply && setting.enabled) {
                     history.receiptChanges.trySend(Unit)
                 }

@@ -1,5 +1,6 @@
 package app.uniclipboard.engine
 
+import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.ContentResolver
 import android.content.Intent
@@ -189,7 +190,7 @@ internal object AndroidEngineRpc {
       "getCapabilities" -> engine.capabilities
       "getTelemetryState" -> engine.telemetryState
       "getDiagnosticLogLevelState" -> engine.diagnosticLogLevelState
-      "getFileCacheState" -> engine.storageUsage
+      "getFileCacheState" -> storageUsage(context, engine)
       "prepareHistorySave" -> engine.prepareHistorySave(args.getString(0))
       "getPairingCode" -> engine.pairingCode
       "setTelemetryEnabled" -> engine.setTelemetryEnabled(args.getBoolean(0))
@@ -257,6 +258,22 @@ internal object AndroidEngineRpc {
       "ignoreCandidate" -> command { engine.ignoreCandidate(args.getString(0), args.getBoolean(1)) }
       else -> throw IllegalArgumentException("unknown Android Engine method")
     }
+
+  private fun storageUsage(context: Context, engine: Engine): String {
+    val local = engine.storageUsage
+    val info = context.applicationInfo
+    val stats = try {
+      context.getSystemService(StorageStatsManager::class.java)?.queryStatsForUid(info.storageUuid, info.uid)
+    } catch (_: Exception) {
+      null
+    } ?: return local
+    // Android includes cache in dataBytes. Keep the Engine's database and inbox breakdown.
+    return JSONObject(local)
+      .put("total_bytes", stats.appBytes + stats.dataBytes)
+      .put("app_bytes", stats.appBytes)
+      .put("cache_bytes", stats.cacheBytes)
+      .toString()
+  }
 
   private fun sendRequest(args: JSONArray, sendToken: CancelToken?): String {
     val request = args.getString(0)

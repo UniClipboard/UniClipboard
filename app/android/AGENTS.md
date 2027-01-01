@@ -45,13 +45,17 @@ HomeActivity
 - [HomeContent](src/main/java/HomeContent.kt) 只接收只读状态、统一事件回调和可选 Modifier。HomeHeader、HistoryCollection、NavigationBar、HomeOverlays 不得依赖 ViewModel、Repository、可变发送面板、Binder 或 Engine。叶组件可保留滚动、焦点、动画和输入临时状态。跨组件或需要跨配置保留的业务状态向上提升。禁止在重组中启动 I/O。
 - 异步结果校验所属会话、请求、面板和记录版本。遵守[异步界面生命周期](../../.agents/rules/async-ui-lifecycle.md)，替换弹层前等待退出和窗口焦点恢复。不能吞掉协程取消，也不能把旧面板结果交给新面板。系统 Intent 和选择器不能因重组再次启动。
 
-### 原生 Android UI 反例：关闭「发送到」后整页卡片反复闪烁
+### 原生 Android 像素门禁
+
+新增页面、弹窗、交互或修复闪烁时使用 [unic-android-ui-gate](../../.agents/skills/unic-android-ui-gate/SKILL.md)。按八类不变量定义判据，将具体事故放进[反例样本库](src/androidTest/assets/designspec/counterexamples.tsv)。根栏目和设置子页走枚举自动覆盖，独立弹窗与手势补专门场景。下列案例说明故障机制与复测方法。
+
+#### 关闭「发送到」后整页卡片反复闪烁
 
 - **反例**：发送完成后，每收到一次历史通知就把当前列表重置为 `Feed()`，再从第一页加载。关闭面板时积压的通知接连触发，所有可见卡片被移出组合，预览随之退订并重新加载。即使记录 ID 稳定，列表一旦清空，卡片也会闪烁。
 - **规则**：同一查询的后台刷新要合并积压通知，保留已加载的卡片、预览订阅和滚动位置。等新快照就绪后一次更新，失败时保留原内容并允许重试。只有查询成功且结果确实为空时才显示空状态。不要用延时或淡入动画掩盖清空过程。切换查询和手动下拉刷新按各自的交互规则处理。
 - **验收**：模拟收到回执并关闭面板，连续刷新三次。未变化的可见卡片应始终显示，预览退订和重新订阅次数均为零。仅对比刷新前后的截图会漏掉中间的闪烁。运行 [HomeUiTest](src/androidTest/java/HomeUiTest.kt) 的 `dismissCompletedSendKeepsCardObserversAcrossRepeatedRefreshes` 和 [HomeStateTest](src/test/java/HomeStateTest.kt) 的 `silentRefresh` 系列，覆盖后续页延迟、失败重试和真实空结果。
 
-### 原生 Android UI 反例：置顶时遮罩闪黑、卡片跳位
+#### 置顶时遮罩闪黑、卡片跳位
 
 - 长按预览内的置顶与取消置顶直接切换状态，保留同一条记录的预览和遮罩。不要走先关闭再执行的通用菜单流程，也不要用更新后的整条记录作为遮罩动画的标识。
 - 首页网格按记录 ID 保持卡片身份，只对槽位变化做弹簧位移。只在版本校验成功的本次标签写入后复用已加载的同内容预览。不能把旧版本仍在加载的结果写入新版本。

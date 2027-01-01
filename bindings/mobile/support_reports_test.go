@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/logarchive"
 	"github.com/uniclipboard/unic/internal/supportreports"
 )
 
@@ -103,7 +104,7 @@ func exerciseReportRecovery(t *testing.T, platform string) {
 	})
 	open := func() *SupportReports {
 		app := supportreports.App{Platform: platform, Version: "3.10.0", Build: "273"}
-		return &SupportReports{client: supportreports.New(logs, owner, app, func() (http.RoundTripper, func(), error) {
+		return &SupportReports{client: supportreports.New(logarchive.Profile(logs).ReadSegments, owner, app, func() (http.RoundTripper, func(), error) {
 			return transport, func() {}, nil
 		})}
 	}

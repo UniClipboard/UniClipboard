@@ -195,11 +195,14 @@ func openLogs(profile string) (*os.Root, os.FileInfo, error) {
 	return logs, actual, nil
 }
 
+// Profile binds the log reader to the directory selected by the host.
+type Profile string
+
 // ReadSegments visits fixed-length Engine logs newest segment first. A rotated
 // segment is reported as nil. A missing or empty log directory yields no
 // segments. Other read failures propagate. Hang snapshots are never read.
-func ReadSegments(ctx context.Context, profile string, visit func([]byte) bool) error {
-	logs, _, err := openLogs(profile)
+func (profile Profile) ReadSegments(ctx context.Context, visit func([]byte) bool) error {
+	logs, _, err := openLogs(string(profile))
 	if errors.Is(err, errLogsMissing) {
 		return nil
 	}

@@ -15,8 +15,6 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-
-	"github.com/uniclipboard/unic/internal/logarchive"
 )
 
 //go:embed report.schema.json
@@ -318,7 +316,7 @@ func (c *Client) readEvents(ctx context.Context, r *report, now time.Time, recen
 		}
 		return true
 	}
-	err := logarchive.ReadSegments(ctx, c.logs, visit)
+	err := c.readSegments(ctx, visit)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

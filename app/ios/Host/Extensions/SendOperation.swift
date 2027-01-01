@@ -27,7 +27,7 @@ struct SendOperation: Decodable {
   struct Progress: Decodable { let bytesSent, totalBytes: Int64 }
   struct Failure: Decodable { let code: String; let retryable: Bool? }
   struct Target: Decodable {
-    let targetId, peerId, receiptStage, transportRoute: String?
+    let targetId, peerId, targetKind, receiptStage, transportRoute: String?
     let state: String
     let progress: Progress?
     let error: Failure?

@@ -147,6 +147,18 @@
     "all": "Alle Tags"
   },
   "transfer": {
+    "centerTitle": "Übertragungen",
+    "tabAll": "Alle",
+    "tabSend": "↑ Senden",
+    "tabReceive": "↓ Empfang",
+    "emptyAll": "Keine aktiven oder ausstehenden Übertragungen.",
+    "emptySend": "Keine laufenden Sendungen.",
+    "emptyReceive": "Keine laufenden Empfänge.",
+    "sendingToCount": "Senden an {{count}} Geräte",
+    "sendingToCount_one": "Senden an {{count}} Gerät",
+    "readAction": "Lesen",
+    "targetSending": "Wird gesendet: {{percent}} %",
+    "liveSendDetail": "Ende-zu-Ende-verschlüsselt",
     "routeLanDirect": "LAN-Direktübertragung",
     "inFlightTitle": "Übertragungen",
     "emptyInFlight": "Keine aktiven Übertragungen",

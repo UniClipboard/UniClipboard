@@ -20,7 +20,7 @@ extension UnicShortcutSyncCoordinator {
     let isAvailable = { task.isAvailable && .now() < deadline }
     guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
 
-    guard let dataDir = mobileDataDirectoryCandidate() else {
+    guard let dataDir = mobileSharedDataDirectory() else {
       return UnicShortcutSyncOutcome(status: .notInitialized)
     }
     let dbURL = dataDir.appendingPathComponent("unic.db")

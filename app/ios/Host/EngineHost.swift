@@ -117,6 +117,7 @@ public final class EngineHost: NSObject, @unchecked Sendable {
   var lastObservedPasteboardVersion: IOSClipboard.Version?
   var localClipboardChanged = false
   var shareSessionActive = false
+  var deferredShareIDs = Set<String>()
   var offeredShareIDs = Set<String>()
   var shareReceipts = Set<String>()
   var manualClipboardChangeCount: Int?
@@ -138,15 +139,18 @@ public final class EngineHost: NSObject, @unchecked Sendable {
   var backgroundTask: UnicBackgroundTask?
   var bgDrainWorkItem: DispatchWorkItem?
   struct SendSubmission: Decodable {
-    let operationId: String?
+    let operationId: String
+    let requestId, historyId: String?
   }
-  let sendDecoder: JSONDecoder = {
-    let decoder = JSONDecoder()
-    decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return decoder
-  }()
-  var trackedSends: [(id: String, result: String?)] = []
-  static let retainedSendLimit = 64
+  struct TrackedSend {
+    let submission: SendSubmission
+    let resend: Bool
+    var operation: SendOperation?
+    var released = false
+    var id: String { submission.operationId }
+    var ended: Bool { released || operation?.done == true }
+  }
+  var trackedSends: [TrackedSend] = []
   private static let bgDrainMaxSeconds: TimeInterval = 25
   static let bgDrainPollSeconds: TimeInterval = 0.35
   private static let bgCloseReserveSeconds: TimeInterval = 5
@@ -160,6 +164,7 @@ public final class EngineHost: NSObject, @unchecked Sendable {
     let timeout: DispatchWorkItem
   }
 
+  var cloudRevision: UInt64 = 0
   var pendingCloudLogin: PendingCloudLogin?
   static let cloudLoginForegroundWaitSeconds: TimeInterval = 10
   static let cloudLoginForegroundTimeoutError =
@@ -219,6 +224,7 @@ public final class EngineHost: NSObject, @unchecked Sendable {
     guard let generation = setForegroundAdmission(true) else { return }
     engineQueue.async { [self] in
       guard foregroundAdmission == generation else { return }
+      deferredShareIDs.removeAll()
       _ = isShareSessionActiveLocked()
       endBackgroundTaskLocked()
       resolvePendingEngineInitializationsLocked()

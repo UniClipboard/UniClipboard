@@ -128,9 +128,9 @@ struct Preferences: View {
               divider
               row(.developer, "wrench.and.screwdriver", .gray)
             }
-          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 52).padding(.bottom, 105)
+          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 4).padding(.bottom, 105)
         }.trackDock(shell)
-        RootTitle(tab: .settings) { EmptyView() }
+          .safeAreaInset(edge: .top, spacing: 0) { RootTitle(tab: .settings) { EmptyView() } }
       }
       .background(Color.page.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
@@ -138,7 +138,7 @@ struct Preferences: View {
         page(target).navigationTitle(target.title).navigationBarTitleDisplayMode(.inline)
       }
       .onDisappear { login.cancel() }
-    }.onChange(of: path) { next in
+    }.onValueChange(of: path) { next in
       shell.immersive = !next.isEmpty
       shell.minimized = false
     }
@@ -149,12 +149,13 @@ struct Preferences: View {
   private func group<Content: View>(_ header: String, foot: String? = nil, @ViewBuilder content: () -> Content)
     -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(ux(header)).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+      Text(ux(header)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, 16).frame(minHeight: 40)
       VStack(spacing: 0, content: content)
         .background(Color.card, in: RoundedRectangle(cornerRadius: 26))
       if let foot {
-        Text(ux(foot)).font(.system(size: 13)).foregroundStyle(.secondary)
+        Text(ux(foot)).font(.footnote).foregroundStyle(.secondary)
           .lineSpacing(0.5).fixedSize(horizontal: false, vertical: true)
           .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
       }
@@ -180,7 +181,7 @@ struct Preferences: View {
       Toggle(isOn: enabled) {
         VStack(alignment: .leading, spacing: 2) {
           Text(ux("settings.hub.clipboardSync." + key + ".title"))
-          Text(ux("settings.hub.clipboardSync." + key + ".descP2p")).font(.system(size: 13))
+          Text(ux("settings.hub.clipboardSync." + key + ".descP2p")).font(.footnote)
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }.accessibilityIdentifier(id)
@@ -247,6 +248,7 @@ private struct DiagnosticPreferences: View {
   @State private var until: Date?
   @State private var busy = false
   @State private var exporting = false
+  @State private var sharingReport = false
   @State private var loaded = false
 
   var body: some View {
@@ -275,6 +277,14 @@ private struct DiagnosticPreferences: View {
       } header: { Text(ux("settingsIos.diagnostics.capture.title")) }
         footer: { Text(ux("settingsIos.diagnostics.capture.description")) }
       Section {
+        Button { sharingReport = true } label: {
+          Label(ux("settingsIos.supportReports.entry"), systemImage: "doc.text")
+        }
+        .foregroundStyle(.primary)
+        .disabled(exporting)
+        .accessibilityIdentifier("diagnostics-report")
+      } footer: { Text(ux("settingsIos.supportReports.entryDescription")) }
+      Section {
         Button {
           guard !exporting else { return }
           exporting = true
@@ -293,6 +303,7 @@ private struct DiagnosticPreferences: View {
         }.disabled(exporting).foregroundStyle(.primary).accessibilityIdentifier("diagnostics-export")
       } header: { Text(ux("settingsAbout.log.title")) } footer: { Text(ux("settings.live.sessionLogsFooter")) }
     }
+    .sheet(isPresented: $sharingReport) { SupportReportSheet(host: state.host) }
     .task(id: state.active) { if state.active { await load() } }
   }
 

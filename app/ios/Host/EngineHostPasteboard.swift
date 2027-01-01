@@ -49,17 +49,23 @@ extension EngineHost {
     }
   }
 
-  func isShareSessionActiveLocked() -> Bool {
-    if !self.shareSessionActive &&
-      (IncomingShare.hasHandoff() || IncomingShare().ids().contains(where: { !self.offeredShareIDs.contains($0) })) {
-      self.shareSessionActive = true
+  private var pendingShare: Bool {
+    IncomingShare.hasHandoff() || IncomingShare().ids().contains {
+      !offeredShareIDs.contains($0) && !deferredShareIDs.contains($0)
     }
-    return self.shareSessionActive
+  }
+
+  func isShareSessionActiveLocked() -> Bool {
+    if !shareSessionActive && pendingShare { shareSessionActive = true }
+    return shareSessionActive
   }
 
   func endShareSessionLocked() {
-    guard self.shareSessionActive, !IncomingShare.hasHandoff(),
-          !IncomingShare().ids().contains(where: { !self.offeredShareIDs.contains($0) }) else { return }
+    guard shareSessionActive else { return }
+    if pendingShare {
+      sendEvent("onIncomingShare", [:])
+      return
+    }
     if let eng = self.engine, let raw = try? callGoString({ eng.listReceived($0) }),
        let entries = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]] {
       self.shareReceipts = Set(entries.compactMap { $0["receipt_id"] as? String })

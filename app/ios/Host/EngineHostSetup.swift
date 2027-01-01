@@ -117,8 +117,12 @@ extension EngineHost {
     }
   }
 
-  func keyboardPreferences() async throws -> (KeyboardBridge.Preferences, Fields) {
-    try await queued { (self.keyboardBridge.loadPreferences(), try object(self.keyboardBridge.statusJSON())) }
+  func keyboardPreferences() async throws -> KeyboardBridge.Preferences {
+    try await queued { self.keyboardBridge.loadPreferences() }
+  }
+
+  func keyboardObservation(since start: Date) async throws -> KeyboardBridge.Observation {
+    try await queued { self.keyboardBridge.observation(since: start) }
   }
 
   func saveKeyboardPreferences(_ prefs: KeyboardBridge.Preferences) async throws {

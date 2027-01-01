@@ -142,9 +142,12 @@ extension EngineHost {
     }
   }
 
-  @MainActor func pickImage(camera: Bool) async throws {
+  @MainActor func pickImage(camera: Bool, isCurrent: @MainActor () -> Bool) async throws {
+    guard isCurrent() else { throw CancellationError() }
     if camera {
-      guard await AVCaptureDevice.requestAccess(for: .video), isForeground else { throw NativeFailure.camera }
+      let authorized = await AVCaptureDevice.requestAccess(for: .video)
+      guard isCurrent() else { throw CancellationError() }
+      guard authorized, isForeground else { throw NativeFailure.camera }
     }
     let _: String = try await withCheckedThrowingContinuation {
       presentImagePicker(camera: camera, promise: HostReply($0))

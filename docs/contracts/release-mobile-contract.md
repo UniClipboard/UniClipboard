@@ -208,7 +208,9 @@ iOS Markdown files.
 another run to retry a failed upload or preparation step. Build emits the immutable
 artifact ID and the SHA-256 of the checksum file. Upload and delivery download
 that exact artifact. Check the digest, files, source, product metadata and
-candidate receipt, then check the Apple build slot, altool and provider access.
+candidate receipt. Verify access to the target app and its build slot through
+App Store Connect. Check that altool can load the same API key and generate
+a token before recording the transmission marker. Discard the token.
 
 | Upload state | Action |
 |---|---|

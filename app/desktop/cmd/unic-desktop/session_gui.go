@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
+	desktopreports "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	win "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -35,6 +35,7 @@ import (
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
+	reports "github.com/uniclipboard/unic/internal/supportreports"
 )
 
 type desktopRuntime struct {
@@ -286,7 +287,7 @@ func (s *desktopSession) preparingView() {
 			ExportPulseAt: s.exportPulseAt,
 			OnShare: func() {
 				if s.reportClient == nil {
-					s.reportClient = reports.New(s.dir, nil)
+					s.reportClient = desktopreports.New(s.dir, nil)
 				}
 				s.reports.Open(s.reportClient)
 			},

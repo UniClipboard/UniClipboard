@@ -829,9 +829,10 @@ Desktop offers a separate **Share report** action in Diagnostics & Privacy
 and on startup failure. A local preview, ZIP export, automatic telemetry,
 startup and opening existing receipts never authorize a report upload.
 This action requires no login. The user confirms each new snapshot.
-Mobile, CLI and the local service expose no report upload action.
+iOS offers the action described below. Android, CLI and the local service
+expose no report upload action.
 
-The [v1 schema](../../app/desktop/internal/desktopapp/reports/report.schema.json)
+The [v1 schema](../../internal/supportreports/report.schema.json)
 and [owner API](https://github.com/UniClipboard/uc-cloud/blob/adc45995b1c8afe194564df48545db51a5b10e1f/docs/DIAGNOSTIC_REPORTS.md)
 define the wire format. This manual action may project the listed local
 events, including recorded debug events, outside the automatic OTLP log
@@ -877,6 +878,26 @@ records, clipboard data, raw errors, addresses including `blocked_ip`,
   uncertain completion. A 204 removes the local operation. GET and DELETE
   each have a 10-second deadline. Prune expired state on the next visit.
   Deletion cannot retract responses already released to support.
+
+## iOS support reports
+
+**Settings → Diagnostic logs → Share report** uses the same v1 limits, projection,
+consent, owner API, recovery and deletion rules as Desktop. The shared client
+uses the app's iOS release version and build. A preview briefly flushes local
+logging before selecting disk records. If no eligible disk snapshot is
+available, it may use complete records from the existing in-memory ring with
+`source=memory` and `partial=true`. A flush timeout marks disk coverage
+incomplete. The same field allowlist applies to both sources.
+
+The host keeps the upload off its Engine queue. Closing the sheet or leaving
+the active app cancels outstanding work and discards the sheet's preview and
+retry state. A later visit reloads the private owner journal without making a
+request. It offers explicit status checks and deletion for uncertain outcomes.
+Owner records stay in the main app container outside the App Group and are
+excluded from backup. iOS uses the Go host's default HTTPS transport. The
+Desktop profile proxy contract applies only to Desktop. Extensions cannot
+start report operations. Native ZIP export and telemetry consent remain
+independent of report sharing.
 
 ## 12. Offline local log export
 

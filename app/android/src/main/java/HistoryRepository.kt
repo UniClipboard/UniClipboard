@@ -193,6 +193,7 @@ internal class HistoryRepository(private val app: Context) {
     private val bridge = EngineBridgeConnection(app, ui, { active }, { sharing }, {})
     private val client = AndroidEngineClient(bridge::call)
     private val worker = Dispatchers.IO.limitedParallelism(1)
+    private val home get() = app.filesDir.resolve("unic-v2")
     val sections by lazy { SectionRepository(client, worker, { active && initialized }, { previews.evictAll() }) }
     // Keep blocking decodes out of the foreground command queue.
     private val previewWorker = Dispatchers.IO.limitedParallelism(2)
@@ -283,7 +284,6 @@ internal class HistoryRepository(private val app: Context) {
 
     suspend fun open() = withContext(worker) {
         if (initialized) return@withContext
-        val home = app.filesDir.resolve("unic-v2")
         if (BuildConfig.LAB) {
             check(Build.HARDWARE.startsWith("ranchu") || Build.HARDWARE.startsWith("goldfish"))
             val marker = app.filesDir.resolve("home-p0")
@@ -398,11 +398,37 @@ internal class HistoryRepository(private val app: Context) {
         JSONObject(client.updateHistoryItem(request.toString())).entry()
     }
 
-    suspend fun copyPlain(text: String) {
-        check(text.isNotEmpty() && ui.hasWindowFocus())
+    suspend fun openReports() = withContext(worker) {
+        check(active && initialized)
+        call("openReports", home.canonicalPath)
+    }
+
+    suspend fun closeReports(id: String) = withContext(Dispatchers.IO) { call("closeReports", id) }
+
+    suspend fun reportAction(id: String, command: String, index: Int) = withContext(Dispatchers.IO) {
+        check(active && initialized)
+        JSONObject(call("reportAction", id, command, index))
+    }
+
+    suspend fun diagnosticArchive() = withContext(worker) {
+        check(active && initialized)
+        val meta = JSONObject().put("app_version", BuildConfig.VERSION_NAME).put("app_build", BuildConfig.VERSION_CODE.toString())
+            .put("platform", "android").put("bundle_id", app.packageName).put("os_version", Build.VERSION.RELEASE)
+        val file = JSONObject(client.exportDiagnosticArchive(meta.toString()))
+        val part = ExportPart(File(file.getString("path")), file.getString("file_name"), "application/zip")
+        shareIntent(app, "", listOf(part))
+    }
+
+    suspend fun copyPlain(text: String, expiresAt: Long? = null, hasFocus: () -> Boolean = { focused }) {
+        check(text.isNotEmpty() && active && hasFocus())
         withContext(worker) { call("markSelfAppliedText", text) }
-        check(ui.hasWindowFocus())
-        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Unic", text))
+        check(active && hasFocus())
+        val clip = ClipData.newPlainText("Unic", text)
+        if (expiresAt != null) {
+            check(System.currentTimeMillis() < expiresAt)
+            clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        }
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     }
 
     suspend fun share(rows: List<Entry>): Intent = withContext(worker) {

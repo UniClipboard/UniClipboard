@@ -2,6 +2,9 @@
 paths:
   - app/android/host/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
   - app/android/src/main/java/SettingsDetail.kt
+  - app/android/src/main/java/ReportController.kt
+  - app/android/src/main/java/ReportSheet.kt
+  - app/android/host/src/main/java/app/uniclipboard/engine/AndroidSupportReports.kt
   - internal/diagnostics
   - engine/api/observability.go
   - engine/observability.go
@@ -303,10 +306,25 @@ keeps owner state in its private app container. Closing the sheet cancels
 outstanding work. Reopening reads saved reports without uploading. See the
 [iOS report contract](../contracts/observability-contract.md#ios-support-reports).
 
-To measure iOS report uploads over the last seven days, query the report
+## Android support reports
+
+The native [report sheet](../../app/android/src/main/java/ReportSheet.kt)
+uses the same mobile binding through a session in the `:sync` process.
+The host serializes journal access and stores owner state outside Android backups.
+Dismissing the sheet or backgrounding the app closes the session. Opening it
+prepares a local preview and offers access to saved receipts. Only explicit upload or retry sends
+a report. See the [Android contract](../contracts/observability-contract.md#android-support-reports).
+
+The separate ZIP action exports a local archive and grants temporary read access
+through the system chooser. Android does not confirm delivery to the recipient.
+There is no metric for completed ZIP transfers.
+
+## Mobile report usage
+
+To measure mobile report uploads over the last seven days, query the report
 service's private Durable Object for `SELECT object_key FROM reports WHERE
 received > unixepoch() - 604800`. Count the retained objects with
-`platform=ios` in their validated metadata. Each row represents one published
+`platform=android` or `platform=ios` separately in their validated metadata. Each row represents one published
 report. Preview, cancellation before dispatch, status checks and idempotent
 retries create no additional row. After dispatch, the service may publish a
 report even if the app cancels the request or loses the response. That report

@@ -97,6 +97,14 @@ internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boole
             Note(stringResource(R.string.sec_manual))
         }
         SettingPage.Diagnostics -> Group {
+            if (!BuildConfig.LAB) {
+                SettingRow(stringResource(R.string.report_entry), stringResource(R.string.report_hint), "description",
+                    enabled && !section.exporting) { onAction(ReportAction.Open) }
+                SettingRow(stringResource(if (section.exporting) R.string.report_working else R.string.report_zip),
+                    stringResource(R.string.report_zip_hint), "archive", enabled && !section.exporting) {
+                    onAction(ReportAction.Export)
+                }
+            }
             SettingRow(stringResource(R.string.sec_runtime), runtimeLabel(data.runtime), "wifi")
             SettingRow(stringResource(R.string.sec_level), data.localLog ?: "…", "description")
             SettingRow(stringResource(R.string.sec_remote_level), data.remoteLog ?: "…", "cloud")

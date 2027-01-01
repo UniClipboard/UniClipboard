@@ -570,6 +570,30 @@ Gradle builds debug, release and instrumentation APKs. The release workflow
 and F-Droid use this project directly. Native acceptance runs the Android
 instrumentation suite and checks the exact standalone release APK.
 
+[HomeContent](../../app/android/src/main/java/HomeContent.kt) uses Material
+[Fade Through](https://m3.material.io/styles/motion/transitions/transition-patterns)
+between top-level destinations. The outgoing tab fades out before the new tab
+fades in. The navigation bar stays mounted. If the first snapshot is pending,
+the previous body stays visible until data or an error arrives. The outgoing
+tab releases its preview subscriptions and stops dispatching actions. Each
+outgoing card keeps its last displayed preview in the composition until the
+card leaves the screen. The preview store can release the live result immediately.
+
+During scrolling, the navigation pill reads its animated inset during measurement.
+The tab content stays 48 dp high. The selection indicator reads its position
+and width during drawing, so its movement does not resize the tab labels.
+[Grid cards](../../app/android/src/main/java/HistoryCards.kt)
+render the type and time in a separate header so a text preview can update
+without recomposing unchanged labels. An empty body reserves space without
+laying out a blank line. A single draw modifier paints the shared checkerboard
+tile behind the thumbnail and both contrast gradients above it. The tile is
+unnecessary when an opaque thumbnail covers the entire card.
+
+[Page motion](../../app/android/src/main/java/PageMotion.kt) uses the horizontal
+shared axis for search, details, the word picker and settings subpages. Back
+reverses the direction. The underlying history and detail views stay mounted
+while a full-screen overlay covers them.
+
 [NavigationBar](../../app/android/src/main/java/NavigationBar.kt) uses the Material 3
 `FloatingActionButtonMenu` for the clipboard tab. The menu handles item layout,
 scrolling and animation. A local expressive motion scheme keeps the menu springs
@@ -579,6 +603,11 @@ Opening the menu leaves the page undimmed and the navigation bar interactive.
 An outside tap dismisses the menu without activating a history item. Selecting
 a tab dismisses the menu and handles the same gesture as navigation.
 The app owns compact sizing and the send shortcut. When a send is tracked, the button reopens its panel.
+
+The [word picker](../../app/android/src/main/java/WordPicker.kt) keeps the
+detail page visible while it waits for the text preview and prepares word and
+character tokens off the main thread. The transition starts with the result or
+an error. Back cancels a pending request. Reopening starts a fresh selection.
 
 The [Storage page](../../app/android/src/main/java/StorageSettings.kt) shows
 received files, the database, cache, the app and remaining data. The
@@ -674,8 +703,13 @@ When Home stops outside a configuration change, the native UI drops its
 except full text in an open overlay. On reconnect it reloads missing results
 for remaining observers. Cards observe their own result, and cache entries
 are keyed by record, revision and presentation. The cache reserves 128 KiB
-for text and file names and 1920 KiB for previews with bitmaps. A cache hit
-skips the worker queue. On a miss, workers check cancellation after export
+for text and file names and 1920 KiB for previews with bitmaps. Cards read
+cached previews during their first composition without starting a worker.
+The first grid subscriber takes a cached bitmap out of the image budget.
+The last subscriber returns the loaded thumbnail to the cache. Deleting the
+record, clearing the cache or ending the foreground session prevents a later
+unsubscribe from restoring the invalidated thumbnail.
+On a miss, workers check cancellation after export
 and decode, then prepare thumbnails for drawing. Grid previews fit within
 384 pixels, list icons use a centered 52 dp crop and compact rows skip image
 decoding. Detail and send views still request the original preview.

@@ -270,6 +270,35 @@ page and reset removes the samples without writing transport settings.
 
 E3, disposable emulator. [Replay the native suite](../app/android/README.md#android-pixel-gate) with animations enabled. Require both themes, all root pairs, intermediate frames and every [counterexample](../app/android/src/androidTest/assets/designspec/counterexamples.tsv) rejected by its own law. Check the associated real Compose tests ran.
 
+In `AndroidDesignSpecTest.rootFadeKeepsContentDuringLoad`, switch from Devices
+to Settings and withhold the settings snapshot for fifteen 32 ms samples. Check
+that the body stays visible in each frame, then supply the snapshot and verify
+the Settings account row.
+
+In `AndroidDesignSpecTest.gridKeepsLoadedCardsUntilFade`, load a synthetic
+clipboard grid and switch to Devices. Withhold the device snapshot for eight
+frames. Compare the grid body with its loaded image in each frame. Check that
+the preview store has released its results, then supply the snapshot and verify
+that the grid leaves the composition.
+
+In `HomeUiTest.gridUsesTheFirstCachedFrameAndReleasesOnlyTheLastObserver`,
+mount two subscribers to one grid image. Remove them in sequence and verify
+that only the last removal caches the bitmap. Remount and check the first
+composition and load count. Reject other revisions and layouts. Clear the cache
+or remove the record before disposal and verify the thumbnail stays absent.
+
+Run `GridScrollTest.scrollTextGrid` on an idle emulator. It scrolls a synthetic
+text grid forward and back three times using the platform frame clock. Compare
+`grid_scroll` reports at the same display size, density and refresh rate. Check
+that scrolling reaches new rows and returns to the loaded first card. Treat
+frame timing and main thread CPU time as diagnostics. This case bypasses
+touch input, Binder and image decoding.
+
+In `AndroidDesignSpecTest.detailStaysVisibleUntilWordsAreReady`, open the word
+picker from detail. Delay the preview for 480 ms and check the detail actions
+every 32 ms. Supply synthetic text, check intermediate frames and visible
+tokens, then reopen during the exit fade and return to detail.
+
 For Android background settings, run `SectionUiTest.backgroundDirectionsAndMethodChoiceRespectUserConsent`
 and `SectionUiTest.adbSetupTracksOnlyTheCurrentAuthorization` on the Dev build.
 Verify disabled directions, cancellation without writes, explicit method confirmation

@@ -1,7 +1,7 @@
 package app.uniclipboard.engine
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -21,45 +21,66 @@ import androidx.compose.ui.unit.*
 import androidx.core.content.edit
 import kotlinx.coroutines.*
 
+internal class PickerContent(
+    val text: String, val truncated: Boolean, val words: List<Token>, val characters: List<Token>,
+    val failed: Boolean = false,
+)
+
 @Composable
-internal fun WordPicker(source: PreviewResult?, active: Boolean, close: () -> Unit, onAction: (HomeAction) -> Unit) {
+internal fun rememberPickerContent(row: Entry?, previews: PreviewLookup,
+                                   onAction: (HomeAction) -> Unit): PickerContent? {
+    val source = row?.let { observePreview(previews, it, true, onAction) }
+    // A new request must never render the previous selection while its text is pending.
+    return if (source == null) null else key(row, source) {
+        produceState<PickerContent?>(null) {
+            value = try {
+                val full = checkNotNull(source.value).text
+                withContext(Dispatchers.Default) {
+                    val text = pickerText(full)
+                    PickerContent(text, text != full, wordTokens(text), characterTokens(text, true))
+                }
+            } catch (e: Exception) {
+                ensureActive()
+                PickerContent("", false, emptyList(), emptyList(), failed = true)
+            }
+        }.value
+    }
+}
+
+@Composable
+internal fun WordPicker(ready: PickerContent?, requested: Boolean, sending: Boolean, onAction: (HomeAction) -> Unit) {
+    val offset = sharedAxisOffset()
+    val close = { onAction(HomeAction.CloseWords) }
+    if (requested && ready == null && !sending) {
+        BackHandler(onBack = close)
+        Box(Modifier.fillMaxSize()) {
+            LinearProgressIndicator(Modifier.statusBarsPadding().fillMaxWidth())
+        }
+    }
+    AnimatedContent(ready, transitionSpec = {
+        pageMotion(if (targetState == null) -offset else offset)
+    }, label = "选择文本") { content ->
+        if (content != null) PickerSurface(content, content === ready && !sending, close, onAction)
+    }
+}
+
+@Composable
+private fun PickerSurface(content: PickerContent, active: Boolean, close: () -> Unit, onAction: (HomeAction) -> Unit) {
     val res = androidx.compose.ui.platform.LocalResources.current
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
     val prefs = remember { context.getSharedPreferences("home-layout", 0) }
     val hints = remember { !prefs.getBoolean("picker-learned", false) }
-    var text by remember { mutableStateOf("") }
-    var truncated by remember { mutableStateOf(false) }
-    var tokens by remember { mutableStateOf<List<Token>?>(null) }
+    val text = content.text
     var chars by remember { mutableStateOf(false) }
     val selection = remember { mutableStateOf(emptySet<Int>()) }
     var selected by selection
     var expanded by remember { mutableStateOf(false) }
     var join by remember { mutableStateOf(Join.Original) }
-    var characters by remember { mutableStateOf<List<Token>>(emptyList()) }
-    var words by remember { mutableStateOf(emptyList<Token>()) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(source) {
-        if (source == null) return@LaunchedEffect
-        try {
-            val full = checkNotNull(source.value).text
-            text = pickerText(full)
-            truncated = text != full
-            val (byWord, byCharacter) = withContext(Dispatchers.Default) {
-                wordTokens(text) to characterTokens(text, true)
-            }
-            characters = byCharacter
-            words = byWord
-            tokens = words
-        } catch (e: Exception) {
-            ensureActive()
-            failed = true
-        }
-    }
     LaunchedEffect(selected.isNotEmpty()) {
         if (hints && selected.isNotEmpty()) prefs.edit { putBoolean("picker-learned", true) }
     }
-    val units = tokens.orEmpty()
+    val units = if (chars) content.characters else content.words
     val all = remember(units) { units.indices.filter { units[it].selectable }.toSet() }
     val runs = remember(units, selected) { selectionRuns(units, selected) }
     val preview = remember(runs, join, text) { selectionText(text, runs, join) }
@@ -91,11 +112,10 @@ internal fun WordPicker(source: PreviewResult?, active: Boolean, close: () -> Un
                     for (charMode in listOf(false, true)) {
                         val chosen = charMode == chars
                         Row(Modifier.weight(1f).fillMaxHeight().background(if (chosen) c.primaryContainer else c.surface)
-                            .semantics { this.selected = chosen }.clickable(enabled = tokens != null) {
+                            .semantics { this.selected = chosen }.clickable(enabled = !content.failed) {
                                 if (!chosen) {
-                                    val next = if (charMode) characters else words
+                                    val next = if (charMode) content.characters else content.words
                                     selected = remap(runs, next)
-                                    tokens = next
                                     chars = charMode
                                 }
                             }, verticalAlignment = Alignment.CenterVertically,
@@ -117,11 +137,10 @@ internal fun WordPicker(source: PreviewResult?, active: Boolean, close: () -> Un
                         }
                     }
                 }
-                if (truncated) Text(res.getString(R.string.truncated), Modifier.padding(horizontal = 20.dp),
+                if (content.truncated) Text(res.getString(R.string.truncated), Modifier.padding(horizontal = 20.dp),
                     style = MaterialTheme.typography.bodySmall)
                 when {
-                    failed -> Text(res.getString(R.string.details_failed))
-                    tokens == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    content.failed -> Text(res.getString(R.string.details_failed))
                     all.isEmpty() -> Text(res.getString(R.string.nothing), Modifier.padding(16.dp))
                     else -> key(chars) { TokenFlow(units, chars, selection, runs) }
                 }

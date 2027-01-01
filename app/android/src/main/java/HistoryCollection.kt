@@ -84,7 +84,7 @@ internal fun HistoryCollection(state: HomeUiState, scroll: LazyGridState, onActi
 @Composable
 private fun HistoryItem(
     entry: Entry, layout: Layout, latest: Boolean, copied: Boolean, selected: Boolean?,
-    previews: Map<PreviewKey, PreviewResult>, onAction: (HomeAction) -> Unit, modifier: Modifier,
+    previews: PreviewLookup, onAction: (HomeAction) -> Unit, modifier: Modifier,
 ) {
     val preview = previewFor(previews, entry, false, onAction, if (entry.image || entry.file) layout else null)
     HistoryCard(HistoryCardState(entry, preview, latest, layout, copied, selected),

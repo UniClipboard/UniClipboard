@@ -14,6 +14,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
@@ -26,14 +31,13 @@ internal fun BoxScope.NavigationBar(tab: AppTab, minimized: Boolean, adding: Boo
     val compact = minimized && !adding
     val view = LocalView.current
     val fabMotion = MotionScheme.expressive()
-    val height by animateDpAsState(if (compact) 48.dp else 64.dp, motion.fastSpatialSpec(), label = "导航高度")
     val size by animateDpAsState(if (compact) 48.dp else 56.dp, fabMotion.fastSpatialSpec(), label = "添加按钮")
     if (adding) {
         Box(Modifier.fillMaxSize().clickable(
             interactionSource = null, indication = null, onClickLabel = res.getString(R.string.close_menu)
         ) { toggle(false) })
     }
-    NavigationPill(tab, compact, height, {
+    NavigationPill(tab, compact, if (compact) 48.dp else 64.dp, {
         if (adding) toggle(false)
         if (tab == AppTab.Home && it == tab) expand() else navigate(it)
     }, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(16.dp))
@@ -109,17 +113,24 @@ internal fun NavigationPill(tab: AppTab, compact: Boolean, height: Dp, navigate:
     val iconsOnly = compact || with(androidx.compose.ui.platform.LocalDensity.current) {
         LocalWindowInfo.current.containerSize.width.toDp() < 350.dp || fontScale > 1.15f
     }
-    val pillHeight = boundedPillHeight(height)
-    val padding = (pillHeight - 48.dp) / 2
+    val pillHeight by animateDpAsState(height, motion.fastSpatialSpec(), label = "导航高度")
     Box(modifier.padding(end = if (tab == AppTab.Home) 68.dp else 0.dp).height(64.dp), Alignment.CenterStart) {
-        Surface(Modifier.height(pillHeight), color = c.surfaceContainer, shadowElevation = 3.dp, shape = CircleShape) {
+        Surface(color = c.surfaceContainer, shadowElevation = 3.dp, shape = CircleShape) {
             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             val tabs = AppTab.entries
             val select by rememberUpdatedState(navigate)
             var drag by remember(tab, compact) { mutableStateOf<Float?>(null) }
             val expanded = !iconsOnly && !compact
             val slot = if (expanded) 52.dp else 48.dp
-            BoxWithConstraints(Modifier.padding(padding).widthIn(max = if (compact) 48.dp else if (expanded) 252.dp else 144.dp)
+            // Read the animation during measurement. The tab content stays 48 dp high.
+            val inset = Modifier.layout { measurable, constraints ->
+                val padding = ((boundedPillHeight(pillHeight) - 48.dp) / 2).roundToPx()
+                val child = measurable.measure(constraints.offset(-2 * padding, -2 * padding))
+                layout(child.width + 2 * padding, child.height + 2 * padding) {
+                    child.placeRelative(padding, padding)
+                }
+            }
+            BoxWithConstraints(inset.widthIn(max = if (compact) 48.dp else if (expanded) 252.dp else 144.dp)
                 .fillMaxWidth().height(48.dp).pointerInput(tab, compact, rtl, slot) {
                     if (compact) return@pointerInput
                     fun position(x: Float): Float {
@@ -159,9 +170,13 @@ internal fun NavigationPill(tab: AppTab, compact: Boolean, height: Dp, navigate:
                     if (drag == null) withFrameNanos { }
                     start.animateTo(target, spec)
                 }
-                Box(Modifier.offset { IntOffset(start.value.roundToPx(), 0) }.width(indicatorWidth).fillMaxHeight()
-                    .background(c.secondaryContainer, CircleShape))
-                Row(Modifier.fillMaxSize()) {
+                // The indicator follows the tabs without changing their layout.
+                Row(Modifier.fillMaxSize().drawBehind {
+                    val w = indicatorWidth.toPx().coerceIn(0f, size.width)
+                    val x = start.value.toPx()
+                    drawRoundRect(c.secondaryContainer, Offset(if (rtl) size.width - w - x else x, 0f),
+                        Size(w, size.height), CornerRadius(minOf(w, size.height) / 2))
+                }) {
                     for (item in tabs) {
                         if (compact && item != tab) continue
                         val label = res.getString(item.label)

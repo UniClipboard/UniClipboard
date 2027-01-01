@@ -21,6 +21,16 @@ internal object PixelGate {
         if (!valid) throw Violation(law, detail)
     }
 
+    fun requireContent(region: Bitmap) {
+        val row = IntArray(region.width)
+        val background = region.getPixel(0, 0)
+        for (y in 0 until region.height) {
+            region.getPixels(row, 0, row.size, 0, y, row.size, 1)
+            if (row.any { it != background }) return
+        }
+        throw Violation(Law.Continuity, "empty transition frame")
+    }
+
     fun authentic(expected: Boolean?, shown: Boolean?) {
         requireRule(Law.Authenticity, expected == shown, "unknown or incorrect switch state")
     }

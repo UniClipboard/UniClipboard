@@ -2,6 +2,7 @@ package app.uniclipboard.engine
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.*
@@ -12,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -54,10 +56,12 @@ internal fun Preview.domain(): String? {
     return url.toUri().host?.removePrefix("www.")
 }
 
-internal fun Entry.label(preview: Preview) = when {
+internal fun Entry.label(preview: Preview) = label(preview.domain())
+
+private fun Entry.label(domain: String?) = when {
     file -> R.string.file
     image -> R.string.image
-    preview.domain() != null -> R.string.link
+    domain != null -> R.string.link
     else -> R.string.text
 }
 
@@ -131,6 +135,21 @@ private fun SelectionIcon(checked: Boolean) {
     Glyph(if (checked) "checkmark-circle" else "ellipse-outline", 24, if (checked) c.primary else c.onSurfaceVariant)
 }
 
+// A text preview arriving after subscription usually leaves both header labels unchanged.
+@Composable
+private fun GridHeader(label: String, time: String, overlay: Boolean) {
+    val c = MaterialTheme.colorScheme
+    val style = LocalTextStyle.current.copy(fontSize = scaled(11f), lineHeight = 16.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        BasicText(label, Modifier.weight(1f).padding(end = 4.dp),
+            style = style.copy(color = if (overlay) Color.White else c.onSurfaceVariant,
+                fontWeight = if (overlay) FontWeight.Medium else FontWeight.Normal),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(time, style = style.copy(color = if (overlay) Color.White.copy(.8f) else c.outline),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun GridBody(row: Entry, preview: Preview, latest: Boolean) {
     val res = androidx.compose.ui.platform.LocalResources.current
@@ -144,14 +163,7 @@ private fun GridBody(row: Entry, preview: Preview, latest: Boolean) {
         if (domain != null) LinkBackground(domain)
         val padding = if (overlay) 10.dp else 12.dp
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(res.getString(row.label(preview)), Modifier.weight(1f).padding(end = 4.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = scaled(11f), lineHeight = 16.sp,
-                    color = if (overlay) Color.White else c.onSurfaceVariant,
-                    fontWeight = if (overlay) FontWeight.Medium else FontWeight.Normal)
-                Text(relative(res, row.time), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = scaled(11f), lineHeight = 16.sp,
-                    color = if (overlay) Color.White.copy(.8f) else c.outline)
-            }
+            GridHeader(res.getString(row.label(domain)), relative(res, row.time), overlay)
             when {
                 domain != null -> {
                     Spacer(Modifier.weight(1f))
@@ -177,6 +189,7 @@ private fun GridBody(row: Entry, preview: Preview, latest: Boolean) {
                     if (row.file) Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                text.isEmpty() -> Spacer(Modifier.weight(1f))
                 text.length <= 26 -> Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     Text(text, fontSize = scaled(17f), lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
                         letterSpacing = .2.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
@@ -197,23 +210,51 @@ private fun GridBody(row: Entry, preview: Preview, latest: Boolean) {
 @Composable
 private fun BoxScope.Picture(preview: Preview) {
     val res = androidx.compose.ui.platform.LocalResources.current
-    Canvas(Modifier.matchParentSize()) {
-        val step = 16.dp.toPx()
-        drawRect(Color(0x40A6A6A6))
-        for (i in 0..(size.width / step).toInt()) for (j in 0..(size.height / step).toInt()) {
-            if ((i + j) % 2 == 0) drawRect(Color(0x40D9D9D9), Offset(i * step, j * step), Size(step, step))
+    val bitmap = preview.bitmap
+    val frame = Modifier.matchParentSize().drawWithCache {
+        // Fit leaves the background visible whenever the aspect ratios differ.
+        val covered = bitmap != null && !bitmap.hasAlpha() &&
+            bitmap.width * size.height == bitmap.height * size.width
+        val checks = if (covered) null else checkerPattern(16.dp.toPx())
+        val top = 36.dp.roundToPx().toFloat().coerceAtMost(size.height)
+        val bottom = 28.dp.roundToPx().toFloat().coerceAtMost(size.height)
+        val header = Brush.verticalGradient(listOf(Color.Black.copy(.45f), Color.Transparent), endY = top)
+        val footer = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.35f)),
+            startY = size.height - bottom, endY = size.height)
+        onDrawWithContent {
+            if (checks != null) {
+                drawRect(Color(0x40A6A6A6))
+                drawRect(checks)
+            }
+            drawContent()
+            drawRect(header, size = Size(size.width, top))
+            drawRect(footer, Offset(0f, size.height - bottom), Size(size.width, bottom))
         }
     }
-    preview.bitmap?.let { bitmap ->
-        Image(remember(bitmap) { bitmap.asImageBitmap() }, res.getString(R.string.image_preview),
-            Modifier.matchParentSize(), alignment = Alignment { size, space, _ ->
-                androidx.compose.ui.unit.IntOffset((space.width - size.width) / 2, (space.height - size.height) / 2)
-            }, contentScale = ContentScale.Fit)
+    if (bitmap == null) Spacer(frame)
+    else Image(remember(bitmap) { bitmap.asImageBitmap() }, res.getString(R.string.image_preview),
+        frame, alignment = Alignment { size, space, _ ->
+            androidx.compose.ui.unit.IntOffset((space.width - size.width) / 2, (space.height - size.height) / 2)
+        }, contentScale = ContentScale.Fit)
+}
+
+// Share one small two-by-two tile. Scale the shader rather than rounding the
+// cell size, so the grid stays aligned even at fractional display densities.
+private val checkerTile by lazy {
+    val tile = ImageBitmap(96, 96)
+    val paint = Paint().apply { color = Color(0x40D9D9D9) }
+    Canvas(tile).apply {
+        drawRect(0f, 0f, 48f, 48f, paint)
+        drawRect(48f, 48f, 96f, 96f, paint)
     }
-    Box(Modifier.fillMaxWidth().height(36.dp)
-        .background(Brush.verticalGradient(listOf(Color.Black.copy(.45f), Color.Transparent))))
-    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
-        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.35f)))))
+    tile
+}
+
+private fun checkerPattern(step: Float): Brush {
+    val scale = 2 * step / checkerTile.width
+    val shader = ImageShader(checkerTile, TileMode.Repeated, TileMode.Repeated)
+    shader.setLocalMatrix(android.graphics.Matrix().apply { setScale(scale, scale) })
+    return ShaderBrush(shader)
 }
 
 // Mirror the unsigned 31-based hash and HSL stops in src/utils/domainColor.ts.

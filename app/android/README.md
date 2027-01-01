@@ -160,6 +160,14 @@ Android 绑定通过 `bind-android.py` 让 Go 回收器使用 `madvdontneed=1`�
 
 首页预览缓存合计上限为 2 MiB，文本及文件名占 128 KiB，含位图的预览占 1920 KiB。键包含记录、版本和展示模式。命中时直接返回，未命中时在后台读取和解码。图片导出后和解码后都检查取消状态，缩略图在后台调用 `prepareToDraw()`。网格缩略图长边最多 384 像素，列表按 52 dp 裁取中间区域，紧凑模式不解码图片。查看详情和发送仍使用原预览。停止时清空缓存、取消加载、释放缩略图。打开面板已加载的全文保留到最后一个订阅退出，避免分词选择丢失。重新连接后只补载仍由页面订阅的缺失结果。
 
+Grid cards can render a cached preview on the first frame. A mounted grid
+thumbnail stays with its subscribers. Only the last unsubscribe returns it to
+the cache. Clearing previews, deleting the record or ending the foreground
+session prevents later disposal from restoring the old thumbnail.
+Grid images keep their original aspect ratio. The checkerboard remains visible
+through transparency and around fitted images. Opaque images that fill the
+card skip the checkerboard.
+
 引擎成功挂起后延迟 3 秒检查空闲状态，正在同步、操作未结束或状态未知时跳过。回到前台或关闭引擎会取消等待，回收间隔至少 25 秒。真机常驻通知、跨设备传输期间退后台及恢复须另外在授权环境复测。
 
 ### 后台运行

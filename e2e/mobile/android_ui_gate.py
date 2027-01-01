@@ -34,13 +34,17 @@ def verify(log):
     passed, routes = set(), []
     fields = {}
     completed = set()
+    active = None
     for line in log.splitlines():
         if line.startswith("INSTRUMENTATION_STATUS: "):
             key, _, value = line.removeprefix("INSTRUMENTATION_STATUS: ").partition("=")
             fields[key] = value
         if line.startswith("INSTRUMENTATION_STATUS_CODE: "):
             code = int(line.split()[-1])
-            if code == 0:
+            if code == 1:
+                active = fields.get("test")
+            elif code == 0:
+                active = None
                 identity = (fields["class"], fields["test"])
                 if identity in completed:
                     raise ValueError(f"Duplicate test {identity}")
@@ -48,7 +52,9 @@ def verify(log):
                 passed.add(fields["test"])
             elif code == 2 and "gate_route" in fields:
                 routes.append(fields["gate_route"])
-            elif code != 1:
+            elif code == 2 and active == "scrollTextGrid" and set(fields) == {"grid_scroll"}:
+                pass
+            else:
                 raise ValueError(f"Failed or skipped {fields.get('test')} ({code})")
             fields.clear()
     if required - passed:

@@ -23,7 +23,10 @@ export default async function run(ctx) {
     await expect(cards.first()).toBeVisible();
     // The sheet leaves the accessibility tree before its dismissal animation ends.
     await delay(900);
-    await cards.first().tap();
+    // Grid previews hide the filename. Verify it in the menu before opening details.
+    await cards.first().longPress();
+    await expect(id("history-preview-text")).toHaveText(name);
+    await id("history-action-detail").tap();
     await delay(900);
     await expect(id("detail-image")).toBeVisible();
   };
@@ -72,4 +75,24 @@ export default async function run(ctx) {
   await expect(id("detail-copy")).toBeHidden();
   await expect(id("detail-quick-saveFile")).toBeVisible();
   await app.screenshot("preview-only-bmp");
+  await id("detail-back").tap();
+  await expect(id("detail-back")).toBeHidden();
+
+  // Two uncompressed 2x2 grayscale TIFFs with different bits per sample.
+  for (const [depth, tiff] of [
+    [8, "SUkqAAgAAAAKAAABBAABAAAAAgAAAAEBBAABAAAAAgAAAAIBAwABAAAACAAAAAMBAwABAAAAAQAAAAYBAwABAAAAAQAAABEBBAABAAAAhgAAABUBAwABAAAAAQAAABYBBAABAAAAAgAAABcBBAABAAAABAAAABwBAwABAAAAAQAAAAAAAAAAAAAA"],
+    [16, "SUkqAAgAAAAKAAABBAABAAAAAgAAAAEBBAABAAAAAgAAAAIBAwABAAAAEAAAAAMBAwABAAAAAQAAAAYBAwABAAAAAQAAABEBBAABAAAAhgAAABUBAwABAAAAAQAAABYBBAABAAAAAgAAABcBBAABAAAACAAAABwBAwABAAAAAQAAAAAAAAAAAAAAAAAAAA=="],
+  ]) {
+    await openFile("gray-" + depth + ".tiff", Buffer.from(tiff, "base64"));
+    if (depth === 8) {
+      await expect(id("detail-copy")).toBeEnabled();
+      await id("detail-copy").tap();
+      await expect(id("detail-copy")).toHaveText(/^(Copied|已复制)$/);
+    } else {
+      await expect(id("detail-copy")).toBeHidden();
+    }
+    await app.screenshot("tiff-" + depth);
+    await id("detail-back").tap();
+    await expect(id("detail-back")).toBeHidden();
+  }
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -66,7 +67,12 @@ private fun ReportContent(panel: ReportPanel, onAction: (HomeAction) -> Unit) {
                     }
                 } else {
                     val copy = row.id.isNotBlank()
-                    Button({ send(if (copy) ReportOperation.Copy else ReportOperation.Check) },
+                    val sheet = LocalView.current
+                    Button({
+                        if (copy) onAction(ReportAction.Command(panel, ReportOperation.Copy) {
+                            sheet.isAttachedToWindow && sheet.hasWindowFocus()
+                        }) else send(ReportOperation.Check)
+                    },
                         Modifier.fillMaxWidth(), enabled = enabled) {
                         Text(stringResource(if (copy) R.string.report_copy else R.string.report_check))
                     }

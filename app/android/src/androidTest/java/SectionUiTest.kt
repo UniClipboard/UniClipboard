@@ -273,6 +273,47 @@ class SectionUiTest {
         ui.runOnIdle { assertEquals(listOf(ReportOperation.Upload, ReportOperation.Delete), commands) }
     }
 
+    @Test fun reportCopyUsesTheSheetWindowAndKeepsTheReceiptOnFailure() {
+        if (BuildConfig.LAB) return
+        org.junit.Assume.assumeTrue(android.os.Build.HARDWARE.startsWith("ranchu") ||
+            android.os.Build.HARDWARE.startsWith("goldfish"))
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        val history = HistoryRepository(app)
+        val row = ReportReceipt("demo", 1, System.currentTimeMillis() + 60000, false, false)
+        var section by mutableStateOf(SectionState(AppTab.Settings, SettingPage.Diagnostics,
+            reports = ReportPanel(listOf(row), 0)))
+        try {
+            history.active = true
+            history.focused = false
+            runBlocking { history.open() }
+            ui.setContent {
+                val scope = rememberCoroutineScope()
+                val controller = remember {
+                    ReportController(history, scope, scope, { section }, { section = it }, {}, {})
+                }
+                MaterialTheme {
+                    ReportSheet(checkNotNull(section.reports)) { if (it is ReportAction) controller.handle(it) }
+                }
+            }
+            val copy = ui.onNodeWithText(label(R.string.report_copy))
+            copy.performScrollTo().performClick()
+            ui.waitUntil(5000) { section.reports?.status != null }
+            ui.runOnIdle {
+                assertEquals(R.string.clipboard_done, section.reports?.status)
+                val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+                assertTrue(clip.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
+                assertEquals(row.id, clip.getItemAt(0).text.toString())
+                history.active = false
+            }
+            copy.performScrollTo().performClick()
+            ui.waitUntil(5000) { section.reports?.status == R.string.action_failed }
+            ui.onNodeWithTag("support-report-id").assertTextEquals(row.id)
+        } finally {
+            history.active = false
+            runBlocking { history.close() }
+        }
+    }
+
     @Test fun tabsOpenDevicesAndEverySettingsDetail() {
         val data = runBlocking { repository.load(AppTab.Devices, null) }
         val settings = runBlocking { repository.load(AppTab.Settings, null) }

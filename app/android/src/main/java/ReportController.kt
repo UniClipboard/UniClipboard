@@ -42,7 +42,10 @@ internal sealed interface ReportAction : SectionAction {
     data object Open : ReportAction
     data object Dismiss : ReportAction
     data object Export : ReportAction
-    class Command(val owner: ReportPanel, val operation: ReportOperation, val index: Int = -1) : ReportAction
+    class Command(
+        val owner: ReportPanel, val operation: ReportOperation, val index: Int = -1,
+        val hasFocus: () -> Boolean = { false },
+    ) : ReportAction
 }
 
 private fun JSONObject.problem() = when (getString("problem")) {
@@ -119,9 +122,29 @@ internal class ReportController(
                 when (action.operation) {
                     ReportOperation.Select -> publish(state.copy(reports = panel.copy(index = action.index, status = null)))
                     ReportOperation.History -> publish(state.copy(reports = ReportPanel(panel.records)))
+                    ReportOperation.Copy -> copy(panel, action.hasFocus)
                     else -> run(panel, action.operation)
                 }
             }
+        }
+    }
+
+    private fun copy(panel: ReportPanel, hasFocus: () -> Boolean) {
+        val row = checkNotNull(panel.selected)
+        val pending = panel.copy(busy = true, status = null)
+        publish(current().copy(reports = pending))
+        task = scope.launch {
+            val status = try {
+                if (!row.canCopy(System.currentTimeMillis())) R.string.report_id_expired
+                else {
+                    history.copyPlain(row.id, row.expires, hasFocus)
+                    R.string.clipboard_done
+                }
+            } catch (_: Exception) {
+                ensureActive()
+                if (row.canCopy(System.currentTimeMillis())) R.string.action_failed else R.string.report_id_expired
+            }
+            if (current().reports === pending) publish(current().copy(reports = panel.copy(status = status)))
         }
     }
 
@@ -151,12 +174,6 @@ internal class ReportController(
     }
 
     private suspend fun execute(id: String, panel: ReportPanel, operation: ReportOperation): ReportPanel {
-        if (operation == ReportOperation.Copy) {
-            val row = checkNotNull(panel.selected)
-            if (!row.canCopy(System.currentTimeMillis())) return panel.copy(status = R.string.report_id_expired)
-            history.copyPlain(row.id, row.expires)
-            return panel.copy(status = R.string.clipboard_done)
-        }
         if (operation == ReportOperation.Prepare) {
             val saved = if (panel.records.isEmpty()) {
                 val loaded = history.reportAction(id, "history", -1).reportPanel()

@@ -419,10 +419,10 @@ internal class HistoryRepository(private val app: Context) {
         shareIntent(app, "", listOf(part))
     }
 
-    suspend fun copyPlain(text: String, expiresAt: Long? = null) {
-        check(text.isNotEmpty() && ui.hasWindowFocus())
+    suspend fun copyPlain(text: String, expiresAt: Long? = null, hasFocus: () -> Boolean = { focused }) {
+        check(text.isNotEmpty() && active && hasFocus())
         withContext(worker) { call("markSelfAppliedText", text) }
-        check(ui.hasWindowFocus())
+        check(active && hasFocus())
         val clip = ClipData.newPlainText("Unic", text)
         if (expiresAt != null) {
             check(System.currentTimeMillis() < expiresAt)

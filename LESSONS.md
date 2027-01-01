@@ -96,11 +96,11 @@ Rules:
 - **Evidence**: `f11427820` (2026-12-09, `Review-Source: ci`) — production daemon fixtures relied on a missing Downloads directory until each daemon received an explicit inbox; `eeb040b59` (2026-12-18) — the browser transfer fixture needed an initialized private inbox before checking the received file.
 - **Seen**: 2× (2026-12-09, 2026-12-18)
 
-### L-018: Stop fixture daemons even when process observation fails
-- **Rule**: In E2E fixture cleanup, identify the active daemon generation, request its shutdown even if exit observation cannot be installed, and verify process exit before deleting its profile.
-- **Why**: A shutdown acknowledgment does not mean a detached daemon has released its log files; skipping shutdown after an observer error can leave the process running.
-- **Evidence**: `8b387534f` (2026-12-10) — lightweight Desktop cleanup removed the private profile before the detached daemon exited; `a42803900` (2026-12-10, `Review-Source: verifier`) — observer setup failure skipped the best-effort stop request.
-- **Seen**: 1× (2026-12-10)
+### L-018: Clean isolated E2E resources after uncertain operation results
+- **Rule**: Identify each isolated E2E resource before setup, and re-identify the active daemon generation after a restart. If setup or exit observation fails after the operation may have succeeded, check that resource and attempt bounded cleanup. Stop the active daemon generation even when its exit observer fails; verify bundle removal or active process exit before deleting fixture state.
+- **Why**: A missing reply or failed observer does not prove that the operation failed; the fixture can leave an installed bundle or running daemon behind.
+- **Evidence**: `8b387534f` (2026-12-10) — lightweight Desktop cleanup removed the private profile before the detached daemon exited; `a42803900` (2026-12-10, `Review-Source: verifier`) — observer setup failure skipped the best-effort stop request; `4afb5470b` (2027-01-01, `Review-Source: coderabbit`) — a lost HarmonyOS install reply skipped cleanup of a bundle that the emulator had installed.
+- **Seen**: 2× (2026-12-10, 2027-01-01)
 
 ### L-020: Clear blocking UI overlays before E2E clicks
 - **Rule**: Before an E2E click, dismiss or wait out any toast or overlay covering the target in the tested viewport and locale.
@@ -150,11 +150,11 @@ Rules:
 - **Evidence**: `51f460cfc` (2026-12-27, `Review-Source: ci`, PR #3601) — competing dials replaced the Relay handoff probe while HTTP fallback was held; `b45b3e366` (2026-12-27, `Review-Source: ci`, PR #3605) — competing dials closed the probe before byte-triggered interruption and discard.
 - **Seen**: 1× (2026-12-27)
 
-### L-036: Expose custom text-selection units to assistive technology
-- **Rule**: When custom word or character selection replaces native text selection, expose each selectable unit as an accessible action with its current selected state, and verify both selection modes with the platform screen reader.
-- **Why**: Coordinate-only gestures leave partial selection unavailable to screen-reader users even when select-all remains accessible.
-- **Evidence**: `98013c8f9` (2026-12-28, `Review-Source: coderabbit`, PR #3659) — the iOS keyboard picker disabled native selection but exposed no VoiceOver action or selected state for individual tokens.
-- **Seen**: 1× (2026-12-28)
+### L-036: Keep custom accessibility actions aligned with rendered content
+- **Rule**: When custom word or character selection replaces native selection, expose each selectable unit as an accessible action with its current selected state, and verify both selection modes with the platform screen reader. Refresh custom context actions when asynchronous content changes so they match the rendered content.
+- **Why**: Missing actions block screen-reader use, while stale actions hide an operation that has become available after rendering.
+- **Evidence**: `98013c8f9` (2026-12-28, `Review-Source: coderabbit`, PR #3659) — the iOS keyboard picker exposed no VoiceOver action or selected state for individual tokens; `257a407b9` (2027-01-01, `Review-Source: coderabbit`, PR #3809) — decoding a file thumbnail did not refresh the history row's VoiceOver Copy action.
+- **Seen**: 2× (2026-12-28, 2027-01-01)
 
 ### L-037: Restore terminal signals before blocking service calls
 - **Rule**: Leave raw terminal mode before an interactive CLI menu makes a blocking service call, then reopen the prompt after the call returns.

@@ -32,7 +32,22 @@ export interface Navigation {
   dismissed_approval_device_ids?: string[];
   incoming_history_id?: string;
 }
+export interface ReportRow {
+  report_id: string;
+  created_at_ms: number;
+  expires_at_ms: number;
+  deleting: boolean;
+  can_retry: boolean;
+}
+export interface ReportState { records: ReportRow[]; index: number; problem: string }
+export interface ReportPreview { count: number; size: number; partial: boolean; problem: string }
+export interface ReportSession {
+  prepare(): Promise<ReportPreview>;
+  update(action: string, index: number): Promise<ReportState>;
+  close(): Promise<void>;
+}
 export interface UnicEngineRuntime {
+  openReports(active: () => boolean): Promise<ReportSession | null>;
   readonly navigation: Navigation;
   readonly pasteGrantRequired: boolean;
   start(): Promise<void>;

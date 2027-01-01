@@ -502,13 +502,13 @@ Desktop offers a separate **Share report** action in Diagnostics & Privacy
 and on startup failure. A local preview, ZIP export, automatic telemetry,
 startup and opening existing receipts never authorize a report upload.
 This action requires no login. The user confirms each new snapshot.
-iOS and Android offer the actions described below. The CLI and local
+iOS, Android and HarmonyOS offer the actions described below. The CLI and local
 service expose no report upload action.
 
 ### Report contents and delivery
 
 The [v1 schema](../../internal/supportreports/report.schema.json)
-and [owner API](https://github.com/UniClipboard/uc-cloud/blob/adc45995b1c8afe194564df48545db51a5b10e1f/docs/DIAGNOSTIC_REPORTS.md)
+and [owner API](https://github.com/UniClipboard/uc-cloud/blob/6a56d90c2bf470bb9525d6baa8fba38ac3e1e0c8/docs/DIAGNOSTIC_REPORTS.md)
 define the wire format. This manual action may project the listed local
 events, including recorded debug events, outside the automatic OTLP log
 bridge. Keep all automatic telemetry switches and restrictions unchanged.
@@ -586,6 +586,19 @@ and receipt fields to the UI. Dismissing the sheet, backgrounding the Activity
 or losing the UI client cancels work and drops the session. A new session
 must not reuse the previous preview or apply late results. Copy only a live
 report ID on request. ZIP sharing, saving and telemetry stay independent.
+
+## HarmonyOS support reports
+
+**Settings → Diagnostics → Share diagnostic report** follows the
+[iOS rules](#ios-support-reports) for explicit confirmation, filtered
+disk and partial memory snapshots, retention, recovery and withdrawal.
+Use `platform=harmonyos` with the installed version and build. The service
+must accept that platform before release. Never substitute a different platform.
+The foreground app owns one report session. Leaving the page or backgrounding
+the app cancels work and discards the preview. Only the shared client accesses
+the owner key in private app storage. The UI can copy a live ID to the local
+device on explicit request. Opening a report, exporting a ZIP and automatic
+telemetry cannot authorize an upload.
 
 ## 12. Offline local log export
 

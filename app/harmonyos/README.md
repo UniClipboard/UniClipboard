@@ -114,7 +114,12 @@ account. The development package does not provide cloud authentication.
 
 ## Share diagnostics
 
-Open Settings → Diagnostics and tap Share diagnostic bundle. Choose a trusted
+Open Settings → Diagnostics → Share diagnostic report. Review the recipient,
+record count, size and privacy notice. Confirm to upload. Copy the returned ID
+to send to support. Reopen this page to find an earlier ID, check an uncertain
+upload or delete a report.
+
+For a local ZIP, open Settings → Diagnostics and tap Share diagnostic bundle. Choose a trusted
 recipient in the system panel or cancel to return to Diagnostics. The ZIP
 contains redacted local Engine logs and a manifest with version information
 and runtime state. Sharing does not require telemetry consent or enable uploads.

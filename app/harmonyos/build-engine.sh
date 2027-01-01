@@ -3,7 +3,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 "$here/scripts/prepare-ui.sh" "$here"
-cd "$here/../../bindings"
+cd -P "$here/../../bindings"
 : "${OHOS_GO:?Set OHOS_GO to the OpenHarmony Go executable}"
 sdk=${OHOS_SDK:-"${DEVECO_SDK_HOME:-/Applications/DevEco-Studio.app/Contents/sdk}/default/openharmony"}
 native="$sdk/native"

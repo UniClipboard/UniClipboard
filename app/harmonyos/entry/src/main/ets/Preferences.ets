@@ -1,6 +1,7 @@
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import { Snapshot, Preferences, Device, online, pending } from './Engine';
 import { runtime } from './Provider';
+import { SupportReports } from './SupportReports';
 import { ActionEditor } from './QuickActions';
 import { bg, card, line, warning, Arrow, blue, bytes, DividerRow, Explanation, Glyph, green, ink, Primary, red,
   SectionTitle, soft, subtle, Tile } from './Components';
@@ -436,6 +437,12 @@ export struct PreferencesPage {
       DividerRow(16)
       Info('历史版本', this.state.history_revision, subtle)
     }.width('100%').backgroundColor(card).borderRadius(21)
+    SectionTitle('联系支持')
+    Column() {
+      this.row('分享诊断报告', $r('app.media.ic_bug'), '#FF9500', 'reports')
+    }.borderRadius(21).backgroundColor(card)
+    Explanation('确认后上传筛选过的日志，获取可发给支持团队的报告编号。')
+    SectionTitle('导出 ZIP 文件')
     Explanation('诊断包包含近期运行日志、应用和系统版本及运行状态，不包含剪贴板正文和配对码。请仅分享给可信任的人。')
     Primary(this.busy ? '正在准备诊断包…' : '分享诊断包', () => this.shareDiagnostics(), !this.busy)
   }
@@ -493,8 +500,12 @@ export struct PreferencesPage {
         ForEach([this.section], (route: string) => {
           Scroll() {
             Column() {
-              ForEach([this.state.settings.revision], (revision: string) => { this.screen(route) },
-                (revision: string) => revision)
+              if (route === 'reports') {
+                SupportReports({ active: this.section === 'reports', granted: this.granted })
+              } else {
+                ForEach([this.state.settings.revision], (revision: string) => { this.screen(route) },
+                  (revision: string) => revision)
+              }
             }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 48 })
           }.height('100%').width('100%').align(Alignment.Top).scrollBar(BarState.Off).id('preferences-' + route)
             .backgroundColor(bg).translate({ x: this.shift })

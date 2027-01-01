@@ -18,7 +18,7 @@ const trustedHeight = 352;
 const sections: Record<string, string> = {
   'storage': '存储与缓存', 'account': '云账号', 'clipboard': '剪贴板访问权限', 'privacy': '隐私',
   'sync': '同步', 'network': '高级网络', 'actions': '快捷操作', 'share': '系统分享',
-  'diagnostics': '诊断信息', 'desktop': '在电脑使用', 'history': '历史记录', 'about': '关于', 'name': '本机名称'
+  'reports': '分享诊断报告', 'diagnostics': '诊断信息', 'desktop': '在电脑使用', 'history': '历史记录', 'about': '关于', 'name': '本机名称'
 };
 
 PersistentStorage.persistProp('historyLayout', 'grid');
@@ -133,6 +133,7 @@ struct Index {
     this.clearFile();
   }
   private handleVisibility(): void {
+    if ((!this.foreground || !this.visible) && this.section === 'reports') this.backSection();
     clearInterval(this.timer);
     this.generation++;
     this.cancelHistoryRead();

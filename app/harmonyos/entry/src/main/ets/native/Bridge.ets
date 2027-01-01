@@ -20,7 +20,8 @@ function value<T>(raw: string): T {
 export function invoke<T>(method: string, body: string = ''): Promise<T> {
   const invitation = method === 'createCode' || method === 'ticket';
   const task = tail.then((): Promise<string> => request(invitation ? 'reserveInvitation' : method, body));
-  if (method !== 'saveFile') tail = task.then(() => {}).catch(() => {});
+  // The report worker serializes its own journal. Leave the queue free to cancel it.
+  if (method !== 'saveFile' && method !== 'reportAction') tail = task.then(() => {}).catch(() => {});
   const result = invitation ? task.then((raw: string) => request(method, value<string>(raw))) : task;
   return result.then((raw: string): T => value<T>(raw));
 }

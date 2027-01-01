@@ -467,6 +467,9 @@ Pins remain independent. The native home query combines
 the first page and pinned items only at a matching history revision. The Demo
 uses the existing Expo fixture entries and keeps changes in its in-memory provider.
 
+The separate [Share diagnostic report](observability.md#harmonyos-support-reports)
+action submits a filtered snapshot after confirmation and returns a report ID.
+
 Settings → Diagnostics → Share diagnostic bundle calls the mobile binding's
 `ExportDiagnosticArchive` on the native worker. The host supplies the installed
 bundle ID, version, build and OS version. Only the ZIP URI goes to the system

@@ -89,6 +89,14 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 
 `tag_colors` 与 `tag_sidebar` 由桌面端自动维护（仅存标签名哈希，不保存原文），一般无需手动修改。
 
+要修改[悬浮模式的粘贴快捷键](../core-features/quick-panel#自定义快捷键)，打开 **设置 → 快捷键 → 悬浮模式（仅悬浮时临时生效）**。在终端中可以直接输入带点的完整操作名。例如，在 Linux 的 X11 或支持 Lua 快捷键的 Hyprland 上，以下命令将 **粘贴当前项** 设为 `Ctrl+Alt+Shift+V`。
+
+```bash
+unic config set desktop.shortcuts.stack.paste '["ctrl+alt+shift+v"]'
+```
+
+直接编辑 `config.toml` 时，请在 `[desktop.shortcuts]` 下给操作名加上双引号，例如 `"stack.paste" = ["ctrl+alt+shift+v"]`。
+
 要长按一个键打开快捷面板，请在 [设置 → 快捷面板 → 打开方式](../core-features/quick-panel#呼出面板) 中点 **添加长按**。其他全局操作可在 **设置 → 快捷键 → 全局快捷键** 中设置长按。
 
 直接编辑文件时，在 `[desktop.shortcuts]` 中使用 `hold:按键:时长`。只有全局操作支持长按。每次长按只能指定一个键。时长必须大于零并带单位，例如 `2s` 或 `750ms`。

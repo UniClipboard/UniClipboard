@@ -89,6 +89,14 @@ If you edit `config.toml` directly, the panel can still paste until the service 
 
 `tag_colors` and `tag_sidebar` are managed automatically by Desktop (keyed by tag hashes without storing plain tag names) and rarely need manual edits.
 
+To change the [Floating Stack paste shortcut](../core-features/quick-panel#custom-shortcuts), open **Settings → Shortcuts → Floating Stack (active session only)**. In a terminal, you can use the full action name, including the dot. For example, on Linux with X11 or Hyprland with Lua shortcuts, this sets **Paste current item** to `Ctrl+Alt+Shift+V`.
+
+```bash
+unic config set desktop.shortcuts.stack.paste '["ctrl+alt+shift+v"]'
+```
+
+In `config.toml`, keep the quotes around the action name under `[desktop.shortcuts]`, as in `"stack.paste" = ["ctrl+alt+shift+v"]`.
+
 To open Quick Panel by holding a key, choose **Add hold** in [Settings → Quick Panel → Opening methods](../core-features/quick-panel#opening-the-panel). For other global actions, use **Settings → Shortcuts → Global shortcuts**.
 
 If you edit the file directly, use `hold:key:duration` in `[desktop.shortcuts]`. Only global actions accept holds. Each hold needs a single key and a positive duration with a unit, such as `2s` or `750ms`.

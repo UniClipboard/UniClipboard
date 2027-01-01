@@ -1,6 +1,6 @@
 # Case: Edit a global hold in Settings
 # Mode: view
-# Purpose: Add, change and remove a single-key hold alongside a regular shortcut using the Desktop editor.
+# Purpose: Edit a single-key hold alongside a regular shortcut and check the Wayland Floating Stack fallback.
 # Steps: Open the Quick Panel shortcut, switch modes, choose recommendations, edit the key and fractional seconds, save and reopen. Test cancellation, conflicts and removal.
 #   Reject a copy binding that conflicts with the panel menu. Record two strokes, then reopen Quick Panel against the same service. Open the recorder in a narrow Russian window.
 #   Switch to Vim, visit each mode, rebind Normal copy and reopen the panel.

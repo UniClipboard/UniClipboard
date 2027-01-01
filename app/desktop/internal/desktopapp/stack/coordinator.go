@@ -30,8 +30,8 @@ type SessionShortcuts struct {
 
 // SessionShortcutsFromOverrides resolves the user's configured Floating Stack
 // shortcuts from Desktop.Shortcuts into platform accelerators.
-func SessionShortcutsFromOverrides(overrides map[string][]string, wayland bool) SessionShortcuts {
-	if wayland {
+func SessionShortcutsFromOverrides(overrides map[string][]string, disabled bool) SessionShortcuts {
+	if disabled {
 		return SessionShortcuts{}
 	}
 	resolve := func(actionID string) []string {
@@ -179,6 +179,12 @@ func (c *Coordinator) currentRegistrar() ShortcutRegistrar {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.registrar
+}
+
+// ResetShortcuts runs on the main thread when the compositor discards its bindings.
+func (c *Coordinator) ResetShortcuts() {
+	c.unregisterAllShortcuts()
+	c.applyShortcuts()
 }
 
 // SetPaste attaches the local-only host action once the native session is ready.

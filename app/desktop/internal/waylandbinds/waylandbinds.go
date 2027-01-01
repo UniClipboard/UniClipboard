@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/wayland"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -563,12 +564,16 @@ func xkbKeyName(key string, upperLetter bool) (string, bool) {
 // compositor selection. Never rewrite a file for a repeated projection.
 func Exporter(defaultFormat Compositor, spec CommandSpec, dir string) wayland.Sync {
 	var published string
+	stackShortcuts := sync.OnceValue(func() bool {
+		dir := hyprDir()
+		return defaultFormat == CompositorHyprland && dir != "" && hyprEval(dir, "assert(hl.bind and hl.dsp.event)")
+	})
 	return func(desktop config.Desktop, format Compositor) wayland.Export {
 		if format == "" {
 			format = defaultFormat
 		}
 		res := Render(desktop, format, spec, dir)
-		out := wayland.Export{RenderResult: res}
+		out := wayland.Export{RenderResult: res, StackShortcuts: stackShortcuts()}
 		if !SupportsInclude(format) || res.ManagedPath == "" {
 			return out
 		}

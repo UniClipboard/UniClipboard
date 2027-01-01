@@ -27,10 +27,8 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform) func() {
 	if wayland {
 		// Under the Wayland GlobalShortcuts portal, dynamic register/unregister
 		// cycles recreate the portal session and reopen desktop confirmation
-		// dialogs. Keep Cue pointer/command triggers and fall Floating Stack
-		// back to its clickable control bar instead.
+		// dialogs. Stack selects its non-portal registrar in initOverlays.
 		r.cue.SetGlobalShortcutsDisabled(true)
-		r.stack.SetRegistrar(disabledShortcutRegistrar{})
 	}
 	shortcuts := globalShortcuts{ctx: ctx}
 	shortcuts.policy = shortcutpolicy.Session{

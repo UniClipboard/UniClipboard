@@ -288,6 +288,10 @@ notification registration. Presses and recovery retries return to the
 resident event thread and check the binding and hook identities there.
 Wayland uses a portal session for persistent bindings. The Helper identifies
 Wayland from `WAYLAND_DISPLAY` or `XDG_SESSION_TYPE`.
+For temporary Floating Stack bindings on Hyprland Lua, the Helper uses
+`hl.bind` and listens for the corresponding custom events on the instance's
+event socket. The stack coordinator owns registration and cleanup. A config
+reload invalidates the previous handles. The Helper never edits the user's Lua file.
 
 See [native Cue rendering](../contracts/desktop-workspace-contract.md#native-cue-rendering)
 for platform surfaces, scaling and fallback.

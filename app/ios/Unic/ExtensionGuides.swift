@@ -62,7 +62,7 @@ struct KeyboardPage: View {
         settings = value
       } catch { if !Task.isCancelled { state.report(error) } }
     }
-    .onChange(of: testing) { _ in check += 1 }
+    .onValueChange(of: testing) { _ in check += 1 }
     .onReceive(NotificationCenter.default.publisher(for: UITextInputMode.currentInputModeDidChangeNotification)) { _ in
       if testing { check += 1 }
     }

@@ -60,8 +60,19 @@ struct SwipeRow<Content: View>: View {
                   reduced ? nil : .interpolatingSpring(mass: 0.72, stiffness: 360, damping: 22), value: takeover)
             }
           }
+          // Keep availability branches off the row root. List must know
+          // each element produces one row without evaluating every swipe view.
           .onAppear { width = geo.size.width }
-          .onChange(of: geo.size.width) { width = $0; reset() }
+          .onValueChange(of: geo.size.width) { width = $0; reset() }
+          .onValueChange(of: touching) { down in
+            if !down {
+              vertical = false
+              if origin != nil { settle(startedOpen ? -148 : 0) }
+            }
+          }
+          .onValueChange(of: open) { value in if value != id && offset != 0 { reset() } }
+          .onValueChange(of: enabled) { _ in reset() }
+          .onValueChange(of: phase) { if $0 != .active { reset() } }
         }
       }
       .clipped().contentShape(Rectangle())
@@ -69,15 +80,6 @@ struct SwipeRow<Content: View>: View {
         Color(uiColor: .separator).frame(height: 0.5).padding(.leading, compact ? 56 : 64)
       }
       .simultaneousGesture(pan, including: enabled ? .all : .subviews)
-      .onChange(of: touching) { down in
-        if !down {
-          vertical = false
-          if origin != nil { settle(startedOpen ? -148 : 0) }
-        }
-      }
-      .onChange(of: open) { value in if value != id && offset != 0 { reset() } }
-      .onChange(of: enabled) { _ in reset() }
-      .onChange(of: phase) { if $0 != .active { reset() } }
       .onDisappear { reset() }
       .accessibilityAction(named: Text(ux("common.action.delete")), delete)
   }

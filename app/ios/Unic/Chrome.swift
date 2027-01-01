@@ -73,6 +73,14 @@ extension Color {
 }
 
 extension View {
+  @ViewBuilder func namedSpace(_ name: String) -> some View {
+    if #available(iOS 17, *) {
+      coordinateSpace(.named(name))
+    } else {
+      coordinateSpace(name: name)
+    }
+  }
+
   // Apply inside the label so transparent padding accepts taps without
   // extending into adjacent controls.
   func controlTarget() -> some View {
@@ -125,8 +133,8 @@ final class AppNavigation: ObservableObject {
 
   func scrolled(_ offset: CGFloat, previous: CGFloat) {
     guard !tabletTabs, !expanded, !immersive else { return }
-    if offset <= 18 || offset - previous < -8 {
-      minimized = false
+    if minimized {
+      if offset <= 18 || offset - previous < -8 { minimized = false }
     } else if offset > 44 && offset - previous > 4 {
       minimized = true
     }
@@ -158,7 +166,7 @@ struct MainShell: View {
             Devices().toolbar(.hidden, for: .tabBar).tag(AppNavigation.Tab.devices)
             Preferences().toolbar(.hidden, for: .tabBar).tag(AppNavigation.Tab.settings)
           }
-        }.accessibilityHidden(shell.expanded)
+        }.allowsHitTesting(!shell.expanded).accessibilityHidden(shell.expanded)
         if !shell.immersive {
           if shell.tabletTabs {
             if !shell.expanded && !typeSize.isAccessibilitySize {
@@ -196,10 +204,10 @@ struct MainShell: View {
       .task(id: state.active) {
         if state.active { _ = try? await state.refreshCloud() }
       }
-      .onChange(of: shell.tab) { state.host.smoothnessMonitor.setScreen($0.identifier) }
+      .onValueChange(of: shell.tab) { state.host.smoothnessMonitor.setScreen($0.identifier) }
       .onDisappear { state.host.smoothnessMonitor.stop() }
       .onAppear { shell.workspace = WorkspaceLayout(width: geometry.size.width) }
-      .onChange(of: geometry.size.width) { width in
+      .onValueChange(of: geometry.size.width) { width in
         shell.workspace = WorkspaceLayout(width: width)
         shell.expanded = false
         shell.minimized = false
@@ -261,6 +269,7 @@ struct TopActions: UIViewRepresentable {
 
   func updateUIView(_ view: UnicNativeMenuView, context: Context) {
     view.accessibilityElementsHidden = covered
+    view.isUserInteractionEnabled = !covered
     view.setIsDark(scheme == .dark)
     view.setSearchAccessibilityLabel(ux("common.action.search"))
     view.setMenuAccessibilityLabel(ux("home.a11y.more"))

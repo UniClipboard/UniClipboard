@@ -41,7 +41,7 @@ struct KeyboardSetup: View {
         }.accessibilityIdentifier("keyboard-open-settings")
       }
     }.buttonStyle(.plain).padding(.vertical, 6)
-      .onChange(of: next) { _ in selected = nil }
+      .onValueChange(of: next) { _ in selected = nil }
   }
 
   private var steps: some View {

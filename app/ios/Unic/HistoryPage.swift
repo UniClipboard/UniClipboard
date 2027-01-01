@@ -88,7 +88,8 @@ struct HistoryResults {
 
   // Preserve the Engine order and cursor. Probe only single files on the
   // requested page, serially, and never change their storage or action kind.
-  func matching(_ kind: String, host: EngineHost) async throws -> [Clip] {
+  @MainActor
+  func matching(_ kind: String, state: AppState) async throws -> [Clip] {
     if kind == "all" { return clips }
     var matches = [Clip]()
     for clip in clips {
@@ -96,7 +97,7 @@ struct HistoryResults {
       if clip.displayKind.rawValue == kind {
         matches.append(clip)
       } else if kind == "image", clip.displayKind == .file,
-                try await HistoryPreview.matchesFile(clip, host: host) {
+                try await HistoryPreview.matchesFile(clip, state: state) {
         matches.append(clip)
       }
     }
@@ -139,29 +140,93 @@ extension HistoryKey {
   }
 }
 
-extension Array where Element == Clip {
-  struct DayGroup {
+// A window owns its query, pages and selection. Only list layouts need sections.
+@MainActor
+final class HistoryItems: ObservableObject {
+  @Published private(set) var clips = [Clip]()
+  private var byID = [String: Clip]()
+  private var pinnedCount = 0
+  private var sections: Sections?
+
+  subscript(id: String) -> Clip? { byID[id] }
+
+  func apply(_ page: [Clip], first: Bool, pinsFirst: Bool) {
+    if first {
+      byID.removeAll(keepingCapacity: true)
+      pinnedCount = 0
+      sections = nil
+    } else if page.isEmpty { return }
+    for clip in page { byID[clip.id] = clip }
+    sections?.append(page)
+    var next = first ? [] : clips
+    if pinsFirst {
+      let pins = page.filter(\.pinned)
+      if !pins.isEmpty {
+        next.insert(contentsOf: pins, at: pinnedCount)
+        pinnedCount += pins.count
+      }
+      next.append(contentsOf: page.lazy.filter { !$0.pinned })
+    } else {
+      next.append(contentsOf: page)
+    }
+    clips = next
+  }
+
+  func refreshDays() {
+    sections = nil
+    objectWillChange.send()
+  }
+
+  func groups(calendar: Calendar, locale: Locale) -> [DayGroup] {
+    let day = calendar.startOfDay(for: .now)
+    if let sections, sections.calendar == calendar, sections.today == day, sections.locale == locale {
+      return sections.groups
+    }
+    var next = Sections(calendar: calendar, today: day, locale: locale)
+    next.append(clips)
+    sections = next
+    return next.groups
+  }
+
+  struct DayGroup: Identifiable {
+    let id: Date
     let title: String
     var items: [Clip]
   }
 
-  var groups: [DayGroup] {
-    let calendar = Calendar.current
-    let grouped = Dictionary(grouping: self) { item in
-      item.pinned ? Date.distantFuture : calendar.startOfDay(for: item.date)
-    }
-    return grouped.keys.sorted(by: >).map { day in
-      let title: String
-      if day == .distantFuture {
-        title = ux("history.tags.pin")
-      } else if calendar.isDateInToday(day) {
-        title = ux("history.filter.date.today")
-      } else if calendar.isDateInYesterday(day) {
-        title = ux("history.filter.date.yesterday")
-      } else {
-        title = day.formatted(date: .abbreviated, time: .omitted)
+  private struct Sections {
+    let calendar: Calendar
+    let today: Date
+    let locale: Locale
+    var groups = [DayGroup]()
+    var positions = [Date: Int]()
+
+    mutating func append(_ page: [Clip]) {
+      let added = Dictionary(grouping: page) { item in
+        item.pinned ? Date.distantFuture : calendar.startOfDay(for: item.date)
       }
-      return DayGroup(title: title, items: grouped[day] ?? [])
+      var needsSort = false
+      for (day, items) in added.sorted(by: { $0.key > $1.key }) {
+        if let index = positions[day] {
+          groups[index].items.append(contentsOf: items)
+        } else {
+          needsSort = needsSort || groups.last.map { $0.id < day } == true
+          positions[day] = groups.count
+          groups.append(DayGroup(id: day, title: title(day), items: items))
+        }
+      }
+      if needsSort {
+        groups.sort { $0.id > $1.id }
+        for index in groups.indices { positions[groups[index].id] = index }
+      }
+    }
+
+    private func title(_ day: Date) -> String {
+      if day == .distantFuture { return ux("history.tags.pin") }
+      if day == today { return ux("history.filter.date.today") }
+      if calendar.isDateInYesterday(day) { return ux("history.filter.date.yesterday") }
+      return day.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale,
+                                           calendar: calendar, timeZone: calendar.timeZone))
     }
   }
 }

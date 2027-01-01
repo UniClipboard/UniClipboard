@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct RelayQuota {
+struct RelayQuota: Equatable {
   let used, limit, remaining: Int64
   let reset: String
 

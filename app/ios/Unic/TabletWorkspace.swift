@@ -22,7 +22,7 @@ struct FilterRail: View {
   private let symbols = ["square.grid.2x2", "doc.text", "link", "photo", "doc", "folder"]
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    ScrollView {
       VStack(spacing: 2) {
         Text(ux("home.rail.filters")).font(.caption2.weight(.semibold))
           .tracking(0.4).foregroundStyle(.tertiary).frame(minHeight: 22)
@@ -43,7 +43,8 @@ struct FilterRail: View {
             .accessibilityIdentifier("rail-" + key)
         }
       }.padding(.horizontal, 6).padding(.top, 10).padding(.bottom, 156)
-    }.frame(width: 72).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
+    }.scrollIndicators(.hidden, axes: .vertical)
+      .frame(width: 72).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
   }
 }
 
@@ -113,7 +114,7 @@ struct TabletDetail: View {
               if item.kind.hasPrefix("directory") {
                 FolderListing(clip: item)
               } else if [.image, .file, .group].contains(item.displayKind) {
-                ImageDetail(clip: item).id(item.id)
+                ImageDetail(clip: item).id("\(item.id)-\(item.revision)")
               } else {
                 Text(text.isEmpty ? item.title : text).font(.subheadline).lineSpacing(4)
                   .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
@@ -238,7 +239,7 @@ struct TabletTabs: View {
       }
     }
     .padding(.horizontal, 4)
-    .coordinateSpace(name: "tablet-tabs")
+    .namedSpace("tablet-tabs")
     .animation(reduced ? nil : .interpolatingSpring(mass: 0.82, stiffness: 320, damping: 24), value: selected)
     .floatingGlass()
     .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("tablet-tabs"))

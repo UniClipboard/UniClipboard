@@ -1,15 +1,15 @@
 import SwiftUI
 
-struct Peer: Identifiable, Decodable {
+struct Peer: Identifiable, Decodable, Equatable {
   let id, trust, fingerprint: String
   let revision: Int64
   let name, reportedName, lanRequestId: String?
   let lanRequestSent, lanRequestRestore: Bool?
   let lanRequestExpiresMs: Int64?
-  struct DeviceInfo: Decodable { let kind: String? }
+  struct DeviceInfo: Decodable, Equatable { let kind: String? }
   let deviceInfo: DeviceInfo?
   let bindings: [BindingInfo]?
-  struct BindingInfo: Decodable {
+  struct BindingInfo: Decodable, Equatable {
     let id, instanceId, state, connection: String
     let revision: Int64
     let syncEnabled: Bool

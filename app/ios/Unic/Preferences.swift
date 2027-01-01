@@ -262,6 +262,7 @@ struct StoragePage: View {
               state.perform {
                 defer {
                   clearing = false
+                  state.invalidatePreviews()
                   // Cleanup can remove previews before reporting an error.
                   refresh += 1
                 }

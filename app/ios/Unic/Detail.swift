@@ -38,6 +38,7 @@ struct Detail: View {
   @EnvironmentObject private var state: AppState
   @Environment(\.dismiss) private var dismiss
   let clip: Clip
+  @ObservedObject var items: HistoryItems
   var onClose: (() -> Void)?
   private func close() {
     if let onClose { onClose() } else { dismiss() }
@@ -54,7 +55,7 @@ struct Detail: View {
   @State private var exitOffset: CGFloat?
   @State private var imageID: String?
   @State private var tagging = false
-  private var current: Clip { state.clips.first { $0.id == clip.id } ?? clip }
+  private var current: Clip { items[clip.id] ?? clip }
   private var starred: Bool { current.tags?.contains("starred") == true }
   private var kind: HistoryKind { imageID == clip.id ? .image : clip.displayKind }
   private var source: String {
@@ -89,7 +90,7 @@ struct Detail: View {
             if clip.kind.hasPrefix("directory") {
               FolderListing(clip: clip)
             } else if [.image, .file, .group].contains(clip.displayKind) {
-              ImageDetail(clip: clip).id(clip.id)
+              ImageDetail(clip: current).id("\(clip.id)-\(current.revision)")
             } else {
               Text(text.isEmpty ? clip.title : text).lineSpacing(6).textSelection(.enabled)
                 .font(.body).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)

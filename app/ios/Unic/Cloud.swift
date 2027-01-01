@@ -28,7 +28,7 @@ extension AppState {
     }
     try Task.checkCancellation()
     guard active, epoch == generation, cloudRequest == ticket else { throw CancellationError() }
-    cloudAccount = result
+    if cloudAccount != result { cloudAccount = result }
     return result
   }
 
@@ -47,7 +47,8 @@ extension AppState {
       cloudAccount = current
       throw CancellationError()
     }
-    relayQuota = try quota.get()
+    let value = try quota.get()
+    if relayQuota != value { relayQuota = value }
   }
 }
 
@@ -115,7 +116,7 @@ struct CloudPage: View {
     }
     .navigationTitle(ux("settings.category.account")).disabled(busy)
     .onAppear { run {} }
-    .onChange(of: state.cloudAccount) { account = $0 }
+    .onValueChange(of: state.cloudAccount) { account = $0 }
     .onDisappear { requestTask?.cancel(); requestTask = nil; busy = false; expanded = false }
     .sheet(isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } })) {
       if let expected = confirmation {
@@ -268,6 +269,6 @@ private struct AccountDeletion: View {
         }
       }.navigationTitle(ux(key + "Title")).navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Cancel") { dismiss() } }
-    }.onChange(of: phase) { if $0 != .active { dismiss() } }
+    }.onValueChange(of: phase) { if $0 != .active { dismiss() } }
   }
 }

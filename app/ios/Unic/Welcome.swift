@@ -93,7 +93,7 @@ struct Welcome: View {
       TabView(selection: $slide) {
         ForEach(0..<3, id: \.self) { index in
           GeometryReader { space in
-            ScrollView(showsIndicators: false) {
+            ScrollView {
               VStack(spacing: 22) {
                 if index == 0 { WelcomeArtwork() } else if index == 1 { SyncArtwork() } else { KeyboardArtwork() }
                 VStack(spacing: 0) {
@@ -116,7 +116,7 @@ struct Welcome: View {
                 }.multilineTextAlignment(.center).frame(maxWidth: typeSize.isAccessibilitySize ? 560 : 340)
               }.padding(.horizontal, 26).padding(.vertical, 16)
                 .frame(maxWidth: .infinity, minHeight: space.size.height)
-            }
+            }.scrollIndicators(.hidden, axes: .vertical)
           }.tag(index)
         }
       }.tabViewStyle(.page(indexDisplayMode: .never))
@@ -274,7 +274,7 @@ extension Welcome {
 
   private var telemetry: some View {
     VStack(spacing: 0) {
-      ScrollView(showsIndicators: false) {
+      ScrollView {
         VStack(spacing: 0) {
           Glyph("shield-check", 31).foregroundStyle(.blue).frame(width: 68, height: 68)
             .background(scheme == .dark ? Color(red: 0.059, green: 0.165, blue: 0.231) : .blue.opacity(0.10),
@@ -297,7 +297,7 @@ extension Welcome {
             .padding(.top, 18).accessibilityIdentifier("onboarding-privacy-policy")
           if typeSize.isAccessibilitySize { consentNote.padding(.top, 12) }
         }.padding(.horizontal, 20).frame(maxWidth: 460)
-      }
+      }.scrollIndicators(.hidden, axes: .vertical)
       VStack(spacing: 10) {
         if !typeSize.isAccessibilitySize { consentNote }
         primary(guide("telemetry.accept"), id: "onboarding-telemetry-accept") { finish(true) }

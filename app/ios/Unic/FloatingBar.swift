@@ -7,6 +7,9 @@ struct FloatingBar: View {
   @EnvironmentObject private var state: AppState
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.scenePhase) private var phase
+  @State private var menuID = UUID()
+  @State private var pendingAction: AddAction?
   @GestureState private var dragging: CGFloat?
   private var hover: Int? { dragging.map { Int(($0 / slot).rounded()) } }
   let width: CGFloat
@@ -22,17 +25,22 @@ struct FloatingBar: View {
   }
 
   var body: some View {
-    if shell.tabletTabs {
-      // Keep the escape action on a container. Otherwise SwiftUI can expand
-      // the first button's accessibility frame to include every open action.
-      controls.accessibilityElement(children: .contain)
-        .accessibilityAction(.escape) { shell.expanded = false }
-    } else {
-      controls.accessibilityAction(.escape) { shell.expanded = false }
-    }
+    // Keep escape on the container. Attaching it to the first accessible
+    // child can enlarge Add to include the clipboard prompt after a sheet.
+    bar.accessibilityElement(children: .contain)
+      .accessibilityAction(.escape) { cancelMenu() }
+      .onValueChange(of: shell.expanded) { if !$0 { pendingAction = nil } }
+      .onValueChange(of: phase) { if $0 != .active && shell.expanded { cancelMenu() } }
+      .onDisappear { cancelMenu() }
   }
 
-  private var controls: some View {
+  private func cancelMenu() {
+    menuID = UUID()
+    pendingAction = nil
+    if shell.expanded { shell.expanded = false }
+  }
+
+  private var bar: some View {
     ZStack(alignment: shell.tabletTabs ? .bottomLeading : .bottomTrailing) {
       if state.hint != nil && shell.tab == .clipboard && !mini && !shell.expanded {
         if shell.tabletTabs {
@@ -53,14 +61,18 @@ struct FloatingBar: View {
         if !shell.tabletTabs { addButton }
       }
       if shell.tabletTabs { addButton.padding(.bottom, 26) }
-      if shell.expanded {
-        if typeSize.isAccessibilitySize {
-          ViewThatFits(in: .vertical) {
-            menu.fixedSize(horizontal: false, vertical: true)
-            ScrollView { menu }
-          }.padding(.top, 20).padding(.bottom, shell.tabletTabs ? 94 : 74)
-        } else {
-          menu.padding(.bottom, shell.tabletTabs ? 94 : 74)
+      if shell.expanded && pendingAction == nil {
+        Group {
+          if typeSize.isAccessibilitySize {
+            ViewThatFits(in: .vertical) {
+              menu.fixedSize(horizontal: false, vertical: true)
+              ScrollView { menu }
+            }.padding(.top, 20).padding(.bottom, shell.tabletTabs ? 94 : 74)
+          } else {
+            menu.padding(.bottom, shell.tabletTabs ? 94 : 74)
+          }
+        }.onDisappear { [menuID] in
+          if #unavailable(iOS 17) { finishMenu(menuID) }
         }
       }
     }.padding(.horizontal, inset).padding(.bottom, mini ? 7 : 0)
@@ -92,6 +104,8 @@ struct FloatingBar: View {
   private var addButton: some View {
     Button {
           UIImpactFeedbackGenerator(style: .light).impactOccurred()
+          menuID = UUID()
+          pendingAction = nil
           shell.expanded.toggle()
         } label: {
           Glyph("plus", mini ? 21.5 : 25).rotationEffect(.degrees(shell.expanded ? 45 : 0))
@@ -168,7 +182,7 @@ struct FloatingBar: View {
           let position = min(2 * slot, max(0, drag.location.x - 4 - slot / 2))
           if let next = AppNavigation.Tab(rawValue: Int((position / slot).rounded())) { shell.select(next) }
         })
-        .onChange(of: hover) { next in
+        .onValueChange(of: hover) { next in
           if next != nil { UISelectionFeedbackGenerator().selectionChanged() }
         }
       }
@@ -192,15 +206,36 @@ struct FloatingBar: View {
   }
 
   private func choose(_ action: AddAction) {
+    guard pendingAction == nil, shell.expanded, state.active, phase == .active else { return }
+    // Keep the backdrop and underlying controls blocked through the last pill's exit.
+    if #available(iOS 17, *) {
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2), completionCriteria: .removed) {
+        pendingAction = action
+      } completion: { [menuID] in finishMenu(menuID) }
+    } else {
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { pendingAction = action }
+    }
+  }
+
+  private func finishMenu(_ id: UUID) {
+    guard menuID == id, let action = pendingAction else { return }
+    pendingAction = nil
+    guard shell.expanded, !shell.immersive, !shell.showingTransfers, !shell.importing,
+          phase == .active, state.active, state.stage == .main, state.incoming == nil else {
+      cancelMenu()
+      return
+    }
     shell.select(.clipboard)
-    Task { @MainActor in
-      // Finish dismissing the action pills before presenting a system picker.
-      if !reduceMotion { try? await Task.sleep(nanoseconds: 180_000_000) }
-      guard state.active, !shell.expanded, shell.tab == .clipboard else { return }
-      switch action {
-      case .sync, .clipboard: state.readPasteboard(current: true)
-      case .image, .camera: state.perform { try await state.host.pickImage(camera: action == .camera) }
-      case .file: shell.importing = true
+    switch action {
+    case .sync, .clipboard: state.readPasteboard(current: true)
+    case .file: shell.importing = true
+    case .image, .camera:
+      let epoch = state.generation
+      state.perform {
+        try await state.host.pickImage(camera: action == .camera) {
+          menuID == id && !shell.expanded && shell.tab == .clipboard && !shell.immersive
+            && !shell.showingTransfers && state.generation == epoch && state.active && state.incoming == nil
+        }
       }
     }
   }

@@ -79,8 +79,9 @@ struct HistoryCard: View {
   let clip: Clip
   let latest, selecting, selected, copied: Bool
   let recessed, covered: Bool
-  @State private var renderedKey: String?
-  @State private var preview: UIImage?
+  @State private var rendered: (revision: String, image: UIImage)?
+  @State private var renderedWidth = 0
+  private var preview: UIImage? { rendered?.revision == clip.revision ? rendered?.image : nil }
   private var kind: HistoryKind { preview == nil ? clip.displayKind : .image }
   private var dark: Bool { kind == .url || kind == .image && preview != nil }
 
@@ -99,17 +100,18 @@ struct HistoryCard: View {
                     colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
               }
             }
-            .task(id: key) {
-              guard pixels > 0, renderedKey != key,
-                    let source = try? await HistoryPreview.load(clip, host: state.host) else { return }
+            .task(id: state.active ? key : "") {
+              guard state.active, pixels > 0, preview == nil || renderedWidth != pixels else { return }
+              guard let source = try? await HistoryPreview.load(clip, state: state) else { return }
               let image = await source.thumbnail(width: pixels, target: .card)
-              if !Task.isCancelled { preview = image; renderedKey = image == nil ? nil : key }
+              guard !Task.isCancelled else { return }
+              renderedWidth = pixels
+              rendered = image.map { (clip.revision, $0) }
             }
             .onDisappear {
               // Tab switches and detail navigation hide the grid without scrolling it.
               guard shell.tab == .clipboard, !covered else { return }
-              preview = nil
-              renderedKey = nil
+              rendered = nil
             }
           }
         } else if kind == .url {
@@ -353,7 +355,7 @@ struct HistoryContext: View {
             }.accessibilityIdentifier("history-action-delete").accessibilityLabel("Delete")
           }
         }
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
           HStack(spacing: 6) {
             if clip.displayKind == .text || clip.displayKind == .url {
               secondary(.words, "selectText", "text-cursor", ux("history.menu.selectText"))
@@ -364,7 +366,7 @@ struct HistoryContext: View {
             }
             secondary(.share, "share", "share", "")
           }
-        }
+        }.scrollIndicators(.hidden, axes: .horizontal)
         if more {
           layout {
             secondary(.tags, "tags", "tag", ux("history.tags.edit"))

@@ -423,13 +423,23 @@ Both record the application, source and mobile driver identities.
 
 The iPhone interface retains the existing navigation and gestures. The [Swift shell](../../app/ios/Unic/Chrome.swift)
 hosts [the floating tab bar](../../app/ios/Unic/FloatingBar.swift), which owns
-minimization, quick actions and the global clipboard prompt. Clipboard, Devices and Settings share a root header.
+minimization, quick actions and the global clipboard prompt. Quick actions
+block the underlying page through menu removal. A selection continues after
+the removal animation on iOS 17 and later or menu disappearance on iOS 16.
+Closing the menu or leaving the active scene cancels a pending choice.
+Clipboard, Devices and Settings share a root header.
 Search owns its focus across detail navigation. The Swift target reuses
 the same UIKit menu and [avatar renderer](../../app/ios/Extensions/share/DeviceCat.swift)
 and builds mobile translations from the shared locale files. The app
 keeps the native setup screen separate from the three-page welcome flow.
 
-History cards and rows show press feedback and recognize a 350 ms hold.
+The host publishes changes to the displayed Engine snapshot. A refresh with
+equal values still checks for incoming shares and automatic application.
+Each history window owns its query, ID lookup and ordered pages. The default
+grid inserts new pins after earlier pins. List sections group each added page
+once and rebuild on replacement, calendar, locale or day changes.
+
+History cards and rows show local press feedback and recognize a 350 ms hold.
 [HistoryTaps](../../app/ios/Unic/HistoryPresentation.swift) defers the detail
 action for 180 ms after a tap. A native double tap recognized in this window
 cancels the pending action before requesting a single copy. Slower taps can
@@ -1196,9 +1206,13 @@ Android uses its decoder on Android 9 and later when it supports the image.
 The binding publishes the validated thumbnail in the private preview cache.
 The [iOS app](../../app/ios/Unic/HistoryPreview.swift) checks up to 64 KiB
 of a single file with Image I/O, regardless of its name or declared MIME type.
-For supported images up to 32 MiB it stages a private temporary original
-for the lifetime of the preview. Grid, list and detail previews use the primary
-image. File preview bitmaps are limited to 16 million pixels. An unsupported
+The host releases the Engine lease after export. Within a foreground history
+snapshot, it reuses up to eight temporary file originals totaling at most
+32 MiB, keyed by item and revision. Missing or incomplete files require a
+fresh export. History changes, suspension, migration and preview cleanup
+discard the cache. A viewer or decoder can finish with an evicted file.
+The last reference schedules deletion. Grid, list and detail previews use
+the primary image. File preview bitmaps are limited to 16 million pixels. An unsupported
 or unavailable image keeps its file card. Filtering, saving, copying and sending
 preserve the original file. The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same

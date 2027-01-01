@@ -3,6 +3,7 @@ package history
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"io"
 	"os"
 	"path/filepath"
@@ -292,5 +293,76 @@ func TestCommitPreparedDetachesLargeBlobFromHeap(t *testing.T) {
 	defer cs.Drop(loaded)
 	if loaded.Parts[0].Data != nil || loaded.Parts[0].Path == "" {
 		t.Fatalf("LoadContent eagerly loaded blob into heap: data=%d path=%q", len(loaded.Parts[0].Data), loaded.Parts[0].Path)
+	}
+}
+
+func TestImageFileFallbackAfterVerification(t *testing.T) {
+	rec, cs, db := newTestRecords(t, t.TempDir(), nil)
+	ctx := t.Context()
+	prepare := func(mime string) (*Prepared, *content.Object) {
+		h, err := cs.Import(ctx, api.ContentInput{Files: []api.FileInput{{
+			Name: "one.png", MIME: mime, Size: 4, Reader: strings.NewReader("data"),
+		}}}, 64<<20, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		obj, failure := cs.Lookup(h.LeaseID, true)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		t.Cleanup(func() { cs.Drop(obj) })
+		_ = cs.Release(h.LeaseID)
+		p, failure := rec.Prepare(ctx, PrepareInput{Object: obj, ContentType: "files", OriginKind: "explicit"})
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		return p, obj
+	}
+	// Seed two exact candidates so publication must try the newest first.
+	older, _ := prepare("image/png")
+	exact, _ := prepare("image/png")
+	for _, row := range []*Prepared{older, exact} {
+		if _, _, err := db.InsertHistory(row.Item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, obj := prepare("image/png")
+	defer p.Discard(rec.Dir)
+	r := Retention{Records: rec}
+	if err := r.resolve(p, Now().UnixMilli()); err != nil || p.match == nil || p.match.ID != exact.Item.ID {
+		t.Fatal("did not prefer the exact image file")
+	}
+	part := exact.Item.Parts[0]
+	if err := os.WriteFile(filepath.Join(rec.Dir, part.Blob, BlobName(part)), []byte("edit"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.planCommit(p, obj); err != nil || p.Item.ID != older.Item.ID {
+		t.Fatal("edited payload hid the remaining verified file")
+	}
+}
+
+func TestChangedPlainEchoFallsBack(t *testing.T) {
+	rec, cs, _ := newTestRecords(t, t.TempDir(), nil)
+	ctx := t.Context()
+	h, err := cs.Import(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
+		MIME: "text/plain", Size: 4, Reader: strings.NewReader("edit"),
+	}}}, 64<<20, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, failure := cs.Lookup(h.LeaseID, true)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	t.Cleanup(func() { cs.Drop(obj) })
+	_ = cs.Release(h.LeaseID)
+	p, failure := rec.Prepare(ctx, PrepareInput{Object: obj, ContentType: "text", OriginKind: "local_system",
+		RichEcho: &RichEcho{ID: "peer", Plain: sha256.Sum256([]byte("data"))}})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	defer p.Discard(rec.Dir)
+	if p.richID != "" {
+		t.Fatal("changed final text retained the rich receipt hint")
 	}
 }

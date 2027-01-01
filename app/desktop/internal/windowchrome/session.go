@@ -216,7 +216,6 @@ func DecorateWindowRoot(win *mygo.Window, systemFrame bool, root ui.Element, sca
 
 // DecorateFloatingRoot applies one frame policy to application-owned panels and flyouts.
 func DecorateFloatingRoot(win *mygo.Window, root ui.Element, border style.Color, dark, flyout bool) {
-	c := ui.Current()
 	if runtime.GOOS == "linux" && win != nil {
 		if flyout {
 			// Keep the inset used by the flyout's content measurement.
@@ -225,12 +224,38 @@ func DecorateFloatingRoot(win *mygo.Window, root ui.Element, border style.Color,
 		decorateLinuxWindowRoot(win, root, 1, dark, true)
 		return
 	}
-	if flyout {
-		// Applying the view theme fills the synthetic canvas. A transparent
-		// flyout needs that canvas to stay clear outside its rounded content.
-		c.Root().Style(style.Background(style.Transparent))
+	frame := style.Of(style.Radius(defaultCornerRadius), style.BorderColor(border))
+	if runtime.GOOS == "windows" {
+		c := ui.Current()
+		material := c.Vibrancy()
+		fallback := frame
+		frame = style.Dynamic(func() style.Attr {
+			if material.Get() {
+				return style.Of(style.Radius(0), style.BorderColor(style.Transparent))
+			}
+			return fallback
+		})
+		// DWM paints the outer pixel over the client area. Start the highlight
+		// just inside that outline and leave the native shadow and layout intact.
+		rim := style.RGBA(255, 255, 255, .46)
+		if dark {
+			rim = style.RGBA(255, 255, 255, .075)
+		}
+		root.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			if !desktopkit.PanelMaterialActive(c) {
+				return
+			}
+			inset := 1 / p.Scale()
+			r.X += inset
+			r.Y += inset
+			r.W -= 2 * inset
+			r.H -= 2 * inset
+			if r.W > 2 && r.H > 2 {
+				p.Border(r, rim, 1, windowsPanelRadius-inset)
+			}
+		})
 	}
-	root.Style(style.Radius(defaultCornerRadius), style.BorderWidth(1), style.BorderColor(border), style.Overflow(style.Clip))
+	root.Style(frame, style.BorderWidth(1), style.Overflow(style.Clip))
 }
 
 func decorateLinuxWindowRoot(win *mygo.Window, root ui.Element, scale float32, dark, floating bool) {
@@ -252,6 +277,10 @@ func decorateLinuxWindowRoot(win *mygo.Window, root ui.Element, scale float32, d
 		f := frame.Get()
 		if f.transparent {
 			return style.Background(style.Transparent)
+		}
+		// An opaque Linux surface must override the clear flyout canvas.
+		if floating {
+			return style.Background(c.Theme().Background)
 		}
 		return style.Attr{}
 	}))

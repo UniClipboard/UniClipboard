@@ -5,7 +5,7 @@
 
 ## Context
 
-A user can upgrade one paired device while another is offline. The upgraded device should identify which device to update from the last version it observed. Desktop, CLI, Android, and iOS release independently. Desktop uses a packaged `unicd` for sync, and mobile runs a native Engine binding. The version that matters is the one used by the running sync Engine. [Product build and release contract](../../contracts/release-contract.md) · [Mobile Engine integration](../../architecture/overview.md#expo-mobile-client-and-in-process-engine)
+A user can upgrade one paired device while another is offline. The upgraded device should identify which device to update from the last version it observed. Desktop, CLI, Android, and iOS release independently. Desktop uses a packaged `unicd` for sync, and mobile runs a native Engine binding. The version that matters is the one used by the running sync Engine. [Product build and release contract](../../contracts/release-contract.md) · [Mobile Engine integration](../../architecture/overview.md#mobile-clients-and-in-process-engine)
 
 Built-in peer sessions already exchange `device_info` after mutual approval. Engine keeps the accepted device information across disconnect and restart. The current receiver reads `kind` and `os` and ignores extra fields. This provides an existing path for optional version metadata. [Peer session contract](../../contracts/sync-backend-contract.md#peer-device-information) · [Device information contract](../../contracts/device-contract.md#peer-device-information) · [Receiver](../../../internal/session/engine.go#L1930)
 

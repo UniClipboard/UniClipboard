@@ -371,7 +371,7 @@ func (r *trayRuntime) startNative(reporter *resourcereport.Reporter, notifier *n
 	benchstartup.Mark(benchstartup.TrayReady)
 	endRole(nil)
 	close(r.nativeReady)
-	trayCtrl = setupTray(ctx, settings.Current().Desktop)
+	trayCtrl = r.setupTray(ctx, settings.Current())
 	trayCtrl.updateUpdateCheck(r.currentUpdater().Supported)
 	stopWake := watchSystemWake(ctx, r.socket)
 	go r.stack.Run(ctx)
@@ -489,7 +489,7 @@ func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resource
 			}
 			resident.OnMain(func() {
 				resident.SetAppearance(current.Desktop.ColorMode)
-				trayCtrl.updateConfig(current.Desktop)
+				trayCtrl.updateConfig(current)
 			})
 			go apply()
 		}

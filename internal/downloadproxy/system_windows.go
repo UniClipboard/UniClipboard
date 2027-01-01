@@ -24,7 +24,7 @@ var (
 func init() { automatic = systemProxy }
 
 // WinHTTP owns discovery for the current user's active connection. Only
-// automatic downloads use these calls. Never change the system settings.
+// automatic proxy selection uses these calls. Never change the system settings.
 func systemProxy(r *http.Request) (*url.URL, error) {
 	host := strings.ToLower(r.URL.Hostname())
 	if host == "localhost" || net.ParseIP(host).IsLoopback() {

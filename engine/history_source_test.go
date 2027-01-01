@@ -18,6 +18,7 @@ func TestSearchHistoryRemoteDevice(t *testing.T) {
 	// device ID should distinguish them, even after the peer is unpaired.
 	for _, item := range []store.HistoryItem{
 		{ID: "local", OriginKind: "local_system"},
+		{ID: "handoff", OriginKind: "apple_handoff"},
 		{ID: "imported", OriginKind: "migration"},
 		{ID: "channel", OriginKind: "external", PluginID: "test.channel"},
 		{ID: "first", OriginKind: "remote_device", DeviceID: "phone"},
@@ -56,6 +57,8 @@ func TestSearchHistoryRemoteDevice(t *testing.T) {
 			sources []api.HistorySearchSource
 			want    []api.HistoryID
 		}{
+			{[]api.HistorySearchSource{{Kind: "apple_handoff"}}, []api.HistoryID{"handoff"}},
+			{[]api.HistorySearchSource{{Kind: "local"}}, []api.HistoryID{"local"}},
 			{[]api.HistorySearchSource{remote}, []api.HistoryID{"second", "first"}},
 			{[]api.HistorySearchSource{remote, external}, []api.HistoryID{"second", "first", "channel"}},
 			{[]api.HistorySearchSource{phone}, []api.HistoryID{"first"}},

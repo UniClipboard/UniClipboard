@@ -1,0 +1,18 @@
+<resources>
+    <string name="access_method">Acesso em segundo plano</string>
+    <string name="access_poll">Verificação periódica</string>
+    <string name="access_event">Eventos ADB</string>
+    <string name="access_shizuku">Shizuku</string>
+    <string name="access_grant_overlay">Permitir exibição sobre outros apps</string>
+    <string name="access_logs">O monitoramento de eventos exige acesso aos registros. Use este comando apenas em um dispositivo confiável.</string>
+    <string name="access_shizuku_open">Abrir Shizuku ou o guia de configuração</string>
+    <string name="access_shizuku_grant">Solicitar permissão no Shizuku</string>
+    <string name="access_restricted">O Android restringe o acesso. Verifique o Shizuku ou escolha outro método.</string>
+    <string name="access_connecting">Conectando ao Shizuku</string>
+    <string name="access_error">Monitoramento indisponível. Verifique as permissões e atualize.</string>
+    <string name="access_ready">Acesso configurado</string>
+    <string name="access_help">Ative a sincronização em segundo plano e a detecção de alterações. Escolher um método não concede permissões.</string>
+    <string name="access_sms">Capturar códigos de SMS</string>
+    <string name="access_sms_help">Com a detecção ativa, códigos de novas mensagens podem entrar no histórico e ser sincronizados com dispositivos confiáveis. Após conceder permissão, ative novamente para confirmar.</string>
+    <string name="access_diagnostics">Esta opção controla o envio de diagnósticos. A versão pode impedir o envio mesmo com a opção ativa.</string>
+</resources>

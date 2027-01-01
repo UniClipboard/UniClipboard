@@ -1,0 +1,23 @@
+<resources>
+    <string name="bg_continue">Continue</string>
+    <string name="bg_light">Background enabled without a persistent notification</string>
+    <string name="bg_paused">Temporarily paused. Restart the app or resume here.</string>
+    <string name="bg_directions">Sync directions and network</string>
+    <string name="bg_cellular">Use mobile data in the background</string>
+    <string name="bg_wifi_hint">Turn off to use Wi-Fi only</string>
+    <string name="bg_reliable">Background reliability</string>
+    <string name="bg_notification">Persistent service notification</string>
+    <string name="bg_notification_help">Helps keep background sync running</string>
+    <string name="bg_power">Ignore battery optimizations</string>
+    <string name="bg_power_help">Allow Unic to sync in battery saver. This may use more power. Confirm in system settings.</string>
+    <string name="bg_recents">Hide from recent apps</string>
+    <string name="bg_recents_help">Open Unic from its icon or notification</string>
+    <string name="bg_start">Enable background downloads, uploads and a persistent notification. Only enabled sync directions run. Clipboard access needs separate permission.</string>
+    <string name="bg_upload_help">Send local clipboard changes to trusted devices in the background?</string>
+    <string name="bg_warning">Without the notification, Android may stop background sync at any time.</string>
+    <string name="bg_poll">No computer needed. Requires display over other apps. Taking focus every second can interrupt typing, games and full-screen apps.</string>
+    <string name="bg_event">Reads only after copying to save power. Allow overlays and USB debugging. Run the indicated ADB command on a computer after each installation.</string>
+    <string name="bg_shizuku">Periodic checks without overlays. Start Shizuku and authorize Unic. You may need to restart Shizuku after rebooting.</string>
+    <string name="bg_miui">Use Shizuku to disable the MIUI smart clipboard restriction? This changes a system setting.</string>
+    <string name="bg_current">Currently selected</string>
+</resources>

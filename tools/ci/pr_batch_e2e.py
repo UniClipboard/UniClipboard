@@ -552,11 +552,11 @@ def mobile_archives(jobs):
             root = Path(tmp)
             env = {**os.environ, "UNIC_MOBILE_RELEASE_PLATFORM": platform, "GITHUB_RUN_ATTEMPT": "1",
                    "GITHUB_OUTPUT": str(root / "outputs"), "RUNNER_TEMP": tmp}
-            names = ["android-native", "android-demo"] if platform == "android" else ["ios-build"]
+            names = ["android-native"] if platform == "android" else ["ios-build"]
             for name in names:
                 (root / (name + "-source.json")).write_text(json.dumps({"commit": source}))
-            app = "unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app/Simulator"
-            files = ["unic-native.apk", "unic-demo.apk"] if platform == "android" else [app]
+            app = "unic-ios/Build/Products/Release-iphonesimulator/Unic.app/Simulator"
+            files = ["unic-native.apk", "unic-debug.apk", "unic-tests.apk"] if platform == "android" else [app]
             for name in files:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(name)
@@ -660,9 +660,9 @@ def main():
     upload, = (s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["if"] == "always()" and upload["with"]["include-hidden-files"] is True
     assert jobs["mobile"]["with"]["packages_only"] == "${{ needs.claim.outputs.intent != 'full' }}"
-    assert load_yaml(workflows / "check-expo.yml")["jobs"]["engine"]["if"] == "${{ !inputs.packages_only }}"
+    assert load_yaml(workflows / "check-mobile.yml")["jobs"]["engine"]["if"] == "${{ !inputs.packages_only }}"
     # Successful producers must survive a failed device job. No sibling platform dependency.
-    mobile = load_yaml(workflows / "check-expo.yml")["jobs"]
+    mobile = load_yaml(workflows / "check-mobile.yml")["jobs"]
     assert mobile["engine"]["needs"] == "build-engine"
     assert mobile["native"]["uses"] == "./.github/workflows/mobile-native.yml"
     assert set(mobile["native"]["strategy"]["matrix"]["platform"]) == {"ios", "android"}

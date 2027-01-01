@@ -23,8 +23,16 @@ import (
 
 const InlineMaxBytes = 256 << 10
 
+// RichEcho binds an automatic plain-text observation to the paired receipt
+// that matched it. A processor changing the observed text invalidates the hint.
+type RichEcho struct {
+	ID    api.HistoryID
+	Plain [sha256.Size]byte
+}
+
 // PrepareInput supplies immutable processed metadata for durable staging.
 type PrepareInput struct {
+	RichEcho         *RichEcho
 	Object           *content.Object
 	ContentType      string
 	OriginKind       string
@@ -40,10 +48,14 @@ type PrepareInput struct {
 // Prepared holds staged blobs and the normalized HistoryItem ready for one
 // atomic commit. Its part list is the ownership record for rollback.
 type Prepared struct {
-	Item      store.HistoryItem
-	Stored    int64
-	Published bool
-	checked   map[int64][]os.FileInfo // nil value rejects this row for this occurrence
+	AppleHandoff bool // Preserve observation origin even when reusing a rich peer row.
+	Item         store.HistoryItem
+	Stored       int64
+	Published    bool
+	checked      map[int64][]os.FileInfo // nil value rejects this row for this occurrence
+	richID       string
+	imageDebug   bool
+	imageSkip    string
 
 	// Valid only while the publication writer is held.
 	excess    int
@@ -157,6 +169,8 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 			prepared.Discard(h.Dir)
 		}
 	}()
+	var header content.ImageHeader
+	single := len(c.Parts) == 1 && len(c.Parts[0].TreeRoots) == 0
 	digests := make([]string, len(c.Parts))
 	for i, part := range c.Parts {
 		p := &it.Parts[i]
@@ -174,7 +188,11 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 			digests[i] = inlineDigest(p.Inline)
 		default:
 			digest := sha256.New()
-			blob, err := h.WriteBlob(ctx, part, BlobName(*p), digest)
+			var sink io.Writer = digest
+			if single && (content.IsImageRepresentation(p.MIME) || p.MIME == content.DefaultFileMIME) && part.PNGWidth == 0 {
+				sink = io.MultiWriter(digest, &header)
+			}
+			blob, err := h.WriteBlob(ctx, part, BlobName(*p), sink)
 			if err != nil {
 				return nil, err
 			}
@@ -187,8 +205,25 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 			digests[i] = ""
 		}
 	}
+	if single {
+		part := c.Parts[0]
+		switch {
+		case part.PNGWidth > 0:
+			it.ImageWidth, it.ImageHeight = part.PNGWidth, part.PNGHeight
+		case part.Desc.Kind == api.PartFile && part.FileWidth > 0:
+			it.ImageWidth, it.ImageHeight = part.FileWidth, part.FileHeight
+		case it.Parts[0].Inline != nil && content.IsImageRepresentation(part.Desc.MIME):
+			it.ImageWidth, it.ImageHeight = content.ImageHeader(part.Data).Dimensions(it.TotalBytes)
+		default:
+			it.ImageWidth, it.ImageHeight = header.Dimensions(it.TotalBytes)
+		}
+	}
 	it.ContentKey = snapshotKey(it, digests)
 	if len(it.ContentKey) > 0 {
+		if echo := in.RichEcho; echo != nil && len(it.Parts) == 1 && it.Parts[0].Kind == "rep" &&
+			it.Parts[0].MIME == clip.Text && digests[0] == hex.EncodeToString(echo.Plain[:]) {
+			prepared.richID = string(echo.ID)
+		}
 		if err := h.indexOlder(ctx, it); err != nil {
 			return nil, StoreError(err)
 		}
@@ -311,8 +346,9 @@ func (h *Records) attachRepresentations(c *content.Object, p *Prepared) {
 }
 
 // PrepareProcessed builds the durable history staging transaction for a processed pc.Item.
-func (m *Maintainer) PrepareProcessed(ctx context.Context, pc *plugins.ProcessedContent, candidate store.CatchupCandidate) (*Prepared, *fault.Error) {
-	return m.hist.Prepare(ctx, PrepareInput{
+func (m *Maintainer) PrepareProcessed(ctx context.Context, pc *plugins.ProcessedContent, candidate store.CatchupCandidate, echo *RichEcho) (*Prepared, *fault.Error) {
+	prepared, err := m.hist.Prepare(ctx, PrepareInput{
+		RichEcho:         echo,
 		Object:           pc.Content,
 		ContentType:      pc.Item.Type,
 		OriginKind:       pc.Item.Origin.Kind,
@@ -324,6 +360,10 @@ func (m *Maintainer) PrepareProcessed(ctx context.Context, pc *plugins.Processed
 		ExpireAfter:      pc.Policy.ExpireAfter,
 		Tags:             pc.Policy.Tags,
 	})
+	if err == nil {
+		prepared.enableImageLog(m.obs.Logger())
+	}
+	return prepared, err
 }
 
 // CommitLocked uses the current retention rules and exposes normalized tags
@@ -350,6 +390,7 @@ func (m *Maintainer) PublishLocked(id api.HistoryID, evictions []Eviction) {
 // NotifyCommitted runs after releasing publication locks and recording evictions.
 // LAN Direct records its transfer audit between those two notifications.
 func (m *Maintainer) NotifyCommitted(generation int64, prepared *Prepared) {
+	prepared.logDecision(m.obs.Logger())
 	item := &prepared.Item
 	if item.Seq != 0 {
 		m.notifyObservers(plugin.EventUpdated, item.ID)

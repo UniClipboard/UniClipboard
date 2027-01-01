@@ -29,8 +29,7 @@ def make_fake_apk(path: Path, abis=("arm64-v8a",), omit=None):
         for abi in abis:
             if omit != "libgojni.so":
                 zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libgojni.so"), b"\x7fELF-placeholder-UNICSCV1\0\0\0\2" + abi.encode())
-            if omit != "libreactnative.so":
-                zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libreactnative.so"), b"\x7fELF-placeholder-" + abi.encode())
+            zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libandroidx.graphics.path.so"), b"graphics")
 
 
 def write_executable(path: Path, body: str):
@@ -145,17 +144,31 @@ def test_mobile_candidate_apk(temp: Path, source_sha: str):
     else:
         raise AssertionError("expected ABI mismatch failure")
 
-    for missing in ("libgojni.so", "libreactnative.so"):
-        make_fake_apk(bad_apk, abis=("x86_64",), omit=missing)
+    for invalid in ("libgojni.so", "libexpo-modules-core.so", "libreactnative.so", "libhermesvm.so", "index.android.bundle"):
+        make_fake_apk(bad_apk, abis=("x86_64",), omit=invalid)
+        if invalid != "libgojni.so":
+            path = "assets/" if invalid.endswith(".bundle") else "lib/x86_64/"
+            with zipfile.ZipFile(bad_apk, "a") as zf:
+                zf.writestr(path + invalid, b"legacy")
         try:
             mobile.candidate(
                 "android", bad_apk, temp / "bad.json", aapt2=str(aapt2),
                 architecture="x86_64", metadata_path=meta, source_sha=source_sha, fixture=True,
             )
         except ValueError as err:
-            assert missing in str(err)
+            assert invalid in str(err)
         else:
-            raise AssertionError(f"accepted x86_64 APK without {missing}")
+            raise AssertionError(f"accepted x86_64 APK with invalid runtime: {invalid}")
+
+    bundle = {"BundleConfig.pb", "base/manifest/AndroidManifest.xml",
+              "base/lib/arm64-v8a/libgojni.so", "base/lib/x86_64/libgojni.so"}
+    for invalid in ("base/assets/index.android.bundle", "base/lib/x86_64/libhermes.so"):
+        try:
+            mobile._verify_android_aab(temp / "bad.aab", bundle | {invalid}, {}, None)
+        except ValueError as err:
+            assert invalid in str(err)
+        else:
+            raise AssertionError(f"accepted Android bundle with legacy runtime: {invalid}")
 
     return cand_dir
 

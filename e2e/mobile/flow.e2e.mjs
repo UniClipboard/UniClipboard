@@ -17,7 +17,10 @@ async function tapSwitch(locator) {
   await expect(locator).toBeVisible();
   const box = await locator.boundingBox();
   if (!box) throw new Error("Switch has no bounds");
-  await locator.tap({ position: { x: Math.floor(box.width * 0.91), y: Math.floor(box.height / 2) } });
+  // A SwiftUI switch exposes its full label row. On iPad a percentage
+  // falls on whitespace to the left of the fixed-width control.
+  const x = process.env.E2E_PLATFORM === "ios" ? box.width - Math.min(24, box.width / 2) : box.width * 0.91;
+  await locator.tap({ position: { x: Math.floor(x), y: Math.floor(box.height / 2) } });
 }
 
 // Only for idempotent actions that re-read the current state before tapping.

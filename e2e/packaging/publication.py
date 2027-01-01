@@ -453,6 +453,8 @@ try:
         assert payload["mirrorPublicKey"] == mirror_key
         assert len(payload["artifacts"]) == 6
         for entry in payload["artifacts"]:
+            assert len(base64.b64decode(entry["signature2"], validate=True)) == 64
+            assert entry["signature2"] != entry["signature"]
             primary = entry["downloadUrl"]
             assert "urls" not in entry
             assert entry["fallbackUrls"] == [
@@ -762,6 +764,8 @@ try:
         payload = json.loads(base64.b64decode(json.loads(signed)["payload"]))
         patch, = [d for item in payload["artifacts"] for d in item.get("deltas", [])]
         assert patch["from"] == "1.9.0-build.1" and patch["identity"]["path"] == "release-identity.json"
+        assert len(base64.b64decode(patch["signature2"], validate=True)) == 64
+        assert patch["signature2"] != patch["signature"]
         assert patch["fallbackUrls"] == [patch["downloadUrl"] + "?source=origin"]
         content = objects[urlparse(patch["downloadUrl"]).path.lstrip("/")]
         assert hashlib.sha256(content).hexdigest() == patch["sha256"] and len(content) == patch["size"]

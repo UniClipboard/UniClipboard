@@ -46,7 +46,7 @@ Device addresses, pairing codes, pairing tickets, [Quick Transfer](./quick-trans
 - Pairing codes, tickets, and Quick Transfer codes are single-use and expire within 5 minutes.
 - Target app names, window identifiers, and clipboard fingerprints used by the [Quick Panel](./quick-panel) stay strictly in memory and are never written to disk.
 
-The [External Clipboard API](../cli/external-clipboard-api) is off by default and uses a separate access token. End-to-end encryption for device sync does not cover HTTP requests or responses. Keep access limited to this device. If your phone’s token leaks, tap **Rotate token** in [External access](./mobile#external-access) and confirm.
+The [External Clipboard API](../cli/external-clipboard-api) is off by default and uses a separate access token. End-to-end encryption for device sync does not cover HTTP requests or responses. Keep access limited to this device. If your phone’s token leaks, tap **Replace token** on iOS or **Rotate token** on Android in [External access](./mobile#external-access) and confirm.
 
 ## Local History
 
@@ -62,6 +62,19 @@ Local audit and performance sampling are **off by default**. [Enable collection]
 - **How do I clear the log?** In **Audit Log**, click **Clear local audit log** at the bottom left and confirm. Unic deletes both kinds of data and records the clearing action. Your clipboard history stays intact.
 
 See [how to export records](./audit-log#export-retention-and-clearing-records) and the [diagnostics reference](../reference/diagnostics#local-audit-log) for storage and export formats.
+
+<span id="desktop-diagnostic-reports" />
+
+## Diagnostic reports on Desktop and iPhone
+
+Unic sends a report only when you select **Upload report** in the summary. Enabling telemetry never shares a report automatically. You can still share a report on [Desktop](../help/export-diagnostic-logs#share-a-report-on-desktop) or [iPhone](../help/export-diagnostic-logs#share-a-report-on-iphone) with telemetry off.
+
+- **What gets sent?** The report includes your operating system platform, Unic version and build number, and selected activity from this device over the last 24 hours. Examples include sync times and whether Unic successfully wrote to the clipboard.
+- **What stays out?** Reports exclude clipboard contents, device names and addresses, device IDs, file paths, credentials, pairing tickets, raw error messages, and local audit records.
+- **Who can read it?** Unic support and authorized AI assistants can use the full ID to find the report. The ID alone grants no access.
+- **When does access end?** Reports expire after 7 days. You can delete a report early on the original device. Successful deletion ends access but cannot recall information already read.
+
+**Export diagnostic logs** saves a local file. A ZIP can include information excluded from reports, such as a storage server IP address blocked during a relay transfer. Review the file before sharing it.
 
 ## Telemetry & Diagnostics
 
@@ -87,7 +100,7 @@ By default, Unic sends logs, performance metrics, a 1% sample of traces, and ano
 <Tab value="Mobile (iOS / Android)">
 
 1. Open **Settings → Privacy**.
-2. Turn off **Share usage and diagnostics** to stop uploads immediately (shown in builds that support telemetry; F-Droid disables uploads by default).
+2. On iOS, turn off **Share usage and diagnostics**. On Android, turn off **Share telemetry** and check **Effective status in this build**. F-Droid disables uploads by default.
 
 </Tab>
 <Tab value="CLI / Config File">
@@ -124,7 +137,9 @@ Local logs are separate from telemetry uploads: written as JSON Lines in your da
 
 ## Release Verification
 
-For an [in-app desktop update](../getting-started/install#update-the-desktop-app), Unic verifies the signed update manifest. It checks the signature, size, SHA-256 checksum, and version information for both patches and full updates. When applying a patch, Unic also checks each file it rebuilds. If the patch fails verification, Unic can download and verify the full update instead.
+For an [in-app desktop update](../getting-started/install#update-the-desktop-app), Unic verifies the signed update manifest. It checks the package’s signature, size, and SHA-256 checksum, and verifies that the package matches the app, the new version and build number, and your computer’s platform.
+
+A patch must also match the exact build already installed. As Unic applies the patch, it checks each file it rebuilds. If the patch fails verification, Unic can download and verify the full update instead.
 
 The mirror list has a separate signature. If Unic can’t fetch or verify the list, it uses official download sources. A mirror can’t change which package Unic accepts.
 

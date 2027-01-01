@@ -1,6 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -33,6 +35,125 @@ export function tapAndroidBounds(device, box, deadline) {
   const y = Math.floor(box.y + box.height / 2);
   if (x < 0 || y < 0 || performance.now() >= deadline) throw new Error("Stale Android tap target");
   read("adb", "-s", device, "shell", "input", "tap", String(x), String(y));
+}
+
+function iosTestContainer(device) {
+  checkDevice("ios", device);
+  const groups = read("xcrun", "simctl", "get_app_container", device, shell.ios, "groups");
+  const container = groups.split("\n").find(line => line.startsWith(`group.${shell.ios}\t`))?.split("\t")[1];
+  if (!container?.startsWith("/")) throw new Error("Missing iOS test App Group");
+  return container;
+}
+
+// A disposable, token-free reauth profile exercises the same cross-process
+// lock as a slow refresh. Never replace a session provided by the caller.
+export async function withIOSCloudLock(device, prepare, exercise) {
+  const profile = join(iosTestContainer(device), "Library/Application Support/unic-v2");
+  const session = join(profile, "cloud-session.json");
+  writeFileSync(session, JSON.stringify({
+    cloud_url: "http://localhost", state: "reauth_required", signed_in_at_ms: 1,
+    user: { email: "fixture@example.invalid" },
+  }), { flag: "wx", mode: 0o600 });
+  try {
+    await prepare();
+    const lock = spawn("python3", ["-c", `
+import fcntl, signal, sys
+signal.alarm(30)
+with open(sys.argv[1], "r+") as file:
+    fcntl.flock(file, fcntl.LOCK_EX)
+    print("locked", flush=True)
+    sys.stdin.read()
+`, join(profile, "cloud-session.lock")], { stdio: ["pipe", "pipe", "ignore"] });
+    const done = once(lock, "close");
+    let exitCode;
+    try {
+      if (!await Promise.race([once(lock.stdout, "data"), done.then(() => false)])) {
+        throw new Error("Cloud lock unavailable");
+      }
+      await exercise();
+    } finally {
+      lock.stdin.end();
+      [exitCode] = await done;
+    }
+    if (exitCode !== 0) throw new Error("Cloud lock released unexpectedly");
+  } finally {
+    rmSync(session, { force: true });
+  }
+}
+
+// Fail import for the oldest entry and removal for the next saved item.
+export async function withIOSInboxFault(device, exercise) {
+  const root = join(iosTestContainer(device), "incoming-share");
+  mkdirSync(root, { recursive: true });
+  const mode = statSync(root).mode & 0o777;
+  const dirs = [randomUUID(), randomUUID()].sort().map(id => join(root, id));
+  const write = (dir, text) => writeFileSync(join(dir, "entry.json"), JSON.stringify({ kind: "text", text }));
+  try {
+    for (const dir of dirs) mkdirSync(dir);
+    write(dirs[1], "Recovery first");
+    chmodSync(root, 0o555);
+    await exercise({
+      repair() {
+        if (!dirs.every(dir => existsSync(dir))) throw new Error("Inbox entry lost before recovery");
+        chmodSync(root, mode);
+        write(dirs[0], "Recovery repaired");
+      },
+      pending: () => dirs.some(dir => existsSync(dir)),
+    });
+  } finally {
+    chmodSync(root, mode);
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The gestures suite starts with a fresh installation and no saved target.
+export async function withIOSShortcutTargetFault(device, exercise) {
+  const dir = join(iosTestContainer(device), "Library/Application Support/unic-v2/shortcuts");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "preferences.json");
+  const mode = statSync(dir).mode & 0o777;
+  const saved = JSON.stringify({ default_target_device_id: "missing-fixture", updated_at_ms: 1 });
+  writeFileSync(file, saved, { flag: "wx" });
+  try {
+    chmodSync(dir, 0o555);
+    await exercise({
+      unchanged: () => readFileSync(file, "utf8") === saved,
+      unlock: () => chmodSync(dir, mode),
+      savedAll: () => JSON.parse(readFileSync(file, "utf8")).default_target_device_id == null,
+    });
+  } finally {
+    chmodSync(dir, mode);
+    rmSync(file, { force: true });
+  }
+}
+
+// Only the disposable development simulator may supply this fixture. Leave
+// both files readable so the real storage scan still counts the locked child.
+export async function withIOSPreviewCleanupFault(device, exercise) {
+  const container = iosTestContainer(device);
+  const previews = join(container, "Library/Caches/unic-cache/previews");
+  mkdirSync(previews, { recursive: true });
+  const root = mkdtempSync(join(previews, "cleanup-"));
+  const locked = join(root, "locked");
+  const removable = join(root, "preview.png");
+  const retained = join(locked, "preview.png");
+  try {
+    mkdirSync(locked);
+    // Sparse files exercise the reported logical size without allocating the payload.
+    for (const [file, size] of [[removable, 32_000_000], [retained, 16_000_000]]) {
+      writeFileSync(file, "");
+      truncateSync(file, size);
+    }
+    chmodSync(locked, 0o555);
+    await exercise({
+      removed: () => !existsSync(removable),
+      retained: () => existsSync(retained),
+      unlock: () => chmodSync(locked, 0o755),
+    });
+  } finally {
+    if (existsSync(locked)) chmodSync(locked, 0o755);
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 function inventory(tool, ...args) {
@@ -199,4 +320,79 @@ export function androidFixtureAccess(device) {
       throw new Error("Android fixture operation failed: " + args[0]);
     }
   };
+}
+
+// The simulator writes monotonic timestamps and event names only. A snapshot
+// of the final view cannot distinguish a transient detail from no detail.
+export async function observeIOSHistory(device, exercise) {
+  checkDevice("ios", device);
+  const root = read("xcrun", "simctl", "get_app_container", device, shell.ios, "data");
+  const path = join(root, "tmp/history-events");
+  writeFileSync(path, "", { flag: "wx", mode: 0o600 });
+  try {
+    await exercise();
+    await delay(600);
+    return readFileSync(path, "utf8").trim().split("\n").map(line => {
+      const [time, event] = line.split(" ");
+      return { ms: Number(time) / 1e6, event };
+    });
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
+// The high-level locator sends two separate commands for React Native.
+// SwiftUI needs XCTest's single, native double-tap gesture.
+export async function doubleTapIOS(device, locator) {
+  const box = await locator.boundingBox();
+  if (!box || box.width <= 0 || box.height <= 0) throw new Error("Missing double tap target");
+  await device.unstable_raw.client.interactions.press({
+    x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), doubleTap: true,
+  });
+}
+
+// Install one synthetic Share Extension handoff in the disposable App Group.
+export function stageIOSShare(device, entry, payload) {
+  const root = join(iosTestContainer(device), "incoming-share");
+  const dir = join(root, randomUUID());
+  mkdirSync(dir, { recursive: true });
+  if (payload) writeFileSync(join(dir, "payload"), payload, { flag: "wx" });
+  writeFileSync(join(dir, "entry.json"), JSON.stringify(entry), { flag: "wx" });
+}
+
+// Only the app's launch arguments simulate an installation hint. This
+// fixture never adds a system keyboard or grants Full Access.
+export async function withIOSKeyboardObservation(device, exercise) {
+  const root = join(iosTestContainer(device), "keyboard-bridge");
+  const file = join(root, "heartbeat.json");
+  mkdirSync(root, { recursive: true });
+  const mode = statSync(root).mode & 0o777;
+  writeFileSync(file, "{}", { flag: "wx", mode: 0o600 });
+  try {
+    read("xcrun", "simctl", "launch", "--terminate-running-process", device, shell.ios,
+      "-AppleKeyboards", '("' + shell.ios + '.Keyboard")');
+    await exercise({
+      record: (offset, access = true) => writeFileSync(file, JSON.stringify({
+        has_full_access: access, last_seen_at_ms: Date.now() + offset,
+      })),
+      malformed: () => writeFileSync(file, "{"),
+      lock: () => chmodSync(root, 0o555),
+      unlock: () => chmodSync(root, mode),
+    });
+  } finally {
+    chmodSync(root, mode);
+    rmSync(file, { force: true });
+    read("xcrun", "simctl", "launch", "--terminate-running-process", device, shell.ios);
+  }
+}
+
+// Use a point inside the label, outside the original icon. The scenario
+// checks the resulting action instead of treating geometry as a tap.
+export async function tapIOSEdge({ screen, id, expect, settle }, key, right = false) {
+  const target = id(key);
+  await expect(target).toBeVisible();
+  await settle(450);
+  const box = await target.boundingBox();
+  if (!box || box.width < 44 || box.height < 44) throw new Error("Small iOS control: " + key);
+  await screen.tapAt({ x: box.x + (right ? box.width - 1 : 1), y: box.y + box.height / 2 });
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
@@ -202,6 +203,25 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 	}
 }
 
+func TestQuickPanelMenuMatchesPanelWidth(t *testing.T) {
+	for _, zoom := range []int{-2, 0, 3} {
+		p := newFixtureQuick(t, "light", "history")
+		p.windowZoom = zoom
+		want := int(qpPanelWidth * desktopkit.ZoomScale(zoom))
+		p.openActions()
+		if w, _ := p.SatelliteSize(); w != want {
+			t.Fatalf("zoom %d: actions width %d, want %d", zoom, w, want)
+		}
+		p.openSendMenu(true)
+		if p.menu != "send" {
+			t.Fatal("send submenu did not open")
+		}
+		if w, _ := p.SatelliteSize(); w != want {
+			t.Fatalf("zoom %d: send width %d, want %d", zoom, w, want)
+		}
+	}
+}
+
 func TestQuickPanelSatelliteMenuFitsWithoutOverflow(t *testing.T) {
 	for _, textZoom := range []int{0, 3} {
 		p := newFixtureQuick(t, "light", "history")
@@ -387,7 +407,7 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	if q.previewID != "hist-00" {
 		t.Fatalf("post-exit previewID = %q, want hist-00", q.previewID)
 	}
-	const headerBottom = 48
+	const headerBottom = qpSearchRowHeight
 	const footerTop = qpPanelHeight - 34
 	row0, ok := tt.AccessByRole(ui.RoleButton, "历史：hist item 00")
 	if !ok {
@@ -439,7 +459,7 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 	tt := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 	tt.Advance(510 * time.Millisecond)
 
-	const headerBottom = 48
+	const headerBottom = qpSearchRowHeight
 	const footerTop = qpPanelHeight - 34
 	if lastBounds.Y < headerBottom || lastBounds.Y+lastBounds.Height > footerTop {
 		t.Fatalf("initial anchor %+v outside [%d, %d]", lastBounds, headerBottom, footerTop)
@@ -658,15 +678,74 @@ func TestQuickPanelMoveListenerReleasesClosedScene(t *testing.T) {
 }
 
 type fakeFlyoutHandle struct {
-	ops []string
+	ops           []string
+	width, height int
 }
 
 func (f *fakeFlyoutHandle) SetAnchor(mygo.Rectangle) { f.ops = append(f.ops, "anchor") }
-func (f *fakeFlyoutHandle) SetSize(int, int)         { f.ops = append(f.ops, "size") }
-func (f *fakeFlyoutHandle) Invalidate()              { f.ops = append(f.ops, "invalidate") }
-func (f *fakeFlyoutHandle) ShowInactive()            { f.ops = append(f.ops, "show") }
-func (f *fakeFlyoutHandle) Hide()                    { f.ops = append(f.ops, "hide") }
-func (f *fakeFlyoutHandle) Destroy()                 { f.ops = append(f.ops, "destroy") }
+func (f *fakeFlyoutHandle) Size() (int, int)         { return f.width, f.height }
+func (f *fakeFlyoutHandle) SetSize(width, height int) {
+	f.width, f.height = width, height
+	f.ops = append(f.ops, "size")
+}
+func (f *fakeFlyoutHandle) Invalidate()   { f.ops = append(f.ops, "invalidate") }
+func (f *fakeFlyoutHandle) ShowInactive() { f.ops = append(f.ops, "show") }
+func (f *fakeFlyoutHandle) Hide()         { f.ops = append(f.ops, "hide") }
+func (f *fakeFlyoutHandle) Destroy()      { f.ops = append(f.ops, "destroy") }
+
+func TestQuickPanelSatelliteWindowsDPI(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows flyout placement")
+	}
+	const width, height = qpSatellitePreviewWidth, 356
+	for _, percent := range []int{75, 100, 175} {
+		t.Run(fmt.Sprint(percent), func(t *testing.T) {
+			// Model WM_DPICHANGED scaling the already placed window a second time.
+			f := &fakeFlyoutHandle{width: width * percent / 100, height: height * percent / 100}
+			var host qpSatelliteHost
+			sync := func() {
+				host.sync(mygo.PlacementRight, mygo.Rectangle{Width: qpPanelWidth, Height: 30},
+					width, height, false, func(mygo.Placement, mygo.Rectangle, int, int) qpFlyoutHandle { return f })
+			}
+			sync()
+			if f.width != width || f.height != height {
+				t.Fatalf("shown at %dx%d DIP, want %dx%d", f.width, f.height, width, height)
+			}
+			want := "invalidate,show"
+			if percent != 100 {
+				want = "size," + want
+			}
+			if got := strings.Join(f.ops, ","); got != want {
+				t.Fatalf("first placement = %s, want %s", got, want)
+			}
+			f.ops = nil
+			sync()
+			if got := strings.Join(f.ops, ","); got != "invalidate" {
+				t.Fatalf("unchanged placement = %s", got)
+			}
+			// A parent move can also change DPI mid-animation. Keep the current
+			// frame, even when only one native dimension has drifted.
+			host.height = 210
+			f.ops = nil
+			host.restoreVisibleSize()
+			host.restoreVisibleSize()
+			if f.width != width || f.height != host.height || strings.Join(f.ops, ",") != "size" {
+				t.Fatalf("after move = %dx%d, ops %v", f.width, f.height, f.ops)
+			}
+			host.hide()
+			f.width = 700
+			f.ops = nil
+			host.restoreVisibleSize()
+			if len(f.ops) != 0 {
+				t.Fatalf("hidden flyout changed on move: %v", f.ops)
+			}
+			sync()
+			if f.width != width || f.height != height {
+				t.Fatalf("reopened at %dx%d DIP", f.width, f.height)
+			}
+		})
+	}
+}
 
 func TestQuickPanelActionMenuNavigationDoesNotOscillateOrRemapSatellite(t *testing.T) {
 	p := newFixtureQuick(t, "light", "history")

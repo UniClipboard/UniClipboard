@@ -60,13 +60,20 @@ func openSearch(db *sql.DB, path string) (*sql.DB, error) {
 	if _, err := db.Exec(searchSchema); err != nil {
 		return nil, err
 	}
-	r, err := sql.Open(sqldb.Driver, "file:"+path+storeOptions(sqldb.SearchOptions))
+	options := storeOptions(sqldb.SearchOptions)
+	switch runtime.GOOS {
+	case "linux", "android", "ios":
+		// Bound the independent reader without evicting the writer's pages
+		// or forcing the next search to reopen the database.
+		options += sqldb.HistorySearchCache
+	}
+	r, err := sql.Open(sqldb.Driver, "file:"+path+options)
 	if err != nil {
 		return nil, err
 	}
 	r.SetMaxOpenConns(1)
 	r.SetMaxIdleConns(1)
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		r.SetConnMaxIdleTime(10 * time.Second)
 	}
 	if err = r.Ping(); err != nil {
@@ -205,20 +212,39 @@ func searchOrderExpr(sort string) string {
 	return orderExpr
 }
 
-// historyPredicate is shared by metadata listing and explicit search.
-func historyPredicate(q HistoryQuery) ([]string, []any) {
-	return historyPredicateWithOrder(q, orderExpr)
+// Rank only matching originals. Apply the cursor afterwards so an older
+// member cannot reappear on the next page. The partial index excludes all
+// singletons, including ordinary clipboard images with no matching echo.
+func visibleHistory(where []string, args []any, q HistoryQuery, order string, group bool) ([]string, []any) {
+	if group {
+		members := `seq NOT IN (SELECT item_seq FROM (
+            SELECT item_seq, row_number() OVER (PARTITION BY group_id ORDER BY ` + order + ` DESC, seq DESC) AS position
+            FROM history_images CROSS JOIN clip_items ON clip_items.seq=history_images.item_seq
+            WHERE group_id IS NOT NULL`
+		if len(where) > 0 {
+			members += " AND " + strings.Join(where, " AND ")
+			args = append(args, args...)
+		}
+		where = append(where, members+") WHERE position>1)")
+	}
+	if q.After > 0 {
+		where = append(where, `(`+order+`<? OR (`+order+`=? AND seq<?))`)
+		args = append(args, q.AfterTime, q.AfterTime, q.After)
+	}
+	return where, args
 }
 
-func historyPredicateWithOrder(q HistoryQuery, orderCol string) ([]string, []any) {
+func historyPredicate(q HistoryQuery) ([]string, []any) {
+	where, args := historyFilters(q)
+	return visibleHistory(where, args, q, orderExpr, true)
+}
+
+func historyFilters(q HistoryQuery) ([]string, []any) {
 	var where []string
 	var args []any
 	add := func(cond string, a ...any) { where = append(where, cond); args = append(args, a...) }
 	if q.Upper > 0 {
 		add(`seq<=?`, q.Upper)
-	}
-	if q.After > 0 {
-		add(`(`+orderCol+`<? OR (`+orderCol+`=? AND seq<?))`, q.AfterTime, q.AfterTime, q.After)
 	}
 	if q.NowMs > 0 {
 		add(`(expires_ms=0 OR expires_ms>?)`, q.NowMs)
@@ -252,7 +278,8 @@ func searchPredicate(q SearchRead, terms bool) (string, []any) {
 	if f.TagAny {
 		base.Tags = nil
 	}
-	where, args := historyPredicateWithOrder(HistoryQuery{Filter: base, Upper: q.Upper, After: q.After, AfterTime: q.AfterTime, NowMs: q.NowMs}, searchOrderExpr(f.Sort))
+	page := HistoryQuery{Filter: base, Upper: q.Upper, After: q.After, AfterTime: q.AfterTime, NowMs: q.NowMs}
+	where, args := historyFilters(page)
 	add := func(cond string, a ...any) { where = append(where, cond); args = append(args, a...) }
 	if f.TagAny && len(f.Tags) > 0 {
 		add(`EXISTS(SELECT 1 FROM clip_tags WHERE item_seq=clip_items.seq AND tag IN (`+placeholders(len(f.Tags))+`))`, anys(f.Tags)...)
@@ -302,6 +329,7 @@ func searchPredicate(q SearchRead, terms bool) (string, []any) {
 			add(`EXISTS(SELECT 1 FROM history_search_docs WHERE `+predicate+`)`, a...)
 		}
 	}
+	where, args = visibleHistory(where, args, page, searchOrderExpr(f.Sort), terms)
 	if len(where) == 0 {
 		return "1", args
 	}
@@ -435,7 +463,7 @@ func (s *Store) SearchCandidates(ctx context.Context, field, prefix, after, excl
 		query = `SELECT DISTINCT d.extension,d.extension,d.extension,'','' FROM history_search_docs d JOIN clip_items i ON i.seq=d.item_seq WHERE d.extension<>'' AND (i.expires_ms=0 OR i.expires_ms>?) ORDER BY d.extension`
 		args = []any{now}
 	case "source":
-		query = `SELECT 'local','local','本机','local','' UNION SELECT DISTINCT CASE WHEN i.origin_kind='remote_device' THEN 'device:'||i.device_id ELSE i.origin_kind END,CASE WHEN i.origin_kind='remote_device' THEN i.device_id ELSE i.origin_kind END,CASE WHEN i.origin_kind='remote_device' THEN COALESCE(NULLIF(d.name,''),NULLIF(d.reported_name,''),i.device_id) WHEN i.origin_kind='migration' THEN '从旧版导入' WHEN i.origin_kind='external' THEN '外部来源' ELSE '本机' END,CASE WHEN i.origin_kind='remote_device' THEN 'device' WHEN i.origin_kind IN ('local_system','explicit','action') THEN 'local' ELSE i.origin_kind END,i.device_id FROM clip_items i LEFT JOIN devices d ON d.id=i.device_id WHERE i.origin_kind IN ('remote_device','external','migration') AND (i.expires_ms=0 OR i.expires_ms>?) ORDER BY 1`
+		query = `SELECT 'local','local','本机','local','' UNION SELECT DISTINCT CASE WHEN i.origin_kind='remote_device' THEN 'device:'||i.device_id ELSE i.origin_kind END,CASE WHEN i.origin_kind='remote_device' THEN i.device_id ELSE i.origin_kind END,CASE WHEN i.origin_kind='remote_device' THEN COALESCE(NULLIF(d.name,''),NULLIF(d.reported_name,''),i.device_id) WHEN i.origin_kind='apple_handoff' THEN 'Apple Handoff' WHEN i.origin_kind='migration' THEN '从旧版导入' WHEN i.origin_kind='external' THEN '外部来源' ELSE '本机' END,CASE WHEN i.origin_kind='remote_device' THEN 'device' WHEN i.origin_kind IN ('local_system','explicit','action') THEN 'local' ELSE i.origin_kind END,i.device_id FROM clip_items i LEFT JOIN devices d ON d.id=i.device_id WHERE i.origin_kind IN ('remote_device','apple_handoff','external','migration') AND (i.expires_ms=0 OR i.expires_ms>?) ORDER BY 1`
 		args = []any{now}
 	default:
 		return nil, 0, errors.New("invalid catalogue field")

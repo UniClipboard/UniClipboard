@@ -27,11 +27,10 @@ In official mode, sign in to [Unic Cloud](https://cloud.uniclipboard.app) and le
 </Tab>
 <Tab value="Mobile (iOS / Android)">
 
-1. Open **Cloud Services** at the top of **Settings** and tap **Sign In**.
-2. Official Hybrid Relay turns on automatically once sign-in completes.
-3. To toggle it later or enter a custom server URL, go to **Settings → Advanced network → Hybrid Relay**.
+1. On iPhone or iPad, open **Settings → Cloud Services** and tap **Sign In** on the account page. After signing in, tap **Enable Cloud Relay**. Open **Settings → Advanced network → Hybrid Relay** to toggle the relay or enter a custom server URL.
+2. On Android, open **Settings → Account → Sign in with browser**. Signing in enables official Hybrid Relay when no custom server URL is set. Check relay status under **Settings → Advanced network**.
 
-If your session expires or you revoke access, open **Settings → Cloud Services** and tap the account marked **Sign in again**. Tap **Sign in again** to resume official Hybrid Relay. On iOS, a yellow dot on **Settings** also alerts you. Choosing **Sign out** clears the dot and stops official Hybrid Relay on this device.
+If your iPhone or iPad account shows **Sign in again**, tap it and choose **Sign in again**. Choosing **Sign out** stops official Hybrid Relay on that device.
 
 </Tab>
 <Tab value="CLI">
@@ -68,7 +67,7 @@ When a device signs out and loses Relay access (and both peers support withdrawa
 
 ## Direct P2P vs. DERP Relay vs. Hybrid Relay
 
-**Stored on relay** means Hybrid Relay has stored the encrypted item. Check the receiving device’s receipt to confirm delivery. This status alone cannot tell you whether P2P was using DERP at the time.
+**Stored on relay** (**Relay stored** in the main iOS app) means Hybrid Relay has stored the encrypted item. Check the receiving device’s receipt to confirm delivery. This status alone cannot tell you whether P2P was using DERP at the time.
 
 | Path | When it is used | Stores content? | Needs both peers online? | Self-hostable? |
 |---|---|---|---|---|
@@ -82,7 +81,8 @@ Official Relay keeps encrypted items for up to **10 minutes** from the time the 
 
 When Unic starts or reconnects to Relay, it automatically fetches the newest complete item that hasn’t expired. If one Relay region is unavailable, Unic can still receive items from other regions.
 
-- **On the receiving phone**, pull down on the Unic home screen to check again without waiting. This also retrieves older items that haven’t expired.
+- **Android** users can pull down on Home to check now and retrieve older unexpired items.
+- **On iPhone and iPad**, open Unic and stay connected for automatic pickup. Pulling down refreshes local history only. Resend any missing older items from the sending device.
 - **If the send failed or the item expired**, open history on the sending device and choose **Send to** to send it again. Background checks don’t resend failed transfers.
 
 After repeated failures, Unic waits up to **5 minutes** before checking for pending items again. If live notifications also fail, Unic may wait up to **30 minutes** to reconnect for notifications. A successful check after a failure ends that wait early.
@@ -163,7 +163,7 @@ The [self-hosting guide](./self-hosting-relay) covers Cloudflare Workers with Du
 You can open the guide in your browser without signing in or turning on Hybrid Relay.
 
 - On desktop, go to **Settings → Sync → Hybrid Relay** and click **Self-hosting guide ↗** next to the relay status.
-- On iOS or Android, go to **Settings → Advanced network → Hybrid Relay** and tap **Self-hosting guide** below **Server URL**.
+- On iOS, go to **Settings → Advanced network → Hybrid Relay** and tap **Self-hosting guide** below **Server URL**. On Android, find **Self-hosting guide** in **Settings → Advanced network**.
 
 The guide opens in Chinese if you use Unic in Chinese. For all other app languages, it opens in English.
 

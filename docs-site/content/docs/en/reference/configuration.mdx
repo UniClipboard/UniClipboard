@@ -32,6 +32,8 @@ You can also edit `config.toml` directly. Most settings apply immediately on sav
 
 <Callout type="warn">
 If the file contains syntax errors, unknown keys, or invalid values, the entire update is ignored and the previous valid configuration stays active until fixed. `unic config` prints errors and restart-required keys at the top.
+
+Desktop checks `config.toml` before each [diagnostic report](../help/export-diagnostic-logs#share-a-report-on-desktop) request. If the file is missing, unreadable, or invalid, Unic sends no request.
 </Callout>
 
 Size values accept raw byte counts or strings such as `"512MB"` and `"2GiB"` (all units use base-1024).
@@ -45,7 +47,7 @@ Size values accept raw byte counts or strings such as `"512MB"` and `"2GiB"` (al
 
 ## `[desktop]`
 
-These settings control how the desktop app looks and works. The CLI also uses the current profile’s download proxy when installing plugins.
+These settings control how the desktop app looks and works. The CLI also uses the current profile’s network proxy when installing plugins.
 
 | Key | Default | Values & Behavior |
 |---|---|---|
@@ -56,8 +58,11 @@ These settings control how the desktop app looks and works. The CLI also uses th
 | `start_in_background` | `false` | Start without showing the main window; takes effect on next launch |
 | `system_window_frame` | `false` | Use native OS title bar; close and reopen the window to apply |
 | `tray_icon` | `"cat"` | Tray icon style: `cat`, `glyph`; applies immediately |
-| `download_proxy` | `"auto"` | [Download proxy](#download-proxy). An omitted or empty value also selects automatic settings. Manual settings support HTTP and SOCKS5. |
+| `download_proxy` | `"auto"` | [Network proxy](#network-proxy). An omitted or empty value also selects automatic settings. Manual settings support HTTP and SOCKS5. |
 | `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
+| `drop.enabled` | `true` | Toggle [Drop](../core-features/drop) in **Settings → Drop** on Windows, macOS or Linux with X11 |
+| `drop.key` | `"alt"` | Key to hold after starting a drag. Choose `"alt"` (Option on macOS), `"shift"` or `"ctrl"` |
+| `drop.hold_ms` | `500` | Hold duration in milliseconds. Choose `500`, `750`, `1000` or `1500` |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | [Quick Panel](../core-features/quick-panel) shortcut. Also accepts ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, `"Win+V"` (Windows only), or `""` (off) |
 | `quick_panel_double_tap` | `""` (off) | Double-press a modifier to open Quick Panel. On macOS, `alt` maps to `⌥` (Option), `control` to `⌃` (Control), and `meta` to `⌘` (Command). |
 | `quick_panel_copy_only` | `false` | Set to `true` to copy [Quick Panel](../core-features/quick-panel) selections without pasting. This overrides `quick_panel_double_click` until you turn it off. Before downgrading to a version that predates this option, remove this line from `[desktop]` in `config.toml`. Older versions reject the key even when set to `false`. |
@@ -129,9 +134,9 @@ Open **Settings → Copy feedback** in the desktop app to [try a local copy conf
 | `files` | `true` | Show feedback for files |
 | `preview` | `true` | Show available thumbnails when image feedback is on. Set to `false` to hide them when sharing your screen |
 
-### Download proxy
+### Network proxy
 
-If your network requires a proxy for downloads, open **Settings → General → Network → Download proxy** in the desktop app. This setting covers [Plugin Marketplace](../plugins/marketplace) refreshes, plugin installs and updates, and [desktop update](../getting-started/install#update-the-desktop-app) checks and downloads. It leaves pairing, sync transfers, and network connections made by running plugins unchanged.
+Open **Settings → General → Network → Network proxy** in the desktop app. This setting covers [Plugin Marketplace](../plugins/marketplace) refreshes, plugin installs and updates, [desktop update](../getting-started/install#update-the-desktop-app) checks and downloads, and [diagnostic reports](../help/export-diagnostic-logs#share-a-report-on-desktop). It leaves pairing, sync transfers, telemetry, and connections made by running plugins unchanged.
 
 - **Automatic (default)**. Leave the field blank. On Windows, Unic uses the current user’s system proxy settings first. If Windows has no proxy configuration, Unic uses proxy environment variables. macOS and Linux also use proxy environment variables.
 - **Manual**. Enter the proxy address in the form `http://host:port` or `socks5://host:port`. Use a port from 1 to 65535. Omit usernames, passwords, paths, and query parameters. If the manual proxy fails, Unic won’t switch to a direct connection.
@@ -165,6 +170,8 @@ From a terminal, run `unic config set audit.enabled true` to enable both feature
 | `telemetry.traces.enabled` | `true` | Traces (fixed 1% sampling) |
 
 Individual signal switches hot-reload on save. See [Diagnostics and Logs](./diagnostics).
+
+These telemetry settings do not control [diagnostic reports on Desktop and iPhone](./diagnostics#diagnostic-reports-on-desktop-and-iphone). You can share a report with telemetry off. You confirm each upload separately.
 
 ## `[sync]`
 

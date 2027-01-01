@@ -72,12 +72,16 @@ paths:
   - .github/workflows/release-snap.yml
   - .github/workflows/release-winget.yml
   - .github/workflows/promote.yml
-  - .github/workflows/check-expo.yml
+  - .github/workflows/check-mobile.yml
   - .github/workflows/mobile-native.yml
   - .github/workflows/native-desktop-target.yml
+  - .github/workflows/release-harmonyos.yml
+  - app/harmonyos/build-release.sh
+  - app/harmonyos/sign-release.sh
+  - app/harmonyos/invite-test.mjs
   - .github/workflows/release-android.yml
   - bindings/scripts/build-mobile.sh
-  - app/expo/scripts/build-fdroid-android.sh
+  - app/android/build-fdroid.sh
   - .github/workflows/submit-fdroid.yml
   - tools/release/fdroid_submit.py
   - release/fdroid/app.uniclipboard.android.yml
@@ -97,8 +101,8 @@ paths:
   - .github/prompts/prepare-release-changelog.codex.md
   - .github/prompts/ios-appstore-changelog.codex.md
   - tools/ci
-  - app/expo/app.config.js
-  - app/expo/plugins/withUnsignedAndroidRelease.js
+  - app/android/build.gradle
+  - app/android/build.gradle
 ---
 # Product builds and CLI releases
 
@@ -114,32 +118,29 @@ New GitHub Release drafts use `Unic Desktop <version> (build <number>)`, `Unic A
 
 ### Mobile candidates
 
-Expo development builds use the `.dev` application IDs and the same colorful
+Mobile development builds use the `.dev` application IDs and the same colorful
 cat icon on Android and iOS. Android also supplies adaptive and monochrome
 layers. Production builds use the IDs from `release/products.toml` and the
-black and white icon from `app/expo/app.json`.
+black and white icon in each platform’s production asset catalog.
 
-[Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs
+[Mobile build and acceptance](../../.github/workflows/check-mobile.yml) runs
 for each ten-PR batch, the daily fallback, weekly and on manual dispatch.
 Mobile release packaging also runs this workflow with the standalone Engine
 job disabled. The full workflow verifies mobile
-bindings, the Engine boundary and Expo bundles. It runs the native suite
-on iOS and Android and the demo `shell` suite on Android.
-Each platform calls [native acceptance](../../.github/workflows/mobile-native.yml)
-with its own build dependency. Android archives the native and demo APKs
-together. Native and shell tests use fresh emulators in independent jobs.
-iOS archives the signed Simulator app with its directory structure intact.
-Tests check the archive digest, source commit and iOS signature before use.
-The Android shell job enables transition animations for the
-demo suite and checks five paired-device sheet openings in the `shell`
-recording with [DesignSpec](../../app/expo/e2e/README.md#android-device-sheet).
-The native artifacts include the video and `device-sheet.json`.
-CI uploads native receipts and Expo bundle
-verification artifacts separately.
+bindings, the Engine boundary and the native mobile builds. iOS runs its native
+Simulator suite. Android builds directly in `app/android` and archives the
+minified Dev APK, debug APK, instrumentation APK and source receipt together.
+Dev uses the Android version name and build number in `release/products.toml`
+with a separate application ID and development signature. Lab keeps its fixture version.
+After checking the digest and source revision, the emulator job runs Compose
+instrumentation and requires the [pixel gate receipt](../../e2e/mobile/android_ui_gate.py)
+before it installs the minified build and checks a synthetic share
+through the UI. The old demo video and live paired-device scenarios require
+separate coverage. See [mobile cases](../../e2e/CASES.md).
 
 On protected upstream `main`, set `UNIC_MACBOOK_IOS=on` after verifying
 both disposable guests for iOS Simulator acceptance. Scheduled and manual
-`check-expo.yml` runs and push, scheduled and manual `batch-checks.yml` runs
+`check-mobile.yml` runs and push, scheduled and manual `batch-checks.yml` runs
 request `unic-mac-<run_id>-<run_attempt>-iosbuild` for the build and
 `unic-mac-<run_id>-<run_attempt>-iostest` for the native test. The controller
 must verify the caller, job, attempt and source. Both guests need Xcode 27.2
@@ -148,11 +149,10 @@ with the iOS 27.2 runtime before enabling the switch. Put Homebrew SQLite
 first on the test guest's PATH. The macOS 26 system CLI can fail with
 `SQLITE_CANTOPEN` when opening a WAL database read-only without its sidecar files.
 
-Allow Maven Central
-redirects to `repo.reactnative.dev` for both build roles. After CocoaPods
-installation, Simulator and release builds check for `React-Core-prebuilt`
-and `ReactNativeDependencies`. The precompiled Expo modules link both
-frameworks. A source fallback can produce a signed app that fails to launch.
+The iOS build compiles the [native project](../../app/ios/Unic.xcodeproj) with
+the Go XCFramework. Export uses the manifest version, build number,
+production icon, App Groups and Keychain group. The simulator uses the
+development identity. Android builds its checked-in project with Gradle.
 
 The iOS live suite gives XCTest runner preparation seven minutes for the cold
 build, connection and health check. The emulator runs on a separate runner
@@ -163,28 +163,45 @@ The **Android release** workflow builds one production APK per target declared
 by the selected source. The current targets are `arm64-v8a`, `armeabi-v7a`
 and `x86_64`. The Go binding includes `android/amd64` once when either the
 `x86_64` APK or the Play bundle is selected. Each APK is zipaligned and
-signed with `apksigner` using APK Signature Scheme v3 key
-rotation from the legacy Expo `debug.keystore` to `ANDROID_UPLOAD_KEYSTORE`
-with `--rotation-min-sdk-version 28` and rollback disabled on the legacy key.
-The workflow checks each APK's single ABI, `libgojni.so`, `libreactnative.so`,
+signed using the existing `ANDROID_UPLOAD_KEYSTORE` and the
+[public v3 lineage](../../release/android-signing-lineage.b64) exported from
+builds 272 and 273. The build pins the decoded proof digest, uses
+`--rotation-min-sdk-version 28` and compares the embedded certificates and
+capabilities against that proof for every ABI. The legacy certificate retains
+installed-data access with rollback disabled. No old private key is needed.
+The workflow rejects React Native, Hermes and Android JS bundles in either
+format. It checks each APK's single ABI, `libgojni.so`,
 identity and signature lineage. ARM64 retains `candidate.json` for F-Droid.
 The other APKs use `armv7-candidate.json` and `x86_64-candidate.json`.
 When a release includes the additional x86_64 APK, publication and promotion
 receipts record all candidate file digests in `apk_candidate_sha256`. They omit
 the ARM-only `candidate_sha256` field so older tools reject the receipt before
 changing a channel. ARM-only releases keep their original receipt format.
+Before delivery or Play upload, a separate job with read-only access checks the
+signed x86_64 candidate against pinned prior APKs. The artifact omits local
+v4 `.idsig` sidecars. The upgrade driver uses `adb install --no-incremental`
+for both APKs and verifies full installation to match direct downloads.
+Two 4 KiB emulators verify
+history and device-name retention from builds 272 and 273. The 16 KiB case
+replaces build 273 without starting its incompatible native library, then
+saves and reloads a synthetic item. All cases verify the installed package
+hashes, increasing version code, unchanged UID and original install time.
+See [upgrade replay](../../app/android/README.md#直装-apk-覆盖升级).
 Every Android publication builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
-validated with `bundletool`. After staging the direct APKs, CI regenerates the
-Android project with `EXPO_PUBLIC_UNIC_PLAY=1` and a fresh Metro cache for
-the Play bundle. Expo removes
-`REQUEST_INSTALL_PACKAGES` and the candidate verifier rejects a bundle that
-still requests this permission. Google Play manages updates. The app skips
-update checks and hides the APK download and channel controls. Play keeps
-the standard telemetry consent flow.
+validated with `bundletool`. Gradle uses `-PunicChannel=play` and the explicit
+ABI pair. The verifier rejects `REQUEST_INSTALL_PACKAGES`. Google Play manages
+updates. The direct APK uses `-PunicChannel=direct` and one ABI per build.
+The direct build checks for updates in Settings → About and, by default,
+once per UTC day when the app enters the foreground. It imports the released
+Android client's update preferences once. Opting into alpha requires
+confirmation and triggers a check. Returning to stable never downgrades an
+installed build. The [controller](../../app/android/src/main/java/UpdateController.kt)
+selects the device ABI and passes the feed's SHA-256 to the Android host
+for both direct and GitHub downloads. Only the direct release declares
+APK installation permission. Android handles installation and consent.
+Dev supports manual checks only. Play and F-Droid own their updates.
 
-In direct APK builds, Android Settings → About includes an in-app updater that
-checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
-digests natively, and launches the system installer via `FileProvider`. When
+When
 `publish` is enabled, a separate `Production` delivery job stages an immutable
 GitHub Release (`android/v<version>-build.<build>`, prerelease for `alpha`),
 uploads each APK and its candidate receipt to R2 with create-only conditional writes
@@ -192,8 +209,7 @@ under `artifacts/android/<version>/build.<build>/`, and registers all APKs in on
 numbered FlareRelease build. Promotion to `android/alpha` or `android/stable`
 checks the complete public APK list against the candidates, including each ABI,
 filename, download URL and SHA-256. GitHub Releases lists the same APKs and checksums.
-The website lists the Stable APKs. The in-app updater selects the first available
-ABI in Android's supported ABI order. All APKs require Android 11 (API 30) or later.
+The website lists the Stable APKs. All APKs require Android 10 (API 29) or later.
 For both `alpha` and `stable`, `publish=true` also sends the signed AAB to
 Google Play internal testing. The Play job verifies the candidate archive
 independently of APK delivery. After upload, a separate job promotes that
@@ -208,16 +224,12 @@ With `publish=false`, `publish_play=true` builds and publishes only to internal
 testing. With both publication flags off, `build_aab=true` adds the signed
 bundle to the build artifacts without uploading it to Play.
 
-Direct-download APKs (and F-Droid) enable
-`expo.useLegacyPackaging=true` and `android.enableBundleCompression=true` so
-native libraries, DEX bytecode, and the Hermes bundle are deflated inside the
-APK, while the Google Play AAB keeps both flags `false` so Play handles wire
-compression and serves `mmap`-friendly uncompressed splits. Both Android and
-iOS release builds shrink unused resources/locales (`resourceConfigurations`
-matching the five app languages), strip local symbols from `UnicCore`, pack
-Android Go dynamic relocations with `RELR` (`-androidapi=30`), implement QR
-scanning natively without `expo-camera` or ML Kit, and externalize iOS Hermes
-source maps out of the `.app` bundle. The GitHub Release and numbered FlareRelease
+Direct and F-Droid APKs compress native libraries. Play uses uncompressed
+native libraries. The Go binding targets API 29 and uses Android RELR tags.
+Android 10 ignores standard DT_RELR entries and can crash when loading the
+library. The binding build rejects those entries and checks 16 KiB ELF
+alignment. APK signing checks 16 KiB ZIP alignment. Android uses the native scanner. iOS keeps
+Hermes source maps outside the app. The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. Alpha GitHub pages show the candidate
 build; Stable GitHub pages group every same-version build through the candidate
@@ -225,28 +237,20 @@ and link all source files. FlareRelease and the generated
 `android-notes.json` attachment use the bodies with section-heading markers removed.
 When the numbered Android feed receives a valid installed `from` identity, it groups eligible published builds through the selected target under one version heading and feature/fix sections. Each bullet includes its source version and build. The native updater sends the installed identity. The response keeps the selected artifact and manifest metadata. The plain-text dialog shows the grouped text.
 The public Android Alpha feed selects the newer build from the promoted Alpha
-and Stable pointers. The Stable feed uses only its promoted pointer. The app
-requests its saved channel and preserves Alpha after installing a Stable build.
+and Stable pointers. The Stable feed uses only its promoted pointer.
 
 The F-Droid build uses the production Android package ID and the version from
-`release/products.toml`. Run `bash app/expo/scripts/build-fdroid-android.sh`
-with the Node version in `app/expo/.nvmrc`, JDK 17, Python 3.11 or later,
-Android SDK Platform 36, Build Tools 36.0.0, and NDK 27.1.12297006 installed
-under `ANDROID_HOME`. The script supports separate `prepare` and `assemble`
-phases so the packager can scan the prepared source tree before compilation.
-Use the Gradle version from the generated wrapper properties when the packager
-removes the wrapper itself.
+`release/products.toml`. Run `bash app/android/build-fdroid.sh` with JDK 17,
+Python 3.11 or later, Android SDK Platform 36, Build Tools 36.0.0 and NDK
+27.1.12297006 installed under `ANDROID_HOME`. Use the Gradle version from
+the wrapper properties when the packager removes the wrapper itself.
 The metadata pins the Linux archive and checksum for the Go version in
 `bindings/go.mod`. The build compiles the Go binding from source and produces an unsigned
-`arm64-v8a` APK at `app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk`.
+`arm64-v8a` APK at `app/android/build/outputs/apk/release/unic-android-release-unsigned.apk`.
 
-`EXPO_PUBLIC_UNIC_FDROID=1` selects the F-Droid Android distribution in
-the Expo config, Metro, and the mobile binding build. Preparation selects
-Expo module sources, removes legacy local Maven declarations, and removes the
-unused Google Play Install Referrer dependency from Expo Application. Pairing QR
-scanning uses the native Camera2 + ZXing Core scanner shared with standard
-Android builds, and the Engine's Android
-photo action uses the system camera. This distribution delegates app updates
+`UNIC_FDROID=1` keeps telemetry credentials out of the Go binding.
+`-PunicChannel=fdroid` selects the application resources. The build uses
+the native Camera2 and ZXing scanner. This distribution delegates updates
 to F-Droid. It omits the APK installation and microphone permissions. Telemetry
 upload is disabled. Local diagnostic capture and export remain available.
 
@@ -372,8 +376,8 @@ API (`submit_for_review=true`, supporting `MANUAL` or `AFTER_APPROVAL`).
 Android release jobs restore Gradle dependencies and task outputs through
 `setup-gradle`. Both APK and AAB builds enable Gradle's task-output cache. Only
 `main` writes Gradle cache entries. iOS release jobs on `main` cache the Xcode
-compilation store by runner architecture, Xcode build version, and the Expo
-lockfile. Xcode applies a 1 GiB compiler cache limit and logs compiler cache hits.
+compilation store by runner architecture, Xcode build version, and the Xcode
+project. Xcode applies a 1 GiB compiler cache limit and logs compiler cache hits.
 Each release builds, signs, and verifies its own candidate.
 
 The production variant retains `app.uniclipboard.android` and
@@ -386,6 +390,35 @@ declares `group.app.uniclipboard.UniClipboard` alongside its
 `.incoming-share` group. Real Store in-place update behavior, Android upload
 certificate lineage, and iOS production provisioning still require verification
 before rollout.
+
+### HarmonyOS invitation testing
+
+Select `harmonyos` to prepare only this product. Select `mobile` to advance
+all three products past their highest recorded build, using the Android
+version by default. Both channels keep Huawei distribution invitation-only.
+Daily Alpha still selects Desktop, Android and iOS independently.
+For a pinned source, choose a commit that includes the HarmonyOS product
+record. A direct Huawei tag above the nine-digit planning limit blocks
+preparation instead of allowing a lower build number.
+
+The merge workflow creates a HarmonyOS GitHub prerelease from the accepted
+PR head and its bilingual changelog. It explicitly dispatches the main workflow
+with that same source. If dispatch fails after publication, check for an
+existing invitation workflow run before retrying only the failed HarmonyOS
+job. It verifies the existing prerelease and tag commit. The mobile gate covers the existing mobile package
+checks. HarmonyOS compilation and signing run during delivery.
+
+The GitHub `release.published` event for `harmonyos/vX.Y.Z-build.N` dispatches
+[invitation testing](../../.github/workflows/release-harmonyos.yml) on main.
+Publishers using `GITHUB_TOKEN` must dispatch the workflow explicitly because
+GitHub suppresses the downstream release event.
+The job verifies the tag against main history or a verified squash merge, checks any supplied source, builds the
+tagged native client for phone and tablet, and verifies the bundle name and
+version before signing. The main-only `harmony-internal` environment holds
+the distribution credentials. [Huawei delivery](../../app/harmonyos/invite-test.mjs)
+waits for package processing and submits an invitation test for review.
+A successful submission does not establish approval or installation.
+See the [operator instructions](../../app/harmonyos/README.md#invitation-testing).
 
 ### F-Droid submission
 
@@ -451,7 +484,7 @@ the approved catalogue to the CLI manifest digest. CLI publication checks
 the CLI source separately. Package-channel publication requires a successful
 product gate on the canonical publication run, including on manual retries. See [publication authority](../contracts/release-contract.md#publication-authority).
 
-Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
+Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, `ios`, or `harmonyos`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android, iOS and HarmonyOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
 When a Desktop Stable promotion already has its metadata and bilingual build
 changelogs on the base branch, preparation records the request in
@@ -460,11 +493,15 @@ the release PR diff. The workflow validates and previews the existing build
 changelogs without regenerating them. Stable publication still requires the
 native acceptance receipts.
 
-The changelog jobs use `openai/codex-action@v1` with the repository variable `CODEX_MODEL` (default `gpt-6-luna`), optional `CODEX_REASONING_EFFORT`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md`. Before calling Codex, `tools/release/prepare_release.py render-prompt` pre-filters non-merge commits in the pinned comparison range using the shared product path classifier, strips commit trailers, and annotates each matching commit with its full hash, summary, matched direct or shared-engine paths (marking shared Go Engine packages compiled into Android and iOS via `bindings/mobile`), and any non-target platform paths. Codex runs read-only and returns structured English and Simplified Chinese Markdown bodies. Release tooling from the workflow revision resolves PR citations from both ASCII and full-width Chinese `(commit <sha>)` / `（commit <sha>）` suffixes, rejects unresolved commit references, and validates both bodies before writing the two files with their generated release headings. Validation rejects placeholders and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes.
+The changelog jobs use `openai/codex-action@v1` with the repository variable `CODEX_MODEL` (default `gpt-6-luna`), optional `CODEX_REASONING_EFFORT`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md`. Before calling Codex, `tools/release/prepare_release.py render-prompt` pre-filters non-merge commits in the pinned comparison range using the shared product path classifier, strips commit trailers, and annotates each matching commit with its full hash, summary, matched direct or shared-engine paths (marking shared Go Engine packages compiled into Android, iOS and HarmonyOS via `bindings/mobile`), and any non-target platform paths. Codex runs read-only and returns structured English and Simplified Chinese Markdown bodies. Release tooling from the workflow revision resolves PR citations from both ASCII and full-width Chinese `(commit <sha>)` / `（commit <sha>）` suffixes, rejects unresolved commit references, and validates both bodies before writing the two files with their generated release headings. Validation rejects placeholders and limits each Desktop, Android and HarmonyOS body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes.
 
-When the comparison has no Desktop, Android, or iOS release input changes for the selected product, the tooling writes the bilingual maintenance entry without calling Codex. It uses the same product path classification as daily Alpha planning.
+When the comparison has no Desktop, Android, iOS or HarmonyOS release input changes for the selected product, the tooling writes the bilingual maintenance entry without calling Codex. It uses the same product path classification as daily Alpha planning.
 
-For `mobile`, the `changelog` job generates the Android changelog and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job. The iOS job replaces the finalized checkpoint before `publish` runs. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
+For `mobile`, Android, iOS and HarmonyOS run the same changelog steps on
+separate runners in that order. Each job restores the previous Git bundle
+and adds its two localized files. The jobs use distinct checkpoint names
+because `codex-action` can drop sudo only once per runner. All three jobs
+must succeed before the PR can be published. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
 
 Prepare Release takes a source commit from each generated changelog entry and
 resolves its PR from the product's comparison range. A GitHub merge
@@ -478,9 +515,9 @@ default branch at 01:00 UTC+08:00. It checks Desktop, iOS, and Android
 independently against the source tag of each product's highest published
 numbered GitHub Release. It skips a product when the source diff contains no
 production inputs for that product. Shared Engine changes affect all three.
-Shared Expo and binding changes affect both mobile products. Host-specific
-source, native modules, and platform-specific Expo variants affect their own
-product. Documentation, tests, release metadata, and CI orchestration do not
+Shared translations and bindings affect both mobile products. Locale entry
+points in shared tools affect the corresponding native package. Swift sources and
+`settingsIos.json` affect iOS. Documentation, tests, release metadata, and CI orchestration do not
 trigger a daily Alpha.
 
 After a Stable release, the daily workflow advances the minor version and
@@ -519,7 +556,8 @@ each workflow. It deletes the release branch after dispatch.
 | Standalone CLI | `release-cli.yml` | `channel` |
 | Android | `release-android.yml` | `channel`, `publish=true` |
 | iOS | `release-ios.yml` | `channel`, `publish=true` |
-| Mobile | Both mobile workflows | Same SHA, `channel`, `publish=true` |
+| HarmonyOS | `release-harmonyos.yml` | GitHub prerelease tag and `expected_source`, invitation testing only |
+| Mobile | Android, iOS and HarmonyOS workflows | Same SHA, version and build. Android and iOS keep their channel and publish inputs. |
 
 Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The batch headless checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
 
@@ -753,7 +791,7 @@ Batch and manual runs select all six targets. The package receipts record observ
 
 ### Native application updates
 
-The service uses the [download proxy](../contracts/local-service-config-contract.md#download-proxy)
+The service uses the [network proxy](../contracts/local-service-config-contract.md#network-proxy)
 for the feed and signed manifest. Desktop verifies the selection received
 over private IPC. Each download owner applies the profile setting to mirror
 selection, Range probes and retries. On Windows and Linux the Update role
@@ -770,13 +808,13 @@ Before a channel advances, publication signs and reads back the [numbered update
 
 Desktop and unicd select at most one signed delta for the exact installed build. Each download gets its own mirror lookup, staging file and digest check. The client compares the bounded mygo index with the release-signed identity of the target archive. mygo verifies the files it reconstructs. The first verified download prompts for restart. If reconstruction fails after confirmation, Desktop retrieves the selected full archive directly because the tray may already have retired unicd. A failed preparation cancels that installation attempt. See the [local service boundary](../contracts/local-service-contract.md#desktop-updates).
 
-[The standalone generator](../../tools/release/desktop_delta.py) builds the unmodified mygo codec from the pinned, verified Go module in a temporary directory. It authenticates both archives and checks the reconstructed tree before emitting an unsigned patch. The Desktop workflow requests the latest two eligible promotions from each of Stable and Alpha through the authenticated FlareRelease history endpoint. It deduplicates them and reads the matching catalogues and archives from R2. An unavailable base or a patch over the remaining size budget leaves the full path available. The publisher signs each verified patch and stores the signed selection after its objects. A retry verifies and reuses that selection without depending on the current channel pointers or retained base files.
+[The standalone generator](../../tools/release/desktop_delta.py) builds the mygo codec in a temporary module. It checks the resolved upstream or UniClipboard fork version against the source tree's `go.sum`, verifies the module cache and redirects the codec's internal version import to the copied comparator. It authenticates both archives and checks the reconstructed tree before emitting an unsigned patch. The Desktop workflow requests the latest two eligible promotions from each of Stable and Alpha through the authenticated FlareRelease history endpoint. It deduplicates them and reads the matching catalogues and archives from R2. An unavailable base or a patch over the remaining size budget leaves the full path available. The publisher signs each verified patch and stores the signed selection after its objects. A retry verifies and reuses that selection without depending on the current channel pointers or retained base files.
 
 Registration passes patches separately for digest-specific mirror management. The six full channel records stay unchanged. Deploy FlareRelease migration 0013 and the matching Workers before enabling this path in production. The [release contract](../contracts/release-contract.md#numbered-desktop-updater-and-delivery) covers the signed metadata and deployment order.
 
 The downloader shares a ten-minute deadline across sources. Each transfer stops after 30 seconds without progress. It makes up to three attempts or one per signed source if more are listed. A retry accepts a partial response only at the staged offset and with the selected total size. A full response starts over. A digest mismatch discards the staged bytes. When the last source completes a bad prefix from another source, it gets one additional clean download within the same deadline. The adapter verifies the complete archive before handing it to the installer.
 
-`desktop.update_channel` accepts `stable` (default) or `alpha` and takes effect on the next check. Updater preferences use the v2 data directory. `release/products.toml` selects the durable `update_public_key`; an empty key disables in-app updates. The production private key must use mygo's raw Ed25519 format, independent of existing Minisign/Tauri keys. `go run ./tools/release/update-sign` generates a private key directory or signs archives from `UNIC_UPDATE_PRIVATE_KEY` without logging the private key.
+`desktop.update_channel` accepts `stable` (default) or `alpha` and takes effect on the next check. Updater preferences use the v2 data directory. `release/products.toml` selects the durable `update_public_key`; an empty key disables in-app updates. The production private key must use mygo's raw Ed25519 format, independent of existing Minisign/Tauri keys. `go run ./tools/release/update-sign` generates a private key directory or signs archives from `UNIC_UPDATE_PRIVATE_KEY` without logging the private key. Its manifest mode adds the [mygo file signatures](../contracts/release-contract.md#numbered-desktop-updater-and-delivery) for every archive and delta before signing the selection. Desktop reconstructs `signature2` from that selection for installation. The package linker and signing tool agree on the macOS bundle identifier and the existing Windows and Linux startup identifier.
 The public Desktop Alpha feed selects the newer build from the promoted Alpha
 and Stable pointers. The Stable feed uses only its promoted pointer. Desktop
 requests its saved channel, and installing a Stable build through Alpha leaves
@@ -786,7 +824,7 @@ The Desktop release workflow derives the bilingual updater notes from the finali
 
 The adapter sends the installed identity as `from=<version>-build.<number>` to the numbered Desktop feed. FlareRelease groups eligible published builds between the installed identity and the selected target under one target-version heading and feature/fix sections. Each bullet identifies its source version and build. Stable feeds include eligible Alpha builds so a Stable user sees changes developed across that release series. The response keeps the target artifact and metadata. Invalid `from` values leave the exact single-build notes unchanged.
 
-The host enables automatic and native-menu updates for direct installations and standalone Windows portable archives with a regular `portable.dat`. System Linux packages, Snap, Flatpak, AppImage, Homebrew-owned bundles and portable archives on other platforms use external updates. Windows ownership receipts take precedence over `portable.dat`, including Scoop's `install.json` and the `update-owner` file NSIS records for winget and Chocolatey. Manual reinstalls preserve the NSIS receipt. Windows portable ZIPs and installers share the same signed updater archive for their target. mygo replaces the owned payload and preserves `portable.dat`, `data/`, the portable README and other unowned files. AppImage self-update remains unsupported by the pinned SDK. Public feed/key provisioning remains a deployment prerequisite.
+The host enables automatic and native-menu updates for direct installations and standalone Windows portable archives with a regular `portable.dat`. System Linux packages, Snap, Flatpak, AppImage, Homebrew-owned bundles and portable archives on other platforms use external updates. Windows ownership receipts take precedence over `portable.dat`, including Scoop's `install.json` and the `update-owner` file NSIS records for winget and Chocolatey. Manual reinstalls preserve the NSIS receipt. Windows portable ZIPs and installers share the same signed updater archive for their target. mygo replaces the owned payload and preserves `portable.dat`, `data/`, the portable README and other unowned files. Public feed/key provisioning remains a deployment prerequisite.
 
 The tray starts installation-source discovery in the background after the service is ready. Foreground startup continues independently. A manual update request shares in-flight discovery and retries once if the background result is unknown. A timeout or unexpected Homebrew error leaves the source unknown. Desktop requires a packaged update public key and an eligible installation source to register automatic updates or open the native updater. Lightweight background launch detaches unicd before handing discovery and registration to a short-lived helper scoped to that service generation.
 

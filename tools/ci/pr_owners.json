@@ -70,7 +70,7 @@
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },
   "e2e/headless": {
-    "inputs": ["plugins/examples/texttools/"],
+    "inputs": ["plugins/examples/texttools/", "app/mobile/e2e/fixtures/android-clipboard/images/"],
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },
   "e2e/cli": {
@@ -88,7 +88,7 @@
     ]
   },
   "job:headless": {
-    "inputs": ["plugins/examples/texttools/"],
+    "inputs": ["plugins/examples/texttools/", "app/mobile/e2e/fixtures/android-clipboard/images/"],
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },
   "job:quick_panel_memory": {
@@ -106,6 +106,9 @@
       "bindings/go.mod",
       "bindings/go.sum",
       "engine/internal/receive/part_memory_test.go",
+      "engine/internal/history/index_test.go",
+      "internal/clipboardintegration/read_part_test.go",
+      "internal/relayclient/download_test.go",
       "app/service/internal/server/submission_memory_test.go",
       "internal/plugins/builtinpreview/qr_bench_test.go"
     ],

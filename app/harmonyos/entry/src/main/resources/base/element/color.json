@@ -1,0 +1,72 @@
+{
+  "color": [
+    {
+      "name": "launch",
+      "value": "#F2F2F7"
+    },
+    {
+      "name": "bg",
+      "value": "#F2F2F7"
+    },
+    {
+      "name": "ink",
+      "value": "#15171C"
+    },
+    {
+      "name": "card",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "subtle",
+      "value": "#60616A"
+    },
+    {
+      "name": "blue",
+      "value": "#005ACC"
+    },
+    {
+      "name": "red",
+      "value": "#BC2830"
+    },
+    {
+      "name": "green",
+      "value": "#09754B"
+    },
+    {
+      "name": "line",
+      "value": "#DFDFE4"
+    },
+    {
+      "name": "soft",
+      "value": "#EDEEF2"
+    },
+    {
+      "name": "dock_surface",
+      "value": "#F5FFFFFF"
+    },
+    {
+      "name": "soft_edge",
+      "value": "#00F2F2F7"
+    },
+    {
+      "name": "fade",
+      "value": "#BBF2F2F7"
+    },
+    {
+      "name": "selected_fill",
+      "value": "#15000020"
+    },
+    {
+      "name": "warning",
+      "value": "#975000"
+    },
+    {
+      "name": "deleteTint",
+      "value": "#FFEBEA"
+    },
+    {
+      "name": "previewMask",
+      "value": "#80AAAAAF"
+    }
+  ]
+}

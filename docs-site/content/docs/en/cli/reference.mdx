@@ -304,7 +304,7 @@ See [Configuration Reference](../reference/configuration) for all keys and defau
 
 ## api
 
-These commands manage tokens on this computer only. To connect to a phone, tap **Show or create token** in [External access](../core-features/mobile#external-access) on the phone.
+These commands manage tokens on this computer only. To connect to a phone, tap **Show access token** on iOS or **Show or create token** on Android in [External access](../core-features/mobile#external-access) on the phone.
 
 ```sh
 unic api token show
@@ -369,7 +369,7 @@ unic plugin settings save ID JSON-FILE|-
 - `uninstall`: remove a GitHub installation; `rollback`: switch back to the previous installed commit.
 - `settings show` / `save`: inspect schema and redacted values, or save `{"values": {...}}` from a file or stdin (`-`).
 
-`unic plugin install` and the [Plugin Marketplace](../plugins/marketplace) share the current profile’s [download proxy](../reference/configuration#download-proxy) (`desktop.download_proxy`). When you use `--build`, the Go toolchain downloads dependencies using its own network settings.
+`unic plugin install` and the [Plugin Marketplace](../plugins/marketplace) share the current profile’s [network proxy](../reference/configuration#network-proxy) (`desktop.download_proxy`). When you use `--build`, the Go toolchain downloads dependencies using its own network settings.
 
 ## init
 

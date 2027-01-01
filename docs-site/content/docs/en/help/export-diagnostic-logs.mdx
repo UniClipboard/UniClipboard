@@ -1,28 +1,60 @@
 ---
-title: Export diagnostic logs
-description: Save a diagnostic ZIP from a computer or phone when Unic fails to start or the clipboard does not sync.
+title: Share a diagnostic report or export logs
+description: Share a one-time report on Desktop or iPhone, copy its ID, or delete it. Export a diagnostic ZIP on a computer or phone.
 ---
 
-<Callout type="info">
-Exported diagnostic ZIP files **never include** clipboard text, passwords, file paths, or device addresses, so you can share them safely when reporting an issue. See [Privacy & Security](../core-features/privacy-and-security) for details.
-</Callout>
+On Desktop and iPhone, you can send Unic support a report ID without attaching a file.
+
+To review logs locally or skip the upload, choose **Export diagnostic logs** on Desktop or **Export diagnostic bundle** on iPhone. On Android, [check sync status before reporting](#report-sync-issues-on-android).
+
+## Share a report on Desktop
+
+You can share a report without signing in. You confirm each upload separately. Opening the window, reading the summary, or exporting a ZIP never uploads a report.
+
+1. Open **Settings → Diagnostics & Privacy → Diagnostic files** and click **Share report**. If you see **Could not start the app**, click **Share report** on that screen.
+2. If a previous report appears, click **New report**. Check the event count for the last 24 hours, the report size, and any notice about missing records. The window shows only a summary.
+3. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-and-iphone), click **Upload report**. Otherwise, click **Cancel**.
+4. When you see **Report uploaded**, click **Copy ID**. Paste the full ID into your [bug report](#report-a-problem). The report expires after 7 days. The window shows the expiration time.
+
+Uploads, status checks, retries, and deletions use the saved [network proxy](../reference/configuration#network-proxy), even on the startup error screen. If your manual proxy is unavailable, Unic stops the request. Check the proxy before trying again.
+
+If you see **Could not read network proxy settings**, Unic did not send that request. Check that Unic can read `config.toml` in the [data directory](../reference/environment#default-data-directory). Fix any errors in the file. You can still export logs locally.
+
+### Find an ID or delete a report
+
+Reopen **Share report** on the same computer. If you have several reports, click **Past reports** to cycle through them. You can copy the ID again when you find the right report.
+
+To end access early, click **Delete report → Confirm deletion**. If you see **Deletion unconfirmed**, click **Retry deletion**. Support may still have access until deletion succeeds. Deleting a report cannot recall information already read.
+
+### What if I have no ID?
+
+| Message | What to do |
+| --- | --- |
+| Upload unconfirmed | The upload may have succeeded. Click **Check status** first. You can also check after restarting Unic. Unic never retries automatically. |
+| Preview expired | The summary expires after 5 minutes. Click **New report** and review the new summary. |
+| No eligible records from the last 24 hours | Unic cannot upload an empty report. Reproduce the problem and create a new report, or export local logs. |
+| Report rejected | Check your computer’s clock or export local logs. |
+
+If **Retry upload** appears after the check, you can resend the same report once from the same window within 15 minutes of the first attempt.
+
+## Share a report on iPhone
+
+1. Open **Settings → Diagnostic logs → Share report**. If you see past reports, tap **New report**.
+2. Review the number of records from the last 24 hours, the size, and any notice about missing records. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-and-iphone), tap **Upload report**.
+3. Tap **Copy ID** and paste the full ID into your feedback. The report expires after 7 days.
+
+To find an ID again, reopen **Share report** on the same iPhone and tap the report.
+
+- If you see **Upload unconfirmed**, tap **Check status** to avoid sending a duplicate.
+- To end access early, tap **Delete report → Confirm deletion**. If you see **Deletion unconfirmed**, tap **Retry deletion**.
 
 ## Desktop cannot start
 
-<Steps>
-<Step>
-### Click Export diagnostic logs
+If Unic stays on the preparation screen, click **Export diagnostic logs**. If you see **Could not start the app**, you can [share a report](#share-a-report-on-desktop) or export a ZIP.
 
-If Unic stays on the preparation screen or shows **Could not start the app**, click **Export diagnostic logs** in the bottom-right corner. Retained logs can still be exported even when the background service is down.
-</Step>
-<Step>
-### Save the ZIP file
+You can export existing logs even when the background service is down. Choose a folder and save the ZIP. Note the error message and the time of the failed launch.
 
-Pick a folder in the save dialog and save the ZIP. Note the error message and the time of the failed launch.
-</Step>
-</Steps>
-
-![Unic startup error on macOS with Export diagnostic logs in the bottom-right corner](/images/docs/diagnostic-logs/macos-startup-error.png)
+![Share report and Export diagnostic logs at the bottom right of the macOS startup error screen](/images/docs/diagnostic-logs/macos-startup-error.png)
 
 If no Unic window opens at all and you have the Unic CLI installed, export directly from the terminal:
 
@@ -34,7 +66,7 @@ The command prints the saved ZIP path. See [Diagnostics and Logs](../reference/d
 
 ## Clipboard does not sync on Desktop
 
-If the item arrived but pasting still gives you the old content, you can skip the debug and reproduction steps. The default local log level (`info`) already records [clipboard write results](../reference/diagnostics#local-logs). Note the time and export the ZIP on the receiving computer.
+If the item arrived but pasting still gives you the old content, you can skip the debug and reproduction steps. The default local log level (`info`) already records [clipboard write results](../reference/diagnostics#local-logs). Note the time and share a report or export a ZIP on the receiving computer.
 
 <Steps>
 <Step>
@@ -50,20 +82,20 @@ Under **Diagnostic logs**, click **Debug 15m** in the **Local log level** row. I
 <Step>
 ### Reproduce the issue
 
-While the countdown is active, repeat the copy or **Send to** action that failed. Note the time and which device should have received the item.
+While the countdown is active, repeat the copy or **Send to** action that failed. Note the time and the direction of the transfer.
 </Step>
 <Step>
-### Export the diagnostic ZIP
+### Share a report or export a diagnostic ZIP
 
-Return to **Settings → Diagnostics & Privacy**, click **Export diagnostic logs** under **Diagnostic files**, and save the ZIP. Collect logs from the receiving device too if you have access to it.
+Return to **Settings → Diagnostics & Privacy → Diagnostic files**. Choose [Share report](#share-a-report-on-desktop) or **Export diagnostic logs**. If two computers are involved, repeat these steps on each one.
 </Step>
 </Steps>
 
-![macOS settings showing Debug 15m in the Local log level row and the Export diagnostic logs button under Diagnostic files](/images/docs/diagnostic-logs/macos-settings.png)
+![Debug 15m, Share report and Export diagnostic logs in Diagnostics & Privacy on macOS](/images/docs/diagnostic-logs/macos-settings.png)
 
 To inspect the exact delivery route of each copy right inside the app, you can also enable [local audit](../core-features/audit-log) on the same settings page.
 
-## Clipboard does not sync on iPhone or Android
+## Clipboard does not sync on iPhone
 
 <Steps>
 <Step>
@@ -113,34 +145,18 @@ On iOS 16.4 or later, you can also choose **Unic** in the share sheet to send th
   </figure>
 </div>
 
-### Save the ZIP on Android
+## Report sync issues on Android
 
-Choose **Export file**, pick a folder such as **Downloads** in the system file picker, and tap **Save**.
+Open **Settings → Diagnostic logs** to check network activity and log levels. Include what you see, your Android and Unic versions, the time, and the steps to reproduce the problem. Export a diagnostic ZIP from the computer or iPhone involved in the sync if available.
 
-<div className="my-4 grid gap-4 sm:grid-cols-2">
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-settings.png" alt="Open Diagnostic logs under Support in Android settings." className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">Open Diagnostic logs under Support in Android settings.</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-start-recording.png" alt="Start detailed recording on Android. Reproduce the issue, then tap Export diagnostic bundle." className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">Start detailed recording on Android. Reproduce the issue, then tap Export diagnostic bundle.</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-export-dialog.png" alt="Choose Export file in the Android export dialog." className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">Choose Export file in the Android export dialog.</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-save-picker.png" alt="Choose a location and tap Save in the Android file picker." className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">Choose a location and tap Save in the Android file picker.</figcaption>
-  </figure>
-</div>
+## Report a problem
 
-To export existing logs right away, open **Diagnostic logs** and tap **Export diagnostic bundle**. If the phone app closes before you can open Settings, include the app version, OS version, time, and what appeared on screen; if a computer was involved, export its logs too.
+GitHub issues and their attachments are public. A ZIP may contain more records than a report. Check your text and attachments and remove personal information before posting.
 
-## Attach the ZIP to a report
+In your [bug report](https://github.com/UniClipboard/UniClipboard/issues/new/choose), include the app and OS versions, the time with time zone, and steps to reproduce the problem. For sync issues, indicate the direction of the transfer. You can leave **Diagnostic report ID or logs** blank.
 
-Attach the saved ZIP files in a [bug report](https://github.com/UniClipboard/UniClipboard/issues/new/choose). Include the app version and OS on each device, the sync direction, the time with time zone, and your reproduction steps, and double-check your attachments before posting publicly.
+- **If you uploaded a report**, paste the full ID. No ZIP is needed. If you have two IDs, label them as sender and receiver.
+- **If you exported logs on a phone or computer**, you can attach the ZIP after reviewing it. Exporting a file does not generate a report ID.
 
 When a release includes a change related to your report, you may see a comment on your GitHub issue. Some comments include instructions selected by AI from the Unic documentation and a link to the full page.
 

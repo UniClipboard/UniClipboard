@@ -190,7 +190,7 @@ An unpaired device remains revoked during a new LAN review. A known-peer hint ca
 
 ## Mobile nearby pairing
 
-The Expo runtime passes JSON through `mobile.Engine.Nearby`. The iOS module
+Both mobile hosts pass JSON through `mobile.Engine.Nearby`. The Swift host
 uses its Engine queue. The Android module forwards requests to the Engine
 in the private `:sync` process. Each host registers its native browser before
 startup. Go advertises the service on the same interface.

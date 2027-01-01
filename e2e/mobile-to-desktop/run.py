@@ -965,7 +965,7 @@ def main():
                 installed_shell = pair
                 sim_env = None
                 launch = [
-                    "adb", "-s", device_id, "shell", "am", "start", "-W", "-n", f"{APP_IDS[pair]}/.MainActivity",
+                    "adb", "-s", device_id, "shell", "am", "start", "-W", "-n", f"{APP_IDS[pair]}/app.uniclipboard.engine.HomeActivity",
                     "--es", "UNIC_TAILCAT_DERP_MAP_URL", derp_info["map_url"],
                     "--es", "UNIC_UPDATE_BASE_URL", "http://127.0.0.1:1",
                 ]
@@ -982,7 +982,7 @@ def main():
                 # transition before launching the shell or iOS may prompt during setup.
                 capture([
                     "node", "--input-type=module", "--eval",
-                    'import { seedIOSClipboard } from "./app/expo/e2e/flows/ios-clipboard-fixture.mjs";'
+                    'import { seedIOSClipboard } from "./app/mobile/e2e/flows/ios-clipboard-fixture.mjs";'
                     'await seedIOSClipboard(process.argv[1], "clipboard-fixture-permission");'
                     'await seedIOSClipboard(process.argv[1], "clipboard-fixture-clear");',
                     "--", device_id,
@@ -991,7 +991,7 @@ def main():
             launch_shell()
             run_flow(pair, device_id, HERE / "flows/m2d-setup.mjs", {}, pair_out / "setup")
             if fixture:
-                run_flow(pair, device_id, REPO / "app/expo/e2e/flows/live-paste-access.mjs",
+                run_flow(pair, device_id, REPO / "app/mobile/e2e/flows/live-paste-access.mjs",
                          {}, pair_out / "paste-access")
             # The setup CLI closes its app session. Restore the launch overrides for pairing.
             launch_shell()
@@ -1122,7 +1122,7 @@ def main():
                             shell_cmd = (
                                 f"am start -W -a android.intent.action.SEND -t text/plain "
                                 f"--es android.intent.extra.TEXT {shlex.quote(text_payload)} "
-                                f"-n {APP_IDS[pair]}/.MainActivity"
+                                f"-n {APP_IDS[pair]}/app.uniclipboard.engine.HomeActivity"
                             )
                             share = subprocess.run(
                                 ["adb", "-s", device_id, "shell", shell_cmd],
@@ -1237,7 +1237,7 @@ def main():
                                         "android.intent.extra.STREAM",
                                         content_uri,
                                         "-n",
-                                        f"{APP_IDS[pair]}/.MainActivity",
+                                        f"{APP_IDS[pair]}/app.uniclipboard.engine.HomeActivity",
                                     ],
                                     check=True,
                                 )

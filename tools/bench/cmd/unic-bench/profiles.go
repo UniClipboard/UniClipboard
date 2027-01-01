@@ -76,6 +76,8 @@ func window(w *workload, profile string, t *scenarios.Timings) string {
 		return "108s observation, 24s warm-up, 12s after paint, 42 consecutive quiet samples"
 	case "service.capture-memory":
 		return "5ms process samples during native capture"
+	case "service.text-memory", "service.search-memory":
+		return "private daemon, 30s natural recovery, 11 samples at 500ms"
 	case "service.alloc-memory":
 		return "worst of three runs, four operations each"
 	case "service.sync-soak", "service.auto-soak":

@@ -1,28 +1,60 @@
 ---
-title: 导出诊断日志
-description: Unic 无法启动或剪贴板不同步时，在电脑和手机上保存诊断 ZIP。
+title: 分享诊断报告或导出日志
+description: 在桌面端或 iPhone 上分享一次诊断报告、复制编号或删除报告。在电脑和手机上导出诊断 ZIP。
 ---
 
-<Callout type="info">
-导出的诊断 ZIP **不包含**剪贴板正文、密码、文件路径或设备地址，可放心发给开发者排查问题。更多隐私边界说明见[隐私与安全](../core-features/privacy-and-security)。
-</Callout>
+向 Unic 支持团队反馈问题时，桌面端和 iPhone 可以只发报告编号，无需附上日志文件。
+
+想先在本机检查日志，或不想上传报告，可以在电脑上选择 **导出诊断日志**，在 iPhone 上点按 **导出诊断包**。在 Android 上请[查看同步状态后反馈](#反馈-android-同步问题)。
+
+## 在桌面端分享诊断报告
+
+无需登录。每份报告都需要你单独确认。打开窗口、查看摘要或导出 ZIP 都不会上传报告。
+
+1. 打开 **设置 → 诊断与隐私 → 诊断文件**，点击 **分享诊断报告**。如果显示 **无法启动应用**，也可以直接点击该页面的 **分享诊断报告**。
+2. 如果先看到以往的报告，点按 **新建报告**。窗口只显示摘要。核对最近 24 小时的记录数和报告大小。留意是否有记录未能纳入报告。
+3. 确认愿意让 Unic 支持团队和授权的 AI 助手读取[报告内容](../core-features/privacy-and-security#桌面端和-iphone-诊断报告)后，点击 **上传报告**。如果不想发送，点击 **取消**。
+4. 看到 **报告已上传** 后，点击 **复制编号**。在[问题反馈](#提交反馈)中粘贴完整编号。报告保留 7 天，窗口会显示到期时间。
+
+上传、查询状态、重试和删除报告都使用已保存的[网络代理](../reference/configuration#网络代理)。启动失败页面也使用此设置。手动代理不可用时，Unic 会停止请求。请检查代理后再试。
+
+如果看到 **无法读取网络代理设置**，说明 Unic 没有发出这次请求。请确认 Unic 能读取[数据目录](../reference/environment#默认数据目录)中的 `config.toml`，并修正文件中的配置错误。你仍可在本机导出日志。
+
+### 找回编号或删除报告
+
+在原电脑上重新打开 **分享诊断报告**。如果有多份报告，点击 **以往报告** 切换。选中对应报告后，可以再次复制编号。
+
+要提前停止访问，点击 **删除报告 → 确认删除**。如果显示 **删除状态待确认**，点击 **重试删除**。删除成功前，支持团队可能仍能读取报告。已读取的信息无法收回。
+
+### 没有拿到编号怎么办？
+
+| 窗口提示 | 下一步 |
+| --- | --- |
+| 上传状态待确认 | 报告可能已上传。先点击 **检查上传状态**，重启后也可以检查。Unic 不会自动重发。 |
+| 预览已过期 | 摘要有效期为 5 分钟。点击 **新建报告**，重新核对摘要。 |
+| 最近 24 小时内没有可分享的诊断记录 | 空报告无法上传。可以先复现问题，再新建报告，或导出本机日志。 |
+| 报告未被接受 | 检查电脑的系统时间，或导出本机日志。 |
+
+如果检查后出现 **重试上传**，可以在首次提交后的 15 分钟内，在同一窗口手动重发原报告一次。
+
+## 在 iPhone 上分享诊断报告
+
+1. 打开 **设置 → 诊断日志 → 分享诊断报告**。如果先看到以往的报告，点按 **新建报告**。
+2. 核对最近 24 小时的记录数和报告大小，留意缺少记录的提示。如果同意 Unic 支持团队和授权的 AI 助手读取[报告内容](../core-features/privacy-and-security#桌面端和-iphone-诊断报告)，点按 **上传报告**。
+3. 点按 **复制编号**，把完整编号粘贴到反馈里。报告保留 7 天。
+
+在原 iPhone 上重新打开 **分享诊断报告**，点按对应报告即可找回编号。
+
+- 如果看到 **上传状态待确认**，点按 **检查上传状态**，避免重复发送。
+- 如要提前撤回，点按 **删除报告 → 确认删除**。如果看到 **删除状态待确认**，点按 **重试删除**。
 
 ## 电脑端无法启动
 
-<Steps>
-<Step>
-### 点击导出按钮
+如果 Unic 一直停在准备界面，点击 **导出诊断日志**。如果显示 **无法启动应用**，可以[分享诊断报告](#在桌面端分享诊断报告)，也可以导出 ZIP。
 
-如果 Unic 卡在准备界面，或显示「无法启动应用」，点击右下角的 **导出诊断日志**。即使后台服务未启动，也能导出已有日志。
-</Step>
-<Step>
-### 保存 ZIP 文件
+即使后台服务未启动，也能导出已有日志。选择文件夹并保存 ZIP，记下报错提示和发生时间。
 
-在弹出的保存窗口中选择文件夹并保存 ZIP，同时记下报错文案和发生时间。
-</Step>
-</Steps>
-
-![macOS 启动失败界面，右下角显示「导出诊断日志」](/images/docs/diagnostic-logs/macos-startup-error.png)
+![macOS 启动失败页面右下角的「分享诊断报告」和「导出诊断日志」](/images/docs/diagnostic-logs/macos-startup-error.png)
 
 如果电脑端连窗口都打不开，且已安装 Unic CLI，可以直接在终端导出桌面端的数据日志：
 
@@ -34,7 +66,7 @@ description: Unic 无法启动或剪贴板不同步时，在电脑和手机上�
 
 ## 电脑端剪贴板不同步
 
-如果已收到内容，粘贴出来的却还是旧内容，可以跳过开启临时调试和复现问题两步。默认的本机日志等级（`info`）已记录[剪贴板写入结果](../reference/diagnostics#本机日志)。记下问题发生的时间，直接在接收电脑上导出 ZIP 即可。
+如果已收到内容，粘贴出来的却还是旧内容，可以跳过开启临时调试和复现问题两步。默认的本机日志等级（`info`）已记录[剪贴板写入结果](../reference/diagnostics#本机日志)。记下问题发生的时间，在接收电脑上分享报告或导出 ZIP。
 
 <Steps>
 <Step>
@@ -50,20 +82,20 @@ description: Unic 无法启动或剪贴板不同步时，在电脑和手机上�
 <Step>
 ### 复现问题
 
-在倒计时结束前，重做刚才失败的复制或 **发送到** 操作，记下发生时间和目标设备名。
+在倒计时结束前，重做刚才失败的复制或 **发送到** 操作，记下发生时间和发送方向。
 </Step>
 <Step>
-### 导出诊断 ZIP
+### 分享报告或导出诊断 ZIP
 
-回到 **设置 → 诊断与隐私**，在 **诊断文件** 区域点击 **导出诊断日志** 并保存 ZIP。如果也能操作接收设备，建议一并导出。
+回到 **设置 → 诊断与隐私 → 诊断文件**，选择[分享诊断报告](#在桌面端分享诊断报告)或 **导出诊断日志**。如果涉及两台电脑，请在每台电脑上分别操作。
 </Step>
 </Steps>
 
-![macOS 诊断与隐私设置，本机日志等级一行有「临时调试 15m」，诊断文件区有「导出诊断日志」](/images/docs/diagnostic-logs/macos-settings.png)
+![macOS 诊断与隐私设置中的「临时调试 15m」「分享诊断报告」和「导出诊断日志」](/images/docs/diagnostic-logs/macos-settings.png)
 
 如果想直接查看每次复制走了哪条传输路径，也可以在同页开启[本地审计](../core-features/audit-log)。
 
-## iPhone 或 Android 剪贴板不同步
+## iPhone 剪贴板不同步
 
 <Steps>
 <Step>
@@ -113,34 +145,18 @@ description: Unic 无法启动或剪贴板不同步时，在电脑和手机上�
   </figure>
 </div>
 
-### Android 保存 ZIP
+## 反馈 Android 同步问题
 
-在弹窗中选择 **导出文件**，在系统文件选择器里选好文件夹（如 **下载**），再点按 **保存**。
+打开 **设置 → 诊断日志** 查看网络活动和日志级别。反馈时请注明页面上的状态、Android 和 Unic 的版本、发生时间及复现步骤。如果问题涉及电脑或 iPhone，也可一并导出对应设备的诊断 ZIP。
 
-<div className="my-4 grid gap-4 sm:grid-cols-2">
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-settings.png" alt="在 Android 设置的「支持」分组中打开「诊断日志」。" className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">在 Android 设置的「支持」分组中打开「诊断日志」。</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-start-recording.png" alt="开启 Android 详细记录。复现问题后点按「导出诊断包」。" className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">开启 Android 详细记录。复现问题后点按「导出诊断包」。</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-export-dialog.png" alt="在 Android 导出对话框中选择「导出文件」。" className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">在 Android 导出对话框中选择「导出文件」。</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-save-picker.png" alt="在 Android 文件选择器中选择位置并点按「保存」。" className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">在 Android 文件选择器中选择位置并点按「保存」。</figcaption>
-  </figure>
-</div>
+## 提交反馈
 
-如果只需要导出已有日志，打开 **诊断日志** 后直接点按 **导出诊断包** 即可。如果手机端还没进设置就闪退，反馈时请注明应用版本、系统版本、发生时间和屏幕提示；若问题涉及电脑，也请一并导出电脑端日志。
+GitHub 上的反馈和附件会公开显示。ZIP 可能比报告包含更多记录。提交前请检查文字和附件，去除个人信息。
 
-## 提交日志
+在[问题反馈](https://github.com/UniClipboard/UniClipboard/issues/new/choose)中写明应用版本、系统版本、发生时间（含时区）和复现步骤。同步问题请注明发送方向。**诊断报告编号或日志** 一栏可以留空。
 
-在[问题反馈](https://github.com/UniClipboard/UniClipboard/issues/new/choose)页面附上保存好的 ZIP 文件。建议顺手写明各设备的应用版本、系统版本、发送方向、发生时间（含时区）和复现步骤，并在公开提交前确认附件无误。
+- 如果已在桌面端上传报告，请粘贴**完整编号**，无需附上 ZIP。若有两个编号，请分别标明发送端和接收端。
+- 如果在手机或电脑上导出了日志，可按需附上检查过的 **ZIP 文件**。导出文件不会生成报告编号。
 
 新版本包含与你的反馈相关的改动时，你可能会在原来的 GitHub Issue 下收到评论。有些评论会附上 AI 从 Unic 文档中选出的操作说明和原文链接。
 

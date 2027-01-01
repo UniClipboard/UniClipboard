@@ -9,16 +9,16 @@ targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "window
 version = "2.10.0"
 build_number = 1
 targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64", "windows-arm64"]
-cli_version = "2.9.0"
-cli_build_number = 8
-cli_manifest_sha256 = "d33b90489423b3edd3d78b265a896cb9eeb595f2df7af71279e2624fa4e9c4d2"
+cli_version = "2.10.0"
+cli_build_number = 1
+cli_manifest_sha256 = "98898a82f4896717497d99467c7fd77aeef0a53fc498d06dee2bb44a820a772b"
 
 # Configure the durable raw Ed25519 public key before enabling in-app updates.
 update_public_key = "4/pGKRfV8KGneAnMEci+DnpdrnoFLM5uVhDq0Kp/pvk="
 
 [products.android]
 version = "3.10.0"
-build_number = 273
+build_number = 274
 targets = ["android-apk-arm64", "android-apk-armv7", "android-apk-x86_64", "android-aab"]
 application_id = "app.uniclipboard.android"
 legacy_build_floor = 204
@@ -29,3 +29,10 @@ build_number = 273
 targets = ["ios-arm64"]
 application_id = "app.uniclipboard.UniClipboard"
 legacy_build_floor = 204
+
+[products.harmonyos]
+version = "0.1.0"
+build_number = 3
+targets = ["harmonyos-arm64"]
+application_id = "app.uniclipboard.huawei"
+legacy_build_floor = 0

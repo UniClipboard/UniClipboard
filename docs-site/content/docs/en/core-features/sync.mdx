@@ -25,11 +25,17 @@ Open the item details on the sending device to see how many devices confirmed re
 - **Original file names**: Synced files keep their original names when pasted in Finder or File Explorer. If the receive folder already has a file with the same name, Unic places the new file in a separate subfolder instead of overwriting it.
 - **No Apple Universal Clipboard bounce**: On macOS and iOS, clipboard writes made by Unic stay on the current device and are excluded from Apple Universal Clipboard (regular copies in other apps still work with Handoff).
 
+### Sync an iPhone copy through your Mac
+
+When a copy from your iPhone reaches your Mac through Apple Universal Clipboard, Unic can send it to a paired Windows PC or another device using your Mac’s automatic sync settings. Your Mac normally shows **Apple Handoff** as the source when Unic recognizes the copy. If the plain text matches a recent rich-text copy from a paired device and Unic reuses that item, history keeps its formatting and original source.
+
+If your Mac already received the same content from a paired device through Unic in the last 3 seconds and recognizes the Handoff copy as a duplicate, it skips this automatic send to all devices. Matching image dimensions and byte counts alone only affect [history grouping](./history-and-search#copying-or-receiving-the-same-content-again). If your PC missed the copy, select it in history on your Mac, click **Send to**, and choose your PC.
+
 ### Copying text or files again
 
 If your system identifies a new copy, you can sync the same item again by copying it. You don't need to wait a few seconds between copies.
 
-When Unic verifies an exact match with an available, unexpired item in [local history](./history-and-search#copying-or-receiving-the-same-content-again), it updates that item. Your usual receive settings still apply. Even if you sync items restored from history, Unic does not forward an incoming copy to other devices.
+When Unic verifies an exact match with an available, unexpired item in [local history](./history-and-search#copying-or-receiving-the-same-content-again), it updates that item. Your usual receive settings still apply. Even if you sync items restored from history, Unic does not forward copies received through Unic to other devices.
 
 - Unic checks text received from paired devices in the last 3 seconds to avoid sending it straight back. It starts sending without waiting for messages from other devices.
 - If two devices copy the same text at nearly the same time, each may send it once. When the incoming text exactly matches what you just copied, Unic leaves your clipboard alone. You can still copy the received text from history.
@@ -94,22 +100,9 @@ Because iOS suspends background apps and limits silent clipboard reads, choose a
 </Tab>
 <Tab value="Android Mobile">
 
-On Android, toggle **Auto-copy received** and **Auto-send copied** separately under **Settings → Clipboard sync**.
+On Android, open **Settings** and look under **Clipboard sync** to toggle **Auto-copy received** and **Auto-send copied** separately.
 
-Open **Settings → Background → Background reading** to choose a method: **Shizuku** (recommended, no overlay), **ADB events** (triggered on copy), or **Timed polling** (no computer needed). See [Background Clipboard Access Methods](./mobile#background-clipboard-access-methods) for setup details.
-
-<div className="my-4 flex flex-wrap justify-center gap-6">
-  <img
-    src="/images/docs/core-features/android-clipboard-list.png"
-    alt="Android card-based clipboard history showing text, links, images, and files"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-  <img
-    src="/images/docs/core-features/android-sync-settings.png"
-    alt="Android Clipboard Sync settings for Auto-copy received, Auto-send copied, and background access"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-</div>
+Open **Settings → Background → Background clipboard access** to choose **Shizuku** (no overlay), **ADB events** (triggered on copy), or **Timed polling** (no computer needed). See [Background Clipboard Access Methods](./mobile#background-clipboard-access-methods) for setup details.
 
 </Tab>
 </Tabs>
@@ -139,7 +132,8 @@ First [approve LAN Direct on both devices](./devices#enable-lan-direct-for-paire
 
 ## Common Settings
 
-- To **pause or resume sync**, open **Settings → Sync** on your computer or phone and toggle **Enable sync**. Pausing stops sending and receiving on this device while keeping your history and pairings.
+- On your computer, choose **Pause sync** or **Resume sync** from the Unic system tray menu. On macOS, right-click the Unic icon in the menu bar to open this menu.
+- On your computer or phone, you can also toggle **Enable sync** under **Settings → Sync**. Pausing stops sending and receiving on this device while keeping your history and pairings.
 - On your phone, open **Settings → Clipboard sync** to adjust **Auto-send copied** and **Auto-copy received** separately. With **Auto-copy received** off, your phone can still receive items without changing your clipboard.
 - To use **LAN Direct**, turn it on under **Settings → Sync → Sync behavior** on Desktop. Both devices must also approve LAN Direct.
 - Set the **Cross-network file limit** (up to 100 MiB) under **Settings → Sync** on Desktop or **Settings → Storage** on Mobile. Hybrid Relay has its own size limit.

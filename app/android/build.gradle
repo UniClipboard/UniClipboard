@@ -1,0 +1,189 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.12.0'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.20'
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.1.20'
+    }
+}
+
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+apply from: 'windows-aidl.gradle'
+
+kotlin { jvmToolchain(17) }
+
+repositories { google(); mavenCentral() }
+
+def host = file('host')
+def lab = providers.gradleProperty('unicLab').map { it.toBoolean() }.getOrElse(false)
+def channel = providers.gradleProperty('unicChannel').getOrElse('dev')
+if (!(channel in ['dev', 'direct', 'play', 'fdroid']) || (lab && channel != 'dev')) {
+    throw new GradleException('Invalid Android distribution or Lab combination')
+}
+def production = channel != 'dev'
+def scheme = production ? 'uniclipboard' : 'uniclipboard-ui-shell'
+def product
+if (!lab) {
+    def config = providers.exec {
+        commandLine System.getenv('UNIC_PYTHON') ?: (File.separator == '/' ? 'python3' : 'python'),
+            '-B', file('../../tools/release/mobile.py').absolutePath, 'config'
+    }.standardOutput.asText.get()
+    product = new groovy.json.JsonSlurper().parseText(config).android
+    if (production && project.hasProperty('devStore')) throw new GradleException('Signing is external for distribution builds')
+}
+def binding = file('host/libs/unic-engine.aar')
+// Never advertise a transitive library's ABI if that ABI has no Engine implementation.
+def engineAbis = [] as Set
+if (binding.isFile()) {
+    new java.util.zip.ZipFile(binding).withCloseable { archive ->
+        archive.entries().each { entry ->
+            def match = entry.name =~ /^jni\/([^\/]+)\/libgojni\.so$/
+            if (match.matches()) engineAbis.add(match.group(1))
+        }
+    }
+}
+def requestedAbis = providers.gradleProperty('unicAbiFilters').orNull?.split(',') as Set
+def targetAbis = lab ? ['x86_64'] as Set : requestedAbis ?: engineAbis
+if (production && !requestedAbis) throw new GradleException('Specify -PunicAbiFilters for distribution')
+if (channel == 'play' && targetAbis != ['arm64-v8a', 'x86_64'] as Set) throw new GradleException('Invalid Play ABIs')
+if (channel == 'direct' && targetAbis.size() != 1) throw new GradleException('Build one direct APK per ABI')
+if (channel == 'fdroid' && targetAbis != ['arm64-v8a'] as Set) throw new GradleException('Invalid F-Droid ABI')
+def verifyBinding = tasks.register('verifyBinding') {
+    inputs.files(binding)
+    doLast {
+        if (!binding.isFile()) throw new GradleException('Build Android bindings first. See app/android/README.md.')
+        if (!targetAbis || !engineAbis.containsAll(targetAbis)) {
+            throw new GradleException('The Android binding does not include the required ABI.')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn verifyBinding }
+def icons = file('icons')
+def glyphSource = layout.buildDirectory.dir('generated/glyphs')
+def glyphs = tasks.register('generateGlyphs') {
+    def maps = files("$icons/Ionicons.json", "$icons/MaterialIcons.json")
+    def sources = fileTree('src/main/java') { include '**/*.kt' }
+    inputs.files(maps, sources)
+    outputs.dir(glyphSource)
+    doLast {
+        def used = sources.files.collectMany { (it.getText("UTF-8") =~ /"([a-z0-9_-]+)"/).collect { m -> m[1] } }.toSet()
+        def out = glyphSource.get().file('GlyphCodes.java').asFile
+        out.parentFile.mkdirs()
+        out.withWriter("UTF-8") { w ->
+            w.println 'package app.uniclipboard.engine; final class GlyphCodes {'
+            maps.each { f ->
+                def method = f.name.startsWith("Ion") ? "ion" : "material"
+                w.println "static int $method(String name) { switch(name) {"
+                new groovy.json.JsonSlurper().parse(f).each { key, value ->
+                    if (used.contains(key)) w.println "case \"$key\": return $value;"
+                }
+                w.println 'default: throw new IllegalArgumentException(name); } }'
+            }
+            w.println '}'
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn glyphs }
+
+android {
+    // In-app locale selection must work without fetching language splits.
+    bundle {
+        language {
+            enableSplit false
+        }
+    }
+    androidResources {
+        generateLocaleConfig = true
+        localeFilters += ['en', 'zh', 'ru', 'pt-rBR']
+    }
+    namespace 'app.uniclipboard.engine'
+    compileSdk 36
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    defaultConfig {
+        applicationId production ? product.application_id : 'app.uniclipboard.android.dev'
+        manifestPlaceholders = [appLabel: 'Unic', callbackScheme: scheme]
+        buildConfigField 'String', 'CLOUD_SCHEME', '"' + scheme + '"'
+        buildConfigField 'String', 'CHANNEL', '"' + channel + '"'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        minSdk 29
+        targetSdk 36
+        versionCode !lab ? product.build_number as int : 1
+        versionName lab ? '0.1-lab' : product.version
+        buildConfigField 'boolean', 'LAB', lab.toString()
+        ndk { abiFilters.addAll(targetAbis) }
+    }
+    buildFeatures {
+        compose true
+        aidl true
+        buildConfig true
+    }
+    sourceSets.main {
+        java.srcDir glyphSource
+        java.srcDir "$host/src/main/java"
+        aidl.srcDir "$host/src/main/aidl"
+        res.srcDir "$host/src/main/res"
+        if (lab) {
+            java.srcDir 'src/lab/java'
+            manifest.srcFile 'src/lab/AndroidManifest.xml'
+        } else {
+            java.srcDir "$host/src/scanner/java"
+        }
+    }
+    if (channel == 'play') {
+        sourceSets.release.manifest.srcFile 'src/play/AndroidManifest.xml'
+        sourceSets.debug.manifest.srcFile 'src/play/AndroidManifest.xml'
+    }
+    if (channel == 'direct') {
+        sourceSets.release.manifest.srcFile 'src/direct/AndroidManifest.xml'
+    }
+    if (production) {
+        sourceSets.release.res.srcDir 'src/distribution/res'
+    }
+    if (project.hasProperty('devStore')) {
+        signingConfigs.debug.storeFile = file(project.property('devStore'))
+    }
+    buildTypes.release {
+        if (!production) signingConfig signingConfigs.debug
+        minifyEnabled true
+        shrinkResources true
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), "$host/shizuku-provider-rules.pro"
+    }
+    lint {
+        fatal 'Aligned16KB'
+    }
+    packaging.jniLibs.useLegacyPackaging = channel != 'play'
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("debug")) { variant ->
+        if (production) variant.enable = false
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.16.0'
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4:1.11.0-beta02'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest:1.11.0-beta02'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel:2.10.0'
+    implementation files(binding)
+    implementation 'androidx.documentfile:documentfile:1.1.0'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'androidx.activity:activity-compose:1.8.2'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
+    implementation 'androidx.savedstate:savedstate-ktx:1.4.0'
+    implementation 'androidx.autofill:autofill:1.3.0'
+    implementation 'androidx.window:window:1.5.1'
+    implementation 'androidx.compose.material3:material3:1.5.0-alpha17'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+    implementation 'dev.rikka.hidden:compat:4.4.0'
+    compileOnly 'dev.rikka.hidden:stub:4.4.0'
+}

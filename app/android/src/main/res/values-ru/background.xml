@@ -1,0 +1,23 @@
+<resources>
+    <string name="bg_continue">Продолжить</string>
+    <string name="bg_light">Фоновый режим без постоянного уведомления</string>
+    <string name="bg_paused">Временно приостановлено. Перезапустите приложение или возобновите здесь.</string>
+    <string name="bg_directions">Синхронизация и сеть</string>
+    <string name="bg_cellular">Использовать мобильную сеть в фоне</string>
+    <string name="bg_wifi_hint">Выключите для работы только по Wi-Fi</string>
+    <string name="bg_reliable">Работа в фоне</string>
+    <string name="bg_notification">Постоянное уведомление службы</string>
+    <string name="bg_notification_help">Снижает риск остановки синхронизации</string>
+    <string name="bg_power">Отключить оптимизацию батареи</string>
+    <string name="bg_power_help">Разрешите Unic работать в режиме экономии энергии. Расход заряда может увеличиться. Подтвердите в настройках системы.</string>
+    <string name="bg_recents">Скрыть из недавних приложений</string>
+    <string name="bg_recents_help">Откройте Unic через значок или уведомление</string>
+    <string name="bg_start">Включить фоновый обмен и постоянное уведомление. Работают только разрешённые направления. Доступ к буферу требует отдельного разрешения.</string>
+    <string name="bg_upload_help">Отправлять изменения буфера доверенным устройствам в фоне?</string>
+    <string name="bg_warning">Без уведомления Android может остановить синхронизацию в любой момент.</string>
+    <string name="bg_poll">Не нужен компьютер. Требуется показ поверх окон. Захват фокуса каждую секунду может мешать вводу и играм.</string>
+    <string name="bg_event">Читает после копирования для экономии энергии. Разрешите показ поверх окон и отладку USB. Выполните команду ADB на компьютере после каждой установки.</string>
+    <string name="bg_shizuku">Проверки без наложения окон. Запустите Shizuku и разрешите доступ Unic. После перезагрузки может потребоваться повторный запуск.</string>
+    <string name="bg_miui">Отключить системное ограничение буфера MIUI через Shizuku?</string>
+    <string name="bg_current">Уже выбран</string>
+</resources>

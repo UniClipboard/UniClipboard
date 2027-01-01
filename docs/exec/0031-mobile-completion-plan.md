@@ -77,7 +77,7 @@
 
 #### M1.2 TS ↔ Go 绑定层契约统一（覆盖 G02）
 
-- [x] 修正 [nativeModule.ts](../../app/expo/src/engine/nativeModule.ts) 与 [store.ts](../../app/expo/src/engine/store.ts)：
+- [x] 修正 [nativeModule.ts](https://github.com/UniClipboard/UniClipboard/blob/c3158237900225c2d9190f1fb98699aff2da57b7/app/expo/src/engine/nativeModule.ts) 与 [store.ts](https://github.com/UniClipboard/UniClipboard/blob/c3158237900225c2d9190f1fb98699aff2da57b7/app/expo/src/engine/store.ts)：
   - `setBindingSync`：请求 JSON 字段统一为 `enabled`（与 `bindings/mobile/engine.go` 一致）。
   - `getPairingCode`：显式定义 `{ exists: boolean; code: string; expires_at_ms: number }`，当 `!res.exists` 时向 store 写入 `null`。
   - `pairCandidate`：补传必填 `request_id`（幂等 UUID），改用 `callString` 接收 `OperationID`，并接入操作状态跟踪。
@@ -261,7 +261,7 @@ configuration, diagnostics, candidate workflows, and remaining activation checks
 
 #### M5.1 正式产品标识与权限配置（覆盖 G14）
 
-- [ ] 更新 [app/expo/app.json](../../app/expo/app.json)（并移除 `UI Shell` 过渡命名）：
+- [ ] 更新 [app/expo/app.json](https://github.com/UniClipboard/UniClipboard/blob/c3158237900225c2d9190f1fb98699aff2da57b7/app/expo/app.json)（并移除 `UI Shell` 过渡命名）：
   - 正式应用名称（`Unic`）、生产 iOS `bundleIdentifier` 与 Android `package`（核对 v1 覆盖升级策略，保持与已有商店应用一致或按 0018/0025 明确定义替换策略）。
   - 配置生产 App Group、Keychain Access Group、URL Scheme / Associated Domains。
   - 补全隐私权限声明：iOS `NSLocalNetworkUsageDescription`、`NSPhotoLibraryAddUsageDescription`、`NSPhotoLibraryUsageDescription`、`NSCameraUsageDescription`、`NSFaceIDUsageDescription`；Android 相机/通知/前台服务/网络权限。
@@ -277,7 +277,7 @@ configuration, diagnostics, candidate workflows, and remaining activation checks
 - [ ] 扩展 `.github/workflows/`：
   - 新增 `bindings/mobile` Go 测试作业（`cd bindings && go test -race ./...`）及根模块边界测试联动。
   - 新增移动端原生构建校验工作流（`gomobile bind` + iOS Simulator `xcodebuild` + Android `assembleRelease`），替换仅跑前端 bundle 的单一检查。
-  - 升级 `app/expo/e2e/flows/` Maestro 用例覆盖真实 live Engine 路径（Setup、历史读写、搜索、配对页、设置），并在 macOS runner 上定期/按需执行产出 `receipt.json`。
+  - 升级 `app/mobile/e2e/flows/` Maestro 用例覆盖真实 live Engine 路径（Setup、历史读写、搜索、配对页、设置），并在 macOS runner 上定期/按需执行产出 `receipt.json`。
 - [ ] 补齐独立移动发布工作流（写入 `release/products.toml` 的 `android`/`ios` targets）：
   - iOS：代码签名（Provisioning Profile / App Store Connect API Key）→ IPA 构建 → TestFlight / App Store 上传。
   - Android：发布 Keystore 签名 → AAB 构建 → Google Play 内部测试轨道 / 正式轨道上传 + GitHub Release 校验和清单。
@@ -288,7 +288,7 @@ configuration, diagnostics, candidate workflows, and remaining activation checks
   - [docs/architecture/overview.md](../architecture/overview.md)
   - [docs/architecture/releases.md](../architecture/releases.md)
   - [docs/contracts/engine-contract.md](../contracts/engine-contract.md) / [docs/contracts/history-contract.md](../contracts/history-contract.md)（如有补充约束说明）
-  - [app/expo/README.md](../../app/expo/README.md)、[app/ios/README.md](../../app/ios/README.md)、[app/android/README.md](../../app/android/README.md)、[AGENTS.md](../../AGENTS.md)
+  - [app/expo/README.md](https://github.com/UniClipboard/UniClipboard/blob/c3158237900225c2d9190f1fb98699aff2da57b7/app/expo/README.md)、[app/ios/README.md](../../app/ios/README.md)、[app/android/README.md](../../app/android/README.md)、[AGENTS.md](../../AGENTS.md)
 - [ ] 运行 `make docs-check` 零错误后，按 [文档生命周期](../decisions/README.md) 流程将 0031 归档。
 
 ---

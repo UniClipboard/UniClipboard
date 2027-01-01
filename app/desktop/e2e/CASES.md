@@ -30,6 +30,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [desktop-native-processes](cases/desktop-native-processes.txtar) | native | isolated | Verify independent native roles and Helper-owned Cue suppression with an isolated directory clipboard. |
 | [desktop-owned-service](cases/desktop-owned-service.txtar) | process | isolated | Verify owned service recovery, GUI-only restart and full restart in a private Desktop installation. |
 | [desktop-processes](cases/desktop-processes.txtar) | process | isolated | Verify independent Desktop role lifetimes, refusal of a CLI temporary service and Quick Panel hold progress through the running Helper. |
+| [diagnostic-reports](cases/diagnostic-reports.txtar) | view | isolated | Share an approved, filtered snapshot and recover its receipt after an uncertain upload. |
 | [event-wakeup](cases/event-wakeup.txtar) | process | isolated | Exercise actual service events, content completions and recovery through stopped production renderers. |
 | [external-sync-workflow](cases/external-sync-workflow.txtar) | native | isolated | Configure a runtime instance and pair through an external Go backend with Tailcat disabled. |
 | [first-install-setup](cases/first-install-setup.txtar) | process | isolated | Verify shared CLI and Desktop setup and migration through production binaries, Engine, SQLite and a service process. |
@@ -50,7 +51,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [interaction-motion](cases/interaction-motion.txtar) | view | isolated | Favorite press at 0.96 scale, release during acknowledgement, cancellation, selection reversal, in-window popups and Reduce Motion. |
 | [nearby-pairing](cases/nearby-pairing.txtar) | process | local-lan | Pair two fresh local services through the real Desktop sheets in both directions. |
 | [pairing-inline-approval](cases/pairing-inline-approval.txtar) | native | isolated | Approve an incoming device from the invitation page of the real Desktop. |
-| [peer-device-info](cases/peer-device-info.txtar) | view | isolated | Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |
+| [peer-device-info](cases/peer-device-info.txtar) | view | isolated | Verify device information, pairing cat coats, live peer updates, isolated demo fixtures, and settings panel scrolling in software-rendered views. |
 | [plugin-management-admission](cases/plugin-management-admission.txtar) | process | isolated | Exercise the production Engine through two isolated instances. |
 | [plugin-management](cases/plugin-management.txtar) | native | isolated | Check instance availability, stale clicks and saved state across restart in native plugin settings. |
 | [plugin-workspace](cases/plugin-workspace.txtar) | view | isolated | Show skipped platform releases at minimum window size and refresh an instance's settings after replacing its implementation. |
@@ -68,7 +69,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [settings-backup](cases/settings-backup.txtar) | process | isolated | Verify portable allowlisting, strict preflight, preview confirmation, revision conflicts and restart persistence. |
 | [settings-cloud-relay](cases/settings-cloud-relay.txtar) | view | isolated | Verify official credential origin binding, static fallback isolation, and the host relay mode used by the Desktop quota display. |
 | [settings-diagnostics](cases/settings-diagnostics.txtar) | process | isolated | Verify persistent logging, bounded overrides, telemetry controls and safe diagnostic export through production processes. |
-| [settings-download-proxy](cases/settings-download-proxy.txtar) | view | isolated | Verify that download routing is editable and local to this profile. |
+| [settings-download-proxy](cases/settings-download-proxy.txtar) | view | isolated | Verify that the network proxy applies only to this profile and can be changed without restarting. |
 | [settings-external-api](cases/settings-external-api.txtar) | view | isolated | Verify the independent settings page, opt-in listener and read and write permission controls. |
 | [settings-notification-refresh](cases/settings-notification-refresh.txtar) | view | isolated | Verify the production notification settings layout while permission reads and host actions are pending and after they complete. |
 | [settings-shortcut-editor](cases/settings-shortcut-editor.txtar) | view | isolated | Add, change and remove a single-key hold alongside a regular shortcut using the Desktop editor. |

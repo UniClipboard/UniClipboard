@@ -65,12 +65,16 @@ Simulator build. It uses the common
 The controller freezes the runner and Go fixture inputs. The simulator
 runner checks the installed App hashes against the prebuilt input.
 
-The mobile E2E driver long-presses the image in the sender's history and taps Send To.
+The mobile E2E driver sends a generated PNG from history. For
+`p2p_clipboard` it copies the PNG on the dedicated simulator and submits
+it through Add → Clipboard. It checks progress in the transfer center after
+returning to the app. Other cases use Send To.
 The two embedded Engines use fresh profiles, local DERP, and a controlled
 Relay fixture. The receiver's stored PNG and the sender's authenticated
 receipt determine delivery. The simulator-only Go overlay paces P2P part
-reads after the session selects the framed or legacy reader and before
-payload decoding. Paced cases verify read samples covering the complete PNG
+reads before payload decoding at the receiver. In `p2p_long` it paces
+source reads at the sender instead. That case checks the sending tile
+after 61 seconds and requires a receipt after the first minute. Paced cases verify read samples covering the complete PNG
 and an elapsed time consistent with the configured bandwidth. The report
 records both elapsed times and labels the endpoints as iOS simulators. Native
 operation captures and public checksums remain available after the controller
@@ -124,7 +128,7 @@ The documentation checker excludes generated `.cache` trees, as it excludes othe
 
 ## Gaps
 
-Native system clipboard access, additional mobile scenarios and physical iOS devices remain outside the iOS simulator catalog. Concurrent senders, additional pairing graphs, physical macOS AppKit `NSWorkspaceDidWakeNotification` delivery and physical Wi-Fi switching remain outside the CLI catalog (the optional `wake-refresh` scenario with `transport = "parallels"` exercises real-Tailcat connection refresh, `POST /v1/network/changed` half-open detection, and VM freeze/resume recovery). Abrupt power loss and bounded idle crash detection are not part of cooperative service-stop acceptance. Controller operating systems require separate native acceptance even when their target workers have been verified. Actual CLI platform coverage and retained failures are recorded in the [acceptance receipt](../exec/real-machine-harness.md).
+Clipboard sharing with a host Mac and physical iOS devices remain outside the iOS simulator catalog. Concurrent senders, additional pairing graphs, physical macOS AppKit `NSWorkspaceDidWakeNotification` delivery and physical Wi-Fi switching remain outside the CLI catalog (the optional `wake-refresh` scenario with `transport = "parallels"` exercises real-Tailcat connection refresh, `POST /v1/network/changed` half-open detection, and VM freeze/resume recovery). Abrupt power loss and bounded idle crash detection are not part of cooperative service-stop acceptance. Controller operating systems require separate native acceptance even when their target workers have been verified. Actual CLI platform coverage and retained failures are recorded in the [acceptance receipt](../exec/real-machine-harness.md).
 
 
 ## Two-host transfer comparison

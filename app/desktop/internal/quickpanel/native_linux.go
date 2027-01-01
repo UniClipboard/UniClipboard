@@ -219,6 +219,11 @@ func (p *x11Platform) keycodes(symbols []xproto.Keysym) []byte {
 	return codes
 }
 
+func (p *x11Platform) DropButtonDown() bool {
+	pointer, err := xproto.QueryPointer(p.conn, p.root).Reply()
+	return err == nil && pointer != nil && pointer.Mask&xproto.ButtonMask1 != 0
+}
+
 func (p *x11Platform) HoldKey(key string) func() (bool, bool) {
 	symbols := nativekey.XKeysyms(key)
 	codes := p.keycodes(symbols)
@@ -242,7 +247,7 @@ func (p *x11Platform) HoldKey(key string) func() (bool, bool) {
 
 func (p *x11Platform) modifierSnapshot(modifier string) func() (bool, bool) {
 	symbols := map[string][]xproto.Keysym{
-		"alt": {0xffe9, 0xffea}, "control": {0xffe3, 0xffe4}, "meta": {0xffeb, 0xffec, 0xffe7, 0xffe8},
+		"shift": {0xffe1, 0xffe2}, "ctrl": {0xffe3, 0xffe4}, "alt": {0xffe9, 0xffea}, "control": {0xffe3, 0xffe4}, "meta": {0xffeb, 0xffec, 0xffe7, 0xffe8},
 	}[modifier]
 	codes := p.keycodes(symbols)
 	if len(codes) == 0 {
@@ -264,3 +269,5 @@ func (p *x11Platform) modifierSnapshot(modifier string) func() (bool, bool) {
 		return
 	}
 }
+
+func (p *x11Platform) DropModifiers(key string) func() (bool, bool) { return p.modifierSnapshot(key) }

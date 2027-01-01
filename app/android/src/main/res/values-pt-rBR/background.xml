@@ -1,0 +1,23 @@
+<resources>
+    <string name="bg_continue">Continuar</string>
+    <string name="bg_light">Segundo plano sem notificação permanente</string>
+    <string name="bg_paused">Pausado. Reinicie o app ou retome aqui.</string>
+    <string name="bg_directions">Sincronização e rede</string>
+    <string name="bg_cellular">Usar dados móveis em segundo plano</string>
+    <string name="bg_wifi_hint">Desative para usar apenas Wi-Fi</string>
+    <string name="bg_reliable">Confiabilidade em segundo plano</string>
+    <string name="bg_notification">Notificação permanente do serviço</string>
+    <string name="bg_notification_help">Ajuda a manter a sincronização ativa</string>
+    <string name="bg_power">Ignorar otimizações de bateria</string>
+    <string name="bg_power_help">Permita a sincronização na economia de bateria. Isso pode consumir mais energia. Confirme nas configurações.</string>
+    <string name="bg_recents">Ocultar nos apps recentes</string>
+    <string name="bg_recents_help">Abra o Unic pelo ícone ou pela notificação</string>
+    <string name="bg_start">Ativar recebimento, envio e notificação permanente. Só as direções habilitadas serão usadas. A área de transferência requer permissão separada.</string>
+    <string name="bg_upload_help">Enviar alterações da área de transferência a dispositivos confiáveis em segundo plano?</string>
+    <string name="bg_warning">Sem a notificação, o Android poderá interromper a sincronização.</string>
+    <string name="bg_poll">Dispensa computador. Requer sobreposição. O foco a cada segundo pode interromper a digitação e jogos.</string>
+    <string name="bg_event">Lê após copiar para poupar energia. Permita sobreposição e depuração USB. Execute o comando ADB no computador a cada instalação.</string>
+    <string name="bg_shizuku">Verificação periódica sem sobreposição. Inicie o Shizuku e autorize o Unic. Pode ser necessário reiniciar o serviço após reiniciar o dispositivo.</string>
+    <string name="bg_miui">Desativar a restrição do sistema da área de transferência MIUI pelo Shizuku?</string>
+    <string name="bg_current">Em uso</string>
+</resources>

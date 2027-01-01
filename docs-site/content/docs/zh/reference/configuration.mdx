@@ -32,6 +32,8 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 
 <Callout type="warn">
 如果文件存在语法错误、未知键或非法值，整份修改会被忽略，继续沿用上一份有效配置直到修正。`unic config` 会在顶部显示具体错误以及需要重启的键。
+
+桌面端每次发送[诊断报告](../help/export-diagnostic-logs#在桌面端分享诊断报告)相关请求前，都会检查 `config.toml`。如果文件缺失、无法读取或配置无效，Unic 不会发出这次请求。
 </Callout>
 
 大小类的值可写字节数，也可写 `"512MB"`、`"2GiB"` 等字符串（均按 1024 进制换算）。
@@ -45,7 +47,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 
 ## `[desktop]`
 
-这里可以设置桌面端的外观和行为。命令行安装插件时也会使用当前配置中的下载代理。
+这里可以设置桌面端的外观和行为。命令行安装插件时也会使用当前配置中的网络代理。
 
 | 键 | 默认值 | 说明与取值 |
 |---|---|---|
@@ -56,8 +58,11 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `start_in_background` | `false` | 启动时不显示主窗口；下次启动生效 |
 | `system_window_frame` | `false` | 使用系统原生标题栏；关闭并重开窗口后生效 |
 | `tray_icon` | `"cat"` | 托盘图标样式：`cat`、`glyph`；立即生效 |
-| `download_proxy` | `"auto"` | [下载代理](#下载代理)。省略或留空也使用自动设置。手动设置支持 HTTP 和 SOCKS5。 |
+| `download_proxy` | `"auto"` | [网络代理](#网络代理)。省略或留空也使用自动设置。手动设置支持 HTTP 和 SOCKS5。 |
 | `update_channel` | `"stable"` | 更新通道：`stable` 或 `alpha`（见[安装与发布通道](../getting-started/install)）；下次检查更新生效 |
+| `drop.enabled` | `true` | 在 **设置 → 闪传** 开启或关闭[闪传](../core-features/drop)。支持 Windows、macOS 和 Linux X11 |
+| `drop.key` | `"alt"` | 开始拖动后长按的唤起键，可选 `"alt"`（macOS 上为 Option）、`"shift"` 或 `"ctrl"` |
+| `drop.hold_ms` | `500` | 长按时长（毫秒），可选 `500`、`750`、`1000` 或 `1500` |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其他 `"Ctrl+Alt+V"` | [快捷面板](../core-features/quick-panel)快捷键。还支持 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"`、`"Win+V"`（仅 Windows）或 `""`（关闭） |
 | `quick_panel_double_tap` | `""`（关闭） | 双击修饰键打开快捷面板。可选 `alt`、`control` 或 `meta`。在 macOS 上分别对应 `⌥`（Option）、`⌃`（Control）和 `⌘`（Command） |
 | `quick_panel_copy_only` | `false` | 设为 `true` 后，[快捷面板](../core-features/quick-panel)只复制所选内容，不自动粘贴。关闭后恢复 `quick_panel_double_click` 的设置。 如需回退到不支持此选项的旧版本，请先从 `config.toml` 的 `[desktop]` 中删除此行。即使值为 `false`，旧版本也会拒绝加载配置。 |
@@ -129,9 +134,9 @@ extends = "vim"
 | `files` | `true` | 复制文件时显示提示 |
 | `preview` | `true` | 开启图片提示后，显示可用的图片缩略图。共享屏幕时可设为 `false` |
 
-### 下载代理
+### 网络代理
 
-如果网络要求通过代理下载，请打开桌面端 **设置 → 通用 → 网络 → 下载代理**。此设置只影响[插件市场](../plugins/marketplace)刷新、插件安装与更新，以及[桌面端更新](../getting-started/install#更新桌面端)检查和下载。它不改变配对、同步传输或插件运行时的网络连接。
+打开桌面端 **设置 → 通用 → 网络 → 网络代理**。此设置适用于[插件市场](../plugins/marketplace)刷新、插件安装与更新、[桌面端更新](../getting-started/install#更新桌面端)检查和下载，以及[诊断报告](../help/export-diagnostic-logs#在桌面端分享诊断报告)。它不影响配对、同步传输、遥测或插件运行时的网络连接。
 
 - **使用自动设置（默认）**。将输入框留空。Windows 优先使用当前用户的系统代理设置。系统未配置代理时，Unic 使用代理环境变量。macOS 和 Linux 也使用代理环境变量。
 - **手动输入代理地址**。格式为 `http://主机名:端口` 或 `socks5://主机名:端口`。端口范围为 1–65535。请勿填写账号、密码、路径或查询参数。手动代理不可用时，Unic 不会改为直连。
@@ -165,6 +170,8 @@ enabled = false
 | `telemetry.traces.enabled` | `true` | 链路追踪（固定 1% 采样） |
 
 各信号开关均支持热加载，详见[诊断与日志](./diagnostics)。
+
+这些遥测设置不控制[桌面端和 iPhone 诊断报告](./diagnostics#桌面端和-iphone-诊断报告)。关闭遥测后仍可手动分享。每次上传都需要单独确认。
 
 ## `[sync]`
 

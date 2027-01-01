@@ -1,4 +1,207 @@
 {
+  "离线可中转": {
+    "en": "Offline · relay available",
+    "ja": "オフライン・中継可",
+    "pt-BR": "Offline · retransmissão",
+    "ru": "Офлайн · доступен сервер",
+    "de": "Offline · Relay verfügbar"
+  },
+  "P2P 直连": {
+    "en": "P2P direct",
+    "ja": "P2P 直接接続",
+    "pt-BR": "P2P direto",
+    "ru": "P2P напрямую",
+    "de": "P2P direkt"
+  },
+  "P2P 中继": {
+    "en": "P2P relay",
+    "ja": "P2P リレー",
+    "pt-BR": "Retransmissão P2P",
+    "ru": "Ретрансляция P2P",
+    "de": "P2P-Relay"
+  },
+  "无法读取设备": {
+    "en": "Couldn’t load devices",
+    "ja": "デバイスを取得できません",
+    "pt-BR": "Falha ao listar dispositivos",
+    "ru": "Не удалось загрузить устройства",
+    "de": "Geräte konnten nicht geladen werden"
+  },
+  "暂无已配对设备": {
+    "en": "No paired devices",
+    "ja": "ペアリング済みのデバイスはありません",
+    "pt-BR": "Nenhum dispositivo pareado",
+    "ru": "Нет сопряжённых устройств",
+    "de": "Keine gekoppelten Geräte"
+  },
+  "正在准备": {
+    "en": "Preparing…",
+    "ja": "準備中…",
+    "pt-BR": "Preparando…",
+    "ru": "Подготовка…",
+    "de": "Vorbereitung…"
+  },
+  "无法读取拖放内容": {
+    "en": "Can’t read the selection. Drag it again.",
+    "ja": "読み取れません。もう一度ドラッグしてください。",
+    "pt-BR": "Não foi possível ler. Arraste novamente.",
+    "ru": "Не удалось прочитать. Перетащите ещё раз.",
+    "de": "Auswahl nicht lesbar. Erneut ziehen."
+  },
+  "送达未确认": {
+    "en": "Delivery unconfirmed",
+    "ja": "配信未確認",
+    "pt-BR": "Entrega não confirmada",
+    "ru": "Доставка не подтверждена",
+    "de": "Zustellung nicht bestätigt"
+  },
+  "设备不可用，请检查同步设置": {
+    "en": "Device unavailable. Check sync settings.",
+    "ja": "デバイスを利用できません。同期設定を確認してください。",
+    "pt-BR": "Dispositivo indisponível. Verifique a sincronização.",
+    "ru": "Устройство недоступно. Проверьте синхронизацию.",
+    "de": "Gerät nicht verfügbar. Synchronisierung prüfen."
+  },
+  "无法发送": {
+    "en": "Couldn’t send",
+    "ja": "送信できません",
+    "pt-BR": "Falha ao enviar",
+    "ru": "Не удалось отправить",
+    "de": "Senden fehlgeschlagen"
+  },
+  "对方未接收": {
+    "en": "Recipient didn’t accept",
+    "ja": "受信されませんでした",
+    "pt-BR": "O destinatário não aceitou",
+    "ru": "Получатель не принял",
+    "de": "Empfang abgelehnt"
+  },
+  "超过传输上限，请尝试局域网直连": {
+    "en": "Transfer limit exceeded. Try a direct LAN connection.",
+    "ja": "上限を超えました。LAN 直接接続をお試しください。",
+    "pt-BR": "Limite excedido. Tente uma conexão LAN direta.",
+    "ru": "Превышен лимит. Попробуйте прямое LAN-соединение.",
+    "de": "Limit überschritten. Direkte LAN-Verbindung versuchen."
+  },
+  "可用空间或额度不足": {
+    "en": "Not enough storage or quota",
+    "ja": "空き容量または利用枠が不足しています",
+    "pt-BR": "Espaço ou cota insuficiente",
+    "ru": "Недостаточно места или квоты",
+    "de": "Speicherplatz oder Kontingent erschöpft"
+  },
+  "没有发送权限": {
+    "en": "No permission to send",
+    "ja": "送信権限がありません",
+    "pt-BR": "Sem permissão para enviar",
+    "ru": "Нет разрешения на отправку",
+    "de": "Keine Sendeberechtigung"
+  },
+  "局域网连接不可用": {
+    "en": "LAN connection unavailable",
+    "ja": "LAN 接続を利用できません",
+    "pt-BR": "Conexão LAN indisponível",
+    "ru": "Локальная сеть недоступна",
+    "de": "LAN-Verbindung nicht verfügbar"
+  },
+  "正在读取设备…": {
+    "en": "Loading devices…",
+    "ja": "デバイスを取得中…",
+    "pt-BR": "Carregando dispositivos…",
+    "ru": "Загрузка устройств…",
+    "de": "Geräte werden geladen…"
+  },
+  "打开闪传": {
+    "en": "Open Drop",
+    "ja": "Drop を開く",
+    "pt-BR": "Abrir Drop",
+    "ru": "Открыть Drop",
+    "de": "Drop öffnen"
+  },
+  "闪传设置": {
+    "en": "Drop settings",
+    "ja": "Drop の設定",
+    "pt-BR": "Configurações do Drop",
+    "ru": "Настройки Drop",
+    "de": "Drop-Einstellungen"
+  },
+  "闪传": {
+    "en": "Drop",
+    "ja": "Drop",
+    "pt-BR": "Drop",
+    "ru": "Drop",
+    "de": "Drop"
+  },
+  "唤起方式": {
+    "en": "Activation",
+    "ja": "起動方法",
+    "pt-BR": "Ativação",
+    "ru": "Вызов",
+    "de": "Aktivierung"
+  },
+  "按住鼠标左键，再长按下方按键。": {
+    "en": "Hold the left mouse button, then hold the key below.",
+    "ja": "マウスの左ボタンを押したまま、下のキーを長押しします。",
+    "pt-BR": "Mantenha o botão esquerdo do mouse pressionado e segure a tecla abaixo.",
+    "ru": "Удерживая левую кнопку мыши, зажмите указанную ниже клавишу.",
+    "de": "Halten Sie die linke Maustaste und dann die folgende Taste gedrückt."
+  },
+  "Wayland 暂不支持闪传，请使用 X11 会话。": {
+    "en": "Drop is unavailable on Wayland. Use an X11 session.",
+    "ja": "Wayland は未対応です。X11 セッションをお使いください。",
+    "pt-BR": "O Drop não está disponível no Wayland. Use uma sessão X11.",
+    "ru": "В Wayland функция Drop пока недоступна. Используйте сеанс X11.",
+    "de": "Drop ist unter Wayland noch nicht verfügbar. Verwenden Sie eine X11-Sitzung."
+  },
+  "启用闪传": {
+    "en": "Enable Drop",
+    "ja": "Drop を有効にする",
+    "pt-BR": "Ativar Drop",
+    "ru": "Включить Drop",
+    "de": "Drop aktivieren"
+  },
+  "唤起键": {
+    "en": "Activation key",
+    "ja": "起動キー",
+    "pt-BR": "Tecla de ativação",
+    "ru": "Клавиша вызова",
+    "de": "Aktivierungstaste"
+  },
+  "长按时长": {
+    "en": "Hold duration",
+    "ja": "長押し時間",
+    "pt-BR": "Duração do toque",
+    "ru": "Длительность удержания",
+    "de": "Haltedauer"
+  },
+  "拖到设备头像上松开发送": {
+    "en": "Drop on a device avatar to send",
+    "ja": "デバイスのアイコンにドロップして送信",
+    "pt-BR": "Solte sobre o avatar do dispositivo para enviar",
+    "ru": "Перетащите на аватар устройства для отправки",
+    "de": "Zum Senden auf dem Gerätebild ablegen"
+  },
+  "选中文字、图片、文件或文件夹。唤出雷达后可松开按键，继续拖动。松在空白处可取消。": {
+    "en": "Select text, an image, files or a folder. Once the radar opens, release the key and keep dragging. Drop on empty space to cancel.",
+    "ja": "テキスト、画像、ファイル、フォルダを選びます。レーダーが開いたらキーを放してドラッグします。空白部分で放すとキャンセルできます。",
+    "pt-BR": "Selecione texto, imagem, arquivos ou uma pasta. Quando o radar abrir, solte a tecla e continue arrastando. Solte em uma área vazia para cancelar.",
+    "ru": "Выберите текст, изображение, файлы или папку. Когда появится радар, отпустите клавишу и продолжайте перетаскивать. Для отмены отпустите в пустом месте.",
+    "de": "Wählen Sie Text, ein Bild, Dateien oder einen Ordner aus. Wenn das Radar erscheint, lassen Sie die Taste los und ziehen Sie weiter. Zum Abbrechen auf einer freien Fläche loslassen."
+  },
+  "只发送给选中的设备": {
+    "en": "Send only to the selected device",
+    "ja": "選択したデバイスにのみ送信",
+    "pt-BR": "Enviar apenas ao dispositivo selecionado",
+    "ru": "Отправка только на выбранное устройство",
+    "de": "Nur an das ausgewählte Gerät senden"
+  },
+  "内容会加入剪贴板历史，保持本机系统剪贴板不变。": {
+    "en": "Drop adds the item to history and leaves your system clipboard unchanged.",
+    "ja": "履歴に追加しても、この端末のクリップボードは変わりません。",
+    "pt-BR": "O item entra no histórico sem alterar a área de transferência do sistema.",
+    "ru": "Элемент добавляется в историю. Системный буфер обмена не изменяется.",
+    "de": "Der Eintrag wird im Verlauf gespeichert. Die Zwischenablage bleibt unverändert."
+  },
   "展示方式": {
     "en": "Display options",
     "ja": "表示方法",
@@ -188,12 +391,12 @@
     "ru": "Примеры не изменяют буфер обмена.",
     "de": "Beispiele ändern die Zwischenablage nicht."
   },
-  "下载代理": {
-    "en": "Download proxy",
-    "ja": "ダウンロード用プロキシ",
-    "pt-BR": "Proxy de download",
-    "ru": "Прокси для загрузок",
-    "de": "Download-Proxy"
+  "网络代理": {
+    "en": "Network proxy",
+    "ja": "ネットワークプロキシ",
+    "pt-BR": "Proxy de rede",
+    "ru": "Сетевой прокси",
+    "de": "Netzwerkproxy"
   },
   "自动": {
     "en": "Automatic",
@@ -202,12 +405,19 @@
     "ru": "Автоматически",
     "de": "Automatisch"
   },
-  "仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。": {
-    "en": "Only for the plugin marketplace and app updates. Enter an HTTP or SOCKS5 URL, or leave blank for automatic settings.",
-    "ja": "プラグインストアとアプリの更新にのみ使用します。HTTP または SOCKS5 の URL を入力してください。空欄にすると自動設定になります。",
-    "pt-BR": "Somente para a loja de plugins e as atualizações do aplicativo. Insira uma URL HTTP ou SOCKS5 ou deixe em branco para usar a configuração automática.",
-    "ru": "Только для каталога плагинов и обновлений приложения. Введите адрес HTTP или SOCKS5. Оставьте поле пустым для автоматической настройки.",
-    "de": "Nur für den Plugin-Marktplatz und App-Updates. Geben Sie eine HTTP- oder SOCKS5-URL ein. Für automatische Einstellungen lassen Sie das Feld leer."
+  "用于插件市场、应用更新和诊断报告。支持 HTTP 和 SOCKS5，留空使用自动设置。": {
+    "en": "For the plugin marketplace, app updates and diagnostic reports. Enter an HTTP or SOCKS5 URL, or leave blank for automatic settings.",
+    "ja": "プラグインストア、アプリの更新、診断レポートに使います。HTTP または SOCKS5 の URL を入力してください。空欄で自動設定になります。",
+    "pt-BR": "Para a loja de plugins, atualizações e relatórios de diagnóstico. Insira uma URL HTTP ou SOCKS5 ou deixe em branco para usar a configuração automática.",
+    "ru": "Для каталога плагинов, обновлений и отчётов о диагностике. Укажите адрес HTTP или SOCKS5. Оставьте поле пустым для автонастройки.",
+    "de": "Für Plugin-Marktplatz, Updates und Diagnoseberichte. Geben Sie eine HTTP- oder SOCKS5-URL ein. Für automatische Einstellungen lassen Sie das Feld leer."
+  },
+  "无法读取网络代理设置。请检查配置文件。": {
+    "en": "Could not read network proxy settings. Check the configuration file.",
+    "ja": "ネットワークプロキシの設定を読み込めません。設定ファイルを確認してください。",
+    "pt-BR": "Não foi possível ler as configurações do proxy de rede. Verifique o arquivo de configuração.",
+    "ru": "Не удалось прочитать настройки сетевого прокси. Проверьте файл конфигурации.",
+    "de": "Die Netzwerkproxy-Einstellungen konnten nicht gelesen werden. Prüfen Sie die Konfigurationsdatei."
   },
   "请输入 HTTP 或 SOCKS5 代理地址和端口。请勿包含账号或密码。": {
     "en": "Enter an HTTP or SOCKS5 proxy URL with a port. Omit the username and password.",
@@ -21544,5 +21754,292 @@
     "pt-BR": "Sair da inserção ou copiar seleção",
     "ru": "Выйти из ввода или скопировать текст",
     "de": "Eingabe beenden oder Auswahl kopieren"
+  },
+  "诊断报告": {
+    "en": "Diagnostic report",
+    "ja": "診断レポート",
+    "pt-BR": "Relatório de diagnóstico",
+    "ru": "Диагностический отчёт",
+    "de": "Diagnosebericht"
+  },
+  "分享诊断报告": {
+    "en": "Share report",
+    "ja": "レポートを共有",
+    "pt-BR": "Compartilhar relatório",
+    "ru": "Поделиться отчётом",
+    "de": "Bericht teilen"
+  },
+  "预览后上传，仅需将报告编号发给支持团队。": {
+    "en": "Review before uploading. Send only the report ID to support.",
+    "ja": "プレビュー後に送信します。サポートにはレポート番号だけをお知らせください。",
+    "pt-BR": "Confira antes de enviar. Informe ao suporte apenas o ID do relatório.",
+    "ru": "Проверьте отчёт перед отправкой. Службе поддержки нужен только его номер.",
+    "de": "Vor dem Hochladen prüfen. Der Support braucht nur die Berichts-ID."
+  },
+  "部分记录未能纳入报告。": {
+    "en": "Some records could not be included.",
+    "ja": "一部の記録を含められませんでした。",
+    "pt-BR": "Alguns registros não foram incluídos.",
+    "ru": "Часть записей не попала в отчёт.",
+    "de": "Einige Einträge fehlen."
+  },
+  "上传报告": {
+    "en": "Upload report",
+    "ja": "アップロード",
+    "pt-BR": "Enviar relatório",
+    "ru": "Отправить отчёт",
+    "de": "Hochladen"
+  },
+  "以往报告": {
+    "en": "Past reports",
+    "ja": "以前のレポート",
+    "pt-BR": "Anteriores",
+    "ru": "Прошлые отчёты",
+    "de": "Frühere Berichte"
+  },
+  "新建报告": {
+    "en": "New report",
+    "ja": "新規レポート",
+    "pt-BR": "Novo relatório",
+    "ru": "Новый отчёт",
+    "de": "Neuer Bericht"
+  },
+  "有效期至 %s": {
+    "en": "Available until %s",
+    "ja": "有効期限 %s",
+    "pt-BR": "Disponível até %s",
+    "ru": "Доступен до %s",
+    "de": "Verfügbar bis %s"
+  },
+  "复制编号": {
+    "en": "Copy ID",
+    "ja": "番号をコピー",
+    "pt-BR": "Copiar ID",
+    "ru": "Копировать",
+    "de": "ID kopieren"
+  },
+  "未能复制编号。": {
+    "en": "Couldn’t copy the ID.",
+    "ja": "番号をコピーできませんでした。",
+    "pt-BR": "Não foi possível copiar o ID.",
+    "ru": "Не удалось скопировать номер.",
+    "de": "ID konnte nicht kopiert werden."
+  },
+  "删除云端报告？": {
+    "en": "Delete this report from the cloud?",
+    "ja": "クラウドから削除しますか？",
+    "pt-BR": "Excluir o relatório da nuvem?",
+    "ru": "Удалить отчёт из облака?",
+    "de": "Bericht aus der Cloud löschen?"
+  },
+  "删除后，支持团队将无法继续读取这份报告。已经读取的信息无法收回。": {
+    "en": "Support will lose access to this report. Information already read cannot be recalled.",
+    "ja": "サポートはこのレポートを参照できなくなります。すでに読み取られた情報は取り消せません。",
+    "pt-BR": "O suporte perderá o acesso ao relatório. Não é possível recuperar as informações já lidas.",
+    "ru": "Поддержка потеряет доступ к отчёту. Уже прочитанные сведения отозвать нельзя.",
+    "de": "Der Support verliert den Zugriff. Bereits gelesene Informationen lassen sich nicht zurückholen."
+  },
+  "删除报告": {
+    "en": "Delete report",
+    "ja": "削除",
+    "pt-BR": "Excluir relatório",
+    "ru": "Удалить отчёт",
+    "de": "Bericht löschen"
+  },
+  "重试删除": {
+    "en": "Retry deletion",
+    "ja": "削除を再試行",
+    "pt-BR": "Excluir novamente",
+    "ru": "Повторить удаление",
+    "de": "Erneut löschen"
+  },
+  "确认删除": {
+    "en": "Confirm deletion",
+    "ja": "削除する",
+    "pt-BR": "Confirmar exclusão",
+    "ru": "Удалить",
+    "de": "Löschen bestätigen"
+  },
+  "重试上传": {
+    "en": "Retry upload",
+    "ja": "再送信",
+    "pt-BR": "Reenviar",
+    "ru": "Отправить снова",
+    "de": "Erneut hochladen"
+  },
+  "报告未被接受。请检查系统时间或导出本地日志。": {
+    "en": "Report rejected. Check the system clock or export local logs.",
+    "ja": "送信できませんでした。時刻を確認するかローカルログを書き出してください。",
+    "pt-BR": "Relatório recusado. Verifique o relógio ou exporte os registros locais.",
+    "ru": "Отчёт отклонён. Проверьте системное время или экспортируйте журналы.",
+    "de": "Bericht abgelehnt. Systemzeit prüfen oder lokale Protokolle exportieren."
+  },
+  "请求过于频繁，请稍后重试。": {
+    "en": "Too many requests. Try again later.",
+    "ja": "リクエストが多すぎます。後でもう一度お試しください。",
+    "pt-BR": "Muitas solicitações. Tente mais tarde.",
+    "ru": "Слишком много запросов. Повторите позже.",
+    "de": "Zu viele Anfragen. Später erneut versuchen."
+  },
+  "预览已过期，请重新生成。": {
+    "en": "Preview expired. Prepare a new report.",
+    "ja": "プレビューの期限が切れました。新しいレポートを作成してください。",
+    "pt-BR": "A prévia expirou. Crie outro relatório.",
+    "ru": "Срок предпросмотра истёк. Создайте отчёт заново.",
+    "de": "Vorschau abgelaufen. Neuen Bericht erstellen."
+  },
+  "最近 24 小时内没有可分享的诊断记录。": {
+    "en": "No eligible records from the last 24 hours.",
+    "ja": "過去24時間に共有できる記録はありません。",
+    "pt-BR": "Nenhum registro disponível nas últimas 24 horas.",
+    "ru": "Нет доступных записей за последние 24 часа.",
+    "de": "Keine passenden Einträge in den letzten 24 Stunden."
+  },
+  "正在准备报告…": {
+    "en": "Preparing report…",
+    "ja": "レポートを準備中…",
+    "pt-BR": "Preparando relatório…",
+    "ru": "Подготовка отчёта…",
+    "de": "Bericht wird vorbereitet…"
+  },
+  "服务拒绝了请求，请检查访问权限。": {
+    "en": "Request denied. Check your access permissions.",
+    "ja": "アクセス権限を確認してください。",
+    "pt-BR": "Solicitação recusada. Verifique suas permissões.",
+    "ru": "Запрос отклонён. Проверьте права доступа.",
+    "de": "Anfrage abgelehnt. Zugriffsrechte prüfen."
+  },
+  "%d 条记录 · %s": {
+    "en": "%d events · %s",
+    "ja": "%d 件 · %s",
+    "pt-BR": "%d registros · %s",
+    "ru": "Записей %d · %s",
+    "de": "%d Einträge · %s"
+  },
+  "Unic 支持团队和授权的 AI 助手可凭编号查看报告，帮你排查问题。": {
+    "en": "Unic support and authorized AI assistants can use the report ID to help diagnose the problem.",
+    "ja": "Unic サポートと許可された AI アシスタントが、番号を使ってレポートを確認し、問題を調査します。",
+    "pt-BR": "O suporte do Unic e assistentes de IA autorizados podem consultar o relatório pelo ID para investigar o problema.",
+    "ru": "Поддержка Unic и авторизованные ИИ-помощники смогут найти отчёт по номеру и помочь разобраться в проблеме.",
+    "de": "Der Unic-Support und autorisierte KI-Assistenten können den Bericht über die ID abrufen und bei der Fehlersuche helfen."
+  },
+  "上传状态待确认": {
+    "en": "Upload unconfirmed",
+    "ja": "アップロード未確認",
+    "pt-BR": "Envio não confirmado",
+    "ru": "Отправка не подтверждена",
+    "de": "Upload nicht bestätigt"
+  },
+  "不含剪贴板内容、设备名称或地址。": {
+    "en": "Excludes clipboard contents, device names and addresses.",
+    "ja": "クリップボードの内容、デバイス名、アドレスは含みません。",
+    "pt-BR": "Não inclui o conteúdo da área de transferência, nomes ou endereços de dispositivos.",
+    "ru": "Без содержимого буфера обмена, имён и адресов устройств.",
+    "de": "Ohne Inhalte der Zwischenablage, Gerätenamen oder Adressen."
+  },
+  "原编号已失效，支持团队无法再查看这份报告。": {
+    "en": "The ID no longer works. Support can no longer view this report.",
+    "ja": "番号は無効になり、サポートはこのレポートを閲覧できなくなりました。",
+    "pt-BR": "O ID não é mais válido. O suporte não pode mais ver o relatório.",
+    "ru": "Номер больше не действует. Поддержка не может открыть этот отчёт.",
+    "de": "Die ID ist ungültig. Der Support kann den Bericht nicht mehr abrufen."
+  },
+  "复制报告编号，发给支持团队即可。": {
+    "en": "Copy this ID and send it to support. No file is needed.",
+    "ja": "この番号をコピーしてサポートにお知らせください。ファイルは不要です。",
+    "pt-BR": "Basta copiar este ID e enviá-lo ao suporte.",
+    "ru": "Скопируйте номер и отправьте его в поддержку. Файл не нужен.",
+    "de": "Kopieren Sie die ID und senden Sie sie an den Support. Eine Datei ist nicht nötig."
+  },
+  "报告保留 7 天，你可以提前删除。": {
+    "en": "The report expires in 7 days. You can delete it sooner.",
+    "ja": "レポートの有効期間は7日間です。いつでも削除できます。",
+    "pt-BR": "O relatório expira em 7 dias. Você pode excluí-lo antes.",
+    "ru": "Отчёт доступен 7 дней. Его можно удалить раньше.",
+    "de": "Der Bericht ist 7 Tage verfügbar. Sie können ihn früher löschen."
+  },
+  "报告可能已经上传。请先检查状态，避免重复发送。": {
+    "en": "The upload may have finished. Check its status before sending again.",
+    "ja": "アップロード済みの可能性があります。再送信する前に状態を確認してください。",
+    "pt-BR": "O envio pode ter sido concluído. Verifique o status antes de reenviar.",
+    "ru": "Возможно, отчёт уже отправлен. Проверьте статус, чтобы не отправлять его повторно.",
+    "de": "Der Upload könnte abgeschlossen sein. Prüfen Sie vor dem erneuten Senden den Status."
+  },
+  "报告已上传": {
+    "en": "Report uploaded",
+    "ja": "アップロード完了",
+    "pt-BR": "Relatório enviado",
+    "ru": "Отчёт отправлен",
+    "de": "Bericht hochgeladen"
+  },
+  "报告已删除": {
+    "en": "Report deleted",
+    "ja": "レポートを削除しました",
+    "pt-BR": "Relatório excluído",
+    "ru": "Отчёт удалён",
+    "de": "Bericht gelöscht"
+  },
+  "提交时间 %s": {
+    "en": "Submitted %s",
+    "ja": "送信日時 %s",
+    "pt-BR": "Enviado em %s",
+    "ru": "Время отправки %s",
+    "de": "Gesendet am %s"
+  },
+  "无法在本机保存或读取报告编号。请检查数据目录。": {
+    "en": "Can’t save or read the report ID. Check the data folder.",
+    "ja": "レポート番号を保存または読み取れません。データフォルダを確認してください。",
+    "pt-BR": "Não foi possível salvar ou ler o ID do relatório. Verifique a pasta de dados.",
+    "ru": "Не удалось сохранить или прочитать номер отчёта. Проверьте папку данных.",
+    "de": "Berichts-ID konnte nicht gespeichert oder gelesen werden. Datenordner prüfen."
+  },
+  "最近 24 小时的运行记录": {
+    "en": "App activity in the last 24 hours",
+    "ja": "過去24時間の動作記録",
+    "pt-BR": "Atividade nas últimas 24 horas",
+    "ru": "Записи за последние 24 часа",
+    "de": "Einträge der letzten 24 Stunden"
+  },
+  "检查上传状态": {
+    "en": "Check status",
+    "ja": "送信状況を確認",
+    "pt-BR": "Verificar status",
+    "ru": "Проверить статус",
+    "de": "Status prüfen"
+  },
+  "删除状态待确认": {
+    "en": "Deletion unconfirmed",
+    "ja": "削除未確認",
+    "pt-BR": "Exclusão não confirmada",
+    "ru": "Удаление не подтверждено",
+    "de": "Löschen nicht bestätigt"
+  },
+  "还没收到报告编号，请稍后再检查。": {
+    "en": "No report ID yet. Check again later.",
+    "ja": "まだ番号は届いていません。後でもう一度確認してください。",
+    "pt-BR": "O ID ainda não chegou. Verifique mais tarde.",
+    "ru": "Номер отчёта пока не получен. Проверьте позже.",
+    "de": "Noch keine Berichts-ID. Später erneut prüfen."
+  },
+  "请重试删除。确认前，支持团队可能仍能查看报告。": {
+    "en": "Try deleting again. Support may still be able to view the report.",
+    "ja": "もう一度削除してください。サポートはまだレポートを閲覧できる可能性があります。",
+    "pt-BR": "Tente excluir novamente. O suporte ainda pode ter acesso ao relatório.",
+    "ru": "Повторите удаление. Отчёт ещё может быть доступен поддержке.",
+    "de": "Versuchen Sie es erneut. Der Support kann den Bericht möglicherweise noch abrufen."
+  },
+  "仅分享这一次": {
+    "en": "One-time upload",
+    "ja": "今回のみ送信",
+    "pt-BR": "Envio único",
+    "ru": "Разовая отправка",
+    "de": "Einmaliger Upload"
+  },
+  "无法读取诊断日志，请重试。": {
+    "en": "Couldn’t read the diagnostic logs. Try again.",
+    "ja": "診断ログを読み取れません。もう一度お試しください。",
+    "pt-BR": "Não foi possível ler os registros de diagnóstico. Tente novamente.",
+    "ru": "Не удалось прочитать журналы диагностики. Повторите попытку.",
+    "de": "Diagnoseprotokolle konnten nicht gelesen werden. Bitte erneut versuchen."
   }
 }

@@ -72,10 +72,14 @@ The desktop package bundles private copies of `unic` and `unicd` and does not ov
   <Tab value="iOS">
     Install **Unic** from the App Store or TestFlight. The app, keyboard and **Share → Unic** require iOS or iPadOS 16.4 or later. In Unic 3.8.0, the keyboard and share extension require iOS or iPadOS 17 or later.
 
+    **Updating from the previous release**. Update the existing app in place to keep local history and paired devices. If you already finished setup, Unic opens the main screen. You can skip the [v1 history import](../migration/v1-to-v2).
+
+    Unic keeps your theme, history layout, and two clipboard preferences. On a new installation, **Settings → Sync → Detect clipboard changes** is on by default. **Settings → Clipboard sync → Auto-copy received** is off by default.
+
     After installing, see the [Mobile Guide](../core-features/mobile#ios-highlights) to set up clipboard paste permissions and the Unic keyboard.
   </Tab>
   <Tab value="Android">
-    Requires Android 11 (API 30) or newer.
+    Requires Android 10 (API 29) or newer.
 
     Download the **stable APK** for your device from the [download page](https://uniclipboard.app/download) or [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 
@@ -90,6 +94,10 @@ The desktop package bundles private copies of `unic` and `unicd` and does not ov
     After installation, see the Mobile Guide to [update Unic based on where you installed it](../core-features/mobile#in-app-updates--f-droid) and [set up background sync and clipboard access](../core-features/mobile#android-highlights).
   </Tab>
 </Tabs>
+
+Unic for **HarmonyOS** is currently unavailable for public download. Developers can run the development build on a HarmonyOS 6.1.1 (API 24) emulator. This build does not support Unic Cloud sign-in.
+
+The separate **Unic Demo** app uses sample data to preview the interface. It does not pair with real devices, send content or change the system clipboard.
 
 ## Install CLI
 
@@ -131,7 +139,7 @@ For direct installations and Windows portable ZIPs you extracted yourself, open 
 
 Unic compares download sources automatically. If a download stops, Unic tries to resume it from another source. If that source can’t resume it, the download starts over.
 
-If your network requires a proxy, set up a [download proxy](../reference/configuration#download-proxy). The built-in desktop updater uses this setting for update checks, downloads, and retries. Package managers use their own network settings.
+If your network requires a proxy, set up a [network proxy](../reference/configuration#network-proxy). The built-in desktop updater uses this setting for update checks, downloads, and retries. Package managers use their own network settings.
 
 If Unic can’t apply the patch, it downloads the full update. If you already chose **Restart now**, you won’t need to confirm again. Keep your internet connection active until Unic restarts.
 

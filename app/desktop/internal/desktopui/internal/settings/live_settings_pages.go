@@ -54,6 +54,7 @@ func (d *Page) BindVisits(visible func() bool) {
 			d.checkDiagnostics()
 			d.host.ScheduleWake()
 			ui.OnCleanup(d.sessions.Diagnostics.Hide)
+			ui.OnCleanup(d.reports.Hide)
 		}
 	})
 }
@@ -133,6 +134,7 @@ func (d *Page) Deadline() time.Time {
 }
 
 func (d *Page) Close() {
+	d.reports.Hide()
 	d.hideExternalAPI()
 	d.sessions.Notifications.Hide()
 }

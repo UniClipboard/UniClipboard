@@ -63,6 +63,8 @@ def fingerprint(platform):
         {key: os.getenv(key) for key in overrides.split()},
     ]
     if platform == "android":
+        for script in ("bind-android.py", "check-android-elf.py"):
+            files["bindings/scripts/" + script] = BUILD.with_name(script)
         archs = [t.split("/")[1] for t in os.environ["UNIC_ANDROID_ABI_TARGETS"].split(",")]
         tools.extend(
             [run("javac", "-version"), digest(Path(os.environ["ANDROID_NDK_HOME"]) / "source.properties")]

@@ -3,7 +3,7 @@ title: Troubleshooting
 description: Causes and fixes for common sync, connection, image, file, and CLI errors.
 ---
 
-If Unic fails to start or stops syncing, follow [Export diagnostic logs](./export-diagnostic-logs) to save a ZIP from each involved device. For CLI status checks, see [Diagnostics and Logs](../reference/diagnostics).
+If Unic fails to start or stops syncing, note the time. On Desktop, you can [share a report](./export-diagnostic-logs#share-a-report-on-desktop) and send its ID to support. On iPhone, [export a diagnostic bundle](./export-diagnostic-logs#clipboard-does-not-sync-on-iphone). On Android, [check sync status before reporting](./export-diagnostic-logs#report-sync-issues-on-android). For CLI status checks, see [Diagnostics and Logs](../reference/diagnostics).
 
 ## Unic asks to run in the background on macOS
 
@@ -19,7 +19,7 @@ If you see **Couldn’t load history** when the main desktop window opens, follo
 
 1. Wait for Unic to retry automatically, or click **Retry** to try again immediately.
 2. Wait for the retry to finish. The message stays visible and the **Retry** button is temporarily disabled.
-3. If the error persists, note the time. If you have the Unic CLI installed, run `unic dev logs export` in a terminal on this computer. For a separate profile or custom data directory, follow the [CLI export instructions](./export-diagnostic-logs#desktop-cannot-start).
+3. If the error persists, note the time. Open **Settings → Diagnostics & Privacy → Diagnostic files** and choose **Share report** or **Export diagnostic logs**. If you can’t open Settings and have the Unic CLI installed, follow the [CLI export instructions](./export-diagnostic-logs#desktop-cannot-start).
 
 If you see **Search index unavailable** during a search, see [Search reports unavailable](#search-reports-unavailable).
 
@@ -40,7 +40,7 @@ On Linux with Wayland, if Unic can’t follow the pointer, a compact confirmatio
 
 Desktop copy feedback only confirms a local copy. To find out whether another device received the item, check the [delivery status](../core-features/sync#cross-platform-real-device-demos) in history.
 
-If the sender shows **Stored on relay**, the item may still be waiting for pickup. On the receiving phone, pull down on the Unic home screen to [check for pending items](../core-features/hybrid-relay#catch-up-after-an-outage).
+If the sender shows **Stored on relay** or **Relay stored**, open Unic on the receiving device. iPhone and iPad pick up the latest item on reconnection. On Android, pull down on Home to [retrieve older items](../core-features/hybrid-relay#catch-up-after-an-outage).
 
 If the item is still missing, check the following in the desktop or mobile app.
 
@@ -73,7 +73,7 @@ If the item is still missing, check the following in the desktop or mobile app.
 
 ## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled
 
-If your phone shows **Stored on relay**, check [Hybrid Relay](../core-features/hybrid-relay) first. This status confirms encrypted storage. It does not tell you whether P2P used DERP.
+If your phone shows **Stored on relay** or **Relay stored**, check [Hybrid Relay](../core-features/hybrid-relay) first. This status confirms encrypted storage. It does not tell you whether P2P used DERP.
 
 The steps below apply to Tailcat P2P connections. **LAN Direct** already keeps clipboard and file traffic strictly on your local network.
 
@@ -133,6 +133,8 @@ For devices already approved for LAN Direct, Unic automatically retries discover
 To check the actual transfer route, turn on **Local audit and performance statistics** in **Settings → Diagnostics & Privacy**. Send an item and check whether the [Audit Log](../core-features/audit-log) shows **LAN Direct**.
 
 ## An image appears twice or does not sync when copied again
+
+Images can appear separately if they come from the same source, arrive 3 seconds or more apart, or differ in dimensions or byte count. To find another [grouped original](../core-features/history-and-search#copying-or-receiving-the-same-content-again), filter by source. On a Mac, look for **Apple Handoff** too.
 
 - If another app removes Unic's marker or re-encodes the image, Unic may treat it as a new copy and send it again.
 - If the app keeps the marker and image details and the system cannot identify your deliberate copy, Unic may skip sending it.

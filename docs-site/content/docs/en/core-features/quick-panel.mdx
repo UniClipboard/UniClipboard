@@ -43,6 +43,8 @@ In normal mode, a new local copy prewarms Quick Panel silently in the background
 - **Hot cache**: Switch to **Hot cache** under **Settings → Quick Panel → Panel behavior → Background cache** to keep the process and background warm state ready for faster reopening.
 - **Privacy cleanup**: Both modes release the hidden window, history queries, preview caches, target app window info, and temporary clipboard resources after dismissal. Hot cache keeps only the minimal process state needed to open a new window and read history—never the previous clipboard content or paste target.
 
+The Actions menu matches the panel’s width. On supported Windows systems, the panel, preview and menus blur what’s behind them. Turning off transparency or enabling high contrast gives them a solid background.
+
 ![Windows Quick Panel with Ctrl and a number beside each result](/images/docs/core-features/quick-panel-overlay.png)
 
 ### Keep focus in the current window (Windows only)
@@ -126,6 +128,8 @@ To change a shortcut, go to **Settings → Shortcuts → Quick Panel · Paste by
 If you assign `⌘G` to the first item, the panel shows `⌘G` in place of `⌘1`. Choose **Clear Binding** to remove the shortcut and its hint for that position.
 
 ### Send to Another Device
+
+If you haven’t copied the item yet, use [Drop](./drop) to drag it directly to a paired device.
 
 In single-select mode, press `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows / Linux)—or choose **Send to…** in the **Actions** menu (`⌘K` / `Ctrl+K`)—to send the active item directly to other devices:
 
@@ -284,6 +288,8 @@ intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queu
 ## Popup position
 
 On macOS and Windows, open **Settings → Quick Panel → Panel behavior → Popup position** and choose **Screen center** (default), **Follow mouse pointer**, or **Follow text cursor**.
+
+On Windows, if your monitors use different display scales, previews, action menus, and search suggestions automatically match the scale of Quick Panel on each screen.
 
 **Follow text cursor** opens the panel below the insertion point, or above it when space below is limited. If the insertion point is unavailable, it tries a compact input field and then the mouse pointer. On macOS, locating the insertion point or input field requires Accessibility permission.
 

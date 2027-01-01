@@ -65,6 +65,8 @@ func (d *Page) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 	case "shortcuts":
 		d.editShortcuts(k, &cfg, save)
 
+	case "drop":
+		d.dropSettings(k, &cfg.Desktop.Drop, func() { save(d.sessions.Policy.Drop(cfg.Desktop.Drop)) })
 	case "copyFeedback":
 		d.feedbackSettings(k, &cfg.Desktop.CopyFeedback, func() { save(d.sessions.Policy.CopyFeedback(cfg.Desktop.CopyFeedback)) })
 	case "notifications":
@@ -142,12 +144,12 @@ func (d *Page) generalSettings(k desktopkit.Kit) {
 		}, func(_ languageAndDeviceView) { d.languageAndDeviceSettings(k) })
 		d.startupSettings(k)
 		d.cliInstallSettings(k)
-		d.downloadProxySettings(k)
+		d.networkProxySettings(k)
 	})
 }
 
 // Keep the draft mounted during unrelated service refreshes.
-func (d *Page) downloadProxySettings(k desktopkit.Kit) {
+func (d *Page) networkProxySettings(k desktopkit.Kit) {
 	type preference struct{ value, language string }
 	ui.DynamicOn(func() preference {
 		d.revision.Signal().Get()
@@ -186,8 +188,8 @@ func (d *Page) downloadProxySettings(k desktopkit.Kit) {
 			d.host.Publish()
 		}
 		liveSettingsGroup(k, "downloads", d.tr("网络"), func() {
-			label := d.tr("下载代理")
-			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。")}, nil, func() {
+			label := d.tr("网络代理")
+			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("用于插件市场、应用更新和诊断报告。支持 HTTP 和 SOCKS5，留空使用自动设置。")}, nil, func() {
 				ui.Box().Key("download-proxy-address").Style(s.Width(215)).Children(func() {
 					k.TextField(desktopkit.TextFieldProps{Label: label, Value: draft, Placeholder: d.tr("自动"), MaxLength: 512, OnEdit: clearError, OnSubmit: save})
 				})

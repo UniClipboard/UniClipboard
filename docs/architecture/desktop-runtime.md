@@ -19,6 +19,8 @@ paths:
   - app/desktop/internal/desktopmodel
   - app/desktop/internal/previewhost
   - app/desktop/internal/panelhost
+  - app/desktop/internal/drophost
+  - app/desktop/internal/dropui
   - app/desktop/internal/waylandbinds
   - internal/localdata
   - internal/preferences
@@ -132,6 +134,19 @@ standalone mode. A missing approval stops automatic retry until an explicit
 startup request. Named profiles, custom sockets and unbundled programs
 retain their existing launch path.
 
+Quick Panel and Drop share a panel material policy. The window and flyout
+constructors in `windowchrome` resolve native material, corners and inactive
+window appearance. Both request Acrylic on Windows. `desktopkit.Kit.PanelSurface`
+owns the canvas, tint and accessibility fallback. History, preview,
+multi-select, action menu and suggestion windows
+share a theme tint in focused and keep-focus openings. On Windows, the
+clipboard uses a cool light tint, softer dividers and a 1 DIP inner highlight
+when Acrylic is active. DWM supplies the outer outline and shadow. The mounted panel
+measures text before showing a satellite to avoid animating from an estimated
+height. Text and selection stay opaque. If the system material is unavailable,
+transparency is reduced or high contrast is enabled, the panel uses its solid
+theme background.
+
 Quick Panel reads its [keyboard layout](../contracts/desktop-quick-panel-contract.md#optional-modal-layout)
 once per opening. `internal/desktopkeys` resolves mode-specific bindings
 for the shortcut editor and panel. Default keeps the existing platform
@@ -141,10 +156,21 @@ independently of the selected layout.
 
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. Desktop opts in to the sole supported native clipboard adapter in unicd. Quick Panel runs in a separate OS process with bounded windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
 
+The tray offers **Pause sync** or **Resume sync** according to this device's
+`sync.enabled` setting. Helper uses the same revision-checked edit as
+Settings → Sync without opening a window. The menu captures the displayed
+action, ignores duplicate clicks during a save and follows configuration
+changes from other clients. Pausing keeps local history and device pairings.
+
 The tray's Settings item opens or focuses the main window and uses the same
 Settings navigation as the sidebar. It opens General on first use and keeps
 the selected section while the window is running. The Quick Panel's Settings
 command opens the Quick Panel section directly.
+
+Desktop imports `github.com/egoist/mygo`. The root `go.mod` pins the UniClipboard
+fork of beta.19 for the Windows D3D11 and Linux Vulkan backends. Check the
+resolved revision with `go list -m github.com/egoist/mygo`. Desktop view tests
+use one `AccessAll` snapshot for parent IDs, visible bounds and unclipped layout.
 
 The desktop renderer uses mygo's retained view model. Native events and completed
 service requests publish state on the window thread. Query and detail
@@ -1291,6 +1317,15 @@ open. The Desktop host selects the archive destination and calls
 archive contract. Opening the logs directory remains host-owned. See the
 [diagnostic receipt](../exec/desktop-settings-diagnostics.md).
 
+The [report sheet](../../app/desktop/internal/desktopui/reportui/panel.go)
+serves both this page and the startup failure screen. The
+[Desktop report client](../../app/desktop/internal/desktopapp/reports)
+prepares a local summary on demand, sends only the confirmed snapshot and
+keeps private per-operation state for receipt checks and deletion. Opening
+the sheet with prior receipts shows the most recent operation. **New report**
+prepares a fresh snapshot. The [owner protocol](../contracts/observability-contract.md#desktop-support-reports)
+runs independently of service availability, account state and telemetry.
+
 Settings > Storage & Backup shows bytes and file counts for the legacy managed
 cache through the existing service operation. It also shows the application
 storage limit, receive directory, history retention tag exclusions, a confirmed
@@ -1367,7 +1402,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `history.retention_days` | `180` | Age from record creation; 0 disables the age limit. Applies to existing records. |
 | `history.max_items` | `0` | Limit eligible records; 0 means unlimited. Excluded records do not count. |
 | `history.excluded_tags` | `["favorite"]` | Skip any record with an exact matching tag, including its managed files. An explicit list replaces the default. |
-| `desktop.download_proxy` | `"auto"` | Settings → General → Network. [Download proxy](../contracts/local-service-config-contract.md#download-proxy) for the marketplace, plugin installation and built-in updater. Clear and save to restore automatic routing. |
+| `desktop.download_proxy` | `"auto"` | Settings → General → Network. [Network proxy](../contracts/local-service-config-contract.md#network-proxy) for the marketplace, plugin installation, built-in updater and diagnostic reports. Clear and save to restore automatic routing. |
 | `plugins.mirror_url` | `https://plugins.uniclipboard.app` | HTTPS mirror for the marketplace catalog and plugin downloads, with automatic GitHub fallback. An explicit empty value selects direct GitHub. Applies without restart. |
 
 When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The application storage limit remains editable. Reenabling cleanup makes the retained rules editable again.
@@ -1400,8 +1435,10 @@ The saved file and runtime Engine state do not share a transaction.
 `desktop.mode` applies to the next GUI close. `desktop.start_in_background` applies
 to normal-mode login startup. Neither field requires a restart flag or suppresses manual activation.
 Desktop owns login registration and window presentation. The service validates and
-stores these preferences. It also reads the download proxy for marketplace requests
-and Desktop update checks and downloads.
+stores these preferences. It also reads the network proxy for marketplace requests
+and Desktop update checks and downloads. Desktop reads the saved profile directly
+for each [diagnostic report request](observability.md#desktop-support-reports),
+including when the service fails to start.
 See [headless architecture](headless.md#desktop-startup-settings) for desktop ownership, actual login status and platform limits.
 An external editor does not share the daemon write mutex; a later external save remains authoritative through the file watcher.
 
@@ -1655,6 +1692,65 @@ Search edits that cancel a request keep the latest query pending until a search 
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
 Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) for current checks. The [original acceptance record](../exec/desktop-search-implementation.md) covers the earlier implementation.
 
+## Drop
+
+Settings > Drop (闪传 in Chinese) edits [desktop.drop](../contracts/local-service-config-contract.md#desktop-drop).
+Helper registers a modifier transition callback on Windows or macOS. On X11
+the resident shortcut connection watches XDND ownership through XFixes and
+samples modifiers during the drag. Wayland skips registration. The gesture in
+`app/desktop/internal/helper/drop.go` shares the hold indicator. Only the
+mouse-first gesture claims the configured hold. Drop adds no idle sampling loop.
+
+For held drags the radar opens centered on the pointer or beside it near a work area edge. If neither placement is safe the gesture ends without opening a window.
+The private Drop command enters the Quick Panel role before clipboard panel
+activation. `app/desktop/internal/drophost` creates an inactive window and
+selects a `dropRuntime` for that opening. The production runtime queries paired
+devices, submits content and observes receipts. A preview can supply an isolated
+runtime before opening without changing the renderer or accessing the service.
+The session publishes `desktopmodel/drop` snapshots. The `dropui` renderer reads those snapshots
+and emits drop, retry, paging and close actions. It caches fingerprint traits
+for the lifetime of the window and draws compact vector cat portraits around
+a clear center. Pairing retains the full verification artwork. A monochrome
+badge uses the shared device icon from `desktopkit` or the unknown icon.
+The 320 × 518 DIP window shows up to eight devices per page. The opening
+snapshot puts connected devices first and sorts each group by most recent
+binding activity, preserving the service order for ties. Five to eight
+devices follow an oval. Seven and eight use smaller portraits and targets.
+During a copy drag, hovering for 500 ms over an available side arrow turns
+the page. Leaving the edge or dropping there cancels the pending turn.
+Only an avatar can submit. Busy windows disable both paging controls.
+The progress ring follows one continuous path around the avatar. Once the
+remote device receives the item or the relay stores it, a check replaces
+only that avatar and its badge. Over 350 ms the portrait shrinks and fades,
+the disc expands and settles, and the check draws from left to right.
+Reduced motion shows the final check immediately. The footer distinguishes
+the two outcomes.
+Reaching 100% alone does not show the check.
+The radar uses the window paint clock for a nine-second clockwise sweep and a
+4.4-second ripple. The sweep briefly lights each portrait as it passes, then
+fades over 1.6 seconds. Progress updates preserve the animation phase. The
+center always shows a paper plane and the footer reports outcomes. Reduced motion
+keeps the background static. Removing the view stops its frame requests.
+On Windows, the frameless window requests system corners and Acrylic.
+When shown without focus, it requests active nonclient appearance to keep
+the material visible without activating the window. The renderer keeps an
+opaque background if the material is unavailable, transparency is reduced
+or high contrast is enabled. macOS rounds the window at 26 DIPs.
+
+The header gear closes the radar and opens Settings > Drop through the
+existing main-window route. The panel role waits for this request to finish
+before retiring. The close button dismisses the radar without navigating.
+
+The role checks the button again on gesture opening. A late release can
+dismiss the window but cannot synthesize a drop. Closing cancels UI work.
+A cold Drop-only role retires immediately under normal cache policy, while a
+prewarmed or already used clipboard role retains its existing idle policy.
+
+`desktopapp/delivery.SubmitDrop` rechecks the selected peer and uses the
+existing explicit submission API. The service owns admitted work. The client
+never calls clipboard apply, capture or paste. See the
+[Drop interaction contract](../contracts/desktop-quick-panel-contract.md#drop).
+
 ## Quick-panel system interaction
 
 When the OS provides no application name, the platform adapter leaves `Target.Name` empty. The panel translates the entire fallback action and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
@@ -1762,7 +1858,11 @@ The Quick Panel satellite uses the History renderers for stored Smart Preview
 cards. Copying a preview value keeps keyboard focus in the panel.
 Image previews show available QR details below the image. A wrapping tag bar
 shows the selected entry's tags, and the satellite sizes itself to fit the
-preview and tags within its height cap.
+preview and tags within its height cap. On Windows, the panel checks the
+satellite and search suggestion windows before showing them and after the
+panel moves or resizes. If a DPI change scaled a window twice, the panel
+reapplies its current size in device-independent pixels. Native placement
+still constrains the window to the display's work area.
 
 Each Quick Panel opening creates a history view and its own history session. It never constructs the main window or its workspaces. A keyboard selection and a delayed hover preview may identify different records. The [ordered selection](../../app/desktop/internal/desktopapp/panel/queue.go) uses content types, availability and MIME facts. The [merge reader](../../app/desktop/internal/desktopapp/panel/merge.go) resolves missing parts and reconciles an uncertain commit by request ID. The native controller owns target capture, focus, clipboard validation and paste. After a hidden paste fails, [the host](../../app/desktop/internal/desktopui/panel/process.go) retains only ordered IDs, content facts, input byte counts, the separator and request and commit identities for a deliberate retry. It discards the old target and all preview data. The new opening reads the committed text once to reconstruct selected rows outside the active filter. Byte counts preserve empty separators and separators that also occur in an input.
 
@@ -1930,8 +2030,10 @@ plays two passes on its enabled arrows only. This illustrates the configured
 directions without indicating live transfers. An open settings panel, reduced
 motion, hidden windows and inactive windows suppress the pulses.
 
-The wheel zooms around the pointer, a background drag
-pans and Fit recenters the map. The optional discovery layer draws read-only
+On the map, the wheel zooms around the pointer, a background drag
+pans and Fit recenters the map. Wheel and trackpad gestures over the
+settings panel scroll its content without moving or zooming the map,
+even at either scroll limit. The optional discovery layer draws read-only
 links for unambiguous introducer names from the local service. A suggestion
 retains its device ID and sync instance when opened. Introductions do not
 establish trust or imply an active connection between other peers.

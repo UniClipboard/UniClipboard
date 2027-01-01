@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Unit and workflow-step tests for prepare-release and release-on-merge."""
 
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -102,6 +104,13 @@ build_number = 205
 targets = ["android-apk-arm64", "android-aab"]
 application_id = "app.uniclipboard.android"
 legacy_build_floor = 204
+
+[products.harmonyos]
+version = "0.1.0"
+build_number = 3
+targets = ["harmonyos-arm64"]
+application_id = "app.uniclipboard.huawei"
+legacy_build_floor = 0
 
 [products.ios]
 version = "3.0.0"
@@ -305,7 +314,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
     def test_plan_mobile_advances_monotonically_across_versions(self):
         inv = self.write_inventory(
             {
-                "tags": ["android/v2.5.0-build.205"],
+                "tags": ["android/v2.5.0-build.205", "harmonyos/v0.1.0-build.208"],
                 "releases": [],
                 "npm_cli_builds": [],
             }
@@ -328,26 +337,55 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             )
         )
         self.assertEqual(out["version"], "2.6.0")
-        self.assertEqual(out["build_number"], 206)
-        self.assertEqual(out["branch"], "release/mobile-alpha-v2.6.0-build.206")
+        self.assertEqual(out["build_number"], 209)
+        self.assertEqual(out["branch"], "release/mobile-alpha-v2.6.0-build.209")
         self.assertEqual(out["previous_tag"], "android/v2.5.0-build.205")
         self.assertEqual(
             out["changelog_files"].splitlines(),
             [
-                "release/changelogs/android/v2.6.0-build.206.md",
-                "release/changelogs/android/v2.6.0-build.206.zh.md",
-                "release/changelogs/ios/v2.6.0-build.206.md",
-                "release/changelogs/ios/v2.6.0-build.206.zh.md",
+                "release/changelogs/android/v2.6.0-build.209.md",
+                "release/changelogs/android/v2.6.0-build.209.zh.md",
+                "release/changelogs/ios/v2.6.0-build.209.md",
+                "release/changelogs/ios/v2.6.0-build.209.zh.md",
+                "release/changelogs/harmonyos/v2.6.0-build.209.md",
+                "release/changelogs/harmonyos/v2.6.0-build.209.zh.md",
             ],
         )
         self.assertEqual(out["ios_previous_tag"], run_git(self.repo, "rev-parse", "HEAD"))
+
+        self.assertEqual(out["harmonyos_previous_tag"], "harmonyos/v0.1.0-build.208")
+
+    def test_harmonyos_invitation_lifecycle(self):
+        target = ["--platform", "harmonyos"]
+        root = ["--repo-root", str(self.repo)]
+        meta = ["--metadata", str(self.repo / "release/products.toml")]
+        run_git(self.repo, "tag", "harmonyos/v0.1.0-build.3")
+        plan = json.loads(self.run_cli("plan", *target, "--channel", "alpha", "--local-only", *root, *meta))
+        self.assertEqual(plan["branch"], "release/harmonyos-alpha-v0.1.0-build.4")
+        self.assertEqual(plan["previous_tag"], "harmonyos/v0.1.0-build.3")
+        identity = [*target, "--version", "0.1.0", "--build-number", "4"]
+        self.run_cli("bump", *identity, *meta)
+        self.run_cli("init-changelog", *identity, "--date", "2027-01-01", *root)
+        args = ["parse-branch", "--validate-repo", *root, "--branch"]
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_cli(*args, plan["branch"])
+        self.run_cli("write-changelog", *identity, "--date", "2027-01-01", *root,
+                     "--previous-tag", plan["previous_tag"],
+                     input_text=json.dumps(prepare_release.MAINTENANCE_CHANGELOG))
+        parsed = json.loads(self.run_cli(*args, plan["branch"]))
+        self.assertEqual(parsed["workflows"], "release-harmonyos.yml")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_cli(*args, "release/harmonyos-alpha-v0.1.0-build.5")
+        products = tomllib.loads(Path(meta[1]).read_text())["products"]
+        for name in ("android", "ios"):
+            self.assertEqual(products[name]["build_number"], 205)
 
     def test_mobile_changelog_and_dispatch_lifecycle(self):
         identity = [
             "--platform", "mobile", "--version", "3.0.0", "--build-number", "207",
         ]
         repo_root = ["--repo-root", str(self.repo)]
-        for product in ("android", "ios"):
+        for product in ("android", "ios", "harmonyos"):
             run_git(self.repo, "tag", f"{product}/v3.0.0-build.206")
         (self.repo / "app/desktop").mkdir(parents=True)
         (self.repo / "app/desktop/menu.go").write_text("package menu\n", encoding="utf-8")
@@ -366,9 +404,11 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         self.assertEqual(key, "maintenance")
         self.assertEqual(json.loads(value), prepare_release.MAINTENANCE_CHANGELOG)
 
-        (self.repo / "app/expo").mkdir(parents=True)
-        (self.repo / "app/expo/share.ts").write_text("// Share UI", encoding="utf-8")
-        run_git(self.repo, "add", "app/expo/share.ts")
+        (self.repo / "app/mobile/locales/en").mkdir(parents=True)
+        (self.repo / "app/mobile/locales/en/share.json").write_text('{"share": "Share UI"}', encoding="utf-8")
+        (self.repo / "app/harmonyos").mkdir()
+        (self.repo / "app/harmonyos/Share.ets").write_text("// share")
+        run_git(self.repo, "add", "app/mobile/locales/en/share.json", "app/harmonyos/Share.ets")
         run_git(self.repo, "commit", "-m", "Improve mobile sharing (#2445)")
         source_commit = run_git(self.repo, "rev-parse", "HEAD")
         self.run_cli(
@@ -380,6 +420,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             self.run_cli("validate-changelog", *identity, *repo_root)
 
         items = {
+            "harmonyos": ("Share text on HarmonyOS.", "支持在鸿蒙上分享文本。"),
             "android": ("Share text from Android.", "支持从 Android 分享文本。"),
             "ios": ("Import photos with the iOS Share Extension.", "支持通过 iOS 分享扩展导入照片。"),
         }
@@ -401,7 +442,10 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             self.assertNotIn("{{", prompt)
             self.assertIn(f"{product}/v3.0.0-build.206..HEAD", prompt)
             self.assertIn(f"{source_commit} Improve mobile sharing (#2445)", prompt)
-            self.assertIn("app/expo/share.ts", prompt)
+            if product == "harmonyos":
+                self.assertIn("app/harmonyos/Share.ets", prompt)
+            else:
+                self.assertIn("app/mobile/locales/en/share.json", prompt)
             self.assertNotIn("initial", prompt)
             self.assertNotIn("android-notes.json", prompt)
             bodies = {
@@ -448,7 +492,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         )
         self.assertEqual(
             json.loads(self.run_cli(*parse_args))["workflows"],
-            "release-android.yml,release-ios.yml",
+            "release-android.yml,release-ios.yml,release-harmonyos.yml",
         )
         files[-1].unlink()
         with self.assertRaises(subprocess.CalledProcessError):
@@ -636,13 +680,13 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         )
         ios_sha = commit_files(
             {
-                "app/expo/src/screens/HomeView.ios.tsx": "export const Home = () => null;\n",
+                "app/ios/Unic/History.swift": "struct History {}\n",
             },
             "feat(ios): unify floating root header",
         )
         both_mobile_sha = commit_files(
             {
-                "app/expo/src/engine/runtime.ts": "export const sync = true;\n",
+                "app/mobile/locales/en/sync.json": "{}\n",
                 "engine/api/devices.go": "package api\n",
             },
             "feat(shared): unify device pairing across paths",
@@ -818,6 +862,76 @@ class WorkflowExecutionTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_android_signing_reuses_published_lineage(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        step = workflow_step(workflow, "build", "Sign and verify candidate")
+        signing = step["run"]
+        proof = "release/android-signing-lineage.b64"
+        expected = "4d5dba89742db676aa86877db90043dcd97d0b98e71d351398db281371751879"
+        self.assertEqual(hashlib.sha256(base64.b64decode((ROOT / proof).read_bytes())).hexdigest(), expected)
+        self.assertIn(expected, signing)
+        self.assertNotIn("ANDROID_LEGACY_KEYSTORE", step["env"])
+        self.assertNotIn("app/expo", signing)
+        self.assertNotIn("--next-signer", signing)
+        self.assertIn('--lineage "$lineage"', signing)
+        self.assertIn("--rotation-min-sdk-version 28", signing)
+        self.assertIn('--ks "$keystore"', signing)
+        self.assertIn('"$actual_lineage" != "$expected_lineage"', signing)
+        self.assertIn('--require-v3-rotation-from "$legacy_expected_sha256"', signing)
+
+        # A corrupt proof must fail before even invoking the build tools.
+        dest = self.tmp / proof
+        dest.parent.mkdir()
+        dest.write_bytes(base64.b64encode(b"invalid proof"))
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            run_bash(self.tmp, signing, {key: "test" for key in step["env"]})
+        self.assertIn("FAILED", failed.exception.stdout)
+
+    def test_android_publication_requires_in_place_upgrade(self):
+        jobs = load_yaml(ROOT / ".github/workflows/release-android.yml")["jobs"]
+        upload = next(step for step in jobs["build"]["steps"]
+                      if step.get("with", {}).get("name") == "mobile-android-candidate")
+        self.assertIn("!dist/mobile-android/*.idsig", upload["with"]["path"].splitlines())
+        self.assertEqual(jobs["deliver"]["needs"], ["build", "upgrade"])
+        check = jobs["upgrade"]
+        self.assertEqual(check["needs"], "build")
+        self.assertEqual(check["if"], "${{ !cancelled() && needs.build.result == 'success' }}")
+        self.assertNotIn("environment", check)
+        self.assertNotIn("continue-on-error", check)
+        cases = check["strategy"]["matrix"]["include"]
+        self.assertEqual({(c["previous"], c["pages"]) for c in cases},
+                         {("3.9.0-272", 4096), ("3.10.0-273", 4096), ("3.10.0-273", 16384)})
+        for case in cases:
+            self.assertRegex(case["digest"], r"^[0-9a-f]{64}$")
+        commands = "\n".join(step.get("run", "") for step in check["steps"])
+        self.assertIn("sha256sum -c SHA256SUMS", commands)
+        self.assertIn('echo "$DIGEST  previous.apk" | sha256sum -c -', commands)
+        self.assertIn("e2e/mobile/android_upgrade.py", commands)
+
+    def test_android_upgrade_waits_for_stable_boot(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        step = workflow_step(workflow, "upgrade", "Check signed APK upgrade and retained data")
+        script = step["run"]
+        wait = script[script.index("boot_ready()"):script.index("adb -s emulator-5554 shell input keyevent")]
+        # Simulate an ADB disconnect after two successful probes, then a new boot.
+        probes = """
+pid=$$
+tick=0
+sleep() { tick=$((tick + 1)); }
+timeout() {
+  if [[ "$*" == *user_setup_complete* ]]; then (( tick >= 6 )); return; fi
+  if (( tick == 2 )); then return 255; fi
+  if (( tick == 3 )); then echo 0; else echo 1; fi
+}
+"""
+        for pages, tick in [(4096, 8), (16384, 10)]:
+            subprocess.run(["bash", "-ec", probes + f"PAGES={pages}\n" + wait + f'test "$tick" = {tick}'],
+                           check=True, timeout=10)
+        failed = subprocess.run(["bash", "-ec", probes + "sleep() { SECONDS=999; }\n" + wait],
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("did not become ready", failed.stderr)
+
     def test_android_play_testing_tracks(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
         inputs = workflow_on(workflow)["workflow_dispatch"]["inputs"]
@@ -828,7 +942,7 @@ class WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(jobs["build"]["env"]["BUILD_AAB"],
                          "${{ inputs.publish || inputs.publish_play || inputs.build_aab }}")
         self.assertEqual(jobs["play"]["if"], "inputs.publish || inputs.publish_play")
-        self.assertEqual(jobs["play"]["needs"], "build")
+        self.assertEqual(jobs["play"]["needs"], ["build", "upgrade"])
         self.assertEqual(jobs["deliver"]["if"], "inputs.publish")
 
         candidate = self.tmp / "dist/mobile-android"
@@ -852,7 +966,7 @@ class WorkflowExecutionTests(unittest.TestCase):
         })
         args = result.stdout.split()
         self.assertEqual(args[args.index("--track") + 1], "internal")
-        self.assertEqual(args[args.index("--aab") + 1], str(bundle.relative_to(self.tmp)))
+        self.assertEqual(args[args.index("--aab") + 1], bundle.relative_to(self.tmp).as_posix())
         self.assertEqual(args[args.index("--release_status") + 1], "completed")
         self.assertNotIn("--track_promote_to", args)
         self.assertFalse(Path(args[args.index("--json_key") + 1]).exists())
@@ -877,35 +991,26 @@ class WorkflowExecutionTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             run_bash(self.tmp, promote["run"], {**env, "VERSION_CODE": ""})
 
-    def test_play_prebuild_is_isolated_from_direct_apks(self):
+    def test_native_play_and_direct_builds_are_isolated(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
         step = workflow_step(workflow, "build", "Build Android release APKs (and optional AAB)")
+        self.assertEqual(step["working-directory"], "app/android")
         project = self.tmp / "android"
-        output = project / "app/build/outputs/apk/release"
+        output = project / "build/outputs/apk/release"
         output.mkdir(parents=True)
-        (output / "app-release-unsigned.apk").write_bytes(b"direct")
-        for tool in (project / "gradlew", self.tmp / "npx"):
-            tool.write_text('#!/bin/bash\necho "${EXPO_PUBLIC_UNIC_PLAY:-0} $@ ${TMPDIR:-}"\n')
-            tool.chmod(0o755)
+        (output / "unic-android-release-unsigned.apk").write_bytes(b"direct")
+        (project / "gradlew").write_text('echo "$@"\n')
         for bundle in ("false", "true"):
             result = run_bash(project, step["run"], {
-                "PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
-                "RUNNER_TEMP": str(self.tmp), "TMPDIR": str(self.tmp), "APK_ABIS": "arm64-v8a x86_64",
-                "BUILD_AAB": bundle, "EXPO_PUBLIC_UNIC_PLAY": "0",
+                "RUNNER_TEMP": str(self.tmp), "APK_ABIS": "arm64-v8a x86_64", "BUILD_AAB": bundle,
             })
             calls = result.stdout.splitlines()
-            self.assertEqual(len(calls), 4 if bundle == "true" else 2)
-            for command in calls[:2]:
-                self.assertTrue(command.startswith("0 "))
-                self.assertIn(":app:assembleRelease", command)
+            self.assertEqual(len(calls), 3 if bundle == "true" else 2)
+            for command, abi in zip(calls[:2], ("arm64-v8a", "x86_64")):
+                self.assertIn(f"assembleRelease -PunicChannel=direct -PunicAbiFilters={abi}", command)
+                self.assertEqual((self.tmp / f"unsigned-{abi}.apk").read_bytes(), b"direct")
             if bundle == "true":
-                self.assertIn("1 expo prebuild --platform android --no-install --clean", calls[2])
-                self.assertTrue(calls[3].startswith("1 "))
-                self.assertIn(":app:bundleRelease", calls[3])
-                play_temp = Path(calls[3].rsplit(" ", 1)[1])
-                self.assertEqual(play_temp.parent, self.tmp)
-                self.assertTrue(play_temp.is_dir())
-                self.assertTrue(calls[2].endswith(str(play_temp)))
+                self.assertIn("bundleRelease -PunicChannel=play -PunicAbiFilters=arm64-v8a,x86_64", calls[2])
 
     def test_android_apks_follow_release_source_with_or_without_play_bundle(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
@@ -975,9 +1080,9 @@ class WorkflowExecutionTests(unittest.TestCase):
         )
         self.assertNotIn("allow-bots", codex)
         ios_codex = workflow_step(
-            self.prepare_wf, "ios_changelog", "Codex generate iOS changelog for joint mobile release"
+            self.prepare_wf, "ios_changelog", "Codex generate changelog"
         )["with"]
-        self.assertNotIn("allow-users", ios_codex)
+        self.assertEqual(ios_codex["allow-users"], codex["allow-users"])
 
     def test_daily_alpha_checks_the_restored_merge_command_before_push(self):
         steps = self.prepare_wf["jobs"]["publish"]["steps"]
@@ -1007,7 +1112,7 @@ class WorkflowExecutionTests(unittest.TestCase):
         on_cfg = workflow_on(self.prepare_wf)
         inputs = on_cfg["workflow_dispatch"]["inputs"]
         self.assertEqual(set(inputs.keys()), {"platform", "channel", "version", "base_branch", "release_source"})
-        self.assertEqual(inputs["platform"]["options"], ["desktop", "cli", "mobile", "android", "ios"])
+        self.assertEqual(inputs["platform"]["options"], ["desktop", "cli", "mobile", "android", "ios", "harmonyos"])
         self.assertEqual(inputs["channel"]["options"], ["alpha", "stable"])
 
         codex_step = workflow_step(self.prepare_wf, "changelog", "Codex generate changelog")
@@ -1020,7 +1125,7 @@ class WorkflowExecutionTests(unittest.TestCase):
         ios_codex_step = workflow_step(
             self.prepare_wf,
             "ios_changelog",
-            "Codex generate iOS changelog for joint mobile release",
+            "Codex generate changelog",
         )
         self.assertEqual(ios_codex_step["uses"], "openai/codex-action@v1")
         self.assertEqual(
@@ -1043,20 +1148,20 @@ class WorkflowExecutionTests(unittest.TestCase):
                 step.get("uses") == "openai/codex-action@v1" for step in job.get("steps", [])
             )
         )
-        self.assertEqual(codex_jobs, ["changelog", "ios_changelog"])
+        self.assertEqual(codex_jobs, ["changelog", "harmonyos_changelog", "ios_changelog"])
         for job, step_name, previous_tag in (
             ("changelog", "Validate changelog output", "previous_tag"),
-            ("ios_changelog", "Validate iOS changelog output", "ios_previous_tag"),
+            ("ios_changelog", "Validate changelog output", "ios_previous_tag"),
+            ("harmonyos_changelog", "Validate changelog output", "harmonyos_previous_tag"),
         ):
             validate_step = workflow_step(self.prepare_wf, job, step_name)
-            self.assertEqual(validate_step["env"]["PREVIOUS_TAG"], "${{ needs.prepare.outputs." + previous_tag + " }}")
+            self.assertEqual(self.prepare_wf["jobs"][job]["env"]["PREVIOUS_TAG"], "${{ needs.prepare.outputs." + previous_tag + " }}")
             self.assertIn('write-changelog \\', validate_step["run"])
             self.assertIn('--previous-tag "$PREVIOUS_TAG"', validate_step["run"])
         self.assertIn("ios_changelog", self.prepare_wf["jobs"]["publish"]["needs"])
-        self.assertIn(
-            "needs.ios_changelog.result == 'skipped'",
-            self.prepare_wf["jobs"]["publish"]["if"],
-        )
+        self.assertIn("harmonyos_changelog", self.prepare_wf["jobs"]["publish"]["needs"])
+        self.assertIn("needs.harmonyos_changelog.result == 'success'", self.prepare_wf["jobs"]["publish"]["if"])
+        self.assertIn("ios_changelog", self.prepare_wf["jobs"]["harmonyos_changelog"]["needs"])
 
         merge_on = workflow_on(self.merge_wf)
         self.assertEqual(merge_on["pull_request"]["types"], ["closed"])
@@ -1128,7 +1233,7 @@ class WorkflowExecutionTests(unittest.TestCase):
         run_git(self.tmp, "clone", str(origin), str(next_repo))
         run_git(next_repo, "checkout", base_sha)
         restore_env = {"BRANCH": branch, "RUNNER_TEMP": str(runner_temp), "BASE_SHA": base_sha}
-        for job in ("changelog", "ios_changelog", "publish"):
+        for job in ("changelog", "ios_changelog", "harmonyos_changelog", "publish"):
             self.assertEqual(self.prepare_wf["jobs"][job]["env"]["BASE_SHA"],
                              "${{ needs.release_gate.outputs.source_sha }}")
             with self.assertRaises(subprocess.CalledProcessError):
@@ -1219,7 +1324,7 @@ esac
         shutil.copytree(ROOT / "tools/release", repo / "tools/release")
         (repo / "release/products.toml").write_text(
             prepare_release.update_toml_section(FIXTURE_PRODUCTS_TOML, "desktop", "2.0.0", 13),
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
         run_git(repo, "add", "release/products.toml", "tools")
         run_git(repo, "commit", "-m", "record Alpha metadata")
@@ -1275,6 +1380,29 @@ esac
         gh_path.write_text(
             f"""#!/usr/bin/env bash
 set -euo pipefail
+case "$1 $2" in
+  "release view")
+    [[ -n "${{EXISTING_SOURCE:-}}" ]] || exit 1
+    echo '{{"isDraft":false,"isPrerelease":true}}'
+    exit 0 ;;
+  "api "*/git/matching-refs/*)
+    [[ -z "${{QUERY_FAILURE:-}}" ]] || exit 1
+    if [[ -n "${{EXISTING_SOURCE:-}}${{TAG_SOURCE:-}}" ]]; then echo true; else echo false; fi
+    exit 0 ;;
+  "api "*/git/refs)
+    [[ "$*" == *"ref=refs/tags/harmonyos/v2.5.0-build.207"* && "$*" == *"sha=$SOURCE_SHA"* ]] || exit 1
+    (set -C; echo "$SOURCE_SHA" > "$RUNNER_TEMP/tag")
+    exit 0 ;;
+  "api "*/commits/refs/tags/*)
+    if [[ -n "${{TAG_SOURCE:-${{EXISTING_SOURCE:-}}}}" ]]; then
+      echo "${{TAG_SOURCE:-$EXISTING_SOURCE}}"
+    else
+      cat "$RUNNER_TEMP/tag"
+    fi
+    exit 0 ;;
+  "release create") test -s "$RUNNER_TEMP/tag" ;;
+  "api "*) exit 1 ;;
+esac
 printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
 """,
             encoding="utf-8",
@@ -1283,18 +1411,36 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
         dispatch_script = workflow_step(
             self.merge_wf, "dispatch", "Dispatch build and release workflow"
         )["run"]
-        source = run_git(ROOT, "rev-parse", "HEAD")
+        job = self.merge_wf["jobs"]["harmonyos"]
+        self.assertEqual(job["needs"], ["release_gate", "dispatch"])
+        self.assertEqual(job["if"], "needs.dispatch.outputs.platform == 'mobile' || needs.dispatch.outputs.platform == 'harmonyos'")
+        publish = workflow_step(self.merge_wf, "harmonyos", "Publish and dispatch HarmonyOS")["run"]
+        repo = self.tmp / "dispatch-source"
+        notes = repo / "release/changelogs/harmonyos"
+        notes.mkdir(parents=True)
+        run_git(repo, "init", "-b", "main")
+        for suffix in (".md", ".zh.md"):
+            (notes / ("v2.5.0-build.207" + suffix)).write_text("Notes " + suffix + "\n")
+        run_git(repo, "add", ".")
+        run_git(repo, "-c", "user.name=Tester", "-c", "user.email=test@example.org", "commit", "-m", "release")
+        source = run_git(repo, "rev-parse", "HEAD")
         env = {
+            "BUILD_NUMBER": "207", "RUNNER_TEMP": str(self.tmp),
             "GITHUB_REPOSITORY": "example/repo",
             "BASE_REF": "main",
             "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
         }
         for wrong in ("", source[:10], "0" * 40):
             with self.assertRaises(subprocess.CalledProcessError):
-                run_bash(ROOT, dispatch_script, {**env, "PLATFORM": "mobile", "CHANNEL": "alpha", "SOURCE_SHA": wrong})
+                run_bash(repo, dispatch_script, {**env, "PLATFORM": "mobile", "CHANNEL": "alpha", "SOURCE_SHA": wrong})
             self.assertFalse(log_file.exists())
 
+        harmony = [
+            f"release create harmonyos/v2.5.0-build.207 --repo example/repo --verify-tag --prerelease --latest=false --title Unic HarmonyOS 2.5.0 (build 207) --notes-file {self.tmp}/harmonyos.md",
+            f"workflow run release-harmonyos.yml --repo example/repo --ref main -f tag=harmonyos/v2.5.0-build.207 -f expected_source={source}",
+        ]
         cases = [
+            ({"PLATFORM": "harmonyos", "CHANNEL": "alpha", "VERSION": "2.5.0"}, harmony),
             (
                 {"PLATFORM": "desktop", "CHANNEL": "alpha", "VERSION": "2.0.0"},
                 [
@@ -1318,14 +1464,14 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
                 [
                     f"workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source={source}",
                     f"workflow run release-ios.yml --repo example/repo --ref main -f channel=alpha -f expected_source={source} -f publish=true",
-                ],
+                ] + harmony,
             ),
             (
                 {"PLATFORM": "mobile", "CHANNEL": "stable", "VERSION": "2.5.0"},
                 [
                     f"workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source={source}",
                     f"workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source={source} -f publish=true",
-                ],
+                ] + harmony,
             ),
             (
                 {"PLATFORM": "android", "CHANNEL": "alpha", "VERSION": "2.5.0"},
@@ -1350,9 +1496,31 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
         for extra_env, expected_calls in cases:
             if log_file.exists():
                 log_file.unlink()
-            run_bash(ROOT, dispatch_script, {**env, "SOURCE_SHA": source, **extra_env})
+            (self.tmp / "tag").unlink(missing_ok=True)
+            run_bash(repo, dispatch_script, {**env, "SOURCE_SHA": source, **extra_env})
+            if extra_env["PLATFORM"] in ("mobile", "harmonyos"):
+                run_bash(repo, publish, {**env, "SOURCE_SHA": source, **extra_env})
             actual = log_file.read_text(encoding="utf-8").strip().splitlines()
             self.assertEqual(actual, expected_calls)
+            if extra_env["PLATFORM"] in ("harmonyos", "mobile"):
+                self.assertEqual((self.tmp / "tag").read_text().strip(), source)
+                content = (self.tmp / "harmonyos.md").read_text()
+                self.assertIn("Notes .md", content)
+                self.assertIn("Notes .zh.md", content)
+
+        retry = {**env, "GITHUB_RUN_ATTEMPT": "2", "SOURCE_SHA": source, "VERSION": "2.5.0"}
+        log_file.unlink()
+        for bad in (
+            {"EXISTING_SOURCE": "0" * 40},
+            {"EXISTING_SOURCE": source, "GITHUB_RUN_ATTEMPT": "1"},
+            {"TAG_SOURCE": "0" * 40},
+            {"QUERY_FAILURE": "1"},
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                run_bash(repo, publish, {**retry, **bad})
+            self.assertFalse(log_file.exists())
+        run_bash(repo, publish, {**retry, "EXISTING_SOURCE": source})
+        self.assertEqual(log_file.read_text().splitlines(), harmony[1:])
 
 
 class ReleaseSourceResolutionTests(unittest.TestCase):

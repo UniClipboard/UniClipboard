@@ -1,6 +1,6 @@
 # Agent Instructions
 
-`unic` synchronizes clipboard content across devices. The platform-independent Go core lives at the repo root (`engine/` public SDK, `internal/` implementation, using tailcat + SQLite); platform apps live under `app/<platform>/` (Desktop uses native mygo + BoardUI; Mobile uses Expo + in-process Go Engine). Dependencies are strictly one-way: apps depend on core, never the reverse.
+`unic` synchronizes clipboard content across devices. The platform-independent Go core lives at the repo root (`engine/` public SDK, `internal/` implementation, using tailcat + SQLite). Platform apps live under `app/<platform>/`. Desktop uses mygo and BoardUI, Android uses Kotlin and Compose with a Go service, iOS uses SwiftUI with the in-process Go Engine, and HarmonyOS uses ArkUI and the Go Engine. Apps depend on the core.
 
 ## Development workflow
 
@@ -14,6 +14,7 @@ keep any pending release or verification steps visible in the issue or PR.
 
 1. Read [LESSONS.md](LESSONS.md) and the relevant rules below. Check the starting
    commit and local edits. Identify the observable outcome and how to verify it.
+   Before designing any new feature, read and apply [Feature usage](#feature-usage).
 2. Implement, test the affected paths and review the diff. Apply the relevant
    checks below, including independent verification where required. Fix failures
    and recheck. Keep the evidence with the work.
@@ -36,6 +37,34 @@ unresolved, a required approval is missing (including public contract changes)
 or a necessary action exceeds your permissions. Group questions, recommend a
 course of action and continue independent work while waiting.
 
+## Feature usage
+
+For every new user-facing capability, including shortcuts, settings and APIs,
+define how a maintainer will measure its use in PostHog or the relevant metrics
+backend before implementation. Cover each independent feature separately.
+
+- **Frequency.** Count each completed use once at the point that confirms it.
+  For example, count successful opens via Cue. Exclude closes,
+  failed attempts, retries and opens from other entry points.
+- **Adoption.** For each optional feature, such as the external API or copy
+  feedback, count distinct reporting analytics IDs whose latest known state
+  in the query window is enabled. Include unchanged defaults. Report missing
+  states as unknown. Toggle counts cannot establish adoption. Analytics IDs
+  represent profiles and cannot establish unique people.
+
+Reuse existing signals when they answer the question. Otherwise add bounded
+coverage in the same change, subject to the [observability contract](docs/contracts/observability-contract.md)
+and its [billing safeguards](docs/contracts/observability-contract.md#11-telemetry-billing-safeguards).
+Respect opt-outs, allowlists and privacy limits. Obtain required contract
+approvals first. Keep billable changes disabled until the release gate passes.
+
+In the handoff and any PR, give a reproducible query or dashboard link for
+each metric, its time window and coverage limits. Verify expected counts and
+exclusions with controlled actions. Verify that disabling telemetry stops
+upload. Distinguish local evidence from confirmed backend results. If coverage
+or verification is blocked, report the unanswered question, reason and
+remaining check. Never claim unverified coverage.
+
 ## 文档统一入口（按需读取）
 
 不要凭记忆猜测规格，动手前按任务读取对应入口（**禁止在代码、README 或活文档中引用 `docs/decisions/archive/`**）：
@@ -46,7 +75,7 @@ course of action and continue independent work while waiting.
 | **架构（活文档）** | [docs/architecture/README.md](docs/architecture/README.md) | 系统现状、不变量与代码地图（唯一叙述性事实源） |
 | **接口与协议契约** | [docs/contracts/README.md](docs/contracts/README.md) | Engine、流水线、历史、插件 RPC、同步/中转、本地服务、UI 与可观测性精确规格 |
 | **设计决策台账** | [docs/decisions/README.md](docs/decisions/README.md) | `proposed/` 进行中决策索引与文档落地/归档生命周期 |
-| **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](docs/guidelines/expo-development.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
+| **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](app/android/README.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
 | **Development and documentation** | [unic-maintain-docs](.agents/skills/unic-maintain-docs/SKILL.md) · [unic-doc-recall-eval](.agents/skills/unic-doc-recall-eval/SKILL.md) · [unic-knowledge-loop](.agents/skills/unic-knowledge-loop/SKILL.md) · [unic-ui-gate](.agents/skills/unic-ui-gate/SKILL.md) | Verification, decision archival, recall evaluation, nightly review and UI evidence |
 
@@ -81,6 +110,9 @@ exceptions and residual risk. Record blocked execution as NOT_RUN. Preserve
 the first failure and deliver replay instructions and revision-bound evidence.
 
 ## PR test ownership
+
+For reused CI receipts, compiled test binaries and release upload retries, follow
+[CI artifact provenance](.agents/rules/ci-artifact-provenance.md).
 
 Use the existing suite and its catalogue. Ordinary Go sources, tests and
 embeds are discovered automatically. Declare runtime file reads outside

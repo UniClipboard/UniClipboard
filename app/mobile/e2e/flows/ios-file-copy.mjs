@@ -42,4 +42,7 @@ export default async function run(ctx) {
   await delay(2000);
   await expect(cards.nth(1)).toBeHidden();
   await app.screenshot("after-resume");
+  await cards.first().longPress();
+  await expect(id("history-action-copy")).toBeEnabled();
+  await app.screenshot("resumed-file-copy");
 }

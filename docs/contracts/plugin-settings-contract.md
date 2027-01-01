@@ -130,9 +130,11 @@ The plugin may validate business constraints in `Init`.
 | `PUT /v1/plugins/{id}/settings` | Save the full public `values` object with that instance's last `revision`. A stale revision returns HTTP 409. Desktop asks the user to refresh and retry. |
 
 See [Desktop conflict handling](desktop-settings-contract.md#configuration-writes).
-The CLI accepts the values object through `unic plugin settings save ID FILE`
-or standard input using `-`. It accepts an explicit revision or obtains the
-current revision immediately before saving.
+Pass one JSON object such as `{"values":{"mode":"plain"}}` to
+`unic plugin settings save ID FILE`. Use `-` for standard input. The
+[CLI](../../app/service/cmd/unic/plugin.go) requires `values` and rejects
+unknown top-level fields. Include `revision` alongside `values` to check
+a specific revision. Otherwise the CLI reads the revision before saving.
 
 Installed instances remain editable when disabled. Public fields use their Schema types. A missing public field takes its Schema default when declared. Secrets are absent from `values`. Omit a secret on write to retain it. Send a string to replace it. Send null to clear an optional secret. Empty strings are actual values and must pass field validation. The host preserves a retained secret inside an omitted optional group.
 

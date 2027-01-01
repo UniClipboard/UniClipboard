@@ -145,7 +145,14 @@ transport results and commit receipts retain their meanings. See the
 
 ## 4. 单目标发送与最后授权
 
-每个对端同时最多一个在途发送和一个排队视图。新视图取代排队者。
+The [scheduler](../../engine/internal/delivery/scheduler.go) allows one active
+send and one pending send per peer **per lane**. Independent LAN reserves
+a second lane for [text-only sends](../../engine/internal/delivery/peer_send.go)
+with a nearby target, nonzero `SendSeq`, no file transfer and at most 64 KiB.
+The two lanes can send concurrently. `SendSeq` orders native application.
+Within a lane, catch-up cannot replace pending work and automatic sends
+cannot replace a pending explicit send. An explicit send can interrupt an
+automatic send but waits for it to release the transport.
 
 Engine commit 后为每个目标创建独立 backend.send：backend_id、mode（automatic/explicit）、dispatch_id、operation_id、peer_id、connection_id、session_token、content_handle 和 clip 元数据。content_handle 是 Engine 签发的只读短期 token，绑定该根调用/目标与最终发送视图，不是 ContentID、租约或文件路径；不能保留给下次 Send。
 

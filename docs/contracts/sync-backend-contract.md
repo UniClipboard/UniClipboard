@@ -9,7 +9,7 @@
 
 Engine 统一身份密钥仅由 Engine 初始化和持有；后端只加载自己实例私有传输身份/凭据，子进程持 runtime.lock。首次初始化原子持久化，坏身份拒绝，不导入旧密钥、地址或配对记录。builtin 显式装配、外部程序发现、实例锁竞争、零装配与测试入口遵循[装配契约](backend-migration-contract.md)。
 
-本文的 backend.* RPC 方法、握手、子进程锁和 EOF 规则适用于 external 适配。builtin tailcat 使用进程内接口承载相同业务语义，无本机 RPC 握手，仍须执行实例隔离、授权修订、资源预算与撤销屏障；具体 Go 接口待 SDK 契约补齐。builtin 关闭须确认端点和旧任务退出，不能用终止插件子进程作为恢复手段；无法确认停止时 Engine 停止同步服务并报告失败。
+`backend.*` RPC、握手、子进程锁和 EOF 规则适用于进程外适配。内置 tailcat 使用[进程内 Go 接口](plugin-contract.md#go-backend-interfaces)，无需本机 RPC 握手，同样执行实例隔离、授权修订、资源预算与撤销屏障。关闭时须确认端点和旧任务退出。无法确认时，Engine 停止同步服务并报告失败。
 
 ## 1. 职责与生命周期
 
@@ -42,9 +42,13 @@ sync_host.identity_hello/identity_prove/check_peer/peer_event/introduce/receive_
 
 ## 2. 状态快照、修订与撤销
 
-`SyncState{backend_id, binding_id, revision, runtime, device_name, sync_enabled, policy, limits, network_generation, peers, rejected}` 为该后端完整快照。sync_enabled 是全局能力开关，policy 是本后端 Text/Images/Files/AutoFileMaxBytes；不是另一套全局类型过滤。peers 含 ID、名称、秘密 address 和 trust_revision；rejected 只含 ID/request_revision。不得遗漏仍有效的批准/拒绝项并把它们误解为默认允许。未知设备仍须 check_peer，后端不能单凭自己的缓存授信。
+[`SyncState`](../../plugin/rpc/state.go) 是该实例的完整快照。`sync_enabled` 控制全局同步，`policy` 保存本后端的 Text、Images、Files 和 AutoFileMaxBytes，`introduce` 控制设备介绍。`peers` 含 ID、名称、秘密地址和 `trust_revision`。`rejected` 只含 ID 和 `request_revision`。不得把缺项解释为默认允许。未知设备仍须 `check_peer`，后端不能单凭缓存授信。
+
+Engine [按实例构造快照](../../engine/internal/delivery/peer_backend.go)，只向后端提供已有授权和有效端点的可信设备。`trust_revision` 取[设备修订与关联授权修订之和](../../engine/internal/devices/authority.go)，即 `Device.Revision + Binding.AuthRevision`。单独修改类型策略改变用于 CAS 的 `Binding.Revision`，[保留授权修订](../../internal/store/devices_test.go)。`ApplyState` 成功后，[`Confirm`](../../engine/internal/devices/session.go) 结束对端已移除或信任修订已变化的会话。
 
 快照编码为 UTF-8 JSON，通过 purpose=sync_state 的流随 apply_state 参数传输，解决 1 MiB 控制帧装不下完整状态的问题。上限 64 MiB、4096 个 peers、4096 个 rejected；地址最多 8192 UTF-8 字节，名称仍受 Engine 的设备名规则约束。超过边界不能截断后生效，启动/更新返回 resource_exhausted；Engine 的新增配对/拒绝写入也须在达到边界前返回该错误，不先形成无法同步的状态。
+
+> 实现差异：已有 4096 条撤销记录时，[`UnpairDevice`](../../engine/internal/devices/service.go) 仍可提交第 4097 条并返回成功。该设备已移出 `peers`，但 `rejected` 不完整。[`RevokedDevices`](../../internal/store/devices.go) 按创建时间和 ID 返回撤销记录。[快照构造](../../engine/internal/delivery/peer_backend.go)在 `rejected` 达到 `MaxStateRejected` 后停止追加，后续 DTO 校验看不到被省略的记录。超限拒绝要求仍适用。
 
 后端先完整接收、校验、暂存，再原子安装；失败保留上一有效快照。Engine 为每次状态提交递增实例内 revision，ACK 前新状态不视为已在后端生效。相同 revision/相同规范化内容可幂等确认，相同 revision/不同内容或较旧修订返回 conflict。快照流和父 apply_state 请求完成后立即释放暂存引用。
 
@@ -52,11 +56,20 @@ Engine 串行派发状态更新，不让旧 ACK 覆盖新状态；本地信任/�
 
 删除信任、拒绝身份或 suspended 需要立即取消相应发送/接收授权、关闭旧会话；apply_state ACK 必须表示旧会话不可继续执行且在途根调用已终结。Engine 不持业务锁等待 ACK；后端不响应时按取消宽限终止并 wait 进程。撤销 API 只有在屏障确认或进程回收后才返回成功；调用者超时不回滚已持久化撤销，后续清理继续。此处是独立后端迁移时对原“会话代次失效、网络资源随后关闭”的补充，不宣称已经写出的字节可以撤回。
 
-实现状态（§1–2）：DTO 与校验在 `plugin/rpc/state.go`，SDK 接口 `plugin.PeerBackend`（Init 后、Start 前或之后均可 Bind/ApplyState），宿主侧 `internal/pluginproc/peer.go`。代理保存最新期望状态；`ApplyState` 区分两类失败：后端明确拒绝（invalid_argument/conflict/limit_exceeded/resource_exhausted/invalid_state，表示保留上一快照）且新快照不撤销任何授权时，返回该错误、保留进程并丢弃被拒修订；无响应、超时、崩溃、协议错误，或被拒的快照含撤销（删除/改动对端、新增拒绝、挂起、关闭同步、收紧策略或限额、网络代次变化）时，终止进程并视回收为屏障，重启时先重放 Bind 与最新快照再 Start，期间到达的新修订在发布会话前补发。已有真实子进程测试；Engine 侧装配（由 Engine 数据构造 State、撤销 API 等待屏障）待地址与信任移出会话核心后接入。
+[`ApplyState` 进程代理](../../internal/pluginproc/peer.go)保存最新期望状态。失败分两类处理。
+
+- 后端明确拒绝且新快照不撤销任何授权时，保留进程与上一快照，丢弃被拒修订。明确拒绝包含 `invalid_argument`、`conflict`、`limit_exceeded`、`resource_exhausted` 和 `invalid_state`。
+- 无响应、超时、崩溃、协议错误或拒绝包含撤销的快照时，终止进程并视回收为屏障。撤销包括移除对端、改变地址或信任修订、新增拒绝、挂起、关闭同步、收紧策略或限额、改变网络代次。重启时先重放 Bind 与最新快照再 Start，期间到达的新修订在发布会话前补发。
+
+验证路径见 [Engine 快照与解除配对](../../engine/peerproc_test.go)和[子进程拒绝与重启](../../internal/pluginproc/peer_test.go)。
 
 普通后端类型/阈值与 limits 变化只影响之后开始的传输，不追溯已授权任务；全局 sync.enabled=false 是立即撤销，取消所有后端内容发送/接收与远端自动应用，控制连接/配对可保留，失步内容连接须关闭重建。接收最终交付仍按交付时策略过滤，过滤后为空则丢弃。全局关闭/挂起/信任撤销与普通策略变更不能混为一类取消策略。跨后端撤销须收敛所有相关实例，不能只等一个 ACK。
 
 ## 3. hello、配对与连接授权
+
+`CreatePairingCodeVia` / `ExportPairingTicketVia` 选本地实例，默认 tailcat。进程外后端通过 `backend.pairing_address` 提供 `acc`。[配对票据](identity-protocol.md)的 `be` 保存插件实现 ID。接收端[核对本地实例的实现](../../engine/internal/devices/pairing.go)，不匹配返回 `unsupported`，不回退到其他后端。出码方的配对证明只对签发实例有效。
+
+[握手与显式连接预算](../../engine/internal/devices/handshake.go)分别为 8 个握手、60 秒，以及 16 个单连接一次性 attempt、5 分钟。nonce 记忆期 10 分钟，最多 4096 条。
 
 后端的传输握手与身份证明合并为以下顺序（identity-protocol §4，Schema 为 `sync_identity_*`、`sync_check_peer`）。二进制字段一律 base64url 无填充；Engine 持有设备私钥、Hello 的 nonce 与转录，后端只搬运字节：
 
@@ -77,6 +90,8 @@ peer_event 包含每连接从 1 起递增的 sequence；重复相同序号/状�
 builtin.tailcat 通过认证会话上的 `{"t":"introduce","candidates":[{"id":"…","name":"…","address":"…"}]}` 控制消息发送介绍，与剪贴板共用串行写锁，每条最多 64 个；会话建立、状态变化及每 24 小时重发当前列表。发送写入设 5 秒截止，失败关闭会话；接收方使用本地会话 ID/token 调用 `PeerAuthority.Introduce`。禁用 `SyncState.Introduce` 同时停止发送与接收；介绍无需全局内容同步开启。
 
 introduce 仅限已 connected、仍批准的会话，每次最多 64 个候选；名称/地址按上限校验，绝不修改已批准状态或跳过指纹核对。pairing_address 只用于显式地址导出或 Engine 创建配对码，不能放入健康状态、事件或普通初始化结果。配对票据与 rendezvous 服务仍由 Engine 管理，后端不自行创建、续期或消费配对码。
+
+开启设备介绍时（`sync.introductions` 默认开），后端向已连接会话介绍已知对端。接收方调用 `sync_host.introduce`，Engine [核验会话](../../engine/internal/delivery/pairing_port.go)后通过 `ReplaceVouches` 保存候选。介绍只提供建议，仍须遵循[身份与信任](../architecture/identity-and-trust.md)的审批规则。
 
 ### Peer device information
 
@@ -130,6 +145,8 @@ transport results and commit receipts retain their meanings. See the
 
 ## 4. 单目标发送与最后授权
 
+每个对端同时最多一个在途发送和一个排队视图。新视图取代排队者。
+
 Engine commit 后为每个目标创建独立 backend.send：backend_id、mode（automatic/explicit）、dispatch_id、operation_id、peer_id、connection_id、session_token、content_handle 和 clip 元数据。content_handle 是 Engine 签发的只读短期 token，绑定该根调用/目标与最终发送视图，不是 ContentID、租约或文件路径；不能保留给下次 Send。
 
 clip 包含 wire_id/origin/at_ms/hash 和按原 wire 顺序排列的 parts。part.index 从 0 连续，每项含 kind/mime/name/size；内存表示映射 wire fmt，文件映射 file。mime/name 的组合遵循 wire v1，不改对端字段。origin/at_ms 来自发送构造，不用于接收方授信或历史时间；wire_id/origin 承载共用 TransferID/SourceDeviceID，其认证与有界跨后端去重遵循 0007，不能仅凭远端声称建立去重授权；hash 沿用当前 clip.Snapshot.Hash 算法（文件仅按名称/大小），不能宣称文件内容完整性校验。
@@ -168,7 +185,7 @@ sync_host.receive 参数只有 receive_id，其 RESPONSE 等所有 part 和 rece
 
 实现状态（§5 RPC 层）：DTO 在 `plugin/rpc/receive.go`，SDK 侧 `plugin.PeerHost`（`ReceiveOpen`/`Receive`），Engine 侧 `plugin.PeerReceiver`/`ReceiveParts`，宿主实现在 `internal/pluginproc/receive.go`。`receive_open` 只凭头部决定 accept/discard；接受后的 receive_id 单次有效、10 秒过期、每个绑定最多 32 个未用（第 33 个不询问 Engine，直接 discard）。`sync_host.receive` 是根调用，`sync_host.receive_part` 是它的子调用，part 按序到达且大小必须等于头部声明；空 part 同样不建流（`stream_id=0, size=0`）。头部超出硬限制为 invalid_argument（不可 drain）。`CallOptions.Sent` 在请求帧写出后回调，part 声明由此开始。连接层：子请求的父请求已在途中结束时，对端回复 cancelled，而不是视为协议错误断开连接（拒绝根调用与 part 声明的竞态）。真实子进程测试覆盖顺序交付（含超窗口与空 part）、丢弃/discarded、id 单次使用、大小不符与处理器的授权/顺序检查。
 
-实现状态（Engine 侧装配，`engine/peer*.go`，进程外 peer_sessions 后端）：状态快照由 Engine 数据构造（`TrustRevision` = 设备修订 + 关联修订，因此改名也会结束会话），apply_state 之后 `pruneSessions` 结束失去授权的会话；握手由 Engine 持钥完成（并发 ≤ 8、TTL 60 秒、nonce 记忆 10 分钟、attempt ≤ 16 且单连接一次性），授权复用 `recordPeer`，经配对码进入的设备仍为待批准；peer_event 按序号/令牌/信任修订/网络代次检查，发送按对端各一个在途 + 一个排队（新视图取代排队者）；接收由 Engine 生成 receive_id 并在 10 秒后释放预留，按后端实例检查对端授权（`allowedPeerOn`）。配对：票据带 `be`（后端实例 ID），出码方由调用者指定实例（`CreatePairingCodeVia`/`ExportPairingTicketVia`，默认 tailcat）；进程外后端经 `backend.pairing_address` 提供 `acc`，the receiver selects a local instance whose implementation matches `be` (unsupported selections fail without fallback)，由 Engine 创建 attempt（地址、预期 peer、令牌）后调用 `backend.connect`；出码方的配对证明只对签发它的实例有效。介绍：`SyncState.Introduce`（设置 `sync.introductions`，默认开）为真时后端把已知对端列表告诉已连接会话，接收方后端调用 `sync_host.introduce`；Engine 校验会话后经 `ReplaceVouches` 存为候选（仅建议，不授信；规则见 [身份与信任](../architecture/identity-and-trust.md)）。进程内回环测试见 `engine/peerflow_test.go`，Real dual-child CLI/service acceptance is recorded in [the sync plugin workflow receipt](../exec/sync-plugin-workflow.md).
+接收时，[`OpenReceive`](../../engine/internal/receive/peer_recv.go) 按后端实例检查连接和会话令牌。进程内回环测试见 [`engine/peerflow_test.go`](../../engine/peerflow_test.go)，双子进程 CLI 与服务验收见[同步插件工作流记录](../exec/sync-plugin-workflow.md)。
 
 ## 6a. 外部渠道 profile（0009，进程外 RPC 子集已实现）
 
@@ -180,7 +197,7 @@ sync_host.receive 参数只有 receive_id，其 RESPONSE 等所有 part 和 rece
 - 插件→Engine：`backend.register`（登记本次 transfer 的目标，必须是已启用渠道）、`backend.report`（`queued/sending/sent/superseded/failed`，未登记目标或未知 transfer 被拒绝；失败原因文本被丢弃，只保留状态）、`backend.receive`（`receive_part` 流，准入、去重与历史来源 `external` 同进程内路径）。
 - `backend.authorize_channel` accepts `{channel_id,mime}` and returns `{allowed}`. The channel must belong to the calling instance and be enabled while Engine and global sync are active. Use an empty MIME for an initial request check or a specific MIME to include the active representation policy. Check again immediately before returning a publication. For original images this check requires the host-to-plugin send capability for that MIME. This request does not retain content or authorize later requests.
 - Engine 为每个 transfer 保存目标表（≤ 256），全部目标终态或进程退出后清除；进程崩溃时未终态目标按失败结束，重启后重新装载。
-- 真实子进程测试：`engine/pluginchannel_proc_test.go`。P2P 的撤销屏障、`authorize_send`、接收准入与身份方法仍未实现。
+- 外部渠道的真实子进程测试见 [`engine/pluginchannel_proc_test.go`](../../engine/pluginchannel_proc_test.go)。设备会话另有[状态更新与撤销测试](../../internal/pluginproc/peer_test.go)，身份验证、发送授权与接收准入分别见 §3、§4、§5。
 
 An external Go backend can declare `image_files_as_images = true` in its
 host-verified installation manifest. The default is false. For an enabled
@@ -493,7 +510,7 @@ Built-in `peer_sessions` connections support lightweight authenticated control f
 
 - Engine sets `traceparent` only when the outbound `unic.sync.send` span is sampled; unsampled sends omit the field.
 - The built-in session layer sanitizes inbound `wire.Clip.TraceParent` before `sync_host.receive_open`: malformed peer values are silently discarded as empty and never reject a valid clip.
-- External `peer_sessions` backends may omit or pass through `traceparent` on `rpc.Clip`; protocol compatibility with older peers and plugins is preserved. See section 13 of the [observability contract](observability-contract.md#13-sampled-distributed-pipeline-and-mobile-traces).
+- External `peer_sessions` backends may omit or pass through `traceparent` on `rpc.Clip`; protocol compatibility with older peers and plugins is preserved. See section 13 of the [observability contract](observability-signals-contract.md#13-sampled-distributed-pipeline-and-mobile-traces).
 
 ### Peer send ordering
 

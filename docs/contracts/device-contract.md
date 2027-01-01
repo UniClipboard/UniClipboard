@@ -1,6 +1,6 @@
 # 统一设备、身份与同步后端关联契约
 
-- 状态：已实现并有测试：统一设备身份与信任、按后端实例的关联授权、候选/配对、设备介绍、撤销；密码学协议见[身份协议](identity-protocol.md)。对象存储路径与 macOS 界面未做。
+- 已实现统一设备身份与信任、按后端实例的关联授权、候选与配对、设备介绍和撤销。证明与编码见[身份协议](identity-protocol.md)，设备列表和审批见[桌面设备管理](desktop-devices-plugins-contract.md#device-management)。对象存储路径另行设计。
 - 日期：2026-11-08。
 - 依据：[身份与信任](../architecture/identity-and-trust.md)、[0007](../decisions/proposed/0007-multiple-sync-backends.md)、[Engine 契约](engine-contract.md)、[同步后端契约](sync-backend-contract.md)。
 - 范围：全新设计，无旧身份、地址、配对记录、票据、SDK 或设备协议的兼容要求。本文在设备身份、关联和审批方面优先于既有 P2P 草案；不据此更改本机插件 RPC 帧格式。
@@ -126,7 +126,7 @@ Use `update_peer` and `update_local` to show a reminder to check for updates on 
 
 ## 6. 实施前置与验收
 
-先补齐统一身份/配对网络协议、实例标识与配置、SDK DTO、RPC 方法/Schema/向量及对象存储的适用约束，再接入后端。现有 P2P 业务草案中依赖自报 hello、wire v2、全量 peers/rejected 的部分必须按设备关联收敛，不能直接作为本目标的安全实现。
+接入设备会话后端时，按[身份协议](identity-protocol.md)、[实例配置](engine-contract.md#configured-sync-backend-instances)和[插件 RPC 方法、Schema 与向量](plugin-rpc-contract.md)验证实现。按实例下发关联状态，禁止从自报 hello 或全量设备列表推断授权。对象存储接入前还需定义其成员身份和撤销约束。
 
 验收覆盖设备归并、多实例隔离、无 tailcat 配对、默认关联审批、全路径撤销与身份攻击用例，并覆盖两个后端并发发现/批准、过期审批、实例上下文切换、插件重启、对象存储离线状态和秘密脱敏。文档定义不代表上述运行测试通过。
 

@@ -1,5 +1,13 @@
 # Product build and release contract
 
+| Task | Specification |
+|---|---|
+| PRs, CI and candidate selection | [Release architecture](../architecture/releases.md) · [Prepare Release](#prepare-release-and-automatic-merge-dispatch) |
+| Build numbers, npm, joint Alpha or Stable | [Joint plan](#joint-release-plan) · [CLI and Desktop delivery](#joint-cli-and-desktop-delivery) · [Publication authority](#publication-authority) |
+| Signing and staging | [Desktop](release-desktop-contract.md) · [Android and iOS](release-mobile-contract.md) · [TestFlight retries](release-mobile-contract.md#testflight-upload-and-retry) |
+| Stable changelogs and GitHub attachments | [Build ranges](#stable-release-notes) · [Desktop pages](release-desktop-contract.md#github-desktop-release-pages) · [App Store](release-mobile-contract.md#app-store-promotion) |
+| Package managers and issue notices | [Distribution](#package-manager-distribution) · [Notification workflow](#release-notification-workflow) |
+
 ## Scope
 
 Each standalone product owns `version` and a positive `build_number` in `release/products.toml`.
@@ -320,20 +328,270 @@ Publication and promotion are separate manually selected operations. Preparation
 
 Desktop staging also compares target-selected configuration, local API, lifecycle and server source hashes against the CLI candidate's dependency manifest. A changed shared contract requires a new accepted CLI build before Desktop staging. Product versions alone never establish private-service compatibility.
 
+## Stable release notes
+
+Alpha pages, numbered updater notes, `desktop-notes.json`, `android-notes.json`,
+TestFlight notes and FlareRelease registration keep the accepted build's
+content. A Stable GitHub page can replace the verified Alpha body after
+checking its attachments. Retries preserve an existing Stable body, with
+the [iOS receipt-based upgrade](release-mobile-contract.md#live-verification-and-promotion)
+as the exception.
+
+[version_changelog](../../tools/release/github_desktop.py) reads the accepted
+source commit. Require complete, finalized English and Simplified Chinese
+changelogs for every included build. Link the source files on GitHub.
+Under one version heading, group bullets by Features, Fixes, Breaking Changes
+and Other Changes. Keep the source version, build and any PR number on each.
+
+| Product | Included builds | FlareRelease promotion |
+|---|---|---|
+| Desktop and Android | Include only the chosen version through the accepted build. Exclude builds of every other version. | With `--source-root`, send the same bilingual `changelog` to `/api/channels/{desktop,android}%2Fstable/promote`, including a `--forward-only` backfill on an already selected build. Alpha and legacy calls without `--source-root` omit it. |
+| iOS | All builds since the [last App Store shipment](release-mobile-contract.md#release-notes-and-review) through the verified live build | [Verify the live build and revision](release-mobile-contract.md#live-verification-and-promotion) before updating `ios/stable` or its GitHub page. |
+
+Check the public `/v1/{desktop,android,ios}/stable.json` against the expected
+identity and changelog before writing the promotion receipt. iOS also verifies
+the admin release record. GitHub publication and channel promotion have
+separate receipts.
+
 ## Desktop GitHub Release page contract
 
-Stable GitHub pages for Desktop and Android group every bilingual build changelog for the same product version at the accepted source commit through the selected build; iOS Stable GitHub pages and FlareRelease `ios/stable` promotion changelogs group every bilingual build changelog strictly after the authoritative App Store Connect previously shipped `(version, build)` baseline (`READY_FOR_SALE`, `READY_FOR_DISTRIBUTION`, or `REPLACED_WITH_NEW_VERSION`, preferring `appVersionState` over deprecated `appStoreState` and never trusting `REMOVED_FROM_SALE` / `DEVELOPER_REMOVED_FROM_SALE` / `PREORDER_READY_FOR_SALE` alone or treating uncertain/incomplete scans as initial releases) through the target build at the verified source commit, spanning any skipped TestFlight-only marketing versions. Candidate build completeness across `(prev_live, target]` is discovered independently of existing changelog filenames by uniting merged `ios/v*` ancestor tags, first-parent `release/products.toml` `[products.ios]` history (covering untagged builds while excluding non-iOS commits, unmerged branch tags, future builds, and unrecorded gaps), and existing changelog files, failing closed on any paired, single-language, or blank/unfinalized gap. They show one version heading and group bullets under Features, Fixes, Breaking Changes, or Other Changes. Each bullet carries its source version and build, plus its PR number when present. Pages link every included source changelog. Missing or incomplete bilingual source files (including blank or paired-deleted build changelogs in `ios_appstore_changelog.py plan`/`render-prompt` and `github_desktop.version_changelog`), or a missing/non-ancestor App Store baseline without explicit `--allow-initial-release` (or uncertain/removed-only history), block Stable publication and App Store prompt generation.
+Use the [Desktop page and attachment rules](release-desktop-contract.md#github-desktop-release-pages)
+for staging, origin publication and recovery. Check the
+[legacy upgrade offer](release-desktop-contract.md#desktop-alpha-and-stable-upgrade-from-162-and-162-alpha2)
+separately before activation.
 
-Alpha pages and numbered updater notes remain bound to their exact accepted build. Stable promotion may change the GitHub page body after verifying the original Alpha body and attachments. When Desktop, Android, or iOS Stable promotion (`desktop_release.py promote`, `android_release.py promote`, `ios_release.py promote`) runs with `--source-root`, it computes the same `version_changelog()` bilingual summary as the GitHub Stable Release and sends it as `changelog` to FlareRelease, then verifies public `/v1/{desktop,android,ios}/stable.json` and admin `GET /api/releases/:id` read-back equality (for iOS: strict identity, `testflightBuildId` matching the verified ASC build, `manifestDigest` matching admin `contentHash`, `pub_date` matching admin `publishedAt`, bilingual `changelog` in both public and admin records, and no fabricated public `notes`, while verifying per-build short `notes` in the admin `GET /api/releases/:id` layer) before writing a promoted receipt; callers omitting `--source-root` or promoting `alpha` keep legacy behavior without sending `changelog` (`ios_release.py promote` additionally requires App Store Connect live verification via `verify-appstore-live` showing `READY_FOR_SALE` or `READY_FOR_DISTRIBUTION` for the exact `(version, build)` before mutating `ios/stable` or upgrading the GitHub Release from `prerelease=true` to `prerelease=false`, clamps preflight reads `(GET channel -> GET release -> GET activity -> GET channel)` to a single provable revision `R` to abort on concurrent interleaving before `POST`, enforces durable FlareRelease-backed compare-and-set where default `--forward-only` without `--expected-revision` permits only fresh first-time promotion, initial missing-changelog backfill on a clean `(R-1 -> R)` promotion, or continuous same-tenure `(pointerChanged -> ... -> R)` identical-content retry and fails closed on manual changelog edits, rollbacks, `withdraw_replacement`, pointer/content ABA, trailing non-promote events, missing audit transitions, or 500-row activity truncation until an operator confirms current revision via explicit `--expected-revision`, preserves explicit `--expected-revision R_req` compare-and-set while permitting exact-same `(releaseId, changelog)` recovery at `R_req + 1` based on the server's atomic `audit_logs` `(R_req -> R_req + 1)` transition, actor, and canonical `changelogSha256` without wall-clock comparison or coincidental content matches while ignoring `<= R_req` history and rejecting any post-commit movement or non-promote events, and `promote-ios-stable.yml` loads release tooling from the trusted workflow commit, pins `verify-appstore-live`'s producer `verify_run_attempt` and receipt digest across failed-job reruns, and checks out the candidate tag into an isolated `candidate-source/` directory). Desktop's `desktop-notes.json`, Android's `android-notes.json`, iOS TestFlight notes, and FlareRelease registration keep their immutable per-build content. Existing published Stable page bodies remain fixed on retries unless upgraded via `--promote-receipt` for iOS, which accepts only reconstructible Alpha or legacy same-version Stable bodies backed by the verified tag and IPA digest and refuses unknown manual edits without overwriting. `--fixture` restricts all ASC and FlareRelease service URLs, pagination links, and redirects strictly to loopback `http://127.0.0.1` before transport and disables proxy inheritance on fixture openers without altering production transport.
+## Release workflow inputs
 
-Use product tag `desktop/v<version>-build.<number>`. Bind its actual Git ref to the accepted source commit. Do not reuse CLI tags or v1's shared `v<version>` tag. GitHub page state is distinct from FlareRelease channel state.
+### Prepare Release and automatic merge dispatch
 
-Use the migrated v1 page sections: detailed bilingual changelog, comparison/source, changelog file links, installer table, bundled CLI identity, verification and optional new contributors. New pages link to the standalone CLI distribution and keep their bundled CLI identity separate from npm availability. Historical pages retain their source-bound CLI download section. Future Desktop releases extract detailed English and Chinese items from the fixed source commit `m["source_sha"]` (`release/changelogs/desktop/v<version>-build.<number>.md` and `.zh.md`, or the matching same-version `release/products.toml` build number `<= m["build_number"]` when an earlier joint attempt advanced the assigned build number), expand English items directly in the page body, collapse Chinese items inside `<details><summary>中文变更日志</summary>`, and link `Changelog Files` to every source Markdown file included on the page plus the `desktop-notes.json` attachment. Missing bilingual Markdown, unfinished placeholders, or cross-version mismatches fail closed. For a new Desktop release, generate the `desktop-notes.json` attachment from the same Markdown bodies with `en` and `zh` fields. Preserve list items and section headings and localize the standard headings in historical Chinese changelogs. Enforce the Desktop notes budget of 4,000 UTF-16 code units per language. Register the staged notes with FlareRelease. For a resumed draft or an existing release, verify and reuse any previously accepted attachment. Do not advertise mobile release support or claim every download has the same signature format. Keep the raw Ed25519 format for numbered updates. The legacy Alpha compatibility offer uses separate signatures verified with the embedded v1 key and binds to the selected numbered Alpha build. Activate it only after verifying matching native upgrade receipts for all six targets from each listed source version. The supported source versions are `1.6.2` and `1.6.2-alpha.2`. The older single-source offer remains valid for `1.6.2-alpha.2`. Program replacement preserves v1 data for explicit history migration.
+**Prepare Release** pins the triggering `main` SHA before planning.
+When a separate acceptance run has already passed, supply its full
+`release_source` SHA on `main`. The workflow checks ancestry at dispatch
+and calls [Release Gate](../../.github/workflows/release-gate.yml) on that
+exact revision. A skipped Daily Alpha does not start checks.
+Changelog jobs and PR creation use the SHA returned by the gate.
+The metadata commit records that base in its `Release-Base` trailer. The
+release PR may change only the permitted release metadata. The merge gate
+checks the first release commit's parent and the recorded base. Rebasing
+onto a different source or merging later product changes into the release
+branch stops the release before any new acceptance request.
 
-Attach exactly the complete 22-artifact Desktop catalogue, six updater `.sig` files, `release-manifest.json`, `desktop-notes.json`, `release-page.json` and `SHA256SUMS.txt`. New pages also attach `desktop-cli-manifest.json` with the exact bundled CLI manifest bytes. The checksum list covers every attachment except itself. `release-page.json` keeps schema version 1 and binds the catalogue digest, bilingual-note digest, previous comparison tag and generated contributors to support deterministic later promotion. An existing context must match supplied nonempty inputs; omitted optional context is restored from the immutable attachment.
+**Release on PR Merge** submits the PR head to the gate. Later merges
+on `main` stay out of the build. The [source check](../../tools/release/release_source.py)
+handles a squashed release by verifying the merged PR, the allowed
+metadata diff and the resulting Git tree. It can fetch a closed PR head
+after branch deletion. Daily planning and iOS release history use the same
+check for a previous release tag. Manual publication, recovery and
+promotion check the actual product candidate `source_sha`. Desktop binds
+the approved catalogue to the CLI manifest digest. CLI publication checks
+the CLI source separately. Package-channel publication requires a successful
+product gate on the canonical publication run, including on manual retries. See [publication authority](#publication-authority).
 
-Preflight the tag, page identity and all existing attachment bytes before writes. Reject unexpected, duplicate, changed or missing published attachments. Resume missing draft attachments without replacing existing bytes. Download each new upload and compare its SHA-256. A mismatched upload leaves the page in draft and fails acceptance. Alpha retries cannot downgrade an already stable page. Pre-migration releases whose `source_sha` still holds the legacy template (`{{NOTES_URL}}` without `{{CHANGELOG_FILES_SECTION}}`) accept only two exact deterministic reconstructions without relaxing arbitrary bodies: the unbackfilled legacy template body, or the pinned backfill template rendered from the same `source_sha` bilingual Markdown and `release-page.json` context (preserving deterministic Stable promotion even if the default template later evolves). A Git checkout `--source-root` lacking the `m["source_sha"]` commit fails closed instead of reading the checkout working tree, whereas an untracked exported source directory (including `dist/catalogue/source` inside a shallow CI checkout, atomically staged in a temporary directory and stamped with `.source-commit` before replacing `source/` on success; `fetch-stable` itself expects a fresh `--output` directory per the shared `release_assets()` downloader contract) serves the exported `m["source_sha"]` files. Updating a pre-migration published page (`update-body`) preserves the first pre-write snapshot (`before.json`), preflights all 32 attachment digests, re-verifies live tag ref, Release identity, attachments and body against that initial run baseline after slow checks and before every retry (skipping duplicate writes with read-back verification if the target body is already live, rejecting concurrent changes including an operator restoring the legacy body from an initially backfilled state, and acknowledging that GitHub Releases REST API `PATCH` provides no server-side atomic conditional CAS), sends a single-key `{"body": ...}` patch, bounds transient retries while retaining `first-failure.json`, and verifies all non-body metadata and attachment digests remain unchanged.
+Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, `ios`, or `harmonyos`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android, iOS and HarmonyOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
-Publication preflights the GitHub tag, draft identity and existing attachments before it starts R2 delivery. It stages and verifies missing GitHub attachments concurrently with R2 delivery from the same catalogue and accepted notes. Publication of the Alpha page waits for both operations and requires a matching successful origin-availability receipt. Alpha pages use `prerelease=true` and `make_latest=false`. Recovery verifies the original draft bundle before replaying R2 delivery. Channel promotion verifies the complete GitHub attachment set before changing the channel. Stable public pages also require a matching verified `desktop/stable` promotion receipt and use `prerelease=false` and `make_latest=true`. Production signature, native-input and exact CLI-lock checks apply to remote delivery.
+When a Desktop Stable promotion already has its metadata and bilingual build
+changelogs on the base branch, preparation records the request in
+`release/promotions/desktop/v<version>-build.<number>.md`. The request provides
+the release PR diff. The workflow validates and previews the existing build
+changelogs without regenerating them. Stable publication still requires the
+native acceptance receipts.
 
-Local development previews cannot mutate GitHub. Process acceptance may use synthetic catalogues only with an explicit loopback fixture URL and disposable GitHub CLI credentials. Its output must identify the fixture and cannot be used as a production receipt.
+The changelog jobs use `openai/codex-action@v1` with the repository variable `CODEX_MODEL` (default `gpt-6-luna`), optional `CODEX_REASONING_EFFORT`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md`. Before calling Codex, `tools/release/prepare_release.py render-prompt` pre-filters non-merge commits in the pinned comparison range using the shared product path classifier, strips commit trailers, and annotates each matching commit with its full hash, summary, matched direct or shared-engine paths (marking shared Go Engine packages compiled into Android, iOS and HarmonyOS via `bindings/mobile`), and any non-target platform paths. Codex runs read-only and returns structured English and Simplified Chinese Markdown bodies. Release tooling from the workflow revision resolves PR citations from both ASCII and full-width Chinese `(commit <sha>)` / `（commit <sha>）` suffixes, rejects unresolved commit references, and validates both bodies before writing the two files with their generated release headings. Validation rejects placeholders and limits each Desktop, Android and HarmonyOS body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes.
+
+When the comparison has no Desktop, Android, iOS or HarmonyOS release input changes for the selected product, the tooling writes the bilingual maintenance entry without calling Codex. It uses the same product path classification as daily Alpha planning.
+
+For `mobile`, Android, iOS and HarmonyOS run the same changelog steps on
+separate runners in that order. Each job restores the previous Git bundle
+and adds its two localized files. The jobs use distinct checkpoint names
+because `codex-action` can drop sudo only once per runner. All three jobs
+must succeed before the PR can be published. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
+
+Prepare Release takes a source commit from each generated changelog entry and
+resolves its PR from the product's comparison range. A GitHub merge
+establishes ownership for commits it introduces, and a first-parent squash
+commit can identify its PR in its subject. Entries without either form of
+evidence are published without a PR number. Both languages use the same Git
+history, and PR citations supplied directly by Codex are discarded.
+
+**Daily Alpha releases** (`.github/workflows/daily-alpha.yml`) runs on the
+default branch at 01:00 UTC+08:00. It checks Desktop, iOS, and Android
+independently against the source tag of each product's highest published
+numbered GitHub Release. It skips a product when the source diff contains no
+production inputs for that product. Shared Engine changes affect all three.
+Shared translations and bindings affect both mobile products. Locale entry
+points in shared tools affect the corresponding native package. Swift sources and
+`settingsIos.json` affect iOS. Documentation, tests, release metadata, and CI orchestration do not
+trigger a daily Alpha.
+
+After a Stable release, the daily workflow advances the minor version and
+sets the patch to zero. Desktop starts at build 1 for an unused version.
+Android and iOS each keep their own increasing build number across version
+changes. After an Alpha, the workflow keeps the version and allocates the next
+unused build. Published, reserved, and already prepared identities constrain
+the allocation. An open release PR or an active delivery for a product defers
+that product's daily release.
+
+Daily Alpha uses the same release PR and merge dispatch as manual preparation.
+Each product in the daily matrix uses its own initial and finalized checkpoint
+artifact names.
+The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
+Alpha runs from this repository's `main` branch. Manual preparation uses the
+Codex Action's default repository write-access check.
+Before pushing a Daily Alpha branch, the [release workflow](../../.github/workflows/prepare-release.yml)
+checks that the target is `main` and the restored checkpoint provides
+[`merge-daily-alpha`](../../tools/release/prepare_release.py).
+It requests a merge commit that retains the prepared head in `main` after both
+**PR checks** and **Release checks** pass. Failed checks or a changed head stop the
+automatic merge. GitHub's branch rules still apply. Desktop follows its joint
+CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
+and iOS follows its TestFlight and GitHub delivery flow.
+
+After a same-repository release PR merges into the default branch,
+[Release on PR Merge](../../.github/workflows/release-on-merge.yml) checks out
+the exact gate output and validates the branch name, `release/products.toml`
+and finalized changelogs. It runs `make relay-upgrade-e2e` there and confirms
+the checkout still matches before passing that SHA as `expected_source` to
+each workflow. It deletes the release branch after dispatch.
+
+| Platform | Workflow | Other inputs |
+|---|---|---|
+| Desktop | `release-cli.yml` | `channel`, `version`, and the reviewed `accepted_build` for Stable |
+| Standalone CLI | `release-cli.yml` | `channel` |
+| Android | `release-android.yml` | `channel`, `publish=true` |
+| iOS | `release-ios.yml` | `channel`, `publish=true` |
+| HarmonyOS | `release-harmonyos.yml` | GitHub prerelease tag and `expected_source`, invitation testing only |
+| Mobile | Android, iOS and HarmonyOS workflows | Same SHA, version and build. Android and iOS keep their channel and publish inputs. |
+
+Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The batch headless checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
+
+### Joint CLI and Desktop delivery
+
+Run **Release CLI and Desktop** from the selected release source. Supply
+`channel` and `version`. The entry uses `release-cli.yml` to retain the npm
+trusted publishing identity. Leave `version` empty to release the CLI
+independently. When `expected_source` is supplied, the `plan` job
+authenticates that exact 40-character commit against the dispatched revision
+under the [publication rules](#publication-authority).
+For Alpha, it propagates that exact `source_sha` across planning, new CLI
+and Desktop builds, legacy upgrade verification and Desktop delivery (`desktop_release.py acquire --source-sha`
+independently checks the same source against the workflow run HEAD). This keeps
+`workflow_run.head_branch` on the default branch for npm OIDC and package
+channel dispatch while preventing concurrent merges to `main` from breaking or
+altering an in-flight release.
+
+Desktop builds and legacy upgrade verification use the validated `source_sha`. Joint release control scripts use the workflow revision when the selected product source is an older commit. They retain the selected product source and metadata for compatibility checks and keep historical release page templates. A standalone Desktop dispatch that supplies `expected_source` must match the dispatched commit.
+
+The Desktop publication and promotion calls grant `actions: write` so GitHub
+can validate the reusable workflow's standalone mirror job. Joint calls skip
+that job and use the separate package dispatch workflow for mirroring.
+
+Alpha records the source SHA, selected CLI and Desktop build number in a
+create-only Git tag under `joint-release/alpha/`. The planner allocates new
+numbers above existing product tags, draft GitHub releases, previous
+reservations and, for CLI, every published npm platform version. The configured
+number is a floor for that version. A retry restores the saved plan. The plan
+supplies metadata to the build jobs without editing the checkout.
+
+The planner checks the newest eligible CLI build record against all six Desktop targets. It compares the target-specific repository inputs of `unic` and `unicd` with the hashes in the CLI manifest. The inputs include the transitive Go sources, embedded files, module files, and CLI packaging command. A changed, added, or removed input triggers a new CLI build from the selected source. Allocation of a new CLI build includes the npm version inventory. Recovery verifies the pinned digest or the original source and generated metadata. Desktop preparation and staging check the CLI lock, package integrity, and shared source compatibility. The Windows installer lifecycle fixture uses the same lock as the production installer and changes only the fixture build number.
+
+**Cloud session recovery rollout.** Deploy [refresh recovery](hybrid-relay-contract.md#cloud-session-recovery)
+in Cloud before shipping clients. The joint build includes the session manager
+in its source checks, but an independently installed `unicd` can keep running
+after Desktop quits. An older writer can drop a pending request ID or send
+the retired token without it. For a shared profile, stop all writers including
+standalone services, update Desktop, `unic` and `unicd` together, then restart
+only the updated copies. Before a downgrade, keep Cloud recovery available
+and use a current client online to finish any pending renewal or sign out.
+Stop all writers again before reverting them together.
+
+CLI native packaging and the three Linux AMD64 end-to-end suites start from the same pinned commit. Candidate assembly waits for every native package and for the required suites to pass. Once the CLI build is available, the workflow stages its immutable build record alongside Desktop construction. The CLI and Desktop publication jobs use the exact recorded manifest digest. The CLI job publishes to npm and verifies its own public availability.
+
+Desktop delivery preflights the GitHub draft and then stages its attachments alongside numbered R2 delivery. The public GitHub Alpha page waits for both results. The legacy checks verify twelve upgrade receipts. The two macOS ARM64 source versions run in sequence on one runner with separate source checkouts, test profiles and receipts. The workflow advances Desktop Alpha using the channel revision from the legacy staging receipt. It stores the verified selection under `joint-release/published/`.
+
+After native acceptance, run **Record Desktop native acceptance** with the
+exact Alpha build identity and the three platform receipts. The workflow
+checks the catalogue digest and every package hash, GUI result and lifecycle
+result. It stores the verified receipts under `joint-release/accepted/`.
+The workflow can also register a previously published build that still
+matches the public Alpha feed and its six updater hashes.
+
+A Stable release PR selects one accepted Desktop build. The joint plan requires that exact build even when a newer Alpha receives acceptance before dispatch. Manual Stable runs without a selection choose the highest accepted build for the requested version. The plan pins the matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
+
+The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
+
+### Package-manager distribution
+
+After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. Each dispatch checks its own product's publication result, including when the release reuses existing builds. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
+
+Package preparation paginates the job list for each attempt through the requested attempt. It requires the latest matching job to succeed and uses the original attempt's receipt when GitHub copies that job into a rerun. A jobs API error stops preparation.
+
+The official Homebrew Cask workflow preserves the existing upstream Cask metadata while changing the build identity, architecture downloads, minimum macOS version, and Desktop-only release discovery. It checks the rendered Cask as a Cask in a temporary tap. For Stable, it audits the Cask online, verifies that livecheck selects the candidate, and installs and uninstalls it from a temporary app directory before submission. It checks the proposed PR body against Homebrew's current template before the human approval gate, includes that body in the prepare job summary, and checks it again after approval before creating the PR. It trusts only that temporary Cask and removes the trust and tap on exit. The official and Tap Desktop Casks use `https://release.uniclipboard.app/v1/desktop/stable.json` for livecheck. They take `identity.version` and `identity.buildNumber` from the feed and combine them as `version,build`. Both Casks download the exact GitHub DMGs for their recorded build. Chocolatey only pushes with a verified Stable promotion and rechecks the selected Stable feed before push. Alpha generates a preview, not a Community Repository submission.
+
+The joint release summary records both publication results and both dispatch results. On the project repository's default branch, a successful joint release requires both dispatch requests to succeed. Package workflows and registry review continue independently.
+
+Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
+
+Manual COPR preparation accepts the independent Stable deliveries listed in the [release contract](#package-manager-publication). `tools/release/package_channel.py` verifies GitHub metadata and published files without checking out the delivery branch. It checks native results for each file because a replacement job can cover only part of a platform. A preview does not submit an SRPM or prove Fedora package availability.
+
+For the 2.8.1 maintenance build alone, a submission request on `main` runs the three Desktop packaging workflows on the pinned release source. This source is outside the main history and its original delivery lacked product verification. The COPR workflow checks all three results and the batch ledger before preparing packages and again before submission. It leaves the shared release gate and batch records unchanged. Only this COPR check compares the Helper and Desktop library search paths for equality. Other Nix runs require Pango in the Helper path.
+
+The channel renderer writes the RPM spec with LF line endings on every host. This keeps shell commands generated on Windows executable by `rpmbuild` on Fedora.
+
+The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project AUR packages, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. Flatpak renders its AppStream metadata from `packaging/linux/app.uniclipboard.Unic.metainfo.xml` and validates it with `flatpak-builder-lint appstream` in `check-linux-metadata.yml` and `release-flatpak.yml`; Flathub itself still requires a human-authored submission per Flathub policy. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
+
+Scoop Extras discovers updates from `https://release.uniclipboard.app/v1/desktop/stable.json`, not the repository-wide GitHub Latest release, which can be Android or iOS. It uses the Windows x64 updater filename from that feed only to read the version and build; Scoop still installs the matching Windows x64 or ARM64 GitHub portable archive and checks the GitHub SHA-256 list. The generated manifest uses four-space JSON indentation, retains `bin` shims for the bundled `unic.exe` and `unicd.exe`, and directs v1 users to the Desktop setup wizard for an explicit history import.
+
+Scoop Extras and WinGet use `tools/release/windows_submission.py`. The publisher reads the upstream tree, applies only the generated manifests and creates a numbered branch in the verified fork through the GitHub Git API. It never updates the fork default branch. A retry checks the parent, changed paths, contents and PR head. A conflicting branch or closed submission requires review. The publisher checks Stable before creating the branch and before opening the PR. Submission and upstream approval are separate outcomes.
+
+Homebrew Cask retains its Git submission path. If workflow files differ, it requires a fast-forwardable fork before pushing a new branch.
+
+WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. The Chocolatey package declares the required `clipboard`, `clipboard-manager` and `sync` tags. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
+
+The AUR source recipe follows main and uses its checked-in CLI lock. The CLI publication job checks both Linux targets and proposes a compatible newer lock when shared sources differ. A maintainer reviews and merges the lock. On a direct `main` push that changes the CLI lock in `release/products.toml`, **Release checks** verifies the lock and runs the Arch source build against the pushed revision. Preview dispatches pin the workflow commit. Download or integrity errors stop recovery.
+
+Stable source delivery pins makepkg to the same main commit used for both CLI checks. It restores the rolling branch in the public PKGBUILD and .SRCINFO while preserving the computed package version. On a shared-source mismatch it tries newer published CLI builds in descending version order. If none fits, it requests a standalone CLI Alpha release PR, subject to review. If main changes again during that CLI build, the standalone CLI workflow rechecks the pending source request. Only a reviewed CLI PR can start another build. A deferred source job records an `aur-waiting-<identity>` artifact and fails explicitly. On a main lock change, `aur_resume.py` checks the current Stable identity and the originating AUR workflow, then dispatches `source_only` with the original joint run and attempt. A newer `aur-published-<identity>` receipt or an active AUR source job for the same request suppresses recovery. The normal delivery checks still apply. If the waiting marker expires, manual dispatch still requires the joint run’s original Desktop promotion receipt and native acceptance records. Stop if those records are unavailable.
+
+Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
+
+The Desktop dispatcher passes `publish=true` to all channels and adds `publish_binary=true` only for AUR. For a verified Stable release, the AUR workflow publishes both `uniclipboard-git` and `uniclipboard-official-bin`. Alpha AUR runs remain previews. Manual runs of `release-aur.yml` default both publication inputs to `false`.
+
+AUR runs the source and binary packages as independent matrix jobs with fail-fast disabled. Each job verifies the release identity. A failed job keeps the workflow red and does not cancel its sibling. The `binary_only` recovery mode requires both publication flags and omits the source job. The `aur-definitions-source` and `aur-definitions-binary` artifacts contain the respective recipe, generated `.SRCINFO` and package archive.
+
+If the rolling source lock is stale during a Stable release, the AUR workflow can publish only `uniclipboard-official-bin` with `publish=true`, `publish_binary=true`, and `binary_only=true`. This path still verifies the accepted binary package and current Stable channel. It does not publish or validate the rolling source package.
+
+`go run ./tools/package -product cli` builds `unic` and `unicd` for the current target. The versioned archive contains those programs and the `uniclip` alias. Unix archives preserve the relative symlink. Windows archives provide `uniclip.cmd`. Development packaging through `make package-headless` and `make package-desktop` remains available and unsigned.
+
+### Release notification workflow
+
+[`release-issue-notices.yml`](../../.github/workflows/release-issue-notices.yml) listens for
+GitHub Release publication and promotion. GitHub suppresses release events created
+with `GITHUB_TOKEN`, so Desktop, Android and CLI publishers also dispatch
+`release-issue-notices` after publication. iOS uses the native release event
+from its dedicated token. The notification job runs from the
+default branch and reads the published page by tag. Dispatch failure does not
+block distribution. CLI build records currently contain no changelog citations.
+
+[`issue_notices.py`](../../tools/release/issue_notices.py) resolves direct issue
+references and follows merged PRs to their GitHub closing links and explicit
+issue references such as `Refs #123`. It ignores contributor credits and foreign
+repositories. It reads both languages and deduplicates by issue, release ID and
+preview or stable stage. A preview invites the reporter to test. Stable comments
+use the issue's bug or enhancement label when available. These comments never
+close issues.
+
+When `CODEX_API_KEY` is configured, the job checks out only the documentation
+from the release tag in a separate directory. The script and
+[selection prompt](../../.github/prompts/release-issue-guidance.md) come from
+the default branch. [The selector](../../tools/release/issue_guidance.py)
+ranks passages in the issue title's language using the title and the first
+2,000 characters of the report. It sends the public title, tag and up to 16
+passages to the configured Responses API (`CODEX_API_ENDPOINT` and `CODEX_MODEL`).
+The issue body stays on the runner. Only a valid passage number can append the
+original text and a preview or stable documentation link. Missing documentation,
+no match, invalid output and API errors leave the base notice intact. Allow
+up to 20 seconds per request and 90 seconds total for optional guidance.
+
+Preview recipients with authenticated read access using
+`python3 -B tools/release/issue_notices.py --tag desktop/v2.6.0-build.7`.
+Rerun a failed notification job to skip completed comments. The
+[offline replay](../../e2e/release/README.md#release-issue-notices) exercises both stages.

@@ -1,6 +1,6 @@
 # 原生 Android 首页 P0 实验
 
-2026-12-30，基线 `517b4e850c29989c997b96d0e45f59061773d92b`，候选为该基线加本工作区的 [Compose 原型](../../app/android/README.md)。仅隔离实验，不改变产品行为。架构见[移动端总览](../architecture/overview.md#expo-mobile-client-and-in-process-engine)。
+2026-12-30，基线 `517b4e850c29989c997b96d0e45f59061773d92b`，候选为该基线加本工作区的 [Compose 原型](../../app/android/README.md)。仅隔离实验，不改变产品行为。架构见[移动端总览](../architecture/overview.md#mobile-clients-and-in-process-engine)。
 
 ## 首页视觉对照
 

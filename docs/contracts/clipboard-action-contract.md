@@ -1,6 +1,6 @@
 # 剪贴板 Action 契约 v0.1
 
-- Built-in, external Go and Lua plugins can expose Actions. Go Actions accept text, images and files; Lua Actions retain text-only input. Desktop queries the running service and uses the same Action endpoint as the CLI. A `commit_text` Action creates a new text history item and can ask the active Desktop adapter to apply it. Other effects return validated host intents without creating history.
+- Built-in, external Go and Lua plugins can expose Actions. [Action declarations](#2-声明与列表) determine which history items each Action accepts. Desktop queries the running service and uses the same Action endpoint as the CLI. A `commit_text` Action creates a [new text history item](history-contract.md#5-历史接收列表与使用) and can ask the active Desktop adapter to apply it. Other effects return validated host intents without creating history.
 - 日期：2026-11-08。
 - 依据：[0004](../decisions/proposed/0004-clipboard-pipeline-lua.md)、[Engine 契约](engine-contract.md)、[提交契约](pipeline-contract.md)、[历史契约](history-contract.md)、[插件契约](plugin-contract.md)、[SDK 扩展类型契约](sdk-extension-contract.md)。
 
@@ -15,7 +15,8 @@ Action 从不订阅事件，只有 `RunAction` 才会调用它。Engine 从不�
 插件在静态 Spec 中声明 `Actions []ActionSpec{ID, Title, Icon, Accepts, Effect, Placements, PostActions, Cue, TimeoutMS}`（规则见[插件契约 §1](plugin-contract.md#1-标识能力与入口)）：
 
 - 全限定键 `Key = pluginID + "/" + actionID`，实例内唯一；ID 为 `[a-z][a-z0-9_-]*`、最多 64 字节；Title 为纯 UTF-8、1..64 字节，不含控制字符。
-- `Accepts` is a non-empty unique subset of `{text, image, files}` for Go Actions. Input type must match the selected history item. Only `commit_text` produces a text result; other effects return host intents as defined below. Lua input remains text-only.
+- Go Action 的 `Accepts` 是 `{text, image, files, directory}` 的非空子集，不能重复。可声明 `directory`，不可声明 `directory_reference`。Lua Action 仅接受 `text`。
+- 执行时，所选历史条目的类型必须在 `Accepts` 中。只有 `commit_text` 产生文本结果，其他效果返回下文定义的宿主意图。
 - `Placements` (`placements` in manifests, Lua and RPC) is a **required**, non-empty unique subset of `{history.item_menu, history.context_menu, history.toolbar, history.actionbar_more, quick_panel, cue}`. Omitting `placements` or declaring unknown or duplicate values is rejected as `invalid_config`. Semantic placements are shared across platforms and mapped by each host to its native entry point:
   - `history.item_menu`: history item context menu "动作" submenu (Desktop list/grid right-click "动作" submenu; Mobile card long-press context menu).
   - `history.context_menu`: history item top-level context menu (Desktop list/grid right-click menu directly alongside Copy/Pin/Send).
@@ -24,8 +25,8 @@ Action 从不订阅事件，只有 `RunAction` 才会调用它。Engine 从不�
   - `quick_panel`: quick panel action list (Desktop Quick Panel; ignored on hosts without one).
   - `cue`: ephemeral time-bounded floating prompt (Desktop Cue; ignored on hosts without one). Declaring `cue` requires a valid `Cue` (`cue`) block; declaring `Cue` without `cue` in `Placements` is rejected as `invalid_config`.
   Hosts render only the placements they support and ignore unsupported ones. CLI lists and executes all enabled Actions regardless of UI placement.
-- Optional `Icon` (`icon` in manifests, Lua and RPC) names a recognized bundled glyph (same vocabulary as [plugin display icons](plugin-contract.md#display-icon), including `download`); hosts fall back to the plugin's icon or a default glyph. Unknown or malformed icon names are rejected as `invalid_config`.
-- Optional `Effect` (`effect` in manifests, Lua and RPC) selects the bounded result kind:
+- Optional `Icon` (`icon` in manifests, Lua and RPC) accepts the [plugin display glyphs](plugin-contract.md#display-icon) plus `download`. An Action can use `download` even though Desktop does not use it as a plugin display glyph. Hosts fall back to the plugin's icon or a default glyph. Unknown or malformed Action icon names are rejected as `invalid_config`.
+- Optional `Effect` (`effect` in manifests, Lua and RPC) selects the result kind. In Go it determines which [`ActionContext` result method](plugin-contract.md#actioncontext-与结果方法) to call.
   - `commit_text` (default when omitted): the plugin calls `SetText(string)` once to commit a new `origin=action` history item.
   - `open_url`: the plugin calls `OpenURL(string)` once (`ctx:open_url(s)` in Lua) to return a validated URL intent without creating a new history item. Engine validates non-empty valid UTF-8, length ≤ 8 KiB, no ASCII control characters or whitespace, and strict `http://`, `https://`, or `mailto:` scheme. Calling the wrong method for `Effect`, calling neither, or calling more than once fails with `invalid_argument`.
   - `notify`: the plugin calls `SetNotice(string)` once (`ctx:set_notice(s)` in Lua) to return a single-line valid UTF-8 status notice (≤ 256 bytes, no control characters) without creating a new history item.
@@ -52,12 +53,12 @@ Action 从不订阅事件，只有 `RunAction` 才会调用它。Engine 从不�
 - Optional `TimeoutMS` (`timeout_ms` in manifests and RPC) is 0..300000. Zero uses 10 seconds. Positive values select a bounded Go invocation deadline, including plugin gate wait. Lua budgets remain unchanged.
 - 无参数。需要参数的变换首版不提供。
 
-`ListActions(ctx) ([]ActionInfo, error)` 返回当前已启动且具备 action 能力的插件声明（Key、PluginID、ID、Title、Icon、Accepts、Effect、Placements、PostActions、Cue），按 Key 排序。Engine 运行中可用；列表随插件启用状态变化，无需事件，宿主需要时重新查询。
+`ListActions(ctx) ([]api.ActionInfo, error)` 返回当前已启动且具备 action 能力的插件声明（Key、PluginID、ID、Title、Icon、Accepts、Effect、Placements、PostActions、Cue），按 Key 排序。Engine 运行中可用；列表随插件启用状态变化，无需事件，宿主需要时重新查询。
 
 ## 3. RunAction
 
 ```go
-func (e *Engine) RunAction(ctx context.Context, req RunActionRequest) (ActionResult, error)
+func (e *Engine) RunAction(ctx context.Context, req api.RunActionRequest) (ActionResult, error)
 ```
 
 `RunActionRequest{RequestID, Key, HistoryID, CancelOnContext}`，字段类型见[SDK 扩展类型契约](sdk-extension-contract.md)。`ActionResult{ItemID, HistoryID, Phase, SyncDisposition, OperationID, BackendResults, SyncError, Effect}`，`Effect *ActionEffect` is populated for `open_url` (`Kind`, `URL`), `notify` (`Kind`, `Notice`) and `export_file` (`Kind`, `Export`); these results leave `ItemID`/`HistoryID` empty, create no history and trigger no sync；其余字段与 SubmissionResult 同义：结果条目的提交与同步各自独立表达，网络失败不使 action 失败。
@@ -79,7 +80,9 @@ Engine 不写剪贴板。宿主拿到 HistoryID 后调用 BeginApplyHistory 写�
 
 ## 4. 失败与幂等
 
-插件失败、超时、panic、取消或结果非法时：不创建条目，不写历史，不发送，不影响来源；错误按稳定错误码返回（timeout/plugin_panic/invalid_argument/limit_exceeded 等），不含插件消息或正文。外部副作用不能回滚。处理器 on_error 策略不适用于 action：失败就是失败，不“继续”。
+插件失败、超时、panic、取消或结果非法时，不创建条目，不写历史，不发送，不影响来源。外部副作用不能回滚。处理器的 `on_error` 策略不适用于 Action。
+
+调用方按[所在层的错误码](sdk-extension-contract.md#5-统一错误分类)处理失败。内置 Go Action 回调 panic 时，[Engine 返回 `internal`](../../engine/action_test.go)。`plugin_panic` 是[进程间 RPC 错误码](../../plugin/rpc/messages.go)。错误不得包含插件消息或正文。
 
 RequestID 与 CommitContent 同一幂等命名空间：同键同参返回原结果，不再次调用插件；参数（Key、HistoryID）不同返回 conflict。结果条目一经 commit，其后的同步失败进入 SyncError/后端状态，不改变 action 已成功。结果缓存被驱逐后，通过 HistoryID 仍可查询并应用该条目。
 

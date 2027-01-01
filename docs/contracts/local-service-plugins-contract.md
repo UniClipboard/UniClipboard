@@ -1,7 +1,10 @@
 # Local service plugins, sync backends, and Action Cue contract
 
 > **Parent contract**: [Local service and desktop adapter contract](local-service-contract.md).
-> **Inherited global invariants**: All routes run over the owner-only private Unix socket (`local-service-contract.md#scope`, protocol version 1); Desktop runtime code must never invoke `unic` (`local-service-contract.md#desktop-runtime-dependencies`); `GET /v1/events` is a best-effort 32-event lossy SSE stream with no replay or `Last-Event-ID`, so clients reconcile authoritative state including 5-second background reconciliation (`local-service-contract.md#local-event-delivery`); secrets, clipboard text, URLs, and file paths never enter logs, events, or telemetry.
+> Use the [owner-only socket](local-service-contract.md#scope) and protocol version 1.
+> [Desktop runtime code](local-service-contract.md#desktop-runtime-dependencies) must never invoke `unic`.
+> [Event delivery](local-service-contract.md#local-event-delivery) can lose notifications. Reconcile authoritative state after reconnecting and while connected.
+> Keep secrets, clipboard text, URLs and file paths out of logs, events and telemetry.
 
 ## Plugin configuration
 
@@ -22,6 +25,7 @@ See the [plugin icon syntax and limits](plugin-contract.md#display-icon).
 | `GET /v1/plugins/marketplace` | Optional `refresh=1`/`true` or `cache_only=1`/`true` | `{version,source,updated_at?,warning?,service_version?,desktop_version?,plugins}` |
 | `POST /v1/plugins/install` | `{repository,ref?,path?,build?,replace?,enable?,selection?}` | Installed `PluginInfo` |
 | `POST /v1/plugins/{id}/start` | None | Enabled or configuration-pending `PluginInfo` |
+| `POST /v1/plugins/{id}/stop` | None | Disabled `PluginInfo` after live stop |
 | `DELETE /v1/plugins/{id}` | None | `{ok:true}` |
 | `POST /v1/plugins/{id}/rollback` | None | Selected `PluginInfo` |
 
@@ -60,6 +64,9 @@ live update returns the new running version and clears the restart requirement
 for the update. An invalid replacement returns an error and the service
 restores the previous installation and processes. Other installations that
 require activation use the service restart lifecycle.
+
+For the difference between disabling a plugin in the CLI and stopping a running process, see [disable and uninstall](plugin-contract.md#cli-禁用与卸载).
+
 For an inactive installed Go Action-only, Enricher, or external-channel backend
 with `live_start: true`, the explicit start route (`POST /v1/plugins/{id}/start`)
 requests activation in the current service. It enables the instance, starts the
@@ -123,7 +130,7 @@ projection. The pairing code and group context are private. The CLI command
 `unic channel pair INSTANCE` reads the code from standard input.
 `unic channel pair INSTANCE --resume` requests explicit recovery without a code.
 
-CLI exposes `unic device backends` and `unic device addr --backend INSTANCE`. Desktop exposes the same backend selection in the invitation task. Standard backend policies use `plugins.instances."INSTANCE".sync` through the existing revision-checked configuration route. Enablement changes require service restart. Global sync and policies apply to the assembled running backend set while restart is pending. A zero-backend service retains local content, history and Actions.
+CLI exposes `unic device backends` and `unic device addr --backend INSTANCE`. Desktop exposes the same backend selection in the invitation task. Standard backend policies use `plugins.instances."INSTANCE".sync` through the existing revision-checked configuration route. Configuration-only enablement changes take effect on service restart. Eligible instances also support [explicit live start and stop](#marketplace-and-installation-lifecycle). Global sync and policies apply to the assembled running backend set while restart is pending. A zero-backend service retains local content, history and Actions.
 
 The single-instance external-process acceptance and remaining contract decision are recorded in the [workflow receipt](../exec/sync-plugin-workflow.md).
 

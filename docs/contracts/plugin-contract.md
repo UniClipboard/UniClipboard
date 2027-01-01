@@ -1,16 +1,25 @@
 # 插件契约 v0.1
 
-> 统一设备身份修订：设备身份、信任与各实例关联授权以[设备契约](device-contract.md)为准；实现标识和配置实例标识须分离，同实现可配置多个实例。后端发现/连接不授信，SyncState 仅含该实例已授权关联和必要候选。下文 P2P 接口草案须补齐身份证明/关联 DTO 后才能作为实现依据。
+> [设备契约](device-contract.md)规定设备身份、信任和按实例授权。同一实现可以配置多个实例。发现设备或建立连接不授信。每个实例只接收自己的[状态快照](sync-backend-contract.md#2-状态快照修订与撤销)。
 
 - The runtime supports built-in, GitHub Go process, and local or GitHub Lua plugins. See [installation](#8-从-github-仓库安装) and the [settings contract](plugin-settings-contract.md).
+- 实例和实现分开管理。查[配置与顺序](#3-配置与顺序)、[实例表单](plugin-settings-contract.md#4-runtime-configuration)或[启用、升级与卸载](#启用升级与卸载)。
+- 桌面新建外部 Go 同步实例、补齐配置和凭据隔离见[实例设置](desktop-devices-plugins-contract.md#external-sync-instances)。即时启停见[本地服务接口](local-service-plugins-contract.md#marketplace-and-installation-lifecycle)。
 - 依据：[0004](../decisions/proposed/0004-clipboard-pipeline-lua.md)、[Engine 契约](engine-contract.md)。
 - 范围：Go / Lua 统一模型、builtin 进程内装配与外部独立进程 RPC、默认同步插件及 GitHub 安装。历史、流水线与插件调度在 `engine/`。
 
-The [sync integration contract](sync-integration-contract.md) describes planned capability discovery, management operations, and explicit forwarding. Its SyncClipboard section identifies the implemented external-channel slice.
+For instance management, check [active runs and time limits](sync-integration-contract.md#current-instance-management), the [RPC step profile](plugin-rpc-contract.md#management-profile) and the [host registration flow](local-service-plugins-contract.md#interactive-channel-registration). For data transfer, choose a [Go backend interface](#go-backend-interfaces).
 
 ## 1. 标识、能力与入口
 
-插件描述包含 ID、Version、APIVersion、Capabilities；sync_backend 另声明 TransportKind=peer_sessions/object_store，普通插件不得声明该字段。sync_backend 还可声明 `ExternalChannels`（对端是没有 unic 身份的外部渠道，见 0009）与 `RemoteRevocation`（须同时声明 ExternalChannels，并实现 `ChannelLeaver`）；其他插件声明这两项被拒绝。外部渠道后端实现 `ReceiverAware`，Engine 在 Init 之后、Start 之前交给它 `Receiver`，收到的内容经 `Receive(channelID, Received)` 进入 Engine；被拒（渠道停用、策略、空间、重复）时返回错误，后端丢弃且不得重试。External Go processes use the [external-channel RPC profile](sync-backend-contract.md).ID 匹配 `[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+`，最多 128 字节；版本为语义版本，API 首版为 1。实例内 ID 唯一，`builtin.tailcat`、`builtin.preview`、`builtin.security`、`builtin.classify` 与 `builtin.export` 保留给发行版内置插件。能力为 processor（自动标注）、observer（只读通知）、action（用户主动触发的内容变换或受控宿主意图）、sync_backend（同步后端）。Lua 首版支持前三项；声明能力还须通过 Engine 校验和配置授权。
+插件规格包含 `ID`、`Version`、`APIVersion` 和 `Capabilities`。版本遵循语义版本规范，API 首版为 1。
+
+- 插件 ID 匹配 `[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+`，最多 128 字节，在实例内唯一。`builtin.tailcat`、`builtin.preview`、`builtin.security`、`builtin.classify` 与 `builtin.export` 保留给发行版内置插件。
+- `processor` 自动标注，`observer` 接收只读通知，`action` 由用户主动触发，`sync_backend` 负责同步。Lua 首版支持前三项。声明的能力还须通过 Engine 校验和配置授权。
+- 只有 `sync_backend` 必须声明 `TransportKind`，可选 `peer_sessions` 或 `object_store`。其他插件不得声明该字段。
+- 只有同步后端可以声明 `ExternalChannels`，表示对端为没有 unic 身份的外部渠道。声明 `RemoteRevocation` 还须同时声明 `ExternalChannels` 并实现 `ChannelLeaver`。
+
+外部渠道后端实现 `ReceiverAware`。Engine 在 `Init` 之后、`Start` 之前交给它 `Receiver`。后端通过 `Receive(channelID, Received)` 提交收到的内容。渠道停用、策略、空间或重复检查导致拒绝时，Engine 返回错误，后端丢弃该内容且不得重试。外部 Go 进程使用[外部渠道 RPC](plugin-rpc-contract.md#4a-外部渠道与身份方法)。
 
 External Go sync backends with external channels may include
 `original_send:<mime>` (host to plugin) and `original_receive:<mime>`
@@ -21,7 +30,9 @@ permits inbound JPEG only. The declarations must match at startup.
 Duplicate, unknown and non-channel declarations are invalid.
 See [external channel limits](sync-backend-contract.md#original-image-parts).
 
-processor 只能改标签、过期、persist、sync，不能改写正文；改写正文或触发受控宿主意图只能通过 action，见[Action 契约](clipboard-action-contract.md)。action 能力须在 Spec 中静态声明 `Actions []ActionSpec{ID, Title, Icon, Accepts, Effect, Placements, PostActions, Cue, TimeoutMS}`：ID 匹配 `[a-z][a-z0-9_-]*`、最多 64 字节且插件内唯一，对外键为 `pluginID/actionID`；Title 为 1..64 字节的纯 UTF-8；可选 `Icon` 为受支持的内置图标名；Go `Accepts` is a non-empty unique subset of `{text, image, files}`; Lua Actions accept text only. Optional `Effect` is `commit_text` (default when omitted), `open_url`, `notify`, or `export_file`. `Placements` is a required, non-empty unique subset of `{history.item_menu, history.context_menu, history.toolbar, history.actionbar_more, quick_panel, cue}` declaring cross-platform UI entry points. Optional `Cue` (`{Origins, Priority?, Match?}`) is required if and only if `Placements` contains `cue`, where `Match` supports zero-wake declarative predicates (`required_tags`, RE2 `regex`, `min_bytes`, `max_bytes`, `mime`). `PostActions` is a non-empty unique subset of `{copy, notify, present, select, none}` (`none` exclusive; required for `commit_text`, optional defaulting to `["none"]` and restricted to `none`/`notify` for `open_url` and `export_file`, or `none` only for `notify`). Omitting `Icon`, `Effect`, and `Cue` preserves full backward compatibility with existing Go and Lua plugins. 首版没有参数。声明了 Actions 却无 action 能力，或反之，均为 invalid_config。
+`processor` 只能修改标签、过期策略、`persist` 和 `sync`。改写正文或触发受控宿主意图必须使用 `action`。`Spec` 中的 `action` 能力和静态 `Actions` 列表须同时存在或同时省略，缺一时返回 `invalid_config`。
+
+Action ID 在插件内唯一，完整键为 `pluginID/actionID`。字段格式、长度、输入类型、触发位置、效果和后续操作以 [Action 声明与列表](clipboard-action-contract.md#2-声明与列表)为准。首版无调用参数。未使用 `cue` 入口的现有 Go 和 Lua 插件可省略 `Icon`、`Effect` 和 `Cue`。仅在 `Placements` 包含 `cue` 时声明 `Cue`，用 `Origins`、可选 `Priority` 和 `Match` 指定触发规则。宿主可在不唤醒插件的情况下按 `required_tags`、RE2 `regex`、`min_bytes`、`max_bytes` 和 `mime` 匹配内容。
 
 **Go 插件区分 builtin 与 external 两种装配方式**。builtin 由宿主显式创建进程内实例，随宿主构建和升级，不走安装器或 RPC；默认同步后端 `builtin.tailcat` 位于 `internal/plugins/tailcat/`。两种方式执行相同的能力校验、实例授权和业务契约，builtin 不因内置而绕过设备审批。
 
@@ -122,7 +133,9 @@ An enabled instance can run again at a compatible Desktop-owned start.
 
 同一实例的 Process/OnEvent 串行，不同内容也遵守；Sync Send 允许跨目标并发。RPC 读写不能被回调阻塞，Engine 不持业务锁调用插件。处理超时默认 200ms，Go 先发取消，再给 1 秒宽限，仍不响应则终止子进程并回收；Lua 终止该次调用并丢弃失败状态，等待显式重载；后续调用仍遵循错误策略。SDK 恢复 Go 回调 panic，返回稳定错误码。迟到响应不得提交。
 
-Stop 先取消新工作与在途请求，再 Close；默认 5 秒退出窗口，超时结束插件进程树并 wait，释放流、预留配额和句柄。Close 幂等，可清理部分初始化实例，使用独立清理 context。未完成回收不能报告资源已释放。父进程管道 EOF 时 SDK 取消后台任务并退出，避免孤儿进程继续持有网络连接。
+运行时 Stop 先取消新工作与在途请求，再 Close。默认 5 秒退出窗口，超时结束插件进程树并 wait，释放流、预留配额和句柄。Close 幂等，可清理部分初始化实例，使用独立清理 context。未完成回收不能报告资源已释放。父进程管道 EOF 时 SDK 取消后台任务并退出，避免孤儿进程继续持有网络连接。
+
+用户要即时停用支持 `live_start` 的实例时，调用[本地服务的 `POST /v1/plugins/{id}/stop`](local-service-plugins-contract.md#marketplace-and-installation-lifecycle)。服务保存禁用状态并注销该实例的能力。
 
 处理失败丢弃该插件全部暂存变更，再执行后续插件。`on_error=continue|block_sync`，默认 continue；block_sync 设置本条目不可被后续插件解除的禁发标记。普通 SetSync(false) 可被后续正常插件覆盖。外部副作用无法回滚。通知失败不回滚 commit，记录的只有 ID、事件和稳定错误码，丢弃插件自由文本错误与 stderr，避免泄露正文。
 
@@ -130,9 +143,13 @@ Stop 先取消新工作与在途请求，再 Close；默认 5 秒退出窗口，
 
 ## 3. 配置与顺序
 
-插件专属 Config 的静态描述与 GUI 生成见[插件设置 Schema 契约](plugin-settings-contract.md)和[0010](../decisions/proposed/0010-plugin-settings-schema.md)。独立 `plugin/settings` 工具与 macOS 固定 schema 预览已实现；Spec/清单/RPC 发布、实例配置保存和安装器读取尚未接入，不将 GUI 预览视为运行期配置能力。
+宿主从 `spec.toml` 的 `settings_schema` 读取静态表单。GitHub 安装包声明的 `settings_sha256` 必须与文件原始字节一致，Go 进程在 [RPC 握手](plugin-rpc-contract.md#2-握手描述与限制)时核对相同摘要。[桌面表单](desktop-devices-plugins-contract.md#external-plugin-settings)通过[设置 API](plugin-settings-contract.md#4-runtime-configuration)保存到所选实例。
 
-SDK 的 PluginSettings 包含 Order、Instances、OnError；每实例包括 Enabled、Events、Config。标准同步策略只存于 Settings.BackendPolicies（Text/Images/Files/AutoFileMaxBytes），不在实例设置重复保存；规范见[0007](../decisions/proposed/0007-multiple-sync-backends.md)，具体 Go 类型、LuaPlugins 装配、严格配置和错误映射见[SDK 扩展类型契约](sdk-extension-contract.md)。宿主映射 TOML。The host stores enablement and order in TOML. `plugins.order` enables listed external IDs and orders the IDs it names. Existing `plugins.lua` entries still enable local Lua plugins. Unlisted built-ins keep their assembly order. Per-instance `on_error` overrides the global policy. Schema-managed values use the [settings API](plugin-settings-contract.md#4-runtime-configuration).
+| 配置入口 | 负责的内容 |
+|---|---|
+| 宿主 `config.toml` | `plugins.order` 启用列出的外部实例并指定顺序。`plugins.lua` 也可启用本地 Lua 插件。每实例的 `on_error` 优先于全局值。 |
+| [Engine 装配选项](sdk-extension-contract.md#4-插件装配与配置所有权) | `Plugins` 和 `LuaPlugins` 传入实例。`PluginOrder` 可只列部分 ID，未列出的实例按原装配顺序排在它们之前。 |
+| `Settings.BackendPolicies` | 按后端实例 ID 保存 `Text`、`Images`、`Files` 和 `AutoFileMaxBytes`。 |
 
 ```toml
 [sync]
@@ -157,11 +174,27 @@ images = true
 files = true
 ```
 
-Each explicit list accepts an ID once. The host assembles the processing order from the configured lists.顺序作用于同阶段与生命周期，不能把同步提前到处理/commit 之前。处理器可额外在 `spec.toml` 与握手 `Spec` 中声明可选的 `processor_stage`（`"guard"` 或 `"annotate"`，省略等价于 `"annotate"`；仅允许 `processor` 能力声明，Lua 插件表也须匹配同名字段）。Engine 在 Processing 阶段固定先运行所有 `guard` 前置拦截处理器，再运行所有 `annotate` 常规处理器；`plugins.order` 仅决定同一子阶段内的相对先后，确保后安装的敏感内容拦截等 `guard` 插件始终排在先安装的常规处理器及所有同步后端之前。未知事件、能力或 API 不兼容均拒绝；核心先验证 Config 的 JSON 结构/限额，插件 Init 严格递归拒绝未知专属配置键（invalid_config），启动失败或热替换保留旧版本，不能在安装时执行程序做校验。配置不能让普通插件取得同步能力。
+每个显式列表中的实例 ID 必须唯一。宿主从配置列表装配实例，顺序作用于同一阶段和生命周期，不能把同步提前到处理或提交之前。
+
+### Processor stage and `plugins.order`
+
+For Go and Lua instance order and the limit on active sync backends, see [Engine options](sdk-extension-contract.md#4-插件装配与配置所有权). A processor can change [tags and expiry](#processor-标签与过期策略). An Action returns a [declared effect](#actioncontext-与结果方法).
+
+只有 `processor` 能力可以在 `spec.toml` 与握手 `Spec` 中声明 `processor_stage`，取值为 `"guard"` 或 `"annotate"`，省略等价于 `"annotate"`。Lua 插件表也须匹配同名字段。
+
+Engine 在 Processing 阶段固定先运行所有 `guard` 前置拦截处理器，再运行所有 `annotate` 常规处理器。`plugins.order` 仅决定同一子阶段内的相对先后。即使敏感内容拦截插件最后安装，它仍先于常规处理器和同步后端运行。
+
+### 配置校验与生效
+
+For plugin initialization failures, use the [Engine and RPC error mapping](sdk-extension-contract.md#5-统一错误分类) appropriate to the caller.
+
+遇到未知事件、未知能力或不兼容 API 时拒绝加载。核心先校验 Config 的 JSON 结构和限额，插件 Init 递归拒绝未知专属配置键并返回 `invalid_config`。启动或热替换失败时保留旧版本。安装时禁止运行插件程序来校验配置。配置不能让普通插件取得同步能力。
 
 发行版默认内置并启用 builtin.tailcat，允许 0..MaxSyncBackends 个后端实例并存（builtin 为独立对象，external 为独立进程），0 为本机历史模式。全局 sync.enabled=false 立即取消所有后端内容发送/接收/远端自动应用及重试，控制连接与配对可保留；本机历史/Action 不受影响。各后端独立类型开关和自动文件阈值由 Engine 统一执行，手动提交仅可越过自动阈值。
 
-首版启用列表、顺序、订阅、Go 二进制升级与后端切换在 Engine 重启时生效，不重建宿主。各后端标准同步策略允许热更新；Lua 同 ID/版本/API/能力的脚本与专属配置允许原子热替换：先验证并 Init/Start 新实例，再在回调边界切换，失败保留旧实例，最后关闭旧实例。
+仅修改启用列表、顺序、订阅或后端选择时，配置在 Engine 重启时生效。支持即时启动的外部 Go 插件可在当前服务内[显式启停或升级](#启用升级与卸载)。已启用但缺少必填设置的实例见[首次保存与重启规则](desktop-devices-plugins-contract.md#external-sync-instances)。
+
+各后端标准同步策略允许热更新。Lua 同 ID、版本、API 和能力的脚本与专属配置允许原子热替换。先验证并 Init/Start 新实例，再在回调边界切换，失败保留旧实例，最后关闭旧实例。
 
 ## 4. 处理上下文
 
@@ -177,13 +210,21 @@ func (c *ProcessContext) SetExpire(time.Duration) error
 
 Item 包含 ID、Type、Text（只读，供检测邮箱等用途）、Formats、Origin（Kind/DeviceID/PluginID）、SourceApp 和 Files（仅名称/大小）。SourceApp 可为空；不提供文件路径、票据或秘密地址。Policy 包含 Persist、Sync、ExpiresAtMs、Tags。回调内部读取反映暂存修改；Process 结束返回 patch，Engine 校验代次、权限、正文、格式与限制后原子采纳。不能跨 RPC 修改引擎内存或保留回调对象。
 
-RPC 的 SetExpire 使用正整数毫秒，小于 1ms 或非整毫秒返回 invalid_argument；不跨语言隐式舍入。processor 不提供改正文的方法。标签最多 32 个，每个 64 UTF-8 字节、去重；过期需正时长，自 commit 起算。最终同步策略受全局配置过滤、信任和不可撤销禁发标记约束。
+### Processor 标签与过期策略
+
+processor 不提供改正文的方法。标签最多 32 个，每个 64 UTF-8 字节、去重。`AddTag` 和 `RemoveTag` 都拒绝空标签和无效 UTF-8，返回 `invalid_argument`，见[标签校验](../../plugin/serve.go)。
+
+过期时间从 commit 起算。RPC 的 `SetExpire` 使用正整数毫秒，小于 1 ms 或非整毫秒返回 `invalid_argument`，不跨语言隐式舍入。最终同步策略受全局配置过滤、信任和不可撤销禁发标记约束。
 
 Host 只提供 Notify(ctx, message)，限流并限制长度，由宿主展示，不进入事件或日志，失败不阻断。PluginEvent 只有 Kind、ItemID、AtMs，不含正文；观察者不能修改 commit 后内容。普通 Host 不提供再入 Engine 提交或数据库访问。
 
 Lua 处理器使用 ctx.item、ctx.policy 及 ctx:add_tag/remove_tag/set_persist/set_sync/set_expire；set_expire 接受正整数毫秒（如 600000 表示 10 分钟），自 commit 起算，不接受 "30s" 这类时长字符串，非正值返回 invalid_argument。方法错误回滚整次回调。订阅由配置控制，不使用全局 events.on。
 
-**Action 上下文**：Go 的 `ActionContext` 提供 `Action() string`、只读 `Item()` 快照（同上，含 Text）和 `SetText(string) error`，没有标签/策略方法；`Host.Notify` 可用。必须恰好调用一次 SetText，规则、限制与失败语义见[Action 契约](clipboard-action-contract.md)。Lua 在插件表声明 `actions = {{id=..., title=..., accepts={"text"}, placements={"history.item_menu", "history.toolbar"}, post_actions={"copy", "notify"}}}` 并实现 `run_action(ctx)`，ctx.action 为 ID，ctx.item 只读，`ctx:set_text(s)`、`ctx:notify(msg)` 可用。Action 不订阅事件，只在用户触发时运行；Go 经 RPC `plugin.run_action`（见 [RPC 核心协议](plugin-rpc-contract.md)）。
+### ActionContext 与结果方法
+
+Go 的 `ActionContext` 提供 `Action() string` 和只读 `Item()` 快照，不能修改标签或策略。按[声明的 `Effect`](clipboard-action-contract.md#2-声明与列表)调用对应的结果方法恰好一次。只有 `commit_text` 使用 `SetText`。
+
+Action 不订阅事件，只在用户触发时运行。外部 Go 进程使用 [RPC 的 `plugin.run_action`](plugin-rpc-contract.md#4-核心方法与处理-patch)。Lua 在插件表声明 `actions` 并实现 `run_action(ctx)`，其中 `ctx.action` 为 ID，`ctx.item` 只读。文本示例见[最小模板](#7-最小模板)。`Host.Notify` 和 Lua 的 `ctx:notify(msg)` 不能替代声明的结果。限制与失败语义见 [Action 契约](clipboard-action-contract.md#3-runaction)。
 
 ## 5. Commit 与资源
 
@@ -197,37 +238,33 @@ Commit 表示接受最终不可变 Item/Policy；persist=true 成功入历史后
 
 `ObserveClipboard` admits changes separately from explicit `CommitContent` requests. Both run captured processors before commit. Engine checks request identity before processing so retries do not repeat plugin calls. Receipt validates identity and admission before received processing, commit and host application. It does not forward the item.
 
-处理器不能改写内容，因此没有自动写回、自动化深度或插件来源链。Action 的结果作为 origin=`action` 的新条目提交，来源条目不变，宿主之后经 BeginApplyHistory 写入系统剪贴板，见[Action 契约](clipboard-action-contract.md)。
+处理器不能改写内容，因此没有自动写回、自动化深度或插件来源链。Action 保持来源条目不变。只有 `commit_text` 成功时新增历史条目，宿主可通过 `BeginApplyHistory` 应用该条目。其他效果见 [RunAction 结果落地](clipboard-action-contract.md#3-runaction)。
 
 ## 6. 常驻同步插件 builtin.tailcat
 
 builtin.tailcat 是随宿主编译的 builtin Go 同步插件，源码位于 `internal/plugins/tailcat/`，由宿主显式装配进程内实例；保留 ID `builtin.tailcat`，不提供或查找 `unic-plugin-tailcat` 可执行文件。它负责 tailcat 网络、session/wire 会话与传输。Engine 保留身份与信任审批、过滤、操作状态、历史、资源租约和防回环；插件不直接写系统剪贴板或 Engine 数据库。
 
-SDK 的 SyncBackend 扩展接口规划如下（builtin 通过进程内接口调用，external 由 RPC 适配承载；均待按设备契约补齐身份与关联 DTO）：
+### Go backend interfaces
 
-```go
-type SyncBackend interface {
-    Plugin
-    Bind(SyncHost) error // Init 后 Start 前
-    ApplyState(context.Context, SyncState) error
-    Send(context.Context, SyncRequest) error
-    PairingAddress(context.Context) (string, error)
-    Connect(context.Context, string) error
-}
-```
+Choose the interface by transport and process boundary. The host dispatches a peer send to a built-in backend or a child process. An external channel receives a view and reports results per target.
 
-- SyncState 为该后端独立的带修订号快照：BackendID、全局同步授权、本后端策略、运行状态/限制，以及 P2P profile 必要的已批准设备和拒绝状态；旧修订不能覆盖新状态。撤销信任立即断开并终止相应发送，ApplyState 返回表示约束已经生效。挂起关闭会话，恢复重建；全局关闭立即取消内容工作，控制连接可保留。
-- Engine commit 后通过专用后端 RPC 派发 SyncRequest，不依赖会丢失的通知队列。请求包含派发/操作/设备 ID 与只读内容句柄，Engine 管理排队、替换、所有权，保留每 (BackendID, TargetKind, TargetID) 一个在途加一个待发语义；提交和实际开始传输前都检查限制与授权。
-- Send 返回目标终态；成功只是字节写完，不等于远端收到或应用。RPC 中断不得自动重复发送；传输失败不回滚历史，不可靠投递离线过期内容。
-- SyncHost 通过反向 RPC 提供身份验证、信任查询、准入、流式接收、传输前授权和设备状态上报。后端不能自行批准设备，不能绕过指纹核对。配对票据/rendezvous 由 Engine 管理，PairingAddress 只在显式导出边界使用，Connect 不授信。
-- 接收正文以流进入 Engine 私有资源，由 received 阶段处理和宿主 BeginApply/ReportApplyResult 应用；保留超限读完丢弃与隐私边界。设备网络协议按设备契约重定，不要求与旧 wire v2 互通。
+| 接入任务 | Go 接口与边界 |
+|---|---|
+| 绑定设备会话、更新授权 | [`plugin.PeerBackend`](../../plugin/serve_peer.go) 提供 `Bind` 和 `ApplyState`。旧修订不能覆盖新状态。撤销时须停止使用失效的会话和排队发送，才能确认新状态。 |
+| 向一个设备发送 | Engine 通过 `PeerDispatcher.Send` 传入 `SendSource`。[内置插件](../../internal/plugins/tailcat/tailcat.go)直接实现该接口。进程外插件通过 `PeerSender.Send` 接收 `SendHost`，写出首字节前必须取得[本次发送授权](sync-backend-contract.md#4-单目标发送与最后授权)。 |
+| 向外部渠道提交 | [`plugin.SyncBackend.Submit`](../../plugin/plugin.go) 接收 `SyncView` 和 `SyncHost`。用 `Register` 和 `Report` 登记目标并报告结果。排队成功不能证明远端接收。详见[外部渠道](sync-backend-contract.md#6a-外部渠道-profile0009进程外-rpc-子集已实现)。 |
+
+Engine 管理每个设备目标的在途发送和下一笔待发任务。派发不依赖通知队列。`local_written` 仅表示本地写出，`remote_received` 表示远端 Engine 已验证并提交。两者都不能证明系统剪贴板已更新。RPC 中断不自动重发，传输失败不回滚本机历史。见[发送回执与任务替换](engine-clipboard-contract.md#62-提交与操作)。
+
+Engine 管理配对票据和设备审批，后端不能绕过指纹核对。[接收准入与流式交付](sync-backend-contract.md#5-接收准入流与交付)规定超限丢弃与资源所有权。宿主通过[应用流程](engine-clipboard-contract.md#82-应用流程)单独报告剪贴板写入结果。
+
 - **Start 后 builtin 实例长期持有 tailcat 端点和设备长连接，Send 复用会话。** 不为每次同步创建实例或重新连接；断网、挂起恢复、实例故障后按契约恢复。关闭等待端点和后台任务退出，不能依赖子进程强杀。
-- 源码位于 `internal/plugins/tailcat/`，由宿主显式创建独立 `builtin.tailcat` 实例，按新身份边界重构并复用适合的 internal/tcnet、internal/session；Engine 不再直接装配它们。设备身份由 Engine 新建；tailcat 传输密钥在实例私有目录首次初始化，按[装配契约](backend-migration-contract.md) 原子持久化与持锁；不导入旧密钥或地址；插件不打开 Engine 的 SQLite。信任以 Engine RPC 为准，不维护第二套授信逻辑。
-- Options.Network/engine.Network 在 P5 同批移除，替换为 builtin 实例或外部程序的显式装配；Transport 注入只保留在后端内部。Engine/桌面以正常装配的 builtin 实例回归，外部 RPC 另用真实测试进程，见[装配契约](backend-migration-contract.md)。SDK 零装配为本机模式，桌面默认显式启用 builtin tailcat，不另保留绕过插件的网络生产路径。
+- Engine 创建设备身份。插件按[装配契约](backend-migration-contract.md)在实例私有目录初始化、原子保存并锁定传输密钥，不导入旧密钥或地址，不打开 Engine 的 SQLite。传输注入留在后端内部。
+- SDK 未装配后端时仅提供本机功能。桌面默认显式装配内置实例。挂起关闭会话，恢复时重建。全局关闭同步立即取消内容工作，控制连接可以保留。
 
 独立后端的授权、连接事件、状态快照、撤销屏障与发送/接收 DTO 以[同步后端业务契约](sync-backend-contract.md) 为准。Unpair 的成功返回要求后端确认旧会话终止或进程已回收，不能只依赖发送一条不等待确认的通知。
 
-多个后端装配、独立策略、目标隔离及去重按[0007](../decisions/proposed/0007-multiple-sync-backends.md) 实现；这里的 SyncBackend 地址/连接接口仅描述 peer_sessions profile，object_store 不实现假设备连接，具体对象协议另定。所有启用后端启动成功才报告 Engine 启动成功；运行期单后端失败不拖垮其他后端，启动失败不能用处理器 continue 掩盖。
+多实例的策略和目标隔离见[后端实例](engine-contract.md#configured-sync-backend-instances)。设备连接接口限于 `peer_sessions`，对象存储协议待定。所有启用后端启动成功才报告 Engine 启动成功，处理器的 `continue` 不能掩盖启动失败。运行期单后端失败不拖垮其他后端。
 
 ### RPC 协议
 
@@ -571,7 +608,7 @@ language, runtime identity and the RPC handshake.
 
 Desktop recognizes `chat`, `code`, `devices`, `edit`, `file`, `filter`,
 `folder`, `globe`, `image`, `link`, `lock`, `package`, `send`, `shield`,
-`tag` and `text`. These names select bundled glyphs. Installed plugin views
+`tag` and `text`. [Action declarations](clipboard-action-contract.md#2-声明与列表) additionally accept `download`. Installed plugin views
 prefer the package PNG or a recognized manifest glyph. They then use the
 catalog PNG, catalog glyph, or the existing view-specific default. Instances
 of the same implementation use its shared presentation metadata.
@@ -610,7 +647,15 @@ its effective configuration is unchanged. A changed configuration follows the
 existing instance authorization rules. See the [local service
 contract](local-service-plugins-contract.md#marketplace-and-installation-lifecycle).
 
-list 显示 installed/ready、source、configured_enabled、running_version、restart_required，区分磁盘与实际运行状态。Disable and uninstall take effect after restart. The service closes the process, and startup prunes version directories that the current lock and running service no longer reference. Uninstall preserves history and settings.内置 builtin.tailcat 随宿主编译和升级，不经外部安装器安装/卸载，不允许第三方覆盖保留 ID；可禁用，其关联记录保留，全部后端禁用后进入本机模式。
+#### CLI 禁用与卸载
+
+`unic plugin disable` 只保存禁用状态，不会立即停止正在运行的代码。插件在下次服务重启时停用。需要即时停用时，支持该能力的实例可用[桌面 Stop 操作](local-service-plugins-contract.md#marketplace-and-installation-lifecycle)。
+
+`unic plugin uninstall` 移除安装记录，运行中的代码同样运行到服务重启。卸载保留历史和设置。启动时清理安装锁和运行实例都不再引用的版本目录。
+
+用 `unic plugin list` 对照 `configured_enabled` 和 `running_version`，并查看 `restart_required`、安装状态与 `source`。
+
+内置 `builtin.tailcat` 随宿主编译和升级，不经外部安装器安装或卸载。第三方不得覆盖保留 ID。禁用后保留关联记录，全部后端禁用后进入本机模式。
 
 桌面管理器负责 GitHub、文件、锁与配置；Engine 只接收已校验程序描述/脚本。锁文件不含配对或剪贴板秘密。交付必须包含资产探测、--build 兜底、原子安装/回滚、进程启动与回收，不能以下载成功代替运行成功。
 

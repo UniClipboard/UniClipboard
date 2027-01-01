@@ -1,5 +1,7 @@
 # 0035 · iOS 键盘扩展实时同步：自动捕获外发与激活期接收
 
+> 本文保留最初的设计与验证条件。主应用进入后台后可限时完成在途发送，当前锁交接与时限见 [iOS 扩展契约](../../contracts/ios-extensions-contract.md#app-group-ownership-and-background-sends)。
+
 - 状态：已采纳，待实现
 - 日期：2026-11-27
 - 关联：[0003 独立 Engine](0003-engine-sdk.md)、[0004 剪贴板流水线 + 插件](0004-clipboard-pipeline-lua.md)、[0018 独立构建与发布](0018-independent-product-build-and-release.md)、[0031 移动端集成 Engine](0031-mobile-engine-integration.md)

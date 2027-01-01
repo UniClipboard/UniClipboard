@@ -71,7 +71,7 @@ GetSubmission 的 RequestID 只用于当前实例，不是跨重启恢复凭证�
 commit 成功后不再把网络调度失败作为 CommitContent 的 error 返回；以 SyncDisposition/SyncError 或已创建 Operation 的终态表示。调用者可在 CommitContent 等待中收到 context 超时，此时必须用原 RequestID 查询/重试，不能推断工作失败。提交前后同时发生 Stop 或配置更新时，通过同一序列化提交点确定谁先生效。
 
 Hosts can opt into work cancellation with `CancelOnContext` on explicit commits,
-history sends, and new [clipboard observations](engine-contract.md#81-本地观察).
+history sends, and new [clipboard observations](engine-clipboard-contract.md#81-本地观察).
 The host context can cancel admitted preparation or unfinished dispatch after
 the call returns. A pending peer target leaves its queue without waiting for
 the active target. A cancelled send cannot roll back a committed local item or
@@ -283,7 +283,7 @@ The catch-up receive uses the ordinary receive, processing, and history
 commit path. An automatic write requires the local observation checkpoint
 and the existing host clipboard checks. Missing or changed evidence keeps
 the receipt available for manual application. See the
-[Engine contract](engine-contract.md#clipboard-catch-up-on-reconnect) and
+[Engine contract](engine-clipboard-contract.md#clipboard-catch-up-on-reconnect) and
 [backend exchange](sync-backend-contract.md#clipboard-catch-up-on-reconnect).
 
 ## 8. 待实现的验收用例

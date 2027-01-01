@@ -1,8 +1,14 @@
 # Sync integration contract
 
-- Status: Selected target contract with the initial SyncClipboard text and image slice implemented. Section 7 identifies current behavior. The instance-scoped display/wait management profile is implemented. Target-scoped operations, forms, confirmations, file streaming and forwarding remain planned.
+- Status: [Instance management](#current-instance-management) and the [SyncClipboard text and image profile](#7-syncclipboard-server-profile) are implemented. Target-scoped operations, general schema forms, file streaming and forwarding remain planned.
 - Decision: [0029](../decisions/proposed/0029-extensible-sync-backend-integration.md).
 - Existing interfaces: [plugin](plugin-contract.md), [settings](plugin-settings-contract.md), [backend](sync-backend-contract.md), [device](device-contract.md), [Engine](engine-contract.md), [pipeline](pipeline-contract.md), and [local service](local-service-contract.md).
+
+## Current instance management
+
+Use the [service registration flow](local-service-plugins-contract.md#interactive-channel-registration) and the [plugin RPC profile](plugin-rpc-contract.md#management-profile) for current clients. Plugins can display a message, wait, request confirmation or ask for a fixed-length string of 1–16 ASCII digits. Keep leading zeros. Only Engine can issue the `register` step for a proposed channel.
+
+[`managementState.start`](../../engine/management.go) admits one active run per instance. Starting another while a run is running or a call is pending returns `conflict`. Across instances the Engine admits up to 32 active runs, then returns `resource_exhausted`. A new run has a 30-minute deadline.
 
 ## 1. Ownership
 
@@ -44,12 +50,14 @@ Reuse the [settings schema subset](plugin-settings-contract.md); do not add exec
 
 - Host configuration owns ordinary values and Engine standard policy. Plugin state must not duplicate them as a second authoritative configuration.
 - The shared configuration path performs schema validation, plugin business validation and revision checks before persistence. Failed validation keeps the last valid values.
-- A response distinguishes `saved` from `active` and reports restart requirements. Initial backend enablement and connection-setting changes require service restart. Standard policy retains existing live-update semantics. Do not promise live listener replacement in this profile.
+- A response distinguishes `saved` from `active` and reports restart requirements. Configuration-only enablement and connection-setting changes take effect on service restart. Eligible external channel instances also support [explicit live start and stop](local-service-plugins-contract.md#marketplace-and-installation-lifecycle). Check [capability eligibility](../../engine/internal/plugins/types.go) before offering these operations. Standard policy updates apply to running instances. This profile does not promise live listener replacement.
 - Existing secrets expose only `is_set`; callers choose retain, replace or clear. A mask is never a secret value. Plugin-owned credentials use private instance storage; host-held secret inputs use explicit secret references rather than plaintext ordinary configuration reads.
 - Credential issuance, remote login and revocation are operations, not edits to a credential array in TOML.
 - Replacing an account/repository context revokes the old context before installing new authorization. Stable instance IDs do not preserve old-context permission.
 
 ## 4. Management operations
+
+This section describes the target API, including the step types in §4.1 and the concurrency and retention limits in §4.2. For deployed limits and accepted input, see [current instance management](#current-instance-management).
 
 Management operations are distinct from clipboard Actions and send Operations. They never implicitly transform, commit, apply or synchronize clipboard content.
 
@@ -91,7 +99,9 @@ Render text as text. Do not execute HTML, scripts, shell commands or plugin temp
 
 Use existing stable error classes where possible: invalid argument, conflict, unsupported, unavailable, resource exhausted, cancelled and expired. Never expose raw backend error text. A remote outcome that cannot be established is a separate result fact, not proof that retry is safe.
 
-Initial bounds: at most 8 running management operations per instance and 32 per Engine; at most 32 operation definitions per implementation; 30-minute maximum run lifetime; retain at most 256 terminal receipts per instance for at most 24 hours. Evicted/expired runs return not found/expired and are never restarted by querying. Secret reveal expires after at most 5 minutes. Existing schema/RPC size limits apply; cap a display payload at 64 KiB and a QR payload at 2 KiB. These are host-enforced limits, not plugin settings. Native ticket/proof expiry may be shorter.
+The target allows up to 8 running operations per instance and 32 per Engine. The [current implementation](#current-instance-management) serializes runs within an instance.
+
+Other target bounds include up to 32 operation definitions per implementation, a 30-minute maximum run lifetime and up to 256 terminal receipts per instance for at most 24 hours. Evicted or expired runs return not found or expired. Querying never restarts them. Secret reveal expires after at most 5 minutes. Existing schema and RPC size limits apply. The host caps a display payload at 64 KiB and a QR payload at 2 KiB. Native tickets and proofs may expire sooner.
 
 ## 5. Shell composition and scenario mapping
 

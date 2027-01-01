@@ -2,7 +2,7 @@
 
 - Status: Accepted, implementation in progress
 - Date: 2026-12-31
-- Related: [Desktop runtime](../../architecture/desktop-runtime.md), [Quick Panel](../../contracts/desktop-quick-panel-contract.md), [Local submissions](../../contracts/local-service-contract.md), [LAN Direct](../../contracts/engine-contract.md#lan-direct-transfers)
+- Related: [Desktop runtime](../../architecture/desktop-runtime.md), [Quick Panel](../../contracts/desktop-quick-panel-contract.md), [Local submissions](../../contracts/local-service-contract.md), [LAN Direct](../../contracts/engine-clipboard-contract.md#lan-direct-transfers)
 
 ## Context and choice
 

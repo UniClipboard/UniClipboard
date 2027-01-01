@@ -25,7 +25,7 @@ Detailed VM identities and local evidence are under the ignored `.build/desktop-
 
 With automatic cleanup disabled, the production storage page left age, count and excluded-tag controls enabled. This violated the accepted cleanup behavior. The native `storage-cleanup-settings` scenario reproduced it before the product change. The correction disables those controls while preserving their saved values. The independent cache quota stays editable.
 
-The same native scenario then passed enable/disable transitions, application restart and reopened settings. The implementation and UI-state contract are in the [desktop architecture](../architecture/desktop-runtime.md#settings). No unit test was added after the fix.
+The same native scenario then passed enable/disable transitions, application restart and reopened settings. The implementation and UI-state contract are in the [desktop architecture](../contracts/desktop-settings-contract.md#settings). No unit test was added after the fix.
 
 ## Native evidence
 

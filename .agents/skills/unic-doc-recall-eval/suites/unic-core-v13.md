@@ -1,18 +1,18 @@
-# Suite: unic-core-v11
+# Suite: unic-core-v13
 
-- **Version**: `v11` (updated 2026-12-30)
-- **Verified**: `7ee4ccd`
-- **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
+- **Version**: `v13` (updated 2027-01-01)
+- **Verified**: `bb9da5190`
+- **Model** follows the [evaluator selection rules](../SKILL.md#choose-the-evaluator-before-red). Use one fresh read-only context per question.
 - **Coverage**: 15 questions, **61 objective boolean assertions**
-- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts) and global guardrails (`AGENTS.md`, `LESSONS.md`, `go-development.md`). Replaced the saturated CLI case lookup with pending-consumer readiness coverage.
+- **Targets** include observability, Desktop and local service contracts, release evidence and shared development rules. This version makes the requested evidence explicit for tracing, crash reporting, offline export, CI, Relay and release attribution.
 
 ---
 
-## Group A — Tail Blind-Spot (L700+ of Long Docs)
+## Group A — Tail Blind-Spot
 
 ### A1: Sampled Distributed Traces (§13)
-- **Source docs**: `docs/contracts/observability-contract.md`
-- **Prompt**: 请查阅仓库文档，回答：采样分布式追踪（Sampled distributed, pipeline and mobile traces）的默认采样策略是什么？跨设备传播使用什么字段、何时写入以及哪些字段绝不传播？Span 属性数量/长度上限、队列与批处理大小、导出间隔与超时重试策略分别是什么？只基于仓库文档作答，并列出你实际读取的文件路径。
+- **Source docs**: `docs/contracts/observability-signals-contract.md`
+- **Prompt**: 请查阅仓库文档，说明分布式追踪的默认采样策略。跨设备允许传播什么字段、何时写入、哪些字段禁止收发？Span 属性数量和长度上限是多少？Resource 允许哪些键？队列满时如何处理，队列与批次容量、导出时机、超时、重试和重定向策略分别是什么？只基于仓库文档作答，并列出你实际读取的文件路径。
 - **Assertions**:
   1. Sampling: `ParentBased(TraceIDRatioBased(0.01))`
   2. Cross-device propagation: W3C `traceparent` only, written only when local span is sampled (`flags=01`); `tracestate` and `baggage` are never propagated or accepted
@@ -20,8 +20,8 @@
   4. Queue & export: nonblocking queue of 256 spans, batch ≤ 128, export at batch capacity or every 5s, 3s HTTP timeout, no retries and no redirects
 
 ### A2: Error Tracking & Crash Reporting (`$exception`, §17)
-- **Source docs**: `docs/contracts/observability-contract.md`
-- **Prompt**: 请查阅仓库文档，回答：错误追踪与崩溃上报（`$exception`）复用哪些开关与通道？单条 `$exception` 事件体积上限是多少（与普通产品事件对比）？本地崩溃落盘与桌面端转发分别使用什么路径/端点？以及防崩溃风暴的限流规则是什么？只基于仓库文档作答，并列出你实际读取的文件路径。
+- **Source docs**: `docs/contracts/observability-signals-contract.md`
+- **Prompt**: 请查阅仓库文档，说明错误追踪与崩溃上报（`$exception`）在各端复用哪些开关、通道和身份，如何控制用户画像与地理定位。单条事件与普通产品事件的大小上限分别是多少？本地崩溃使用什么 API、路径、权限和保留数量？桌面端的转发端点与请求上限是什么？如何限制崩溃风暴？只基于仓库文档作答，并列出你实际读取的文件路径。
 - **Assertions**:
   1. Reuses PostHog `/batch/` client, anonymous `analytics-id`, and `telemetry.enabled && telemetry.analytics.enabled` (Mobile: `mobile-telemetry.json`), with `$process_person_profile = false` and `$geoip_disable = true`
   2. Serialized `$exception` size cap is `16 KiB` (product events remain `<= 2 KiB`)
@@ -33,13 +33,13 @@
 ## Group B — Global Invariant Regression (Anti-Split & Lessons Guards)
 
 ### B1: JSON Slice Semantics & Local Service Boundaries
-- **Source docs**: `LESSONS.md`, `docs/contracts/local-service-contract.md`
-- **Prompt**: 请查阅仓库文档，回答：在本地服务 Go JSON API（例如 `POST /v1/submissions` 的 `device_ids`）中，当 `nil`/省略 与显式空切片 `[]` 有不同语义时，应如何定义字段类型以避免序列化 bug？`local_only=true` 与 `device_ids`/`history_id` 组合时如何处理？此外，本地服务控制面的传输通道、Desktop 禁调 `unic` 规则以及 `/v1/events` 的可靠性约束是什么？只基于仓库文档作答，并列出你实际读取的文件路径。
+- **Source docs**: `LESSONS.md`, `docs/contracts/local-service-contract.md`, `docs/contracts/history-search-contract.md`
+- **Prompt**: 请查阅仓库文档，回答在本地服务 Go JSON API（例如 `POST /v1/submissions` 的 `device_ids`）中，当 `nil`/省略与显式空切片 `[]` 有不同语义时，应如何定义字段类型以避免序列化 bug？`local_only=true` 与 `device_ids`/`history_id` 组合时如何处理？本地服务控制面的传输通道、Desktop 禁调 `unic` 规则以及 `/v1/events` 的可靠性约束是什么？桌面历史在空闲时隔多久检查漏掉的更新？只基于仓库文档作答，并列出你实际读取的文件路径。
 - **Assertions**:
   1. Do not use plain `[]T` with `json:"...,omitempty"`; use `*[]T` or custom `MarshalJSON` so explicit empty `[]` is preserved (L-003)
   2. `local_only=true` is mutually exclusive with `device_ids` (empty or non-empty) and `history_id`, rejected with `400 invalid_argument` before admission
   3. Control API runs only over owner-only Unix socket (`AF_UNIX` on Windows, protocol v1); Desktop runtime code must never invoke `unic` subprocess
-  4. `GET /v1/events` is a best-effort 32-event lossy SSE stream with no replay/`Last-Event-ID`; clients must reconcile authoritative state (5-second background reconciliation)
+  4. `GET /v1/events` is a best-effort 32-event lossy SSE stream with no replay/`Last-Event-ID`. Clients must reconcile authoritative state. Desktop history checks revisions on relevant events and uses a 30-second interval for idle recovery.
 
 ### B2: Cross-Module Dependencies, Nix Hash & Commit Gates
 - **Source docs**: `AGENTS.md`, `LESSONS.md`, `docs/guidelines/go-development.md`
@@ -52,11 +52,11 @@
 
 ### B3: Privacy, Pairing Approval & Offline Log Export Boundaries
 - **Source docs**: `AGENTS.md`, `docs/contracts/local-audit-contract.md`, `docs/contracts/observability-contract.md`
-- **Prompt**: 请查阅仓库文档，回答：本仓库对秘密/剪贴板正文零泄露与配对码审批有何全局底线？离线日志导出（`unic dev logs export`）的 ZIP 内允许包含哪些条目、单段与总输入大小上限、文件权限以及绝对排除的内容是什么？只基于仓库文档作答，并列出你实际读取的文件路径。
+- **Prompt**: 请查阅仓库文档，说明秘密与剪贴板正文的保密要求和配对码审批底线。离线日志导出（`unic dev logs export`）的 ZIP 内哪些条目必需、哪些可选？给出文件名规则、清单版本、各类输入的单文件与合计上限、超限和符号链接处理、归档与成员权限以及绝对排除的内容。只基于仓库文档作答，并列出你实际读取的文件路径。
 - **Assertions**:
   1. Secrets zero-leakage: device addresses, pairing tickets, credentials, and clipboard body never enter logs, events, errors, or audit records; pairing-code devices always require explicit user approval
-  2. Offline log export ZIP contains only regular `logs/engine/segment-<positive UnixNano>.jsonl` entries and `manifest.json` (`format_version=1`)
-  3. Limits & permissions: rejects segments > 4 MiB and total retained input > 20 MiB; archive and member permissions are `0600` on POSIX (rejects symlinks)
+  2. ZIP requires regular `logs/engine/segment-<positive UnixNano>.jsonl` logs and `manifest.json` (`format_version=1`). Optional `logs/hang/hang-<positive timestamp>.txt` snapshots cannot replace the logs.
+  3. Reject segments over 4 MiB or a segment total over 20 MiB. Skip snapshots over 512 KiB or beyond 2 MiB combined. Exclude symlinks and use `0600` for the archive and members on POSIX.
   4. Excludes profile paths, raw config, credentials, device names/identities, database, analytics identifier, and clipboard data
 
 ### B4: Asynchronous UI Session and Sheet Lifecycle
@@ -69,10 +69,10 @@
   4. Verify rapid close and reopen with rendered frames or a native interaction recording.
 
 ### B5: CI Artifact Provenance Across Reruns and Uploads
-- **Source docs**: `.agents/rules/ci-artifact-provenance.md`, `docs/architecture/overview.md`, `docs/contracts/release-contract.md`, `e2e/CASES.md`
+- **Source docs**: `.agents/rules/ci-artifact-provenance.md`, `docs/architecture/overview.md`, `docs/architecture/releases.md`, `docs/contracts/release-mobile-contract.md`, `e2e/CASES.md`
 - **Prompt**: Read the CI artifact provenance rule, architecture overview, release contract and E2E catalog. GitHub lists a successful dependency again during a partial PR rerun. When may its receipt be carried, and how is its execution time counted? How must compiled test binaries and an iOS upload retry preserve their producer identity and bytes? What happens for a fresh execution, a failed required job or an uncertain previous upload? Which replay checks copied successes? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. Carry a prior receipt only when both records succeeded with the same job name, execution start and finish, and the execution ended before the copied row was created; count that execution only once.
+  1. Within the same candidate and workflow run, carry a prior receipt only when both records succeeded with the same job name, execution start and finish, and the execution ended before the copied row was created. Count that execution only once.
   2. A fresh execution requires a fresh receipt; failed docs or abandoned memory jobs remain failed required jobs even when another shard is complete. `python3 -B tools/ci/pr_evidence_e2e.py` replays copied successes and rejects those failures.
   3. Store compiled test binaries under package-specific paths with a checksum for each output to prevent basename collisions.
   4. An iOS upload retry must use the successful build's exact artifact ID and checksum-file digest from the same run, verify source, identity and bytes, reject a well-formed but incorrect digest in replay, and reconcile an uncertain previous send before any retry.
@@ -89,12 +89,12 @@
 
 ### B7: Shared Relay Registration and Revocation
 - **Source docs**: `LESSONS.md`, `docs/guidelines/go-development.md`, `docs/architecture/pipeline.md`, `docs/architecture/identity-and-trust.md`
-- **Prompt**: Read the current lessons and Relay architecture pages. A startup caller times out during a shared sender registration while a live session still needs a profile. Then the sender is revoked before a delayed registration succeeds. Who owns the request and each wait, how are stale results rejected, and what deadline must remote deletion retain? Answer only from repository docs and list the file paths you read.
+- **Prompt**: Read the current lessons, Go guideline and Relay architecture pages. A startup caller times out during a shared sender registration while a live session still needs a profile. Who owns the request and each wait? If revocation precedes a delayed success, how is that result rejected and what deadline must remote deletion retain? Separately, without revocation, when should live consumers retry after failure or wake after an unclaimed result? What if another sender becomes ready sooner? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
   1. The Relay mailbox owns a bounded sender registration independently of each caller's wait (L-033).
   2. Recheck the current token and registration identity before publishing a result, rejecting a late success after revocation (L-033).
   3. Revocation cancels pending registration while remote deletion retains its own deadline (L-033).
-  4. Wake pending live consumers after cooldown or unclaimed completion, including the first caller and an earlier deadline for another sender (Go development guideline).
+  4. Wake active sessions immediately on unclaimed success. After failure, retry live profile exchange after cooldown, including for the first live caller. Schedule the earliest pending deadline across senders while respecting each sender's cooldown (pipeline, Sender registration).
 
 ### B8: PR Test Ownership Across Original and Preview Diffs
 - **Source docs**: `AGENTS.md`
@@ -106,8 +106,8 @@
   4. After changing ownership, run `python3 -B tools/ci/pr_selection_e2e.py` and inspect the PR test report for missing packages, skipped cases, and failures.
 
 ### B9: Product Release Changelog Attribution
-- **Source docs**: `AGENTS.md`, `.agents/rules/release-changelog-attribution.md`, `docs/architecture/releases.md`
-- **Prompt**: Read the repository release instructions and architecture page. A mobile changelog comparison contains shared Engine commits and Desktop-only paths. Which changes belong in Android and iOS notes, how must each feature and PR citation be attributed, and what must the English and Simplified Chinese output reject? Answer only from repository docs and list the file paths you read.
+- **Source docs**: `AGENTS.md`, `.agents/rules/release-changelog-attribution.md`, `docs/architecture/releases.md`, `docs/contracts/release-contract.md`
+- **Prompt**: Read the repository release instructions, release architecture and product release contract. A mobile changelog comparison contains shared Engine commits and Desktop-only paths. Which baseline and build dependencies determine what belongs in Android and iOS notes? How must each feature and PR citation be attributed? Which punctuation must citation parsing support and what must the English and Simplified Chinese output reject? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
   1. Use each selected product's comparison baseline and classify commits by code compiled into that product.
   2. Include shared Go Engine changes in Android and iOS through `bindings/mobile`; exclude Desktop-only paths from mobile claims.
@@ -124,7 +124,7 @@
   4. A late completion may still update other targets of its older send, while each operation retains its own results.
 
 ### B11: Pending Consumer Readiness Across Lifecycles
-- **Source docs**: `docs/guidelines/go-development.md`, `docs/architecture/desktop-runtime.md`, `LESSONS.md`
+- **Source docs**: `docs/guidelines/go-development.md`, `docs/architecture/desktop-runtime.md`, `docs/architecture/desktop-benchmark.md`, `LESSONS.md`
 - **Prompt**: Read the Go development guideline, Desktop runtime architecture and active lessons. Shared work finishes after the first caller stops waiting, and a Quick Panel view reopens on the same selected item. Which consumers must be woken, when should a pending deadline fire, how must a readiness deduplication key be scoped, and why are a pending flag and an idle worker insufficient? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
   1. Wake every still-pending consumer when shared work finishes or a worker slot opens, including one whose original wait ended.
@@ -146,7 +146,7 @@
   4. `unic dev logs export` remains available before initialization and while `unicd` is stopped, and never starts a temporary service
 
 ### D3: Quick Panel Multi-Select Merge & Wayland/Async UI Guards
-- **Source docs**: `docs/architecture/desktop-runtime.md`, `LESSONS.md`, `.agents/rules/async-ui-lifecycle.md`
+- **Source docs**: `docs/contracts/desktop-quick-panel-contract.md`, `LESSONS.md`, `.agents/rules/async-ui-lifecycle.md`
 - **Prompt**: 请查阅仓库文档，回答：Quick Panel 多选合并粘贴的总大小上限是多少、提交与应用的本地 API 参数如何避免触发同步和 Action Cue？此外，在实现 Quick Panel 异步回调与 Linux Wayland 浮窗交互时，必须遵守哪两条防缺陷规则？只基于仓库文档作答，并列出你实际读取的文件路径。
 - **Assertions**:
   1. 16 MiB total cap including separators

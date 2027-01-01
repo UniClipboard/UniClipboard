@@ -23,7 +23,7 @@ Use bounded OTLP histograms and counters for activation stages, action dispatch 
 
 Avoid per-activation PostHog product events. Their frequency would increase billable usage and a paste-success event would exceed what the client can observe. Do not add per-activation OTLP traces. The existing trace sample rate would give much smaller samples for stage distributions and would require propagating trace context across a separate process boundary.
 
-Keep the existing export cadence and control switches. Drop work when the bounded queue is full. Reject unknown or invalid fields and keep identities, content, text, and raw errors out of both metrics and local diagnostic records. Verify usage and spend limits before remote enablement or release. See the [billing safeguards](../../contracts/observability-contract.md#11-telemetry-billing-safeguards) and the [instrument catalog](../../contracts/observability-contract.md#16-quick-panel-latency-and-reliability-telemetry).
+Keep the existing export cadence and control switches. Drop work when the bounded queue is full. Reject unknown or invalid fields and keep identities, content, text, and raw errors out of both metrics and local diagnostic records. Verify usage and spend limits before remote enablement or release. See the [billing safeguards](../../contracts/observability-contract.md#11-telemetry-billing-safeguards) and the [instrument catalog](../../contracts/observability-signals-contract.md#16-quick-panel-latency-and-reliability-telemetry).
 
 ## Acceptance boundary
 

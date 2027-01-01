@@ -75,5 +75,5 @@ must not decode it again. Changing application zoom remounts the scaled root.
   with `group.Control(key, trigger)` using a stable key to move keyboard
   focus with it. Keep menu commands in their existing menus.
 
-See the [workspace inventory](../../../../docs/architecture/desktop-runtime.md#adaptive-layout)
+See the [workspace inventory](../../../../docs/contracts/desktop-workspace-contract.md#adaptive-layout)
 for specialized content constraints.

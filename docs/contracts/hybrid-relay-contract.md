@@ -355,7 +355,7 @@ To eliminate object-storage round-trips (`PUT`/`HEAD`/`COPY`/`GET`/`DELETE`) for
 
 ### 4.1 逐目标路由判定
 
-Explicit oversized file or directory sends select named devices and enter the [LAN Direct file path](engine-contract.md#lan-direct-transfers) before ordinary Relay routing. The file path requires an independent LAN grant and uses only authenticated LAN streams and LAN data connections.
+Explicit oversized file or directory sends select named devices and enter the [LAN Direct file path](engine-clipboard-contract.md#lan-direct-transfers) before ordinary Relay routing. The file path requires an independent LAN grant and uses only authenticated LAN streams and LAN data connections.
 
 For ordinary content, the Engine registers each authorized target once and selects the route when that target's queued job starts. It checks the current binding and applies the following order.
 

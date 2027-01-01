@@ -1,6 +1,16 @@
 # Desktop quick-panel system contract
 
-Status: independent process integration implemented; native acceptance is a separate gate. Scope: Desktop host; Engine and headless services keep no OS target identity.
+> [Desktop runtime](../architecture/desktop-runtime.md#window-ownership) creates a fresh session on every opening.
+> Keep target identity inside private Desktop IPC. Discard late results on blur, dismissal or session replacement.
+> Before paste, recheck focus, permissions and clipboard ownership. Native acceptance remains a separate gate.
+
+| Task | Rules |
+|---|---|
+| `--quick-panel`, `--quick-panel-favorites`, setup | [Admission and activation](#public-entry-admission-and-activation) · [Windows keep-focus](#windows-keep-focus) |
+| `desktop.quick_panel_copy_only`, `suppress_cue`, `request_id` | [Copy only](#copy-only) · [Multi-select](#multi-select-and-text-merge) · [Text merge submission](#text-merge-submission) · [Paste](#focus-and-paste) |
+| Keyboard layout and global shortcuts | [Preferences](#shortcut-preference) · [Modal layout](#optional-modal-layout) · [Hold detection](#hold-shortcuts) · [Editor](#editing-and-registering-shortcuts) · [Native registration](#native-shortcut-registration) |
+| `desktop.stack`, hot cache and prewarming | [Stack](#floating-stack-desktopstack) · [Panel lifetime](#panel-lifetime) · [Stack clipboard ownership](#stack-clipboard-ownership) |
+| Wayland, native target and portal | [Preview and placement](#preview-and-placement) · [Platform handoff](#platform-handoff) |
 
 ## Session ownership
 
@@ -26,10 +36,35 @@ eligibility and confirmation. Only the native host can perform a paste.
 - **Unified activation actions**: `--quick-panel`, `--quick-panel-favorites`, tray menu, main-window button, and global shortcuts share one activation path with four explicit actions:
   - `open` (`--quick-panel`, tray menu, main-window button): reuses a visible panel without hiding it or recapturing its paste target. A regular panel takes focus (`AllowForeground` + `Show` + `Focus`). A keep-focus panel stays inactive (`ShowInactive`). Simultaneous `--quick-panel` launches converge on one panel PID and one `unicd` generation.
   - `toggle` (global `TogglePanel` shortcut): dismisses an already visible panel (restoring target focus only if `unic` still owns foreground), or captures target and opens when hidden.
-- `toggle-keep-focus` (global `TogglePanelKeepFocus` shortcut, Windows only, unbound by default): toggles like `toggle`, but the target keeps keyboard focus. The nonfocusable window opens only while the captured target is in the foreground. Only registered keep-focus bindings enable the Helper opening guard. It buffers panel keys for up to 350 ms awaiting shortcut dispatch and up to 10 s after confirmation. The panel installs its own listener before redeeming the one-use activation token for the same foreground window. Cancellation, target mismatch and timeout discard the prefix. The panel processes the prefix before live typing and navigation. Each keep-focus activation starts with an empty text query, including when the previous panel was focused. Explicit filters, zoom and failed merge recovery survive reopening within the same Quick Panel process. A pending failed merge keeps its query. Ctrl, Alt and Win combinations pass through. The opening guard and the active panel route Enter, Escape, Backspace and arrow keys from software keyboard events through the same target and modifier checks as physical keys. They ignore injected text, lower-integrity input and the panel’s own injected paste. The Floating Stack interceptor continues to accept only physical Ctrl+V. The listener coalesces wakeups, preserves key order through a UI stall and requests dismissal on overload beyond 4096 pending events. It stops before paste. It cannot compose IME input, so `toggle` remains the default.
+  - `toggle-keep-focus` (global `TogglePanelKeepFocus` shortcut, Windows only, unbound by default) toggles the panel while [keeping keyboard focus in the target](#windows-keep-focus).
   - `favorites` (`--quick-panel-favorites`, global `ShowFavorites` shortcut): switches a visible panel to the Favorites filter without recapturing the target, or captures target and opens filtered when hidden.
 - **Pre-activation target capture**: when opening a hidden panel, the activator captures the external foreground target before showing/focusing the panel window and rejects any PID belonging to the current profile's Desktop roles (self, `gui`, `quick-panel`, `tray`).
 - **Opening main window / settings and lifetimes**: invoking `main` or `settings` from the panel calls the tray's `open-gui` when a tray is online, or invokes the normal Desktop launcher to start `tray` + `gui` and navigate to the requested destination when running standalone. Closing the panel window or exiting the panel process never stops a borrowed `unicd`. When a tray borrowing a standalone `unicd` exits on its own (without explicit full-application Quit, lightweight GUI close, service restart, or migration pause), it releases its global shortcuts. The independent Quick Panel and the service clipboard adapter keep running.
+
+### Windows keep-focus
+
+The nonfocusable window opens only while the captured target is in the
+foreground. Only registered keep-focus bindings enable the Helper opening
+guard. It buffers panel keys for up to 350 ms awaiting shortcut dispatch and
+up to 10 s after confirmation. The panel installs its own listener before
+redeeming the one-use activation token for the same foreground window.
+Cancellation, target mismatch and timeout discard the prefix. The panel
+processes the prefix before live typing and navigation.
+
+Each keep-focus activation starts with an empty text query, including when
+the previous panel was focused. Explicit filters, zoom and failed merge
+recovery survive reopening within the same Quick Panel process. A pending
+failed merge keeps its query.
+
+Ctrl, Alt and Win combinations pass through. The opening guard and the active
+panel route Enter, Escape, Backspace and arrow keys from software keyboard
+events through the same target and modifier checks as physical keys. They
+ignore injected text, lower-integrity input and the panel’s own injected
+paste. The Floating Stack interceptor continues to accept only physical Ctrl+V.
+
+The listener coalesces wakeups, preserves key order through a UI stall and
+requests dismissal on overload beyond 4096 pending events. It stops before
+paste. It cannot compose IME input, so `toggle` remains the default.
 
 ## Session and commands
 
@@ -44,6 +79,8 @@ The activator (the tray or `unic-desktop --quick-panel`) captures the external f
 Unless otherwise noted, key examples here describe the Default layout. Enter pastes. Command+1–9 on macOS and Ctrl+1–9 on Windows/Linux select and paste the corresponding visible result through the same controller (or apply the matching relaxation proposal when the filtered list is empty). Shift+Enter requests a plain-text result from the service, applies the new history item, then pastes. A stored plain-text representation is required; HTML-only history receives an explicit rejection without a transform or clipboard write. Images/files cannot use plain mode. Command/Ctrl+Enter pastes and reopens the panel with the original target after a 150 ms dispatch interval and a fresh focus check. A user switch during that interval leaves the panel hidden. Copy applies history without synthetic input. Explicit filter prefixes (`#`, `/`, `@`, `on:`, `ext:`) open suggestions with the first candidate highlighted for immediate `↑`/`↓` (`Ctrl+P`/`Ctrl+N`) and `Enter`/`Tab` selection (`Shift+Tab` moves backward in open suggestions or cycles content types including folders when suggestions are closed; `Escape` dismisses suggestions before clearing filters or closing). Full keyboard navigation also covers: `quickPanel.favoritesFilter` (default `Cmd/Ctrl+F`) to toggle the Favorites-only filter; `quickPanel.send` (default `Cmd/Ctrl+Shift+D`) and the action menu's **Send to…** submenu to send the active history item to all paired devices or a chosen remote peer (including offline peers, never the local device, disabled when content is unavailable or no remote peer is paired) via `POST /v1/submissions` with `async=true`, handing off the queued operation to the bottom floating Cue pill (showing a brief completion pill for fast/short sends, live byte progress with cancel support for large/slow transfers, and failure/partial status on error) while dismissing and restoring focus once queued and keeping the panel open without inline alert banners on admission failure; action menu navigation (`↑`/`↓`/`→`/`←`/`Enter`/`Escape`) while blocking search text edits; `PageUp`/`PageDown`/`Home`/`End` list paging and `Alt+←`/`→` image-grid stepping while typing; immediate preview toggle (`Ctrl+Space`), preview scrolling (`Alt+↑`/`↓` and `Shift+PageUp`/`PageDown`), and image 1:1 preview zoom (`Cmd/Ctrl+0`). Auxiliary controls retain input focus so keyboard commands never stall.
 
 The desktop application owns the ordered queue and merge request for one opening. It decides eligibility from typed content and part metadata. Labels have no effect. An uncertain reply leaves the panel open. An explicit retry reconciles the same request ID. After a committed merge and a hidden paste failure, the next opening can restore ordered IDs, lightweight content facts, input lengths, the separator and the request and history IDs. Rebuild filtered-out labels in the new opening. It must capture a new target. Only another user action can apply the committed row again.
+
+### Copy only
 
 `desktop.quick_panel_copy_only` defaults to false. When enabled, Quick Panel copies numbered selections, Enter actions, double-clicks and merged results without preparing or sending a paste shortcut. The saved double-click preference resumes when the switch is off. Floating Stack is independent.
 A panel opened before a save can still show its original hints. Before checking
@@ -60,9 +97,48 @@ still keeps the panel open. With no paste target, a merged Enter action
 checks the preference before creating history. If paste is still enabled,
 the selection stays intact and no merge is submitted.
 
-**Host-owned multi-select and built-in text merge**: The Quick Panel supports ordered multi-select (`① → ② → ③`) across both the list and image grid (showing 2 visible rows in multi-select mode so the 2-row footer never clips visible shortcuts) while keeping open-to-type search intact and preserving the selected set across search/filter changes. Input priority resolves open action menu, IME composition, open suggestion flyout, and text selection ahead of list shortcuts: bare `Space` toggles the active row when no menu/suggestions/text selection/IME composition is active and either the query is empty or the user is actively browsing rows (`↑`/`↓`, `Ctrl+N`/`P`, `PageUp`/`PageDown`, `Home`/`End`, or image-grid arrows); `Shift+Space` toggles unconditionally outside menus/suggestions/IME; `Shift+↑`/`↓` extends selection outside menus/suggestions; `Cmd/Ctrl+Click` toggles by pointer; and in multi-select mode `Cmd/Ctrl+1–9` (bounded to visible items) toggles the corresponding item instead of pasting. `Escape` clears open suggestions first, then active search/filter (preserving selected items), then selected items, then multi-select mode, before dismissing the panel. The multi-select satellite window aligns to the top edge of the panel, expands automatically up to the max-height cap (accounting for wrapped separator chips), pins the separator (`Alt+S` to cycle) and merge preview/warning area at the bottom, scrolls only the selected queue when capped, and supports drag-to-reorder, reverse, and per-item removal. Merging (`Enter` / `Cmd/Ctrl+V` to merge & paste when a paste target is available, `Cmd/Ctrl+C` to merge & copy) is enabled only when at least 2 selected items are all text/rich-text/code/link with a `text/plain` part; it resolves part metadata (via `GET /v1/history/{id}` for filtered-out entries), verifies `text/plain` MIME, enforces the 16 MiB total cap including separators, commits once via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (reusing the same `request_id` on retry), and applies the committed `HistoryID` with `plain=false` and `local_only=true` (no second history, no restore-sync, no Cue). Async merge binds to the panel session generation so blur/dismissal/selection edits cancel stale completions, and selection is cleared only after confirmed copy or paste dispatch.
+### Multi-select and text merge
 
-**Floating Stack collection and sequential paste (Helper coordination)**: The resident Desktop Helper (`app/desktop/internal/desktopapp/stack`) coordinates a unified Floating Stack session entered either from Quick Panel multi-select (`Paste in Order`, auto-exiting after the last card is pasted) or via the global Toggle shortcut `global.toggleFloatingStack` (`Cmd+Ctrl+C` on macOS, `Ctrl+Alt+C` on Windows/Linux, entering with 0 items and returning to empty listening after pasting the last card until explicitly exited). While active, the coordinator reuses `unicd`'s `/v1/events` persisted-history stream (`EventHistory`) to append new entries FIFO without moving the current top card pointer, inheriting `builtin.security` filtering (`Persist=false` never enqueues), suppressing self-written sequential pastes, ignoring consecutive tail duplicates, and capping the queue at 50 history references. Session shortcuts (`Shift+←`/`↑` and `Shift+→`/`↓` cycle backward/forward, `Cmd+Ctrl+Shift+V` paste current card locally without cross-device sync, `Esc` exit on macOS; `Shift+←`/`↑` (previous) and `Shift+→`/`↓` (next), `Ctrl+Alt+Shift+V` and `Esc` on Windows/X11; disabled on Wayland first version) are dynamically registered only while the session is active and released on exit. While either the Quick Panel is visible or a Floating Stack session is active, `cuehelper.Coordinator` suppresses Action Cue windows and the temporary Cue shortcut, resuming automatically once both end.
+Preserve selection order across search and filter changes in the list and
+image grid. In multi-select mode show two grid rows to clear the two-row footer.
+Action menus, IME composition and suggestions take priority over selection.
+
+| Input | Behavior |
+|---|---|
+| `Space` | Toggle the active row when no text is selected and the query is empty or the user is browsing via arrows, Ctrl+N/P, PageUp/Down or Home/End. Otherwise preserve text editing. |
+| `Shift+Space` | Toggle even with a nonempty query or selected text. |
+| `Shift+↑/↓`, `Cmd/Ctrl+Click` | Extend selection by keyboard or toggle one item by pointer. |
+| `Cmd/Ctrl+1–9` | Toggle the corresponding visible result in multi-select mode. |
+| `Escape` | Clear suggestions, then search and filters, then selected items, then multi-select mode before dismissal. |
+
+The satellite aligns with the panel top unless the layout flips. Allow for
+wrapped separator chips. At the height cap only the selected queue scrolls.
+Support drag-to-reorder, reverse and removal. Pin the separator and four-line
+merge footer at the current text zoom. `Alt+S` cycles separators without
+moving the queue or resizing the satellite. Exclude merged text from the
+size cache. In Wayland keep anchor, placement and size stable within a mode.
+Cache `MeasureText` dimensions across callbacks as described in
+[L-008](../../LESSONS.md#l-008-keep-wayland-flyout-geometry-stable-and-cache-measuretext-sizes-across-callbacks).
+
+### Text merge submission
+
+`Enter` or `Cmd/Ctrl+V` merges and pastes to an available target.
+`Cmd/Ctrl+C` merges and copies. Apply the [Copy only](#copy-only) checks first.
+
+1. Require at least two text, rich-text, code or link items with `text/plain`.
+   Resolve missing metadata with `GET /v1/history/{id}` for filtered-out entries.
+   Enforce **16 MiB total including separators**.
+2. Commit once via `POST /v1/submissions` with `local_only=true` and
+   `suppress_cue=true`. Reconcile uncertain replies with the same `request_id`.
+3. Apply that `HistoryID` with `plain=false` and `local_only=true`. This
+   creates no second history item and triggers neither restore sync nor Cue.
+4. Bind the operation to the [panel session](../../.agents/rules/async-ui-lifecycle.md).
+   Discard stale results after blur, dismissal or selection edits. Clear
+   selection only after confirmed copy or paste dispatch.
+
+For **Paste in Order**, hand the selected items to [Floating Stack](#floating-stack-desktopstack).
+
+### Focus and paste
 
 Before handing back keyboard focus, validate the captured target and native permission. Prepare an authorized Wayland `RemoteDesktop` session if required. Apply history through the service-coordinated clipboard path and confirm one tracked write through read-back verification. All three platforms first request the clipboard adapter in `unicd` on demand. Only on Linux, if the service reports `clipboard_unsupported` during enablement, the panel can perform an explicit copy through its own board with authorization from `/v1/desktop/panel-apply/*`. A failed write never triggers a second attempt through a different adapter.
 
@@ -158,6 +234,8 @@ starts in Visual. The following keys are the built-in Vim defaults.
   selection. Escape leaves Visual and clears the queue. In Normal, Escape
   clears filters and search before dismissal.
 
+### Hold shortcuts
+
 Settings and the configuration file also accept `hold:<key>:<duration>` for
 system-wide actions. For example, `"global.toggleQuickPanel" = ["hold:alt:2s"]` toggles
 the panel after two seconds. The array replaces the preset. A hold uses one
@@ -198,6 +276,8 @@ macOS requires Accessibility permission and suspends detection during secure
 input. Windows and native X11 also support holds. On Wayland, or when a key
 cannot be observed at registration, Helper reports that binding as a conflict
 and keeps unrelated shortcuts active.
+
+### Editing and registering shortcuts
 
 The shortcut editor opens beside the selected binding. The plus button adds
 an alternative and preserves the current bindings, including a fallback
@@ -294,12 +374,21 @@ geometry. They do not query input text, control names, or window titles.
 
 ## Floating Stack (`desktop.stack`)
 
-The Helper coordinates an in-memory Floating Stack session (`desktopapp/stack`, with native paste in `stackhelper`) for sequential FIFO collection and local-only sequential paste, launched either via the global toggle shortcut (`global.toggleFloatingStack`, default `⌘⌃C` on macOS / `Ctrl+Alt+C` on Windows & Linux) or from Quick Panel multi-select (`Shift+Enter` / "悬浮"). While active, the Helper spawns an ephemeral non-activating overlay process (`--role stack` / `--stack`, `desktopprocess.Stack`) and suppresses Action Cue via multi-reason suppression (`floating_stack`).
+The resident [Helper](../../app/desktop/internal/desktopapp/stack/coordinator.go) owns the in-memory session. Native paste runs in `stackhelper` and stays local. The way the session starts determines what happens when the last card leaves.
+
+| Entry | Initial queue | After the last card |
+|---|---|---|
+| Quick Panel multi-select, `Shift+Enter` or “悬浮” (`stack-start` IPC) | Selected history IDs in order | Exit |
+| `global.toggleFloatingStack` (`desktopkeys.ToggleStack`) | Empty | Listen for new copies until explicitly closed |
+
+The toggle defaults to `⌘⌃C` on macOS and `Ctrl+Alt+C` on Windows and Linux. Saved shortcuts take precedence. See [clipboard ownership](#stack-clipboard-ownership) for the queue, overlay and paste handoff.
 
 - **Display mode (`desktop.stack.display_mode`)**: accepts `"cursor"` (default) or `"cue"`. `"cursor"` renders a click-through 3-card stacked deck with a perched pixel cat following the pointer (bottom-right offset) when cursor tracking and session shortcuts are available, falling back automatically to the pinned bottom capsule bar (3-tier Cue layout) when unavailable (e.g. Wayland). `"cue"` always pins the bottom capsule bar for keyboard-only workflows. Configurable in `Settings > Quick Panel > Floating Stack` and toggled live via Quick Panel multi-select's `⌘K` action menu (`toggle_stack_mode`).
 - **Temporary session shortcuts (`stack.*`)**: configurable under `Settings > Shortcuts > Floating Stack` with multiple bindings per action (`stack.prev` defaults to `Shift+←` / `Shift+↑`, `stack.next` defaults to `Shift+→` / `Shift+↓`, `stack.paste` defaults to `⌘⌃⇧V` / `Ctrl+Alt+Shift+V`, `stack.exit` defaults to `Esc`). Navigation shortcuts (`stack.prev` / `stack.next`) are registered only while a session is active and at least 2 items are queued, and all temporary session shortcuts unregister immediately when the session ends.
 - **Temporary system paste-key interception (`desktop.stack.intercept_paste`)**: defaults to `true` on macOS and Windows. While the stack queue is non-empty, the Helper arms a temporary low-level paste-key interceptor (`CGEventTap` on macOS, `WH_KEYBOARD_LL` on Windows) so `⌘V` / `Ctrl+V` dispatches `PasteCurrent` directly (`DirectPaster.PasteDirect`) without requiring the user to release modifiers; emptying the queue, exiting the session, or disabling the setting immediately disarms the hook and restores native system paste. When disabled or unsupported (Linux), only the dedicated session paste shortcut (`⌘⌃⇧V` / `Ctrl+Alt+Shift+V`) or the bottom bar Paste button is used.
 - **Orphan prevention**: the `--stack` process runs a 1-second watchdog against the Helper IPC endpoint and exits cleanly if the Helper terminates or drops the session.
+
+## Panel lifetime
 
 The quick-panel process registers no global shortcuts and acquires no background observer adapter session. It opts in on demand and uses the native adapter in `unicd` for tracked writes and clipboard checks. On Linux sessions where the daemon cannot enable the adapter, explicit copy can still use the local Desktop board under `unicd`'s bounded application protocol. The panel checks its local write mark if it used that path.
 
@@ -332,3 +421,135 @@ Process receipts must bind source and production-service binary hashes, exact di
 - [XTest protocol](https://www.x.org/docs/Xext/xtest.pdf) and [XGB XTest bindings](https://pkg.go.dev/github.com/jezek/xgb/xtest).
 
 Focus/clipboard verification immediately precedes input dispatch. The operating system offers no atomic focus-and-paste transaction. The keep-open interval reduces queue/focus interference; it does not acknowledge content insertion. Verify actual receiving applications and keyboard layouts through native acceptance.
+
+## Quick-panel system interaction
+
+When the OS provides no application name, the platform adapter leaves `Target.Name` empty. The panel translates the entire fallback action and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
+
+Use [activation and admission](#public-entry-admission-and-activation) for target
+capture and service borrowing. The panel process owns `internal/quickpanel`,
+its history window and its nonfocusable preview. Publish the first history
+page before requesting supplementary settings, tags and devices.
+After dismissal, follow the configured [panel lifetime](#panel-lifetime).
+Keep the IPC endpoint, event loop and settings watcher while prewarmed.
+
+The panel submits bounded interaction measurements to the current profile's
+`unicd`. See [Quick Panel interaction telemetry](../architecture/observability.md#quick-panel-interaction-telemetry).
+
+### Native shortcut registration
+
+`internal/desktopkeys` resolves bindings on each opening. The editor and
+panel share the [shortcut preferences](#shortcut-preference). New hold drafts
+default to 0.5 seconds for Quick Panel, favorites and Windows keep-focus,
+and 2 seconds for other global actions. Editing preserves the saved duration.
+Suggestions update only the draft. A second click
+on the key selector closes its list without discarding the draft. Ordinary
+typing and selected text take priority in search. Menu navigation uses the
+list bindings. Windows keep-focus mode only handles keys the listener receives.
+The Helper registers ordinary system-wide keys independently. Wayland
+submits a single set to the portal. Settings reports failed bindings per action and per key
+chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
+the Shortcuts sidebar entry and Activity Rail settings icon). Settings >
+Quick Panel edits the same bindings for opening the panel, opening favorites
+and keeping focus on Windows. It shows conflicts and a retry action only for
+these shortcuts. Presets, custom sequences and holds can be combined, with
+double-tap configured independently.
+
+Helper also accepts single-key holds on global actions through
+`desktop.shortcuts`. It resolves each configured key in the native platform
+adapter and dispatches to the same action handlers as ordinary shortcuts.
+Holds bypass system accelerator registration and portal requests. An unchanged
+hold survives a settings refresh. Removing the binding, pausing or stopping
+Helper stops its reader. With no holds configured, no hold reader runs.
+
+For Quick Panel, keep-focus and favorites holds, Helper shows one 28-DIP
+progress ring beside the pointer. It samples the pointer once when the ring
+opens. The existing key samples drive the ring from the same start time and
+duration as the action. Overlapping holds show the earliest deadline.
+The native overlay takes no focus or pointer input. It closes on release,
+interruption, removal or activation when no other panel hold is pending.
+The `quickpanel` package selects the position and paints each frame.
+The `passivewindow` package owns native window creation, bitmap presentation
+and teardown. On X11 it borrows the reader's connection. Floating Stack uses
+`quickpanel.PlaceBesideCursor` for edge flips and clamping while retaining
+its own display selection and offsets. The ring reuses one bitmap during a
+hold and starts no window role or animation timer. A missing display capability leaves the shortcut active.
+Between holds, the [Helper UI idle memory rule](../architecture/desktop-runtime.md#helper-ui-idle-memory) applies.
+
+On Wayland the Helper registers the desktop entry ID (`app.uniclipboard.Unic`
+by default) on the same private D-Bus connection that requests global
+shortcuts. Sandboxed installations use their portal identity. The Helper
+groups changes into one binding set with stable action IDs and localized
+descriptions. Replacing the session clears effective bindings until the new
+response arrives. The Helper ignores replies from retired sessions. `internal/xdgportal` supplies
+the request and response handling shared with the separate RemoteDesktop
+paste session. Cue keeps pointer and command triggers. Stack uses its
+clickable control bar. Neither creates temporary portal registrations. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
+Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
+releases all Desktop registrations when only unicd remains.
+
+Offline v1 migration imports configured shortcuts and the double-tap setting
+from the selected source profile. Existing v2 overrides take priority. An
+imported v1 binding takes priority over an overlapping newly added default.
+Migration reports unsupported bindings.
+
+### Preview and placement
+
+In single-select mode, a primary click selects a history row or image tile. The shared row handler reads the current double-click preference on release. By default it copies and closes after a successful write. The other choices reuse the Enter or Command/Ctrl+Enter paste path. Shift-click still pastes plain text. Multi-select takes precedence over these actions.
+
+Enter applies history through the service-coordinated clipboard path, returns keyboard focus to the captured target, and sends one paste chord after both panel windows are hidden. Command+1–9 on macOS and Ctrl+1–9 on Windows select the visible row and use the same paste path. Shift+Enter applies the plain-text representation from a new history item prepared by the service. Command/Ctrl+Enter waits 150 ms after input dispatch and reopens the panel only if the target still owns focus. Copy does not inject keyboard input. The panel opts in to the native adapter in `unicd` on demand. It calls `/v1/desktop/clipboard/apply` and `/v1/desktop/clipboard/match`. Linux sessions that cannot enable a daemon adapter can use the local clipboard under the bounded explicit `/v1/desktop/panel-apply/*` protocol. Local writes that hold managed files use event-driven ownership monitoring and release their leases when the clipboard changes or the local process exits.
+
+The Quick Panel footer shortens the paste target label with an ellipsis when space is limited so the control row stays inside the panel.
+
+The Quick Panel satellite uses the History renderers for stored Smart Preview
+cards. Copying a preview value keeps keyboard focus in the panel.
+Image previews show available QR details below the image. A wrapping tag bar
+shows the selected entry's tags, and the satellite sizes itself to fit the
+preview and tags within its height cap. On Windows, the panel checks the
+satellite and search suggestion windows before showing them and after the
+panel moves or resizes. If a DPI change scaled a window twice, the panel
+reapplies its current size in device-independent pixels. Native placement
+still constrains the window to the display's work area.
+
+Each Quick Panel opening creates a history view and its own history session. It never constructs the main window or its workspaces. A keyboard selection and a delayed hover preview may identify different records. The [ordered selection](../../app/desktop/internal/desktopapp/panel/queue.go) uses content types, availability and MIME facts. The [merge reader](../../app/desktop/internal/desktopapp/panel/merge.go) resolves missing parts and reconciles an uncertain commit by request ID. The native controller owns target capture, focus, clipboard validation and paste. After a hidden paste fails, [the host](../../app/desktop/internal/desktopui/panel/process.go) retains only ordered IDs, content facts, input byte counts, the separator and request and commit identities for a deliberate retry. It discards the old target and all preview data. The new opening reads the committed text once to reconstruct selected rows outside the active filter. Byte counts preserve empty separators and separators that also occur in an input.
+
+Use the [multi-select rules](#multi-select-and-text-merge) for queue geometry
+and submission. When a single-entry preview exceeds its measurement line
+or rune limit, use the height cap instead of a partial measurement.
+
+### Stack clipboard ownership
+
+For both [entry modes](#floating-stack-desktopstack), the Helper consumes persisted `EventHistory` entries from the shared `unicd` `/v1/events` stream. Append in FIFO order without moving the current card. Keep at most [50 references](../../app/desktop/internal/desktopmodel/stack/session.go). Exclude `Persist=false` entries, the session's own paste writes and consecutive tail duplicates.
+
+`desktopapp/cue.Coordinator.SetSuppressed` hides Action Cue and its temporary shortcut while Quick Panel is visible or Stack is active (`floating_stack`). Resume only after both conditions clear.
+
+The Helper launches and synchronizes the transparent, non-activating `desktopprocess.Stack` overlay (`unic-desktop --stack` or `--role stack`). Cursor mode draws a `20×14` pixel cat and respects reduced motion. Use the clickable three-tier control bar when shortcuts, cursor position or explicit placement are unavailable, including Wayland sessions without shortcut bindings. The overlay exits with the session to release GPU memory.
+
+Stack requests a local-only write from `unicd`. If Linux reports
+`clipboard_unsupported` while enabling background access, the active Stack
+window performs the local-only copy. It asks the Helper to confirm that the
+selected history ID belongs to a paste in progress. The clipboard commands
+exchange the ID and a one-use marker over private role IPC. Queue snapshots
+travel separately. Failed writes never switch to another clipboard owner.
+The Helper checks clipboard ownership before paste. On Wayland the compositor
+manages focus. Stack cannot identify the foreground application there.
+
+The Helper suppresses Action Cue immediately on Stack activation. For cursor mode it waits for the initial shortcut registration result before launching or syncing the overlay. A failed registration selects the control bar. An explicit control bar preference does not wait for registration.
+
+The Helper remembers history IDs already queued in the current session. Later `EventHistory` notifications for those IDs can update metadata without adding another card. New copies receive new history IDs and still enter the queue in FIFO order.
+
+On Windows, the Stack converts physical pointer and target-window coordinates to mygo display DIPs before placing the overlay. Its window remains programmatically movable because the Windows backend also applies the move restriction to `SetBounds`. The resident Helper installs the temporary `Ctrl+V` low-level hook with its process module and a message-pumping thread while the stack contains items. The hook passes injected paste input through and is removed when interception ends.
+
+Generation cancellation prevents stale clipboard completions from sending input. Focus checks, held-key waits and input dispatch are bounded; failed or uncertain write completions never inject paste input or automatically replay the write. External blur does not restore focus. Explicit Escape dismissal restores the original target only while unic still owns the foreground. Target names, IDs and clipboard fingerprints remain transient host state and never enter logs or analytics.
+
+### Platform handoff
+
+macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The opt-in `toggle-keep-focus` panel is nonfocusable: the Helper watches registered keep-focus shortcuts and buffers panel input for the original foreground window during activation. Both keyboard listeners use dedicated Windows message loops that pump low-level callbacks through GetMessageW even after idle. The panel installs its listener before claiming that input once over private Desktop IPC. A keep-focus opening resets the previous text query before replay, except when recovering a failed merge. Live typing and navigation follow in order. The Windows keyboard hook distinguishes panel commands from Floating Stack paste. Remapped Enter, Escape, Backspace and arrow keys follow the panel’s normal foreground and modifier checks. Lower-integrity events and the panel’s own injected input pass through. Paste verifies that the target is still in the foreground. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland uses the Helper’s GlobalShortcuts portal session and supports Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops.
+
+On Windows, Quick Panel samples the foreground input before opening its window. In caret mode, the host rejects hidden caret locations and selections retained by a read-only document after blur. Without an active text input it uses the pointer. See [Quick Panel placement](#shortcut-preference).
+
+On Wayland, the panel defers automatic dismissal on focus loss only while the portal handles `RemoteDesktop.Start` and for up to 500 ms while keyboard focus returns after approval. Session creation, device selection, and reuse of an open session do not suppress dismissal. The panel never requests focus to complete authorization. It checks the target and waits for actual foreground ownership before applying the selection. If focus does not return, it dismisses without writing or pasting. After a verified write, the normal focus and clipboard checks still apply before a single paste.
+
+An explicit decline (`Start` response 1) falls back to Copy without activating the target. Copy retains windowless selection serving after dismissal. Copy also remains available when neither input mechanism is available or when unic opened the panel from its own window. Cancellation, shutdown, a newer operation, timeout, and other portal failures never trigger the fallback.
+
+Windows ARM64 native hotkey delivery, panel foreground ownership and Escape target restoration passed in the [process receipt](../exec/desktop-process-lifecycle.md). Real-VM standalone Quick Panel and cross-app auto-paste passed on Fedora 44 Niri Wayland (`zwp_virtual_keyboard_v1`), Fedora 44 native X11 (`Xvfb +extension XTEST` + `Openbox`), and Windows 11 ARM64 (`SendInput` with maximized geometry preservation and minimized target restore), along with Fedora 44 KWin Wayland Copy/lease and macOS 26.5 VM real `NSPasteboard` on-demand activation and file-lease reclamation, in [0033 execution receipt](../exec/0033-standalone-quick-panel.md); interactive GNOME/KDE portal consent dialogs, macOS Accessibility cross-app paste, and non-US keyboard-layout acceptance remain pending. See the [system contract](desktop-quick-panel-contract.md) and [execution receipt](../exec/desktop-quick-panel-system.md).

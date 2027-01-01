@@ -162,7 +162,8 @@ The [Android runner](../../e2e/mobile/android-native.sh) uses a disposable emula
 and synthetic Compose scenes. The [pixel gate](../../app/android/README.md#android-pixel-gate)
 compares frames within a run. Its [receipt verifier](../../e2e/mobile/android_ui_gate.py)
 checks route and theme coverage and linked interaction tests before the minified
-share probe. Android UI pull requests reuse the mobile native workflow.
+share probe. The mobile release gate requires this acceptance for the selected source.
+Ordinary PRs run workflow tests without starting an emulator.
 
 The [shared runner](../../e2e/runner.py) uses the same private attempt
 directory and revision check for single selections and batches. Go JSON

@@ -252,7 +252,10 @@ adb -s "$SERIAL" shell am instrument -w app.uniclipboard.android.dev.test/androi
 ## Android pixel gate
 
 Use the [Android gate skill](../../.agents/skills/unic-android-ui-gate/SKILL.md) for the eight invariants and how to add a scene.
-The [PR workflow](../../.github/workflows/android-ui-gate.yml) reuses mobile native acceptance.
+The [mobile release gate](../../.github/workflows/release-gate.yml) requires successful
+[mobile acceptance](../../.github/workflows/check-mobile.yml) for the selected source.
+The Android emulator runs the pixel checks during that acceptance, including package-only runs.
+Ordinary PR checks skip the emulator. Batch, scheduled and manual mobile runs retain it.
 Run from the repository root on a fresh disposable x86_64 emulator with clipboard sharing disabled and animator duration scale 1. Use the dev debug APK and its matching test APK. Lab skips host checks.
 
 ```bash

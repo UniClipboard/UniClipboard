@@ -74,7 +74,6 @@ paths:
   - .github/workflows/promote.yml
   - .github/workflows/check-mobile.yml
   - .github/workflows/mobile-native.yml
-  - .github/workflows/android-ui-gate.yml
   - .github/workflows/native-desktop-target.yml
   - .github/workflows/release-harmonyos.yml
   - app/harmonyos/build-release.sh
@@ -134,7 +133,8 @@ minified Dev APK, debug APK, instrumentation APK and source receipt together.
 Dev uses the Android version name and build number in `release/products.toml`
 with a separate application ID and development signature. Lab keeps its fixture version.
 After checking the digest and source revision, the emulator job runs Compose
-instrumentation, installs the minified build and checks a synthetic share
+instrumentation and requires the [pixel gate receipt](../../e2e/mobile/android_ui_gate.py)
+before it installs the minified build and checks a synthetic share
 through the UI. The old demo video and live paired-device scenarios require
 separate coverage. See [mobile cases](../../e2e/CASES.md).
 
@@ -998,12 +998,6 @@ Rerun a failed notification job to skip completed comments. The
 [offline replay](../../e2e/release/README.md#release-issue-notices) exercises both stages.
 
 ### PR check trigger boundaries
-
-The separate [Android pixel gate](../../.github/workflows/android-ui-gate.yml)
-runs the native Android build and emulator suite on pull requests touching the
-Android app, bindings, gate skill, Android runner or either workflow. It uses
-the PR merge revision and checks [route and interaction receipts](../../e2e/mobile/android_ui_gate.py).
-This emulator workload can exceed the fast Linux checks' time target.
 
 The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs six groups of Linux checks for
 pull requests and merge groups. Repository docs verification also runs on

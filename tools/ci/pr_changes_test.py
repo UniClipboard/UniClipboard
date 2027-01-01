@@ -386,21 +386,29 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"android-ui-gate.yml", "release-checks.yml", "pr-checks.yml"},
+            {"release-checks.yml", "pr-checks.yml"},
         )
 
-    def test_android_pixel_gate_tracks_native_sources_and_runner(self):
-        for path in (
-            "app/android/src/main/java/HomeContent.kt",
-            "app/android/src/androidTest/assets/designspec/counterexamples.tsv",
-            "e2e/mobile/android_ui_gate.py",
-            "e2e/mobile/android-native.sh",
-            ".github/workflows/mobile-native.yml",
-            ".github/workflows/android-ui-gate.yml",
-        ):
-            with self.subTest(path=path):
-                self.assertIn("android-ui-gate.yml", pr_trigger_workflows([path]))
-        self.assertNotIn("android-ui-gate.yml", pr_trigger_workflows(["app/ios/Unic/App.swift"]))
+    def test_android_pixels_run_in_mobile_acceptance_outside_pr_checks(self):
+        for path in ("app/android/src/main/java/HomeContent.kt", "e2e/mobile/android_ui_gate.py"):
+            self.assertEqual(pr_trigger_workflows([path]), {"pr-checks.yml"})
+
+        release = read_workflow(WORKFLOWS_DIR / "release-android.yml")["jobs"]
+        self.assertEqual(release["release-gate"]["with"]["intent"], "mobile")
+        self.assertIn("release-gate", release["build"]["needs"])
+        batch = read_workflow(WORKFLOWS_DIR / "batch-checks.yml")["jobs"]
+        self.assertEqual(batch["mobile"]["uses"], "./.github/workflows/check-mobile.yml")
+        self.assertIn("needs.mobile.result", batch["record"]["steps"][-1]["env"]["SUCCESS"])
+        native = read_workflow(WORKFLOWS_DIR / "check-mobile.yml")["jobs"]["native"]
+        self.assertNotIn("if", native)  # packages_only must still run the emulator.
+        self.assertIn("android", native["strategy"]["matrix"]["platform"])
+        self.assertEqual(native["uses"], "./.github/workflows/mobile-native.yml")
+        steps = read_workflow(WORKFLOWS_DIR / "mobile-native.yml")["jobs"]["test"]["steps"]
+        probe, = [step for step in steps if "bash e2e/mobile/android-native.sh" in step.get("run", "")]
+        self.assertEqual(probe["if"], "inputs.platform == 'android'")
+        self.assertIn("animator_duration_scale 1", probe["run"])
+        runner = (ROOT / "e2e/mobile/android-native.sh").read_text(encoding="utf-8")
+        self.assertIn("android_ui_gate.py", runner)
 
     def test_pr_2414_prepare_release_workflow(self):
         files = [

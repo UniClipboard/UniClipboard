@@ -8,6 +8,8 @@ description: Use for native Android Compose screens, dialogs, navigation, visual
 Read [Android rules](../../../app/android/AGENTS.md) and [replay](../../../app/android/README.md#android-pixel-gate).
 Use unic-e2e before changing acceptance and unic-bench when changing rendering.
 The suite lives in [androidTest](../../../app/android/src/androidTest/java/AndroidDesignSpecTest.kt).
+Run locally before review. CI executes the emulator in mobile release acceptance,
+regular batches and scheduled or manual mobile checks. A green PR alone supplies no pixel evidence.
 Keep production free of probes and use only synthetic data on a disposable emulator.
 
 ## Choose the invariant before the sample

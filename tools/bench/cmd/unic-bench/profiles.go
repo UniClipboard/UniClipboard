@@ -60,7 +60,7 @@ func configure(w *workload, profile string, rounds int) {
 		}
 	}
 	t := scenarios.TimingsForProfile(scenarios.Profile(profile))
-	if profile == "soak" && strings.HasPrefix(w.ID, "desktop.") && w.ID != "desktop.startup" && w.ID != "desktop.audit" && w.ID != "desktop.settings" {
+	if profile == "soak" && strings.HasPrefix(w.ID, "desktop.") && w.ID != "desktop.drop" && w.ID != "desktop.startup" && w.ID != "desktop.audit" && w.ID != "desktop.settings" {
 		w.Dataset = "soak"
 	}
 	w.Window = window(w, profile, &t)
@@ -102,6 +102,8 @@ func window(w *workload, profile string, t *scenarios.Timings) string {
 		return fmt.Sprintf("%d cycles, %s open, %s rest, %s hidden", t.FgCloseRounds, t.FgCloseHold, t.FgCloseRest, t.FgHideHold)
 	case "desktop.quick-panel-memory":
 		return "first open plus 10 warm cycles, 5 private WS samples per phase, 25 production hotkey reopens after reclamation"
+	case "desktop.drop":
+		return fmt.Sprintf("cold open, %d warm cycles, %s each for standby, visible and post-close", scenarios.DropCycles, scenarios.DropWindow)
 	case "desktop.quick-panel":
 		return fmt.Sprintf("%s cold, %s rest, %d warm cycles of %s open and %s rest", t.QpColdHold, t.QpColdRest, t.QpWarmRounds, t.QpWarmHold, t.QpWarmRest)
 	case "desktop.audit", "desktop.settings":

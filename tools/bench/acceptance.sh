@@ -20,7 +20,9 @@ check() {
 check list 0 list
 cp .cache/bench/unic-bench "$out/unic-bench"
 bin=$out/unic-bench
-jq -e '[.scenarios[].suite | select(.)] | unique | length == 11' "$out/list.json" >/dev/null
+jq -e '[.scenarios[].suite | select(.)] | unique | length == 12' "$out/list.json" >/dev/null
+check drop 0 plan desktop.drop --soak
+jq -e '.scenarios | length == 1 and .[0].track == "interactive" and .[0].dataset == "empty" and (.[0].window | contains("20 warm cycles"))' "$out/drop.json" >/dev/null
 check plan 0 plan desktop
 jq -e '.scenarios | length == 6' "$out/plan.json" >/dev/null
 check soak 0 plan desktop.idle --soak
@@ -62,6 +64,10 @@ jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.dev
       all(.scenarios[]; ([.purpose,.metrics,.dataset,.track] | all(type=="string" and length>0))) and
       any(.scenarios[]; .id=="engine.retention" and .reasons==["engine/internal/history/retention.go"])
     ' "$out/automatic.json" >/dev/null
+    mkdir -p app/desktop/internal/dropui
+    touch app/desktop/internal/dropui/radar.go
+    check drop-affected 0 affected --base HEAD
+    jq -e 'any(.scenarios[]; .id=="desktop.drop" and .reasons==["app/desktop/internal/dropui/radar.go"])' "$out/drop-affected.json" >/dev/null
     mkdir -p app/desktop/cmd/unic-helper
     touch app/desktop/cmd/unic-helper/main.go
     check helper-affected 0 affected --base HEAD
@@ -82,6 +88,26 @@ rep=$dir/candidate.json
 jq -e '.scenarios[0].metrics.select_1_allocs | .n == 3 and .p95 == null' "$rep" >/dev/null
 # Synthetic report comparisons exercise strict equality and missing windows
 # through the CLI on every OS. They do not count as native measurements.
+# Panel comparisons use medians below 100 samples and signed Drop deltas.
+jq 'def m($u;$n;$v): {unit:$u,rounds:3,n:$n,min:$v,median:$v,max:$v};
+    .scenarios = [
+      (.scenarios[0] | .id="desktop.quick-panel" | .track="both" | .dataset="standard" |
+       .metrics={"production/standard/cold_ipc_to_visible_ms":m("ms";3;1400),
+                 "interactive/standard/ipc_to_search_ready_ms":m("ms";30;250)}),
+      (.scenarios[0] | .id="desktop.drop" | .track="interactive" | .dataset="empty" |
+       .metrics={"interactive/empty/cold_first_frame_ms":m("ms";3;750),
+                 "interactive/empty/warm_first_frame_ms":m("ms";60;150),
+                 "interactive/empty/visible_delta_cpu":m("pp";3;8),
+                 "interactive/empty/visible_delta_bytes":m("bytes";3;83886080),
+                 "interactive/empty/retained_bytes":m("bytes";3;-1048576)})]' "$rep" >"$out/panels.json"
+jq '.scenarios[].metrics |= with_entries(.value |=
+    (if .unit=="ms" then .median+=100 elif .unit=="pp" then .median=9.6
+     elif .median<0 then .median=4194304 else .median=92274688 end | .max=.median))' "$out/panels.json" >"$out/panels-at.json"
+check panels-pass 0 compare "$out/panels.json" "$out/panels-at.json"
+jq -e '.verdict=="no_regression_detected" and (.unassessed|length)==0 and (.metric_diffs|length)==7' "$out/panels-pass.json" >/dev/null
+jq '.scenarios[].metrics[] |= (.median+=0.01 | .max=.median)' "$out/panels-at.json" >"$out/panels-over.json"
+check panels-fail 3 compare "$out/panels.json" "$out/panels-over.json"
+jq -e '.verdict=="regression" and (.findings|length)==7' "$out/panels-fail.json" >/dev/null
 jq '.environment.os="darwin" | .environment.host_arch="arm64" |
     .scenarios[0] |= (.id="desktop.idle-memory" | .rounds=1 | .track="interactive" |
     .metrics={idle_peak_bytes:{unit:"bytes",rounds:1,n:1,min:99999999,median:99999999,max:99999999}})' "$rep" >"$out/under.json"

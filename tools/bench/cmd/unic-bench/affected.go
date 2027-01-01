@@ -60,8 +60,12 @@ func recommend(path string) string {
 		return "engine.subscription,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "engine/"):
 		return "engine,service.memory-gate,service.clipboard-latency"
+	case strings.HasPrefix(path, "app/desktop/internal/drophost/"), strings.HasPrefix(path, "app/desktop/internal/dropui/"), strings.HasPrefix(path, "app/desktop/internal/desktopmodel/drop/"):
+		return "desktop.drop"
 	case strings.HasPrefix(path, "app/desktop/internal/quickpanel"), strings.HasPrefix(path, "internal/quickopen/"):
 		return "desktop.quick-panel"
+	case strings.HasPrefix(path, "app/desktop/internal/windowchrome/"), path == "app/desktop/cmd/unic-desktop/roles_panel.go", path == "app/desktop/internal/desktophost/panel.go", path == "app/desktop/internal/helper/roles.go":
+		return "desktop.drop,desktop,desktop.startup,desktop.idle-memory,desktop.helper-memory"
 	case strings.HasPrefix(path, "app/desktop/"):
 		return "desktop,desktop.startup,desktop.idle-memory,desktop.helper-memory"
 	case strings.HasPrefix(path, "internal/preferences/"), strings.HasPrefix(path, "internal/diagnostics/"):

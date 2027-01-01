@@ -2,6 +2,7 @@ package scenarios
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -277,6 +278,19 @@ func (r *runner) executeScenario(ctx context.Context, id string) ([]report.Scena
 		res := r.runFgCloseReclaimOnce(ctx, ds)
 		return []report.ScenarioResult{res}, nil
 
+	case ScenarioDrop:
+		if !wantInter {
+			return nil, errors.New("the Drop benchmark requires the interactive track")
+		}
+		res := report.ScenarioResult{
+			ID: id, Track: string(TrackInteractive), Dataset: string(fixture.PresetEmpty),
+			Preset: string(r.opts.Profile), Rounds: DropCycles, Status: "PASS",
+			ExpectedRoles: []string{"quick-panel"}, Latencies: map[string]report.LatencyMetric{},
+		}
+		if err := r.runDrop(ctx, &res); err != nil {
+			res.Status, res.Error = "FAIL", err.Error()
+		}
+		return []report.ScenarioResult{res}, nil
 	case ScenarioQpLifecycle:
 		ds := r.preferredStandardDataset()
 		var out []report.ScenarioResult

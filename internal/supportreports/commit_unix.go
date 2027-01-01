@@ -1,6 +1,6 @@
 //go:build !windows
 
-package reports
+package supportreports
 
 import "os"
 

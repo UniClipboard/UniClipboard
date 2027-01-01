@@ -18,7 +18,10 @@ extension AppState {
     let fields = try await host.withEngine { engine in
       try object(callGoString { engine.readHistoryFullText(id, maxBytes: 2_097_152, error: $0) })
     }
-    return (fields["text"] as? String ?? "", fields["truncated"] as? Bool == true)
+    guard let text = fields["text"] as? String, let truncated = fields["truncated"] as? Bool else {
+      throw NativeFailure.malformed
+    }
+    return (text, truncated)
   }
 
   func remove(_ clips: [Clip]) {
@@ -31,9 +34,11 @@ extension AppState {
 }
 
 struct Detail: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
   @Environment(\.dismiss) private var dismiss
   let clip: Clip
+  @ObservedObject var items: HistoryItems
   var onClose: (() -> Void)?
   private func close() {
     if let onClose { onClose() } else { dismiss() }
@@ -42,6 +47,7 @@ struct Detail: View {
   @State private var sending = false
   @State private var copied = false
   @State private var truncated = false
+  @State private var destination: (id: String, url: URL)?
   @State private var selectingText = false
   @State private var delete = false
   @Environment(\.accessibilityReduceMotion) private var reduced
@@ -49,7 +55,7 @@ struct Detail: View {
   @State private var exitOffset: CGFloat?
   @State private var imageID: String?
   @State private var tagging = false
-  private var current: Clip { state.clips.first { $0.id == clip.id } ?? clip }
+  private var current: Clip { items[clip.id] ?? clip }
   private var starred: Bool { current.tags?.contains("starred") == true }
   private var kind: HistoryKind { imageID == clip.id ? .image : clip.displayKind }
   private var source: String {
@@ -66,44 +72,47 @@ struct Detail: View {
         title
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
+            let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+              : AnyLayout(HStackLayout(spacing: 12))
+            row {
               Glyph(clip.origin?.deviceId == nil ? "smartphone" : "laptop", 22)
                 .frame(width: 40, height: 40).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
               VStack(alignment: .leading, spacing: 3) {
-                Text(source).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text(clip.age + " · " + clip.bytes).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(source).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(clip.age + " · " + clip.bytes).font(.caption).foregroundStyle(.secondary)
               }
               Spacer(minLength: 0)
               HStack(spacing: 5) {
                 Glyph(kind.icon, 14).foregroundStyle(kind.tint)
-                Text(kind.title).font(.system(size: 12, weight: .medium))
-              }.padding(.horizontal, 10).frame(height: 28).background(.quaternary, in: Capsule())
+                Text(kind.title).font(.caption.weight(.medium))
+              }.padding(.horizontal, 10).frame(minHeight: 28).background(.quaternary, in: Capsule())
             }.padding(.horizontal, 4)
             if clip.kind.hasPrefix("directory") {
               FolderListing(clip: clip)
             } else if [.image, .file, .group].contains(clip.displayKind) {
-              ImageDetail(clip: clip).id(clip.id)
+              ImageDetail(clip: current).id("\(clip.id)-\(current.revision)")
             } else {
               Text(text.isEmpty ? clip.title : text).lineSpacing(6).textSelection(.enabled)
-                .font(.system(size: 17)).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                .font(.body).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                 .padding(18).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
             }
             if kind == .text || kind == .url {
               HStack(spacing: 14) {
                 Text(ux("home.detail.stats.chars", ["count": "\(text.utf16.count)"]))
                 Text(ux("home.detail.stats.lines", ["count": "\(text.components(separatedBy: .newlines).count)"]))
-              }.font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 6)
+              }.font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
             }
             if truncated { Text("Preview truncated").font(.footnote).foregroundStyle(.secondary) }
           }.padding(.horizontal, 16).padding(.vertical, 12)
-        }
+        }.overlay { edgeSwipe }
         bar
       }
     }
     .onPreferenceChange(PreviewedImageID.self) { imageID = $0 }
     .offset(x: reduced || onClose == nil ? 0 : exitOffset ?? slide)
+    .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
     .accessibilityAction(.escape, close)
-    .overlay { edgeSwipe }
+    .onAppear { historyEvent("detail") }
     .toolbar(.hidden, for: .navigationBar)
     .sheet(isPresented: $sending) { SendSheet(clip: current) }
     .sheet(isPresented: $tagging) { TagEditor(clip: current) }
@@ -112,11 +121,14 @@ struct Detail: View {
       Button("Delete", role: .destructive) { state.remove([current]); close() }
     }
     .task(id: clip.id) {
+      destination = nil
+      guard kind == .text || kind == .url else { return }
       do {
-        if kind == .text || kind == .url {
-          let result = try await state.fullText(clip.id)
-          if !Task.isCancelled { (text, truncated) = result }
-        }
+        let (body, clipped) = try await state.fullText(clip.id)
+        guard !Task.isCancelled else { return }
+        text = body
+        truncated = clipped
+        if !clipped, let url = Clip.webLink(body) { destination = (clip.id, url) }
       } catch { if !Task.isCancelled { state.report(error) } }
     }
   }
@@ -144,63 +156,68 @@ struct Detail: View {
 
   private var title: some View {
     HStack(spacing: 10) {
-      Button { close() } label: { Glyph("chevron-left", 22).frame(width: 44, height: 44) }
+      Button { close() } label: { Glyph("chevron-left", 22).controlTarget() }
         .accessibilityIdentifier("detail-back").accessibilityLabel("Back")
         .background(Color.card.opacity(0.68), in: Circle())
-      Text(kind.title).font(.system(size: 17, weight: .semibold)).frame(maxWidth: .infinity)
+      Text(kind.title).font(.body.weight(.semibold)).frame(maxWidth: .infinity)
       HStack(spacing: 0) {
         Button { state.toggleTag(current, "starred") } label: {
           Group {
             if starred { Image(systemName: "star.fill").foregroundStyle(.orange) } else { Glyph("star", 20) }
-          }.frame(width: 40, height: 40)
-        }.accessibilityIdentifier("detail-star").accessibilityLabel(ux("home.detail.star"))
+          }.controlTarget()
+        }.accessibilityAddTraits(starred ? .isSelected : [])
+          .accessibilityIdentifier("detail-star").accessibilityLabel(ux("home.detail.star"))
         Menu {
           Button { state.pin(current) } label: { Label(current.pinned ? "Unpin" : "Pin", systemImage: "pin") }
           Button { tagging = true } label: { Label(ux("history.tags.filter"), systemImage: "tag") }
           Button(role: .destructive) { delete = true } label: { Label("Delete", systemImage: "trash") }
-        } label: { Glyph("ellipsis", 20).frame(width: 40, height: 40) }
+        } label: { Glyph("ellipsis", 20).controlTarget() }
           .accessibilityIdentifier("detail-overflow").accessibilityLabel(ux("home.a11y.more"))
-      }.padding(2).background(Color.card.opacity(0.68), in: Capsule())
-    }.buttonStyle(.plain).padding(.horizontal, 16).frame(height: 44)
+      }.background(Color.card.opacity(0.68), in: Capsule())
+    }.buttonStyle(.plain).padding(.horizontal, 16).frame(minHeight: 44)
   }
 
   private var bar: some View {
-    HStack(spacing: 10) {
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10))
+      : AnyLayout(HStackLayout(spacing: 10))
+    return layout {
       HStack(spacing: 2) {
-        if kind == .url, let url = clip.link {
-          Link(destination: url) { Glyph("link", 21).frame(width: 44, height: 44) }
+        if let destination, destination.id == clip.id, state.active {
+          Link(destination: destination.url) { Glyph("link", 21).controlTarget() }
             .foregroundStyle(.primary).accessibilityIdentifier("detail-open-browser")
             .accessibilityLabel(ux("history.menu.openBrowser"))
         } else if kind == .text {
-          Button { selectingText = true } label: { Glyph("text-cursor", 21).frame(width: 44, height: 44) }
+          Button { selectingText = true } label: { Glyph("text-cursor", 21).controlTarget() }
             .accessibilityIdentifier("detail-quick-selectText").accessibilityLabel(ux("history.menu.selectText"))
         }
         if [.file, .group, .image].contains(kind) { SaveAction(clip: current) }
-        Button { sending = true } label: { Glyph("send", 21).frame(width: 44, height: 44) }
+        Button { sending = true } label: { Glyph("send", 21).controlTarget() }
           .accessibilityIdentifier("detail-quick-sendTo").accessibilityLabel("Send to")
         Button {
           state.perform { try await state.shareClips([current]) }
         } label: {
-          Glyph("share", 21).frame(width: 44, height: 44)
+          Glyph("share", 21).controlTarget()
         }
           .accessibilityIdentifier("detail-quick-share").accessibilityLabel("Share")
       }.padding(4).background(Color.card.opacity(0.72), in: Capsule())
-      Button {
-        state.perform {
-          try await state.host.copyHistory(clip.id)
-          copied = true
-          try await Task.sleep(nanoseconds: 1_300_000_000)
-          copied = false
-        }
-      } label: {
-        HStack(spacing: 8) {
-          Glyph(copied ? "check" : "copy", 20)
-          Text(copied ? ux("home.card.copied") : ux("common.action.copy")).font(
-            .system(size: 16, weight: .semibold)
-          ).lineLimit(1)
-        }.foregroundStyle(Color(uiColor: .systemBackground)).frame(minWidth: 106, minHeight: 52)
-          .background(Color.ink, in: Capsule()).shadow(color: .black.opacity(0.17), radius: 10, y: 4)
-      }.accessibilityIdentifier("detail-copy")
+      if current.canCopy {
+        Button {
+          state.perform {
+            try await state.host.copyHistory(clip.id)
+            copied = true
+            try await Task.sleep(nanoseconds: 1_300_000_000)
+            copied = false
+          }
+        } label: {
+          HStack(spacing: 8) {
+            Glyph(copied ? "check" : "copy", 20)
+            Text(copied ? ux("home.card.copied") : ux("common.action.copy")).font(
+              .callout.weight(.semibold)
+            ).multilineTextAlignment(.center)
+          }.foregroundStyle(Color(uiColor: .systemBackground)).frame(minWidth: 106, minHeight: 52)
+            .background(Color.ink, in: Capsule()).shadow(color: .black.opacity(0.17), radius: 10, y: 4)
+        }.accessibilityIdentifier("detail-copy")
+      }
     }.buttonStyle(.plain).padding(.horizontal, 12)
   }
 }

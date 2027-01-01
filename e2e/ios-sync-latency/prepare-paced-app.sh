@@ -34,7 +34,7 @@ replace = {
 
 
 def patch(original, before, after):
-    source = original.read_text()
+    source = Path(replace.get(str(original), original)).read_text()
     if source.count(before) != 1:
         raise SystemExit(f"The body reader in {original.name} changed. Update the simulator fixture seam.")
     patched = build_dir / f"{original.parent.name}_{original.name}"
@@ -49,6 +49,13 @@ patch(stream / "receive.go", observe,
       "\treader = FixturePaceBody(reader, meta.BodySize())\n" + observe)
 patch(repo / "internal/session/engine.go", "\tbody := s.w.Body(msg.Size)\n",
       "\tbody := clipstream.FixturePaceBody(s.w.Body(msg.Size), msg.Size)\n")
+# The long UI case paces the sender instead. Receiver-only pacing can
+# exhaust the real ACK budget after the socket accepts the final bytes.
+write = "\twriteDone := make(chan struct{})\n"
+patch(repo / "internal/session/engine.go", write,
+      "\tfor i := range out {\n"
+      "\t\tout[i].R = clipstream.FixturePaceBody(out[i].R, out[i].Size)\n"
+      "\t}\n" + write)
 # The latency measurement needs the authenticated receipt and its attempt
 # start time. Mobile leaves the local audit recorder off by default.
 options = "\topts := engine.Options{\n"

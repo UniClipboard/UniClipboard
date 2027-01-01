@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PairMethods: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let onScan: () -> Void
   let onFinish: () -> Void
   let onboarding: Bool
@@ -23,29 +24,38 @@ struct PairMethods: View {
       if !onboarding || mode != .nearby {
         ZStack {
           Text(pair(mode == .nearby ? "addDeviceTitle" : mode == .enter ? "enterCodeTab" : "myCodeTab"))
-            .font(.system(size: 17, weight: .semibold))
+            .font(.body.weight(.semibold)).multilineTextAlignment(.center)
+            .padding(.horizontal, 68).accessibilityAddTraits(.isHeader)
           HStack {
             if mode != .nearby {
               Button {
                 reset()
               } label: {
                 Glyph("chevron-left", 18).foregroundStyle(.secondary).frame(width: 34, height: 34)
+                  .floatingGlass().controlTarget()
               }
-              .buttonStyle(.plain).floatingGlass().accessibilityIdentifier("devices-pairing-back")
+              .buttonStyle(.plain).accessibilityIdentifier("devices-pairing-back")
               .accessibilityLabel("Back")
             }
             Spacer()
-            Button(action: onFinish) { Glyph("x", 19).foregroundStyle(.secondary).frame(width: 34, height: 34) }
-              .buttonStyle(.plain).floatingGlass().accessibilityIdentifier("devices-pairing-close")
+            Button(action: onFinish) {
+              Glyph("x", 19).foregroundStyle(.secondary).frame(width: 34, height: 34)
+                .floatingGlass().controlTarget()
+            }
+              .buttonStyle(.plain).accessibilityIdentifier("devices-pairing-close")
               .accessibilityLabel("Close")
-          }.padding(.horizontal, 21)
-        }.frame(height: 64).padding(.top, 7)
+          }.padding(.horizontal, 16)
+        }.frame(minHeight: 64).padding(.top, 7)
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
           switch mode {
           case .nearby:
-            Text(pair("chooseMethodHeading")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+            if onboarding && typeSize.isAccessibilitySize {
+              Text(guide("pair.title")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+              Text(guide("pair.subtitle")).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Text(pair("chooseMethodHeading")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
               .padding(.horizontal, onboarding ? 4 : 16).frame(minHeight: 35)
             VStack(spacing: 0) {
               row("scanQrRowTitle", "scanQrRowSub", ("qrcode.viewfinder", .blue), "scan", onScan)
@@ -56,42 +66,53 @@ struct PairMethods: View {
             }.background(Color.card, in: RoundedRectangle(cornerRadius: 24))
             NearbyDevices().padding(.top, onboarding ? 19 : 29)
           case .enter:
-            Text(pair("enterCodeHelp")).font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(pair("enterCodeHelp")).font(.footnote).foregroundStyle(.secondary)
               .padding(.horizontal, 16).padding(.vertical, 10)
             VStack(alignment: .leading, spacing: 0) {
               TextField(ticket ? ux("onboarding.guide.pair.ticketPlaceholder") : pair("inputHint"), text: $code)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.join).focused($focused)
                 .onSubmit(submit)
-                .onChange(of: code) { value in if value.hasPrefix("unic-pair:") { ticket = true } }
-                .font(.system(size: ticket ? 14 : 20, weight: ticket ? .regular : .semibold, design: .monospaced))
-                .frame(height: 56)
+                .onValueChange(of: code) { value in if value.hasPrefix("unic-pair:") { ticket = true } }
+                .font(ticket ? .system(.subheadline, design: .monospaced)
+                  : .system(.title3, design: .monospaced, weight: .semibold))
+                .frame(minHeight: 56)
                 .accessibilityIdentifier("devices-join-input").privacySensitive()
                 .onAppear { focused = true }
               Divider()
-              Button(ticket ? pair("switchToCode") : pair("pasteTicket")) { ticket.toggle(); code = ""; focused = true }
-              .frame(height: 52).font(.system(size: 14, weight: .semibold)).accessibilityIdentifier(
-                "devices-join-ticket-mode")
+              Button {
+                ticket.toggle()
+                code = ""
+                focused = true
+              } label: {
+                Text(ticket ? pair("switchToCode") : pair("pasteTicket"))
+                  .font(.subheadline.weight(.semibold)).frame(minHeight: 52).controlTarget()
+              }.accessibilityIdentifier("devices-join-ticket-mode")
             }.padding(.horizontal, 16).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
-            Text(pair("tempLabelFootnote")).font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(pair("tempLabelFootnote")).font(.footnote).foregroundStyle(.secondary)
               .padding(.horizontal, 16).padding(.vertical, 10)
           case .show: codePanel
           }
+          if mode == .enter && typeSize.isAccessibilitySize { joinActions }
           if failed { Text("Couldn’t pair. Check the code and try again.").foregroundStyle(.red).padding() }
         }.padding(.horizontal, onboarding ? 18 : 16).padding(.top, onboarding ? 4 : 1)
-      }
+      }.scrollDismissesKeyboard(.interactively)
       if mode == .enter {
-        VStack(spacing: 10) {
-          primary(pair("connect"), id: "devices-join-submit", action: submit)
-            .opacity(canJoin ? 1 : 0.15).disabled(!canJoin)
-          primary(pair("switchToScanFull"), id: "devices-switch-scan", secondary: true, action: onScan)
-        }.welcomeFooter()
+        if !typeSize.isAccessibilitySize { joinActions }
       } else if onboarding {
         primary(ux("onboarding.guide.pair.later"), id: "onboarding-pair-later", secondary: true, action: onFinish)
           .welcomeFooter()
       }
     }.disabled(busy).interactiveDismissDisabled(busy).background(Color.page.ignoresSafeArea())
       .onDisappear { cancelCode() }
+  }
+
+  private var joinActions: some View {
+    VStack(spacing: 10) {
+      primary(pair("connect"), id: "devices-join-submit", action: submit)
+        .opacity(canJoin ? 1 : 0.15).disabled(!canJoin)
+      primary(pair("switchToScanFull"), id: "devices-switch-scan", secondary: true, action: onScan)
+    }.welcomeFooter()
   }
 
   private func row(
@@ -104,14 +125,15 @@ struct PairMethods: View {
                  color: symbol.tint, size: onboarding ? 32 : 28)
         VStack(alignment: .leading, spacing: 3) {
           Text(onboarding && key == "show" ? ux("onboarding.guide.pair.myCodeRowTitle") : pair(title)).font(
-            .system(size: onboarding ? 16 : 17, weight: onboarding ? .semibold : .regular))
+            onboarding ? .callout.weight(.semibold) : .body)
           Text(onboarding && key == "show" ? ux("onboarding.guide.pair.myCodeRowSub") : pair(sub)).font(
-            .system(size: 13)
+            .footnote
           ).foregroundStyle(.secondary)
         }
         Spacer(minLength: 0)
         Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
-      }.padding(.horizontal, onboarding ? 14 : 16).frame(minHeight: onboarding ? 61 : 68).contentShape(Rectangle())
+      }.padding(.horizontal, onboarding ? 14 : 16).padding(.vertical, 8)
+        .frame(minHeight: onboarding ? 61 : 68).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityIdentifier((onboarding ? "onboarding-pair-" : "devices-other-") + key)
   }
 
@@ -139,7 +161,7 @@ struct PairMethods: View {
           TimelineView(.periodic(from: .now, by: 1)) { time in
             let seconds = Int((Double(issued.expiresAtMs) / 1000 - time.date.timeIntervalSince1970).rounded(.up))
             if seconds > 0 {
-              Text(issued.code).font(.system(size: 36, weight: .bold, design: .monospaced)).privacySensitive()
+              Text(issued.code).font(.system(.largeTitle, design: .monospaced, weight: .bold)).privacySensitive()
                 .accessibilityIdentifier("devices-my-code-value")
               Text(pair("codeExpiresIn", ["time": String(format: "%02d:%02d", seconds/60, seconds%60)]))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)

@@ -1,4 +1,4 @@
-package reports
+package supportreports
 
 import (
 	"os"

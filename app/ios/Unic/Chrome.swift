@@ -2,29 +2,52 @@ import SwiftUI
 import UIKit
 
 // Resource keys follow the mobile namespaces. Dynamic values are never lookup keys.
-func ux(_ key: String, _ values: [String: String] = [:]) -> String {
+private let english = Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:))
+
+private func pluralForm(_ count: Int, language: String) -> String {
+  if language.hasPrefix("ru") {
+    let last = count % 10, lastTwo = count % 100
+    if last == 1 && lastTwo != 11 { return "one" }
+    if (2...4).contains(last) && !(12...14).contains(lastTwo) { return "few" }
+    return "many"
+  }
+  return count == 1 || (count == 0 && language.hasPrefix("pt")) ? "one" : "other"
+}
+
+var mobileLocalization: (bundle: Bundle, language: String) {
   let language = UserDefaults.standard.string(forKey: "unic.language") ?? ""
   let bundle = language.isEmpty ? Bundle.main :
     Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)) ?? Bundle.main
-  var text = bundle.localizedString(forKey: key, value: nil, table: "Mobile")
-  if text == key, let raw = values["count"], let count = Int(raw) {
-    let locale = language.isEmpty ? Bundle.main.preferredLocalizations.first ?? "en" : language
-    let form: String
-    if locale.hasPrefix("ru") {
-      let last = count % 10, lastTwo = count % 100
-      if last == 1 && lastTwo != 11 {
-        form = "one"
-      } else if (2...4).contains(last) && !(12...14).contains(lastTwo) {
-        form = "few"
-      } else {
-        form = "many"
-      }
-    } else { form = count == 1 || (count == 0 && locale.hasPrefix("pt")) ? "one" : "other" }
-    text = bundle.localizedString(forKey: key + "_" + form, value: nil, table: "Mobile")
+
+  return (bundle, language.isEmpty ? Bundle.main.preferredLocalizations.first ?? "en" : language)
+}
+
+func ux(_ key: String, _ values: [String: String] = [:]) -> String {
+  func lookup(_ bundle: Bundle, _ language: String) -> String? {
+    func translation(_ name: String) -> String? {
+      let text = bundle.localizedString(forKey: name, value: nil, table: "Mobile")
+      return text == name || text.isEmpty ? nil : text
+    }
+    guard let raw = values["count"], let count = Int(raw) else { return translation(key) }
+    let form = pluralForm(count, language: language)
+    if let selected = translation(key + "_" + form) ?? translation(key) { return selected }
+    return form == "other" ? nil : translation(key + "_other")
   }
-  return values.reduce(text) { value, pair in
-    value.replacingOccurrences(of: "{{" + pair.key + "}}", with: pair.value)
+
+  let (bundle, locale) = mobileLocalization
+  guard let text = lookup(bundle, locale) ?? english.flatMap({ lookup($0, "en") }) else {
+    return bundle.localizedString(forKey: "home.outbound.unknown", value: "Unknown", table: "Mobile")
   }
+  // Insert values once. A device name or a search term can contain braces.
+  guard text.contains("{{") else { return text }
+  var remainder = text[...]
+  var result = ""
+  while let open = remainder.range(of: "{{"), let close = remainder[open.upperBound...].range(of: "}}") {
+    result += remainder[..<open.lowerBound]
+    result += values[String(remainder[open.upperBound..<close.lowerBound])] ?? ""
+    remainder = remainder[close.upperBound...]
+  }
+  return result + remainder
 }
 
 struct Glyph: View {
@@ -50,6 +73,20 @@ extension Color {
 }
 
 extension View {
+  @ViewBuilder func namedSpace(_ name: String) -> some View {
+    if #available(iOS 17, *) {
+      coordinateSpace(.named(name))
+    } else {
+      coordinateSpace(name: name)
+    }
+  }
+
+  // Apply inside the label so transparent padding accepts taps without
+  // extending into adjacent controls.
+  func controlTarget() -> some View {
+    frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+  }
+
   @ViewBuilder func floatingGlass() -> some View {
     if #available(iOS 26.0, *) {
       glassEffect(.regular.interactive(), in: Capsule())
@@ -89,14 +126,15 @@ final class AppNavigation: ObservableObject {
   @Published var expanded = false
   @Published var immersive = false
   @Published var importing = false
+  @Published var showingTransfers = false
 
   // A landscape phone can have the same window width as a small iPad.
   var tabletTabs: Bool { workspace.expanded && UIDevice.current.userInterfaceIdiom == .pad }
 
   func scrolled(_ offset: CGFloat, previous: CGFloat) {
     guard !tabletTabs, !expanded, !immersive else { return }
-    if offset <= 18 || offset - previous < -8 {
-      minimized = false
+    if minimized {
+      if offset <= 18 || offset - previous < -8 { minimized = false }
     } else if offset > 44 && offset - previous > 4 {
       minimized = true
     }
@@ -110,6 +148,7 @@ final class AppNavigation: ObservableObject {
 }
 
 struct MainShell: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
   @StateObject private var shell = AppNavigation()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -118,15 +157,19 @@ struct MainShell: View {
   var body: some View {
     GeometryReader { geometry in
       ZStack(alignment: .bottom) {
-        TabView(selection: $shell.tab) {
-          History().toolbar(.hidden, for: .tabBar).tag(AppNavigation.Tab.clipboard)
-          Devices().toolbar(.hidden, for: .tabBar).tag(AppNavigation.Tab.devices)
-          Preferences().toolbar(.hidden, for: .tabBar).tag(AppNavigation.Tab.settings)
-        }
-        .accessibilityHidden(shell.expanded)
+        VStack(spacing: 0) {
+          if shell.tabletTabs && typeSize.isAccessibilitySize && !shell.immersive {
+            TabletTabs().padding(.vertical, 4).opacity(shell.expanded ? 0 : 1)
+          }
+          TabView(selection: $shell.tab) {
+            History().toolbar(.hidden, for: .tabBar).tag(AppNavigation.Tab.clipboard)
+            Devices().toolbar(.hidden, for: .tabBar).tag(AppNavigation.Tab.devices)
+            Preferences().toolbar(.hidden, for: .tabBar).tag(AppNavigation.Tab.settings)
+          }
+        }.allowsHitTesting(!shell.expanded).accessibilityHidden(shell.expanded)
         if !shell.immersive {
           if shell.tabletTabs {
-            if !shell.expanded {
+            if !shell.expanded && !typeSize.isAccessibilitySize {
               TabletTabs()
                 .padding(.top, 4)
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -159,16 +202,18 @@ struct MainShell: View {
         state.host.smoothnessMonitor.setScreen(shell.tab.identifier)
       }
       .task(id: state.active) {
-        if state.active { try? await state.refreshCloud() }
+        if state.active { _ = try? await state.refreshCloud() }
       }
-      .onChange(of: shell.tab) { state.host.smoothnessMonitor.setScreen($0.identifier) }
+      .onValueChange(of: shell.tab) { state.host.smoothnessMonitor.setScreen($0.identifier) }
       .onDisappear { state.host.smoothnessMonitor.stop() }
       .onAppear { shell.workspace = WorkspaceLayout(width: geometry.size.width) }
-      .onChange(of: geometry.size.width) { width in
+      .onValueChange(of: geometry.size.width) { width in
         shell.workspace = WorkspaceLayout(width: width)
         shell.expanded = false
         shell.minimized = false
       }
+      // The transfer center must outlive its dock when the last send ends.
+      .sheet(isPresented: $shell.showingTransfers) { ReceivedSheet() }
       .fileImporter(isPresented: $shell.importing, allowedContentTypes: [.item]) { result in
         state.perform { try await state.host.importFile(result.get()) }
       }
@@ -177,6 +222,7 @@ struct MainShell: View {
 }
 
 struct RootTitle<Actions: View>: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var shell: AppNavigation
   let tab: AppNavigation.Tab
   var title: Text?
@@ -184,12 +230,12 @@ struct RootTitle<Actions: View>: View {
   var body: some View {
     HStack(spacing: 12) {
       if shell.tabletTabs {
-        (title ?? Text(tab.title)).font(.system(size: 22, weight: .bold)).tracking(-0.35)
-          .lineLimit(1).minimumScaleFactor(0.75)
-          .frame(maxWidth: TabletTabs.sideSpace - 28, alignment: .leading)
+        (title ?? Text(tab.title)).font(.title2.bold()).tracking(-0.35)
+          .lineLimit(2)
+          .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : TabletTabs.sideSpace - 28, alignment: .leading)
           .accessibilityAddTraits(.isHeader).accessibilityIdentifier("tablet-section-title")
       } else {
-        Text(tab.title).font(.system(size: 22, weight: .bold)).tracking(-0.35)
+        Text(tab.title).font(.title2.bold()).tracking(-0.35)
           .lineLimit(2).accessibilityAddTraits(.isHeader)
       }
       Spacer(minLength: 0)
@@ -209,6 +255,7 @@ struct TopActions: UIViewRepresentable {
   @Environment(\.colorScheme) private var scheme
   @Binding var layout: String
   var showLayout = true
+  let covered: Bool
   let search: () -> Void
   let select: () -> Void
   let received: () -> Void
@@ -221,6 +268,8 @@ struct TopActions: UIViewRepresentable {
   }
 
   func updateUIView(_ view: UnicNativeMenuView, context: Context) {
+    view.accessibilityElementsHidden = covered
+    view.isUserInteractionEnabled = !covered
     view.setIsDark(scheme == .dark)
     view.setSearchAccessibilityLabel(ux("common.action.search"))
     view.setMenuAccessibilityLabel(ux("home.a11y.more"))

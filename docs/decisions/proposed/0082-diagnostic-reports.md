@@ -2,7 +2,7 @@
 
 - **Status** — Desktop scope accepted. Native acceptance remains open.
 - **Date** — 2026-12-31
-- **Scope** — Desktop on macOS, Windows and Linux. Mobile remains out of scope.
+- **Scope** — Desktop on macOS, Windows and Linux. The iOS extension is covered by the [living contract](../../contracts/observability-contract.md#ios-support-reports).
 
 ## Desktop adoption on 2026-12-31
 
@@ -120,7 +120,7 @@ snapshot. A public issue needs no diagnostic attachment.
 
 ## Report v1
 
-Use the [v1 JSON Schema](../../../app/desktop/internal/desktopapp/reports/report.schema.json). The root
+Use the [v1 JSON Schema](../../../internal/supportreports/report.schema.json). The root
 validates the upload. Its `$defs` contain `Report`, `Receipt`, `ReadRequest`,
 `ReadPage` and `Error`. Enforce byte limits and reject duplicate keys before
 schema validation. Check timestamps, field combinations and cross-response

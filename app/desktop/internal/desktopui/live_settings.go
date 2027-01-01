@@ -5,13 +5,13 @@ import (
 	"iter"
 	"runtime"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/wayland"
 	settingsui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/settings"
+	reports "github.com/uniclipboard/unic/internal/supportreports"
 )
 
 func (d *viewState) bindSettingsSessions() {

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ShareGuide: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var showing = false
   private func label(_ key: String) -> String { ux("settingsIos.share." + key) }
   var body: some View {
@@ -20,14 +21,15 @@ struct ShareGuide: View {
         }.padding(.vertical, 11)
       }
       Section(label("worksWith.title")) {
-        HStack(spacing: 0) {
+        let count = typeSize.isAccessibilitySize ? 2 : 4
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: count), spacing: 12) {
           ForEach(0..<4) { index in
             VStack(spacing: 8) {
               TileIcon(icon: ["text.alignleft", "link", "photo.fill", "doc"][index],
                        color: [Color.gray, .blue, .orange, .settingsIndigo][index])
               Text(label("worksWith." + ["text", "links", "images", "files"][index]))
-                .font(.system(size: 13)).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity)
+                .font(.footnote).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
           }
         }.padding(.vertical, 6)
       }
@@ -60,19 +62,19 @@ struct SettingsGuide: View {
         Text(label("title")).font(.headline).multilineTextAlignment(.center).padding(.horizontal, 54)
         HStack {
           if index > 0 {
-            Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+            Button { move(-1) } label: { Image(systemName: "chevron.left").controlTarget() }
               .accessibilityLabel(label("back")).accessibilityIdentifier(prefix + "back")
           }
           Spacer()
           Button { dismiss() } label: {
             Image(systemName: "xmark").frame(width: 34, height: 34).background(.thinMaterial, in: Circle())
-              .frame(width: 44, height: 44)
+              .controlTarget()
           }.accessibilityLabel(label("close")).accessibilityIdentifier(prefix + "close")
         }.foregroundStyle(.secondary)
       }.padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 14)
       VStack(alignment: .leading, spacing: 8) {
         Text(label("progress", ["current": String(index + 1), "total": String(pages.count)]))
-          .font(.system(size: 13)).foregroundStyle(.secondary)
+          .font(.footnote).foregroundStyle(.secondary)
         HStack(spacing: 6) {
           ForEach(pages.indices, id: \.self) { step in
             Capsule().fill(step <= index ? Color.blue : Color(uiColor: .systemGray5)).frame(height: 4)
@@ -121,13 +123,13 @@ struct SettingsGuide: View {
           if share { ShareIllustration(step: step) } else { PasteIllustration(step: step) }
         }.frame(maxWidth: .infinity).frame(height: 300).background(Color.page, in: RoundedRectangle(cornerRadius: 22))
           .accessibilityHidden(true).padding(.bottom, 6)
-        Text(label(key + "title")).font(.system(size: 24, weight: .bold))
-        Text(label(key + "description")).padding(.top, -2).font(.system(size: 15)).foregroundStyle(.secondary)
+        Text(label(key + "title")).font(.title2.bold())
+        Text(label(key + "description")).padding(.top, -2).font(.subheadline).foregroundStyle(.secondary)
         if !share {
           HStack(alignment: .top, spacing: 12) {
             Image(systemName: "info.circle").foregroundStyle(.secondary)
             Text(label(key + "tip"))
-          }.font(.system(size: 13))
+          }.font(.footnote)
             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
             .background(Color.page, in: RoundedRectangle(cornerRadius: 14)).padding(.top, 4)
         }
@@ -217,7 +219,7 @@ private struct ShareIllustration: View {
                 }
               }.padding(3).highlightStep(selected)
               Text(name(index)).font(.system(size: 8)).foregroundStyle(.secondary).lineLimit(1)
-            }.frame(maxWidth: .infinity)
+            }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
           }
         }
       } else {

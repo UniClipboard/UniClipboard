@@ -20,6 +20,12 @@ domains:
       - docs/decisions/proposed/0082-diagnostic-reports.md
       - docs/contracts/observability-contract.md
       - app/desktop/internal/desktopapp/reports/
+      - internal/supportreports/
+      - bindings/mobile/support_reports.go
+      - bindings/mobile/support_reports_test.go
+      - app/ios/Host/EngineHostDiagnostics.swift
+      - app/ios/Unic/RootSettings.swift
+      - app/ios/Unic/SupportReportSheet.swift
       - app/desktop/internal/desktopui/reportui/
       - app/desktop/internal/desktopui/acceptance_diagnostic_reports_test.go
       - app/desktop/internal/desktopui/internal/settings/settings_diagnostics.go

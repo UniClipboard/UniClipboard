@@ -90,10 +90,7 @@ extension KeyboardEngineSession {
     var error: NSError?
     let textJSON = eng.readLeasedText(leaseID, partID: partID, maxBytes: Self.maxTextBytes, error: &error)
     if let error { throw error }
-    guard let data = textJSON.data(using: .utf8),
-          let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let text = result["text"] as? String, !text.isEmpty else { return nil }
-    return .text(text)
+    return try IOSClipboard.Content.completeText(textJSON)
   }
 
   private struct ApplyTicket {

@@ -63,14 +63,16 @@ Local audit and performance sampling are **off by default**. [Enable collection]
 
 See [how to export records](./audit-log#export-retention-and-clearing-records) and the [diagnostics reference](../reference/diagnostics#local-audit-log) for storage and export formats.
 
-## Desktop diagnostic reports
+<span id="desktop-diagnostic-reports" />
 
-Unic sends a report only when you click **Upload report** in the summary window. Enabling telemetry never shares a report automatically. You can still [share a report manually](../help/export-diagnostic-logs#share-a-report-on-desktop) with telemetry off.
+## Diagnostic reports on Desktop and iPhone
 
-- **What gets sent?** The report includes your operating system platform, Unic version and build number, and selected activity from this computer over the last 24 hours. Examples include sync times and whether Unic successfully wrote to the clipboard.
+Unic sends a report only when you select **Upload report** in the summary. Enabling telemetry never shares a report automatically. You can still share a report on [Desktop](../help/export-diagnostic-logs#share-a-report-on-desktop) or [iPhone](../help/export-diagnostic-logs#share-a-report-on-iphone) with telemetry off.
+
+- **What gets sent?** The report includes your operating system platform, Unic version and build number, and selected activity from this device over the last 24 hours. Examples include sync times and whether Unic successfully wrote to the clipboard.
 - **What stays out?** Reports exclude clipboard contents, device names and addresses, device IDs, file paths, credentials, pairing tickets, raw error messages, and local audit records.
 - **Who can read it?** Unic support and authorized AI assistants can use the full ID to find the report. The ID alone grants no access.
-- **When does access end?** Reports expire after 7 days. You can [delete a report early](../help/export-diagnostic-logs#find-an-id-or-delete-a-report) on the original computer. Successful deletion ends access but cannot recall information already read.
+- **When does access end?** Reports expire after 7 days. You can delete a report early on the original device. Successful deletion ends access but cannot recall information already read.
 
 **Export diagnostic logs** saves a local file. A ZIP can include information excluded from reports, such as a storage server IP address blocked during a relay transfer. Review the file before sharing it.
 

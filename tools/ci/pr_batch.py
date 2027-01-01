@@ -274,14 +274,19 @@ def finish(oid, state, run, success):
         raise ValueError("invalid release verification")
     if batch["run"] != run or batch["source"] != os.environ["SOURCE_SHA"]:
         raise ValueError("refusing to finalize a different batch")
+    checks = json.loads(os.getenv("CHECK_RESULTS", "{}"))
+    pixels = checks.get("desktop_designspec", {}).get("result") == "success"
+    if intent != "mobile":
+        success = success and pixels
     batch["status"] = "success" if success else "failure"
     if not success and not daily and not release:
-        checks = json.loads(os.getenv("CHECK_RESULTS", "{}"))
         batch.setdefault("first_failure", {
             "source": batch["source"], "run": run, "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
             "checks": [f"{name} ({job['result']})" for name, job in checks.items() if job["result"] != "success"],
         })
     if release:
+        if intent != "mobile":
+            batch["desktop_designspec"] = pixels
         # Only evidence that predates this boundary can use the earlier-pin exception.
         if active := state.get("active"):
             batch["overlap"] = active["prs"][-1]["sha"]
@@ -290,7 +295,7 @@ def finish(oid, state, run, success):
         state.get("packages", {}).pop(batch["source"], None)
         state.setdefault("gates", {})[batch["source"]] = {
             "source": batch["source"], "base": batch["base"], "run": run, "status": batch["status"],
-            "formal": success,
+            "formal": success, "desktop_designspec": pixels,
             "controller": git("rev-parse", "HEAD"), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
         }
     if success and daily:

@@ -1097,7 +1097,9 @@ even if later PRs have already landed.
 - The workflow runs [Full checks](../../.github/workflows/full-checks.yml),
   [Formal checks](../../.github/workflows/formal-checks.yml), package
   acceptance, mobile acceptance, Nix flake and vendor checks against that
-  source. All six workflow calls must succeed.
+  source, alongside the full [Desktop DesignSpec pixel suite](../../.github/workflows/desktop-designspec.yml).
+  All seven workflow calls must succeed. DesignSpec builds its own race
+  binaries under a separate artifact name so it can run alongside Full checks.
 - Formal checks verify every registered model, replay expected traces and run
   local protocol regressions on Linux. The workflow retains reports and
   failure evidence for 14 days. A manual run of **Formal checks** verifies
@@ -1137,11 +1139,11 @@ even if later PRs have already landed.
   successful run and attempt, even when GitHub reruns only failed jobs.
 
 At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
-scheduled `main` SHA, even below ten merges. It skips all six workflows when
-`gates` has a successful record including formal checks for that exact SHA and GitHub confirms the
+scheduled `main` SHA, even below ten merges. It skips all seven workflows when
+`gates` has a successful record including formal checks and Desktop DesignSpec for that exact SHA and GitHub confirms the
 trusted run, controller SHA and attempt. A packaging record, an ancestor with
 identical content or an unsuccessful run cannot satisfy this daily check.
-A standalone **Full checks** run covers only one of the six workflows.
+A standalone **Full checks** run covers only one of the seven workflows.
 Daily Alpha remains scheduled for 01:00 Asia/Shanghai. Each product reuses
 a verified full result for the same SHA without dispatching packaging again.
 Scheduling times do not guarantee that the earlier run has finished.
@@ -1166,13 +1168,18 @@ dispatches `batch-checks.yml` on `main` with `release_source` and `release_inten
 | Intent | Callers | Required workflows |
 |---|---|---|
 | `mobile` | Android, iOS and joint mobile releases | Mobile bundle and native acceptance with E2E preflight |
-| `desktop` | Desktop and CLI releases | Package process acceptance, Nix flake and vendor checks |
-| `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows |
+| `desktop` | Desktop and CLI releases | Package process acceptance, full Desktop DesignSpec, Nix flake and vendor checks |
+| `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows and full Desktop DesignSpec |
+
+Desktop, CLI and joint releases require a successful record with
+`desktop_designspec: true`. Missing, skipped, cancelled or failed pixel checks
+cannot satisfy this requirement. Older records without pixel evidence remain
+eligible only for mobile releases under the existing source and run checks.
 
 The acceptance subset of Full checks, Formal checks and the standalone mobile Engine
 job run in ten-PR batches and daily verification. A dispatch without a release SHA always uses
 the batch rules, including during recovery. Release checks leave the cursor
-and count unchanged. Only a full record with `formal: true`, the same batch base and
+and count unchanged. Only a full record with `formal: true`, `desktop_designspec: true`, the same batch base and
 verified source or metadata-only descendant can satisfy a ten-PR batch.
 An hourly or push run that exits below ten merges supplies no evidence.
 

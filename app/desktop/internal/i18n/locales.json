@@ -11633,6 +11633,13 @@
     "ru": "Нажатие других клавиш не прерывает отсчёт.",
     "de": "Andere Tasten unterbrechen die Zeitmessung nicht."
   },
+  "Wayland 不支持悬浮栈临时快捷键。请使用悬浮栈控制栏粘贴。": {
+    "en": "Temporary Floating Stack shortcuts are unavailable on Wayland. Use the control bar to paste.",
+    "ja": "Wayland ではフローティングスタックの一時ショートカットを使えません。操作バーから貼り付けてください。",
+    "pt-BR": "Os atalhos temporários da pilha flutuante estão indisponíveis no Wayland. Use a barra de controle para colar.",
+    "ru": "Временные сочетания клавиш плавающего стека недоступны в Wayland. Для вставки используйте панель управления.",
+    "de": "Temporäre Tastenkürzel für den schwebenden Stapel sind unter Wayland nicht verfügbar. Verwende zum Einfügen die Steuerleiste."
+  },
   "Wayland 不支持长按快捷键。": {
     "en": "Hold shortcuts are unavailable on Wayland.",
     "ja": "Wayland では長押しを使用できません。",

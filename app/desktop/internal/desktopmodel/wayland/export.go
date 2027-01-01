@@ -33,8 +33,9 @@ func SupportsInclude(c Compositor) bool {
 // was published. No desktop environment or file operation is needed to draw.
 type Export struct {
 	RenderResult
-	Failed bool
-	Synced bool
+	StackShortcuts bool
+	Failed         bool
+	Synced         bool
 }
 
 type Sync func(preferences.Desktop, Compositor) Export

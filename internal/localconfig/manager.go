@@ -348,6 +348,10 @@ func Set(c Config, key, value string) ([]byte, error) {
 		return nil, errors.New("unknown configuration key")
 	}
 	parts := []string(md.Keys()[len(md.Keys())-1])
+	// Shortcut IDs are literal map keys even when entered without TOML quotes.
+	if len(parts) > 3 && parts[0] == "desktop" && parts[1] == "shortcuts" {
+		parts = []string{parts[0], parts[1], strings.Join(parts[2:], ".")}
+	}
 	if len(parts) == 0 {
 		return nil, errors.New("unknown configuration key")
 	}

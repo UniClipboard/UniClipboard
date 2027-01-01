@@ -494,8 +494,15 @@ groups changes into one binding set with stable action IDs and localized
 descriptions. Replacing the session clears effective bindings until the new
 response arrives. The Helper ignores replies from retired sessions. `internal/xdgportal` supplies
 the request and response handling shared with the separate RemoteDesktop
-paste session. Cue keeps pointer and command triggers. Stack uses its
-clickable control bar. Neither creates temporary portal registrations. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
+paste session. Cue keeps pointer and command triggers. Neither Cue nor Stack
+creates temporary portal registrations. In a Hyprland Lua session, the Helper
+registers Stack shortcuts through the compositor's Lua IPC while the Stack is
+open. It removes only its own bindings on exit and restores them on config
+reload. Other Wayland sessions use the clickable control bar, and Shortcuts
+settings explain this fallback in place of the temporary Stack editors.
+Compositor-managed global bindings for Niri, Hyprland and Sway use a separate
+generated include. The compositor runs the Desktop commands after the user
+adds the include to its configuration.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 

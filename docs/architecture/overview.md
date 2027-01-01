@@ -597,6 +597,13 @@ from `unic-engine.aar`, uses Camera2 and ZXing Core for pairing and uses
 `android.icu.text.BreakIterator` for text selection. The clients keep
 fingerprint approval and setup decisions in the Engine.
 
+The iOS history view reserves a noninteractive placeholder for each confirmed
+Photos selection while the host stages and commits the file. After commit,
+the first history page matches the submission's history ID to a saved record.
+The skeleton stays visible until the thumbnail loads or the decoder falls
+back to the file details. Cancellation adds nothing, and a failed import
+removes only its own placeholder.
+
 ### Android sync process
 
 Android's `:sync` process owns the Engine, profile setup and migration, sync

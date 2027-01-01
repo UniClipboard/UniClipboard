@@ -72,6 +72,61 @@ struct EmptyHistory: View {
   }
 }
 
+private struct HistoryCardBackground: View {
+  let recessed: Bool
+
+  var body: some View {
+    (recessed ? Color(uiColor: .tertiarySystemGroupedBackground) : Color.card)
+      .aspectRatio(1, contentMode: .fit)
+  }
+}
+
+struct PhotoSkeleton: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
+  let row, compact, recessed: Bool
+
+  private func line(width: CGFloat, caption: Bool = false) -> some View {
+    Text(HistoryKind.image.title).font(caption ? .caption : .body).lineLimit(1).hidden()
+      .frame(maxWidth: width)
+      .overlay { Capsule().fill(.quaternary).frame(height: caption ? 9 : 12) }
+  }
+
+  var body: some View {
+    Group {
+      if row {
+        HStack(spacing: 12) {
+          RoundedRectangle(cornerRadius: 10).fill(.quaternary)
+            .frame(width: compact ? 28 : 36, height: compact ? 28 : 36)
+            .overlay { ProgressView().controlSize(.small) }
+          VStack(alignment: .leading, spacing: 5) {
+            line(width: 132)
+            if typeSize.isAccessibilitySize { line(width: 32, caption: true) }
+            if !compact { line(width: 84, caption: true) }
+          }
+          Spacer(minLength: 0)
+          if !typeSize.isAccessibilitySize { line(width: 32, caption: true) }
+        }.padding(.vertical, compact ? 0 : 6)
+      } else {
+        HistoryCardBackground(recessed: recessed)
+          .overlay { Rectangle().fill(.quaternary) }
+          .overlay { ProgressView() }
+          .overlay(alignment: .top) {
+            HStack {
+              Capsule().fill(.quaternary).frame(width: 38, height: 10)
+              Spacer()
+              Capsule().fill(.quaternary).frame(width: 28, height: 10)
+            }.padding(12)
+          }
+          .clipShape(RoundedRectangle(cornerRadius: 14))
+      }
+    }
+    .allowsHitTesting(false)
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(HistoryKind.image.title)
+    .accessibilityIdentifier("history-photo-import")
+  }
+}
+
 struct HistoryCard: View {
   @EnvironmentObject private var shell: AppNavigation
   @EnvironmentObject private var state: AppState
@@ -79,6 +134,7 @@ struct HistoryCard: View {
   let clip: Clip
   let latest, selecting, selected, copied: Bool
   let recessed, covered: Bool
+  let previewFinished: (() -> Void)?
   @State private var rendered: (revision: String, image: UIImage)?
   @State private var renderedWidth = 0
   private var preview: UIImage? { rendered?.revision == clip.revision ? rendered?.image : nil }
@@ -86,12 +142,12 @@ struct HistoryCard: View {
   private var dark: Bool { kind == .url || kind == .image && preview != nil }
 
   var body: some View {
-    (recessed ? Color(uiColor: .tertiarySystemGroupedBackground) : Color.card).aspectRatio(1, contentMode: .fit)
+    HistoryCardBackground(recessed: recessed)
       .overlay {
         if clip.displayKind == .image || clip.displayKind == .file {
           GeometryReader { geo in
             let pixels = Int(ceil(geo.size.width * scale))
-            let key = "\(clip.revision)-\(pixels)"
+            let key = "\(clip.revision)-\(pixels)-\(previewFinished != nil)"
             Color.clear.overlay {
               if let preview {
                 Image(uiImage: preview).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height)
@@ -101,7 +157,9 @@ struct HistoryCard: View {
               }
             }
             .task(id: state.active ? key : "") {
-              guard state.active, pixels > 0, preview == nil || renderedWidth != pixels else { return }
+              guard state.active, pixels > 0 else { return }
+              defer { if !Task.isCancelled { previewFinished?() } }
+              guard preview == nil || renderedWidth != pixels else { return }
               guard let source = try? await HistoryPreview.load(clip, state: state) else { return }
               let image = await source.thumbnail(width: pixels, target: .card)
               guard !Task.isCancelled else { return }
@@ -220,11 +278,12 @@ struct HistoryRow: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   let clip: Clip
   let compact, selecting, selected: Bool
+  let previewFinished: (() -> Void)?
   @State private var imageID: String?
   var body: some View {
     HStack(spacing: 12) {
       if selecting { Image(systemName: selected ? "checkmark.circle.fill" : "circle").foregroundStyle(.blue) }
-      HistoryThumbnail(clip: clip, edge: compact ? 28 : 36)
+      HistoryThumbnail(clip: clip, edge: compact ? 28 : 36, previewFinished: previewFinished)
       VStack(alignment: .leading, spacing: 5) {
         Text(clip.title).lineLimit(compact ? 1 : 3)
         if typeSize.isAccessibilitySize { Text(clip.age).font(.caption).foregroundStyle(.secondary) }

@@ -219,6 +219,15 @@ func (p *x11Platform) keycodes(symbols []xproto.Keysym) []byte {
 	return codes
 }
 
+func (p *x11Platform) DropPointer() (int, int, bool) {
+	pointer, err := xproto.QueryPointer(p.conn, p.root).Reply()
+	if err != nil || pointer == nil || !pointer.SameScreen || pointer.Mask&xproto.ButtonMask1 == 0 {
+		return 0, 0, false
+	}
+	scale := p.overlayScale()
+	return int(pointer.RootX) / scale, int(pointer.RootY) / scale, true
+}
+
 func (p *x11Platform) DropButtonDown() bool {
 	pointer, err := xproto.QueryPointer(p.conn, p.root).Reply()
 	return err == nil && pointer != nil && pointer.Mask&xproto.ButtonMask1 != 0

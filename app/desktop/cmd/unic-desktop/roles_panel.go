@@ -296,11 +296,22 @@ func runPanel(settings *config.Manager) error {
 			}
 			var pressed func() bool
 			if held {
-				mouse, ok := p.native.Platform.(interface{ DropButtonDown() bool })
+				mouse, ok := p.native.Platform.(interface {
+					DropButtonDown() bool
+					HoldKey(string) func() (bool, bool)
+				})
 				if !ok || !mouse.DropButtonDown() {
 					return nil
 				}
-				pressed = mouse.DropButtonDown
+				escape := mouse.HoldKey("escape")
+				pressed = func() bool {
+					if escape != nil {
+						if down, available := escape(); available && down {
+							return false
+						}
+					}
+					return mouse.DropButtonDown()
+				}
 			}
 			if p.drop != nil {
 				p.drop.ShowInactive()

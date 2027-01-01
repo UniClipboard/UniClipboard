@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -412,10 +413,16 @@ func TestRadarHeaderActions(t *testing.T) {
 				radar.Render(k, func(s string) string { return s }, state, actions)
 			}, Width, Height, ui.TesterOptions{Dark: dark, ReduceMotion: true})
 			defer tt.Close()
+			if dir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR"); dir != "" {
+				designspec.SaveShot(t, dir, fmt.Sprintf("radar-header-dark-%t.png", dark), tt.Image())
+			}
 			for i, label := range []string{"闪传设置", "关闭"} {
 				el, ok := tt.AccessByRole(ui.RoleButton, label)
 				if !ok || el.Bounds.X+el.Bounds.W > Width-16 || el.Bounds.W != float32(28+i) || el.Bounds.H != el.Bounds.W {
 					t.Fatalf("missing or undersized %s", label)
+				}
+				if (el.Bounds.X < Width/2) != (runtime.GOOS == "darwin" && label == "关闭") {
+					t.Fatalf("%s on wrong side: %v", label, el.Bounds)
 				}
 				if tt.DropData(el.Bounds.Center(), transfer.TextData("file"), transfer.Copy) != transfer.None {
 					t.Fatal("header accepted drop")

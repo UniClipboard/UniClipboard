@@ -17,6 +17,7 @@ const packagePath=path.join(path.dirname(require.resolve('@remixicon/react')),'p
 const packageMetadata=JSON.parse(fs.readFileSync(packagePath,'utf8'));
 if(packageMetadata.version!=='4.9.0')throw Error('Expected @remixicon/react 4.9.0');
 const mapping={
+  "radar": "RiRadarLine",
   "plus": "RiAddLine",
   "merge": "RiGitMergeLine",
   "minus": "RiSubtractLine",

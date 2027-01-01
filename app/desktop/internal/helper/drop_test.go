@@ -13,18 +13,20 @@ type fakeDrag struct {
 	chordSource
 	left    bool
 	changed func(bool)
+	motion  func(int, int, bool)
 }
 
 func (d *fakeDrag) DropButtonDown() bool { return d.left }
-func (d *fakeDrag) WatchDropKey(_ string, f func(bool)) func() {
+func (d *fakeDrag) WatchDrop(_ string, f func(bool), motion func(int, int, bool)) func() {
 	d.changed = f
-	return func() { d.changed = nil }
+	d.motion = motion
+	return func() { d.changed = nil; d.motion = nil }
 }
 
 func TestDropGesture(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		keys := &fakeDrag{}
-		cfg := preferences.DesktopDrop{Enabled: true, Key: "alt", HoldMS: 500}
+		cfg := preferences.DesktopDrop{ShakeStrength: "medium", Enabled: true, Key: "alt", HoldMS: 500}
 		g := globalShortcuts{ctx: t.Context(), holdSource: keys}
 		// Serialize timer callbacks with key events just like resident.Post.
 		posted := make(chan func(), 1)
@@ -108,7 +110,7 @@ func TestDropGesture(t *testing.T) {
 func BenchmarkDropUnclaimedModifier(b *testing.B) {
 	keys := &fakeDrag{}
 	g := globalShortcuts{ctx: b.Context(), holdSource: keys}
-	g.bindDrop(preferences.DesktopDrop{Enabled: true, Key: "alt", HoldMS: 500}, false, func() { b.Fatal("unexpected drop") })
+	g.bindDrop(preferences.DesktopDrop{ShakeStrength: "medium", Enabled: true, Key: "alt", HoldMS: 500}, false, func() { b.Fatal("unexpected drop") })
 	defer g.drop.stop()
 	b.ReportAllocs()
 	for b.Loop() {
@@ -118,4 +120,91 @@ func BenchmarkDropUnclaimedModifier(b *testing.B) {
 	if g.drop.timer != nil || g.drop.ring != nil || g.drop.claimed.Load() != nil {
 		b.Fatal("retained work")
 	}
+}
+
+func TestDropMotionReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		keys := &fakeDrag{left: true}
+		g := globalShortcuts{ctx: t.Context(), holdSource: keys}
+		cfg := preferences.DesktopDrop{ShakeStrength: "medium", Enabled: true, Key: "alt", HoldMS: 500}
+		opens := 0
+		fire := func() { opens++ }
+		g.bindDrop(cfg, false, fire)
+		defer g.drop.stop()
+		for _, tc := range []struct {
+			name string
+			path []int
+			ms   int
+			want int
+		}{
+			{"cross-screen", []int{0, 400, 1500, 3500, 3400, 3410}, 60, 0},
+			{"fine", []int{0, 17, -10, 16, -8, 12}, 40, 0},
+			{"turn", []int{0, 60, 120, 40, -30}, 80, 0},
+			{"slow", []int{0, 60, 0, 60}, 240, 0},
+			{"overshoot", []int{0, 420, 365, 405}, 90, 0},
+			{"short", []int{0, 36, 0, 36, 0, 36}, 100, 1},
+			{"long", []int{0, 130, -10, 130, 0}, 110, 1},
+		} {
+			before := opens
+			for _, x := range tc.path {
+				keys.motion(x, 0, true)
+				time.Sleep(time.Duration(tc.ms) * time.Millisecond)
+			}
+			keys.motion(0, 0, false)
+			if opens-before != tc.want {
+				t.Errorf("%s: opens %d", tc.name, opens-before)
+			}
+		}
+		before := opens
+		keys.motion(0, 0, true)
+		keys.motion(45, 0, true)
+		keys.motion(0, 0, true)
+		keys.motion(0, 0, false)
+		keys.motion(45, 0, true)
+		stale := keys.motion
+		g.bindDrop(cfg, true, fire)
+		for _, x := range []int{0, 60, 0, 60} {
+			stale(x, 0, true)
+		}
+		if opens != before {
+			t.Fatal("release or pause leaked motion")
+		}
+		cfg.DisableHold = true
+		g.bindDrop(cfg, false, fire)
+		for _, x := range []int{0, 60, 0, 60} {
+			keys.motion(x, 0, true)
+			time.Sleep(90 * time.Millisecond)
+		}
+		if opens != before+1 {
+			t.Fatal("shake alone")
+		}
+		for _, level := range []struct {
+			name     string
+			distance int
+		}{{"light", 20}, {"medium", 30}, {"strong", 45}} {
+			cfg.ShakeStrength = level.name
+			g.bindDrop(cfg, false, fire)
+			for _, span := range []int{level.distance - 1, level.distance} {
+				count := opens
+				for _, x := range []int{0, span, 0, span, 0, span} {
+					keys.motion(x, 0, true)
+					time.Sleep(90 * time.Millisecond)
+				}
+				keys.motion(0, 0, false)
+				want := 0
+				if span == level.distance {
+					want = 1
+				}
+				if opens-count != want {
+					t.Errorf("%s %d: opens %d want %d", level.name, span, opens-count, want)
+				}
+			}
+		}
+		cfg.DisableHold = false
+		cfg.DisableShake = true
+		g.bindDrop(cfg, false, fire)
+		if keys.motion != nil {
+			t.Fatal("disabled motion still watched")
+		}
+	})
 }

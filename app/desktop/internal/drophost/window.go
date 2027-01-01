@@ -41,6 +41,7 @@ func openWithRuntime(parent context.Context, backend dropRuntime, language strin
 		Content: ui.View(func() {
 			k := desktopkit.For(ui.Untrack(func() bool { return ui.Current().Theme().Dark }))
 			k.Apply()
+			observeFirstFrame()
 			ui.DynamicOn(revision.Get, func(_ int) { radar.Render(k, tr, state.State, actions) })
 		}),
 	}

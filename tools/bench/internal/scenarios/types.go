@@ -20,6 +20,7 @@ const (
 	ScenarioFgAuditInteractive    = "fg-audit-interactive"
 	ScenarioFgSettingsInteractive = "fg-settings-interactive"
 	ScenarioFgCloseReclaim        = "fg-close-reclaim"
+	ScenarioDrop                  = "drop-lifecycle"
 	ScenarioQpLifecycle           = "qp-lifecycle"
 	ScenarioFgStartup             = "fg-startup"
 	ScenarioUnicdImage            = "unicd-image"

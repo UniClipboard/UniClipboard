@@ -17,7 +17,12 @@ func (d *Page) dropSettings(k desktopkit.Kit, cfg *preferences.DesktopDrop, save
 			}
 		})
 	}}, func() {
-		desc := ""
+		strength := cfg.ShakeStrength
+		if !on || cfg.DisableShake {
+			strength = ""
+		}
+		d.dropPreview(k, strength)
+		desc := d.tr("拖到设备头像上松开发送")
 		if !supported {
 			desc = d.tr("Wayland 暂不支持闪传，请使用 X11 会话。")
 		}
@@ -62,16 +67,9 @@ func (d *Page) dropSettings(k desktopkit.Kit, cfg *preferences.DesktopDrop, save
 		d.liveSettingsNumber(k, save, "drop-hold", d.tr("长按时长"), "", &cfg.HoldMS, preferences.DropDurations(), "ms", !on, !on)
 	}).Key("drop-activation")
 	liveSettingsGroup(k, "drop-help", d.tr("如何使用"), func() {
-		if on && !cfg.DisableShake {
-			d.dropPreview(k, cfg.ShakeStrength)
-		}
-		k.SettingsRow(desktopkit.SettingsRowProps{
-			Label:       d.tr("拖到设备头像上松开发送"),
-			Description: d.tr("支持文字、图片、文件和文件夹。在空白处松开可取消。"),
-		}, nil, nil)
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("只发送给选中的设备"),
-			Description: d.tr("内容会加入剪贴板历史，保持本机系统剪贴板不变。"),
+			Description: d.tr("支持文字、图片、文件和文件夹。在空白处松开可取消。") + " " + d.tr("内容会加入剪贴板历史，保持本机系统剪贴板不变。"),
 		}, nil, nil)
 	})
 }

@@ -96,12 +96,12 @@
       "autoApply": {
         "title": "Copiar recebidos automaticamente",
         "descLan": "Gravar automaticamente no clipboard deste dispositivo o conteúdo novo recebido do servidor",
-        "descP2p": "Gravar automaticamente no clipboard deste dispositivo o conteúdo novo recebido dos dispositivos pareados"
+        "descP2p": "Cole o que receber na hora."
       },
       "autoPush": {
         "title": "Enviar cópias automaticamente",
         "descLan": "Enviar automaticamente cópias e itens do histórico ao servidor atual",
-        "descP2p": "Enviar automaticamente cópias deste dispositivo aos dispositivos pareados"
+        "descP2p": "Ao abrir, o Unic lê o que você acabou de copiar e envia aos dispositivos pareados."
       },
       "footer": "Estas opções controlam a direção da sincronização; as configurações de segundo plano controlam onde ela pode ser executada",
       "updateFailed": "Falha na atualização"
@@ -165,7 +165,7 @@
     "default": "Padrão",
     "resetRendezvous": "Restaurar URL de pareamento padrão",
     "cloudSection": "Serviços em nuvem",
-    "cloudFooter": "Entre na sua conta para usar o relay oficial e outros recursos na nuvem. O histórico local e a sincronização direta funcionam sem conta.",
+    "cloudFooter": "O histórico local e a sincronização direta funcionam sem login. Entre para usar o relay do Unic.",
     "cloudSignIn": "Entrar",
     "cloudSigningIn": "Aguardando login no navegador…",
     "cloudSignInDesc": "Entre para conectar sua conta e ativar recursos na nuvem",

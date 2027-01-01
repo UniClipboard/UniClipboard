@@ -96,12 +96,12 @@
       "autoApply": {
         "title": "Auto-copy received",
         "descLan": "When new content arrives from the server, write it to this device clipboard automatically",
-        "descP2p": "When new content arrives from paired devices, write it to this device clipboard automatically"
+        "descP2p": "Paste what you receive right away."
       },
       "autoPush": {
         "title": "Auto-send copied",
         "descLan": "When you copy or use a history item, send it to the current server automatically",
-        "descP2p": "When you copy content on this device, sync it to your paired devices automatically"
+        "descP2p": "When you open Unic, it reads newly copied content and sends it to paired devices."
       },
       "footer": "These options control sync direction; Background settings control where it can run",
       "updateFailed": "Update failed"
@@ -164,7 +164,7 @@
     "default": "Default",
     "resetRendezvous": "Use default rendezvous",
     "cloudSection": "Cloud Services",
-    "cloudFooter": "Sign in to use hosted capabilities such as official relay. Local history and direct sync work without an account.",
+    "cloudFooter": "Local history and direct sync work without signing in. Sign in to use the Unic relay.",
     "cloudSignIn": "Sign In",
     "cloudSigningIn": "Waiting for browser sign-in…",
     "cloudSignInDesc": "Sign in to connect your account and enable cloud features",

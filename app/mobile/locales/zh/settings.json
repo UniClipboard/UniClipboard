@@ -96,12 +96,12 @@
       "autoApply": {
         "title": "收到自动复制",
         "descLan": "服务器有新内容时，自动写入本机系统剪贴板",
-        "descP2p": "已配对设备发来新内容时，自动写入本机系统剪贴板"
+        "descP2p": "收到的内容会覆盖本机剪贴板。"
       },
       "autoPush": {
         "title": "复制自动发送",
         "descLan": "本机复制内容或使用历史记录后，自动发送到当前服务器",
-        "descP2p": "本机复制内容后，自动同步到已配对设备"
+        "descP2p": "打开 Unic 时，读取新复制的内容并发给已配对设备。"
       },
       "footer": "以上选项控制同步方向；后台执行能力由“后台运行”设置单独控制",
       "updateFailed": "设置失败"
@@ -143,7 +143,7 @@
     "syncFiles": "同步文件",
     "syncIntroductions": "推荐设备",
     "capture": "检测剪贴板变化",
-    "captureHint": "开启「复制自动发送」时，打开应用会自动读取新内容；未开启时，检测到新内容会在首页提示并由你点击后读取。",
+    "captureHint": "打开 Unic 时，开启「复制自动发送」会自动读取新内容。否则，点首页提示后才会读取。",
     "cleanup": "自动清理历史",
     "retention": "保留天数",
     "excludedTags": "清理时排除的标签",
@@ -159,12 +159,12 @@
     "appStorageLimit": "应用存储上限",
     "clearPreviews": "清理本地预览",
     "sessionLogsSummary": "包含脱敏 Engine 日志与清单的 ZIP 诊断包，不含剪贴板内容",
-    "sessionLogsFooter": "导出 ZIP 诊断包，包含本机保留的脱敏 Engine 日志、运行状态与校验清单，不包含任何剪贴板内容或凭据。",
+    "sessionLogsFooter": "导出的诊断包内有脱敏日志、运行状态和校验清单，不含剪贴板内容或凭据。",
     "rendezvous": "配对服务 URL",
     "default": "默认",
     "resetRendezvous": "恢复默认配对服务",
     "cloudSection": "云服务",
-    "cloudFooter": "登录后可使用官方中转等云功能；本地历史与设备直连无需登录。",
+    "cloudFooter": "登录后可加密暂存发给离线设备的内容。查看历史和直连同步无需登录。",
     "cloudSignIn": "登录账号",
     "cloudSigningIn": "等待浏览器登录…",
     "cloudSignInDesc": "登录后自动同步账号状态并开启云功能",
@@ -218,7 +218,7 @@
     "relayManualFallbackDesc": "当前使用手动配置的接入密钥作为后备，也可登录云账号由托管凭证接管。",
     "relayFooter": "设备在线时优先直连，离线时自动加密暂存。使用官方服务需登录云服务账号。",
     "relayQuotaSection": "混合中转用量",
-    "relayQuotaFooter": "所有登录同一账号的设备共享月度额度，按月（UTC）自动重置；用量统计可能存在短暂结算延迟；设备在线时优先 P2P 直连，不消耗额度。",
+    "relayQuotaFooter": "同一账号的设备共享额度，每月按 UTC 时间重置。用量显示可能延迟。设备直连不消耗额度。",
     "relayQuotaMonthly": "本月用量",
     "relayQuotaUsedShort": "已用",
     "relayQuotaCapPct": "共 {{quota}} · {{pct}}",

@@ -187,8 +187,7 @@ internal fun BackgroundSettings(host: HostSync, enabled: Boolean,
             dismiss()
             save(SettingChange.Access(it))
         }
-        Panel.Adb -> if (logs) AdbSheet(requireNotNull(host.setupCommand), enabled, dismiss, onAction)
-            else LaunchedEffect(step) { dismiss() }
+        Panel.Adb -> AdbSheet(host.setupCommand.takeIf { logs }, enabled, dismiss, onAction)
         Panel.Directions -> BackgroundSheet(R.string.bg_pair, dismiss) {
             DirectionGroup(R.string.bg_receive, "file-download", R.string.sec_apply, R.string.sec_bg_receive,
                 enabled, active, host.applyReceived, receive,

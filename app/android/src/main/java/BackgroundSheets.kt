@@ -22,16 +22,25 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun BackgroundSheet(
     title: Int, dismiss: () -> Unit, closeLabel: Int = R.string.done,
-    footer: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+    closeRequested: Boolean = false, footer: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var closing by remember { mutableStateOf(false) }
+    if (closeRequested || closing) {
+        LaunchedEffect(sheet) {
+            sheet.hide()
+            if (!sheet.isVisible) dismiss()
+        }
+    }
+    ModalBottomSheet(dismiss, sheetState = sheet,
+        sheetGesturesEnabled = !closing && !closeRequested,
         containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(title), Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge)
-                TextButton(dismiss) { Text(stringResource(closeLabel)) }
+                TextButton({ closing = true }) { Text(stringResource(closeLabel)) }
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
@@ -137,18 +146,20 @@ internal fun MethodSheet(current: ClipboardAccessMethod, enabled: Boolean, dismi
 }
 
 @Composable
-internal fun AdbSheet(command: String, enabled: Boolean, dismiss: () -> Unit, onAction: (HomeAction) -> Unit) {
-    BackgroundSheet(R.string.bg_adb_title, dismiss, footer = {
+internal fun AdbSheet(command: String?, enabled: Boolean, dismiss: () -> Unit, onAction: (HomeAction) -> Unit) {
+    var displayed by remember { mutableStateOf(command.orEmpty()) }
+    if (command != null) SideEffect { displayed = command }
+    BackgroundSheet(R.string.bg_adb_title, dismiss, closeRequested = command == null, footer = {
         Button({ onAction(SectionAction.Refresh) }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            enabled = enabled) { Text(stringResource(R.string.bg_check)) }
+            enabled = enabled && command != null) { Text(stringResource(R.string.bg_check)) }
     }) {
         Group {
             SettingRow(stringResource(R.string.bg_overlay_ready), icon = "check-circle")
             SettingRow(stringResource(R.string.bg_connect), stringResource(R.string.bg_usb), "smartphone")
             SettingRow(stringResource(R.string.bg_command), stringResource(R.string.access_logs), "content-paste")
         }
-        Text(command, style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton({ onAction(SectionAction.CopySetup) }, enabled = enabled) {
+        Text(command ?: displayed, style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton({ onAction(SectionAction.CopySetup) }, enabled = enabled && command != null) {
             Text(stringResource(R.string.bg_copy))
         }
     }

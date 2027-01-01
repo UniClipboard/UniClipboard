@@ -167,7 +167,12 @@ struct HistoryThumbnail: View {
       .clipShape(RoundedRectangle(cornerRadius: 10))
       .preference(key: PreviewedImageID.self, value: image == nil ? nil : clip.id)
       .task(id: state.active ? key : "") {
-        guard state.active, image == nil, let source = try? await HistoryPreview.load(clip, state: state),
+        guard state.active else { return }
+        if image != nil {
+          if clip.displayKind == .file { _ = try? await HistoryPreview.matchesFile(clip, state: state) }
+          return
+        }
+        guard let source = try? await HistoryPreview.load(clip, state: state),
               let result = await source.thumbnail(width: pixels, target: .card), !Task.isCancelled else { return }
         thumbnail = (key, result)
       }

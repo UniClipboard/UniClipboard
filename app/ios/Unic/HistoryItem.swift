@@ -156,6 +156,7 @@ struct HistoryCard: View {
                     colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
               }
             }
+            .preference(key: PreviewedImageID.self, value: preview == nil ? nil : clip.id)
             .task(id: state.active ? key : "") {
               guard state.active, pixels > 0 else { return }
               defer { if !Task.isCancelled { previewFinished?() } }

@@ -366,12 +366,8 @@ extension History {
         context = clip
       }))
       .modifier(HistorySource(id: clip.id, namespace: details))
-      .accessibilityActions {
-        if !selecting {
-          if HistoryPreview.canCopy(clip, state: state) { Button(ux("common.action.copy")) { copy(clip) } }
-          Button(ux("common.action.more")) { taps.cancel(); context = clip }
-        }
-      }
+      .modifier(HistoryAccessibilityActions(clip: clip, selecting: selecting,
+        copy: { copy(clip) }, more: { taps.cancel(); context = clip }))
   }
 
   private func perform(_ action: HistoryContext.Action, on clip: Clip) {
@@ -454,5 +450,27 @@ extension History {
     if selecting && firstPage { selection = selection.filter { items[$0] != nil } }
     pageRevision = page.historyRevision
     cursor = page.nextCursor?.isEmpty == false ? page.nextCursor : nil
+  }
+}
+
+// A decoded file changes the actions of this row without refreshing the whole history.
+private struct HistoryAccessibilityActions: ViewModifier {
+  @EnvironmentObject private var state: AppState
+  @State private var previewID: String?
+  let clip: Clip
+  let selecting: Bool
+  let copy, more: () -> Void
+
+  func body(content: Content) -> some View {
+    content
+      .onPreferenceChange(PreviewedImageID.self) { previewID = $0 }
+      .accessibilityActions {
+        if !selecting {
+          if clip.canCopy || previewID == clip.id && HistoryPreview.canCopy(clip, state: state) {
+            Button(ux("common.action.copy"), action: copy)
+          }
+          Button(ux("common.action.more"), action: more)
+        }
+      }
   }
 }

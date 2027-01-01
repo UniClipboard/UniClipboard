@@ -89,8 +89,15 @@ class Phone:
         if not re.search(r"screenLocked\s+false", lock):
             raise RuntimeError("an unlocked disposable emulator is required")
         self.shell("power-shell wakeup")
-        if "install bundle successfully" not in self.hdc("install", app):
-            raise RuntimeError("HAP installation failed")
+        try:
+            if "install bundle successfully" not in self.hdc("install", app):
+                raise RuntimeError("HAP installation failed")
+        except (RuntimeError, OSError):
+            # The exclusive emulator was clean before dispatch. A lost reply
+            # can still mean the device installed the bundle.
+            if bundle in self.shell("bm dump -a"):
+                self.remove_bundle(bundle, {})
+            raise
 
     def remove_bundle(self, bundle, receipt):
         receipt["stopped"] = False

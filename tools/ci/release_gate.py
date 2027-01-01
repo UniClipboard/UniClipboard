@@ -94,6 +94,8 @@ def green(state, source, intent="full", anchor=None):
     # Older successful package and full runs did not require the pixel suite.
     if intent != "mobile" and proof.get("desktop_designspec") is not True:
         return False
+    if intent != "desktop" and proof.get("ios_pixels") != proof["source"]:
+        return False
     if not equivalent(proof["source"], source):
         return False
     if batch := state.get("active"):

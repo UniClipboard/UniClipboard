@@ -100,6 +100,7 @@
 - **Десктоп**: скачайте установщик для Windows (`.exe`/`.zip`), macOS (`.dmg`) или Linux (`.deb`/`.rpm`/`.AppImage`) на странице [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 - **iOS**: присоединитесь к публичному бета-тестированию через [TestFlight](https://testflight.apple.com/join/nyNQ8dQe).
 - **Android**: Скачайте APK со страницы [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Для 64-битной ARM используйте `arm64-v8a`, для 32-битной ARM — `armeabi-v7a`, для 64-битной x86 — `x86_64`. Требуется Android 10 (API 29) или новее.
+  - [Подайте заявку на бета-тестирование Unic в Google Play](https://docs.google.com/forms/d/e/1FAIpQLSfGJFrCWhScYAKbWqHHNG3_D6HvCf3Nf96vrYI5odf_7mdjKg/viewform). Укажите адрес электронной почты, который вы используете в Google Play. (`arm64-v8a`, `x86_64`)
 - **Только CLI**: выполните `npm install -g @uniclipboard/cli`, `brew install uniclipboard/tap/uniclipboard` или `nix profile install github:UniClipboard/UniClipboard#unic`.
 
 | Платформа | Пакетный менеджер | Установка |

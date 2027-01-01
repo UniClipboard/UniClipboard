@@ -5,7 +5,6 @@ import (
 	"context"
 	"iter"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
@@ -17,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/update"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/reportui"
+	reports "github.com/uniclipboard/unic/internal/supportreports"
 )
 
 // Policy creates edits against the borrowed settings projection. It has

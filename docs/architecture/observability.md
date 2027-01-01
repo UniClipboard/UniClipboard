@@ -52,6 +52,7 @@ paths:
   - app/desktop/internal/helper/startup_telemetry.go
   - app/desktop/cmd/unic-desktop/diagnostics_actions.go
   - app/desktop/internal/desktopapp/reports
+  - internal/supportreports
   - app/desktop/internal/desktopui/reportui
   - internal/logarchive
   - e2e/cli/logs_export_e2e_test.go
@@ -68,6 +69,7 @@ paths:
   - e2e/cli/sync_observability_e2e_test.go
   - e2e/syncpath
   - bindings/mobile/diagnostics.go
+  - bindings/mobile/support_reports.go
   - bindings/mobile/engine.go
   - bindings/mobile/resource.go
   - bindings/e2e/mobile-diagnostics
@@ -83,6 +85,7 @@ paths:
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/ios/Unic/RootSettings.swift
+  - app/ios/Unic/SupportReportSheet.swift
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
   - app/expo/src/lib/errorTracking.tsx
 ---
@@ -255,9 +258,9 @@ include `signal=traces` when metrics are enabled.
 
 Desktop shares a filtered report only after the user reviews the summary and
 confirms the upload. [Local log selection](../../internal/logarchive/export.go)
-is shared with offline export. [The client](../../app/desktop/internal/desktopapp/reports)
+is shared with offline export. [The client](../../internal/supportreports)
 uses the [support report contract](../contracts/observability-contract.md#desktop-support-reports)
-to select fields and contact the dedicated reports origin. It reads the
+to select fields and contact the dedicated reports origin. The Desktop adapter reads the
 [network proxy](../contracts/local-service-config-contract.md#network-proxy)
 from the active profile before each upload, status check, retry and deletion.
 The startup error screen uses the same client without relying on the service.
@@ -270,6 +273,26 @@ eligible within the original retry window. Each operation
 has its own key under the private profile's `support-reports` directory.
 Neither the ZIP nor the key is shared with support. Only an explicit copy
 action writes the public ID to the clipboard.
+
+## iOS support reports
+
+The native Diagnostics page opens a foreground [report sheet](../../app/ios/Unic/SupportReportSheet.swift)
+that shows a summary before each upload. The [mobile binding](../../bindings/mobile/support_reports.go)
+flushes local logs and delegates filtering, owner requests and journal updates
+to the shared client. Empty or unreadable disk snapshots can fall back to the
+local ring. The summary marks incomplete coverage. The sheet receives only
+summary and receipt fields. The host serializes work on a separate queue and
+keeps owner state in its private app container. Closing the sheet cancels
+outstanding work. Reopening reads saved reports without uploading. See the
+[iOS report contract](../contracts/observability-contract.md#ios-support-reports).
+
+To measure iOS report uploads over the last seven days, query the report
+service's private Durable Object for `SELECT object_key FROM reports WHERE
+received > unixepoch() - 604800`. Count the retained objects with
+`platform=ios` in their validated metadata. Each row represents one published
+report. Preview, cancellation, status checks, failed uploads and idempotent
+retries create no additional row. Deletions and purges remove rows from this
+count. This measures retained uploads and uses no new product event.
 
 ## Offline log archive
 

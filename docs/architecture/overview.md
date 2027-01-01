@@ -866,6 +866,13 @@ pause preserves the selected directions and notification preference.
 Background upload and download also require their corresponding automatic
 clipboard directions. The user can limit sync to Wi-Fi, choose overlay
 polling, ADB events or Shizuku and separately opt into SMS code capture.
+The background page groups receive and send controls in a bottom sheet.
+Network, SMS and system settings have separate sheets. The shared
+[method picker](../../app/android/src/main/java/BackgroundSheets.kt)
+keeps a tentative choice local until confirmation. Selecting a method does
+not grant access. When the host requests ADB setup, the page offers the
+host-provided command and a status refresh. The setup sheet closes when
+that step no longer applies.
 The host reapplies the recent-task preference on foreground entry.
 Android background settings show Shizuku as ready only when the authorized
 clipboard service is connected. While the first bind is pending, the page

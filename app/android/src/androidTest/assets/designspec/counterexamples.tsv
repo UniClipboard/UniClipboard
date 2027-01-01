@@ -15,6 +15,7 @@ AND-VISUAL-001	Locality	bleed	pressIsClippedToThePill	Square press feedback
 AND-VISUAL-002	Geometry	move	recipientTrackStartsAtTopAndFollowsConcentricCornersClockwise	Avatar loses inset track
 AND-VISUAL-003	Continuity	blank	genericImageFileShowsPreviewAndKeepsFileIdentity	Image file falls back to placeholder
 AND-GEOMETRY-001	Geometry	move	everyRouteInLight	Control displaced by metadata refresh
+AND-GEOMETRY-002	Geometry	move	methodPickerKeepsConfirmationInPlace	Method confirmation moves when guidance changes
 AND-LOCALITY-001	Locality	bleed	onlyTheChangedSwitchMayPaint	An unrelated switch repaints
 AND-IDENTITY-001	Identity	recreate	onlyMatchingPreviewChangesInvalidateACard	Unrelated preview recreated
 AND-STATE-001	Authenticity	wrong	everyRouteInDark	Same snapshot changes a toggle

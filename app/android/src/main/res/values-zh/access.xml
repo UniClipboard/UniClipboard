@@ -1,5 +1,5 @@
 <resources>
-    <string name="access_method">后台剪贴板访问方式</string>
+    <string name="access_method">后台读取方式</string>
     <string name="access_poll">定时轮询</string>
     <string name="access_event">ADB 事件</string>
     <string name="access_shizuku">Shizuku</string>

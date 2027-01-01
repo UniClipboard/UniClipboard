@@ -263,26 +263,40 @@ In **Clipboard**, tap a card to see its details or double-tap to copy it. To kee
 
 ### Background Auto-Sync
 
-Open **Settings → Background**, turn on **Background**, and tap **Continue**. Allow notifications if Android asks. First-time setup turns on both background directions and the persistent notification.
+Open **Settings → Background**, turn on **Background sync** at the top, and tap **Continue**. Allow notifications if Android asks. This enables **Receive in background**, **Send in background**, and **Persistent service notification**, even if you previously switched them off.
 
-- **Receive in background** works when **Auto-copy received** is on. **Send in background** works when **Auto-send copied** is on and you've set up clipboard access.
-- Keep **Persistent service notification** on to help Android keep Unic running. Use **Ignore battery optimizations** to open the Android power settings and allow Unic to run in battery saver.
-- Turn off **Use mobile data in the background** to limit background sync to Wi-Fi.
-- To pause background sync, turn off **Background**. Turn it back on to resume with your previous options.
+Tap **Receive and send** to choose what syncs. If a background switch is dimmed, turn on **Background sync** and the matching automatic option first.
+
+- To receive in the background, turn on **Auto-copy received** and **Receive in background**.
+- To send what you copy in other apps, turn on **Auto-send copied** and **Send in background**. Tap **Continue** if prompted, then [set up background clipboard access](#background-clipboard-access-methods).
+
+Return to **Background** to adjust these options.
+
+- Keep **Persistent service notification** on to help Android keep Unic running. Use **System and display → Ignore battery optimizations** to open the Android power settings and allow Unic to run in battery saver.
+- Under **Sync network**, turn off **Use mobile data in the background** to limit background sync to Wi-Fi.
+- To pause without losing your settings, tap **Pause** in Unic’s persistent notification. When you see **Temporarily paused** at the top of the page, turn on **Background sync** to resume with your previous options.
 
 ### Background Clipboard Access Methods
 
-To send what you copy in other apps, open **Settings → Background → Background clipboard access** and choose a method. Then follow the permission steps shown below the setting.
+Unic prompts you to choose a method when you enable background sync. You can change it later in **Settings → Background → Background clipboard access**.
+
+Select a new method and tap the button at the bottom, such as **Switch to Shizuku**. Tap **Cancel** to discard your choice. To keep the method marked **Currently selected**, just close the sheet.
 
 | Method | Experience & Trade-offs | Requirements |
 |---|---|---|
-| **[Shizuku](https://shizuku.rikka.app/)** (Recommended) | Checks every second without an overlay, slowing to every 2 seconds after 30 seconds of no changes; also helps bypass clipboard blocks on systems like MIUI | Install, start, and grant Shizuku permission on the phone (typically needs restarting after reboot) |
-| **ADB events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must re-run after reinstalling) |
-| **Timed polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; may interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
+| **[Shizuku](https://shizuku.rikka.app/)** (recommended) | Checks every second without an overlay. After 30 seconds without changes, it checks every 2 seconds | Install and start Shizuku on your phone, then authorize Unic. You may need to restart Shizuku after rebooting |
+| **ADB events** | Reads only when you copy, reducing interruptions and battery use | Requires overlay permission, USB debugging, and a computer. Run the permission command once per installation |
+| **Timed polling** (default) | No computer needed. Briefly takes focus every second, which can interrupt typing, dismiss the keyboard, or disrupt full-screen apps | Requires overlay permission. Best for a quick trial |
 
-After setting up a method, look for **Access configured**. If Shizuku is unavailable, tap **Open Shizuku or its setup guide**, start Shizuku, then return and tap **Refresh**.
+If **Background clipboard access** shows **Setup required**, follow the prompt at the top of the page.
 
-If you also want Unic to capture codes from new text messages, turn on **Capture SMS verification codes**. After granting SMS permission, turn it on again to confirm. Captured codes can enter your history and sync to trusted devices.
+- For **Shizuku**, tap **Set up** to start Shizuku or authorize Unic as prompted. Return to Unic and tap the **Refresh** icon at the top right. If prompted to remove a MIUI clipboard restriction, review the system setting before confirming.
+- For **Timed polling** and **ADB events**, tap **Set up**, allow Unic to display over other apps, then return to Unic.
+- For **ADB events**, also grant access to system logs. Tap **View steps**, enable USB debugging on your phone, and connect it to a trusted computer with a USB cable. Tap **Copy ADB command** on your phone. Run that command on the computer, then tap **Check permission** on your phone.
+
+Look for **Access configured** under **Background clipboard access**. If you still can’t send, check both sending switches under **Receive and send**.
+
+To capture codes from new text messages, open **Background → SMS codes** and turn on **Capture SMS verification codes**. After granting SMS permission, turn it on again to confirm. Keep **Auto-send copied** on. For background capture, also enable **Background sync** and **Send in background**. Captured codes can enter your history and sync to trusted devices.
 
 ### In-App Updates & F-Droid
 

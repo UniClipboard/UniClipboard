@@ -166,7 +166,7 @@ Android 绑定通过 `bind-android.py` 让 Go 回收器使用 `madvdontneed=1`�
 
 在「设置 → 后台运行」确认开启后台同步。首次开启同时启用后台接收、发送和常驻通知，实际收发还取决于「收到自动复制」和「复制自动发送」。临时停止后恢复会保留之前的配置。关闭常驻通知后，系统可能中止进程。移动数据、电池优化、最近任务隐藏和短信验证码分别设置。授权短信后还需再次打开开关。
 
-点击「后台剪贴板访问方式」比较并选择方案。定时轮询需要悬浮窗，可能打断输入。ADB 事件需要悬浮窗与一次性电脑授权，页面提供当前包的命令。Shizuku 需要先启动服务再授权，遇到 MIUI 限制时在确认后处理。返回本页检查授权和连接状态。仅在专用测试设备上验证真实后台收发。
+点击「后台读取方式」比较方案，选中后点按底部按钮确认切换。定时轮询需要悬浮窗，可能打断输入。ADB 事件需要悬浮窗与一次性电脑授权，点按「查看步骤」可复制当前包的命令。Shizuku 需要先启动服务再授权，遇到 MIUI 限制时在确认后处理。返回本页检查授权和连接状态。仅在专用测试设备上验证真实后台收发。
 
 ### 导航和配对
 
@@ -252,6 +252,13 @@ adb -s "$SERIAL" shell am instrument -w app.uniclipboard.android.dev.test/androi
 12. 在获准的双端实验配置中，用一次性样本分别验证点按直发、长按多选、取消和一键群发。提交前撤销的目标不得收到内容。关闭面板后从首页右下角恢复进行中的传输。对照接收端历史与发送端回执，仅 remote_received 表示远端已接收。检查接收前的排队、等待确认和中转暂存不会提前标为已发送。
 
 ## Android pixel gate
+
+Background settings use a status card and bottom sheets for directions,
+network, SMS, system options and clipboard access. In `SectionUiTest`, check
+that a tentative method selection does not write a preference, the current
+method survives cancellation, and the ADB setup sheet follows the host status.
+On a disposable emulator, inspect the picker with a narrow viewport and
+long translated labels. Keep the action visible while scrolling the choices.
 
 Use the [Android gate skill](../../.agents/skills/unic-android-ui-gate/SKILL.md) for the eight invariants and how to add a scene.
 The [mobile release gate](../../.github/workflows/release-gate.yml) requires successful

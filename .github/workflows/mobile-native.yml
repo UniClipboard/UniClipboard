@@ -2,6 +2,10 @@ name: Mobile native acceptance
 
 on:
   workflow_call:
+    outputs:
+      ios_pixels:
+        description: Source commit verified by the iOS pixel suite
+        value: ${{ jobs.test.outputs.ios_pixels }}
     inputs:
       platform:
         type: string
@@ -122,6 +126,8 @@ jobs:
 
   test:
     needs: build
+    outputs:
+      ios_pixels: ${{ steps.pixels.outputs.ios_pixels }}
     runs-on: >-
       ${{ inputs.platform == 'ios' && (inputs.macbook_ios
           && format('unic-mac-{0}-{1}-iostest', github.run_id, github.run_attempt)
@@ -214,10 +220,27 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
           python3 -m pip install Pillow==12.1.1
-          node e2e/run.mjs --suite pixels --platform ios --device "$device" \
+          mkdir -p e2e/results
+          node e2e/run.mjs --suite pixels --output e2e/results/ios-pixels --platform ios --device "$device" \
             --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
           node e2e/run.mjs --suite native --platform ios --device "$device" \
             --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
+      - name: Verify iOS pixel evidence for release
+        id: pixels
+        if: inputs.platform == 'ios'
+        working-directory: app/mobile/e2e/results/ios-pixels
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          jq -es --arg source "$SOURCE_SHA" --slurpfile report pixels.json '
+            select(length == 1) | .[0] |
+            .status == "passed" and .platform == "ios" and .suite == "pixels" and
+            .completed == ["pixels"] and .testSource == {commit: $source, worktreeSha256: null} and
+            .buildSource == .testSource and [.pixels] == $report and
+            (.pixels.light.native.routes | length > 0) and (.pixels.dark.native.routes | length > 0)
+          ' receipt.json
+          echo "ios_pixels=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
       - name: Test Android emulator
         if: inputs.platform == 'android'
         shell: bash

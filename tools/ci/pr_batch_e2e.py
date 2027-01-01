@@ -63,6 +63,8 @@ elif "/actions/runs/" in sys.argv[2]:
             sys.exit(0)
         if run == "806":
             scopes["both"].update(status=os.environ["JOINT_RESULT"], controller=source, attempt=1)
+            if os.environ["JOINT_RESULT"] == "success":
+                scopes["both"].update(ios_pixels=source, desktop_designspec=True)
             state.write_text(json.dumps(ledger))
     if ledger.get("active", {}).get("run") == run:
         print(json.dumps(dict(id=int(run), path=".github/workflows/batch-checks.yml", event="push",
@@ -91,6 +93,8 @@ elif sys.argv[2].endswith("/batch-checks.yml/dispatches"):
     run = 100 + len(log.read_text().splitlines())
     env = dict(os.environ, RELEASE_SOURCE=source, RELEASE_INTENT=data["inputs"]["release_intent"], GITHUB_EVENT_NAME="workflow_dispatch",
                GITHUB_RUN_ID=str(run), SOURCE_SHA=source, SUCCESS=os.getenv("FIXTURE_SUCCESS", "true"))
+    env["CHECK_RESULTS"] = json.dumps({"desktop_designspec": {"result": "success"},
+                                       "mobile": {"result": "success", "outputs": {"ios_pixels": source}}})
     cmd = [sys.executable, "-B", env["CONTROLLER"]]
     Path(env["GITHUB_OUTPUT"]).write_text("")
     subprocess.run(cmd + ["claim"], env=env, check=True, stdout=sys.stderr)
@@ -126,7 +130,6 @@ def exercise(repo):
                GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="ci@example.invalid")
     for k in ("GH_TOKEN", "GITHUB_TOKEN", "CHECK_RESULTS", "GITHUB_STEP_SUMMARY", "RELEASE_SOURCE", "RELEASE_INTENT", "DAILY"):
         env.pop(k, None)
-    env["CHECK_RESULTS"] = json.dumps({"desktop_designspec": {"result": "success"}})
     (repo / "gh").write_text(GH)
     (repo / "gh").chmod(0o700)
     results = {}
@@ -136,6 +139,11 @@ def exercise(repo):
 
     def invoke(label, command, run, ok=True, **kwargs):
         (repo / "output").write_text("")
+        if command == "finish" and "CHECK_RESULTS" not in kwargs:
+            kwargs["CHECK_RESULTS"] = json.dumps({
+                "desktop_designspec": {"result": "success"},
+                "mobile": {"result": "success", "outputs": {"ios_pixels": kwargs["SOURCE_SHA"]}},
+            })
         result = subprocess.run([sys.executable, "-B", SCRIPT, command], cwd=repo,
                                 env=dict(env, GITHUB_RUN_ID=str(run), **kwargs), capture_output=True,
                                 text=True, timeout=45, check=False)
@@ -182,10 +190,15 @@ def exercise(repo):
     assert not invoke("nine", "claim", 1)
     release("early-release", tips[8], True)
     release("same-source", tips[8], False)
-    # A successful pre-gate run can cover mobile, never desktop or joint releases.
+    # Each product needs its own pixel evidence, including when reusing a joint run.
     receipt = repo / "ledger.json"
     prior = receipt.read_bytes()
     dispatches = (repo / "dispatches").read_bytes()
+    history = json.loads(prior)
+    assert history["packages"][tips[8]]["both"].pop("ios_pixels") == tips[8]
+    for product in ("desktop", "mobile", "both"):
+        receipt.write_text(json.dumps(history))
+        release("missing-ios-" + product, tips[8], product != "desktop", intent=product)
     history = json.loads(prior)
     assert history["packages"][tips[8]]["both"].pop("desktop_designspec") is True
     receipt.write_text(json.dumps(history))
@@ -222,6 +235,10 @@ def exercise(repo):
     assert (repo / "ledger.json").read_bytes() == checked
     # A verified tip can already have a receipt before the daily schedule runs.
     ledger["cursor"] = start
+    assert ledger["gates"][tips[8]].pop("ios_pixels") == tips[8]
+    receipt.write_text(json.dumps(ledger))
+    assert invoke("daily-missing-ios", "claim", 89, **daily) == expected
+    ledger["gates"][tips[8]]["ios_pixels"] = tips[8]
     assert ledger["gates"][tips[8]].pop("desktop_designspec") is True
     receipt.write_text(json.dumps(ledger))
     assert invoke("daily-missing-pixels", "claim", 89, **daily) == expected
@@ -300,10 +317,20 @@ def exercise(repo):
                SOURCE_SHA=tips[7], SUCCESS="true", CHECK_RESULTS=json.dumps(evidence), **scopes)
         assert json.loads((repo / "ledger.json").read_bytes())["packages"][tips[7]]["desktop"]["status"] == "failure"
         (repo / "ledger.json").write_bytes(snapshot)
+    for result in ("skipped", "failure", "cancelled", "missing", "wrong-source"):
+        evidence = {"result": result, "outputs": {"ios_pixels": tips[7]}}
+        if result in ("missing", "wrong-source"):
+            evidence = {"result": "success", "outputs": {} if result == "missing" else {"ios_pixels": tips[6]}}
+        invoke("reject-ios-" + result, "finish", 200, False, RELEASE_INTENT="mobile",
+               SOURCE_SHA=tips[7], SUCCESS="true", CHECK_RESULTS=json.dumps({"mobile": evidence}), **scopes)
+        assert json.loads((repo / "ledger.json").read_bytes())["packages"][tips[7]]["mobile"]["status"] == "failure"
+        (repo / "ledger.json").write_bytes(snapshot)
     for n, product in ((201, "desktop"), (200, "mobile")):
         pixel_result = "skipped" if product == "mobile" else "success"
         invoke("record-" + product, "finish", n, RELEASE_INTENT=product,
-               CHECK_RESULTS=json.dumps({"desktop_designspec": {"result": pixel_result}}),
+               CHECK_RESULTS=json.dumps({"desktop_designspec": {"result": pixel_result},
+                                         "mobile": {"result": "success" if product == "mobile" else "skipped",
+                                                    "outputs": {"ios_pixels": tips[7]} if product == "mobile" else {}}}),
                SOURCE_SHA=tips[7], SUCCESS="true", **scopes)
     parallel = json.loads((repo / "ledger.json").read_text())
     assert parallel["active"] == json.loads(running)["active"] and parallel["cursor"] == start
@@ -504,6 +531,10 @@ def exercise(repo):
         source=head, intent="mobile", run="915", attempt=1, controller=squash, status="success")
     accepted["active"]["source"] = accepted["active"]["prs"][-1]["sha"] = amended
     (repo / "ledger.json").write_text(json.dumps(accepted))
+    release("squash-missing-ios-proof", head, False, False, "mobile", error="Unresolved ten-PR batch",
+            RELEASE_PULLS=json.dumps([pr]))
+    accepted["packages"][head]["mobile"]["ios_pixels"] = head
+    (repo / "ledger.json").write_text(json.dumps(accepted))
     release("exact-squash-proof-before-new-batch", head, False, intent="mobile", RELEASE_PULLS=json.dumps([pr]))
     (repo / "ledger.json").write_bytes(locked)
     release("squash-reject-different-tree", head, False, False, "mobile",
@@ -570,10 +601,37 @@ def exercise(repo):
     return results
 
 
+def ios_pixel_receipt(steps, source):
+    run, = [step for step in steps if "--suite pixels" in step.get("run", "")]
+    check, = [step for step in steps if step.get("id") == "pixels"]
+    assert run["if"] == check["if"] == "inputs.platform == 'ios'"
+    assert run["run"].index("--suite pixels") < run["run"].index("--suite native")
+    assert "--output e2e/results/ios-pixels" in run["run"]
+    assert check["working-directory"] == "app/mobile/e2e/results/ios-pixels"
+    assert check["env"]["SOURCE_SHA"] == "${{ inputs.source_sha }}"
+    identity = {"commit": source, "worktreeSha256": None}
+    report = {theme: {"native": {"routes": {"fixture": {}}}} for theme in ("light", "dark")}
+    receipt = dict(status="passed", platform="ios", suite="pixels", completed=["pixels"],
+                   testSource=identity, buildSource=identity, pixels=report)
+    with TemporaryDirectory() as tmp:
+        output = Path(tmp) / "outputs"
+        env = dict(os.environ, SOURCE_SHA=source, GITHUB_OUTPUT=str(output))
+        for changes in ({}, {"empty": True}, {"status": "failed"}, {"completed": []}, {"buildSource": {"commit": "old"}},
+                        {"testSource": dict(identity, worktreeSha256="dirty")}, {"pixels": {"light": report["light"]}}):
+            output.write_text("")
+            data = dict(receipt, **changes)
+            (Path(tmp) / "receipt.json").write_text("" if changes.get("empty") else json.dumps(data))
+            (Path(tmp) / "pixels.json").write_text(json.dumps(data["pixels"]))
+            result = subprocess.run(["bash", "-eo", "pipefail", "-c", check["run"]], env=env, cwd=tmp)
+            assert (result.returncode == 0) == (not changes)
+            assert output.read_text().strip() == ("" if changes else "ios_pixels=" + source)
+
+
 def mobile_archives(jobs):
     pack, = [step["run"] for step in jobs["build"]["steps"] if step.get("id") == "pack"]
     verify, = [step["run"] for step in jobs["test"]["steps"] if "DIGEST" in step.get("env", {})]
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    ios_pixel_receipt(jobs["test"]["steps"], source)
     for platform in ("android", "ios"):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -702,7 +760,12 @@ def main():
     assert mobile["engine"]["needs"] == "build-engine"
     assert mobile["native"]["uses"] == "./.github/workflows/mobile-native.yml"
     assert set(mobile["native"]["strategy"]["matrix"]["platform"]) == {"ios", "android"}
-    mobile_archives(load_yaml(workflows / "mobile-native.yml")["jobs"])
+    native = load_yaml(workflows / "mobile-native.yml")
+    for workflow, job in ((native, "test"), (load_yaml(workflows / "check-mobile.yml"), "native")):
+        output = workflow_on(workflow)["workflow_call"]["outputs"]["ios_pixels"]
+        assert output["value"] == "${{ jobs." + job + ".outputs.ios_pixels }}"
+    assert native["jobs"]["test"]["outputs"]["ios_pixels"] == "${{ steps.pixels.outputs.ios_pixels }}"
+    mobile_archives(native["jobs"])
     for file in ("mobile-native", "native-desktop-target"):
         pair = load_yaml(workflows / (file + ".yml"))["jobs"]
         assert pair["test"]["needs"] == "build"

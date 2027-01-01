@@ -22,7 +22,7 @@ var settingsSections = []settingsSectionSpec{
 			{ID: "appearance", Label: "外观", Icon: desktopkit.IconSun},
 			{ID: "shortcuts", Label: "快捷键", Icon: desktopkit.IconKeyboard},
 			{ID: "quickPanel", Label: "快捷面板", Icon: desktopkit.IconQuickPanel},
-			{ID: "drop", Label: "闪传", Icon: desktopkit.IconSend},
+			{ID: "drop", Label: "闪传", Icon: desktopkit.IconRadar},
 			{ID: "copyFeedback", Label: "复制反馈", Icon: desktopkit.IconCopy},
 			{ID: "notifications", Label: "通知", Icon: desktopkit.IconChat},
 		},

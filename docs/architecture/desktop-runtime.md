@@ -1695,11 +1695,22 @@ Unsupported OS paste and semantic classifications remain separate from retrieval
 ## Drop
 
 Settings > Drop (闪传 in Chinese) edits [desktop.drop](../contracts/local-service-config-contract.md#desktop-drop).
-Helper registers a modifier transition callback on Windows or macOS. On X11
-the resident shortcut connection watches XDND ownership through XFixes and
-samples modifiers during the drag. Wayland skips registration. The gesture in
-`app/desktop/internal/helper/drop.go` shares the hold indicator. Only the
-mouse-first gesture claims the configured hold. Drop adds no idle sampling loop.
+Helper watches both drag motion and the optional modifier hold. On macOS,
+AppKit requires a fresh drag pasteboard with an advertised supported format
+after primary-button down. Helper reads no payload. Windows samples only
+between drag WinEvents. X11 shares its existing XFixes XDND observation.
+Wayland skips registration. No platform polls while idle.
+
+The resident thread owns the detector in `app/desktop/internal/helper/drop_motion.go`.
+Two reversals within 600 ms require three strokes, each returning within
+about 35 degrees. The minimum travel per stroke is 20 logical points for
+Light, 30 for Medium (default), or 45 for Strong. Changing the strength
+discards the current gesture. Compare the first two
+completed lengths within a factor of three to reject overshoot after a
+long approach. The first successful trigger cancels the hold indicator.
+Ignore further activations during that observed drag. Release, pause and
+unregistration discard the samples. A modifier pressed before dragging
+still follows the keyboard-only shortcut policy.
 
 For held drags the radar opens centered on the pointer or beside it near a work area edge. If neither placement is safe the gesture ends without opening a window.
 The private Drop command enters the Quick Panel role before clipboard panel
@@ -1737,6 +1748,7 @@ the material visible without activating the window. The renderer keeps an
 opaque background if the material is unavailable, transparency is reduced
 or high contrast is enabled. macOS rounds the window at 26 DIPs.
 
+The close button precedes the title on macOS and follows the gear on Windows and X11.
 The header gear closes the radar and opens Settings > Drop through the
 existing main-window route. The panel role waits for this request to finish
 before retiring. The close button dismisses the radar without navigating.

@@ -61,6 +61,9 @@ These settings control how the desktop app looks and works. The CLI also uses th
 | `download_proxy` | `"auto"` | [Network proxy](#network-proxy). An omitted or empty value also selects automatic settings. Manual settings support HTTP and SOCKS5. |
 | `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
 | `drop.enabled` | `true` | Toggle [Drop](../core-features/drop) in **Settings → Drop** on Windows, macOS or Linux with X11 |
+| `drop.disable_shake` | `false` | Set to `true` to turn off **Shake the pointer** and hide **Shake strength** |
+| `drop.shake_strength` | `"medium"` | Required pointer movement for each stroke. Choose `"light"`, `"medium"` or `"strong"` |
+| `drop.disable_hold` | `false` | Set to `true` to turn off **Hold a key** and hide its key and duration |
 | `drop.key` | `"alt"` | Key to hold after starting a drag. Choose `"alt"` (Option on macOS), `"shift"` or `"ctrl"` |
 | `drop.hold_ms` | `500` | Hold duration in milliseconds. Choose `500`, `750`, `1000` or `1500` |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | [Quick Panel](../core-features/quick-panel) shortcut. Also accepts ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, `"Win+V"` (Windows only), or `""` (off) |

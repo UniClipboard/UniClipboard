@@ -358,7 +358,7 @@ func Default() Config {
 			Mode:               "normal",
 			QuickPanelShortcut: preferences.DefaultQuickPanelShortcut(),
 			QuickPanelCache:    QuickPanelCacheLow,
-			Drop:               preferences.DesktopDrop{Enabled: true, Key: "alt", HoldMS: 500},
+			Drop:               preferences.DesktopDrop{Enabled: true, Key: "alt", HoldMS: 500, ShakeStrength: "medium"},
 			CopyFeedback:       preferences.CopyFeedback{Position: "cursor", Text: true, Images: true, Files: true, Preview: true},
 			Cue: DesktopCue{
 				DurationMS: DefaultCueDurationMS,
@@ -559,7 +559,7 @@ func (c Config) Validate() error {
 		return errors.New(`desktop.quick_panel_position: must be "center", "cursor" or "caret"`)
 	}
 	if !c.Desktop.Drop.Valid() {
-		return errors.New("invalid desktop.drop.key or desktop.drop.hold_ms")
+		return errors.New("invalid desktop.drop.key, desktop.drop.hold_ms or desktop.drop.shake_strength")
 	}
 	switch c.Desktop.CopyFeedback.Position {
 	case "", "cursor", "left", "right":
@@ -736,6 +736,9 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # "global.toggleQuickPanel" = ["hold:alt:2s"]  # hold Alt for two seconds, replacing the preset
 # [desktop.drop]
 # enabled = true
+# disable_shake = false
+# shake_strength = "medium" # light, medium, strong
+# disable_hold = false
 # key = "alt" # alt (Option on macOS), ctrl, shift
 # hold_ms = 500 # 500, 750, 1000, 1500
 # [desktop.copy_feedback]

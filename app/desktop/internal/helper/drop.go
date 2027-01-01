@@ -14,7 +14,7 @@ import (
 type dropSource interface {
 	holdSource
 	DropButtonDown() bool
-	WatchDropKey(string, func(bool)) func()
+	WatchDrop(string, func(bool), func(int, int, bool)) func()
 	PanelHoldChord(string) func(bool) bool
 }
 
@@ -68,18 +68,67 @@ func (g *globalShortcuts) bindDrop(cfg preferences.DesktopDrop, paused bool, fir
 	if source == nil {
 		return
 	}
+	d.cfg = cfg
+	var shake dropShake
+	var opened, stopped, tracking bool
+	open := func() {
+		if !opened && !stopped && g.ctx.Err() == nil {
+			opened = true
+			d.clear()
+			fire()
+		}
+	}
+	var motion func(int, int, bool)
+	if !cfg.DisableShake {
+		travel := shakeTravelSquared(cfg.ShakeStrength)
+		motion = func(x, y int, active bool) {
+			if stopped {
+				return
+			}
+			if !active {
+				tracking = false
+				shake = dropShake{}
+				opened = false
+				d.clear()
+				return
+			}
+			tracking = true
+			if !opened && shake.move(x, y, time.Now(), travel) && source.DropButtonDown() {
+				open()
+			}
+		}
+	}
+	var keyChanged func(bool)
+	if !cfg.DisableHold {
+		keyChanged = g.dropHold(source, cfg, func() {
+			if !tracking {
+				fire()
+			} else {
+				open()
+			}
+		})
+	}
+	if motion == nil && keyChanged == nil {
+		return
+	}
+	if remove := source.WatchDrop(cfg.Key, keyChanged, motion); remove != nil {
+		d.remove = func() { stopped = true; remove() }
+	}
+}
+
+func (g *globalShortcuts) dropHold(source dropSource, cfg preferences.DesktopDrop, fire func()) func(bool) {
+	d := &g.drop
 	read := source.HoldKey(cfg.Key)
 	if read == nil {
-		return
+		return nil
 	}
 	down, available := read()
 	down = down || !available
-	d.cfg = cfg
 	post := d.post
 	if post == nil {
 		post = resident.Post
 	}
-	d.remove = source.WatchDropKey(cfg.Key, func(pressed bool) {
+	return func(pressed bool) {
 		if down == pressed {
 			return
 		}
@@ -119,5 +168,5 @@ func (g *globalShortcuts) bindDrop(cfg preferences.DesktopDrop, paused bool, fir
 			d.timer = time.AfterFunc(min(20*time.Millisecond, duration-elapsed), func() { post(sample) })
 		}
 		d.timer = time.AfterFunc(20*time.Millisecond, func() { post(sample) })
-	})
+	}
 }

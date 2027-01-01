@@ -65,4 +65,11 @@ export default async function run(ctx) {
     await id("detail-back").tap();
     await expect(id("detail-back")).toBeHidden();
   }
+
+  // Image I/O previews this 2x2 BMP. The clipboard codec cannot convert it.
+  await openFile("preview-only.bmp", Buffer.from(
+    "Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", "base64"));
+  await expect(id("detail-copy")).toBeHidden();
+  await expect(id("detail-quick-saveFile")).toBeVisible();
+  await app.screenshot("preview-only-bmp");
 }

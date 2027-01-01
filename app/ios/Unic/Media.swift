@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Serialize bitmap decoding outside the main and Engine queues. A fast scroll
 // can enqueue several large originals before the first card finishes drawing.
@@ -32,7 +33,11 @@ actor HistoryImageDecoder {
       edge = min(originalEdge, Int(ceil(Double(width) * ratio)))
       if sourceFile.temporary {
         // Match internal/imagepreview source limits without disabling large previews.
-        copyable = originalEdge <= 8192 && sourceWidth <= 20_000_000 / sourceHeight
+        if originalEdge <= 8192, sourceWidth <= 20_000_000 / sourceHeight,
+           let type = CGImageSourceGetType(source) as String?,
+           let mime = UTType(type)?.preferredMIMEType {
+          copyable = IOSClipboardFormats.images.contains(mime)
+        }
         // Bound file preview bitmaps even for extreme zoom factors.
         let aspect = Double(originalEdge) / Double(min(sourceWidth, sourceHeight))
         edge = min(edge, Int((16_000_000 * aspect).squareRoot()))

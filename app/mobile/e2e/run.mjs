@@ -441,7 +441,7 @@ try {
         asApp(["mkdir", "-p", files, `${base}/cache`]);
         asApp(["tar", "--no-same-owner", "-xf", "-", "-C", files], { input });
         asApp(["mv", `${files}/temp_files`, `${base}/cache/temp_files`]);
-        const launchArgs = [...shell, "am", "start", "-W", "-n", `${appId}/.MainActivity`];
+        const launchArgs = [...shell, "am", "start", "-W", "-n", `${appId}/app.uniclipboard.engine.HomeActivity`];
 
         async function verifyImport(stage, expected) {
           if (asApp(["sha256sum", source]).split(/\s+/)[0] !== manifest.android.db_sha256)
@@ -553,7 +553,7 @@ try {
             }
           } else {
             await command("adb", [...shell, "am", "force-stop", appId], "stop-app");
-            const args = [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"];
+            const args = [...shell, "am", "start", "-W", "-n", appId + "/app.uniclipboard.engine.HomeActivity"];
             if (name === "android-pair-scan") args.push("--es", "UNIC_E2E_EMPTY_SCANNER", "1");
             const launch = await command("adb", args, name + "-launch");
             if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not start the test app");
@@ -561,7 +561,7 @@ try {
         }
         if (options.platform === "android" && (name === "live-history" || name === "live-history-batch-delete")) {
           const text = name === "live-history" ? "Unic Mobile E2E" : "Unic Mobile Delete E2E";
-          await command("adb", ["-s", options.device, "shell", `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}' -n ${appId}/.MainActivity`], `${name}-seed-share-intent`);
+          await command("adb", ["-s", options.device, "shell", `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}' -n ${appId}/app.uniclipboard.engine.HomeActivity`], `${name}-seed-share-intent`);
         }
         if (name === "live-history-delete") {
           const adb = ["-s", options.device];
@@ -591,7 +591,7 @@ try {
             const launch = await command("adb", [
               ...adb, "shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "image/png",
               "--grant-read-uri-permission", "-d", uri, "--eu", "android.intent.extra.STREAM", uri,
-              "-n", `${appId}/.MainActivity`,
+              "-n", `${appId}/app.uniclipboard.engine.HomeActivity`,
             ], "seed-image-share-intent");
             receipt.imageShareStatus = launch.match(/^Status: (ok|timeout|error)$/m)?.[1] ?? "unknown";
             if (receipt.imageShareStatus !== "ok") throw new SuiteError("Android Emulator could not share the history image fixture");

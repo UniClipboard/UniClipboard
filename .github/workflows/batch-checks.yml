@@ -90,7 +90,7 @@ jobs:
   mobile:
     needs: claim
     if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'desktop'
-    uses: ./.github/workflows/check-expo.yml
+    uses: ./.github/workflows/check-mobile.yml
     with:
       packages_only: ${{ needs.claim.outputs.intent != 'full' }}
       source_sha: ${{ needs.claim.outputs.source }}

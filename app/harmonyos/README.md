@@ -25,7 +25,7 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode=de
 ./sign-emulator.sh
 ```
 
-Both targets run `scripts/prepare-ui.sh` to copy the shared Expo identity mapping, pixel renderer, domain colors, navigation scroll thresholds, search dismissal distance, word selection helpers and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
+Both targets run `scripts/prepare-ui.sh` to copy the HarmonyOS identity mapping, pixel renderer, domain colors, navigation scroll thresholds, search dismissal distance, word selection helpers and app artwork into ignored build inputs. Run it again with `./scripts/prepare-ui.sh "$PWD"` if those files change between builds. Rebuild the shared library after changing the Go sources. The script produces an arm64 shared library and its C header. Native binaries and signing output stay outside Git. The signing script uses the public OpenHarmony SDK test certificate, verifies the result, and only signs the development bundle. Never distribute this package as a production build. Use DevEco Studio signing with the appropriate development profile for authorized devices.
 
 ## Launch
 
@@ -123,7 +123,7 @@ hdc -t "$target" install -r build/demo/entry/build/default/outputs/default/entry
 hdc -t "$target" shell aa start -a EntryAbility -b app.uniclipboard.harmony.demo.dev
 ```
 
-Choose a scene from the catalog. Use Back to close an overlay or subpage and return to the catalog. To launch a specific scene, pass `--ps UNIC_DEMO_SCENE home` to the start command. The supported main and onboarding scenes come from [Expo's registry](../expo/src/engine/demoScenes.json). Only the demo entry point reads the selector. Unknown names open the catalog.
+Choose a scene from the catalog. Use Back to close an overlay or subpage and return to the catalog. To launch a specific scene, pass `--ps UNIC_DEMO_SCENE home` to the start command. The supported main and onboarding scenes come from [the demo registry](demo/demoScenes.json). Only the demo entry point reads the selector. Unknown names open the catalog.
 
 The demo contains no native library or network grants. It stores changes in memory and simulates local copy, saving, peer review and sending. It cannot authenticate, scan, pair real devices, modify the system clipboard, export files or migrate a profile. The native package does not contain the catalog or demo seed. The HarmonyOS application starts with a new profile. The catalog omits the legacy setup stage used by other platforms. The settings and permission copy describe HarmonyOS behavior. For a reproducible screenshot set see [the scene suite](../../e2e/mobile/README.md#harmonyos-scenes).
 

@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FIXTURE = "app.uniclipboard.e2e.clipboard"
-APP = "app.uniclipboard.android.dev.MainActivity"
+APP = "app.uniclipboard.engine.HomeActivity"
 
 
 class Failure(Exception):

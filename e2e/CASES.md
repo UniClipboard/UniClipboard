@@ -86,10 +86,9 @@ its existing suite before changing that suite.
 | Expo to Swift preferences | E3, same disposable iOS Simulator. Set capture off and automatic application on in Expo. Install Swift over it and verify both settings and completed setup. | [Upgrade replay](../app/ios/README.md#simulator-acceptance), [upgrade](../app/mobile/e2e/flows/ios-native-upgrade.mjs) |
 | History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.android.dev`). Foreground image intake requires fixture readback before checking history. | [Mobile driver](mobile/README.md), [Mobile execution](../app/mobile/e2e/README.md), flow groups below |
 | Android paired-device detail sheet | E3, disposable Android emulator with the demo APK. Open the same peer five times. Reject early exposure, disappearance and reversed entry motion in the recording. | [Android shell and DesignSpec replay](../app/mobile/e2e/README.md#android-device-sheet) |
-| HarmonyOS UI scenes | E3, disposable emulator. Check the Expo scenes, package separation, [nearby pairing in Add Device](mobile/README.md#harmonyos-nearby-pairing), [history layouts and navigation](mobile/README.md#harmonyos-history-motion), [record detail and long press](mobile/README.md#harmonyos-record-surfaces), [history search and keyboard](mobile/README.md#harmonyos-search), [selection editing, shortcuts, devices and settings](mobile/README.md#harmonyos-content-and-settings), nested returns, swipe actions, pagination, paused sync, recipients, onboarding and [single-tap approval, rejection and cancellation](mobile/README.md#harmonyos-approval-motion). | [Scene suite](mobile/README.md#harmonyos-scenes) · [Runner](mobile/harmony_scenes.py) |
+| HarmonyOS UI scenes | E3, disposable emulator. Check the HarmonyOS scenes, package separation, [nearby pairing in Add Device](mobile/README.md#harmonyos-nearby-pairing), [history layouts and navigation](mobile/README.md#harmonyos-history-motion), [record detail and long press](mobile/README.md#harmonyos-record-surfaces), [history search and keyboard](mobile/README.md#harmonyos-search), [selection editing, shortcuts, devices and settings](mobile/README.md#harmonyos-content-and-settings), nested returns, swipe actions, pagination, paused sync, recipients, onboarding and [single-tap approval, rejection and cancellation](mobile/README.md#harmonyos-approval-motion). | [Scene suite](mobile/README.md#harmonyos-scenes) · [Runner](mobile/harmony_scenes.py) |
 | HarmonyOS clipboard and device sync | E3/E4, disposable API 24 emulator and isolated macOS Engine peer. Open, stop and reopen nearby discovery. Reject a request and a stale approval, verify the fingerprint, copy and paste, restart, return PNG and file bytes, cancel a mixed system share and reopen a renamed peer and a retention policy. | [Mobile replay](mobile/README.md#harmonyos) · [Driver and scenario](mobile/harmony.py) |
 | HarmonyOS local storage and content leases | E1, native host library with a private profile. Check target selection, copy outcomes, multi-term search, filtered paging, original bytes, cancelled invitations and shutdown during blocked export. | [Host boundary](mobile/harmony_peer.py) |
-| Mobile nearby refresh feedback | E1, replay three taps in each of six recorded demo clips. Reject short flashes, missing taps and stationary highlights. Ignore motion outside the button. | [Expo DesignSpec replay](../app/expo/designspec/refresh/README.md), `cd app/expo && npm run designspec -- --json` |
 | System share to a receiving host | E1, two paired Engines. Check text, files and original PNG/JPEG bytes. Remove the copy and read the image, reject failed storage and ensure automatic sync and history resend create no file. | `go test ./engine -run ^TestShareIntentReceive$ -count=1` |
 | Mobile external access settings | E3, fresh isolated device. Check authenticated HTTP against the native host, foreground recovery and closed port after disable and restart. | [Mobile external suite](../app/mobile/e2e/README.md#external-access), [flow](../app/mobile/e2e/flows/external-access.mjs) |
 | Mobile external access | E1, isolated profile and loopback HTTP with a memory clipboard. Verify failed bind, repeated shutdown, token creation, authentication, system write and part, idempotency, SSE revocation, permission denial, suspend and incomplete upload cleanup. Force queue overflow and transient SQLite snapshot failure with access on and off. Verify recovery, cancellation, concurrent replacement and SSE resync. [Interrupt in-flight snapshot reads](../bindings/e2e/external-access/blocked.go) at the SQLite execution barrier and reopen the same profile. | [Binding replay](../bindings/e2e/external-access/main.go), `go -C bindings run -race ./e2e/external-access` |
@@ -250,22 +249,16 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 
 ## Mobile flow groups
 
-Use the [Expo guide](../app/mobile/e2e/README.md) and [mobile runner](mobile/README.md).
+Use the [mobile acceptance guide](../app/mobile/e2e/README.md) and [mobile runner](mobile/README.md).
 Use the controller for multi-step suites. Individual modules include setup and fixture steps.
+
+### Native Android pixel gate
+
+E3, disposable emulator. [Replay the native suite](../app/android/README.md#android-pixel-gate) with animations enabled. Require both themes, all root pairs, intermediate frames and every [counterexample](../app/android/src/androidTest/assets/designspec/counterexamples.tsv) rejected by its own law. Check the associated real Compose tests ran.
 
 ### Mobile device status
 
-Run the [devices scene](../app/expo/src/engine/demoScenes.json) with the
-[demo capture tool](../app/expo/README.md#demo-scenes-and-pr-screenshot-capture).
-From `app/expo`, run `npm run scenes:capture -- --platform android --scene devices,devices-empty,devices-pending --language zh-CN,de --theme light`
-on a disposable Android emulator with the demo build installed. Inspect the
-first settled screenshot for each scene. MacBook Pro and ThinkPad Linux must
-both appear connected before the other devices despite opposite path orders.
-Require two online, one connecting, one paused and one offline. Reject a grey
-dot on either computer or an inflated offline count. Check that the empty
-scene offers pairing and that pending approval takes priority over counts.
-For native iOS, use the [live device flow](#live-history-device-settings-and-paste-access).
-The live flow does not reproduce the seeded device counts.
+Run the Android `SectionUiTest` from the [native Android acceptance guide](../app/android/README.md). The suite checks that device refresh keeps the ready card stable.
 
 ### Live history, device settings and paste access
 

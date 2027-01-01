@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Shared host notification calls still check runtime permission. P0 never requests it. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:label="UniClipboard Lab" android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/p0_data_extraction_rules"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".HomeActivity" android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- The shared host references this component. This experiment cannot start it. -->
+        <service android:name=".BackgroundSyncService" android:enabled="false"
+            android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".EngineBridgeService" android:exported="false" android:process=":sync" />
+        <provider android:name=".Samples" android:process=":sync"
+            android:authorities="${applicationId}.p0.samples" android:exported="false" />
+        <provider android:name="androidx.core.content.FileProvider" android:process=":sync"
+            android:authorities="${applicationId}.unic.fileprovider" android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/unic_file_paths" />
+        </provider>
+    </application>
+</manifest>

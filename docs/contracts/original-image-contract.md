@@ -4,10 +4,7 @@
 - Scope: clipboard capture and explicit upload, imported image files, Engine content, built-in peer transfer, history/export, native write-back, and optional external channels.
 - Current implementation: the seven MIME values below are Engine image representations. WebP, GIF, HEIC, and HEIF use disk-backed import and `original_images_v2` peer negotiation. macOS declares read and write support for its accepted native Board. Windows and Linux declare read support for their accepted native paths; their native image write declarations remain PNG-only. Desktop adapters, Quick Panel and the mobile app use the same local PNG renderer for eligible single images. Mobile advertises native PNG writes only. Extensions without apply capability do not gain clipboard access. See the [Engine contract](engine-contract.md#61-输入与描述) and [built-in peer rules](sync-backend-contract.md#original-image-parts).
 
-The Android application requires Android 11 (API 30) or newer. The support
-cutoff uses the Android OS version's initial public release year, starting in
-2020. It does not use a phone model's launch year. Older API 24, 26, and 29
-emulator results are historical diagnostics; see the [support-floor receipt](../exec/archive/issue-2738/0053-android-support-floor.md).
+The minimum supported Android version is Android 10 (API 29). The same image byte preservation, provider permission and size checks apply on every supported version. Historical emulator diagnostics do not qualify a new build.
 
 An isolated iOS Simulator verified byte-preserving Keyboard GIF/WebP capture
 and a Shortcuts HEIC import after controlled release of the Keyboard Engine

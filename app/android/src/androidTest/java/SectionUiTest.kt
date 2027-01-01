@@ -1,0 +1,450 @@
+package app.uniclipboard.engine
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class SectionUiTest {
+    @get:Rule val ui = createComposeRule()
+    private fun label(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+
+    private val fixture = """{
+        "self":{"id":"local","name":"Phone"},"runtime":"active",
+        "settings":{"revision":"v1","value":{
+            "history":{"auto_cleanup":true,"retention_days":180,"unknown":42},
+            "storage":{"max_bytes":100000000},
+            "sync":{"enabled":true,"transport_policy":{"enabled":true,"p2p":true}}
+        }},
+        "devices":[
+            {"id":"d","revision":2,"name":"Laptop","trust":"trusted","bindings":[
+                {"id":"b","revision":7,"state":"authorized","connection":"connected","sync_enabled":true}]},
+            {"id":"p","revision":3,"name":"Tablet","trust":"pending"}
+        ]
+    }"""
+    private val writes = mutableListOf<JSONObject>()
+    private val repository = SectionRepository(AndroidEngineClient { method, args ->
+        when (method) {
+            "getState" -> fixture
+            "getNativeSyncStatus" -> """{"automatic_capture":false,"auto_apply_received":false,
+                "enabled":false,"temp_disabled":false,"running":false,"notification_permission_granted":false,
+                "foreground_notification":false,"ignoring_battery_optimizations":false,"exclude_from_recents":false,
+                "background_download":true,"background_upload":true,"network":"any",
+                "clipboard_access_method":"overlay-polling","sms_permission":false,"sms_enabled":false,
+                "authorization":{"status":"unauthorized","monitoring_status":"ready"}}"""
+            "listCandidates" -> "[]"
+            "updateSettings" -> { writes.add(JSONObject(args.getString(0))); "{}" }
+            else -> error(method)
+        }
+    }, Dispatchers.IO, { true }, {})
+
+    @Test fun backgroundDirectionsAndMethodChoiceRespectUserConsent() {
+        if (BuildConfig.LAB) return
+        val data = runBlocking { repository.load(AppTab.Settings, SettingPage.Background) }
+        var action: HomeAction? = null
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = SectionState(tab = AppTab.Settings,
+                    page = SettingPage.Background, data = data)), { action = it })
+            }
+        }
+        ui.onNodeWithText(label(R.string.sec_bg_send)).performScrollTo().assertIsNotEnabled()
+        ui.onNodeWithText(label(R.string.sec_bg_receive)).performScrollTo().assertIsNotEnabled()
+        ui.onNodeWithText(label(R.string.access_method)).performScrollTo().performClick()
+        ui.onNodeWithText(label(R.string.access_event)).performClick()
+        ui.onNodeWithText(label(R.string.bg_event)).assertExists()
+        assertNull(action)
+        ui.onNodeWithText(label(R.string.bg_continue)).performScrollTo().performClick()
+        assertEquals(SectionAction.Save("v1", SettingChange.Access(ClipboardAccessMethod.OVERLAY_EVENT)), action)
+    }
+
+    @Test fun permissionActionsDoNotWritePreferences() {
+        if (BuildConfig.LAB) return
+        val data = runBlocking { repository.load(AppTab.Settings, SettingPage.Clipboard) }
+        var action: HomeAction? = null
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = SectionState(tab = AppTab.Settings,
+                    page = SettingPage.Clipboard, data = data)), { action = it })
+            }
+        }
+        ui.onNodeWithText(label(R.string.access_grant_overlay)).performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(SectionAction.Visit(Destination.Overlay), action)
+        ui.onNodeWithText(label(R.string.access_sms)).performScrollTo().assertIsOff()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(SectionAction.RequestSms, action)
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun settingsWaitForHostValuesAndKeepSwitchColorsDuringRefresh() {
+        if (BuildConfig.LAB) return
+        val devices = runBlocking { repository.load(AppTab.Devices, null) }
+        val settings = runBlocking { repository.load(AppTab.Settings, null) }
+        val host = requireNotNull(settings.hostSync).copy(applyReceived = true, capture = false)
+        var section by mutableStateOf(SectionState(tab = AppTab.Devices, data = devices)
+            .navigate(AppTab.Settings).copy(loading = true))
+        ui.setContent {
+            MaterialTheme { HomeContent(HomeUiState(ready = true, section = section), {}) }
+        }
+        val apply = ui.onNodeWithText(label(R.string.sec_apply))
+        val push = ui.onNodeWithText(label(R.string.sec_push))
+        apply.assertDoesNotExist()
+        push.assertDoesNotExist()
+        ui.runOnIdle { section = section.copy(data = settings.copy(hostSync = host), loading = false) }
+        apply.assertIsOn().assertIsEnabled()
+        push.assertIsOff().assertIsEnabled()
+        val before = listOf(apply, push).map { it.captureToImage().asAndroidBitmap() }
+        ui.runOnIdle { section = section.copy(loading = true) }
+        listOf(apply, push).forEachIndexed { index, row ->
+            row.assertIsNotEnabled()
+            assertTrue(before[index].sameAs(row.captureToImage().asAndroidBitmap()))
+        }
+        ui.runOnIdle { section = section.copy(loading = false) }
+        apply.assertIsOn().assertIsEnabled()
+        push.assertIsOff().assertIsEnabled()
+    }
+
+    @Test fun tabsOpenDevicesAndEverySettingsDetail() {
+        val data = runBlocking { repository.load(AppTab.Devices, null) }
+        val settings = runBlocking { repository.load(AppTab.Settings, null) }
+        var section by mutableStateOf(SectionState(data = data))
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = section), {
+                    section = when (it) {
+                        is SectionAction.Tab -> section.navigate(it.tab).copy(
+                            data = if (it.tab == AppTab.Settings) settings else data)
+                        is SectionAction.Page -> section.navigate(AppTab.Settings, it.page)
+                        is SectionAction.Device -> section.navigate(AppTab.Devices, device = it.id)
+                        SectionAction.Back -> section.back()
+                        else -> section
+                    }
+                })
+            }
+        }
+        ui.onNodeWithContentDescription(label(R.string.devices)).performClick()
+        ui.onNodeWithContentDescription(label(R.string.devices)).assertIsSelected()
+        ui.onNodeWithText("Tablet").assertExists()
+        ui.onNodeWithText("Laptop").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        ui.runOnIdle { assertEquals("d", section.selectedDevice) }
+        ui.onNodeWithContentDescription(label(R.string.back)).performClick()
+        ui.onNodeWithContentDescription(label(R.string.settings)).performClick()
+        for (page in SettingPage.entries) {
+            ui.onNodeWithText(label(page.title)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            ui.runOnIdle { assertEquals(page, section.page) }
+            ui.onNodeWithContentDescription(label(R.string.back)).performClick()
+            ui.runOnIdle { assertEquals(AppTab.Settings, section.tab); assertTrue(section.atRoot) }
+        }
+    }
+
+    @Test fun switchesDispatchVersionedChangesAndKeepLastChannel() {
+        val data = runBlocking { repository.load(AppTab.Settings, null) }
+        var page by mutableStateOf(SettingPage.Sync)
+        var action: HomeAction? = null
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = SectionState(AppTab.Settings, page, data = data)),
+                    { action = it })
+            }
+        }
+        ui.onNodeWithText(label(R.string.sec_enabled)).assertIsOn().performClick()
+        ui.runOnIdle {
+            assertEquals(SectionAction.Save("v1", SettingChange.Sync(SyncOption.Enabled, false)), action)
+            page = SettingPage.History
+        }
+        ui.onNodeWithText(label(R.string.sec_cleanup)).assertIsOn().performClick()
+        ui.runOnIdle {
+            assertEquals(SectionAction.Save("v1", SettingChange.Cleanup(false)), action)
+            page = SettingPage.Developer
+        }
+        ui.onNodeWithText(label(R.string.sec_direct)).assertIsOn().assertIsNotEnabled()
+    }
+
+    @Test fun settingsPreserveUnknownFieldsAndRejectStaleOrUnauthorizedWrites() = runBlocking {
+        val snapshot = repository.load(AppTab.Devices, null)
+        assertTrue(snapshot.devices.first().online)
+        assertFalse(snapshot.devices.last().online)
+        val request = SectionAction.Save(snapshot.revision, SettingChange.Days(30))
+        repository.save(request)
+        assertTrue(runCatching { repository.save(request.copy(revision = "old")) }.exceptionOrNull() is IllegalStateException)
+        val pending = DevicePath("p", 1, "test", authorized = false, connected = false, enabled = false)
+        assertTrue(runCatching {
+            repository.save(request.copy(change = SettingChange.Binding(pending, true)))
+        }.exceptionOrNull() is IllegalArgumentException)
+        val saved = writes.single()
+        assertEquals("v1", saved.getString("expected_revision"))
+        val history = saved.getJSONObject("value").getJSONObject("history")
+        assertEquals(30, history.getInt("retention_days"))
+        assertEquals(42, history.getInt("unknown"))
+    }
+
+    @Test fun updatedDeviceInvalidatesOpenConfirmation() {
+        if (BuildConfig.LAB) return
+        val path = DevicePath("path", 7, "builtin.tailcat", false, false, false, pending = true)
+        var row by mutableStateOf(DeviceRow("fixture", 8, "Laptop", "fingerprint", false,
+            true, "", "", listOf(path)))
+        var action: SettingChange? = null
+        ui.setContent { MaterialTheme { DeviceReview(row, true) { action = it } } }
+        ui.onNodeWithText(label(R.string.pair_approve)).performClick()
+        ui.onNodeWithText(label(R.string.pair_verify)).assertIsDisplayed()
+        ui.runOnIdle { row = row.copy(revision = 9) }
+        ui.onNodeWithText(label(R.string.pair_verify)).assertDoesNotExist()
+        ui.runOnIdle { assertNull(action) }
+    }
+
+    @Test fun resumeKeepsUserDirectionsAndServiceChoice() = runBlocking {
+        if (BuildConfig.LAB) return@runBlocking
+        for (paused in listOf(false, true)) {
+            val patches = mutableListOf<JSONObject>()
+            val repo = SectionRepository(AndroidEngineClient { method, args ->
+                when (method) {
+                    "getNativeSyncStatus" -> """{"notification_permission_granted":true,"temp_disabled":$paused,"foreground_notification":false}"""
+                    "updateBackgroundSyncConfig" -> { patches.add(JSONObject(args.getString(0))); "{}" }
+                    else -> error(method)
+                }
+            }, Dispatchers.IO, { true }, {})
+            repo.save(SectionAction.Save("v1", SettingChange.Host(HostOption.Background, true)))
+            val patch = patches.single()
+            assertTrue(patch.getBoolean("enabled"))
+            assertFalse(patch.getBoolean("temp_disabled"))
+            if (paused) assertEquals(2, patch.length()) else {
+                assertTrue(patch.getBoolean("foreground_notification"))
+                assertTrue(patch.getBoolean("background_upload"))
+                assertTrue(patch.getBoolean("background_download"))
+            }
+        }
+    }
+
+    @Test fun hostControlsOnlyWriteTheRequestedSetting() = runBlocking {
+        if (BuildConfig.LAB) return@runBlocking
+        val calls = mutableListOf<String>()
+        val client = AndroidEngineClient { method, args ->
+            calls.add(method)
+            when (method) {
+                "getNativeSyncStatus" -> """{"notification_permission_granted":false,"temp_disabled":false}"""
+                "setAutomaticCapture" -> { assertTrue(args.getBoolean(0)); "" }
+                "updateBackgroundSyncConfig" -> {
+                    val patch = JSONObject(args.getString(0))
+                    assertEquals(1, patch.length())
+                    assertEquals("wifi", patch.getString("network"))
+                    "{}"
+                }
+                else -> error(method)
+            }
+        }
+        val repo = SectionRepository(client, Dispatchers.IO, { true }, {})
+        suspend fun change(option: HostOption) =
+            repo.save(SectionAction.Save("v1", SettingChange.Host(option, true)))
+        change(HostOption.Capture)
+        change(HostOption.Wifi)
+        assertTrue(runCatching { change(HostOption.Background) }.exceptionOrNull() is IllegalStateException)
+        assertEquals(listOf("setAutomaticCapture", "updateBackgroundSyncConfig", "getNativeSyncStatus"), calls)
+    }
+
+    @Test fun rootTabsKeepTheSameNavigationNodesInAllSixDirections() {
+        var section by mutableStateOf(SectionState())
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = section), {
+                    if (it is SectionAction.Tab) section = section.navigate(it.tab)
+                })
+            }
+        }
+        fun node(tab: AppTab) = ui.onNodeWithContentDescription(label(tab.label))
+        val ids = AppTab.entries.map { node(it).fetchSemanticsNode().id }
+        for (tab in listOf(AppTab.Devices, AppTab.Settings, AppTab.Home, AppTab.Settings, AppTab.Devices, AppTab.Home)) {
+            node(tab).performClick()
+            node(tab).assertIsSelected()
+            assertEquals(ids, AppTab.entries.map { node(it).fetchSemanticsNode().id })
+        }
+    }
+
+    @Test fun reselectingRootTabsNeverStartsRefresh() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as android.app.Application
+        val history = HistoryRepository(app)
+        var checks = 0
+        ui.setContent {
+            val scope = rememberCoroutineScope()
+            // Stop at the refresh readiness check, before any Binder traffic.
+            val controller = remember {
+                SectionController(app, scope, scope, history, { checks++; false }, {}, {}, {})
+            }
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = controller.state), {
+                    if (it is SectionAction) controller.handle(it)
+                })
+            }
+        }
+        for ((index, tab) in listOf(AppTab.Devices, AppTab.Settings, AppTab.Devices).withIndex()) {
+            val target = ui.onNodeWithContentDescription(label(tab.label))
+            target.performClick()
+            target.assertIsSelected()
+            repeat(5) { target.performClick() }
+            ui.runOnIdle { assertEquals(index * 2 + 1, checks) }
+            ui.onNodeWithContentDescription(label(R.string.sec_refresh)).performClick()
+            ui.runOnIdle { assertEquals(index * 2 + 2, checks) }
+        }
+    }
+
+    @Test fun dragCommitsOnlyOnReleaseAndInputTakesFocus() {
+        var tab by mutableStateOf(AppTab.Home)
+        ui.setContent {
+            MaterialTheme {
+                NavigationPill(tab, false, 64.dp, { tab = it }, Modifier.testTag("pill"))
+                if (tab == AppTab.Settings) PairingDialog(remember { PairingPanel.Input("") }) {}
+            }
+        }
+        ui.onNodeWithTag("pill").performTouchInput {
+            down(percentOffset(.2f, .5f))
+            moveTo(percentOffset(.7f, .5f))
+            cancel()
+        }
+        ui.runOnIdle { assertEquals(AppTab.Home, tab) }
+        ui.onNodeWithTag("pill").performTouchInput { swipe(percentOffset(.2f, .5f), percentOffset(.7f, .5f), 360) }
+        ui.waitForIdle()
+        ui.runOnIdle { assertEquals(AppTab.Settings, tab) }
+        ui.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test fun recommendedRowRequiresExplicitRequest() {
+        if (BuildConfig.LAB) return
+        val item = Suggestion("candidate", "builtin.tailcat", "Test laptop", false)
+        val data = runBlocking { repository.load(AppTab.Devices, null) }.copy(suggestions = listOf(item))
+        var action: HomeAction? = null
+        ui.setContent { MaterialTheme {
+            HomeContent(HomeUiState(ready = true, section = SectionState(AppTab.Devices, data = data)), { action = it })
+        } }
+        ui.onNodeWithText(item.name).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        ui.runOnIdle { assertSame(item, (action as PairingAction.Suggest).candidate) }
+    }
+
+    @Test fun nearbyVoteUsesOnlyReviewedRevisionsAndScope() {
+        val peer = DeviceRow("peer", 9, "Test", "proof", false, true, "", "", listOf(
+            DevicePath("l", 4, "engine:lan", false, false, true, true),
+            DevicePath("t", 5, "builtin.tailcat", false, false, true, true)), true)
+        val review = LanReview(peer, "request", false)
+        val vote = JSONObject(review.decision(true, false))
+        assertEquals("request", vote.getString("lan_request_id"))
+        assertEquals("proof", vote.getString("expected_fingerprint"))
+        assertEquals(9, vote.getInt("expected_revision"))
+        assertEquals(1, vote.getJSONArray("bindings").length())
+        assertEquals(4, vote.getJSONArray("bindings").getJSONObject(0).getInt("expected_revision"))
+        assertEquals(2, JSONObject(review.decision(true, true)).getJSONArray("bindings").length())
+        assertEquals(0, JSONObject(review.decision(false, false)).getJSONArray("bindings").length())
+        assertTrue(runCatching { LanReview(peer, "request", true).decision(true, true) }.isFailure)
+    }
+
+    @Test fun cancelledOpenClosesBeforeReplacementAndNeverPublishes() = runBlocking {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = mutableListOf<String>()
+        var count = 0
+        val session = NearbySession(AndroidEngineClient { method, args ->
+            check(method == "nearby")
+            val req = JSONObject(args.getString(0))
+            if (req.getString("action") == "open") {
+                count++
+                calls.add("open$count")
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                """{"window":"$count","status":"denied"}"""
+            } else {
+                calls.add(req.getString("action") + req.getString("window"))
+                "{}"
+            }
+        }, Dispatchers.IO) { true }
+        val first = launch(Dispatchers.Default) { session.run { fail("retired discovery published") } }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        first.cancel()
+        val second = launch(Dispatchers.Default) { session.run { assertEquals("denied", it.status) } }
+        release.countDown()
+        first.join()
+        second.join()
+        assertEquals(listOf("open1", "close1", "open2", "close2"), calls)
+    }
+
+    @Test fun deviceSummaryReflectsApprovalAndActualSyncPaths() {
+        val data = runBlocking { repository.load(AppTab.Devices, null) }
+        val laptop = data.devices.first { it.trusted }
+        val ready = data.copy(devices = listOf(laptop))
+        assertEquals(R.string.sec_first, syncHeading(data.copy(devices = emptyList())))
+        assertEquals(R.string.sec_needs_review, syncHeading(data))
+        assertEquals(R.string.sec_ready, syncHeading(ready))
+        assertEquals(R.string.sec_sync_disabled, syncHeading(ready.copy(sync = emptySet())))
+        assertEquals(R.string.sec_paused, syncHeading(ready.copy(devices = listOf(
+            laptop.copy(paths = laptop.paths.map { it.copy(enabled = false) })))))
+        assertEquals(R.string.sec_none_online, syncHeading(ready.copy(devices = listOf(
+            laptop.copy(paths = laptop.paths.map { it.copy(connected = false) })))))
+    }
+
+    @Test fun syncReadyCardStaysStillAcrossTwoRefreshes() {
+        if (BuildConfig.LAB) return
+        val data = runBlocking { repository.load(AppTab.Devices, null) }
+        val ready = data.copy(devices = data.devices.filter { it.trusted })
+        var section by mutableStateOf(SectionState(AppTab.Devices, data = ready))
+        ui.setContent { MaterialTheme {
+            HomeContent(HomeUiState(ready = true, section = section), {})
+        } }
+        val title = ui.onNodeWithText(label(R.string.sec_ready))
+        val add = ui.onNodeWithText(label(R.string.device_add))
+        val scan = ui.onNodeWithContentDescription(label(R.string.pair_scan))
+        fun card(): android.graphics.Bitmap {
+            val top = title.fetchSemanticsNode().boundsInRoot.top.toInt()
+            val bottom = scan.fetchSemanticsNode().boundsInRoot.bottom.toInt()
+            val screen = ui.onRoot().captureToImage().asAndroidBitmap()
+            return android.graphics.Bitmap.createBitmap(screen, 0, top, screen.width, bottom - top)
+        }
+        val initial = card()
+        repeat(2) {
+            ui.runOnIdle { section = section.copy(loading = true) }
+            assertTrue("Card changed during refresh", initial.sameAs(card()))
+            add.assertIsEnabled()
+            scan.assertIsEnabled()
+            ui.onNodeWithText(label(R.string.sec_name)).assertIsNotEnabled()
+            ui.runOnIdle { section = section.copy(loading = false, data = ready.copy(revision = "r$it")) }
+            assertTrue("Card changed after refresh", initial.sameAs(card()))
+        }
+        ui.runOnIdle { section = section.copy(saving = true) }
+        add.assertIsNotEnabled()
+        scan.assertIsNotEnabled()
+        ui.runOnIdle { section = section.copy(saving = false, data = ready.copy(sync = emptySet())) }
+        ui.onNodeWithText(label(R.string.sec_sync_disabled)).assertIsDisplayed()
+    }
+
+    @Test fun addDeviceShowsMethodsBeforeStartingPairing() {
+        if (BuildConfig.LAB) return
+        val data = runBlocking { repository.load(AppTab.Devices, null) }
+        val actions = mutableListOf<HomeAction>()
+        ui.setContent { MaterialTheme {
+            HomeContent(HomeUiState(ready = true, section = SectionState(AppTab.Devices,
+                data = data.copy(devices = data.devices.filter { it.trusted }))), { actions.add(it) })
+        } }
+        ui.onNodeWithText(label(R.string.sec_ready)).assertIsDisplayed()
+        ui.onNodeWithText(label(R.string.pair_enter)).assertDoesNotExist()
+        ui.onNodeWithText(label(R.string.device_add)).performClick()
+        ui.onNodeWithText(label(R.string.pair_show)).assertExists()
+        ui.runOnIdle { assertTrue(actions.none { it is PairingAction }) }
+        ui.onNodeWithText(label(R.string.pair_enter)).performScrollTo().performClick()
+        ui.waitForIdle()
+        ui.runOnIdle { assertTrue(actions.filterIsInstance<PairingAction>().single() is PairingAction.Input) }
+        ui.onNodeWithText(label(R.string.pair_enter)).assertDoesNotExist()
+        ui.onNodeWithContentDescription(label(R.string.pair_scan)).performClick()
+        ui.runOnIdle { assertEquals(PairingAction.Scan, actions.last()) }
+    }
+}

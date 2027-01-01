@@ -27,8 +27,8 @@ a separate copy of the model. No pending work survives a process exit.
   original route remains eligible and ready. It does not imply arrival or
   impose a bound on network latency.
 
-The [host](../../app/expo/src/screens/usePhotoLibrary.android.ts) waits for
-device events and re-reads Engine state and the saved record. Recovery denotes
+The model requires the [native host](../../app/android/src/main/java/AddActions.kt) to wait for
+device events and re-read Engine state and the saved record. Recovery denotes
 the final handoff to `SendHistory`. Engine retains authority over routing,
 trust and actual transfer. See the [system picker replay](../../e2e/mobile-to-desktop/README.md#android-photo-library).
 The `late`, `widen`, `replay` and `guess` mutations must each expose the

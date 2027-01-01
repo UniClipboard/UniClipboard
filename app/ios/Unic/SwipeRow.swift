@@ -1,5 +1,19 @@
 import SwiftUI
 
+extension View {
+  func historyRowFrame(compact: Bool) -> some View {
+    padding(.horizontal, 16).padding(.vertical, 9)
+      .frame(maxWidth: .infinity, minHeight: compact ? 48 : 72)
+      .background(Color.card)
+  }
+
+  func historyRowSeparator(compact: Bool) -> some View {
+    overlay(alignment: .bottom) {
+      Color(uiColor: .separator).frame(height: 0.5).padding(.leading, compact ? 56 : 64)
+    }
+  }
+}
+
 /// Resolve a horizontal pan independently of list scrolling. The row surface
 /// moves, its separator and hit testing coordinate system stay in place.
 struct SwipeRow<Content: View>: View {
@@ -30,9 +44,7 @@ struct SwipeRow<Content: View>: View {
 
   var body: some View {
     content()
-      .padding(.horizontal, 16).padding(.vertical, 9)
-      .frame(maxWidth: .infinity, minHeight: compact ? 48 : 72)
-      .background(Color.card)
+      .historyRowFrame(compact: compact)
       .overlay {
         if open == id && offset < 0 {
           Color.clear.contentShape(Rectangle()).onTapGesture { reset() }
@@ -76,9 +88,7 @@ struct SwipeRow<Content: View>: View {
         }
       }
       .clipped().contentShape(Rectangle())
-      .overlay(alignment: .bottom) {
-        Color(uiColor: .separator).frame(height: 0.5).padding(.leading, compact ? 56 : 64)
-      }
+      .historyRowSeparator(compact: compact)
       .simultaneousGesture(pan, including: enabled ? .all : .subviews)
       .onDisappear { reset() }
       .accessibilityAction(named: Text(ux("common.action.delete")), delete)

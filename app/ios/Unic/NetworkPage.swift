@@ -103,7 +103,7 @@ struct NetworkPage: View {
           }
       }.presentationDetents([.large])
     })
-    .onChange(of: state.active) { if !$0 && editing == .relayAccessKey { draft = ""; editing = nil } }
+    .onValueChange(of: state.active) { if !$0 && editing == .relayAccessKey { draft = ""; editing = nil } }
     .task(id: state.active && !cloud && url.isEmpty && signedIn ? state.cloudAccount : nil) {
       loading = false
       guard state.active && !cloud && url.isEmpty && signedIn else { return }

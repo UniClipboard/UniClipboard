@@ -130,7 +130,7 @@ struct Suggestions: View {
   }
 
   private func chips(_ key: String, _ values: [String], _ selection: Binding<String>) -> some View {
-    ScrollView(.horizontal, showsIndicators: false) {
+    ScrollView(.horizontal) {
       HStack(spacing: 8) {
         ForEach(values, id: \.self) { value in
           Button { selection.wrappedValue = value } label: {
@@ -141,7 +141,7 @@ struct Suggestions: View {
           }.accessibilityIdentifier("history-shortcut-" + key + "-" + value)
         }
       }
-    }
+    }.scrollIndicators(.hidden, axes: .horizontal)
   }
 }
 
@@ -151,14 +151,14 @@ struct Filters: View {
   let count: Int?
   var body: some View {
     VStack(spacing: 0) {
-      ScrollView(.horizontal, showsIndicators: false) {
+      ScrollView(.horizontal) {
         HStack(spacing: 8) {
           menu("kind", values: HistoryKind.allCases.map(\.rawValue), value: $filter.kind)
           menu("date", values: ["today", "yesterday", "pastWeek"], value: $filter.date)
           menu("source", values: ["local", "remote"], value: $filter.source)
           if !tags.isEmpty { menu("tag", values: tags, value: $filter.tag) }
         }.padding(.horizontal, 16)
-      }.fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
+      }.scrollIndicators(.hidden, axes: .horizontal).fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
       HStack {
         if let count {
           Text(ux("home.search.resultCount", ["count": "\(count)"])).foregroundStyle(.secondary)

@@ -35,9 +35,15 @@ final class AppState: ObservableObject {
   enum Stage { case loading, welcome, migration, main, unavailable }
   let host = EngineHost()
   let transfers = Transfers()
+  private(set) lazy var previews = HistoryPreview.Cache(host)
+
+  func invalidatePreviews() {
+    previews = HistoryPreview.Cache(host)
+  }
+
   var cloudRequest: UInt64 = 0
   @Published var cloudAccount: CloudAccount? {
-    didSet { if oldValue != cloudAccount { relayQuota = nil } }
+    didSet { if oldValue != cloudAccount, relayQuota != nil { relayQuota = nil } }
   }
   @Published var relayQuota: RelayQuota?
   @Published var stage = Stage.loading
@@ -58,8 +64,6 @@ final class AppState: ObservableObject {
   private var scanNeeded = true
   @Published var hint: Int?
   @Published var received = [Receipt]()
-  @Published var query = ""
-  @Published var clips = [Clip]()
   @Published var capture = false
   @Published var apply = false
   private var applied = Set<String>()
@@ -102,6 +106,7 @@ final class AppState: ObservableObject {
   func suspend() {
     guard active else { return }
     active = false
+    invalidatePreviews()
     generation += 1
     refreshTask?.cancel()
     refreshTask = nil
@@ -123,6 +128,7 @@ final class AppState: ObservableObject {
   func importBackup() async {
     guard stage == .main else { return }
     transfers.reset()
+    invalidatePreviews()
     ready = false
     generation += 1
     refreshTask?.cancel()
@@ -243,6 +249,11 @@ final class AppState: ObservableObject {
 }
 
 extension AppState {
+  // @Published notifies every observer even when the snapshot hasn't changed.
+  private func update<Value: Equatable>(_ path: ReferenceWritableKeyPath<AppState, Value>, _ value: Value) {
+    if self[keyPath: path] != value { self[keyPath: path] = value }
+  }
+
   private func refresh(epoch: Int) async throws {
     let (state, diagnostics) = try await host.withEngine { engine in
       let snapshot = try object(callGoString { engine.getState($0) })
@@ -255,18 +266,20 @@ extension AppState {
     else { throw NativeFailure.malformed }
     let first = instance != id
     instance = id
-    telemetry = diagnostics["configured_enabled"] as? Bool == true
-    name = (state["self"] as? Fields)?["name"] as? String ?? ""
-    localID = (state["self"] as? Fields)?["id"] as? String ?? ""
-    runtime = state["runtime"] as? String ?? ""
-    self.settings = values
-    capabilities =
-      ((state["capabilities"] as? Fields)?["effective"] as? Fields)?.compactMapValues { $0 as? String } ?? [:]
-    sync = policy.compactMapValues { $0 as? Bool }
-    devices = try decode([Peer].self, requestArray(state["devices"]))
-    received = try decode([Receipt].self, requestArray(state["received"]))
+    let identity = state["self"] as? Fields
+    let effective = (state["capabilities"] as? Fields)?["effective"] as? Fields
+    update(\.telemetry, diagnostics["configured_enabled"] as? Bool == true)
+    update(\.name, identity?["name"] as? String ?? "")
+    update(\.localID, identity?["id"] as? String ?? "")
+    update(\.runtime, state["runtime"] as? String ?? "")
+    if !(self.settings as NSDictionary).isEqual(to: values) { self.settings = values }
+    update(\.capabilities, effective?.compactMapValues { $0 as? String } ?? [:])
+    update(\.sync, policy.compactMapValues { $0 as? Bool })
+    update(\.devices, try decode([Peer].self, requestArray(state["devices"])))
+    update(\.received, try decode([Receipt].self, requestArray(state["received"])))
     let current = state["history_revision"] as? String
     if first || current != revision || current == nil {
+      invalidatePreviews()
       revision = current
       historyVersion += 1
     }
@@ -279,9 +292,7 @@ extension AppState {
     if scanNeeded && incoming == nil { await scanShares(epoch: epoch) }
     guard epoch == generation else { return }
     applied.formIntersection(received.map(\.receiptId))
-    if incoming == nil, apply, let caps = state["capabilities"] as? Fields,
-      let effective = caps["effective"] as? Fields,
-       effective["apply"] as? String == "available",
+    if incoming == nil, apply, effective?["apply"] as? String == "available",
        let next = received.first(where: { $0.autoApplySuperseded != true }),
        next.applyState == "available", applied.insert(next.receiptId).inserted {
       try? await host.applyReceipt(next.receiptId, automatic: true)
@@ -328,7 +339,7 @@ private func requestArray(_ value: Any?) throws -> String {
   String(bytes: try JSONSerialization.data(withJSONObject: value as? [Fields] ?? []), encoding: .utf8) ?? ""
 }
 
-struct Receipt: Decodable {
+struct Receipt: Decodable, Equatable {
   let receiptId: String
   let peerId: String?
   let autoApplySuperseded: Bool?

@@ -23,7 +23,7 @@ struct UnicApp: App {
           state.shareDismissed()
         }
         .onAppear { if phase == .active { state.activate() } }
-        .onChange(of: phase) { value in
+        .onValueChange(of: phase) { value in
           if value == .active { state.activate() }
           if value == .background { state.suspend() }
         }

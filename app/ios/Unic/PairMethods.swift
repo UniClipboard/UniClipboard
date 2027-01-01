@@ -73,7 +73,7 @@ struct PairMethods: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.join).focused($focused)
                 .onSubmit(submit)
-                .onChange(of: code) { value in if value.hasPrefix("unic-pair:") { ticket = true } }
+                .onValueChange(of: code) { value in if value.hasPrefix("unic-pair:") { ticket = true } }
                 .font(ticket ? .system(.subheadline, design: .monospaced)
                   : .system(.title3, design: .monospaced, weight: .semibold))
                 .frame(minHeight: 56)

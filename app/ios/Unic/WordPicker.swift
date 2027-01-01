@@ -126,7 +126,7 @@ struct WordPicker: View {
         Text(ux("history.wordPicker.granularity.char")).tag(true)
       }.pickerStyle(.segmented).frame(width: typeSize.isAccessibilitySize ? nil : 168)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: characters) { _ in split() }
+        .onValueChange(of: characters) { _ in split() }
       ScrollView {
         Text(["tap", "swipe", "hold"].map { ux("history.wordPicker.hints." + $0) }.joined(separator: " · "))
           .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
@@ -154,9 +154,9 @@ struct WordPicker: View {
                 value: [index: geo.frame(in: .named("words"))]) })
           }
         }
-        .coordinateSpace(name: "words")
+        .namedSpace("words")
         .onPreferenceChange(TokenFrames.self) { frames = $0 }
-        .onChange(of: dragging) { if !$0 { start = nil; held = nil; vertical = false } }
+        .onValueChange(of: dragging) { if !$0 { start = nil; held = nil; vertical = false } }
         .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("words"))
           .updating($dragging) { _, value, _ in value = true }
           .onChanged { drag in
@@ -206,7 +206,7 @@ struct WordPicker: View {
       if expanded {
         Picker(ux("history.wordPicker.joinLabel"), selection: $joinMode) {
           ForEach(["original", "space", "newline"], id: \.self) { Text(ux("history.wordPicker.join." + $0)).tag($0) }
-        }.pickerStyle(.segmented).onChange(of: joinMode) { _ in update(selected) }
+        }.pickerStyle(.segmented).onValueChange(of: joinMode) { _ in update(selected) }
       }
       Text(
         ux(

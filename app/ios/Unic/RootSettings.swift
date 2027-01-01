@@ -138,7 +138,7 @@ struct Preferences: View {
         page(target).navigationTitle(target.title).navigationBarTitleDisplayMode(.inline)
       }
       .onDisappear { login.cancel() }
-    }.onChange(of: path) { next in
+    }.onValueChange(of: path) { next in
       shell.immersive = !next.isEmpty
       shell.minimized = false
     }

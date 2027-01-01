@@ -12,6 +12,8 @@ export default async function run(ctx) {
   const prompt = id("home-read-detected-clipboard");
   await app.restart();
   await expect(id("main-tab-Preferences")).toBeVisible({ timeout: 20000 });
+  const add = id("home-add-menu");
+  const original = await add.boundingBox();
   await id("main-tab-Preferences").tap();
   await expect(id("settings-auto-push")).not.toBeChecked();
   await ctx.tapSwitch(id("settings-auto-push"));
@@ -43,6 +45,18 @@ export default async function run(ctx) {
     await settle(700);
     if (fixture.pending()) throw new Error("Inbox cleanup did not recover");
     await expect(close).toBeHidden();
+    // A sheet has dismissed above a visible clipboard prompt. Add must
+    // keep its own frame and the native tap must not open a history row.
+    const bounds = await add.boundingBox();
+    if (!original || !bounds || ["x", "y", "width", "height"].some(key => Math.abs(original[key] - bounds[key]) > 1)) {
+      throw new Error("The clipboard prompt changed the Add bounds");
+    }
+    await add.tap();
+    await expect(id("home-add-action-file")).toBeVisible();
+    await expect(id("detail-back")).toBeHidden();
+    await add.tap();
+    await expect(id("home-add-action-file")).toBeHidden();
+    await expect(prompt).toBeVisible();
     await tapIOSEdge(ctx, "home-dismiss-detected-clipboard");
     await expect(prompt).toBeHidden();
     await expect(text(/^(Allow Paste|允许粘贴)$/)).toBeHidden();

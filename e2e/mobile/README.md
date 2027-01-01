@@ -174,8 +174,9 @@ Keep the emulator exclusive, unlocked and free of the development bundle.
 Run `python3 -B e2e/mobile/harmony_reports.py --port "$PORT"` from the root.
 The runner builds a temporary HAP. A Go overlay replaces the report origin
 with a loopback fixture. The runner checks the packaged library before installation.
-The first visit shows a summary without an ID. Dismiss it and reopen, confirm,
-check the synthetic ID, reopen the page and select the saved ID, cancel deletion, then confirm deletion. Inspect the
+The bottom sheet opens with a summary without an ID. Dismiss and reopen it,
+confirm and check the synthetic ID. Reopen the sheet and expand previous reports
+below the preview. Select the saved ID, cancel deletion, then confirm deletion. Inspect the
 screenshots and result in `.artifacts/harmony-reports/run-*/`. The lab does
 not contact production or test the deployed service, recipient or system clipboard.
 See the [protocol checks](../../formal/diagnostic-reports/README.md) for DR01–DR05.

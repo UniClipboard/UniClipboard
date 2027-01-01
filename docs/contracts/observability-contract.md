@@ -594,7 +594,7 @@ report ID on request. ZIP sharing, saving and telemetry stay independent.
 disk and partial memory snapshots, retention, recovery and withdrawal.
 Use `platform=harmonyos` with the installed version and build. The service
 must accept that platform before release. Never substitute a different platform.
-The foreground app owns one report session. Leaving the page or backgrounding
+The foreground app owns one report session. Dismissing the sheet or backgrounding
 the app cancels work and discards the preview. Only the shared client accesses
 the owner key in private app storage. The UI can copy a live ID to the local
 device on explicit request. Opening a report, exporting a ZIP and automatic

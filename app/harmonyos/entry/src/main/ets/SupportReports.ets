@@ -1,6 +1,6 @@
 import { ReportPreview, ReportRow, ReportSession } from './Engine';
 import { runtime } from './Provider';
-import { blue, bytes, card, Explanation, ink, Primary, red, SectionTitle, soft, subtle } from './Components';
+import { blue, bytes, card, Explanation, ink, Primary, red, soft, subtle } from './Components';
 
 const messages: Record<string, string> = {
   'empty': '过去 24 小时内没有可分享的日志。',
@@ -29,6 +29,7 @@ export struct SupportReports {
   @State private operation: string = '';
   @State private notice: string = '';
   @State private deleting: boolean = false;
+  @State private expanded: boolean = false;
   @State private demo: boolean = false;
   private session: ReportSession | null = null;
   private closed: boolean = false;
@@ -47,6 +48,7 @@ export struct SupportReports {
   }
 
   private select(index: number): void {
+    this.expanded = false;
     this.selected = index;
     this.preview = null;
     this.notice = '';
@@ -93,7 +95,7 @@ export struct SupportReports {
           return;
         }
         if (action === 'delete') this.notice = '已删除报告。';
-        if (action !== 'history' || this.rows.length) return;
+        if (action !== 'history') return;
       }
       const preview = await session.prepare();
       if (!this.current()) return;
@@ -124,9 +126,8 @@ export struct SupportReports {
 
   @Builder
   private history() {
-    Primary(this.session ? '新建报告' : '重新加载', () => this.run(this.session ? 'prepare' : 'history'), !this.operation)
-    if (this.rows.length) {
-      SectionTitle('本机报告记录')
+    this.secondary(this.expanded ? '收起以往报告' : '以往报告', () => { this.expanded = !this.expanded; })
+    if (this.expanded) {
       ForEach(this.rows, (row: ReportRow, index: number) => {
         Column({ space: 5 }) {
           Text(title(row)).fontSize(16).fontColor(ink)
@@ -140,19 +141,17 @@ export struct SupportReports {
   @Builder
   private review(summary: ReportPreview) {
     Column({ space: 12 }) {
-      Text('接收方：Unic 支持团队').fontSize(18).fontWeight(FontWeight.Medium).fontColor(ink)
-      Text('过去 24 小时 · ' + summary.count + ' 条日志 · ' + bytes(summary.size)).fontSize(15).fontColor(blue)
+      Text('过去 24 小时 · ' + summary.count + ' 条日志 · ' + bytes(summary.size)).fontSize(16).fontWeight(FontWeight.Medium).fontColor(ink)
         .id('support-report-summary')
-      Text('只上传筛选后的运行日志，可能包含调试记录。不包含剪贴板正文、设备地址、配对码或凭据。')
+      Text('仅上传筛选后的日志，可能含调试记录。不含剪贴板正文、设备地址、配对码或凭据。')
         .fontSize(15).lineHeight(22).fontColor(ink)
-      Text('支持团队及其诊断助手可凭编号查看报告。报告保留 7 天，你可以提前删除。')
+      Text('Unic 支持团队及授权的 AI 助手可凭编号查看。报告保留 7 天，可提前删除。')
         .fontSize(15).lineHeight(22).fontColor(ink)
       if (summary.partial) {
         Text('部分日志不可用，报告仅包含可读取的记录。').fontSize(14).fontColor(subtle)
       }
     }.padding(18).width('100%').alignItems(HorizontalAlign.Start).backgroundColor(card).borderRadius(20)
     Primary(this.operation === 'upload' ? '正在上传…' : '确认上传', () => this.run('upload'), !this.operation)
-    if (this.rows.length) { this.secondary('查看报告记录', () => this.select(-1)) }
   }
 
   @Builder
@@ -167,9 +166,8 @@ export struct SupportReports {
     } else {
       if (row.report_id) {
         Column({ space: 12 }) {
-          Text('报告编号').fontSize(15).fontColor(subtle)
+          Text('将报告编号发给支持团队').fontSize(15).fontColor(ink)
           Text(row.report_id).fontWeight(FontWeight.Medium).fontSize(20).fontColor(ink).id('support-report-id')
-          Text('请将编号发给支持团队，以便排查问题。').fontSize(15).fontColor(ink)
           Text('到期时间：' + new Date(row.expires_at_ms).toLocaleString('zh-CN', { hour12: false })).fontSize(14).fontColor(subtle)
         }.width('100%').padding(18).backgroundColor(card).borderRadius(20)
         Primary('复制报告编号', () => this.run('copy'), !this.operation)
@@ -180,14 +178,16 @@ export struct SupportReports {
       }
       this.secondary('删除报告', () => { this.deleting = true; this.notice = ''; }, true)
     }
-    this.secondary('返回报告记录', () => this.select(-1))
   }
 
   build() {
     Column({ space: 12 }) {
       if (this.preview) { this.review(this.preview) }
       else if (this.selected >= 0) { this.receipt(this.rows[this.selected]) }
-      else if (!this.demo) { this.history() }
+      else if (!this.demo && !this.operation) {
+        Primary(this.session ? '新建报告' : '重新加载', () => this.run(this.session ? 'prepare' : 'history'), true)
+      }
+      if (!this.deleting && this.rows.length > (this.selected >= 0 ? 1 : 0)) { this.history() }
       if (this.operation) { LoadingProgress().width(24).height(24).color(subtle) }
       if (this.notice) { Explanation(this.notice) }
     }.width('100%')

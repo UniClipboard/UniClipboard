@@ -1,7 +1,6 @@
 import { ConfigurationConstant } from '@kit.AbilityKit';
 import { Snapshot, Preferences, Device, online, pending } from './Engine';
 import { runtime } from './Provider';
-import { SupportReports } from './SupportReports';
 import { ActionEditor } from './QuickActions';
 import { bg, card, line, warning, Arrow, blue, bytes, DividerRow, Explanation, Glyph, green, ink, Primary, red,
   SectionTitle, soft, subtle, Tile } from './Components';
@@ -505,12 +504,8 @@ export struct PreferencesPage {
         ForEach([this.section], (route: string) => {
           Scroll() {
             Column() {
-              if (route === 'reports') {
-                SupportReports({ active: this.section === 'reports', granted: this.granted })
-              } else {
-                ForEach([this.state.settings.revision], (revision: string) => { this.screen(route) },
-                  (revision: string) => revision)
-              }
+              ForEach([this.state.settings.revision], (revision: string) => { this.screen(route) },
+                (revision: string) => revision)
             }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 48 })
           }.height('100%').width('100%').align(Alignment.Top).scrollBar(BarState.Off).id('preferences-' + route)
             .backgroundColor(bg).translate({ x: this.shift })

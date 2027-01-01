@@ -149,12 +149,12 @@ On iOS 16.4 or later, you can also choose **Unic** in the share sheet to send th
 
 The HarmonyOS development build includes **Share report** (分享诊断报告). The demo never uploads reports.
 
-1. Open **Settings → Diagnostics → Share report** (设置 → 诊断信息 → 分享诊断报告). If you see **Reports on this device** (本机报告记录), tap **New report** (新建报告).
+1. Open **Settings → Diagnostics → Share report** (设置 → 诊断信息 → 分享诊断报告). The bottom sheet opens with a preview.
 2. Check the log count for the last 24 hours, the report size, and any notice about missing records. Previewing the report does not upload it. The report includes only filtered logs, which may contain debug entries. It excludes clipboard contents, device addresses, pairing codes, and credentials.
 3. If you agree to let Unic support and its authorized diagnostic assistants read the report, tap **Confirm upload** (确认上传).
 4. After the upload succeeds, tap **Copy report ID** (复制报告编号) and send the full ID to support. The screen shows when the report expires, 7 days after upload.
 
-Reopen **Share report** on the same device and select a report by date. You can copy its ID again before it expires.
+Reopen **Share report** on the same device, expand **Previous reports** (以往报告) and select a report by date. You can copy its ID again before it expires.
 
 - If you see **Upload unconfirmed** (等待确认上传), tap **Check status** (查询状态) first to avoid a duplicate upload. Retry only when **Retry upload** (重试上传) appears.
 - To end access early, tap **Delete report → Confirm deletion** (删除报告 → 确认删除). If deletion is unconfirmed, tap **Retry deletion** (再次删除). Support may still have access until deletion succeeds. Deleting the report cannot retract information already seen.

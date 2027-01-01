@@ -9,7 +9,7 @@ import tempfile
 import uuid
 from zipfile import ZipFile
 
-from harmony import APP, BUNDLE, ROOT, Phone, digest, source_digest
+from harmony import APP, BUNDLE, ROOT, Phone, digest, source_digest, wait
 
 REPORT_ID = "UR-TEST-0000-0000-0001"
 ORIGIN = "https://reports.uniclipboard.app/v1/reports"
@@ -49,28 +49,42 @@ def build(stage, output):
 
 
 def exercise(phone):
+    def open_sheet():
+        phone.tap("settings-reports")
+        phone.element("support-report-summary")
+        if phone.element("sheet-title")["text"] != "诊断报告":
+            raise RuntimeError("expected the report bottom sheet")
+
+    def dismiss():
+        phone.shell("uitest uiInput keyEvent Back")
+        wait(lambda: not any(n.get("id") == "sheet-surface" for n in phone.nodes()), "report sheet dismissed")
+        phone.element("settings-reports")
+
     phone.launch()
     phone.tap("tab-2")
     phone.shell("uitest uiInput swipe 600 1860 600 530 900")
     phone.tap("settings-diagnostics")
     phone.element("settings-reports")
     phone.screenshot("diagnostics")
-    phone.tap("settings-reports")
-    phone.element("support-report-summary")
+    open_sheet()
     if any(n.get("id") == "support-report-id" for n in phone.nodes()):
         raise RuntimeError("receipt before consent")
     phone.screenshot("preview")
-    phone.shell("uitest uiInput keyEvent Back")
-    phone.tap("settings-reports")
-    phone.element("support-report-summary")
+    dismiss()
+    open_sheet()
     phone.tap("确认上传")
     if phone.element("support-report-id")["text"] != REPORT_ID:
         raise RuntimeError("unexpected receipt")
     phone.screenshot("receipt")
-    phone.shell("uitest uiInput keyEvent Back")
-    phone.tap("settings-reports")
+    dismiss()
+    open_sheet()
+    phone.tap("以往报告")
+    phone.element(REPORT_ID)
+    phone.element("support-report-summary")
+    phone.screenshot("history")
     phone.tap(REPORT_ID)
     phone.tap("删除报告")
+    phone.screenshot("delete-confirmation")
     phone.tap("取消")
     phone.element("support-report-id")
     phone.tap("删除报告")
@@ -79,6 +93,7 @@ def exercise(phone):
     if any(n.get("text") == REPORT_ID for n in phone.nodes()):
         raise RuntimeError("deleted receipt still visible")
     phone.screenshot("deleted")
+    dismiss()
 
 
 def main():

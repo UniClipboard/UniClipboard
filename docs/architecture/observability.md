@@ -336,11 +336,12 @@ There is no metric for completed ZIP transfers.
 
 ## HarmonyOS support reports
 
-The [report page](../../app/harmonyos/entry/src/main/ets/SupportReports.ets)
-shows a local preview before confirmation and a receipt after publication.
+The [report bottom sheet](../../app/harmonyos/entry/src/main/ets/SupportReports.ets)
+opens on a local preview, even with saved receipts. It shows the ID in place
+after confirmation and publication. Earlier reports expand below the preview.
 The [Go bridge](../../bindings/harmony/reports.go) serializes journal work
-across visits outside the ordinary Engine command queue. Closing a page
-cancels its token. Each new page reads the private journal without uploading.
+across visits outside the ordinary Engine command queue. Dismissing the sheet
+cancels its token. Each new sheet reads the private journal without uploading.
 The [report contract](../contracts/observability-contract.md#harmonyos-support-reports)
 applies independently of ZIP export. The Demo cannot open a report session.
 

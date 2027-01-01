@@ -104,7 +104,7 @@ Desktop uses a resident Helper and independent window processes. The UI-free ser
 | Cue, sounds, copy feedback, Quick Panel and Stack | [Action Cue](../contracts/desktop-workspace-contract.md#action-cue) · [Copy feedback](../contracts/desktop-workspace-contract.md#copy-feedback) · [Shortcuts, merge and paste](../contracts/desktop-quick-panel-contract.md) |
 | Search, previews, restore, Downloads, cache cleanup | [Desktop history and files](../contracts/desktop-history-contract.md) · [Quick Panel preview readiness after reopening](desktop-benchmark.md#现状) |
 | `config.toml`, `PUT /v1/config`, updates, `audit.enabled` | [Desktop settings](../contracts/desktop-settings-contract.md) · [Audit Log](../contracts/desktop-settings-contract.md#audit-log) |
-| Pairing, LAN review, channels, plugin marketplace | [Devices and plugins](../contracts/desktop-devices-plugins-contract.md) |
+| Pairing, LAN review, channels, plugin marketplace | [Devices and plugins](../contracts/desktop-devices-plugins-contract.md) · <a id="online-plugin-marketplace"></a>[Online plugin marketplace](../contracts/desktop-devices-plugins-contract.md#online-plugin-marketplace) |
 | Native demo and tests | [Workspace demo](#desktop-workspace-demo) · [Acceptance](#desktop-acceptance-entry) · [Code map](#code-map-and-validation) |
 
 ## Service and startup

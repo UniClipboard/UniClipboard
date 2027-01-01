@@ -14,6 +14,8 @@ Desktop runtime code must never invoke `unic` to perform a Desktop operation. Th
 Share in-process logic through internal Go packages. Use the documented local service protocol for operations owned by `unicd`. Keep command-line arguments, CLI initialization checks, and CLI exit codes at the CLI entry point.
 
 
+<a id="external-clipboard-api"></a>
+
 ## Sub-contracts
 
 Domain-specific local service endpoints live in focused sub-contracts that inherit the global transport, privacy, event-delivery, and lifecycle invariants in this document:

@@ -8,7 +8,7 @@ internal data class HomeUiState(
     val overlays: OverlayState = OverlayState(),
     val section: SectionState = SectionState(),
     val send: SendUiState = SendUiState(),
-    val previews: Map<PreviewKey, PreviewResult> = emptyMap(),
+    val previews: PreviewLookup = { null },
     val copied: String? = null,
     val minimized: Boolean = false,
     val ready: Boolean = false,

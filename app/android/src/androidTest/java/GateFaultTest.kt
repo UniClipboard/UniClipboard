@@ -22,6 +22,7 @@ class GateFaultTest {
         PixelGate.repeated(0, 0)
         PixelGate.travel(valid, 0f, 1f)
         val inside = image.copy(Bitmap.Config.ARGB_8888, true).apply { setPixel(3, 3, -2) }
+        PixelGate.requireContent(inside)
         PixelGate.stable(base, base.copy(image = inside), Law.Locality, box)
         for (line in cases) {
             val (id, law, fault) = line.split('\t')
@@ -40,6 +41,7 @@ class GateFaultTest {
     private fun inject(fault: String) {
         val changed = image.copy(Bitmap.Config.ARGB_8888, true)
         val altered = when (fault) {
+            "emptyFrame" -> return PixelGate.requireContent(image)
             "read" -> return PixelGate.repeated(1, 0)
             "detach" -> return PixelGate.repeated(0, 1)
             "unknown" -> return PixelGate.authentic(null, false)

@@ -67,6 +67,66 @@ class HomeUiTest {
         ui.runOnIdle { assertEquals(HomeAction.Send(owner, SendAction.Toggle("id1")), events.last()) }
     }
 
+    @Test fun gridUsesTheFirstCachedFrameAndReleasesOnlyTheLastObserver() {
+        val row = Entry("photo", true, 1, 1, "v1", emptyList())
+        val bitmap = androidx.core.graphics.createBitmap(32, 32)
+        val cache = PreviewCache().apply { active = true }
+        val key = PreviewKey(row, false, Layout.Grid)
+        var count by mutableIntStateOf(2)
+        var loads = 0
+        val frames = mutableListOf<Boolean>()
+        lateinit var store: PreviewStore
+        ui.setContent {
+            val scope = rememberCoroutineScope()
+            store = remember {
+                PreviewStore(scope, cache) { loads++; Preview(bitmap = bitmap) }.apply { start() }
+            }
+            Column {
+                repeat(count) {
+                    val preview = previewFor(store::lookup, row, false, {
+                        if (it is HomeAction.Observe) store.observe(it)
+                    }, Layout.Grid)
+                    SideEffect { frames.add(preview.bitmap === bitmap) }
+                    Text(if (preview.bitmap == null) "pending" else "loaded")
+                }
+            }
+        }
+        ui.onAllNodesWithText("loaded").assertCountEquals(2)
+        ui.runOnIdle { count = 1 }
+        ui.runOnIdle {
+            assertNull(cache.cached("photo:v1", Layout.Grid))
+            assertSame(bitmap, store.results[key]?.value?.bitmap)
+            count = 0
+        }
+        ui.runOnIdle {
+            assertTrue(store.results.isEmpty())
+            assertSame(bitmap, cache.cached("photo:v1", Layout.Grid)?.bitmap)
+            assertNull(store.lookup(key.copy(row = row.copy(revision = "v2"))))
+            assertNull(store.lookup(key.copy(thumbnail = Layout.ListView)))
+            frames.clear()
+            count = 1
+        }
+        ui.onNodeWithText("loaded").assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals(true, frames.first())
+            assertEquals(1, loads)
+            assertNull(cache.cached("photo:v1", Layout.Grid))
+            cache.evictAll()
+            count = 0
+        }
+        ui.runOnIdle {
+            assertNull(cache.cached("photo:v1", Layout.Grid))
+            count = 1
+        }
+        ui.onNodeWithText("loaded").assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals(2, loads)
+            cache.remove("photo:v1")
+            count = 0
+        }
+        ui.runOnIdle { assertNull(cache.cached("photo:v1", Layout.Grid)) }
+    }
+
     @Test fun onlyMatchingPreviewChangesInvalidateACard() {
         val row = Entry("one", false, 1, 7, "1", emptyList())
         val key = PreviewKey(row, false)
@@ -76,7 +136,7 @@ class HomeUiTest {
         var shown by mutableStateOf(true)
         ui.setContent {
             if (shown) {
-                val preview = previewFor(results, row, false, { action ->
+                val preview = previewFor(results::get, row, false, { action ->
                     if (action is HomeAction.Observe) subscribed += if (action.visible) 1 else -1
                 })
                 SideEffect { renders++ }
@@ -288,6 +348,63 @@ class HomeUiTest {
         }
     }
 
+    @Test fun pendingWordsFromHistoryBlocksNavigationUntilClosed() {
+        val row = Entry("text", false, 1, 10, "v1", emptyList())
+        var state by mutableStateOf(HomeUiState(ready = true, home = Feed(rows = listOf(row), cursor = null)))
+        val tabs = mutableListOf<SectionAction.Tab>()
+        ui.setContent {
+            MaterialTheme { HomeContent(state, { if (it is SectionAction.Tab) tabs.add(it) }) }
+        }
+        val devices = ui.onNodeWithContentDescription(label(AppTab.Devices.label))
+            .fetchSemanticsNode().boundsInRoot.center
+        ui.runOnIdle { state = state.copy(overlays = OverlayState(words = row)) }
+        ui.onRoot().performTouchInput { click(devices) }
+        ui.runOnIdle {
+            assertTrue(tabs.isEmpty())
+            state = state.copy(overlays = OverlayState())
+        }
+        ui.onRoot().performTouchInput { click(devices) }
+        ui.runOnIdle { assertEquals(listOf(SectionAction.Tab(AppTab.Devices)), tabs) }
+    }
+
+    @Test fun addMenuRoutesEachChoiceAndResumesTrackedSend() {
+        var state by mutableStateOf(HomeUiState(ready = true, minimized = true, home = Feed(cursor = null)))
+        val events = mutableListOf<HomeAction>()
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(state, { action ->
+                    events.add(action)
+                    if (action is HomeAction.Menu) {
+                        state = state.copy(minimized = false, overlays = OverlayState(adding = action.open))
+                    }
+                })
+            }
+        }
+        val add = ui.onNodeWithContentDescription(label(R.string.add))
+        add.assertWidthIsEqualTo(48.dp)
+        for (item in AddAction.entries) {
+            add.performClick()
+            ui.onNodeWithText(label(item.label)).assertIsDisplayed().performClick()
+            add.assertIsDisplayed().assertWidthIsEqualTo(56.dp)
+            ui.runOnIdle {
+                assertEquals(listOf(HomeAction.Menu(true), HomeAction.Menu(false), HomeAction.Choose(item)), events)
+                events.clear()
+            }
+        }
+        add.performClick()
+        for (tab in AppTab.entries) {
+            ui.onNodeWithContentDescription(label(tab.label)).assertIsDisplayed()
+        }
+        ui.onNodeWithContentDescription(label(AppTab.Devices.label)).performTouchInput { click() }
+        ui.runOnIdle {
+            assertEquals(listOf(HomeAction.Menu(true), HomeAction.Menu(false), SectionAction.Tab(AppTab.Devices)), events)
+            events.clear()
+        }
+        ui.runOnIdle { state = state.copy(send = SendUiState(busy = true, tracking = Any())) }
+        ui.onNodeWithContentDescription(label(R.string.open_send)).performClick()
+        ui.runOnIdle { assertEquals(listOf(HomeAction.ResumeSend), events) }
+    }
+
     @Test fun filePinTogglesInPlaceWithoutDismissingTheContextPreview() {
         val file = Entry("file", false, 1, 12, "v1", emptyList(), file = true)
         val pinned = file.copy(revision = "v2", tags = listOf("pinned"))
@@ -297,7 +414,7 @@ class HomeUiTest {
             val row = current
             MaterialTheme {
                 HomeOverlays(HomeUiState(ready = true, overlays = OverlayState(held = row),
-                    previews = mapOf(PreviewKey(row, true) to PreviewResult(Preview("sample.pdf"))))) {
+                    previews = mapOf(PreviewKey(row, true) to PreviewResult(Preview("sample.pdf")))::get)) {
                     if (it !is HomeAction.Observe) events.add(it)
                 }
             }
@@ -319,7 +436,7 @@ class HomeUiTest {
         val peers = listOf(Peer("id", "Desktop", "", true, false, false, "computer"))
         val panel = PanelState(Any(), rows.first(), "", emptySet(), false, mapOf("id" to Receipt(Delivery.Received)))
         var state by mutableStateOf(HomeUiState(ready = true, home = Feed(rows = rows, cursor = null),
-            previews = rows.associate { PreviewKey(it, false) to PreviewResult(Preview("Sample ${it.id}")) }))
+            previews = rows.associate { PreviewKey(it, false) to PreviewResult(Preview("Sample ${it.id}")) }::get))
         val events = mutableListOf<HomeAction>()
         ui.setContent { MaterialTheme { HomeContent(state, { events.add(it) }) } }
         ui.runOnIdle { state = state.copy(send = SendUiState(panel, peers = peers)) }

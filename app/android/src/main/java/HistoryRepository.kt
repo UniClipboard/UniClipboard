@@ -34,6 +34,8 @@ internal data class Entry(val id: String, val image: Boolean, val time: Long, va
     val pinLabel get() = if (pinned) R.string.unpin else R.string.pin
 }
 
+private val Entry.previewId get() = "$id:$revision"
+
 internal val reservedTags = setOf("favorite", "starred", "pinned")
 internal fun canAddTag(value: String, tags: List<String>) =
     value.isNotBlank() && value.codePointCount(0, value.length) <= 64 && value !in reservedTags && value !in tags
@@ -112,17 +114,20 @@ internal class PreviewCache {
     private class Session {
         val text = Budget(128 * 1024)
         val images = Budget(1920 * 1024)
+        // Only mounted grid keys may return a bitmap. Invalidation revokes that permission.
+        val mounted = mutableSetOf<PreviewKey>()
         fun get(key: Key) = text.get(key) ?: images.get(key)
         fun clear() {
             text.evictAll()
             images.evictAll()
+            mounted.clear()
         }
     }
 
     @Volatile private var current: Session? = null
     var active: Boolean
         get() = current != null
-        set(value) {
+        @Synchronized set(value) {
             if (value == active) return
             val previous = current
             current = if (value) Session() else null
@@ -130,6 +135,22 @@ internal class PreviewCache {
         }
 
     fun cached(id: String, layout: Layout?) = current?.get(Key(id, layout))
+
+    fun cached(key: PreviewKey) = cached(key.row.previewId, key.thumbnail)
+
+    @Synchronized fun mountGrid(key: PreviewKey): Preview? {
+        val session = current ?: return null
+        session.mounted.add(key)
+        val id = Key(key.row.previewId, Layout.Grid)
+        return session.images.remove(id) ?: session.text.get(id)
+    }
+
+    @Synchronized fun unmountGrid(key: PreviewKey, preview: Preview?) {
+        val session = current ?: return
+        if (!session.mounted.remove(key) || preview == null) return
+        val budget = if (preview.bitmap == null) session.text else session.images
+        budget.admit(Key(key.row.previewId, Layout.Grid), preview)
+    }
 
     fun getOrLoad(id: String, layout: Layout? = null, load: () -> Preview): Preview {
         val key = Key(id, layout)
@@ -142,8 +163,9 @@ internal class PreviewCache {
         }
     }
 
-    fun remove(id: String) {
+    @Synchronized fun remove(id: String) {
         val session = current ?: return
+        session.mounted.removeAll { it.row.previewId == id }
         fun forget(key: Key) {
             session.text.remove(key)
             session.images.remove(key)
@@ -152,11 +174,11 @@ internal class PreviewCache {
         Layout.entries.forEach { forget(Key(id, it)) }
     }
 
-    fun evictAll() { current?.clear() }
+    @Synchronized fun evictAll() { current?.clear() }
 }
 
 internal class HistoryRepository(private val app: Context) {
-    private val previews = PreviewCache()
+    val previews = PreviewCache()
     var active: Boolean
         get() = previews.active
         set(value) { previews.active = value }
@@ -344,19 +366,19 @@ internal class HistoryRepository(private val app: Context) {
     }
 
     suspend fun preview(row: Entry, thumbnail: Layout?): Preview {
-        val key = row.id + ":" + row.revision
+        val key = row.previewId
         // A hit only reads the in-memory LRU. Never queue it behind a slow decode.
         previews.cached(key, thumbnail)?.let { return it }
         return withContext(previewWorker) {
-            previews.getOrLoad(key, thumbnail) {
-                if (row.file || row.image) {
+            fun read(): Preview {
+                return if (row.file || row.image) {
                     val files = if (row.file && row.available) JSONArray(client.historyFileMetadata(row.id)) else null
                     val part = files?.optJSONObject(0)
                     val name = if (row.file) part?.optString("name").orEmpty().ifBlank { app.getString(R.string.file) }
                         else ""
                     if (thumbnail == Layout.Compact || (row.file && (files?.length() != 1 ||
                             !supportsFilePreview(name, part?.optString("mime").orEmpty())))) {
-                        return@getOrLoad Preview(name)
+                        return Preview(name)
                     }
                     try {
                         ensureActive()
@@ -381,6 +403,8 @@ internal class HistoryRepository(private val app: Context) {
                     Preview(JSONObject(client.readHistoryTextPreview(row.id, 512)).getString("text"))
                 }
             }
+            // The store owns visible grid thumbnails until their last observer leaves.
+            if (thumbnail == Layout.Grid) read() else previews.getOrLoad(key, thumbnail, ::read)
         }
     }
 
@@ -454,7 +478,7 @@ internal class HistoryRepository(private val app: Context) {
     suspend fun delete(row: Entry) = withContext(worker) {
         check(active && initialized)
         client.deleteHistoryItem(row.id, row.revision)
-        previews.remove(row.id + ":" + row.revision)
+        previews.remove(row.previewId)
     }
 
     // Final Binder detach must finish off the UI thread even after the screen scope is cancelled.

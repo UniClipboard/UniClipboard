@@ -5,11 +5,13 @@ import kotlinx.coroutines.*
 
 internal data class PreviewKey(val row: Entry, val full: Boolean, val thumbnail: Layout? = null)
 internal data class PreviewResult(val value: Preview?)
+internal typealias PreviewLookup = (PreviewKey) -> PreviewResult?
 
 // UI-thread subscriptions may outlive a stopped Activity's frames. Keep the counts
 // for still-mounted overlays, but release thumbnails and work until reconnect.
 internal class PreviewStore(
     private val scope: CoroutineScope,
+    private val cache: PreviewCache? = null,
     private val load: suspend (PreviewKey) -> Preview,
 ) {
     private val values = mutableStateMapOf<PreviewKey, PreviewResult>()
@@ -17,6 +19,13 @@ internal class PreviewStore(
     private val observers = mutableMapOf<PreviewKey, Int>()
     private val jobs = mutableMapOf<PreviewKey, Job>()
     private var active = false
+
+    // Composition may read a hit, but only a committed subscription can take it.
+    fun lookup(key: PreviewKey): PreviewResult? {
+        values[key]?.let { return it }
+        if (!active || key.full) return null
+        return cache?.cached(key)?.let(::PreviewResult)
+    }
 
     fun start() {
         if (active) return
@@ -46,6 +55,12 @@ internal class PreviewStore(
     }
 
     private fun request(key: PreviewKey) {
+        if (key.thumbnail == Layout.Grid) {
+            cache?.mountGrid(key)?.let {
+                values[key] = PreviewResult(it)
+                return
+            }
+        }
         jobs[key] = scope.launch {
             val preview = try {
                 load(key)
@@ -69,7 +84,8 @@ internal class PreviewStore(
         } else {
             observers.remove(key)
             jobs.remove(key)?.cancel()
-            values.remove(key)
+            val result = values.remove(key)
+            if (key.thumbnail == Layout.Grid) cache?.unmountGrid(key, result?.value)
         }
     }
 }

@@ -119,6 +119,64 @@ class AndroidDesignSpecTest {
         } finally { ui.mainClock.autoAdvance = true }
     }
 
+    @Test fun gridKeepsLoadedCardsUntilFade() {
+        val rows = List(12) { Entry("item$it", false, 1, 20, "v1", emptyList()) }
+        var section by mutableStateOf(SectionState())
+        lateinit var store: PreviewStore
+        render {
+            val scope = rememberCoroutineScope()
+            store = remember { PreviewStore(scope) { Preview("Sample ${it.row.id}") }.apply { start() } }
+            HomeContent(empty.copy(home = Feed(rows = rows, cursor = null), section = section, previews = store::lookup),
+                { action ->
+                    when (action) {
+                        is HomeAction.Observe -> store.observe(action)
+                        is SectionAction.Tab -> section = section.navigate(action.tab).copy(loading = true)
+                        else -> Unit
+                    }
+                })
+        }
+        ui.onNodeWithText("Sample item0").assertIsDisplayed()
+        fun grid(frame: Bitmap) = Shot(Bitmap.createBitmap(frame, 0, frame.height / 5, frame.width, frame.height / 2))
+        val initial = grid(image())
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.onNodeWithContentDescription(label(AppTab.Devices.label))
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            repeat(8) {
+                ui.mainClock.advanceTimeByFrame()
+                PixelGate.compare("grid-exit-$it", initial, grid(image()), Law.Continuity)
+            }
+            ui.runOnIdle {
+                check(store.results.isEmpty())
+                section = section.copy(data = snapshot, loading = false)
+            }
+            ui.mainClock.advanceTimeBy(480)
+            ui.onNodeWithContentDescription(label(AppTab.Devices.label)).assertIsSelected()
+            ui.onNodeWithText("Sample item0").assertDoesNotExist()
+        } finally { ui.mainClock.autoAdvance = true }
+    }
+
+    @Test fun rootFadeKeepsContentDuringLoad() {
+        var state by mutableStateOf(scene(AppTab.Devices))
+        render { HomeContent(state, { if (it is SectionAction.Tab)
+            state = state.copy(section = state.section.navigate(it.tab).copy(loading = true))
+        }) }
+        val settings = ui.onNodeWithContentDescription(label(AppTab.Settings.label))
+        ui.mainClock.autoAdvance = false
+        try {
+            settings.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            repeat(15) {
+                ui.mainClock.advanceTimeBy(32)
+                val frame = image()
+                PixelGate.requireContent(Bitmap.createBitmap(frame, 0, frame.height / 4, frame.width, frame.height / 4))
+            }
+            ui.runOnIdle { state = scene(AppTab.Settings) }
+            ui.mainClock.advanceTimeBy(480)
+            settings.assertIsSelected()
+            ui.onNodeWithText(label(R.string.sec_account)).assertIsDisplayed()
+        } finally { ui.mainClock.autoAdvance = true }
+    }
+
     @Test fun navigationTravelsBetweenEveryOrderedPair() {
         var tab by mutableStateOf(AppTab.Home)
         val ink = Color(0xff03c596)
@@ -199,6 +257,72 @@ class AndroidDesignSpecTest {
         }
     }
 
+    @Test fun detailStaysVisibleUntilWordsAreReady() {
+        val row = Entry("text", false, 1, 10, "v1", emptyList())
+        var overlay by mutableStateOf(OverlayState(detail = row))
+        var previews by mutableStateOf(emptyMap<PreviewKey, PreviewResult>())
+        render {
+            Surface(Modifier.fillMaxSize()) {
+                HomeOverlays(empty.copy(overlays = overlay, previews = previews::get)) { action ->
+                    when (action) {
+                        is HomeAction.Request -> if (action.action == ItemAction.Words)
+                            overlay = overlay.copy(pending = PendingAction(action.row, action.action))
+                        is HomeAction.AfterDismiss -> {
+                            check(action.focused && overlay.pending === action.request)
+                            overlay = overlay.copy(pending = null, words = action.request.row)
+                        }
+                        HomeAction.CloseWords -> overlay = overlay.copy(words = null)
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        fun actions(frame: Bitmap) = Shot(Bitmap.createBitmap(frame, 0, frame.height * 3 / 4, frame.width, frame.height / 4))
+        val detail = actions(image())
+        val pick = ui.onNodeWithContentDescription(label(R.string.pick_text))
+        ui.mainClock.autoAdvance = false
+        try {
+            pick.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            repeat(15) {
+                ui.mainClock.advanceTimeBy(32)
+                PixelGate.compare("detail-words-$it", detail, actions(image()), Law.Continuity)
+            }
+            ui.runOnIdle {
+                check(overlay.words == row)
+                previews = mapOf(PreviewKey(row, true) to PreviewResult(Preview("Alpha Beta")))
+            }
+            fun awaitWords() {
+                ui.waitUntil(5000) {
+                    ui.mainClock.advanceTimeByFrame()
+                    ui.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            awaitWords()
+            var previous = actions(image()).image
+            var changes = 0
+            repeat(12) {
+                ui.mainClock.advanceTimeBy(32)
+                val current = actions(image()).image
+                if (!previous.sameAs(current)) changes++
+                previous = current
+            }
+            PixelGate.requireRule(Law.Motion, changes >= 3, "word picker hard cut")
+            ui.onNodeWithText("Alpha").assertIsDisplayed()
+            val back = ui.onNodeWithContentDescription(label(R.string.back))
+            back.performClick()
+            ui.mainClock.advanceTimeBy(64)
+            // Reopen from the populated detail while the previous picker is still fading out.
+            pick.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            awaitWords()
+            ui.mainClock.advanceTimeBy(480)
+            ui.onNodeWithText("Alpha").assertIsDisplayed()
+            back.performClick()
+            ui.mainClock.advanceTimeBy(480)
+            pick.assertIsDisplayed()
+            ui.onNodeWithText("Alpha").assertDoesNotExist()
+        } finally { ui.mainClock.autoAdvance = true }
+    }
+
     @Test fun pinKeepsTheScrimAndPreview() {
         val file = Entry("file", false, 1, 12, "v1", emptyList(), file = true)
         var current by mutableStateOf(file)
@@ -206,7 +330,7 @@ class AndroidDesignSpecTest {
             val row = current
             Surface(Modifier.fillMaxSize()) {
                 HomeOverlays(empty.copy(overlays = OverlayState(held = row),
-                    previews = mapOf(PreviewKey(row, true) to PreviewResult(Preview("sample.pdf"))))) {
+                    previews = mapOf(PreviewKey(row, true) to PreviewResult(Preview("sample.pdf")))::get)) {
                     if (it is HomeAction.Tag) current = file.copy(revision = "v2", tags = listOf("pinned"))
                 }
             }

@@ -386,8 +386,21 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"release-checks.yml", "pr-checks.yml"},
+            {"android-ui-gate.yml", "release-checks.yml", "pr-checks.yml"},
         )
+
+    def test_android_pixel_gate_tracks_native_sources_and_runner(self):
+        for path in (
+            "app/android/src/main/java/HomeContent.kt",
+            "app/android/src/androidTest/assets/designspec/counterexamples.tsv",
+            "e2e/mobile/android_ui_gate.py",
+            "e2e/mobile/android-native.sh",
+            ".github/workflows/mobile-native.yml",
+            ".github/workflows/android-ui-gate.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("android-ui-gate.yml", pr_trigger_workflows([path]))
+        self.assertNotIn("android-ui-gate.yml", pr_trigger_workflows(["app/ios/Unic/App.swift"]))
 
     def test_pr_2414_prepare_release_workflow(self):
         files = [

@@ -91,6 +91,9 @@ def green(state, source, intent="full", anchor=None):
     proof = latest(state, source, intent)
     if not proof or proof["status"] != "success":
         return False
+    # Older successful package and full runs did not require the pixel suite.
+    if intent != "mobile" and proof.get("desktop_designspec") is not True:
+        return False
     if not equivalent(proof["source"], source):
         return False
     if batch := state.get("active"):

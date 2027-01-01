@@ -80,6 +80,14 @@ jobs:
     with:
       source_sha: ${{ needs.claim.outputs.source }}
 
+  desktop_designspec:
+    needs: claim
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
+    uses: ./.github/workflows/desktop-designspec.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
+      full: true
+
   packages:
     needs: claim
     if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
@@ -113,7 +121,7 @@ jobs:
     concurrency:
       group: full-checks-ledger
       queue: max
-    needs: [claim, full, formal, packages, mobile, nix, vendor]
+    needs: [claim, full, formal, desktop_designspec, packages, mobile, nix, vendor]
     if: always() && needs.claim.result == 'success' && needs.claim.outputs.source != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -135,6 +143,7 @@ jobs:
                 needs.formal.result == needs.full.result &&
                 needs.mobile.result == (needs.claim.outputs.intent == 'desktop' && 'skipped' || 'success') &&
                 needs.packages.result == (needs.claim.outputs.intent == 'mobile' && 'skipped' || 'success') &&
+                needs.desktop_designspec.result == needs.packages.result &&
                 needs.nix.result == needs.packages.result && needs.vendor.result == needs.packages.result }}
         run: python3 -B tools/ci/pr_batch.py finish
 

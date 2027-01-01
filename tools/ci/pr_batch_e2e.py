@@ -126,6 +126,7 @@ def exercise(repo):
                GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="ci@example.invalid")
     for k in ("GH_TOKEN", "GITHUB_TOKEN", "CHECK_RESULTS", "GITHUB_STEP_SUMMARY", "RELEASE_SOURCE", "RELEASE_INTENT", "DAILY"):
         env.pop(k, None)
+    env["CHECK_RESULTS"] = json.dumps({"desktop_designspec": {"result": "success"}})
     (repo / "gh").write_text(GH)
     (repo / "gh").chmod(0o700)
     results = {}
@@ -181,6 +182,19 @@ def exercise(repo):
     assert not invoke("nine", "claim", 1)
     release("early-release", tips[8], True)
     release("same-source", tips[8], False)
+    # A successful pre-gate run can cover mobile, never desktop or joint releases.
+    receipt = repo / "ledger.json"
+    prior = receipt.read_bytes()
+    dispatches = (repo / "dispatches").read_bytes()
+    history = json.loads(prior)
+    assert history["packages"][tips[8]]["both"].pop("desktop_designspec") is True
+    receipt.write_text(json.dumps(history))
+    release("legacy-mobile", tips[8], False, intent="mobile")
+    for product in ("desktop", "both"):
+        receipt.write_text(json.dumps(history))
+        release("legacy-" + product, tips[8], True, intent=product)
+    receipt.write_bytes(prior)
+    (repo / "dispatches").write_bytes(dispatches)
     release("wrong-workflow", tips[8], False, False, FIXTURE_PATH="another.yml")
     release("deleted-result", tips[8], True, MISSING_RUN="101")
     release("both-covers-mobile", tips[8], False, intent="mobile")
@@ -208,6 +222,10 @@ def exercise(repo):
     assert (repo / "ledger.json").read_bytes() == checked
     # A verified tip can already have a receipt before the daily schedule runs.
     ledger["cursor"] = start
+    assert ledger["gates"][tips[8]].pop("desktop_designspec") is True
+    receipt.write_text(json.dumps(ledger))
+    assert invoke("daily-missing-pixels", "claim", 89, **daily) == expected
+    ledger["gates"][tips[8]]["desktop_designspec"] = True
     del ledger["gates"][tips[8]]["formal"]
     (repo / "ledger.json").write_text(json.dumps(ledger))
     assert invoke("daily-missing-formal", "claim", 90, **daily) == expected
@@ -275,8 +293,17 @@ def exercise(repo):
     scopes = {"GITHUB_EVENT_NAME": "workflow_dispatch", "RELEASE_SOURCE": tips[7]}
     for n, product in enumerate(("mobile", "desktop"), 200):
         assert invoke("parallel-" + product, "claim", n, RELEASE_INTENT=product, **scopes)["intent"] == product
+    for result in ("skipped", "failure", "cancelled", "missing"):
+        snapshot = (repo / "ledger.json").read_bytes()
+        evidence = {} if result == "missing" else {"desktop_designspec": {"result": result}}
+        invoke("reject-pixels-" + result, "finish", 201, False, RELEASE_INTENT="desktop",
+               SOURCE_SHA=tips[7], SUCCESS="true", CHECK_RESULTS=json.dumps(evidence), **scopes)
+        assert json.loads((repo / "ledger.json").read_bytes())["packages"][tips[7]]["desktop"]["status"] == "failure"
+        (repo / "ledger.json").write_bytes(snapshot)
     for n, product in ((201, "desktop"), (200, "mobile")):
+        pixel_result = "skipped" if product == "mobile" else "success"
         invoke("record-" + product, "finish", n, RELEASE_INTENT=product,
+               CHECK_RESULTS=json.dumps({"desktop_designspec": {"result": pixel_result}}),
                SOURCE_SHA=tips[7], SUCCESS="true", **scopes)
     parallel = json.loads((repo / "ledger.json").read_text())
     assert parallel["active"] == json.loads(running)["active"] and parallel["cursor"] == start
@@ -640,7 +667,7 @@ def main():
     for keys, predicate in (
         (("full", "formal"), "== 'full'"),
         (("mobile",), "!= 'desktop'"),
-        (("packages", "nix", "vendor"), "!= 'mobile'"),
+        (("desktop_designspec", "packages", "nix", "vendor"), "!= 'mobile'"),
     ):
         for key in keys:
             assert jobs[key]["if"] == f"needs.claim.outputs.source != '' && needs.claim.outputs.intent {predicate}"
@@ -649,6 +676,15 @@ def main():
     assert jobs["full"]["with"]["acceptance"] is True
     assert "react" not in jobs and "needs.react" not in verdict
     assert "needs.formal.result == needs.full.result" in verdict
+    assert "needs.desktop_designspec.result == needs.packages.result" in verdict
+    pixels = jobs["desktop_designspec"]
+    assert pixels["uses"] == "./.github/workflows/desktop-designspec.yml"
+    assert pixels["with"]["full"] is True and not pixels["with"].get("receipts")
+    design = load_yaml(workflows / "desktop-designspec.yml")["jobs"]
+    assert design["build"]["steps"][-1]["with"]["name"] == "designspec-race-${{ inputs.source_sha }}"
+    download = next(step for step in design["matrix"]["steps"]
+                    if step.get("uses", "").startswith("actions/download-artifact@"))
+    assert download["with"]["name"] == "${{ inputs.receipts && 'desktopui-race' || 'designspec-race' }}-${{ inputs.source_sha }}"
     formal = load_yaml(workflows / "formal-checks.yml")
     assert set(workflow_on(formal)) == {"workflow_call", "workflow_dispatch"}
     steps = formal["jobs"]["verify"]["steps"]

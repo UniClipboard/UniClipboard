@@ -32,7 +32,7 @@ jobs:
       - run: go test -race -c -o "$RUNNER_TEMP/" ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel
       - uses: actions/upload-artifact@v4
         with:
-          name: desktopui-race-${{ inputs.source_sha }}
+          name: designspec-race-${{ inputs.source_sha }}
           path: |
             ${{ runner.temp }}/desktopui.test
             ${{ runner.temp }}/panel.test
@@ -67,7 +67,7 @@ jobs:
           go-version-file: go.mod
       - uses: actions/download-artifact@v4
         with:
-          name: desktopui-race-${{ inputs.source_sha }}
+          name: ${{ inputs.receipts && 'desktopui-race' || 'designspec-race' }}-${{ inputs.source_sha }}
           path: ${{ runner.temp }}
       # Linux Testers share app font state. Keep each shard in its own process.
       - name: Test design specification with race detector

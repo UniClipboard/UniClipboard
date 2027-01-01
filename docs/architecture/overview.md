@@ -170,10 +170,10 @@ methods and translates internal errors.
 
 ## 规格与背景
 
-- SDK 边界：[Engine 公共契约](../contracts/engine-contract.md)、[SDK 扩展类型契约](../contracts/sdk-extension-contract.md)。
-- 宿主装配：[后端迁移契约](../contracts/backend-migration-contract.md)。
-- 业务地图：[流水线与本机历史](pipeline.md)、[设备身份、信任与配对](identity-and-trust.md)、[Win/Mac 桌面资源 Benchmark](desktop-benchmark.md)。
-- 应用说明：[桌面](../../app/desktop/README.md)、[macOS 预览](../../app/mac/README.md)、[Android](../../app/android/README.md)、[iOS](../../app/ios/README.md)。
+- SDK boundaries include the [public Engine API](../contracts/engine-contract.md) and [extension types](../contracts/sdk-extension-contract.md).
+- Host integration follows the [backend migration contract](../contracts/backend-migration-contract.md).
+- See [pipeline and local history](pipeline.md), [device identity, trust and pairing](identity-and-trust.md) and [Windows and macOS resource benchmarks](desktop-benchmark.md).
+- Application guides cover [Desktop](../../app/desktop/README.md), [macOS preview](../../app/mac/README.md), [Android](../../app/android/README.md) and [iOS](../../app/ios/README.md).
 
 ## Desktop layout demo
 

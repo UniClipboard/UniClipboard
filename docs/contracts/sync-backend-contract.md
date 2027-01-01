@@ -48,7 +48,7 @@ Engine [按实例构造快照](../../engine/internal/delivery/peer_backend.go)�
 
 快照编码为 UTF-8 JSON，通过 purpose=sync_state 的流随 apply_state 参数传输，解决 1 MiB 控制帧装不下完整状态的问题。上限 64 MiB、4096 个 peers、4096 个 rejected；地址最多 8192 UTF-8 字节，名称仍受 Engine 的设备名规则约束。超过边界不能截断后生效，启动/更新返回 resource_exhausted；Engine 的新增配对/拒绝写入也须在达到边界前返回该错误，不先形成无法同步的状态。
 
-> 实现差异：已有 4096 条撤销记录时，[`UnpairDevice`](../../engine/internal/devices/service.go) 仍可提交第 4097 条并返回成功。该设备已移出 `peers`，但 `rejected` 不完整。[`RevokedDevices`](../../internal/store/devices.go) 按创建时间和 ID 返回撤销记录。[快照构造](../../engine/internal/delivery/peer_backend.go)在 `rejected` 达到 `MaxStateRejected` 后停止追加，后续 DTO 校验看不到被省略的记录。超限拒绝要求仍适用。
+> **Known implementation gap.** [`UnpairDevice`](../../engine/internal/devices/service.go) can commit a 4,097th revocation and report success. The device leaves `peers`, but `rejected` is incomplete. [`RevokedDevices`](../../internal/store/devices.go) returns records by creation time and ID. The [snapshot builder](../../engine/internal/delivery/peer_backend.go) stops at `MaxStateRejected`, so DTO validation cannot see omitted records. The requirement to reject overflow still applies.
 
 后端先完整接收、校验、暂存，再原子安装；失败保留上一有效快照。Engine 为每次状态提交递增实例内 revision，ACK 前新状态不视为已在后端生效。相同 revision/相同规范化内容可幂等确认，相同 revision/不同内容或较旧修订返回 conflict。快照流和父 apply_state 请求完成后立即释放暂存引用。
 
@@ -67,9 +67,9 @@ Engine 串行派发状态更新，不让旧 ACK 覆盖新状态；本地信任/�
 
 ## 3. hello、配对与连接授权
 
-`CreatePairingCodeVia` / `ExportPairingTicketVia` 选本地实例，默认 tailcat。进程外后端通过 `backend.pairing_address` 提供 `acc`。[配对票据](identity-protocol.md)的 `be` 保存插件实现 ID。接收端[核对本地实例的实现](../../engine/internal/devices/pairing.go)，不匹配返回 `unsupported`，不回退到其他后端。出码方的配对证明只对签发实例有效。
+`CreatePairingCodeVia` and `ExportPairingTicketVia` select a local instance, defaulting to tailcat. External backends supply `acc` through `backend.pairing_address`. The [ticket](identity-protocol.md) stores the plugin implementation ID in `be`. The receiver [checks the local implementation](../../engine/internal/devices/pairing.go) and returns `unsupported` on mismatch without trying another backend. The issuer's pairing proof applies only to the issuing instance.
 
-[握手与显式连接预算](../../engine/internal/devices/handshake.go)分别为 8 个握手、60 秒，以及 16 个单连接一次性 attempt、5 分钟。nonce 记忆期 10 分钟，最多 4096 条。
+The [handshake and explicit connection limits](../../engine/internal/devices/handshake.go) allow eight handshakes with a 60-second timeout and 16 single-use, single-connection attempts with a five-minute lifetime. Engine remembers up to 4,096 nonces for ten minutes.
 
 后端的传输握手与身份证明合并为以下顺序（identity-protocol §4，Schema 为 `sync_identity_*`、`sync_check_peer`）。二进制字段一律 base64url 无填充；Engine 持有设备私钥、Hello 的 nonce 与转录，后端只搬运字节：
 
@@ -91,7 +91,7 @@ builtin.tailcat 通过认证会话上的 `{"t":"introduce","candidates":[{"id":"
 
 introduce 仅限已 connected、仍批准的会话，每次最多 64 个候选；名称/地址按上限校验，绝不修改已批准状态或跳过指纹核对。pairing_address 只用于显式地址导出或 Engine 创建配对码，不能放入健康状态、事件或普通初始化结果。配对票据与 rendezvous 服务仍由 Engine 管理，后端不自行创建、续期或消费配对码。
 
-开启设备介绍时（`sync.introductions` 默认开），后端向已连接会话介绍已知对端。接收方调用 `sync_host.introduce`，Engine [核验会话](../../engine/internal/delivery/pairing_port.go)后通过 `ReplaceVouches` 保存候选。介绍只提供建议，仍须遵循[身份与信任](../architecture/identity-and-trust.md)的审批规则。
+With `sync.introductions` enabled by default, the backend introduces known peers to connected sessions. The receiver calls `sync_host.introduce`. Engine [verifies the session](../../engine/internal/delivery/pairing_port.go) and stores candidates through `ReplaceVouches`. Introductions suggest candidates only. The [identity and trust](../architecture/identity-and-trust.md) approval rules still apply.
 
 ### Peer device information
 

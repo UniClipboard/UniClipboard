@@ -158,7 +158,7 @@ stopping the old processes. See the [plugin lifecycle contract](plugin-contract.
 
 Go 和 Swift 读取同一份 Go 生成 schema 与 `validation-cases.json`：校验默认值、false/0、类型、枚举、边界、嵌套未知键、列表、Unicode 长度与秘密错误。另测重复键、深度/大小、生成器不支持的类型、schema 不支持关键字和数值精度。
 
-验证真实实例保存时使用[桌面插件表单](desktop-devices-plugins-contract.md#external-plugin-settings)。[已停止开发的 SwiftUI 原型](../../app/mac/README.md)仅预览固定样例，保存只作用于预览会话。
+Verify persistence on a real instance using the [Desktop plugin form](desktop-devices-plugins-contract.md#external-plugin-settings). The [discontinued SwiftUI prototype](../../app/mac/README.md) uses fixed examples and saves changes only for the preview session.
 
 ## Runtime instance ownership
 

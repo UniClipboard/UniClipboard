@@ -433,18 +433,20 @@ For Go subscribers, use the [subscription methods](#clipboard-observation-writes
 
 ## 11. 桌面宿主
 
-`unicd` 持有 Engine，负责配置热加载、原生剪贴板轮询和串行写入。
-写入后先回读并更新基线，显式发送只调用一次 `CommitContent`。
-文件路径须在[租约](engine-clipboard-contract.md#7-资源租约与接收列表)有效期内使用。事件只能携带无正文的状态提示。
+`unicd` owns Engine, reloads configuration, polls the native clipboard and
+serializes writes. After each write it reads back the clipboard and updates
+the baseline. Each explicit send calls `CommitContent` once. Use file paths
+only during the [lease](engine-clipboard-contract.md#7-资源租约与接收列表).
+Events carry status hints without clipboard content.
 
-[本地服务](local-service-contract.md#scope)区分状态查询与显式签发配对票据。
+The [local service](local-service-contract.md#scope) issues pairing tickets only on explicit request.
 
-| 请求 | 是否返回设备地址 | 是否签发票据 | 响应 |
+| Request | Device address | Issues a ticket | Response |
 |---|---|---|---|
-| `GET /v1/status` | 否 | 否 | 设备状态，不含地址和票据 |
-| `POST /v1/pairing-ticket` | 无单独地址字段 | 是 | 返回 `ticket`，设置 `Cache-Control: no-store` |
+| `GET /v1/status` | No | No | Device status without addresses or tickets |
+| `POST /v1/pairing-ticket` | No separate field | Yes | `ticket` with `Cache-Control: no-store` |
 
-审批必须使用用户核对过的指纹、设备修订和完整关联快照，见[批准请求](local-service-contract.md#device-approval)。
+[Approval requests](local-service-contract.md#device-approval) must use the fingerprint, device revision and complete binding snapshot reviewed by the user.
 
 ## 12. 契约验收清单
 

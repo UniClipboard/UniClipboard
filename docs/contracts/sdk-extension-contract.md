@@ -4,12 +4,12 @@
 > Only external instances need an executable, digest and RPC handshake.
 > Both forms follow the same device authorization and backend rules.
 
-| 查询内容 | 类型和行为 |
+| Topic | Types and behavior |
 |---|---|
-| 提交、Action 与历史 | [提交和 Action DTO](#2-提交与-action-dto) · [历史 DTO](#3-历史-dto) · [流水线](pipeline-contract.md) · [Action](clipboard-action-contract.md) · [历史](history-contract.md) |
-| 设备、候选项、配对和关联 | [公开类型](../../engine/api/devices.go) · [设备契约](device-contract.md) |
-| `engine.Options`、`LuaPluginSpec`、`PluginOrder` | [插件装配与配置所有权](#4-插件装配与配置所有权) · [安装与生命周期](plugin-contract.md) |
-| `api.Code`、插件 RPC | [错误分类](#5-统一错误分类) |
+| Submissions, actions and history | [Submission and action DTOs](#2-提交与-action-dto) · [History DTOs](#3-历史-dto) · [Pipeline](pipeline-contract.md) · [Actions](clipboard-action-contract.md) · [History](history-contract.md) |
+| Devices, candidates, pairing and bindings | [Public types](../../engine/api/devices.go) · [Device contract](device-contract.md) |
+| `engine.Options`, `LuaPluginSpec`, `PluginOrder` | [Plugin configuration and ownership](#4-插件装配与配置所有权) · [Installation and lifecycle](plugin-contract.md) |
+| `api.Code`, plugin RPC | [Error categories](#5-统一错误分类) |
 
 ## 1. 公共边界与表示
 

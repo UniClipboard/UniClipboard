@@ -1606,6 +1606,7 @@ internal object UnicEngineHost {
               clipboardChangeGeneration.get() == generation && version == before
           }
           if (!applied) {
+            tmpFile.delete()
             reportApplyFailure(eng, token, "conflict", outcome = "deferred")
             reported = true
             return "{\"applied\":false}"

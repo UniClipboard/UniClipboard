@@ -6,6 +6,20 @@
     <string name="sec_network">高级网络</string>
     <string name="sec_background">后台运行</string>
     <string name="sec_developer">开发者选项</string>
+    <string name="frames_title">流畅度检测</string>
+    <string name="frames_refresh">刷新统计</string>
+    <string name="frames_reset">重置统计</string>
+    <string name="frames_rate">刷新率 · 帧预算</string>
+    <string name="frames_total">总帧数</string>
+    <string name="frames_hitch">每秒卡顿时长</string>
+    <string name="frames_jank">卡顿帧占比</string>
+    <string name="frames_percentiles">帧耗时 P95 / P99</string>
+    <string name="frames_frozen">冻结帧数</string>
+    <string name="frames_note" formatted="false">仅在前台检测，数据只保存在内存中。帧耗时超过预算的 115% 计为卡顿帧，超过 700 毫秒计为冻结帧。P95 和 P99 取最近 512 帧。</string>
+    <string name="frames_empty">暂无样本，操作应用后请刷新统计。</string>
+    <string name="frames_pages">分页面统计</string>
+    <string name="frames_device">设备详情</string>
+    <string name="frames_summary">%1$s 帧 · 卡顿 %2$s ms/s · 卡顿帧 %3$s%%</string>
     <string name="sec_diagnostics">诊断日志</string>
     <string name="sec_privacy">隐私</string>
     <string name="sec_about">关于</string>

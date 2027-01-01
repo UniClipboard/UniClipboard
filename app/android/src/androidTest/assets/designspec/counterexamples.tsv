@@ -5,6 +5,7 @@ AND-FLICKER-003	Identity	detach	fileThumbnailSurvivesRevisionAndPlacement	Pin ev
 AND-FLICKER-004	Idempotency	read	reselectingRootTabsNeverStartsRefresh	Reselect Devices
 AND-FLICKER-005	Idempotency	read	reselectingRootTabsNeverStartsRefresh	Reselect Settings
 AND-FLICKER-006	Authenticity	unknown	settingsWaitForHostValuesAndKeepSwitchColorsDuringRefresh	Unknown switch displayed as off
+AND-FRAMES-001	Authenticity	unknown	developerStatsRefreshAndResetWithoutChangingTransport	Reset shows zero jank before the first sample
 AND-FLICKER-007	Refresh	dim	syncReadyCardStaysStillAcrossTwoRefreshes	Ready card dims twice
 AND-MOTION-001	Motion	jump	navigationTravelsBetweenEveryOrderedPair	Clipboard and Devices hard cut
 AND-MOTION-002	Identity	recreate	rootTabsKeepTheSameNavigationNodesInAllSixDirections	Clipboard and Settings recreate navigation

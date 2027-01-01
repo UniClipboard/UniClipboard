@@ -255,6 +255,11 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 ### Native Android pixel gate
 
+Developer options uses the [smoothness replay](../app/android/README.md#开发者选项中的流畅度检测).
+`SectionUiTest.developerStatsRefreshAndResetWithoutChangingTransport` checks
+that passive refresh preserves the snapshot, explicit refresh adds a sampled
+page and reset removes the samples without writing transport settings.
+
 E3, disposable emulator. [Replay the native suite](../app/android/README.md#android-pixel-gate) with animations enabled. Require both themes, all root pairs, intermediate frames and every [counterexample](../app/android/src/androidTest/assets/designspec/counterexamples.tsv) rejected by its own law. Check the associated real Compose tests ran.
 
 For Android background settings, run `SectionUiTest.backgroundDirectionsAndMethodChoiceRespectUserConsent`

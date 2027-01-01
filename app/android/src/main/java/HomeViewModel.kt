@@ -45,6 +45,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         launches.emit(it)
     }
     val theme get() = sections.state.theme
+    val smoothness get() = sections.smoothness
     private val incoming = ShareCoordinator(history, send, lifetime,
         { history.active && state.ready }, ::historyChanged, ::message)
     val uiState get() = state.copy(send = send.uiState.copy(
@@ -107,7 +108,7 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
         foreground.launch {
             for (signal in history.sectionChanges) {
                 delay(100)
-                if (sections.state.tab != AppTab.Home && sections.state.page != SettingPage.External) sections.handle(SectionAction.Refresh)
+                if (sections.state.tab != AppTab.Home && sections.state.page != SettingPage.External) sections.refresh()
             }
         }
         foreground.launch {

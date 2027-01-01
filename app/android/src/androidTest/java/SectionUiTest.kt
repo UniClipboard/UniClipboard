@@ -396,6 +396,41 @@ class SectionUiTest {
         }
     }
 
+    @Test fun developerStatsRefreshAndResetWithoutChangingTransport() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as android.app.Application
+        val history = HistoryRepository(app)
+        val data = runBlocking { repository.load(AppTab.Settings, null) }
+        lateinit var controller: SectionController
+        ui.setContent {
+            val scope = rememberCoroutineScope()
+            controller = remember { SectionController(app, scope, scope, history, { false }, {}, {}, {}) }
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = controller.state.copy(data = data)), {
+                    if (it is SectionAction) controller.handle(it)
+                })
+            }
+        }
+        ui.runOnIdle {
+            controller.smoothness.frame(1, 100f, R.string.clipboard)
+            controller.smoothness.frame(20_000_001, 100f, R.string.clipboard)
+            controller.handle(SectionAction.Page(SettingPage.Developer))
+        }
+        ui.onNodeWithText("500 ms/s").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText(label(R.string.clipboard)).performScrollTo().assertIsDisplayed()
+        ui.runOnIdle {
+            controller.smoothness.frame(30_000_001, 100f, R.string.search)
+            controller.refresh()
+        }
+        ui.onNodeWithText(label(R.string.search)).assertDoesNotExist()
+        ui.onNodeWithText(label(R.string.frames_refresh)).performScrollTo().performClick()
+        ui.onNodeWithText(label(R.string.search)).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText(label(R.string.frames_reset)).performScrollTo().performClick()
+        ui.onNodeWithText(label(R.string.frames_empty)).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText(label(R.string.frames_pages)).assertDoesNotExist()
+        ui.onNodeWithText(label(R.string.sec_direct)).assertIsOn().assertIsNotEnabled()
+        ui.runOnIdle { assertTrue(writes.isEmpty()) }
+    }
+
     @Test fun switchesDispatchVersionedChangesAndKeepLastChannel() {
         val data = runBlocking { repository.load(AppTab.Settings, null) }
         var page by mutableStateOf(SettingPage.Sync)

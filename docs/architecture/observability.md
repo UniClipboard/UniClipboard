@@ -306,6 +306,19 @@ keeps owner state in its private app container. Closing the sheet cancels
 outstanding work. Reopening reads saved reports without uploading. See the
 [iOS report contract](../contracts/observability-contract.md#ios-support-reports).
 
+## Android UI smoothness
+
+Developer options shows foreground frame callback intervals, including idle
+ticks. These measure main-thread pacing and do not measure GPU presentation.
+Each interval below two seconds counts once overall and once under a fixed
+page label. Device details share one label. No device IDs, queries or clipboard
+data enter the counters. Samples stay in memory and are never exported.
+
+An interval exceeding 115% of the display budget contributes its excess over
+budget to hitch time. Divide cumulative hitch milliseconds by sampled seconds
+to get ms/s. Frozen frames exceed 700 ms. P95 and P99 use nearest ranks of
+the latest 512 intervals. Counts and ratios cover the session since reset.
+
 ## Android support reports
 
 The native [report sheet](../../app/android/src/main/java/ReportSheet.kt)

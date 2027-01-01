@@ -6,6 +6,20 @@
     <string name="sec_network">Advanced network</string>
     <string name="sec_background">Background</string>
     <string name="sec_developer">Developer options</string>
+    <string name="frames_title">UI smoothness</string>
+    <string name="frames_refresh">Refresh stats</string>
+    <string name="frames_reset">Reset stats</string>
+    <string name="frames_rate">Refresh rate · Frame budget</string>
+    <string name="frames_total">Total frames</string>
+    <string name="frames_hitch">Hitch time per second</string>
+    <string name="frames_jank">Janky frames</string>
+    <string name="frames_percentiles">Frame time P95 / P99</string>
+    <string name="frames_frozen">Frozen frames</string>
+    <string name="frames_note" formatted="false">Foreground only, stored in memory. Frames over 115% of the budget count as janky. Frames over 700 ms count as frozen. Percentiles use the last 512 frames.</string>
+    <string name="frames_empty">No samples yet. Use the app, then refresh.</string>
+    <string name="frames_pages">Stats by screen</string>
+    <string name="frames_device">Device details</string>
+    <string name="frames_summary">Frames: %1$s · Hitch: %2$s ms/s · Jank: %3$s%%</string>
     <string name="sec_diagnostics">Diagnostic logs</string>
     <string name="sec_privacy">Privacy</string>
     <string name="sec_about">About</string>

@@ -111,6 +111,7 @@ internal data class SectionState(
     val authorizing: Boolean = false,
     val reports: ReportPanel? = null,
     val exporting: Boolean = false,
+    val smoothness: SmoothnessSnapshot = SmoothnessSnapshot(),
 ) {
     val atRoot get() = page == null && selectedDevice == null
     fun navigate(tab: AppTab, page: SettingPage? = null, device: String? = null) = copy(
@@ -128,6 +129,8 @@ internal sealed interface SectionAction : HomeAction {
     data class Device(val id: String) : SectionAction
     data object Back : SectionAction
     data object Refresh : SectionAction
+    data object RefreshFrames : SectionAction
+    data object ResetFrames : SectionAction
     data class Theme(val value: ThemeChoice) : SectionAction
     data class Language(val tag: String) : SectionAction
     data object Login : SectionAction

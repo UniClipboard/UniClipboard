@@ -288,6 +288,44 @@ class HomeUiTest {
         }
     }
 
+    @Test fun addMenuRoutesEachChoiceAndResumesTrackedSend() {
+        var state by mutableStateOf(HomeUiState(ready = true, minimized = true, home = Feed(cursor = null)))
+        val events = mutableListOf<HomeAction>()
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(state, { action ->
+                    events.add(action)
+                    if (action is HomeAction.Menu) {
+                        state = state.copy(minimized = false, overlays = OverlayState(adding = action.open))
+                    }
+                })
+            }
+        }
+        val add = ui.onNodeWithContentDescription(label(R.string.add))
+        add.assertWidthIsEqualTo(48.dp)
+        for (item in AddAction.entries) {
+            add.performClick()
+            ui.onNodeWithText(label(item.label)).assertIsDisplayed().performClick()
+            add.assertIsDisplayed().assertWidthIsEqualTo(56.dp)
+            ui.runOnIdle {
+                assertEquals(listOf(HomeAction.Menu(true), HomeAction.Menu(false), HomeAction.Choose(item)), events)
+                events.clear()
+            }
+        }
+        add.performClick()
+        for (tab in AppTab.entries) {
+            ui.onNodeWithContentDescription(label(tab.label)).assertIsDisplayed()
+        }
+        ui.onNodeWithContentDescription(label(AppTab.Devices.label)).performTouchInput { click() }
+        ui.runOnIdle {
+            assertEquals(listOf(HomeAction.Menu(true), HomeAction.Menu(false), SectionAction.Tab(AppTab.Devices)), events)
+            events.clear()
+        }
+        ui.runOnIdle { state = state.copy(send = SendUiState(busy = true, tracking = Any())) }
+        ui.onNodeWithContentDescription(label(R.string.open_send)).performClick()
+        ui.runOnIdle { assertEquals(listOf(HomeAction.ResumeSend), events) }
+    }
+
     @Test fun filePinTogglesInPlaceWithoutDismissingTheContextPreview() {
         val file = Entry("file", false, 1, 12, "v1", emptyList(), file = true)
         val pinned = file.copy(revision = "v2", tags = listOf("pinned"))

@@ -256,6 +256,13 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 ### Native Android pixel gate
 
+In `HomeUiTest.addMenuRoutesEachChoiceAndResumesTrackedSend`, open the compact
+add button and select each action. Check that the menu closes before each
+choice and the button returns to full size. With the menu open, verify all
+tabs remain visible and one tap closes the menu and selects Devices.
+During a tracked send the same
+button must resume the send without opening the menu.
+
 Developer options uses the [smoothness replay](../app/android/README.md#ui-smoothness-in-developer-options).
 `SectionUiTest.developerStatsRefreshAndResetWithoutChangingTransport` checks
 that passive refresh preserves the snapshot, explicit refresh adds a sampled

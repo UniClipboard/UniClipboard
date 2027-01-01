@@ -570,6 +570,16 @@ Gradle builds debug, release and instrumentation APKs. The release workflow
 and F-Droid use this project directly. Native acceptance runs the Android
 instrumentation suite and checks the exact standalone release APK.
 
+[NavigationBar](../../app/android/src/main/java/NavigationBar.kt) uses the Material 3
+`FloatingActionButtonMenu` for the clipboard tab. The menu handles item layout,
+scrolling and animation. A local expressive motion scheme keeps the menu springs
+independent of page transitions. The button switches between filled Material
+icons halfway through its color and size animation.
+Opening the menu leaves the page undimmed and the navigation bar interactive.
+An outside tap dismisses the menu without activating a history item. Selecting
+a tab dismisses the menu and handles the same gesture as navigation.
+The app owns compact sizing and the send shortcut. When a send is tracked, the button reopens its panel.
+
 The [Storage page](../../app/android/src/main/java/StorageSettings.kt) shows
 received files, the database, cache, the app and remaining data. The
 [host](../../app/android/host/src/main/java/app/uniclipboard/engine/AndroidEngineRpc.kt)

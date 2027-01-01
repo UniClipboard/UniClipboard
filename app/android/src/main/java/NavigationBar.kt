@@ -3,85 +3,97 @@ package app.uniclipboard.engine
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BoxScope.NavigationBar(tab: AppTab, minimized: Boolean, adding: Boolean, toggle: (Boolean) -> Unit,
                                  expand: () -> Unit, navigate: (AppTab) -> Unit, choose: (AddAction) -> Unit, send: SendUiState, resume: () -> Unit) {
     val res = androidx.compose.ui.platform.LocalResources.current
-    val c = MaterialTheme.colorScheme
-    val inset = Modifier.navigationBarsPadding().padding(16.dp)
     val compact = minimized && !adding
     val view = LocalView.current
-    val progress by animateFloatAsState(if (adding) 1f else 0f, motion.fastSpatialSpec(), label = "展开菜单")
-    val fade by animateFloatAsState(if (adding) 1f else 0f, motion.fastEffectsSpec(), label = "菜单遮罩")
-    val radius by animateDpAsState(if (adding) 28.dp else if (compact) 24.dp else 16.dp,
-        motion.fastSpatialSpec(), label = "添加圆角")
+    val fabMotion = MotionScheme.expressive()
     val height by animateDpAsState(if (compact) 48.dp else 64.dp, motion.fastSpatialSpec(), label = "导航高度")
-    val size by animateDpAsState(if (compact) 48.dp else 56.dp, motion.fastSpatialSpec(), label = "添加按钮")
-    AnimatedVisibility(!adding, Modifier.align(Alignment.BottomStart),
-        enter = fadeIn(motion.fastEffectsSpec()) + slideInVertically(motion.fastSpatialSpec()) { it / 4 },
-        exit = fadeOut(motion.fastEffectsSpec()) + slideOutVertically(motion.fastSpatialSpec()) { it / 4 }) {
-        NavigationPill(tab, compact, height, {
-            if (tab == AppTab.Home && it == tab) expand() else navigate(it)
-        }, inset)
+    val size by animateDpAsState(if (compact) 48.dp else 56.dp, fabMotion.fastSpatialSpec(), label = "添加按钮")
+    if (adding) {
+        Box(Modifier.fillMaxSize().clickable(
+            interactionSource = null, indication = null, onClickLabel = res.getString(R.string.close_menu)
+        ) { toggle(false) })
     }
+    NavigationPill(tab, compact, height, {
+        if (adding) toggle(false)
+        if (tab == AppTab.Home && it == tab) expand() else navigate(it)
+    }, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(16.dp))
     if (tab != AppTab.Home) return
-    if (adding || fade > 0f) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(.32f * fade.coerceIn(0f, 1f)))
-            .clickable(interactionSource = null, indication = null, onClickLabel = res.getString(R.string.close_menu)) { toggle(false) })
-        Column(Modifier.align(Alignment.BottomEnd).then(inset).padding(bottom = 68.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.End) {
-            for ((i, item) in AddAction.entries.withIndex()) {
-                val label = res.getString(item.label)
-                val glyph = item.icon
-                Surface(onClick = { toggle(false); choose(item) }, enabled = adding, color = c.primaryContainer,
-                    modifier = Modifier.graphicsLayer {
-                        val start = (3 - i) * .12f
-                        val local = ((progress - start) / (1f - start)).coerceIn(0f, 1f)
-                        alpha = local
-                        translationY = (1f - local) * 16.dp.toPx()
-                        scaleX = .92f + local * .08f
-                        scaleY = scaleX
-                    },
-                    shape = CircleShape, shadowElevation = 4.dp) {
-                    Row(Modifier.height(56.dp).padding(start = 20.dp, end = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Glyph(glyph)
-                        Text(label, style = MaterialTheme.typography.titleMedium)
+    // Keep the menu's stagger and spring timing independent of the app's page transitions.
+    MaterialTheme(motionScheme = fabMotion) {
+        FloatingActionButtonMenu(
+            expanded = adding,
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().statusBarsPadding(),
+            button = {
+                val label = when {
+                    send.tracking != null -> R.string.open_send
+                    adding -> R.string.close
+                    else -> R.string.add
+                }
+                Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) {
+                    ToggleFloatingActionButton(
+                        checked = adding,
+                        onCheckedChange = { open ->
+                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            if (send.tracking == null) toggle(open) else resume()
+                        },
+                        modifier = Modifier.semantics { contentDescription = res.getString(label) },
+                        contentAlignment = Alignment.Center,
+                        containerSize = { size.coerceIn(48.dp, 56.dp) },
+                        containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadius(
+                            if (compact) 24.dp else 16.dp, 28.dp
+                        )
+                    ) {
+                        if (send.busy) {
+                            CircularProgressIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        } else {
+                            val icon by remember { derivedStateOf { if (checkedProgress > .5f) "close" else "add" } }
+                            BoxWithConstraints(Modifier.animateIcon({ checkedProgress })) {
+                                Glyph(icon, maxWidth.value.toInt(), material = true)
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
-    Box(Modifier.align(Alignment.BottomEnd).then(inset).height(64.dp), Alignment.Center) {
-        Surface(onClick = {
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            val job = send.tracking
-            if (job == null) toggle(!adding) else resume()
-        }, modifier = Modifier.size(size.coerceIn(48.dp, 56.dp)).semantics {
-            contentDescription = if (send.tracking != null) res.getString(R.string.open_send) else if (adding) res.getString(R.string.close) else res.getString(R.string.add)
-        }, color = lerp(c.primaryContainer, c.primary, fade), shape = RoundedCornerShape(radius), shadowElevation = 6.dp) {
-            Box(Modifier.graphicsLayer { rotationZ = 45f * progress }, contentAlignment = Alignment.Center) {
-                if (send.busy) CircularProgressIndicator(Modifier.size(24.dp), color = c.onPrimaryContainer)
-                else Glyph("add", color = lerp(c.onPrimaryContainer, c.onPrimary, fade))
+        ) {
+            for (item in AddAction.entries) {
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        if (adding) {
+                            toggle(false)
+                            choose(item)
+                        }
+                    },
+                    text = { Text(res.getString(item.label)) },
+                    icon = {
+                        val icon = when (item) {
+                            AddAction.Camera -> "photo-camera"
+                            AddAction.Photo -> "image"
+                            AddAction.File -> "insert-drive-file"
+                            AddAction.Clipboard -> "assignment"
+                        }
+                        Glyph(icon, material = true)
+                    }
+                )
             }
         }
     }

@@ -117,8 +117,7 @@ extension EngineHost {
     }),
               let partID = text["id"] as? String {
       let textJSON = try callGoString { eng.readLeasedText(leaseID, partID: partID, maxBytes: 4_194_304, error: $0) }
-      let preview = try JSONSerialization.jsonObject(with: Data(textJSON.utf8)) as? [String: Any]
-      payload = (preview?["text"] as? String).flatMap { $0.isEmpty ? nil : .text($0) }
+      payload = try IOSClipboard.Content.completeText(textJSON)
     } else {
       payload = nil
     }
@@ -203,8 +202,7 @@ extension EngineHost {
       }
     } else {
       let previewJSON = try callGoString { eng.readHistoryFullText(historyID, maxBytes: 4_194_304, error: $0) }
-      let preview = try JSONSerialization.jsonObject(with: Data(previewJSON.utf8)) as? [String: Any]
-      payload = (preview?["text"] as? String).flatMap { $0.isEmpty ? nil : .text($0) }
+      payload = try IOSClipboard.Content.completeText(previewJSON)
     }
     return payload
   }

@@ -82,7 +82,20 @@ struct KeyboardPage: View {
 
 struct ShortcutsPage: View {
   @EnvironmentObject private var state: AppState
-  @State private var target = UnicShortcutSyncCoordinator.shared.defaultTargetDeviceID() ?? ""
+  @State private var target: String?
+
+  private var targetSelection: Binding<String?> {
+    Binding(get: { target }, set: { next in
+      guard let next, next != target else { return }
+      do {
+        try UnicShortcutSyncCoordinator.shared.setDefaultTargetDeviceID(next.isEmpty ? nil : next)
+        target = next
+      } catch {
+        state.issue = label("target.saveFailed")
+      }
+    })
+  }
+
   private func label(_ key: String) -> String { ux("settingsIos.shortcuts." + key) }
   private var link: URL? {
     guard let raw = Bundle.main.object(forInfoDictionaryKey: "UnicShortcutImportURL") as? String,
@@ -111,14 +124,27 @@ struct ShortcutsPage: View {
         }.padding(.vertical, 8)
       }
       Section {
-        Picker(selection: $target) {
-          Text(label("target.allDevices")).tag("")
-          ForEach(state.devices.filter { $0.trust == "trusted" }) { peer in Text(peer.title).tag(peer.id) }
+        let peers = state.devices.filter { $0.trust == "trusted" }
+        Picker(selection: targetSelection) {
+          if target == nil {
+            Text(ux("home.outbound.unknown")).tag(nil as String?).disabled(true)
+          } else if let target, !target.isEmpty, !peers.contains(where: { $0.id == target }) {
+            Text(ux("home.outbound.unknownDevice")).tag(Optional(target)).disabled(true)
+          }
+          Text(label("target.allDevices")).tag(Optional(""))
+          ForEach(peers) { peer in Text(peer.title).tag(Optional(peer.id)) }
         } label: {
           SettingsLabel(title: label("target.label"), icon: "laptopcomputer", color: .blue)
-        }.onChange(of: target) { id in
-          UnicShortcutSyncCoordinator.shared.setDefaultTargetDeviceID(id.isEmpty ? nil : id)
-        }.accessibilityIdentifier("shortcuts-default-target")
+        }
+        .accessibilityIdentifier("shortcuts-default-target")
+        .task {
+          do {
+            target = try UnicShortcutSyncCoordinator.shared.defaultTargetDeviceID() ?? ""
+          } catch {
+            target = nil
+            state.report(error)
+          }
+        }
       } header: { Text(label("target.sectionTitle")) } footer: { Text(label("target.footer")) }
       instructions("steps", ["step1", "step2", "step3"])
       instructions("triggers", ["actionButton", "backTap", "controlCenter"])

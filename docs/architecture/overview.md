@@ -999,6 +999,8 @@ available if the refresh cannot finish. The keyboard releases its Engine under
 a scoped system activity after its view closes. The Shortcuts background entry
 requests execution time before opening an independent Engine. It leaves time
 for release and keeps its work budget separate from normal foreground startup.
+[Shortcut target selection and delivery](pipeline.md#current-behavior) use the shared
+profile. An unavailable App Group cannot select a different profile.
 
 The iOS host records Engine close success or failure in the local system log.
 A host that cannot confirm a close keeps ownership of that instance and stops

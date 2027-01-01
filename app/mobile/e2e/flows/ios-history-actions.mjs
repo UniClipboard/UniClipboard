@@ -60,7 +60,10 @@ export default async function run(ctx) {
   await receive(file("sample-broken.png"), png.subarray(0, 33));
   await receive(file("sample-archive.zip"), Buffer.from([80, 75, 5, 6, ...Array(18).fill(0)]));
   await expect(rows.filter({ hasText: /sample-archive/ })).toBeVisible();
-  const original = board();
+  // pbpaste only returns text. Seed a nonempty value so an image-only write also fails.
+  const original = Buffer.from("archive-gesture-sentinel");
+  execFileSync("xcrun", ["simctl", "pbcopy", simulator], { input: original });
+  if (!board().equals(original)) throw new Error("Clipboard sentinel unavailable");
   const events = await observeIOSHistory(simulator, () => doubleTapIOS(device, first));
   if (!events.some(step => step.event === "double") ||
       events.some(step => ["open", "detail", "copy"].includes(step.event))) throw new Error("File double tap");

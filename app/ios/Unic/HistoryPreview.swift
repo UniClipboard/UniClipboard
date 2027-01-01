@@ -118,7 +118,7 @@ final class HistoryPreview {
 
   @MainActor
   static func canCopy(_ clip: Clip, state: AppState) -> Bool {
-    clip.canCopy || clip.displayKind == .file && state.previews.decoded.object(forKey: key(clip)) != nil
+    clip.canCopy || clip.displayKind == .file && state.previews.decoded.object(forKey: key(clip))?.boolValue == true
   }
 
   @MainActor
@@ -128,15 +128,15 @@ final class HistoryPreview {
     return await source.thumbnail(width: 32, target: .card) != nil
   }
 
+  func recordDecodedFile(copyable: Bool) {
+    if let fileKey { cache?.decoded.setObject(NSNumber(value: copyable), forKey: fileKey) }
+  }
+
   func thumbnail(width: Int, target: HistoryImageDecoder.Target) async -> UIImage? {
     let result = await HistoryImageDecoder.shared.thumbnail(sourceFile: self, width: width, target: target)
     guard !Task.isCancelled else { return nil }
-    if let fileKey, let cache {
-      if result != nil {
-        cache.decoded.setObject(true, forKey: fileKey)
-      } else if target == .card || target == .detail {
-        try? await cache.host.queued { cache.files.removeAll { $0 === self } }
-      }
+    if result == nil, let cache, target == .card || target == .detail {
+      try? await cache.host.queued { cache.files.removeAll { $0 === self } }
     }
     return result
   }

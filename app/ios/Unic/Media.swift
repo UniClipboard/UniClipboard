@@ -18,6 +18,7 @@ actor HistoryImageDecoder {
             [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
     let index = CGImageSourceGetPrimaryImageIndex(source)
     guard !sourceFile.temporary || CGImageSourceGetStatus(source) == .statusComplete else { return nil }
+    var copyable = false
     var edge = width
     if let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
        let sourceWidth = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -30,6 +31,8 @@ actor HistoryImageDecoder {
       let ratio = min(2, Double(originalEdge) / Double(targetAxis))
       edge = min(originalEdge, Int(ceil(Double(width) * ratio)))
       if sourceFile.temporary {
+        // Match internal/imagepreview source limits without disabling large previews.
+        copyable = originalEdge <= 8192 && sourceWidth <= 20_000_000 / sourceHeight
         // Bound file preview bitmaps even for extreme zoom factors.
         let aspect = Double(originalEdge) / Double(min(sourceWidth, sourceHeight))
         edge = min(edge, Int((16_000_000 * aspect).squareRoot()))
@@ -54,6 +57,7 @@ actor HistoryImageDecoder {
     guard !Task.isCancelled,
           let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
     else { return nil }
+    if target == .card || target == .detail { sourceFile.recordDecodedFile(copyable: copyable) }
     return UIImage(cgImage: image)
   }
 

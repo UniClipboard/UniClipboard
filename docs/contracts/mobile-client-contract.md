@@ -73,7 +73,9 @@ keep the detail sheet or persistent tablet pane.
 
 [History actions](../../app/ios/Unic/HistoryPage.swift) offer copy for available
 plain text within the 4 MiB restore limit, supported image representations
-and single image files with a decoded preview.
+and single image files with a decoded preview. A file must fit the conversion
+limits of 8192 pixels per side and 20 million pixels overall. Larger files
+can still show previews. Only revision-keyed eligibility survives suspension.
 The binding restores native PNG or an Engine-authorized full-resolution PNG.
 Files keep their original save and share actions. Copy and Send require one
 selection. Share and Delete use the entire selection. A browser link is

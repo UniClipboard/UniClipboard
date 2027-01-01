@@ -36,6 +36,15 @@ paths:
 
 unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主位于 `app/<平台>/`，由宿主装配核心并负责系统集成。
 
+| Component | Start here |
+|---|---|
+| `engine/api`, lifecycle and dependency checks | [Engine state ownership](#engine-state-ownership) · [Invariants](#不变量) · [Code map](#代码地图) |
+| `unic-desktop`, BoardUI, Quick Panel | [Main window composition](#live-desktop-composition) · [Desktop processes and workspace](desktop-runtime.md) · [Panel demo](#desktop-quick-panel-demo) |
+| Native clients, `bindings/mobile`, Android `:sync` | [Host processes](#mobile-clients-and-in-process-engine) · [Mobile UI and data](../contracts/mobile-client-contract.md) |
+| iOS app, keyboard and Share Extension | [App Group lock and background sends](../contracts/ios-extensions-contract.md#app-group-ownership-and-background-sends) · [Shared sender](../contracts/ios-extensions-contract.md#shared-extension-sender) |
+| CI, PRs and releases | [Check boundaries](releases.md#pr-check-trigger-boundaries) · [Builds and releases](releases.md) · [iOS upload retries and artifact verification](../contracts/release-mobile-contract.md#testflight-upload-and-retry) |
+| HarmonyOS | [ArkUI and the Go bridge](#native-harmonyos-client) |
+
 ## 现状
 
 - 根 `go.mod` 的模块路径为 `github.com/uniclipboard/unic`。移动端的 Go `gomobile` 绑定作为嵌套子模块位于 [`bindings/`](../../bindings/go.mod)（`bindings/mobile`，使用本地 `replace github.com/uniclipboard/unic => ..` 而不检查入库 `go.work`）；根模块 `go test -race ./...` 仅覆盖核心、插件和桌面端的 Go 测试。
@@ -46,7 +55,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - `app/service/` contains the UI-free CLI and service. `app/desktop/` contains the `unic-desktop` launcher and window roles, the resident `unic-helper`, reusable native BoardUI controls, application composition and native integration. Shared local protocol, configuration, paths and content conversion live in root `internal/local*` packages.
 - `engine.Settings.Validate` validates Engine business settings. `internal/localconfig.Config.Validate` validates host settings and calls it. Engine does not parse TOML or watch configuration files.
 - `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。
-- The [Android app](#native-android-application) uses Kotlin and Compose. The [iOS app](#native-ios-application) owns its Xcode project and native extensions. Both use [the mobile binding](../../bindings/mobile/engine.go).
+- The [Android app](#native-android-application) uses Kotlin and Compose. The [iOS app](../contracts/mobile-client-contract.md#native-ios-application) owns its Xcode project and native extensions. Both use [the mobile binding](../../bindings/mobile/engine.go).
 - [Development builds](../../app/android/README.md) keep generated projects and installed binding copies local to each worktree. The [binding cache](../../bindings/scripts/mobile-cache.py) keys private builds by the selected Go sources, embedded files, module metadata, build recipe, tool versions and target architectures. It verifies the files before reuse. Production builds bypass this cache. The [iOS build settings](../../app/ios/Config/App.xcconfig) default to the development identity.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
 - The [E2E catalog](../../e2e/CASES.md) routes behavior changes to the owning test suites. [Test plans](../guidelines/e2e-development.md#handoff-template) record coverage and replay evidence. Repository docs checks validate suite links and script membership. The runners own behavioral assertions.
@@ -161,6 +170,11 @@ methods and translates internal errors.
 
 ## 规格与背景
 
+- SDK boundaries include the [public Engine API](../contracts/engine-contract.md) and [extension types](../contracts/sdk-extension-contract.md).
+- Host integration follows the [backend migration contract](../contracts/backend-migration-contract.md).
+- See [pipeline and local history](pipeline.md), [device identity, trust and pairing](identity-and-trust.md) and [Windows and macOS resource benchmarks](desktop-benchmark.md).
+- Application guides cover [Desktop](../../app/desktop/README.md), [macOS preview](../../app/mac/README.md), [Android](../../app/android/README.md) and [iOS](../../app/ios/README.md).
+
 ## Desktop layout demo
 
 `unic-desktop-demo` opens the native desktop layouts with in-memory fixtures.
@@ -191,7 +205,7 @@ Settings. The rail shows pending device approvals, plugin updates and settings
 warnings. The quiet 28-DIP toolbar button toggles the contextual sidebar.
 Escape dismisses the active
 overlay or detail before workspace navigation. The plugin marketplace uses
-list and detail navigation below 760 DIP. See [online plugin marketplace](desktop-runtime.md#online-plugin-marketplace).
+list and detail navigation below 760 DIP. See [online plugin marketplace](../contracts/desktop-devices-plugins-contract.md#online-plugin-marketplace).
 
 The sidebar scroll body reserves space for its overlay scrollbar. Standard
 navigation uses 30-DIP rows, 13-DIP `body-2` typography, 16-DIP icons and
@@ -200,17 +214,14 @@ uses a trailing chevron. Built-in content tags default off in the sidebar.
 Users can show them from the tag manager. Sidebar tag labels omit redundant
 `#` prefixes.
 
-The history toolbar retains command hit targets, search disclosure and list/grid switching. The search model in `desktopui/internal/browse/editor.go` handles @ devices, # tags, / types, on: time and ext: extensions; candidates, counts, badges, keyboard completion, literal fallback and caret-preserving edits share the existing filter state. One Escape clears the search text and conditions and dismisses open candidates. Escape in an empty focused search returns focus to the history area in the wide toolbar. In the narrow toolbar, it collapses search and focuses the search trigger. Badge removal resets its dimension; Backspace in an empty query removes the last badge while preserving other dimensions. Native modifiers remain host-specific.
-
-The inline search slot requests 456 DIP before the toolbar distributes spare width to the surrounding spacers. The slot shrinks when the heading, history commands or host caption controls need room. The search field fits full condition badges or their short labels into the measured slot while budgeting 120 DIP for query text and reserving space for the clear button. If short labels do not fit, the filter button retains the active count and its popover lists the active conditions with individual removal controls. Resizing retains the query and selected conditions.
-
+See the [history toolbar and detail views](../contracts/desktop-history-contract.md#history-toolbar-and-detail-views)
+for `desktopkit.ToolbarLayout`, search and filter tokens, zoom thresholds,
+`GroupedList`, `GroupedGrid` and `SplitViewProps.Drawer`.
 The history tag registry is shared by sidebar visibility, search candidates, list/detail badges and assignment. The management table preserves filtering, sorting and fixed-column behavior. Column growth remains bounded by the viewport and keeps a flexible trailing column where needed. Application modals/sheets use mygo focus scopes and source-bound surfaces; they are product compositions, not claims of the source-unavailable generic BoardUI Modal API.
 
 Below 900 DIP (`desktopkit.SidebarOverlayWidth`) the sidebar collapses into an overlay drawer with layered depth enter/exit motion and gentle canvas recede matching the floating detail drawer (respecting `ReduceMotion`, with transparent light-dismiss and Escape handling). Below 760 DIP history list/detail share one pane. Device management opens as a full-window page. The approval queue entry scrolls with the roster. The sync channel status card stays in the sidebar footer. Selecting a row opens its details in a centered workspace up to 780 DIP wide. Below 760 DIP the roster and workspace share one pane. The pairing sheet handles invitations and pairing. Escape closes the active menu, sheet, dialog, or inline rename first. In single-pane mode Escape returns from the details to the roster. Otherwise Escape returns to history even when no control has focus. Compare the complete fingerprint before accepting a pending device. See [pairing cat traits](identity-and-trust.md#pairing-cat-traits). The animated sidebar viewport owns clipping while its inner body owns padding, so collapse does not leave a final padding jump.
 
 Application scroll, list and grid factories share the indicator policy in `desktopkit/scroll_indicator.go`. Scrolling shows a 4-DIP indicator. Moving the pointer within 16 DIP of an overflowing edge reveals a 6-DIP thumb without wheel input. The full 12-DIP lane accepts presses. Pressing the thumb increases contrast without shifting or widening it. The indicator stays visible while the pointer is near the edge or the scrollbar is held. After 600 ms of inactivity away from the edge it fades out. Width and opacity transitions take 110 ms and respect reduced motion. Each scroll state has its own indicator. The History results pane owns the list or grid indicator and its idle timer. Updating a preview at the same scroll position preserves the fade deadline. History keeps the list or grid mounted during a scrollbar press and applies pending row updates after mygo presents the final drag position.
-
-History list/grid retain a scrollbar gutter, stable IDs and viewport reporting. The unified 44-DIP history toolbar (with 30-DIP host caption buttons on Windows/Linux, 10-DIP leading inset aligned to the 48-DIP rail, and `(14, 14)`-DIP traffic lights on macOS) integrates a centered unified search-and-filter omnibar (`SplitViewProps.SearchCentered`, `TokenSearchFieldProps.Unified`) combining live token search (`#`, `@`, `/`, `on:`, `ext:`), inline removable condition chips and a built-in filter funnel popover with live prospective counts, replacing the former standalone second filter row. Toolbar density adapts deterministically to effective available content width (`desktopkit.ToolbarLayout`, accounting for docked sidebar, zoom scale, macOS traffic-light clearance and Windows host caption buttons): compact widths (`< 600` DIP) tighten spacing, hide decorative shortcut pills and compact the single-pane back button; narrow widths (`< 480` DIP) collapse idle search to a compact trigger (or accent active-condition badge) leaving draggable titlebar space, and expand into a full-width search takeover with a collapse button (`收起搜索`) on click, `⌘F`/`Ctrl+F` or filter interaction while preserving host caption controls and collapsing cleanly on empty Escape or outside blur without discarding active filters; ultra-narrow zoomed widths (`< 360` DIP) fold secondary history commands into the overflow menu. Switching between list and grid plays a directional horizontal slide (`±28` DIP, respecting `ReduceMotion`) while smoothly revealing/hiding the compact grid card-size slider. In history list mode, `GroupedList` renders inset rounded rows (`ItemListItem.CardRow`) with soft blue tinted border selection, source application icons with content-kind corner badges (or image thumbnails), deduplicated single-line excerpts, user tags and hover quick copy, paired with a detail pane that shares the semantic link card, 3-column facts strip, subtle micro-slide switch and floating pill dock. In history grid mode, `GroupedGrid` renders semantic cards (origin application icon/name or content-kind fallback where applicable, deduplicated short text, inset code and file previews, enriched link and video metadata cards, full-bleed image thumbnails, user tags, pinned mark and hover quick actions), and clicking a card opens a floating inset full-height detail card (`8` DIP margin, `12` DIP radius) covering the trailing titlebar band (`SplitViewProps.Drawer`) with layered depth enter/exit motion (exit-retained slide + gentle canvas recede, respecting `ReduceMotion`), a 48-DIP integrated top bar, pager, direction-aware micro-slide content switching, semantic preview, compact facts, tags, delivery status and the floating pill action dock.
 
 The demo contains History, Devices, Audit, Plugins and Settings. It connects the production local API client to an in-memory handler. The demo host disables native clipboard writes and global shortcut registration. Build success alone establishes no native visual or interaction acceptance. See the [demo guide](../../app/desktop/UI-DEMO.md), [component contract](../contracts/boardui-native-contract.md) and [production migration receipt](../exec/boardui-production-migration.md).
 
@@ -251,7 +262,7 @@ The event stream requests fresh snapshots; an independent 30-second revision che
 Initial reads and changed queries show loading. Timer/event reconciliation and pagination keep existing history visible without adding a loading row. The quick panel uses the same foreground-loading state. Cancellation and completion clear only the matching read generation.
 The history list has no manual refresh button; event updates and periodic reconciliation refresh it automatically.
 History delivery details and stored sync-channel details start collapsed. Explicit disclosure stays open as the displayed operation updates for the same history entry. A device send with an unavailable outcome uses neutral styling. Its row shows Offline when the current device snapshot reports a disconnection, or Not delivered otherwise. A device send blocked by local sync policy before transfer starts shows a neutral status that says sync was paused on this device and the content was not sent. Desktop uses the recorded target error and transfer progress for this status. Device retry remains available. A completed local write awaiting a receipt retains its unconfirmed status, and explicit transfer errors retain their error styling.
-Selected single-image files use the same image frame and Quick Look as image records, with their filename and actual dimensions. File previews retain their stored kind, type filters and file-copy semantics. They follow the [history image preview limits](desktop-runtime.md#history-previews). Unsupported, corrupt, oversized and multi-file payloads retain the file list.
+Selected single-image files use the same image frame and Quick Look as image records, with their filename and actual dimensions. File previews retain their stored kind, type filters and file-copy semantics. They follow the [history image preview limits](../contracts/desktop-history-contract.md#history-previews). Unsupported, corrupt, oversized and multi-file payloads retain the file list.
 Refresh preserves loaded page depth. Query changes discard results for obsolete filters.
 The Devices page owns selection, approvals and invitation controls.
 The window binds its actions to the device session and shared write queue.
@@ -277,30 +288,16 @@ The translation package depends only on the standard library. Production UI, tra
 Run `make desktop-e2e CASE=i18n` for six-language, light/dark software-view acceptance of the shared BoardUI composition. OS host selection is separate from presentation and does not create alternative skins. The `data-binding` case verifies persistence with a real isolated service and a newly created desktop binding. See the [i18n receipt](../exec/desktop-i18n.md). Native tray, notification delivery, OS focus and platform visual acceptance require separate native evidence.
 The service lifecycle, exclusive clipboard adapter, tray and normal/lightweight modes remain defined by the [headless architecture](headless.md).
 Global literal text/file-name search, rich-text classification, extension/source/tag/time filters, paged candidates and exact prospective counts use the Engine-owned [search interface](../contracts/history-search-contract.md).
-The main window and Quick Panel each own a [history session](../../app/desktop/internal/desktopapp/history/session.go) and a [search editor](desktop-runtime.md#search-reads). They share filter and browsing rules. Each session owns its queries, counts, selected ID, cursor window and recovery deadline. Both require every unquoted term and every selected tag in the same history item. Each [browser](../../app/desktop/internal/desktopui/internal/browse/view.go) projects its own results. The [main list](../../app/desktop/internal/desktopui/internal/history/live_history.go) and [panel](../../app/desktop/internal/desktopui/panel/live.go) apply selection separately.
+The main window and Quick Panel each own a [history session](../../app/desktop/internal/desktopapp/history/session.go) and a [search editor](../contracts/desktop-history-contract.md#search-reads). They share filter and browsing rules. Each session owns its queries, counts, selected ID, cursor window and recovery deadline. Both require every unquoted term and every selected tag in the same history item. Each [browser](../../app/desktop/internal/desktopui/internal/browse/view.go) projects its own results. The [main list](../../app/desktop/internal/desktopui/internal/history/live_history.go) and [panel](../../app/desktop/internal/desktopui/panel/live.go) apply selection separately.
 The main window's Favorites scope and the Quick Panel's Favorites toggle both combine with the active search filters. See the [Desktop search contract](../contracts/history-search-contract.md#desktop).
-In Desktop History, Send To sends the selected history item to a paired device and updates delivery status on the original item. See [Send from Desktop history](desktop-runtime.md#send-from-desktop-history).
+In Desktop History, Send To sends the selected history item to a paired device and updates delivery status on the original item. See [Send from Desktop history](../contracts/desktop-history-contract.md#send-from-desktop-history).
 The GUI, tray menu and global shortcut request the same independent real-data quick-panel process. Copy/delete call the existing service. OS paste follows the [quick-panel system contract](../contracts/desktop-quick-panel-contract.md) and requires separate native acceptance. Semantic classifiers, global tag rename/merge/deletion and standalone empty-tag creation, and richer device policies/status remain gaps.
 The normal UI never falls back to fixture data or simulated effects.
 See the [execution receipt](../exec/desktop-live-data.md) for nonvisual process acceptance and native limits.
 
 In History list and grid views, an open item context menu suppresses the background cards' hover styling and quick actions. Closing the menu restores pointer-driven hover states.
-The context menu for a single file or folder entry can reveal its saved location through [the desktop host's Quick Open action](desktop-runtime.md#file-ownership).
+The context menu for a single file or folder entry can reveal its saved location through [the desktop host's Quick Open action](../contracts/desktop-history-contract.md#file-ownership).
 After a confirmed deletion of the selected result, the main History window selects the next remaining result in the same view. If the deleted result was last, it selects the previous result. The detail pane and keyboard navigation follow the new selection. An empty view clears the selection.
-
-### History detail prefetch
-
-Each window owns a [detail scheduler and content cache](../../app/desktop/internal/desktopapp/history/details.go). The history list, grid and search results in that window share it. The application list/grid composition supplies inclusive item indices through `ListState.VisibleRange`, excluding group headers and accounting for grid columns. Every visible item and ten loaded items on each side enter the prefetch window. Near the loaded tail, the main list requests the next result page so the lower buffer can fill. The quick panel uses intersecting row bounds, or its nine displayed image cells, with the same buffer.
-
-The selected detail has first priority, followed by visible entries and then buffer entries. At most four content reads run concurrently. Repeated frames reuse cached content and in-flight reads. Selecting a ready entry displays its cached detail in the same frame. An image first displays its cached thumbnail while a separate read loads the selected preview. Annotation revisions refresh [Smart Preview metadata](desktop-runtime.md#history-previews) through that cache. An initial read, fast scrolling ahead of prefetch, or unavailable content can still show the existing loading/error state.
-
-Leaving the window cancels obsolete reads and clears payload references from both the cache and entry projections. The currently selected detail retains one additional payload while its row is outside the window. Switching selection releases that exception. Canceled reads retain their slot until completion. Late results cannot repopulate an obsolete window or query. A change to kind, size or parts invalidates content. A metadata revision retries failed reads and refreshes eligible annotations. Otherwise unchanged background reconciliation preserves them. Neighbor images retain thumbnails with an edge of at most 256 pixels. A 32 MiB conservative reservation for thumbnail CPU pixels, mip levels and encoded reconstruction data determines a smaller power-of-two edge for larger windows. The existing original-resolution selected path is bounded by 32 MiB of encoded data and 16 million pixels. Changing selection downgrades the previous preview; stale tier completions cannot replace the current tier.
-
-The GUI and Quick Panel use the same [history image preview](desktop-runtime.md#history-previews) logic for image representations and single-image files. It supports PNG, JPEG, TIFF, WebP, GIF, HEIC, and HEIF, and retains BMP file previews. Animated GIF and WebP previews show the first frame. The image preview keeps the oriented original dimensions for labels. The Quick Panel offers actual-size display when the preview retains those dimensions. Copy and export use the history item and its original representation. An unavailable preview leaves the image record and its original export usable.
-
-The [preview binding](../../app/desktop/internal/desktopui/internal/browse/details.go) retains only render resources alongside the content cache. The [bitmap owner](../../app/desktop/internal/desktopui/internal/browse/images.go) follows a picture across projections and retained selection. The GUI list, grid, detail pane and Quick Look share the Quick Panel's bitmap paint callback. It schedules mygo `Bitmap.ReleasePixels` after an accelerated paint. A preview drawn in software keeps its decoded pixels while the view owns it. The bitmap retains its encoded reconstruction data for lost GPU textures. Undrawn thumbnails keep their small CPU raster. No recurring rendering timer is added. Each UI process owns a cancellation-aware image request/decode slot through response close, decoding, scaling and re-encoding; the four-content-read limit still applies. The independent GUI and quick-panel processes reuse this code with separate queues. Existing per-entry text and manifest bounds remain in effect. Failed previews stay cached for the current window and can be retried after leaving and reentering it. This cache is local to the desktop session and does not change Engine history or transfer ownership.
-
-Run `make desktop-e2e CASE=search-contract` for real-service viewport scheduling, immediate cached selection, eviction, reverse scrolling, query replacement and quick-panel process evidence. This process scenario supplies viewport indices directly and does not establish native scrolling or visual timing. Run `make desktop-e2e CASE=image-previews` for real-service thumbnail and selection, the shared format matrix, original-byte export, EXIF and serial image reads. See the [prefetch receipt](../exec/history-detail-prefetch.md) and [memory receipt](../exec/desktop-memory.md). Normal GUI close terminates its process. The independent quick panel drops its windows and history binding between activations. After window teardown, it clears the cancelled history binding and projected rows from the old view, so retained window callbacks cannot keep those history payloads alive. Historical selected-original input allocation and native costs are recorded in the [quick-panel receipt](../exec/quick-panel-memory.md).
 
 <a id="gpui-quick-panel-fixture"></a>
 
@@ -314,7 +311,7 @@ typography and glyphs as the main interface.
 `desktopui/panel/image.go` owns image fit, actual-size and bounded pan.
 `desktopui/panel/window.go` creates the frameless history window and a parent-owned nonfocusable mygo Flyout.
 The preview is 400 points wide. Actions use the same satellite at 380 points wide.
-On macOS and Windows, the panel frame clock drives [preview transitions](desktop-runtime.md#main-window-decoration).
+On macOS and Windows, the panel frame clock drives [preview transitions](../contracts/desktop-workspace-contract.md#main-window-decoration).
 The satellite follows the active result with an 8-point gap and delegates edge flipping to mygo.
 Search waits 300 ms. The first preview waits 500 ms. Subsequent native previews
 on macOS and Windows wait 16 ms for keyboard selection or 50 ms for pointer
@@ -332,42 +329,6 @@ The [quick panel acceptance guide](../../app/desktop/QUICK-PANEL-DEMO.md) record
 The explicit `quick-panel-screenshots` export composes separately rendered history and satellite rasters at 2x scale and records source and image hashes.
 View-level E2E verifies mygo input and layout without opening a native app. Native focus, multi-monitor placement, icon/font rendering and one-to-one visual acceptance remain unverified.
 
-## 缺口
-
-Native iOS device signing, hardware extensions, account sessions and peer
-delivery have separate acceptance requirements. Simulator evidence alone
-does not prove those release checks.
-
-
-- The [Engine verification record](../exec/archive/0066/0066-engine-verification.md#working-tree-follow-up) tracks outstanding complexity, performance, and external acceptance evidence.
-- The adopted demo supplies desktop composition and interaction. Native visual acceptance and the remaining live capabilities are recorded in the [execution receipt](../exec/desktop-live-data.md).
-- Mobile physical-device synchronization, system credential prompts and Store rollout have separate acceptance gates. See the [mobile completion plan](../exec/0031-mobile-completion-plan.md) and [release architecture](releases.md#mobile-candidates).
-
-## Independent release programs
-
-The current service application is `app/service/`. Its `unic` and `unicd` programs have no UI dependency.
-The desktop application is `app/desktop/`, with the `unic-desktop` program and native clipboard integration.
-Shared local protocol, configuration, paths and snapshot conversion live in root `internal/local*` packages.
-`internal/clipboardintegration` contains a UI-independent host state machine; Engine does not import it.
-The tray adopts a same-profile standalone service without taking ownership, or creates a desktop-owned service through a parent pipe. Manual launch always opens the GUI. Normal GUI close exits only the GUI process and retains the tray and service. Lightweight GUI close exits GUI, tray and quick panel, leaving only unicd with its enabled native clipboard adapter and no Desktop global hotkeys. Explicit background entry keeps the Helper and service in normal mode and only unicd in lightweight mode. Normal login uses `desktop.start_in_background` to choose whether to open the GUI. Lightweight login keeps only unicd. The preference never suppresses manual activation. Fresh or pending setup always opens the GUI first.
-
-In normal mode, a new local copy asynchronously prewarms Quick Panel. A copy
-that prewarms the role, an activation, or a completed dismissal renews its
-60-second idle window. The process exits after that window once its view and
-clipboard obligations have ended.
-
-Explicit application Quit closes Desktop roles and stops only its owned service. Lightweight close transfers an owned service to standalone through the strict owner-pipe release plus EOF protocol and confirms the same generation and PID through the existing service API without restarting the service.
-`app/desktop/internal/lifecycle` owns service acquisition and login intent; `internal/servicelifecycle` owns generation-scoped stop and owner EOF handling. `app/desktop/internal/desktopprocess` owns profile-scoped role locks, private IPC with OS peer executable checks, and [Unix role socket recovery](desktop-runtime.md). The [process design](../exec/desktop-process-design.md) records role lifetimes and failure policy.
-CLI command requirements live in `app/service/cmd/unic/requirements.go`. The CLI acquires a generation-bound usage lease lazily, reuses a running service, or launches the sibling `unicd --cli-temporary`. The last usage release retires a CLI-temporary service.
-`internal/servicelaunch` provides shared launch primitives and the profile transition lock. Desktop and CLI launch policy remain in their respective applications.
-In a terminal, `unic send` opens a menu for choosing content and destinations. `unic send -i "hello"` opens just the destination menu. `unic send --to all` or `--to DEVICE` commits and sends to paired devices. Direct or piped input without a destination or `-i` creates a temporary code/link transfer. `unic recv` accepts a transfer code or link. Device management lives under `unic device`; development commands live under `unic dev`.
-`app/service/internal/host/transfer.go` owns temporary sessions through `internal/tcnet` and `internal/webtransfer`. Engine admits received transfers through `Engine.AdmitTransfer` in `engine/transfers.go`, then uses the receive pipeline without storing a device or channel.
-`internal/observability` exports service telemetry, including tailcat session diagnostics through `internal/syncdiag`; the desktop adapter forwards no analytics identifier.
-The development archive builder reuses identical headless binaries in the optional desktop archive. The CLI publishes to npm. Desktop, Android, and iOS publish product-specific GitHub Releases. A successful Android stable promotion can submit the same source revision to F-Droid for review. The iOS release also uploads its signed IPA to TestFlight. See the [release architecture](releases.md).
-See [headless service and desktop integration](headless.md) for the process and distribution contract.
-
-Search condition chips can shrink within the available field width. Their values stay on one line and expose the full value in a tooltip. Their remove buttons retain a fixed hit target, including with long tag names.
-
 ## Desktop acceptance
 
 The canonical Desktop acceptance entry is `make desktop-e2e`. It runs the declarative catalogue under `app/desktop/e2e`, including native-window evidence, production-process contracts and all migrated software-view scenarios. Original Desktop test entries and standalone scripts are removed. CI uses the same command under Xvfb and retains its report. The running-window captures establish content rendering and app-scoped interaction; OS focus and cross-application paste remain separate. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
@@ -384,109 +345,36 @@ Tag color overrides are local desktop presentation settings in `desktop.tag_colo
 
 Run `make desktop-e2e CASE=production-boundary` to build both desktop commands and verify production excludes demo dependencies. See the [module separation receipt](../exec/desktop-module-separation.md).
 
+### Resuming a later Desktop migration
+
+Settings > Storage > Migrate from v1 pauses Desktop integration, closes the
+Quick Panel, and stops its owned service before opening migration. An
+independently running service keeps its ownership. The shared profile receipt
+keeps the later migration intent and, once import begins, the selected source.
+Cancellation preserves the intent. Desktop can reopen the migration screen
+after restart, and CLI can resume the same import. Successful verification or
+an explicit decision to skip clears the pending intent for both.
+Previously initialized profiles keep their initialization while this optional
+import remains pending. See the [profile initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
+
+
+<a id="native-boardui-first-slice"></a>
+
+## Native BoardUI presentation
+
+`app/desktop/boardui` is the reusable native mygo control/resource package. `app/desktop/internal/desktopkit` is the application-only composition layer. Production main/setup/Quick Panel, the full Desktop demo and the separate bounded component demo use this single presentation. Core Engine and UI-free CLI/service dependency graphs remain UI-free.
+
+The fixed visual source is official MIT BoardUI export `ec5c5eb3e29c2441be63b9422cd54f411ef23466`. The current [source lock](../../app/desktop/boardui/assets/source-lock.json) records 111 source-resolved semantic/accent colors per scheme, 52 composite type styles, source geometry/motion and the pinned Inter font. The application uses a bounded functional Remix set with its [own source lock](../../app/desktop/internal/desktopkit/icons-source.json) and independent notice. The public package retains its separate small helper-glyph set. Generated resources have no web runtime dependency. Code-defined immutable light/dark themes use up to twelve base colors per scheme through `boardui.NewPaletteTheme`; component states derive from those bases, while `WithOverrides` applies exact final token replacements. Empty palettes preserve source colors. Public controls, `desktopkit` compositions and native `ui.Theme` share the resolved colors. The [theme guide](../../app/desktop/boardui/README.md#code-defined-color-themes) documents host injection and the complete [color catalogue](../../app/desktop/boardui/COLOR-TOKENS.md). Default source resources remain unchanged.
+
+Desktop dialogs, sheets and Quick Look share a `desktopkit` override for `dialog-backdrop`. The default is translucent cool gray in light mode and translucent black in dark mode. An explicit color theme takes precedence. Sheets use a soft shadow and an inset edge to keep the panel distinct from the workspace.
+
+The public package exposes the implemented native controls and caller-owned state described by the [component contract](../contracts/boardui-native-contract.md). Product lists, navigation, search, tags, schema settings and sheets remain explicit application compositions; they do not imply that every free BoardUI item or a Pro template has been ported. The old skin solution and generator are not a fallback.
+
+Canonical Desktop cases exercise the shared renderer with isolated profiles and synthetic data. The separate actual-React replay compares specific component scenes. Their reports distinguish source/build checks, software geometry/color results, production service behavior and native-platform evidence. Native OS keyboard/IME, platform accessibility, compositor/material output, multi-monitor focus/paste and Windows resource behavior require their own executed evidence. User visual approval remains separate. See the [package guide](../../app/desktop/boardui/README.md), [component receipt](../exec/boardui-mygo-implementation.md) and [production migration receipt](../exec/boardui-production-migration.md).
+
 ## Directory content
 
-Desktop and CLI share the Engine-owned [directory content model](../contracts/directory-contract.md). Directory automatic sync defaults off. Desktop sends an existing history item to selected devices and shows progress, cancellation, and per-target delivery details in the History detail panel. See [Send from Desktop history](desktop-runtime.md#send-from-desktop-history). Directory references, snapshots, storage ownership and native acceptance limits are described in [pipeline](pipeline.md) and [desktop runtime](desktop-runtime.md).
-
-## Native iOS application
-
-The [native application](../../app/ios/README.md) builds
-`Unic.xcodeproj` directly. Its Release configuration uses the isolated
-development identity. The app, Keyboard and Share support iOS 16.4.
-Live Activity requires iOS 17. The main app embeds one dynamic UnicCore
-framework. Keyboard and Share link it from the containing app.
-
-SwiftUI drives the native frontend in `app/ios/Unic`. [EngineHost](../../app/ios/Host/EngineHost.swift) serializes access to the in-process Engine. The same queue owns
-startup, the host subscription, foreground restoration and close. Views
-request Engine work through that queue. The Engine owns trust decisions
-and validates approval revisions. Scanner results start requests only.
-
-The app and keyboard use [the same snapshot builder](../../app/ios/Host/KeyboardSnapshotBuilder.swift)
-and [snapshot types](../../app/ios/Host/KeyboardSnapshotModels.swift). Each host
-owns its Engine session and checks that it can still publish before saving.
-
-The native app reads the previous AsyncStorage preferences for capture,
-automatic application, history layout and appearance on first use. It preserves the
-released app's preference store. Setup uses the mobile migration session.
-The development App Group retains the existing profile across an in-place upgrade.
-Android retains the installed application identity and uses the in-process Go Engine through its native host.
-[The shared runner](../../app/mobile/e2e/README.md) checks both platforms.
-Its iOS receipt includes the Xcode project digest. Android records the npm lockfile.
-Both record the application, source and mobile driver identities.
-
-The iPhone interface retains the existing navigation and gestures. The [Swift shell](../../app/ios/Unic/Chrome.swift)
-hosts [the floating tab bar](../../app/ios/Unic/FloatingBar.swift), which owns
-minimization, quick actions and the global clipboard prompt. Quick actions
-block the underlying page through menu removal. A selection continues after
-the removal animation on iOS 17 and later or menu disappearance on iOS 16.
-Closing the menu or leaving the active scene cancels a pending choice.
-Clipboard, Devices and Settings share a root header.
-Search owns its focus across detail navigation. The Swift target reuses
-the same UIKit menu and [avatar renderer](../../app/ios/Extensions/share/DeviceCat.swift)
-and builds mobile translations from the shared locale files. The app
-keeps the native setup screen separate from the three-page welcome flow.
-
-The host publishes changes to the displayed Engine snapshot. A refresh with
-equal values still checks for incoming shares and automatic application.
-Each history window owns its query, ID lookup and ordered pages. The default
-grid inserts new pins after earlier pins. List sections group each added page
-once and rebuild on replacement, calendar, locale or day changes.
-
-History cards and rows show local press feedback and recognize a 350 ms hold.
-[HistoryTaps](../../app/ios/Unic/HistoryPresentation.swift) defers the detail
-action for 180 ms after a tap. A native double tap recognized in this window
-cancels the pending action before requesting a single copy. Slower taps can
-open the detail. Selection and the default accessibility action bypass the
-wait. Tapping a compact search result starts dismissing the keyboard
-during this window. In compact windows, the
-[detail presentation](../../app/ios/Unic/HistoryPresentation.swift) uses
-SwiftUI's native zoom navigation transition on iOS 18 and later. Each card
-or row is a transition source keyed by record ID. The system handles Back,
-interactive dismissal, cancellation and Reduce Motion. Older systems use
-a sliding overlay and skip the slide with Reduce Motion. Larger windows
-keep the detail sheet or persistent tablet pane.
-
-[History actions](../../app/ios/Unic/HistoryPage.swift) offer copy for available
-plain text within the 4 MiB restore limit and supported image representations.
-The binding restores native PNG or an Engine-authorized full-resolution PNG.
-Files keep their original save and share actions. Copy and Send require one
-selection. Share and Delete use the entire selection. A browser link is
-available only after validation of the complete, untruncated detail text
-within 2 MiB. The 768-byte card preview supplies styling only.
-
-The Remote filter matches stored remote device and external origins even
-after unpairing. The Images filter requests images and files together in
-Engine order. Each requested page contains up to 40 candidates. A single
-available file of at most 32 MiB needs an image header and a successful
-[thumbnail decode](../../app/ios/Unic/HistoryPreview.swift). A bounded cache
-reuses successful checks by item and revision. The grid, list and detail show the
-decoded image. A file retains its Files filter, original and stored
-`builtin:files` tag. The `builtin:image` tag applies to image representations. Load more advances the mixed cursor even if the
-current page has no matches. The empty state waits for the last page.
-
-Clipboard access and share favorites use a paged guide with scrollable
-instructions and fixed actions. The [keyboard guide](../../app/ios/Unic/KeyboardSetup.swift)
-presents one illustrated step at a time. Users can tap a step or swipe the
-illustration to learn how to enable Unic, grant optional Full Access for sync,
-and try the keyboard in a test field. Browsing steps never grants access or
-marks a step complete. The app reads keyboard status on return from Settings.
-
-The native client opens Nearby on the foreground pairing methods screen. It selects a
-live handle within the current window and requires explicit fingerprint
-review before approval. Settings and Advanced Network can start the system web
-authentication session directly. The account page also supports reauthorization.
-The app checks the callback URL and pending state before the binding exchanges
-the temporary grant. Only the Advanced Network relay switch requests relay
-activation during sign-in. The account page shows monthly usage for the official
-relay and keeps account management separate from network configuration. External access re-reads status on foreground admission and
-clears any displayed token when the scene becomes inactive.
-
-The [release workflow](../../.github/workflows/release-ios.yml) resolves the production
-identity from the release manifest. It signs one Swift application and three
-extensions. The [tablet workspace](../../app/ios/Unic/TabletWorkspace.swift)
-uses the window width to choose compact navigation, a detail sheet or a
-persistent detail pane. An inactive window uses the same foreground and
-clipboard admission rules after focus returns.
+Desktop and CLI share the Engine-owned [directory content model](../contracts/directory-contract.md). Directory automatic sync defaults off. Desktop sends an existing history item to selected devices and shows progress, cancellation, and per-target delivery details in the History detail panel. See [Send from Desktop history](../contracts/desktop-history-contract.md#send-from-desktop-history). Directory references, snapshots, storage ownership and native acceptance limits are described in [pipeline](pipeline.md) and [desktop runtime](desktop-runtime.md).
 
 ## Native HarmonyOS client
 
@@ -682,154 +570,11 @@ Gradle builds debug, release and instrumentation APKs. The release workflow
 and F-Droid use this project directly. Native acceptance runs the Android
 instrumentation suite and checks the exact standalone release APK.
 
+<a id="native-ios-application"></a>
+
 ## Mobile clients and in-process Engine
 
-Android 和 iOS 主应用通过事件订阅使用与桌面服务相同的[空闲回收策略](headless.md)。
-The memory check counts Go heap objects, idle space in active pages and unreleased idle pages. It excludes native UI and the Android JavaScript runtime.
-设备、操作、历史、应用和接收事件会重置计时器。收发期间推迟回收，订阅结束时停止计时。
-宿主显式指定的 GC 设置优先。扩展模式沿用宿主的独立内存预算。
-
-Only main application hosts use `SubscribeHost` in
-[the mobile binding](../../bindings/mobile/external.go). The iOS Engine queue
-and Android private sync process dispatch foreground clipboard requests.
-The event sink also dispatches clipboard requests without a second native proxy.
-After an Engine event overflow, the same host worker replaces its retired reader.
-If snapshot creation fails, it retries with a cancellable delay from 100 ms
-up to 5 seconds. A successful registration invalidates active SSE replay and
-tells the native host to refresh. A failed explicit replacement leaves the
-current worker intact. A successful replacement or close cancels its wait.
-Healthy subscriptions need no retry timer. External access uses no separate
-reader or recovery worker. The host keeps one idle heap worker across reader
-recovery and stops it when the subscription ends.
-
-State queries and subscription creation share a cancellable snapshot slot.
-It lets a queued caller leave while another snapshot holds the publication
-lock for SQLite. The Engine interrupts snapshot reads before taking that
-lock on close. The mobile binding also cancels its snapshots on close before
-waiting for pending subscription setup, the event worker or relay shutdown.
-Cancellation does not release the data directory early. Close still drains
-admitted calls before releasing storage.
-
-The binding uses the existing host capability update to stop external access
-in the background. Extensions and shortcut Engines use ordinary startup.
-The [external clipboard contract](../contracts/external-clipboard-api-contract.md)
-defines the HTTP surface. Mobile saves the listener preference alongside
-Engine settings and keeps credentials outside that document.
-Android Settings → External access uses the existing foreground Binder
-session. The [page](../../app/android/src/main/java/ExternalSettings.kt)
-confirms exposure on all interfaces and token rotation. It reads the
-listener status returned by Engine, retries a failed bind on request and
-displays a requested token in a secure dialog. Leaving the page or stopping
-the activity discards the secret and invalidates pending results.
-
-Mobile history displays the last persisted occurrence of each record. Content identity and the latest source device come from Engine.
-
-Mobile hosts include the native clipboard generation and available write marker in the local copy identity. Android allows explicit image reads and new image generations through its fingerprint filter. Engine checks the current verified write before admitting a capture.
-
-Android keeps one private digest of the most recent timestamped clipboard
-version it observed or verified after a write. When the sync process restarts,
-a matching readable snapshot establishes a baseline without automatic capture.
-The digest cannot authorize a write or replace a live read. A new copy made
-while the process was stopped has its own generation. Explicit reads and
-snapshots without an Android timestamp retain the usual capture rules.
-
-For the first new automatic change on Android, the Engine can wait for
-an existing independent LAN grant to authenticate when no route is available.
-The [startup deadline](../contracts/sync-backend-contract.md) includes time
-spent initially suspended. A retained baseline does not count as a change.
-
-Clipboard application and history copy use the same Engine decision as Desktop.
-The binding carries `derive_png` in the apply ticket. On authorized writes it
-reads the original through the ticket lease and publishes a complete PNG file
-for UIKit or the Android content provider. Clipboard generation checks, write
-confirmation and original-byte sync remain independent of conversion. See the
-[image contract](../contracts/original-image-contract.md).
-
-Swift compiles native string tables from the JSON files, including the iOS-only `settingsIos` namespace.
-The compiler fills missing transfer labels from equivalent mobile actions
-and delivery states. Swift tries the selected language's plural form, base
-key and other form before English. It substitutes arguments once.
-
-Clipboard, Devices, and Settings align their root titles within each platform.
-On iOS, Clipboard, Devices, and Settings share the same `RootTitle` component
-using a compact `title2` (22pt bold) title on the leading edge aligned to the
-16pt content margin and detached 44-by-44-point native Liquid Glass circular
-action buttons on the trailing edge of the same row (Search and More on
-Clipboard, Refresh on Devices). On iPhone, all three root tabs float this header
-over full-bleed scrollable content with a soft top scroll-edge fade veil, and
-the More button uses a native UIKit `UIMenu` with a window-level dismiss shield
-to prevent outside-tap pass-through. Long titles can wrap within the leading
-area. Root headers reserve their rendered height. Body text, labels and actions
-follow Dynamic Type. At accessibility sizes the iPad tabs occupy a separate
-centered row and dense controls can stack or scroll. Illustrations and glyphs
-keep their own geometry. Icon controls reserve at least 44 points inside
-their button labels on the pairing, detail, context, send and clipboard prompts. See Apple's guidance on
-[toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
-and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
-At window widths of 600 points or more on iPad, [TabletTabs](../../app/ios/Unic/TabletWorkspace.swift)
-centers the three root destinations in the header. Tap or drag across the text
-labels to switch sections. The clipboard title reflects the selected type.
-Add stays at the lower left. Search and selection replace the root controls.
-On iPhone and narrow iPad windows, bottom navigation uses an icon-only Liquid Glass floating capsule paired
-with a detached trailing `+` circle (62pt expanded, collapsing symmetrically to
-48pt circles on downward scroll and expanding on upward scroll, tap of the
-minimized active-tab circle, tab switch, or return from sub-pages). Tapping `+`
-rotates it into a close button, tucks the tab capsule and Home floating dock,
-and expands a staggered stack of Liquid Glass action pills.
-While Unic Cloud reports `reauth_required`, the Settings icon shows a yellow
-dot and exposes the localized status to VoiceOver. The dot stays on Settings
-when the capsule collapses with that tab selected. Signing in again or signing
-out clears it.
-Android uses the tab navigator header. Clipboard search and selection use
-their own controls. Tab changes use a brief fade and respect the platform's
-Reduce Motion preference. In windows narrower than 600 dp, Android uses the
-same scroll thresholds as iPhone on Clipboard, Devices and Settings.
-Downward scrolling collapses the bar to the active tab and shrinks the idle
-Clipboard FAB to a matching 48 dp circle. Tapping the tab, scrolling up or
-returning to the tab expands the bar. The FAB still opens its menu directly.
-At 600 dp and above, the navigation rail stays fixed. In compact windows,
-opening the add menu hides the floating navigation bar.
-Choosing an add action closes the menu and clears the bar's
-hidden state before a native picker opens.
-
-On iPhone, the history detail page hides the tab bar while open. Dismissing
-the send sheet leaves the detail page visible. The native entry animation
-slides the page into place and fades in the backdrop. SwiftUI owns the navigation stack and interactive back gesture.
-
-On iOS, the account page opens with Danger Zone collapsed. Expand
-the row to see the account deletion action and its explanation. Starting
-account deletion requires two confirmations.
-
-On iOS and Android, both the Add Device sheet (`Devices.swift`,
-`PairingNearbySheet.tsx`) and Onboarding pairing step (`NearbyPairingSection.tsx`)
-anchor the static pairing methods (QR scan, 6-digit code/ticket entry, and local
-code/QR) at the top and place dynamic LAN Nearby discovery below them so
-discovery transitions (probing, scanning, discovered peers, duplicate labels,
-timeout, or unavailable LAN) never shift primary controls vertically. The heading
-points users to these methods if they cannot find a nearby device. The pairing code sheet opens at the large detent.
-
-Android 在 `AppBottomSheet` 首次测得有效高度后才开始入场。键盘关闭时，弹窗根视图至少占满窗口高度，避免原生窗口首次测量偏小时面板悬空。已配对设备详情使用 `0.88` 的固定高度比例，为 Compose 开关和按钮预留空间，内容可滚动。保存按钮所在的原生容器完成布局后，详情面板才开始展示。关闭时保留设备内容至退场结束，期间不再更新面板位移所用的高度。Android CI 在同一段 `shell` 录像中检查五次打开，拦截遮罩前提前露出的面板和入场回跳。参见[设备详情动效验收](../../app/mobile/e2e/README.md#android-device-sheet)。
-
-Long-pressing a history card opens a three-zone context overlay in `HistoryItem.swift` (Liquid Glass) and
-`CardContextOverlay.android.tsx` (Material 3 Expressive). A top rail shows the
-source device, relative time, tag entry, pin toggle, and close control; the
-centered preview card supports vertical scrolling, a detail shortcut, and
-drag-to-dismiss; the bottom action dock pairs primary Copy/Send actions and an
-inline timed delete confirmation with a horizontally scrollable secondary chip
-rail that expands into a bounded two-column grid so long action lists never
-overflow the viewport. Android's back action steps through cancelling delete
-confirmation, collapsing the grid, and closing the overlay.
-
-In direct Android builds, the main navigator owns the new-version dialog and APK download
-state. The daily startup check and the manual check in About open the same
-dialog when a newer version is available. The dialog shows the installed and
-available versions, release notes when present, and the R2 and GitHub download
-options. Both downloads use the APK selected from the same FlareRelease
-build in the device's preferred ABI order (`arm64-v8a`, `armeabi-v7a` or `x86_64`).
-Choosing either source switches the same dialog to download progress. The
-indicator starts indeterminate, shows progress when available and switches
-to installation preparation at completion. Dismissing the dialog leaves the
-download running. About shows progress and lets the user cancel the download.
+See the [native iOS application](../contracts/mobile-client-contract.md#native-ios-application), [mobile client contract](../contracts/mobile-client-contract.md) and [iOS extensions](../contracts/ios-extensions-contract.md) for UI, clipboard access and App Group ownership.
 
 Both clients embed the Go Engine through `bindings/mobile`. The iOS host
 links `UnicCore.xcframework` directly, scans pairing codes in Swift and
@@ -837,6 +582,8 @@ segments text with `NLTokenizer`. The Android module loads `libgojni.so`
 from `unic-engine.aar`, uses Camera2 and ZXing Core for pairing and uses
 `android.icu.text.BreakIterator` for text selection. The clients keep
 fingerprint approval and setup decisions in the Engine.
+
+### Android sync process
 
 Android's `:sync` process owns the Engine, profile setup and migration, sync
 preferences, and the native clipboard controllers. The foreground service and
@@ -891,8 +638,6 @@ process.
 
 The native Android project requires Android 10 (API 29) or newer. Its [pixel gate](../../app/android/README.md#android-pixel-gate) exercises Compose routes in both themes.
 
-Android and iOS include both `remote_device` and `external` in **Other devices** with or without a keyword. The [source filter](../contracts/history-search-contract.md) uses stored origins, so unpairing a device leaves its retained history searchable. Android also offers **External source** alone. Its search shortcuts and source menu share the same options, and results and counts use the same query.
-
 When Home stops outside a configuration change, the native UI drops its
 2 MiB history preview cache, cancels pending loads and releases preview results
 except full text in an open overlay. On reconnect it reloads missing results
@@ -920,680 +665,45 @@ boot recovery and after opening History and pressing Home. The acceptance
 procedure records the unchanged foreground-service identity and samples
 resident PSS separately from proportional swap.
 
-The development app, Share and Keyboard use the same [variant-specific
-App Group](../contracts/device-contract.md#mobile-nearby-pairing) on iOS devices
-and Simulator. The host resolves the Engine profile, incoming shares and
-keyboard snapshots from that container. The production legacy import group
-is separate from the active production profile.
+### Host subscription and clipboard ownership
 
-The keyboard guide treats the system keyboard list as an installation hint.
-Only the extension checks current Full Access. A trial can report a writable
-App Group heartbeat from this visit for up to one minute. Backgrounding
-invalidates the observation. Focus and input mode changes trigger checks.
-Typing does not reload preferences or send keystrokes.
+Android 和 iOS 主应用通过事件订阅使用与桌面服务相同的[空闲回收策略](headless.md)。
+The memory check counts Go heap objects, idle space in active pages and unreleased idle pages. It excludes native UI.
+设备、操作、历史、应用和接收事件会重置计时器。收发期间推迟回收，订阅结束时停止计时。
+宿主显式指定的 GC 设置优先。扩展模式沿用宿主的独立内存预算。
 
-The iOS Keyboard Extension targets iOS 16.4, matching the host app.
-Without Full Access, it reads text and links from the
-local App Group snapshot and inserts them through the active text input.
-The keyboard tracks consecutive text and space insertions for undo. Before
-deleting, it checks the document identity, empty selection and fingerprints
-of the expected text on both sides of the cursor. A mismatch, cursor scrub
-or keyboard dismissal discards the stack. This includes cases where the
-host truncates the expected context. Replacing a selection or joining
-an existing character also clears undo history.
-Full Access enables image clipboard actions, changes to pins, and live sync.
-The app and keyboard both fetch up to 50 recent records and 25 pinned records
-independently. The snapshot keeps their union in recent-first order, storing
-each ID once. Both windows share the 20-image limit. The pinned tab and its
-badge show at most 25 pins after local changes.
+Only main application hosts use `SubscribeHost` in
+[the mobile binding](../../bindings/mobile/external.go). The iOS Engine queue
+and Android private sync process dispatch foreground clipboard requests.
+The event sink also dispatches clipboard requests without a second native proxy.
+After an Engine event overflow, the same host worker replaces its retired reader.
+If snapshot creation fails, it retries with a cancellable delay from 100 ms
+up to 5 seconds. A successful registration invalidates active SSE replay and
+tells the native host to refresh. A failed explicit replacement leaves the
+current worker intact. A successful replacement or close cancels its wait.
+Healthy subscriptions need no retry timer. External access uses no separate
+reader or recovery worker. The host keeps one idle heap worker across reader
+recovery and stops it when the subscription ends.
 
-Each keyboard history row shows a single tail-truncated line. Tapping a text
-row inserts its message, including the surrounding message for a verification
-code. Up to two local suggestions insert just the selected field. The keyboard
-uses contextual patterns on the first 320 characters for these shortcuts.
-A left swipe or the More button reveals row actions. Opening another row or
-scrolling closes the previous one. Text rows offer word selection by swipe
-or long press. Long-pressing an image opens its preview.
+State queries and subscription creation share a cancellable snapshot slot.
+It lets a queued caller leave while another snapshot holds the publication
+lock for SQLite. The Engine interrupts snapshot reads before taking that
+lock on close. The mobile binding also cancels its snapshots on close before
+waiting for pending subscription setup, the event worker or relay shutdown.
+Cancellation does not release the data directory early. Close still drains
+admitted calls before releasing storage.
 
-The picker uses the system tokenizer and preserves source offsets across
-word and character modes. VoiceOver exposes each token as a button with
-its selection state. Activation uses the same selection as a tap.
-A tap toggles a token, horizontal dragging paints
-a selection and vertical dragging scrolls. Long messages use pages of 1,000
-characters. Select All covers every page. The picker also checks the first
-2,000 characters for additional fields and named entities on the device.
-Insertion uses the same undo checks as a text row.
-
-With Full Access, Send To lists trusted devices in two columns. Icons use
-the reported device kind. The keyboard updates the status on existing peer
-refreshes. The status reflects connections on enabled, authorized bindings.
-A tap selects a retained history ID and one trusted device. A sync summary
-can advance the revision of the same record. It must not block a second
-recipient or a retry. The panel checks that the history row still exists.
-Engine validates the retained content on submission.
-The panel stays open. Each device button tracks its own attempt. Other
-devices remain selectable. Only a retryable result allows a retry on that
-button. An attempt can update only its original row and device. Closing the
-panel clears completed results. Active attempts survive history window
-changes and continue after dismissal until completion or keyboard shutdown.
-An attempt that finishes offscreen leaves the button available on the next visit.
-
-Both extensions use the Swift sender in
-`app/ios/Host/Extensions/`. It reads the selected device's
-enabled routes and submits the existing history ID on the host's Engine
-queue or actor. If that device has an approved LAN binding but no usable
-connection or Relay route, the picker waits before the first submission.
-It checks readiness every 500 ms for at most 30 seconds. A changed LAN grant
-or loss of trust ends the wait. Only a committed `no_targets` without an
-operation can trigger another submission after a route becomes available.
-No queued or ambiguous request is replayed.
-
-Each active operation has its own event observer with a 750 ms fallback.
-Observations expire after 30 seconds without progress. The sender matches
-the request, operation, history when present, and target before applying a
-result. The ring uses reported byte counts. Finishing a write or entering
-the queue does not establish delivery. Only a remote receipt confirms
-delivery. Relay storage means waiting for reception. A discarded target,
-an unconfirmed result and a retryable failure have separate labels.
-An explicit target superseded in the waiting slot before any receipt
-is retryable. An interrupted send or an unconfirmed local write still
-requires a receipt check before resending.
-Manual sends never enter the automatic capture batch or its retry queue.
-
-The iOS main app and keyboard take turns holding the Engine's App Group data
-directory lock. The main app admits its normal Engine startup when iOS reports
-the app active. It defers a pending initialization until the app becomes active
-again. The keyboard admits startup while its view is visible. Lifecycle
-callbacks revoke the current startup generation before queuing shutdown.
-Engine close attempts storage shutdown before releasing the data directory
-lock. An error in either step leaves release unconfirmed.
-
-The main app lets admitted sends, including Relay uploads, run for up to
-25 seconds in the background, reserving five seconds of the available time
-for Engine release. The iOS host updates the existing Live Activity from
-Engine byte counts during this window. It ends the activity when sends
-finish or the window closes. The host retains active sends until completion
-or Engine release. The foreground transfer center reads operation snapshots
-on registration, operation events, resync and activation. It consumes the
-last background snapshots before retiring them. A new Engine never looks up
-an old operation. Without a terminal receipt, release leaves the delivery
-unconfirmed. Resetting the profile or terminating the process clears this state.
-
-Keyboard snapshot refreshes run while the app is
-active. During handoff, a pending refresh checks the short snapshot budget
-between items and before publishing. The last complete snapshot remains
-available if the refresh cannot finish. The keyboard releases its Engine under
-a scoped system activity after its view closes. The Shortcuts background entry
-requests execution time before opening an independent Engine. It leaves time
-for release and keeps its work budget separate from normal foreground startup.
-[Shortcut target selection and delivery](pipeline.md#current-behavior) use the shared
-profile. An unavailable App Group cannot select a different profile.
-
-The iOS host records Engine close success or failure in the local system log.
-A host that cannot confirm a close keeps ownership of that instance and stops
-opening replacement instances through the same entry point.
-See the [Engine lifecycle contract](../contracts/engine-contract.md#4-生命周期).
-
-The iOS Keyboard Extension places its dismiss button immediately after Delete
-in the edit row. The dismiss button remains visible when history is empty or
-Full Access is off. The edit row uses an icon-only undo key with the same width
-as the category sidebar. The space key fills the remaining width and narrows
-as the keyboard narrows. A separate globe row appears only when iOS requires it.
-On iPhone, the extension sizes the keyboard from the height of its current
-display in points. It uses bounded portrait and landscape ratios and a smaller
-height without Full Access. The category sidebar stays to the left of the
-history. A tap selects a category directly. Each downward swipe inside the
-sidebar selects the next available category. Each upward swipe selects the
-previous category. The highlight moves to the selected category, and the
-sidebar scrolls to bring that category fully into view when needed. The Sync
-button stays in the sidebar footer and responds to taps.
-The extension recalculates during layout and stores no display dimensions.
-Before the display is available, it uses the fixed fallback height. iPad keeps
-its fixed height.
-
-The iOS main app and Keyboard Extension use local-only pasteboard writes for
-received content and history application. They relate a successful write to its
-native snapshot and share the observation state through the App Group. See the
-[clipboard observation and application contract](../contracts/engine-contract.md#8-剪贴板观察应用与防回环).
-The shared Engine compares automatic captures with recent authenticated
-paired-device receipts, including when a host deferred the clipboard write. See the
-[clipboard pipeline](pipeline.md#current-behavior).
-
-The iOS Keyboard Extension observes captures through the Engine and keeps a
-bounded send queue while it is open. A capture retained as local only stays out
-of that queue. For the current capture, the keyboard
-resends the existing history item once to each peer whose initial relay send
-failed with a retryable error and whose peer session is now connected. It
-checks both operation and device events, so either event can arrive first.
-A manual retry uses up that peer's automatic retry. Closing the keyboard clears
-the queue.
-
-On iOS, Settings → About opens the published iOS privacy policy in the
-system browser.
-
-The iOS and Android product onboarding ends with an optional telemetry choice.
-Both actions save the choice before entering the app. The settings preview
-shows the same page without changing the saved preference. Settings → Privacy
-can change the choice after onboarding. The consent page opens the iOS privacy
-policy on iOS and shows a local privacy explanation on Android. The F-Droid
-Android distribution completes onboarding with uploads disabled and omits the
-consent page and telemetry settings. Its local diagnostic capture and export
-remain available. Google Play and F-Droid builds delegate Android updates
-to their stores. Only direct builds expose the APK updater. See the
-[Android release workflow](releases.md) for distribution settings.
-
-Live settings use the Engine's revision-checked settings API. The mobile
-binding saves user-facing Engine settings in `mobile-settings.json` and manual
-self-hosted relay keys separately in owner-only `mobile-relay-secret` (mode
-`0600`, target-bound `{"target", "access_key"}` JSON). Each file is replaced
-independently via temp-file write/sync/rename; if persistence fails on
-`UpdateSettings`, the binding attempts best-effort restoration of the prior
-secret file and in-memory Engine settings state (ignoring restore errors). On
-startup, `loadRelaySecretForTarget` admits a persisted key only when its
-recorded canonical target matches the loaded `sync.relay.url`; unattributed
-legacy records, target mismatches, or malformed records are rejected and
-scheduled for removal before networking starts. Only the owner of the
-profile lock can remove an invalid record or correct `has_access_key`.
-Before writing a repair, the binding checks that the settings and credential
-still match its startup reads. A competing app or extension leaves both
-files untouched and can retry after the owner releases the profile.
-An extension defers startup cleanup and validates its snapshot under
-the lock before starting. This prevents a stale retention policy from
-evicting history during an ownership change. While cleanup is deferred,
-the extension can still receive files within the available storage budget.
-Existing cache files remain held and provide no credit for new reservations.
-The binding also manages Unic Cloud PKCE session exchange,
-`cloud-session.json` persistence, scoped relay device credential rotation,
-HTTPS-only advertised `relay_url` binding, non-blocking admission via
-`engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
-runtime shared with headless background services and the iOS Keyboard Extension.
-The shared Cloud manager saves a private request ID beside the old refresh
-token before dispatch. A started refresh can finish after its caller leaves
-the foreground, bounded by the original deadline and eight seconds. If the
-reply or local write fails, the next owner reloads the same operation under
-the profile lock. Cloud can return its still-current successor without
-rotating twice. See [Cloud session recovery](../contracts/hybrid-relay-contract.md#cloud-session-recovery).
-The mobile binding reports the stored Relay setting separately from the
-effective setting. The Engine uses the stored setting to distinguish profile
-withdrawal from a temporary credential hold. See the
-[clipboard pipeline](pipeline.md#current-behavior).
-
-On iOS and Android, Settings > Advanced network > Hybrid Relay includes a
-**Self-hosting guide** link below the server address controls. The link opens
-the guide in the browser even when Relay is off. The guide is in Chinese
-when the app uses Chinese and in English for all other app languages.
-
-In Developer Options, the transport section subscribes to the policy fields,
-settings availability and relay enablement. Switches show pending edits locally.
-The active route reflects confirmed settings. The settings queue applies each
-edit to the latest revision. A failed edit rolls back without disabling unrelated
-switches or refreshing the smoothness monitor. On iOS, the route reserves space
-for the localized three-channel summary so wrapping does not move the switches.
-On Android, the summary uses at least two lines of supporting text below the
-title. See the [outbound policy](../contracts/engine-contract.md#developer-outbound-transport-policy).
-
-The existing mobile Send To sheet selects paired devices for explicit file
-sends. The Engine selects LAN Direct for an eligible file batch over the
-cross-network limit. Both devices must approve LAN independently. A cross-network
-connection cannot carry this file transfer. On Android, a seekable Storage Access Framework file with
-a persisted read grant can remain an external history reference. The Engine
-reopens its descriptor and reads chunks by offset. Both mobile hosts publish
-standalone LAN Direct files and folders in their private inbox and keep references in history.
-The mobile binding opts into `internal/privateinbox` at exclusive startup.
-It inventories completed roots before receiving new transfers. History removal
-and the last content release check remaining references before unlinking a root.
-Desktop downloads and external sources keep their original ownership.
-See the [mobile private inbox policy](../contracts/history-contract.md#mobile-private-inbox).
-Mobile shows a send state while byte counts are unavailable. Once byte counts
-arrive, the progress indicator uses the reported bytes and the total. The
-delivery state still follows the receipt.
-
-Browser sign-in uses SecRandomCopyBytes on iOS and SecureRandom on Android for the PKCE
-verifier and OAuth state, and its native SHA-256 digest for the S256 challenge.
-On iOS a callback received in the background waits up to ten seconds for the
-host to resume the Engine in the foreground. The host keeps the grant in
-memory, exchanges it once after resumption, and discards it on timeout,
-shutdown, or resumption failure. The normal background release frees the
-shared profile for the Keyboard Extension.
-The mobile clients pass only temporary authorization parameters to the
-Go binding and receive secret-free status snapshots without retaining tokens or
-relay keys in presentation state, while official relay settings hide manual key
-controls and self-hosted URLs keep write-only key entry (separate from Cloud web
-`/account/api-keys` and `/account/devices` acceptance). The native bridges run
-Cloud status and monthly relay usage reads outside the serial Engine queues.
-The iOS host checks the Engine, foreground generation and sign-in before
-publishing a result. The sign-in includes the account, origin and sign-in time.
-Engine shutdown cancels pending usage reads. Cloud serializes token refresh
-and revocation with session changes, and performs the usage GET outside the
-session lock. The settings cache belongs to the current sign-in.
-Replacing the session drops pending usage results, and Engine `operations`
-events make cached usage eligible for refresh on the next settings read.
-Emulator/simulator UI
-and cold-start checks over preset interrupted disk states pass, whereas live
-mid-write `SIGKILL` crash injection, exhaustive filesystem error recovery,
-native browser PKCE callback redirects, signed App Group / Keyboard Extension
-handoff, Android background renewal, and physical-device two-peer sync remain
-separate unverified boundaries. The host stores automatic clipboard detection
-and automatic application separately. Android observes clipboard changes only
-while the app can read the clipboard. iOS offers an explicit read after
-detecting a change.
-
-The history views obtain file names through short-lived content leases.
-Android history uses the mobile binding for single-image file previews. The mobile binding checks the image header against the file extension
-and limits each file preview input to 32 MiB and PNG or JPEG previews to
-16 million pixels. For a single HEIC or HEIF file, the history view asks the
-local system decoder for a PNG thumbnail with a longest edge of 1,024 pixels.
-Android uses its decoder on Android 9 and later when it supports the image.
-The binding publishes the validated thumbnail in the private preview cache.
-Android checks the file name even when the MIME type is generic. For WebP,
-GIF, BMP and AVIF, the [Android host](../../app/android/host/src/main/java/app/uniclipboard/engine/AndroidEngineRpc.kt)
-checks a single leased file against the 32 MiB limit and stages it under
-an opaque temporary name in app cache. Android ImageDecoder checks the
-format and the 16 million pixel limit before decoding a still frame where
-supported. The host removes the temporary source after decoding or failure.
-File previews
-keep the file label and name, including when the grid displays an image.
-Detail and long press decode at most 1,024 pixels on the longer side for
-these files. The send panel uses the list thumbnail. Compact rows skip decoding.
-The file card remains usable if a preview is unavailable. Export and send
-use the original file.
-The [iOS app](../../app/ios/Unic/HistoryPreview.swift) checks up to 64 KiB
-of a single file with Image I/O, regardless of its name or declared MIME type.
-The host releases the Engine lease after export. Within a foreground history
-snapshot, it reuses up to eight temporary file originals totaling at most
-32 MiB, keyed by item and revision. Missing or incomplete files require a
-fresh export. History changes, suspension, migration and preview cleanup
-discard the cache. A viewer or decoder can finish with an evicted file.
-The last reference schedules deletion. Grid, list and detail previews use
-the primary image. File preview bitmaps are limited to 16 million pixels. An unsupported
-or unavailable image keeps its file card. Filtering, saving, copying and sending
-preserve the original file. The iOS Keyboard Extension includes eligible PNG
-and JPEG files in both live history and the shared snapshot. It uses the same
-thumbnail and image-copy limits as other keyboard images.
-
-The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) keeps visible
-thumbnails during tab switches and compact detail transitions. A card reuses
-its bitmap when the record revision and pixel width still match. Scrolling
-a card off the active grid clears its preview and render key. The card must
-decode again on return. Clearing this state does not guarantee immediate
-deallocation of the previous image.
-
-The grid and both detail layouts share a
-[serial image decoder](../../app/ios/Unic/Media.swift)
-outside the main and Engine queues. It reads the preview source at
-the display width in pixels and accounts for orientation and square cropping.
-The requested long edge is at most twice that width. The full-screen viewer
-keeps the current bitmap during a gesture. At the end of a zoom it reuses
-the bitmap if its long edge already matches the requested pixel count,
-including further zooms beyond the source resolution.
-
-For upright RGB images with 8 or 16 integer bits per component, the viewer
-draws directly into a Core Graphics bitmap when the requested long edge
-exceeds half the source length. The bitmap keeps the source color space
-and component depth. At native resolution the draw uses no interpolation.
-Smaller thumbnails, rotated or mirrored images and unsupported bitmap
-formats use Image I/O thumbnail generation. Display resizing never rewrites
-a stored representation.
-
-An original TIFF representation uses the same private preview cache. The mobile
-binding stages the leased bytes on disk and serializes thumbnail generation. It
-accepts TIFF supported by the Go codec up to 128 MiB, 20 million pixels and 8,192
-pixels along either dimension. The codec performs a full 8-bit decode before
-scaling. The binding publishes only a PNG with a longest edge of 1,024 pixels.
-A failed preview keeps the image card and the original TIFF export available.
-
-Photo pickers stream the supplied file bytes through the Engine's existing file
-submission path. iOS requests the current photo representation from the system.
-Android camera capture supplies its JPEG file. The iOS camera uses its file URL
-when available and uses a bounded PNG representation when it supplies pixels.
-These file submissions follow the existing file sync policy. The photo and
-document exporters stream the saved parts with their original bytes. System
-sharing uses native share sheets. Directory details show up to 200 entries from
-the stored snapshot or the direct children of a live reference.
-
-Android [add actions](../../app/android/src/main/java/AddActions.kt) route
-selected content through the host and the Engine. The former Android picker
-recovery scenario is still an acceptance requirement. Treat it as unverified
-until the original binding, expiry, cancellation and remote receipt cases
-have been replayed on the native build.
-
-The client coalesces Engine events by kind. History, device and status reads
-run independently. Startup, foreground reconciliation and resync refresh all
-collections. Pulling to refresh on the clipboard home screen also requests a
-Relay mailbox query and wakes any SSE reconnect backoff. Local refresh finishes
-independently of network completion. Later receive events update the history.
-See the [Relay receive contract](../contracts/hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
-When the iOS host reports that it reopened the Engine, the client
-adopts the current Engine snapshot before reading the collections again. The
-device list refresh includes connection changes made during the transition, and
-subsequent device events use the new instance ID. The client discards device
-reads superseded by a newer request or an Engine instance change.
-Image previews use a private cache limited to 120 files and 100 MiB.
-Reconciliation removes previews for deleted or expired history.
-Explicit cleanup can partially succeed before returning an error. Regardless of
-its result, the client invalidates preview caches and superseded history
-requests, clears cached preview URLs, and releases the pagination loading state.
-A preview response from an older cache epoch cannot repopulate the cache.
-Opening Storage or completing cleanup refreshes the disk estimate. On iOS,
-[Storage](../../app/ios/Unic/Preferences.swift) requests a fresh estimate
-when the cleanup attempt ends, including after partial removal. It restores
-the cleanup action and lets the original error reach the app alert. The binding
-measures the profile and cache. Android uses per-UID storage statistics and iOS
-counts the application bundle and private containers. The managed storage
-limit excludes the private inbox. A save reads the original private file directly.
-Android holds an open descriptor during the picker. On iOS the binding creates
-a temporary hard link under the export name. The storage estimate counts these
-bytes once, under received files while the inbox entry exists and under cache
-if only the temporary link remains. The picker or Photos can open it
-even after background shutdown releases the Engine lease and the last history
-reference expires. Completion or cancellation removes the link. Sharing uses
-separate bytes.
-The mobile history menu offers photo-library export for a single available image
-or video part. Received files can have a generic MIME; the client uses the file
-extension to offer the action, and the native host validates the staged original
-before saving it to the photo library. Image details also expose the action in
-the More menu. Other file exports remain available through the system document picker.
-See the [mobile settings and media receipt](../exec/0031-mobile-m2-receipt.md).
-
-The device screen reads pairing operations on Engine operation events,
-resync, and foreground reconciliation. Both peers compare the shared
-fingerprint for a new identity. The Android and iOS approval sheets use the
-same choices as Desktop. Describe the built-in paths by capability (direct
-sync on the local network and cross-network sync), without backend names.
-For an existing trusted peer they explain the LAN
-request without another fingerprint check. An authorized Tailcat path stays
-authorized. When both paths are pending, show both as the initial selection.
-The Change menu updates the selection without submitting it. Only the primary
-button approves the displayed scope. Keep rejection visible. Submission, rejection and cancellation have distinct feedback.
-The local device row displays the Engine
-device ID. The ticket view clears on close, expiry and backgrounding.
-On iOS, Add Device and code entry close the pairing sheet before opening
-the native QR scanner. Only a scan request starts the scanner after the
-sheet finishes dismissing. The Devices page opens the scanner directly.
-On Android, tapping a tab or releasing a drag on the navigation pill switches
-pages. All three root pages share one navigation pill so its selection
-indicator travels continuously between tabs. Selecting the current Devices
-or Settings root again leaves its data and scroll position intact. The
-refresh button still reloads the page. Settings waits for its own host snapshot
-before displaying Auto-copy received and Auto-send copied. A Devices snapshot
-has no host values. During refresh, both switches keep their last appearance
-while the rows temporarily block writes. Only the incoming page animates, including when returning from a settings page or device detail. The scanner waits for the activity to regain focus after the pairing sheet closes. The [device card](../../app/android/src/main/java/DeviceStatus.kt)
-shows connection status and a scanner shortcut. Refreshing the device list
-keeps the Add device and scan buttons active. Edits that depend on a device
-revision wait for the refreshed data. Saving still disables both buttons. Add device opens a sheet
-with Nearby on supported systems, scanning, code display and code entry.
-The sheet closes before opening the selected method. The secure code dialog focuses the input on
-open. Selecting a recommendation requires confirmation before sending a
-candidate request. It never grants trust.
-[Nearby](../../app/android/src/main/java/PairingNearby.kt) uses the
-[foreground discovery window](../contracts/device-contract.md#mobile-nearby-pairing)
-on Android 14 and later. Available approval buttons name the exact paths.
-Android 17 and later require local network permission. Code pairing remains
-available independently.
-History tags use revision-checked updates and Engine tag queries.
-
-Android SAF copies the selected v1 backup to private cache before passing
-it to the existing migration session. Android share intents stage
-items for import in the main application. Both platforms cap pending share
-payloads at 4 GiB and keep separate item-count limits.
-
-When the iOS app shares diagnostics, history or selected text, it adds an
-empty representation specific to its own Share Extension. The matching
-extension completes immediately without opening the shared profile. After
-the system sheet closes, the host checks the completed activity identifier,
-stages its original items and publishes them to the inbox for **Send To**.
-Cancellation and other activities leave the inbox unchanged. The marker
-alone cannot import data or authorize a send.
-
-For shares from other apps, the iOS 16.4+ Share Extension presents its
-SwiftUI device picker in the source app. The picker fills the system extension container. It does not present
-a second sheet. Device discovery and input staging run in parallel. While discovery runs, noninteractive placeholders reserve the
-first row of device cards. Reduce Motion disables their pulse and fade.
-The picker shows devices without displaying the shared content or decoding
-image thumbnails. Compact layouts use smaller avatars. The send button stays below the scrolling
-content. Local trusted devices are selectable before networking starts.
-Send accepts the selection while staging finishes. Dispatch requires a
-ready draft, a running Engine and a fresh trust check.
-
-The app, keyboard and share targets link one app-embedded dynamic
-`UnicCore.framework`. Only one process can own the initialized App Group
-profile at a time. The extension uses the same bounded lock acquisition as
-the keyboard. Clipboard observation and application are unavailable. The
-extension only requests app activation when the user taps **Unic ↗**. It
-never reads clipboard contents.
-
-The app, Shortcuts, keyboard and Share Extension use the same
-[iOS format list](../../app/ios/Host/IOSClipboardFormats.swift)
-for plain text, HTML, PNG, JPEG, TIFF, WebP, GIF, HEIC and HEIF. The
-clipboard and Shortcuts image selectors use the image subset. Native image
-write-back remains PNG-only. The Share Extension advertises no write
-formats. Its input comes from the source app's item providers. The system
-matches a data representation on every attachment so an HTML-only provider
-can appear alongside links and files. The extension checks the combined
-item count and selects the representation before loading it.
-
-Each presentation privately stages up to 20 text, URL, image, movie or file
-providers. It reserves space across active drafts and published items under
-a short lock, with a 64-item total and a 256 KiB limit per text item.
-File copies use the provider's suggested name or source name and preserve
-the bytes. File URLs use the source extension for type inference. A live
-directory lock protects each draft from abandoned-draft cleanup.
-
-Selection starts empty. Only Send commits each item locally, checks for a
-retained history ID and calls `SendHistory` with the selected trusted devices.
-The iOS extension and the app's incoming share sheet mark only that send as
-a system share. Android imports supported encoded image streams as images.
-The Engine sets `send_intent` to `share` for every content type on this path,
-including images shared from Photos or a file manager. The receiver decides
-whether to save a file. Later history sends use `explicit`.
-Each recipient has a separate ordered queue. The extension reuses one local
-history entry per item. The shared extension sender handles readiness and
-submission for each recipient. A ready LAN or Relay route can send
-independently of P2P. A waiting arc shows
-no percentage. Transfer percentages use only Engine byte counts. Only `remote_received` confirms a
-remote commit. Relay storage and refusal have separate outcomes. A local
-write waits for a receipt and remains unconfirmed if none arrives. Only
-retryable pairs reuse the same history ID for a user-requested retry.
-Stopping cannot undo a delivery. An unconfirmed close retains the Engine
-and prevents another acquisition. Unpublished drafts are released after the
-last provider callback. No background delivery is promised.
-
-**Unic ↗** only requests app activation. The extension releases its Engine
-before asking its window scene to open the matching app variant. The URL
-carries no share data. Opening Unic does not publish the draft, send content,
-or request another picker. If iOS declines, the extension stays open and
-shows an inline message. It can reacquire the profile to retry failed
-targets using the saved history IDs. Successful targets stay complete.
-The action is disabled during delivery.
-A commit without retained history stops the batch.
-
-The host reads the queue on mount and activation.
-The iOS native host defers queue reads and saves while it is in the background
-and prompts another scan after it restores the Engine in the foreground.
-The host defers unreadable entries until another activation or handoff and
-continues scanning later entries. It removes an item only after the app
-accepts its decoded history record. If removal fails, the running app retries
-cleanup without reopening the sheet. The last dismissal or failed scan
-restores the manual clipboard probe.
-
-In the standalone Android Dev build, [HomeActivity](../../app/android/src/main/java/HomeActivity.kt)
-routes cold and warm share intents to [ShareCoordinator](../../app/android/src/main/java/ShareCoordinator.kt).
-The Binder connection announces the share before foreground activation, including
-after reconnect. A private inbox entry retains its request ID across retries.
-Only a panel opened from this queue marks a history resend as a system share.
-An unsaved draft stays open until dismissed.
-
-For existing inbox entries and Android shares, the main application saves staged content to local Engine history without
-requesting network dispatch. Once saved, the item opens in the same device
-send sheet as the history action. The first saved item in an incoming batch
-advances an open send sheet to the shared item without a manual dismissal.
-The host waits for a visible sheet to finish dismissing before it presents the
-shared item. Other items in the batch remain queued. Dismissing the sheet keeps
-the history record. Both entry points require an explicit device selection and
-reuse the stored record when sending. The sheet reads transfer status from the Engine.
-The Android [recipient tile](../../app/android/src/main/java/SendAvatar.kt) draws
-progress clockwise on a rounded rectangle around the avatar. Its corner badge
-distinguishes device type, receipt, relay storage and failure. The history send
-sheet keeps the preview and broadcast controls outside the scrolling grid
-when the window has enough height.
-When local dispatch rejects the send for exceeding a size limit, the sheet
-directs the user to Settings → Storage to adjust the single-file or total
-content limit.
-Each opening of the in-app sheet ranks trusted devices by descending local count of explicit
-sends queued from the sheet. Ties use the Engine's device creation order.
-The app saves the counts on this device across restarts. The ranking uses the
-counts from when the sheet opened. Connection and relay availability update
-on the existing cards without changing their order.
-The sheet counts connected trusted devices as available. A disconnected
-trusted device also counts when it has a ready relay route, Relay is enabled
-and the outbound policy allows Cloud. Broadcast targets these devices.
-When LAN Direct is allowed but Cloud is unavailable, broadcast preserves
-the previous target set of connected trusted devices and trusted devices
-with a ready relay binding. The binding limits the scope of the attempt.
-It does not establish LAN reachability. Only the Engine knows LAN candidates.
-When the attempt includes additional devices, the sheet shows the number
-of targets separately from the known available count. Device status and
-iOS Live Activity estimates do not infer a LAN route from a relay binding.
-Explicit selections still go to the Engine. Broadcast filtering does not
-restrict progress tracking for accepted operations. Reported operation
-routes take precedence over estimates. The iOS send sheet and Home use the same
-rule for a multi-target send, including after the sheet closes. The Live
-Activity leaves the route blank while any target route is unknown. Once all
-routes are known, it shows the common route or `hybrid` for distinct routes.
-Opening the same history item in a new sheet shows only ongoing transfers
-from earlier sheets. Completed and failed results stay in the sheet where
-the user started the send.
-The user can dismiss the sheet during preparation, queueing, transfer, or
-confirmation. On iOS and Android, the app continues submitted transfers
-after dismissal. Queued transfers start when ready. The user can cancel a
-selected transfer with the device tile's cancel action.
-The iOS transfer center also follows camera, photo picker, file and clipboard
-operations by their Engine targets. A local save alone creates no transfer.
-The history menu and the dock open one sheet on the main screen. It stays
-open when the last send finishes and the dock disappears.
-Retry submits only the failed device with the original history ID and
-preserves the system share intent. The Live Activity uses aggregate progress
-without exposing names, identifiers or previews.
-A late file picker or clipboard result cannot start another send from the
-closed sheet. Saved history and completed deliveries keep their results.
-
-When clipboard detection is enabled, the iOS host probes for text or images
-after the main screen subscribes and when the application returns to the
-foreground. Auto-push reads eligible new content through the Engine clipboard
-observation pipeline. With Auto-push off, Home offers a manual read. If an
-automatic read cannot obtain the content or the observation fails, Home offers
-the same manual read. The automatic observation pipeline follows the Engine
-automatic sync policy and suppresses clipboard writes made by the app or its
-keyboard. A successful read clears the Home prompt for that clipboard version.
-The foreground host reports clipboard reading as available after it reads a
-supported payload from outside the app. It keeps that result across Engine
-reopens in the same app process and updates it when a supported payload cannot
-be read. The paste permission buttons in onboarding and Settings read and
-discard the clipboard payload.
-
-The Android foreground service keeps the app-owned Engine active
-while the service runs. Clipboard observation still requires the foreground
-conditions reported by the host.
-
-For a manual clipboard upload, iOS reads existing HEIC, HEIF, JPEG, or PNG
-data from the pasteboard. Android reads encoded image data from the clipboard
-URI. The hosts keep the encoded bytes. iOS imports PNG within the Engine
-representation limit as a clipboard image. Android selects among seven
-advertised image MIME values and streams the selected URI under its format
-limit into an image representation. A single clipboard URI with a Provider
-`image/*` MIME also enters that path when the clip advertises only
-`text/uri-list`; explicit picker and camera files retain File kind. Android
-submits manual uploads through its clipboard observation pipeline and
-bypasses the recent peer fingerprint comparison for those reads. When iOS receives only pixels,
-it renders a standard-range PNG with a longest edge of at most 3072 pixels
-and checks the resulting size against the Engine representation limit.
-
-The mobile host detects a system share before it resumes automatic clipboard
-work. Send To holds the share session through import and dismissal. While the
-session is active, automatic clipboard capture and application pause. Remote
-receipts remain available for manual copy. On Android, the UI reports the
-share session to the Engine owner before it reports foreground activation.
-After dismissal, iOS offers manual capture for the clipboard content that
-was already present. The native Share Extension stores the pasteboard
-change counter in the App Group before enabling Send. At dismissal it
-atomically refreshes that counter. If the refresh fails, the original
-counter still protects the earlier copy. Unic requires manual capture for
-a matching counter or an unreadable record. A newer copy follows the usual
-capture policy after a direct share. After an in-app handoff, the first
-probe after dismissal treats the current copy as manual even if its counter
-changed during the handoff. Android uses the
-next readable clipboard snapshot as a baseline. Subsequent copies use the
-ordinary capture path.
-
-Immediately before an automatic write, each mobile host checks for an
-unobserved local clipboard change. The host defers the write on a conflict.
-It also defers application of a Relay catch-up receipt after a local clipboard
-change in the current foreground session. The clipboard and an explicit send
-can progress independently of mailbox download and local receipt commit.
-
-Android can capture verification codes from new incoming SMS broadcasts.
-The setting defaults off and requires the operating system's incoming SMS
-permission. The native receiver accepts only a single unambiguous code. It
-submits the code as plain text through the automatic capture pipeline, without
-writing to the system clipboard. The Android host applies the existing
-background runtime, upload, network and automatic capture gates. Engine
-applies its automatic sync and backend text policies. The sender and message
-body are discarded after recognition. See the
-[Android SMS acceptance procedure](../exec/android-sms-verification-capture.md).
-
-The mobile binding build trims Go source paths and omits Go symbol tables and
-DWARF data from the iOS XCFramework and Android AAR. Native packaging retains
-its own debug symbol settings. Android uses the NDK-built SQLite driver on
-ARM64 and x86-64. The binding build enables FTS5 with the `sqlite_fts5` tag.
-The Android host sets `SQLITE_TMPDIR` to the app's private cache directory
-before loading the binding. SQLite uses this directory for temporary files
-during history deletion and other database operations. The store and backup
-reader retain the same schema and connection policies.
-
-The Android development build keeps its isolated shell identity. The production
-variant preserves the previous mobile package identities and resolves each
-platform's version independently from `release/products.toml`. The Android
-shell skips automatic update checks. Developers can still check for updates
-manually in Settings. The mobile binding owns its observability controller
-and the profile's upload switch.
-See [release construction](releases.md) and [observability](observability.md).
-
-Android and iOS build from their checked-in native projects.
-`npm run verify` checks source boundaries, TypeScript, design invariants,
-Android prebuild and the Android Metro/Hermes bundle. The native live suite covers first install,
-history and search, the device page, and diagnostics. Store candidate
-construction and physical-device sync soak have separate acceptance evidence.
-See [the UI shell receipt](../exec/expo-ui-shell.md),
-[the Engine integration receipt](../exec/0031-mobile-engine-integration.md),
-and [the mobile release preparation receipt](../exec/0031-mobile-m5-receipt.md).
-
-
-### Resuming a later Desktop migration
-
-Settings > Storage > Migrate from v1 pauses Desktop integration, closes the
-Quick Panel, and stops its owned service before opening migration. An
-independently running service keeps its ownership. The shared profile receipt
-keeps the later migration intent and, once import begins, the selected source.
-Cancellation preserves the intent. Desktop can reopen the migration screen
-after restart, and CLI can resume the same import. Successful verification or
-an explicit decision to skip clears the pending intent for both.
-Previously initialized profiles keep their initialization while this optional
-import remains pending. See the [profile initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
-
-
-<a id="native-boardui-first-slice"></a>
-
-## Native BoardUI presentation
-
-`app/desktop/boardui` is the reusable native mygo control/resource package. `app/desktop/internal/desktopkit` is the application-only composition layer. Production main/setup/Quick Panel, the full Desktop demo and the separate bounded component demo use this single presentation. Core Engine and UI-free CLI/service dependency graphs remain UI-free.
-
-The fixed visual source is official MIT BoardUI export `ec5c5eb3e29c2441be63b9422cd54f411ef23466`. The current [source lock](../../app/desktop/boardui/assets/source-lock.json) records 111 source-resolved semantic/accent colors per scheme, 52 composite type styles, source geometry/motion and the pinned Inter font. The application uses a bounded functional Remix set with its [own source lock](../../app/desktop/internal/desktopkit/icons-source.json) and independent notice. The public package retains its separate small helper-glyph set. Generated resources have no web runtime dependency. Code-defined immutable light/dark themes use up to twelve base colors per scheme through `boardui.NewPaletteTheme`; component states derive from those bases, while `WithOverrides` applies exact final token replacements. Empty palettes preserve source colors. Public controls, `desktopkit` compositions and native `ui.Theme` share the resolved colors. The [theme guide](../../app/desktop/boardui/README.md#code-defined-color-themes) documents host injection and the complete [color catalogue](../../app/desktop/boardui/COLOR-TOKENS.md). Default source resources remain unchanged.
-
-Desktop dialogs, sheets and Quick Look share a `desktopkit` override for `dialog-backdrop`. The default is translucent cool gray in light mode and translucent black in dark mode. An explicit color theme takes precedence. Sheets use a soft shadow and an inset edge to keep the panel distinct from the workspace.
-
-The public package exposes the implemented native controls and caller-owned state described by the [component contract](../contracts/boardui-native-contract.md). Product lists, navigation, search, tags, schema settings and sheets remain explicit application compositions; they do not imply that every free BoardUI item or a Pro template has been ported. The old skin solution and generator are not a fallback.
-
-Canonical Desktop cases exercise the shared renderer with isolated profiles and synthetic data. The separate actual-React replay compares specific component scenes. Their reports distinguish source/build checks, software geometry/color results, production service behavior and native-platform evidence. Native OS keyboard/IME, platform accessibility, compositor/material output, multi-monitor focus/paste and Windows resource behavior require their own executed evidence. User visual approval remains separate. See the [package guide](../../app/desktop/boardui/README.md), [component receipt](../exec/boardui-mygo-implementation.md) and [production migration receipt](../exec/boardui-production-migration.md).
+The binding uses the existing host capability update to stop external access
+in the background. Extensions and shortcut Engines use ordinary startup.
+The [external clipboard contract](../contracts/external-clipboard-api-contract.md)
+defines the HTTP surface. Mobile saves the listener preference alongside
+Engine settings and keeps credentials outside that document.
+Android Settings → External access uses the existing foreground Binder
+session. The [page](../../app/android/src/main/java/ExternalSettings.kt)
+confirms exposure on all interfaces and token rotation. It reads the
+listener status returned by Engine, retries a failed bind on request and
+displays a requested token in a secure dialog. Leaving the page or stopping
+the activity discards the secret and invalidates pending results.
 
 ### Isolated mobile LAN discovery
 
@@ -1613,3 +723,59 @@ permission. The iOS app, keyboard and Share Extension declare
 and keyboard request the multicast entitlement. Both extensions register the
 native Bonjour browser before opening their own Engine. A native browser reports
 its first terminal status through the sink for [local diagnosis](../contracts/observability-contract.md#41-结构与筛选).
+
+### Native builds and verification
+
+The mobile binding build trims Go source paths and omits Go symbol tables and
+DWARF data from the iOS XCFramework and Android AAR. Native packaging retains
+its own debug symbol settings. Android uses the NDK-built SQLite driver on
+ARM64 and x86-64. The binding build enables FTS5 with the `sqlite_fts5` tag.
+The Android host sets `SQLITE_TMPDIR` to the app's private cache directory
+before loading the binding. SQLite uses this directory for temporary files
+during history deletion and other database operations. The store and backup
+reader retain the same schema and connection policies.
+
+The Android development build keeps its isolated shell identity. The production
+variant preserves the previous mobile package identities and resolves each
+platform's version independently from `release/products.toml`. The Android
+shell skips automatic update checks. Developers can still check for updates
+manually in Settings. The mobile binding owns its observability controller
+and the profile's upload switch.
+See [release construction](releases.md) and [observability](observability.md).
+
+Android and iOS build from their checked-in native projects.
+
+## Independent release programs
+
+The current service application is `app/service/`. Its `unic` and `unicd` programs have no UI dependency.
+The desktop application is `app/desktop/`, with the `unic-desktop` program and native clipboard integration.
+Shared local protocol, configuration, paths and snapshot conversion live in root `internal/local*` packages.
+`internal/clipboardintegration` contains a UI-independent host state machine; Engine does not import it.
+The tray adopts a same-profile standalone service without taking ownership, or creates a desktop-owned service through a parent pipe. Manual launch always opens the GUI. Normal GUI close exits only the GUI process and retains the tray and service. Lightweight GUI close exits GUI, tray and quick panel, leaving only unicd with its enabled native clipboard adapter and no Desktop global hotkeys. Explicit background entry keeps the Helper and service in normal mode and only unicd in lightweight mode. Normal login uses `desktop.start_in_background` to choose whether to open the GUI. Lightweight login keeps only unicd. The preference never suppresses manual activation. Fresh or pending setup always opens the GUI first.
+
+In normal mode, a new local copy asynchronously prewarms Quick Panel. A copy
+that prewarms the role, an activation, or a completed dismissal renews its
+60-second idle window. The process exits after that window once its view and
+clipboard obligations have ended.
+
+Explicit application Quit closes Desktop roles and stops only its owned service. Lightweight close transfers an owned service to standalone through the strict owner-pipe release plus EOF protocol and confirms the same generation and PID through the existing service API without restarting the service.
+`app/desktop/internal/lifecycle` owns service acquisition and login intent; `internal/servicelifecycle` owns generation-scoped stop and owner EOF handling. `app/desktop/internal/desktopprocess` owns profile-scoped role locks, private IPC with OS peer executable checks, and [Unix role socket recovery](desktop-runtime.md). The [process design](../exec/desktop-process-design.md) records role lifetimes and failure policy.
+CLI command requirements live in `app/service/cmd/unic/requirements.go`. The CLI acquires a generation-bound usage lease lazily, reuses a running service, or launches the sibling `unicd --cli-temporary`. The last usage release retires a CLI-temporary service.
+`internal/servicelaunch` provides shared launch primitives and the profile transition lock. Desktop and CLI launch policy remain in their respective applications.
+In a terminal, `unic send` opens a menu for choosing content and destinations. `unic send -i "hello"` opens just the destination menu. `unic send --to all` or `--to DEVICE` commits and sends to paired devices. Direct or piped input without a destination or `-i` creates a temporary code/link transfer. `unic recv` accepts a transfer code or link. Device management lives under `unic device`; development commands live under `unic dev`.
+`app/service/internal/host/transfer.go` owns temporary sessions through `internal/tcnet` and `internal/webtransfer`. Engine admits received transfers through `Engine.AdmitTransfer` in `engine/transfers.go`, then uses the receive pipeline without storing a device or channel.
+`internal/observability` exports service telemetry, including tailcat session diagnostics through `internal/syncdiag`; the desktop adapter forwards no analytics identifier.
+The development archive builder reuses identical headless binaries in the optional desktop archive. The CLI publishes to npm. Desktop, Android, and iOS publish product-specific GitHub Releases. A successful Android stable promotion can submit the same source revision to F-Droid for review. The iOS release also uploads its signed IPA to TestFlight. See the [release architecture](releases.md).
+See [headless service and desktop integration](headless.md) for the process and distribution contract.
+
+Search condition chips can shrink within the available field width. Their values stay on one line and expose the full value in a tooltip. Their remove buttons retain a fixed hit target, including with long tag names.
+
+## 缺口
+
+Native iOS device signing, hardware extensions, account sessions and peer
+delivery have separate acceptance requirements. Simulator evidence alone
+does not prove those release checks.
+
+- The [Engine verification record](../exec/archive/0066/0066-engine-verification.md#working-tree-follow-up) tracks outstanding complexity, performance, and external acceptance evidence.
+- The adopted demo supplies desktop composition and interaction. Native visual acceptance and the remaining live capabilities are recorded in the [execution receipt](../exec/desktop-live-data.md).
+- Mobile physical-device synchronization, system credential prompts and Store rollout have separate acceptance gates. See the [mobile completion plan](../exec/0031-mobile-completion-plan.md) and [release architecture](../contracts/release-mobile-contract.md#mobile-candidates).

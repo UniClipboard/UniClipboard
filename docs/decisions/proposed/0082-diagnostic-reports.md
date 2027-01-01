@@ -11,7 +11,7 @@ and the [deployed service contract](https://github.com/UniClipboard/uc-cloud/blo
 The original proposal below records the design alternatives. The following
 decisions supersede its corresponding sections.
 
-- Offer the action in Desktop settings and on startup failure. Preserve all
+- Offer **Share report** in Desktop Diagnostics & Privacy and on startup failure. Preserve all
   existing local exports. Show a short confirmation summary without an
   event viewer. Defer all Mobile changes.
 - Use POST, GET and DELETE on the same owner path. Do not ship support
@@ -29,7 +29,9 @@ decisions supersede its corresponding sections.
 
 ### Decision
 
-Add **Share with support** beside **Export diagnostic logs**. After one
+The original design called this action **Share with support**. The
+[current Desktop action](../../contracts/observability-contract.md#desktop-support-reports)
+is **Share report**. The proposal placed it beside **Export diagnostic logs**. After one
 confirmation, return a short `reportId`. A user can paste that ID into an
 issue or chat without attaching a file. A support Agent can look up that report
 with an authenticated, report-specific grant. The ID alone grants no access.
@@ -56,7 +58,10 @@ and keep the ZIP available for local inspection.
 
 ## What the user sees
 
-1. Open **Diagnostics** and choose **Share with support**. Prepare a snapshot
+The following flow describes the proposal. For the current labels and
+confirmation summary, see [Share report](../../contracts/observability-contract.md#report-contents-and-delivery).
+
+1. Open **Diagnostics** and choose the proposed **Share with support** action. Prepare a snapshot
    locally. Show the recipient, time range, record count, size, omitted data
    and a local preview. An empty snapshot offers local export or instructions
    for reproducing the problem. It sends nothing.

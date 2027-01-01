@@ -82,7 +82,7 @@ running, leave feedback inactive.
 | --- | --- |
 | Desktop clipboard adapter in `unicd` | Determine copy eligibility once. Bind any preview to the observed snapshot before its lease ends. |
 | Resident Helper | Reuse the existing event subscription and UI loop. Own one transient presentation and its lifetime. |
-| [Action Cue](../../architecture/desktop-runtime.md#action-cue) | Reuse suppression inputs and coordinate display in Helper. Keep action slots, shortcuts, transfer state and the interactive 44 DIP pill unchanged. |
+| [Action Cue](../../contracts/desktop-workspace-contract.md#action-cue) | Reuse suppression inputs and coordinate display in Helper. Keep action slots, shortcuts, transfer state and the interactive 44 DIP pill unchanged. |
 | Quick Panel hold ring | Reuse the native bitmap, focus protection and pointer pass-through mechanisms. Support a rectangular image and independent positioning and scaling. |
 | [Floating Stack](../../contracts/desktop-quick-panel-contract.md) | Share pointer placement and work-area calculations without launching the Stack process. |
 

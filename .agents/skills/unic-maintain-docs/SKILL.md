@@ -10,7 +10,7 @@ Rules of the loop (authoritative text: `docs/decisions/README.md`):
 - Living docs = `docs/architecture/` (what the system is now) + `docs/contracts/` (exact specs) + the 约定 in `AGENTS.md`. They are the **only** thing code, READMEs and agents may cite.
 - Decisions answer "why". `proposed/` = in flight / not yet landed. `archive/` = landed, read-only, **never linked** from anything live.
 - A decision may only move to `archive/` after its conclusions live in living docs, verified against code.
-- Always finish with `go run ./tools/docscheck` (must print `ok`; stale warnings for pages you touched must be gone).
+- Finish with `go run ./tools/docscheck`. Resolve errors and review stale pages. Verification is recorded in Git history. For an uncommitted change, report outstanding warnings and supply the reviewed `Docs-Verified` trailers for the next authorized commit.
 
 Pick the operation from the user's request. If ambiguous, run `go run ./tools/docscheck` and `git status` first to see the state.
 
@@ -18,10 +18,11 @@ Pick the operation from the user's request. If ambiguous, run `go run ./tools/do
 
 1. `go run ./tools/docscheck` — list errors and `stale` warnings.
 2. `python3 .agents/skills/unic-doc-recall-eval/scripts/check_suite_staleness.py` — check whether any `unic-doc-recall-eval` suite questions became stale due to `Source docs` edits, and identify living docs exceeding 800 lines.
-3. For each stale page: `git diff <verified>..HEAD -- <paths>` to see what changed; decide whether the page's 现状/不变量/代码地图 are still true. Fix the page if not.
-4. For stale recall-eval questions, re-verify assertions against the updated `Source docs` and refresh `Verified`. For any living doc queued for splitting (> 800 lines), run the Red → Refactor → Green workflow in [unic-doc-recall-eval](../unic-doc-recall-eval/SKILL.md).
-5. Record a `Docs-Verified` trailer for the page after review. Follow the verification workflow in `docs/architecture/README.md`.
-6. Re-run `go run ./tools/docscheck`.
+3. For stale pages, inspect `git diff <verified>..HEAD -- <paths>`. Check current entry points, signatures, defaults and examples against implementation and tests. Record any discrepancy that would require a public contract decision.
+4. Follow common tasks from the index to their answers. Look for competing descriptions, obsolete instructions, scattered prerequisites, broken anchors and oversized sections, including pages without warnings. Keep one authoritative description per rule and link other entry points to it.
+5. Before splitting a long page or reorganizing navigation, follow [unic-doc-recall-eval](../unic-doc-recall-eval/SKILL.md). [Select a low-cost evaluator](../unic-doc-recall-eval/SKILL.md#choose-the-evaluator-before-red) and freeze the [coverage matrix](../unic-doc-recall-eval/SKILL.md#coverage-matrix) with the baseline. After editing, check incoming and moved links. Report missing questions, uncited pages and missed rules separately. For formal acceptance of the whole architecture and contracts collection, use the [paired protocol](../unic-doc-recall-eval/references/acceptance.md).
+6. Recheck stale suite assertions against their `Source docs`, update affected source paths and refresh `Verified` to the reviewed commit. Report changes still in the working tree separately.
+7. Record each reviewed page following [the verification workflow](../../../docs/architecture/README.md#verification). Repeat both checks and report coverage and gaps.
 
 ## Operation: propose
 
@@ -35,7 +36,7 @@ Precondition: implementation and its tests are done. If something is unimplement
 
 1. **Gather**: read the decision, the contracts it names, `docs/exec/` plan if any, and the ledger's target page(s). Identify what is still true, what was cancelled/changed during implementation (the status line and dated notes usually say), and the hard rules.
 2. **Draft from code, not from the decision**: for each claim, locate the code and confirm. Write/extend `docs/architecture/<topic>.md` following the template in `docs/architecture/README.md` (front matter `paths`, 现状, 不变量, 代码地图, 规格与背景, 缺口). Short, factual, one screen and a half. Link contracts with relative links; do **not** link the decision. Don't copy rationale — only invariants a newcomer must respect.
-3. **Independent fact-check**: spawn a fresh `Explore` or `general-purpose` agent. Give it the drafted page and the code paths, not the decision's conclusions, and ask it to list every claim that is wrong, unverifiable, or missing (entry points, invariants violated by code, stale names). Fix the findings. This is what keeps pages true; do not skip it for non-trivial pages.
+3. **Independent fact-check**. Use a fresh read-only agent with the [low-cost evaluator selection](../unic-doc-recall-eval/SKILL.md#choose-the-evaluator-before-red). Provide the draft and code paths. Withhold the decision's conclusions. Ask the agent to identify wrong, unverifiable or missing claims, including stale names, entry points and invariants violated by code. Resolve the findings. Keep this check for every non-trivial page.
 4. **Move contract-level detail and hard rules**: exact DTOs/protocols → `docs/contracts/` (update the existing contract, don't duplicate into the page). Cross-cutting rules every contributor must follow → `AGENTS.md` 约定 (sparingly, one line each).
 5. **Repoint references**: grep the repo for the decision's number/path (`grep -rn "NNNN-" --exclude-dir=.git .`) in code comments, READMEs, contracts, `docs/exec/`, AGENTS.md; replace each with the architecture page or contract that now carries the fact. Contract "依据" lines that cite the decision should cite the page/contract instead.
 6. Register the page in the 索引 list of `docs/architecture/README.md` (and update `docs/contracts/README.md` if a contract was added).

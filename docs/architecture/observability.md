@@ -108,6 +108,8 @@ Background sampling builds caller-owned process and session summaries directly.
 The SDK still projects audit storage records and plugin performance samples
 into public results. Internal audit fields stay behind that boundary.
 
+### Desktop clipboard capture
+
 The Desktop adapter emits `desktop.clipboard_capture` only to bounded local logs.
 At INFO it records readiness, reconnects and a minute summary of native read
 attempts, accepted change observations (excluding unchanged results), failures,
@@ -130,10 +132,13 @@ successful image reads and change imports alongside observation dispositions.
 The adapter excludes native sequence numbers, application names, payloads, paths,
 identifiers and raw errors. These records never enter remote export.
 
+### Desktop clipboard writes
+
 The built-in Desktop clipboard adapter records `desktop.clipboard_apply` in the
-bounded local logs included in diagnostic exports. Each attempt that enters
-the host write path records its trigger (received content or history), outcome,
-elapsed milliseconds and a fixed failure reason when applicable. The reason
+bounded local logs included in diagnostic exports. The `trigger` is `received`
+for incoming content or `history` for a history item. The `result` is `applied`,
+`failed`, `deferred` or `skipped`. Each attempt that enters the host write path
+records elapsed milliseconds and a fixed failure reason when applicable. The reason
 distinguishes snapshot preparation, pre-write checks, native writes, read-back
 checks, baseline import and Engine confirmation. File read-back distinguishes
 count and path mismatches. Failures use `WARN`. Applied and deferred outcomes
@@ -144,12 +149,16 @@ or rejected request. Repeated polls of the same superseded head stay quiet.
 These records use the local log level and contain no clipboard
 content, paths, identifiers or raw errors. They stay outside the remote log bridge.
 
+### Reconnect catch-up
+
 Reconnect catch-up records a fixed query outcome and elapsed time at local
 `DEBUG` level. The local audit identifies the catch-up trigger on the existing
 send and receive steps. The receiver can link its commit evidence to the
 request and record why the system clipboard kept its current content.
 The query summary stays outside the remote log bridge.
 [Local audit contract](../contracts/local-audit-contract.md#reconnect-catch-up-evidence)
+
+### Mobile diagnostics
 
 The in-process mobile binding instantiates the same controller per Engine with
 `service.name=unic-mobile`.
@@ -185,6 +194,8 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 `unic.observe`, `unic.action`, `unic.commit`, `unic.sync.send`,
 `unic.sync.receive`, and `unic.apply`).
 
+### Engine and transport logs
+
 - `host.Open` constructs diagnostics before `engine.New`. It injects a structured logger and a callback using public Engine types.
 - Engine produces bounded categorical records at observation admission, processor completion, unique submission completion, send queue departure, send completion, receive completion, and apply ticket completion or invalidation.
 - Receive admission records malformed part sizes, over-limit headers, or mismatched totals as categorical `rejected` outcomes (`invalid_argument`, `limit_exceeded`, `resource_exhausted`) before reserving resources. External channels supply their actual part byte lengths. No rejected bytes, source identity or raw error text enters the record.
@@ -199,13 +210,19 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - Local `sync.relay_receive` records show when the event stream opens, receives a heartbeat or ends. They also show how the Engine discovers pending transfers, handles notifications and starts downloads. Each mailbox poll reports the number of entries returned by that mailbox. Use the local `DEBUG` capture to retain successful steps. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
 - The `download_inline` step records the result of writing a short-text ciphertext chunk received in an inline event, or using a presigned download grant received in a live event. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#online-short-text-e2ee-inline-fast-path-single-chunk-text).
 - Idempotent submission waits do not create another commit metric. A send result does not prove receive or apply success.
-- With local audit enabled, a verified clipboard echo produces a blocked local observation with reason `clipboard_echo`. The trace records the source application when known and excludes write markers, paths and fingerprints. See the [local audit contract](../contracts/local-audit-contract.md#local-audit-log).
+
+### Local audit and log retention
+
+- With local audit enabled, a verified clipboard echo produces a blocked local observation with reason `clipboard_echo`. The trace records the source application when known and excludes write markers, paths and fingerprints. See the [local audit rules for clipboard content and credentials](../contracts/local-audit-contract.md#local-audit-log).
 - With local audit enabled and the event admitted to its bounded queue, a peer receive rejected at header admission by a receiver size limit creates a local audit trace before any body is staged. Its impact and receive step are `blocked`. It records the declared content kind, byte count, file count, authenticated peer ID, and finite `size_limit` reason. It has no history ID or received content. The corresponding sender target audit result also uses `size_limit` when its discarded receipt carries `limit_exceeded`. The Desktop **Received from peer** filter selects remote origin, so it includes both accepted and rejected receives. See the [sync backend contract](../contracts/sync-backend-contract.md#5-接收准入流与交付).
 - Local logs use an asynchronous 1024-record queue, JSON Lines, private files, 4 MiB segments, a 20 MiB combined bound, and seven-day retention. Filesystem operations use `os.Root` under the profile directory.
 - Local and remote log levels are independent. The socket API and CLI support a per-target override lasting 1..3600 whole seconds. Overrides do not survive restart and do not enable uploads. The CLI command is `unic dev logs level`. When the service is a CLI-temporary `unicd` (`--cli-temporary`), setting an override holds the CLI usage lease until expiry, cancellation, reset, replacement or a failed level query. Query and reset return after their response. `unic dev diagnostics telemetry` reads signal state and dropped-record counters.
+- Local audit writes grow the batch buffer on demand and reuse it for normal writes. Recovery records take precedence when present. Flushing clears references to processed records.
+
+### Remote signal export
+
 - Configuration reloads update levels and signal switches. The endpoint remains fixed for the process. Changes appear as `telemetry.endpoint` in restart-required state.
 - Each remote signal has an independently cancelled generation. Disabling a signal closes admission, cancels the current export, discards queued data, and waits for cleanup. Re-enabling creates fresh aggregation and queues.
-- Local audit writes grow the batch buffer on demand and reuse it for normal writes. Recovery records take precedence when present. Flushing clears references to processed records.
 - Only the log worker allocates the remote log queue and batch. The queue holds pointers to cloned records. The export batch grows on demand. Only the metrics worker allocates the diagnostics queue. A custom processor uses public `sdk/log.Processor` methods, clones accepted records, and batches at most 128 records for the official HTTP exporter.
 - Metrics use the official SDK and a ManualReader. The host worker controls collection and export every 60 seconds. PostHog `/i` endpoints use delta temporality; pathless Collector endpoints retain cumulative temporality. Histograms have fixed second-based boundaries; cardinality is capped at 1024 sets per instrument, and exemplars are disabled.
 - Export attempts have a three-second HTTP timeout and no exporter retries. Logs, metrics, traces and analytics share one two-second shutdown flush budget.
@@ -254,8 +271,10 @@ include `signal=traces` when metrics are enabled.
 
 ## Desktop support reports
 
-Desktop shares a filtered report only after the user reviews the summary and
-confirms the upload. [Local log selection](../../internal/logarchive/export.go)
+Desktop offers **Share report** in Diagnostics & Privacy and on the
+[startup error screen](../../app/desktop/cmd/unic-desktop/preparing_view.go).
+The user must review the summary and confirm the filtered upload.
+[Local log selection](../../internal/logarchive/export.go)
 is shared with offline export. [The client](../../internal/supportreports)
 uses the [support report contract](../contracts/observability-contract.md#desktop-support-reports)
 to select fields and contact the dedicated reports origin. The Desktop adapter reads the
@@ -296,11 +315,15 @@ count. This measures retained uploads and uses no new product event.
 
 ## Offline log archive
 
-Desktop diagnostic export and `unic dev logs export [--output FILE]` call the
-`internal/logarchive` Go package directly. It streams retained local JSONL segments into a
-private `.zip` diagnostic bundle (`logs/engine/segment-*.jsonl`, optional bounded hang
-watchdog stack snapshots under `logs/hang/hang-*.txt`, plus `manifest.json`
-with build/platform identity, per-entry SHA-256 digests and `engine_logs` counts).
+Desktop diagnostic export and the offline CLI command
+[`unic dev logs export [--output FILE]`](headless.md#offline-cli-operations) call
+`internal/logarchive` directly. The [private ZIP](../contracts/observability-contract.md#12-offline-local-log-export)
+contains retained Engine log segments, optional hang snapshots and a manifest.
+The exporter works offline and before initialization. It never starts a service,
+flushes queues or reads the system clipboard. A reachable service may supply
+safe summaries. The status probe has a shorter deadline so a blocked Engine
+leaves time for config and diagnostics probes.
+
 Long-lived `unicd` instances (desktop-owned and standalone) run a periodic hang watchdog
 (`30s` interval, `5s` probe timeout, `2` consecutive `Status` probe failures, `15m` rate limit)
 that probes both `/v1/status` and `/v1/service`, emits a categorical `WARN` `service.hang_detected`
@@ -321,25 +344,15 @@ segments before contacting unicd. Startup uses the local writer in
 `internal/observability/local_log.go` directly. The independent Helper
 retains startup and crash capture. It forwards resource samples and recovered
 exceptions to the service. The telemetry controller owns export workers.
-The preparation and startup error screen
-offers the same diagnostic export as Settings. A still-running phase has a
+The preparation and startup error screens offer the same local export as
+Settings. A still-running phase has a
 start record and may have a wait record before its result is available.
 Windows tray and Quick Panel records in the same archive distinguish Win+V hook
 registration, accepted key delivery, panel requests, and panel opening.
-The CLI command works before initialization and while `unicd` is stopped. The
-shared exporter never starts a temporary service or accesses the system clipboard.
-When an existing `unicd` socket is reachable, it performs a bounded best-effort read-only query (giving `/v1/status` a shorter sub-timeout so a blocked Engine does not starve `/v1/config` or diagnostics probes) to attach safe `runtime`
-counts/capabilities and `diagnostics` (`telemetry`, `log_levels`) summaries; otherwise
-`service_snapshot` is marked `offline`. It never includes profile configuration,
-credentials, databases or history. Rooted source/output handles and exclusive
-creation reject symlinks and existing destinations. Fixed per-file lengths bound
-concurrent appends; vanished unopened segments can be skipped during retention.
-This is an on-disk snapshot, not a queue flush or an atomic cross-file snapshot.
-See section 12 of the [observability contract](../contracts/observability-contract.md#12-offline-local-log-export).
 
 ## Foreground startup performance
 
-Desktop and mobile measure a foreground launch through the first history-ready view. Startup metrics share the OTLP worker and its existing metrics preferences. `unicd` drains Desktop measurements, and the mobile Engine drains mobile measurements. A small private journal preserves slow and terminal outcomes while the exporter is unavailable. A subsequent foreground launch can recover an interrupted attempt after its owner exits. The aggregation exposes per-release and per-platform startup distributions and 30-second phase counts. Full Desktop preparation details remain in local diagnostic logs. See the [startup metrics specification](../contracts/observability-contract.md#15-foreground-startup-metrics).
+Desktop and mobile measure a foreground launch through the first history-ready view. Startup metrics share the OTLP worker and its existing metrics preferences. `unicd` drains Desktop measurements, and the mobile Engine drains mobile measurements. A small private journal preserves slow and terminal outcomes while the exporter is unavailable. A subsequent foreground launch can recover an interrupted attempt after its owner exits. The aggregation exposes per-release and per-platform startup distributions and 30-second phase counts. Full Desktop preparation details remain in local diagnostic logs. See the [startup metrics specification](../contracts/observability-signals-contract.md#15-foreground-startup-metrics).
 
 ## Quick Panel interaction telemetry
 
@@ -364,7 +377,7 @@ the `desktop.quick_panel` debug record. These records stay local.
 Native timing acceptance on macOS, Windows, and Linux remains open. Remote
 enablement is subject to the fleet-wide billing limits in the
 [observability contract](../contracts/observability-contract.md#11-telemetry-billing-safeguards).
-See the [Quick Panel metrics specification](../contracts/observability-contract.md#16-quick-panel-latency-and-reliability-telemetry).
+See the [Quick Panel metrics specification](../contracts/observability-signals-contract.md#16-quick-panel-latency-and-reliability-telemetry).
 
 ## Product analytics
 
@@ -379,7 +392,7 @@ The service is the sole exporter; Desktop does not receive the analytics identif
 `analytics.go` uses the official PostHog Go SDK with one aggregate 1024-event admission bound, 64-event batches, five-second batching, no retries and a three-second HTTP timeout.
 A final transport filter removes SDK-added system properties. The transport bounds response reads and rejects destinations other than the selected origin and `/batch/`.
 Person processing and GeoIP are disabled. A separate random profile identifier supports installation retention without using device identity.
-The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exception_export.go` and `crash_collection.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop`, `unic-helper` and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable). Crash pickup and the final transport filter use the same allowlist. Both preserve exact canonical runtime values and discard private details. Stack frames omit local filesystem prefixes. Per-fingerprint cooldown and hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-contract.md#17-error-tracking-and-crash-reporting-exception).
+The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exception_export.go` and `crash_collection.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop`, `unic-helper` and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable). Crash pickup and the final transport filter use the same allowlist. Both preserve exact canonical runtime values and discard private details. Stack frames omit local filesystem prefixes. Per-fingerprint cooldown and hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-signals-contract.md#17-error-tracking-and-crash-reporting-exception).
 The identifier persists while enabled, rotates after disable, and is never attached to logs or metrics. A CLI-temporary service start counts as a process start (`app_started`), not an installation; the identifier persists across temporary restarts. Disabling the telemetry master or analytics switch suppresses product events and analytics-identifier creation.
 An invalidation marker prevents reuse after an interrupted identity cleanup where it can be persisted.
 
@@ -432,7 +445,7 @@ The exact settings and public hook are defined in the [observability contract](.
 ## Host resource and mobile power telemetry
 
 - `unicd` (excluding `--cli-temporary`) samples itself once per 60-second metrics export cycle via `internal/procmetrics` (`CGO_ENABLED=0`) and remains the sole desktop OTLP exporter (`service.name=unicd`).
-- The metrics worker groups seven desktop and service resource series by their existing labels over five minutes. It retains individual CPU utilization observations in the histogram. Stable unsupported probes report hourly by role and probe, with first observations, changes and errors visible on the next tick. Normal shutdown flushes partial windows and disabling metrics discards them. Mobile and other metrics keep their existing cadence. See [§14.1 of the observability contract](../contracts/observability-contract.md#141-control-aggregation-and-disable-semantics).
+- The metrics worker groups seven desktop and service resource series by their existing labels over five minutes. It retains individual CPU utilization observations in the histogram. Stable unsupported probes report hourly by role and probe, with first observations, changes and errors visible on the next tick. Normal shutdown flushes partial windows and disabling metrics discards them. Mobile and other metrics keep their existing cadence. See [§14.1 of the observability contract](../contracts/observability-signals-contract.md#141-control-aggregation-and-disable-semantics).
 - The audit Performance view uses a separate PID memory probe. The telemetry `unic.resource.memory.footprint` instrument keeps its existing platform counters and fallback behavior.
 - The profile switch `audit.enabled` controls local collection at runtime. Quick Panel registers its PID when collection starts or the panel launches with collection active. It releases the registration when collection stops or the panel exits. Live usage then clears, while the historical samples and peaks remain. GUI-free background averages include zero contribution at valid sampling ticks when the panel is absent.
 - Desktop `tray`, `gui` and `quick_panel` processes run `app/desktop/internal/resourcereport`, submitting bounded (<= 1 KiB) samples to `POST /v1/diagnostics/resource-sample` while `telemetry.enabled && telemetry.metrics.enabled` is true. UI visibility callbacks capture monotonic transition timestamps non-blockingly without running probe I/O or waiting on probe/IPC locks; single-transition spill within threshold attributes cleanly to the prior state, whereas multi-switch, queue-overflow, or delayed cumulative counter windows are silently discarded and re-anchored (Decision C1), and disabling cancels in-flight IPC and resets baselines immediately.

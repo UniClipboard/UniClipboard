@@ -100,6 +100,8 @@ idle window or keeps its process-level runtime warm. The setting does not
 retain hidden windows, history payloads, preview caches, captured target
 identity or temporary clipboard state.
 
+<a id="download-proxy"></a>
+
 ## Network proxy
 
 The revision-checked `/v1/config` accepts `desktop.download_proxy` as one

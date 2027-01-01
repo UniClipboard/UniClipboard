@@ -1,6 +1,9 @@
 # 插件设置 Schema 契约 v1
 
-The service implements manifest discovery, Schema validation, revision-checked settings, write-only fields, and Lua replacement. Desktop renders the portable profile with mygo and the UI Kit. The built-in management pages expose host policy. See the [desktop architecture](../architecture/desktop-runtime.md#external-plugin-settings).
+Desktop renders the portable Schema with mygo and saves each instance through
+the [settings API](#4-runtime-configuration). For missing values and live
+activation see [Desktop instances](desktop-devices-plugins-contract.md#external-sync-instances).
+Built-in management pages expose host policy.
 
 The selected target for runtime discovery, activation results, secret operations and generic management steps is defined in the [sync integration contract](sync-integration-contract.md). Go manifests can declare instance management buttons via `management = [{id="connect", label="Connect"}]`. The ordered list must match the SDK declaration. The optional group, advanced and channel fields follow the [management profile](plugin-rpc-contract.md#management-profile). This profile is independent of the settings schema. Disabled instances and legacy manifests expose no buttons.
 
@@ -74,7 +77,7 @@ schema ≤256 KiB，节点深度≤16（根为 0）、总数≤512；配置输�
 - `option_labels` 是与 enum 一一对应的字符串数组，省略或空数组时展示值本身。label 不改变实际提交值。
 - `i18n` 是 `{语言: {title, description, group, option_labels}}`，最多 16 种语言，键为 `en`、`pt-BR` 这类标签。各字段可省略，省略即沿用默认文本（无标签的 `title`、`description`、`group`、`option_labels`）。`option_labels` 非空时必须与 enum 数量一致。`title`/`group`/标签 ≤256 字符、`description` ≤1024 字符，拒绝控制字符。shell 按“完整标签、主语言子标签、默认文本”逐字段回退，忽略大小写。Go 生成器读取 `i18n:"{\"en\":{\"title\":\"Mode\"}}"` 标签。
 
-必填字段始终需要有效值；可选字段必须区分“未设置”与已设置的 false/0/空串。macOS 预览以“Set…”和“Remove value”表达可选值，使用原生 Form、TextField、Stepper、Picker、Toggle、TextEditor、SecureField，保持系统键盘导航和语义颜色。
+必填字段始终需要有效值。可选字段必须区分“未设置”与已设置的 false、0 或空串。
 
 GUI 不把非法数值输入悄悄改回上一有效值；编辑错误时显示字段提示并禁用保存。未知 schema 不能进入可保存表单。
 
@@ -114,18 +117,37 @@ err = definition.Validate(normalizedJSON)
 
 ## 4. Runtime configuration
 
-A plugin declares a relative `settings_schema` file in `spec.toml`. GitHub bundles must declare `settings_sha256` over the original file bytes. For a Go process, the same digest is part of the RPC handshake. A plugin author publishes static Schema and may validate business constraints in `Init`. The host never executes a Go plugin to discover the Schema.
+A plugin declares a relative `settings_schema` file in `spec.toml`. The host
+reads the static Schema without running the plugin. GitHub bundles must
+declare `settings_sha256` over the original file bytes. A Go process must
+present the same digest during the [RPC handshake](plugin-rpc-contract.md#2-握手描述与限制).
+The plugin may validate business constraints in `Init`.
 
-`GET /v1/plugins` reports installed and running versions. `GET /v1/plugins/{id}/settings` returns `revision`, `schema`, `values`, `secrets`, and `restart_required`. Disabled installed plugins can be edited. `PUT /v1/plugins/{id}/settings` requires the last revision and a full public `values` object. Conflicts return HTTP 409. The CLI accepts this object through `unic plugin settings save ID FILE` or standard input using `-`. The CLI accepts an explicit revision or obtains the current revision immediately before saving.
+| Request | Result |
+|---|---|
+| `GET /v1/plugins` | Installed and running versions and per-instance activation state. |
+| `GET /v1/plugins/{id}/settings` | `revision`, `schema`, `values`, `secrets` and `restart_required`. Each JSON Pointer in `secrets` maps to a JSON boolean indicating presence. |
+| `PUT /v1/plugins/{id}/settings` | Save the full public `values` object with that instance's last `revision`. A stale revision returns HTTP 409. Desktop asks the user to refresh and retry. |
 
-Public fields use their Schema types. A missing public field takes its Schema default when declared. Secrets are absent from `values`. The `secrets` object reports presence as a boolean for each declared JSON Pointer. Omit a secret on write to retain it. Send a string to replace it. Send null to clear an optional secret. Empty strings are actual values and must pass field validation. The host preserves a retained secret inside an omitted optional group.
+See [Desktop conflict handling](desktop-settings-contract.md#configuration-writes).
+Pass one JSON object such as `{"values":{"mode":"plain"}}` to
+`unic plugin settings save ID FILE`. Use `-` for standard input. The
+[CLI](../../app/service/cmd/unic/plugin.go) requires `values` and rejects
+unknown top-level fields. Include `revision` alongside `values` to check
+a specific revision. Otherwise the CLI reads the revision before saving.
+
+Installed instances remain editable when disabled. Public fields use their Schema types. A missing public field takes its Schema default when declared. Secrets are absent from `values`. Omit a secret on write to retain it. Send a string to replace it. Send null to clear an optional secret. Empty strings are actual values and must pass field validation. The host preserves a retained secret inside an omitted optional group.
 
 The service atomically saves each configuration under `$UNIC_HOME/plugins/settings/` in a private local file. The random revision is independent of the secret value. Schema changes carry forward compatible fields. Former secrets cannot become readable through a new Schema. Legacy TOML plugin configuration remains available for Schema-less Lua plugins. Use the settings API for secrets.
 
-At startup, the service leaves an enabled external Go or Lua plugin inactive when its Schema reports a missing required value. Other plugins and the desktop service can start. The host preserves the installed version, enablement intent, and saved settings. `GET /v1/plugins` returns `needs_settings: true` for an enabled inactive plugin with missing required settings. Its running version is absent and restart is not requested for that plugin. Users can open and save its settings while it is inactive. An inactive enabled Go plugin that supports explicit live start activates
-on the first successful settings save. The service prepares its process
-before persisting the candidate settings. Other inactive plugins wait for
-the next service start.
+When an enabled external Go or Lua plugin lacks a required value at startup,
+the service leaves it inactive and starts the remaining plugins. It keeps the
+installed version, enablement intent and saved settings. `GET /v1/plugins`
+reports `needs_settings: true`, no running version and no restart request.
+The user can still edit the settings. An enabled, inactive Go instance with
+`live_start: true` can activate on its first successful save if the host meets
+its requirements. The service prepares its process before persisting the
+candidate settings. Other inactive instances wait for the next service start.
 
 For a running Lua instance, the service validates the candidate and completes its Init and Start at a callback boundary. It persists the settings, switches the instance and closes the old Lua state. Failed preparation or persistence preserves the old state and settings. Settings for already running Go plugins are validated by Schema before
 saving and by the plugin at the next service start. An eligible live version
@@ -136,8 +158,14 @@ stopping the old processes. See the [plugin lifecycle contract](plugin-contract.
 
 Go 和 Swift 读取同一份 Go 生成 schema 与 `validation-cases.json`：校验默认值、false/0、类型、枚举、边界、嵌套未知键、列表、Unicode 长度与秘密错误。另测重复键、深度/大小、生成器不支持的类型、schema 不支持关键字和数值精度。
 
-macOS 设置的 Plugins 页提供“Preview plugin settings…”。保存只作用于该预览会话；Cancel 丢弃草稿，Restore defaults 重新填默认值并移除可选凭据。该预览不向 daemon、TOML 或真实插件实例写入。The production Desktop form and the historical experiment are separate entry points.
+Verify persistence on a real instance using the [Desktop plugin form](desktop-devices-plugins-contract.md#external-plugin-settings). The [discontinued SwiftUI prototype](../../app/mac/README.md) uses fixed examples and saves changes only for the preview session.
 
 ## Runtime instance ownership
 
-Settings routes use the local runtime instance ID. The immutable Schema and executable still come from the selected installed implementation. Each instance stores an independent private settings file under `plugins/settings/`; instance creation does not copy another instance's credentials. Read responses omit write-only fields and report presence booleans. Saving a running Go backend's settings requires restart. The first settings save can activate an enabled, inactive external-channel backend that supports live start. When the new configuration loads, Engine atomically invalidates that instance's old device bindings and external channels before granting the process access to them. Other instances retain their settings and authorizations.
+Settings routes use the local runtime instance ID. The selected installation
+supplies the immutable Schema and executable. Each instance has its own
+private settings file. Creation never copies another instance's credentials.
+Saving a running Go backend's settings requires a restart. When the new
+configuration loads, Engine atomically invalidates that instance's old device
+bindings and external channels before granting the process access to them.
+Other instances retain their settings and authorizations.

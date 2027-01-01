@@ -102,7 +102,7 @@ wrap during a one-direction resize. A pane that remains visible across a
 split transition keeps its scroll container.
 Resizing back restores the user's docked visibility choice. Fixed actions
 keep their accessible names and hit areas when labels shrink or controls
-move into a wrapping row. The [layout inventory](../architecture/desktop-runtime.md#adaptive-layout)
+move into a wrapping row. The [layout inventory](desktop-workspace-contract.md#adaptive-layout)
 lists the application compositions and their content minima.
 
 ## Implemented control interfaces and limits

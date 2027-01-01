@@ -5,7 +5,7 @@
 - Worktree: `3adcd614-3a07-4ac9-a893-6447cb95ae2b`.
 - Branch: `feat/observability-traces`.
 - Specifications: [architecture](../architecture/observability.md),
-  [contract](../contracts/observability-contract.md#13-sampled-distributed-pipeline-and-mobile-traces).
+  [contract](../contracts/observability-signals-contract.md#13-sampled-distributed-pipeline-and-mobile-traces).
 - The [failure inventory](observability-traces-failures.md) and first process E2E
   preceded runtime implementation. No unit tests were added.
 

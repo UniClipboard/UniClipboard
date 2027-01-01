@@ -1,5 +1,7 @@
 # 0035 · iOS 键盘扩展实时同步：自动捕获外发与激活期接收
 
+> This decision records the original design and validation conditions. The main app can finish admitted sends within a limited background window. See the [iOS extension contract](../../contracts/ios-extensions-contract.md#app-group-ownership-and-background-sends) for current lock handoff rules and deadlines.
+
 - 状态：已采纳，待实现
 - 日期：2026-11-27
 - 关联：[0003 独立 Engine](0003-engine-sdk.md)、[0004 剪贴板流水线 + 插件](0004-clipboard-pipeline-lua.md)、[0018 独立构建与发布](0018-independent-product-build-and-release.md)、[0031 移动端集成 Engine](0031-mobile-engine-integration.md)

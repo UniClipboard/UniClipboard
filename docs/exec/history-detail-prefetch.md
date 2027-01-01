@@ -2,7 +2,7 @@
 
 ## Scope
 
-Prefetch the complete visible history/search result range plus ten entries above and below it. Reuse the existing UI Kit viewport for the main list and grid. Use visible row bounds or the displayed image cells for the quick panel. Retain only the window and the selected detail. See the [architecture](../architecture/overview.md#history-detail-prefetch).
+Prefetch the complete visible history/search result range plus ten entries above and below it. Reuse the existing UI Kit viewport for the main list and grid. Use visible row bounds or the displayed image cells for the quick panel. Retain only the window and the selected detail. See the [architecture](../contracts/desktop-history-contract.md#history-detail-prefetch).
 
 ## Failure inventory
 

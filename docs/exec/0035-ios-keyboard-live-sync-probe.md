@@ -1,5 +1,8 @@
 # 0035 Probe Receipt · iOS Keyboard Extension Live Engine & Tailcat Sync
 
+> This experiment predates background send completion. For current startup conditions,
+> time limits and lock handoff, see [App Group ownership and background sends](../contracts/ios-extensions-contract.md#app-group-ownership-and-background-sends).
+
 - Decision: [0035 iOS Keyboard Extension live sync](../decisions/proposed/0035-ios-keyboard-live-sync.md)
 - Date: 2026-11-27
 - Physical device: `marks iPhone` — iPhone 16 Pro (`iPhone17,1`), iOS 27.3 (`24C5037i`), arm64e

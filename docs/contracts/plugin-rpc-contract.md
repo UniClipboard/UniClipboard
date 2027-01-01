@@ -1,6 +1,6 @@
 # 插件 RPC 核心协议 v1
 
-> 统一设备身份状态说明：[设备契约](device-contract.md)新增的统一身份证明、实例关联与审批字段/方法尚未纳入现有业务 Schema/向量。本文本机帧与控制协议不因此失效，但现有互操作用例不能证明统一设备认证完成；具体业务协议须版本化更新并校验后再实现。
+> `peer_sessions` 的 Schema 和向量包含身份证明、`sync_host.check_peer` 和实例关联字段。向量校验消息格式。设备信任与审批由 Engine 按[设备契约](device-contract.md#3-发现配对与关联授权)执行，建立连接不会授信。
 
 - 状态：核心传输、生命周期、processor/observer/action 协议以及 peer_sessions 同步后端方法已实现，真实子进程端到端测试通过（`engine/peere2e_test.go`）；同步后端业务方法与 DTO 见[同步后端契约](sync-backend-contract.md)。非 Go 语言的互操作实现尚无。
 - 日期：2026-11-07。
@@ -26,11 +26,15 @@ Engine 创建子进程，通过 stdin/stdout 单向管道组成双向可靠字�
 
 Engine 发起的 REQUEST 使用单调递增奇数 ID，插件发起使用偶数 ID；各方向 stream ID 同样奇/偶分配。ID 从 1/2 开始，会话内不复用，溢出前结束会话。回应、取消和流帧复用关联 ID，不受发送方向的奇偶限制。JSON 中 u64 使用规范十进制字符串（0 或无前导零正整数），语义校验必须拒绝超过 2^64-1；头部 u64 不转换为浮点。
 
-JSON 只允许一个顶层对象、有效 UTF-8，拒绝重复键、尾随内容、未知字段、NaN/Infinity；解析嵌套深度最多 32。Config 是唯一允许插件自定义业务字段的对象，仍受 JSON/大小限制；未知 Config 键由插件 Init 拒绝为 invalid_config。version 的语义版本格式仍需业务校验，Schema 的普通 string 验证不足以证明版本有效。
+JSON 只允许一个顶层对象、有效 UTF-8，拒绝重复键、尾随内容、未知字段、NaN/Infinity。解析嵌套深度最多 32。`version` 的语义版本格式仍需业务校验，Schema 的普通 string 验证不足以证明版本有效。
+
+`Config` 是唯一允许插件自定义业务字段的对象，仍受 JSON 和大小限制。`Init` 遇到未知配置键时返回 RPC 错误 `invalid_config`。宿主应根据[创建 Engine 或即时启动插件时的错误映射](sdk-extension-contract.md#5-统一错误分类)处理失败。
 
 ## 2. 握手、描述与限制
 
-父端复核程序摘要并启动后，先发 HELLO：协议版本、随机 32 字节 nonce 的小写十六进制、期望 Spec 和可接受上限；插件回 HELLO_ACK，回显 nonce、实际 Spec 和协商上限。在 ACK 前不接受其他帧。 The optional `settings_sha256` binds the expected and actual Spec to the bytes of the published static settings Schema.首次握手硬限制 16 KiB、默认 5 秒超时，失败关闭进程，不用 processor 的 continue 掩盖启动错误。
+父端复核程序摘要并启动后，先发 `HELLO`，携带协议版本、随机 32 字节 nonce 的小写十六进制、期望 Spec 和可接受上限。插件回 `HELLO_ACK`，回显 nonce、实际 Spec 和协商上限。在 ACK 前不接受其他帧。首次握手硬限制 16 KiB、默认 5 秒超时，失败关闭进程，不用 processor 的 `continue` 掩盖启动错误。
+
+带静态设置 Schema 的 GitHub 插件须按[运行时配置规范](plugin-settings-contract.md#4-runtime-configuration)声明 `settings_sha256`。双方 Spec 必须使用同一份原始文件字节的摘要。
 
 实际 ID、Version、APIVersion 与安装描述一致，Capabilities 作为集合一致，拒绝重复/未知能力；不能协商获得安装与配置未授予的权限。处理器可选的 `processor_stage`（`"guard"` 或 `"annotate"`，省略与 `"annotate"` 等价）同样须与安装清单一致。nonce 仅防止会话串用，不证明二进制来源。重启使用新 nonce、全新 ID 空间与短期句柄，旧响应/句柄一律无效。
 
@@ -118,7 +122,9 @@ process_text 仅 text/plain；action_text 仅在 plugin.run_action 中由插件�
 
 向量文件给出固定 magic/头字节、合法 payload、非法 patch 和跨帧分块样例；后续 `plugin/` 编解码器及真实子进程必须共享这些向量。本文文档检查只验证定义与向量一致，不代表运行时测试已通过。
 
-实现必须覆盖：任意拆读/粘帧、大端序、超长分配前拒绝、未知位、重复 JSON 键、大整数范围；握手 nonce/Spec/API 不一致；同实例串行但反向 Host 无死锁；不同流公平调度、零信用禁止发送、总预算背压；取消同时收到迟到 DATA/patch、旧会话串用、根请求资源回收；UTF-8/标签字节/过期单位；畸形、超限与模糊输入不泄密。完整发送/接收互操作测试须按同步后端业务契约实现，当前尚未执行。
+实现必须覆盖任意拆读/粘帧、大端序、超长分配前拒绝、未知位、重复 JSON 键、大整数范围。还需验证握手 nonce/Spec/API 不一致、同实例串行但反向 Host 无死锁、不同流公平调度、零信用禁止发送和总预算背压。取消时检查迟到 DATA/patch、旧会话串用及根请求资源回收。检查 UTF-8、标签字节和过期单位，畸形、超限与模糊输入不得泄密。
+
+Go 子进程测试覆盖[授权和回执](../../internal/pluginproc/send_test.go)、[接收准入](../../internal/pluginproc/receive_test.go)和[配对后的双向同步](../../engine/peere2e_test.go)。其他语言实现仍须按[同步后端契约](sync-backend-contract.md)独立验证互操作性。
 
 ## Directory extension
 
@@ -191,7 +197,9 @@ Handshake `Spec` adds optional `enricher` (`{accepts, required_tags?, triggers, 
 
 Implement `plugin.Manager` and declare up to 32 `plugin.ManagementOperation` entries in `Spec.Management`. Both handshake peers compute `management_sha256` using `plugin.ManagementDigest` over the profile prefix and ordered compact Go JSON. Omit the field for an empty declaration. Use stable local operation IDs and public labels. Only the host selects the handler.
 
-The `plugin.manage` method accepts `describe`, `start`, `read`, `submit` and `cancel`. Describe returns available IDs. Start binds an operation to a host-assigned run. Reads observe progress. Cancellation reports the actual outcome. Terminal effects are `none`, `local`, `remote` or `unknown`. See the [management lifecycle](sync-integration-contract.md#4-management-operations).
+The `plugin.manage` method accepts `describe`, `start`, `read`, `submit` and `cancel`. Describe returns available IDs. Start binds an operation to a host-assigned run. Reads observe progress. Cancellation reports the actual outcome. Terminal effects are `none`, `local`, `remote` or `unknown`.
+
+Check [current plugin management concurrency limits and deadlines](sync-integration-contract.md#current-instance-management) before scheduling a run. The [proposed management lifecycle](sync-integration-contract.md#4-management-operations) describes future target operations.
 
 Each operation may declare a plain-text `group` (160 bytes), `advanced` for a collapsed group and `channel` for external channel enrollment. Adjacent operations with the same group and disclosure setting render together. These fields participate in the handshake digest. Persistent settings continue to use the settings schema.
 

@@ -14,6 +14,8 @@ Desktop runtime code must never invoke `unic` to perform a Desktop operation. Th
 Share in-process logic through internal Go packages. Use the documented local service protocol for operations owned by `unicd`. Keep command-line arguments, CLI initialization checks, and CLI exit codes at the CLI entry point.
 
 
+<a id="external-clipboard-api"></a>
+
 ## Sub-contracts
 
 Domain-specific local service endpoints live in focused sub-contracts that inherit the global transport, privacy, event-delivery, and lifecycle invariants in this document:
@@ -40,7 +42,8 @@ Domain-specific local service endpoints live in focused sub-contracts that inher
 
 A snapshot has `Parts` with `Format` and base64 `Data`, and `Files` with absolute `Path`, `Name` and `Size`.
 File paths refer to same-user local files. Engine imports stable references, checks changes on reads, and owns no source file.
-A request body is limited to 96 MiB. Representation and file limits also follow the Engine content contract.
+`POST /v1/submissions` accepts a request body of at most 96 MiB. Representation and file limits also follow the Engine content contract.
+Body limits depend on the route. The three [history search endpoints](local-service-config-contract.md) accept at most 1 MiB per request.
 No operation interprets newest history as the current system clipboard.
 
 The caller supplies a nonempty submission `request_id` of at most 128 bytes.
@@ -50,6 +53,8 @@ A retry with an identical snapshot returns the first result. A different snapsho
 Client disconnection does not cancel admitted processing. Service shutdown cancels the waiting host operation.
 The CLI prints a generated key to stderr before sending. Scripts that require retry control supply `--request-id`.
 The request cache and Engine operation handles do not survive a service restart.
+The service counts submission IDs. Engine separately limits retained operations
+with [`MaxOperations`](engine-clipboard-contract.md#7-资源租约与接收列表).
 History metadata includes `last_seen_at_ms`, the most recent persisted occurrence on this device. A clock rollback cannot decrease this value.
 A distinct submission or receipt can return the same history ID with updated source and occurrence time.
 Creation and successful history application retain separate times. See the [history contract](history-contract.md).
@@ -71,7 +76,7 @@ History restore retains the existing `sync.on_restore` contract. Action applicat
 
 `GET /v1/events` is a best-effort SSE notification stream. Each subscriber has a 32-event queue; overflow drops notifications without blocking the service. Events contain no replay cursor or monotonically increasing sequence. The stream provides no replay or `Last-Event-ID` recovery; its 20-second comment heartbeat only keeps the connection active.
 
-Clients must reconcile authoritative state after interrupted subscriptions and must tolerate missed notifications while a connection remains open. Desktop uses event-triggered reads plus five-second background reconciliation. These background reads do not show foreground loading or replace existing content with a loading placeholder. Pure event-only refresh requires a separate reliable recovery contract before periodic reconciliation can be removed.
+Clients must reconcile authoritative state after interrupted subscriptions and tolerate missed notifications on open connections. The event stream sets no polling interval. [Desktop history](history-search-contract.md#incremental-desktop-browsing) checks the collection revision on relevant events and schedules an idle recovery check at a 30-second interval. A broken stream invalidates cursors and schedules reconciliation. Background reads keep existing content visible.
 
 The content-free event kind `clipboard-copy` signals a new eligible observation from a ready local clipboard adapter. It includes the event timestamp and omits both `Info` and `Peer`. Copies still emit the hint when sync is disabled or no targets are selected. Baselines, stale or repeated observations, empty snapshots, external writes and known or uncertain applied echoes do not emit it. Helper uses this hint for optional Quick Panel prewarming. Missing a hint leaves on-demand opening available.
 
@@ -207,7 +212,7 @@ The private adapter can supply a verified `CopyID` in `observe` and `report`.
 For image writes, include the local write marker only after matching read-back.
 Conditional writes still use the native generation alone. Marker data is excluded from clipboard content, history and transfers.
 An `observe` change marked `LocalOnly` retains the snapshot under the ordinary history policy and skips synchronization.
-These fields have the [Engine observation semantics](engine-contract.md#8-剪贴板观察应用与防回环).
+These fields have the [Engine observation semantics](engine-clipboard-contract.md#8-剪贴板观察应用与防回环).
 Only file application leases remain held until the clipboard changes.
 
 Session expiry withdraws Observe/Apply capabilities, fails pending commands, closes an outstanding application,
@@ -303,6 +308,7 @@ With terminal stdin and stderr, bare `unic send` opens a content and destination
 No adapter yields `unavailable`; unsupported capabilities yield `unsupported`; denied access yields `permission_denied`.
 Every command and subcommand accepts `-h`/`--help` locally (exit 0) without requiring profile initialization or acquiring a service.
 CLI success exits 0. Operation failures exit 1. Usage, flag, and unknown-command errors (and invoking `unic` with no command) exit 2.
+See [CLI initialization](local-service-config-contract.md#explicit-cli-migration-initialization) for exit 6, the JSON `reason` on stderr and commands available before setup.
 Submission and Action JSON expose stable codes and independent commit/network/application results.
 
 `unic history export ID --output DIR` executes in the CLI process.
@@ -481,23 +487,16 @@ Action, send, pairing and explicit history-application events come from authorit
 `GET /v1/diagnostics/telemetry` includes analytics health and pending/loss counters, with no identity or credential values.
 `POST /v1/diagnostics/resource-sample` accepts bounded (<= 1 KiB) anonymous resource samples from Desktop roles (`tray`, `gui`, `quick_panel`) using strict flat JSON validation with no unknown or duplicate keys. When metrics upload is disabled, the endpoint discards the sample and returns HTTP `204`. When the service is shutting down, it returns HTTP `503` (`unavailable`). Malformed JSON, unknown/duplicate fields, oversized payloads, or invalid enum/numeric bounds return HTTP `400` (`invalid_argument`).
 `POST /v1/diagnostics/quick-panel-sample` accepts bounded (<= 1 KiB) anonymous Quick Panel latency, action, session, search, and preview samples using the same strict flat JSON validation, HTTP `204` disabled/cli-temporary discard, HTTP `503` shutdown behavior, and HTTP `400` (`invalid_argument`) rejection semantics.
-See the [observability contract](observability-contract.md#10-posthog-product-events).
+See the [observability contract](observability-signals-contract.md#10-posthog-product-events).
 
 ## Offline log archive
 
-`unic dev logs export [--output FILE]` reads the selected profile's retained local logs
-and works when `unicd` is stopped (never starting a temporary service). Default output
-is a UTC-timestamped `unic-diagnostics-*.zip` in the current directory. Success prints
-the absolute path. When an existing `unicd` socket is already running and reachable,
-the CLI may perform a bounded best-effort read-only query to include safe runtime,
-telemetry and log-level summaries in `manifest.json`; otherwise those fields are
-omitted. The command never replaces an existing output, follows a log symlink, or
-includes profile configuration, credentials, database or clipboard history. Archive
-membership, size limits, checksums and live-snapshot semantics follow section 12 of the
-[observability contract](observability-contract.md#12-offline-local-log-export).
-
-Desktop diagnostic export and the CLI command call the same internal Go implementation. Both can export retained logs before CLI initialization and while a migration receipt is pending.
-
+`unic dev logs export [--output FILE]` and Desktop diagnostic export work
+before CLI initialization, while a migration receipt is pending and with
+`unicd` stopped. Neither starts a temporary service. A reachable service can
+provide safe summaries through bounded read-only queries. The CLI prints the
+absolute path on success. See the [offline export contract](observability-contract.md#12-offline-local-log-export)
+for destination rules, archive contents, limits and snapshot consistency.
 
 ## Nearby pairing
 
@@ -516,9 +515,18 @@ Poll only while the sheet is active in `scanning`, `ready`, `duplicate`, `connec
 
 Close the window on exit or before an explicit refresh. Discard late responses from previous windows. Never reopen automatically on expiry.
 
-For a new code or ticket pair, `POST /v1/pending/{id}/approve` also accepts
-`pairing_scope` as [defined by the device contract](device-contract.md#unified-device-pairing).
-Omission retains the old behavior. Do not combine it with a LAN request.
+## Device approval
+
+For the difference between reading `GET /v1/status` and issuing a ticket
+with `POST /v1/pairing-ticket`, see the [desktop host rules](engine-contract.md#11-桌面宿主).
+
+For a code or ticket pair, send the reviewed `fingerprint`, device `revision`
+and complete pending `bindings` list (each with `id` and `revision`) to
+`POST /v1/pending/{id}/approve`. The [handler](../../app/service/internal/server/server.go)
+rejects malformed or incomplete requests with HTTP 400. A fingerprint or
+revision conflict returns 409. Refresh the device and let the user review it again.
+The optional [pairing scope](device-contract.md#unified-device-pairing) uses
+`pairing_scope`. Omitting it keeps the reviewed paths. Do not combine it with a LAN request.
 
 ## Scoped LAN requests
 

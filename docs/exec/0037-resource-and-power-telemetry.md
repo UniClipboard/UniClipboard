@@ -2,7 +2,7 @@
 
 - Status: Implemented (engineering acceptance `PASS` across Go, Desktop, CLI, Expo, isolated Android host cutoff suites, and offline Linux ARM64 container `unicd` first ~60s export; Linux native Desktop GUI, Windows runtime acceptance, and physical device power benchmarks `RV6`/`RV7` remain `NOT_RUN`).
 - Decision: [0037 · Resource and Mobile Power Telemetry](../decisions/proposed/0037-resource-and-power-telemetry.md)
-- Contracts: [Observability Contract §14](../contracts/observability-contract.md#14-host-process-resource-and-mobile-power-telemetry), [Local Service Contract](../contracts/local-service-contract.md)
+- Contracts: [Observability Contract §14](../contracts/observability-signals-contract.md#14-host-process-resource-and-mobile-power-telemetry), [Local Service Contract](../contracts/local-service-contract.md)
 
 ## 1. Local OTLP Verification & Replay
 

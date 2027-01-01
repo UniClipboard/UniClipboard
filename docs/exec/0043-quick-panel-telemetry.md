@@ -1,7 +1,7 @@
 # 0043 · Quick Panel Telemetry Execution Plan & Acceptance Receipt
 
 - Decision: [0043-quick-panel-telemetry.md](../decisions/proposed/0043-quick-panel-telemetry.md)
-- Contracts: [observability-contract.md](../contracts/observability-contract.md#16-quick-panel-latency-and-reliability-telemetry), [local-service-contract.md](../contracts/local-service-contract.md)
+- Contracts: [observability-contract.md](../contracts/observability-signals-contract.md#16-quick-panel-latency-and-reliability-telemetry), [local-service-contract.md](../contracts/local-service-contract.md)
 - Status: Engineering & real-process OTLP/HTTP acceptance passed (native OS focus/present timing `QP-T6` remains `NOT_RUN`).
 
 The process acceptance sends synthetic samples to the real `unicd` local API

@@ -121,7 +121,7 @@ gh workflow run release-desktop.yml --ref main \
 
 ## Default branch cutover
 
-The v2 development line continues on `main`. The three independent release workflows are registered on the default branch. `pr-checks.yml` runs on `pull_request` and `merge_group`. `build-cli.yml` retains path-filtered pushes to `main`; `check-expo.yml` runs through `workflow_call`, a weekly schedule or manual dispatch. See the [authoritative trigger summary](../architecture/releases.md#pr-check-trigger-boundaries) and [mobile acceptance entry points](../architecture/releases.md#mobile-candidates). The `v1` branch retains the legacy source and existing maintenance PRs. GitHub requires workflows to exist on the default branch for manual dispatch.
+The v2 development line continues on `main`. The three independent release workflows are registered on the default branch. `pr-checks.yml` runs on `pull_request` and `merge_group`. `build-cli.yml` retains path-filtered pushes to `main`; `check-expo.yml` runs through `workflow_call`, a weekly schedule or manual dispatch. See the [authoritative trigger summary](../architecture/releases.md#pr-check-trigger-boundaries) and [mobile acceptance entry points](../contracts/release-mobile-contract.md#mobile-candidates). The `v1` branch retains the legacy source and existing maintenance PRs. GitHub requires workflows to exist on the default branch for manual dispatch.
 
 Run the read-only Desktop preflight with `gh workflow run release-desktop.yml --ref main -f operation=preflight`. After a cutover rollback, verify workflow registration. The release gate accepts only `main`.
 

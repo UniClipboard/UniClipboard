@@ -4,4 +4,4 @@ For each generated product changelog, use the selected product's comparison base
 
 Trace every feature claim and PR citation to a source commit in that product's comparison. Reject placeholders, unsupported claims and unresolved commit references in both English and Simplified Chinese. Verify citation parsing for ASCII and full-width Chinese punctuation.
 
-The current preparation flow and source attribution are described in [Product builds and CLI releases](../../docs/architecture/releases.md#prepare-release-and-automatic-merge-dispatch).
+The current preparation flow and source attribution are described in [Product builds and CLI releases](../../docs/contracts/release-contract.md#prepare-release-and-automatic-merge-dispatch).

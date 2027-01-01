@@ -80,7 +80,7 @@ SHA-256 manifest, it supplies `UNIC_HEADLESS_RACE_BIN` for private copies
 and `UNIC_E2E_BIN` for CLI fixtures. Local runs build from source by default.
 The desktop distribution includes those same binary files plus `unic-desktop`, `unic-helper` and the signed pairing receipt.
 Both archives expose `uniclip` as an alias of `unic`.
-Production Desktop staging copies an accepted exact CLI pair into an application-private directory. Its format constructors and remaining release gates are described in [releases](releases.md#desktop-staging-and-package-definitions).
+Production Desktop staging copies an accepted exact CLI pair into an application-private directory. Its format constructors and remaining release gates are described in [releases](../contracts/release-desktop-contract.md#desktop-staging-and-package-definitions).
 On macOS/Linux, `uniclip` is a relative symbolic link to the sibling `unic` file; tar preserves the link.
 On Windows, `uniclip.cmd` invokes the sibling `unic.exe` and preserves arguments and its exit code without requiring symbolic-link privileges.
 The packaging manifest records the alias separately from executable hashes. Moving an extracted installation keeps the alias valid.
@@ -349,7 +349,7 @@ initialization. Receipt publication and service acquisition share the profile tr
 lock; acquisition rechecks initialization after waiting. Partial, failure, cancellation
 and dry-run never grant permission. Explicit Desktop imports share this gate; welcome/skip
 does not initialize the CLI. Source identity prevents another source from completing
-a pending import. See the [CLI initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
+a pending import. See [CLI initialization receipts, JSON stderr fields and exit 6](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 Offline import fills unset v2 display name, theme, anonymous usage-event
 preference and tag presentation settings. See the
@@ -357,16 +357,13 @@ preference and tag presentation settings. See the
 
 ## Offline CLI operations
 
-`unic dev logs export [--output FILE]` reads retained local log segments and writes
-a private `.zip` diagnostic bundle (`logs/engine/segment-*.jsonl` and `manifest.json`
-with build/platform metadata and per-file SHA-256 digests). It never starts a
-temporary service, creates an Engine, or requires a desktop adapter, and works while
-`unicd` is stopped; when an existing `unicd` socket is already reachable, it performs
-a bounded best-effort read-only query to attach safe runtime/telemetry/log-level
-summaries. Existing destinations and log symlinks are rejected. Live export is an
-on-disk snapshot and does not flush service queues. The archive never includes
-configuration, credentials, databases or history. See section 12 of the
-[observability contract](../contracts/observability-contract.md#12-offline-local-log-export).
+`unic dev logs export [--output FILE]` works before initialization and with
+`unicd` stopped. It starts no service or Engine and requires no desktop adapter.
+The [private ZIP](../contracts/observability-contract.md#12-offline-local-log-export)
+requires retained log segments, may include bounded hang snapshots, and lists
+their checksums in `manifest.json`. A reachable service can add safe summaries
+through a bounded read-only query. Export does not flush queues or include
+configuration, credentials, databases or history.
 
 ## Invariants
 
@@ -389,11 +386,11 @@ configuration, credentials, databases or history. See section 12 of the
 - On Windows, a single PNG of up to 16,777,216 pixels uses the same native bitmap preparation as a conditional retry. The adapter fills the movable DIBV5 handle directly before opening the clipboard. Ordinary writes keep the registered `PNG` format and use the clipboard library for larger or mixed content. After a successful image write the writer tries once to open and close the clipboard so Windows can release local copies. This step reads no data, leaves the clipboard intact and skips a busy clipboard.
 - On Windows, file batches containing UNC paths use native Unicode `CF_HDROP` for the entire batch. The adapter reads these paths with `DragQueryFileW` only for the clipboard generation it wrote. Other generations retain the existing file capture policy. History copy reports local unavailability as a copy failure, without suggesting a sync channel change.
 - Before the bundled macOS service first opens the native clipboard, it requests AppKit’s prohibited activation policy on the main OS thread. That thread then dequeues and dispatches AppKit events so WindowServer can observe responsiveness. The event wait expires after one second to check for service shutdown. Go retains control of shutdown and exit status. A policy failure does not bypass clipboard admission or error handling.
-- macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-contract.md#82-应用流程).
+- macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-clipboard-contract.md#82-应用流程).
 - The tray owns menus, shortcuts and target capture. A bundled macOS service may take over system pairing notifications when the tray hands off. Desktop retains OS focus and input handling.
 - Reconnecting the local desktop adapter establishes a fresh clipboard
   baseline. On a separate paired-device reconnect, the Engine can commit a
-  [catch-up receipt](../contracts/engine-contract.md#clipboard-catch-up-on-reconnect)
+  [catch-up receipt](../contracts/engine-clipboard-contract.md#clipboard-catch-up-on-reconnect)
   to history. The fresh local baseline makes that receipt available for manual use.
 - A lost write result is uncertain and is never automatically retried.
 - Snapshot uploads, session leases and pending commands have fixed limits.
@@ -546,7 +543,16 @@ These paths are separate from v1 data. Program replacement never imports v1 hist
 
 ## Configured external sync instances
 
-`unic plugin instance add IMPLEMENTATION INSTANCE` creates a disabled instance of an installed Go sync backend. `unic plugin settings show|save INSTANCE` addresses its separate Schema settings. Enable with `unic plugin enable INSTANCE`, then restart the service. TOML records the implementation reference under `plugins.instances."INSTANCE".implementation`; policies stay under that instance's `.sync`. No plugin is installed or executed merely because a ticket names it.
+`unic plugin instance add IMPLEMENTATION INSTANCE` creates a disabled instance
+of an installed Go sync backend. `unic plugin settings show|save INSTANCE`
+addresses its separate Schema settings. Enable with `unic plugin enable INSTANCE`,
+then restart the service. For an already enabled instance missing required
+values, see [first save and activation](../contracts/desktop-devices-plugins-contract.md#external-sync-instances).
+The [live start and stop routes](../contracts/local-service-plugins-contract.md#marketplace-and-installation-lifecycle)
+apply to eligible installed plugins.
+
+TOML records the implementation reference under `plugins.instances."INSTANCE".implementation`.
+Policies stay under that instance's `.sync`. A ticket naming a plugin cannot install or run it.
 
 `unic device backends` lists implementation identity, runtime identity, transport kind, pairing support and local runtime state. `unic device addr --backend INSTANCE` and `unic device add [CODE|TICKET] --backend INSTANCE` choose local instances explicitly. The receiving instance may have another ID but must use the ticket's implementation. No compatible selection means an explicit error, never Tailcat fallback.
 
@@ -566,7 +572,7 @@ The CLI and daemon reload the same private session under the profile lock.
 An interrupted refresh leaves the old token and pending request ID together.
 Either updated process can [resume the rotation](../contracts/hybrid-relay-contract.md#cloud-session-recovery).
 When multiple installations share a profile,
-[upgrade or roll back all writers together](releases.md#joint-cli-and-desktop-delivery).
+[upgrade or roll back all writers together](../contracts/release-contract.md#joint-cli-and-desktop-delivery).
 Logout requests family revocation without starting another refresh. The
 manager reserves part of the remaining deadline for device cleanup so a
 stalled revocation cannot consume both requests' time budgets.

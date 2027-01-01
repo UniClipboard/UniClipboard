@@ -3,7 +3,7 @@
 - **Status** — Accepted, implementation in progress
 - **Date** — 2026-12-25
 - **Scope** — Desktop installations eligible for the built-in updater on macOS, Windows and Linux, including standalone Windows portable installations.
-- **Targets** — [Native application updates](../../architecture/releases.md#native-application-updates), [release contract](../../contracts/release-contract.md#numbered-desktop-updater-and-delivery) and [local service contract](../../contracts/local-service-contract.md).
+- **Targets** — [Native application updates](../../contracts/release-desktop-contract.md#native-application-updates), [release contract](../../contracts/release-contract.md#numbered-desktop-updater-and-delivery) and [local service contract](../../contracts/local-service-contract.md).
 
 ## Decision
 

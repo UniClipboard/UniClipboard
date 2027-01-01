@@ -190,7 +190,7 @@ go build -o .build/unicd ./app/service/cmd/unicd
 
 Open **Plugins** from the activity rail and select **Tailcat sync** under **Built-in plugins** to configure content policies and the automatic file threshold. Files and folders share the same backend permission. Policies apply immediately and remain subject to global Sync settings.
 
-Content classification exposes enablement and a processor failure policy. Quit and reopen Desktop to apply these settings. The pending-restart notice remains visible until the startup settings match. Existing history remains unchanged. See [Desktop configuration](../../docs/architecture/desktop-runtime.md#built-in-plugin-management).
+Content classification exposes enablement and a processor failure policy. Quit and reopen Desktop to apply these settings. The pending-restart notice remains visible until the startup settings match. Existing history remains unchanged. See [Desktop configuration](../../docs/contracts/desktop-devices-plugins-contract.md#built-in-plugin-management).
 
 Open **Plugins** from the activity rail, select **Content classification** under **Built-in plugins**, and select **Add rule**. Enter a Go regular expression and the tag to apply. Enter a new tag name, an existing custom tag name, or a built-in tag ID such as `builtin:code`. Save the rule and restart the service. When several rules match, each rule contributes its tag. Each device applies its own rules to its local history. See the [TOML equivalent](../../docs/contracts/plugin-contract.md#built-in-content-classification).
 
@@ -334,7 +334,7 @@ Built-in tags use the selected interface language. The default `builtin.classify
 
 ## Tray icon style
 
-Open Settings > Appearance > Tray icon to choose from ten pixel-cat styles (`cat` by default, plus `amber-tabby`, `tuxedo-one-bit`, `pastel-calico`, `voxel-siamese`, `mint-lcd`, `violet-arcade`, `moon-dither`, `tin-robot`, and `golden-shaded`) in a visual grid. Selection saves to `desktop.tray_icon` and applies immediately. The CLI equivalent is `unic config set desktop.tray_icon '"cat"'` (or any supported style name, including legacy `"glyph"`). Direct TOML edits also apply while Desktop runs. Invalid values retain the previous valid configuration. The tray is available while a lightweight GUI session is open. Closing the GUI leaves only unicd. See [Desktop configuration](../../docs/architecture/desktop-runtime.md#application-and-tray-icons).
+Open Settings > Appearance > Tray icon to choose from ten pixel-cat styles (`cat` by default, plus `amber-tabby`, `tuxedo-one-bit`, `pastel-calico`, `voxel-siamese`, `mint-lcd`, `violet-arcade`, `moon-dither`, `tin-robot`, and `golden-shaded`) in a visual grid. Selection saves to `desktop.tray_icon` and applies immediately. The CLI equivalent is `unic config set desktop.tray_icon '"cat"'` (or any supported style name, including legacy `"glyph"`). Direct TOML edits also apply while Desktop runs. Invalid values retain the previous valid configuration. The tray is available while a lightweight GUI session is open. Closing the GUI leaves only unicd. See [Desktop configuration](../../docs/contracts/desktop-workspace-contract.md#application-and-tray-icons).
 
 ### Independent BoardUI native demo
 

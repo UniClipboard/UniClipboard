@@ -129,7 +129,7 @@ receipts after signing. They upload to the respective store only when the
 manual `publish` input is enabled. The optional upload steps use the iOS
 App Store Connect API key or Android Play service account in the corresponding
 environment. A production Android upload also enables the GitHub checksum
-receipt step. See [mobile release construction](../architecture/releases.md#mobile-candidates).
+receipt step. See [mobile release construction](../contracts/release-mobile-contract.md#mobile-candidates).
 
 Production signing, the hosted jobs, and Store upload were not executed in
 this local run. App Store Connect processing and Store availability require

@@ -30,19 +30,17 @@ def git_changed_files(verified_sha, root):
     changed = set()
     if verified_sha:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", f"{verified_sha}..HEAD"],
+            ["git", "diff", "--name-only", "--no-renames", "-z", f"{verified_sha}..HEAD"],
             cwd=root,
             text=True,
         )
-        changed.update(line.strip() for line in out.splitlines() if line.strip())
-    # Also include uncommitted working-tree modifications/untracked files
-    wt = subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True)
-    for line in wt.splitlines():
-        if len(line) > 3:
-            p = line[3:].strip()
-            if " -> " in p:
-                p = p.split(" -> ", 1)[1]
-            changed.add(p)
+        changed.update(path for path in out.split("\0") if path)
+    status = subprocess.check_output(
+        ["git", "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"],
+        cwd=root,
+        text=True,
+    )
+    changed.update(entry[3:] for entry in status.split("\0") if entry)
     return changed
 
 
@@ -75,14 +73,15 @@ def parse_suite(path):
 
 
 def scan_long_living_docs(root, max_lines):
-    tracked = subprocess.check_output(["git", "ls-files", "*.md"], cwd=root, text=True).splitlines()
+    pages = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"],
+        cwd=root,
+        text=True,
+    ).split("\0")
     long_docs = []
-    for rel in tracked:
+    for rel in pages:
         if not (
-            rel.startswith("docs/architecture/")
-            or rel.startswith("docs/contracts/")
-            or rel in ("AGENTS.md", "LESSONS.md")
-            or rel.endswith("/CASES.md")
+            rel.startswith(("docs/architecture/", "docs/contracts/")) or rel in ("AGENTS.md", "LESSONS.md") or rel.endswith("/CASES.md")
         ):
             continue
         full = os.path.join(root, rel)

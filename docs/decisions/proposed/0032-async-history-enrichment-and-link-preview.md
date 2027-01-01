@@ -1,6 +1,7 @@
 # 0032 · 异步历史富化能力（Enricher）与链接预览首个闭环
 
-- Status: accepted. Engine, RPC, local service, and built-in Smart Preview (`builtin.preview`, enabled by default and user-disableable) support Desktop link, verification code, color, JSON, QR code, and Lite video container metadata (`video_preview.v1`, pure-Go header parsing without frame decoding) previews. External `enricher` plugin extensibility is verified via `plugins/examples/linkpreview/`. The OCR follow-up remains open.
+- Accepted. Engine, RPC and the local service support `enricher`. Users can disable Smart Preview (`builtin.preview`), which defaults on. See [preview types and indexing](../../architecture/pipeline.md#asynchronous-history-enrichment). The [Go video parser](../../../internal/plugins/builtinpreview/video.go) reads container headers for `video_preview.v1` metadata without decoding frames. Standalone plugin distribution and OCR remain open.
+- The [Engine test](../../../engine/enrich_test.go) creates `plugin.Spec` directly to exercise subprocess RPC with `plugins/examples/linkpreview`. The example's [schema](../../../plugins/examples/linkpreview/settings.schema.json) lacks `x-unic-settings-version`, so manifest installation returns `unsupported_schema`. For installation and settings, use the [settingsdemo test](../../../e2e/cli/plugin_install_e2e_test.go) and [settings contract](../../contracts/plugin-settings-contract.md).
 - 日期：2026-11-25
 - 关联：[0004 剪贴板流水线与插件](0004-clipboard-pipeline-lua.md)、[0010 插件设置 Schema](0010-plugin-settings-schema.md)、[0027 文叔叔临时分享 Action](0027-wenshushu-share-action.md)、[0028 桌面端在线插件市场](0028-desktop-plugin-marketplace.md)
 - 落地目标：[插件契约](../../contracts/plugin-contract.md)、[插件 RPC 核心协议](../../contracts/plugin-rpc-contract.md)、[本机历史契约](../../contracts/history-contract.md)、[历史搜索契约](../../contracts/history-search-contract.md)、[本地服务契约](../../contracts/local-service-contract.md)、[流水线与本机历史](../../architecture/pipeline.md)
@@ -35,7 +36,7 @@
 
 不直接以高复杂度的跨平台图片 OCR（涉及 OS 原生桥接、模型分发、`mygo` 画布级文字划选与手势消歧）作为首个验证对象，而是先以 **独立外部 Go 插件「链接预览」（`unic.linkpreview`）** 完成全链路闭环：
 
-- Desktop shows rich previews for text history with a valid link annotation. See [Desktop history browsing](../../architecture/desktop-runtime.md#incremental-history-browsing).
+- Desktop shows rich previews for text history with a valid link annotation. See [Desktop history browsing](../../contracts/desktop-history-contract.md#incremental-history-browsing).
 - 链接预览涉及对外网络请求、耗时异步执行、结构化卡片元数据（含小图标附件）与派生搜索文档入库，能完整压测 `enricher` 的异步调度、超时取消、RPC 契约、搜索解耦、缓存配额、隐私边界与热启停生命周期；
 - 闭环验收完成后，图片 OCR 仅需在同一底座上新增 `text_overlay.v1` 注解协议、原生预览选字画布和 OCR 提供者，无需推翻核心设计。
 

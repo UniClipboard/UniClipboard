@@ -130,7 +130,7 @@ struct ImageDetail: View {
       ZStack(alignment: .topTrailing) {
         if let source { ZoomView(source: source, preview: preview).ignoresSafeArea() }
         Button { fullScreen = false } label: {
-          Glyph("x", 22).frame(width: 44, height: 44).floatingGlass()
+          Glyph("x", 22).controlTarget().floatingGlass()
         }.accessibilityLabel("Close").padding()
       }.background(.black).preferredColorScheme(.dark)
         .accessibilityAction(.escape) { fullScreen = false }
@@ -269,7 +269,7 @@ struct SaveAction: View {
       }
     } label: {
       Image(systemName: saved ? "checkmark" : "square.and.arrow.down")
-        .font(.system(size: 20)).frame(width: 44, height: 44)
+        .font(.system(size: 20)).controlTarget()
     }.disabled(busy).accessibilityLabel(ux(photos ? "history.menu.saveImage" : "history.menu.saveFile"))
       .accessibilityIdentifier(photos ? "detail-quick-saveImage" : "detail-quick-saveFile")
       .task(id: saved) {

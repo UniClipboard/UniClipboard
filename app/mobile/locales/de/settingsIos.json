@@ -61,7 +61,9 @@
         "subtitle": "Damit bestätigst du, dass alles funktioniert",
         "instructions": "Tippe auf das Eingabefeld, halte dann die Globustaste gedrückt und wähle Unic.",
         "placeholder": "Tippen, um die Tastatur zu öffnen",
-        "detected": "Erkannt und voller Zugriff erlaubt. Alles erledigt.",
+        "detected": "Vollzugriff wurde kürzlich erkannt. Prüfe den aktuellen Zugriff in den Einstellungen.",
+        "waiting": "Tastatur hinzugefügt. Wechsle zu Unic, um den Vollzugriff zu prüfen.",
+        "unconfirmed": "Tastatur hinzugefügt. Vollzugriff konnte nicht bestätigt werden.",
         "stillOffHint": "Gespeicherte Texte und Links funktionieren auch ohne vollen Zugriff."
       }
     },

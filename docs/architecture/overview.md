@@ -743,6 +743,9 @@ switches load the target language synchronously and prune inactive languages
 from the `i18next` store; missing keys lazily load only the corresponding
 English namespace on demand. `languages.ts` resolves the device language and
 supplies the shared setting options. Android loads the namespaces exported by `index.ts`. Swift compiles native string tables from the JSON files, including the iOS-only `settingsIos` namespace.
+The compiler fills missing transfer labels from equivalent mobile actions
+and delivery states. Swift tries the selected language's plural form, base
+key and other form before English. It substitutes arguments once.
 
 Clipboard, Devices, and Settings align their root titles within each platform.
 On iOS, Clipboard, Devices, and Settings share the same `RootTitle` component
@@ -753,7 +756,11 @@ Clipboard, Refresh on Devices). On iPhone, all three root tabs float this header
 over full-bleed scrollable content with a soft top scroll-edge fade veil, and
 the More button uses a native UIKit `UIMenu` with a window-level dismiss shield
 to prevent outside-tap pass-through. Long titles can wrap within the leading
-area. See Apple's guidance on
+area. Root headers reserve their rendered height. Body text, labels and actions
+follow Dynamic Type. At accessibility sizes the iPad tabs occupy a separate
+centered row and dense controls can stack or scroll. Illustrations and glyphs
+keep their own geometry. Icon controls reserve at least 44 points inside
+their button labels on the pairing, detail, context, send and clipboard prompts. See Apple's guidance on
 [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
 At window widths of 600 points or more on iPad, [TabletTabs](../../app/ios/Unic/TabletWorkspace.swift)
@@ -927,6 +934,12 @@ App Group](../contracts/device-contract.md#mobile-nearby-pairing) on iOS devices
 and Simulator. The host resolves the Engine profile, incoming shares and
 keyboard snapshots from that container. The production legacy import group
 is separate from the active production profile.
+
+The keyboard guide treats the system keyboard list as an installation hint.
+Only the extension checks current Full Access. A trial can report a writable
+App Group heartbeat from this visit for up to one minute. Backgrounding
+invalidates the observation. Focus and input mode changes trigger checks.
+Typing does not reload preferences or send keystrokes.
 
 The iOS Keyboard Extension targets iOS 16.4, matching the host app.
 Without Full Access, it reads text and links from the

@@ -174,18 +174,18 @@ struct ClipboardAccess: View {
         VStack(alignment: .leading, spacing: 16) {
           HStack(spacing: 12) {
             TileIcon(icon: "doc.on.clipboard", color: .blue)
-            Text(label("hero.title")).font(.system(size: 20, weight: .bold))
+            Text(label("hero.title")).font(.title3.bold())
           }
-          Text(label("hero.description")).font(.system(size: 15)).foregroundStyle(.secondary)
+          Text(label("hero.description")).font(.subheadline).foregroundStyle(.secondary)
           VStack(spacing: 6) {
-            Text(label("prompt.title")).font(.system(size: 15, weight: .semibold))
-            Text(label("prompt.message")).font(.system(size: 13))
+            Text(label("prompt.title")).font(.subheadline.weight(.semibold))
+            Text(label("prompt.message")).font(.footnote)
             HStack {
               Text(label("prompt.allow")).foregroundStyle(.blue).frame(maxWidth: .infinity, minHeight: 40)
                 .background(.blue.opacity(0.1), in: Capsule())
               Text(label("prompt.deny")).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 40)
                 .background(.quaternary, in: Capsule())
-            }.font(.system(size: 14, weight: .medium)).padding(.top, 6)
+            }.font(.subheadline.weight(.medium)).padding(.top, 6)
           }.padding(12).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
             .shadow(color: .black.opacity(0.12), radius: 12, y: 6).padding(18)
             .background(Color.page, in: RoundedRectangle(cornerRadius: 18)).accessibilityHidden(true)
@@ -196,11 +196,11 @@ struct ClipboardAccess: View {
             state.scheduleRefresh()
           } label: {
             Label(label(requested ? "hero.triggerAgain" : "hero.trigger"), systemImage: "hand.tap")
-              .font(.system(size: 17, weight: .semibold)).foregroundStyle(Color(uiColor: .systemBackground))
+              .font(.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground))
               .frame(maxWidth: .infinity, minHeight: 50).background(Color.ink, in: Capsule())
           }.buttonStyle(.plain).accessibilityIdentifier("clipboard-access-trigger")
           Text(label(requested ? "hero.triggered" : "hero.emptyClipboardHint"))
-            .font(.system(size: 13)).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(
+            .font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(
               maxWidth: .infinity)
         }.padding(.vertical, 8)
       }

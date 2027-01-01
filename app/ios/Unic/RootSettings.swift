@@ -128,9 +128,9 @@ struct Preferences: View {
               divider
               row(.developer, "wrench.and.screwdriver", .gray)
             }
-          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 52).padding(.bottom, 105)
+          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 4).padding(.bottom, 105)
         }.trackDock(shell)
-        RootTitle(tab: .settings) { EmptyView() }
+          .safeAreaInset(edge: .top, spacing: 0) { RootTitle(tab: .settings) { EmptyView() } }
       }
       .background(Color.page.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
@@ -149,12 +149,13 @@ struct Preferences: View {
   private func group<Content: View>(_ header: String, foot: String? = nil, @ViewBuilder content: () -> Content)
     -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(ux(header)).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+      Text(ux(header)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, 16).frame(minHeight: 40)
       VStack(spacing: 0, content: content)
         .background(Color.card, in: RoundedRectangle(cornerRadius: 26))
       if let foot {
-        Text(ux(foot)).font(.system(size: 13)).foregroundStyle(.secondary)
+        Text(ux(foot)).font(.footnote).foregroundStyle(.secondary)
           .lineSpacing(0.5).fixedSize(horizontal: false, vertical: true)
           .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
       }
@@ -180,7 +181,7 @@ struct Preferences: View {
       Toggle(isOn: enabled) {
         VStack(alignment: .leading, spacing: 2) {
           Text(ux("settings.hub.clipboardSync." + key + ".title"))
-          Text(ux("settings.hub.clipboardSync." + key + ".descP2p")).font(.system(size: 13))
+          Text(ux("settings.hub.clipboardSync." + key + ".descP2p")).font(.footnote)
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }.accessibilityIdentifier(id)

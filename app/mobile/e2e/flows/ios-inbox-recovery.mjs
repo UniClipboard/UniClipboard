@@ -1,4 +1,4 @@
-import { withIOSInboxFault } from "../../../../e2e/mobile/device.mjs";
+import { tapIOSEdge, withIOSInboxFault } from "../../../../e2e/mobile/device.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
 
 export const only = "ios";
@@ -43,7 +43,10 @@ export default async function run(ctx) {
     await settle(700);
     if (fixture.pending()) throw new Error("Inbox cleanup did not recover");
     await expect(close).toBeHidden();
-    await id("home-dismiss-detected-clipboard").tap();
+    await tapIOSEdge(ctx, "home-dismiss-detected-clipboard");
+    await expect(prompt).toBeHidden();
+    await expect(text(/^(Allow Paste|允许粘贴)$/)).toBeHidden();
+    await expect(text(/Unic Mobile Permission E2E/)).toBeHidden();
     await id("history-search-open").tap();
     await id("history-search-input").fill("Recovery");
     await expect(id("history-search-result-count")).toHaveText(/^2\s/);

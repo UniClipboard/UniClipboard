@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct FloatingBar: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var shell: AppNavigation
   @EnvironmentObject private var state: AppState
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,28 +54,39 @@ struct FloatingBar: View {
       }
       if shell.tabletTabs { addButton.padding(.bottom, 26) }
       if shell.expanded {
-        VStack(alignment: shell.tabletTabs ? .leading : .trailing, spacing: 9) {
-          ForEach(AddAction.allCases, id: \.rawValue) { action in
-            Button { choose(action) } label: {
-              HStack(spacing: 11) {
-                Glyph(action.icon, 16).foregroundStyle(action.tint)
-                  .frame(width: 30, height: 30).background(action.tint.opacity(0.14), in: Circle())
-                Text(ux("home.fab." + action.title)).font(.system(size: 15, weight: .semibold)).tracking(-0.15)
-                  .lineLimit(1).minimumScaleFactor(0.8)
-              }.padding(.leading, 10).padding(.trailing, 18).frame(height: action == .sync ? 44 : 48)
-                .background(Color.card.opacity(scheme == .dark ? 0.56 : 0.83), in: Capsule())
-                .contentShape(Capsule()).floatingGlass()
-            }.buttonStyle(.plain).accessibilityIdentifier("home-add-action-" + action.rawValue)
-              .padding(.bottom, action == .sync ? 6 : 1)
-              .transition(.scale(scale: 0.68, anchor: shell.tabletTabs ? .bottomLeading : .bottomTrailing)
-                .combined(with: .opacity)
-                .animation(reduceMotion ? nil : .interpolatingSpring(mass: 0.72, stiffness: 300, damping: 20)
-                  .delay(0.032 * Double(action.delay))))
-          }
-        }.padding(.bottom, shell.tabletTabs ? 94 : 74)
+        if typeSize.isAccessibilitySize {
+          ViewThatFits(in: .vertical) {
+            menu.fixedSize(horizontal: false, vertical: true)
+            ScrollView { menu }
+          }.padding(.top, 20).padding(.bottom, shell.tabletTabs ? 94 : 74)
+        } else {
+          menu.padding(.bottom, shell.tabletTabs ? 94 : 74)
+        }
       }
     }.padding(.horizontal, inset).padding(.bottom, mini ? 7 : 0)
       .animation(reduceMotion ? nil : .interpolatingSpring(mass: 0.85, stiffness: 280, damping: 24), value: mini)
+  }
+
+  private var menu: some View {
+    VStack(alignment: shell.tabletTabs ? .leading : .trailing, spacing: 9) {
+      ForEach(AddAction.allCases, id: \.rawValue) { action in
+        Button { choose(action) } label: {
+          HStack(spacing: 11) {
+            Glyph(action.icon, 16).foregroundStyle(action.tint)
+              .frame(width: 30, height: 30).background(action.tint.opacity(0.14), in: Circle())
+            Text(ux("home.fab." + action.title)).font(.subheadline.weight(.semibold)).tracking(-0.15)
+              .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+          }.padding(.leading, 10).padding(.trailing, 18).frame(minHeight: action == .sync ? 44 : 48)
+            .background(Color.card.opacity(scheme == .dark ? 0.56 : 0.83), in: Capsule())
+            .contentShape(Capsule()).floatingGlass()
+        }.buttonStyle(.plain).accessibilityIdentifier("home-add-action-" + action.rawValue)
+          .padding(.bottom, action == .sync ? 6 : 1)
+          .transition(.scale(scale: 0.68, anchor: shell.tabletTabs ? .bottomLeading : .bottomTrailing)
+            .combined(with: .opacity)
+            .animation(reduceMotion ? nil : .interpolatingSpring(mass: 0.72, stiffness: 300, damping: 20)
+              .delay(0.032 * Double(action.delay))))
+      }
+    }
   }
 
   private var addButton: some View {
@@ -195,33 +207,40 @@ struct FloatingBar: View {
 }
 
 private struct ClipboardPrompt: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
   var body: some View {
     let auto = state.sync["automatic"] == true
     let image = state.hintKind == "clipboardChangedImage"
     let tint = Color.ink
-    HStack(spacing: 10) {
-      Button { state.readPasteboard() } label: {
-        HStack(spacing: 10) {
-          Glyph(image ? "image" : "clipboard", 17).foregroundStyle(Color(uiColor: .systemBackground)).frame(
-            width: 36, height: 36
-          )
-            .background(tint, in: Circle())
-          VStack(alignment: .leading, spacing: 1) {
-            Text(ux("history.media." + state.hintKind)).font(.system(size: 13.5, weight: .semibold))
-            Text(ux(auto ? "history.transfer.clipboardReadAndSendSub" : "history.transfer.clipboardReadLocalSub"))
-              .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
-          }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-        }.contentShape(Rectangle())
-      }.accessibilityIdentifier("home-read-detected-clipboard")
-      Button(ux(auto ? "history.transfer.readAndSendAction" : "history.transfer.readAction")) { state.readPasteboard() }
-        .font(.system(size: 12.5, weight: .semibold)).lineLimit(1).padding(.horizontal, 13).frame(height: 32)
-      .foregroundStyle(Color(uiColor: .systemBackground)).background(tint, in: Capsule()).accessibilityIdentifier(
-        "home-read-detected-clipboard-cta")
+    let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
+      : AnyLayout(HStackLayout(spacing: 10))
+    HStack(spacing: 6) {
+      actions {
+        Button { state.readPasteboard() } label: {
+          HStack(spacing: 10) {
+            Glyph(image ? "image" : "clipboard", 17).foregroundStyle(Color(uiColor: .systemBackground)).frame(
+              width: 36, height: 36
+            )
+              .background(tint, in: Circle())
+            VStack(alignment: .leading, spacing: 1) {
+              Text(ux("history.media." + state.hintKind)).font(.footnote.weight(.semibold))
+              Text(ux(auto ? "history.transfer.clipboardReadAndSendSub" : "history.transfer.clipboardReadLocalSub"))
+                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }.lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+          }.controlTarget()
+        }.accessibilityIdentifier("home-read-detected-clipboard")
+        Button { state.readPasteboard() } label: {
+          Text(ux(auto ? "history.transfer.readAndSendAction" : "history.transfer.readAction"))
+            .font(.caption.weight(.semibold)).padding(.horizontal, 13).frame(minHeight: 32)
+            .foregroundStyle(Color(uiColor: .systemBackground)).background(tint, in: Capsule()).controlTarget()
+        }.accessibilityIdentifier("home-read-detected-clipboard-cta")
+      }
       Divider().frame(height: 22)
-      Button { state.hint = nil } label: { Glyph("x", 15).frame(width: 32, height: 32).contentShape(Circle()) }
+      Button { state.hint = nil } label: { Glyph("x", 15).controlTarget() }
         .accessibilityIdentifier("home-dismiss-detected-clipboard").accessibilityLabel("Close")
-    }.buttonStyle(.plain).padding(.leading, 9).padding(.trailing, 8).frame(height: 54).floatingGlass()
+    }.buttonStyle(.plain).padding(.leading, 9).padding(.trailing, 2)
+      .padding(.vertical, 5).frame(minHeight: 54).floatingGlass()
       .padding(.horizontal, -5)
   }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SendSheet: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
   @Environment(\.dismiss) private var dismiss
   let clip: Clip
@@ -20,23 +21,15 @@ struct SendSheet: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      ZStack {
-        Text(selecting ? ux("share.send.selectedCount", ["count": "\(selected.count)"]) : ux("home.detail.sendTo"))
-          .font(.system(size: 17, weight: .semibold)).lineLimit(1)
-        HStack {
-          if !peers.isEmpty {
-            Button(ux(selecting ? "share.send.done" : "share.send.multiSelect")) {
-              selected.removeAll()
-              selecting.toggle()
-            }.font(.system(size: 15, weight: .medium)).padding(.horizontal, 16)
-              .frame(height: 44).background(Color.card.opacity(0.72), in: Capsule())
-              .accessibilityIdentifier("send-toggle-multiselect")
-          }
-          Spacer()
+      VStack(spacing: 8) {
+        HStack(spacing: 8) {
+          if !peers.isEmpty { selectButton } else { Color.clear.frame(width: 44, height: 44) }
+          if !peers.isEmpty && typeSize.isAccessibilitySize { Spacer() } else { title }
           Button { dismiss() } label: {
             Glyph("x", 20).frame(width: 44, height: 44).background(Color.card.opacity(0.72), in: Circle())
           }.accessibilityLabel("Close").accessibilityIdentifier("send-close")
         }
+        if !peers.isEmpty && typeSize.isAccessibilitySize { title }
       }.padding(.top, 18).padding(.bottom, 16)
       ScrollView {
         VStack(spacing: 0) {
@@ -45,14 +38,18 @@ struct SendSheet: View {
               .foregroundStyle(clip.displayKind.tint).frame(width: 42, height: 42)
               .background(clip.displayKind.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 2) {
-              Text(clip.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-              Text(clip.bytes).font(.system(size: 13)).foregroundStyle(.secondary)
+              Text(clip.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+              Text(clip.bytes).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
           }.padding(.horizontal, 14).frame(minHeight: 66).background(Color.card, in: RoundedRectangle(cornerRadius: 18))
           HStack(spacing: 8) {
-            Text(heading).font(.system(size: 13, weight: .medium))
-            Button { state.scheduleRefresh() } label: { Glyph("refresh-cw", 14) }.accessibilityLabel("Refresh")
+            Text(heading).font(.footnote.weight(.medium))
+            Button {
+              state.scheduleRefresh()
+              historyEvent("sendRefresh")
+            } label: { Glyph("refresh-cw", 14).controlTarget() }
+              .accessibilityLabel(ux("common.action.refresh")).accessibilityIdentifier("send-refresh")
             Spacer(minLength: 0)
             if !peers.isEmpty {
               Text(ux(selecting ? "share.send.selectHint" : "share.send.tapToSendHint")).font(.caption)
@@ -60,37 +57,57 @@ struct SendSheet: View {
             }
           }.foregroundStyle(.secondary).padding(.horizontal, 4).frame(minHeight: 44)
           if peers.isEmpty {
-            Text(ux("share.send.noDevices")).foregroundStyle(.secondary).font(.system(size: 15))
+            Text(ux("share.send.noDevices")).foregroundStyle(.secondary).font(.subheadline)
               .frame(maxWidth: .infinity, minHeight: 54).background(Color.card, in: RoundedRectangle(cornerRadius: 18))
           } else {
-            LazyVGrid(columns: [.init(.flexible(), spacing: 12), .init(.flexible())], spacing: 12) {
+            let count = typeSize.isAccessibilitySize ? 1 : 2
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: count), spacing: 12) {
               ForEach(peers) { peer in tile(peer) }
             }
           }
         }
+        if !peers.isEmpty && typeSize.isAccessibilitySize { footer }
       }
-      if !peers.isEmpty {
-        HStack {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(
-              ux(
-                selecting ? "share.send.selectedCount" : "share.send.allAvailableTitle",
-                ["count": "\(targets.count)"])
-            )
-              .font(.system(size: 15, weight: .semibold))
-            Text(ux("share.send.allAvailableHint")).font(.footnote).foregroundStyle(.secondary)
-          }
-          Spacer()
-          Button(ux(selecting ? "share.send.sendAll" : "share.send.sendAllAvailable")) {
-            for peer in targets { start(peer) }
-          }.font(.system(size: 15, weight: .semibold)).padding(.horizontal, 16).frame(minHeight: 38)
-            .foregroundStyle(Color(uiColor: .systemBackground)).background(Color.ink, in: Capsule())
-            .disabled(blocked).opacity(blocked ? 0.4 : 1).accessibilityIdentifier("send-all-available")
-        }.padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
-      }
+      if !peers.isEmpty && !typeSize.isAccessibilitySize { footer }
     }
     .padding(.horizontal, 16).padding(.bottom, 8).buttonStyle(.plain)
     .background(Color.page.ignoresSafeArea()).presentationDragIndicator(.visible)
+  }
+
+  private var title: some View {
+    Text(selecting ? ux("share.send.selectedCount", ["count": "\(selected.count)"]) : ux("home.detail.sendTo"))
+      .font(.headline).multilineTextAlignment(.center).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+  }
+
+  private var selectButton: some View {
+    Button(ux(selecting ? "share.send.done" : "share.send.multiSelect")) {
+      selected.removeAll()
+      selecting.toggle()
+    }.font(.subheadline.weight(.medium)).padding(.horizontal, 16)
+      .frame(minHeight: 44).background(Color.card.opacity(0.72), in: Capsule())
+      .accessibilityIdentifier("send-toggle-multiselect")
+  }
+
+  private var footer: some View {
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+      : AnyLayout(HStackLayout())
+    return layout {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(
+          ux(
+            selecting ? "share.send.selectedCount" : "share.send.allAvailableTitle",
+            ["count": "\(targets.count)"])
+        )
+          .font(.subheadline.weight(.semibold))
+        Text(ux("share.send.allAvailableHint")).font(.footnote).foregroundStyle(.secondary)
+      }
+      if !typeSize.isAccessibilitySize { Spacer() }
+      Button(ux(selecting ? "share.send.sendAll" : "share.send.sendAllAvailable")) {
+        for peer in targets { start(peer) }
+      }.font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
+        .foregroundStyle(Color(uiColor: .systemBackground)).background(Color.ink, in: Capsule())
+        .disabled(blocked).opacity(blocked ? 0.4 : 1).accessibilityIdentifier("send-all-available")
+    }.padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
   }
 
   private func tile(_ peer: Peer) -> some View {
@@ -112,11 +129,11 @@ struct SendSheet: View {
               .font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 18, height: 18).background(
                 Color.card, in: Circle())
           }
-        Text(peer.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+        Text(peer.title).font(.callout.weight(.semibold)).lineLimit(1)
         if let current = transfers.status(clip.id, peer.id), current.active || started.contains(peer.id) {
-          Text(current.title).font(.system(size: 13))
+          Text(current.title).font(.footnote)
         } else {
-          Text(status).font(.system(size: 13)).foregroundStyle(.secondary)
+          Text(status).font(.footnote).foregroundStyle(.secondary)
         }
       }.padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 153)
         .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
@@ -129,6 +146,7 @@ struct SendSheet: View {
           }
         }.contentShape(Rectangle())
     }
+    .accessibilityAddTraits(selecting && selected.contains(peer.id) ? .isSelected : [])
     .accessibilityIdentifier("send-device-tile-" + peer.id)
     .disabled(!canSend(peer))
     .simultaneousGesture(LongPressGesture().onEnded { _ in selecting = true; selected.insert(peer.id) })

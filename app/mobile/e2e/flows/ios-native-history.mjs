@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { doubleTapIOS, observeIOSHistory } from "../../../../e2e/mobile/device.mjs";
+import { doubleTapIOS, observeIOSHistory, tapIOSEdge } from "../../../../e2e/mobile/device.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
 import allowPaste from "./live-paste-access.mjs";
 
@@ -54,7 +54,12 @@ export default async function run(ctx) {
   await tap("devices-other-enter");
   await expect(id("devices-join-input")).toBeVisible();
   await shot("enter");
-  await tap("devices-pairing-close");
+  await tapIOSEdge(ctx, "devices-pairing-back");
+  await expect(id("devices-join-input")).toBeHidden();
+  await tap("devices-other-enter");
+  await expect(id("devices-join-input")).toBeVisible();
+  await tapIOSEdge(ctx, "devices-pairing-close", true);
+  await expect(id("devices-other-enter")).toBeHidden();
   await expect(id("devices-join-input")).toBeHidden();
   await text(/^(Settings|设置)$/).tap();
   await expect(id("settings-auto-push")).toBeVisible();
@@ -95,10 +100,20 @@ export default async function run(ctx) {
   if (!release || !detail || detail.ms - release.ms >= 340) throw new Error("Single tap delayed");
   await expect(text(/^Unic Mobile E2E$/)).toBeVisible();
   await shot("record");
+  const star = id("detail-star");
+  await expect(star).not.toBeSelected();
+  await tapIOSEdge(ctx, "detail-star", true);
+  await expect(star).toBeSelected();
+  await shot("star-edge");
+  await tapIOSEdge(ctx, "detail-star");
+  await expect(star).not.toBeSelected();
   await tap("detail-quick-sendTo");
   await expect(text(/^(No devices yet|暂无设备)$/)).toBeVisible();
   await expect(id("send-resend-item")).toBeHidden();
   await shot("send");
+  const refresh = await observeIOSHistory(simulator, () => tapIOSEdge(ctx, "send-refresh"));
+  if (refresh.filter(step => step.event === "sendRefresh").length !== 1) throw new Error("Refresh edge missed");
+  await expect(id("send-close")).toBeVisible();
   await tap("send-close");
   await tap("detail-back");
   await tap("history-search-close");
@@ -123,6 +138,17 @@ export default async function run(ctx) {
   }
   await expect(id("history-action-select")).toBeVisible();
   await shot("context");
+  await tapIOSEdge(ctx, "history-top-pin", true);
+  await expect(id("history-context-close")).toBeHidden();
+  await settle(650);
+  await card.longPress({ duration: 500 });
+  await expect(id("history-top-pin")).toHaveAccessibleName(/^(取消置顶|Unpin)$/);
+  await shot("pin-edge");
+  await tapIOSEdge(ctx, "history-top-pin");
+  await expect(id("history-context-close")).toBeHidden();
+  await settle(650);
+  await card.longPress({ duration: 500 });
+  await expect(id("history-top-pin")).toHaveAccessibleName(/^(置顶|Pin)$/);
   await tap("history-action-select");
   await expect(id("history-batch-delete")).toBeEnabled();
   await shot("selection");

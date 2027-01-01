@@ -25,7 +25,9 @@ struct Peer: Identifiable, Decodable {
 }
 
 struct Devices: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
+  @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var pairing = false
   @State private var review: Peer?
   @State private var scanAfterDismiss = false
@@ -95,8 +97,8 @@ struct Devices: View {
                   .frame(width: 28, height: 25).frame(width: 36, height: 36).accessibilityIdentifier(
                     "devices-local-avatar")
                 VStack(alignment: .leading, spacing: 3) {
-                  Text(state.name).font(.system(size: 17)).lineLimit(1)
-                  Text(pair("deviceID", ["id": state.localID])).font(.system(size: 12, design: .monospaced))
+                  Text(state.name).font(.body).lineLimit(1)
+                  Text(pair("deviceID", ["id": state.localID])).font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
@@ -104,19 +106,21 @@ struct Devices: View {
               }.padding(.horizontal, 16).frame(minHeight: 78).background(
                 Color.card, in: RoundedRectangle(cornerRadius: 26))
             }.buttonStyle(.plain).accessibilityIdentifier("devices-local-identity")
-          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 71).padding(.bottom, 100)
+          }.padding(.horizontal, shell.tabletTabs ? 92 : 16).padding(.top, 23).padding(.bottom, 100)
         }.trackDock(shell).refreshable { state.scheduleRefresh() }
-        RootTitle(tab: .devices) {
-          Button {
-            state.scheduleRefresh()
-            refreshing = true
-            Task { try? await Task.sleep(nanoseconds: 600_000_000); refreshing = false }
-          } label: {
-            Glyph("rotate-cw", 18).rotationEffect(.degrees(refreshing ? 360 : 0))
-              .animation(refreshing ? .easeInOut(duration: 0.58) : nil, value: refreshing)
-              .frame(width: 44, height: 44).contentShape(Circle())
-          }.buttonStyle(.plain).floatingGlass().accessibilityLabel(ux("common.action.refresh"))
-            .accessibilityIdentifier("devices-refresh")
+        .safeAreaInset(edge: .top, spacing: 0) {
+          RootTitle(tab: .devices) {
+            Button {
+              state.scheduleRefresh()
+              refreshing = true
+              Task { try? await Task.sleep(nanoseconds: 600_000_000); refreshing = false }
+            } label: {
+              Glyph("rotate-cw", 18).rotationEffect(.degrees(refreshing ? 360 : 0))
+                .animation(refreshing && !reduced ? .easeInOut(duration: 0.58) : nil, value: refreshing)
+                .frame(width: 44, height: 44).contentShape(Circle())
+            }.buttonStyle(.plain).floatingGlass().accessibilityLabel(ux("common.action.refresh"))
+              .accessibilityIdentifier("devices-refresh")
+          }
         }
       }.background(Color.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $pairing, onDismiss: {
@@ -157,20 +161,25 @@ struct Devices: View {
   }
 
   private func sectionTitle(_ text: String) -> some View {
-    Text(text).font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
+    Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
       .padding(.horizontal, 16).frame(minHeight: 40).padding(.top, 17)
   }
 
   private var hero: some View {
     let summary = overview
-    return HStack(alignment: .top, spacing: 14) {
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+      : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+    return layout {
       Image(systemName: summary.icon).font(.system(size: 20)).foregroundStyle(.white)
         .frame(width: 44, height: 44).background(summary.color, in: Circle())
       VStack(alignment: .leading, spacing: 3) {
-        Text(summary.title).font(.system(size: 17, weight: .semibold))
-        Text(summary.message).font(.system(size: 14)).foregroundStyle(.secondary).padding(.trailing, 8).lineLimit(2...8)
+        Text(summary.title).font(.body.weight(.semibold))
+        Text(summary.message).font(.subheadline).foregroundStyle(.secondary).padding(.trailing, 8)
           .fixedSize(horizontal: false, vertical: true)
-        HStack(spacing: 10) { heroButtons }
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 10) { heroButtons }.fixedSize(horizontal: true, vertical: false)
+          VStack(alignment: .leading, spacing: 10) { heroButtons }
+        }
           .fixedSize(horizontal: false, vertical: true).padding(.top, 11)
       }
       Spacer(minLength: 0)
@@ -182,13 +191,13 @@ struct Devices: View {
     Button { pairing = true } label: {
       HStack(spacing: 5) { Image(systemName: "plus").font(.system(size: 14)); Text(pair("addDeviceTitle")) }
         .padding(.horizontal, 13).padding(.vertical, 7).frame(minHeight: 34)
-        .foregroundStyle(Color(uiColor: .systemBackground)).background(Color.ink, in: Capsule())
-    }.buttonStyle(.plain).font(.system(size: 17, weight: .semibold)).accessibilityIdentifier("devices-join")
+        .foregroundStyle(Color(uiColor: .systemBackground)).background(Color.ink, in: Capsule()).controlTarget()
+    }.buttonStyle(.plain).font(.body.weight(.semibold)).accessibilityIdentifier("devices-join")
     Button(action: scan) {
       HStack(spacing: 5) { Image(systemName: "qrcode.viewfinder").font(.system(size: 14)); Text(pair("scanShort")) }
         .padding(.horizontal, 13).padding(.vertical, 7).frame(minHeight: 34)
-        .background(Color(uiColor: .systemFill), in: Capsule())
-    }.buttonStyle(.plain).font(.system(size: 17, weight: .semibold)).accessibilityIdentifier("devices-scan")
+        .background(Color(uiColor: .systemFill), in: Capsule()).controlTarget()
+    }.buttonStyle(.plain).font(.body.weight(.semibold)).accessibilityIdentifier("devices-scan")
   }
 }
 
@@ -225,6 +234,7 @@ extension AppState {
 }
 
 struct NearbyDevices: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   private struct Candidate: Decodable {
     let handle, label: String
   }
@@ -248,22 +258,25 @@ struct NearbyDevices: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Text(pair("nearbySectionHeading")).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+      let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+        : AnyLayout(HStackLayout(spacing: 8))
+      row {
+        Text(pair("nearbySectionHeading")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
         if snapshot?.status == "scanning" { ProgressView().controlSize(.small) }
         Spacer(minLength: 0)
         Button { attempt += 1 } label: {
           HStack(spacing: 5) {
-            Text(pair("localLabelChipPrefix")).foregroundStyle(.secondary).font(.system(size: 12))
-            Text(snapshot?.label ?? "—").font(.system(size: 13, weight: .semibold, design: .monospaced))
+            Text(pair("localLabelChipPrefix")).foregroundStyle(.secondary).font(.caption)
+            Text(snapshot?.label ?? "—").font(.system(.footnote, design: .monospaced, weight: .semibold))
               .accessibilityIdentifier("devices-local-temp-label")
             Image(systemName: "arrow.clockwise").font(.system(size: 11))
               .rotationEffect(.degrees(360 * Double(attempt)))
               .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: attempt)
               .frame(width: 21, height: 21).background(Color.card, in: Circle())
-          }.padding(.leading, 10).padding(.trailing, 4).frame(height: 28).background(.quaternary, in: Capsule())
+          }.padding(.leading, 10).padding(.trailing, 4).frame(minHeight: 28)
+            .background(.quaternary, in: Capsule()).controlTarget()
         }.buttonStyle(.plain).accessibilityIdentifier("devices-nearby-refresh")
-      }.frame(height: 28).padding(.horizontal, 16)
+      }.frame(minHeight: 28).padding(.horizontal, 16)
       VStack(alignment: .leading, spacing: 4) {
       if let result = snapshot, !failed {
         if result.status == "review" {
@@ -283,8 +296,8 @@ struct NearbyDevices: View {
                 width: 32, height: 32
               ).background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 3) {
-              Text(pair("nearbyScanning")).font(.system(size: 15, weight: .semibold))
-              Text(pair("nearbyScanningCompactSub")).foregroundStyle(.secondary).font(.system(size: 13))
+              Text(pair("nearbyScanning")).font(.subheadline.weight(.semibold))
+              Text(pair("nearbyScanningCompactSub")).foregroundStyle(.secondary).font(.footnote)
             }
           }
         } else {
@@ -303,7 +316,7 @@ struct NearbyDevices: View {
         .padding(14).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
       if let result = snapshot, !result.label.isEmpty {
         Text(pair(result.peers.isEmpty ? "nearbyScanningFooter" : "nearbyReadyFooter", ["label": result.label]))
-          .font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 16)
+          .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
       }
     }
     .sheet(item: $review) { peer in DeviceReview(peer: peer) }

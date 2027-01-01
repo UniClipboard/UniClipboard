@@ -25,13 +25,12 @@ struct HistorySelectionBar: View {
 struct HistorySource: ViewModifier {
   let id: String
   let namespace: Namespace.ID
-  let active: Bool
 
   func body(content: Content) -> some View {
-    content.background {
-      if #available(iOS 18, *), active {
-        Color.clear.matchedGeometryEffect(id: id, in: namespace)
-      }
+    if #available(iOS 18, *) {
+      content.matchedTransitionSource(id: id, in: namespace)
+    } else {
+      content
     }
   }
 }
@@ -45,26 +44,26 @@ struct HistoryPresentation: ViewModifier {
 
   func body(content: Content) -> some View {
     let presented = !expanded && opened != nil
-    content.allowsHitTesting(!presented).overlay {
-      ZStack {
-        if !expanded, let opened {
-          let detail = Detail(clip: opened, items: items, onClose: { self.opened = nil }).id(opened.id)
-          if #available(iOS 18, *), !reduced {
-            GeometryReader { bounds in
-              detail.frame(width: bounds.size.width, height: bounds.size.height)
-                .matchedGeometryEffect(id: opened.id, in: namespace)
-            }
-            .transition(.opacity)
-          } else {
-            detail.transition(reduced ? .opacity : .move(edge: .trailing))
-          }
+    if #available(iOS 18, *) {
+      content.navigationDestination(isPresented: Binding(get: { presented }, set: { visible in
+        if !visible && !expanded { opened = nil }
+      })) {
+        if let opened {
+          Detail(clip: opened, items: items)
+            .navigationTransition(.zoom(sourceID: opened.id, in: namespace))
         }
       }
-      // Disable the entire outgoing layer at dismissal, even while SwiftUI
-      // retains the detail for its transition back to the source.
-      .allowsHitTesting(presented)
+    } else {
+      content.allowsHitTesting(!presented).overlay {
+        ZStack {
+          if !expanded, let opened {
+            Detail(clip: opened, items: items, onClose: { self.opened = nil })
+              .transition(reduced ? .opacity : .move(edge: .trailing))
+          }
+        }.allowsHitTesting(presented)
+      }
+      .animation(reduced || expanded ? nil : .easeOut(duration: 0.26), value: opened?.id)
     }
-    .animation(reduced || expanded ? nil : .easeOut(duration: 0.26), value: opened?.id)
   }
 }
 
@@ -109,6 +108,7 @@ struct HistoryPress: ViewModifier {
   let id: String
   let taps: HistoryTaps
   let immediate: Bool
+  let prepare: () -> Void
   let tap: () -> Void
   let doubleTap: () -> Void
   let hold: () -> Void
@@ -129,7 +129,12 @@ struct HistoryPress: ViewModifier {
       .onTapGesture {
         historyEvent("tap")
         if reduced { historyEvent("reduced") }
-        if immediate { tap() } else { taps.schedule(id, feedback: $waiting, tap: tap) }
+        if immediate {
+          tap()
+        } else {
+          taps.schedule(id, feedback: $waiting, tap: tap)
+          prepare()
+        }
       }
       .simultaneousGesture(TapGesture(count: 2).onEnded {
         guard !immediate, taps.pressedID == id else { return }

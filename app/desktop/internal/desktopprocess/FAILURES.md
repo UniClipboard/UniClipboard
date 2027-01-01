@@ -83,6 +83,23 @@ process, and waits until the role endpoint becomes `ErrUnavailable`. Live
 current-build roles, the `tray` role, and unrecognized binaries in the same
 directory are never retired.
 
+## Linux package replacement
+
+When a package replaces the installed Helper, the next Helper launch must
+recheck the endpoint under the existing installation lock. Two launchers
+must converge on a single current Helper. A stale probe alone cannot
+authorize shutdown. The same user's endpoint must belong to a process
+running the unlinked Helper at the expected path with the profile's
+background lock file open. A different profile or a missing peer handle
+must leave the process alone. Helper shutdown uses SIGTERM only. A timeout
+fails the launch without escalation. If the Helper exits during verification,
+recheck the endpoint and wait for lock release before starting a replacement.
+With `SO_PEERPIDFD`, an unlinked view must exit even if its listener closes first. Ordinary probes and `RetireStale`
+remain unable to stop a Helper.
+
+Replay on Linux with `SO_PEERPIDFD` using
+`go test -race -count=1 -run 'TestHelper.*Upgrade|TestUpgradeWaitsForViewExit' ./app/desktop/internal/desktopprocess`.
+
 ## Missing Unix role sockets
 
 - Unlinking a live socket can strand its locked owner. A second launcher must

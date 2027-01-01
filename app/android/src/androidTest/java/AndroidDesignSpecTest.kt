@@ -7,7 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -126,6 +128,8 @@ class AndroidDesignSpecTest {
         render {
             val scope = rememberCoroutineScope()
             store = remember { PreviewStore(scope) { Preview("Sample ${it.row.id}") }.apply { start() } }
+            // Use the same compositing path before and during navigation. Direct rendering
+            // rounds antialiased text differently when the transition adds a layer.
             HomeContent(empty.copy(home = Feed(rows = rows, cursor = null), section = section, previews = store::lookup),
                 { action ->
                     when (action) {
@@ -133,7 +137,7 @@ class AndroidDesignSpecTest {
                         is SectionAction.Tab -> section = section.navigate(action.tab).copy(loading = true)
                         else -> Unit
                     }
-                })
+                }, Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen })
         }
         ui.onNodeWithText("Sample item0").assertIsDisplayed()
         fun grid(frame: Bitmap) = Shot(Bitmap.createBitmap(frame, 0, frame.height / 5, frame.width, frame.height / 2))

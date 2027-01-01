@@ -6,15 +6,17 @@ extension Clip {
     case "image": return .image
     case "directory", "directory_reference": return .group
     case "files", "file": return (parts ?? []).filter { $0.kind == "file" }.count > 1 ? .group : .file
-    default:
-      if let url = link, url.host != nil { return .url }
-      return .text
+    default: return previewHost == nil ? .text : .url
     }
   }
 
-  var link: URL? {
+  // A card may end in the middle of an address. Only use it for styling.
+  var previewHost: String? { Self.webLink(text)?.host }
+
+  static func webLink(_ text: String) -> URL? {
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !value.contains(where: \.isWhitespace), let url = URL(string: value),
+    guard !value.contains(where: \.isWhitespace), value.rangeOfCharacter(from: .controlCharacters) == nil,
+      let url = URL(string: value), let host = url.host, !host.isEmpty,
       url.user == nil, url.password == nil, ["https", "http"].contains(url.scheme?.lowercased() ?? "")
     else { return nil }
     return url
@@ -63,9 +65,9 @@ struct EmptyHistory: View {
         .background(Color.card, in: Circle()).padding(.bottom, 13)
       Text(searching ? ux(query.isEmpty ? "home.search.emptyTitle" : "home.search.emptyTitleQuery", ["query": query])
            : ux("home.empty.online.title"))
-        .font(.system(size: 18, weight: .semibold)).lineLimit(2)
+        .font(.headline.weight(.semibold)).lineLimit(2)
       Text(ux(searching ? "home.search.emptyDescription" : "home.empty.online.description"))
-        .font(.system(size: 14)).foregroundStyle(.secondary).padding(.top, 10)
+        .font(.subheadline).foregroundStyle(.secondary).padding(.top, 10)
     }.multilineTextAlignment(.center).padding(.horizontal, 24)
   }
 }
@@ -77,8 +79,9 @@ struct HistoryCard: View {
   let clip: Clip
   let latest, selecting, selected, copied: Bool
   let recessed, covered: Bool
-  @State private var renderedKey: String?
-  @State private var preview: UIImage?
+  @State private var rendered: (revision: String, image: UIImage)?
+  @State private var renderedWidth = 0
+  private var preview: UIImage? { rendered?.revision == clip.revision ? rendered?.image : nil }
   private var kind: HistoryKind { preview == nil ? clip.displayKind : .image }
   private var dark: Bool { kind == .url || kind == .image && preview != nil }
 
@@ -97,17 +100,18 @@ struct HistoryCard: View {
                     colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
               }
             }
-            .task(id: key) {
-              guard pixels > 0, renderedKey != key,
-                    let source = try? await HistoryPreview.load(clip, host: state.host) else { return }
+            .task(id: state.active ? key : "") {
+              guard state.active, pixels > 0, preview == nil || renderedWidth != pixels else { return }
+              guard let source = try? await HistoryPreview.load(clip, state: state) else { return }
               let image = await source.thumbnail(width: pixels, target: .card)
-              if !Task.isCancelled { preview = image; renderedKey = image == nil ? nil : key }
+              guard !Task.isCancelled else { return }
+              renderedWidth = pixels
+              rendered = image.map { (clip.revision, $0) }
             }
             .onDisappear {
               // Tab switches and detail navigation hide the grid without scrolling it.
               guard shell.tab == .clipboard, !covered else { return }
-              preview = nil
-              renderedKey = nil
+              rendered = nil
             }
           }
         } else if kind == .url {
@@ -122,21 +126,21 @@ struct HistoryCard: View {
             Text(kind.title).lineLimit(1)
             Spacer(minLength: 2)
             Text(clip.age).lineLimit(1).opacity(0.65)
-          }.font(.system(size: 11, weight: .medium)).foregroundStyle(dark ? Color.white : .secondary)
+          }.font(.caption2.weight(.medium)).foregroundStyle(dark ? Color.white : .secondary)
           if kind == .text {
             let quote = clip.title.utf16.count <= 26
-            Text(clip.title).font(.system(size: quote ? 17 : 13, weight: quote ? .semibold : .regular))
+            Text(clip.title).font(quote ? .body.weight(.semibold) : .footnote)
               .tracking(quote ? 0.2 : 0).lineSpacing(quote ? 4 : 3).lineLimit(quote ? 4 : 8)
               .multilineTextAlignment(.leading)
               .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: quote ? .leading : .topLeading)
               .padding(.bottom, 12)
           } else if kind == .url {
             Spacer()
-            Text(clip.link?.host ?? "").font(.system(size: 10, weight: .medium)).opacity(0.8).lineLimit(1)
-            Text(clip.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2)
+            Text(clip.previewHost ?? "").font(.caption2.weight(.medium)).opacity(0.8).lineLimit(1)
+            Text(clip.title).font(.caption.weight(.semibold)).lineLimit(2)
           } else if kind == .file || kind == .group {
             FilePreview(clip: clip)
-            Text(clip.bytes).font(.system(size: 11)).foregroundStyle(.tertiary)
+            Text(clip.bytes).font(.caption2).foregroundStyle(.tertiary)
           } else if preview == nil {
             Glyph("image", 34).foregroundStyle(.green).frame(maxWidth: .infinity, maxHeight: .infinity)
           }
@@ -213,6 +217,7 @@ struct FilePreview: View {
 }
 
 struct HistoryRow: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   let clip: Clip
   let compact, selecting, selected: Bool
   @State private var imageID: String?
@@ -222,6 +227,7 @@ struct HistoryRow: View {
       HistoryThumbnail(clip: clip, edge: compact ? 28 : 36)
       VStack(alignment: .leading, spacing: 5) {
         Text(clip.title).lineLimit(compact ? 1 : 3)
+        if typeSize.isAccessibilitySize { Text(clip.age).font(.caption).foregroundStyle(.secondary) }
         if !compact {
           let kind = imageID == clip.id ? HistoryKind.image : clip.displayKind
           Text(kind.title + " · " + clip.bytes).font(.caption).foregroundStyle(.secondary)
@@ -229,13 +235,14 @@ struct HistoryRow: View {
       }
       Spacer()
       if clip.pinned { Image(systemName: "pin.fill").foregroundStyle(.orange) }
-      Text(clip.age).lineLimit(1).font(.caption).foregroundStyle(.secondary)
+      if !typeSize.isAccessibilitySize { Text(clip.age).lineLimit(1).font(.caption).foregroundStyle(.secondary) }
     }.padding(.vertical, compact ? 0 : 6)
       .onPreferenceChange(PreviewedImageID.self) { imageID = $0 }
   }
 }
 
 struct HistoryContext: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   enum Action { case close, details, copy, pin, share, send, select, words, plain, tags, star, delete }
   let clip: Clip
   let action: (Action) -> Void
@@ -248,32 +255,42 @@ struct HistoryContext: View {
     ZStack {
       Color.black.opacity(0.205).ignoresSafeArea().onTapGesture { action(.close) }.accessibilityHidden(true)
       VStack {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
           Glyph("laptop", 14)
-          Text(ux("home.detail.unknownDevice") + " · " + clip.age).font(.system(size: 12, weight: .medium))
+          Text(ux("home.detail.unknownDevice") + " · " + clip.age).lineLimit(2).font(.caption)
+          let tag = clip.tags?.first { !$0.hasPrefix("builtin:") && $0 != "pinned" && $0 != "starred" }
+          let label = tag ?? clip.displayKind.title
           Button { action(.tags) } label: {
-            Text("#" + (clip.tags?.first ?? "builtin:" + clip.displayKind.rawValue))
-              .font(.system(size: 11, weight: .semibold)).padding(5)
-              .background(.quaternary, in: Capsule())
-          }.accessibilityIdentifier("history-top-tag")
+            Text("#" + label)
+              .font(.caption2.weight(.semibold)).lineLimit(1).padding(5)
+              .background(.quaternary, in: Capsule()).controlTarget()
+          }.accessibilityIdentifier("history-top-tag").accessibilityLabel(ux("history.tags.edit"))
+            .accessibilityValue(label)
           Spacer()
-          Button { action(.pin) } label: { Glyph("pin", 16).frame(width: 32, height: 44) }
+          Button { action(.pin) } label: { Glyph("pin", 16).controlTarget() }
             .accessibilityIdentifier("history-top-pin").accessibilityLabel(clip.pinned ? "Unpin" : "Pin")
-          Button { action(.close) } label: { Glyph("x", 16).frame(width: 32, height: 44) }
+          Button { action(.close) } label: { Glyph("x", 16).controlTarget() }
             .accessibilityLabel("Close").accessibilityIdentifier("history-context-close")
-        }.padding(.horizontal, 20)
-        Spacer()
-        preview.offset(y: translation - 5)
-          .gesture(DragGesture().onChanged { translation = $0.translation.height }
-            .onEnded { drag in
-                if abs(drag.translation.height) > 92 {
-                  action(.close)
-                } else {
-                  withAnimation(.spring()) { translation = 0 }
+        }.padding(.leading, 20).padding(.trailing, 14)
+        if typeSize.isAccessibilitySize {
+          ScrollView {
+            VStack(spacing: 20) {
+              preview.fixedSize(horizontal: false, vertical: true)
+              actions.padding(.horizontal, 18)
+            }.padding(.vertical, 20)
+          }
+        } else {
+          Spacer()
+          preview.offset(y: translation - 5)
+            .gesture(DragGesture().onChanged { translation = $0.translation.height }
+              .onEnded { drag in
+                if abs(drag.translation.height) > 92 { action(.close) } else {
+                  withAnimation(reduced ? nil : .spring()) { translation = 0 }
                 }
-            })
-        Spacer()
-        actions.padding(.horizontal, 26).padding(.bottom, 22)
+              })
+          Spacer()
+          actions.padding(.horizontal, 26).padding(.bottom, 22)
+        }
       }
     }.buttonStyle(.plain).accessibilityAction(.escape) { action(.close) }
       .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: more)
@@ -285,25 +302,21 @@ struct HistoryContext: View {
       if clip.displayKind == .file || clip.displayKind == .image {
         HistoryThumbnail(clip: clip, edge: 128).padding(.top, 8)
       }
-      Text(clip.title).font(clip.title.count <= 26 ? .title3.bold() : .body).lineLimit(7)
-        .frame(maxWidth: .infinity, minHeight: 72).padding(.horizontal, 16).accessibilityIdentifier(
-          "history-preview-text")
+      Text(clip.title).font(clip.title.count <= 26 ? .title3.bold() : .body).lineLimit(7).padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 72).accessibilityIdentifier("history-preview-text")
       Divider()
       Button { action(.details) } label: {
-        HStack {
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout())
+        row {
           if clip.displayKind == .text {
-            Text(ux("home.detail.stats.chars", ["count": "\(clip.title.utf16.count)"]) + " · " +
-                (clip.title.count <= 26
-                  ? ux("history.menu.shortText")
-                  : ux(
-                    "home.detail.stats.lines", ["count": "\(clip.title.components(separatedBy: .newlines).count)"]))
-            )
-              .foregroundStyle(.secondary)
+            let chars = ux("home.detail.stats.chars", ["count": String(clip.title.utf16.count)])
+            let lines = clip.title.count <= 26 ? ux("history.menu.shortText")
+              : ux("home.detail.stats.lines", ["count": String(clip.title.components(separatedBy: .newlines).count)])
+            Text(chars + " · " + lines).foregroundStyle(.secondary)
           } else { Text(clip.bytes) }
-          Spacer()
-          Text(ux("home.detail.view")).foregroundStyle(.blue)
-          Glyph("chevron-right", 13).foregroundStyle(.blue)
-        }.font(.system(size: 12)).padding(.horizontal, 14).frame(height: 36)
+          if !typeSize.isAccessibilitySize { Spacer() }
+          HStack { Text(ux("home.detail.view")); Glyph("chevron-right", 13) }.foregroundStyle(.blue)
+        }.font(.caption).padding(.horizontal, 14).controlTarget()
       }.accessibilityIdentifier("history-action-detail")
     }.frame(maxWidth: 320).background(Color.card, in: RoundedRectangle(cornerRadius: 24))
       .shadow(color: .black.opacity(0.28), radius: 20, y: 12).padding(.horizontal, 22)
@@ -317,39 +330,45 @@ struct HistoryContext: View {
           primary(ux("common.action.delete"), id: "history-action-delete-confirm") { action(.delete) }
         }
       } else {
-        HStack(spacing: 8) {
-          main(.copy, "copy", "copy", ux("common.action.copy"))
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
+          : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+          if clip.canCopy { main(.copy, "copy", "copy", ux("common.action.copy")) }
           main(.send, "sendTo", "send", ux("home.detail.sendTo"))
-          Button { more.toggle() } label: {
-            Glyph("ellipsis", 22).frame(width: 46, height: 46).background(
-              Color.card, in: RoundedRectangle(cornerRadius: 15)
-            )
-              .overlay(alignment: .topTrailing) {
-                if !more { Text("3").font(.caption2.bold()).foregroundStyle(Color.card).frame(width: 16, height: 16)
-                  .background(Color.ink, in: Circle()).padding(3) }
-              }
+          HStack(spacing: 8) {
+            Button { more.toggle() } label: {
+              Glyph("ellipsis", 22).frame(width: 46, height: 46).background(
+                Color.card, in: RoundedRectangle(cornerRadius: 15)
+              )
+                .overlay(alignment: .topTrailing) {
+                  if !more {
+                    Text("3").font(.caption2.bold()).foregroundStyle(Color.card).padding(2)
+                      .frame(minWidth: 16, minHeight: 16).background(Color.ink, in: Circle()).padding(3)
+                  }
+                }
+            }
+              .accessibilityIdentifier("history-action-more").accessibilityLabel(ux("common.action.more"))
+            Button { confirm = true } label: {
+              Glyph("trash-2", 18).foregroundStyle(.red).frame(width: 46, height: 46)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 15))
+                .background(.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
+            }.accessibilityIdentifier("history-action-delete").accessibilityLabel("Delete")
           }
-            .accessibilityIdentifier("history-action-more").accessibilityLabel(ux("common.action.more"))
-          Button { confirm = true } label: {
-            Glyph("trash-2", 18).foregroundStyle(.red).frame(width: 46, height: 46)
-              .background(Color.card, in: RoundedRectangle(cornerRadius: 15))
-              .background(.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
-          }.accessibilityIdentifier("history-action-delete").accessibilityLabel("Delete")
         }
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
           HStack(spacing: 6) {
             if clip.displayKind == .text || clip.displayKind == .url {
               secondary(.words, "selectText", "text-cursor", ux("history.menu.selectText"))
             }
             secondary(.select, "select", "circle-check", ux("common.action.select"))
-            if clip.displayKind == .text {
+            if clip.displayKind == .text && clip.canCopyPlain {
               secondary(.plain, "copyPlain", "clipboard", ux("history.menu.copyPlain"))
             }
             secondary(.share, "share", "share", "")
           }
-        }
+        }.scrollIndicators(.hidden, axes: .horizontal)
         if more {
-          HStack {
+          layout {
             secondary(.tags, "tags", "tag", ux("history.tags.edit"))
             secondary(.star, "star", "star", ux("home.detail.star"))
             secondary(.pin, "togglePin", "pin", ux(clip.pinned ? "history.tags.unpin" : "history.tags.pin"))
@@ -363,39 +382,19 @@ struct HistoryContext: View {
     Button { action(item) } label: {
       HStack(spacing: 6) {
         Glyph(icon, 17)
-        Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
-      }
-      .frame(maxWidth: .infinity, minHeight: 46).foregroundStyle(
-        item == .copy ? Color(uiColor: .systemBackground) : Color.primary
-      )
-        .background(item == .copy ? Color.ink : Color.card, in: RoundedRectangle(cornerRadius: 15))
+        Text(title).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+      }.frame(maxWidth: .infinity, minHeight: 46)
+      .foregroundStyle(item == .copy ? Color(uiColor: .systemBackground) : Color.primary)
+      .background(item == .copy ? Color.ink : Color.card, in: RoundedRectangle(cornerRadius: 15))
     }.accessibilityIdentifier("history-action-" + id)
   }
   private func secondary(_ item: Action, _ id: String, _ icon: String, _ title: String) -> some View {
     Button { action(item) } label: {
       HStack(spacing: 5) {
         Glyph(icon, 15)
-        if !title.isEmpty { Text(title).font(.system(size: 13, weight: .medium)) }
-      }.padding(.horizontal, 12).frame(minHeight: 36).background(Color.card, in: Capsule())
-    }.accessibilityIdentifier("history-action-" + id).accessibilityLabel(
-      title.isEmpty ? ux("common.action.share") : title)
-  }
-}
-
-struct HistoryPress: ViewModifier {
-  let tap: () -> Void
-  let doubleTap: () -> Void
-  let hold: () -> Void
-  @Environment(\.accessibilityReduceMotion) private var reduced
-  @State private var touching = false
-
-  func body(content: Content) -> some View {
-    content
-      .scaleEffect(touching && !reduced ? 0.97 : 1)
-      .animation(reduced ? nil : .easeOut(duration: touching ? 0.18 : 0.15), value: touching)
-      // Register the hold first so it does not wait for the double-tap timeout.
-      .onLongPressGesture(minimumDuration: 0.35, perform: hold, onPressingChanged: { touching = $0 })
-      .onTapGesture(perform: tap)
-      .simultaneousGesture(TapGesture(count: 2).onEnded { doubleTap() })
+        if !title.isEmpty { Text(title).font(.footnote.weight(.medium)) }
+      }.padding(.horizontal, 12).frame(minHeight: 36).background(Color.card, in: Capsule()).controlTarget()
+    }.accessibilityIdentifier("history-action-" + id)
+      .accessibilityLabel(title.isEmpty ? ux("common.action.share") : title)
   }
 }

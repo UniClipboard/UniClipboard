@@ -423,21 +423,52 @@ Both record the application, source and mobile driver identities.
 
 The iPhone interface retains the existing navigation and gestures. The [Swift shell](../../app/ios/Unic/Chrome.swift)
 hosts [the floating tab bar](../../app/ios/Unic/FloatingBar.swift), which owns
-minimization, quick actions and the global clipboard prompt. Clipboard, Devices and Settings share a root header.
+minimization, quick actions and the global clipboard prompt. Quick actions
+block the underlying page through menu removal. A selection continues after
+the removal animation on iOS 17 and later or menu disappearance on iOS 16.
+Closing the menu or leaving the active scene cancels a pending choice.
+Clipboard, Devices and Settings share a root header.
 Search owns its focus across detail navigation. The Swift target reuses
 the same UIKit menu and [avatar renderer](../../app/ios/Extensions/share/DeviceCat.swift)
 and builds mobile translations from the shared locale files. The app
 keeps the native setup screen separate from the three-page welcome flow.
 
-History cards and list rows recognize a 350 ms hold. A single tap opens
-details immediately. A simultaneous double tap returns to history and
-requests a copy. In compact windows, the
+The host publishes changes to the displayed Engine snapshot. A refresh with
+equal values still checks for incoming shares and automatic application.
+Each history window owns its query, ID lookup and ordered pages. The default
+grid inserts new pins after earlier pins. List sections group each added page
+once and rebuild on replacement, calendar, locale or day changes.
+
+History cards and rows show local press feedback and recognize a 350 ms hold.
+[HistoryTaps](../../app/ios/Unic/HistoryPresentation.swift) defers the detail
+action for 180 ms after a tap. A native double tap recognized in this window
+cancels the pending action before requesting a single copy. Slower taps can
+open the detail. Selection and the default accessibility action bypass the
+wait. In compact windows, the
 [detail overlay](../../app/ios/Unic/HistoryPresentation.swift) keeps the grid
 or list mounted. Back and a completed edge swipe restore hit testing to
 history immediately, including while the detail retreats and the floating
 bar returns. A cancelled swipe keeps the detail active. On iOS 18 and later,
 matched geometry connects the detail to its source card or row. Older systems
 use a slide. Reduce Motion skips both animations. Larger windows keep the detail sheet or persistent tablet pane.
+
+[History actions](../../app/ios/Unic/HistoryPage.swift) offer copy for available
+plain text within the 4 MiB restore limit and supported image representations.
+The binding restores native PNG or an Engine-authorized full-resolution PNG.
+Files keep their original save and share actions. Copy and Send require one
+selection. Share and Delete use the entire selection. A browser link is
+available only after validation of the complete, untruncated detail text
+within 2 MiB. The 768-byte card preview supplies styling only.
+
+The Remote filter matches stored remote device and external origins even
+after unpairing. The Images filter requests images and files together in
+Engine order. Each requested page contains up to 40 candidates. A single
+available file of at most 32 MiB needs an image header and a successful
+[thumbnail decode](../../app/ios/Unic/HistoryPreview.swift). A bounded cache
+reuses successful checks by item and revision. The grid, list and detail show the
+decoded image. A file retains its Files filter, original and stored
+`builtin:files` tag. The `builtin:image` tag applies to image representations. Load more advances the mixed cursor even if the
+current page has no matches. The empty state waits for the last page.
 
 Clipboard access and share favorites use a paged guide with scrollable
 instructions and fixed actions. The [keyboard guide](../../app/ios/Unic/KeyboardSetup.swift)
@@ -722,6 +753,9 @@ switches load the target language synchronously and prune inactive languages
 from the `i18next` store; missing keys lazily load only the corresponding
 English namespace on demand. `languages.ts` resolves the device language and
 supplies the shared setting options. Android loads the namespaces exported by `index.ts`. Swift compiles native string tables from the JSON files, including the iOS-only `settingsIos` namespace.
+The compiler fills missing transfer labels from equivalent mobile actions
+and delivery states. Swift tries the selected language's plural form, base
+key and other form before English. It substitutes arguments once.
 
 Clipboard, Devices, and Settings align their root titles within each platform.
 On iOS, Clipboard, Devices, and Settings share the same `RootTitle` component
@@ -732,7 +766,11 @@ Clipboard, Refresh on Devices). On iPhone, all three root tabs float this header
 over full-bleed scrollable content with a soft top scroll-edge fade veil, and
 the More button uses a native UIKit `UIMenu` with a window-level dismiss shield
 to prevent outside-tap pass-through. Long titles can wrap within the leading
-area. See Apple's guidance on
+area. Root headers reserve their rendered height. Body text, labels and actions
+follow Dynamic Type. At accessibility sizes the iPad tabs occupy a separate
+centered row and dense controls can stack or scroll. Illustrations and glyphs
+keep their own geometry. Icon controls reserve at least 44 points inside
+their button labels on the pairing, detail, context, send and clipboard prompts. See Apple's guidance on
 [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
 At window widths of 600 points or more on iPad, [TabletTabs](../../app/ios/Unic/TabletWorkspace.swift)
@@ -907,6 +945,12 @@ and Simulator. The host resolves the Engine profile, incoming shares and
 keyboard snapshots from that container. The production legacy import group
 is separate from the active production profile.
 
+The keyboard guide treats the system keyboard list as an installation hint.
+Only the extension checks current Full Access. A trial can report a writable
+App Group heartbeat from this visit for up to one minute. Backgrounding
+invalidates the observation. Focus and input mode changes trigger checks.
+Typing does not reload preferences or send keystrokes.
+
 The iOS Keyboard Extension targets iOS 16.4, matching the host app.
 Without Full Access, it reads text and links from the
 local App Group snapshot and inserts them through the active text input.
@@ -985,12 +1029,14 @@ lock. An error in either step leaves release unconfirmed.
 
 The main app lets admitted sends, including Relay uploads, run for up to
 25 seconds in the background, reserving five seconds of the available time
-for Engine release. While foreground polling pauses, the iOS host updates
-the existing Live Activity from Engine byte counts. It ends the activity
-when sends finish or the window closes. The host tracks up to 64 sends
-in memory. Final snapshots captured in the background survive Engine
-release so the original Send To sheet can look up each result by operation
-ID. Closing the host or terminating the process clears them.
+for Engine release. The iOS host updates the existing Live Activity from
+Engine byte counts during this window. It ends the activity when sends
+finish or the window closes. The host retains active sends until completion
+or Engine release. The foreground transfer center reads operation snapshots
+on registration, operation events, resync and activation. It consumes the
+last background snapshots before retiring them. A new Engine never looks up
+an old operation. Without a terminal receipt, release leaves the delivery
+unconfirmed. Resetting the profile or terminating the process clears this state.
 
 Keyboard snapshot refreshes run while the app is
 active. During handoff, a pending refresh checks the short snapshot budget
@@ -999,6 +1045,8 @@ available if the refresh cannot finish. The keyboard releases its Engine under
 a scoped system activity after its view closes. The Shortcuts background entry
 requests execution time before opening an independent Engine. It leaves time
 for release and keeps its work budget separate from normal foreground startup.
+[Shortcut target selection and delivery](pipeline.md#current-behavior) use the shared
+profile. An unavailable App Group cannot select a different profile.
 
 The iOS host records Engine close success or failure in the local system log.
 A host that cannot confirm a close keeps ownership of that instance and stops
@@ -1132,6 +1180,8 @@ relay keys in presentation state, while official relay settings hide manual key
 controls and self-hosted URLs keep write-only key entry (separate from Cloud web
 `/account/api-keys` and `/account/devices` acceptance). The native bridges run
 Cloud status and monthly relay usage reads outside the serial Engine queues.
+The iOS host checks the Engine, foreground generation and sign-in before
+publishing a result. The sign-in includes the account, origin and sign-in time.
 Engine shutdown cancels pending usage reads. Cloud serializes token refresh
 and revocation with session changes, and performs the usage GET outside the
 session lock. The settings cache belongs to the current sign-in.
@@ -1156,9 +1206,13 @@ Android uses its decoder on Android 9 and later when it supports the image.
 The binding publishes the validated thumbnail in the private preview cache.
 The [iOS app](../../app/ios/Unic/HistoryPreview.swift) checks up to 64 KiB
 of a single file with Image I/O, regardless of its name or declared MIME type.
-For supported images up to 32 MiB it stages a private temporary original
-for the lifetime of the preview. Grid, list and detail previews use the primary
-image. File preview bitmaps are limited to 16 million pixels. An unsupported
+The host releases the Engine lease after export. Within a foreground history
+snapshot, it reuses up to eight temporary file originals totaling at most
+32 MiB, keyed by item and revision. Missing or incomplete files require a
+fresh export. History changes, suspension, migration and preview cleanup
+discard the cache. A viewer or decoder can finish with an evicted file.
+The last reference schedules deletion. Grid, list and detail previews use
+the primary image. File preview bitmaps are limited to 16 million pixels. An unsupported
 or unavailable image keeps its file card. Filtering, saving, copying and sending
 preserve the original file. The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same
@@ -1347,12 +1401,19 @@ last provider callback. No background delivery is promised.
 before asking its window scene to open the matching app variant. The URL
 carries no share data. Opening Unic does not publish the draft, send content,
 or request another picker. If iOS declines, the extension stays open and
-shows an inline message. The action is disabled during delivery.
+shows an inline message. It can reacquire the profile to retry failed
+targets using the saved history IDs. Successful targets stay complete.
+The action is disabled during delivery.
 A commit without retained history stops the batch.
 
 The host reads the queue on mount and activation.
 The iOS native host defers queue reads and saves while it is in the background
 and prompts another scan after it restores the Engine in the foreground.
+The host defers unreadable entries until another activation or handoff and
+continues scanning later entries. It removes an item only after the app
+accepts its decoded history record. If removal fails, the running app retries
+cleanup without reopening the sheet. The last dismissal or failed scan
+restores the manual clipboard probe.
 For existing inbox entries and Android shares, the main application saves staged content to local Engine history without
 requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. The first saved item in an incoming batch
@@ -1392,6 +1453,13 @@ The user can dismiss the sheet during preparation, queueing, transfer, or
 confirmation. On iOS and Android, the app continues submitted transfers
 after dismissal. Queued transfers start when ready. The user can cancel a
 selected transfer with the device tile's cancel action.
+The iOS transfer center also follows camera, photo picker, file and clipboard
+operations by their Engine targets. A local save alone creates no transfer.
+The history menu and the dock open one sheet on the main screen. It stays
+open when the last send finishes and the dock disappears.
+Retry submits only the failed device with the original history ID and
+preserves the system share intent. The Live Activity uses aggregate progress
+without exposing names, identifiers or previews.
 A late file picker or clipboard result cannot start another send from the
 closed sheet. Saved history and completed deliveries keep their results.
 

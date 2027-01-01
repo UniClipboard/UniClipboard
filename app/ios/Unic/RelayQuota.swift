@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct RelayQuota {
+struct RelayQuota: Equatable {
   let used, limit, remaining: Int64
   let reset: String
 
@@ -57,6 +57,7 @@ struct RelayQuota {
 }
 
 struct QuotaMeter: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.locale) private var locale
   let quota: RelayQuota
   let cached: Bool
@@ -65,15 +66,17 @@ struct QuotaMeter: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .firstTextBaseline) {
-        Text(quota.bytes(quota.used)).font(.system(size: 20, weight: .bold))
+      let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+        : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+      row {
+        Text(quota.bytes(quota.used)).font(.title3.bold())
         Text(label("UsedShort")).foregroundStyle(.secondary)
         Spacer(minLength: 0)
         Text(label("CapPct", ["quota": quota.bytes(quota.limit), "pct": quota.percentage]))
           .multilineTextAlignment(.trailing).foregroundStyle(.secondary)
-      }.font(.system(size: 13))
+      }.font(.footnote)
       ProgressView(value: quota.fraction).tint(quota.color)
-      HStack(alignment: .top) {
+      row {
         Text(label("Remaining", ["remaining": quota.bytes(quota.remaining)]))
         Spacer(minLength: 4)
         Text(label("ResetShort", ["reset": quota.resetTime(locale)])).multilineTextAlignment(.trailing)
@@ -83,7 +86,7 @@ struct QuotaMeter: View {
       } else if quota.exhausted || quota.warning {
         Text(label(quota.exhausted ? "ExhaustedHint" : "WarningHint")).foregroundStyle(quota.color)
       }
-    }.font(.system(size: 12)).monospacedDigit().padding(.vertical, 4).accessibilityElement(children: .combine)
+    }.font(.caption).monospacedDigit().padding(.vertical, 4).accessibilityElement(children: .combine)
       .accessibilityIdentifier("relay-quota-meter")
   }
 }

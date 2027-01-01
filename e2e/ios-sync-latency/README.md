@@ -20,6 +20,7 @@ Run `node e2e/mobile/run-flow.mjs --version` in the same source tree as the
 driver. A frozen source tree also needs the runner, its installed dependencies,
 and the source revision for the flow receipt.
 
+Disable clipboard sharing with the host before running the clipboard case.
 Create and boot two dedicated simulators once. These
 commands use the iOS 26.3 runtime and iPhone 17 Pro device type from the baseline.
 
@@ -37,10 +38,10 @@ printf '%s\n' "$latency_sender" > "$latency_build_dir/sender.uuid"
 printf '%s\n' "$latency_receiver" > "$latency_build_dir/receiver.uuid"
 ```
 
-Prepare a copy of the simulator app with a receiver body pacer. The script
+Prepare a copy of the simulator app with body pacing. The script
 rebuilds its Engine library with a Go overlay and signs the simulator app
 copy. The overlay paces ordinary parts in `internal/clipstream` and hybrid chunks in
-`internal/session` before progress observation. Only a receiver with a configured rate gets paced reads.
+`internal/session` before progress observation. Only the selected endpoint reads at the configured rate.
 The simulator overlay also enables local audit in the two disposable profiles.
 The driver uses the sender's attempt start time and authenticated receipt from
 that audit. Production Mobile leaves local audit off by default. Rebuild both
@@ -68,30 +69,40 @@ python3 e2e/ios-sync-latency/run.py \
 (cd "$latency_output" && shasum -a 256 -c SHA256SUMS)
 ```
 
-| Case | Unic Relay | P2P receiver body rate | Final Relay commit delay |
+| Case | Unic Relay | P2P body rate | Final Relay commit delay |
 | --- | --- | ---: | ---: |
 | `p2p_healthy` | Disabled | Unshaped | 0 |
 | `hybrid_healthy` | Enabled | Unshaped | 0 |
 | `p2p_paced` | Disabled | 300 KiB/s | 0 |
+| `p2p_long` | Disabled | 35 KiB/s at the sender | 0 |
+| `p2p_clipboard` | Disabled | 140 KiB/s at the receiver | 0 |
 | `hybrid_paced` | Enabled | 300 KiB/s | 0 |
 | `hybrid_commit_tail` | Enabled | 300 KiB/s | 20.5 s |
 
 The two Engines use a local DERP map for peer rendezvous. Unic Relay is a
-separate local service. The paced cases limit reads of the P2P body in the
+separate local service. The receiver-paced cases limit reads of the P2P body in the
 receiver Engine for both ordinary parts and encrypted hybrid chunks. Control messages and Relay HTTP use their normal paths. The
 measurement starts at the sender's manual send attempt. It excludes profile
 setup, image generation, and simulator startup. The receiver timestamp comes
 from its history row. The sender timestamp comes from its receipt audit record.
-All five simulator cases assert a P2P receipt and zero transfer-scoped Relay
+All simulator cases assert a P2P receipt and zero transfer-scoped Relay
 requests. Both paced hybrid cases have continuing receive progress. In
 `hybrid_commit_tail` the slow-commit fault is armed on the local Relay and
 the test asserts zero invocations. The process test below also exercises
 real P2P silence and a slow cleanup after Relay has started.
 
+The `p2p_clipboard` case copies the generated image in the sender app and uses
+Add → Clipboard. It opens the transfer center after a background round trip,
+checks that the transfer is still pending and waits for delivery.
+The `p2p_long` case limits sender reads so the socket buffer cannot consume
+the receipt timeout. The tile must still report progress or confirmation
+after 61 seconds. Both cases verify one matching receiver image and an
+authenticated receipt. Rebuild the paced app before replaying these cases.
+
 The runner saves `manifest.json`, `cases.csv`, each case's `receipt.json`,
 body read samples, screenshots, and `send.mjs` artifacts in each case's `mobile/`
 directory. The manifest records the
-source baseline and the executable, JavaScript bundle, and embedded Engine
+source baseline and the executable, asset catalog and embedded Engine
 hashes. Share the checked receipt files and screenshots. The local fixture
 profiles contain test device identities and pairing state.
 

@@ -148,6 +148,18 @@
     "all": "Todas as etiquetas"
   },
   "transfer": {
+    "centerTitle": "Transferências",
+    "tabAll": "Todas",
+    "tabSend": "↑ Envio",
+    "tabReceive": "↓ Recepção",
+    "emptyAll": "Nenhuma transferência ativa ou pendente.",
+    "emptySend": "Nenhum envio em andamento.",
+    "emptyReceive": "Nenhuma transferência sendo recebida.",
+    "sendingToCount": "Enviando para {{count}} dispositivos",
+    "sendingToCount_one": "Enviando para {{count}} dispositivo",
+    "readAction": "Ler",
+    "targetSending": "Enviando {{percent}}%",
+    "liveSendDetail": "Criptografia de ponta a ponta",
     "routeLanDirect": "Transferência por LAN",
     "inFlightTitle": "Transferindo",
     "emptyInFlight": "Nenhuma transferência ativa",

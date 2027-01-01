@@ -86,7 +86,13 @@ If the token leaks, tap **Replace token** on iOS or **Rotate token** on Android 
 
 ## iOS Highlights
 
-In **Clipboard**, tap a grid card or list row to see its details. In a narrow window, details fill the screen. Tap the back arrow at the top left or swipe right from the left edge to return. You can tap another item right away, even while the animation finishes. If you cancel the swipe, the current details stay open.
+In **Clipboard**, tap a card or list row to see its details. Long-press it to open the action menu. When details fill the screen, tap the back arrow at the top left or swipe right from the left edge to return. You can tap another item right away. Cancel the swipe to stay in details.
+
+- **Quick copy**. Double-tap a supported text or image item to copy it. If the text exceeds 4 MiB, copying the whole item or automatically copying incoming text leaves your clipboard unchanged.
+- **Open a link**. The **Open in browser** icon appears in details only when the entire text is a single valid HTTP or HTTPS URL.
+- **Work with several items**. **Share** and **Delete** apply to all selected items. To use **Copy** or **Send to**, select just one item.
+- **Find image files**. In search, choose **Type → Image** to include single image files that Unic can preview (up to 32 MiB). They still appear under **File**. You can save or share the original file, but you can’t copy the image directly. Tap **Load more** to look for older images.
+- **Find received items**. Choose **Source → Other devices** to see items from other devices and [External Channels](../plugins/external-channels). After unpairing a device, you can still find its items in your local history.
 
 When you switch from the **Clipboard** grid to **Devices** or **Settings**, Unic keeps the thumbnails that were on screen. When you return to **Clipboard**, those thumbnails don’t need to reload if the items and card widths are unchanged.
 
@@ -94,7 +100,7 @@ When you switch from the **Clipboard** grid to **Devices** or **Settings**, Unic
 
 - In a wide window, use the tabs at the top to switch between **Clipboard**, **Devices**, and **Settings**. In **Clipboard**, filter by type on the left. Tap a card to see details on the right.
 - In a narrower window, details open in a sheet. Narrow the window further and the tabs move to the bottom. Tap the remaining icon to expand a collapsed bar.
-- Double-tap a history card to copy it. To zoom in on an image, open its details, tap the image to view it full screen, then double-tap or pinch.
+- To zoom in on an image, open its details, tap the image to view it full screen, then double-tap or pinch.
 
 ### 1. Paste Without Repeated Prompts (iOS 16+)
 
@@ -123,7 +129,9 @@ In the system keyboard list, tap **Unic** and turn on **Allow Full Access** to s
 <Step>
 ### Switch and Try It
 
-In a field that supports third-party keyboards, hold the globe key and choose **Unic**. In Unic, open **Settings → Keyboard** to check setup status and adjust key sounds and haptics.
+In Unic, open **Settings → Keyboard → Switch → Try the keyboard**. Hold the globe key and choose **Unic**. You can also adjust key sounds and haptics on this page.
+
+**Keyboard added** confirms installation only. **Full Access was detected recently** describes the last check. To verify the current setting, open **Settings → General → Keyboard → Keyboards → Unic** in iOS and check **Allow Full Access**.
 </Step>
 </Steps>
 
@@ -173,7 +181,7 @@ Unic preserves the format the source app shares for PNG, JPEG, TIFF, WebP, GIF, 
 
 You can select a device marked **Paired** even when it’s offline. **Relay available** means Unic has a Relay route. When available, **Retry failed transfers** resends only items eligible for retry to the affected devices.
 
-Tap **Unic ↗** to open the app. This does not save or send your draft. If iOS keeps the share sheet open, you can still send from there or open Unic manually.
+Tap **Unic ↗** to open the app. This does not save or send your draft. If iOS keeps the share sheet open, you can still send from there. If **Retry failed transfers** appears, tap it to retry without sharing the items again.
 
 To add Unic to Favorites in the share sheet, follow the steps in **Settings → Share** in Unic.
 
@@ -209,22 +217,24 @@ The **Sync to Unic** action requires Unic version 3.2.0 or later on your iPhone 
 
 1. Create a shortcut in Apple Shortcuts and add the built-in **Get Clipboard** action.
 2. Add Unic's **Sync to Unic** action right after it and make sure **Content** uses the clipboard output from the previous step.
-3. Choose a paired device in **Target Device**. Leaving it empty uses **Unic → Settings → Shortcuts → Default target device** (to send to every device, select **All paired devices** there and leave **Target Device** empty in the action).
+3. To send to just one device, select it in **Target Device**. If you leave it empty, Unic uses **Settings → Shortcuts → Sync target**. The default is **All paired devices**.
 </Step>
 <Step>
 ### Verify Receipt
 
-1. Keep the receiving device online and copy a fresh test string on the sender (such as `Unic Shortcuts test 01`; change the number each retry).
+1. Keep the receiving device online and copy some new test text on the sender.
 2. Run the shortcut and allow clipboard access if prompted.
-3. Open Unic history on the receiving device and confirm the exact string arrives. A **Synced** message on the sender can mean the send is queued—always verify in the receiver's history.
+3. Check the result. The shortcut shows **Synced** only after every target device confirms receipt. Open Unic on the receiving device and look for the new item in history.
 </Step>
 </Steps>
 
-If you see **Target device is unavailable**, Unic stops the send—check pairing status and select the target device again. If the text still does not arrive, check device connectivity or [Hybrid Relay](./hybrid-relay) settings and retry with a new test string.
+- If results differ, the shortcut shows a device count for each status. **Relay stored** means [Hybrid Relay](./hybrid-relay) has stored the encrypted item. If you see **Receipt unconfirmed**, check the receiving device’s history before resending.
+- **Nothing was sent** means Unic saved the item in local history only. Open it and tap **Send to** to choose a device.
+- If the selected device is unavailable or Unic can’t read the default target, the shortcut stops without sending to another device. Check pairing and select the target again.
 
 ### 5. Live Transfer Progress & Dynamic Island
 
-Open **Clipboard → … → Transfers** at the top right. During a transfer from **Send to**, you can also tap the sending bar at the bottom.
+Open **Clipboard → … → Transfers** at the top right, or tap the progress bar at the bottom while sending. This view also tracks transfers started when you take a photo, select photos or files, or sync the clipboard. Items saved only on this device don’t appear here.
 
 - **Send** shows progress and results for each device. If **Retry** appears, tap it to resend to that device.
 - **Receive** lists incoming items. If an item wasn’t copied automatically, tap **Copy** when available.

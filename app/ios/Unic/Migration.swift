@@ -41,17 +41,19 @@ struct MigrationPage: View {
       HStack {
         if phase == .unlock {
           Button { phase = .welcome; passphrase = ""; authError = false } label: {
-            Glyph("chevron-left", 18).frame(width: 34, height: 34).floatingGlass()
+            Glyph("chevron-left", 18).frame(width: 34, height: 34).floatingGlass().controlTarget()
           }.accessibilityLabel("Back").accessibilityIdentifier("setup-back-to-detected")
         }
-        Spacer()
+        Spacer(minLength: 0)
+        Text(label("stepBadge")).font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 6)
+          .background(Color.secondary.opacity(0.12), in: Capsule())
+        Spacer(minLength: 0)
         if [.welcome, .unlock, .failed, .conflict].contains(phase) {
           Button(label("skip")) { confirmingSkip = true }
             .accessibilityIdentifier("setup-skip-migration")
         }
-      }.foregroundStyle(.secondary).font(.system(size: 15, weight: .semibold))
-        .overlay(Text(label("stepBadge")).font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 6)
-          .background(Color.secondary.opacity(0.12), in: Capsule())).padding(.horizontal, 20).frame(height: 52)
+      }.foregroundStyle(.secondary).font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 20).frame(minHeight: 52)
       ScrollView {
         VStack(spacing: 16) {
           switch phase {

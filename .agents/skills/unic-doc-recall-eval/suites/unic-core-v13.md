@@ -1,7 +1,7 @@
 # Suite: unic-core-v13
 
 - **Version**: `v13` (updated 2027-01-01)
-- **Verified**: `bb9da5190`
+- **Verified**: `41a42ac`
 - **Model** follows the [evaluator selection rules](../SKILL.md#choose-the-evaluator-before-red). Use one fresh read-only context per question.
 - **Coverage**: 15 questions, **61 objective boolean assertions**
 - **Targets** include observability, Desktop and local service contracts, release evidence and shared development rules. This version makes the requested evidence explicit for tracing, crash reporting, offline export, CI, Relay and release attribution.

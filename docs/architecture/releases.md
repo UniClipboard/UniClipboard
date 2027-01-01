@@ -102,9 +102,14 @@ paths:
   - .github/prompts/ios-appstore-changelog.codex.md
   - tools/ci
   - app/android/build.gradle
-  - app/android/build.gradle
 ---
 # Product builds and CLI releases
+
+<a id="native-application-updates"></a>
+<a id="mobile-candidates"></a>
+
+See [native application updates](../contracts/release-desktop-contract.md#native-application-updates)
+and [mobile candidates](../contracts/release-mobile-contract.md#mobile-candidates) for platform-specific delivery.
 
 | Task | Start here |
 |---|---|

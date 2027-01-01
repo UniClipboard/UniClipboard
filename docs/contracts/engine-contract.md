@@ -1,5 +1,13 @@
 # Engine 公共契约 v0.1
 
+<a id="63-device-selection-and-temporary-transfer"></a>
+<a id="sync-settings-and-file-ownership"></a>
+<a id="lan-direct-transfers"></a>
+
+See [device selection and temporary transfer](engine-clipboard-contract.md#63-device-selection-and-temporary-transfer),
+[sync settings and file ownership](engine-clipboard-contract.md#sync-settings-and-file-ownership)
+and [LAN Direct transfers](engine-clipboard-contract.md#lan-direct-transfers).
+
 > The [device contract](device-contract.md) and [identity architecture](../architecture/identity-and-trust.md) govern device identity, approval, pairing and per-instance bindings. Use them for device and pairing DTOs. A device list presents one row per device with its bindings. Export pairing material only through the explicit export operation.
 
 - Scope: the public Go packages `github.com/uniclipboard/unic/engine` and `github.com/uniclipboard/unic/engine/api` and their host-facing semantics. The [mobile binding](../architecture/overview.md#mobile-clients-and-in-process-engine) embeds the same Engine in the Swift iOS host and the Android sync process.

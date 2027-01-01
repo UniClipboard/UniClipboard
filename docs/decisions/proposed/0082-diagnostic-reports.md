@@ -59,7 +59,7 @@ and keep the ZIP available for local inspection.
 ## What the user sees
 
 The following flow describes the proposal. For the current labels and
-confirmation summary, see [Share report](../../contracts/desktop-settings-contract.md#client-diagnostics).
+confirmation summary, see [Share report](../../contracts/observability-contract.md#report-contents-and-delivery).
 
 1. Open **Diagnostics** and choose the proposed **Share with support** action. Prepare a snapshot
    locally. Show the recipient, time range, record count, size, omitted data

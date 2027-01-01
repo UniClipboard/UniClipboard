@@ -417,16 +417,6 @@ def release_platforms(path):
         if name == "index.ts":
             return {"android"}
         return ANDROID_IOS
-    # Shared assets and helpers copied by app/harmonyos/scripts/prepare-ui.sh.
-    if path in {
-        "app/expo/assets/icon.png", "app/expo/src/screens/pairing/fingerprintCat.ts",
-        "app/expo/src/screens/pairing/catPixels.ts", "app/expo/src/utils/wordSelection.ts",
-        "app/expo/src/utils/pullToDismiss.ts", "app/expo/src/utils/domainColor.ts",
-        "app/expo/src/navigation/floatingBarScroll.ts",
-    }:
-        return {"android", "harmonyos"}
-    if path == "app/.nvmrc" or path.startswith("app/expo/"):
-        return {"android"}
     return set()
 
 
@@ -1081,7 +1071,7 @@ def cmd_render_prompt(args):
             "npm package behavior, and shared Go Engine in `engine/` and shared `internal/`)."
         ),
         "android": (
-            "Android app (`app/expo/` Android behavior, `bindings/mobile/`, and the in-process Go Engine compiled from "
+            "Android app (`app/android/` native UI and host, `bindings/mobile/`, and the in-process Go Engine compiled from "
             "`engine/`, shared `internal/`, `plugin/`, and `sourceapp/` — including sync, pairing, clipboard handling, "
             "Relay/LAN transport, Android migration, and sharing)."
         ),

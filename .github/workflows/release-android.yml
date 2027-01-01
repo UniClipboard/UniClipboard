@@ -88,7 +88,6 @@ jobs:
       build_x86_64: ${{ steps.apk_targets.outputs.build_x86_64 }}
     env:
       BUILD_AAB: ${{ inputs.publish || inputs.publish_play || inputs.build_aab }}
-      EXPO_NO_TELEMETRY: '1'
       UNIC_MOBILE_VARIANT: production
       UNIC_MOBILE_RELEASE_PLATFORM: android
     steps:
@@ -102,11 +101,6 @@ jobs:
           cache-dependency-path: |
             go.sum
             bindings/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: app/.nvmrc
-          cache: npm
-          cache-dependency-path: app/expo/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -153,40 +147,20 @@ jobs:
           UNIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
           UNIC_POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_KEY }}
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006" ./bindings/scripts/build-mobile.sh
-      - name: Prepare Android project
-        working-directory: app/expo
-        run: |
-          npm ci --no-audit --no-fund
-          npx expo prebuild --platform android --no-install
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Build Android release APKs (and optional AAB)
-        working-directory: app/expo/android
+        working-directory: app/android
         run: |
           gradle_args=(--build-cache --stacktrace '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1536m')
           read -ra apk_abis <<< "$APK_ABIS"
           for abi in "${apk_abis[@]}"; do
-            ./gradlew "${gradle_args[@]}" :app:assembleRelease \
-              -PreactNativeArchitectures="$abi" \
-              -PunicAbiFilters="$abi" \
-              -Pexpo.useLegacyPackaging=true \
-              -Pandroid.enableBundleCompression=true
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned-$abi.apk"
+            sh gradlew "${gradle_args[@]}" assembleRelease -PunicChannel=direct -PunicAbiFilters="$abi"
+            cp build/outputs/apk/release/unic-android-release-unsigned.apk "$RUNNER_TEMP/unsigned-$abi.apk"
           done
           if [[ "$BUILD_AAB" == true ]]; then
-            # APKs are already staged. Regenerate the manifest and JS bundle for Play.
-            cd ..
-            # Expo ignores --reset-cache in CI. Keep Play transforms out of the APK cache.
-            export TMPDIR EXPO_PUBLIC_UNIC_PLAY=1
-            TMPDIR=$(mktemp -d "$RUNNER_TEMP/unic-play-metro.XXXXXX")
-            npx expo prebuild --platform android --no-install --clean
-            cd android
-            ./gradlew "${gradle_args[@]}" :app:bundleRelease \
-              -PreactNativeArchitectures=arm64-v8a,x86_64 \
-              -PunicAbiFilters=arm64-v8a,x86_64 \
-              -Pexpo.useLegacyPackaging=false \
-              -Pandroid.enableBundleCompression=false
+            sh gradlew "${gradle_args[@]}" bundleRelease -PunicChannel=play -PunicAbiFilters=arm64-v8a,x86_64
           fi
       - name: Sign and verify candidate
         env:
@@ -203,36 +177,16 @@ jobs:
           aligned=$(mktemp --suffix=.apk)
           trap 'rm -f "$keystore" "$lineage" "$aligned"' EXIT
           printf '%s' "$ANDROID_UPLOAD_KEYSTORE" | base64 --decode > "$keystore"
-          legacy_keystore=app/expo/android/app/debug.keystore
+          # Public proof exported from the signed 272 and 273 releases. No legacy private key.
+          base64 --decode release/android-signing-lineage.b64 > "$lineage"
+          echo "4d5dba89742db676aa86877db90043dcd97d0b98e71d351398db281371751879  $lineage" | sha256sum -c -
           legacy_expected_sha256=fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
-          legacy_actual_sha256=$(keytool -list -v -keystore "$legacy_keystore" -alias androiddebugkey -storepass android \
-            | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')
-          if [[ "$legacy_actual_sha256" != "$legacy_expected_sha256" ]]; then
-            echo "error: legacy Android debug.keystore SHA-256 mismatch: got $legacy_actual_sha256" >&2
-            exit 1
-          fi
           cfg=$(python3 -B tools/release/mobile.py config)
           version=$(printf '%s' "$cfg" | jq -er .android.version)
           build=$(printf '%s' "$cfg" | jq -er .android.build_number)
           mkdir -p dist/mobile-android
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$build_tools/apksigner" rotate \
-            --out "$lineage" \
-            --old-signer \
-              --ks "$legacy_keystore" \
-              --ks-key-alias androiddebugkey \
-              --ks-pass pass:android \
-              --key-pass pass:android \
-              --set-installed-data true \
-              --set-shared-uid false \
-              --set-permission true \
-              --set-rollback false \
-              --set-auth false \
-            --new-signer \
-              --ks "$keystore" \
-              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
-              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
-              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD
+          expected_lineage=$("$build_tools/apksigner" lineage --print-certs --in "$lineage")
           checksum_files=()
           read -ra apk_abis <<< "$APK_ABIS"
           for abi in "${apk_abis[@]}"; do
@@ -244,18 +198,13 @@ jobs:
             esac
             apk_name="unic-android-${version}-${build}-${abi}.apk"
             apk_out="dist/mobile-android/${apk_name}"
-            "$build_tools/zipalign" -p -f 4 "$RUNNER_TEMP/unsigned-$abi.apk" "$aligned"
+            "$build_tools/zipalign" -P 16 -f 4 "$RUNNER_TEMP/unsigned-$abi.apk" "$aligned"
             "$build_tools/apksigner" sign \
               --v1-signing-enabled false \
-              --v2-signing-enabled true \
+              --v2-signing-enabled false \
               --v3-signing-enabled true \
               --rotation-min-sdk-version 28 \
               --lineage "$lineage" \
-              --ks "$legacy_keystore" \
-              --ks-key-alias androiddebugkey \
-              --ks-pass pass:android \
-              --key-pass pass:android \
-              --next-signer \
               --ks "$keystore" \
               --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
               --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
@@ -263,7 +212,13 @@ jobs:
               --out "$apk_out" \
               "$aligned"
             unzip -Z1 "$apk_out" | grep -Fx "lib/$abi/libgojni.so"
+            "$build_tools/zipalign" -c -P 16 4 "$apk_out"
             "$build_tools/apksigner" verify --verbose --print-certs "$apk_out"
+            actual_lineage=$("$build_tools/apksigner" lineage --print-certs --in "$apk_out")
+            if [[ "$actual_lineage" != "$expected_lineage" ]]; then
+              echo "error: Android signing certificates or upgrade permissions changed" >&2
+              exit 1
+            fi
             python3 -B tools/release/mobile.py record-candidate android "$apk_out" "dist/mobile-android/$receipt" \
               --aapt2 "$build_tools/aapt2" \
               --apksigner "$build_tools/apksigner" \
@@ -276,7 +231,7 @@ jobs:
             aab_out="dist/mobile-android/${aab_name}"
             jarsigner -keystore "$keystore" -storepass:env ANDROID_UPLOAD_STORE_PASSWORD \
               -keypass:env ANDROID_UPLOAD_KEY_PASSWORD -signedjar "$aab_out" \
-              app/expo/android/app/build/outputs/bundle/release/app-release.aab "$ANDROID_UPLOAD_KEY_ALIAS"
+              app/android/build/outputs/bundle/release/unic-android-release.aab "$ANDROID_UPLOAD_KEY_ALIAS"
             jarsigner -J-Duser.language=en -J-Duser.country=US -verify "$aab_out" | grep -Fx 'jar verified.'
             jar="$RUNNER_TEMP/bundletool.jar"
             curl -fsSL https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$jar"
@@ -288,11 +243,126 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: mobile-android-candidate
-          path: dist/mobile-android/
+          # Direct downloads contain the APK alone. Keep ADB from selecting
+          # incremental installation when testing an extracted artifact.
+          path: |
+            dist/mobile-android/
+            !dist/mobile-android/*.idsig
           if-no-files-found: error
 
-  play:
+  upgrade:
     needs: build
+    # A non-publishing run intentionally skips the upstream release-gate.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - previous: 3.9.0-272
+            tag: android/v3.9.0-build.272
+            digest: 2e845c6ee6a4ba591513120b30cb322fd1b9a981578ead4233accf2ac0f15bb3
+            image: default
+            pages: 4096
+          - previous: 3.10.0-273
+            tag: android/v3.10.0-build.273
+            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
+            image: default
+            pages: 4096
+          - previous: 3.10.0-273
+            tag: android/v3.10.0-build.273
+            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
+            image: google_apis_playstore_ps16k
+            pages: 16384
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-android-candidate
+          path: dist/mobile-android
+      - name: Verify upgrade inputs
+        working-directory: dist/mobile-android
+        env:
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+          PREVIOUS: ${{ matrix.previous }}
+          TAG: ${{ matrix.tag }}
+          DIGEST: ${{ matrix.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(jq -er .source_sha x86_64-candidate.json)" = "$SOURCE_SHA"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "unic-android-$PREVIOUS-x86_64.apk" --output previous.apk
+          echo "$DIGEST  previous.apk" | sha256sum -c -
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools emulator system-images;android-35;${{ matrix.image }};x86_64
+      - name: Check signed APK upgrade and retained data
+        env:
+          SYSTEM_IMAGE: system-images;android-35;${{ matrix.image }};x86_64
+          PAGES: ${{ matrix.pages }}
+        run: |
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/upgrade-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name unic-upgrade --device pixel_7 --package "$SYSTEM_IMAGE"
+          config="$ANDROID_AVD_HOME/unic-upgrade.avd/config.ini"
+          sed -i '/^hw.clipboard *=/d' "$config"
+          echo 'hw.clipboard = no' >> "$config"
+          # The 16 KiB Play image runs first-boot setup services alongside the app.
+          ram=4096
+          if [[ "$PAGES" == 16384 ]]; then ram=6144; fi
+          "$ANDROID_HOME/emulator/emulator" -avd unic-upgrade -port 5554 -memory "$ram" \
+            -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader \
+            -feature -Vulkan > "$RUNNER_TEMP/upgrade-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          # ADB can reconnect during boot. Require consecutive ready probes
+          # like mobile-native.yml before starting the single upgrade attempt.
+          boot_ready() {
+            local ready
+            ready=$(timeout 5s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null) || return 1
+            [[ ${ready%$'\r'} == 1 ]] || return 1
+            if [[ "$PAGES" == 16384 ]]; then
+              timeout 5s adb -s emulator-5554 shell \
+                "test \"\$(settings get global device_provisioned)\" = 1 && test \"\$(settings get secure user_setup_complete)\" = 1" 2>/dev/null
+            fi
+          }
+          stable=0
+          deadline=$((SECONDS + 240))
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo 'Android emulator exited during boot' >&2
+              exit 1
+            fi
+            if boot_ready; then
+              stable=$((stable + 1))
+              if (( stable == 5 )); then break; fi
+            else
+              stable=0
+            fi
+            sleep 2
+          done
+          if (( stable != 5 )); then
+            echo 'Android emulator did not become ready' >&2
+            exit 1
+          fi
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          folder=dist/mobile-android
+          apk=$(jq -er .artifact.name "$folder/x86_64-candidate.json")
+          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade.json --pages "$PAGES"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-upgrade-${{ matrix.previous }}-${{ matrix.pages }}
+          path: upgrade.json
+          if-no-files-found: warn
+
+  play:
+    needs: [build, upgrade]
     outputs:
       app: ${{ steps.upload.outputs.app }}
       version_code: ${{ steps.upload.outputs.version_code }}
@@ -359,7 +429,7 @@ jobs:
             --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
 
   deliver:
-    needs: build
+    needs: [build, upgrade]
     if: inputs.publish
     runs-on: ubuntu-24.04
     environment: Production

@@ -5,7 +5,7 @@ description: 在桌面端或 iPhone 上分享一次诊断报告、复制编号�
 
 向 Unic 支持团队反馈问题时，桌面端和 iPhone 可以只发报告编号，无需附上日志文件。
 
-想先在本机检查日志，或不想上传报告，可以在电脑上选择 **导出诊断日志**，在 iPhone 上点按 **导出诊断包**。Android 请[导出诊断包](#iphone-或-android-剪贴板不同步)。
+想先在本机检查日志，或不想上传报告，可以在电脑上选择 **导出诊断日志**，在 iPhone 上点按 **导出诊断包**。在 Android 上请[查看同步状态后反馈](#反馈-android-同步问题)。
 
 ## 在桌面端分享诊断报告
 
@@ -95,7 +95,7 @@ description: 在桌面端或 iPhone 上分享一次诊断报告、复制编号�
 
 如果想直接查看每次复制走了哪条传输路径，也可以在同页开启[本地审计](../core-features/audit-log)。
 
-## iPhone 或 Android 剪贴板不同步
+## iPhone 剪贴板不同步
 
 <Steps>
 <Step>
@@ -145,30 +145,9 @@ description: 在桌面端或 iPhone 上分享一次诊断报告、复制编号�
   </figure>
 </div>
 
-### Android 保存 ZIP
+## 反馈 Android 同步问题
 
-在弹窗中选择 **导出文件**，在系统文件选择器里选好文件夹（如 **下载**），再点按 **保存**。
-
-<div className="my-4 grid gap-4 sm:grid-cols-2">
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-settings.png" alt="在 Android 设置的「支持」分组中打开「诊断日志」。" className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">在 Android 设置的「支持」分组中打开「诊断日志」。</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-start-recording.png" alt="开启 Android 详细记录。复现问题后点按「导出诊断包」。" className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">开启 Android 详细记录。复现问题后点按「导出诊断包」。</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-export-dialog.png" alt="在 Android 导出对话框中选择「导出文件」。" className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">在 Android 导出对话框中选择「导出文件」。</figcaption>
-  </figure>
-  <figure className="m-0 max-w-[280px]">
-    <img src="/images/docs/diagnostic-logs/android-save-picker.png" alt="在 Android 文件选择器中选择位置并点按「保存」。" className="m-0 w-full rounded-xl border" loading="lazy" />
-    <figcaption className="mt-2">在 Android 文件选择器中选择位置并点按「保存」。</figcaption>
-  </figure>
-</div>
-
-如果只需要导出已有日志，直接点按 **导出诊断包**。如果手机端还没进入设置就闪退，请在反馈中说明屏幕提示。若问题涉及电脑，也可在电脑上分享报告或导出日志。
+打开 **设置 → 诊断日志** 查看网络活动和日志级别。反馈时请注明页面上的状态、Android 和 Unic 的版本、发生时间及复现步骤。如果问题涉及电脑或 iPhone，也可一并导出对应设备的诊断 ZIP。
 
 ## 提交反馈
 

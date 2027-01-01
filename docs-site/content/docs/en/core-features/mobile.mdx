@@ -1,6 +1,6 @@
 ---
 title: Mobile (iOS & Android)
-description: Use Unic on iPhone, iPad, and Android—iOS keyboard sync, Share Sheet, and Shortcuts, plus Android background clipboard access, file sharing, and migration.
+description: Use the Unic keyboard and Share Sheet on iPhone and iPad, or set up background sync and send files from Android.
 ---
 
 The Unic mobile app (iOS and Android) embeds the full sync engine with a local database right on your device, pairing directly with your desktop and CLI devices over end-to-end encrypted connections.
@@ -9,20 +9,14 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 
 - **Local History & Search**: Browse text, links, images, files, and folders (up to 200 items in the folder viewer) with keyword search, tag filters, and multi-select. When you copy or receive [the same content](./history-and-search#copying-or-receiving-the-same-content-again) again, the history list and iOS keyboard show the latest recording time for the existing item.
 - **Send Directly**: Tap the bottom `+` menu to take a photo, pick images from your photo library, or select files from the system document picker.
-  - On Android, if a device disconnects while you use **Photo library**, stay on the Unic home screen after choosing a photo. If Unic saves the photo but finds no available device, it can wait up to 30 seconds. It only waits for devices connected before you opened the library. It tries sending once to those that reconnect with file sync still enabled.
-  - Tap **Cancel**, leave the home screen, or switch apps to stop waiting. The photo stays in your history. If you see **Saved on this device. Not sent.**, tap **Send to** to choose a device. Once the file arrives on Windows, [copy the picture or the original file from history](./history-and-search#browse--restore).
-- Open **Devices → Add Device** and select the [nearby device](./devices) matching the other device’s 4-digit label. Compare the full fingerprint on both devices. On iOS, turn on **I verified the fingerprint** and tap **Approve and allow sync**. Confirm on the other device too.
-  - If the other device is missing, look under **Can’t find a nearby device? Try another way to connect**. Tap **Scan pairing QR code** or **Enter 6-digit code**. To enter the code on the other device instead, tap **Show This Device’s Code**.
-  - On Android, opening **Devices → Scan QR** or canceling a scan won’t pause sync with paired devices. If you return to the phone’s home screen while scanning, Unic follows your background sync settings.
-  - To limit sync to your local network, choose **Access → Local network** on iOS or **Advanced → LAN Direct only** on Android.
-  - After switching networks, open **Devices** to check the [connection status](./devices#manage-devices--pause-sync). A device shows **Online** on iOS or **Connected** on Android if any approved path is connected with automatic sync on.
-  - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).
+  - On Android, find the new item in **Clipboard**. To choose a recipient, open the item and tap **Send to**. When a photo arrives on Windows, you can [copy the picture or the original file from history](./history-and-search#browse--restore).
+- **Pair devices**. Open **Devices → Add device** to discover nearby devices, scan a QR code, or use a pairing code. Compare the full fingerprint on both devices before you approve. On iOS, turn on **I verified the fingerprint** and tap **Approve and allow sync**. Follow the [pairing steps for your device](./devices).
 - Devices already paired through Tailcat can [invite you to enable LAN Direct](./devices#enable-lan-direct-for-paired-devices). Keep Unic in the foreground and check **Devices** for requests. In the device details, you can toggle automatic sync separately for the local network and Tailcat.
 - **Save images and files**. On iOS, open the item and tap the down arrow. Save image entries to Photos and videos or other files to Files. On Android, long-press a card or tap **More** in details. Choose **Save to gallery** for a single image or video, or **Save file** for other files.
-- Open **Settings → Storage** to [check usage and free up space](#manage-files-received-over-lan), set a storage limit or [import v1 history](../migration/v1-to-v2). Export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. On iPhone, you can also [share a report](../help/export-diagnostic-logs#share-a-report-on-iphone) here and send the ID to support. Builds with telemetry also show a telemetry switch in Settings.
+- Open **Settings → Storage** to [check usage and free up space](#manage-files-received-over-lan) or set a storage limit. On iOS you can also [import v1 history](../migration/v1-to-v2) and [export diagnostic logs](../help/export-diagnostic-logs). On iPhone, open **Settings → Diagnostic logs** to [share a report](../help/export-diagnostic-logs#share-a-report-on-iphone) and send the ID to support. Builds with telemetry also show a telemetry switch in Settings.
 - **Cloud & Hybrid Relay**
-  - Sign in to Unic Cloud under **Settings → Cloud Services**. On iPhone or iPad, tap **Enable Cloud Relay** to use official [Hybrid Relay](./hybrid-relay).
-  - To run your own relay, go to **Settings → Advanced network → Hybrid Relay** and tap **[Self-hosting guide](./self-hosting-relay)**. Once your relay is ready, enter and save the **Server URL**, then turn on **Enable Hybrid Relay**.
+  - On iPhone or iPad, sign in under **Settings → Cloud Services**, then tap **Enable Cloud Relay**. On Android, open **Settings → Account → Sign in with browser**. See [Hybrid Relay](./hybrid-relay) for offline delivery.
+  - On iOS, open **Settings → Advanced network → Hybrid Relay** to set a custom server URL. On Android, open **Settings → Advanced network** to check relay status and find the [self-hosting guide](./self-hosting-relay).
   - If you switch apps or lose your connection while Unic renews your session, reopen Unic when you’re back online. It can finish renewing your session automatically.
   - If your account under **Settings → Cloud Services** shows **Sign in again**, tap the account and choose **Sign in again**. Choosing **Sign out** stops official Hybrid Relay on this device.
 
@@ -52,7 +46,9 @@ When you or [automatic cleanup](./history-and-search#auto-cleanup) remove the la
 
 Open **Settings → Storage** to see estimated usage for the app, files received over LAN, database, cache and other data. The **App storage limit** (4 GiB by default) limits Engine-managed content, not the total disk usage of Unic. Files received through LAN Direct and kept in the private inbox, the app itself, database overhead and temporary previews or exports can add to the total outside that limit. If the app size is unavailable, Unic displays an estimate of local data instead.
 
-Tap **Clean up temporary files** and confirm to remove previews, share and diagnostic exports older than 24 hours, and unused received files with no history items left. This keeps your history and saved copies. Received files still in use or being received are not removed. If cleanup cannot finish, some files may already have been removed; check the updated usage and try again later.
+On Android, tap **Clear local previews** and confirm to free the space used by cached previews. Your history stays in place.
+
+On iOS, tap **Clean up temporary files** and confirm to remove previews, share and diagnostic exports older than 24 hours, and unused received files with no history items left. Files being received or still in use stay in place.
 
 ### File and image sync notes
 
@@ -72,7 +68,7 @@ Scripts and automation tools can use the [HTTP API](../cli/external-clipboard-ap
 HTTP sends the token and clipboard data without encryption. For access from other devices, use a trusted network. Turn on **Local network** on iOS or set **Listen address** to `0.0.0.0` on Android. Both options expose the service on all network interfaces.
 </Callout>
 
-1. Open **Settings** in Unic. On iOS or iPadOS, tap **Extensions & permissions → External access**. On Android, tap **Extensions → External access**.
+1. Open **Settings** in Unic. On iOS or iPadOS, tap **Extensions & permissions → External access**. On Android, tap **External access**.
 2. Check **Allow reading** and **Allow writing**. Both are on by default. Turn off any permission your tool doesn’t need. Subscriptions require read access.
 3. For a tool on the same device, keep port `17420`. Leave **Local network** off on iOS. On Android, keep **Listen address** set to `127.0.0.1`.
 4. Tap **Show access token** on iOS or **Show or create token** on Android. Enter the token in your trusted tool’s Bearer token field, then hide it.
@@ -244,40 +240,28 @@ Open **Clipboard → … → Transfers** at the top right, or tap the progress b
 
 ## Android Highlights
 
-<div className="my-4 flex flex-wrap justify-center gap-6">
-  <img
-    src="/images/docs/core-features/android-clipboard-list.png"
-    alt="Android card-based clipboard history showing text, links, images, and files"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-  <img
-    src="/images/docs/core-features/android-sync-settings.png"
-    alt="Android Clipboard Sync and background settings screen"
-    className="w-[220px] rounded-2xl border shadow-sm"
-  />
-</div>
-
 ### Bottom Navigation and the Add Button
 
-When you scroll down in **Clipboard**, **Devices**, or **Settings**, the bottom bar collapses to show only the current tab’s icon.
+Use the bottom bar to switch between **Clipboard**, **Devices**, and **Settings**. Tap a tab or slide the selection to it and release.
 
-- To switch tabs, tap that icon or scroll up to expand the bar. The bar also expands when you return to the tab.
-- In **Clipboard**, the `+` button shrinks as the bar collapses. Tap the smaller `+` to open the add menu without expanding the bar first.
+When you scroll down in **Clipboard**, the bar collapses to the tab icon. Tap it or scroll back up to expand the bar. The `+` button still opens the add menu while the bar is collapsed.
 
-In wider windows, Unic shows a side navigation bar that stays visible as you scroll.
+In **Clipboard**, tap a card to see its details or double-tap to copy it. To keep a card at the top, press and hold it, then tap **Pin**. Tap **Unpin** to undo this.
+
+**Grid** and **List** show thumbnails for supported image files. To find a photo you received as a file, tap **Search → File**. For a picture you copied directly, choose **Search → Image**.
 
 ### Background Auto-Sync
 
-Open **Settings → Background**, turn on **Background auto-sync**, and grant the prompted permissions:
+Open **Settings → Background**, turn on **Background**, and tap **Continue**. Allow notifications if Android asks. First-time setup turns on both background directions and the persistent notification.
 
-- **Persistent service notification**: Recommended for better background reliability.
-- **Ignore battery optimization**: Prevents power-saving modes from stopping background sync.
-- **Continue background sync on mobile data**: Turn off to sync in the background on Wi-Fi only.
-- **Download from remote / Upload local clipboard**: Control background receive and send directions independently.
+- **Receive in background** works when **Auto-copy received** is on. **Send in background** works when **Auto-send copied** is on and you've set up clipboard access.
+- Keep **Persistent service notification** on to help Android keep Unic running. Use **Ignore battery optimizations** to open the Android power settings and allow Unic to run in battery saver.
+- Turn off **Use mobile data in the background** to limit background sync to Wi-Fi.
+- To pause background sync, turn off **Background**. Turn it back on to resume with your previous options.
 
 ### Background Clipboard Access Methods
 
-Android prevents background apps from reading the clipboard directly. Go to **Settings → Background → Background reading** to choose a method (if you choose **Timed polling**, the settings row displays **Polling**):
+To send what you copy in other apps, open **Settings → Background → Background clipboard access** and choose a method. Then follow the permission steps shown below the setting.
 
 | Method | Experience & Trade-offs | Requirements |
 |---|---|---|
@@ -285,7 +269,9 @@ Android prevents background apps from reading the clipboard directly. Go to **Se
 | **ADB events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must re-run after reinstalling) |
 | **Timed polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; may interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
 
-After selecting Shizuku, **Ready** appears once the clipboard service connects. If you see **Clipboard service connection failed**, tap **Open Shizuku** and restart Shizuku; the page updates automatically once connected.
+After setting up a method, look for **Access configured**. If Shizuku is unavailable, tap **Open Shizuku or its setup guide**, start Shizuku, then return and tap **Refresh**.
+
+If you also want Unic to capture codes from new text messages, turn on **Capture SMS verification codes**. After granting SMS permission, turn it on again to confirm. Captured codes can enter your history and sync to trusted devices.
 
 ### In-App Updates & F-Droid
 
@@ -295,7 +281,7 @@ After selecting Shizuku, **Ready** appears once the clipboard service connects. 
   - To try preview builds, back up important data, then turn on **Settings → About → Update to beta**. Review the risks and tap **Accept risks and enable** to switch to `alpha` and check for updates immediately. This doesn’t enroll you in Google Play testing.
   - When an update is available, tap **Download (recommended)** or **Download from GitHub**. The dialog shows a progress bar right away and a percentage when available.
   - Tap **Hide progress** to keep downloading while you use Unic. You can check progress in **Settings → About**. To stop the download, tap the button showing the percentage, then tap **Cancel download**.
-- **[F-Droid](https://f-droid.org/) build**: Updates via F-Droid instead of the in-app updater, supports both QR code and 6-digit code pairing, keeps local diagnostic log export, and disables telemetry uploads by default.
+- **[F-Droid](https://f-droid.org/) build**: Get updates through F-Droid. This build supports QR and 6-digit code pairing and disables telemetry uploads by default.
 
 ## Background Suspension & Offline Delivery
 

@@ -76,7 +76,9 @@ xcodebuild -project app/ios/Unic.xcodeproj -scheme Unic -configuration Release \
   -derivedDataPath /tmp/unic-ios CODE_SIGN_IDENTITY=-
 ```
 
-For Android, from `app/expo`:
+For [native Android acceptance](../../android/README.md#原生回归测试), use the Compose
+instrumentation APKs and release share probe. Historical Android flow definitions
+remain available for porting. A demo shell is no longer built.
 
 ```sh
 (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a)
@@ -91,19 +93,16 @@ node e2e/run.mjs --platform android --device emulator-5554 \
   --app ../expo/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Clear the Metro cache when changing the runtime (use `--reset-cache` with
-`expo export:embed`). The Android CI demo build uses its own temporary directory
-for Metro's transform cache. Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time
+Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time
 for the default `shell` suite and for `--suite account`. In English or Simplified
 Chinese, the account flow
 captures the collapsed and expanded Danger Zone, visits both confirmation
 dialogs, cancels deletion, and checks that reopening the page collapses it.
 
-Run one demo feature on an already booted emulator and capture PR evidence in
-the same run:
+Record demo evidence with a simulator ID and demo app.
 
 ```sh
-node e2e/run.mjs --platform android --device emulator-5554 --app /path/to/demo.apk \
+node e2e/run.mjs --platform ios --device <simulator-uuid> --app /path/to/demo.app \
   --suite shell --flow search --record-video
 ```
 
@@ -198,8 +197,6 @@ node e2e/run.mjs --suite shell --flow shell --platform android --device "$ANDROI
   --app "$DEMO_APK" --build-source "$BUILD_SOURCE" --record-video --output "$output"
 node ../expo/scripts/designspec/run.mjs --device-sheet-video "$output/shell/video.mp4" --json > "$output/gate.json"
 ```
-
-`shell` 连续打开同一台已配对设备五次，每次检查重命名框后返回设备列表。CI 保留 `shell/video.mp4` 和 `device-sheet.json`。本地可单独重复最后一条命令回放录像。
 门禁逐帧跟踪居中的拖拽把手，以 600 像素高归一化。面板进入上半屏时背景应已变暗，入场至停稳期间把手不得向下回跳超过 2 个归一化像素或短暂消失。打开次数不符、录像缺失或解码失败也会阻断。常规 `npm run verify` 检查详情弹层的固定高度并运行判定器测试，Android 模拟器任务单独验收实际录像。
 
 ### Android pairing scanner
@@ -257,7 +254,7 @@ screenshots. Inspect that directory for failures. The harness omits raw
 driver output because it can include screen content.
 
 The ten-PR batch, scheduled checks and manual checks run the mobile preflight,
-Android demo shell and Engine-enabled native suites on iOS and Android.
+the iOS live suite and the standalone Android instrumentation and release share checks.
 Lightweight PR checks do not start a simulator or emulator. CI uploads receipts, sanitized
 JSON and JUnit reports, selected PNGs, sanitized failure traces and validated failure videos from opted-in synthetic flows. See [failure diagnostics](../../../e2e/mobile/README.md#diagnose-a-failed-flow). Preserve the first
 failure before repeating a run with the same artifact and test source.

@@ -108,3 +108,4 @@
 | 0083 | [Image and image file groups in history](archive/0083-image-history-groups.md) | archive | [Clipboard pipeline](../architecture/pipeline.md) |
 | 0084 | [Native iOS application](archive/0084-native-ios-host.md) | archive | [Mobile architecture](../architecture/overview.md#native-ios-application) |
 | 0085 | [桌面闪传（Drop）定向发送](proposed/0085-desktop-drop.md) | 已采纳，实施中 | [桌面运行时](../architecture/desktop-runtime.md)、[Quick Panel](../contracts/desktop-quick-panel-contract.md)、[空闲成本](../architecture/desktop-benchmark.md#helper-ui-idle-memory-checks) |
+| 0086 | [Native Android home](proposed/0086-android-native-home.md) | implementation and acceptance in progress | [Android architecture](../architecture/overview.md#native-android-application), [execution record](../exec/0082-android-home.md) |

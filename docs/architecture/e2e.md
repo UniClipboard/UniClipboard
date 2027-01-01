@@ -8,6 +8,8 @@ paths:
   - app/mobile/e2e/android-shizuku-original-image.py
   - app/mobile/e2e/android_image.py
   - app/mobile/e2e/issue2738-ios-original-image.py
+  - e2e/mobile/android-native.sh
+  - e2e/mobile/android_ui_gate.py
   - e2e/mobile/delivery.py
   - e2e/make-pipelines.sh
   - e2e/mobile-to-desktop/run.py
@@ -155,6 +157,13 @@ hardware coverage or certify all legacy cleanup paths. Follow the
 [implementation plan](../exec/e2e-consolidation.md) before any wider conversion.
 
 ## Native selection and evidence
+
+The [Android runner](../../e2e/mobile/android-native.sh) uses a disposable emulator
+and synthetic Compose scenes. The [pixel gate](../../app/android/README.md#android-pixel-gate)
+compares frames within a run. Its [receipt verifier](../../e2e/mobile/android_ui_gate.py)
+checks route and theme coverage and linked interaction tests before the minified
+share probe. The mobile release gate requires this acceptance for the selected source.
+Ordinary PRs run workflow tests without starting an emulator.
 
 The [shared runner](../../e2e/runner.py) uses the same private attempt
 directory and revision check for single selections and batches. Go JSON

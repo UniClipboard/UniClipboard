@@ -7,7 +7,7 @@ BIN_DIR="$BINDINGS_DIR/.bin"
 
 PLATFORM="${UNIC_MOBILE_RELEASE_PLATFORM:-all}"
 VARIANT="${UNIC_MOBILE_VARIANT:-test}"
-FDROID="${EXPO_PUBLIC_UNIC_FDROID:-0}"
+FDROID="${UNIC_FDROID:-0}"
 
 case "$PLATFORM" in all|ios|android) ;; *) echo 'error: invalid mobile platform' >&2; exit 1 ;; esac
 case "$VARIANT" in test|production) ;; *) echo 'error: invalid mobile variant' >&2; exit 1 ;; esac
@@ -37,7 +37,7 @@ if [[ $VARIANT == production ]]; then
 fi
 
 IOS_OUT="$ROOT_DIR/app/ios/Frameworks/UnicCore.xcframework"
-ANDROID_OUT="$ROOT_DIR/app/expo/modules/unic-engine/android/libs/unic-engine.aar"
+ANDROID_OUT="$ROOT_DIR/app/android/host/libs/unic-engine.aar"
 
 # The cache builder supplies a private output directory for each miss. Never
 # populate a cache entry from a path another ABI or a release can overwrite.
@@ -46,7 +46,9 @@ if [[ $VARIANT == test && ${1:-} == --cache-stage ]]; then
   ANDROID_OUT="$2/unic-engine.aar"
 fi
 
-mkdir -p "$BIN_DIR" "$(dirname "$IOS_OUT")" "$(dirname "$ANDROID_OUT")"
+mkdir -p "$BIN_DIR"
+if [[ $PLATFORM != android ]]; then mkdir -p "$(dirname "$IOS_OUT")"; fi
+if [[ $PLATFORM != ios ]]; then mkdir -p "$(dirname "$ANDROID_OUT")"; fi
 
 export GOWORK=off
 GO_TOOLCHAIN_BIN="$(cd "$BINDINGS_DIR" && go env GOROOT)/bin"
@@ -179,15 +181,10 @@ fi
 if [[ $PLATFORM != ios ]]; then
   echo "==> Building Android AAR ($ANDROID_OUT) using NDK $ANDROID_NDK_HOME ($ANDROID_ABI_TARGETS)"
   rm -f "$ANDROID_OUT"
-  ANDROID_LDFLAGS="$LDFLAGS -extldflags=-Wl,--pack-dyn-relocs=android+relr"
   (
     cd "$BINDINGS_DIR"
-    "$BIN_DIR/gomobile" bind \
-      -target="$ANDROID_ABI_TARGETS" \
-      -androidapi=30 -tags=sqlite_fts5 \
-      -trimpath -ldflags="$ANDROID_LDFLAGS" \
-      -o "$ANDROID_OUT" \
-      github.com/uniclipboard/unic/bindings/mobile
+    python3 -B scripts/bind-android.py "$ANDROID_ABI_TARGETS" "$ANDROID_OUT" "$LDFLAGS"
   )
+  python3 -B "$BINDINGS_DIR/scripts/check-android-elf.py" "$ANDROID_OUT"
   shasum -a 256 "$ANDROID_OUT"
 fi

@@ -356,6 +356,10 @@ preserve the original file. The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
 
+In the iOS history list and compact list, [row swipes](../../app/ios/Unic/SwipeRow.swift)
+wait for 20 points of movement so the native list can start vertical scrolling.
+Vertical drags must leave row actions closed.
+
 The [iOS history grid](../../app/ios/Unic/HistoryItem.swift) keeps visible
 thumbnails during tab switches and compact detail transitions. A card reuses
 its bitmap when the record revision and pixel width still match. Scrolling

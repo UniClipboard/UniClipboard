@@ -109,14 +109,15 @@ struct SwipeRow<Content: View>: View {
   }
 
   private var pan: some Gesture {
-    DragGesture(minimumDistance: 8, coordinateSpace: .global)
+    // Let List recognize vertical scrolling before the row claims a drag.
+    // Rejecting vertical movement in onChanged alone is too late.
+    DragGesture(minimumDistance: 20, coordinateSpace: .global)
       .updating($touching) { _, value, _ in value = true }
       .onChanged { drag in
         guard enabled, !vertical, width > 0 else { return }
         let distanceX = drag.translation.width
         if origin == nil {
           if abs(drag.translation.height) > 10 { vertical = true; return }
-          guard abs(distanceX) >= 12 else { return }
           generation += 1
           showActions = true
           startedOpen = offset < -1

@@ -174,8 +174,8 @@ final class PixelScenes {
     format.scale = 1
     let size = CGSize(width: tile.width * 8, height: tile.height * CGFloat((frames.count + 7) / 8))
     let data = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
-      for (i, image) in frames.enumerated() {
-        image.draw(at: CGPoint(x: CGFloat(i % 8) * tile.width, y: CGFloat(i / 8) * tile.height))
+      for (index, image) in frames.enumerated() {
+        image.draw(at: CGPoint(x: CGFloat(index % 8) * tile.width, y: CGFloat(index / 8) * tile.height))
       }
     }
     try data.write(to: directory.appendingPathComponent(track + ".png"))

@@ -1,5 +1,5 @@
-// Package reports prepares, submits and manages one-shot Desktop support reports.
-package reports
+// Package supportreports prepares, submits and manages one-time support reports.
+package supportreports
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/internal/logarchive"
-	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
 //go:embed report.schema.json
@@ -247,21 +245,49 @@ func (p *Preview) Expired() bool { return time.Since(p.created) >= 5*time.Minute
 var versionPattern = regexp.MustCompile(`^\d{1,5}\.\d{1,5}\.\d{1,5}$`)
 var ErrEmpty = errors.New("no eligible events")
 
+// App contains only metadata allowed by the v1 report schema.
+type App struct {
+	Platform string
+	Version  string
+	Build    string
+}
+
 func (c *Client) Preview(ctx context.Context) (*Preview, error) {
+	return c.PreviewWithRecentLogs(ctx, false, nil)
+}
+
+// PreviewWithRecentLogs uses the mobile ring only when no eligible disk
+// snapshot is available. Both sources pass through the same projection.
+func (c *Client) PreviewWithRecentLogs(ctx context.Context, incomplete bool, recent func() string) (*Preview, error) {
 	now := time.Now()
-	r := report{SchemaVersion: 1, Platform: runtime.GOOS, Source: "disk", Version: releaseinfo.Version}
-	if r.Platform == "darwin" {
-		r.Platform = "macos"
-	}
+	r := report{SchemaVersion: 1, Platform: c.app.Platform, Source: "disk", Version: c.app.Version, Partial: incomplete}
 	if !versionPattern.MatchString(r.Version) {
 		r.Version = "dev"
 	}
-	if build, err := strconv.ParseUint(releaseinfo.BuildNumber, 10, 31); err == nil {
+	if build, err := strconv.ParseUint(c.app.Build, 10, 31); err == nil {
 		r.Build = int(build)
 	}
+	events, err := c.readEvents(ctx, &r, now, recent)
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(events)
+	slices.SortStableFunc(events, func(a, b event) int { return a.at.Compare(b.at) })
+	r.Events = make([]json.RawMessage, len(events))
+	for i, e := range events {
+		r.Events[i] = e.data
+	}
+	body, err := json.Marshal(r)
+	if err != nil || len(body) > 4<<20 {
+		return nil, ErrRejected
+	}
+	return &Preview{body: body, created: now, Count: len(r.Events), Partial: r.Partial}, nil
+}
+
+func (c *Client) readEvents(ctx context.Context, r *report, now time.Time, recent func() string) ([]event, error) {
 	var events []event
 	used := 0
-	err := logarchive.ReadSegments(ctx, c.profile, func(data []byte) bool {
+	visit := func(data []byte) bool {
 		if data == nil {
 			r.Partial = true
 			return true
@@ -291,22 +317,25 @@ func (c *Client) Preview(ctx context.Context) (*Preview, error) {
 			events = append(events, e)
 		}
 		return true
-	})
-	if err != nil {
+	}
+	err := logarchive.ReadSegments(ctx, c.logs, visit)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if recent != nil && (err != nil || len(events) == 0) {
+		events = nil
+		used = 0
+		r.Source, r.Partial = "memory", true
+		visit([]byte(recent()))
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil && (recent == nil || len(events) == 0) {
 		return nil, err
 	}
 	if len(events) == 0 {
 		return nil, ErrEmpty
 	}
-	slices.Reverse(events)
-	slices.SortStableFunc(events, func(a, b event) int { return a.at.Compare(b.at) })
-	r.Events = make([]json.RawMessage, len(events))
-	for i, e := range events {
-		r.Events[i] = e.data
-	}
-	body, err := json.Marshal(r)
-	if err != nil || len(body) > 4<<20 {
-		return nil, ErrRejected
-	}
-	return &Preview{body: body, created: now, Count: len(r.Events), Partial: r.Partial}, nil
+	return events, nil
 }

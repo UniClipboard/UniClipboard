@@ -63,6 +63,26 @@ export default async function run(ctx) {
   await expect(id("diagnostics-telemetry")).toBeChecked();
   await tapSwitch(id("diagnostics-telemetry"));
   await expect(id("diagnostics-telemetry")).not.toBeChecked();
+  if (platform === "ios") {
+    const report = id("diagnostics-report");
+    await screen.scrollUntilVisible(report, { direction: "down" });
+    const openPreview = async () => {
+      await report.tap();
+      await expect(id("support-report-summary")).toBeVisible({ timeout: 20000 });
+      await expect(id("support-report-upload")).toBeVisible();
+      await expect(text(/^(Cancel|取消)$/)).toBeVisible();
+      await expect(id("support-report-id")).toBeHidden();
+    };
+    await openPreview();
+    await app.screenshot("live-support-report-preview");
+    await id("support-report-close").tap();
+    await expect(id("support-report-close")).toBeHidden();
+    await expect(report).toBeVisible();
+    await openPreview();
+    await id("support-report-close").tap();
+    await expect(id("support-report-close")).toBeHidden();
+    await screen.scrollUntilVisible(id("diagnostics-export"), { direction: "down" });
+  }
   await expect(id("diagnostics-export")).toBeVisible();
   await app.screenshot("live-diagnostics");
   if (platform === "ios") {

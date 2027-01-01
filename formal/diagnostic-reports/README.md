@@ -15,7 +15,7 @@ the history of deletion to detect a late commit.
 
 Preparation and release of one arbitrary page are separate actions. A
 partial ID challenges exact matching. The support key can read any known
-live ID. The Desktop client never obtains this key. Release represents the final decision
+live ID. Desktop and iOS clients never obtain this key. Release represents the final decision
 that serializes with deletion and grant invalidation. An authorized release
 can precede revocation even when the bytes arrive later.
 

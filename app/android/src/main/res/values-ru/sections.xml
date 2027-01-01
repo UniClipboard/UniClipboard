@@ -27,7 +27,7 @@
     <string name="sec_starred">Избранное</string>
     <string name="sec_file_limit">Лимит файлов при передаче между сетями</string>
     <string name="sec_storage_limit">Лимит хранилища приложения</string>
-    <string name="sec_clear_previews">Очистить локальные превью</string>
+    <string name="sec_clear_previews">Удалить временные файлы</string>
     <string name="sec_cloud">Облачные сервисы</string>
     <string name="sec_signed">Выполнен вход</string>
     <string name="sec_relay_guide">Как развернуть свой сервер?</string>
@@ -91,9 +91,9 @@
     <string name="sec_account_hint">Вход через браузер. Если адрес ретранслятора не задан, включится облачная ретрансляция.</string>
     <string name="sec_identity">Копировать ID устройства</string>
     <string name="sec_notifications">Настройки уведомлений</string>
-    <string name="sec_preview_confirm">Очистить кэш предпросмотра? История сохранится.</string>
-    <string name="sec_usage">Использовано</string>
-    <string name="sec_stored">Сохранённые файлы</string>
+    <string name="sec_preview_confirm">Удалить временные файлы?</string>
+    <string name="sec_usage">Примерный объём</string>
+    <string name="sec_stored">Файлы из локальной сети</string>
     <string name="sec_level">Уровень локальных журналов</string>
     <string name="sec_remote_level">Уровень удалённых журналов</string>
     <string name="sec_os">Операционная система</string>
@@ -172,4 +172,13 @@
     <string name="method_scan">Сканировать код с другого экрана</string>
     <string name="method_enter">Ввести шесть цифр с другого устройства</string>
     <string name="method_show">Ввести этот код на другом устройстве</string>
+    <string name="sec_local_usage">Локальные данные</string>
+    <string name="sec_app_size">Приложение</string>
+    <string name="sec_other_size">История и другие данные</string>
+    <string name="sec_storage_hint">Категория «Файлы из локальной сети» не учитывается в лимите. После удаления последней связанной записи приложение удалит файл, когда он перестанет использоваться. Сохранённые копии останутся.</string>
+    <string name="sec_preview_message">Будут удалены миниатюры, устаревшие файлы экспорта и неиспользуемые полученные файлы без записей в истории. История и сохранённые копии останутся.</string>
+    <string name="sec_clear_action">Очистить</string>
+    <string name="sec_cleared">Очистка завершена</string>
+    <string name="sec_files_disabled">Отключено</string>
+    <string name="sec_storage_confirm">Подтвердить</string>
 </resources>

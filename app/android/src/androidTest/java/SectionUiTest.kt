@@ -347,6 +347,55 @@ class SectionUiTest {
         }
     }
 
+    @Test fun storageSavesOnlyConfirmedCleanupAndChangedLimits() {
+        val mib = 1024L * 1024
+        val data = runBlocking { repository.load(AppTab.Settings, null) }
+            .copy(maxBytes = 4096 * mib, fileBytes = 100 * mib)
+        var saving by mutableStateOf(false)
+        val saves = mutableListOf<SectionAction.Save>()
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = SectionState(
+                    AppTab.Settings, SettingPage.Storage, data = data, saving = saving
+                )), { if (it is SectionAction.Save) saves.add(it) })
+            }
+        }
+        fun row(id: Int) = ui.onNodeWithText(label(id)).performScrollTo()
+        fun expect(vararg changes: SettingChange) = ui.runOnIdle {
+            assertEquals(changes.map { SectionAction.Save(data.revision, it) }, saves)
+        }
+
+        row(R.string.sec_clear_previews).performClick()
+        ui.onNodeWithText(label(R.string.sec_preview_message)).assertIsDisplayed()
+        expect()
+        ui.onNodeWithText(label(R.string.cancel)).performClick()
+        expect()
+        row(R.string.sec_clear_previews).performClick()
+        ui.onNodeWithText(label(R.string.sec_storage_confirm)).performClick()
+        val cleanup = SettingChange.ClearPreviews
+        expect(cleanup)
+
+        row(R.string.sec_storage_limit).performClick()
+        ui.onNode(hasText(formatBytes(data.maxBytes)) and hasAnyAncestor(isPopup())).performClick()
+        expect(cleanup)
+        row(R.string.sec_storage_limit).performClick()
+        ui.onNodeWithText(formatBytes(2048 * mib)).performClick()
+        val storage = SettingChange.Storage(2048 * mib)
+        expect(cleanup, storage)
+        row(R.string.sec_file_limit).performClick()
+        ui.onNodeWithText(formatBytes(25 * mib)).performClick()
+        val file = SettingChange.FileLimit(25 * mib)
+        expect(cleanup, storage, file)
+
+        ui.runOnIdle { saving = true }
+        for (id in listOf(R.string.sec_storage_limit, R.string.sec_file_limit, R.string.sec_clear_previews)) {
+            row(id).assertIsNotEnabled().performTouchInput { click() }
+            ui.onNode(isPopup()).assertDoesNotExist()
+            ui.onNodeWithText(label(R.string.sec_storage_confirm)).assertDoesNotExist()
+            expect(cleanup, storage, file)
+        }
+    }
+
     @Test fun switchesDispatchVersionedChangesAndKeepLastChannel() {
         val data = runBlocking { repository.load(AppTab.Settings, null) }
         var page by mutableStateOf(SettingPage.Sync)

@@ -27,7 +27,7 @@
     <string name="sec_starred">收藏</string>
     <string name="sec_file_limit">跨网文件同步上限</string>
     <string name="sec_storage_limit">应用存储上限</string>
-    <string name="sec_clear_previews">清理本地预览</string>
+    <string name="sec_clear_previews">清理临时文件</string>
     <string name="sec_cloud">云服务</string>
     <string name="sec_signed">已登录</string>
     <string name="sec_relay_guide">如何自部署？</string>
@@ -91,9 +91,9 @@
     <string name="sec_account_hint">前往浏览器登录。未配置中转地址时，登录后将启用云中转。</string>
     <string name="sec_identity">复制设备 ID</string>
     <string name="sec_notifications">通知设置</string>
-    <string name="sec_preview_confirm">清理已缓存的预览？历史记录将保留。</string>
-    <string name="sec_usage">已用空间</string>
-    <string name="sec_stored">已存文件</string>
+    <string name="sec_preview_confirm">清理临时文件？</string>
+    <string name="sec_usage">预计总占用</string>
+    <string name="sec_stored">局域网接收文件</string>
     <string name="sec_level">本地日志级别</string>
     <string name="sec_remote_level">远程日志级别</string>
     <string name="sec_os">操作系统</string>
@@ -166,4 +166,13 @@
     <string name="method_scan">扫描另一台设备上的二维码</string>
     <string name="method_enter">输入对方显示的六位数字</string>
     <string name="method_show">在另一台设备上输入本机的配对码</string>
+    <string name="sec_local_usage">本地数据占用</string>
+    <string name="sec_app_size">应用程序</string>
+    <string name="sec_other_size">历史及其他数据</string>
+    <string name="sec_storage_hint">上方「局域网接收文件」不计入存储上限。删除最后一条关联记录后，文件会在使用结束时移除。另存的副本会保留。</string>
+    <string name="sec_preview_message">将移除预览、过期的导出文件和不再关联历史记录的闲置接收文件。历史记录和另存的副本会保留。</string>
+    <string name="sec_clear_action">清理</string>
+    <string name="sec_cleared">清理完成</string>
+    <string name="sec_files_disabled">禁用</string>
+    <string name="sec_storage_confirm">确认</string>
 </resources>

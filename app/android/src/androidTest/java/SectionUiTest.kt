@@ -71,7 +71,20 @@ class SectionUiTest {
         ui.onNodeWithText(label(R.string.access_method)).performScrollTo().performClick()
         ui.onNodeWithText(label(R.string.access_poll)).assertIsSelected()
         ui.onNodeWithText(label(R.string.access_shizuku)).performScrollTo().performClick()
-        ui.onNodeWithText(label(R.string.cancel)).performClick()
+        val confirmTitle = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.bg_switch, label(R.string.access_shizuku))
+        val confirm = ui.onNodeWithText(confirmTitle).assertIsEnabled()
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.onNodeWithText(label(R.string.cancel)).performClick()
+            ui.runOnUiThread { confirm() }
+            ui.mainClock.advanceTimeByFrame()
+            ui.onNodeWithText(confirmTitle).assertIsNotEnabled()
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+        ui.waitForIdle()
         assertNull(action)
         ui.onNodeWithText(label(R.string.access_method)).performScrollTo().performClick()
         ui.onNodeWithText(label(R.string.access_poll)).assertIsSelected()

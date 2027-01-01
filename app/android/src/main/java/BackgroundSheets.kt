@@ -22,7 +22,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun BackgroundSheet(
     title: Int, dismiss: () -> Unit, closeLabel: Int = R.string.done,
-    closeRequested: Boolean = false, footer: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+    closeRequested: Boolean = false, footer: @Composable (canAct: () -> Boolean) -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var closing by remember { mutableStateOf(false) }
@@ -44,7 +45,7 @@ internal fun BackgroundSheet(
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
-            footer()
+            footer { !closing && !closeRequested && sheet.targetValue != SheetValue.Hidden }
         }
     }
 }
@@ -98,13 +99,13 @@ internal fun MethodSheet(current: ClipboardAccessMethod, enabled: Boolean, dismi
         ClipboardAccessMethod.OVERLAY_EVENT -> R.string.bg_event
         ClipboardAccessMethod.OVERLAY_POLLING -> R.string.bg_poll
     }
-    BackgroundSheet(R.string.access_method, dismiss, R.string.cancel, footer = {
+    BackgroundSheet(R.string.access_method, dismiss, R.string.cancel, footer = { canAct ->
         if (!compact) key(selected) {
             Text(stringResource(details), Modifier.heightIn(max = 128.dp).verticalScroll(rememberScrollState()),
                 minLines = 4, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
-        Button({ select(selected) }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            enabled = enabled && selected != current) {
+        Button({ if (canAct()) select(selected) }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            enabled = enabled && selected != current && canAct()) {
             Text(if (selected == current) stringResource(R.string.bg_current)
                 else stringResource(R.string.bg_switch, stringResource(selected.title)))
         }
@@ -149,9 +150,9 @@ internal fun MethodSheet(current: ClipboardAccessMethod, enabled: Boolean, dismi
 internal fun AdbSheet(command: String?, enabled: Boolean, dismiss: () -> Unit, onAction: (HomeAction) -> Unit) {
     var displayed by remember { mutableStateOf(command.orEmpty()) }
     if (command != null) SideEffect { displayed = command }
-    BackgroundSheet(R.string.bg_adb_title, dismiss, closeRequested = command == null, footer = {
-        Button({ onAction(SectionAction.Refresh) }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            enabled = enabled && command != null) { Text(stringResource(R.string.bg_check)) }
+    BackgroundSheet(R.string.bg_adb_title, dismiss, closeRequested = command == null, footer = { canAct ->
+        Button({ if (canAct()) onAction(SectionAction.Refresh) }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            enabled = enabled && canAct()) { Text(stringResource(R.string.bg_check)) }
     }) {
         Group {
             SettingRow(stringResource(R.string.bg_overlay_ready), icon = "check-circle")

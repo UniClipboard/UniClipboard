@@ -100,6 +100,7 @@
 - **Desktop**: baixe o instalador para Windows (`.exe`/`.zip`), macOS (`.dmg`) ou Linux (`.deb`/`.rpm`/`.AppImage`) no [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 - **iOS**: participe do beta público pelo [TestFlight](https://testflight.apple.com/join/nyNQ8dQe).
 - **Android**: Baixe o APK no [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Use `arm64-v8a` para ARM de 64 bits, `armeabi-v7a` para ARM de 32 bits ou `x86_64` para x86 de 64 bits. Requer Android 10 (API 29) ou posterior.
+  - [Inscreva-se para testar o Unic no Google Play](https://docs.google.com/forms/d/e/1FAIpQLSfGJFrCWhScYAKbWqHHNG3_D6HvCf3Nf96vrYI5odf_7mdjKg/viewform) com o endereço de e-mail que você usa no Google Play. (`arm64-v8a`, `x86_64`)
 - **Somente CLI**: execute `npm install -g @uniclipboard/cli`, `brew install uniclipboard/tap/uniclipboard` ou `nix profile install github:UniClipboard/UniClipboard#unic`.
 
 | Plataforma | Gerenciador de pacotes | Instalação |

@@ -6,9 +6,7 @@ extension Clip {
     case "image": return .image
     case "directory", "directory_reference": return .group
     case "files", "file": return (parts ?? []).filter { $0.kind == "file" }.count > 1 ? .group : .file
-    default:
-      if let url = link, url.host != nil { return .url }
-      return .text
+    default: return link?.host == nil ? .text : .url
     }
   }
 

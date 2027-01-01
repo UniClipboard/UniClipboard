@@ -32,6 +32,7 @@ public enum UnicShortcutSyncPayload: Sendable {
 public struct UnicShortcutSyncOutcome: Sendable {
   public enum Status: Sendable, Equatable {
     case synced
+    case delivery(stored: Int, unconfirmed: Int, failed: Int)
     case savedLocally
     case noDevices
     case targetUnavailable
@@ -145,30 +146,22 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
   // MARK: - Shared App Group Metadata (Devices & Preferences)
 
   private func shortcutsDirectoryURL() -> URL? {
-    guard let dataDir = mobileDataDirectoryCandidate() else { return nil }
+    guard let dataDir = mobileSharedDataDirectory() else { return nil }
     return dataDir.appendingPathComponent("shortcuts", isDirectory: true)
   }
 
-  private func devicesSnapshotURL() -> URL? {
-    shortcutsDirectoryURL()?.appendingPathComponent("devices.json", isDirectory: false)
-  }
-
-  private func preferencesURL() -> URL? {
-    shortcutsDirectoryURL()?.appendingPathComponent("preferences.json", isDirectory: false)
-  }
-
-  private func ensureShortcutsDirectory() -> URL? {
-    guard let dir = shortcutsDirectoryURL() else { return nil }
+  private func ensureShortcutsDirectory() throws -> URL {
+    guard let dir = shortcutsDirectoryURL() else { throw CocoaError(.fileWriteUnknown) }
     let attrs: [FileAttributeKey: Any] = [
       .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication
     ]
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
     return dir
   }
 
   func publishTrustedDevices(engine: MobileEngine) {
-    guard ensureShortcutsDirectory() != nil,
-          let destURL = devicesSnapshotURL() else { return }
+    guard let directory = try? ensureShortcutsDirectory() else { return }
+    let destURL = directory.appendingPathComponent("devices.json")
     var err: NSError?
     let raw = engine.listDevices(&err)
     guard err == nil,
@@ -211,7 +204,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
   }
 
   public func loadTrustedDevices() -> [UnicShortcutDevice] {
-    guard let url = devicesSnapshotURL(),
+    guard let url = shortcutsDirectoryURL()?.appendingPathComponent("devices.json"),
           let data = try? Data(contentsOf: url),
           let snapshot = try? JSONDecoder().decode(ShortcutDevicesSnapshot.self, from: data) else {
       return []
@@ -219,43 +212,45 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     return snapshot.devices
   }
 
-  public func defaultTargetDeviceID() -> String? {
-    guard let url = preferencesURL(),
-          let data = try? Data(contentsOf: url),
-          let prefs = try? JSONDecoder().decode(ShortcutPreferences.self, from: data) else {
+  // Only an absent preference file or a saved all-devices selection permits broadcast.
+  func defaultTargetDeviceID() throws -> String? {
+    guard let dir = shortcutsDirectoryURL() else { throw CocoaError(.fileReadUnknown) }
+    let data: Data
+    do {
+      data = try Data(contentsOf: dir.appendingPathComponent("preferences.json"))
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
       return nil
     }
-    let trimmed = prefs.defaultTargetDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    return trimmed.isEmpty ? nil : trimmed
+    let prefs = try JSONDecoder().decode(ShortcutPreferences.self, from: data)
+    return try prefs.defaultTargetDeviceID.map(Self.validTarget)
   }
 
-  public func setDefaultTargetDeviceID(_ deviceID: String?) {
-    guard ensureShortcutsDirectory() != nil,
-          let destURL = preferencesURL() else { return }
-    let trimmed = deviceID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+  private static func validTarget(_ id: String) throws -> String {
+    let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+    return trimmed
+  }
+
+  func setDefaultTargetDeviceID(_ deviceID: String?) throws {
     let prefs = ShortcutPreferences(
-      defaultTargetDeviceID: trimmed.isEmpty ? nil : trimmed,
+      defaultTargetDeviceID: try deviceID.map(Self.validTarget),
       updatedAtMs: Int64(Date().timeIntervalSince1970 * 1000)
     )
-    if let encoded = try? JSONEncoder().encode(prefs) {
-      try? encoded.write(to: destURL, options: .atomic)
-      try? FileManager.default.setAttributes(
-        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-        ofItemAtPath: destURL.path
-      )
-    }
+    let url = try ensureShortcutsDirectory().appendingPathComponent("preferences.json")
+    try JSONEncoder().encode(prefs).write(
+      to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
   // MARK: - Sync Execution
 
   public func sync(payload: UnicShortcutSyncPayload, targetDeviceID: String?) -> UnicShortcutSyncOutcome {
     return syncQueue.sync {
-      let resolvedTarget: String? = {
-        if let explicit = targetDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines), !explicit.isEmpty {
-          return explicit
-        }
-        return self.defaultTargetDeviceID()
-      }()
+      let resolvedTarget: String?
+      do {
+        resolvedTarget = try targetDeviceID.map(Self.validTarget) ?? self.defaultTargetDeviceID()
+      } catch {
+        return UnicShortcutSyncOutcome(status: .targetUnavailable)
+      }
 
       // Validate payload bounds before opening any engine.
       if let earlyFailure = self.validatePayload(payload) {

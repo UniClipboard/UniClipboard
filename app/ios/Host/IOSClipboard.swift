@@ -31,10 +31,23 @@ enum IOSClipboard {
     }
   }
 
+  private struct TextRead: Decodable {
+    let text: String
+    let truncated: Bool
+  }
+
   enum Content {
     case text(String)
     case image(UIImage)
     case png(Data)
+
+    // The binding can return a valid UTF-8 prefix shorter than the byte limit.
+    // Only the explicit completeness flag permits a whole-item clipboard write.
+    static func completeText(_ json: String) throws -> Content? {
+      let value = try JSONDecoder().decode(TextRead.self, from: Data(json.utf8))
+      guard !value.truncated, !value.text.isEmpty else { return nil }
+      return .text(value.text)
+    }
 
     static func receivedImage(_ data: Data, mime: String) -> Content? {
       guard mime == "image/png",

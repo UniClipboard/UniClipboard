@@ -1,4 +1,4 @@
-import { withIOSPreviewCleanupFault } from "../../../../e2e/mobile/device.mjs";
+import { withIOSPreviewCleanupFault, withIOSShortcutTargetFault } from "../../../../e2e/mobile/device.mjs";
 
 export const only = "ios";
 export const title = "Native iOS network, storage and extension guides";
@@ -22,14 +22,22 @@ export default async function run(ctx) {
     const entry = page === "network"
       ? screen.getByRole("button", { name: /^(高级网络|Advanced network|Erweitertes Netzwerk|Rede avançada|Расширенные настройки сети)$/ })
       : page === "keyboard" ? screen.getByRole("button", { name: /^(键盘|Keyboard|Tastatur|Teclado|Клавиатура)$/ }) : id(page);
+    // On short screens the floating tab bar can cover both extension rows.
+    if (page === "share") {
+      await screen.swipe({ from: { x: "50%", y: "70%" }, to: { x: "50%", y: "45%" }, duration: 500 });
+      await settle(500);
+    }
     if (!(await entry.isVisible())) {
       await screen.scrollUntilVisible(entry, { direction: page === "storage" ? "up" : "down" });
     }
     if (page === "storage") {
       await checkPartialCleanup(ctx, entry);
+    } else if (page === "shortcuts") {
+      await checkShortcutTarget(ctx, entry);
     } else {
       await entry.tap();
     }
+    if (page === "share") await screen.scrollUntilVisible(id(target), { direction: "down" });
     await expect(id(target)).toBeVisible();
     if (page === "keyboard") {
       await expect(text(/.*0\s*(?:\/|of|de|из|von)\s*3.*/)).toBeVisible();
@@ -43,6 +51,38 @@ export default async function run(ctx) {
     await expect(entry).toBeVisible();
     await settle(350);
   }
+}
+
+async function checkShortcutTarget({ app, device, id, text, screen, expect, settle }, entry) {
+  const picker = id("shortcuts-default-target");
+  const all = text(/^(All paired devices|所有已配对设备|Alle gekoppelten Geräte|Все сопряжённые устройства|Todos os dispositivos pareados)$/);
+  const previous = /Unknown device|未知设备|Unbekanntes Gerät|Неизвестное устройство|Dispositivo desconhecido/;
+  const failure = text(/^(Could not save default target device|无法保存默认目标设备|Standardzielgerät konnte nicht gespeichert werden|Не удалось сохранить устройство по умолчанию|Não foi possível salvar o dispositivo padrão)$/);
+  await withIOSShortcutTargetFault(device.unstable_raw.deviceId, async fixture => {
+    await entry.tap();
+    await screen.scrollUntilVisible(picker, { direction: "down" });
+    const selectAll = async () => {
+      await expect(picker).toBeVisible();
+      await picker.tap();
+      await expect(all).toBeVisible();
+      await all.tap();
+    };
+    await selectAll();
+    await expect(failure).toBeVisible();
+    if (!fixture.unchanged()) throw new Error("Failed write changed shortcut settings");
+    await app.screenshot("shortcuts-save-error");
+    await text(/^(好|OK|ОК)$/).tap();
+    await expect(failure).toBeHidden();
+    // SwiftUI exposes the selected title in the button label on iOS 26.
+    await expect(screen.getByRole("button", { name: previous })).toBeVisible();
+    await settle(400);
+    await app.screenshot("shortcuts-preserved");
+    fixture.unlock();
+    await selectAll();
+    await settle(500);
+    if (!fixture.savedAll()) throw new Error("Explicit all-devices selection was not saved");
+    await expect(failure).toBeHidden();
+  });
 }
 
 // The clean simulator has less than 10 MB of unrelated caches. The three

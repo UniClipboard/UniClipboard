@@ -150,8 +150,18 @@ retain their existing launch path.
 
 Quick Panel and Drop share a panel material policy. The window and flyout
 constructors in `windowchrome` resolve native material, corners and inactive
-window appearance. Both request Acrylic on Windows. `desktopkit.Kit.PanelSurface`
-owns the canvas, tint and accessibility fallback. History, preview,
+window appearance. Both request Acrylic on Windows. On macOS 26 and later,
+Quick Panel and Drop request regular Liquid Glass through mygo's
+`VibrancyGlass`. Quick Panel flyouts use `Element.NativeGlass` behind
+the card instead. The satellite keeps a taller transparent window so the
+card can animate between rows without resizing the Metal surface. Glass
+must follow the card and leave the unused space transparent. Quick Panel
+and its flyouts use a 12 DIP corner radius. Older macOS versions retain
+solid backgrounds. The light theme uses a 28% fill over regular glass so
+the backdrop remains visible. Quick Panel darkens secondary labels to
+preserve contrast over dark backgrounds.
+`desktopkit.Kit.PanelSurface` owns the canvas, tint and accessibility fallback.
+History, preview,
 multi-select, action menu and suggestion windows
 share a theme tint in focused and keep-focus openings. On Windows, the
 clipboard uses a cool light tint, softer dividers and a 1 DIP inner highlight
@@ -699,6 +709,9 @@ When shown without focus, it requests active nonclient appearance to keep
 the material visible without activating the window. The renderer keeps an
 opaque background if the material is unavailable, transparency is reduced
 or high contrast is enabled. macOS rounds the window at 26 DIPs.
+On macOS 27 and later, Drop enables `effectIsInteractive` on the existing
+`NSGlassEffectView` when the setter is available. The drawing surface
+continues to own drag events.
 
 The close button precedes the title on macOS and follows the gear on Windows and X11.
 The header gear closes the radar and opens Settings > Drop through the

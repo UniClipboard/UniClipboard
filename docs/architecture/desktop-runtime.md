@@ -148,24 +148,35 @@ standalone mode. A missing approval stops automatic retry until an explicit
 startup request. Named profiles, custom sockets and unbundled programs
 retain their existing launch path.
 
-Quick Panel and Drop share a panel material policy. The window and flyout
-constructors in `windowchrome` resolve native material, corners and inactive
-window appearance. Both request Acrylic on Windows. On macOS 26 and later,
+`desktopkit/material.go` selects the effect for windows that request a
+material through `desktopkit.WindowVibrancy`. It also handles accessibility
+preferences, secondary text and dividers. Liquid Glass and Acrylic have
+separate settings in `material_glass.go` and `material_acrylic.go`.
+`windowchrome` applies the native settings and handles inactive windows.
+
+Quick Panel, its flyouts and Drop use `desktopkit.Kit.PanelSurface` for
+their backgrounds and layout. The main window keeps its workspace surface.
+
+On macOS 26 and later,
 Quick Panel and Drop request regular Liquid Glass through mygo's
 `VibrancyGlass`. Quick Panel flyouts use `Element.NativeGlass` behind
 the card instead. The satellite keeps a taller transparent window so the
 card can animate between rows without resizing the Metal surface. Glass
 must follow the card and leave the unused space transparent. Quick Panel
 and its flyouts use a 12 DIP corner radius. Older macOS versions retain
-solid backgrounds. The light theme uses a 28% fill over regular glass so
-the backdrop remains visible. Quick Panel darkens secondary labels to
-preserve contrast over dark backgrounds.
-`desktopkit.Kit.PanelSurface` owns the canvas, tint and accessibility fallback.
-History, preview,
-multi-select, action menu and suggestion windows
-share a theme tint in focused and keep-focus openings. On Windows, the
-clipboard uses a cool light tint, softer dividers and a 1 DIP inner highlight
-when Acrylic is active. DWM supplies the outer outline and shadow. The mounted panel
+solid backgrounds. On regular glass, Quick Panel, its flyouts and Drop
+share the primary background color at 40% opacity in the light theme and
+60% in the dark theme. Quick Panel and its flyouts use 1 DIP filled strips
+for dividers. The fill fades toward both edges. In the light theme, Quick
+Panel darkens secondary labels to preserve contrast over dark backgrounds.
+History, preview, multi-select, action menus and suggestions share the same
+theme tint in focused and keep-focus openings.
+
+On Windows, Acrylic uses a cool 68% light fill and an 80% dark fill for
+Quick Panel and its flyouts. Drop uses 52% in both themes. Solid dividers
+use 55% opacity in light mode and 20% in dark mode. The clipboard windows
+draw a 1 DIP inner highlight. DWM supplies the outer outline and shadow.
+The mounted panel
 measures text before showing a satellite to avoid animating from an estimated
 height. Text and selection stay opaque. If the system material is unavailable,
 transparency is reduced or high contrast is enabled, the panel uses its solid

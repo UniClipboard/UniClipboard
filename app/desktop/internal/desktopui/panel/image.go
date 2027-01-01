@@ -53,14 +53,14 @@ func (p *View) imagePreview(k desktopkit.Kit, a qpPalette, e qpEntry) {
 	})
 	if e.kind == panelmodel.File {
 		if caption := qpSingleFileName(e); caption != "" {
-			ui.Row().Key("img-file-caption").Style(s.Height(30), s.NoShrink(true), s.Padding(0, 12), s.Gap(6), s.BorderColor(a.divider(a.border)), s.Align(s.Center), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+			k.MaterialDivider(ui.Row(), true).Key("img-file-caption").Style(s.Height(30), s.NoShrink(true), s.Padding(0, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
 				k.Icon(desktopkit.IconFile, 13).Style(s.TextColor(a.quiet))
 				ui.Text(caption).Style(s.FontSize(p.scaledPanelText(11.5)), s.TextColor(a.quiet), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			})
 		}
 	}
 	p.renderQuickImageQR(k, e)
-	p.renderSatelliteTags(k, a, e)
+	p.renderSatelliteTags(k, e)
 }
 
 func (p *View) handleImagePreviewPointer(ev ui.PointerEvent, current browse.Preview, stage ui.Element, e qpEntry, toggle func()) {

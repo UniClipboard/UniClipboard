@@ -237,12 +237,9 @@ func DecorateFloatingRoot(win *mygo.Window, root ui.Element, border style.Color,
 		})
 		// DWM paints the outer pixel over the client area. Start the highlight
 		// just inside that outline and leave the native shadow and layout intact.
-		rim := style.RGBA(255, 255, 255, .46)
-		if dark {
-			rim = style.RGBA(255, 255, 255, .075)
-		}
+		rim := desktopkit.AcrylicPanelRim(dark)
 		root.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if !desktopkit.PanelMaterialActive(c) {
+			if !desktopkit.MaterialActive(c) {
 				return
 			}
 			inset := 1 / p.Scale()
@@ -251,7 +248,7 @@ func DecorateFloatingRoot(win *mygo.Window, root ui.Element, border style.Color,
 			r.W -= 2 * inset
 			r.H -= 2 * inset
 			if r.W > 2 && r.H > 2 {
-				p.Border(r, rim, 1, windowsPanelRadius-inset)
+				p.Border(r, rim, 1, desktopkit.AcrylicPanelRadius-inset)
 			}
 		})
 	}

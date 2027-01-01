@@ -317,11 +317,11 @@ func (s *Subscription) Close() error
 |---|---|
 | DataDir | 必填的本地私有目录，保存身份和 `unic.db`。持有 `unic.lock` 独占锁，冲突报 `in_use` |
 | InboxDir | 默认 `DataDir/inbox`。只清理[自有临时目录](engine-clipboard-contract.md#receive-admission-and-temporary-startup-cleanup) |
-| CacheDir | 默认 `DataDir/inbox/file-cache`，由 Engine 私有管理。宿主自选接收路径使用[文件存储回调](engine-clipboard-contract.md#sync-settings-and-file-ownership) |
+| CacheDir | Engine manages this private directory, defaulting to `DataDir/inbox/file-cache`. Hosts choose receive paths through [file storage callbacks](engine-clipboard-contract.md#sync-settings-and-file-ownership). |
 | Settings | 全零值使用 `DefaultSettings()`，否则提交完整有效配置。SDK 不读环境变量或 TOML |
 | HostCapabilities | 初始平台能力与当前可用状态，默认所有剪贴板能力关闭 |
 | `LocalDeviceInfo` | Optional host-reported category and operating system for the [peer device information exchange](device-contract.md#peer-device-information). Missing or unrecognized values become `unknown`. |
-| Resources | `api.ResourcePolicy` 的零值字段采用[资源默认值](engine-clipboard-contract.md#7-资源租约与接收列表) |
+| Resources | Zero-valued `api.ResourcePolicy` fields use the [resource defaults](engine-clipboard-contract.md#7-资源租约与接收列表). |
 | Logger | 可选 `*slog.Logger`，默认静默。日志必须脱敏，接收器不得阻塞核心 |
 
 目录和端点 URL 是本地配置，不是内容 DTO。New 可创建目录、打开存储并初始化身份，但不访问网络；失败释放已获得的锁和资源。身份读取失败不得悄悄生成新身份。

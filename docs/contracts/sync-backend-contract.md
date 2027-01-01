@@ -44,7 +44,13 @@ sync_host.identity_hello/identity_prove/check_peer/peer_event/introduce/receive_
 
 [`SyncState`](../../plugin/rpc/state.go) 是该实例的完整快照。`sync_enabled` 控制全局同步，`policy` 保存本后端的 Text、Images、Files 和 AutoFileMaxBytes，`introduce` 控制设备介绍。`peers` 含 ID、名称、秘密地址和 `trust_revision`。`rejected` 只含 ID 和 `request_revision`。不得把缺项解释为默认允许。未知设备仍须 `check_peer`，后端不能单凭缓存授信。
 
-Engine [按实例构造快照](../../engine/internal/delivery/peer_backend.go)，只向后端提供已有授权和有效端点的可信设备。`trust_revision` 取[设备修订与关联授权修订之和](../../engine/internal/devices/authority.go)，即 `Device.Revision + Binding.AuthRevision`。单独修改类型策略改变用于 CAS 的 `Binding.Revision`，[保留授权修订](../../internal/store/devices_test.go)。`ApplyState` 成功后，[`Confirm`](../../engine/internal/devices/session.go) 结束对端已移除或信任修订已变化的会话。
+Engine [builds a snapshot per instance](../../engine/internal/delivery/peer_backend.go).
+Each backend receives only trusted peers with authorization and a valid endpoint.
+The [trust revision](../../engine/internal/devices/authority.go) is `Device.Revision + Binding.AuthRevision`.
+Changing only the type policy updates `Binding.Revision` for compare-and-swap
+and [preserves the authorization revision](../../internal/store/devices_test.go).
+After `ApplyState` succeeds, [`Confirm`](../../engine/internal/devices/session.go)
+ends sessions whose peer disappeared or whose trust revision changed.
 
 快照编码为 UTF-8 JSON，通过 purpose=sync_state 的流随 apply_state 参数传输，解决 1 MiB 控制帧装不下完整状态的问题。上限 64 MiB、4096 个 peers、4096 个 rejected；地址最多 8192 UTF-8 字节，名称仍受 Engine 的设备名规则约束。超过边界不能截断后生效，启动/更新返回 resource_exhausted；Engine 的新增配对/拒绝写入也须在达到边界前返回该错误，不先形成无法同步的状态。
 

@@ -20,6 +20,17 @@ Search pages contain only explicit bounded previews, not image bytes, host refer
 New search revisions serialize as decimal strings. Counts are JSON numbers in request order.
 Exact semantics and errors are in the [history search contract](history-search-contract.md).
 
+### Desktop Drop
+
+`desktop.drop.enabled` defaults to true. `disable_shake` and `disable_hold`
+default to false and independently suppress their triggers. The optional
+`shake_strength` is `light`, `medium` (default), or `strong`. It changes the
+required travel distance and is preserved while shaking is disabled. With both
+suppressed, Settings can still open Drop when enabled. The saved `key`
+(`alt`, `ctrl`, or `shift`, default `alt`) and `hold_ms` (500, 750, 1000,
+or 1500, default 500) remain valid and unchanged while hidden. Unsupported
+sessions preserve these preferences.
+
 ### Desktop shortcut preferences
 
 The revision-checked configuration accepts `desktop.shortcuts`, a mapping

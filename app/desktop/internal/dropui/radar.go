@@ -5,6 +5,7 @@ package dropui
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"time"
 
@@ -98,19 +99,12 @@ func (v *View) Render(k desktopkit.Kit, tr func(string) string, state model.Stat
 
 func radarHeader(k desktopkit.Kit, tr func(string) string, state model.State, actions Actions) {
 	c := ui.Current()
-	ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Gap(8), s.Align(s.Center)).Children(func() {
-		k.Text(tr("闪传"), desktopkit.TextProps{Role: desktopkit.RoleHeadline, Emphasized: true})
-		ui.Box().Style(s.Grow(1))
-		if len(state.Peers) > PerPage {
-			k.Button("‹", desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: state.Page == 0 || state.ShowBusy}).OnClick(func() { actions.Page(state.Page - 1) })
-			k.Text(fmt.Sprintf("%d / %d", state.Page+1, (len(state.Peers)+PerPage-1)/PerPage), desktopkit.TextProps{})
-			k.Button("›", desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: (state.Page+1)*PerPage >= len(state.Peers) || state.ShowBusy}).OnClick(func() { actions.Page(state.Page + 1) })
-		}
-		ui.DynamicOn(func() bool { return c.Preferences().HighContrast }, func(high bool) { headerActions(k, tr, actions, high) })
+	ui.DynamicOn(func() bool { return c.Preferences().HighContrast }, func(high bool) {
+		renderRadarHeader(k, tr, state, actions, high)
 	})
 }
 
-func headerActions(k desktopkit.Kit, tr func(string) string, actions Actions, highContrast bool) {
+func renderRadarHeader(k desktopkit.Kit, tr func(string) string, state model.State, actions Actions, highContrast bool) {
 	gear, cross, fill := s.Hex("#485c76"), s.Hex("#57667d"), s.Hex("#273e5b")
 	if k.Dark {
 		gear, cross, fill = s.Hex("#d8e2f0"), s.Hex("#c5d1e3"), s.Hex("#e1ebfc")
@@ -127,10 +121,7 @@ func headerActions(k desktopkit.Kit, tr func(string) string, actions Actions, hi
 		b.Children(icon)
 		k.WithTooltip(b, label)
 	}
-	ui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		button(tr("闪传设置"), 28, 0, actions.Settings, func() {
-			k.Icon(desktopkit.IconGear, 20).Style(s.TextColor(gear))
-		})
+	closeButton := func() {
 		button(tr("关闭"), 29, .07, actions.Close, func() {
 			ui.Box().Style(s.Width(16), s.Height(16)).Draw(func(p *ui.Painter, r ui.Rect) {
 				var x ui.Path
@@ -138,6 +129,26 @@ func headerActions(k desktopkit.Kit, tr func(string) string, actions Actions, hi
 				x.MoveTo(r.X+12, r.Y+4).LineTo(r.X+4, r.Y+12)
 				p.StrokePath(x.Cap(ui.RoundCap), 1.3, cross)
 			})
+		})
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Gap(8), s.Align(s.Center)).Children(func() {
+		if runtime.GOOS == "darwin" {
+			closeButton()
+		}
+		k.Text(tr("闪传"), desktopkit.TextProps{Role: desktopkit.RoleHeadline, Emphasized: true})
+		ui.Box().Style(s.Grow(1))
+		if len(state.Peers) > PerPage {
+			k.Button("‹", desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: state.Page == 0 || state.ShowBusy}).OnClick(func() { actions.Page(state.Page - 1) })
+			k.Text(fmt.Sprintf("%d / %d", state.Page+1, (len(state.Peers)+PerPage-1)/PerPage), desktopkit.TextProps{})
+			k.Button("›", desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: (state.Page+1)*PerPage >= len(state.Peers) || state.ShowBusy}).OnClick(func() { actions.Page(state.Page + 1) })
+		}
+		ui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			button(tr("闪传设置"), 28, 0, actions.Settings, func() {
+				k.Icon(desktopkit.IconGear, 20).Style(s.TextColor(gear))
+			})
+			if runtime.GOOS != "darwin" {
+				closeButton()
+			}
 		})
 	})
 }

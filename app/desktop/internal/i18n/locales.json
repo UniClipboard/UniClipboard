@@ -139,6 +139,62 @@
     "ru": "Вызов",
     "de": "Aktivierung"
   },
+  "甩动光标": {
+    "en": "Shake the pointer",
+    "ja": "ポインタを振る",
+    "pt-BR": "Agitar o ponteiro",
+    "ru": "Встряхнуть указатель",
+    "de": "Zeiger schütteln"
+  },
+  "甩动力度": {
+    "en": "Shake strength",
+    "ja": "振る強さ",
+    "pt-BR": "Intensidade do movimento",
+    "ru": "Сила встряхивания",
+    "de": "Schüttelstärke"
+  },
+  "轻": {
+    "en": "Light",
+    "ja": "弱",
+    "pt-BR": "Leve",
+    "ru": "Слабо",
+    "de": "Leicht"
+  },
+  "中": {
+    "en": "Medium",
+    "ja": "中",
+    "pt-BR": "Médio",
+    "ru": "Средне",
+    "de": "Mittel"
+  },
+  "重": {
+    "en": "Strong",
+    "ja": "強",
+    "pt-BR": "Forte",
+    "ru": "Сильно",
+    "de": "Stark"
+  },
+  "长按按键": {
+    "en": "Hold a key",
+    "ja": "キーを長押し",
+    "pt-BR": "Manter uma tecla pressionada",
+    "ru": "Удерживать клавишу",
+    "de": "Taste gedrückt halten"
+  },
+  "拖动文件时，快速来回移动光标。": {
+    "en": "While dragging a file, move the pointer quickly back and forth.",
+    "ja": "ファイルをドラッグ中にポインタをすばやく往復させます。",
+    "pt-BR": "Ao arrastar um arquivo, mova o ponteiro rapidamente de um lado para o outro.",
+    "ru": "При перетаскивании файла быстро двигайте указатель из стороны в сторону.",
+    "de": "Beim Ziehen einer Datei den Zeiger schnell hin und her bewegen."
+  },
+  "支持文字、图片、文件和文件夹。在空白处松开可取消。": {
+    "en": "Drag text, images, files or folders. Release over empty space to cancel.",
+    "ja": "テキスト、画像、ファイル、フォルダに対応。空白で離すとキャンセルします。",
+    "pt-BR": "Arraste texto, imagens, arquivos ou pastas. Solte em uma área vazia para cancelar.",
+    "ru": "Можно перетаскивать текст, изображения, файлы и папки. Для отмены отпустите на пустом месте.",
+    "de": "Text, Bilder, Dateien oder Ordner ziehen. Zum Abbrechen über einer freien Fläche loslassen."
+  },
   "按住鼠标左键，再长按下方按键。": {
     "en": "Hold the left mouse button, then hold the key below.",
     "ja": "マウスの左ボタンを押したまま、下のキーを長押しします。",

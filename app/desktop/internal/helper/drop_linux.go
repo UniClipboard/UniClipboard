@@ -9,6 +9,7 @@ import (
 type dragKeys interface {
 	holdSource
 	DropButtonDown() bool
+	DropPointer() (int, int, bool)
 	DropModifiers(string) func() (bool, bool)
 }
 type xDrag struct{ dragKeys }
@@ -35,7 +36,7 @@ func (d xDrag) PanelHoldChord(key string) func(bool) bool {
 
 // Sample only during an active XDND drag, including when the source
 // keeps ownership after the mouse has been released.
-func (d xDrag) WatchDropKey(key string, changed func(bool)) func() {
+func (d xDrag) WatchDrop(key string, changed func(bool), motion func(int, int, bool)) func() {
 	read := d.HoldKey(key)
 	var timer *time.Timer
 	var generation uint64
@@ -45,7 +46,12 @@ func (d xDrag) WatchDropKey(key string, changed func(bool)) func() {
 			timer.Stop()
 			timer = nil
 		}
-		changed(false)
+		if changed != nil {
+			changed(false)
+		}
+		if motion != nil {
+			motion(0, 0, false)
+		}
 	}
 	remove := resident.WatchDrag(func(active bool) {
 		clear()
@@ -60,13 +66,19 @@ func (d xDrag) WatchDropKey(key string, changed func(bool)) func() {
 			if token != generation {
 				return
 			}
-			down, ok := read()
-			if !ok || !d.DropButtonDown() {
+			x, y, ok := d.DropPointer()
+			if !ok {
 				clear()
 				return
 			}
-			armed = armed || !down
-			changed(armed && down)
+			if motion != nil {
+				motion(x, y, true)
+			}
+			if changed != nil {
+				down, available := read()
+				armed = armed || available && !down
+				changed(armed && available && down)
+			}
 			timer = time.AfterFunc(20*time.Millisecond, func() { resident.Post(tick) })
 		}
 		tick()

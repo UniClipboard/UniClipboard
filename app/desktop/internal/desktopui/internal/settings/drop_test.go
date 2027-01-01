@@ -21,9 +21,13 @@ func TestDropSettingWrites(t *testing.T) {
 		control, option string
 		want            preferences.DesktopDrop
 	}{
-		{alt, "Shift", preferences.DesktopDrop{Enabled: true, Key: "shift", HoldMS: 500}},
-		{"500 ms", "750 ms", preferences.DesktopDrop{Enabled: true, Key: "alt", HoldMS: 750}},
-		{"启用闪传", "", preferences.DesktopDrop{Key: "alt", HoldMS: 500}},
+		{"中", "轻", preferences.DesktopDrop{ShakeStrength: "light", Enabled: true, Key: "alt", HoldMS: 500}},
+		{"中", "重", preferences.DesktopDrop{ShakeStrength: "strong", Enabled: true, Key: "alt", HoldMS: 500}},
+		{alt, "Shift", preferences.DesktopDrop{ShakeStrength: "medium", Enabled: true, Key: "shift", HoldMS: 500}},
+		{"500 ms", "750 ms", preferences.DesktopDrop{ShakeStrength: "medium", Enabled: true, Key: "alt", HoldMS: 750}},
+		{"甩动光标", "", preferences.DesktopDrop{ShakeStrength: "medium", Enabled: true, Key: "alt", HoldMS: 500, DisableShake: true}},
+		{"长按按键", "", preferences.DesktopDrop{ShakeStrength: "medium", Enabled: true, Key: "alt", HoldMS: 500, DisableHold: true}},
+		{"启用闪传", "", preferences.DesktopDrop{ShakeStrength: "medium", Key: "alt", HoldMS: 500}},
 	} {
 		t.Run(tc.control, func(t *testing.T) {
 			cfg := config.Default()

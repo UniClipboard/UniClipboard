@@ -618,7 +618,9 @@ The app owns compact sizing and the send shortcut. When a send is tracked, the b
 The [word picker](../../app/android/src/main/java/WordPicker.kt) keeps the
 detail page visible while it waits for the text preview and prepares word and
 character tokens off the main thread. The transition starts with the result or
-an error. Back cancels a pending request. Reopening starts a fresh selection.
+an error. The transparent loading surface blocks touches on the history and
+navigation bar when selection starts from a card menu. Back cancels a pending
+request. Reopening starts a fresh selection.
 
 The [Storage page](../../app/android/src/main/java/StorageSettings.kt) shows
 received files, the database, cache, the app and remaining data. The

@@ -298,6 +298,10 @@ that scrolling reaches new rows and returns to the loaded first card. Treat
 frame timing and main thread CPU time as diagnostics. This case bypasses
 touch input, Binder and image decoding.
 
+Run `HomeUiTest.pendingWordsFromHistoryBlocksNavigationUntilClosed` to tap
+the Devices tab while the word picker waits over history. Require no tab
+action until the overlay closes, then repeat the tap and require one action.
+
 In `AndroidDesignSpecTest.detailStaysVisibleUntilWordsAreReady`, open the word
 picker from detail. Delay the preview for 480 ms and check the detail actions
 every 32 ms. Supply synthetic text, check intermediate frames and visible

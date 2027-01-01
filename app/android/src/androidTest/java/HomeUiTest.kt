@@ -348,6 +348,25 @@ class HomeUiTest {
         }
     }
 
+    @Test fun pendingWordsFromHistoryBlocksNavigationUntilClosed() {
+        val row = Entry("text", false, 1, 10, "v1", emptyList())
+        var state by mutableStateOf(HomeUiState(ready = true, home = Feed(rows = listOf(row), cursor = null)))
+        val tabs = mutableListOf<SectionAction.Tab>()
+        ui.setContent {
+            MaterialTheme { HomeContent(state, { if (it is SectionAction.Tab) tabs.add(it) }) }
+        }
+        val devices = ui.onNodeWithContentDescription(label(AppTab.Devices.label))
+            .fetchSemanticsNode().boundsInRoot.center
+        ui.runOnIdle { state = state.copy(overlays = OverlayState(words = row)) }
+        ui.onRoot().performTouchInput { click(devices) }
+        ui.runOnIdle {
+            assertTrue(tabs.isEmpty())
+            state = state.copy(overlays = OverlayState())
+        }
+        ui.onRoot().performTouchInput { click(devices) }
+        ui.runOnIdle { assertEquals(listOf(SectionAction.Tab(AppTab.Devices)), tabs) }
+    }
+
     @Test fun addMenuRoutesEachChoiceAndResumesTrackedSend() {
         var state by mutableStateOf(HomeUiState(ready = true, minimized = true, home = Feed(cursor = null)))
         val events = mutableListOf<HomeAction>()

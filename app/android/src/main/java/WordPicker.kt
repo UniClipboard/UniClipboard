@@ -53,7 +53,7 @@ internal fun WordPicker(ready: PickerContent?, requested: Boolean, sending: Bool
     val close = { onAction(HomeAction.CloseWords) }
     if (requested && ready == null && !sending) {
         BackHandler(onBack = close)
-        Box(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
             LinearProgressIndicator(Modifier.statusBarsPadding().fillMaxWidth())
         }
     }

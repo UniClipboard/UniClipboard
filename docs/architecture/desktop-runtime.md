@@ -1698,7 +1698,10 @@ Settings > Drop (闪传 in Chinese) edits [desktop.drop](../contracts/local-serv
 Helper watches both drag motion and the optional modifier hold. On macOS,
 AppKit requires a fresh drag pasteboard with an advertised supported format
 after primary-button down. Helper reads no payload. Windows samples only
-between drag WinEvents. X11 shares its existing XFixes XDND observation.
+during an explicit drag or while the foreground OLE drag window
+(`CLIPBRDWNDCLASS`) owns mouse capture with the primary button held.
+Explorer may omit the drag WinEvents. Ordinary selection capture does
+not qualify. Overlapping notifications share one sampling session. X11 shares its existing XFixes XDND observation.
 Wayland skips registration. No platform polls while idle.
 
 The resident thread owns the detector in `app/desktop/internal/helper/drop_motion.go`.

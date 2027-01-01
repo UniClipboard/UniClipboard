@@ -21,6 +21,7 @@ Unic shows a summary and asks you to confirm each upload. You can share a report
 ### Report contents and expiration
 
 - Unic selects startup, connection, transfer, and clipboard write events from the last 24 hours of local logs. This can include previously recorded debug events. Reports exclude the ZIP itself, hang snapshots, and local audit records.
+- On Android, diagnostic reports and ZIPs exclude [UI smoothness](../core-features/mobile#check-ui-smoothness) stats.
 - Each report can contain up to **10,000 events** and **4 MiB** of data. If the report reaches a limit or some records are incomplete, the summary may indicate that some records were omitted.
 - The summary expires after **5 minutes**. An uploaded report expires after **7 days**. See [report privacy](../core-features/privacy-and-security#diagnostic-reports-on-desktop-android-and-iphone).
 

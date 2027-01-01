@@ -313,6 +313,29 @@ To capture codes from new text messages, open **Background → SMS codes** and t
   - Tap **Hide progress** to keep downloading while you use Unic. You can check progress in **Settings → About**. To stop the download, tap the button showing the percentage, then tap **Cancel download**.
 - **[F-Droid](https://f-droid.org/) build**: Get updates through F-Droid. This build supports QR and 6-digit code pairing and disables telemetry uploads by default.
 
+### Check UI smoothness
+
+If scrolling or switching screens feels choppy, you can compare screens in Unic to see where it happens.
+
+1. In Unic, open **Settings → Developer options** and scroll past **Transport policy** to **UI smoothness**.
+2. To isolate one action, tap **Reset stats** first. This clears the stats for every screen and leaves your transport policy unchanged. You’ll see “No samples yet” after a reset.
+3. Repeat the action that felt choppy, then return to **Developer options**. The numbers reflect the moment you opened the screen. Tap **Refresh stats** to update them while you stay there.
+4. Under **Stats by screen**, compare frame counts, hitch time per second, and the percentage of janky frames. Only screens with samples appear. **Device details** groups all devices together.
+
+Unic automatically measures the time between frames while the app is in the foreground, even when idle. Sampling pauses in the background. The stats stay in memory on your device and disappear when the app process ends.
+
+#### Reading the numbers
+
+| Metric | Meaning |
+| --- | --- |
+| Refresh rate · Frame budget | The budget is the time available for each frame. At 60 Hz, that’s about 16.67 milliseconds. |
+| Janky frames | The percentage of frames that took more than 115% of the frame budget. |
+| Hitch time per second | Unic adds up the time janky frames spent over budget and averages it over the seconds sampled. Higher values mean longer delays per second. |
+| Frozen frames | The number of frames that took more than 700 milliseconds. Unic excludes gaps of 2 seconds or more from all stats. |
+| Frame time P95 / P99 | Unic uses up to 512 of the most recent frames. At least 95% took no longer than P95 and at least 99% took no longer than P99. |
+
+Frame counts, the percentage of janky frames, and hitch time per second cover the whole session since launch or the last reset.
+
 ## Background Suspension & Offline Delivery
 
 Mobile operating systems (especially iOS) suspend background apps quickly, pausing active P2P links.

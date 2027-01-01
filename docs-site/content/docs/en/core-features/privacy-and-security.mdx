@@ -83,6 +83,7 @@ On Desktop, **Export diagnostic logs** saves a local file. On Android, [Share di
 By default, Unic sends logs, performance metrics, a 1% sample of traces, and anonymous analytics. Analytics includes usage events and reports of errors and crashes. The F-Droid build disables uploads by default.
 
 - **What stays private** — Unic excludes **clipboard content**, device addresses, and pairing tickets from telemetry.
+- On Android, [UI smoothness](./mobile#check-ui-smoothness) stats stay in memory on your device. Unic never uploads them, even with telemetry on.
 - **Crash reports** — Unic keeps only predefined error codes and labels, such as the signal name `SIGSEGV`. It removes any extra text from the error message. Reports can also include the sequence of calls that led to the crash, with local folder prefixes removed from source file paths.
 - **No personal tracking**: Product analytics uses a separate random ID unrelated to your device identity; toggling it off and on rotates the ID, with no user profiling or GeoIP lookup.
 - **Non-intrusive**: Failed uploads are never retried and never slow down clipboard sync.

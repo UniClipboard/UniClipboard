@@ -35,6 +35,10 @@ class AndroidDesignSpecTest {
     private val empty = HomeUiState(ready = true, home = Feed(cursor = null))
     private fun scene(tab: AppTab, page: SettingPage? = null) = empty.copy(section = SectionState(
         tab, page, data = snapshot,
+        smoothness = if (page == SettingPage.Developer) SmoothnessMonitor().apply {
+            frame(1, 60f, R.string.clipboard)
+            frame(33_333_334, 60f, R.string.clipboard)
+        }.snapshot() else SmoothnessSnapshot(),
         external = ExternalPanel(ExternalConfig(false, "localhost", "0", false, false))))
 
     private fun image() = ui.onRoot().captureToImage().asAndroidBitmap()

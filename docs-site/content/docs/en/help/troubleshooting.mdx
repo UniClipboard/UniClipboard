@@ -163,6 +163,12 @@ Files copied from disk are recorded by path only. If the original file is moved 
 
 When part of your history has not finished indexing yet, text and extension search report unavailable rather than showing incomplete matches. Browsing by type, tag, or time still works—see [Search Syntax](../reference/search-syntax#limits).
 
+## Scrolling or switching screens feels choppy on Android
+
+In Unic, open **Settings → Developer options → UI smoothness** and tap **Reset stats**. Repeat the action that felt choppy, then return to **Developer options** to [compare stats by screen](../core-features/mobile#check-ui-smoothness).
+
+If you report the problem, note the screen name, the steps you took, and the hitch time per second. Android [diagnostic reports and ZIPs](./export-diagnostic-logs#report-sync-issues-on-android) exclude these frame stats.
+
 ## CLI, Configuration, and Migration Issues
 
 ### Command reports `migration_required` (exit code 6)

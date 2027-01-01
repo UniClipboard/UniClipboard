@@ -6,6 +6,20 @@
     <string name="sec_network">Расширенные настройки сети</string>
     <string name="sec_background">Фоновый режим</string>
     <string name="sec_developer">Для разработчиков</string>
+    <string name="frames_title">Плавность интерфейса</string>
+    <string name="frames_refresh">Обновить статистику</string>
+    <string name="frames_reset">Сбросить статистику</string>
+    <string name="frames_rate">Частота · Бюджет кадра</string>
+    <string name="frames_total">Всего кадров</string>
+    <string name="frames_hitch">Задержка в секунду</string>
+    <string name="frames_jank">Доля медленных кадров</string>
+    <string name="frames_percentiles">Время кадра P95 / P99</string>
+    <string name="frames_frozen">Зависшие кадры</string>
+    <string name="frames_note" formatted="false">Измерения идут только на переднем плане и хранятся в памяти. Кадр считается медленным при превышении 115% бюджета, зависшим — при длительности более 700 мс. P95 и P99 рассчитаны по последним 512 кадрам.</string>
+    <string name="frames_empty">Нет данных. Воспользуйтесь приложением и обновите статистику.</string>
+    <string name="frames_pages">Статистика по экранам</string>
+    <string name="frames_device">Сведения об устройстве</string>
+    <string name="frames_summary">Кадры: %1$s · Задержка: %2$s ms/s · Медленные: %3$s%%</string>
     <string name="sec_diagnostics">Журналы диагностики</string>
     <string name="sec_privacy">Конфиденциальность</string>
     <string name="sec_about">О приложении</string>

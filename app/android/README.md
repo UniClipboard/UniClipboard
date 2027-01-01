@@ -259,6 +259,14 @@ adb -s "$SERIAL" shell am instrument -w app.uniclipboard.android.dev.test/androi
 11. 在搜索框输入一个唯一测试词，用系统复制菜单复制，然后退出搜索，点「上传剪贴板」。检查新首项。长按记录或从详情打开「发送到」，空设备列表应显示「暂无设备」。分词后点纸飞机，检查可编辑的草稿和文件选择取消后草稿保留。无设备时保存后返回首页，检查新增文本。
 12. 在获准的双端实验配置中，用一次性样本分别验证点按直发、长按多选、取消和一键群发。提交前撤销的目标不得收到内容。关闭面板后从首页右下角恢复进行中的传输。对照接收端历史与发送端回执，仅 remote_received 表示远端已接收。检查接收前的排队、等待确认和中转暂存不会提前标为已发送。
 
+## UI smoothness in developer options
+
+1. Visit the clipboard, search, devices and settings screens. Open **Settings → Developer options**. Below **Transport policy**, check the refresh rate, frame budget, total frames, hitch time per second, janky frame percentage, P95/P99 and frozen frames. Only sampled screens appear. All device details share one entry.
+2. Tap **Reset stats**. Check that “No samples yet” appears, the screen list disappears and the transport policy stays unchanged. Wait and tap **Refresh stats** to see samples for Developer options. Return to Settings and reopen Developer options. The two screen counts should add up to the total.
+3. Background the app and return. Check that the pause does not count as a frozen frame. Sampling includes idle foreground callbacks on the main thread. In-memory totals survive configuration changes and disappear when the process ends.
+
+`SectionUiTest.developerStatsRefreshAndResetWithoutChangingTransport` covers snapshots, passive updates and reset. `SmoothnessMonitorTest` covers frame budgets, pauses and percentile windows.
+
 ## Android pixel gate
 
 Background settings use a status card and bottom sheets for directions,

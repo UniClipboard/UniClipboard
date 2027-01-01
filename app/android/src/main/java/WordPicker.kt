@@ -54,7 +54,8 @@ internal fun WordPicker(ready: PickerContent?, requested: Boolean, sending: Bool
     if (requested && ready == null && !sending) {
         BackHandler(onBack = close)
         Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
-            LinearProgressIndicator(Modifier.statusBarsPadding().fillMaxWidth())
+            // Surface propagates its minimum height. Keep the indicator at its own height.
+            Box { LinearProgressIndicator(Modifier.statusBarsPadding().fillMaxWidth()) }
         }
     }
     AnimatedContent(ready, transitionSpec = {

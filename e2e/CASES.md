@@ -38,6 +38,7 @@ its existing suite before changing that suite.
 | Multi-interface Nearby selection | Use two or more active private adapters. Exercise per-interface browser registration, one visible row per instance, collision rejection, withdrawal, network changes and stale handles on the original deadline. | `UNIC_LAN_E2E=1 go test -race -count=1 -v ./engine -run '^TestNearbySelectionEndToEnd$'` |
 | Same-host dual Engine LAN group | [All bilateral approval modes, explicit files, nearby pairing and the twelve invitation cases](README.md#dual-lan). Requires authorized private LAN and multicast. | `UNIC_LAN_E2E=1 python3 -B e2e/run.py run engine dual-lan --lab-ready` |
 | Invitation fault delivery | Two full Engines, existing Tailcat trust, real LAN sockets, synthetic clipboard. Cut the echo after both votes, require fresh bilateral approval within the original deadline, and forbid a third request. Check recovery delay, delivery and revocation. | [Engine faults](../engine/invite_fault_e2e_test.go), `UNIC_LAN_E2E=1 python3 -B e2e/run.py run invite-engines duplicate reapprove cut-again cancel-retry late-vote drop-proof drop-proofs --lab-ready` |
+| Desktop Drop radar | macOS and Windows. Verify one cold frame, 20 warm frames, dismissal and same-process resource deltas without changing the clipboard. | `./bench run desktop.drop --quick --json`. [Sampling windows](../docs/architecture/desktop-benchmark.md#drop-radar) |
 | Daemon history and Go allocation gates | Windows, macOS, Linux. Separate private daemons for 60 CLI writes and 10,000-row search. Verify history count, ordered hits and misses before sampling. Reject incomplete per-operation allocation evidence. | `./bench run service.text-memory,service.search-memory,service.alloc-memory --json`. [Workloads and limits](../docs/architecture/desktop-benchmark.md#fixed-native-memory-checks) |
 | Native clipboard automatic sync memory | Windows, macOS, Linux X11. Two isolated services and two external native clipboard drivers. Copy without submitting, verify new peer history and native PNG SHA-256. Reject missing samples and stale images. | `./bench run service.auto-memory --json` for 18 copies or `./bench run service.auto-soak --json` for 312. Linux needs Xvfb and xauth. [Lab and limits](../docs/architecture/desktop-benchmark.md#fixed-native-memory-checks) |
 | Android and iOS shared binding memory | Two in-process Engines on a host. Observe nine PNGs and verify remote SHA-256, allocations, peak and recovery. Device UI and native memory require separate runs. | `UNIC_MOBILE_MEMORY=1 go -C bindings test ./mobile -run '^TestTwoEnginesPairApproveAndSync$' -count=1 -timeout 5m -v`. Require `ImageMemory` subtest PASS. [Budgets](../docs/architecture/desktop-benchmark.md) |
@@ -254,6 +255,11 @@ Use the [mobile acceptance guide](../app/mobile/e2e/README.md) and [mobile runne
 Use the controller for multi-step suites. Individual modules include setup and fixture steps.
 
 ### Native Android pixel gate
+
+Developer options uses the [smoothness replay](../app/android/README.md#ui-smoothness-in-developer-options).
+`SectionUiTest.developerStatsRefreshAndResetWithoutChangingTransport` checks
+that passive refresh preserves the snapshot, explicit refresh adds a sampled
+page and reset removes the samples without writing transport settings.
 
 E3, disposable emulator. [Replay the native suite](../app/android/README.md#android-pixel-gate) with animations enabled. Require both themes, all root pairs, intermediate frames and every [counterexample](../app/android/src/androidTest/assets/designspec/counterexamples.tsv) rejected by its own law. Check the associated real Compose tests ran.
 

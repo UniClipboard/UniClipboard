@@ -584,6 +584,13 @@ adds app and data bytes for its own UID. Data already includes cache.
 If Android cannot report these statistics, the page shows the binding’s
 local data total and marks app size as unknown.
 
+While the home activity is resumed, [HomeRoute](../../app/android/src/main/java/HomeRoute.kt)
+samples main-thread `Choreographer` intervals at the display refresh rate.
+[SmoothnessMonitor](../../app/android/src/main/java/SmoothnessMonitor.kt) belongs
+to the settings controller and survives configuration changes. Developer options
+shows a snapshot on entry and on explicit refresh. Passive settings updates keep
+the snapshot stable. Reset clears all pages and the previous timestamp.
+
 <a id="native-ios-application"></a>
 
 ## Mobile clients and in-process Engine

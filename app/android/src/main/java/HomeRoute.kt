@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import android.app.Activity
 import android.content.Intent
+import android.view.Choreographer
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +14,30 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.compose.LifecycleResumeEffect
+
+@Composable
+private fun ObserveFrames(monitor: SmoothnessMonitor, page: Int) {
+    val view = LocalView.current
+    val currentPage by rememberUpdatedState(page)
+    LifecycleResumeEffect(view, monitor) {
+        val clock = Choreographer.getInstance()
+        val callback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                val display = view.display
+                if (display != null) monitor.frame(frameTimeNanos, display.refreshRate, currentPage)
+                else monitor.pause()
+                clock.postFrameCallback(this)
+            }
+        }
+        clock.postFrameCallback(callback)
+        onPauseOrDispose {
+            clock.removeFrameCallback(callback)
+            monitor.pause()
+        }
+    }
+}
 
 @Composable
 internal fun HomeRoute(model: HomeViewModel) {
@@ -42,6 +67,7 @@ internal fun HomeRoute(model: HomeViewModel) {
     }
     val send = model.send
     val state = model.uiState
+    ObserveFrames(model.smoothness, state.framePage)
     val nextShare = model.nextShare
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     val canPresent = state.ready && !state.send.busy && state.send.panel == null &&

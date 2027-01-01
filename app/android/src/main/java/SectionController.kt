@@ -24,6 +24,7 @@ internal class SectionController(
     private val emit: suspend (HomeEffect) -> Unit,
 ) {
     private val prefs = app.getSharedPreferences("home-layout", 0)
+    val smoothness = SmoothnessMonitor()
     var state by mutableStateOf(SectionState(
         theme = ThemeChoice.entries.firstOrNull { it.name == prefs.getString("theme", "") } ?: ThemeChoice.System,
         language = language()
@@ -142,7 +143,14 @@ internal class SectionController(
             is SectionAction.Page -> go(state.navigate(AppTab.Settings, action.page))
             is SectionAction.Device -> go(state.navigate(AppTab.Devices, device = action.id))
             SectionAction.Back -> if (state.reports != null) diagnostics.close() else go(state.back())
-            SectionAction.Refresh -> refresh()
+            SectionAction.Refresh -> {
+                if (state.page == SettingPage.Developer) state = state.copy(smoothness = smoothness.snapshot())
+                refresh()
+            }
+            SectionAction.RefreshFrames, SectionAction.ResetFrames -> if (state.page == SettingPage.Developer) {
+                if (action == SectionAction.ResetFrames) smoothness.reset()
+                state = state.copy(smoothness = smoothness.snapshot())
+            }
             is SectionAction.Theme -> {
                 prefs.edit { putString("theme", action.value.name) }
                 state = state.copy(theme = action.value)
@@ -267,6 +275,7 @@ internal class SectionController(
         closePairing()
         cancelLogin()
         state = next.copy(authorizing = false, saving = if (state.page == SettingPage.External) false else next.saving)
+        if (state.page == SettingPage.Developer) state = state.copy(smoothness = smoothness.snapshot())
         refresh()
     }
 
@@ -297,7 +306,7 @@ internal class SectionController(
         }
     }
 
-    private fun refresh() {
+    fun refresh() {
         if (state.saving || state.reports != null) return
         val request = ++generation
         read?.cancel()

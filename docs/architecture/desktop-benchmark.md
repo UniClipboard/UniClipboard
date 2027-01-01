@@ -25,6 +25,7 @@ paths:
   - app/desktop/internal/desktopui/internal/history
   - Makefile
   - app/service/cmd/unicd/bench_probe.go
+  - app/desktop/internal/drophost
   - app/desktop/internal/desktophost/bench_probe.go
   - app/desktop/cmd/unic-desktop/bench_probe_views.go
   - app/desktop/cmd/unic-helper/bench_probe.go
@@ -68,6 +69,56 @@ Each completed run includes `candidate.json`, per-round evidence, `report.md`, `
 `./bench affected --base REV --json` compares the working tree with the named commit. It includes tracked changes, both sides of renames and untracked non-ignored paths. Each JSON recommendation cites matching paths and includes purpose, track, dataset and metrics from the catalog. Check the effective plan for profile-specific overrides. The Desktop UI rules select settings, audit and Quick Panel workloads before the general Desktop fallback. Recommendations describe possible impact. Check that the operation and its cost are both covered. See the [benchmark development guide](../guidelines/benchmark-development.md) for coverage gaps. `unmatched` lists paths without a rule. Repeat `--add ID` to extend the selection. The command never runs workloads. See the [agent skill](../../.agents/skills/unic-bench/SKILL.md).
 
 The `engine.retention` probe plans eviction at three shortfalls for 1, 256 and 513 rows. For the rollback and reopen checks, the incoming byte fits the History budget and requires one byte of shared storage. The current writer derives this shortage from the fixture. The benchmark overlay supplies the same two values directly when comparing a revision with the older writer signature.
+
+### Quick Panel and Drop regression thresholds
+
+Compare compatible reports with `./bench compare BASE.json CANDIDATE.json --json`.
+Use the top-level `candidate.json` from each standard run. Alternatively run
+`./bench compare desktop.quick-panel,desktop.drop --base REV --json`
+when both revisions include the Drop frame probe. A single run establishes
+a baseline. Quick runs remain exploratory. Comparisons require at least
+three measured rounds per side. Equality passes. A regression exits with
+code 3 and records the metric, baseline, candidate and threshold in `findings`.
+
+| Measurement | Default permitted increase |
+|---|---|
+| Quick Panel and Drop latency, including cold and warm opens | 100 ms on pooled medians, or on P95 when both reports have at least 100 samples and P95 values |
+| Process footprint and private working set, including peaks | 10% above a positive baseline |
+| Process CPU | 20% above a baseline greater than 0.05% |
+| Drop visible memory delta | Greater of 4 MiB and 10% of the baseline delta |
+| Drop visible CPU delta | Greater of one percentage point and 20% of the baseline delta |
+| Drop memory retained after 20 warm cycles | 4 MiB |
+
+Quick Panel also has an absolute slope limit of 1 MiB per cycle.
+The three Drop delta rules use medians. They treat a negative baseline
+as zero only when computing the ceiling. The minimum allowances cover
+small changes near zero where a relative comparison would be unstable.
+The existing `--budget` per-metric `max_median` takes precedence.
+The separate Windows `desktop.quick-panel-memory` gate keeps its fixed limits.
+
+### Drop radar
+
+Run `./bench run desktop.drop --json` on an idle macOS or Windows desktop.
+Use `--quick` for one exploratory round. Keep the clipboard unchanged.
+The interactive build uses an empty private profile with no paired devices.
+The Helper and service are ready before timing starts.
+
+Each round times one cold launch of the shared Quick Panel process and
+20 warm openings. Timing starts before launching the Helper command client
+and ends at the radar's first mygo `AfterFrame` callback. It includes IPC
+and excludes physical gestures and display scanout. The driver verifies
+the visible radar, presses Close and checks that no window remains.
+After the cold open, `prewarm` keeps the same process alive without opening
+the clipboard view. A process change invalidates the round.
+
+Only the shared process contributes to the three five-second windows.
+Subtract standby after the cold dismissal from the first warm opening
+to obtain the change in mean CPU (percentage points, one core = 100%)
+and median memory (bytes). Subtract the same baseline from the window
+immediately after the twentieth warm dismissal to measure retained memory.
+These signed differences include process noise and exclude the initial
+one-time allocations. They cannot establish a leak or isolate GPU costs.
+See `candidate/desktop.drop/1/report.json` for per-round samples.
 
 ### Clipboard latency gate
 

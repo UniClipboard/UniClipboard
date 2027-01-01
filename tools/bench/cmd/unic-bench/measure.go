@@ -243,6 +243,17 @@ func desktop(ctx context.Context, root, out string, w workload, profile string) 
 				metrics = append(metrics, sample.Metric{Name: prefix + key, Unit: "ms", Value: v})
 			}
 		}
+		if sc.ID == scenarios.ScenarioDrop {
+			if len(sc.Phases) != 3 || sc.Phases[0].Phase != "drop-standby" || sc.Phases[1].Phase != "drop-visible" || sc.Phases[2].Phase != "drop-closed" ||
+				len(sc.Latencies["cold_first_frame_ms"].SamplesMs) != 1 || len(sc.Latencies["warm_first_frame_ms"].SamplesMs) != scenarios.DropCycles {
+				return nil, errors.New("incomplete Drop lifecycle")
+			}
+			idle, open, closed := sc.Phases[0], sc.Phases[1], sc.Phases[2]
+			metrics = append(metrics,
+				sample.Metric{Name: prefix + "visible_delta_bytes", Unit: "bytes", Value: open.PrimaryMemoryBytes.Median - idle.PrimaryMemoryBytes.Median},
+				sample.Metric{Name: prefix + "visible_delta_cpu", Unit: "pp", Value: open.CPUPercentMean - idle.CPUPercentMean},
+				sample.Metric{Name: prefix + "retained_bytes", Unit: "bytes", Value: closed.PrimaryMemoryBytes.Median - idle.PrimaryMemoryBytes.Median})
+		}
 		if sc.LeakCheck != nil {
 			metrics = append(metrics, sample.Metric{Name: prefix + "leak", Unit: "bytes/round", Value: sc.LeakCheck.SlopeBytesPerRound})
 		}

@@ -139,7 +139,10 @@ internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boole
                 SettingRow(stringResource(R.string.sec_close_app), icon = "info") { visit(Destination.AppInfo) }
             }
         }
-        SettingPage.Developer -> TransportSettings(data, enabled, save)
+        SettingPage.Developer -> {
+            TransportSettings(data, enabled, save)
+            SmoothnessSettings(section.smoothness, onAction)
+        }
     }
 }
 

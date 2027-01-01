@@ -47,7 +47,7 @@ internal fun SettingsPage(state: SectionState, data: SectionData, onAction: (Hom
     Group(R.string.sec_other) {
         HubRow(SettingPage.Privacy, stringResource(R.string.sec_telemetry), open)
         HubRow(SettingPage.About, state.updates.available?.display ?: BuildConfig.VERSION_NAME, open)
-        HubRow(SettingPage.Developer, stringResource(R.string.sec_policy), open)
+        HubRow(SettingPage.Developer, stringResource(R.string.sec_policy) + " · " + stringResource(R.string.frames_title), open)
     }
 }
 

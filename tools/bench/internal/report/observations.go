@@ -185,11 +185,27 @@ func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (
 			}
 			return fmt.Sprintf("P95 increase <= %g ms", t.LatencyDeltaMs), *y.P95-*x.P95 > t.LatencyDeltaMs
 		}
+		// Standard panel runs have only 3 cold and 30 or 60 warm samples.
+		if row.Scenario == "desktop.quick-panel" || row.Scenario == "desktop.drop" {
+			return fmt.Sprintf("median increase <= %g ms", t.LatencyDeltaMs), y.Median > x.Median+t.LatencyDeltaMs
+		}
+	case "pp":
+		if row.Scenario == "desktop.drop" && strings.HasSuffix(row.Name, "/visible_delta_cpu") {
+			return dropIncrease(x.Median, y.Median, t.CPURelPct, 1, y.Unit)
+		}
 	case "%":
 		if x.Median > 0.05 {
 			return fmt.Sprintf("CPU increase <= %g%%", t.CPURelPct), relPct(x.Median, y.Median) > t.CPURelPct
 		}
 	case "bytes":
+		if row.Scenario == "desktop.drop" {
+			switch {
+			case strings.HasSuffix(row.Name, "/visible_delta_bytes"):
+				return dropIncrease(x.Median, y.Median, t.MemoryRelPct, 4<<20, y.Unit)
+			case strings.HasSuffix(row.Name, "/retained_bytes"):
+				return dropIncrease(x.Median, y.Median, 0, 4<<20, y.Unit)
+			}
+		}
 		if strings.Contains(row.Name, "footprint") || strings.Contains(row.Name, "private_working_set") {
 			if x.Median > 0 {
 				return fmt.Sprintf("memory increase <= %g%%", t.MemoryRelPct), relPct(x.Median, y.Median) > t.MemoryRelPct
@@ -200,6 +216,14 @@ func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (
 		return fmt.Sprintf("median <= %g %s", limit, y.Unit), false
 	}
 	return "", false
+}
+
+// Standby subtraction can produce negative deltas. Keep the signed samples,
+// but do not let a negative baseline tighten the next run's ceiling.
+func dropIncrease(base, candidate, pct, floor float64, unit string) (string, bool) {
+	baseline := max(0, base)
+	limit := baseline + max(floor, baseline*pct/100)
+	return fmt.Sprintf("median <= %g %s", limit, unit), candidate > limit
 }
 
 func nativeLimit(row MetricDiff, b ScenarioBudget) float64 {

@@ -6,6 +6,20 @@
     <string name="sec_network">Rede avançada</string>
     <string name="sec_background">Segundo plano</string>
     <string name="sec_developer">Opções do desenvolvedor</string>
+    <string name="frames_title">Fluidez da interface</string>
+    <string name="frames_refresh">Atualizar estatísticas</string>
+    <string name="frames_reset">Zerar estatísticas</string>
+    <string name="frames_rate">Taxa de atualização · Tempo por quadro</string>
+    <string name="frames_total">Total de quadros</string>
+    <string name="frames_hitch">Atraso por segundo</string>
+    <string name="frames_jank">Quadros lentos</string>
+    <string name="frames_percentiles">Tempo de quadro P95 / P99</string>
+    <string name="frames_frozen">Quadros congelados</string>
+    <string name="frames_note" formatted="false">Medição apenas em primeiro plano, com dados na memória. Quadros acima de 115% do tempo previsto são lentos. Acima de 700 ms, são congelados. P95 e P99 usam os últimos 512 quadros.</string>
+    <string name="frames_empty">Sem amostras. Use o app e atualize as estatísticas.</string>
+    <string name="frames_pages">Estatísticas por tela</string>
+    <string name="frames_device">Detalhes do dispositivo</string>
+    <string name="frames_summary">Quadros: %1$s · Atraso: %2$s ms/s · Lentos: %3$s%%</string>
     <string name="sec_diagnostics">Logs de diagnóstico</string>
     <string name="sec_privacy">Privacidade</string>
     <string name="sec_about">Sobre</string>

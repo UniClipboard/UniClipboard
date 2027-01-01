@@ -11,23 +11,23 @@ export default async function run(ctx) {
   const { app, id, expect, device, param, settle } = ctx;
   const simulator = device.unstable_raw.deviceId;
   await setup(ctx);
-  await device.home();
-  stageIOSShare(simulator, { kind: "file", name: "picture.bin", mime: "application/octet-stream" },
-    readFileSync(param("IOS_HISTORY_JPEG")));
-  await device.openApp(ctx.bundleId);
-  await expect(id("send-close")).toBeVisible({ timeout: 20000 });
-  await settle(900);
-  await id("send-close").tap();
-  await expect(id("send-close")).toBeHidden();
   const cards = id(/^history-card-/);
-  await expect(cards.first()).toBeVisible();
-  // The sheet leaves the accessibility tree before its dismissal animation ends.
-  await delay(900);
-  await app.screenshot("file-card");
-  await cards.first().tap();
-  await delay(900);
-  await app.screenshot("after-open");
-  await expect(id("detail-image")).toBeVisible();
+  const openFile = async (name, bytes) => {
+    await device.home();
+    stageIOSShare(simulator, { kind: "file", name, mime: "application/octet-stream" }, bytes);
+    await device.openApp(ctx.bundleId);
+    await expect(id("send-close")).toBeVisible({ timeout: 20000 });
+    await settle(900);
+    await id("send-close").tap();
+    await expect(id("send-close")).toBeHidden();
+    await expect(cards.first()).toBeVisible();
+    // The sheet leaves the accessibility tree before its dismissal animation ends.
+    await delay(900);
+    await cards.first().tap();
+    await delay(900);
+    await expect(id("detail-image")).toBeVisible();
+  };
+  await openFile("picture.bin", readFileSync(param("IOS_HISTORY_JPEG")));
   await expect(id("detail-quick-saveFile")).toBeVisible();
   await expect(id("detail-copy")).toBeEnabled();
   await app.screenshot("image-file");
@@ -45,4 +45,24 @@ export default async function run(ctx) {
   await cards.first().longPress();
   await expect(id("history-action-copy")).toBeEnabled();
   await app.screenshot("resumed-file-copy");
+  await id("history-context-close").tap();
+  await expect(id("history-context-close")).toBeHidden();
+
+  // Single-row grayscale PNGs immediately below and above the conversion cutoff.
+  for (const [width, png] of [
+    [8192, "iVBORw0KGgoAAAANSUhEUgAAIAAAAAABCAAAAABTIH+8AAAAH0lEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAACAewMgAQABPhr3KAAAAABJRU5ErkJggg=="],
+    [8193, "iVBORw0KGgoAAAANSUhEUgAAIAEAAAABCAAAAAC84hSCAAAAH0lEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAACAfwMgAgABp80LZwAAAABJRU5ErkJggg=="],
+  ]) {
+    await openFile("edge-" + width + ".png", Buffer.from(png, "base64"));
+    if (width === 8192) {
+      await expect(id("detail-copy")).toBeEnabled();
+      await id("detail-copy").tap();
+      await expect(id("detail-copy")).toHaveText(/^(Copied|已复制)$/);
+    } else {
+      await expect(id("detail-copy")).toBeHidden();
+    }
+    await app.screenshot("width-" + width);
+    await id("detail-back").tap();
+    await expect(id("detail-back")).toBeHidden();
+  }
 }

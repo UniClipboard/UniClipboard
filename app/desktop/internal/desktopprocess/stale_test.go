@@ -43,7 +43,15 @@ func TestIsReplacedExecutable(t *testing.T) {
 	}
 }
 
-func TestRetireStaleViewRole(t *testing.T) {
+type roleFixture struct {
+	dir, bin string
+	build    func(string, string)
+	run      func(string, string, string) map[string]any
+	start    func(string, string) *exec.Cmd
+}
+
+func newRoleFixture(t *testing.T) roleFixture {
+	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "role")
 	if runtime.GOOS == "windows" {
@@ -102,6 +110,12 @@ func TestRetireStaleViewRole(t *testing.T) {
 		return nil
 	}
 
+	return roleFixture{dir, bin, build, runCmd, startRole}
+}
+
+func TestRetireStaleViewRole(t *testing.T) {
+	f := newRoleFixture(t)
+	dir, bin, build, runCmd, startRole := f.dir, f.bin, f.build, f.run, f.start
 	// Start v1 quick-panel, then move the executable aside exactly as mygo.Updater swapFiles does.
 	oldPanel := startRole(bin, "quick-panel")
 	aside := filepath.Join(dir, "."+filepath.Base(bin)+".old-99999")

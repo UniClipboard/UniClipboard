@@ -115,6 +115,9 @@ struct FloatingBar: View {
             .foregroundStyle(ink).frame(width: shell.tabletTabs ? 56 : size, height: shell.tabletTabs ? 56 : size)
             .contentShape(Circle())
         }.buttonStyle(.plain).floatingGlass().accessibilityIdentifier("home-add-menu")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.action, "add"))
+#endif
           .accessibilityLabel(ux(shell.expanded ? "home.a11y.closeMenu" : "home.a11y.addContent"))
   }
 
@@ -160,6 +163,9 @@ struct FloatingBar: View {
           .frame(width: slot, height: 54)
           .overlay(Capsule().stroke(Color.white.opacity(scheme == .dark ? 0.09 : 0.65), lineWidth: 0.5))
           .scaleEffect(dragging == nil || reduceMotion ? 1 : 1.04)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.navigation, "highlight"))
+#endif
           .offset(x: 4 + (dragging ?? CGFloat(shell.tab.rawValue) * slot))
           .animation(
             reduceMotion || dragging != nil ? nil : .interpolatingSpring(mass: 0.82, stiffness: 320, damping: 24),

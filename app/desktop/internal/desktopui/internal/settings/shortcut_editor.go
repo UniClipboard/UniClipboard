@@ -141,6 +141,10 @@ func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, save func(form.
 		}
 
 		k.SettingsGroup(groupProps, func() {
+			if scope.id == desktopkeys.Stack && d.showWaylandShortcutExport() && !d.wayland.result.StackShortcuts {
+				settingsNoteRow(k, d.tr("Wayland 不支持悬浮栈临时快捷键。请使用悬浮栈控制栏粘贴。"))
+				return
+			}
 			for i, action := range scope.actions {
 				if strings.Contains(action.Label, "%d") {
 					action.Label = fmt.Sprintf(d.tr(action.Label), i+1)

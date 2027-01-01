@@ -26,6 +26,7 @@ forward `--device` and `--app` to the same controller for `v1`.
 
 | Entry | What it checks |
 | --- | --- |
+| [`--suite pixels`](../../app/ios/README.md#iphone-pixel-gate) | Native iPhone tabs, settings, direct presentations and returns with same-run pixel comparisons in both appearances |
 | `--suite native` | Runs live, v1 and legacy mobile SQLite acceptance in sequence with one installed build |
 | `--suite v1` | Encrypted vault, incorrect passphrase recovery, partial import, clean start and cold launch after removing the source |
 | `--suite migration` | Legacy mobile SQLite import, missing attachment repair and restart |
@@ -166,6 +167,20 @@ suspend and close complete before the reader goes away. It also verifies that a
 retired invitation cannot start a rendezvous request.
 
 The driver reads temporary UI hierarchies to compare pairing fingerprints. It never writes invitation values to reports. It checks rejection and refusal of an obsolete approval. While the peer withholds approval, it checks that one tap leaves the reviewed fingerprint in the waiting sheet, including after a return from the home screen. It then checks connection after mutual approval, text paste, a return transfer, reopening the application, image paste, and original-byte PNG and file returns. The runner records a HAP digest, host library digest, timing from ability launch through detection of the page title, one process PSS sample and screenshots in a new ignored `.artifacts/harmonyos/run-*` directory. The launch measurement includes UI observation time. A simulator result cannot establish physical LAN, background or power behavior.
+
+## HarmonyOS diagnostic reports
+
+Use the [HarmonyOS lab](#harmonyos) and the [development toolchain](../../app/harmonyos/README.md#build-on-apple-silicon).
+Keep the emulator exclusive, unlocked and free of the development bundle.
+Run `python3 -B e2e/mobile/harmony_reports.py --port "$PORT"` from the root.
+The runner builds a temporary HAP. A Go overlay replaces the report origin
+with a loopback fixture. The runner checks the packaged library before installation.
+The bottom sheet opens with a summary without an ID. Dismiss and reopen it,
+confirm and check the synthetic ID. Reopen the sheet and expand previous reports
+below the preview. Select the saved ID, cancel deletion, then confirm deletion. Inspect the
+screenshots and result in `.artifacts/harmony-reports/run-*/`. The lab does
+not contact production or test the deployed service, recipient or system clipboard.
+See the [protocol checks](../../formal/diagnostic-reports/README.md) for DR01–DR05.
 
 ## HarmonyOS scenes
 

@@ -1731,6 +1731,15 @@ func (m *Engine) BeginApply(reqJSON string) (string, error) {
 
 // BeginApplyHistory starts writing a persisted history item to the system clipboard.
 func (m *Engine) BeginApplyHistory(historyID string, expectedEpoch string, expectedSequence string, userRestore bool) (string, error) {
+	return m.beginHistoryApply(historyID, expectedEpoch, expectedSequence, engineapi.ApplyHistoryRequest{UserRestore: userRestore})
+}
+
+// BeginCopyFileImage requests a local PNG copy without authorizing restore sync.
+func (m *Engine) BeginCopyFileImage(historyID, expectedEpoch, expectedSequence string) (string, error) {
+	return m.beginHistoryApply(historyID, expectedEpoch, expectedSequence, engineapi.ApplyHistoryRequest{AsImage: true})
+}
+
+func (m *Engine) beginHistoryApply(historyID, expectedEpoch, expectedSequence string, req engineapi.ApplyHistoryRequest) (string, error) {
 	var seq uint64
 	if strings.TrimSpace(expectedSequence) != "" {
 		var err error
@@ -1739,12 +1748,10 @@ func (m *Engine) BeginApplyHistory(historyID string, expectedEpoch string, expec
 			return "", wrapErr(errors.New("invalid expected_sequence"))
 		}
 	}
-	t, err := m.e.BeginApplyHistory(context.Background(), engineapi.ApplyHistoryRequest{
-		UserRestore:      userRestore,
-		HistoryID:        engineapi.HistoryID(historyID),
-		ExpectedEpoch:    expectedEpoch,
-		ExpectedSequence: seq,
-	})
+	req.HistoryID = engineapi.HistoryID(historyID)
+	req.ExpectedEpoch = expectedEpoch
+	req.ExpectedSequence = seq
+	t, err := m.e.BeginApplyHistory(context.Background(), req)
 	if err != nil {
 		return "", wrapErr(err)
 	}

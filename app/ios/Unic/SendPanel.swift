@@ -50,6 +50,9 @@ struct SendSheet: View {
               historyEvent("sendRefresh")
             } label: { Glyph("refresh-cw", 14).controlTarget() }
               .accessibilityLabel(ux("common.action.refresh")).accessibilityIdentifier("send-refresh")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.action, "send-refresh"))
+#endif
             Spacer(minLength: 0)
             if !peers.isEmpty {
               Text(ux(selecting ? "share.send.selectHint" : "share.send.tapToSendHint")).font(.caption)

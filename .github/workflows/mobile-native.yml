@@ -2,6 +2,10 @@ name: Mobile native acceptance
 
 on:
   workflow_call:
+    outputs:
+      ios_pixels:
+        description: Source commit verified by the iOS pixel suite
+        value: ${{ jobs.test.outputs.ios_pixels }}
     inputs:
       platform:
         type: string
@@ -77,7 +81,7 @@ jobs:
           node e2e/mobile/source.mjs > "$RUNNER_TEMP/ios-build-source.json"
           xcodebuild -project app/ios/Unic.xcodeproj -scheme Unic \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/unic-ios" ARCHS=arm64 CODE_SIGN_IDENTITY=-
+            -derivedDataPath "$RUNNER_TEMP/unic-ios" ARCHS=arm64 SWIFT_ACTIVE_COMPILATION_CONDITIONS=UNIC_UI_GATE CODE_SIGN_IDENTITY=-
           app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/Unic.app"
           codesign --verify --strict "$app"
           test ! -e "$app/main.jsbundle"
@@ -122,6 +126,8 @@ jobs:
 
   test:
     needs: build
+    outputs:
+      ios_pixels: ${{ steps.pixels.outputs.ios_pixels }}
     runs-on: >-
       ${{ inputs.platform == 'ios' && (inputs.macbook_ios
           && format('unic-mac-{0}-{1}-iostest', github.run_id, github.run_attempt)
@@ -213,8 +219,28 @@ jobs:
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+          python3 -m pip install Pillow==12.1.1
+          mkdir -p e2e/results
+          node e2e/run.mjs --suite pixels --output e2e/results/ios-pixels --platform ios --device "$device" \
+            --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
           node e2e/run.mjs --suite native --platform ios --device "$device" \
             --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
+      - name: Verify iOS pixel evidence for release
+        id: pixels
+        if: inputs.platform == 'ios'
+        working-directory: app/mobile/e2e/results/ios-pixels
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          jq -es --arg source "$SOURCE_SHA" --slurpfile report pixels.json '
+            select(length == 1) | .[0] |
+            .status == "passed" and .platform == "ios" and .suite == "pixels" and
+            .completed == ["pixels"] and .testSource == {commit: $source, worktreeSha256: null} and
+            .buildSource == .testSource and [.pixels] == $report and
+            (.pixels.light.native.routes | length > 0) and (.pixels.dark.native.routes | length > 0)
+          ' receipt.json
+          echo "ios_pixels=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
       - name: Test Android emulator
         if: inputs.platform == 'android'
         shell: bash
@@ -265,6 +291,11 @@ jobs:
           name: mobile-${{ inputs.platform }}-native-${{ github.run_attempt }}
           path: |
             app/mobile/e2e/results/**/receipt.json
+            app/mobile/e2e/results/**/scenes-*/**
+            app/mobile/e2e/results/**/pixels.json
+            app/mobile/e2e/results/**/bounds.json
+            app/mobile/e2e/results/**/ios-pixels-*/*.png
+            app/mobile/e2e/results/**/ios-detail-return-*/results/**/*.png
             app/mobile/e2e/results/**/junit.xml
             app/mobile/e2e/results/**/report.json
             e2e/results/android-native/**

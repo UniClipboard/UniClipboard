@@ -3,7 +3,6 @@ package mobile
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync"
 
 	"github.com/uniclipboard/unic/internal/supportreports"
@@ -19,10 +18,10 @@ type SupportReports struct {
 }
 
 func NewSupportReports(logDirectory, ownerDirectory, version, build string) *SupportReports {
-	if runtime.GOOS != "ios" && runtime.GOOS != "android" {
+	if reportPlatform != "ios" && reportPlatform != "android" && reportPlatform != "harmonyos" {
 		return nil
 	}
-	app := supportreports.App{Platform: runtime.GOOS, Version: version, Build: build}
+	app := supportreports.App{Platform: reportPlatform, Version: version, Build: build}
 	return &SupportReports{client: supportreports.New(logDirectory, ownerDirectory, app, nil)}
 }
 

@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { Attachment, Binding, CacheUsage, Candidate, Cloud, Device, Discovery, Folder, FolderEntry, History, Item, Navigation,
   PairCode, Part, Paste, Peer, Preferences, Preview, QRCode, Receipt, SearchHit, SearchPage, SearchQuery, SearchSource, Settings, Snapshot, Submission,
-  UnicEngineRuntime, Operation, pending, reviewScope } from './Engine';
+  UnicEngineRuntime, ReportSession, Operation, pending, reviewScope } from './Engine';
 
 export interface Scene { id: string; description: string; category: string }
 interface FixtureItem extends Item {
@@ -180,6 +180,10 @@ class DemoRuntime implements UnicEngineRuntime {
   async share(text: string, media: string[], active: () => boolean): Promise<string> {
     if (!active()) return '';
     return '演示模式，不调用系统分享';
+  }
+  async openReports(): Promise<ReportSession | null> { return null; }
+  async shareDiagnostics(active: () => boolean): Promise<string> {
+    return active() ? '演示模式，不生成诊断包或调用系统分享' : '';
   }
   async copyDraft(text: string, active: () => boolean, granted: boolean): Promise<boolean> {
     if (!active()) return false;

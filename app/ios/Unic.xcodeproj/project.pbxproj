@@ -128,6 +128,7 @@
 		BA20737EDA0A2CCBC064B8F4 /* WelcomeArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2994847C2734412FBF6442A0 /* WelcomeArtwork.swift */; };
 		BBDB8D217B05B22193ECF3EE /* KeyboardSessionSending.swift in Sources */ = {isa = PBXBuildFile; fileRef = 530DCFEC526A717DDD227F13 /* KeyboardSessionSending.swift */; };
 		BC7E2C04F4A3F6D4A0443D20 /* Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88501C349A83B723FE87561D /* Chrome.swift */; };
+		559E10DF83E14A18843240A0 /* PixelScenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5518C02938AA492981276AB1 /* PixelScenes.swift */; };
 		BCBD5D3DDC004AE7A6A41A2F /* Lucide-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 624D1800C22421C28ED0CBB8 /* Lucide-LICENSE.txt */; };
 		BDD10393C6A90B92E9F1571A744E0549 /* KeyboardDeviceButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 438F9FCE0A996E111C7E5651CF3493F7 /* KeyboardDeviceButton.swift */; };
 		BE9B3BE946A43759B6E318B0 /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = B582D39493AF2F0AC1183EAA /* Media.swift */; };
@@ -289,6 +290,7 @@
 		814DFA7136938A3C79147006 /* SendPanel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SendPanel.swift; path = Unic/SendPanel.swift; sourceTree = "<group>"; };
 		87CF2B4D745039B19CD1E2D8 /* KeyboardPillLayout.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardPillLayout.swift; path = Extensions/keyboard/KeyboardPillLayout.swift; sourceTree = "<group>"; };
 		88501C349A83B723FE87561D /* Chrome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Chrome.swift; path = Unic/Chrome.swift; sourceTree = "<group>"; };
+		5518C02938AA492981276AB1 /* PixelScenes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PixelScenes.swift; path = Tests/PixelScenes.swift; sourceTree = "<group>"; };
 		8C5D544CE5136482CA1D3324 /* WordPicker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WordPicker.swift; path = Unic/WordPicker.swift; sourceTree = "<group>"; };
 		8DA7DAAB2909C141B07691AAF8F43E78 /* KeyboardHistory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = KeyboardHistory.swift; path = Host/KeyboardHistory.swift; sourceTree = "<group>"; };
 		8DB83666BFD180C25B6F7A46958FFD91 /* UnicShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = UnicShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -531,6 +533,7 @@
 				C9DF85B5C16D3305AF8F79554C3629BF /* Assets.xcassets */,
 				E4246F3FF0F5B09FFC227660DD0C3C03 /* Localizable.strings */,
 				88501C349A83B723FE87561D /* Chrome.swift */,
+				5518C02938AA492981276AB1 /* PixelScenes.swift */,
 				F0B6A19E4E3F0EEC8C5E4CE3 /* Welcome.swift */,
 				3905DCA11FEB45177A689149 /* Search.swift */,
 				B93D85B12FA6BBB7363262FC /* HistoryItem.swift */,
@@ -900,6 +903,7 @@
 				980789AAC3DA0C079649EE1B3F960F02 /* EngineHost.swift in Sources */,
 				7CDBC977688EAF46F099C2045CAECAEB /* UnicStartup.swift in Sources */,
 				BC7E2C04F4A3F6D4A0443D20 /* Chrome.swift in Sources */,
+				559E10DF83E14A18843240A0 /* PixelScenes.swift in Sources */,
 				65C75584C72AD779B22BCE4F /* Welcome.swift in Sources */,
 				441D8537222F25E5A81800AE /* Search.swift in Sources */,
 				84091671B665C074957A12BF /* HistoryItem.swift in Sources */,

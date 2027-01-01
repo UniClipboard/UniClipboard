@@ -173,7 +173,13 @@ func scenarioQuickPanelProcess(t *testing.T) {
 	defer board.panel.Close()
 	native := &fixturePlatform{active: true, ready: true}
 	visible := true
-	controller := quickpanel.New(quickpanel.Options{Context: ctx, Client: client, Clipboard: board, Platform: native, Dispatch: func(f func()) { queue <- f }, Visible: func(v bool) { visible = v; native.events = append(native.events, "visible") }})
+	permissionRequests := 0
+	controller := quickpanel.New(quickpanel.Options{
+		Context: ctx, Client: client, Clipboard: board, Platform: native,
+		Dispatch:               func(f func()) { queue <- f },
+		Visible:                func(v bool) { visible = v; native.events = append(native.events, "visible") },
+		RequestPastePermission: func() { permissionRequests++ },
+	})
 	open := func() { controller.Open(); visible = true }
 	open()
 	if !controller.CanPaste || controller.TargetName != "Fixture editor" {
@@ -329,6 +335,9 @@ func scenarioQuickPanelProcess(t *testing.T) {
 	}
 	native.captureErr = nil
 	checks = append(checks, "unknown/self target disables paste but allows Copy")
+	if permissionRequests != 0 {
+		t.Fatal("opening, copying or successful paste requested permission")
+	}
 	for _, mode := range []string{"permission", "target-exit", "modifier-timeout", "focus-theft", "input-failure", "clipboard-replaced", "cancel", "superseded"} {
 		native.ready = true
 		native.checkErr = nil
@@ -337,8 +346,16 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		native.onActivate = nil
 		open()
 		before := native.pastes
+		var priorCopy string
 		switch mode {
 		case "permission":
+			if err := fileBoard.Write(clip.Snapshot{Files: []clip.File{{Name: "payload.txt", Path: file, Size: 12}}}); err != nil {
+				t.Fatal(err)
+			}
+			priorCopy = tracked.ClipboardGeneration()
+			if priorCopy == "" {
+				t.Fatal("missing clipboard generation before denied paste")
+			}
 			native.checkErr = quickpanel.ErrPermission
 		case "target-exit":
 			native.readyErr = quickpanel.ErrTarget
@@ -356,6 +373,12 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		err := controller.Start(id, false, true, false)
 		if mode == "permission" {
 			wait(mode, func() bool { return !controller.Busy })
+			if permissionRequests != 1 {
+				t.Fatalf("denied paste requested permission %d times, want 1", permissionRequests)
+			}
+			if tracked.ClipboardGeneration() != priorCopy {
+				t.Fatal("denied paste changed the clipboard")
+			}
 			if err != nil || !strings.Contains(controller.FailureMessage(), "辅助功能") {
 				t.Fatal("permission was not rejected before apply")
 			}
@@ -379,7 +402,13 @@ func scenarioQuickPanelProcess(t *testing.T) {
 			t.Fatal("unexpected native input: " + mode)
 		}
 	}
-	checks = append(checks, "permission/target exit/modifier timeout/focus theft/input failure/clipboard replacement/cancellation/new generation never report paste or retry input")
+	if permissionRequests != 1 {
+		t.Fatal("another failure requested paste permission")
+	}
+	checks = append(checks,
+		"denied paste requests permission once without changing the clipboard; other actions do not prompt",
+		"permission/target exit/modifier timeout/focus theft/input failure/clipboard replacement/cancellation/new generation never report paste or retry input",
+	)
 	native.checkErr = nil
 	native.readyErr = nil
 	native.pasteErr = nil

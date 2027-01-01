@@ -90,14 +90,14 @@
       "required": ["schemaVersion", "platform", "version", "build", "source", "partial"],
       "properties": {
         "schemaVersion": {"const": 1},
-        "platform": {"enum": ["windows", "macos", "linux", "ios", "android"]},
+        "platform": {"enum": ["windows", "macos", "linux", "ios", "android", "harmonyos"]},
         "version": {"type": "string", "pattern": "^(dev|[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5})$"},
         "build": {"type": "integer", "minimum": 0, "maximum": 2147483647},
         "source": {"enum": ["disk", "memory"]},
         "partial": {"type": "boolean"}
       },
       "if": {"properties": {"source": {"const": "memory"}}},
-      "then": {"properties": {"platform": {"enum": ["ios", "android"]}, "partial": {"const": true}}}
+      "then": {"properties": {"platform": {"enum": ["ios", "android", "harmonyos"]}, "partial": {"const": true}}}
     },
     "time": {
       "type": "string",

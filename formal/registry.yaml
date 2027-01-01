@@ -23,6 +23,17 @@ domains:
       - internal/supportreports/
       - bindings/mobile/support_reports.go
       - bindings/mobile/support_reports_test.go
+      - bindings/mobile/report_platform.go
+      - bindings/mobile/report_platform_openharmony.go
+      - bindings/harmony/reports.go
+      - bindings/harmony/main.go
+      - app/harmonyos/entry/src/main/ets/SupportReports.ets
+      - app/harmonyos/entry/src/main/ets/Preferences.ets
+      - app/harmonyos/entry/src/main/ets/Provider.ets
+      - app/harmonyos/entry/src/main/ets/native/Bridge.ets
+      - app/harmonyos/entry/src/main/ets/pages/Index.ets
+      - e2e/mobile/harmony_reports.py
+      - e2e/mobile/harmony_report_service.go.txt
       - app/android/host/src/main/java/app/uniclipboard/engine/AndroidSupportReports.kt
       - app/android/host/src/main/java/app/uniclipboard/engine/EngineBridgeService.kt
       - app/android/src/main/java/ReportController.kt

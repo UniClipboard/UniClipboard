@@ -86,6 +86,9 @@ struct Devices: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
             hero
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.status, "overview"))
+#endif
             peers(pending, title: "pending")
             peers(state.devices.filter { $0.trust != "pending" && $0.lanRequestId == nil }, title: "trusted")
             sectionTitle(pair("thisDevice"))
@@ -120,17 +123,34 @@ struct Devices: View {
                 .frame(width: 44, height: 44).contentShape(Circle())
             }.buttonStyle(.plain).floatingGlass().accessibilityLabel(ux("common.action.refresh"))
               .accessibilityIdentifier("devices-refresh")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.action, "refresh"))
+#endif
           }
         }
       }.background(Color.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .pixelCommand("pairing") { pairing = $0 }
+#endif
         .sheet(isPresented: $pairing, onDismiss: {
           if scanAfterDismiss { scanAfterDismiss = false; scan() }
         }, content: {
           PairMethods(onScan: { scanAfterDismiss = true; pairing = false },
                       onFinish: { pairing = false }, onboarding: false)
             .presentationDragIndicator(.visible)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "pairing"))
+#endif
         })
-        .sheet(item: $review) { peer in DeviceReview(peer: peer) }
+        .sheet(item: $review) {
+          peer in DeviceReview(peer: peer)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "device-review"))
+#endif
+        }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .pixelCommand("device-review") { review = $0 ? PixelScenes.peer : nil }
+#endif
     }
   }
 
@@ -319,9 +339,24 @@ struct NearbyDevices: View {
           .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
       }
     }
-    .sheet(item: $review) { peer in DeviceReview(peer: peer) }
+    .sheet(item: $review) {
+      peer in DeviceReview(peer: peer)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "nearby-review"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("nearby-review") { review = $0 ? PixelScenes.peer : nil }
+#endif
     .task(id: state.active ? attempt : -1) {
       guard state.active else { snapshot = nil; selected = nil; return }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      if PixelScenes.shared.enabled {
+        snapshot = Window(window: "fixture", label: "Sample", status: "ready", expiresAtMs: 0,
+                          peers: [], peerId: nil)
+        return
+      }
+#endif
       await browse()
     }
   }

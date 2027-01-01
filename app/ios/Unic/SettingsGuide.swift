@@ -40,7 +40,15 @@ struct ShareGuide: View {
         }.buttonStyle(.plain).accessibilityIdentifier("share-favorites-guide")
       } header: { Text(label("quickAccess.title")) } footer: { Text(label("quickAccess.footer")) }
     }
-    .sheet(isPresented: $showing) { SettingsGuide(share: true) }
+    .sheet(isPresented: $showing) {
+      SettingsGuide(share: true)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "share-guide"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("share-guide") { showing = $0 }
+#endif
   }
 }
 

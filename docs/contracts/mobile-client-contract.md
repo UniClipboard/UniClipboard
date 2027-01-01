@@ -72,7 +72,12 @@ a sliding overlay and skip the slide with Reduce Motion. Larger windows
 keep the detail sheet or persistent tablet pane.
 
 [History actions](../../app/ios/Unic/HistoryPage.swift) offer copy for available
-plain text within the 4 MiB restore limit and supported image representations.
+plain text within the 4 MiB restore limit, supported image representations
+and single image files with a decoded preview. The source type must match an entry in
+`IOSClipboardFormats.images`. TIFF requires at most eight bits per sample.
+A file must fit the conversion
+limits of 8192 pixels per side and 20 million pixels overall. Larger files
+can still show previews. Only revision-keyed eligibility survives suspension.
 The binding restores native PNG or an Engine-authorized full-resolution PNG.
 Files keep their original save and share actions. Copy and Send require one
 selection. Share and Delete use the entire selection. A browser link is
@@ -351,8 +356,21 @@ fresh export. History changes, suspension, migration and preview cleanup
 discard the cache. A viewer or decoder can finish with an evicted file.
 The last reference schedules deletion. Grid, list and detail previews use
 the primary image. File preview bitmaps are limited to 16 million pixels. An unsupported
-or unavailable image keeps its file card. Filtering, saving, copying and sending
-preserve the original file. The iOS Keyboard Extension includes eligible PNG
+or unavailable image keeps its file card. Filtering, saving and sending preserve the original file.
+
+Android and iOS route explicit Copy on a single image file through
+`BeginCopyFileImage` and the Engine's local-only `AsImage` ticket. The shared
+codec validates the leased original by content, preserves valid PNG bytes
+and converts JPEG, TIFF, GIF, WebP, HEIC or HEIF to a full-resolution PNG
+(first frame for animations). A preview never supplies clipboard bytes.
+The binding hashes the PNG as it writes it and takes a temporary file-backed
+lease before publishing the output. Android verifies the write marker on the
+FileProvider URI. iOS compares the pasteboard bytes with the rendered PNG.
+Only a confirmed write reports the PNG lease and the native copy ID as the
+observation baseline. Both hosts release the lease on success or failure. The file stays in history. The write cannot
+trigger restore sync or a new clipboard submission.
+
+The iOS Keyboard Extension includes eligible PNG
 and JPEG files in both live history and the shared snapshot. It uses the same
 thumbnail and image-copy limits as other keyboard images.
 

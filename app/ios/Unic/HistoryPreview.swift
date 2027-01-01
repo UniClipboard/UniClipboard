@@ -9,12 +9,15 @@ final class HistoryPreview {
   private static let byteLimit: Int64 = 32 << 20
 
   final class Cache {
-    fileprivate let decoded = NSCache<NSString, NSNumber>()
+    fileprivate let decoded: NSCache<NSString, NSNumber>
     // Lookups, exports and eviction all run on the host's serial Engine queue.
     fileprivate var files = [HistoryPreview]()
     fileprivate let host: EngineHost
 
-    init(_ host: EngineHost) {
+    // Keep only revision-keyed eligibility across suspension. Temporary files
+    // and image data still belong to the previous cache.
+    init(_ host: EngineHost, keepingDecodedFrom previous: Cache? = nil) {
+      decoded = previous?.decoded ?? NSCache<NSString, NSNumber>()
       self.host = host
       decoded.countLimit = 160
     }
@@ -114,21 +117,26 @@ final class HistoryPreview {
   private static func key(_ clip: Clip) -> NSString { "\(clip.id):\(clip.revision)" as NSString }
 
   @MainActor
+  static func canCopy(_ clip: Clip, state: AppState) -> Bool {
+    clip.canCopy || clip.displayKind == .file && state.previews.decoded.object(forKey: key(clip))?.boolValue == true
+  }
+
+  @MainActor
   static func matchesFile(_ clip: Clip, state: AppState) async throws -> Bool {
     if state.previews.decoded.object(forKey: key(clip)) != nil { return true }
     guard let source = try await load(clip, state: state) else { return false }
     return await source.thumbnail(width: 32, target: .card) != nil
   }
 
+  func recordDecodedFile(copyable: Bool) {
+    if let fileKey { cache?.decoded.setObject(NSNumber(value: copyable), forKey: fileKey) }
+  }
+
   func thumbnail(width: Int, target: HistoryImageDecoder.Target) async -> UIImage? {
     let result = await HistoryImageDecoder.shared.thumbnail(sourceFile: self, width: width, target: target)
     guard !Task.isCancelled else { return nil }
-    if let fileKey, let cache {
-      if result != nil {
-        cache.decoded.setObject(true, forKey: fileKey)
-      } else if target == .card || target == .detail {
-        try? await cache.host.queued { cache.files.removeAll { $0 === self } }
-      }
+    if result == nil, let cache, target == .card || target == .detail {
+      try? await cache.host.queued { cache.files.removeAll { $0 === self } }
     }
     return result
   }
@@ -162,7 +170,11 @@ struct HistoryThumbnail: View {
       .task(id: state.active ? "\(key)-\(previewFinished != nil)" : "") {
         guard state.active else { return }
         defer { if !Task.isCancelled { previewFinished?() } }
-        guard image == nil, let source = try? await HistoryPreview.load(clip, state: state),
+        if image != nil {
+          if clip.displayKind == .file { _ = try? await HistoryPreview.matchesFile(clip, state: state) }
+          return
+        }
+        guard let source = try? await HistoryPreview.load(clip, state: state),
               let result = await source.thumbnail(width: pixels, target: .card), !Task.isCancelled else { return }
         thumbnail = (key, result)
       }

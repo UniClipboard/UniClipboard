@@ -77,6 +77,9 @@ final class Transfers: ObservableObject {
   func observe(_ state: AppState) {
     pending = true
     guard observer == nil else { return }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    PixelScenes.shared.subscriptions += 1
+#endif
     observer = Task {
       defer { if !Task.isCancelled { observer = nil } }
       while pending && state.active && !Task.isCancelled {

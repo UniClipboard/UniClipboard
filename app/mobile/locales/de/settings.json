@@ -96,12 +96,12 @@
       "autoApply": {
         "title": "Empfangenes automatisch kopieren",
         "descLan": "Wenn neue Inhalte vom Server eintreffen, werden sie automatisch in die Zwischenablage dieses Geräts geschrieben",
-        "descP2p": "Wenn neue Inhalte von gekoppelten Geräten eintreffen, werden sie automatisch in die Zwischenablage dieses Geräts geschrieben"
+        "descP2p": "Empfangene Inhalte direkt einfügen."
       },
       "autoPush": {
         "title": "Kopiertes automatisch senden",
         "descLan": "Wenn du etwas kopierst oder einen Verlaufseintrag verwendest, wird es automatisch an den aktuellen Server gesendet",
-        "descP2p": "Wenn du auf diesem Gerät Inhalte kopierst, werden sie automatisch mit deinen gekoppelten Geräten synchronisiert"
+        "descP2p": "Beim Öffnen liest Unic neu kopierte Inhalte und sendet sie an gekoppelte Geräte."
       },
       "footer": "Diese Optionen steuern die Synchronisierungsrichtung. Die Einstellungen für den Hintergrund legen fest, wo sie ausgeführt werden kann",
       "updateFailed": "Aktualisierung fehlgeschlagen"
@@ -164,7 +164,7 @@
     "default": "Standard",
     "resetRendezvous": "Standard-Kopplungsdienst verwenden",
     "cloudSection": "Cloud-Dienste",
-    "cloudFooter": "Melde dich an, um gehostete Funktionen wie das offizielle Relay zu nutzen. Der lokale Verlauf und die direkte Synchronisierung funktionieren auch ohne Konto.",
+    "cloudFooter": "Verlauf und direkte Synchronisierung funktionieren ohne Anmeldung. Für das Unic-Relay ist eine Anmeldung nötig.",
     "cloudSignIn": "Anmelden",
     "cloudSigningIn": "Warte auf die Anmeldung im Browser…",
     "cloudSignInDesc": "Melde dich an, um dein Konto zu verbinden und Cloud-Funktionen zu aktivieren",

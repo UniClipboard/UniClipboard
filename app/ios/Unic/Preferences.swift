@@ -223,7 +223,15 @@ struct ClipboardAccess: View {
         }.buttonStyle(.plain).accessibilityIdentifier("clipboard-system-settings")
       } header: { Text(label("fallbackSection.header")) } footer: { Text(label("fallbackSection.footer")) }
     }
-    .sheet(isPresented: $guide) { SettingsGuide(share: false) }
+    .sheet(isPresented: $guide) {
+      SettingsGuide(share: false)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "paste-guide"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("paste-guide") { guide = $0 }
+#endif
   }
 }
 

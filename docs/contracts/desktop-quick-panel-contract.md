@@ -144,6 +144,11 @@ Before handing back keyboard focus, validate the captured target and native perm
 
 - **Windows**: Request activation of the captured window while the panel process still owns the foreground. Hide the panel and preview after the activation request succeeds. A denied activation sends no paste input and leaves the panel available while it retains focus. After hiding, wait one readiness interval (20 ms) before rechecking the session, focus and clipboard. The final focus check can wait through a transient empty foreground. Send the paste chord at most once.
 - **macOS**: The Quick Panel is a nonactivating window. It can hold keyboard focus while the captured application remains frontmost. Identify the target by its PID and kernel process start time. This works when AppKit has no launch date for the application. Hide the panel and preview to relinquish keyboard focus. Verify the same process is still frontmost before sending input.
+  If the initial paste check reports missing Accessibility permission, end the
+  action without writing the clipboard or sending input. Request access once
+  for that attempt and open Accessibility settings if access remains unconfirmed.
+  The user must initiate a new paste after granting access. Opening the panel,
+  probing placement and Copy never request access.
 - **X11 and Wayland**: Hide the panel and preview first. On X11, activate the captured window. On Wayland, let the compositor return focus after unmap and confirm the panel lost keyboard focus.
 
 Use a one-second deadline to wait for restored focus and released trigger keys and modifiers. Recheck the target and clipboard immediately before sending one paste chord. An operating-system send acknowledgement confirms dispatch. Acceptance also requires evidence that the target inserted the expected content. If opening the panel cannot capture a paste target, the footer offers Copy. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section.
@@ -494,8 +499,15 @@ groups changes into one binding set with stable action IDs and localized
 descriptions. Replacing the session clears effective bindings until the new
 response arrives. The Helper ignores replies from retired sessions. `internal/xdgportal` supplies
 the request and response handling shared with the separate RemoteDesktop
-paste session. Cue keeps pointer and command triggers. Stack uses its
-clickable control bar. Neither creates temporary portal registrations. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
+paste session. Cue keeps pointer and command triggers. Neither Cue nor Stack
+creates temporary portal registrations. In a Hyprland Lua session, the Helper
+registers Stack shortcuts through the compositor's Lua IPC while the Stack is
+open. It removes only its own bindings on exit and restores them on config
+reload. Other Wayland sessions use the clickable control bar, and Shortcuts
+settings explain this fallback in place of the temporary Stack editors.
+Compositor-managed global bindings for Niri, Hyprland and Sway use a separate
+generated include. The compositor runs the Desktop commands after the user
+adds the include to its configuration.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 

@@ -53,6 +53,28 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			view.Frame()
 			proof.Capture(t, view)
 			captureLiveFrame(t, view, "bindings-"+tc.locale)
+			d.settings.SetWaylandExport(func(preferences.Desktop, wayland.Compositor) wayland.Export { return wayland.Export{} })
+			d.publishView()
+			view.Frame()
+			if !view.HasText(d.tr("Wayland 不支持悬浮栈临时快捷键。请使用悬浮栈控制栏粘贴。")) || view.HasText(d.tr("粘贴当前项")) {
+				t.Fatal("Wayland must explain the control bar instead of offering a temporary paste shortcut")
+			}
+			view.Scroll(ui.Point{X: tc.width - 160, Y: 370}, 0, 300)
+			view.Frame()
+			captureLiveFrame(t, view, "wayland-stack-"+tc.locale)
+			d.settings.SetWaylandExport(func(preferences.Desktop, wayland.Compositor) wayland.Export {
+				return wayland.Export{Compositor: wayland.CompositorHyprland, StackShortcuts: true}
+			})
+			d.publishView()
+			view.Frame()
+			if !view.HasText(d.tr("粘贴当前项")) {
+				t.Fatal("Hyprland Lua must offer the stack paste shortcut editor")
+			}
+			captureLiveFrame(t, view, "hyprland-stack-"+tc.locale)
+			view.Scroll(ui.Point{X: tc.width - 160, Y: 370}, 0, -300)
+			d.settings.SetWaylandExport(nil)
+			d.publishView()
+			view.Frame()
 			node := func(role ui.AccessRole, label string) ui.AccessInfo {
 				t.Helper()
 				n, ok := view.AccessByRole(role, label)

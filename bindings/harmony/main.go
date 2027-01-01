@@ -24,6 +24,9 @@ func main() {}
 type session struct {
 	engine     *mobile.Engine
 	cacheDir   string
+	dataDir    string
+	reports    *reportSession
+	journal    sync.Mutex
 	calls      sync.WaitGroup
 	invitation string
 	creating   *mobile.CancelToken
@@ -79,6 +82,7 @@ func open(config string) (string, error) {
 	}
 	var paths struct {
 		CacheDir string `json:"cache_dir"`
+		DataDir  string `json:"data_dir"`
 	}
 	if json.Unmarshal([]byte(config), &paths) != nil {
 		return "", errInvalidArgument
@@ -99,7 +103,7 @@ func open(config string) (string, error) {
 		return "", err
 	}
 	host.Lock()
-	current = &session{engine: m, cacheDir: paths.CacheDir}
+	current = &session{engine: m, cacheDir: paths.CacheDir, dataDir: paths.DataDir}
 	host.Unlock()
 	return snapshot, nil
 }
@@ -111,6 +115,7 @@ func closeProfile() error {
 	s := current
 	current = nil
 	if s != nil {
+		s.cancelReports()
 		s.cancelInvitation()
 	}
 	host.Unlock()
@@ -192,6 +197,9 @@ func call(method, body string) (string, error) {
 		return "", errors.New(`{"code":"not_running"}`)
 	}
 	s.calls.Add(1)
+	if method == "suspend" {
+		s.cancelReports()
+	}
 	if method == "suspend" || method == "cancelCode" {
 		s.cancelInvitation()
 	}
@@ -252,6 +260,10 @@ func call(method, body string) (string, error) {
 		return m.UpdateHistoryItem(body)
 	case "folder":
 		return m.ListHistoryFolder(body, 200)
+	case "reportsOpen", "reportsClose", "reportAction":
+		return s.report(method, body)
+	case "diagnostics":
+		return m.ExportDiagnosticArchive(body)
 	case "stageShare":
 		return m.StageHistoryExport(body, false)
 	case "files":

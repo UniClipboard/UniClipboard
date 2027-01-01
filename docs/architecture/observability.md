@@ -75,6 +75,8 @@ paths:
   - e2e/syncpath
   - bindings/mobile/diagnostics.go
   - bindings/mobile/support_reports.go
+  - bindings/harmony/reports.go
+  - app/harmonyos/entry/src/main/ets/SupportReports.ets
   - bindings/mobile/engine.go
   - bindings/mobile/resource.go
   - bindings/e2e/mobile-diagnostics
@@ -178,6 +180,9 @@ The iOS app and keyboard read the same preference in the App Group. First-run
 onboarding saves the choice before entering the main app. Privacy and
 diagnostics settings can change it later. Local diagnostics remain available
 when uploads are disabled.
+The iOS diagnostics row shows a loading indicator until the Engine confirms
+the local log level. It offers a retry after a failed first read and keeps
+the last confirmed action during a refresh. A read cannot change the log level.
 The native settings page supports a 10-minute temporary local `debug` log-level
 override (`SetLocalLogLevelOverride`) and exports a redacted `.zip` diagnostic
 bundle (`ExportDiagnosticArchive`) through the operating system share sheet (and
@@ -332,12 +337,23 @@ The separate ZIP action exports a local archive and grants temporary read access
 through the system chooser. Android does not confirm delivery to the recipient.
 There is no metric for completed ZIP transfers.
 
+## HarmonyOS support reports
+
+The [report bottom sheet](../../app/harmonyos/entry/src/main/ets/SupportReports.ets)
+opens on a local preview, even with saved receipts. It shows the ID in place
+after confirmation and publication. Earlier reports expand below the preview.
+The [Go bridge](../../bindings/harmony/reports.go) serializes journal work
+across visits outside the ordinary Engine command queue. Dismissing the sheet
+cancels its token. Each new sheet reads the private journal without uploading.
+The [report contract](../contracts/observability-contract.md#harmonyos-support-reports)
+applies independently of ZIP export. The Demo cannot open a report session.
+
 ## Mobile report usage
 
 To measure mobile report uploads over the last seven days, query the report
 service's private Durable Object for `SELECT object_key FROM reports WHERE
 received > unixepoch() - 604800`. Count the retained objects with
-`platform=android` or `platform=ios` separately in their validated metadata. Each row represents one published
+`platform=android`, `platform=ios` or `platform=harmonyos` separately in their validated metadata. Each row represents one published
 report. Preview, cancellation before dispatch, status checks and idempotent
 retries create no additional row. After dispatch, the service may publish a
 report even if the app cancels the request or loses the response. That report

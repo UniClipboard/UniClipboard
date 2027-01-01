@@ -122,6 +122,9 @@ struct DeviceReview: View {
             } else { Text("Local network") }
             Toggle("I verified the fingerprint", isOn: $verified)
             Button(pair("approve")) { decide("allow") }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.action, "approve"))
+#endif
               .disabled(!verified || peer.fingerprint.isEmpty).accessibilityIdentifier("devices-approve-confirm")
             if peer.lanRequestId != nil {
               Button("Decline", role: .destructive) { decide("reject") }

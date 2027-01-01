@@ -151,15 +151,25 @@ struct HistoryCard: View {
             Color.clear.overlay {
               if let preview {
                 Image(uiImage: preview).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+                  .background(PixelAnchor(.image, "loaded"))
+#endif
                 .overlay(
                   LinearGradient(
                     colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
               }
             }
+            .preference(key: PreviewedImageID.self, value: preview == nil ? nil : clip.id)
             .task(id: state.active ? key : "") {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              PixelScenes.shared.subscriptions += 1
+#endif
               guard state.active, pixels > 0 else { return }
               defer { if !Task.isCancelled { previewFinished?() } }
-              guard preview == nil || renderedWidth != pixels else { return }
+              if preview != nil && renderedWidth == pixels {
+                if clip.displayKind == .file { _ = try? await HistoryPreview.matchesFile(clip, state: state) }
+                return
+              }
               guard let source = try? await HistoryPreview.load(clip, state: state) else { return }
               let image = await source.thumbnail(width: pixels, target: .card)
               guard !Task.isCancelled else { return }
@@ -184,6 +194,9 @@ struct HistoryCard: View {
             Text(kind.title).lineLimit(1)
             Spacer(minLength: 2)
             Text(clip.age).lineLimit(1).opacity(0.65)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.clock, "age-" + clip.kind))
+#endif
           }.font(.caption2.weight(.medium)).foregroundStyle(dark ? Color.white : .secondary)
           if kind == .text {
             let quote = clip.title.utf16.count <= 26
@@ -301,10 +314,12 @@ struct HistoryRow: View {
 }
 
 struct HistoryContext: View {
+  @EnvironmentObject private var state: AppState
   @Environment(\.dynamicTypeSize) private var typeSize
   enum Action { case close, details, copy, pin, share, send, select, words, plain, tags, star, delete }
   let clip: Clip
   let action: (Action) -> Void
+  @State private var previewID: String?
   @State private var more = false
   @State private var confirm = false
   @State private var translation: CGFloat = 0
@@ -360,6 +375,7 @@ struct HistoryContext: View {
       Capsule().fill(.tertiary).frame(width: 36, height: 4).padding(.top, 8)
       if clip.displayKind == .file || clip.displayKind == .image {
         HistoryThumbnail(clip: clip, edge: 128).padding(.top, 8)
+          .onPreferenceChange(PreviewedImageID.self) { previewID = $0 }
       }
       Text(clip.title).font(clip.title.count <= 26 ? .title3.bold() : .body).lineLimit(7).padding(.horizontal, 16)
         .frame(maxWidth: .infinity, minHeight: 72).accessibilityIdentifier("history-preview-text")
@@ -392,7 +408,9 @@ struct HistoryContext: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
           : AnyLayout(HStackLayout(spacing: 8))
         layout {
-          if clip.canCopy { main(.copy, "copy", "copy", ux("common.action.copy")) }
+          if clip.canCopy || previewID == clip.id && HistoryPreview.canCopy(clip, state: state) {
+            main(.copy, "copy", "copy", ux("common.action.copy"))
+          }
           main(.send, "sendTo", "send", ux("home.detail.sendTo"))
           HStack(spacing: 8) {
             Button { more.toggle() } label: {

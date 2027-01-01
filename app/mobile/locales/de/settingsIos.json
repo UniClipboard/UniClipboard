@@ -255,13 +255,13 @@
     }
   },
   "sync": {
-    "footer": "Wenn „Empfangenes automatisch kopieren“ aktiviert ist, werden neue Inhalte von gekoppelten Geräten sofort in die Zwischenablage dieses Geräts geschrieben. Ist die Option deaktiviert, werden sie nur auf der Startseite hervorgehoben. „Kopiertes automatisch senden“ liest jeden kopierten Inhalt. Stelle den Zugriff auf die Zwischenablage daher zuerst auf „Erlauben“, damit iOS nicht jedes Mal nachfragt.",
+    "footer": "Fragt iOS beim Einfügen immer wieder nach? Prüfe den Zugriff auf die Zwischenablage.",
     "autoApply": "Empfangenes automatisch kopieren",
     "autoPush": "Kopiertes automatisch senden",
     "sse": "Live-Übertragung (SSE)"
   },
   "extensions": {
-    "footer": "Mit der Teilen-Erweiterung kannst du Inhalte direkt über das iOS-Teilen-Menü anderer Apps an Unic senden.",
+    "footer": "Tippe in einer anderen App auf „Teilen“ und wähle Unic.",
     "keyboard": "Tastatur",
     "share": "Teilen",
     "shortcuts": "Kurzbefehle"

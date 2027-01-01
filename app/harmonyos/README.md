@@ -112,6 +112,19 @@ sharing, diagnostics and information pages. Reducing retention can delete
 old records. Clearing previews retains originals. The Demo shows a sample
 account. The development package does not provide cloud authentication.
 
+## Share diagnostics
+
+Open Settings → Diagnostics → Share diagnostic report. Review the recipient,
+record count, size and privacy notice. Confirm to upload. Copy the returned ID
+to send to support. Expand Previous reports in the same bottom sheet to find
+an earlier ID, check an uncertain upload or delete a report.
+
+For a local ZIP, open Settings → Diagnostics and tap Share diagnostic bundle. Choose a trusted
+recipient in the system panel or cancel to return to Diagnostics. The ZIP
+contains redacted local Engine logs and a manifest with version information
+and runtime state. Sharing does not require telemetry consent or enable uploads.
+Demo only shows a message.
+
 ## Demo and scene capture
 
 Build the separate demo from `app/harmonyos` using the same SDK and signing tools plus Bun. This build requires no Go toolchain. It uses the same ArkUI page and controls as the native application. Install the demo alongside the native application.

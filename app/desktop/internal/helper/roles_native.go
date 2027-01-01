@@ -7,7 +7,6 @@ import (
 	"os"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -28,6 +27,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
 	"github.com/uniclipboard/unic/internal/benchstartup"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -134,16 +134,22 @@ func (r *trayRuntime) initOverlays() {
 		return cueapp.Preferences{DesktopCue: value.Cue, Language: value.Language, ColorMode: value.ColorMode}
 	}, &resident.Keys, func(in cueapp.Input) cueapp.Surface { r.feedback.close(); return cuenative.Open(in) }, cuehelper.ExecuteActionOutput)
 	stackSyncCh := make(chan stackmodel.Snapshot, 8)
+	var registrar stack.ShortcutRegistrar = &resident.Keys
+	disabled := waylandDisplay()
+	if disabled {
+		registrar = disabledShortcutRegistrar{}
+		if hypr := waylandbinds.NewHyprlandStack(resident.Post, func() { r.stack.ResetShortcuts() }); hypr != nil {
+			registrar, disabled = hypr, false
+		}
+	}
 	r.stack = stack.New(stack.Options{
-		Registrar: &resident.Keys, RunOnMain: resident.Post,
+		Registrar: registrar, RunOnMain: resident.Post,
 		History: r.client(), PasteInterceptor: quickpanel.RegisterPasteIntercept,
 		Config: func() config.DesktopStack {
 			return settings.Current().Desktop.Stack
 		},
 		ShortcutsFn: func() stack.SessionShortcuts {
-			wayland := runtime.GOOS == "linux" &&
-				(strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") || os.Getenv("WAYLAND_DISPLAY") != "")
-			return stack.SessionShortcutsFromOverrides(settings.Current().Desktop.Shortcuts, wayland)
+			return stack.SessionShortcutsFromOverrides(settings.Current().Desktop.Shortcuts, disabled)
 		},
 		OnStateChange: func(snap stackmodel.Snapshot) {
 			r.cue.SetSuppressed("floating_stack", snap.Active)
@@ -480,7 +486,7 @@ func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resource
 			}
 			if previous.Desktop.Stack.DisplayModeOrDefault() != current.Desktop.Stack.DisplayModeOrDefault() ||
 				previous.Desktop.Stack.InterceptPasteOrDefault() != current.Desktop.Stack.InterceptPasteOrDefault() ||
-				(runtime.GOOS == "darwin" && stackBindingsChanged(previous.Desktop.Shortcuts, current.Desktop.Shortcuts)) {
+				stackBindingsChanged(previous.Desktop.Shortcuts, current.Desktop.Shortcuts) {
 				r.stack.RefreshConfig()
 			}
 			reporter.ApplySettings(current)

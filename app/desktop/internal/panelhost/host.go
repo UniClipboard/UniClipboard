@@ -3,8 +3,10 @@ package panelhost
 
 import (
 	"context"
+	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/permissionflow"
 
 	win "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
@@ -93,7 +95,23 @@ func (p *Host) NewSession() window.Panel {
 }
 
 func (p *Host) Controller(ctx context.Context, visible func(bool), changed func(), telemetry func(diagnostics.QuickPanelSample)) panelmodel.System {
-	return quickpanel.New(quickpanel.Options{Context: ctx, Client: p.client, Clipboard: p.clipboard, Platform: p, Dispatch: mygo.RunOnMain, Visible: visible, Changed: changed, Telemetry: telemetry})
+	opts := quickpanel.Options{
+		Context: ctx, Client: p.client, Clipboard: p.clipboard, Platform: p,
+		Dispatch: mygo.RunOnMain, Visible: visible, Changed: changed, Telemetry: telemetry,
+	}
+	if runtime.GOOS == "darwin" {
+		opts.RequestPastePermission = func() {
+			if ctx.Err() != nil {
+				return
+			}
+			// macOS may suppress repeat prompts. Always provide a route to the switch.
+			status, err := permissionflow.Request(ctx, permissionflow.Accessibility)
+			if err != nil || status != permissionflow.Granted {
+				_ = permissionflow.OpenSettings(permissionflow.Accessibility)
+			}
+		}
+	}
+	return quickpanel.New(opts)
 }
 
 func (p *Host) Listen(accept func(panelmodel.PanelKey)) (func(), error) {

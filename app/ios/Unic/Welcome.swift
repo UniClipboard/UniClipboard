@@ -30,7 +30,19 @@ struct Welcome: View {
     }
     .background((page == .intro ? Color(uiColor: .systemBackground) : Color.page).ignoresSafeArea())
     .animation(reduced ? nil : .easeInOut(duration: 0.2), value: page)
-    .sheet(isPresented: $showKeyboard) { NavigationStack { KeyboardPage() } }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .background(PixelAnchor(.page, "welcome"))
+    .onAppear { if PixelScenes.shared.enabled { page = .capabilities } }
+#endif
+    .sheet(isPresented: $showKeyboard) {
+      NavigationStack { KeyboardPage() }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "welcome-keyboard"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("welcome-keyboard") { showKeyboard = $0 }
+#endif
     .task(id: state.active) {
       if state.active && page != .intro { refreshKeyboard() }
     }

@@ -113,13 +113,19 @@ struct WordPicker: View {
           dismiss()
         } label: {
           Glyph("chevron-left", 22).controlTarget().floatingGlass()
-        }.accessibilityLabel("Back")
+        }.accessibilityLabel("Back").accessibilityIdentifier("word-picker-back")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.action, "words-back"))
+#endif
         Spacer()
         Text(ux("history.menu.selectText")).font(.headline)
         Spacer()
         Button(ux(selected.count == pieces.count ? "history.wordPicker.deselectAll" : "common.action.selectAll")) {
           update(selected.count == pieces.count ? [] : Set(pieces.indices))
         }.font(.callout.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44).floatingGlass()
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.action, "words-all"))
+#endif
       }
       Picker(ux("history.menu.selectText"), selection: $characters) {
         Text(ux("history.wordPicker.granularity.word")).tag(false)
@@ -142,6 +148,9 @@ struct WordPicker: View {
                 .background(chosen ? Color.ink : Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }.accessibilityAddTraits(chosen ? .isSelected : [])
               .accessibilityIdentifier("word-picker-token-\(index)")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.action, "word-\(index)"))
+#endif
               .simultaneousGesture(LongPressGesture(minimumDuration: 0.25, maximumDistance: 10).onEnded { _ in
                 guard start == nil else { return }
                 held = index

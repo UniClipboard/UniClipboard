@@ -207,13 +207,27 @@ struct MainShell: View {
       .onValueChange(of: shell.tab) { state.host.smoothnessMonitor.setScreen($0.identifier) }
       .onDisappear { state.host.smoothnessMonitor.stop() }
       .onAppear { shell.workspace = WorkspaceLayout(width: geometry.size.width) }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .onAppear { Task { await PixelScenes.shared.run(state, shell) } }
+#endif
       .onValueChange(of: geometry.size.width) { width in
         shell.workspace = WorkspaceLayout(width: width)
         shell.expanded = false
         shell.minimized = false
       }
       // The transfer center must outlive its dock when the last send ends.
-      .sheet(isPresented: $shell.showingTransfers) { ReceivedSheet() }
+      .sheet(isPresented: $shell.showingTransfers) {
+        ReceivedSheet()
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.page, "transfers"))
+#endif
+      }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .pixelCommand("transfers") { shell.showingTransfers = $0 }
+#endif
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .background(PixelAnchor(.page, "shell"))
+#endif
       .fileImporter(isPresented: $shell.importing, allowedContentTypes: [.item]) { result in
         state.perform { try await state.host.importFile(result.get()) }
       }

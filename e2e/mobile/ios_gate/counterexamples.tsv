@@ -1,0 +1,22 @@
+# id	law	fault	symptom
+IOS-001	VisualContinuity	drop	History disappears on delivery
+IOS-002	UpdateLocality	black	Pinning paints a black scrim
+IOS-003	InteractionIdempotency	read	Repeated selection starts a redundant read
+IOS-004	StateAuthenticity	unknown	Unknown switch looks off
+IOS-005	RefreshIsolation	dim	A passive read dims an unchanged control
+IOS-006	MotionContinuity	jump	Navigation hard cuts to the destination
+IOS-007	MotionContinuity	gap	Search skips intermediate frames
+IOS-008	VisualContinuity	placeholder	Loaded image reverts to a placeholder
+IOS-009	GeometryStability	move	A status change displaces an action by one pixel
+IOS-010	VisualIdentityContinuity	recreate	Navigation is recreated
+IOS-011	VisualIdentityContinuity	detach	Thumbnail subscription restarts
+IOS-012	UpdateLocality	leak	A single pixel changes outside a switch
+IOS-013	StateAuthenticity	wrong	A known enabled value renders disabled
+IOS-014	InteractionIdempotency	repaint	Reselecting the active tab repaints the page
+IOS-015	RefreshIsolation	disable	Equivalent snapshot disables a control
+IOS-016	VisualContinuity	glyph	A navigation glyph disappears
+IOS-017	StateAuthenticity	wrong-tab	A different tab is highlighted
+IOS-018	StateAuthenticity	guessed-action	Diagnostics offers Start before reading the log level
+IOS-019	VisualContinuity	black-frame	One black frame during entry
+IOS-020	VisualContinuity	stuck	Detail stays attached after closing
+IOS-021	MotionContinuity	cut	Word selection jumps to its destination

@@ -118,12 +118,18 @@ struct CloudPage: View {
     .onAppear { run {} }
     .onValueChange(of: state.cloudAccount) { account = $0 }
     .onDisappear { requestTask?.cancel(); requestTask = nil; busy = false; expanded = false }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("account-confirm") { confirmation = $0 ? PixelScenes.account : nil }
+#endif
     .sheet(isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } })) {
       if let expected = confirmation {
         AccountDeletion(identity: expected.identity) {
           confirmation = nil
           run { try await state.host.deleteCloudAccount(expected) }
         }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "account-confirm"))
+#endif
       }
     }
   }

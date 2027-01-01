@@ -1,0 +1,422 @@
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+import Combine
+import SwiftUI
+import UnicCore
+
+extension View {
+  @MainActor func pixelCommand(_ route: String, perform: @escaping (Bool) -> Void) -> some View {
+    onReceive(PixelScenes.shared.command) { key, show in
+      if key == route { perform(show) }
+    }
+  }
+}
+
+// Each marker belongs to the SwiftUI subtree it describes. Never export labels,
+// model IDs, values from text fields or native object addresses.
+struct PixelAnchor: UIViewRepresentable {
+  enum Role: String { case page, clock, card, toggle, image, list, action, status, navigation }
+  let role: Role
+  let name: String
+  let value: Bool?
+
+  init(_ role: Role, _ name: String, value: Bool? = nil) {
+    self.role = role
+    self.name = name
+    self.value = value
+  }
+
+  final class Node: UIView {
+    var controlEnabled = true
+  }
+
+  func makeUIView(context: Context) -> Node {
+    let view = Node()
+    view.isUserInteractionEnabled = false
+    view.accessibilityElementsHidden = true
+    PixelScenes.shared.register(view, self)
+    return view
+  }
+
+  func updateUIView(_ view: Node, context: Context) {
+    view.controlEnabled = context.environment.isEnabled
+    PixelScenes.shared.update(view, self)
+  }
+
+  static func dismantleUIView(_ view: Node, coordinator: ()) {
+    PixelScenes.shared.remove(view)
+  }
+}
+
+@MainActor
+final class PixelScenes {
+  static let shared = PixelScenes()
+  let open = PassthroughSubject<String, Never>()
+  var subscriptions = 0
+  var reads = 0
+  static let peer = Peer(id: "sample", trust: "pending", fingerprint: "sample", revision: 1,
+    name: "Sample", reportedName: nil, lanRequestId: "sample", lanRequestSent: false, lanRequestRestore: nil,
+    lanRequestExpiresMs: nil, deviceInfo: nil, bindings: nil)
+  static let account = CloudAccount(signedIn: true, reauthRequired: nil, email: nil, account: "Sample",
+    cloudUrl: nil, signedInAtMs: nil)
+  let command = PassthroughSubject<(String, Bool), Never>()
+  let enabled = ProcessInfo.processInfo.arguments.contains("-unic-pixel-scenes")
+  private var started = false
+  private var serial = 0
+  private var anchors: [ObjectIdentifier: (PixelAnchor.Node, PixelAnchor, Int)] = [:]
+  private var switches: [String: [Bool]] = [:]
+  private var records: [Fields] = []
+  private var moves: [Fields] = []
+  private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("pixel-scenes")
+
+  func register(_ view: PixelAnchor.Node, _ anchor: PixelAnchor) {
+    guard enabled else { return }
+    serial += 1
+    anchors[ObjectIdentifier(view)] = (view, anchor, serial)
+  }
+
+  func update(_ view: UIView, _ anchor: PixelAnchor) {
+    guard enabled, let value = anchor.value else { return }
+    switches[anchor.name, default: []].append(value)
+  }
+
+  func remove(_ view: UIView) { anchors.removeValue(forKey: ObjectIdentifier(view)) }
+
+  private func visible(_ name: String) -> UIView? {
+    anchors.values.first { $0.1.name == name && $0.0.window != nil }?.0
+  }
+
+  private func wait(_ name: String) async throws -> UIView {
+    for _ in 0..<300 {
+      if let view = visible(name), !view.bounds.isEmpty { return view }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    throw Failure.missing(name)
+  }
+
+  private enum Failure: Error { case missing(String), capture }
+
+  private func sample() -> Fields {
+    let regions: [Fields] = anchors.values.compactMap { view, anchor, token in
+      guard let window = view.window, !view.bounds.isEmpty else { return nil }
+      let frame = view.convert(view.bounds, to: window)
+      let scale = window.screen.scale
+      return ["name": anchor.name, "role": anchor.role.rawValue, "token": token, "enabled": view.controlEnabled,
+              "bounds": [frame.minX, frame.minY, frame.maxX, frame.maxY].map { Int(($0 * scale).rounded()) }]
+    }
+    return ["regions": regions, "reads": reads, "subscriptions": subscriptions]
+  }
+
+  private func capture(_ file: String) throws {
+    guard let window = visible("shell")?.window ?? visible("welcome")?.window ?? visible("zoom")?.window else { throw Failure.capture }
+    let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+    var complete = false
+    let data = renderer.pngData { _ in
+      complete = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+    guard complete else { throw Failure.capture }
+    try data.write(to: directory.appendingPathComponent(file + ".png"))
+  }
+
+  // Sample from before the action, including frames where the destination
+  // has not attached yet. Keep full-resolution stills for pixel comparisons.
+  private var traces: [String: [Fields]] = [:]
+  private var frames: [UIImage] = []
+  private var link: CADisplayLink?
+  private var track = ""
+  private var target = ""
+  private var startTime = 0.0
+  private let tile = CGSize(width: 96, height: 208)
+  private lazy var renderer: UIGraphicsImageRenderer = {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: tile, format: format)
+  }()
+
+  private func begin(_ name: String, target: String) {
+    self.target = target
+    track = name
+    startTime = CACurrentMediaTime()
+    traces[name] = []
+    link = CADisplayLink(target: self, selector: #selector(tick))
+    link?.add(to: .main, forMode: .common)
+    tick()
+  }
+
+  @objc private func tick() {
+    guard let window = visible("shell")?.window ?? visible("welcome")?.window ?? visible("zoom")?.window,
+          frames.count < 256 else { return }
+    var observation: Fields = ["ms": (CACurrentMediaTime() - startTime) * 1000]
+    if let view = visible(target), !view.bounds.isEmpty {
+      let layer = view.layer.presentation() ?? view.layer
+      let rect = layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer)
+      observation["rect"] = [rect.minX, rect.minY, rect.width, rect.height]
+    }
+    if target == "settings-diagnostics" {
+      observation["capture"] = captureState()
+    }
+    var complete = false
+    let frame = renderer.image { context in
+      context.cgContext.scaleBy(x: tile.width / window.bounds.width, y: tile.height / window.bounds.height)
+      complete = window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+    }
+    observation["complete"] = complete
+    frames.append(frame)
+    traces[track, default: []].append(observation)
+  }
+
+  private func end() throws {
+    link?.invalidate()
+    link = nil
+    tick()
+    defer { frames.removeAll() }
+    guard !frames.isEmpty, frames.count < 256 else { throw Failure.missing(track) }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let size = CGSize(width: tile.width * 8, height: tile.height * CGFloat((frames.count + 7) / 8))
+    let data = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
+      for (i, image) in frames.enumerated() {
+        image.draw(at: CGPoint(x: CGFloat(i % 8) * tile.width, y: CGFloat(i / 8) * tile.height))
+      }
+    }
+    try data.write(to: directory.appendingPathComponent(track + ".png"))
+  }
+
+  // Only the explicitly driven read pauses. A concurrent background refresh
+  // must never consume the observation or wait on the driver.
+  @TaskLocal static var pendingRoute: String?
+  private var inflight: Fields?
+
+  func beforeApply(_ route: String) async throws {
+    try await Task.sleep(for: .milliseconds(100))
+    try capture(route + "-inflight")
+    inflight = sample()
+  }
+
+  private var holding = false
+  private var result: Bool?
+  private var delayed: [Fields] = []
+
+  func delayDiagnostics(active: Bool) async throws {
+    guard enabled && holding else { return }
+    result = active
+    while holding { try await Task.sleep(for: .milliseconds(16)) }
+  }
+
+  private func captureState() -> [String] {
+    ["capture-start", "capture-stop", "capture-loading", "capture-ready"].filter { visible($0) != nil }
+  }
+
+  private func inspectLoad() async throws {
+    for _ in 0..<300 {
+      if result != nil { break }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    guard result != nil else { throw Failure.missing("diagnostics-result") }
+    for index in 0..<2 {
+      try capture("load-\(index)")
+      delayed.append(sample())
+      try await Task.sleep(for: .milliseconds(200))
+    }
+    holding = false
+    _ = try await wait("capture-ready")
+    try capture("load-2")
+    delayed.append(sample())
+  }
+
+  private func exercise(_ route: String, state: AppState, shell: AppNavigation, root: Bool) async throws {
+    try await Task.sleep(for: .milliseconds(1100))
+    if link != nil { try end() }
+    try capture(route + "-before")
+    var samples = [sample()]
+    inflight = nil
+    for index in 0..<10 {
+      try await Self.$pendingRoute.withValue(index == 0 ? route : nil) {
+        try await state.refreshGateSnapshot()
+      }
+      state.objectWillChange.send()
+      try await Task.sleep(for: .milliseconds(32))
+      samples.append(sample())
+      if index == 0 { try capture(route + "-pending") }
+    }
+    try capture(route + "-after")
+    if root {
+      for _ in 0..<5 { shell.select(shell.tab) }
+      try await Task.sleep(for: .milliseconds(300))
+      samples.append(sample())
+    }
+    guard let inflight else { throw Failure.missing("refresh-" + route) }
+    records.append(["route": route, "samples": samples, "inflight": inflight])
+  }
+
+  private func move(_ shell: AppNavigation, to target: AppNavigation.Tab, reverse: Bool = false) async throws {
+    let view = try await wait("highlight")
+    let start = shell.tab
+    let clock = ContinuousClock()
+    let began = clock.now
+    var samples: [[Double]] = []
+    var turn = -1
+    while began.duration(to: clock.now) < .milliseconds(1400) {
+      guard let window = view.window else { throw Failure.missing("highlight") }
+      let layer = view.layer.presentation() ?? view.layer
+      let frame = layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer)
+      let time = began.duration(to: clock.now).components
+      samples.append([Double(time.seconds) * 1000 + Double(time.attoseconds) / 1e15, frame.midX, frame.width, Double(layer.opacity)])
+      if samples.count == 1 { shell.select(target) }
+      let travel = frame.width * CGFloat(abs(target.rawValue - start.rawValue))
+      if reverse && turn < 0 && abs(frame.midX - samples[0][1]) >= travel / 2 {
+        turn = samples.count - 1
+        shell.select(start)
+      }
+      try await Task.sleep(for: .milliseconds(12))
+    }
+    moves.append(["from": start.rawValue, "to": target.rawValue, "turn": turn, "samples": samples])
+  }
+
+  private func presentations(_ state: AppState, _ shell: AppNavigation) async throws {
+    func settle() async throws { try await Task.sleep(for: .milliseconds(850)) }
+
+    func visit(_ route: String, from parent: String, children: [String] = []) async throws {
+      _ = try await wait(parent)
+      guard visible(route) == nil else { throw Failure.missing("initial-" + route) }
+      try capture(route + "-entry")
+      let entry = sample()
+      begin(route + "-open", target: route)
+      command.send((route, true))
+      _ = try await wait(route)
+      try await exercise(route, state: state, shell: shell, root: false)
+      let index = records.count - 1
+      records[index]["entry"] = entry
+      for child in children { try await visit(child, from: route) }
+      begin(route + "-close", target: route)
+      command.send((route, false))
+      try await settle()
+      // Interactive zoom can outlive the ordinary sheet transition. Never
+      // dismiss a parent while its child is still attached to the window.
+      for _ in 0..<150 {
+        if visible(route) == nil, let view = visible(parent), !view.bounds.isEmpty { break }
+        try await Task.sleep(for: .milliseconds(50))
+      }
+      guard visible(route) == nil, visible(parent) != nil else { throw Failure.missing("dismiss-" + route) }
+      try end()
+      records[index]["exit"] = sample()
+      try capture(route + "-exit")
+    }
+
+    for (page, route) in [("account", "account-confirm"), ("clipboard", "paste-guide"),
+                          ("network", "network-cloud"), ("network", "network-edit"),
+                          ("share", "share-guide"), ("diagnostics", "support")] {
+      open.send(page)
+      _ = try await wait("settings-" + page)
+      try await settle()
+      try await visit(route, from: "settings-" + page)
+      open.send("")
+      try await settle()
+    }
+    shell.select(.devices)
+    try await settle()
+    try await visit("device-review", from: "overview")
+    try await visit("pairing", from: "overview", children: ["nearby-review"])
+    shell.select(.clipboard)
+    try await settle()
+    for route in ["transfers", "incoming", "history-send", "history-tags", "history-words"] {
+      try await visit(route, from: "history")
+    }
+    try await visit("phone-detail", from: "history", children: ["detail-send", "detail-tags", "detail-words"])
+    try await visit("image-detail", from: "history", children: ["zoom"])
+    let original = shell.workspace
+    shell.workspace = WorkspaceLayout(width: 640)
+    try await settle()
+    try await visit("tablet-detail", from: "history")
+    shell.workspace = original
+    state.stage = .welcome
+    try await settle()
+    try await visit("welcome-keyboard", from: "welcome")
+  }
+
+  func run(_ state: AppState, _ shell: AppNavigation) async {
+    guard enabled, !started else { return }
+    started = true
+    var report: Fields = [:]
+    do {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      let seed = ProcessInfo.processInfo.arguments.contains("-unic-pixel-seed")
+      if !seed { begin("Clipboard-open", target: "history") }
+      _ = try await wait("history")
+      let theme = visible("shell")?.traitCollection.userInterfaceStyle == .dark ? "dark" : "light"
+      if seed {
+        let url = directory.appendingPathComponent("sample.png")
+        let size = CGSize(width: 96, height: 96)
+        let png = UIGraphicsImageRenderer(size: size).pngData { context in
+          UIColor.systemPurple.setFill()
+          context.fill(CGRect(origin: .zero, size: size))
+        }
+        try png.write(to: url)
+        try await state.host.withEngine { engine in
+          let handle = try object(callGoString { engine.importText("Sample words", html: "", obsKey: "", error: $0) })
+          guard let lease = handle["lease_id"] as? String else { throw NativeFailure.malformed }
+          defer { try? engine.releaseContent(lease) }
+          let payload = try request(["lease_id": lease, "request_id": "pixel-\(UUID())"])
+          _ = try callGoString { engine.commitContent(nil, reqJSON: payload, error: $0) }
+        }
+        try await state.host.importFile(url)
+        try await state.refreshGateSnapshot()
+        try JSONSerialization.data(withJSONObject: ["seeded": true]).write(
+          to: directory.appendingPathComponent("observations.json"), options: .atomic)
+        return
+      }
+      _ = try await wait("loaded")
+      _ = try await wait("item-text")
+      // The shell mounts before the first scheduled refresh completes. Derive the
+      // oracle from a confirmed snapshot, never from the initial Swift defaults.
+      try await state.refreshGateSnapshot()
+      guard let automatic = state.sync["automatic"],
+            let apply = UserDefaults.standard.object(forKey: AppState.applyKey) as? Bool
+      else { throw Failure.missing("confirmed-switch-values") }
+      let expected = ["settings-auto-apply": apply, "settings-auto-push": automatic]
+      let tabs = AppNavigation.Tab.allCases
+      for tab in tabs {
+        if tab != shell.tab {
+          begin(tab.identifier + "-open", target: tab == .devices ? "overview" : "settings-auto-apply")
+          try await move(shell, to: tab)
+        }
+        try await exercise(tab.identifier, state: state, shell: shell, root: true)
+      }
+      // Complete the directed circuit without resetting the mounted bar.
+      for target in [AppNavigation.Tab.clipboard, .settings, .devices, .clipboard] {
+        try await move(shell, to: target)
+      }
+      try await move(shell, to: .settings, reverse: true)
+      shell.select(.settings)
+      _ = try await wait("settings-auto-apply")
+      for route in Preferences.gateRoutes {
+        holding = route == "diagnostics"
+        begin("settings-" + route + "-open", target: "settings-" + route)
+        open.send(route)
+        _ = try await wait("settings-" + route)
+        if holding {
+          try await Task.sleep(for: .milliseconds(850))
+          try await inspectLoad()
+        }
+        try await exercise("settings-" + route, state: state, shell: shell, root: false)
+        begin("settings-" + route + "-close", target: "settings-" + route)
+        open.send("")
+        try await Task.sleep(for: .milliseconds(550))
+        _ = try await wait("settings-auto-apply")
+        try end()
+      }
+      try await presentations(state, shell)
+      guard let result else { throw Failure.missing("diagnostics-result") }
+      report = ["delayed": delayed, "activeCapture": result, "theme": theme,
+                "roots": tabs.map(\.identifier), "routes": Preferences.gateRoutes,
+                "records": records, "moves": moves, "switches": switches, "expected": expected]
+    } catch Failure.missing(let name) { report["missing"] = name }
+    catch { report["failedAfter"] = records.count }
+    if link != nil { try? end() }
+    holding = false
+    report["traces"] = traces
+    if report["theme"] == nil { report["records"] = records }
+    try? JSONSerialization.data(withJSONObject: report).write(
+      to: directory.appendingPathComponent("observations.json"), options: .atomic)
+  }
+}
+#endif

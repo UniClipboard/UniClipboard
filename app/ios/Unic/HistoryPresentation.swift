@@ -51,6 +51,9 @@ struct HistoryPresentation: ViewModifier {
         if let opened {
           Detail(clip: opened, items: items)
             .navigationTransition(.zoom(sourceID: opened.id, in: namespace))
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, opened.kind == "text" ? "phone-detail" : "image-detail"))
+#endif
         }
       }
     } else {

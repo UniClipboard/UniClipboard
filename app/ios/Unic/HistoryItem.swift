@@ -151,6 +151,9 @@ struct HistoryCard: View {
             Color.clear.overlay {
               if let preview {
                 Image(uiImage: preview).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+                  .background(PixelAnchor(.image, "loaded"))
+#endif
                 .overlay(
                   LinearGradient(
                     colors: [.black.opacity(0.38), .clear, .clear], startPoint: .top, endPoint: .bottom))
@@ -158,6 +161,9 @@ struct HistoryCard: View {
             }
             .preference(key: PreviewedImageID.self, value: preview == nil ? nil : clip.id)
             .task(id: state.active ? key : "") {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              PixelScenes.shared.subscriptions += 1
+#endif
               guard state.active, pixels > 0 else { return }
               defer { if !Task.isCancelled { previewFinished?() } }
               if preview != nil && renderedWidth == pixels {
@@ -188,6 +194,9 @@ struct HistoryCard: View {
             Text(kind.title).lineLimit(1)
             Spacer(minLength: 2)
             Text(clip.age).lineLimit(1).opacity(0.65)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.clock, "age-" + clip.kind))
+#endif
           }.font(.caption2.weight(.medium)).foregroundStyle(dark ? Color.white : .secondary)
           if kind == .text {
             let quote = clip.title.utf16.count <= 26

@@ -180,6 +180,9 @@ The iOS app and keyboard read the same preference in the App Group. First-run
 onboarding saves the choice before entering the main app. Privacy and
 diagnostics settings can change it later. Local diagnostics remain available
 when uploads are disabled.
+The iOS diagnostics row shows a loading indicator until the Engine confirms
+the local log level. It offers a retry after a failed first read and keeps
+the last confirmed action during a refresh. A read cannot change the log level.
 The native settings page supports a 10-minute temporary local `debug` log-level
 override (`SetLocalLogLevelOverride`) and exports a redacted `.zip` diagnostic
 bundle (`ExportDiagnosticArchive`) through the operating system share sheet (and

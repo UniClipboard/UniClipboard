@@ -15,6 +15,9 @@ struct UnicApp: App {
       RootPage()
         .sheet(item: $state.incoming, onDismiss: state.shareDismissed) { clip in
           SendSheet(clip: clip, systemShare: true)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "incoming"))
+#endif
         }
         .environmentObject(state)
         .environmentObject(state.transfers)

@@ -114,9 +114,36 @@ struct Detail: View {
     .accessibilityAction(.escape, close)
     .onAppear { historyEvent("detail") }
     .toolbar(.hidden, for: .navigationBar)
-    .sheet(isPresented: $sending) { SendSheet(clip: current) }
-    .sheet(isPresented: $tagging) { TagEditor(clip: current) }
-    .navigationDestination(isPresented: $selectingText) { WordPicker(clip: current) }
+    .sheet(isPresented: $sending) {
+      SendSheet(clip: current)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "detail-send"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand(clip.kind == "text" ? "phone-detail" : "image-detail") { show in
+      if !show { close() }
+    }
+    .pixelCommand("detail-send") { sending = $0 }
+#endif
+    .sheet(isPresented: $tagging) {
+      TagEditor(clip: current)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "detail-tags"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("detail-tags") { tagging = $0 }
+#endif
+    .navigationDestination(isPresented: $selectingText) {
+      WordPicker(clip: current)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "detail-words"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("detail-words") { selectingText = $0 }
+#endif
     .confirmationDialog(ux("home.deleteConfirm.singleTitle"), isPresented: $delete, titleVisibility: .visible) {
       Button("Delete", role: .destructive) { state.remove([current]); close() }
     }

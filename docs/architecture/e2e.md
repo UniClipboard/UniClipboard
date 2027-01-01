@@ -9,6 +9,11 @@ paths:
   - app/mobile/e2e/android_image.py
   - app/mobile/e2e/issue2738-ios-original-image.py
   - e2e/mobile/android-native.sh
+  - e2e/mobile/ios_pixels.py
+  - e2e/mobile/ios_gate
+  - app/ios/Tests/PixelScenes.swift
+  - app/mobile/e2e/flows/ios-pixels.mjs
+  - app/mobile/e2e/flows/ios-detail-return.mjs
   - e2e/mobile/android_ui_gate.py
   - e2e/mobile/delivery.py
   - e2e/make-pipelines.sh
@@ -157,6 +162,22 @@ hardware coverage or certify all legacy cleanup paths. Follow the
 [implementation plan](../exec/e2e-consolidation.md) before any wider conversion.
 
 ## Native selection and evidence
+
+The [iPhone pixel gate](../../app/ios/README.md#iphone-pixel-gate) combines
+external taps and native screenshots with [simulator-only scenes](../../app/ios/Tests/PixelScenes.swift).
+The mobile runner restores the original appearance. The [verifier](../../e2e/mobile/ios_pixels.py)
+uses [eight laws](../../e2e/mobile/ios_gate/laws.py) to check both appearances,
+root and settings routes, motion samples and mounted regions. Each historical
+[mutation](../../e2e/mobile/ios_gate/counterexamples.tsv) must fail its own law.
+The [preflight](../../e2e/mobile/ios_gate/coverage.py) inventories direct
+presentations outside the enumerated router. Both themes must supply runtime
+evidence for every registered binding, including the expected parent before
+entry and after dismissal. Text and image details share a navigation binding.
+The phone runner forces the narrow workspace branch for the tablet sheet.
+The [display samples](../../e2e/mobile/ios_gate/transitions.py) start before
+navigation. They cover first appearance, dismissal and the interval while a
+diagnostic read is pending. The [input replay](../../app/mobile/e2e/flows/ios-detail-return.mjs)
+also returns from word selection through detail to history twice per theme.
 
 The [Android runner](../../e2e/mobile/android-native.sh) uses a disposable emulator
 and synthetic Compose scenes. The [pixel gate](../../app/android/README.md#android-pixel-gate)

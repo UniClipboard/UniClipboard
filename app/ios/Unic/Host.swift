@@ -256,17 +256,26 @@ final class AppState: ObservableObject {
 }
 
 extension AppState {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+  func refreshGateSnapshot() async throws { try await refresh(epoch: generation) }
+#endif
   // @Published notifies every observer even when the snapshot hasn't changed.
   private func update<Value: Equatable>(_ path: ReferenceWritableKeyPath<AppState, Value>, _ value: Value) {
     if self[keyPath: path] != value { self[keyPath: path] = value }
   }
 
   private func refresh(epoch: Int) async throws {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    PixelScenes.shared.reads += 1
+#endif
     let (state, diagnostics) = try await host.withEngine { engine in
       let snapshot = try object(callGoString { engine.getState($0) })
       let telemetry = try object(callGoString { engine.getTelemetryState($0) })
       return (snapshot, telemetry)
     }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    if let route = PixelScenes.pendingRoute { try await PixelScenes.shared.beforeApply(route) }
+#endif
     guard epoch == generation else { return }
     guard let id = state["instance_id"] as? String, let settings = state["settings"] as? Fields,
       let values = settings["value"] as? Fields, let policy = values["sync"] as? Fields

@@ -82,7 +82,18 @@ struct NetworkPage: View {
     .confirmationDialog(label("relayClearAccessKey"), isPresented: $clearing, titleVisibility: .visible) {
       Button(label("relayClearAccessKey"), role: .destructive) { setKey("") }
     }
-    .navigationDestination(isPresented: $cloud) { CloudPage() }
+    .navigationDestination(isPresented: $cloud) {
+      CloudPage()
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "network-cloud"))
+#endif
+    }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("network-cloud") { cloud = $0 }
+#endif
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("network-edit") { editing = $0 ? .relayMaxSize : nil }
+#endif
     .sheet(item: $editing, onDismiss: { draft = "" }, content: { entry in
       NavigationStack {
         Form {
@@ -102,6 +113,9 @@ struct NetworkPage: View {
             }
           }
       }.presentationDetents([.large])
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.page, "network-edit"))
+#endif
     })
     .onValueChange(of: state.active) { if !$0 && editing == .relayAccessKey { draft = ""; editing = nil } }
     .task(id: state.active && !cloud && url.isEmpty && signedIn ? state.cloudAccount : nil) {

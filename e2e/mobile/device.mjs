@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -35,6 +35,41 @@ export function tapAndroidBounds(device, box, deadline) {
   const y = Math.floor(box.y + box.height / 2);
   if (x < 0 || y < 0 || performance.now() >= deadline) throw new Error("Stale Android tap target");
   read("adb", "-s", device, "shell", "input", "tap", String(x), String(y));
+}
+
+// The mobile driver's screenshots are in points. Keep the simulator's native PNG.
+export function captureIOSPixels(device, destination) {
+  const dir = mkdtempSync("/private/tmp/unic-frame-");
+  try {
+    const file = join(dir, "frame.png");
+    read("xcrun", "simctl", "io", device, "screenshot", file);
+    writeFileSync(destination, readFileSync(file), { flag: "wx", mode: 0o600 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The gate build runs only the named scenes, using the same isolated profile
+// as the external driver. A stale or incomplete receipt must never pass.
+export async function runIOSPixelScenes(device, output, seed = false) {
+  checkDevice("ios", device);
+  const data = read("xcrun", "simctl", "get_app_container", device, shell.ios, "data");
+  const folder = join(data, "tmp", "pixel-scenes");
+  if (existsSync(folder)) throw new Error("Stale iOS pixel observations");
+  read("xcrun", "simctl", "launch", "--terminate-running-process", device, shell.ios, "-unic-pixel-scenes", ...(seed ? ["-unic-pixel-seed"] : []));
+  try {
+    const deadline = performance.now() + 360000;
+    while (!existsSync(join(folder, "observations.json"))) {
+      if (performance.now() >= deadline) throw new Error("Missing iOS gate observations");
+      await delay(250);
+    }
+  } finally {
+    if (existsSync(folder)) {
+      cpSync(folder, output, { recursive: true, force: false, errorOnExist: true });
+      rmSync(folder, { recursive: true });
+    }
+    read("xcrun", "simctl", "terminate", device, shell.ios);
+  }
 }
 
 function iosTestContainer(device) {

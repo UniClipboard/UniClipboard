@@ -23,8 +23,9 @@ black and white icon in each platform’s production asset catalog.
 for each ten-PR batch, the daily fallback, weekly and on manual dispatch.
 Mobile release packaging also runs this workflow with the standalone Engine
 job disabled. The full workflow verifies mobile
-bindings, the Engine boundary and the native mobile builds. iOS runs its native
-Simulator suite. Android builds directly in `app/android` and archives the
+bindings, the Engine boundary and the native mobile builds. iOS runs the [pixel gate](../../app/ios/README.md#iphone-pixel-gate)
+on roots, settings and registered direct presentations in both appearances
+before its native Simulator suite. Android builds directly in `app/android` and archives the
 minified Dev APK, debug APK, instrumentation APK and source receipt together.
 Dev uses the Android version name and build number in `release/products.toml`
 with a separate application ID and development signature. Lab keeps its fixture version.

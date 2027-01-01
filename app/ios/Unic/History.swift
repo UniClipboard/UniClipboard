@@ -60,6 +60,22 @@ struct History: View {
       GeometryReader { geo in
         if workspace.expanded { tablet } else { compactHistory(geo) }
       }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .background(PixelAnchor(.list, "history"))
+      .onReceive(PixelScenes.shared.command) { key, show in
+        let text = show ? items.clips.first { $0.kind == "text" } : nil
+        switch key {
+        case "history-words": picker = text
+        case "history-tags": editor = text
+        case "history-send": sending = text
+        case "incoming": state.incoming = text
+        case "tablet-detail": opened = text
+        case "phone-detail" where show: opened = text
+        case "image-detail" where show: opened = items.clips.first { $0.kind != "text" }
+        default: break
+        }
+      }
+#endif
       .blur(radius: context == nil ? 0 : 16).accessibilityElement(children: .contain)
       .accessibilityHidden(covered)
       .overlay {
@@ -72,12 +88,25 @@ struct History: View {
       .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.85), value: context?.id)
       .toolbar(.hidden, for: .navigationBar)
       .navigationDestination(isPresented: Binding(get: { picker != nil }, set: { if !$0 { picker = nil } })) {
-        if let picker { WordPicker(clip: picker) }
+        if let picker {
+          WordPicker(clip: picker)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "history-words"))
+#endif
+        }
       }
-      .sheet(item: $editor) { TagEditor(clip: $0) }
+      .sheet(item: $editor) {
+        TagEditor(clip: $0)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.page, "history-tags"))
+#endif
+      }
       .sheet(item: Binding(get: { workspace.expanded && !workspace.side ? opened : nil },
         set: { if shell.workspace.expanded && !shell.workspace.side { opened = $0 } })) { item in
         NavigationStack { Detail(clip: item, items: items) }.presentationDragIndicator(.visible)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.page, "tablet-detail"))
+#endif
       }
       .modifier(HistoryPresentation(opened: $opened, items: items, expanded: workspace.expanded, namespace: details))
       .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in taps.cancel() })
@@ -96,7 +125,12 @@ struct History: View {
           state.remove(items)
         }
       }
-      .sheet(item: $sending) { SendSheet(clip: $0) }
+      .sheet(item: $sending) {
+        SendSheet(clip: $0)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          .background(PixelAnchor(.page, "history-send"))
+#endif
+      }
       .task(id: copiedID) {
         guard let id = copiedID else { return }
         try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -144,6 +178,9 @@ struct History: View {
               TopActions(layout: $layout, covered: covered, search: { searching = true; searchFocused = true },
                 select: { selecting = true }, received: { shell.showingTransfers = true })
                 .frame(width: 98, height: 44)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+                .background(PixelAnchor(.action, "history-actions"))
+#endif
             }
           }
         }
@@ -353,6 +390,9 @@ extension History {
       .contentShape(Rectangle())
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
       .accessibilityIdentifier((workspace.expanded || layout == "grid" ? "history-card-" : "history-row-") + clip.id)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .background(PixelAnchor(.card, "item-" + clip.kind))
+#endif
       .accessibilityAddTraits(selecting && selection.contains(clip.id) ? .isSelected : [])
       .accessibilityHidden(covered).accessibilityAction { taps.cancel(); tap() }
       .modifier(HistoryPress(id: clip.id, taps: taps, immediate: selecting || openRow != nil, prepare: {

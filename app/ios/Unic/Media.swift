@@ -112,6 +112,9 @@ struct ImageDetail: View {
         Button { fullScreen = true } label: {
           Image(uiImage: preview).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 20))
         }.buttonStyle(.plain).accessibilityIdentifier("detail-image").accessibilityLabel("Image")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        .background(PixelAnchor(.image, "preview"))
+#endif
       } else if unavailable {
         FileDetailCard(clip: clip)
       } else {
@@ -141,9 +144,17 @@ struct ImageDetail: View {
         }
       }
     }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("zoom") { fullScreen = $0 && source != nil }
+#endif
     .fullScreenCover(isPresented: $fullScreen, onDismiss: { historyEvent("zoomDismissed") }, content: {
       ZStack(alignment: .topTrailing) {
-        if let source { ZoomView(source: source, preview: preview).ignoresSafeArea() }
+        if let source {
+          ZoomView(source: source, preview: preview).ignoresSafeArea()
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+            .background(PixelAnchor(.page, "zoom"))
+#endif
+        }
         Button { fullScreen = false } label: {
           Glyph("x", 22).controlTarget().floatingGlass()
         }.accessibilityLabel("Close").accessibilityIdentifier("history-zoom-close").padding()

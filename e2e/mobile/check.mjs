@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 const root = resolve(import.meta.dirname, "../..");
+execFileSync("python3", ["-B", "e2e/mobile/ios_gate/coverage.py"], { cwd: root, stdio: "inherit" });
 const paths = ["e2e/ios-sync-latency/send.mjs"];
 for (const dir of ["app/mobile/e2e/flows", "app/mobile/e2e/perf/flows", "e2e/mobile-to-desktop/flows"]) {
   for (const file of readdirSync(join(root, dir))) {

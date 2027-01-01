@@ -26,6 +26,7 @@ forward `--device` and `--app` to the same controller for `v1`.
 
 | Entry | What it checks |
 | --- | --- |
+| [`--suite pixels`](../../app/ios/README.md#iphone-pixel-gate) | Native iPhone tabs, settings, direct presentations and returns with same-run pixel comparisons in both appearances |
 | `--suite native` | Runs live, v1 and legacy mobile SQLite acceptance in sequence with one installed build |
 | `--suite v1` | Encrypted vault, incorrect passphrase recovery, partial import, clean start and cold launch after removing the source |
 | `--suite migration` | Legacy mobile SQLite import, missing attachment repair and restart |

@@ -185,9 +185,9 @@ extension ShareDelivery {
       return ux("history.transferQueue.status.running")
     case .received: return ux("history.transfer.targetSent")
     case .stored: return ux("history.transfer.targetRelayStored")
-    case .unconfirmed: return String(localized: "Receipt unconfirmed")
-    case .confirming: return String(localized: "Waiting for receipt")
-    case .declined: return String(localized: "Declined")
+    case .unconfirmed: return String(localized: "Receipt unconfirmed", bundle: mobileLocalization.bundle)
+    case .confirming: return String(localized: "Waiting for receipt", bundle: mobileLocalization.bundle)
+    case .declined: return String(localized: "Declined", bundle: mobileLocalization.bundle)
     case .preparing, .queued, .connecting: return ux("history.transfer.targetQueued")
     case .stopped: return ux("history.transferQueue.status.cancelled")
     default: return ux("history.transfer.targetFailed")
@@ -207,9 +207,9 @@ struct TransferDock: View {
           HStack(spacing: 10) {
             ProgressView().controlSize(.small)
             Text(ux("history.transfer.sendingToCount", ["count": "\(count)"]))
-              .font(.system(size: 15, weight: .semibold)).lineLimit(1)
+              .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
             Glyph("chevron-right", 16)
-          }.frame(height: 48).padding(.horizontal, 16).floatingGlass()
+          }.padding(.vertical, 8).frame(minHeight: 48).padding(.horizontal, 16).floatingGlass()
         }.buttonStyle(.plain).accessibilityIdentifier("transfer-dock")
           .transition(.move(edge: .bottom).combined(with: .opacity))
       }
@@ -219,29 +219,40 @@ struct TransferDock: View {
 }
 
 struct ReceivedSheet: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
   @EnvironmentObject private var transfers: Transfers
   @Environment(\.dismiss) private var dismiss
   @State private var tab = "All"
+  private var tabs: some View {
+    Picker(ux("history.transfer.centerTitle"), selection: $tab) {
+      ForEach(["All", "Send", "Receive"], id: \.self) { Text(ux("history.transfer.tab" + $0)).tag($0) }
+    }
+  }
+
   private func name(_ id: String?) -> String {
-    state.devices.first { $0.id == id }?.title ?? ux("home.detail.unknownDevice")
+    state.devices.first { $0.id == id }?.title ?? ux("home.outbound.unknownDevice")
   }
   var body: some View {
     NavigationStack {
+      let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+        : AnyLayout(HStackLayout())
       List {
-        Picker(ux("history.transfer.centerTitle"), selection: $tab) {
-          ForEach(["All", "Send", "Receive"], id: \.self) { Text(ux("history.transfer.tab" + $0)).tag($0) }
-        }.pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        if typeSize.isAccessibilitySize {
+          tabs.pickerStyle(.menu)
+        } else {
+          tabs.pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        }
         if tab != "Receive" {
           ForEach(transfers.entries) { item in
-            HStack {
+            row {
               Image(systemName: "arrow.up.circle.fill").foregroundStyle(.blue)
               VStack(alignment: .leading) {
                 Text(name(item.id.peer)).lineLimit(1)
                 Text(item.status.title).font(.footnote).foregroundStyle(.secondary)
                 if item.status.active { ProgressView(value: item.status.fraction) }
               }
-              Spacer()
+              if !typeSize.isAccessibilitySize { Spacer() }
               if transfers.canRetry(item) {
                 Button(ux("history.transfer.retryAction")) {
                   transfers.retry(state, item)
@@ -252,10 +263,10 @@ struct ReceivedSheet: View {
         }
         if tab != "Send" {
           ForEach(state.received, id: \.receiptId) { receipt in
-            HStack {
+            row {
               Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green)
               Text(ux("history.transfer.fromDevice", ["device": name(receipt.peerId)])).lineLimit(1)
-              Spacer()
+              if !typeSize.isAccessibilitySize { Spacer() }
               if receipt.applyState == "applied" {
                 Text(ux("history.transfer.copiedAction")).foregroundStyle(.secondary)
               } else {
@@ -271,7 +282,7 @@ struct ReceivedSheet: View {
         }
       }.navigationTitle(ux("history.transfer.centerTitle")).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-          Button { dismiss() } label: { Glyph("x", 20).frame(width: 44, height: 44) }
+          Button { dismiss() } label: { Glyph("x", 20).controlTarget() }
             .accessibilityLabel("Close")
         }
     }

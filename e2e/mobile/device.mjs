@@ -359,3 +359,40 @@ export function stageIOSShare(device, entry, payload) {
   if (payload) writeFileSync(join(dir, "payload"), payload, { flag: "wx" });
   writeFileSync(join(dir, "entry.json"), JSON.stringify(entry), { flag: "wx" });
 }
+
+// Only the app's launch arguments simulate an installation hint. This
+// fixture never adds a system keyboard or grants Full Access.
+export async function withIOSKeyboardObservation(device, exercise) {
+  const root = join(iosTestContainer(device), "keyboard-bridge");
+  const file = join(root, "heartbeat.json");
+  mkdirSync(root, { recursive: true });
+  const mode = statSync(root).mode & 0o777;
+  writeFileSync(file, "{}", { flag: "wx", mode: 0o600 });
+  try {
+    read("xcrun", "simctl", "launch", "--terminate-running-process", device, shell.ios,
+      "-AppleKeyboards", '("' + shell.ios + '.Keyboard")');
+    await exercise({
+      record: (offset, access = true) => writeFileSync(file, JSON.stringify({
+        has_full_access: access, last_seen_at_ms: Date.now() + offset,
+      })),
+      malformed: () => writeFileSync(file, "{"),
+      lock: () => chmodSync(root, 0o555),
+      unlock: () => chmodSync(root, mode),
+    });
+  } finally {
+    chmodSync(root, mode);
+    rmSync(file, { force: true });
+    read("xcrun", "simctl", "launch", "--terminate-running-process", device, shell.ios);
+  }
+}
+
+// Use a point inside the label, outside the original icon. The scenario
+// checks the resulting action instead of treating geometry as a tap.
+export async function tapIOSEdge({ screen, id, expect, settle }, key, right = false) {
+  const target = id(key);
+  await expect(target).toBeVisible();
+  await settle(450);
+  const box = await target.boundingBox();
+  if (!box || box.width < 44 || box.height < 44) throw new Error("Small iOS control: " + key);
+  await screen.tapAt({ x: box.x + (right ? box.width - 1 : 1), y: box.y + box.height / 2 });
+}

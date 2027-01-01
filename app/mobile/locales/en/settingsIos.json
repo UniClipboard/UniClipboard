@@ -61,7 +61,9 @@
         "subtitle": "Confirms everything works",
         "instructions": "Tap the field, then press and hold the globe key and choose Unic.",
         "placeholder": "Tap to bring up the keyboard",
-        "detected": "Detected, with Full Access. You're all set.",
+        "detected": "Full Access was detected recently. Check Settings for current access.",
+        "waiting": "Keyboard added. Switch to Unic to check Full Access.",
+        "unconfirmed": "Keyboard added. Full Access could not be verified.",
         "stillOffHint": "Saved text and links work with Full Access off."
       }
     },

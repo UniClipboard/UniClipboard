@@ -188,6 +188,7 @@
     "emptySend": "No active send transfers.",
     "emptyReceive": "No active receive transfers.",
     "sendingTo": "Sending to {{device}}",
+    "sendingToCount_one": "Sending to {{count}} device",
     "sendingToCount": "Sending to {{count}} devices",
     "receivingFrom": "Receiving · {{device}}",
     "fromDevice": "From {{device}}",

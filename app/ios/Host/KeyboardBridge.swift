@@ -13,10 +13,6 @@ final class KeyboardBridge {
 
   private let fileManager = FileManager.default
 
-  private var mainBundleID: String? {
-    Bundle.main.bundleIdentifier
-  }
-
   private var rootURL: URL? {
     return mobileSharedAppGroupContainerURL()?
       .appendingPathComponent("keyboard-bridge", isDirectory: true)
@@ -45,39 +41,33 @@ final class KeyboardBridge {
 
   // MARK: - Status & Preferences
 
-  func statusJSON() -> String {
-    let extensionID = mainBundleID.map { "\($0).Keyboard" } ?? ""
-    let keyboards = (UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String]) ?? []
-    let added = !extensionID.isEmpty && keyboards.contains(extensionID)
+  // The system list is only an installation hint. Absence of the list
+  // tells us nothing about this keyboard or its Full Access setting.
+  static var added: Bool? {
+    guard let bundle = Bundle.main.bundleIdentifier,
+          let keyboards = UserDefaults.standard.stringArray(forKey: "AppleKeyboards") else { return nil }
+    return keyboards.contains(bundle + ".Keyboard")
+  }
 
-    var hasFullAccessSeen = false
-    var lastSeenAtMs: Int64 = 0
-    if let hbURL = heartbeatURL,
-       let data = try? Data(contentsOf: hbURL),
-       let heartbeat = try? JSONDecoder().decode(KeyboardHeartbeat.self, from: data) {
-      hasFullAccessSeen = heartbeat.hasFullAccess
-      lastSeenAtMs = heartbeat.lastSeenAtMs
-    }
+  enum Observation {
+    case waiting, unconfirmed, recent(until: Date)
+  }
 
-    let prefs = loadPreferences()
-    var payload: [String: Any] = [
-      "added": added,
-      "has_full_access_seen": hasFullAccessSeen,
-      "sound_enabled": prefs.soundEnabled,
-      "haptic_enabled": prefs.hapticEnabled,
-      "auto_sync_enabled": prefs.autoSyncEnabled,
-      "extension_bundle_id": extensionID
-    ]
-    if lastSeenAtMs > 0 {
-      payload["last_seen_at_ms"] = lastSeenAtMs
-    }
-    if let data = try? JSONSerialization.data(withJSONObject: payload),
-       let text = String(data: data, encoding: .utf8) {
-      return text
-    }
-    return
-      "{\"added\":false,\"has_full_access_seen\":false,"
-        + "\"sound_enabled\":true,\"haptic_enabled\":true,\"auto_sync_enabled\":true}"
+  // Only the input controller can check current Full Access. Never use
+  // this observation to enable an operation or to complete a setup step.
+  func observation(since start: Date) -> Observation {
+    guard Self.added == true, let root = rootURL, let url = heartbeatURL,
+          fileManager.isWritableFile(atPath: root.path) else { return .unconfirmed }
+    guard fileManager.fileExists(atPath: url.path) else { return .waiting }
+    guard let data = try? Data(contentsOf: url),
+          let heartbeat = try? JSONDecoder().decode(KeyboardHeartbeat.self, from: data),
+          heartbeat.hasFullAccess, heartbeat.lastSeenAtMs > 0 else { return .unconfirmed }
+    let seen = Date(timeIntervalSince1970: Double(heartbeat.lastSeenAtMs) / 1000)
+    let now = Date.now
+    guard seen <= now else { return .unconfirmed }
+    let expiry = seen.addingTimeInterval(60)
+    guard seen >= start, expiry > now else { return .waiting }
+    return .recent(until: expiry)
   }
 
   func loadPreferences() -> Preferences {

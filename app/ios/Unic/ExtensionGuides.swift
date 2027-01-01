@@ -5,8 +5,11 @@ struct KeyboardPage: View {
   @State private var settings: KeyboardBridge.Preferences?
   @State private var saving = false
 
-  @State private var added = false
-  @State private var fullAccess = false
+  @Environment(\.scenePhase) private var phase
+  @State private var added: Bool?
+  @State private var observation = KeyboardBridge.Observation.waiting
+  @State private var started = Date.now
+  @State private var check = 0
   @State private var sample = ""
   @FocusState private var testing: Bool
   private func label(_ key: String) -> String { ux("settingsIos.keyboard." + key) }
@@ -14,19 +17,19 @@ struct KeyboardPage: View {
   var body: some View {
     Form {
       Section {
-        KeyboardSetup(added: added, fullAccess: fullAccess) { testing = true }
+        KeyboardSetup(added: added == true) { testing = true }
       } header: {
-        let done = added ? (fullAccess ? 3 : 1) : 0
+        let done = added == true ? 1 : 0
         Text(ux("settingsIos.keyboard.setup.title", ["done": String(done)]))
       } footer: { Text(label("setup.fullAccess.readsOnly")) }
       Section {
-        TextField(label("howToUse.tryPlaceholder"), text: $sample).focused($testing)
+        TextField(label("howToUse.tryPlaceholder"), text: $sample).focused($testing).privacySensitive()
           .accessibilityIdentifier("keyboard-try-input")
         if !sample.isEmpty { Text(sample).font(.caption).foregroundStyle(.secondary).privacySensitive() }
       } header: {
         Text(label("howToUse.tryLabel"))
       } footer: {
-        Text(label(fullAccess ? "setup.switch.detected" : "setup.switch.stillOffHint"))
+        Text(status).accessibilityIdentifier("keyboard-observation")
       }
       if settings != nil {
         Section {
@@ -47,15 +50,52 @@ struct KeyboardPage: View {
         }.buttonStyle(.plain).accessibilityIdentifier("keyboard-system-settings")
       } footer: { Text(label("systemSettings.footer")) }
     }
-    .task(id: state.active ? sample : nil) {
-      guard state.active else { return }
+    .task(id: phase) {
+      started = .now
+      check = 0
+      observation = .waiting
+      added = phase == .active ? KeyboardBridge.added : nil
+      guard phase == .active else { return }
       do {
-        let (value, status) = try await state.host.keyboardPreferences()
-        guard !Task.isCancelled else { return }
+        let value = try await state.host.keyboardPreferences()
+        guard !Task.isCancelled, !saving else { return }
         settings = value
-        added = status["added"] as? Bool == true
-        fullAccess = added && status["has_full_access_seen"] as? Bool == true
-      } catch { state.report(error) }
+      } catch { if !Task.isCancelled { state.report(error) } }
+    }
+    .onChange(of: testing) { _ in check += 1 }
+    .onReceive(NotificationCenter.default.publisher(for: UITextInputMode.currentInputModeDidChangeNotification)) { _ in
+      if testing { check += 1 }
+    }
+    .task(id: phase == .active ? check : nil) { await observeKeyboard() }
+  }
+
+  private var status: String {
+    guard let added else { return label("status.undetectable") }
+    guard added else { return label("status.notAdded") }
+    let key: String
+    switch observation {
+    case .waiting: key = "waiting"
+    case .unconfirmed: key = "unconfirmed"
+    case .recent: key = "detected"
+    }
+    return label("setup.switch." + key)
+  }
+
+  private func observeKeyboard() async {
+    guard phase == .active, check > 0, added == true else { return }
+    do {
+      // Let the extension finish appearing. Text edits never trigger a read.
+      if testing { try await Task.sleep(for: .milliseconds(750)) }
+      let result = try await state.host.keyboardObservation(since: started)
+      try Task.checkCancellation()
+      observation = result
+      if case .recent(let until) = result {
+        try await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
+        try Task.checkCancellation()
+        observation = .waiting
+      }
+    } catch {
+      if !Task.isCancelled { observation = .unconfirmed }
     }
   }
 
@@ -163,8 +203,8 @@ struct ShortcutsPage: View {
                      color: [Color.orange, .blue, .settingsIndigo][index])
           }
           VStack(alignment: .leading, spacing: 3) {
-            Text(label(key + ".title")).font(.system(size: 15, weight: .semibold))
-            Text(label(key + ".detail")).font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(label(key + ".title")).font(.subheadline.weight(.semibold))
+            Text(label(key + ".detail")).font(.footnote).foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)
           }
         }.padding(.vertical, 4)

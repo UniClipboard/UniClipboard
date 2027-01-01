@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct History: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("unic.historyLayout") private var layout = "grid"
   @EnvironmentObject private var state: AppState
   @EnvironmentObject private var shell: AppNavigation
@@ -37,6 +38,7 @@ struct History: View {
     state.clips.isEmpty && (cursor != nil || loading || error) ? nil : state.clips.count
   }
   private var workspace: WorkspaceLayout { shell.workspace }
+  private var covered: Bool { shell.expanded || context != nil || (!workspace.expanded && opened != nil) }
   private var immersive: Bool {
     searching || selecting || (opened != nil && !workspace.side) || context != nil || picker != nil
   }
@@ -46,12 +48,13 @@ struct History: View {
       GeometryReader { geo in
         if workspace.expanded { tablet } else { compactHistory(geo) }
       }
-      .blur(radius: context == nil ? 0 : 16)
-      .accessibilityHidden(context != nil || (!workspace.expanded && opened != nil))
+      .blur(radius: context == nil ? 0 : 16).accessibilityElement(children: .contain)
+      .accessibilityHidden(covered)
       .overlay {
         if let context {
           HistoryContext(clip: context) { perform($0, on: context) }
-            .transition(.scale(scale: 0.94).combined(with: .opacity))
+            .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
+            .transition(reduced ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
         }
       }
       .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.85), value: context?.id)
@@ -110,26 +113,25 @@ struct History: View {
                 .allowsHitTesting(false)
             }
           }
-          if selecting {
-            selectionBar
-          } else if searching {
-            if !showSuggestions { Filters(filter: $filter, tags: tags, count: resultCount) }
-          } else {
-            RootTitle(tab: .clipboard) {
-              TopActions(layout: $layout,
-            search: {
-              searching = true; searchFocused = true
-            }, select: { selecting = true }, received: { shell.showingTransfers = true }
-          )
-                .frame(width: 98, height: 44)
-            }
-          }
           if searching && !selecting {
             SearchDock(query: $state.query, focus: $searchFocused, close: closeSearch)
               .frame(maxHeight: .infinity, alignment: .bottom)
               .transition(.move(edge: .bottom).combined(with: .opacity))
           } else if selecting {
             selectionActions.frame(maxHeight: .infinity, alignment: .bottom)
+          }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+          if selecting {
+            selectionBar
+          } else if searching {
+            if !showSuggestions { Filters(filter: $filter, tags: tags, count: resultCount) }
+          } else {
+            RootTitle(tab: .clipboard) {
+              TopActions(layout: $layout, covered: covered, search: { searching = true; searchFocused = true },
+                select: { selecting = true }, received: { shell.showingTransfers = true })
+                .frame(width: 98, height: 44)
+            }
           }
         }
         .animation(reduced ? nil : .easeInOut(duration: 0.22), value: searching)
@@ -147,7 +149,7 @@ struct History: View {
         RootTitle(
           tab: .clipboard, title: filter.kind == "all" ? Text("All items") : Text(ux("history.kind." + filter.kind))
         ) {
-          TopActions(layout: $layout, showLayout: false,
+          TopActions(layout: $layout, showLayout: false, covered: covered,
             search: {
               searching = true; searchFocused = true
             }, select: { selecting = true }, received: { shell.showingTransfers = true }
@@ -175,9 +177,8 @@ struct History: View {
   }
 
   @ViewBuilder private func collection(width: CGFloat) -> some View {
-    let top: CGFloat = workspace.expanded ? 14 : selecting ? 58 : searching ? 90 : 62
     if workspace.expanded || layout == "grid" {
-      let columns = WorkspaceLayout.columns(for: width)
+      let columns = typeSize.isAccessibilitySize ? max(1, Int(width / 300)) : WorkspaceLayout.columns(for: width)
       ScrollView {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
           ForEach(state.clips) { clip in
@@ -188,9 +189,9 @@ struct History: View {
                 covered: !workspace.expanded && opened != nil)
             }
           }
-        }.padding(.horizontal, 16).padding(.top, top)
+        }.padding(.horizontal, 16).padding(.top, 14)
         footer.padding(.bottom, 116)
-      }.trackDock(shell).refreshable { await load() }
+      }.accessibilityHidden(covered).trackDock(shell).refreshable { await load() }
     } else {
       List {
         ForEach(state.clips.groups, id: \.title) { group in
@@ -209,8 +210,7 @@ struct History: View {
           }
         }
         footer.padding(.bottom, 100).listRowBackground(Color.clear)
-      }.safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: top - 12) }
-        .trackDock(shell).refreshable { await load() }
+      }.accessibilityHidden(covered).trackDock(shell).refreshable { await load() }
     }
   }
 }
@@ -240,10 +240,10 @@ extension History {
     return HStack(spacing: 8) {
       Button { selection = all ? [] : Set(state.clips.map(\.id)) } label: {
         Text(ux(all ? "home.topBar.deselectAll" : "common.action.selectAll"))
-          .font(.system(size: 16, weight: .semibold)).padding(.horizontal, 16).frame(height: 44)
+          .font(.callout.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
       }.floatingGlass().accessibilityIdentifier("history-select-all")
-      Text(ux("home.topBar.selectedCount", ["n": "\(selected.count)"])).font(.system(size: 17, weight: .semibold))
-        .lineLimit(1).frame(maxWidth: .infinity)
+      Text(ux("home.topBar.selectedCount", ["n": "\(selected.count)"])).font(.body.weight(.semibold))
+        .lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
       Button(action: leaveSelection) {
         Glyph("check", 22).foregroundStyle(Color(uiColor: .systemBackground)).frame(width: 44, height: 44)
           .background(Color.ink, in: Circle())
@@ -279,7 +279,8 @@ extension History {
 
   private func batchButton(_ id: String, _ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Glyph(icon, 22).foregroundStyle(id == "delete" ? Color.red : .primary).frame(width: 52, height: 52)
+      Glyph(icon, 22).foregroundStyle(id == "delete" ? Color.red : .primary)
+        .frame(width: 52, height: 52).contentShape(Rectangle())
     }.buttonStyle(.plain).floatingGlass().accessibilityIdentifier("history-batch-" + id).accessibilityLabel(title)
   }
 
@@ -305,7 +306,8 @@ extension History {
     return content().contentShape(Rectangle())
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
       .accessibilityIdentifier((workspace.expanded || layout == "grid" ? "history-card-" : "history-row-") + clip.id)
-      .accessibilityAction { taps.cancel(); tap() }
+      .accessibilityAddTraits(selecting && selection.contains(clip.id) ? .isSelected : [])
+      .accessibilityHidden(covered).accessibilityAction { taps.cancel(); tap() }
       .modifier(HistorySource(id: clip.id, namespace: details,
         active: !workspace.expanded && !reduced && opened?.id != clip.id))
       .modifier(HistoryPress(id: clip.id, taps: taps, immediate: selecting || openRow != nil, tap: tap, doubleTap: {

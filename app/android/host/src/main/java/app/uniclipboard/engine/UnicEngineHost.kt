@@ -206,6 +206,9 @@ internal object UnicEngineHost {
   @Volatile private var foregroundClipboardNeedsSync = true
   @Volatile private var foregroundClipboardReadRetryUsed = false
   @Volatile private var foregroundClipboardReadRetryPending = false
+  // A focus handoff or clipboard notification invalidates an in-flight file conversion,
+  // even when both clipboard reads return null.
+  private val clipboardChangeGeneration = AtomicLong()
   private val foregroundClipboardReadRetryToken = AtomicLong()
   @Volatile private var failedForegroundClipboardVersion: String? = null
   @Volatile private var foregroundFocusProvider: (() -> Boolean)? = null
@@ -408,6 +411,7 @@ internal object UnicEngineHost {
   }
 
   fun onActivityWindowFocusGained(context: Context, hasFocusProvider: () -> Boolean) {
+    clipboardChangeGeneration.incrementAndGet()
     if (!isForeground || !foregroundClipboardNeedsSync) return
     resetForegroundClipboardReadRetry()
     engineScope.launch {
@@ -426,6 +430,7 @@ internal object UnicEngineHost {
   }
 
   fun onActivityEntersBackground(context: Context) {
+    clipboardChangeGeneration.incrementAndGet()
     isForeground = false
     hasActivityWindowFocus = false
     overlayController?.setForegroundState(false)
@@ -1550,7 +1555,9 @@ internal object UnicEngineHost {
   private fun foregroundClipboardVersion(ctx: Context): String? = runCatching {
     onMainSync {
       val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-      clipboard?.let { androidClipboardVersion(it.primaryClip) }
+      if (clipboard == null || !clipboardAvailable() || foregroundFocusProvider?.invoke() != true) return@onMainSync null
+      val clip = clipboard.primaryClip
+      if (clip == null && clipboard.hasPrimaryClip()) null else androidClipboardVersion(clip)
     }
   }.getOrNull()
 
@@ -1559,6 +1566,7 @@ internal object UnicEngineHost {
     val eng = engine ?: throw IllegalStateException("engine is not initialized")
     val kind = JSONObject(eng.getHistoryItem(historyID)).getString("kind")
     val fileImage = kind == "files"
+    val generation = clipboardChangeGeneration.get()
     val before = if (fileImage) {
       ensureEmptyObservationBaseline(eng)
       foregroundClipboardVersion(app) ?: return "{\"applied\":false}"
@@ -1589,8 +1597,13 @@ internal object UnicEngineHost {
           val staged = JSONObject(eng.prepareFileImage(ticketJSON, tmpFile.canonicalPath))
           pngLease = staged.getString("lease_id")
           appliedFingerprint = staged.getString("fingerprint")
-          applied = writeImageToClipboardAware(app, tmpFile) { version ->
-            clipboardAvailable() && version == before
+          // File copies require the active window. Never route them through the overlay.
+          overlayController?.suppressLogcatBriefly()
+          val uri = FileProvider.getUriForFile(app, "${app.packageName}.unic.fileprovider", tmpFile)
+          val clip = ClipData.newUri(app.contentResolver, "Unic", uri)
+          applied = writeForegroundClipboard(app, clip) { version ->
+            clipboardAvailable() && foregroundFocusProvider?.invoke() == true &&
+              clipboardChangeGeneration.get() == generation && version == before
           }
           if (!applied) {
             reportApplyFailure(eng, token, "conflict", outcome = "deferred")
@@ -1773,7 +1786,10 @@ internal object UnicEngineHost {
       val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@onMainSync false
       val writeId = clip.markClipboardWrite()
       if (allowWrite != null) {
-        val version = runCatching { androidClipboardVersion(cm.primaryClip) }.getOrNull()
+        val version = runCatching {
+          val current = cm.primaryClip
+          if (current == null && cm.hasPrimaryClip()) null else androidClipboardVersion(current)
+        }.getOrNull()
         if (!allowWrite(version)) return@onMainSync false
       }
       cm.setPrimaryClip(clip)
@@ -1909,6 +1925,7 @@ internal object UnicEngineHost {
       if (clipListener != null) return@post
       val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@post
       val listener = ClipboardManager.OnPrimaryClipChangedListener {
+        clipboardChangeGeneration.incrementAndGet()
         if (shareSessionActive) return@OnPrimaryClipChangedListener
         if (!isForeground) {
           // While backgrounded, attempting to inspect primaryClip is what prompts Android's

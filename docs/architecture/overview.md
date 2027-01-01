@@ -467,6 +467,13 @@ Pins remain independent. The native home query combines
 the first page and pinned items only at a matching history revision. The Demo
 uses the existing Expo fixture entries and keeps changes in its in-memory provider.
 
+Settings → Diagnostics → Share diagnostic bundle calls the mobile binding's
+`ExportDiagnosticArchive` on the native worker. The host supplies the installed
+bundle ID, version, build and OS version. Only the ZIP URI goes to the system
+share panel while the requesting page is active. The binding prunes expired
+exports because the receiving app can still read after the panel closes.
+Opening the panel does not confirm delivery. Demo never stages a file.
+
 [WordPicker](../../app/harmonyos/entry/src/main/ets/WordPicker.ets) opens
 from detail or preview. It uses the local system segmenter when available.
 The [shared selection code](../../app/harmonyos/shared/wordSelection.ts) aligns

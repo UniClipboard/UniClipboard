@@ -1,4 +1,5 @@
-import { common } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor } from '@kit.ArkData';
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
@@ -108,6 +109,25 @@ export async function shareMedia(host: common.UIAbilityContext, text: string, id
   }
   if (!active()) return '';
   if (!records.length) throw new Error('not_found');
+  return showShare(host, records);
+}
+
+interface DiagnosticArchive { path: string; mime: string }
+
+export async function shareDiagnostics(host: common.UIAbilityContext, active: () => boolean): Promise<string> {
+  const bundle = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+  if (!active()) return '';
+  const archive = await invoke<DiagnosticArchive>('diagnostics', JSON.stringify({
+    app_version: bundle.versionName, app_build: String(bundle.versionCode), bundle_id: bundle.name,
+    platform: 'harmonyos', os_version: deviceInfo.osFullName
+  }));
+  if (!active()) return '';
+  if (!archive?.path || archive.mime !== 'application/zip') throw new Error('internal');
+  const type = uniformTypeDescriptor.getUniformDataTypeByMIMEType(archive.mime);
+  return showShare(host, [{ utd: type, uri: fileUri.getUriFromPath(archive.path) }]);
+}
+
+async function showShare(host: common.UIAbilityContext, records: systemShare.SharedRecord[]): Promise<string> {
   const data = new systemShare.SharedData(records[0]);
   records.slice(1).forEach((record: systemShare.SharedRecord) => data.addRecord(record));
   // SINGLE treats multiple records as alternatives in the system chooser.

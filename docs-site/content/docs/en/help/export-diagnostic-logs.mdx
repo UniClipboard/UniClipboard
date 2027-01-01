@@ -5,7 +5,7 @@ description: Share a one-time report on Desktop or iPhone, copy its ID, or delet
 
 On Desktop and iPhone, you can send Unic support a report ID without attaching a file.
 
-To review logs locally or skip the upload, choose **Export diagnostic logs** on Desktop or **Export diagnostic bundle** on iPhone. On Android, [check sync status before reporting](#report-sync-issues-on-android).
+To review logs locally or skip the upload, choose **Export diagnostic logs** on Desktop or **Export diagnostic bundle** on iPhone. On the HarmonyOS development build, [share a diagnostic bundle](#share-a-diagnostic-bundle-on-harmonyos). On Android, [check sync status before reporting](#report-sync-issues-on-android).
 
 ## Share a report on Desktop
 
@@ -144,6 +144,18 @@ On iOS 16.4 or later, you can also choose **Unic** in the share sheet to send th
     <figcaption className="mt-2">Choose a location and tap Save in the iPhone file picker.</figcaption>
   </figure>
 </div>
+
+## Share a diagnostic bundle on HarmonyOS
+
+The [HarmonyOS development build](../getting-started/install) lets you share a ZIP. The demo only shows a message and creates no file.
+
+The ZIP includes recent logs, app and system versions, and the app’s running state. It excludes clipboard contents and pairing codes. Share it only with someone you trust.
+
+1. Reproduce the problem and note the time.
+2. Open **Settings → Diagnostics** (设置 → 诊断信息) and tap **Share diagnostic bundle** (分享诊断包).
+3. Wait for the system share sheet. Choose an app and confirm the recipient, or cancel.
+
+Sharing the ZIP leaves telemetry settings unchanged and creates no report ID.
 
 ## Report sync issues on Android
 

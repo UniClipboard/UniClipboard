@@ -52,6 +52,7 @@ export struct PreferencesPage {
   page: (section: string) => void = () => {};
   change: (modify: (settings: Preferences) => void) => void = () => {};
   compose: () => void = () => {};
+  shareDiagnostics: () => void = () => {};
   clear: () => void = () => {};
   move: (y: number) => void = () => {};
   back: () => void = () => {};
@@ -435,7 +436,8 @@ export struct PreferencesPage {
       DividerRow(16)
       Info('历史版本', this.state.history_revision, subtle)
     }.width('100%').backgroundColor(card).borderRadius(21)
-    Explanation('仅显示当前运行状态，不包含设备地址、配对码和剪贴板正文。')
+    Explanation('诊断包包含近期运行日志、应用和系统版本及运行状态，不包含剪贴板正文和配对码。请仅分享给可信任的人。')
+    Primary(this.busy ? '正在准备诊断包…' : '分享诊断包', () => this.shareDiagnostics(), !this.busy)
   }
 
   @Builder

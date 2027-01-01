@@ -9,7 +9,7 @@ import { Attachment, Binding, CacheUsage, Device, Discovery, Folder, History, It
 import { capabilities, invoke, start } from './native/Bridge';
 import { approve, records } from './native/Requests';
 import { copyContent, copyDraft, discardTemp, readPaste } from './native/Clipboard';
-import { chooseFile, choosePhoto, exportPart, savePhoto, shareMedia, submit } from './native/Media';
+import { chooseFile, choosePhoto, exportPart, savePhoto, shareDiagnostics, shareMedia, submit } from './native/Media';
 
 interface Selection { id: string; expected_revision: number }
 
@@ -48,6 +48,9 @@ class NativeRuntime implements UnicEngineRuntime {
   async openWeb(url: string): Promise<string> {
     await this.host.openLink(url);
     return '';
+  }
+  shareDiagnostics(active: () => boolean): Promise<string> {
+    return shareDiagnostics(this.host, active);
   }
   share(text: string, media: string[], active: () => boolean): Promise<string> {
     return shareMedia(this.host, text, media, active);

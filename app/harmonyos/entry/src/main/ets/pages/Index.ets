@@ -670,7 +670,14 @@ struct Index {
     this.sections.push(this.section);
     this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => { this.section = section; });
   }
+  private shareDiagnostics(): void {
+    const version = this.generation;
+    const active = (): boolean => this.active(version) && this.tab === 2 && this.section === 'diagnostics' && !this.sheet;
+    if (active()) this.run(() => this.session.shareDiagnostics(active));
+  }
+
   private backSection(): void {
+    if (this.busy && this.section === 'diagnostics') return;
     const parent = this.sections.pop() ?? '';
     this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, () => { this.section = parent; });
   }
@@ -1419,6 +1426,7 @@ struct Index {
           PreferencesPage({ state: this.snapshot, section: this.section, busy: this.busy, granted: this.granted,
             page: (value: string) => this.move(value), change: (modify: (s: Preferences) => void) => this.run(() => this.changeSettings(modify)),
             move: (y: number) => this.otherScroll(2, y), back: () => this.backSection(), clear: () => this.clearPreviews(),
+            shareDiagnostics: () => this.shareDiagnostics(),
             compose: () => { this.switchTab(0); this.add(); } })
         }
       }

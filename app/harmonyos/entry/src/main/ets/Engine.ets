@@ -48,6 +48,7 @@ export interface UnicEngineRuntime {
   folder(id: string): Promise<Folder>;
   updateTags(item: Item, tags: string[]): Promise<Item>;
   openWeb(url: string): Promise<string>;
+  shareDiagnostics(active: () => boolean): Promise<string>;
   share(text: string, media: string[], active: () => boolean): Promise<string>;
   copyDraft(text: string, active: () => boolean, granted: boolean): Promise<boolean>;
   rename(peer: Device, name: string): Promise<void>;

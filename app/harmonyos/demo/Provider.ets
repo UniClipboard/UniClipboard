@@ -181,6 +181,9 @@ class DemoRuntime implements UnicEngineRuntime {
     if (!active()) return '';
     return '演示模式，不调用系统分享';
   }
+  async shareDiagnostics(active: () => boolean): Promise<string> {
+    return active() ? '演示模式，不生成诊断包或调用系统分享' : '';
+  }
   async copyDraft(text: string, active: () => boolean, granted: boolean): Promise<boolean> {
     if (!active()) return false;
     this.board = { text: text };

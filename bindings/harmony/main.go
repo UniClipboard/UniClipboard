@@ -252,6 +252,8 @@ func call(method, body string) (string, error) {
 		return m.UpdateHistoryItem(body)
 	case "folder":
 		return m.ListHistoryFolder(body, 200)
+	case "diagnostics":
+		return m.ExportDiagnosticArchive(body)
 	case "stageShare":
 		return m.StageHistoryExport(body, false)
 	case "files":

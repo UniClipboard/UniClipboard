@@ -174,7 +174,8 @@ Engine owns the persistent history and processing pipeline. Hosts use the SDK fo
 Use `CommitContent` for leased content, `CommitAutomaticText` for authorized host capture outside the clipboard and `ObserveClipboard` for actual system clipboard observations.
 
 - To resend a history item to selected devices, call `SendHistory` with a nonempty `DeviceIDs` list. An empty list returns `invalid_argument`. This path skips processors and reuses the existing record.
-- To send a history item to all eligible devices, use `RetainHistoryForSend`, pass the lease to `CommitContent` without a device selection and release the lease afterward.
+- For a device-only resend to every eligible paired device, enumerate their IDs and call `SendHistory`. If none qualify, skip the send.
+- To submit history content as a new commit, call `RetainHistoryForSend`, pass the lease to `CommitContent` and release it afterward. This reruns processors and applies current persistence and sync policies. With both `DeviceIDs` and `BackendIDs` nil, all enabled backends are eligible, **including external channels with group targets**.
 
 See [request identity and result retention](pipeline-contract.md) before retrying a submission. Check the commit result for saved history even when sync is disabled or no backend or target is available.
 

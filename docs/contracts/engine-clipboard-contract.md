@@ -87,6 +87,10 @@ and [local audit](local-audit-contract.md#reconnect-catch-up-evidence).
   `OperationID` retain their submission meanings. Operation progress updates
   the original record's sync summary. Request ID reuse is scoped to the same
   history ID and normalized device and backend selections.
+- Recommitting a retained history lease through `CommitContent` runs processors
+  again. Omitting both target selections allows all enabled backends,
+  including external groups, subject to sync policy. To restrict a resend
+  to paired devices, pass their IDs to `SendHistory`.
 - `AdmitTransfer(ctx, TransferOffer) (*TransferInbox, error)` admits content from a peer without a unic device identity. Admission precedes payload reads. Engine must be running; sync, backend policy, duplicate detection and storage admission apply. The caller writes received files beneath the private `TransferInbox.Dir`, then calls exactly one of `Complete(TransferContent)` or `Abort()`. Completion enters the received pipeline, including processors, deduplication, quota, history and the received list. Origin is `external`, PluginID is `unic.transfer`, PeerID is empty and ChannelID is `transfer`. This peer creates no device, stored channel or trust relationship. Public signatures expose neither tailcat nor internal types. The host owns the transfer protocol. See the [headless architecture](../architecture/headless.md#command-surface-and-temporary-transfer).
 
 ## 7. 资源租约与接收列表

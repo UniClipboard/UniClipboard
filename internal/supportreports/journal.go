@@ -1,4 +1,4 @@
-package reports
+package supportreports
 
 import (
 	"crypto/sha256"
@@ -33,7 +33,7 @@ func (r Record) filename() string {
 const journal = "support-reports"
 
 func (c *Client) directory(create bool) (*os.Root, error) {
-	base, err := os.OpenRoot(c.profile)
+	base, err := os.OpenRoot(c.ownerDirectory)
 	if err != nil {
 		return nil, err
 	}

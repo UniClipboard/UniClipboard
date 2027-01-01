@@ -261,7 +261,8 @@ The live flow does not reproduce the seeded device counts.
 
 ### Live history, device settings and paste access
 
-[devices-settings](../app/mobile/e2e/flows/live-devices-settings.mjs),
+[devices-settings](../app/mobile/e2e/flows/live-devices-settings.mjs) (iOS DR01 opens a local
+summary with telemetry off, cancels, reopens and still exports ZIP through the native sheet),
 [Android pairing scanner](../app/mobile/e2e/flows/android-pair-scan.mjs) (Engine runtime during scanning, cancellation and Home, [replay](../app/mobile/e2e/README.md#android-pairing-scanner)),
 [iOS pairing scanner](../app/mobile/e2e/flows/ios-pair-scan.mjs) (three entry points,
 stable preview and cancellation on Simulator, [replay](../app/mobile/e2e/README.md#ios-pairing-scanner)),

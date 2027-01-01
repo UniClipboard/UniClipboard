@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	reports "github.com/uniclipboard/unic/internal/supportreports"
 )
 
 type state struct {

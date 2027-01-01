@@ -627,6 +627,9 @@ func (cs *Store) importRepresentation(ctx context.Context, c *Object, r api.Repr
 	if clip.IsOriginalImage(r.MIME) {
 		return cs.importOriginalImage(ctx, c, c.NextPart(), r)
 	}
+	if file, ok := r.Reader.(clip.PNGReadback); ok && r.MIME == MimePNG {
+		return cs.importPNGReadback(ctx, c, file.File, r.Size)
+	}
 	buf, err := ReadInput(ctx, r.Reader, r.Size)
 	if err != nil {
 		return nil, err
@@ -638,13 +641,37 @@ func (cs *Store) importRepresentation(ctx context.Context, c *Object, r api.Repr
 			return nil, fault.New(api.CodeInvalidArgument, "text is not valid UTF-8")
 		}
 	case MimePNG:
-		cfg, err := png.DecodeConfig(bytes.NewReader(buf))
-		if err != nil {
-			return nil, fault.New(api.CodeInvalidArgument, "the image is not a valid PNG")
-		}
-		part.PNGWidth, part.PNGHeight = cfg.Width, cfg.Height
-		part.PNGChunkCRCs = clip.PNGChunkCRCs(buf)
+		return validatePNGPart(part, bytes.NewReader(buf))
 	}
+	return part, nil
+}
+
+// The renderer owns the private source until import returns. A separate
+// link keeps the PNG readable after the host removes its clipboard file.
+func (cs *Store) importPNGReadback(ctx context.Context, c *Object, file *os.File, size int64) (*Part, *fault.Error) {
+	if err := cs.ensureContentDir(c); err != nil {
+		return nil, err
+	}
+	id := c.NextPart()
+	path := filepath.Join(c.Dir, string(id))
+	if err := os.Link(file.Name(), path); err != nil {
+		// App cache and Engine storage can be on different file systems.
+		if err := cs.CopyIn(ctx, path, file, size); err != nil {
+			return nil, err
+		}
+	}
+	part := &Part{Path: path, Desc: api.PartDescriptor{ID: id, Kind: api.PartRepresentation, MIME: MimePNG, Size: size}}
+	return validatePNGPart(part, file)
+}
+
+func validatePNGPart(part *Part, src io.ReaderAt) (*Part, *fault.Error) {
+	size := part.Desc.Size
+	cfg, err := png.DecodeConfig(io.NewSectionReader(src, 0, size))
+	if err != nil {
+		return nil, fault.New(api.CodeInvalidArgument, "the image is not a valid PNG")
+	}
+	part.PNGWidth, part.PNGHeight = cfg.Width, cfg.Height
+	part.PNGChunkCRCs = clip.PNGChunkCRCsAt(src, size)
 	return part, nil
 }
 

@@ -127,7 +127,7 @@ struct TabletDetail: View {
           let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6))
             : AnyLayout(HStackLayout(spacing: 8))
           actions {
-            if item.canCopy {
+            if item.canCopy || imageID == item.id && HistoryPreview.canCopy(item, state: state) {
               Button {
                 state.perform { try await state.host.copyHistory(item.id); copied = true }
               } label: {

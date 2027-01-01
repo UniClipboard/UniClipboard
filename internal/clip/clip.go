@@ -3,10 +3,12 @@
 package clip
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -237,32 +239,51 @@ func (s Snapshot) Summary() string {
 // read or decompress its payload, recompute a CRC, or open a backing file.
 // Missing or excessive metadata cannot confirm a marked rewrite.
 func PNGChunkCRCs(png []byte) string {
-	if len(png) < 8 || string(png[:8]) != "\x89PNG\r\n\x1a\n" {
+	return PNGChunkCRCsAt(bytes.NewReader(png), int64(len(png)))
+}
+
+// PNGReadback transfers a private, immutable renderer output to a read-back
+// lease. Its creator must finish writing before import and never modify it.
+type PNGReadback struct{ *os.File }
+
+// PNGChunkCRCsAt reads only headers and CRCs, including for a file-backed lease.
+func PNGChunkCRCsAt(src io.ReaderAt, size int64) string {
+	var header [8]byte
+	if size < 8 {
+		return ""
+	}
+	if _, err := src.ReadAt(header[:], 0); err != nil || string(header[:]) != "\x89PNG\r\n\x1a\n" {
 		return ""
 	}
 	var crcs strings.Builder
+	var crc [4]byte
 	hasData := false
-	chunks := png[8:]
-	for i := 0; i < 1024 && len(chunks) >= 12; i++ {
-		n := binary.BigEndian.Uint32(chunks[:4])
-		if uint64(n) > uint64(len(chunks)-12) {
+	offset := int64(8)
+	for i := 0; i < 1024 && size-offset >= 12; i++ {
+		if _, err := src.ReadAt(header[:], offset); err != nil {
 			return ""
 		}
-		end := 8 + int(n)
+		n := int64(binary.BigEndian.Uint32(header[:4]))
+		if n > size-offset-12 {
+			return ""
+		}
+		offset += 8 + n
 		// Pixel indices alone cannot identify a palette or transparency edit.
-		kind := string(chunks[4:8])
-		switch kind {
+		switch string(header[4:]) {
 		case "IHDR", "PLTE", "tRNS", "IDAT", "cHRM", "gAMA", "iCCP", "sRGB", "cICP", "acTL", "fcTL", "fdAT":
-			hasData = hasData || kind == "IDAT"
-			crcs.WriteString(kind)
-			crcs.Write(chunks[end : end+4])
+			if _, err := src.ReadAt(crc[:], offset); err != nil {
+				return ""
+			}
+			hasData = hasData || string(header[4:]) == "IDAT"
+			crcs.Write(header[4:])
+			crcs.Write(crc[:])
 		case "IEND":
 			if !hasData {
 				return ""
 			}
 			return crcs.String()
 		}
-		chunks = chunks[end+4:]
+		offset += 4
 	}
 	return ""
 }

@@ -16,8 +16,9 @@ extension EngineHost {
     }
   }
 
-  private func completeClipboardApply(_ eng: MobileEngine, token: String, result: IOSClipboard.WriteResult) throws
-    -> Bool {
+  private func completeClipboardApply(
+    _ eng: MobileEngine, token: String, result: IOSClipboard.WriteResult, pngLease: String?
+  ) throws -> Bool {
     switch result {
     case .unavailable:
       IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
@@ -28,12 +29,19 @@ extension EngineHost {
       return false
     case .applied(let snapshot):
       self.recordLocalClipboardWrite(eng, result: result)
-      guard let content = snapshot.content,
-            let baseline = try IOSClipboard.stage(content, in: eng, copyID: snapshot.version.copyID) else {
+      // IOSClipboard.write verified the marker, generation and exact PNG bytes.
+      // Reuse the staged lease only after this check. The caller owns its release.
+      let baseline: String
+      if let pngLease {
+        baseline = pngLease
+      } else if let content = snapshot.content,
+                let staged = try IOSClipboard.stage(content, in: eng, copyID: snapshot.version.copyID) {
+        baseline = staged
+      } else {
         IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
         return false
       }
-      defer { try? eng.releaseContent(baseline) }
+      defer { if pngLease == nil { try? eng.releaseContent(baseline) } }
       let current = DispatchQueue.main.sync { IOSClipboard.version(of: UIPasteboard.general) }
       guard current == snapshot.version else {
         IOSClipboardObservation.endApply(eng, token: token, errorCode: "conflict", outcome: "deferred")
@@ -155,7 +163,7 @@ extension EngineHost {
 
   func applyClipboardContent(
     _ eng: MobileEngine, token: String, content: IOSClipboard.Content, expectedVersion: IOSClipboard.Version,
-    automatic: Bool = false, catchup: Bool = false
+    automatic: Bool = false, catchup: Bool = false, pngLease: String? = nil
   ) throws -> Bool {
     let write = DispatchQueue.main.sync { () -> IOSClipboard.WriteResult? in
       let board = UIPasteboard.general
@@ -171,7 +179,7 @@ extension EngineHost {
       self.probePasteboardIfNeededLocked()
       return false
     }
-    return try self.completeClipboardApply(eng, token: token, result: write)
+    return try self.completeClipboardApply(eng, token: token, result: write, pngLease: pngLease)
   }
 
   private func copyLocalClipboardText(_ text: String, expires: Date? = nil) throws {

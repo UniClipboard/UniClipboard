@@ -32,9 +32,15 @@ func readReportResult[T any](t *testing.T, call func() (string, error)) T {
 	return result
 }
 
-// DR01–DR03: verify the iOS binding over the owner protocol with telemetry
+// DR01–DR03: verify the mobile binding over the owner protocol with telemetry
 // off. Lose the POST response after publication and the first DELETE response.
 func TestSupportReportRecoverAndDelete(t *testing.T) {
+	for _, platform := range []string{"ios", "android"} {
+		t.Run(platform, func(t *testing.T) { exerciseReportRecovery(t, platform) })
+	}
+}
+
+func exerciseReportRecovery(t *testing.T, platform string) {
 	logs, owner := t.TempDir(), t.TempDir()
 	d := newMobileDiagnostics(logs)
 	t.Cleanup(func() { d.close(t.Context()) })
@@ -74,10 +80,10 @@ func TestSupportReportRecoverAndDelete(t *testing.T) {
 				Events                    []map[string]any
 			}
 			if err != nil || json.Unmarshal(raw, &payload) != nil ||
-				payload.Platform != "ios" || payload.Source != "memory" || !payload.Partial ||
+				payload.Platform != platform || payload.Source != "memory" || !payload.Partial ||
 				payload.Version != "3.10.0" || payload.Build != 273 || len(payload.Events) != 1 ||
 				payload.Events[0]["msg"] != "engine.started" || payload.Events[0]["clipboard"] != nil {
-				t.Fatal("incorrect filtered iOS payload")
+				t.Fatal("incorrect filtered mobile payload")
 			}
 			return nil, errors.New("synthetic lost POST response")
 		case http.MethodGet:
@@ -96,7 +102,7 @@ func TestSupportReportRecoverAndDelete(t *testing.T) {
 		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	open := func() *SupportReports {
-		app := supportreports.App{Platform: "ios", Version: "3.10.0", Build: "273"}
+		app := supportreports.App{Platform: platform, Version: "3.10.0", Build: "273"}
 		return &SupportReports{client: supportreports.New(logs, owner, app, func() (http.RoundTripper, func(), error) {
 			return transport, func() {}, nil
 		})}

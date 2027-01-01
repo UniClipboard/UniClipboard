@@ -51,8 +51,8 @@ internal class SectionRepository(
                     it.optBoolean("requested"))
             } else emptyList()
         val usage = if (page == SettingPage.Storage) JSONObject(client.fileCacheState).let {
-            StorageUsage(it.optLong("app_bytes", it.optLong("total_bytes")), it.optLong("database_bytes"),
-                it.optLong("cache_bytes"), it.optLong("stored_bytes"))
+            StorageUsage(it.getLong("total_bytes"), it.getLong("database_bytes"), it.getLong("cache_bytes"),
+                it.getLong("received_bytes"), if (it.isNull("app_bytes")) null else it.getLong("app_bytes"))
         } else null
         val host = if (!BuildConfig.LAB && tab == AppTab.Settings) {
             val status = JSONObject(client.nativeSyncStatus)

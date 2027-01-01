@@ -27,7 +27,7 @@
     <string name="sec_starred">Favorites</string>
     <string name="sec_file_limit">Cross-network file limit</string>
     <string name="sec_storage_limit">App storage limit</string>
-    <string name="sec_clear_previews">Clear local previews</string>
+    <string name="sec_clear_previews">Clean up temporary files</string>
     <string name="sec_cloud">Cloud Services</string>
     <string name="sec_signed">Signed in</string>
     <string name="sec_relay_guide">Self-hosting guide</string>
@@ -91,9 +91,9 @@
     <string name="sec_account_hint">Sign in using your browser. Cloud Relay will be enabled if no relay URL is configured.</string>
     <string name="sec_identity">Copy device ID</string>
     <string name="sec_notifications">Notification settings</string>
-    <string name="sec_preview_confirm">Clear cached previews? Your history will be kept.</string>
-    <string name="sec_usage">Storage in use</string>
-    <string name="sec_stored">Stored files</string>
+    <string name="sec_preview_confirm">Clean up temporary files?</string>
+    <string name="sec_usage">Estimated total storage</string>
+    <string name="sec_stored">Files received over LAN</string>
     <string name="sec_level">Local log level</string>
     <string name="sec_remote_level">Remote log level</string>
     <string name="sec_os">Operating system</string>
@@ -168,4 +168,13 @@
     <string name="method_scan">Scan a code on the other screen</string>
     <string name="method_enter">Use the six digits on the other device</string>
     <string name="method_show">Enter this phone’s code on the other device</string>
+    <string name="sec_local_usage">Local data</string>
+    <string name="sec_app_size">App</string>
+    <string name="sec_other_size">History and other data</string>
+    <string name="sec_storage_hint">The “Files received over LAN” category is outside the storage limit. After the last linked record is deleted, the app removes the file when it’s no longer in use. Saved copies are kept.</string>
+    <string name="sec_preview_message">Remove previews, expired exports and unused received files with no history records. History and saved copies are kept.</string>
+    <string name="sec_clear_action">Clean up</string>
+    <string name="sec_cleared">Cleanup complete</string>
+    <string name="sec_files_disabled">Disabled</string>
+    <string name="sec_storage_confirm">Confirm</string>
 </resources>

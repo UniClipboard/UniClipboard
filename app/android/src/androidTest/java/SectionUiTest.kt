@@ -224,6 +224,96 @@ class SectionUiTest {
         push.assertIsOff().assertIsEnabled()
     }
 
+    @Test fun reportsRequireExplicitUploadAndReturnToDiagnostics() {
+        if (BuildConfig.LAB) return
+        val data = runBlocking { repository.load(AppTab.Settings, null) }
+        var section by mutableStateOf(SectionState(AppTab.Settings, SettingPage.Diagnostics, data = data))
+        val commands = mutableListOf<ReportOperation>()
+        var archives = 0
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = section), { action ->
+                    when (action) {
+                        ReportAction.Open -> section = section.copy(reports = ReportPanel(preview = ReportSummary(12, 3040, true)))
+                        ReportAction.Export -> archives++
+                        ReportAction.Dismiss -> section = section.copy(reports = null)
+                        is ReportAction.Command -> commands.add(action.operation)
+                        else -> Unit
+                    }
+                })
+            }
+        }
+        ui.onNodeWithText(label(R.string.report_zip)).performScrollTo().performClick()
+        val entry = ui.onNodeWithText(label(R.string.report_entry)).performScrollTo()
+        val original = entry.fetchSemanticsNode()
+        entry.performClick()
+        assertEquals(original.id, entry.fetchSemanticsNode().id)
+        ui.onNodeWithTag("support-report-summary").assertIsDisplayed()
+        ui.onNodeWithText(label(R.string.report_partial)).assertExists()
+        ui.onNodeWithTag("support-report-id").assertDoesNotExist()
+        ui.onNodeWithText(label(R.string.cancel)).assertDoesNotExist()
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        ui.runOnIdle { assertNull(section.reports) }
+        ui.onNodeWithTag("support-report-summary").assertDoesNotExist()
+        assertEquals(original.id, entry.fetchSemanticsNode().id)
+        ui.onNodeWithText(label(R.string.report_entry)).performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(1, archives); assertTrue(commands.isEmpty()) }
+        ui.onNodeWithTag("support-report-upload").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(ReportOperation.Upload), commands)
+            section = section.copy(reports = ReportPanel(listOf(ReportReceipt("demo", 1, 100, false, false)), 0))
+        }
+        ui.onNodeWithText(label(R.string.report_delete)).performScrollTo().performClick()
+        ui.onNodeWithText(label(R.string.cancel)).performClick()
+        ui.runOnIdle { assertEquals(1, commands.size) }
+        ui.onNodeWithText(label(R.string.report_delete)).performScrollTo().performClick()
+        val confirmation = isDialog() and hasAnyDescendant(hasText(label(R.string.report_delete_title)))
+        ui.onNode(hasText(label(R.string.report_delete)) and hasAnyAncestor(confirmation)).performClick()
+        ui.runOnIdle { assertEquals(listOf(ReportOperation.Upload, ReportOperation.Delete), commands) }
+    }
+
+    @Test fun reportCopyUsesTheSheetWindowAndKeepsTheReceiptOnFailure() {
+        if (BuildConfig.LAB) return
+        org.junit.Assume.assumeTrue(android.os.Build.HARDWARE.startsWith("ranchu") ||
+            android.os.Build.HARDWARE.startsWith("goldfish"))
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        val history = HistoryRepository(app)
+        val row = ReportReceipt("demo", 1, System.currentTimeMillis() + 60000, false, false)
+        var section by mutableStateOf(SectionState(AppTab.Settings, SettingPage.Diagnostics,
+            reports = ReportPanel(listOf(row), 0)))
+        try {
+            history.active = true
+            history.focused = false
+            runBlocking { history.open() }
+            ui.setContent {
+                val scope = rememberCoroutineScope()
+                val controller = remember {
+                    ReportController(history, scope, scope, { section }, { section = it }, {}, {})
+                }
+                MaterialTheme {
+                    ReportSheet(checkNotNull(section.reports)) { if (it is ReportAction) controller.handle(it) }
+                }
+            }
+            val copy = ui.onNodeWithText(label(R.string.report_copy))
+            copy.performScrollTo().performClick()
+            ui.waitUntil(5000) { section.reports?.status != null }
+            ui.runOnIdle {
+                assertEquals(R.string.clipboard_done, section.reports?.status)
+                val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+                assertTrue(clip.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
+                assertEquals(row.id, clip.getItemAt(0).text.toString())
+                history.active = false
+            }
+            copy.performScrollTo().performClick()
+            ui.waitUntil(5000) { section.reports?.status == R.string.action_failed }
+            ui.onNodeWithTag("support-report-id").assertTextEquals(row.id)
+        } finally {
+            history.active = false
+            runBlocking { history.close() }
+        }
+    }
+
     @Test fun tabsOpenDevicesAndEverySettingsDetail() {
         val data = runBlocking { repository.load(AppTab.Devices, null) }
         val settings = runBlocking { repository.load(AppTab.Settings, null) }
@@ -254,6 +344,55 @@ class SectionUiTest {
             ui.runOnIdle { assertEquals(page, section.page) }
             ui.onNodeWithContentDescription(label(R.string.back)).performClick()
             ui.runOnIdle { assertEquals(AppTab.Settings, section.tab); assertTrue(section.atRoot) }
+        }
+    }
+
+    @Test fun storageSavesOnlyConfirmedCleanupAndChangedLimits() {
+        val mib = 1024L * 1024
+        val data = runBlocking { repository.load(AppTab.Settings, null) }
+            .copy(maxBytes = 4096 * mib, fileBytes = 100 * mib)
+        var saving by mutableStateOf(false)
+        val saves = mutableListOf<SectionAction.Save>()
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true, section = SectionState(
+                    AppTab.Settings, SettingPage.Storage, data = data, saving = saving
+                )), { if (it is SectionAction.Save) saves.add(it) })
+            }
+        }
+        fun row(id: Int) = ui.onNodeWithText(label(id)).performScrollTo()
+        fun expect(vararg changes: SettingChange) = ui.runOnIdle {
+            assertEquals(changes.map { SectionAction.Save(data.revision, it) }, saves)
+        }
+
+        row(R.string.sec_clear_previews).performClick()
+        ui.onNodeWithText(label(R.string.sec_preview_message)).assertIsDisplayed()
+        expect()
+        ui.onNodeWithText(label(R.string.cancel)).performClick()
+        expect()
+        row(R.string.sec_clear_previews).performClick()
+        ui.onNodeWithText(label(R.string.sec_storage_confirm)).performClick()
+        val cleanup = SettingChange.ClearPreviews
+        expect(cleanup)
+
+        row(R.string.sec_storage_limit).performClick()
+        ui.onNode(hasText(formatBytes(data.maxBytes)) and hasAnyAncestor(isPopup())).performClick()
+        expect(cleanup)
+        row(R.string.sec_storage_limit).performClick()
+        ui.onNodeWithText(formatBytes(2048 * mib)).performClick()
+        val storage = SettingChange.Storage(2048 * mib)
+        expect(cleanup, storage)
+        row(R.string.sec_file_limit).performClick()
+        ui.onNodeWithText(formatBytes(25 * mib)).performClick()
+        val file = SettingChange.FileLimit(25 * mib)
+        expect(cleanup, storage, file)
+
+        ui.runOnIdle { saving = true }
+        for (id in listOf(R.string.sec_storage_limit, R.string.sec_file_limit, R.string.sec_clear_previews)) {
+            row(id).assertIsNotEnabled().performTouchInput { click() }
+            ui.onNode(isPopup()).assertDoesNotExist()
+            ui.onNodeWithText(label(R.string.sec_storage_confirm)).assertDoesNotExist()
+            expect(cleanup, storage, file)
         }
     }
 

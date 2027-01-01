@@ -14,6 +14,13 @@ import (
 )
 
 func TestPanelMaterial(t *testing.T) {
+	for kind, radius := range map[desktopkit.PanelKind]int{
+		desktopkit.ClipboardPanel: 0, desktopkit.ClipboardFlyout: defaultCornerRadius, desktopkit.RadarPanel: 26,
+	} {
+		if material, r := panelMaterial("darwin", kind, false); material != mygo.VibrancyNone || r != radius {
+			t.Errorf("pre-26 panel %d: got (%q, %d)", kind, material, r)
+		}
+	}
 	for _, tc := range []struct {
 		platform string
 		kind     desktopkit.PanelKind
@@ -23,14 +30,14 @@ func TestPanelMaterial(t *testing.T) {
 		{"windows", desktopkit.ClipboardPanel, mygo.VibrancyAcrylic, 8},
 		{"windows", desktopkit.ClipboardFlyout, mygo.VibrancyAcrylic, 8},
 		{"windows", desktopkit.RadarPanel, mygo.VibrancyAcrylic, 8},
-		{"darwin", desktopkit.ClipboardPanel, mygo.VibrancyNone, 0},
+		{"darwin", desktopkit.ClipboardPanel, mygo.VibrancyGlass, defaultCornerRadius},
 		{"darwin", desktopkit.ClipboardFlyout, mygo.VibrancyNone, defaultCornerRadius},
-		{"darwin", desktopkit.RadarPanel, mygo.VibrancyNone, 26},
+		{"darwin", desktopkit.RadarPanel, mygo.VibrancyGlass, 26},
 		{"linux", desktopkit.ClipboardPanel, mygo.VibrancyNone, 0},
 		{"linux", desktopkit.ClipboardFlyout, mygo.VibrancyNone, defaultCornerRadius},
 		{"linux", desktopkit.RadarPanel, mygo.VibrancyNone, 0},
 	} {
-		material, radius := panelMaterial(tc.platform, tc.kind)
+		material, radius := panelMaterial(tc.platform, tc.kind, true)
 		if material != tc.material || radius != tc.radius {
 			t.Errorf("%s panel %d: got (%q, %d), want (%q, %d)", tc.platform, tc.kind, material, radius, tc.material, tc.radius)
 		}

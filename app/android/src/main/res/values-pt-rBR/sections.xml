@@ -27,7 +27,7 @@
     <string name="sec_starred">Favoritos</string>
     <string name="sec_file_limit">Limite de arquivos entre redes</string>
     <string name="sec_storage_limit">Limite de armazenamento do app</string>
-    <string name="sec_clear_previews">Limpar prévias locais</string>
+    <string name="sec_clear_previews">Limpar arquivos temporários</string>
     <string name="sec_cloud">Serviços em nuvem</string>
     <string name="sec_signed">Conectado</string>
     <string name="sec_relay_guide">Como hospedar?</string>
@@ -91,9 +91,9 @@
     <string name="sec_account_hint">Entre pelo navegador. Se não houver um endereço de retransmissão configurado, a retransmissão na nuvem será ativada.</string>
     <string name="sec_identity">Copiar ID do dispositivo</string>
     <string name="sec_notifications">Configurações de notificações</string>
-    <string name="sec_preview_confirm">Limpar prévias em cache? O histórico será mantido.</string>
-    <string name="sec_usage">Espaço usado</string>
-    <string name="sec_stored">Arquivos armazenados</string>
+    <string name="sec_preview_confirm">Limpar arquivos temporários?</string>
+    <string name="sec_usage">Total estimado</string>
+    <string name="sec_stored">Arquivos recebidos pela rede local</string>
     <string name="sec_level">Nível de log local</string>
     <string name="sec_remote_level">Nível de log remoto</string>
     <string name="sec_os">Sistema operacional</string>
@@ -170,4 +170,13 @@
     <string name="method_scan">Ler o código na outra tela</string>
     <string name="method_enter">Usar os seis dígitos do outro dispositivo</string>
     <string name="method_show">Digitar este código no outro dispositivo</string>
+    <string name="sec_local_usage">Dados locais</string>
+    <string name="sec_app_size">Aplicativo</string>
+    <string name="sec_other_size">Histórico e outros dados</string>
+    <string name="sec_storage_hint">O limite não inclui a categoria “Arquivos recebidos pela rede local”. Ao apagar o último registro vinculado, o app remove o arquivo assim que ele deixa de ser usado. As cópias salvas são mantidas.</string>
+    <string name="sec_preview_message">Remove prévias, exportações vencidas e arquivos recebidos sem uso e sem registro no histórico. O histórico e as cópias salvas são mantidos.</string>
+    <string name="sec_clear_action">Limpar</string>
+    <string name="sec_cleared">Limpeza concluída</string>
+    <string name="sec_files_disabled">Desativado</string>
+    <string name="sec_storage_confirm">Confirmar</string>
 </resources>

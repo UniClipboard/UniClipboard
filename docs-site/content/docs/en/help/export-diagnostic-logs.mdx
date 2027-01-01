@@ -1,11 +1,11 @@
 ---
 title: Share a diagnostic report or export logs
-description: Share a one-time report on Desktop or iPhone, copy its ID, or delete it. Export a diagnostic ZIP on a computer or phone.
+description: Share a one-time report on Desktop, Android or iPhone, copy its ID, or delete it. Export a diagnostic ZIP on a computer or phone.
 ---
 
-On Desktop and iPhone, you can send Unic support a report ID without attaching a file.
+On Desktop, Android and iPhone, you can send Unic support a report ID without attaching a file.
 
-To review logs locally or skip the upload, choose **Export diagnostic logs** on Desktop or **Export diagnostic bundle** on iPhone. On the HarmonyOS development build, [share a diagnostic bundle](#share-a-diagnostic-bundle-on-harmonyos). On Android, [check sync status before reporting](#report-sync-issues-on-android).
+To review logs locally or skip the upload, choose **Export diagnostic logs** on Desktop, **Export diagnostic bundle** on iPhone, or [Share diagnostic ZIP](#share-a-zip-on-android) on Android. On the HarmonyOS development build, [share a diagnostic bundle](#share-a-diagnostic-bundle-on-harmonyos).
 
 ## Share a report on Desktop
 
@@ -13,7 +13,7 @@ You can share a report without signing in. You confirm each upload separately. O
 
 1. Open **Settings → Diagnostics & Privacy → Diagnostic files** and click **Share report**. If you see **Could not start the app**, click **Share report** on that screen.
 2. If a previous report appears, click **New report**. Check the event count for the last 24 hours, the report size, and any notice about missing records. The window shows only a summary.
-3. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-and-iphone), click **Upload report**. Otherwise, click **Cancel**.
+3. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-android-and-iphone), click **Upload report**. Otherwise, click **Cancel**.
 4. When you see **Report uploaded**, click **Copy ID**. Paste the full ID into your [bug report](#report-a-problem). The report expires after 7 days. The window shows the expiration time.
 
 Uploads, status checks, retries, and deletions use the saved [network proxy](../reference/configuration#network-proxy), even on the startup error screen. If your manual proxy is unavailable, Unic stops the request. Check the proxy before trying again.
@@ -40,7 +40,7 @@ If **Retry upload** appears after the check, you can resend the same report once
 ## Share a report on iPhone
 
 1. Open **Settings → Diagnostic logs → Share report**. If you see past reports, tap **New report**.
-2. Review the number of records from the last 24 hours, the size, and any notice about missing records. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-and-iphone), tap **Upload report**.
+2. Review the number of records from the last 24 hours, the size, and any notice about missing records. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-android-and-iphone), tap **Upload report**.
 3. Tap **Copy ID** and paste the full ID into your feedback. The report expires after 7 days.
 
 To find an ID again, reopen **Share report** on the same iPhone and tap the report.
@@ -159,7 +159,24 @@ Sharing the ZIP leaves telemetry settings unchanged and creates no report ID.
 
 ## Report sync issues on Android
 
-Open **Settings → Diagnostic logs** to check network activity and log levels. Include what you see, your Android and Unic versions, the time, and the steps to reproduce the problem. Export a diagnostic ZIP from the computer or iPhone involved in the sync if available.
+You can send support a report ID or [share a ZIP file](#share-a-zip-on-android). Include your Android and Unic versions, when the problem occurred, and the steps to reproduce it.
+
+### Share a report on Android
+
+1. Open **Settings → Diagnostic logs → Share report**. The bottom sheet shows the number of records from the last 24 hours, the report size, and any notice about missing records. Swipe down or press Back to close the preview without uploading.
+2. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-android-and-iphone), tap **Upload report**.
+3. Tap **Copy report ID** and paste the full ID into your [bug report](#report-a-problem). The sheet shows when the report expires, 7 days after upload.
+
+### Find or delete a previous report
+
+Reopen **Share report** on the same Android device. If you have saved reports, tap **Previous reports** below the preview. If there are no records to share from the last 24 hours, the list appears directly. Select a report by date to copy its ID again before it expires.
+
+- If you see **Upload unconfirmed**, tap **Check upload status** first. The upload may have succeeded. Unic only resends the report if you tap **Retry upload** when offered.
+- To end access early, tap **Delete report** and confirm. If deletion is unconfirmed, tap **Retry deletion**. Support may still have access until deletion succeeds.
+
+### Share a ZIP on Android
+
+Open **Settings → Diagnostic logs → Share diagnostic ZIP**. Choose a trusted app in the Android share sheet. The ZIP contains redacted logs and runtime details. Sharing it does not upload a report to Unic or generate a report ID.
 
 ## Report a problem
 

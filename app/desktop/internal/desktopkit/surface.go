@@ -65,29 +65,44 @@ func (k Kit) PanelColor(kind PanelKind) s.Color {
 	return bg
 }
 
+// PanelCornerRadius aligns the native glass and the clipped panel content.
+const PanelCornerRadius = 12
+
 // PanelMaterialActive tracks system material and accessibility changes.
 func PanelMaterialActive(c *ui.Context) bool {
-	if !c.Vibrancy().Get() {
+	if !c.Vibrancy().Get() && !c.NativeGlassSupported() {
 		return false
 	}
 	prefs := c.Preferences()
 	return !prefs.ReduceTransparency && !prefs.HighContrast
 }
 
-// PanelSurface tints the background only. The clipboard's smaller secondary
-// text needs a stronger tint than the radar, especially on a bright desktop.
+// PanelSurface tints the background without dimming foreground content.
 func (k Kit) PanelSurface(kind PanelKind) ui.Element {
 	c := ui.Current()
 	material := c.Vibrancy()
 	bg := k.PanelColor(kind)
 	glass := bg
 	tint := float32(.68)
-	if kind == RadarPanel {
+	if !k.Dark && c.NativeGlassSupported() {
+		// Regular glass already adjusts luminosity. A heavy fill hides its
+		// backdrop on light desktops.
+		tint = .28
+	} else if kind == RadarPanel {
 		tint = .52
 	} else if k.Dark {
 		tint = .8
 	} else {
 		glass = bg.Mix(k.Color("accent-500"), .05)
+	}
+
+	// The macOS preview animates inside an oversized transparent flyout.
+	// Place glass behind the card so its tint and accessibility fallback
+	// paint above the native view and its margins stay clear.
+	if kind == ClipboardFlyout && c.NativeGlassSupported() {
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0),
+			s.Width(s.Fill), s.Height(s.Fill), s.Radius(PanelCornerRadius)).
+			PassThrough(true).AccessHidden(true).NativeGlass(ui.NativeGlassSpec{})
 	}
 
 	// Flyouts and the radar also need clear corners without a material.

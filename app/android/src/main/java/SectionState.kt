@@ -55,7 +55,8 @@ internal data class DeviceRow(
     val online get() = trusted && paths.any { it.authorized && it.connected }
 }
 
-internal data class StorageUsage(val total: Long, val database: Long, val cache: Long, val files: Long)
+internal data class StorageUsage(val total: Long, val database: Long, val cache: Long, val received: Long,
+                                val app: Long? = null)
 
 internal data class TelemetryChoice(val configured: Boolean, val effective: Boolean)
 
@@ -108,14 +109,17 @@ internal data class SectionState(
     val external: ExternalPanel = ExternalPanel.Empty,
     val updates: UpdateState = UpdateState(),
     val authorizing: Boolean = false,
+    val reports: ReportPanel? = null,
+    val exporting: Boolean = false,
 ) {
     val atRoot get() = page == null && selectedDevice == null
     fun navigate(tab: AppTab, page: SettingPage? = null, device: String? = null) = copy(
         tab = tab, page = page, external = ExternalPanel.Empty, selectedDevice = device, failed = false, pairing = null,
+        reports = null, exporting = false,
         // Devices snapshots omit hostSync. Never use them as initial switch values.
         data = if (tab == AppTab.Home || (tab == AppTab.Settings && this.tab != tab)) null else data
     )
-    fun back() = navigate(if (atRoot) AppTab.Home else tab)
+    fun back() = if (reports != null) copy(reports = null) else navigate(if (atRoot) AppTab.Home else tab)
 }
 
 internal sealed interface SectionAction : HomeAction {

@@ -577,6 +577,13 @@ Gradle builds debug, release and instrumentation APKs. The release workflow
 and F-Droid use this project directly. Native acceptance runs the Android
 instrumentation suite and checks the exact standalone release APK.
 
+The [Storage page](../../app/android/src/main/java/StorageSettings.kt) shows
+received files, the database, cache, the app and remaining data. The
+[host](../../app/android/host/src/main/java/app/uniclipboard/engine/AndroidEngineRpc.kt)
+adds app and data bytes for its own UID. Data already includes cache.
+If Android cannot report these statistics, the page shows the binding’s
+local data total and marks app size as unknown.
+
 <a id="native-ios-application"></a>
 
 ## Mobile clients and in-process Engine

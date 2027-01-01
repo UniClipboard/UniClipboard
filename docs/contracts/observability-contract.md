@@ -502,8 +502,8 @@ Desktop offers a separate **Share report** action in Diagnostics & Privacy
 and on startup failure. A local preview, ZIP export, automatic telemetry,
 startup and opening existing receipts never authorize a report upload.
 This action requires no login. The user confirms each new snapshot.
-iOS offers the action described below. Android, CLI and the local service
-expose no report upload action.
+iOS and Android offer the actions described below. The CLI and local
+service expose no report upload action.
 
 ### Report contents and delivery
 
@@ -573,6 +573,19 @@ excluded from backup. iOS uses the Go host's default HTTPS transport. The
 Desktop profile proxy contract applies only to Desktop. Extensions cannot
 start report operations. Native ZIP export and telemetry consent remain
 independent of report sharing.
+
+## Android support reports
+
+**Settings → Diagnostic logs → Share report** follows the [iOS report
+rules](#ios-support-reports) for projection, preview, explicit upload,
+retention, recovery and deletion. Use `platform=android`, the installed
+version name and version code. The foreground app alone initiates actions.
+The private `:sync` service serializes journal operations outside the Engine
+queue. Keep owner records under `noBackupFilesDir` and send only summaries
+and receipt fields to the UI. Dismissing the sheet, backgrounding the Activity
+or losing the UI client cancels work and drops the session. A new session
+must not reuse the previous preview or apply late results. Copy only a live
+report ID on request. ZIP sharing, saving and telemetry stay independent.
 
 ## 12. Offline local log export
 

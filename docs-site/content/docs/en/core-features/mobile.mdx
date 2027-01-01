@@ -13,7 +13,8 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 - **Pair devices**. Open **Devices → Add device** to discover nearby devices, scan a QR code, or use a pairing code. Compare the full fingerprint on both devices before you approve. On iOS, turn on **I verified the fingerprint** and tap **Approve and allow sync**. Follow the [pairing steps for your device](./devices).
 - Devices already paired through Tailcat can [invite you to enable LAN Direct](./devices#enable-lan-direct-for-paired-devices). Keep Unic in the foreground and check **Devices** for requests. In the device details, you can toggle automatic sync separately for the local network and Tailcat.
 - **Save images and files**. On iOS, open the item and tap the down arrow. Save image entries to Photos and videos or other files to Files. On Android, long-press a card or tap **More** in details. Choose **Save to gallery** for a single image or video, or **Save file** for other files.
-- Open **Settings → Storage** to [check usage and free up space](#manage-files-received-over-lan) or set a storage limit. On iOS you can also [import v1 history](../migration/v1-to-v2) and [export diagnostic logs](../help/export-diagnostic-logs). On iPhone, open **Settings → Diagnostic logs** to [share a report](../help/export-diagnostic-logs#share-a-report-on-iphone) and send the ID to support. Builds with telemetry also show a telemetry switch in Settings.
+- Open **Settings → Storage** to [check usage and free up space](#manage-files-received-over-lan) or set a storage limit. On iOS you can also [import v1 history](../migration/v1-to-v2).
+- Open **Settings → Diagnostic logs** on [Android](../help/export-diagnostic-logs#report-sync-issues-on-android) or [iPhone](../help/export-diagnostic-logs#share-a-report-on-iphone) to share a report ID with support. For a ZIP file, choose **Share diagnostic ZIP** on Android or [Export diagnostic bundle](../help/export-diagnostic-logs#clipboard-does-not-sync-on-iphone) on iPhone. Both options work with [telemetry](./privacy-and-security#how-to-turn-off-telemetry) off.
 - **Cloud & Hybrid Relay**
   - On iPhone or iPad, sign in under **Settings → Cloud Services**, then tap **Enable Cloud Relay**. On Android, open **Settings → Account → Sign in with browser**. See [Hybrid Relay](./hybrid-relay) for offline delivery.
   - On iOS, open **Settings → Advanced network → Hybrid Relay** to set a custom server URL. On Android, open **Settings → Advanced network** to check relay status and find the [self-hosting guide](./self-hosting-relay).
@@ -56,9 +57,11 @@ On Android and iOS, Unic keeps files received through LAN Direct in the app. **T
 
 When you or [automatic cleanup](./history-and-search#auto-cleanup) remove the last history item linked to a file or folder, Unic removes its copy as soon as it’s no longer in use. Your saved copy stays where you put it.
 
-Open **Settings → Storage** to see estimated usage for the app, files received over LAN, database, cache and other data. The **App storage limit** (4 GiB by default) limits Engine-managed content, not the total disk usage of Unic. Files received through LAN Direct and kept in the private inbox, the app itself, database overhead and temporary previews or exports can add to the total outside that limit. If the app size is unavailable, Unic displays an estimate of local data instead.
+Open **Settings → Storage** to see how much space the app, files received over LAN, database, cache and other data use. On Android, a colored bar shows each category’s share. If Android can’t report the app size, the page shows **Local data** and a dash (—) next to **App**.
 
-On Android, tap **Clear local previews** and confirm to free the space used by cached previews. Your history stays in place.
+Tap **App storage limit** to change how much space Unic can use for the content it manages. The default is 4 GiB. Files received over LAN and the app itself are outside this limit. Database overhead, temporary previews and exports also take up space, so the estimated total can exceed the limit.
+
+On Android, tap **Clean up temporary files** and then **Confirm**. Unic removes previews, expired exports and unused received files that no longer have a linked history item. Your history and saved copies stay in place.
 
 On iOS, tap **Clean up temporary files** and confirm to remove previews, share and diagnostic exports older than 24 hours, and unused received files with no history items left. Files being received or still in use stay in place.
 
@@ -93,6 +96,8 @@ Moving Unic to the background closes connections even with Android background au
 If the token leaks, tap **Replace token** on iOS or **Rotate token** on Android and confirm. The old token stops working immediately and existing event streams close. Update the token in your tool and reconnect.
 
 ## iOS Highlights
+
+On iPhone, open **Clipboard** and tap **…** in the top right. Choose **List**, **Compact list**, or **Grid**. Swipe up on any item to see older entries. Swipe down to return to newer ones.
 
 In **Clipboard**, tap a card or list row to see its details. Long-press it to open the action menu. When details fill the screen, tap the back arrow at the top left or swipe right from the left edge to return. You can tap another item right away. Cancel the swipe to stay in details.
 

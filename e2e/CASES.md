@@ -78,6 +78,7 @@ its existing suite before changing that suite.
 | Native iPad history | E3, fresh portrait iPad or iPad mini. Check centered top tabs, switching, lower-left Add, filter titles, search, rotation, detail placement and relaunch. | [Tablet suite](../app/mobile/e2e/flows/ios-tablet.mjs) |
 | Native iPhone gestures | E3, disposable iPhone. Check 44 pt bounds and edge taps on pairing, favorite, refresh, pin and prompt dismissal. Verify single-tap timing, native double tap without transient detail, short swipes, More and Delete, copy after return and persistent full-swipe deletion. | [Gesture suite](../app/mobile/e2e/flows/ios-list.mjs) |
 | Native iPhone history response | E3, after gestures. Open an opaque image file eight times. Record tap, detail, interrupted and completed returns, native zoom and double tap without detail or copy. | [Response workload](../app/mobile/e2e/flows/ios-history-render.mjs) and [replay](../app/ios/README.md#history-response-workload) |
+| Native iPhone history scrolling | E3, disposable iPhone after setup. Import 22 text shares. Swipe up and down on grid cards, list rows and compact rows. The newest item must leave the screen and return without opening detail or revealing Delete. | [History scrolling](../app/mobile/e2e/flows/ios-history-scroll.mjs) in [gestures](../app/ios/README.md#simulator-acceptance) |
 | Native iPhone history actions | E3, after list deletion on the same isolated simulator. Check complete and invalid long links, single-item actions, archive exclusions, an opaque image file, a broken image, both filters and image double tap. | [History actions](../app/mobile/e2e/flows/ios-history-actions.mjs) in [gestures](../app/ios/README.md#simulator-acceptance) |
 | Native iPhone storage cleanup and settings | E3, disposable iPhone simulator. Leave a pending Cloud status read under the session lock and load storage before unlocking. Delete one preview while another is locked. Show the error and refresh the cache amount on the same page. Unlock the survivor and verify successful cleanup. Load a missing Shortcuts target. Reject a locked preference write, preserve the selection and stored bytes, then unlock and explicitly select all devices. | [Settings and extension guides](../app/mobile/e2e/flows/ios-settings.mjs) in the [gestures suite](../app/ios/README.md#simulator-acceptance) |
 | Native iPhone keyboard observations | E3, after setup on a disposable development simulator. Simulate the installation hint and heartbeat only. Check invalid, expired, locked and recent observations, typing and foreground reentry. Real keyboard permissions require separate acceptance. | [Keyboard trial](../app/mobile/e2e/flows/ios-keyboard.mjs) in [gestures](../app/ios/README.md#simulator-acceptance) |
@@ -261,13 +262,17 @@ and `SectionUiTest.adbSetupTracksOnlyTheCurrentAuthorization` on the Dev build.
 Verify disabled directions, cancellation without writes, explicit method confirmation
 and removal of stale ADB instructions after refresh. The synthetic host does not grant OS permissions.
 
+Run `SectionUiTest.storageSavesOnlyConfirmedCleanupAndChangedLimits` on the same Dev build.
+Check that cleanup needs confirmation, each changed limit sends the selected byte count,
+and disabled controls and repeated selections send no changes.
+
 ### Android remote history search
 
 The [native Android suite](../app/android/README.md#原生回归测试) also runs `HomeUiTest.otherDevicesKeepsBothOriginsAcrossKeywordAndMenuChanges` on a disposable emulator. Select Other devices from shortcuts, enter a keyword, clear the filter and reselect it from the menu. Both paths keep the two origin kinds without a device ID. The [store regression](../internal/store/search_revoked_source_test.go) checks retained and excluded records separately.
 
 ### Mobile device status
 
-Run the Android `SectionUiTest` from the [native Android acceptance guide](../app/android/README.md). The suite checks that device refresh keeps the ready card stable.
+Run the Android `SectionUiTest` from the [native Android acceptance guide](../app/android/README.md). The suite checks that device refresh keeps the ready card stable. It also checks the ZIP action, local report preview, back navigation, explicit upload and deletion confirmation using synthetic receipts.
 
 ### Live history, device settings and paste access
 

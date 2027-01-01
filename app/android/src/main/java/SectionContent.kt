@@ -23,6 +23,7 @@ internal fun SectionContent(home: HomeUiState, rootScroll: ScrollState, onAction
     val scroll = if (state.atRoot) rootScroll else key(state.page, state.selectedDevice) { rememberScrollState() }
     val busy = state.loading || state.saving
     state.pairing?.let { PairingDialog(it, onAction) }
+    state.reports?.let { ReportSheet(it, onAction) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +81,7 @@ internal fun Leading(icon: String) {
 internal fun SettingRow(
     title: String, summary: String? = null, icon: String? = null, enabled: Boolean = true,
     checked: Boolean? = null, avatar: (@Composable () -> Unit)? = null,
-    keepSwitchColor: Boolean = false, click: (() -> Unit)? = null,
+    keepSwitchColor: Boolean = false, trailing: (@Composable () -> Unit)? = null, click: (() -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val interaction = when {
@@ -99,6 +100,7 @@ internal fun SettingRow(
         }
         // The row owns input and accessibility. A transient read must not dim a known value.
         if (checked != null) Switch(checked, null, enabled = (enabled || keepSwitchColor) && click != null)
+        else if (trailing != null) trailing()
         else if (click != null) Glyph("chevron-forward", 18, c.onSurfaceVariant)
     }
 }

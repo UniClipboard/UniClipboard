@@ -54,32 +54,46 @@ const windowsPanelRadius = 8
 
 // panelMaterial is shared by both native constructors. Flyouts need their
 // own constructor to preserve parent ownership and anchor placement.
-func panelMaterial(platform string, kind desktopkit.PanelKind) (mygo.Vibrancy, int) {
-	switch {
-	case platform == "windows":
+func panelMaterial(platform string, kind desktopkit.PanelKind, glassAvailable bool) (mygo.Vibrancy, int) {
+	if platform == "windows" {
 		return mygo.VibrancyAcrylic, windowsPanelRadius
-	case platform == "darwin" && kind == desktopkit.RadarPanel:
-		return mygo.VibrancyNone, 26
-	case kind == desktopkit.ClipboardFlyout:
+	}
+	// The satellite animates inside a larger transparent window. Its glass
+	// belongs to the card, never to the native flyout.
+	if kind == desktopkit.ClipboardFlyout {
 		return mygo.VibrancyNone, defaultCornerRadius
-	default:
+	}
+	if platform != "darwin" {
 		return mygo.VibrancyNone, 0
 	}
+	radius := 0
+	if kind == desktopkit.RadarPanel {
+		radius = 26
+	} else if glassAvailable {
+		radius = defaultCornerRadius
+	}
+	if !glassAvailable {
+		return mygo.VibrancyNone, radius
+	}
+	return mygo.VibrancyGlass, radius
 }
 
 // NewPanelWindow applies the panel policy only to Quick Panel and Drop.
 // Transparent overlays such as Cue use NewFramelessWindow directly.
 func NewPanelWindow(opts mygo.WindowOptions, kind desktopkit.PanelKind) *mygo.Window {
 	opts.Panel = runtime.GOOS == "darwin" || runtime.GOOS == "linux"
-	opts.Vibrancy, opts.CornerRadius = panelMaterial(runtime.GOOS, kind)
+	opts.Vibrancy, opts.CornerRadius = panelMaterial(runtime.GOOS, kind, hasLiquidGlass())
 	win := NewFramelessWindow(opts)
+	if kind == desktopkit.RadarPanel && opts.Vibrancy == mygo.VibrancyGlass {
+		enableDropGlassInteraction(win)
+	}
 	bindPanelMaterial(win, opts.Vibrancy, !opts.DisableFocus)
 	return win
 }
 
-// NewPanelFlyout inherits the clipboard panel's material.
+// NewPanelFlyout keeps the macOS host transparent around its card.
 func NewPanelFlyout(opts mygo.FlyoutOptions) *mygo.Window {
-	opts.Vibrancy, opts.CornerRadius = panelMaterial(runtime.GOOS, desktopkit.ClipboardFlyout)
+	opts.Vibrancy, opts.CornerRadius = panelMaterial(runtime.GOOS, desktopkit.ClipboardFlyout, hasLiquidGlass())
 	win := withLinuxChrome(true, func() *mygo.Window { return mygo.NewFlyout(opts) })
 	bindPanelMaterial(win, opts.Vibrancy, opts.Focusable)
 	return win

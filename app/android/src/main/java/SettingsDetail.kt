@@ -11,9 +11,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
-private const val MIB = 1024L * 1024
-private const val GIB = MIB * 1024
-
 internal fun formatBytes(size: Long): String {
     val units = listOf("B", "KiB", "MiB", "GiB", "TiB")
     var value = size.toDouble()
@@ -97,6 +94,14 @@ internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boole
             Note(stringResource(R.string.sec_manual))
         }
         SettingPage.Diagnostics -> Group {
+            if (!BuildConfig.LAB) {
+                SettingRow(stringResource(R.string.report_entry), stringResource(R.string.report_hint), "description",
+                    enabled && !section.exporting) { onAction(ReportAction.Open) }
+                SettingRow(stringResource(if (section.exporting) R.string.report_working else R.string.report_zip),
+                    stringResource(R.string.report_zip_hint), "archive", enabled && !section.exporting) {
+                    onAction(ReportAction.Export)
+                }
+            }
             SettingRow(stringResource(R.string.sec_runtime), runtimeLabel(data.runtime), "wifi")
             SettingRow(stringResource(R.string.sec_level), data.localLog ?: "…", "description")
             SettingRow(stringResource(R.string.sec_remote_level), data.remoteLog ?: "…", "cloud")
@@ -168,36 +173,6 @@ private fun HistorySettings(data: SectionData, enabled: Boolean, save: (SettingC
         }
     }
     Note(stringResource(R.string.sec_excluded_hint))
-}
-
-@Composable
-private fun StorageSettings(data: SectionData, enabled: Boolean, save: (SettingChange) -> Unit) {
-    data.usage?.let { usage ->
-        Group {
-            SettingRow(stringResource(R.string.sec_usage), formatBytes(usage.total), "storage")
-            SettingRow(stringResource(R.string.sec_database), formatBytes(usage.database))
-            SettingRow(stringResource(R.string.sec_cache), formatBytes(usage.cache))
-            SettingRow(stringResource(R.string.sec_stored), formatBytes(usage.files))
-        }
-    }
-    var confirm by remember { mutableStateOf(false) }
-    Group {
-        val sizes = (listOf(GIB, 2 * GIB, 4 * GIB, 8 * GIB) + data.maxBytes).distinct().sorted()
-        OptionRow(R.string.sec_storage_limit, formatBytes(data.maxBytes), sizes.map(::formatBytes), enabled = enabled) {
-            save(SettingChange.Storage(sizes[it]))
-        }
-        val limits = (listOf(0L, 10 * MIB, 25 * MIB, 50 * MIB, 100 * MIB) + data.fileBytes).distinct().sorted()
-        val off = statusLabel(false)
-        fun limit(n: Long) = if (n == 0L) off else formatBytes(n)
-        OptionRow(R.string.sec_file_limit, limit(data.fileBytes), limits.map(::limit), enabled = enabled) {
-            save(SettingChange.FileLimit(limits[it]))
-        }
-        SettingRow(stringResource(R.string.sec_clear_previews), enabled = enabled) { confirm = true }
-    }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text(stringResource(R.string.sec_preview_confirm)) }, confirmButton = {
-            TextButton({ confirm = false; save(SettingChange.ClearPreviews) }) { Text(stringResource(R.string.sec_clear_previews)) }
-        }, dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

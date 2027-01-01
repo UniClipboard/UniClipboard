@@ -22,3 +22,4 @@ AND-STATE-001	Authenticity	wrong	everyRouteInDark	Same snapshot changes a toggle
 AND-STATE-002	Identity	detach	dismissCompletedSendKeepsCardObserversAcrossRepeatedRefreshes	Closing sheet restarts subscriptions
 AND-MOTION-006	Motion	reverse	navigationTravelsBetweenEveryOrderedPair	Uncommanded reversal during travel
 AND-FLICKER-008	Refresh	dim	settingsWaitForHostValuesAndKeepSwitchColorsDuringRefresh	Switch dims during passive read
+AND-IDENTITY-002	Identity	recreate	reportsRequireExplicitUploadAndReturnToDiagnostics	Opening a report sheet replaces the diagnostics controls

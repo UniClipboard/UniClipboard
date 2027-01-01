@@ -135,3 +135,37 @@ extension EngineHost {
     }
   }
 }
+
+// Keep the network and journal work off engineQueue. New sheets share this
+// queue so a reopen cannot race the previous sheet's final journal write.
+private let supportReportQueue = DispatchQueue(label: "app.uniclipboard.support-reports")
+
+extension EngineHost {
+  func openSupportReports() async throws -> MobileSupportReports {
+    let logs = try await queued { try self.dataDirectoryPath() }
+    return try await reportWork {
+      let base = try FileManager.default.url(
+        for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+      var directory = base.appendingPathComponent("SupportReports", isDirectory: true)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [
+        .posixPermissions: 0o700, .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication
+      ])
+      var resources = URLResourceValues()
+      resources.isExcludedFromBackup = true
+      try directory.setResourceValues(resources)
+      let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+      let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+      guard let reports = MobileNewSupportReports(logs, directory.path, version, build) else {
+        throw NativeFailure.malformed
+      }
+      return reports
+    }
+  }
+
+  func reportWork<T>(_ work: @escaping () throws -> T) async throws -> T {
+    try Task.checkCancellation()
+    return try await withCheckedThrowingContinuation { result in
+      supportReportQueue.async { result.resume(with: Result { try work() }) }
+    }
+  }
+}

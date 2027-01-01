@@ -248,6 +248,7 @@ private struct DiagnosticPreferences: View {
   @State private var until: Date?
   @State private var busy = false
   @State private var exporting = false
+  @State private var sharingReport = false
   @State private var loaded = false
 
   var body: some View {
@@ -276,6 +277,14 @@ private struct DiagnosticPreferences: View {
       } header: { Text(ux("settingsIos.diagnostics.capture.title")) }
         footer: { Text(ux("settingsIos.diagnostics.capture.description")) }
       Section {
+        Button { sharingReport = true } label: {
+          Label(ux("settingsIos.supportReports.entry"), systemImage: "doc.text")
+        }
+        .foregroundStyle(.primary)
+        .disabled(exporting)
+        .accessibilityIdentifier("diagnostics-report")
+      } footer: { Text(ux("settingsIos.supportReports.entryDescription")) }
+      Section {
         Button {
           guard !exporting else { return }
           exporting = true
@@ -294,6 +303,7 @@ private struct DiagnosticPreferences: View {
         }.disabled(exporting).foregroundStyle(.primary).accessibilityIdentifier("diagnostics-export")
       } header: { Text(ux("settingsAbout.log.title")) } footer: { Text(ux("settings.live.sessionLogsFooter")) }
     }
+    .sheet(isPresented: $sharingReport) { SupportReportSheet(host: state.host) }
     .task(id: state.active) { if state.active { await load() } }
   }
 

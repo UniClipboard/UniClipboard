@@ -23,10 +23,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
+	desktopreports "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/reports"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	reports "github.com/uniclipboard/unic/internal/supportreports"
 )
 
 func scenarioDiagnosticReports(t *testing.T) {
@@ -117,7 +118,7 @@ func runReportFlow(t *testing.T, lang string) {
 		d.attachFixture(fixtureBinding(&fixtureOptions{ctx: context.Background(), loaded: true, loading: true, key: d.live.Browse.QueryKey(), config: settings.New(config.State{Config: cfg}), results: make(chan func(), 8)}))
 		d.bindSettingsSessions()
 		screen = &Desktop{d: d}
-		screen.SetDiagnosticReports(reports.New(dir, transport))
+		screen.SetDiagnosticReports(desktopreports.New(dir, transport))
 		screen.SetTextClipboard(func(text string) error { copied = text; return nil })
 		d.settings.Select("diagnostics")
 		w, h := float32(600), float32(480)
@@ -218,7 +219,7 @@ func runReportFlow(t *testing.T, lang string) {
 	// upload. It must stay accessible without replacing the deletion result.
 	const olderID = "UR-7K3M-4F6T-X9Q2-0001"
 	if lang == "en" {
-		other := reports.New(dir, browsingTransport(func(req *http.Request) (*http.Response, error) {
+		other := desktopreports.New(dir, browsingTransport(func(req *http.Request) (*http.Response, error) {
 			_ = req.Body.Close()
 			data, err := json.Marshal(reports.Receipt{ID: olderID, Received: now, Expires: now.Add(168 * time.Hour)})
 			if err != nil {
@@ -324,7 +325,7 @@ func verifyOwnerRecovery(t *testing.T) {
 		posts := 0
 		var first string
 		transport := browsingTransport(func(r *http.Request) (*http.Response, error) {
-			records, err := reports.New(dir, nil).History()
+			records, err := desktopreports.New(dir, nil).History()
 			if err != nil || len(records) != 1 || records[0].Deleting != (r.Method == "DELETE") {
 				t.Fatal("operation missing at dispatch")
 			}
@@ -354,7 +355,7 @@ func verifyOwnerRecovery(t *testing.T) {
 			}
 			return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})
-		c := reports.New(dir, transport)
+		c := desktopreports.New(dir, transport)
 		preview, err := c.Preview(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -373,7 +374,7 @@ func verifyOwnerRecovery(t *testing.T) {
 				t.Fatal("lost key or offered another retry")
 			}
 		}
-		list, err := reports.New(dir, transport).History()
+		list, err := desktopreports.New(dir, transport).History()
 		if err != nil || len(list) != 1 {
 			t.Fatal("missing recovery after restart")
 		}
@@ -398,7 +399,7 @@ func verifyReportHistoryOrder(t *testing.T) {
 		body := fmt.Sprintf(`{"reportId":"UR-7K3M-4F6T-X9Q2-%04d","receivedAt":%q,"expiresAt":%q}`, index, now.Format(time.RFC3339), now.Add(168*time.Hour).Format(time.RFC3339))
 		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 	})
-	client := reports.New(dir, transport)
+	client := desktopreports.New(dir, transport)
 	var ids []string
 	for range 12 {
 		preview, err := client.Preview(t.Context())
@@ -411,7 +412,7 @@ func verifyReportHistoryOrder(t *testing.T) {
 		}
 		ids = append(ids, r.ID)
 	}
-	list, err := reports.New(dir, transport).History()
+	list, err := desktopreports.New(dir, transport).History()
 	if err != nil || len(list) != len(ids) {
 		t.Fatal("lost report history")
 	}
@@ -518,7 +519,7 @@ func verifyReportProxy(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	c := reports.New(dir, nil)
+	c := desktopreports.New(dir, nil)
 	preview, err := c.Preview(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -571,7 +572,7 @@ func verifyReportProxy(t *testing.T) {
 	if err != nil || r.ID == "" {
 		t.Fatal("retry through the restored proxy failed")
 	}
-	if _, err = reports.New(dir, nil).Delete(ctx, r); err != nil || requests.Load() != 3 || tunnels.Load() != 4 || automatic.Load() != before {
+	if _, err = desktopreports.New(dir, nil).Delete(ctx, r); err != nil || requests.Load() != 3 || tunnels.Load() != 4 || automatic.Load() != before {
 		t.Fatal("deletion after reopening did not use the profile proxy")
 	}
 }

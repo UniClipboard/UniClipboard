@@ -1,9 +1,11 @@
 ---
 title: Share a diagnostic report or export logs
-description: Share a one-time report on Desktop, copy its ID, or delete it. Export a diagnostic ZIP on a computer or phone.
+description: Share a one-time report on Desktop or iPhone, copy its ID, or delete it. Export a diagnostic ZIP on a computer or phone.
 ---
 
-On Desktop, you can send Unic support a report ID without attaching a file. Choose **Export diagnostic logs** if you want to inspect the logs locally or skip the upload. On a phone, [export a diagnostic bundle](#clipboard-does-not-sync-on-iphone-or-android).
+On Desktop and iPhone, you can send Unic support a report ID without attaching a file.
+
+To review logs locally or skip the upload, choose **Export diagnostic logs** on Desktop or **Export diagnostic bundle** on iPhone. On Android, [export a diagnostic bundle](#clipboard-does-not-sync-on-iphone-or-android).
 
 ## Share a report on Desktop
 
@@ -11,7 +13,7 @@ You can share a report without signing in. You confirm each upload separately. O
 
 1. Open **Settings → Diagnostics & Privacy → Diagnostic files** and click **Share report**. If you see **Could not start the app**, click **Share report** on that screen.
 2. If a previous report appears, click **New report**. Check the event count for the last 24 hours, the report size, and any notice about missing records. The window shows only a summary.
-3. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#desktop-diagnostic-reports), click **Upload report**. Otherwise, click **Cancel**.
+3. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-and-iphone), click **Upload report**. Otherwise, click **Cancel**.
 4. When you see **Report uploaded**, click **Copy ID**. Paste the full ID into your [bug report](#report-a-problem). The report expires after 7 days. The window shows the expiration time.
 
 Uploads, status checks, retries, and deletions use the saved [network proxy](../reference/configuration#network-proxy), even on the startup error screen. If your manual proxy is unavailable, Unic stops the request. Check the proxy before trying again.
@@ -34,6 +36,17 @@ To end access early, click **Delete report → Confirm deletion**. If you see **
 | Report rejected | Check your computer’s clock or export local logs. |
 
 If **Retry upload** appears after the check, you can resend the same report once from the same window within 15 minutes of the first attempt.
+
+## Share a report on iPhone
+
+1. Open **Settings → Diagnostic logs → Share report**. If you see past reports, tap **New report**.
+2. Review the number of records from the last 24 hours, the size, and any notice about missing records. If you agree to let Unic support and authorized AI assistants read the [report contents](../core-features/privacy-and-security#diagnostic-reports-on-desktop-and-iphone), tap **Upload report**.
+3. Tap **Copy ID** and paste the full ID into your feedback. The report expires after 7 days.
+
+To find an ID again, reopen **Share report** on the same iPhone and tap the report.
+
+- If you see **Upload unconfirmed**, tap **Check status** to avoid sending a duplicate.
+- To end access early, tap **Delete report → Confirm deletion**. If you see **Deletion unconfirmed**, tap **Retry deletion**.
 
 ## Desktop cannot start
 
@@ -163,7 +176,7 @@ GitHub issues and their attachments are public. A ZIP may contain more records t
 
 In your [bug report](https://github.com/UniClipboard/UniClipboard/issues/new/choose), include the app and OS versions, the time with time zone, and steps to reproduce the problem. For sync issues, indicate the direction of the transfer. You can leave **Diagnostic report ID or logs** blank.
 
-- **If you uploaded a desktop report**, paste the full ID. No ZIP is needed. If you have two IDs, label them as sender and receiver.
+- **If you uploaded a report**, paste the full ID. No ZIP is needed. If you have two IDs, label them as sender and receiver.
 - **If you exported logs on a phone or computer**, you can attach the ZIP after reviewing it. Exporting a file does not generate a report ID.
 
 When a release includes a change related to your report, you may see a comment on your GitHub issue. Some comments include instructions selected by AI from the Unic documentation and a link to the full page.

@@ -6,13 +6,17 @@ extension Clip {
     case "image": return .image
     case "directory", "directory_reference": return .group
     case "files", "file": return (parts ?? []).filter { $0.kind == "file" }.count > 1 ? .group : .file
-    default: return link?.host == nil ? .text : .url
+    default: return previewHost == nil ? .text : .url
     }
   }
 
-  var link: URL? {
+  // A card may end in the middle of an address. Only use it for styling.
+  var previewHost: String? { Self.webLink(text)?.host }
+
+  static func webLink(_ text: String) -> URL? {
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !value.contains(where: \.isWhitespace), let url = URL(string: value),
+    guard !value.contains(where: \.isWhitespace), value.rangeOfCharacter(from: .controlCharacters) == nil,
+      let url = URL(string: value), let host = url.host, !host.isEmpty,
       url.user == nil, url.password == nil, ["https", "http"].contains(url.scheme?.lowercased() ?? "")
     else { return nil }
     return url
@@ -130,7 +134,7 @@ struct HistoryCard: View {
               .padding(.bottom, 12)
           } else if kind == .url {
             Spacer()
-            Text(clip.link?.host ?? "").font(.system(size: 10, weight: .medium)).opacity(0.8).lineLimit(1)
+            Text(clip.previewHost ?? "").font(.system(size: 10, weight: .medium)).opacity(0.8).lineLimit(1)
             Text(clip.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2)
           } else if kind == .file || kind == .group {
             FilePreview(clip: clip)
@@ -316,7 +320,7 @@ struct HistoryContext: View {
         }
       } else {
         HStack(spacing: 8) {
-          main(.copy, "copy", "copy", ux("common.action.copy"))
+          if clip.canCopy { main(.copy, "copy", "copy", ux("common.action.copy")) }
           main(.send, "sendTo", "send", ux("home.detail.sendTo"))
           Button { more.toggle() } label: {
             Glyph("ellipsis", 22).frame(width: 46, height: 46).background(
@@ -340,7 +344,7 @@ struct HistoryContext: View {
               secondary(.words, "selectText", "text-cursor", ux("history.menu.selectText"))
             }
             secondary(.select, "select", "circle-check", ux("common.action.select"))
-            if clip.displayKind == .text {
+            if clip.displayKind == .text && clip.canCopyPlain {
               secondary(.plain, "copyPlain", "clipboard", ux("history.menu.copyPlain"))
             }
             secondary(.share, "share", "share", "")
@@ -377,23 +381,5 @@ struct HistoryContext: View {
       }.padding(.horizontal, 12).frame(minHeight: 36).background(Color.card, in: Capsule())
     }.accessibilityIdentifier("history-action-" + id).accessibilityLabel(
       title.isEmpty ? ux("common.action.share") : title)
-  }
-}
-
-struct HistoryPress: ViewModifier {
-  let tap: () -> Void
-  let doubleTap: () -> Void
-  let hold: () -> Void
-  @Environment(\.accessibilityReduceMotion) private var reduced
-  @State private var touching = false
-
-  func body(content: Content) -> some View {
-    content
-      .scaleEffect(touching && !reduced ? 0.97 : 1)
-      .animation(reduced ? nil : .easeOut(duration: touching ? 0.18 : 0.15), value: touching)
-      // Register the hold first so it does not wait for the double-tap timeout.
-      .onLongPressGesture(minimumDuration: 0.35, perform: hold, onPressingChanged: { touching = $0 })
-      .onTapGesture(perform: tap)
-      .simultaneousGesture(TapGesture(count: 2).onEnded { doubleTap() })
   }
 }

@@ -48,7 +48,7 @@ struct FilterRail: View {
 struct WideSearch: View {
   @Binding var query: String
   var focus: FocusState<Bool>.Binding
-  let count: Int
+  let count: Int?
   let reset: () -> Void
   let close: () -> Void
   var body: some View {
@@ -68,8 +68,10 @@ struct WideSearch: View {
           .accessibilityIdentifier("history-search-close").accessibilityLabel("Cancel")
       }
       HStack {
-        Text(ux("home.search.resultCount", ["count": String(count)])).font(.subheadline)
-          .accessibilityIdentifier("history-search-result-count")
+        if let count {
+          Text(ux("home.search.resultCount", ["count": String(count)])).font(.subheadline)
+            .accessibilityIdentifier("history-search-result-count")
+        }
         Spacer()
         if !query.isEmpty { Button(ux("home.search.reset"), action: reset) }
       }.foregroundStyle(.secondary).frame(height: 36)
@@ -118,17 +120,19 @@ struct TabletDetail: View {
           }
           Divider()
           HStack(spacing: 8) {
-            Button {
-              state.perform { try await state.host.copyHistory(item.id); copied = true }
-            } label: {
-              Label(
-                ux(copied ? "home.card.copied" : "common.action.copy"),
-                systemImage: copied ? "checkmark" : "doc.on.doc"
-              )
-                .font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .foregroundStyle(Color.card).background(Color.ink, in: RoundedRectangle(cornerRadius: 14))
-            }.accessibilityIdentifier("workspace-copy")
+            if item.canCopy {
+              Button {
+                state.perform { try await state.host.copyHistory(item.id); copied = true }
+              } label: {
+                Label(
+                  ux(copied ? "home.card.copied" : "common.action.copy"),
+                  systemImage: copied ? "checkmark" : "doc.on.doc"
+                )
+                  .font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                  .frame(maxWidth: .infinity, minHeight: 50)
+                  .foregroundStyle(Color.card).background(Color.ink, in: RoundedRectangle(cornerRadius: 14))
+              }.accessibilityIdentifier("workspace-copy")
+            }
             if item.displayKind == .text || item.displayKind == .url {
               Button { showWords(item) } label: { Glyph("text-cursor", 21).frame(width: 50, height: 50) }
                 .accessibilityLabel(ux("history.menu.selectText"))

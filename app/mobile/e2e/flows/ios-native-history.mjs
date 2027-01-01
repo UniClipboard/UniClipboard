@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { doubleTapIOS, observeIOSHistory } from "../../../../e2e/mobile/device.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
 import allowPaste from "./live-paste-access.mjs";
 
@@ -86,7 +88,11 @@ export default async function run(ctx) {
   await input.fill("Unic Mobile");
   await expect(card).toBeVisible();
   await shot("filtered");
-  await card.tap();
+  const simulator = device.unstable_raw.deviceId;
+  const single = await observeIOSHistory(simulator, () => card.tap());
+  const release = single.find(step => step.event === "tap");
+  const detail = single.find(step => step.event === "detail");
+  if (!release || !detail || detail.ms - release.ms >= 340) throw new Error("Single tap delayed");
   await expect(text(/^Unic Mobile E2E$/)).toBeVisible();
   await shot("record");
   await tap("detail-quick-sendTo");
@@ -97,7 +103,24 @@ export default async function run(ctx) {
   await tap("detail-back");
   await tap("history-search-close");
   await expect(input).toBeHidden();
-  await card.longPress();
+  await clipboard(ctx, "clipboard-fixture-confirmed");
+  await device.openApp(bundleId);
+  await expect(card).toBeVisible();
+  await settle(800);
+  const events = await observeIOSHistory(simulator, () => doubleTapIOS(device, card));
+  if (!events.some(step => step.event === "double") ||
+      events.filter(step => step.event === "copy").length !== 1 ||
+      events.some(step => ["open", "detail", "detailImage"].includes(step.event)) ||
+      events.filter(step => step.event === "copied").length !== 1 ||
+      execFileSync("xcrun", ["simctl", "pbpaste", simulator], { encoding: "utf8" }) !== "Unic Mobile E2E") {
+    throw new Error("Double tap must copy once without entering detail");
+  }
+  await expect(id("detail-back")).toBeHidden();
+  await app.screenshot("double-tap-copy");
+  const held = await observeIOSHistory(simulator, () => card.longPress({ duration: 500 }));
+  if (!held.some(step => step.event === "hold") || held.some(step => ["open", "copy"].includes(step.event))) {
+    throw new Error("Hold must open only the menu");
+  }
   await expect(id("history-action-select")).toBeVisible();
   await shot("context");
   await tap("history-action-select");

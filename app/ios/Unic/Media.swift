@@ -111,6 +111,7 @@ struct ImageDetail: View {
         let pixels = Int(ceil(geo.size.width * scale))
         Color.clear.task(id: pixels) {
           guard pixels > 0 else { return }
+          historyEvent("detailImage")
           let candidate: HistoryPreview?
           if let source {
             candidate = source

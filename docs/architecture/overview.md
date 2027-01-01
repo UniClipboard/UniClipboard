@@ -429,15 +429,36 @@ the same UIKit menu and [avatar renderer](../../app/ios/Extensions/share/DeviceC
 and builds mobile translations from the shared locale files. The app
 keeps the native setup screen separate from the three-page welcome flow.
 
-History cards and list rows recognize a 350 ms hold. A single tap opens
-details immediately. A simultaneous double tap returns to history and
-requests a copy. In compact windows, the
+History cards and rows show press feedback and recognize a 350 ms hold.
+[HistoryTaps](../../app/ios/Unic/HistoryPresentation.swift) defers the detail
+action for 180 ms after a tap. A native double tap recognized in this window
+cancels the pending action before requesting a single copy. Slower taps can
+open the detail. Selection and the default accessibility action bypass the
+wait. In compact windows, the
 [detail overlay](../../app/ios/Unic/HistoryPresentation.swift) keeps the grid
 or list mounted. Back and a completed edge swipe restore hit testing to
 history immediately, including while the detail retreats and the floating
 bar returns. A cancelled swipe keeps the detail active. On iOS 18 and later,
 matched geometry connects the detail to its source card or row. Older systems
 use a slide. Reduce Motion skips both animations. Larger windows keep the detail sheet or persistent tablet pane.
+
+[History actions](../../app/ios/Unic/HistoryPage.swift) offer copy for available
+plain text within the 4 MiB restore limit and supported image representations.
+The binding restores native PNG or an Engine-authorized full-resolution PNG.
+Files keep their original save and share actions. Copy and Send require one
+selection. Share and Delete use the entire selection. A browser link is
+available only after validation of the complete, untruncated detail text
+within 2 MiB. The 768-byte card preview supplies styling only.
+
+The Remote filter matches stored remote device and external origins even
+after unpairing. The Images filter requests images and files together in
+Engine order. Each requested page contains up to 40 candidates. A single
+available file of at most 32 MiB needs an image header and a successful
+[thumbnail decode](../../app/ios/Unic/HistoryPreview.swift). A bounded cache
+reuses successful checks by item and revision. The grid, list and detail show the
+decoded image. A file retains its Files filter, original and stored
+`builtin:files` tag. The `builtin:image` tag applies to image representations. Load more advances the mixed cursor even if the
+current page has no matches. The empty state waits for the last page.
 
 Clipboard access and share favorites use a paged guide with scrollable
 instructions and fixed actions. The [keyboard guide](../../app/ios/Unic/KeyboardSetup.swift)

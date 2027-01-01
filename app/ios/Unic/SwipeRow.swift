@@ -7,7 +7,7 @@ struct SwipeRow<Content: View>: View {
   @Binding var open: String?
   let enabled: Bool
   let compact: Bool
-  let copy: () -> Void
+  let copy: (() -> Void)?
   let more: () -> Void
   let delete: () -> Void
   @ViewBuilder let content: () -> Content
@@ -43,11 +43,13 @@ struct SwipeRow<Content: View>: View {
         GeometryReader { geo in
           HStack(spacing: 0) {
             if showActions {
-              action("copy", "copy", Color.ink, copy)
-                .scaleEffect(armed ? 1.06 : 0.92)
-                .animation(reduced ? nil : .interpolatingSpring(mass: 0.6, stiffness: 380, damping: 14), value: armed)
-                .frame(width: max(0, offset)).background(Color.ink).clipped()
-                .accessibilityHidden(!armed)
+              if let copy {
+                action("copy", "copy", Color.ink, copy)
+                  .scaleEffect(armed ? 1.06 : 0.92)
+                  .animation(reduced ? nil : .interpolatingSpring(mass: 0.6, stiffness: 380, damping: 14), value: armed)
+                  .frame(width: max(0, offset)).background(Color.ink).clipped()
+                  .accessibilityHidden(!armed)
+              }
               Spacer(minLength: 0)
               HStack(spacing: 0) {
                 action("more", "ellipsis", Color(uiColor: .systemGray)) { reset(); more() }
@@ -77,7 +79,6 @@ struct SwipeRow<Content: View>: View {
       .onChange(of: enabled) { _ in reset() }
       .onChange(of: phase) { if $0 != .active { reset() } }
       .onDisappear { reset() }
-      .accessibilityAction(named: Text(ux("common.action.copy")), copy)
       .accessibilityAction(named: Text(ux("common.action.delete")), delete)
   }
 
@@ -121,7 +122,7 @@ struct SwipeRow<Content: View>: View {
           open = id
         }
         let raw = distanceX - (origin ?? distanceX)
-        let value = resisted(startedOpen ? min(raw, 0) : raw)
+        let value = resisted(startedOpen || copy == nil ? min(raw, 0) : raw)
         let full = -value >= width * 0.55
         if (full && !takeover) || (value >= 88 && !armed) {
           UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -135,7 +136,7 @@ struct SwipeRow<Content: View>: View {
         let velocity = (drag.predictedEndTranslation.width - drag.translation.width) / 0.5
         if takeover {
           commitDelete()
-        } else if armed {
+        } else if armed, let copy {
           settle(0, then: copy)
         } else if offset <= 0 && velocity <= 700 && (reveal >= 74 || velocity < -700) {
           settle(-148)

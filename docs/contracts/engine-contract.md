@@ -171,7 +171,12 @@ Engine owns the persistent history and processing pipeline. Hosts use the SDK fo
 
 ### Submission and Actions
 
-Use `CommitContent` for leased content, `CommitAutomaticText` for authorized host capture outside the clipboard and `ObserveClipboard` for actual system clipboard observations. To send an existing history item again, use `SendHistory`. It neither reruns processors nor creates a second record. See [request identity and result retention](pipeline-contract.md) before retrying a submission. Check the commit result for saved history even when sync is disabled or no backend or target is available.
+Use `CommitContent` for leased content, `CommitAutomaticText` for authorized host capture outside the clipboard and `ObserveClipboard` for actual system clipboard observations.
+
+- To resend a history item to selected devices, call `SendHistory` with a nonempty `DeviceIDs` list. An empty list returns `invalid_argument`. This path skips processors and reuses the existing record.
+- To send a history item to all eligible devices, use `RetainHistoryForSend`, pass the lease to `CommitContent` without a device selection and release the lease afterward.
+
+See [request identity and result retention](pipeline-contract.md) before retrying a submission. Check the commit result for saved history even when sync is disabled or no backend or target is available.
 
 Processors can annotate content. The host calls `ListActions` and runs a selected Action with `RunAction`. Only a successful `commit_text` creates a new history entry with origin `action`. The host can apply that entry through `BeginApplyHistory`. Other effects return a validated host intent. See [Action results](clipboard-action-contract.md#3-runaction) and the [RPC core protocol](plugin-rpc-contract.md).
 
@@ -435,7 +440,8 @@ For Go subscribers, use the [subscription methods](#clipboard-observation-writes
 
 `unicd` owns Engine, reloads configuration, polls the native clipboard and
 serializes writes. After each write it reads back the clipboard and updates
-the baseline. Each explicit send calls `CommitContent` once. Use file paths
+the baseline. A clipboard write-and-send calls `CommitContent` once.
+Sending a history item to selected devices calls `SendHistory`. Use file paths
 only during the [lease](engine-clipboard-contract.md#7-资源租约与接收列表).
 Events carry status hints without clipboard content.
 

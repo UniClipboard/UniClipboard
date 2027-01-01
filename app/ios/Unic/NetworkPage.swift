@@ -108,9 +108,8 @@ struct NetworkPage: View {
       loading = false
       guard state.active && !cloud && url.isEmpty && signedIn else { return }
       loading = true
-      let data = try? await state.fetchQuota()
+      try? await state.refreshQuota()
       guard !Task.isCancelled else { return }
-      if let data { state.relayQuota = data }
       loading = false
     }
   }

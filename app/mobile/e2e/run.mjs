@@ -479,7 +479,7 @@ try {
     } else if (suite === "transfer-demo") {
       await runFlow("ios-transfer-demo-e2e");
     } else {
-      const flows = suite === "gestures" ? ["ios-native-history", "ios-list", "ios-settings"]
+      const flows = suite === "gestures" ? ["ios-native-history", "ios-list", "ios-settings", "ios-inbox-recovery"]
         : suite === "tablet" ? ["live-setup", "ios-tablet"]
         : suite === "external" ? ["live-setup", "external-access"]
         : suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]

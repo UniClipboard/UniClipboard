@@ -1,4 +1,4 @@
-import { withIOSPreviewCleanupFault, withIOSShortcutTargetFault } from "../../../../e2e/mobile/device.mjs";
+import { withIOSCloudLock, withIOSPreviewCleanupFault, withIOSShortcutTargetFault } from "../../../../e2e/mobile/device.mjs";
 
 export const only = "ios";
 export const title = "Native iOS network, storage and extension guides";
@@ -6,9 +6,28 @@ export const recordVideo = true;
 
 export default async function run(ctx) {
   const { app, screen, id, text, expect, settle } = ctx;
+  await withIOSCloudLock(ctx.device.unstable_raw.deviceId, async () => {
+    await app.restart();
+    await expect(id("main-tab-Preferences")).toBeVisible({ timeout: 20000 });
+    await id("main-tab-Preferences").tap();
+    await expect(id("cloud-account")).toBeVisible();
+  }, async () => {
+    await id("cloud-account").tap();
+    await expect(id("BackButton")).toBeVisible();
+    await settle(500);
+    await expect(id("cloud-account-status")).toBeHidden();
+    await id("BackButton").tap();
+    await expect(id("settings-auto-push")).toBeVisible();
+    await screen.scrollUntilVisible(id("storage"), { direction: "down" });
+    await id("storage").tap();
+    await expect(text(/^(缓存|Cache|Кэш)\D+\d/)).toBeVisible({ timeout: 5000 });
+    await app.screenshot("storage-during-cloud-read");
+    await id("BackButton").tap();
+  });
   await app.restart();
   await expect(id("main-tab-Preferences")).toBeVisible({ timeout: 20000 });
   await id("main-tab-Preferences").tap();
+  await expect(id("cloud-sign-in")).toBeVisible();
   await expect(id("settings-auto-push")).toBeVisible();
   // Keep the destination buttons above the floating controls.
   await screen.swipe({ from: { x: "50%", y: "80%" }, to: { x: "50%", y: "32%" }, duration: 510 });

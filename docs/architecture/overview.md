@@ -985,12 +985,14 @@ lock. An error in either step leaves release unconfirmed.
 
 The main app lets admitted sends, including Relay uploads, run for up to
 25 seconds in the background, reserving five seconds of the available time
-for Engine release. While foreground polling pauses, the iOS host updates
-the existing Live Activity from Engine byte counts. It ends the activity
-when sends finish or the window closes. The host tracks up to 64 sends
-in memory. Final snapshots captured in the background survive Engine
-release so the original Send To sheet can look up each result by operation
-ID. Closing the host or terminating the process clears them.
+for Engine release. The iOS host updates the existing Live Activity from
+Engine byte counts during this window. It ends the activity when sends
+finish or the window closes. The host retains active sends until completion
+or Engine release. The foreground transfer center reads operation snapshots
+on registration, operation events, resync and activation. It consumes the
+last background snapshots before retiring them. A new Engine never looks up
+an old operation. Without a terminal receipt, release leaves the delivery
+unconfirmed. Resetting the profile or terminating the process clears this state.
 
 Keyboard snapshot refreshes run while the app is
 active. During handoff, a pending refresh checks the short snapshot budget
@@ -1134,6 +1136,8 @@ relay keys in presentation state, while official relay settings hide manual key
 controls and self-hosted URLs keep write-only key entry (separate from Cloud web
 `/account/api-keys` and `/account/devices` acceptance). The native bridges run
 Cloud status and monthly relay usage reads outside the serial Engine queues.
+The iOS host checks the Engine, foreground generation and sign-in before
+publishing a result. The sign-in includes the account, origin and sign-in time.
 Engine shutdown cancels pending usage reads. Cloud serializes token refresh
 and revocation with session changes, and performs the usage GET outside the
 session lock. The settings cache belongs to the current sign-in.
@@ -1349,12 +1353,19 @@ last provider callback. No background delivery is promised.
 before asking its window scene to open the matching app variant. The URL
 carries no share data. Opening Unic does not publish the draft, send content,
 or request another picker. If iOS declines, the extension stays open and
-shows an inline message. The action is disabled during delivery.
+shows an inline message. It can reacquire the profile to retry failed
+targets using the saved history IDs. Successful targets stay complete.
+The action is disabled during delivery.
 A commit without retained history stops the batch.
 
 The host reads the queue on mount and activation.
 The iOS native host defers queue reads and saves while it is in the background
 and prompts another scan after it restores the Engine in the foreground.
+The host defers unreadable entries until another activation or handoff and
+continues scanning later entries. It removes an item only after the app
+accepts its decoded history record. If removal fails, the running app retries
+cleanup without reopening the sheet. The last dismissal or failed scan
+restores the manual clipboard probe.
 For existing inbox entries and Android shares, the main application saves staged content to local Engine history without
 requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. The first saved item in an incoming batch
@@ -1394,6 +1405,13 @@ The user can dismiss the sheet during preparation, queueing, transfer, or
 confirmation. On iOS and Android, the app continues submitted transfers
 after dismissal. Queued transfers start when ready. The user can cancel a
 selected transfer with the device tile's cancel action.
+The iOS transfer center also follows camera, photo picker, file and clipboard
+operations by their Engine targets. A local save alone creates no transfer.
+The history menu and the dock open one sheet on the main screen. It stays
+open when the last send finishes and the dock disappears.
+Retry submits only the failed device with the original history ID and
+preserves the system share intent. The Live Activity uses aggregate progress
+without exposing names, identifiers or previews.
 A late file picker or clipboard result cannot start another send from the
 closed sheet. Saved history and completed deliveries keep their results.
 

@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -42,6 +43,67 @@ function iosTestContainer(device) {
   const container = groups.split("\n").find(line => line.startsWith(`group.${shell.ios}\t`))?.split("\t")[1];
   if (!container?.startsWith("/")) throw new Error("Missing iOS test App Group");
   return container;
+}
+
+// A disposable, token-free reauth profile exercises the same cross-process
+// lock as a slow refresh. Never replace a session provided by the caller.
+export async function withIOSCloudLock(device, prepare, exercise) {
+  const profile = join(iosTestContainer(device), "Library/Application Support/unic-v2");
+  const session = join(profile, "cloud-session.json");
+  writeFileSync(session, JSON.stringify({
+    cloud_url: "http://localhost", state: "reauth_required", signed_in_at_ms: 1,
+    user: { email: "fixture@example.invalid" },
+  }), { flag: "wx", mode: 0o600 });
+  try {
+    await prepare();
+    const lock = spawn("python3", ["-c", `
+import fcntl, signal, sys
+signal.alarm(30)
+with open(sys.argv[1], "r+") as file:
+    fcntl.flock(file, fcntl.LOCK_EX)
+    print("locked", flush=True)
+    sys.stdin.read()
+`, join(profile, "cloud-session.lock")], { stdio: ["pipe", "pipe", "ignore"] });
+    const done = once(lock, "close");
+    let exitCode;
+    try {
+      if (!await Promise.race([once(lock.stdout, "data"), done.then(() => false)])) {
+        throw new Error("Cloud lock unavailable");
+      }
+      await exercise();
+    } finally {
+      lock.stdin.end();
+      [exitCode] = await done;
+    }
+    if (exitCode !== 0) throw new Error("Cloud lock released unexpectedly");
+  } finally {
+    rmSync(session, { force: true });
+  }
+}
+
+// Fail import for the oldest entry and removal for the next saved item.
+export async function withIOSInboxFault(device, exercise) {
+  const root = join(iosTestContainer(device), "incoming-share");
+  mkdirSync(root, { recursive: true });
+  const mode = statSync(root).mode & 0o777;
+  const dirs = [randomUUID(), randomUUID()].sort().map(id => join(root, id));
+  const write = (dir, text) => writeFileSync(join(dir, "entry.json"), JSON.stringify({ kind: "text", text }));
+  try {
+    for (const dir of dirs) mkdirSync(dir);
+    write(dirs[1], "Recovery first");
+    chmodSync(root, 0o555);
+    await exercise({
+      repair() {
+        if (!dirs.every(dir => existsSync(dir))) throw new Error("Inbox entry lost before recovery");
+        chmodSync(root, mode);
+        write(dirs[0], "Recovery repaired");
+      },
+      pending: () => dirs.some(dir => existsSync(dir)),
+    });
+  } finally {
+    chmodSync(root, mode);
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // The gestures suite starts with a fresh installation and no saved target.

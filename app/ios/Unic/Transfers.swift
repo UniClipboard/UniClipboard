@@ -6,77 +6,150 @@ import SwiftUI
 final class Transfers: ObservableObject {
   struct Key: Hashable {
     let history, peer: String
+    // Multiple captures may legitimately reuse one history item.
+    var capture: String?
   }
-  struct Entry: Identifiable {
+  struct Entry: Identifiable, Equatable {
     let id: Key
     let request: String
+    let share: Bool
     var status: ShareDelivery
+    var operation: String?
     var route = ""
   }
+  private var observer: Task<Void, Never>?
+  private var pending = false
   @Published private(set) var entries = [Entry]()
   var active: [Entry] { entries.filter { $0.status.active } }
 
   func status(_ history: String, _ peer: String) -> ShareDelivery? {
-    entries.first { $0.id == Key(history: history, peer: peer) }?.status
+    let matches = entries.lazy.filter { $0.id.history == history && $0.id.peer == peer }
+    return (matches.first { $0.status.active } ?? matches.first)?.status
+  }
+
+  func canRetry(_ entry: Entry) -> Bool {
+    let id = entry.id
+    guard entry.status.retryable, !id.history.isEmpty, !id.peer.isEmpty else { return false }
+    let current = entries.first { $0.id.history == id.history && $0.id.peer == id.peer }
+    return current?.request == entry.request && current?.status.retryable == true
+      && status(id.history, id.peer)?.active == false
+  }
+
+  func retry(_ state: AppState, _ entry: Entry) {
+    guard canRetry(entry) else { return }
+    start(state, id: entry.id, share: entry.share)
   }
 
   func start(_ state: AppState, history: String, peer: String, share: Bool) {
-    let id = Key(history: history, peer: peer)
-    if let status = status(history, peer), status.active { return }
+    start(state, id: Key(history: history, peer: peer), share: share)
+  }
+
+  private func start(_ state: AppState, id: Key, share: Bool) {
+    guard status(id.history, id.peer)?.active != true else { return }
     let key = "mobile-resend-\(UUID())"
     entries.removeAll { $0.id == id }
-    entries.insert(Entry(id: id, request: key, status: .preparing), at: 0)
-    if entries.count > 40, let index = entries.lastIndex(where: { !$0.status.active }) { entries.remove(at: index) }
+    entries.insert(Entry(id: id, request: key, share: share, status: .preparing), at: 0)
+    if entries.count > 40 { trim(&entries) }
     Task {
+      guard entries.contains(where: { $0.request == key }) else { return }
       do {
-        var fields: Fields = ["request_id": key, "history_id": history, "device_ids": [peer]]
-        if share { fields["send_intent"] = "share" }
-        let item = try decode(Submission.self, await state.host.submit(request(fields)))
-        guard item.requestId == key, item.historyId == history, let operationID = item.operationId,
-          !operationID.isEmpty
-        else {
-          change(state, key, item.syncDisposition == "no_targets" ? .unavailable : .unconfirmed)
+        let item = try await state.host.submit(key, history: id.history, peer: id.peer, share: share)
+        if item.syncDisposition == "queued", item.operationId?.isEmpty == false {
+          return // The host registered this operation before returning.
+        }
+        if item.syncDisposition == "no_targets", item.operationId == nil {
+          finishSubmission(state, key, .unavailable)
           return
         }
-        change(state, key, .queued)
-        try await observe(state, key: key, operationID: operationID, target: id)
-        return
       } catch { /* A lost result is not proof of a failed delivery. */ }
-      change(state, key, .unconfirmed)
+      finishSubmission(state, key, .unconfirmed)
     }
   }
 
-  private func observe(_ state: AppState, key: String, operationID: String, target: Key) async throws {
-    let history = target.history
-    let peer = target.peer
-    for _ in 0..<120 {
-      try await Task.sleep(nanoseconds: 500_000_000)
-      guard entries.contains(where: { $0.request == key }) else { return }
-      guard state.active else { continue }
-      let result = try decode(SendOperation.self, await state.host.operation(operationID))
-      guard result.matches(operation: operationID, request: key, history: history) else { break }
-      if let delivery = result.delivery(for: peer, ended: result.done) {
-        let route = result.targets?.first { ($0.targetId ?? $0.peerId) == peer }?.transportRoute
-        change(state, key, delivery, route)
-        if !delivery.active { return }
+  private func finishSubmission(_ state: AppState, _ key: String, _ status: ShareDelivery) {
+    guard let index = entries.firstIndex(where: { $0.request == key && $0.status == .preparing }) else { return }
+    entries[index].status = status
+    updateActivity(state)
+  }
+
+  // Coalesce Engine progress events. Registration, resync and activation
+  // also read the current operation, including retained background results.
+  func observe(_ state: AppState) {
+    pending = true
+    guard observer == nil else { return }
+    observer = Task {
+      defer { if !Task.isCancelled { observer = nil } }
+      while pending && state.active && !Task.isCancelled {
+        pending = false
+        let epoch = state.generation
+        guard let snapshots = try? await state.host.sendSnapshots() else { continue }
+        guard !Task.isCancelled, epoch == state.generation else { continue }
+        apply(snapshots)
+        state.host.forgetSends(Set(snapshots.filter(\.ended).map(\.id)))
+        if !snapshots.isEmpty { updateActivity(state) }
       }
-      if result.done { break }
     }
-    change(state, key, .unconfirmed)
   }
 
-  func reset() { entries.removeAll() }
+  private func apply(_ sends: [EngineHost.TrackedSend]) {
+    var next = entries
+    for send in sends {
+      if !send.resend {
+        applyCapture(send, to: &next)
+        continue
+      }
+      guard let key = send.submission.requestId,
+            let index = next.firstIndex(where: { $0.request == key && $0.status.active }) else { continue }
+      let entry = next[index]
+      guard entry.id.history == send.submission.historyId, entry.operation == nil || entry.operation == send.id
+      else { continue }
+      next[index].operation = send.id
+      let target = send.operation?.targets?.first { $0.device == entry.id.peer }
+      next[index].status = target?.delivery(ended: send.ended) ?? (send.ended ? .unconfirmed : .queued)
+      next[index].route = target?.transportRoute ?? ""
+    }
+    trim(&next)
+    if next != entries { entries = next }
+  }
 
-  private func change(_ state: AppState, _ key: String, _ status: ShareDelivery, _ route: String? = nil) {
-    guard let index = entries.firstIndex(where: { $0.request == key }) else { return }
-    var entry = entries[index]
-    entry.status = status
-    if let route { entry.route = route }
-    guard entries[index].status != status || entries[index].route != entry.route else { return }
-    entries[index] = entry
+  // Observe the targets admitted by the Engine, including automatic clipboard
+  // observations that supply an operation ID but no request ID to the host.
+  private func applyCapture(_ send: EngineHost.TrackedSend, to rows: inout [Entry]) {
+    guard let operation = send.operation else { return }
+    let history = operation.historyId ?? send.submission.historyId ?? ""
+    for target in operation.targets ?? [] {
+      guard let peer = target.device else { continue }
+      let id = Key(history: history, peer: peer, capture: operation.id)
+      let status = target.delivery(ended: send.ended)
+      let row = Entry(id: id, request: operation.requestId, share: false, status: status,
+                      operation: operation.id, route: target.transportRoute ?? "")
+      if let index = rows.firstIndex(where: { $0.id == id }) {
+        // A sibling may still be sending after this target has been retried.
+        if rows[index].request == operation.requestId && rows[index].status.active { rows[index] = row }
+      } else {
+        rows.insert(row, at: 0)
+      }
+    }
+  }
+
+  private func trim(_ rows: inout [Entry]) {
+    while rows.count > 40, let index = rows.lastIndex(where: { !$0.status.active }) {
+      rows.remove(at: index)
+    }
+  }
+
+  func reset() {
+    observer?.cancel()
+    observer = nil
+    pending = false
+    entries.removeAll()
+  }
+
+  private func updateActivity(_ state: AppState) {
+    guard state.active else { return }
     let running = active
     guard !running.isEmpty else { state.host.updateActivity(nil); return }
-    let routes = Set(running.map(\.route).filter { !$0.isEmpty })
+    let routes = Set(running.map(\.route))
     let progress = running.reduce(0.0) { $0 + ($1.status.fraction ?? 0) } / Double(running.count)
     // Do not put clipboard previews, filenames or device identifiers on the lock screen.
     state.host.updateActivity(SendLiveActivityPayload(
@@ -84,8 +157,16 @@ final class Transfers: ObservableObject {
       phase: running.allSatisfy { $0.status == .confirming } ? "confirming" : "sending",
       progress: progress, targetSummary: ux("history.transfer.sendingToCount", ["count": "\(running.count)"]),
       targetCount: running.count, succeededCount: 0, failedCount: 0,
-        route: routes.count > 1 ? "hybrid" : routes.first ?? "", detailText: ux("history.transfer.liveSendDetail"),
-        etaText: nil))
+      route: routes.contains("") ? "" : routes.count > 1 ? "hybrid" : routes.first ?? "",
+      detailText: ux("history.transfer.liveSendDetail"), etaText: nil))
+  }
+}
+
+private extension SendOperation.Target {
+  var device: String? {
+    guard targetKind == nil || targetKind == "device", let id = targetId ?? peerId, !id.isEmpty,
+          peerId == nil || id == peerId else { return nil }
+    return id
   }
 }
 
@@ -117,12 +198,12 @@ extension ShareDelivery {
 struct TransferDock: View {
   @EnvironmentObject private var transfers: Transfers
   @Environment(\.accessibilityReduceMotion) private var reduced
-  @State private var show = false
+  @EnvironmentObject private var shell: AppNavigation
   var body: some View {
     let count = transfers.active.count
     Group {
       if count > 0 {
-        Button { show = true } label: {
+        Button { shell.showingTransfers = true } label: {
           HStack(spacing: 10) {
             ProgressView().controlSize(.small)
             Text(ux("history.transfer.sendingToCount", ["count": "\(count)"]))
@@ -134,7 +215,6 @@ struct TransferDock: View {
       }
     }
     .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.85), value: count)
-    .sheet(isPresented: $show) { ReceivedSheet() }
   }
 }
 
@@ -162,9 +242,9 @@ struct ReceivedSheet: View {
                 if item.status.active { ProgressView(value: item.status.fraction) }
               }
               Spacer()
-              if item.status.retryable {
+              if transfers.canRetry(item) {
                 Button(ux("history.transfer.retryAction")) {
-                  transfers.start(state, history: item.id.history, peer: item.id.peer, share: false)
+                  transfers.retry(state, item)
                 }
               }
             }

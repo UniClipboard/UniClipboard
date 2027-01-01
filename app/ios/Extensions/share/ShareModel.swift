@@ -22,6 +22,7 @@ final class ShareModel: ObservableObject {
   private var watching: Task<Void, Never>?
   private var work: Task<Void, Never>?
   private var engine = ShareEngine()
+  private var needsRestart = false
   // If Close throws, this process must not forget the previous profile owner.
   private static var unreleased: ShareEngine?
   var setLocked: ((Bool) -> Void)?
@@ -134,23 +135,33 @@ final class ShareModel: ObservableObject {
     if !selection.insert(device.id).inserted { selection.remove(device.id) }
   }
 
+  private func prepareSend(retry: Bool) async -> Bool {
+    if retry {
+      if needsRestart { await restartForRetry() }
+      guard phase != .closing else { return false }
+      guard !needsRestart, !Task.isCancelled else { phase = .finished; return false }
+    } else {
+      guard await startup?.value != nil else { return false }
+      await staging?.value
+      guard phase != .closing else { return false }
+      guard draft != nil, !Task.isCancelled else { phase = .picking; return false }
+    }
+    return true
+  }
+
   func send() {
     guard (phase == .picking && ready) || canRetrySend else { return }
     let retry = phase == .finished
     openFailed = false
     phase = .sending
     work = Task {
-      if !retry {
-        guard await startup?.value != nil else { return }
-        await staging?.value
-        guard phase != .closing else { return }
-        guard draft != nil, !Task.isCancelled else { phase = .picking; return }
-      }
+      guard await prepareSend(retry: retry) else { return }
       let tasks = items.compactMap { item -> (ShareItem, Set<String>)? in
         let targets = selection.filter { !retry || results[item.id]?[$0]?.retryable == true }
         return targets.isEmpty ? nil : (item, targets)
       }
       let recipients = Set(tasks.flatMap { $0.1 })
+      guard !recipients.isEmpty else { phase = .finished; return }
       guard await validate(recipients) else { return }
       for (item, targets) in tasks { mark(item, targets, .preparing) }
       await sendItems(tasks, recipients: recipients)
@@ -261,6 +272,7 @@ extension ShareModel {
   func openApp() {
     guard !locked, let openHost else { return }
     let previous = phase
+    let restoreRetry = canRetrySend
     phase = .opening
     openFailed = false
     startup?.cancel()
@@ -277,15 +289,38 @@ extension ShareModel {
       guard phase == .opening else { return }
       openFailed = true
       // Cancelling the old device watcher terminates its event stream.
-      if Self.unreleased == nil { engine = ShareEngine() }
-      if previous == .finished && canRetrySend && Self.unreleased == nil {
-        do { _ = try await engine.start() } catch { await releaseEngine() }
+      if restoreRetry {
+        needsRestart = true
+        await restartForRetry()
         guard phase == .opening else { return }
+      } else if Self.unreleased == nil {
+        engine = ShareEngine()
       }
       phase = previous
       if previous == .picking && problem != .unreadable && problem != .limit {
         connect()
       }
+    }
+  }
+
+  // Keep the completed batch intact if the profile is temporarily busy.
+  // A later retry can reacquire it without committing or resending successes.
+  private func restartForRetry() async {
+    guard Self.unreleased == nil, !Task.isCancelled else { return }
+    engine = ShareEngine()
+    do {
+      _ = try await engine.start()
+      let trusted = try await engine.devices()
+      try Task.checkCancellation()
+      devices = devices.map { old in trusted.first { $0.id == old.id } ?? old }
+      for id in selection.subtracting(trusted.map(\.id)) {
+        for item in items where results[item.id]?[id]?.retryable == true {
+          mark(item, [id], .blocked)
+        }
+      }
+      needsRestart = false
+    } catch {
+      await releaseEngine()
     }
   }
 

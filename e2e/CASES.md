@@ -77,7 +77,8 @@ its existing suite before changing that suite.
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
 | Native iPad history | E3, fresh portrait iPad or iPad mini. Check centered top tabs, switching, lower-left Add, filter titles, search, rotation, detail placement and relaunch. | [Tablet suite](../app/mobile/e2e/flows/ios-tablet.mjs) |
 | Native iPhone gestures | E3, disposable iPhone. Verify short swipes, More and Delete, copy after return and persistent full-swipe deletion on synthetic records. | [Gesture suite](../app/mobile/e2e/flows/ios-list.mjs) |
-| Native iPhone storage cleanup and settings | E3, disposable iPhone simulator. Delete one preview while another is locked. Show the error and refresh the cache amount on the same page. Unlock the survivor and verify successful cleanup. Load a missing Shortcuts target. Reject a locked preference write, preserve the selection and stored bytes, then unlock and explicitly select all devices. | [Settings and extension guides](../app/mobile/e2e/flows/ios-settings.mjs) in the [gestures suite](../app/ios/README.md#simulator-acceptance) |
+| Native iPhone storage cleanup and settings | E3, disposable iPhone simulator. Leave a pending Cloud status read under the session lock and load storage before unlocking. Delete one preview while another is locked. Show the error and refresh the cache amount on the same page. Unlock the survivor and verify successful cleanup. Load a missing Shortcuts target. Reject a locked preference write, preserve the selection and stored bytes, then unlock and explicitly select all devices. | [Settings and extension guides](../app/mobile/e2e/flows/ios-settings.mjs) in the [gestures suite](../app/ios/README.md#simulator-acceptance) |
+| Native iPhone incoming share recovery | E3, disposable simulator with automatic capture enabled. Skip a broken entry, survive failed removal of a saved share and offer only manual clipboard capture. Repair the first entry, resume and find two distinct records. | [Inbox recovery](../app/mobile/e2e/flows/ios-inbox-recovery.mjs) in the [gestures suite](../app/ios/README.md#simulator-acceptance) |
 | Swift iOS history, empty search, detail and relaunch | E3, same disposable iPhone simulator. Replay the Swift welcome flow on the live Engine. Use the system clipboard fixture and quick actions, reject a stale search result after restart, verify no unselected send and return to long-press selection. | [Native iOS replay](../app/ios/README.md#simulator-acceptance), [history](../app/mobile/e2e/flows/ios-native-history.mjs) |
 | Expo to Swift preferences | E3, same disposable iOS Simulator. Set capture off and automatic application on in Expo. Install Swift over it and verify both settings and completed setup. | [Upgrade replay](../app/ios/README.md#simulator-acceptance), [upgrade](../app/mobile/e2e/flows/ios-native-upgrade.mjs) |
 | History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.android.dev`). Foreground image intake requires fixture readback before checking history. | [Mobile driver](mobile/README.md), [Mobile execution](../app/mobile/e2e/README.md), flow groups below |
@@ -219,7 +220,11 @@ See the [dispatch logic](real/scenarios.go) and [accepted names](realconfig/conf
 | `transfer-progress` | [Progress](real/transfer_progress_scenarios.go), bidirectional concurrency, receipt and discard |
 
 For dual iOS use `[ios].cases` with `p2p_healthy`, `hybrid_healthy`, `p2p_paced`,
-`hybrid_paced` or `hybrid_commit_tail`. Obtain the live list with
+`hybrid_paced`, `hybrid_commit_tail`, `p2p_long` or `p2p_clipboard`.
+[Long sends and clipboard submissions](ios-sync-latency/README.md) check
+the sending tile after 61 seconds or transfer center progress after resume,
+then require an authenticated receipt and exactly one matching receiver PNG.
+Obtain the live list with
 `python3 -B e2e/ios-sync-latency/run.py --list-cases`.
 
 ## Cross-app directions

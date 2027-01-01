@@ -30,6 +30,8 @@ CASES = {
     "p2p_healthy": (False, 0, "0s"),
     "hybrid_healthy": (True, 0, "0s"),
     "p2p_paced": (False, 300, "0s"),
+    "p2p_long": (False, 35, "0s"),
+    "p2p_clipboard": (False, 140, "0s"),
     "hybrid_paced": (True, 300, "0s"),
     "hybrid_commit_tail": (True, 300, "20.5s"),
 }
@@ -48,12 +50,12 @@ def command(args, *, env=None, timeout=90):
     return result.stdout
 
 
-def mobile_command(*args, timeout=30):
+def mobile_command(*args, timeout=30, case=""):
     try:
         result = subprocess.run(
             ["node", str(FLOW_RUNNER), *args], cwd=ROOT, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, timeout=timeout,
-            env=dict(os.environ, APP_ID=APP_ID),
+            env=dict(os.environ, APP_ID=APP_ID, UNIC_IOS_LATENCY_CASE=case),
         )
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"Mobile E2E runner timed out after {timeout}s") from None
@@ -199,21 +201,25 @@ def run_case(name, args, lab, map_url, png, out):
             raise RuntimeError("receiver history already contains the fixture")
         launched = []
         try:
+            pace_sender = name == "p2p_long"
+            row["paced_role"] = ("sender" if pace_sender else "receiver") if rate else None
             launched.append(args.receiver)
-            sim_launch(args.receiver, receiver, map_url, rate=rate, samples=samples_path)
+            sim_launch(args.receiver, receiver, map_url, rate=0 if pace_sender else rate, samples=samples_path)
             launched.append(args.sender)
-            sim_launch(args.sender, sender, map_url)
+            sim_launch(args.sender, sender, map_url, rate=rate if pace_sender else 0, samples=samples_path)
             wait_for(lambda: all(any(r["msg"] == "engine.started" for r in window_logs(p))
                                  for p in (sender, receiver)), "both simulator Engines", 45)
             screenshot(args.sender, out / "before.png")
             before_ms = time.time_ns() // 1_000_000
             mobile_command("--platform", "ios", "--device", args.sender,
                            "--flow", str(HERE / "send.mjs"), "--output", str(out / "mobile"),
-                           timeout=175)
+                           timeout=175, case=name)
 
             receipt = wait_for(lambda: authenticated_receipt(sender, before_ms), "authenticated sender receipt", 10)
             row["receipt"] = receipt
             row["remote_receipt_ms"] = receipt["receipt_ms"] - receipt["started_ms"]
+            if name == "p2p_long" and row["remote_receipt_ms"] <= 60_000:
+                raise RuntimeError("the authenticated receipt did not cross the old UI timeout")
             # The mobile driver can stop the sender when it releases the session.
             captures = list((out / "mobile/results").rglob("*-sent.png"))
             if len(captures) != 1:

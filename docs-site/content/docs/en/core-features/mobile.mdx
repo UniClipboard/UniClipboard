@@ -51,7 +51,7 @@ On Android and iOS, you can paste a picture into a chat or document even if you 
 
 On both platforms, the image must be at most 8192 pixels per side and 20 million pixels in total. If it exceeds either limit, Unic cannot copy it as an image. Android accepts files up to 128 MiB for conversion. On iOS, files larger than 32 MiB have no preview or **Copy** action. A preview alone does not guarantee support. For example, iOS can preview BMP files but cannot copy them as images.
 
-Unic copies PNG files directly and converts JPEG, TIFF, GIF, WebP, HEIC, and HEIF images to PNG. For animated GIFs and WebP images, Unic copies only the first frame. To keep the animation, share the original file.
+Unic copies PNG files directly and converts JPEG, TIFF, GIF, WebP, HEIC, and HEIF images to PNG. For TIFF, use an 8-bit image. Unic cannot convert 16-bit TIFF files. For animated GIFs and WebP images, Unic copies only the first frame. To keep the animation, share the original file.
 
 This action only updates the clipboard on this device. Unic keeps the original file without adding a new history item or syncing the copied image again.
 

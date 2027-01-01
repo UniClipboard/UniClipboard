@@ -10,7 +10,7 @@
     "esm_sha256": "6fb6c465b78ba9d68640aaca14b9e5fc13721d94c083f10df8a47dbda1859c9d"
   },
   "compiler": {
-    "generator_sha256": "a6533f8adba7ef8caaa1a43b38acf577e7a35e956b9dabd6c3c8682631f7f5ba",
+    "generator_sha256": "fe7492678a2a4660012d78583767c2979e2c08bc5486f584c73235f41ea3d1c7",
     "node": "v22.23.4",
     "react": "19.2.4",
     "lock_sha256": "a2b76d8a2a20270e1748a3ac2d39df0a3aa265f95e0ead25c05bbab588073c0d"
@@ -28,6 +28,10 @@
     "arrowUpCircle": {
       "export": "RiArrowUpCircleLine",
       "sha256": "6c7b45b52307c1cf3380610146db03e037f612139f3e55c1ff65fc3956c3c79c"
+    },
+    "arrowUpDown": {
+      "export": "RiArrowUpDownLine",
+      "sha256": "59cfffcb15dedac89d2c9a983a46ec17753000c7549dc5f53e71e99b534405b4"
     },
     "box": {
       "export": "RiArchiveLine",
@@ -209,6 +213,10 @@
       "export": "RiPuzzleLine",
       "sha256": "a0633ee69143eb7b06c607c77339c77ae74add9e8893e9e5ad2c4aec722b3e87"
     },
+    "radar": {
+      "export": "RiRadarLine",
+      "sha256": "c8e46ba8d6331dc1b76ccd8cc2655fe99c0f2f4f97080db7c5898c2ce340be94"
+    },
     "retry": {
       "export": "RiRestartLine",
       "sha256": "e284301151820fed134bc0b489d8cd246c223847538b878fd2b2dfae5c379bbf"
@@ -262,5 +270,5 @@
       "sha256": "cd71cca8d301caf2e6f8f8000e3a084703d4c64087891ec9c681bbfcfcdd563d"
     }
   },
-  "cacheBound": 60
+  "cacheBound": 62
 }

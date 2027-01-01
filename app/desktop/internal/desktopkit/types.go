@@ -44,6 +44,7 @@ const (
 	IconPhone        IconName = "phone"
 	IconPin          IconName = "pin"
 	IconPlugins      IconName = "plugins"
+	IconRadar        IconName = "radar"
 	IconQuickPanel   IconName = "quickPanel"
 	IconRemove       IconName = "remove"
 	IconRetry        IconName = "retry"

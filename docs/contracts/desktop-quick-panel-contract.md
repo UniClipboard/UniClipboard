@@ -312,6 +312,17 @@ Dismissal destroys the history window and its flyouts without clearing the syste
 Normal GUI close retains the tray. Lightweight close and lightweight login
 keep only unicd. Manual activation reopens the GUI.
 
+## Drop
+
+With Drop enabled on macOS, Windows or X11, shake the pointer during
+an observed drag or hold the configured key after pressing the primary
+button. Both triggers share the same inactive radar. A source that does
+not advertise a drag may require the key or the manual Settings action.
+Movement alone never submits data. Release over one device to select
+that target. Release in empty space to cancel. During a held opening,
+the existing release check also dismisses on observed Escape when global
+key state is available. Closing cannot retract an accepted transfer.
+
 ## Platforms and privacy
 
 macOS uses NSWorkspace/NSRunningApplication target identity, Accessibility permission and process-directed CoreGraphics paste input. Windows uses HWND/PID/process creation identity and foreground-checked SendInput. X11 uses the current client window and XTest with foreground checks. Wayland supports automatic paste through sanctioned compositor-managed focus return plus pure-Go input injection without external CLI helpers or root/uinput access: when the Wayland compositor advertises `zwp_virtual_keyboard_manager_v1` + `wl_seat` (such as Niri, Hyprland, Sway, River, Labwc), the panel injects `Ctrl+V` via `zwp_virtual_keyboard_v1`; otherwise, when the session bus exposes `org.freedesktop.portal.RemoteDesktop` with keyboard device support (such as GNOME and KDE Plasma), the panel requests user-consented keyboard input through the portal and stores its opaque `restore_token` (0600, profile-scoped) for subsequent launches. When neither Wayland mechanism is available, or the user declines portal consent, or the panel was opened from `unic` itself, automatic paste falls back cleanly to Copy (including windowless selection serving after dismissal without a clipboard manager) without bypassing desktop security policy.

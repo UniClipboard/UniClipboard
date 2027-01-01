@@ -61,6 +61,9 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `download_proxy` | `"auto"` | [网络代理](#网络代理)。省略或留空也使用自动设置。手动设置支持 HTTP 和 SOCKS5。 |
 | `update_channel` | `"stable"` | 更新通道：`stable` 或 `alpha`（见[安装与发布通道](../getting-started/install)）；下次检查更新生效 |
 | `drop.enabled` | `true` | 在 **设置 → 闪传** 开启或关闭[闪传](../core-features/drop)。支持 Windows、macOS 和 Linux X11 |
+| `drop.disable_shake` | `false` | 设为 `true` 可关闭甩动光标唤起闪传的功能，并隐藏甩动力度选项 |
+| `drop.shake_strength` | `"medium"` | 每次甩动光标需要移动的距离。可选 `"light"`（轻）、`"medium"`（中）或 `"strong"`（重） |
+| `drop.disable_hold` | `false` | 设为 `true` 可关闭长按按键唤起闪传的功能，并隐藏唤起键和长按时长选项 |
 | `drop.key` | `"alt"` | 开始拖动后长按的唤起键，可选 `"alt"`（macOS 上为 Option）、`"shift"` 或 `"ctrl"` |
 | `drop.hold_ms` | `500` | 长按时长（毫秒），可选 `500`、`750`、`1000` 或 `1500` |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其他 `"Ctrl+Alt+V"` | [快捷面板](../core-features/quick-panel)快捷键。还支持 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"`、`"Win+V"`（仅 Windows）或 `""`（关闭） |

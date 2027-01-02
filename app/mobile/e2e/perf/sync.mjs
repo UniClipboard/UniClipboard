@@ -3,9 +3,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { androidFixtureAccess, shell } from "../../../../e2e/mobile/device.mjs";
 import { androidDriver, inspect, processList, totalPSS } from "./android.mjs";
+import { interactions } from "./interaction.mjs";
 
 const [action, device, name, dir, apk, sha] = process.argv.slice(2);
-const { adb, run } = androidDriver(device, name);
+const driver = androidDriver(device, name);
+const { adb, run } = driver;
 const pkg = shell.android;
 const activity = `${pkg}/app.uniclipboard.engine.HomeActivity`;
 const root = `/data/user/0/${pkg}/files/unic-v2`;
@@ -48,7 +50,13 @@ if (action==="start") {
   writeFileSync(join(profile,"d5-map"),map.map_url);
   const input = execFileSync("tar",["-cf","-","-C",profile,"."],{...binary,env:{...process.env,COPYFILE_DISABLE:"1"}});
   access(["tar","-xf","-","-C",root],{input});
+  const prefs = `/data/user/0/${pkg}/shared_prefs`;
+  access(["mkdir","-p",prefs]);
+  access(["dd",`of=${prefs}/home-layout.xml`],{input:'<map><boolean name="guide-complete" value="true" /></map>'});
   if (!run("am","start","-W","-n",activity).includes("Status: ok")) throw Error("start");
+  const proof = {steps:[]};
+  await interactions(driver, proof, () => {}).home("D1");
+  console.log(proof.checkpoints[0].stage);
 } else if (action==="sample") {
   console.log(JSON.stringify(sample()));
 } else if (action==="stop") {

@@ -63,7 +63,7 @@ export function records(nodes) {
 export function androidHome(nodes, dataset) {
   const ids = records(nodes);
   if (!find(nodes, "Search") || !find(nodes, "Settings") || find(nodes, "Back")) return false;
-  if (dataset === "D1") return !!find(nodes, "No items") && !ids.length;
+  if (dataset === "D1") return !!find(nodes, "No items") && !ids.length && !find(nodes, "Skip") && !find(nodes, "Next");
   return dataset === "D2" && !find(nodes, "No items") && ids[0] === 499 && ids[1] === 498;
 }
 

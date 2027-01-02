@@ -1,4 +1,11 @@
 {
+  "tools/bench/internal/mobilebench": {
+    "inputs": [
+      "app/mobile/e2e/perf/flows/welcome-memory.mjs",
+      "e2e/mobile/device.mjs", "e2e/mobile/source.mjs", "e2e/mobile/bun.lock",
+      "tools/bench/build-ios-welcome.sh"
+    ]
+  },
   "tools/formalcheck": {
     "inputs": [
       "formal/", "docs/exec/0078-lan-invite-review.md", "e2e/invitations.py"

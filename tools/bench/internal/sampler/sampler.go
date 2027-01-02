@@ -24,6 +24,7 @@ type ProcessSample struct {
 	Role        string  `json:"role"`
 	PID         int     `json:"pid"`
 	Alive       bool    `json:"alive"`
+	StartTicks  uint64  `json:"start_ticks,omitempty"`
 
 	// PrimaryMemoryBytes is the cross-platform headline physical memory metric:
 	// macOS: ri_phys_footprint (matches Activity Monitor Memory)

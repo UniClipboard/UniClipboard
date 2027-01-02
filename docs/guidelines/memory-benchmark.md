@@ -1,5 +1,7 @@
 # Reproduce a memory and sync comparison
 
+For an iOS simulator process restart on the welcome page, follow the [isolated mobile replay](../architecture/mobile-benchmark.md). This D0 scenario measures neither transfer cost nor physical device memory.
+
 Use this procedure when changing shared Go allocations, database caches, native clipboard ownership or transport startup. The primary question is how much memory stays resident after the **same verified work**, and what happens to delivery time. Run each platform separately. Use the [registered runner and limits](../architecture/desktop-benchmark.md#fixed-native-memory-checks).
 
 ## 1. Freeze the inputs

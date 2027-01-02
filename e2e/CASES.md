@@ -12,6 +12,7 @@ its existing suite before changing that suite.
 
 | Behavior | Evidence and environment | Selector or replay entry |
 |---|---|---|
+| iOS welcome memory | E3, fresh iPhone 16 Pro simulator, iOS 26.5. Verify the Release development app, foreground welcome page and same process across four host samples. Reject missing footprint, wrong page, late reads and cleanup failures. | [Build and replay](../docs/architecture/mobile-benchmark.md), `./bench run mobile.ios.welcome-memory --quick --candidate "$new" --output "$out" --json` |
 | Make pipeline verdicts | E1, offline. Check eight pipelines across seven targets, including partial success, skipped tests, stale logs and logging failures. | [Process control](make-pipelines.sh), `bash e2e/make-pipelines.sh` |
 | Signed iOS upload retry | E1, exact build artifact and source. Reject replacements before upload. | [iOS replay](release/README.md#ios-upload-retry) |
 | Release source selection | E1, temporary Git repositories and offline Actions history. Check independent HarmonyOS and joint mobile release routing. Retain the accepted source across later main merges and batch failures. Reject unrelated heads, changed trees and stale verification. | [Release source replay](release/README.md#release-source-selection), `python3 -B tools/ci/pr_batch_e2e.py` |

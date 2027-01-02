@@ -38,6 +38,11 @@ func (r *receipt) summarize(dir, side string) (*report.Report, error) {
 	id := r.Sources[side]
 	rep := &report.Report{SchemaVersion: report.SchemaVersion, RunID: filepath.Base(dir) + "-" + side, Harness: id.Harness, InputHash: id.Hash, GeneratedAtUTC: time.Now().UTC().Format(time.RFC3339), Preset: r.Profile, Environment: report.EnvironmentInfo{OS: r.OS, HostArch: r.Arch, GoVersion: r.Go, GitCommit: id.Commit}}
 	for _, w := range r.Work {
+		if w.ID == report.WelcomeMemory {
+			build := r.Mobile.Builds[side]
+			rep.MobileBuild = &build
+			rep.Environment.OSVersion = r.Mobile.Host + "/" + r.Mobile.Runtime + "/" + r.Mobile.Model
+		}
 		rounds := make([][]sample.Metric, w.Repetitions)
 		for i := range rounds {
 			data, err := os.ReadFile(filepath.Join(dir, side, w.ID, strconv.Itoa(i+1), "samples.json"))

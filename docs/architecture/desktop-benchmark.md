@@ -54,6 +54,8 @@ See the [runner controls](../exec/e2e-consolidation.md#make-pipelines).
 
 ## Unified benchmarks
 
+The optional [iOS welcome memory](mobile-benchmark.md) scenario uses prebuilt Release simulator apps with source receipts. Select it alone. Its four MiB observations carry no regression threshold.
+
 The repository entry point builds and executes the Go runner. Use `make bench` to list workloads or `make bench ARGS="plan desktop --json"` to pass CLI arguments. Use `./bench` directly when exit codes matter. Make reports command failures with its own exit status. The dedicated targets cover CI memory checks, Parallels and lifecycle comparisons against a separate checkout. `tools/bench/acceptance.sh` runs the local CLI contract and prints a verification directory. Run the script with jq and shasum available. The Parallels and Pages helpers retain platform and publication duties.
 
 Run `./bench list --json` for stable IDs and default membership. `./bench plan desktop --json` resolves the six default Desktop scenarios without starting an application. Select optional variants by ID. A null estimate means unknown duration.

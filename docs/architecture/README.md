@@ -18,7 +18,7 @@
 | Clipboard and network failures | [Desktop capture](observability.md#desktop-clipboard-capture) · [Desktop writes](observability.md#desktop-clipboard-writes) · [Mobile diagnostics](observability.md#mobile-diagnostics) · [Transport logs](observability.md#engine-and-transport-logs) |
 | Missing or slow PR checks | [Triggers and timing targets](releases.md#pr-check-trigger-boundaries) · [Ledger for every ten merges](releases.md#ten-merged-prs) · [Full and formal check failures and recovery](releases.md#full-check-concurrency-and-recovery) |
 | PR checks, GitHub Release, TestFlight | [Builds and checks](releases.md) · [Versioning and release workflows](../contracts/release-contract.md) · [CLI candidates, macOS signatures and source run IDs](releases.md#accepted-cli-acquisition) · [Desktop attachments and checksums](../contracts/release-desktop-contract.md#attachments-and-publication) · [Mobile candidates](../contracts/release-mobile-contract.md) |
-| Testing and performance | [E2E responsibilities](e2e.md) · [Real machines](real-machine-testing.md) · [Desktop resource benchmarks](desktop-benchmark.md) |
+| Testing and performance | [E2E responsibilities](e2e.md) · [Real machines](real-machine-testing.md) · [Desktop resource benchmarks](desktop-benchmark.md) · [iOS welcome memory](mobile-benchmark.md) |
 | Resident memory and startup cost | [macOS daemon idle and transfer memory limits](desktop-benchmark.md#macos-unicd-memory-gate) · [Cold start with 10,000 items](desktop-benchmark.md#cold-start-with-10000-history-entries) · [Foreground startup metrics](observability.md#foreground-startup-performance) |
 
 ## 页面格式

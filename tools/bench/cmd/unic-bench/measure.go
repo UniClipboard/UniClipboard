@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/enginebench"
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
@@ -21,6 +22,7 @@ import (
 )
 
 type request struct {
+	Mobile    *mobilebench.Lab   `json:"mobile,omitempty"`
 	Budget    *report.BudgetFile `json:"budget,omitempty"`
 	Base      string             `json:"-"`
 	Candidate string             `json:"-"`
@@ -106,13 +108,16 @@ func (q request) execute(ctx context.Context, stdout, stderr io.Writer, machine 
 	return r.runFrozen(ctx, stderr, root, frozen)
 }
 
-func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen string) error {
+func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen string) (err error) {
 	q := r.request
 	sides := []string{"candidate"}
 	if q.Base != "" {
 		sides = []string{"base", "candidate"}
 	}
 	var fixtures []string
+	if q.Work[0].ID == mobilebench.ID {
+		fixtures = append(fixtures, mobilebench.Flow)
+	}
 	if slices.ContainsFunc(q.Work, func(w workload) bool { return w.ID == report.ClipboardLatency }) {
 		fixtures = append(fixtures, "engine/clipboard_latency_darwin_test.go")
 	}
@@ -132,6 +137,17 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 	}
 	if q.Base != "" && r.Sources["base"].Harness != r.Sources["candidate"].Harness {
 		return &exitError{exitIncompatible, errors.New("benchmark harness changed between snapshots")}
+	}
+	if q.Work[0].ID == mobilebench.ID {
+		r.Mobile = &mobilebench.Lab{}
+		defer func() { err = errors.Join(err, r.Mobile.Close()) }()
+		commits := map[string]string{}
+		for side, id := range r.Sources {
+			commits[side] = id.Commit
+		}
+		if err := r.Mobile.Start(ctx, filepath.Join(frozen, "candidate"), commits); err != nil {
+			return err
+		}
 	}
 	for _, w := range q.Work {
 		if err := r.runWork(ctx, stderr, frozen, w, slices.Clone(sides)); err != nil {
@@ -174,6 +190,8 @@ func (q request) measure(ctx context.Context, source snapshot.Identity, root, ou
 	var metrics []sample.Metric
 	var err error
 	switch {
+	case w.ID == mobilebench.ID:
+		metrics, err = q.Mobile.Run(ctx, filepath.Base(root), out)
 	case w.ID == report.QuickPanelMemory:
 		metrics, err = scenarios.QuickPanelMemory(ctx, root, out)
 	case w.ID == "desktop.helper-memory":

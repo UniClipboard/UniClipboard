@@ -130,9 +130,9 @@ Local audit and performance sampling are off by default and configured separatel
 
 ## Telemetry
 
-By default, Unic sends logs (`warn` and above), metrics, a 1% sample of traces, and anonymous analytics. If Unic crashes while analytics is on, it may send a [sanitized crash report](../core-features/privacy-and-security#telemetry--diagnostics) the next time it starts.
+By default, the desktop app sends logs (`warn` and above), metrics, a 1% sample of traces, and anonymous analytics. If Unic crashes while analytics is on, it may send a [sanitized crash report](../core-features/privacy-and-security#telemetry--diagnostics) the next time it starts.
 
-Unic uses a separate random identifier for analytics and excludes it from logs and metrics. F-Droid builds disable uploads by default. You can still export local diagnostic logs.
+Unic uses a separate random identifier for analytics and excludes it from logs and metrics. Mobile apps only upload telemetry if you agree. F-Droid does not upload telemetry. You can still export local diagnostic logs.
 
 On Desktop, open **Settings → Diagnostics & Privacy**. Turn off **Anonymous analytics** to stop sending usage events, error reports, and crash reports. To stop all telemetry, turn off **Send usage data and diagnostics**.
 

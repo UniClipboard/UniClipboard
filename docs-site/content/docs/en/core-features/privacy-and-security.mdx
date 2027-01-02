@@ -80,7 +80,9 @@ On Desktop, **Export diagnostic logs** saves a local file. On Android, [Share di
 
 ## Telemetry & Diagnostics
 
-By default, Unic sends logs, performance metrics, a 1% sample of traces, and anonymous analytics. Analytics includes usage events and reports of errors and crashes. The F-Droid build disables uploads by default.
+By default, the desktop app sends logs, performance metrics, a 1% sample of traces, and anonymous analytics. Analytics includes usage events and reports of errors and crashes.
+
+On Android, choose **Share data** or **Not now** after the introduction and before pairing. Mobile apps only upload telemetry if you agree. The F-Droid version skips this step and does not upload telemetry.
 
 - **What stays private** — Unic excludes **clipboard content**, device addresses, and pairing tickets from telemetry.
 - On Android, [UI smoothness](./mobile#check-ui-smoothness) stats stay in memory on your device. Unic never uploads them, even with telemetry on.
@@ -103,7 +105,7 @@ By default, Unic sends logs, performance metrics, a 1% sample of traces, and ano
 <Tab value="Mobile (iOS / Android)">
 
 1. Open **Settings → Privacy**.
-2. On iOS, turn off **Share usage and diagnostics**. On Android, turn off **Share telemetry** and check **Effective status in this build**. F-Droid disables uploads by default.
+2. On iOS, turn off **Share usage and diagnostics**. On Android, turn off **Share telemetry** and check **Effective status in this build**. F-Droid does not show this switch.
 
 </Tab>
 <Tab value="CLI / Config File">

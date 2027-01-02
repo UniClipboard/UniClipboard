@@ -20,7 +20,7 @@ Follow [Installation](./install) to run Unic on both devices:
   - On macOS, setup shows your first shortcut for opening [Quick Panel](../core-features/quick-panel#custom-shortcuts). The default is `⌃⌘V` (press Control, Command, and V together).
 - **Mobile (iOS / Android)**:
   - On iPhone or iPad, first launch opens a setup guide. If Unic finds v1 history, choose whether to [import it](../migration/v1-to-v2). Pair a device or tap **Pair Later**, then set up clipboard access and the keyboard as needed. Tap **Get Started** and choose whether to share diagnostics.
-  - On Android, open **Devices → Add device** from the main screen.
+  - On Android, read or skip the introduction and choose whether to share usage and diagnostic data. F-Droid skips this question. Pair a device now or tap **Pair later** and [finish setup](../core-features/mobile#first-time-setup).
   - Your clipboard history stays stored locally on your device with no cloud account required.
 
 ![Desktop First-Install Setup wizard shown on initial launch](/images/docs/getting-started/first-install-setup.png)
@@ -29,7 +29,7 @@ Follow [Installation](./install) to run Unic on both devices:
 <Step>
 ### Pair a second device (Desktop ↔ Desktop / Desktop ↔ Mobile)
 
-When both devices are on the same local network, use **nearby discovery**. On desktop or iOS, open **Devices → Add device**. On Android 14 or later, open **Devices → Add device → Nearby**. Select the other device’s 4-digit temporary label, verify the full fingerprint, and confirm on both sides. See [Devices & Pairing](../core-features/devices).
+When both devices are on the same local network, use **nearby discovery**. On desktop or iOS, open **Devices → Add device**. On Android 14 or later, Unic looks for nearby devices automatically during setup. Later, open **Devices → Add device → Nearby**. Select the other device’s 4-digit temporary label, verify the full fingerprint, and confirm on both sides. See [Devices & Pairing](../core-features/devices).
 
 <div className="my-4 flex justify-center">
   <img
@@ -52,7 +52,7 @@ The one-time **6-digit pairing code** expires within 5 minutes. Use the digits o
   </Tab>
   <Tab value="Desktop ↔ Mobile (iOS / Android)">
     - On iPhone or iPad, open **Devices → Add Device** and choose **Enter 6-digit code** or **Scan pairing QR code**. Then open **Devices → Devices awaiting approval** and select the other device. Compare the full fingerprint with the one on the computer. If every character matches, turn on **I verified the fingerprint** and tap **Approve and allow sync**.
-    - On Android, open **Devices → Add device**, choose **Enter a pairing code** or **Scan a QR code**, and tap **Request pairing**. Open the pending request in **Devices**. Compare the full fingerprint on both screens, then tap **Approve connection**.
+    - During Android setup, tap **Use cross-network sync** and choose **Enter a six-digit code** or **Scan a QR code**. After setup, open **Devices → Add device** instead. Submit the request, then open the pending request on the cross-network screen or in **Devices**. Compare the full fingerprints on both screens before tapping **Approve connection**.
     - Click **Confirm & Connect** on your computer to finish.
   </Tab>
   <Tab value="CLI">

@@ -2,6 +2,7 @@
 paths:
   - app/android/src/main/java/Pairing.kt
   - app/android/src/main/java/PairingNearby.kt
+  - app/android/src/main/java/GuidePairing.kt
   - app/android/src/main/java/DevicesPage.kt
   - app/harmonyos/shared/fingerprintCat.ts
   - app/ios/Unic/Devices.swift
@@ -112,6 +113,11 @@ Closing the LAN connection immediately after pairing or restarting offline
 does not discard the hint. On network recovery the ordinary peer handshake
 establishes the session and records the resolved address. See the
 [offline rendezvous rules](../contracts/sync-backend-contract.md#lan-direct-control-and-data).
+
+Android setup uses the same Nearby window and fingerprint review as the
+Devices tab. Switching to cross-network setup closes the window. Choosing
+a temporary label only selects a peer. Neither the onboarding screen nor
+its completion flag grants trust.
 
 After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. One [foreground window](../../engine/internal/transport/lan/discovery/window.go) owns all eligible interfaces. Each first-contact socket retains its local scan lifetime and deadline so a replacement cannot accept a delayed handshake. The window merges observations by full temporary instance across interfaces and refuses ambiguous labels. Only the selected interface can carry the proof. Its retirement is serialized with the local approval transaction. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
 

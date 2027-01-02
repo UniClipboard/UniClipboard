@@ -58,7 +58,23 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cloudCallback(uri: Uri) = sections.cloudCallback(uri)
 
-    fun receiveShare(intent: Intent) = incoming.receive(intent)
+    var showGuide by mutableStateOf(!BuildConfig.LAB && !prefs.getBoolean("guide-complete", false))
+        private set
+
+    fun completeGuide() {
+        sections.handle(SectionAction.Tab(AppTab.Home))
+        prefs.edit { putBoolean("guide-complete", true) }
+        showGuide = false
+    }
+
+    fun receiveShare(intent: Intent) {
+        // An external share owns this launch. Do not mark the first-run flow complete.
+        if (showGuide) {
+            sections.handle(SectionAction.Tab(AppTab.Home))
+            showGuide = false
+        }
+        incoming.receive(intent)
+    }
 
     fun presentShare(expected: SendPanel) {
         if (!canLaunch() || send.busy || sections.state.saving || overlays.saving ||

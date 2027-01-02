@@ -14,6 +14,12 @@
 
 发行构建先用 `UNIC_MOBILE_VARIANT=production UNIC_MOBILE_RELEASE_PLATFORM=android` 和目标 ABI 构建 Go 绑定。Gradle 通过 Python 3.11+ 读取 [产品元数据](../../release/products.toml)。APK 与 AAB 均未签名。[发布工作流](../../.github/workflows/release-android.yml)沿用已有上传密钥，直装 APK 复用[公开的签名轮换证明](../../release/android-signing-lineage.b64)。构建无需旧私钥或 Expo 模板。不要把密钥存入源码。
 
+### 首次使用引导
+
+首次正常打开时，左右滑动三页介绍，或跳过介绍。除 F-Droid 外，先选择是否分享使用数据。随后默认查找附近设备，点击底部跨网络同步可扫码、输入配对码或显示本机配对码。核对指纹后才批准。可以暂不配对，通知和电池优化也可跳过。完成页点击开始使用后，下次直接进入历史。外部分享启动不写入完成标记，Lab 不展示引导。
+
+在专用空白模拟器上用系统浅色、深色和不同动态配色分别核对介绍、隐私、附近和完成页。半途反向拖动应还原图形。选择暂不分享、切换跨网、暂不配对、跳过权限后，确认汇总与系统状态一致，冷启动进入历史。配对与权限必须使用明确授权的目标。独立组件测试为 `FirstRunUiTest`，不需要真实设备或授权。
+
 ### 直装 APK 覆盖升级
 
 正式包名为 `app.uniclipboard.android`，首次原生发版的构建号必须高于 273 和渠道中所有已发构建号。通过正常发版流程生成新构建号。签名时保留 v3 和 `--rotation-min-sdk-version 28`。公开证明取自已经验签的 [272](https://github.com/UniClipboard/UniClipboard/releases/tag/android/v3.9.0-build.272) 和 [273](https://github.com/UniClipboard/UniClipboard/releases/tag/android/v3.10.0-build.273) APK。使用 Android Build Tools 36.0.0 的 `apksig`，调用 `SigningCertificateLineage.readFromApkFile(apk).writeToFile(output)` 后做 Base64 编码。工作流固定解码后文件的 SHA-256，并逐一对比每个签名 APK 的证书和授权标记。签名失败时禁止换证书或提示用户卸载重装。

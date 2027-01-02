@@ -608,6 +608,13 @@ from `unic-engine.aar`, uses Camera2 and ZXing Core for pairing and uses
 `android.icu.text.BreakIterator` for text selection. The clients keep
 fingerprint approval and setup decisions in the Engine.
 
+Android first-run setup runs inside HomeRoute using the active Material color
+scheme with Material 3 Expressive controls and motion. The pager drives AndroidX
+path interpolation and text transforms in both directions. Setup delegates privacy
+and pairing to the existing section controller and reads host permissions again
+after returning from system UI. Completing the summary records a local flag.
+An external share can enter the send flow without completing setup.
+
 The iOS history view reserves a noninteractive placeholder for each confirmed
 Photos selection while the host stages and commits the file. After commit,
 the first history page matches the submission's history ID to a saved record.

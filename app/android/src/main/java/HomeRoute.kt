@@ -144,5 +144,7 @@ internal fun HomeRoute(model: HomeViewModel) {
             model.onAction(action, timeout)
         }
     }
-    HomeContent(state, dispatch)
+    if (model.showGuide) {
+        FirstRun(state, dispatch, model::completeGuide)
+    } else HomeContent(state, dispatch)
 }

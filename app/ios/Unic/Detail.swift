@@ -95,6 +95,11 @@ struct DetailTextBody: View {
                   Label(ux("common.action.copy"), systemImage: "doc.on.doc")
                 }
               }
+            } preview: {
+              Text(verbatim: String(preview.sections[index].prefix(180)))
+                .lineLimit(5)
+                .frame(width: 240, alignment: .leading)
+                .padding()
             }
         }
       }

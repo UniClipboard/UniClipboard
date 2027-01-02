@@ -28,11 +28,7 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
-      intent: >-
-        ${{ (startsWith(github.event.pull_request.head.ref, 'release/android-') ||
-            startsWith(github.event.pull_request.head.ref, 'release/ios-') ||
-            startsWith(github.event.pull_request.head.ref, 'release/harmonyos-') ||
-            startsWith(github.event.pull_request.head.ref, 'release/mobile-')) && 'mobile' || 'desktop' }}
+      intent: ${{ github.event.pull_request.head.ref }}
       source_sha: ${{ github.event.pull_request.head.sha }}
 
   dispatch:

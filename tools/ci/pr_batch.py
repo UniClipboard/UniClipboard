@@ -96,10 +96,29 @@ def next_batch(cursor, head):
     return []
 
 
+# The same plan drives scheduling and validation of the completed jobs.
+MOBILE = ("ios", "android", "harmonyos")
+PRODUCTS = ("cli", "desktop", *MOBILE)
+SCOPES = {**{p: (p,) for p in PRODUCTS}, "mobile": MOBILE, "both": PRODUCTS, "full": PRODUCTS}
+
+
 def release_intent(value):
-    if value not in ("mobile", "desktop", "both"):
-        raise ValueError("expected mobile, desktop or both")
+    if value not in SCOPES or value == "full":
+        raise ValueError("unknown release product")
     return value
+
+
+def plan(intent):
+    products = SCOPES[intent]
+    platforms = [p for p in products if p in ("ios", "android")]
+    jobs = [p for p in products if p in ("cli", "harmonyos")]
+    if platforms:
+        jobs.append("mobile")
+    if "desktop" in products:
+        jobs.extend(("desktop_designspec", "packages", "nix", "vendor"))
+    if intent == "full":
+        jobs.extend(("full", "formal"))
+    return jobs, platforms
 
 
 def daily_check():
@@ -108,7 +127,10 @@ def daily_check():
 
 def emit(batch):
     batch = {"intent": "full", **batch}
+    jobs, platforms = plan(batch["intent"])
     with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+        print("checks=" + json.dumps(jobs), file=f)
+        print("platforms=" + json.dumps(platforms), file=f)
         for key in ("source", "base", "intent"):
             print(f"{key}={batch[key]}", file=f)
     print("Verification", batch["intent"], batch["source"], [pr["number"] for pr in batch["prs"]])
@@ -191,12 +213,10 @@ def claim(oid, state, run):
             raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
         gate = {"source": release, "base": "", "run": run, "status": "running", "intent": intent}
         scopes = state.setdefault("packages", {}).setdefault(release, {})
-        if intent == "both":
-            # A joint claim takes precedence over older scopes, but their
-            # jobs still own the right to record their exact outcomes.
-            for product in ("mobile", "desktop"):
-                if product in scopes:
-                    scopes[product]["superseded_by"] = run
+        # Superseded finalizers may still record outcomes for audit.
+        for name, older in scopes.items():
+            if set(SCOPES[name]) < set(SCOPES[intent]):
+                older["superseded_by"] = run
         scopes[intent] = gate
         save(oid, state)
         emit(dict(gate, prs=[]))
@@ -254,7 +274,7 @@ def claim(oid, state, run):
     emit(batch)
 
 
-def finish(oid, state, run, success):
+def finish(oid, state, run):
     release = os.getenv("RELEASE_SOURCE")
     intent = release_intent(os.environ["RELEASE_INTENT"]) if release else "full"
     daily = daily_check()
@@ -275,12 +295,13 @@ def finish(oid, state, run, success):
     if batch["run"] != run or batch["source"] != os.environ["SOURCE_SHA"]:
         raise ValueError("refusing to finalize a different batch")
     checks = json.loads(os.getenv("CHECK_RESULTS", "{}"))
+    required, platforms = plan(intent)
+    success = all(checks.get(job, {}).get("result") == ("success" if job in required else "skipped")
+                  for job in plan("full")[0])
     pixels = checks.get("desktop_designspec", {}).get("result") == "success"
-    if intent != "mobile":
-        success = success and pixels
     mobile = checks.get("mobile", {})
     ios_pixels = mobile.get("outputs", {}).get("ios_pixels") if mobile.get("result") == "success" else None
-    if intent != "desktop":
+    if "ios" in platforms:
         success = success and ios_pixels == batch["source"]
     batch["status"] = "success" if success else "failure"
     if not success and not daily and not release:
@@ -289,19 +310,19 @@ def finish(oid, state, run, success):
             "checks": [f"{name} ({job['result']})" for name, job in checks.items() if job["result"] != "success"],
         })
     if release:
-        if intent != "mobile":
+        if "desktop" in SCOPES[intent]:
             batch["desktop_designspec"] = pixels
-        if intent != "desktop":
+        if "ios" in platforms:
             batch["ios_pixels"] = ios_pixels
         # Only evidence that predates this boundary can use the earlier-pin exception.
         if active := state.get("active"):
             batch["overlap"] = active["prs"][-1]["sha"]
-        batch.update(controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
+        batch.update(checks=required, controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
     else:
         state.get("packages", {}).pop(batch["source"], None)
         state.setdefault("gates", {})[batch["source"]] = {
             "source": batch["source"], "base": batch["base"], "run": run, "status": batch["status"],
-            "formal": success, "desktop_designspec": pixels, "ios_pixels": ios_pixels,
+            "checks": required, "formal": success, "desktop_designspec": pixels, "ios_pixels": ios_pixels,
             "controller": git("rev-parse", "HEAD"), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
         }
     if success and daily:
@@ -326,7 +347,7 @@ def main():
     if sys.argv[1] == "claim":
         claim(oid, state, run)
     elif sys.argv[1] == "finish":
-        finish(oid, state, run, os.environ["SUCCESS"] == "true")
+        finish(oid, state, run)
     elif sys.argv[1] == "repair":
         repair(oid, state)
     else:

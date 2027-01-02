@@ -21,15 +21,18 @@ black and white icon in each platform’s production asset catalog.
 
 [Mobile build and acceptance](../../.github/workflows/check-mobile.yml) runs
 for each ten-PR batch, the daily fallback, weekly and on manual dispatch.
-Mobile release packaging also runs this workflow with the standalone Engine
-job disabled. The full workflow verifies mobile
+iOS and Android releases each run only their own native build, preflight
+collection and tests. Combined mobile releases run both platforms and the
+HarmonyOS invitation preparation check. An independent HarmonyOS release
+uses that preparation check alone. Release packaging skips the separate
+mobile Engine job. The full workflow verifies mobile
 bindings, the Engine boundary and the native mobile builds. iOS runs the [pixel gate](../../app/ios/README.md#iphone-pixel-gate)
 on roots, settings and registered direct presentations in both appearances
 before its native Simulator suite. The iOS job checks the completed suite
 receipt against the light and dark reports and the clean build and test source.
 The release gate requires the resulting `ios_pixels` commit in the verification
-record for mobile, joint and full acceptance. A successful Android job alone
-cannot authorize a mobile release.
+record whenever the selected products include iOS. A successful Android
+job alone cannot authorize an iOS or combined mobile release.
 
 Android builds directly in `app/android` and archives the
 minified Dev APK, debug APK, instrumentation APK and source receipt together.

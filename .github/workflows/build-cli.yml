@@ -251,7 +251,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.bundled && '["headless","desktop"]' || '["headless","release"]') }}
+        # Ordinary CI covers both products. Distribution verifies only its own release path.
+        suite: >-
+          ${{ fromJSON(inputs.bundled && '["headless","desktop"]'
+              || inputs.distribution && '["headless","release"]'
+              || '["headless","release","desktop"]') }}
     steps:
       - uses: actions/checkout@v6
         with:

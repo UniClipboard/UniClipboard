@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 export const only = "ios";
 export const title = "iPhone floating tabs across directed transitions and reselection";
 
-export default async function run({ device, expect, id, param, screen }) {
+export default async function run({ device, expect, id, param, tapSwitch }) {
   const tabs = ["Clipboard", "Devices", "Preferences"].map(key => id("main-tab-" + key));
   const destinations = ["home-menu", "devices-join", "settings-auto-apply"];
   const viewport = await device.viewport();
@@ -33,9 +33,7 @@ export default async function run({ device, expect, id, param, screen }) {
     if (exerciseToggle) {
       const original = await toggle.isChecked();
       for (const [name, checked] of [["changed", !original], ["restored", original]]) {
-        const { x, y, width, height } = toggleBox;
-        // Tap the exposed end of the track, clear of the draggable thumb.
-        await screen.tapAt({ x: Math.round(x + width - (checked ? 12 : 50)), y: Math.round(y + height / 2) });
+        await tapSwitch(toggle);
         if (checked) await expect(toggle).toBeChecked();
         else await expect(toggle).not.toBeChecked();
         await delay(2000);

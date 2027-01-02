@@ -34,6 +34,25 @@ class ClipboardObservationTest {
         assertFalse(position.baselineOnly(0))
     }
 
+    @Test fun automaticReceiveRetriesFailedRecoveryOnlyWhileActive() {
+        position.baseline("initial") {}
+        assertThrows(IllegalStateException::class.java) {
+            position.advance<Unit> { error("lost apply acknowledgement") }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            position.baseline("failed") { error("baseline unavailable") }
+        }
+        assertFalse(position.prepareApply(automatic = true, suspended = true) { fail() })
+        assertTrue(position.uncertain)
+        assertTrue(position.prepareApply(automatic = true, suspended = false) {
+            position.baseline("recovered") {}
+        })
+        assertFalse(position.uncertain)
+        assertEquals("recovered", position.epoch)
+        assertEquals(1L, position.sequence)
+        assertTrue(position.prepareApply(automatic = true, suspended = false) { fail() })
+    }
+
     @Test fun ambiguousSubmissionRequiresANewBaseline() {
         position.baseline("old") {}
         assertThrows(IllegalStateException::class.java) {

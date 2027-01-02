@@ -31,6 +31,12 @@ internal class ClipboardObservation {
 
   fun baselineOnly(copiedAt: Long): Boolean = resumeAt != 0L && copiedAt <= resumeAt
 
+  inline fun prepareApply(automatic: Boolean, suspended: Boolean, recover: () -> Unit): Boolean {
+    if (automatic && suspended) return false
+    if (uncertain) recover()
+    return true
+  }
+
   fun baseline(newEpoch: String, submit: () -> Unit) {
     try {
       submit()

@@ -728,7 +728,8 @@ or before the resume time, or an initial snapshot without a timestamp, only
 establishes the new baseline. A newer first copy can enter history immediately.
 The host confirms sequence advances after Engine acknowledgement. If the
 result is uncertain, it attempts one baseline with the same content without
-resubmitting the change. Automatic writes still require the live clipboard
+resubmitting the change. If that baseline also fails, a subsequent active
+receive retries it before requesting a ticket. Automatic writes still require the live clipboard
 version check. After three consecutive background failures the host requests
 a separate clipboard alert. Shizuku poll errors and inaccessible image
 sources count only for a current read. Receiving alone keeps the alert

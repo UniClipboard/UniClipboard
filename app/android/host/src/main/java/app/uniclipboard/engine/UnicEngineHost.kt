@@ -1427,8 +1427,9 @@ internal object UnicEngineHost {
     val parts = item.getJSONObject("content").getJSONArray("parts")
     val catchup = item.optString("delivery_mode") == "catchup"
 
-    if (automatic && (isEngineSuspended || observation.uncertain)) return "{\"applied\":false}"
-    if (observation.uncertain) setObservationBaseline(eng)
+    if (!observation.prepareApply(automatic, isEngineSuspended) { setObservationBaseline(eng) }) {
+      return "{\"applied\":false}"
+    }
     val expectedEpoch = observation.epoch
     val expectedSeq = observation.sequence.toString()
     val beginReq = JSONObject()

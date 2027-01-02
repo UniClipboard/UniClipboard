@@ -963,7 +963,10 @@ internal object UnicEngineHost {
     try {
       eng.setRuntimeState("suspended")
       if (entering) {
-        observation.reset()
+        observation.reset(
+          backgroundSending = BackgroundSyncPrefs.enabled(app) &&
+            BackgroundSyncPrefs.backgroundUpload(app) && BackgroundSyncPrefs.automaticCapture(app),
+        )
         failedForegroundClipboardVersion = null
         isEngineSuspended = true
       }

@@ -10,7 +10,7 @@ class ClipboardObservationTest {
         position.baseline("old") {}
         position.advance { assertEquals(2L, it) }
         val old = position.generation
-        position.reset()
+        position.reset(backgroundSending = true)
         assertNotEquals(old, position.generation)
         assertEquals("", position.epoch)
         assertEquals(0L, position.sequence)
@@ -23,6 +23,15 @@ class ClipboardObservationTest {
         position.baseline("fresh") {}
         assertFalse(position.baselineOnly(0))
         assertEquals(1L, position.sequence)
+    }
+
+    @Test fun foregroundOnlyCaptureAcceptsCopiesMadeWhileAway() {
+        position.reset(backgroundSending = false)
+        val suspended = position.generation
+        position.resume(100)
+        assertNotEquals(suspended, position.generation)
+        assertFalse(position.baselineOnly(90))
+        assertFalse(position.baselineOnly(0))
     }
 
     @Test fun ambiguousSubmissionRequiresANewBaseline() {

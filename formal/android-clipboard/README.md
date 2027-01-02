@@ -1,6 +1,6 @@
 # Android clipboard resume
 
-F2. One Android worker and one Engine cross one suspension with a pending
+F2. One Android worker and one Engine cross one suspension of configured background sending with a pending
 read. Positions encode no observer (0), a baseline (1) and a change (2).
 `CurrentRead` excludes callbacks from a retired monitor. `BaselineOnly`
 excludes paused copies from dispatch. `Aligned` covers the position check

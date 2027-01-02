@@ -12,7 +12,10 @@ internal class ClipboardObservation {
   var uncertain = false
     private set
 
-  fun reset() {
+  private var pausedSending = false
+
+  fun reset(backgroundSending: Boolean = false) {
+    pausedSending = backgroundSending
     epoch = ""
     sequence = 0L
     uncertain = false
@@ -21,7 +24,8 @@ internal class ClipboardObservation {
   }
 
   fun resume(now: Long) {
-    resumeAt = now
+    resumeAt = if (pausedSending) now else 0L
+    pausedSending = false
     generation++
   }
 

@@ -721,7 +721,9 @@ While monitoring remains enabled, foreground and background transitions keep
 the Shizuku polling baseline so a copy made during the transition can be
 observed by the next poll.
 When Android suspends the Engine, the host retires the clipboard epoch and
-discards pending reads from that monitor generation. On resume, a copy at
+discards pending reads from that monitor generation. When the user relies
+on foreground capture alone, returning to the app still admits a new copy
+made while away. When background sending was paused, a copy at
 or before the resume time, or an initial snapshot without a timestamp, only
 establishes the new baseline. A newer first copy can enter history immediately.
 The host confirms sequence advances after Engine acknowledgement. If the

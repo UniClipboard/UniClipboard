@@ -15,6 +15,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -165,6 +166,17 @@ class ClipboardResumeTest {
             failAfterAcceptance()
             verifyPosition(7 + cycles)
             capture("after-acceptance", System.currentTimeMillis(), 8 + cycles)
+            BackgroundSyncPrefs.setEnabled(app, false)
+            host.onActivityEntersForeground(app) { false }
+            withContext(host.engineDispatcher) { assertFalse(host.isEngineSuspended) }
+            host.onActivityEntersBackground(app)
+            withContext(host.engineDispatcher) { assertTrue(host.isEngineSuspended) }
+            val copiedAway = System.currentTimeMillis()
+            host.onActivityEntersForeground(app) { false }
+            withContext(host.engineDispatcher) {
+                assertFalse(host.isEngineSuspended)
+                assertFalse(host.observation.baselineOnly(copiedAway))
+            }
         } finally {
             try {
                 if (!wifi()) switchWifi(true, false)

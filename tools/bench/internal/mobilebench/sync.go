@@ -165,8 +165,31 @@ func (lab *Lab) syncRound(ctx context.Context, side, raw string) (metrics []samp
 	return lab.validateSync(side, record)
 }
 
+type senderDiagnostic struct {
+	failure error
+}
+
+func (diagnostic *senderDiagnostic) Write(data []byte) (int, error) {
+	message := strings.TrimSpace(string(data))
+	if reason, found := strings.CutPrefix(message, "latency fixture: "); found {
+		switch reason {
+		case "pairing failed", "enable sender audit", "relay counter unavailable", "invalid relay counter",
+			"import PNG", "submit PNG", "flush audit", "list audit", "read audit", "duplicate route result",
+			"timed out: route result", "query history", "unexpected remote record", "invalid blob", "invalid payload", "read history":
+			diagnostic.failure = errors.New("D5 sender: " + reason)
+		default:
+			if strings.HasPrefix(reason, "wrong completion:") {
+				diagnostic.failure = errors.New("D5 sender: wrong completion")
+			}
+		}
+	}
+	return len(data), nil
+}
+
 func (lab *Lab) transfer(ctx context.Context, side, dir string, record *syncProof) (err error) {
 	sender := exec.CommandContext(ctx, filepath.Join(lab.tools, "sender"), "d5", dir)
+	var diagnostic senderDiagnostic
+	sender.Stderr = &diagnostic
 	sender.Env = append(os.Environ(), "IN_TS_TEST=true", "TS_DEBUG_NEVER_DIRECT_UDP="+strconv.FormatBool(lab.Route == "derp"))
 	input, err := sender.StdinPipe()
 	if err != nil {
@@ -183,6 +206,9 @@ func (lab *Lab) transfer(ctx context.Context, side, dir string, record *syncProo
 		if sender.ProcessState == nil {
 			_ = sender.Process.Kill()
 			_ = sender.Wait()
+		}
+		if err != nil && diagnostic.failure != nil {
+			err = errors.Join(err, diagnostic.failure)
 		}
 	}()
 	request, response := json.NewEncoder(input), json.NewDecoder(output)

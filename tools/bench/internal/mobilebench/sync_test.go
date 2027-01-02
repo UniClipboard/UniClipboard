@@ -10,6 +10,25 @@ import (
 	"github.com/uniclipboard/unic/e2e/mobile/d5"
 )
 
+func TestD5SenderDiagnostic(t *testing.T) {
+	for input, want := range map[string]string{
+		"latency fixture: read audit\n":                      "D5 sender: read audit",
+		"latency fixture: wrong completion: private details": "D5 sender: wrong completion",
+		"latency fixture: read audit private details":        "",
+		"unrelated output":                                   "",
+	} {
+		var diagnostic senderDiagnostic
+		size, err := diagnostic.Write([]byte(input))
+		var got string
+		if diagnostic.failure != nil {
+			got = diagnostic.failure.Error()
+		}
+		if err != nil || size != len(input) || got != want {
+			t.Fatal("unexpected sender diagnostic")
+		}
+	}
+}
+
 func testSyncProof(t *testing.T) (Lab, syncProof) {
 	t.Helper()
 	build := Build{Bundle: pkg, Probe: "d5-local-derp-v1", Arch: "arm64", Configuration: "Release"}

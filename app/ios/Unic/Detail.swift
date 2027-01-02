@@ -242,7 +242,7 @@ struct Detail: View {
       guard kind == .text || kind == .url else { return }
       do {
         let (body, clipped) = try await state.fullText(clip.id)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !body.isEmpty else { return }
         let preview = await DetailText.measure(body, id: clip.id, truncated: clipped)
         guard !Task.isCancelled else { return }
         detailText = preview

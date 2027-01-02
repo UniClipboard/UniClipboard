@@ -173,7 +173,7 @@ struct TabletDetail: View {
           do {
             if item.displayKind == .text || item.displayKind == .url {
               let value = try await state.fullText(item.id)
-              guard !Task.isCancelled else { return }
+              guard !Task.isCancelled, !value.0.isEmpty else { return }
               let preview = await DetailText.measure(value.0, id: item.id, truncated: value.1)
               if !Task.isCancelled { detailText = preview }
             }

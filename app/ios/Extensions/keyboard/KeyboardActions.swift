@@ -60,6 +60,11 @@ extension KeyboardViewController {
         }
       } else {
         self.reloadFromStore()
+        if self.syncIndicator == .error {
+          self.syncIndicator = .connecting
+          self.renderRail()
+          self.engineSession.start(autoSyncEnabled: self.preferences.autoSyncEnabled, strings: self.strings)
+        }
       }
     }
   }

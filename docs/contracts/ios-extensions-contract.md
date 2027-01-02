@@ -68,6 +68,9 @@ Each target shows its own state. Local history loads and manual refresh
 progress leave connectivity unchanged. Read failure or degraded startup
 clears stale online indications. A new keyboard appearance starts with
 unknown status and ignores results from earlier appearances.
+With Full Access, Retry after a startup error starts the session again with
+the current sync preference. During startup, repeated taps cannot start
+another session. A live session refreshes its snapshot in place.
 
 The iOS Keyboard Extension targets iOS 16.4, matching the host app.
 Without Full Access, it reads text and links from the

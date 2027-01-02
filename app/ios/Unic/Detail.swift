@@ -68,17 +68,30 @@ struct DetailText: Sendable {
 // A single Text can block the first frame for minutes on a multi-MiB line.
 struct DetailTextBody: View {
   let preview: DetailText?
-  let fallback: String
+  let clip: Clip
+  @EnvironmentObject private var state: AppState
 
   var body: some View {
-    if let preview, preview.sections.count > 1 {
+    if let preview, preview.sections.count > 1 || preview.truncated {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(preview.sections.indices, id: \.self) { index in
+          // Native selection copies only this Text. Copy the complete record instead.
           Text(verbatim: preview.sections[index])
+            .contextMenu {
+              if clip.canCopy {
+                Button {
+                  state.perform { try await state.host.copyHistory(clip.id) }
+                } label: {
+                  Label(ux("common.action.copy"), systemImage: "doc.on.doc")
+                }
+              }
+            }
         }
       }
+    } else if let preview {
+      Text(verbatim: preview.sections[0]).textSelection(.enabled)
     } else {
-      Text(verbatim: preview?.sections.first ?? fallback)
+      Text(verbatim: clip.title)
     }
   }
 }
@@ -160,7 +173,7 @@ struct Detail: View {
             } else {
               let preview = detailText.flatMap { $0.id == clip.id ? $0 : nil }
               if let preview { DetailTextStats(bodyText: preview) }
-              DetailTextBody(preview: preview, fallback: clip.title).lineSpacing(6).textSelection(.enabled)
+              DetailTextBody(preview: preview, clip: current).lineSpacing(6)
                 .font(.body).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                 .padding(18).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
             }

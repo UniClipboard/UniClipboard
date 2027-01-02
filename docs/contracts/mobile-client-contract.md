@@ -35,7 +35,9 @@ Engine reports truncation, a notice above the body identifies character
 and line counts as preview-only. Both views count Swift characters and
 treat CRLF as a single line break. The views lay out long bodies in lazy
 sections of at most 4,096 characters. Counts span all sections and exclude
-layout wraps. The history copy action still uses the original record.
+layout wraps. Long-press Copy on a section or a truncated preview uses the
+original history record, just like the toolbar. Only complete, single-section
+text enables native text selection.
 
 The native app reads the previous AsyncStorage preferences for capture,
 automatic application, history layout and appearance on first use. It preserves the

@@ -119,8 +119,8 @@ struct TabletDetail: View {
                 VStack(alignment: .leading, spacing: 10) {
                   let preview = detailText.flatMap { $0.id == item.id ? $0 : nil }
                   if let preview { DetailTextStats(bodyText: preview) }
-                  DetailTextBody(preview: preview, fallback: item.title).font(.subheadline).lineSpacing(4)
-                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                  DetailTextBody(preview: preview, clip: item).font(.subheadline).lineSpacing(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("workspace-preview")
                 }
               }

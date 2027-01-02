@@ -297,21 +297,34 @@ def main():
     with open(args.output, "x") as report:
         def record(stage, cycle=None):
             print(json.dumps(dict(stage=stage, cycle=cycle, timestamp=time.time())), file=report, flush=True)
-        try:
-            print(json.dumps(source_identity() | {"runner": sha(Path(__file__).read_bytes()),
-                                                  "cases": args.cases, "cycles": args.cycles}), file=report, flush=True)
-            with ExitStack() as cleanup:
-                lab.start(cleanup, report)
-                record("paired")
-                scenario(lab, record)
-                lab.peer_call("stop")
-                require(b"OK (1 test)" in lab.instrument.communicate(timeout=15)[0], "instrumentation verdict")
-            record("PASS")
-        except Exception as error:
+
+        def record_failure(error):
             record("FAIL")
             record(str(error) if isinstance(error, Failure) else type(error).__name__)
             for frame in traceback.extract_tb(error.__traceback__):
                 record(f"{frame.name}:{frame.lineno}")
+
+        first_error = None
+        try:
+            print(json.dumps(source_identity() | {"runner": sha(Path(__file__).read_bytes()),
+                                                  "cases": args.cases, "cycles": args.cycles}), file=report, flush=True)
+            with ExitStack() as cleanup:
+                try:
+                    lab.start(cleanup, report)
+                    record("paired")
+                    scenario(lab, record)
+                    lab.peer_call("stop")
+                    require(b"OK (1 test)" in lab.instrument.communicate(timeout=15)[0], "instrumentation verdict")
+                except Exception as error:
+                    first_error = error
+                    record_failure(error)
+                    raise
+            record("PASS")
+        except Exception as error:
+            if error is not first_error:
+                if first_error is not None:
+                    record("cleanup-error")
+                record_failure(error)
             if hasattr(lab, "instrument"):
                 for line in lab.instrument.communicate(timeout=10)[0].decode().splitlines():
                     if line.startswith(("at app.uniclipboard.", "at org.json.")):

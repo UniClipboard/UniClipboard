@@ -67,6 +67,7 @@ Use [Engine benchmarks](../../tools/bench/engine/README.md) for paired commit, m
 
 ## 7. 自动化门禁与提交纪律
 
+- **Validate downstream Go modules and test workspaces after shared changes**: When root Go imports, dependencies, or the declared toolchain change, resolve the affected nested modules and run their consuming builds or checks. In particular, check `bindings/go.mod` and `bindings/go.sum` for shared Engine imports, and keep Desktop-only codec dispatch out of packages imported by `bindings`. Generate temporary plugin test workspaces from the current module toolchain instead of hardcoding a Go patch version. A root-module pass does not establish that these consumers can load the combined module graph.
 - **Validate Nix vendor hashes on the exact dependency graph**: When the root `go.mod` or `go.sum` changes, update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` in the same change. Build both fixed-output derivations (`nix build --print-build-logs .#unic.goModules .#uniclipboard.goModules`) against the intended combined source, including after a merge. Use the hash reported by Nix rather than a hash derived only from direct Git module ZIPs. See [Nix vendor hash maintenance](../../nix/README.md#keeping-vendorhash-up-to-date).
 - **安装并保持 Lefthook 启用**：
   ```sh

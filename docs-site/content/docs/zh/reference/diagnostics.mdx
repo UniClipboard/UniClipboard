@@ -46,6 +46,12 @@ unic doctor        # 对配置档与后台服务执行只读体检
 - `submission` 表示 iOS 键盘或分享面板未能将发送任务加入队列。
 - `failure` 表示向某台设备发送失败或内容被拒收。看到 `lan_unreachable` 时，请检查两端的网络和[局域网直连授权](../core-features/devices#为已配对设备开启局域网直连)。
 
+如果发送前等待较久，请查看 `sync.peer_send` 中 `stage=route` 的记录。`route` 表示所选路径。以下耗时均以毫秒为单位，跳过的步骤可能没有记录。
+
+- `lan_ms` 是局域网检查总耗时。若 `lan_result=no_candidate`，说明这次没有符合条件的局域网连接。
+- `lan_network_ms` 是等待局域网回复的时间。`lan_db_wait_ms` 是等待本机数据库可用的时间。`lan_auth_ms` 是其余授权检查时间。这三项已包含在 `lan_ms` 内。
+- `fallback_ms` 是切换到其他路径所花的时间，包含重新检查权限的时间。
+
 排查重复记录或接力同步时，请在本机日志中搜索以下两类记录。它们不会通过遥测上传，也不含剪贴板内容、文件名或设备标识。
 
 - `history.decision` 中的 `decision=exact_reuse` 表示更新了相同条目，`rich_echo` 表示保留了富文本原件。`group=joined` 表示图片加入了分组，`members` 是当时的原件数量。临时开启本机 `debug` 等级还可以查看跳过分组的原因。

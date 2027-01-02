@@ -50,6 +50,8 @@ Expand **Sync** to see the route, result, and any reason for failure for each de
 
 In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16 Pro` over P2P. For `Windows Desktop`, P2P timed out, and **Stored by Relay (unconfirmed)** confirms only relay storage.
 
+If you see **LAN check timed out** and **Switched to Relay** for the same device, Unic couldn’t confirm LAN Direct in time and used Relay instead. Check the receipt separately to see whether the device received the item.
+
 If a LAN Direct receipt is lost, the app can query the original result over a newly authenticated connection without resending the content. Delivery remains unconfirmed until the peer confirms receipt.
 
 <Callout>

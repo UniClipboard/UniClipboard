@@ -103,7 +103,10 @@ Because live sessions include that revision, the device service stops the old
 LAN session, publishes the current peer state and wakes LAN recovery. Reconnection
 uses the existing grants and sync policy. A manual reconnect advances
 the same revision without changing the alias or any grants. Both operations use
-the same session refresh. See `TestReconnectDeviceOnlyReplacesSelectedSession` and `TestSendAfterPeerRename`.
+the same session refresh. An offline peer starts a new dial cycle when its
+trust revision changes. If state publication fails, the existing refresh worker
+tries once more using current grants without repeating the device mutation.
+See `TestReconnectDeviceOnlyReplacesSelectedSession` and `TestSendAfterPeerRename`.
 
 ### Independent LAN binding storage
 

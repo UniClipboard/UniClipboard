@@ -44,6 +44,7 @@ type fakePeer struct {
 	dialed         rpc.Connect
 	partner        *fakePeer
 	tt             *testing.T
+	rejectOnce     error
 	nextConnectErr error
 }
 
@@ -59,6 +60,10 @@ func (f *fakePeer) Bind(_ context.Context, b rpc.Bind) error {
 func (f *fakePeer) ApplyState(_ context.Context, s rpc.SyncState) error {
 	f.pmu.Lock()
 	defer f.pmu.Unlock()
+	if err := f.rejectOnce; err != nil {
+		f.rejectOnce = nil
+		return err
+	}
 	if f.reject != nil {
 		return f.reject
 	}
@@ -142,6 +147,34 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 		t.Fatalf("network: %+v (%d)", s, c)
 	}
 	var _ = store.TrustRevoked
+}
+
+func TestDeviceSessionResetRetriesFailedPublication(t *testing.T) {
+	for _, failure := range []error{rpc.NewError(rpc.CodeInvalidArgument), context.DeadlineExceeded} {
+		n, peer, fp, _ := allowedPair(t)
+		id := peer.e.ident.DeviceID()
+		d, err := n.e.GetDevice(bg, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prev, count := fp.last()
+		if len(prev.Peers) != 1 {
+			t.Fatal("missing initial peer state")
+		}
+		fp.pmu.Lock()
+		fp.rejectOnce = failure
+		fp.pmu.Unlock()
+		if _, err := n.e.ReconnectDevice(bg, id, d.Revision); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "republish changed trust revision", func() bool {
+			state, applied := fp.last()
+			return applied == count+1 && len(state.Peers) == 1 && state.Peers[0].TrustRevision == prev.Peers[0].TrustRevision+1
+		})
+		if current, err := n.e.GetDevice(bg, id); err != nil || current.Revision != d.Revision+1 {
+			t.Fatal("retry repeated the device mutation")
+		}
+	}
 }
 
 func TestPeerStateRejectedKeepsLast(t *testing.T) {

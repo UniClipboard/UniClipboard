@@ -35,6 +35,7 @@ type Hooks struct {
 	HasLivePeerVersion     func(binding store.Binding, d store.Device) bool
 	RelayRouteReady        func(deviceID string) bool
 	SyncPeerStates         func()
+	ResetDeviceSessions    func(deviceID string)
 	StopLANPeer            func(deviceID string)
 	RevokeRelayPeer        func(deviceID string, remove bool)
 	OnBindingRemovedLocked func(b store.Binding)
@@ -297,8 +298,7 @@ func (s *Service) refreshDeviceSessions(d store.Device) (api.Device, *fault.Erro
 	id := d.ID
 	// Even a local alias bumps the device revision used by live sessions.
 	if d.Trust == store.TrustTrusted {
-		s.hooks.StopLANPeer(id)
-		s.hooks.SyncPeerStates()
+		s.hooks.ResetDeviceSessions(id)
 		s.wakeRestore()
 	}
 	s.hooks.OnDeviceChanged(id)

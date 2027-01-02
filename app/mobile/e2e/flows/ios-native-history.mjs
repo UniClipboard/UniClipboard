@@ -100,7 +100,13 @@ export default async function run(ctx) {
   if (refresh.filter(step => step.event === "sendRefresh").length !== 1) throw new Error("Refresh edge missed");
   await expect(id("send-close")).toBeVisible();
   await tap("send-close");
+  await expect(id("send-close")).toBeHidden();
   await tap("detail-back");
+  // The search controls reappear before the outgoing detail stops covering them.
+  await expect(id("detail-back")).toBeHidden();
+  await expect(input).toBeVisible();
+  await expect(card).toBeVisible();
+  await shot("search-after-detail");
   await tap("history-search-close");
   await expect(input).toBeHidden();
   await clipboard(ctx, "clipboard-fixture-confirmed");

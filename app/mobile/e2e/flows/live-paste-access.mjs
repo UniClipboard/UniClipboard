@@ -11,17 +11,30 @@ export async function openClipboardSettings({ text, screen, id }) {
   await clipboardSettings.tap();
 }
 
+// A short synthesized touch can hit UISwitch without delivering valueChanged
+// on a busy simulator. Press once on the trailing switch and verify the result.
+export async function setAutoPush({ device, expect, id }, enabled) {
+  const toggle = id("settings-auto-push");
+  await expect(toggle).toBeVisible();
+  if (await toggle.isChecked() !== enabled) {
+    const box = await toggle.boundingBox();
+    if (!box || box.width < 24 || box.height <= 0) throw new Error("Missing auto-push switch bounds");
+    await device.unstable_raw.client.interactions.longPress({
+      x: Math.floor(box.x + box.width - Math.min(24, box.width / 2)),
+      y: Math.floor(box.y + box.height / 2),
+      durationMs: 350,
+    });
+  }
+  await expect(toggle).toBeVisible();
+  if (enabled) await expect(toggle).toBeChecked();
+  else await expect(toggle).not.toBeChecked();
+}
+
 export default async function allowPaste(ctx) {
-  const { app, device, screen, expect, bundleId, id, text, tapSwitch, retry } = ctx;
+  const { app, device, screen, expect, bundleId, id, text } = ctx;
   await text(/Settings|设置/).tap();
   await expect(id("settings-auto-push")).toBeVisible({ timeout: 20000 });
-  await retry(1, async () => {
-    if (await id("settings-auto-push").isVisible() && await id("settings-auto-push").isChecked() === true) {
-      await tapSwitch(id("settings-auto-push"));
-    }
-    await expect(id("settings-auto-push")).toBeVisible();
-    await expect(id("settings-auto-push")).not.toBeChecked();
-  });
+  await setAutoPush(ctx, false);
   await text(/^(Clipboard|剪贴板)$/).tap();
   await clipboard(ctx, "clipboard-fixture-permission");
   await device.openApp(bundleId);

@@ -6,15 +6,23 @@ from pathlib import Path
 from PIL import Image
 
 from . import transitions
-from .laws import Law, Violation, authentic, require, motion, stable, unchanged
+from .laws import Law, Violation, authentic, local_action, require, motion, stable, unchanged
 
 
-def verify(report, folder, frame, allowed, controls, check_selection):
+def verify(report, folder, frame, allowed, controls, check_selection, scale):
     sample = report["records"][0]["samples"][0]
     move = report["moves"][0]
 
     # Never count a different failure as proof of sensitivity.
     def inject(fault):
+        if fault == "form-disabled":
+            actions = {item["action"]: item for item in report["interactions"]}
+            name = "settings-externalAccess-enabled"
+            original = Image.open(folder / f"{name}-before.png").convert("RGB")
+            damaged = Image.open(folder / f"{name}-change-pending.png").convert("RGB")
+            other = tuple(actions["settings-externalAccess-read"]["bounds"])
+            damaged.paste(damaged.crop(other).point(lambda value: (value + 255) // 2), other)
+            return local_action(original, damaged, actions[name]["bounds"], scale, [], None)
         if fault in ("guessed-action", "black-frame", "stuck", "cut"):
             key = {"stuck": "phone-detail-close", "cut": "detail-words-open"}.get(fault, "settings-diagnostics-open")
             points = copy.deepcopy(report["traces"][key])

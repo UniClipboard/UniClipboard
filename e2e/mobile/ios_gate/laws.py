@@ -103,3 +103,22 @@ def unchanged(before, after, law, path, glass, allowed=None):
         if path:
             mask.save(path)
         raise Violation(law, f"{path and path.name} diff={bounds}")
+
+
+# Compare the entire window during a local action, including the interval
+# between accepting input and applying the result. A restored frame alone
+# cannot detect a transient change to the rest of the form.
+def local_action(before, current, bounds, scale, glass, path, dependent=None):
+    left, top, right, bottom = bounds
+    require(0 <= left < right <= before.width and 0 <= top < bottom <= before.height
+            and right - left <= 70 * scale and bottom - top <= 44 * scale,
+            Law.GEOMETRY, "invalid switch bounds")
+    region = (left - 4 * scale, top - 5 * scale, right + 4 * scale, bottom + 5 * scale)
+    if dependent:
+        x, y, end, base = dependent
+        require(0 <= x < end <= before.width and 0 <= y < base <= before.height
+                and end - x < before.width // 2 and base - y <= 44 * scale
+                and y > bottom, Law.LOCALITY, "invalid dependent label")
+        current = current.copy()
+        current.paste(before.crop(dependent), dependent)
+    unchanged(before, current, Law.LOCALITY, path, glass, region)

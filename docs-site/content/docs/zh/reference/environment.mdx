@@ -9,7 +9,7 @@ description: unic、unicd 与桌面端读取的环境变量，以及默认数据
 |---|---|
 | `UNIC_HOME` | 数据目录（数据库、配置、日志、插件），常用于运行隔离实例或第二个节点 |
 | `UNIC_SOCK` | 控制套接字路径，默认 `$UNIC_HOME/unic.sock` |
-| `UNIC_PROFILE` | 指定命名配置档，等同于全局参数 `--profile` |
+| `UNIC_PROFILE` | 在未使用 `--profile` 或 `UNIC_HOME` 时选择配置档 |
 | `UNIC_RENDEZVOUS_URL` | 配对码服务地址；[`config.toml`](./configuration) 中的 `rendezvous_url` 优先 |
 | `UNIC_RELAY_URL` | 供 `unicd` 读取的混合中转服务地址（公网推荐 HTTPS，本机/私网可用 HTTP） |
 | `UNIC_RELAY_ACCESS_KEY` | 手工 Cloud API Key（`uc_ak_...`）或自部署中转接入密钥的后备环境变量 |
@@ -52,11 +52,15 @@ Unix 套接字路径存在长度限制（macOS 约 104 字节）。设置 `UNIC_
 
 ## 默认数据目录
 
-未设置 `UNIC_HOME` 时，按以下顺序确定数据目录：
+即使版本号相同，正式版和开发版也默认分开保存设置和历史记录。正式版使用 `unic`，开发版使用 `unic-development`。如果你自定义了 `UNIC_HOME` 或 `UNIC_SOCK`，请为两个版本指定不同的路径。
 
-1. 可执行文件旁存在普通文件 `portable.dat` 时，使用同级 `data/` 目录（便携模式）。
-2. Linux AppImage 旁存在 `<AppImage 完整文件名>.unic` 目录（例如 `Unic.AppImage.unic`）时，将该目录作为便携数据目录（显式设置的 `UNIC_HOME` 或 `UNIC_PROFILE` 仍优先）。
-3. 否则使用系统配置目录下的 `unic`（开发构建为 `unic-development`）：
+命令行按以下顺序选择数据目录。使用第一个符合条件的选项。
+
+1. `--profile NAME` 指定的配置档。`--profile default` 选用当前版本的默认目录。
+2. `UNIC_HOME` 指定的目录。
+3. `UNIC_PROFILE` 指定的配置档。
+4. 便携目录。Linux AppImage 优先使用旁边已有的 `<AppImage 完整文件名>.unic` 目录。如果可执行文件旁有普通文件 `portable.dat`，则使用同级的 `data/`。
+5. 下表中的默认目录。开发版将末尾的 `unic` 换成 `unic-development`。
 
 | 系统 | 默认路径 |
 |---|---|

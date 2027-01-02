@@ -223,9 +223,268 @@ final class PixelScenes {
     delayed.append(sample())
   }
 
+  // Exercise real controls in the disposable profile. Never synthesize approval,
+  // network exposure, sign-in, telemetry consent, uploads or destructive actions.
+  private var interactions: [Fields] = []
+  private var pendingAction: String?
+  var draftVerified = false
+  private var rejectRead = false
+
+  private var buttonStates: [String: [Fields]] = [:]
+}
+
+extension PixelScenes {
+  func capturePendingAction() async throws {
+    guard let name = pendingAction else { return }
+    try await Task.sleep(for: .milliseconds(180))
+    try capture(name + "-pending")
+    pendingAction = nil
+  }
+
+  // These state fixtures exercise rendering only. No account or report request is sent.
+  private func exerciseButtonState(_ name: String) async throws {
+    command.send((name + "-fixture", true))
+    _ = try await wait(name + "-action")
+    for phase in ["before", "pending", "restored"] {
+      if phase != "before" { command.send((name + "-action", phase == "pending")) }
+      try await Task.sleep(for: .milliseconds(700))
+      try capture(name + "-" + phase)
+      buttonStates[name, default: []].append(sample())
+      if phase == "pending" {
+        command.send((name + "-wait", true))
+        try await Task.sleep(for: .milliseconds(750))
+        try capture(name + "-wait")
+        command.send((name + "-wait", false))
+        try await Task.sleep(for: .milliseconds(550))
+      }
+    }
+    command.send((name + "-fixture", false))
+    try await Task.sleep(for: .milliseconds(400))
+  }
+
+  // Read back independently of UISwitch.setOn. A disconnected or misordered
+  // binding must fail even if UIKit still displays the requested value.
+  private func confirmed(_ route: String, _ key: String, _ state: AppState) async throws -> Bool? {
+    if route == "settings-keyboard" {
+      let prefs = try await state.host.keyboardPreferences()
+      return ["auto": prefs.autoSyncEnabled, "sound": prefs.soundEnabled, "haptic": prefs.hapticEnabled][key]
+    }
+    return try await state.host.withEngine { engine -> Bool? in
+      if route == "settings-externalAccess" {
+        let config = try object(callGoString { engine.externalAccess("status", error: $0) })
+        return config[key == "enabled" ? key : "allow_" + key] as? Bool
+      }
+      let snapshot = try object(callGoString { engine.getState($0) })
+      guard let settings = snapshot["settings"] as? Fields,
+            let values = settings["value"] as? Fields else { return nil }
+      if route == "settings-history" {
+        guard let history = values["history"] as? Fields else { return nil }
+        if key == "cleanup" { return history["auto_cleanup"] as? Bool }
+        return (history["excluded_tags"] as? [String] ?? []).contains(key)
+      }
+      guard let sync = values["sync"] as? Fields else { return nil }
+      if route == "settings-developer" {
+        let policy = sync["transport_policy"] as? Fields
+        return policy?[key == "lan" ? "lan_direct" : key] as? Bool ?? true
+      }
+      return sync[key == "on-restore" ? "on_restore" : key] as? Bool
+    }
+  }
+
+  private func controls(_ view: UIView) -> [UISwitch] {
+    guard !view.isHidden, view.alpha > 0 else { return [] }
+    if let toggle = view as? UISwitch { return [toggle] }
+    return view.subviews.flatMap(controls)
+  }
+
+  private func switchesOnPage(_ window: UIWindow) -> [UISwitch] {
+    func box(_ view: UIView) -> CGRect { view.convert(view.bounds, to: window) }
+    return controls(window).filter { window.bounds.contains(box($0)) }.sorted { box($0).minY < box($1).minY }
+  }
+
+  private func preferenceKeys(_ route: String) -> [String] {
+    switch route {
+    case "settings-externalAccess": return ["enabled", "read", "write"]
+    case "settings-keyboard": return ["auto", "sound", "haptic"]
+    case "settings-sync": return ["enabled", "on-restore", "files", "introductions"]
+    case "settings-developer": return ["p2p", "cloud", "lan"]
+    case "settings-history": return ["cleanup", "starred", "pinned"]
+    default: return []
+    }
+  }
+
+  private func exerciseControls(_ route: String, state: AppState) async throws {
+    guard let window = visible("shell")?.window else { throw Failure.capture }
+    let names = preferenceKeys(route)
+    guard !names.isEmpty else { return }
+    var scroll: UIScrollView?
+    let originalOffset: CGPoint?
+    if route == "settings-keyboard" {
+      var ancestor = controls(window).first?.superview
+      while let view = ancestor {
+        if let list = view as? UIScrollView { scroll = list; break }
+        ancestor = view.superview
+      }
+      guard let scroll else { throw Failure.missing(route + "-scroll") }
+      originalOffset = scroll.contentOffset
+      let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+      scroll.setContentOffset(CGPoint(x: 0, y: max(scroll.contentOffset.y, bottom)), animated: false)
+      try await Task.sleep(for: .milliseconds(900))
+    } else { originalOffset = nil }
+    let toggles = switchesOnPage(window)
+    let offset = route == "settings-developer" ? 1 : 0
+    let extra = ["settings-externalAccess", "settings-sync"].contains(route) ? 1 : offset
+    guard toggles.count == names.count + extra else {
+      throw Failure.missing(route + "-controls-" + String(toggles.count))
+    }
+    if route == "settings-externalAccess" && (toggles[0].isOn || toggles[3].isOn) {
+      throw Failure.missing("expected closed loopback")
+    }
+    if offset == 1 && toggles[0].isOn { throw Failure.missing("expected default routing") }
+    for (position, key) in names.enumerated() {
+      let index = position + offset
+      try await exerciseSwitch(route, key, index, toggles, state)
+    }
+    if route == "settings-keyboard" || route == "settings-externalAccess" {
+      try await exercisePair(route, names, window, state)
+    }
+    if route == "settings-externalAccess" {
+      try await exerciseDraft()
+      try await exerciseSaveFailure(window, state)
+    }
+    if let originalOffset { scroll?.setContentOffset(originalOffset, animated: false) }
+  }
+
+  func checkPermissionWrite(_ key: String?) throws {
+    if rejectRead && key == "allow_read" {
+      rejectRead = false
+      throw CocoaError(.fileWriteNoPermission)
+    }
+  }
+
+  private func exerciseSaveFailure(_ window: UIWindow, _ state: AppState) async throws {
+    let route = "settings-externalAccess"
+    let controls = switchesOnPage(window)
+    guard controls.count == 4, !controls[0].isOn, !controls[3].isOn,
+          controls[1].isOn, controls[2].isOn, state.issue == nil else { throw Failure.missing("permission-defaults") }
+    rejectRead = true
+    for control in controls[1...2] {
+      control.setOn(false, animated: false)
+      control.sendActions(for: .valueChanged)
+    }
+    try await Task.sleep(for: .milliseconds(1600))
+    guard !rejectRead, state.issue != nil,
+          try await confirmed(route, "read", state) == true,
+          try await confirmed(route, "write", state) == false else { throw Failure.missing("permission-error") }
+    try capture("permission-error")
+    state.issue = nil
+    try await Task.sleep(for: .milliseconds(650))
+    let restored = switchesOnPage(window)
+    guard restored.count == 4, restored[1].isOn, !restored[2].isOn else { throw Failure.missing("permission-ui") }
+    restored[2].setOn(true, animated: false)
+    restored[2].sendActions(for: .valueChanged)
+    try await Task.sleep(for: .milliseconds(1200))
+    guard try await confirmed(route, "read", state) == true,
+          try await confirmed(route, "write", state) == true else { throw Failure.missing("permission-restore") }
+    try capture("permission-restored")
+  }
+
+  private func exerciseDraft() async throws {
+    for changed in [true, false] {
+      draftVerified = false
+      command.send(("port-edit", changed))
+      for _ in 0..<80 {
+        try await Task.sleep(for: .milliseconds(50))
+        command.send(("port-confirm", changed))
+        if draftVerified { break }
+      }
+      guard draftVerified else { throw Failure.missing("port-draft") }
+      try await Task.sleep(for: .milliseconds(500))
+      try capture(changed ? "port-draft" : "port-restored")
+    }
+  }
+
+  // Deliver the second input before the first task can commit its snapshot.
+  private func exercisePair(_ route: String, _ names: [String], _ window: UIWindow, _ state: AppState) async throws {
+    let baseline = switchesOnPage(window).map(\.isOn)
+    guard baseline.count >= 3 else { throw Failure.missing(route + "-pair") }
+    try capture(route + "-pair-before")
+    for (phase, order) in [("changed", [1, 2]), ("restored", [2, 1])] {
+      let current = switchesOnPage(window)
+      guard current.count == baseline.count else { throw Failure.missing(route + "-pair-size") }
+      for index in order {
+        guard current[index].isEnabled else { throw Failure.missing(route + "-pair-locked") }
+        current[index].setOn(!current[index].isOn, animated: false)
+        current[index].sendActions(for: .valueChanged)
+      }
+      try await Task.sleep(for: .milliseconds(1600))
+      for index in order {
+        let expected = phase == "changed" ? !baseline[index] : baseline[index]
+        guard try await confirmed(route, names[index], state) == expected else {
+          throw Failure.missing(route + "-pair-" + phase + "-" + names[index])
+        }
+      }
+      try capture(route + "-pair-" + phase)
+    }
+  }
+
+  private func exerciseSwitch(_ route: String, _ key: String, _ index: Int, _ toggles: [UISwitch],
+                              _ state: AppState) async throws {
+    guard let window = toggles[index].window else { throw Failure.capture }
+    let scale = window.screen.scale
+    func box(_ view: UIView) -> CGRect { view.convert(view.bounds, to: window) }
+    let name = route + "-" + key
+    let bounds = box(toggles[index])
+    let original = toggles[index].isOn
+    guard try await confirmed(route, key, state) == original else { throw Failure.missing(name + "-baseline") }
+    var status = CGRect.null
+    func observeStatus() {
+      if let label = visible("external-state") { status = status.union(box(label)) }
+    }
+    observeStatus()
+    try capture(name + "-before")
+    for (phase, value) in [("change", !original), ("restore", original)] {
+      let current = switchesOnPage(window)
+      guard current.count == toggles.count, current[index].isEnabled, current[index].isOn != value else {
+        throw Failure.missing(name + "-" + phase + "-input")
+      }
+      let action = name + "-" + phase
+      pendingAction = action
+      current[index].setOn(value, animated: false)
+      current[index].sendActions(for: .valueChanged)
+      for _ in 0..<100 {
+        if pendingAction == nil { break }
+        try await Task.sleep(for: .milliseconds(25))
+      }
+      // Allow the native switch spring to finish before the next baseline.
+      try await Task.sleep(for: .milliseconds(1500))
+      let result = switchesOnPage(window)
+      guard pendingAction == nil, result.count == toggles.count, result[index].isOn == value,
+            try await confirmed(route, key, state) == value else {
+        throw Failure.missing(action + "-result")
+      }
+      observeStatus()
+      try capture(action)
+    }
+    var record: Fields = ["action": name, "original": original,
+      "bounds": [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].map { Int(($0 * scale).rounded()) }]
+    if name == "settings-externalAccess-enabled", !status.isNull {
+      record["status"] = [status.minX, status.minY, status.maxX, status.maxY].map { Int(($0 * scale).rounded()) }
+    }
+    interactions.append(record)
+  }
+}
+
+extension PixelScenes {
   private func exercise(_ route: String, state: AppState, shell: AppNavigation, root: Bool) async throws {
     try await Task.sleep(for: .milliseconds(1100))
     if link != nil { try end() }
+    if route == "Clipboard" {
+      // The first full-size draw can change glass rounding even without a read.
+      // Keep it with the launch trace, then take the refresh baseline separately.
+      try capture(route + "-initial")
+      try await Task.sleep(for: .milliseconds(80))
+    }
     try capture(route + "-before")
     var samples = [sample()]
     inflight = nil
@@ -295,6 +554,7 @@ final class PixelScenes {
       try await exercise(route, state: state, shell: shell, root: false)
       let index = records.count - 1
       records[index]["entry"] = entry
+      if route == "support" { try await exerciseButtonState("report") }
       for child in children { try await visit(child, from: route) }
       begin(route + "-close", target: route)
       command.send((route, false))
@@ -311,6 +571,7 @@ final class PixelScenes {
       open.send(page)
       _ = try await wait("settings-" + page)
       try await settle()
+      if page == "account" { try await exerciseButtonState("quota") }
       try await visit(route, from: "settings-" + page)
       open.send("")
       try await settle()
@@ -401,6 +662,7 @@ final class PixelScenes {
           try await inspectLoad()
         }
         try await exercise("settings-" + route, state: state, shell: shell, root: false)
+        try await exerciseControls("settings-" + route, state: state)
         begin("settings-" + route + "-close", target: "settings-" + route)
         open.send("")
         try await Task.sleep(for: .milliseconds(550))
@@ -416,6 +678,8 @@ final class PixelScenes {
     catch { report["failedAfter"] = records.count }
     if link != nil { try? end() }
     holding = false
+    report["buttonStates"] = buttonStates
+    report["interactions"] = interactions
     report["traces"] = traces
     if report["theme"] == nil { report["records"] = records }
     try? JSONSerialization.data(withJSONObject: report).write(

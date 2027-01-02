@@ -22,8 +22,17 @@ extension Clip {
     return url
   }
 
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+  // Keep the age and byte count in the same detail label comparable across refreshes.
+  private static let sceneDate = ProcessInfo.processInfo.arguments.contains("-unic-pixel-scenes") ? Date() : nil
+#endif
+
   var age: String {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    let seconds = max(0, Int((Self.sceneDate ?? Date()).timeIntervalSince(date)))
+#else
     let seconds = max(0, Int(-date.timeIntervalSinceNow))
+#endif
     let intervals = [(86400, "daysAgo"), (3600, "hoursAgo"), (60, "minutesAgo"), (1, "secondsAgo")]
     guard seconds >= 5, let (unit, key) = intervals.first(where: { seconds >= $0.0 })
     else { return ux("history.time.justNow") }

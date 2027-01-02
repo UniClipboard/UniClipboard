@@ -56,6 +56,9 @@ extension AppState {
 
   func editSettings(relayAccessKey: String? = nil, _ edit: @escaping (inout Fields) throws -> Void) {
     perform {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      try await PixelScenes.shared.capturePendingAction()
+#endif
       try await self.host.withEngine { engine in
         let snapshot = try object(callGoString { engine.getState($0) })
         guard let settings = snapshot["settings"] as? Fields, let revision = settings["revision"],

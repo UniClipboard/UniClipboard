@@ -170,7 +170,18 @@ uses [eight laws](../../e2e/mobile/ios_gate/laws.py) to check both appearances,
 root and settings routes, motion samples and mounted regions. Each historical
 [mutation](../../e2e/mobile/ios_gate/counterexamples.tsv) must fail its own law.
 The [preflight](../../e2e/mobile/ios_gate/coverage.py) inventories direct
-presentations outside the enumerated router. Both themes must supply runtime
+presentations outside the enumerated router. On macOS it also inventories
+SwiftUI inputs across the app and extensions and checks shared lock scopes.
+The simulator records a pending frame before each registered preference write,
+then captures completion and restoration. The verifier rejects changes outside
+the control and its measured dependent output. For Keyboard and External Access,
+it also checks two edits delivered before either write completes. The runner
+verifies the newer port draft after the first save and restores the original
+port. With the service off on loopback, it rejects one read permission
+save and verifies that the next successful write leaves the error visible.
+It reads both permissions back before and after restoration. Synthetic account and report requests exercise the wait message without
+using live accounts or sending data. Static inventory does not
+establish runtime coverage. Both themes must supply runtime
 evidence for every registered binding, including the expected parent before
 entry and after dismissal. Text and image details share a navigation binding.
 The phone runner forces the narrow workspace branch for the tablet sheet.
@@ -178,6 +189,10 @@ The [display samples](../../e2e/mobile/ios_gate/transitions.py) start before
 navigation. They cover first appearance, dismissal and the interval while a
 diagnostic read is pending. The [input replay](../../app/mobile/e2e/flows/ios-detail-return.mjs)
 also returns from word selection through detail to history twice per theme.
+The iOS clipboard and inbox fixtures set automatic sending with a single
+350 ms press on the switch when needed. They check the resulting state
+before proceeding. Brief simulated touches can reach the native switch
+without triggering its binding under load.
 
 The [Android runner](../../e2e/mobile/android-native.sh) uses a disposable emulator
 and synthetic Compose scenes. The [pixel gate](../../app/android/README.md#android-pixel-gate)

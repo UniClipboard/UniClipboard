@@ -6,6 +6,22 @@ export const recordVideo = true;
 
 export default async function run(ctx) {
   const { app, screen, id, text, expect, settle } = ctx;
+  // Accessibility reports rows underneath the floating tabs as visible.
+  // Scroll before tapping, including after the account page pops.
+  async function reveal(entry, direction) {
+    await screen.scrollUntilVisible(entry, { direction });
+    const { height } = await ctx.device.viewport();
+    for (let step = 0; step < 5; step++) {
+      const box = await entry.boundingBox();
+      if (!box) break;
+      if (box.y >= 80 && box.y + box.height <= height - 100) return;
+      if (step === 4) break;
+      const to = box.y < 80 ? "68%" : "32%";
+      await screen.swipe({ from: { x: "50%", y: "50%" }, to: { x: "50%", y: to }, duration: 650 });
+      await settle(500);
+    }
+    throw new Error("Settings row is under a floating bar");
+  }
   await withIOSCloudLock(ctx.device.unstable_raw.deviceId, async () => {
     await app.restart();
     await expect(id("main-tab-Preferences")).toBeVisible({ timeout: 20000 });
@@ -18,7 +34,8 @@ export default async function run(ctx) {
     await expect(id("cloud-account-status")).toBeHidden();
     await id("BackButton").tap();
     await expect(id("settings-auto-push")).toBeVisible();
-    await screen.scrollUntilVisible(id("storage"), { direction: "down" });
+    await settle(500);
+    await reveal(id("storage"), "down");
     await id("storage").tap();
     await expect(text(/^(缓存|Cache|Кэш)\D+\d/)).toBeVisible({ timeout: 5000 });
     await app.screenshot("storage-during-cloud-read");
@@ -41,14 +58,7 @@ export default async function run(ctx) {
     const entry = page === "network"
       ? screen.getByRole("button", { name: /^(高级网络|Advanced network|Erweitertes Netzwerk|Rede avançada|Расширенные настройки сети)$/ })
       : page === "keyboard" ? screen.getByRole("button", { name: /^(键盘|Keyboard|Tastatur|Teclado|Клавиатура)$/ }) : id(page);
-    // On short screens the floating tab bar can cover both extension rows.
-    if (page === "share") {
-      await screen.swipe({ from: { x: "50%", y: "70%" }, to: { x: "50%", y: "45%" }, duration: 500 });
-      await settle(500);
-    }
-    if (!(await entry.isVisible())) {
-      await screen.scrollUntilVisible(entry, { direction: page === "storage" ? "up" : "down" });
-    }
+    await reveal(entry, page === "storage" ? "up" : "down");
     if (page === "storage") {
       await checkPartialCleanup(ctx, entry);
     } else if (page === "shortcuts") {

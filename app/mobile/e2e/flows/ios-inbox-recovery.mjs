@@ -1,3 +1,5 @@
+import { setAutoPush } from "./live-paste-access.mjs";
+import { waitForSearchInput } from "./shell.mjs";
 import { tapIOSEdge, withIOSInboxFault } from "../../../../e2e/mobile/device.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
 
@@ -16,8 +18,7 @@ export default async function run(ctx) {
   const original = await add.boundingBox();
   await id("main-tab-Preferences").tap();
   await expect(id("settings-auto-push")).not.toBeChecked();
-  await ctx.tapSwitch(id("settings-auto-push"));
-  await expect(id("settings-auto-push")).toBeChecked();
+  await setAutoPush(ctx, true);
   await clipboard(ctx, "clipboard-fixture-permission");
   await withIOSInboxFault(device.unstable_raw.deviceId, async fixture => {
     await app.restart();
@@ -62,7 +63,8 @@ export default async function run(ctx) {
     await expect(text(/^(Allow Paste|允许粘贴)$/)).toBeHidden();
     await expect(text(/Unic Mobile Permission E2E/)).toBeHidden();
     await id("history-search-open").tap();
-    await id("history-search-input").fill("Recovery");
+    const input = await waitForSearchInput(ctx);
+    await input.fill("Recovery");
     await expect(id("history-search-result-count")).toHaveText(/^2\s/);
     await app.screenshot("two-distinct-shares");
   });

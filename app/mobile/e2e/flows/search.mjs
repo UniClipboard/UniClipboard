@@ -1,4 +1,4 @@
-import { startDemo } from "./shell.mjs";
+import { startDemo, waitForSearchInput } from "./shell.mjs";
 
 export const title = "Expo shell search and empty state";
 export const recordVideo = true;
@@ -12,7 +12,7 @@ export default async function run(ctx) {
   } else {
     await id("history-search-open").tap();
   }
-  const input = id("history-search-input");
+  const input = await waitForSearchInput(ctx);
   const count = id("history-search-result-count");
   const meeting = id("history-card-demo-6");
   await input.fill("Meeting");

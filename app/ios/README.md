@@ -194,7 +194,7 @@ describes failures. Each mutation must fail its own law on captured input.
 | Visual continuity | Mounted regions remain present, including the decoded image. A blank page fails. |
 | State authenticity | Compare the first and subsequent switch values with confirmed preferences and Engine data. Check the visible tint after a change. |
 | Refresh isolation | Read the live Engine ten times per route. Compare availability and native snapshots before, during and after the sequence. |
-| Update locality | Only the trailing switch may repaint. Restoring the value must restore the page. |
+| Update locality | During a local edit only the input and its explicit dependents may repaint. Restoring the value must restore the page. |
 | Interaction idempotency | Reselect each tab through the UI. Repeat selection five times in process and check for redundant state reads. |
 | Motion continuity | Measure the selection capsule's presentation layer across each ordered root pair and reverse an in-flight selection. Require intermediate positions and arrival. |
 | Geometry stability | Require stable pixel bounds, reachable tab targets of at least 44 pt and aligned controls across appearances. |
@@ -206,6 +206,28 @@ for system status. The [in-process scenes](Tests/PixelScenes.swift) use a
 separate launch after seeding. They record app-window snapshots, semantic
 regions and motion samples. Only simulator builds with `UNIC_UI_GATE` contain
 these probes. The runner restores the original appearance.
+
+Apply update locality to every interaction on every page, including extensions.
+Identify the input and the smallest set of dependent outputs. Check unrelated
+content, availability and geometry before input, while work is pending, and
+after completion. For reversible edits, check the reverse operation too.
+Treat navigation, whole-form submission and identity changes as transitions.
+Do not count a source scan as a replay.
+
+The [source audit](../../e2e/mobile/ios_gate/interactions.swift) inventories
+SwiftUI controls, gestures and UIKit action registrations in `interactions.json`. Review any new shared lock and
+its reason in [coverage.py](../../e2e/mobile/ios_gate/coverage.py). The native
+runner drives real switch bindings in External Access, Keyboard, Sync,
+History and Developer Options. It reads each value back and holds the write
+for a pending frame in each direction. Keyboard and External Access also
+receive two edits in one main actor turn. Verify both persisted values,
+restore them in reverse order and compare the entire window. The
+External Access master switch may also update the measured service status
+after the write. Separate fixtures compare quota refresh and report status
+before, during and after a simulated request. They verify rendering only.
+Keep the simulator on loopback. Do not grant consent,
+approve devices or upload reports to obtain evidence. Record missing runtime
+coverage separately.
 
 The runner records every delivered display-link callback during entry and
 exit, including the first appearance of the three tabs. Each strip contains
@@ -226,9 +248,12 @@ under load and does not measure application FPS.
 
 The tolerance is one 8-bit level per channel for compositing. Within marked
 dark glass controls, samples with all channels below 96 in both frames can vary
-by three levels. One pixel beyond the applicable limit fails. The relative time
-label can change during refresh. Only its measured rectangle is exempt and
-the trailing edge must remain fixed.
+by three levels. One pixel beyond the applicable limit fails. The in-process
+scenes use one reference date for relative ages so a minute boundary cannot
+change the detail label during a refresh. The card's measured clock rectangle
+is exempt and its trailing edge must remain fixed. The first full-size draw
+can change glass rounding without an Engine read. Keep `Clipboard-initial.png`
+with the launch trace and take the refresh baseline 80 ms later.
 
 #### Extend coverage
 
@@ -263,7 +288,7 @@ When a defect escapes, identify the violated law, missing observation and
 smallest reusable correction. Add an accepted control and a rejected mutation.
 Only introduce a law for a distinct failure mechanism.
 
-Keep `receipt.json`, `pixels.json`, `ios-pixels-*`, `scenes-*` and any
+Keep `receipt.json`, `pixels.json`, `interactions.json`, `ios-pixels-*`, `scenes-*` and any
 difference masks together. The last command checks the saved evidence again.
 Sampling cannot exclude every one-frame defect. Probe identity describes
 mounted subtrees and the counted work only. A pass does not cover all

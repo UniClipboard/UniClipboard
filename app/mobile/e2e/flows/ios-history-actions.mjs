@@ -78,7 +78,13 @@ export default async function run(ctx) {
   await expect(id("detail-copy")).toBeHidden();
   await expect(id("detail-quick-share")).toBeVisible();
   await back.tap();
-  await first.longPress();
+  // During dismissal the archive row can appear underneath the file detail.
+  await expect(back).toBeHidden();
+  await expect(id("detail-file-card").first()).toBeHidden();
+  const archive = rows.filter({ hasText: /sample-archive/ });
+  await expect(archive).toBeVisible();
+  await ctx.settle(700);
+  await archive.longPress();
   await expect(id("history-action-share")).toBeVisible();
   await expect(id("history-action-copy")).toBeHidden();
   await app.screenshot("file-menu");

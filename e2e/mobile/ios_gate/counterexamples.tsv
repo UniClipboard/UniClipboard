@@ -20,3 +20,4 @@ IOS-018	StateAuthenticity	guessed-action	Diagnostics offers Start before reading
 IOS-019	VisualContinuity	black-frame	One black frame during entry
 IOS-020	VisualContinuity	stuck	Detail stays attached after closing
 IOS-021	MotionContinuity	cut	Word selection jumps to its destination
+IOS-022	UpdateLocality	form-disabled	Saving External access dims an unrelated permission switch before completion

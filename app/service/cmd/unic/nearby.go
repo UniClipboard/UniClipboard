@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -30,6 +32,7 @@ func runNearby(ctx context.Context, c nearbyService) (bool, error) {
 		err := withSendPrompt(func(p *sendPrompt) error {
 			p.ready = nearbyKeyReady
 			p.flushInput = flushNearbyInput
+			p.size = func() (int, int, error) { return term.GetSize(int(os.Stderr.Fd())) }
 			var err error
 			result, err = nearbyWindow(ctx, c, p)
 			return err
@@ -177,6 +180,11 @@ func (v *nearbyView) prompt(ctx context.Context, p *sendPrompt, state engineapi.
 	if err != nil {
 		return "", "", err
 	}
+	if review {
+		if err := checkReviewSize(p, lines); err != nil {
+			return "", "", err
+		}
+	}
 	// A partial answer belongs only to the exact request displayed. Never
 	// carry pasted selection input or a previous revision into approval.
 	if review && !reflect.DeepEqual(peer, v.reviewed) {
@@ -222,10 +230,30 @@ func (v *nearbyView) prompt(ctx context.Context, p *sendPrompt, state engineapi.
 			return "", "", &incompleteError{"pairing cancelled"}
 		}
 		if action, handle := v.keyAction(key, state.Status, review, live); action != "" {
+			if action == "allow" {
+				if err := checkReviewSize(p, lines); err != nil {
+					return "", "", err
+				}
+			}
 			return action, handle, nil
 		}
 	}
 	return "status", "", nil
+}
+
+const nearbyDecisionPrompt = "[y] Approve   [n] Decline   Press Enter to confirm"
+
+// Reserve the final row for the decision prompt. A resize can scroll the
+// fingerprint out of view even after it was drawn successfully.
+func checkReviewSize(p *sendPrompt, lines []string) error {
+	if p.size == nil {
+		return nil
+	}
+	w, h, err := p.size()
+	if err != nil || h < len(lines)+1 || min(w-1, p.width) < len(nearbyDecisionPrompt) {
+		return errors.New("enlarge the terminal to review the full pairing request")
+	}
+	return nil
 }
 
 func (v *nearbyView) keyAction(key rune, status string, review bool, live map[int]string) (string, string) {
@@ -278,7 +306,7 @@ func (v *nearbyView) reviewLines(p *sendPrompt, state engineapi.NearbyState, pee
 					lines = append(lines, line)
 				}
 			}
-			lines = append(lines, "[y] Approve   [n] Decline   Press Enter to confirm")
+			lines = append(lines, nearbyDecisionPrompt)
 			review = true
 		}
 	}

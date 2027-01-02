@@ -172,3 +172,22 @@ func TestNearbyDropsQueuedApproval(t *testing.T) {
 		}
 	}
 }
+
+func TestNearbyNeedsVisibleReview(t *testing.T) {
+	for _, initialHeight := range []int{3, 24} {
+		height := initialHeight
+		p := &sendPrompt{
+			width: 79, out: io.Discard, in: bufio.NewReader(strings.NewReader("y\n")),
+			size: func() (int, int, error) { return 80, height, nil },
+			ready: func() bool {
+				height = 3
+				return true
+			},
+		}
+		f := &nearbyFixture{states: []string{"review"}}
+		_, err := nearbyWindow(t.Context(), f, p)
+		if err == nil || !strings.Contains(err.Error(), "enlarge") || len(f.decisions) != 0 {
+			t.Fatal(err, f.decisions)
+		}
+	}
+}

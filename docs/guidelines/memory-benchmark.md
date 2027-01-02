@@ -1,5 +1,7 @@
 # Reproduce a memory and sync comparison
 
+For Android foreground package PSS use the [private AVD procedure](../architecture/mobile-benchmark.md#android-home-and-interaction-replay). Measure D1 and D2 separately. Keep the UI and sync breakdown. The physical background limit applies only to its own PSS minus SwapPSS workload.
+
 For iOS simulator welcome memory (D0), empty history (D1) and 500 mixed items (D2), follow the [isolated mobile replay](../architecture/mobile-benchmark.md). D1 and D2 also measure process restart and same-process resume. Report simulator host footprint and RSS separately from physical device measurements.
 
 Use this procedure when changing shared Go allocations, database caches, native clipboard ownership or transport startup. The primary question is how much memory stays resident after the **same verified work**, and what happens to delivery time. Run each platform separately. Use the [registered runner and limits](../architecture/desktop-benchmark.md#fixed-native-memory-checks).

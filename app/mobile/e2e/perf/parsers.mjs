@@ -24,6 +24,35 @@ export const DEFAULT_BUDGETS = {
 
 const FROZEN_FRAME_MS = 700.0;
 
+export function animationFrames(toc, read, elapsed, pid) {
+  const hitch = findXctraceHitchSchema(toc);
+  const frame = ["animation-frames", "frames"].find(name => toc.includes(`schema="${name}"`));
+  if (!frame || !["hitches", "animation-hitches", "hitch-events"].includes(hitch) ||
+      !Number.isFinite(elapsed) || elapsed <= 0) throw new Error("missing animation tables");
+  const rows = schema => {
+    const xml = read(schema);
+    if (!xml.includes(`schema="${schema}"`) || !xml.includes("</node>")) throw new Error("invalid table");
+    const matches = [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)];
+    if (matches.length !== (xml.match(/<row\b/g) ?? []).length ||
+        matches.length !== (xml.match(/<\/row>/g) ?? []).length ||
+        (!matches.length && !/<node\b[^>]*>\s*(?:<schema\b[^>]*>[\s\S]*?<\/schema>\s*)?<\/node>/.test(xml))) {
+      throw new Error("unrecognized animation data");
+    }
+    return matches.map(([, content]) => {
+      const duration = parseXctraceDurationMs(content);
+      if (!content.includes(`<pid>${pid}</pid>`) || !(duration > 0) || !Number.isFinite(duration)) {
+        throw new Error("invalid animation row");
+      }
+      return duration;
+    });
+  };
+  const rendered = rows(frame).length;
+  if (!rendered) throw new Error("no animation frames");
+  const durations = rows(hitch);
+  const total = durations.reduce((sum, value) => sum + value, 0);
+  return { rendered, elapsed, durations, hitchTimeRatioMsPerSec: total / elapsed };
+}
+
 /**
  * Extracts active display refresh rate (Hz) from `dumpsys display` or `dumpsys SurfaceFlinger`.
  * Falls back to 60 Hz when not detectable.
@@ -121,7 +150,7 @@ export function parseAndroidGfxInfo(rawText, refreshRateHz = 60) {
  * Frame duration = (FrameCompleted - IntendedVsync) / 1e6, skipping rows with Flags != 0
  * or invalid timestamps.
  */
-function parseGfxProfileData(rawText) {
+export function parseGfxProfileData(rawText) {
   const startMarker = "---PROFILEDATA---";
   const startIdx = rawText.indexOf(startMarker);
   if (startIdx === -1) return [];

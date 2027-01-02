@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { frameEpoch, frames, processList, totalPSS } from "./android.mjs";
+import { androidHome, result, scrolled, verifySteps } from "./interaction.mjs";
 import {
+  animationFrames,
   aggregateScenarioIterations,
   evaluateScenario,
   findXctraceHitchSchema,
@@ -39,6 +42,72 @@ Flags,IntendedVsync,Vsync,OldestInputEvent,NewestInputEvent,HandleInputStart,Ani
 0,4000000000,4000000000,0,0,0,0,0,0,0,0,0,0,4750000000
 ---PROFILEDATA---
 `;
+
+describe("single-round evidence", () => {
+  it("requires the exact UI process, valid frames and a consistent count", () => {
+    assert.equal(frames(SAMPLE_GFXINFO, 12345, 60).p50Ms, 6);
+    assert.equal(frameEpoch(SAMPLE_GFXINFO, 12345), 1000000000);
+    assert.throws(() => frameEpoch(SAMPLE_GFXINFO.replace("Stats since", "Missing"), 12345));
+    assert.throws(() => frameEpoch(SAMPLE_GFXINFO, 42));
+    assert.throws(() => frames(SAMPLE_GFXINFO, 42, 60));
+    for (const bad of ["", SAMPLE_GFXINFO.split("---PROFILEDATA---")[0],
+      SAMPLE_GFXINFO.replace("240", "0"), SAMPLE_GFXINFO.replace("3.33%", "0.00%")]) {
+      assert.throws(() => frames(bad, 12345, 60));
+    }
+  });
+
+  it("uses package total PSS including swap and rejects missing or duplicate processes", () => {
+    const name = "app.uniclipboard.android.dev";
+    const raw = `1 ${name}\n2 ${name}:sync\n3 ${name}:other\n4 ${name}other`;
+    const rows = processList(raw);
+    assert.equal(rows.length, 3);
+    for (const bad of [raw.split("\n")[0], raw.replace(":sync", ":other"), raw.replace("2 ", "1 ")]) {
+      assert.throws(() => processList(bad));
+    }
+    const text = `MEMINFO in pid 1 [${name}]\nTOTAL PSS: 123 TOTAL RSS: 400 TOTAL SWAP PSS: 23`;
+    assert.equal(totalPSS(text, rows[0]), 123);
+    assert.throws(() => totalPSS(text, rows[1]));
+    assert.throws(() => totalPSS("", rows[0]));
+  });
+
+  it("rejects unchanged scroll, stale results and a covered home", () => {
+    const nodes = (...labels) => labels.map(label => ({ label }));
+    const home = nodes("Search", "Settings", "Synthetic bench-499", "Synthetic bench-498");
+    assert.ok(androidHome(home, "D2"));
+    assert.ok(!androidHome(home.concat(nodes("Back")), "D2"));
+    assert.ok(!androidHome(home, "D1"));
+    assert.ok(!scrolled(home) && !scrolled([]));
+    assert.ok(scrolled(nodes("Synthetic bench-310")));
+    assert.ok(result(nodes("Results: 1", "Synthetic bench-123"), "123", false));
+    assert.ok(!result(nodes("Results: 1", "Synthetic bench-499"), "123", false));
+    assert.ok(!result(nodes("Results: 0", "No items", "Synthetic bench-123"), "998", false));
+    assert.ok(!result(nodes("Results: 0"), "998", false));
+    const count = { identifier: "history-search-result-count", label: "0 项结果" };
+    assert.ok(result([count, ...nodes("没有“998”的结果")], "998", true));
+    assert.ok(!result([count, ...nodes("空空如也")], "998", true));
+    verifySteps("history-scroll", ["D2", "scroll-away", "D2"]);
+    assert.throws(() => verifySteps("history-scroll", ["D2", "D2"]));
+    assert.throws(() => verifySteps("search-typing", ["query-123", "query-998", "D2"]));
+    assert.throws(() => verifySteps("settings-subpages", ["settings", "D2"]));
+    assert.throws(() => verifySteps("tab-and-detail", ["D2", "detail-499", "D2"]));
+  });
+
+  it("requires real animation frames even with zero hitches", () => {
+    const toc = '<table schema="frames"/><table schema="hitches"/>';
+    const row = "<row><pid>7</pid><duration>2000000</duration></row>";
+    const tables = (frames, hitches) => schema =>
+      `<node schema="${schema}">${schema === "frames" ? frames : hitches}</node>`;
+    assert.equal(animationFrames(toc, tables(row, ""), 1, 7).hitchTimeRatioMsPerSec, 0);
+    assert.equal(animationFrames(toc, tables(row, row), 2, 7).hitchTimeRatioMsPerSec, 1);
+    assert.throws(() => animationFrames(toc, tables("", row), 1, 7));
+    assert.throws(() => animationFrames(toc, tables(row, row), 1, 8));
+    assert.throws(() => animationFrames(toc.replace("hitches", "hangs"), tables(row, row), 1, 7));
+    assert.throws(() => animationFrames(toc, tables(row, "<row></row>"), 1, 7));
+    for (const malformed of ["<row/>", "<row>", "<unknown />", row + "<row>"]) {
+      assert.throws(() => animationFrames(toc, tables(row, malformed), 1, 7));
+    }
+  });
+});
 
 const SAMPLE_XCTRACE_TOC = `<?xml version="1.0"?>
 <trace-toc>

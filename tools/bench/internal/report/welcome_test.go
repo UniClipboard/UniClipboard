@@ -45,24 +45,29 @@ func TestWelcomeComparison(t *testing.T) {
 			t.Fatal("incompatible reports cannot establish a regression verdict")
 		}
 	}
-	for _, id := range []string{mobilebench.Empty, mobilebench.History} {
+	for _, id := range []string{mobilebench.Empty, mobilebench.History, mobilebench.AndroidEmpty, mobilebench.AndroidHistory, "mobile.ios.search-typing", "mobile.android.history-scroll"} {
 		for _, rep := range []*Report{base, candidate} {
 			scenario := &rep.Scenarios[0]
 			scenario.ID, scenario.Dataset = id, mobilebench.Dataset(id)
+			scenario.Track = mobilebench.Track(id)
+			rep.MobileBuild.Bundle = "app.uniclipboard.UniClipboard.dev"
+			if mobilebench.Android(id) {
+				rep.MobileBuild.Bundle = "app.uniclipboard.android.dev"
+			}
 			expected := mobilebench.Expected(scenario.Dataset)
 			rep.Fixture = FixtureInfo{Preset: scenario.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}
 			scenario.Metrics = map[string]Distribution{}
 			for index, name := range mobilebench.MetricNames(id) {
-				unit := "MiB"
-				if strings.HasSuffix(name, "_ms") {
-					unit = "ms"
-				}
+				unit := mobilebench.Unit(name)
 				value := float64(index + 1)
+				if unit == "%" || unit == "ms/s" {
+					value = 0
+				}
 				scenario.Metrics[name] = Distribution{Count: 3, Rounds: 3, Unit: unit, Min: value, Median: value, Max: value}
 			}
 		}
 		result, err := Compare(base, candidate, CompareOptions{})
-		if err != nil || result.Verdict != "unassessed" || len(result.Unassessed) != 6 {
+		if err != nil || result.Verdict != "unassessed" || len(result.Unassessed) != len(mobilebench.MetricNames(id)) {
 			t.Fatalf("%+v %v", result, err)
 		}
 		candidate.Fixture.ManifestSHA256 = "different"
@@ -70,9 +75,22 @@ func TestWelcomeComparison(t *testing.T) {
 			t.Fatal("accepted changed fixture")
 		}
 		candidate.Fixture = base.Fixture
-		delete(candidate.Scenarios[0].Metrics, "resume_interactive_ms")
+		key := mobilebench.MetricNames(id)[0]
+		value := candidate.Scenarios[0].Metrics[key]
+		value.Unit = "wrong"
+		candidate.Scenarios[0].Metrics[key] = value
 		if compatible(base, candidate) {
-			t.Fatal("accepted missing resume operation")
+			t.Fatal("accepted wrong unit")
+		}
+		value.Unit = mobilebench.Unit(key)
+		value.Min = 0
+		candidate.Scenarios[0].Metrics[key] = value
+		if compatible(base, candidate) {
+			t.Fatal("accepted missing frames or zero memory/time")
+		}
+		delete(candidate.Scenarios[0].Metrics, key)
+		if compatible(base, candidate) {
+			t.Fatal("accepted missing observation")
 		}
 	}
 }

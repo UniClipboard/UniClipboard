@@ -1,6 +1,12 @@
 export const title = "Smoothness benchmark - Settings subpages push/pop navigation";
 
 export default async function run(ctx) {
+  if (ctx.benchmark) {
+    await ctx.settings();
+    for (const page of ["sync", "history", "storage", "network"]) await ctx.subpage(page);
+    await ctx.clipboard();
+    return;
+  }
   const { device, screen, platform, id, text, settle } = ctx;
   if (platform === "ios") {
     await text(/设置|Settings|Настройки|Configurações/).tap();

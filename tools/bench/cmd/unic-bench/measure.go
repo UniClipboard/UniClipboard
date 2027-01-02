@@ -120,6 +120,15 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 		if q.Work[0].ID != mobilebench.ID {
 			fixtures = append(fixtures, mobilebench.HomeFlow, mobilebench.Fixture)
 		}
+		id := q.Work[0].ID
+		if mobilebench.Android(id) || mobilebench.Action(id) != "" {
+			for _, file := range []string{"round.mjs", "android.mjs", "interaction.mjs", "parsers.mjs"} {
+				fixtures = append(fixtures, mobilebench.Perf+file)
+			}
+			if action := mobilebench.Action(id); action != "" {
+				fixtures = append(fixtures, mobilebench.Perf+"flows/"+action+".mjs")
+			}
+		}
 	}
 	if slices.ContainsFunc(q.Work, func(w workload) bool { return w.ID == report.ClipboardLatency }) {
 		fixtures = append(fixtures, "engine/clipboard_latency_darwin_test.go")
@@ -142,7 +151,7 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 		return &exitError{exitIncompatible, errors.New("benchmark harness changed between snapshots")}
 	}
 	if mobilebench.IsMobile(q.Work[0].ID) {
-		r.Mobile = &mobilebench.Lab{}
+		r.Mobile = &mobilebench.Lab{Scenario: q.Work[0].ID}
 		defer func() { err = errors.Join(err, r.Mobile.Close()) }()
 		commits := map[string]string{}
 		for side, id := range r.Sources {

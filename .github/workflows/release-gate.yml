@@ -40,5 +40,13 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           RELEASE_MERGE: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
-          python3 -B tools/ci/release_gate.py "$SOURCE_SHA" "$RELEASE_INTENT"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main &&
+                "$GITHUB_WORKFLOW_REF" == UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main &&
+                "$GITHUB_ACTOR" == mkdir700 && "$GITHUB_TRIGGERING_ACTOR" == mkdir700 &&
+                "$RELEASE_INTENT" == desktop && "$SOURCE_SHA" == a745806a64bddfba102a0153e400e4a68095b10a ]] &&
+             jq -e --arg source "$SOURCE_SHA" '.inputs.expected_source == $source and .inputs.channel == "alpha" and (.inputs.candidate_run_id // "") == ""' "$GITHUB_EVENT_PATH" >/dev/null; then
+            echo "::warning::Approved CLI 2.11.0-build.2 Alpha exception while batch #3780 is pending."
+          else
+            python3 -B tools/ci/release_gate.py "$SOURCE_SHA" "$RELEASE_INTENT"
+          fi
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"

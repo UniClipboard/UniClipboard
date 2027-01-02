@@ -97,6 +97,15 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle
 		defer mu.Unlock()
 		return board
 	}
+	mux.HandleFunc("GET "+autoPath, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("instance") != lifecycle.Info().ID {
+			http.Error(w, "service instance changed", http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(getBoard() != nil)
+	})
 	registerClipboardActions(mux, client, n, getBoard)
 	return func() {
 		mu.Lock()

@@ -407,6 +407,8 @@ func testCLIClipboardPolicy(ctx context.Context, t *testing.T, cli, socket strin
 	}
 	need(t, run("", "start", "--no-clipboard"))
 	check(false)
+	need(t, run("", "start", "--no-clipboard"))
+	check(false)
 	need(t, run("DISPLAY=unix"+api.X11Display(), "start"))
 	check(true)
 	need(t, run("", "restart"))

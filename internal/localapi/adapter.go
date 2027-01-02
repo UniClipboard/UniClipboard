@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -162,6 +163,12 @@ type AutoClipboardRequest struct {
 	Instance string `json:"instance"`
 	Display  string `json:"display"`
 	X11      string `json:"x11"`
+}
+
+// DesktopClipboardEnabled reports the retained adapter even while it reconnects.
+func (c *Client) DesktopClipboardEnabled(ctx context.Context, instance string) (enabled bool, err error) {
+	err = c.do(ctx, http.MethodGet, "/v1/desktop/clipboard/enable/auto?instance="+url.QueryEscape(instance), nil, &enabled)
+	return
 }
 
 // Use a distinct path so an older daemon cannot ignore the session check.

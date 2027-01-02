@@ -138,19 +138,8 @@ func runDaemonStart(ctx context.Context, args []string, asJSONDefault bool) erro
 	if err != nil {
 		return err
 	}
-	if *noClipboard && !started {
-		probe, cancel := context.WithTimeout(ctx, probeTimeout)
-		defer cancel()
-		caps, err := api.NewClient(socket).Capabilities(probe)
-		if err != nil {
-			return err
-		}
-		if caps.Host.Observe == "available" || caps.Host.Apply == "available" {
-			return errors.New("clipboard already active; use unic daemon restart --no-clipboard for a standalone service")
-		}
-	}
-	if !*noClipboard {
-		autoClipboard(ctx, socket, inst)
+	if err := configureDaemonClipboard(ctx, socket, inst, started, *noClipboard); err != nil {
+		return err
 	}
 	profileName, _ := paths.ActiveProfile()
 	if *asJSON {
@@ -168,6 +157,24 @@ func runDaemonStart(ctx context.Context, args []string, asJSONDefault bool) erro
 		note("logs: %s", filepath.Join(dir, "daemon.log"))
 	} else {
 		fmt.Printf("daemon is already running (mode %s, pid %d, profile %s)\n", inst.Mode, inst.PID, profileName)
+	}
+	return nil
+}
+
+func configureDaemonClipboard(ctx context.Context, socket string, inst servicelifecycle.Instance, started, noClipboard bool) error {
+	if noClipboard && !started {
+		probe, cancel := context.WithTimeout(ctx, probeTimeout)
+		defer cancel()
+		enabled, err := api.NewClient(socket).DesktopClipboardEnabled(probe, inst.ID)
+		if err != nil {
+			return err
+		}
+		if enabled {
+			return errors.New("clipboard already active; use unic daemon restart --no-clipboard for a standalone service")
+		}
+	}
+	if !noClipboard {
+		autoClipboard(ctx, socket, inst)
 	}
 	return nil
 }
@@ -496,12 +503,12 @@ func runDaemonRestart(ctx context.Context, args []string, asJSONDefault bool) er
 	if err != nil {
 		return err
 	}
-	inst, _, err := startStandaloneDaemon(ctx, dir, socket)
+	inst, started, err := startStandaloneDaemon(ctx, dir, socket)
 	if err != nil {
 		return err
 	}
-	if !*noClipboard {
-		autoClipboard(ctx, socket, inst)
+	if err := configureDaemonClipboard(ctx, socket, inst, started, *noClipboard); err != nil {
+		return err
 	}
 	profileName, _ := paths.ActiveProfile()
 	if *asJSON {

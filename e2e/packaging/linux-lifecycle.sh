@@ -63,4 +63,4 @@ Path(sys.argv[3]).write_text(json.dumps({
     "gui":"not_run", "v1_replacement":"not_run"
 },indent=2)+"\n")
 PYREPORT
-(cd "$receipt" && sha256sum *.json files.txt installed-version.txt > SHA256SUMS)
+(cd "$receipt" && sha256sum -- *.json files.txt installed-version.txt > SHA256SUMS)

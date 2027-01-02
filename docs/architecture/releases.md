@@ -342,6 +342,8 @@ mobile workflow with `ios_pixels` equal to the verified source SHA. Full
 checks require both proofs. Missing, skipped, cancelled or failed checks cannot
 satisfy the corresponding requirement. A record that lacks required pixel
 evidence triggers fresh acceptance under the existing batch and source rules.
+The native iOS artifact includes `interactions.json` next to `pixels.json`
+so offline replay can verify the interaction inventory digest.
 
 The acceptance subset of Full checks, Formal checks and the standalone mobile Engine
 job run in ten-PR batches and daily verification. A dispatch without a release SHA always uses

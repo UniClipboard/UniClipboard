@@ -293,6 +293,7 @@ jobs:
             app/mobile/e2e/results/**/receipt.json
             app/mobile/e2e/results/**/scenes-*/**
             app/mobile/e2e/results/**/pixels.json
+            app/mobile/e2e/results/**/interactions.json
             app/mobile/e2e/results/**/bounds.json
             app/mobile/e2e/results/**/ios-pixels-*/*.png
             app/mobile/e2e/results/**/ios-detail-return-*/results/**/*.png

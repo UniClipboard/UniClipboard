@@ -728,7 +728,9 @@ The host confirms sequence advances after Engine acknowledgement. If the
 result is uncertain, it attempts one baseline with the same content without
 resubmitting the change. Automatic writes still require the live clipboard
 version check. After three consecutive background failures the host requests
-a separate clipboard alert and cancels it on recovery or monitoring stop.
+a separate clipboard alert. Shizuku poll errors and inaccessible image
+sources count only for a current read. Receiving alone keeps the alert
+active until recovery, suspension or both directions being disabled.
 The Android host marks the screen non-interactive on screen-off. It checks
 power and keyguard state again on screen-on and user-present. On Android 13
 and later the receiver is exported for these three protected broadcasts

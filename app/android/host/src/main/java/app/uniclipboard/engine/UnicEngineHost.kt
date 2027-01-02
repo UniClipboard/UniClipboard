@@ -257,6 +257,13 @@ internal object UnicEngineHost {
       canReadAutomatically = { !shareSessionActive },
       observation = observation,
       onBackgroundClipCaptured = { snapshot, generation -> handleBackgroundClipCaptured(app, snapshot, generation) },
+      onCaptureFailure = { generation ->
+        engineScope.launch {
+          if (canAcceptBackgroundRead(app, generation) &&
+            BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU
+          ) recordBackgroundFailure(app)
+        }
+      },
       onStateChanged = { state ->
         if (state == "available" || state == "connected") {
           RestartNotifier.cancelShizukuUnavailable(app)
@@ -1045,16 +1052,18 @@ internal object UnicEngineHost {
     }
   }
 
+  private fun canAcceptBackgroundRead(app: Context, generation: Long): Boolean =
+    generation == observation.generation && !isForeground && !shareSessionActive &&
+      engine != null && !isEngineSuspended && isBackgroundSyncPermittedNow(app) &&
+      BackgroundSyncPrefs.backgroundUpload(app) && BackgroundSyncPrefs.automaticCapture(app)
+
   private fun reconcileBackgroundMonitors(app: Context) {
     val overlay = overlayController ?: return
-    val shouldMonitor =
-      engine != null && !isEngineSuspended &&
-        isBackgroundSyncPermittedNow(app) &&
-        BackgroundSyncPrefs.backgroundUpload(app) &&
-        BackgroundSyncPrefs.automaticCapture(app)
-
+    val active = engine != null && !isEngineSuspended && isBackgroundSyncPermittedNow(app)
+    val shouldMonitor = active && BackgroundSyncPrefs.backgroundUpload(app) &&
+      BackgroundSyncPrefs.automaticCapture(app)
     if (!shouldMonitor) {
-      clearBackgroundFailures(app)
+      if (!active || !BackgroundSyncPrefs.backgroundDownload(app)) clearBackgroundFailures(app)
       overlay.stopAll()
       shizukuController?.stopMonitoring()
       RestartNotifier.cancelShizukuUnavailable(app)
@@ -1173,14 +1182,7 @@ internal object UnicEngineHost {
     engineScope.launch {
       try {
         val eng = engine ?: return@launch
-        if (generation != observation.generation || isEngineSuspended) return@launch
-        if (isForeground || shareSessionActive) return@launch
-        if (!isBackgroundSyncPermittedNow(app) ||
-          !BackgroundSyncPrefs.backgroundUpload(app) ||
-          !BackgroundSyncPrefs.automaticCapture(app)
-        ) {
-          return@launch
-        }
+        if (!canAcceptBackgroundRead(app, generation)) return@launch
         val copiedAt = snapshot.copiedAtMs
         if (baselineAfterShare && copiedAt > 0 && copiedAt <= shareEndedAtMs) return@launch
         val result = observeClipSnapshot(

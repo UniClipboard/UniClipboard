@@ -41,6 +41,7 @@ internal class ShizukuClipboardController(
   private val appContext: Context,
   private val observation: ClipboardObservation,
   private val onBackgroundClipCaptured: (AndroidClipSnapshot, Long) -> Unit,
+  private val onCaptureFailure: (Long) -> Unit,
   private val onStateChanged: (String) -> Unit,
   private val canReadAutomatically: () -> Boolean,
 ) {
@@ -256,8 +257,8 @@ internal class ShizukuClipboardController(
         return
       }
 
+      val generation = observation.generation
       try {
-        val generation = observation.generation
         val stamp = service.primaryClipStamp.orEmpty()
         val shouldFetchFull = stamp.isEmpty() || stamp != lastStamp
         if (shouldFetchFull) {
@@ -283,6 +284,7 @@ internal class ShizukuClipboardController(
         return
       } catch (error: Exception) {
         Log.w(TAG, "Shizuku poll error: ${error.javaClass.simpleName}")
+        onCaptureFailure(generation)
       }
 
       scheduleNextPoll()
@@ -695,6 +697,7 @@ internal class ShizukuClipboardController(
             else -> "unavailable"
           }
           Log.w(TAG, "Image capture failed: $failure")
+          if (failure == "permission_denied" || failure == "unavailable") onCaptureFailure(generation)
           onStateChanged("capture_failed:$failure")
         }
       }

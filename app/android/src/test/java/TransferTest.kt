@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TransferTest {
+    @Test fun manualDraftPreservesWhitespace() {
+        for (draft in listOf("    return 42\n", "\t第一行\r\n第二行  ", " text ")) {
+            assertEquals(draft, validatedDraft(draft))
+        }
+    }
+
+    @Test fun manualDraftRejectsBlankText() {
+        for (draft in listOf("", " ", "\t\r\n")) {
+            assertThrows(IllegalArgumentException::class.java) { validatedDraft(draft) }
+        }
+    }
+
     private fun peer(id: String, direct: Boolean = false, relay: Boolean = false, lan: Boolean = false) =
         Peer(id, "Fixture", "", direct, relay, lan)
 

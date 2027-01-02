@@ -59,7 +59,7 @@ The CLI uses the first option that applies.
 1. The profile selected with `--profile NAME`. Use `--profile default` for the current build’s default directory.
 2. The directory set by `UNIC_HOME`.
 3. The profile set by `UNIC_PROFILE`.
-4. A portable directory. On Linux, the AppImage launcher first looks for an existing `<AppImage filename>.unic` directory beside the AppImage. A regular `portable.dat` file beside the executable selects the adjacent `data/` directory.
+4. A regular `portable.dat` file beside the executable selects the adjacent `data/` directory.
 5. The default directory in the table below. For development builds, replace the final `unic` with `unic-development`.
 
 | OS | Default Path |
@@ -68,6 +68,8 @@ The CLI uses the first option that applies.
 | Windows | `%AppData%\unic` |
 | Linux | `$XDG_CONFIG_HOME/unic`, defaulting to `~/.config/unic` |
 | Linux (Snap) | `$SNAP_USER_COMMON/unic`, normally `~/snap/uniclipboard/common/unic` |
+
+On Linux, the Desktop AppImage launcher uses an existing `<AppImage filename>.unic` directory beside the AppImage when both `UNIC_HOME` and `UNIC_PROFILE` are unset. To use that directory from a separate terminal, set `UNIC_HOME` to the same path before running `unic`.
 
 Run `unic config path` to print the active [`config.toml`](./configuration) location.
 

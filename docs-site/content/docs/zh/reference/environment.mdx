@@ -59,7 +59,7 @@ Unix 套接字路径存在长度限制（macOS 约 104 字节）。设置 `UNIC_
 1. `--profile NAME` 指定的配置档。`--profile default` 选用当前版本的默认目录。
 2. `UNIC_HOME` 指定的目录。
 3. `UNIC_PROFILE` 指定的配置档。
-4. 便携目录。Linux AppImage 优先使用旁边已有的 `<AppImage 完整文件名>.unic` 目录。如果可执行文件旁有普通文件 `portable.dat`，则使用同级的 `data/`。
+4. 如果可执行文件旁有普通文件 `portable.dat`，则使用同级的 `data/` 目录。
 5. 下表中的默认目录。开发版将末尾的 `unic` 换成 `unic-development`。
 
 | 系统 | 默认路径 |
@@ -68,6 +68,8 @@ Unix 套接字路径存在长度限制（macOS 约 104 字节）。设置 `UNIC_
 | Windows | `%AppData%\unic` |
 | Linux | `$XDG_CONFIG_HOME/unic`，默认 `~/.config/unic` |
 | Linux (Snap) | `$SNAP_USER_COMMON/unic`，通常为 `~/snap/uniclipboard/common/unic` |
+
+在 Linux 上，如果没有设置 `UNIC_HOME` 和 `UNIC_PROFILE`，桌面版 AppImage 启动器会使用 AppImage 旁已有的 `<AppImage 完整文件名>.unic` 目录。要在另一个终端中使用该目录，请先将 `UNIC_HOME` 设为相同的路径，再运行 `unic`。
 
 运行 `unic config path` 可以直接查看当前生效的 [`config.toml`](./configuration) 路径。
 

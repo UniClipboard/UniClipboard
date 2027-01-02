@@ -77,7 +77,9 @@ extension KeyboardViewController {
       panel.showTextNotice { [weak self, weak panel] in
         guard let self, let panel, self.actionPanel === panel else { return }
         self.closePanel()
-        guard self.undoCursor == cursor, self.itemsByID[item.id] == item else { return }
+        // Sync and pin updates can change the revision without changing the body.
+        guard self.undoCursor == cursor, let file = item.textFile,
+              self.itemsByID[item.id]?.textFile == file else { return }
         self.commitText(text, item: item)
       }
     case .copyInApp:

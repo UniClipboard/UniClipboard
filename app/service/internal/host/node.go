@@ -922,6 +922,14 @@ func (n *Node) Reject(ctx context.Context, id string) error {
 	return n.UnpairAt(ctx, id, d.Revision)
 }
 
+func (n *Node) ReconnectPeer(ctx context.Context, id string, revision int64) (api.PeerStatus, error) {
+	d, err := n.e.ReconnectDevice(ctx, id, revision)
+	if err != nil {
+		return api.PeerStatus{}, apiErr(err, false)
+	}
+	return apiPeer(d), nil
+}
+
 func (n *Node) RenamePeer(ctx context.Context, id string, in api.PeerRename) (api.PeerStatus, error) {
 	d, err := n.e.RenameDevice(ctx, engineapi.RenameDeviceRequest{ID: id, ExpectedRevision: in.Revision, Name: in.Name})
 	if err != nil {

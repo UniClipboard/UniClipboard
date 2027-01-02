@@ -253,6 +253,7 @@ func (e *Engine) JoinByTicket(ctx context.Context, req api.JoinTicketRequest) (a
 func (e *Engine) ListDevices(ctx context.Context) ([]api.Device, error)
 func (e *Engine) ListPeers(ctx context.Context) ([]api.Peer, error)
 func (e *Engine) ApproveDevice(ctx context.Context, req api.ApproveDeviceRequest) (api.Device, error)
+func (e *Engine) ReconnectDevice(ctx context.Context, id string, expectedRevision int64) (api.Device, error)
 func (e *Engine) UnpairDevice(ctx context.Context, req api.UnpairDeviceRequest) error
 func (e *Engine) CreatePairingCodeVia(ctx context.Context, backend api.PluginID) (api.PairingCode, error)
 func (e *Engine) ExportPairingTicketVia(ctx context.Context, backend api.PluginID) (api.SensitiveTicket, error)
@@ -389,6 +390,7 @@ created / stopped ─Close─> closed <────停止并释放完成──�
 - GetState 仅显示 `PairingCodeState{Active, ExpiresAtMs}`，不包含码本身。GetPairingCode 过期时返回 exists=false。
 - `JoinByCode` and `JoinByTicket` return a pairing operation ID. A successful result can still require approval. Query the device and its bindings for the current trust and connection state.
 - The code and ticket identify a pairing attempt. Each side must approve the peer. `ApproveDevice` atomically checks the fingerprint, device revision and pending path revisions before persisting trust and authorizing the reviewed paths.
+- `ReconnectDevice` requires a trusted device and its current positive revision. It advances the device revision once and retires its direct sessions. Enabled paths reconnect under the existing grants and policy. A stale revision or untrusted device returns `conflict`. The returned device confirms the reset request, not connectivity. Transfers can be interrupted. Renaming or clearing an alias also refreshes sessions because it advances the same revision.
 - `UnpairDevice` records a revoked device and removes its bindings. The revocation barrier invalidates affected sessions before success. A later pairing attempt requires new approval. Previously received local history remains available.
 - `CreatePairingCodeVia` / `ExportPairingTicketVia` issue a code/ticket for a selected peer-sessions instance. Ticket `be` identifies the implementation. The receiver selects a compatible local instance through `JoinRequest.BackendID` or `JoinTicketRequest.BackendID`. Methods without `Via` select the default Tailcat instance.
 - 设备介绍（[身份与信任](../architecture/identity-and-trust.md)）：`ListCandidates` 返回已配对设备推荐的候选（`Candidate{DeviceID, BackendID, Name, Introducers, LastSeenMs, Ignored, Requested, RequestedUntilMs}`，名称未经验证，不含地址与指纹）。`PairCandidate` 返回 pairing 类 OperationID，立即尝试一次并在 24 小时内退避重试，仍须对方批准、双方核对指纹；`IgnoreCandidate` 隐藏/恢复。候选变化发 `ObjectRef{Type:"candidate"}` 与 `EventDevices`。设置 `sync.introductions`（默认开）关闭时不接受介绍也不发送介绍。介绍只是建议，不授信。

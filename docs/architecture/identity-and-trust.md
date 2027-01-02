@@ -98,6 +98,13 @@ private addresses and authorization revisions out of public projections.
 - **完整票据**：`ExportPairingTicket` / `JoinByTicket`，文本形式 `unic-pair:…`，不经 rendezvous。内置 `builtin.tailcat` 会话层在初次异步传输启动失败后，`PairingAddress` 与 `Connect` 会在活跃运行期间按需重试 `Transport.Start()` 并重新拉起入站监听，不会因 0 已配对设备时的单次启动失败永久停留在 `unavailable`。桌面入口：`unic device add|addr|list|remove|approve|reject|suggestions|suggest-*`；HTTP `/v1/code`、`/v1/join`、`/v1/pairing-ticket`、`/v1/peers`（含 `PATCH /v1/peers/{id}` 改名与 `DELETE /v1/peers/{id}[?revision=N]` 解绑）、`/v1/pending[/{id}/approve|reject]`、`/v1/candidates[/{id}/pair|ignore]`。
 - **介绍**：全局 `sync.introductions`（默认开）经同步状态下发给后端；Engine 只把设备 `trusted`、关联 `authorized` 且有地址（≤8192 字节）的设备作为 peers 交给后端；`builtin.tailcat` 的 `internal/session` 读取 `SyncState.Introduce`，在认证会话建立、状态变化及每 24 小时把当前担保列表分批发送（每批 ≤64）；接收方使用本机会话 ID/token 调用 `PeerAuthority.Introduce`（外部后端对应 `sync_host.introduce`）。消息与内容共用串行写锁，发送失败关闭会话；关闭介绍开关后停止发送与接收。收到的 `Introduce` 须来自已连接、令牌与信任修订都匹配的会话；ID 须合法、非自身、非介绍方、有地址，名称非法则丢弃名称（仅格式校验）；每次 `introduce` 调用最多 64 个候选；已有设备记录的 ID 跳过。候选保留 7 天（未被重复担保即过期），每介绍方最多 128、总计最多 256。`PairCandidate` 发起一次普通拨号（无 token），之后对方不在线则在 24 小时内按 1→15 分钟退避重试；`IgnoreCandidate` 可忽略/恢复。介绍方被 Unpair 时丢它的担保（`RemoveBinding` 不丢），已建立的设备不受影响。
 
+Renaming a trusted device or clearing its alias increments the device revision.
+Because live sessions include that revision, the device service stops the old
+LAN session, publishes the current peer state and wakes LAN recovery. Reconnection
+uses the existing grants and sync policy. A manual reconnect advances
+the same revision without changing the alias or any grants. Both operations use
+the same session refresh. See `TestReconnectDeviceOnlyReplacesSelectedSession` and `TestSendAfterPeerRename`.
+
 ### Independent LAN binding storage
 
 Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. Staging does not schedule a transfer. A cross-network approval alone cannot authorize LAN. Desktop and Mobile

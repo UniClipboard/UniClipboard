@@ -141,6 +141,14 @@ func (e *Engine) RenameDevice(ctx context.Context, req api.RenameDeviceRequest) 
 	})
 }
 
+// ReconnectDevice retires the peer's direct sessions and lets enabled paths
+// reconnect normally. Success confirms the reset, not remote availability.
+func (e *Engine) ReconnectDevice(ctx context.Context, id string, expectedRevision int64) (api.Device, error) {
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (api.Device, error) {
+		return e.dev.ReconnectDevice(id, expectedRevision)
+	})
+}
+
 // TrustDevice approves a pending device after the user compared fingerprints.
 // It grants no path: each binding needs its own AuthorizeBinding.
 func (e *Engine) TrustDevice(ctx context.Context, req api.TrustDeviceRequest) (api.Device, error) {

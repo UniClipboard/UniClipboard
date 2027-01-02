@@ -58,6 +58,9 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	if _, err := n.e.AuthorizeBinding(bg, api.BindingRequest{ID: b1.ID, ExpectedRevision: b1.Revision}); err == nil {
 		t.Fatal("authorized a path of an untrusted device")
 	}
+	if _, err := n.e.ReconnectDevice(bg, d.ID, d.Revision); code(err) != api.CodeConflict {
+		t.Fatal("reconnect must reject an untrusted device")
+	}
 	// Trust needs the fingerprint the user compared, and it is bound to this device.
 	if _, err := n.e.TrustDevice(bg, api.TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: "0000 0000"}); code(err) != api.CodeIdentityMismatch {
 		t.Fatalf("wrong fingerprint: %v", err)

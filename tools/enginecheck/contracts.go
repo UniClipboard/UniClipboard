@@ -98,6 +98,9 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 	if len(removed) != 0 {
 		baseline = relocatedSDK(old, contract, moved, removed)
 	}
+	if device := contract.Scope().Lookup("Device"); device != nil {
+		projectResult(baseline, current, "ReconnectDevice", device.Type(), types.Typ[types.String], types.Typ[types.Int64])
+	}
 	projectControl(baseline, current, "SetAuditEnabled", types.Typ[types.Bool])
 	if decision := contract.Scope().Lookup("LANDecision"); decision != nil {
 		projectControl(baseline, current, "DecideLAN", decision.Type())

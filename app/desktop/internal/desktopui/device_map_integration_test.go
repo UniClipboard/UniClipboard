@@ -432,7 +432,7 @@ func TestDeviceMapTabToDirections(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, label := range []string{"设备外观 · 工作电脑", "本机 → 工作电脑", "工作电脑 → 本机"} {
+	for _, label := range []string{"重连 · 工作电脑", "设备外观 · 工作电脑", "本机 → 工作电脑", "工作电脑 → 本机"} {
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
 		if !tt.Focused(label) {

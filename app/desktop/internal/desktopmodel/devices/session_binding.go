@@ -33,6 +33,7 @@ type SessionActions interface {
 	RenameChannel(id string, revision int64, name string) Write
 	EnableChannel(id string, revision int64, enabled bool) Write
 	AutoApply(id string, revision int64, enabled bool) Write
+	Reconnect(id string, revision int64) Write
 	Unpair(id string) Write
 	RemoveBinding(deviceID, id string) Write
 	RemoveChannel(id string) Write

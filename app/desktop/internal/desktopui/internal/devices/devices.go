@@ -837,6 +837,9 @@ func (d *Page) trustedDeviceActions(k desktopkit.Kit, v *device, auth []deviceBi
 			})
 		}
 		d.trustedPathActions(k, v, len(auth), unbound, busy)
+		k.Button(d.tr("重连"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: busy || d.actions.Refreshing || len(auth) == 0}).Key("reconnect-peer").OnClick(func() {
+			d.reconnectPeer(*v)
+		})
 		remove := d.tr("移除设备")
 		k.Button("", desktopkit.ButtonProps{Label: remove, Tooltip: remove, Icon: desktopkit.IconDelete, Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: busy}).Key("remove-peer").OnClick(func() {
 			if d.host.Busy() {
@@ -852,6 +855,13 @@ func (d *Page) trustedDeviceActions(k desktopkit.Kit, v *device, auth []deviceBi
 		k.Text(d.tr("由双方公钥共同派生，两端应完全一致"), footnote)
 		d.fingerprintVisualPanel(k, "trusted-"+v.id, v.fingerprint, true, fpVisualTrusted)
 	}
+}
+
+func (d *Page) reconnectPeer(v device) {
+	if d.host.Busy() || d.actions.Refreshing {
+		return
+	}
+	d.finishDeviceEdit(d.actions.Reconnect(v.id, v.revision), "已请求重连")
 }
 
 func (d *Page) trustedPathActions(k desktopkit.Kit, v *device, count int, unbound []desktopmodel.SyncChannel, busy bool) {

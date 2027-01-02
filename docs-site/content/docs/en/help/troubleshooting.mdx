@@ -60,6 +60,12 @@ If the item is still missing, check the following in the desktop or mobile app.
    - Folders do not auto-sync by default—send them manually.
 4. If your system cannot identify a new copy, Unic may skip sending text you just received. Choose **Send to** in history. See [Clipboard Sync](../core-features/sync).
 
+**Android background sync**
+
+- **Nothing was sent after a network change.** Open **Settings → Background**. If **Sync network** shows **Wi-Fi only**, reconnect to Wi-Fi and copy new text in another app to test. You can [manually send an item copied during the pause](../core-features/mobile#background-auto-sync).
+- **Shizuku disconnected**. Tap the notification to open Unic. Make sure Shizuku is running and Unic has permission to use it. Open **Settings → Background** and tap the **Refresh** icon at the top right.
+- **Clipboard sync failed repeatedly**. Unic sends this notification after three consecutive failures reading or writing the clipboard in the background. Tap it and check **Background clipboard access** under **Settings → Background**. If you see **Setup required**, [follow the steps for your access method](../core-features/mobile#background-clipboard-access-methods). Unic clears the notification when a background read or write succeeds or when background monitoring stops.
+
 **CLI checks**:
 
 - Run `unic status` to confirm both devices appear and are connected.

@@ -114,7 +114,7 @@ export function androidDriver(device, name) {
       if (right <= left || bottom <= top) return [];
       return [{ label: node.text || node["content-desc"], identifier: node["resource-id"],
         input: node.class === "android.widget.EditText" ? node.text : undefined,
-        x: Math.floor((left+right)/2), y: Math.floor((top+bottom)/2) }];
+        top, bottom, x: Math.floor((left+right)/2), y: Math.floor((top+bottom)/2) }];
     });
   };
   const press = node => run("input", "tap", String(node.x), String(node.y));

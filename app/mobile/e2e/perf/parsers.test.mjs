@@ -136,6 +136,11 @@ describe("single-round evidence", () => {
     const minimized = { identifier: "main-tab-expand", rect: { y: 798 } };
     assert.equal(settingsRow([minimized, storage], "storage"), storage);
     assert.ok(!settingsRow([minimized, { ...storage, type: "Image" }], "storage"));
+    const devices = { label: "Devices", top: 2148 };
+    const network = { label: "Advanced network", bottom: 2320 };
+    assert.ok(!settingsRow([devices, network], network.label));
+    network.bottom = 1800;
+    assert.equal(settingsRow([devices, network], network.label), network);
     verifySteps("history-scroll", ["D2", "scroll-away", "D2"]);
     assert.throws(() => verifySteps("history-scroll", ["D2", "D2"]));
     assert.throws(() => verifySteps("search-typing", ["query-123", "query-998", "D2"]));

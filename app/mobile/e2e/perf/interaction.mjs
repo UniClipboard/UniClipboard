@@ -41,6 +41,11 @@ function find(nodes, key) {
 }
 
 export function settingsRow(nodes, key) {
+  const devices = find(nodes, "Devices");
+  if (devices) {
+    const row = find(nodes, key);
+    return row && row.bottom <= devices.top ? row : undefined;
+  }
   const row = nodes.find(node => node.identifier === key && node.type === "Button");
   const tab = find(nodes, "main-tab-Devices") ?? find(nodes, "main-tab-expand");
   return row && tab && row.rect.y + row.rect.height <= tab.rect.y ? row : undefined;
@@ -141,7 +146,7 @@ export function interactions(driver, receipt, save) {
       const labels = { sync: "Sync", history: "History", storage: "Storage", network: "Advanced network" };
       const markers = { sync: "device-name", history: "history-cleanup", storage: "占用明细", network: "relay-enabled" };
       const key = ios ? page : labels[page];
-      const row = nodes => ios ? settingsRow(nodes, key) : find(nodes, key);
+      const row = nodes => settingsRow(nodes, key);
       for (let count = 0; count < 4 && !row(snapshot()); count++) {
         swipe(true, true);
         await delay(800);

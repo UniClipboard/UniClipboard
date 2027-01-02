@@ -20,6 +20,40 @@ def require(value, message):
     return value
 
 
+def native_crashes(log):
+    # DEBUG lines from concurrent tombstones can interleave. Match the reporter
+    # PID, then retain only the crashing process identity and symbolication data.
+    reports = []
+    writers = {}
+    for line in log.splitlines():
+        row = re.match(r"\s*(\d+\.\d+)\s+(\d+)\s+\d+\s+F\s+DEBUG\s*:\s*(.*)", line)
+        if not row:
+            continue
+        timestamp, writer, message = row.groups()
+        if message.startswith(("*** ***", "pid:")):
+            writers.pop(writer, None)
+        header = re.fullmatch(r"pid: (\d+), tid: (\d+), .*?>>> (\S+) <<<", message.strip())
+        if header and header[3] in (PACKAGE, PACKAGE + ":sync", "system_server"):
+            crash = {"epoch": timestamp, "process": header[3], "pid": int(header[1]),
+                     "tid": int(header[2]), "frames": []}
+            writers[writer] = crash
+            reports.append(crash)
+        crash = writers.get(writer)
+        if crash is None:
+            continue
+        signal = re.match(r"signal (\d+) \(SIG[A-Z0-9]+\), code (-?\d+)", message)
+        if signal:
+            crash.update(signal=int(signal[1]), code=int(signal[2]))
+        frame = re.match(r"#\d+ pc ([0-9a-f]+)\s+(\S+)", message)
+        if frame and len(crash["frames"]) < 32:
+            module = frame[2].split("/")[-1]
+            if not re.fullmatch(r"lib[\w.-]+\.so|base.apk|boot.oat|linker64|services.jar", module):
+                module = "other"
+            build = re.search(r"BuildId: ([0-9a-fA-F]+)", message)
+            crash["frames"].append({"pc": frame[1], "module": module, "buildId": build[1] if build else None})
+    return reports
+
+
 class Emulator:
     def __init__(self, serial):
         require(re.fullmatch(r"emulator-\d+", serial), "Emulator required")
@@ -44,6 +78,24 @@ class Emulator:
         self.shell("wm", "dismiss-keyguard")
         self.shell("wm", "size", "1080x2340")
         self.shell("wm", "density", "440")
+
+    def failure_evidence(self, report):
+        # Never persist raw logcat, exit descriptions, paths or UI content.
+        try:
+            exits = self.adb("shell", "dumpsys", "activity", "exit-info", PACKAGE, timeout=10)
+            report["exits"] = []
+            for entry in exits.split("ApplicationExitInfo #")[1:]:
+                process = re.search(r"\bprocess=(\S+)", entry)
+                if process and process[1] in (PACKAGE, PACKAGE + ":sync"):
+                    fields = re.findall(r"\b(pid|reason|subreason|status)=(-?\d+)", entry)
+                    report["exits"].append({"process": process[1], **{k: int(v) for k, v in fields}})
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
+            report["exits"] = None
+        try:
+            log = self.adb("logcat", "-b", "crash", "-d", "-v", "epoch", "DEBUG:F", "*:S", timeout=10)
+            report["nativeCrashes"] = native_crashes(log)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
+            report["nativeCrashes"] = None
 
     def install(self, apk, replace=False):
         # Reproduce a direct APK download even when apksigner left a v4
@@ -86,10 +138,7 @@ class Emulator:
                     if any(node.get(k) in labels for k in ("text", "resource-id", "content-desc")):
                         return node
             time.sleep(0.6)
-        # Only report the window category and numeric exit reasons, never UI or log contents.
-        exits = self.shell("dumpsys", "activity", "exit-info", PACKAGE)
-        reasons = re.findall(r"\breason=(\d+)", exits)[:6]
-        raise RuntimeError(f"Expected app UI did not appear (surface={surface}, exit reasons={reasons})")
+        raise RuntimeError(f"Expected app UI did not appear (surface={surface})")
 
     def tap(self, *labels):
         node = self.wait(*labels)
@@ -184,9 +233,15 @@ def main():
     parser.add_argument("--pages", type=int, choices=(4096, 16384), required=True)
     args = parser.parse_args()
     report = {"status": "failed", "pageSize": args.pages}
+    device = Emulator(args.serial)
     with args.receipt.open("x", encoding="utf-8") as out:
         try:
-            check_upgrade(Emulator(args.serial), args, report)
+            check_upgrade(device, args, report)
+        except Exception:
+            if "before" in report:
+                device.failure_evidence(report)
+                print("Exit reasons:", [entry.get("reason") for entry in (report["exits"] or [])[:6]])
+            raise
         finally:
             json.dump(report, out, indent=2)
             print(report["step"], report["status"], flush=True)

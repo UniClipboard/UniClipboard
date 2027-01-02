@@ -111,10 +111,17 @@ make real-e2e LAB="$LAB"
    with a deadline. For absence checks specify the observation window, initial state
    and event or count delta. A fixed delay cannot establish readiness. Require the
    expected cases to execute. Inspect skips and child results even on exit zero.
+   Before a native tap or long press, wait for a departing sheet, toast or overlay
+   to stop covering the target. Confirm the target is reachable in the current
+   viewport and locale after dismissal; visibility alone is insufficient.
 5. Run directly related regressions, including shared consumers and recovery paths.
    Preserve first failure evidence before cleanup. Stop owned processes and release
    locks on every exit. Record cleanup errors and deliberate retention. Isolate any
-   retained fixture so another attempt cannot consume it.
+   retained fixture so another attempt cannot consume it. Identify owned resources
+   before setup and check their state after an uncertain operation result. Give
+   cleanup its own bounded context when the scenario context may have expired.
+   Re-identify the active process after restart, then confirm process exit or bundle
+   removal before deleting fixture state.
 6. For new or materially changed multi-device cases require two independent clean
    executions by default. Use fresh outputs and initial state each time. Independent replay
    can supply the second. Explain any shortfall. For intermittent failures define the

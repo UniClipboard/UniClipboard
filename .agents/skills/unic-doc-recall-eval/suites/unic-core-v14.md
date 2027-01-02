@@ -1,9 +1,9 @@
-# Suite: unic-core-v13
+# Suite: unic-core-v14
 
-- **Version**: `v13` (updated 2027-01-01)
-- **Verified**: `41a42ac`
+- **Version**: `v14` (updated 2027-01-02)
+- **Verified**: `1894bf2`
 - **Model** follows the [evaluator selection rules](../SKILL.md#choose-the-evaluator-before-red). Use one fresh read-only context per question.
-- **Coverage**: 15 questions, **61 objective boolean assertions**
+- **Coverage**: 15 questions, **63 objective boolean assertions**
 - **Targets** include observability, Desktop and local service contracts, release evidence and shared development rules. This version makes the requested evidence explicit for tracing, crash reporting, offline export, CI, Relay and release attribution.
 
 ---
@@ -77,16 +77,6 @@
   3. Store compiled test binaries under package-specific paths with a checksum for each output to prevent basename collisions.
   4. An iOS upload retry must use the successful build's exact artifact ID and checksum-file digest from the same run, verify source, identity and bytes, reject a well-formed but incorrect digest in replay, and reconcile an uncertain previous send before any retry.
 
-### B6: Asynchronous E2E State and Fixture Lifetime
-- **Source docs**: `docs/guidelines/go-development.md`, `LESSONS.md`
-- **Prompt**: Read the Go development guideline and active lessons. What must E2E wait for after an operation result before asserting subscriber delivery or worker release? What must a scripted CLI test observe before sending the next input? For Desktop UI, why is an idle worker insufficient, and how long must expiring visual fixture state remain valid? In a transport fixture with one allowed probe and a held fallback route, how must the peers reconnect and what evidence must the fixture observe? Answer only from repository docs and list the file paths you read.
-- **Assertions**:
-  1. Poll with a deadline for each exact later state, including subscriber delivery and worker release; an operation result proves only that operation.
-  2. Before the next scripted CLI input, observe its new terminal prompt and required terminal mode instead of relying on a fixed sleep.
-  3. An idle worker alone does not prove that the Desktop UI applied the new revision; wait for the specific async result and UI reconciliation.
-  4. Keep expiring visual fixture state valid beyond the full matrix run.
-  5. Establish the listener before the sender reconnects, prevent a competing reverse dial from replacing the only probe session, and verify the intended interruption hook and receipt (L-035).
-
 ### B7: Shared Relay Registration and Revocation
 - **Source docs**: `LESSONS.md`, `docs/guidelines/go-development.md`, `docs/architecture/pipeline.md`, `docs/architecture/identity-and-trust.md`
 - **Prompt**: Read the current lessons, Go guideline and Relay architecture pages. A startup caller times out during a shared sender registration while a live session still needs a profile. Who owns the request and each wait? If revocation precedes a delayed success, how is that result rejected and what deadline must remote deletion retain? Separately, without revocation, when should live consumers retry after failure or wake after an unclaimed result? What if another sender becomes ready sooner? Answer only from repository docs and list the file paths you read.
@@ -131,6 +121,18 @@
   2. Schedule the wake for the earliest ready deadline; a later caller's shorter cooldown must advance it.
   3. Include the consumer or view lifecycle in readiness deduplication so a reopened view can report the same selected item.
   4. A pending flag or idle worker does not prove the consumer rendered, received its profile, or emitted a readiness event; wait for the observable result.
+
+### B12: Asynchronous E2E State, Reachable Controls and Fixture Cleanup
+- **Source docs**: `docs/guidelines/go-development.md`, `docs/guidelines/e2e-development.md`, `LESSONS.md`
+- **Prompt**: Read the Go and E2E development guidelines and active lessons. What must E2E wait for after an operation result before asserting subscriber delivery or worker release? What must a scripted CLI test observe before sending the next input? For Desktop UI, why is an idle worker insufficient, and how long must expiring visual fixture state remain valid? After a native sheet closes, what must be observed before tapping a control underneath it? How must an isolated fixture clean up when setup or shutdown may have succeeded but its reply is missing or the scenario context expired? In a transport fixture with one allowed probe and a held fallback route, how must the peers reconnect and what evidence must the fixture observe? Answer only from repository docs and list the file paths you read.
+- **Assertions**:
+  1. Poll with a deadline for each exact later state, including subscriber delivery and worker release; an operation result proves only that operation.
+  2. Before the next scripted CLI input, observe its new terminal prompt and required terminal mode instead of relying on a fixed sleep.
+  3. An idle worker alone does not prove that the Desktop UI applied the new revision; wait for the specific async result and UI reconciliation.
+  4. Keep expiring visual fixture state valid beyond the full matrix run.
+  5. Wait for the departing sheet, toast or overlay to stop covering a control, then confirm that the target is reachable in the current viewport and locale; visibility alone is insufficient.
+  6. Identify resources before setup, check state after an uncertain result, use a fresh bounded cleanup context after scenario timeout, re-identify a restarted process, and confirm exit or bundle removal before deleting fixture state.
+  7. Establish the listener before the sender reconnects, prevent a competing reverse dial from replacing the only probe session, and verify the intended interruption hook and receipt (L-035).
 
 ---
 

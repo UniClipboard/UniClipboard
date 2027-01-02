@@ -96,18 +96,6 @@ Rules:
 - **Evidence**: `f11427820` (2026-12-09, `Review-Source: ci`) — production daemon fixtures relied on a missing Downloads directory until each daemon received an explicit inbox; `eeb040b59` (2026-12-18) — the browser transfer fixture needed an initialized private inbox before checking the received file.
 - **Seen**: 2× (2026-12-09, 2026-12-18)
 
-### L-018: Clean isolated E2E resources after uncertain operation results
-- **Rule**: Identify each isolated E2E resource before setup, and re-identify the active daemon generation after a restart. If setup or exit observation fails after the operation may have succeeded, check that resource and attempt bounded cleanup. Stop the active daemon generation even when its exit observer fails; verify bundle removal or active process exit before deleting fixture state.
-- **Why**: A missing reply or failed observer does not prove that the operation failed; the fixture can leave an installed bundle or running daemon behind.
-- **Evidence**: `8b387534f` (2026-12-10) — lightweight Desktop cleanup removed the private profile before the detached daemon exited; `a42803900` (2026-12-10, `Review-Source: verifier`) — observer setup failure skipped the best-effort stop request; `4afb5470b` (2027-01-01, `Review-Source: coderabbit`) — a lost HarmonyOS install reply skipped cleanup of a bundle that the emulator had installed.
-- **Seen**: 2× (2026-12-10, 2027-01-01)
-
-### L-020: Clear blocking UI overlays before E2E clicks
-- **Rule**: Before an E2E click, dismiss or wait out any toast or overlay covering the target in the tested viewport and locale.
-- **Why**: A visible target can still be unreachable when a prior operation's overlay intercepts its click.
-- **Evidence**: `12ed8de8a` (2026-12-10, `Review-Source: ci`) — a prior CLI toast covered the copy button in the narrow English settings fixture; `20953a183` (2026-12-11) — the Desktop CLI fallback acceptance dismissed the removal toast before clicking Copy.
-- **Seen**: 2× (2026-12-10, 2026-12-11)
-
 ### L-022: Refresh peer state before asserting disconnection in E2E fixtures
 - **Rule**: After stopping a fixture daemon, refresh the surviving peer's connection state before asserting that the stopped peer is offline.
 - **Why**: The stopped network stack can exit without delivering a TCP close, leaving a cached connected session until the next probe.

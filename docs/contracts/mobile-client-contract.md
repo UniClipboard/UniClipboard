@@ -112,7 +112,11 @@ relay and keeps account management separate from network configuration. External
 clears any displayed token when the scene becomes inactive. While saving an
 individual preference, iOS keeps unrelated controls visually stable. A change
 to external access can update its service status. A write to a different
-preference preserves the port draft.
+preference preserves the port draft. A port save also preserves edits made
+after submission. Keyboard and External Access serialize independent switch
+edits against the last confirmed values. Leaving External Access clears its
+queued edits. A conflicting account or report action shows a wait message.
+Approval and destructive actions require explicit input after the wait.
 
 The [release workflow](../../.github/workflows/release-ios.yml) resolves the production
 identity from the release manifest. It signs one Swift application and three

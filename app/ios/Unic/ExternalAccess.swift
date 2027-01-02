@@ -6,6 +6,7 @@ struct ExternalAccess: View {
   @State private var config: Fields?
   @State private var token = ""
   @State private var saving: String?
+  @State private var queued: [(key: String, value: Bool)] = []
   @State private var failed = false
   @State private var port = ""
   @State private var confirmLAN = false
@@ -46,7 +47,7 @@ struct ExternalAccess: View {
       Group {
         Section("Network") {
           Toggle("Local network", isOn: Binding(get: { !local }, set: { enabled in
-            guard saving == nil else { return }
+            guard ready() else { return }
             if enabled { confirmLAN = true } else { update("listen", "127.0.0.1:" + portNumber) }
           })).confirmationDialog("Allow other devices on this network to connect?", isPresented: $confirmLAN) {
             Button("Allow", role: .destructive) { update("listen", "0.0.0.0:" + portNumber) }
@@ -70,6 +71,26 @@ struct ExternalAccess: View {
       }.opacity(config == nil ? 0 : 1).disabled(config == nil).accessibilityHidden(config == nil)
     }
     .navigationTitle("External access")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("port-edit") { start in
+      guard local, config?["enabled"] as? Bool == false, saving == nil else { return }
+      if start {
+        guard portNumber == "17420" else { return }
+        port = "17421"
+        update("listen", "127.0.0.1:" + port)
+        port = "17422"
+      } else {
+        guard portNumber == "17421", port == "17422" else { return }
+        port = "17420"
+        update("listen", "127.0.0.1:" + port)
+      }
+    }
+    .pixelCommand("port-confirm") { changed in
+      guard local, saving == nil, config?["enabled"] as? Bool == false,
+            portNumber == (changed ? "17421" : "17420"), port == (changed ? "17422" : "17420") else { return }
+      PixelScenes.shared.draftVerified = true
+    }
+#endif
     // Read status only after the app has admitted a foreground Engine.
     // A scene notification alone can precede that admission.
     .task(id: phase == .active && state.active) {
@@ -85,15 +106,47 @@ struct ExternalAccess: View {
 
   private func toggle(_ label: LocalizedStringKey, _ key: String) -> some View {
     Toggle(label, isOn: Binding(get: { config?[key] as? Bool == true }, set: { enabled in
-      guard saving == nil else { return }
-      if key == "enabled" && enabled && !local { enableLAN = true } else { update(key, enabled) }
-    })).disabled(saving == key).accessibilityIdentifier("external-" + key)
+      setPermission(key, enabled)
+    })).disabled(saving == key || queued.contains { $0.key == key })
+      .accessibilityIdentifier("external-" + key)
+  }
+
+  private func ready() -> Bool {
+    guard saving == nil else {
+      state.issue = ux("settingsIos.operationPending")
+      return false
+    }
+    return state.active
+  }
+
+  private func setPermission(_ key: String, _ value: Bool) {
+    guard state.active, config != nil else { return }
+    if saving != nil {
+      // Never defer consent or apply an enable request to a different listener.
+      if key == "enabled" && (saving == "listen" || !local) {
+        state.issue = ux("settingsIos.operationPending")
+      } else if saving != key && !queued.contains(where: { $0.key == key }) {
+        queued.append((key, value))
+      }
+      return
+    }
+    if key == "enabled" && value && !local { enableLAN = true } else { update(key, value) }
+  }
+
+  private func finish(_ epoch: Int) {
+    guard generation == epoch else { return }
+    saving = nil
+    if !queued.isEmpty {
+      let edit = queued.removeFirst()
+      setPermission(edit.key, edit.value)
+    }
   }
 
   private func clear() {
     generation += 1
     token = ""
     config = nil
+    queued.removeAll()
     saving = nil
   }
 
@@ -106,12 +159,13 @@ struct ExternalAccess: View {
   }
 
   private func run(_ action: String, field: String? = nil) {
-    guard saving == nil && state.active else { return }
+    guard ready() else { return }
     token = ""
     saving = field ?? action
     let epoch = generation
+    let draft = port
     Task {
-      defer { if epoch == generation { saving = nil } }
+      defer { finish(epoch) }
       do {
 #if UNIC_UI_GATE && targetEnvironment(simulator)
         try await PixelScenes.shared.capturePendingAction()
@@ -123,7 +177,7 @@ struct ExternalAccess: View {
         if action == "show" || action == "rotate" { token = response } else {
           let previousPort = portNumber
           config = try object(response)
-          if previousPort != portNumber { port = portNumber }
+          if port == draft && previousPort != portNumber { port = portNumber }
         }
         failed = false
       } catch { if epoch == generation { failed = true } }

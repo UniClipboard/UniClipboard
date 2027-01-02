@@ -12,6 +12,7 @@ struct SupportReportSheet: View {
   @State private var reports: [Report] = []
   @State private var problem = ""
   @State private var confirmingDeletion = false
+  @State private var waiting = false
   @State private var closing = false
   @State private var activeToken: MobileCancelToken?
 
@@ -100,6 +101,7 @@ struct SupportReportSheet: View {
       reports = [Report(reportId: "", createdAtMs: 1700000000000, expiresAtMs: 0, deleting: false, canRetry: true)]
       page = .receipt(0)
     }
+    .pixelCommand("report-wait") { if $0 { showHistory() } else { waiting = false } }
     .pixelCommand("report-action") { operation = $0 ? .check(0) : nil }
 #endif
     .task(id: operation) {
@@ -112,6 +114,7 @@ struct SupportReportSheet: View {
     .onChange(of: scenePhase) { phase in
       if phase != .active { close() }
     }
+    .alert(ux("settingsIos.operationPending"), isPresented: $waiting) { Button("OK", role: .cancel) {} }
     .interactiveDismissDisabled(operation != nil)
   }
 
@@ -128,7 +131,7 @@ struct SupportReportSheet: View {
           ForEach(reports.indices, id: \.self) { index in
             let report = reports[index]
             Button {
-              guard operation == nil else { return }
+              guard ready() else { return }
               problem = ""
               page = .receipt(index)
             } label: {
@@ -209,7 +212,7 @@ struct SupportReportSheet: View {
             Button(Self.copy("copyID")) { start(.copy(index)) }
               .disabled(operation == .copy(index)).accessibilityIdentifier("support-report-copy")
           }
-          Button(Self.copy("delete"), role: .destructive) { if operation == nil { confirmingDeletion = true } }
+          Button(Self.copy("delete"), role: .destructive) { if ready() { confirmingDeletion = true } }
             .disabled(operation == .delete(index)).accessibilityIdentifier("support-report-delete")
         }
         Button(Self.copy("history"), action: showHistory)
@@ -222,8 +225,14 @@ struct SupportReportSheet: View {
     ux("settingsIos.supportReports." + key, values)
   }
 
+  private func ready() -> Bool {
+    guard !closing, scenePhase == .active else { return false }
+    if operation != nil { waiting = true }
+    return operation == nil
+  }
+
   private func showHistory() {
-    guard operation == nil else { return }
+    guard ready() else { return }
     problem = ""
     page = .reports
   }
@@ -235,7 +244,7 @@ struct SupportReportSheet: View {
   }
 
   private func start(_ next: Operation) {
-    guard operation == nil, !closing, scenePhase == .active else { return }
+    guard ready() else { return }
     operation = next
   }
 

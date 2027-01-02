@@ -1,4 +1,5 @@
 {
+  "operationPending": "Wait for the current action to finish, then try again.",
   "keyboard": {
     "title": "Keyboard",
     "status": {

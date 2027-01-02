@@ -71,9 +71,9 @@ REVIEWED_LOCKS = {
     "Unic/PairMethods.swift:VStack:busy": "exclusive pairing flow",
     "Unic/History.swift:HStack:selection.isEmpty": "selection actions require a selection",
     "Unic/WordPicker.swift:HStack:preview.isEmpty": "selection actions require a preview",
-    "Unic/ExtensionGuides.swift:Toggle:saving==key": "only the submitted preference",
+    "Unic/ExtensionGuides.swift:Toggle:edits.contains{$0.key==key}": "only the submitted preference",
     "Unic/ExternalAccess.swift:Group:config==nil": "initial configuration has not arrived",
-    "Unic/ExternalAccess.swift:Toggle:saving==key": "only the submitted preference",
+    "Unic/ExternalAccess.swift:Toggle:saving==key||queued.contains{$0.key==key}": "only the submitted preference",
     "Unic/NetworkPage.swift:Toggle:login.busy": "relay login",
     "Unic/Preferences.swift:Toggle:state.sync[key]==nil": "missing preference",
 }

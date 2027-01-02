@@ -91,6 +91,11 @@ def button_pixels(folder, report, scale):
         require(len(samples) == 3, "IOS-COVERAGE", name)
         before, pending, restored = (Image.open(folder / f"{name}-{phase}.png").convert("RGB")
                                      for phase in ("before", "pending", "restored"))
+        wait = Image.open(folder / f"{name}-wait.png").convert("RGB")
+        center = (before.width // 4, before.height * 2 // 5, before.width * 3 // 4, before.height * 3 // 5)
+        overlay = ImageChops.difference(wait.crop(center), pending.crop(center))
+        require(max(high for _, high in overlay.getextrema()) > 60, Law.AUTHENTICITY, f"{name} missing wait alert")
+
         def region(sample, key):
             matches = [item for item in sample["regions"] if item["name"] == key]
             require(len(matches) == 1, "IOS-COVERAGE", key)
@@ -122,6 +127,28 @@ def button_pixels(folder, report, scale):
         unchanged(before, restored, Law.LOCALITY, folder / f"diff-{name}-restored.png", glass)
 
 
+def checked(image, bounds, scale):
+    return sum(g - max(r, b) > 50 for r, g, b in image.crop(bounds).get_flattened_data()) >= 100 * scale**2
+
+
+def paired_edits(folder, observed, scale, glass):
+    controls = {item["action"]: item for item in observed}
+    for route, keys in [("settings-externalAccess", ("read", "write")), ("settings-keyboard", ("sound", "haptic"))]:
+        before, changed, restored = (Image.open(folder / f"{route}-pair-{phase}.png").convert("RGB")
+                                     for phase in ("before", "changed", "restored"))
+        for key in keys:
+            control = controls[route + "-" + key]
+            bounds = tuple(control["bounds"])
+            require(checked(before, bounds, scale) == control["original"] != checked(changed, bounds, scale),
+                    Law.AUTHENTICITY, route + "-" + key)
+            # Each box has already passed the single-control geometry check.
+            x, y, end, base = bounds
+            box = (x - 4 * scale, y - 5 * scale, end + 4 * scale, base + 5 * scale)
+            changed.paste(before.crop(box), box)
+        unchanged(before, changed, Law.LOCALITY, folder / f"diff-{route}-pair-changed.png", glass)
+        unchanged(before, restored, Law.LOCALITY, folder / f"diff-{route}-pair-restored.png", glass)
+
+
 def interaction_pixels(folder, report, scale, glass):
     expected = {"settings-externalAccess-" + key for key in ("enabled", "read", "write")}
     expected.update("settings-keyboard-" + key for key in ("auto", "sound", "haptic"))
@@ -135,10 +162,7 @@ def interaction_pixels(folder, report, scale, glass):
         name = item["action"]
         bounds = tuple(item["bounds"])
         before = Image.open(folder / f"{name}-before.png").convert("RGB")
-        def checked(image):
-            return sum(g - max(r, b) > 50 for r, g, b in image.crop(bounds).get_flattened_data()) >= 100 * scale**2
-
-        require(checked(before) == item["original"], Law.AUTHENTICITY, name)
+        require(checked(before, bounds, scale) == item["original"], Law.AUTHENTICITY, name)
         for phase in ("change-pending", "change", "restore-pending", "restore"):
             image = Image.open(folder / f"{name}-{phase}.png").convert("RGB")
             diff = folder / f"diff-{name}-{phase}.png"
@@ -148,7 +172,11 @@ def interaction_pixels(folder, report, scale, glass):
                 dependent = item["status"] if name == "settings-externalAccess-enabled" and phase != "change-pending" else None
                 local_action(before, image, bounds, scale, glass, diff, dependent)
             if phase in ("change", "restore"):
-                require(checked(image) == (item["original"] == (phase == "restore")), Law.AUTHENTICITY, name)
+                require(checked(image, bounds, scale) == (item["original"] == (phase == "restore")), Law.AUTHENTICITY, name)
+    paired_edits(folder, observed, scale, glass)
+    original = Image.open(folder / "settings-externalAccess-pair-before.png").convert("RGB")
+    restored = Image.open(folder / "port-restored.png").convert("RGB")
+    unchanged(original, restored, Law.LOCALITY, folder / "diff-port-restored.png", glass)
     return sorted(expected)
 
 

@@ -3,7 +3,12 @@ import SwiftUI
 struct KeyboardPage: View {
   @EnvironmentObject private var state: AppState
   @State private var settings: KeyboardBridge.Preferences?
-  @State private var saving: String?
+  private struct Edit {
+    let key: String
+    let path: WritableKeyPath<KeyboardBridge.Preferences, Bool>
+    let value: Bool
+  }
+  @State private var edits: [Edit] = []
 
   @Environment(\.scenePhase) private var phase
   @State private var added: Bool?
@@ -58,7 +63,7 @@ struct KeyboardPage: View {
       guard phase == .active else { return }
       do {
         let value = try await state.host.keyboardPreferences()
-        guard !Task.isCancelled, saving == nil else { return }
+        guard !Task.isCancelled, edits.isEmpty else { return }
         settings = value
       } catch { if !Task.isCancelled { state.report(error) } }
     }
@@ -99,27 +104,31 @@ struct KeyboardPage: View {
     }
   }
 
+  private func saveNext() async {
+    while let edit = edits.first, var value = settings {
+      value[keyPath: edit.path] = edit.value
+      do {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        try await PixelScenes.shared.capturePendingAction()
+#endif
+        try await state.host.saveKeyboardPreferences(value)
+        settings = value
+      } catch { state.report(error) }
+      edits.removeFirst()
+    }
+  }
+
   private func toggle(_ key: String, _ path: WritableKeyPath<KeyboardBridge.Preferences, Bool>) -> some View {
     Toggle(isOn: Binding(get: { settings?[keyPath: path] ?? false }, set: { next in
-      guard saving == nil, var value = settings else { return }
-      value[keyPath: path] = next
-      saving = key
-      Task {
-        defer { saving = nil }
-        do {
-#if UNIC_UI_GATE && targetEnvironment(simulator)
-          try await PixelScenes.shared.capturePendingAction()
-#endif
-          try await state.host.saveKeyboardPreferences(value)
-          settings = value
-        } catch { state.report(error) }
-      }
+      guard settings != nil, !edits.contains(where: { $0.key == key }) else { return }
+      edits.append(Edit(key: key, path: path, value: next))
+      if edits.count == 1 { Task { await saveNext() } }
     })) {
       let icon = key == "sync.autoCapture" ? "arrow.triangle.2.circlepath"
         : key == "feedback.sound" ? "speaker.wave.2.fill" : "iphone.radiowaves.left.and.right"
       SettingsLabel(title: label(key), icon: icon,
                     color: key == "sync.autoCapture" ? .green : key == "feedback.sound" ? .blue : .settingsViolet)
-    }.disabled(saving == key)
+    }.disabled(edits.contains { $0.key == key })
   }
 }
 

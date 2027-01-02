@@ -218,7 +218,10 @@ The [source audit](../../e2e/mobile/ios_gate/interactions.swift) inventories
 SwiftUI controls, gestures and UIKit action registrations in `interactions.json`. Review any new shared lock and
 its reason in [coverage.py](../../e2e/mobile/ios_gate/coverage.py). The native
 runner drives real switch bindings in External Access, Keyboard, Sync,
-History and Developer Options. It reads each value back and holds the write for a pending frame in each direction. The
+History and Developer Options. It reads each value back and holds the write
+for a pending frame in each direction. Keyboard and External Access also
+receive two edits in one main actor turn. Verify both persisted values,
+restore them in reverse order and compare the entire window. The
 External Access master switch may also update the measured service status
 after the write. Separate fixtures compare quota refresh and report status
 before, during and after a simulated request. They verify rendering only.
@@ -285,7 +288,7 @@ When a defect escapes, identify the violated law, missing observation and
 smallest reusable correction. Add an accepted control and a rejected mutation.
 Only introduce a law for a distinct failure mechanism.
 
-Keep `receipt.json`, `pixels.json`, `ios-pixels-*`, `scenes-*` and any
+Keep `receipt.json`, `pixels.json`, `interactions.json`, `ios-pixels-*`, `scenes-*` and any
 difference masks together. The last command checks the saved evidence again.
 Sampling cannot exclude every one-frame defect. Probe identity describes
 mounted subtrees and the counted work only. A pass does not cover all

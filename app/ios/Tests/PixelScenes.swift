@@ -227,6 +227,7 @@ final class PixelScenes {
   // network exposure, sign-in, telemetry consent, uploads or destructive actions.
   private var interactions: [Fields] = []
   private var pendingAction: String?
+  var draftVerified = false
 
   private var buttonStates: [String: [Fields]] = [:]
 }
@@ -248,6 +249,13 @@ extension PixelScenes {
       try await Task.sleep(for: .milliseconds(700))
       try capture(name + "-" + phase)
       buttonStates[name, default: []].append(sample())
+      if phase == "pending" {
+        command.send((name + "-wait", true))
+        try await Task.sleep(for: .milliseconds(750))
+        try capture(name + "-wait")
+        command.send((name + "-wait", false))
+        try await Task.sleep(for: .milliseconds(550))
+      }
     }
     command.send((name + "-fixture", false))
     try await Task.sleep(for: .milliseconds(400))
@@ -336,7 +344,50 @@ extension PixelScenes {
       let index = position + offset
       try await exerciseSwitch(route, key, index, toggles, state)
     }
+    if route == "settings-keyboard" || route == "settings-externalAccess" {
+      try await exercisePair(route, names, window, state)
+    }
+    if route == "settings-externalAccess" { try await exerciseDraft() }
     if let originalOffset { scroll?.setContentOffset(originalOffset, animated: false) }
+  }
+
+  private func exerciseDraft() async throws {
+    for changed in [true, false] {
+      draftVerified = false
+      command.send(("port-edit", changed))
+      for _ in 0..<80 {
+        try await Task.sleep(for: .milliseconds(50))
+        command.send(("port-confirm", changed))
+        if draftVerified { break }
+      }
+      guard draftVerified else { throw Failure.missing("port-draft") }
+      try await Task.sleep(for: .milliseconds(500))
+      try capture(changed ? "port-draft" : "port-restored")
+    }
+  }
+
+  // Deliver the second input before the first task can commit its snapshot.
+  private func exercisePair(_ route: String, _ names: [String], _ window: UIWindow, _ state: AppState) async throws {
+    let baseline = switchesOnPage(window).map(\.isOn)
+    guard baseline.count >= 3 else { throw Failure.missing(route + "-pair") }
+    try capture(route + "-pair-before")
+    for (phase, order) in [("changed", [1, 2]), ("restored", [2, 1])] {
+      let current = switchesOnPage(window)
+      guard current.count == baseline.count else { throw Failure.missing(route + "-pair-size") }
+      for index in order {
+        guard current[index].isEnabled else { throw Failure.missing(route + "-pair-locked") }
+        current[index].setOn(!current[index].isOn, animated: false)
+        current[index].sendActions(for: .valueChanged)
+      }
+      try await Task.sleep(for: .milliseconds(1600))
+      for index in order {
+        let expected = phase == "changed" ? !baseline[index] : baseline[index]
+        guard try await confirmed(route, names[index], state) == expected else {
+          throw Failure.missing(route + "-pair-" + phase + "-" + names[index])
+        }
+      }
+      try capture(route + "-pair-" + phase)
+    }
   }
 
   private func exerciseSwitch(_ route: String, _ key: String, _ index: Int, _ toggles: [UISwitch],

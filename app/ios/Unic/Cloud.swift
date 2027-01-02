@@ -91,7 +91,7 @@ struct CloudPage: View {
           }
           if account.authenticated && state.officialRelay { quota }
           Section {
-            Button(label("cloudSignOut"), role: .destructive) { if !busy { signOut = true } }
+            Button(label("cloudSignOut"), role: .destructive) { if ready() { signOut = true } }
               .accessibilityIdentifier("cloud-sign-out")
               .confirmationDialog(label("cloudSignOutConfirmTitle"), isPresented: $signOut, titleVisibility: .visible) {
                 Button(label("cloudSignOut"), role: .destructive) {
@@ -102,7 +102,7 @@ struct CloudPage: View {
           Section {
             DisclosureGroup(label("cloudDangerZone"), isExpanded: $expanded) {
               Text(label("cloudDangerZoneFooter")).font(.footnote).foregroundStyle(.secondary)
-              Button(label("cloudDeleteAccount"), role: .destructive) { if !busy { confirmation = account } }
+              Button(label("cloudDeleteAccount"), role: .destructive) { if ready() { confirmation = account } }
                 .accessibilityIdentifier("cloud-delete-account")
                 .disabled(!account.signedIn || account.reauthRequired == true || account.account?.isEmpty != false)
             }
@@ -122,6 +122,7 @@ struct CloudPage: View {
     .onDisappear { requestTask?.cancel(); requestTask = nil; request = nil; expanded = false }
 #if UNIC_UI_GATE && targetEnvironment(simulator)
     .pixelCommand("quota-fixture") { account = $0 ? PixelScenes.account : state.cloudAccount }
+    .pixelCommand("quota-wait") { if $0 { _ = ready() } else { state.issue = nil } }
     .pixelCommand("quota-action") { request = $0 ? .quota : nil }
     .pixelCommand("account-confirm") { confirmation = $0 ? PixelScenes.account : nil }
 #endif
@@ -165,8 +166,13 @@ struct CloudPage: View {
     }
   }
 
+  private func ready() -> Bool {
+    if request == .quota { state.issue = ux("settingsIos.operationPending") }
+    return !busy
+  }
+
   private func run(_ scope: Request = .account, _ action: @escaping () async throws -> Void) {
-    guard !busy else { return }
+    guard ready() else { return }
     request = scope
     failed = false
     requestTask = Task {

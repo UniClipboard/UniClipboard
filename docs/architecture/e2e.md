@@ -174,7 +174,11 @@ presentations outside the enumerated router. On macOS it also inventories
 SwiftUI inputs across the app and extensions and checks shared lock scopes.
 The simulator records a pending frame before each registered preference write,
 then captures completion and restoration. The verifier rejects changes outside
-the control and its measured dependent output. Static inventory does not
+the control and its measured dependent output. For Keyboard and External Access,
+it also checks two edits delivered before either write completes. The runner
+verifies the newer port draft after the first save and restores the original
+port. Synthetic account and report requests exercise the wait message without
+using live accounts or sending data. Static inventory does not
 establish runtime coverage. Both themes must supply runtime
 evidence for every registered binding, including the expected parent before
 entry and after dismissal. Text and image details share a navigation binding.

@@ -29,6 +29,16 @@ func pixels(_ data: Data) -> Data? {
 switch args[1] {
 case "generation":
     print(board.changeCount)
+case "publish":
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    let item = NSPasteboardItem()
+    guard item.setData(data, forType: .string) else { exit(1) }
+    let started = DispatchTime.now().uptimeNanoseconds
+    board.prepareForNewContents(with: .currentHostOnly)
+    guard board.writeObjects([item]) else { exit(1) }
+    let elapsed = DispatchTime.now().uptimeNanoseconds - started
+    guard board.data(forType: .string) == data else { exit(3) }
+    print(board.changeCount, elapsed)
 case "copy":
     let data = FileHandle.standardInput.readDataToEndOfFile()
     let type: NSPasteboard.PasteboardType = args[2] == "png" ? .png : .string

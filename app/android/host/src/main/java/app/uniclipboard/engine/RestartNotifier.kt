@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 internal object RestartNotifier {
   private const val NOTIFY_ID = 8133
   private const val SHIZUKU_NOTIFY_ID = 8134
+  private const val CLIPBOARD_NOTIFY_ID = 8135
   @Volatile private var shizukuUnavailableShown = false
 
   fun show(
@@ -33,6 +34,16 @@ internal object RestartNotifier {
   fun cancel(context: Context) {
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
     runCatching { nm.cancel(NOTIFY_ID) }
+  }
+
+  fun showClipboardFailure(context: Context) {
+    postNotification(context, CLIPBOARD_NOTIFY_ID, 12, R.string.unic_clipboard_failure_title,
+      R.string.unic_clipboard_failure_content)
+  }
+
+  fun cancelClipboardFailure(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    runCatching { manager.cancel(CLIPBOARD_NOTIFY_ID) }
   }
 
   fun showShizukuUnavailable(context: Context) {

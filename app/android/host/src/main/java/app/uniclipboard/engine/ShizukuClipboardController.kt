@@ -39,7 +39,8 @@ import java.util.concurrent.TimeUnit
  */
 internal class ShizukuClipboardController(
   private val appContext: Context,
-  private val onBackgroundClipCaptured: (AndroidClipSnapshot) -> Unit,
+  private val observation: ClipboardObservation,
+  private val onBackgroundClipCaptured: (AndroidClipSnapshot, Long) -> Unit,
   private val onStateChanged: (String) -> Unit,
   private val canReadAutomatically: () -> Boolean,
 ) {
@@ -156,7 +157,7 @@ internal class ShizukuClipboardController(
         }
         if (monitoringDesired) {
           seedBaselineFromService(iface)
-          reconcilePollLoop(immediate = false)
+          reconcilePollLoop(immediate = observation.resumeAt != 0L)
         }
       }
       onStateChanged("connected")
@@ -256,6 +257,7 @@ internal class ShizukuClipboardController(
       }
 
       try {
+        val generation = observation.generation
         val stamp = service.primaryClipStamp.orEmpty()
         val shouldFetchFull = stamp.isEmpty() || stamp != lastStamp
         if (shouldFetchFull) {
@@ -264,7 +266,7 @@ internal class ShizukuClipboardController(
           if (json.isNotEmpty() && json != lastSnapshotJson) {
             lastSnapshotJson = json
             lastClipChangeElapsedMs = SystemClock.elapsedRealtime()
-            dispatchSnapshot(service, json)
+            dispatchSnapshot(service, json, generation)
           }
         }
       } catch (_: DeadObjectException) {
@@ -418,7 +420,7 @@ internal class ShizukuClipboardController(
       if (!wasMonitoring) {
         seedBaselineFromService(service)
       }
-      reconcilePollLoop(immediate = false)
+      reconcilePollLoop(immediate = !wasMonitoring && observation.resumeAt != 0L)
     }
   }
 
@@ -623,6 +625,11 @@ internal class ShizukuClipboardController(
 
   private fun seedBaselineFromService(service: IClipboardUserService?) {
     if (service == null || !canReadAutomatically()) return
+    if (observation.resumeAt != 0L) {
+      lastStamp = ""
+      lastSnapshotJson = ""
+      return
+    }
     try {
       lastStamp = service.primaryClipStamp.orEmpty()
       lastSnapshotJson = service.primaryClipJson.orEmpty()
@@ -630,7 +637,7 @@ internal class ShizukuClipboardController(
     }
   }
 
-  private fun dispatchSnapshot(service: IClipboardUserService, json: String) {
+  private fun dispatchSnapshot(service: IClipboardUserService, json: String, generation: Long) {
     val obj = try {
       JSONObject(json)
     } catch (_: Exception) {
@@ -645,7 +652,7 @@ internal class ShizukuClipboardController(
         val text = obj.optString("content", "")
         val html = obj.optString("html", "")
         if (text.isNotEmpty() && !text.trim().startsWith("unic-pair:")) {
-          onBackgroundClipCaptured(AndroidClipSnapshot.Text(text, html, version))
+          onBackgroundClipCaptured(AndroidClipSnapshot.Text(text, html, version), generation)
         }
       }
       "image" -> {
@@ -679,7 +686,7 @@ internal class ShizukuClipboardController(
         }
         if (copyStatus == "ok" && dest.length() > 0L) {
           Log.d(TAG, "Staged background image via Shizuku (bytes=${dest.length()}, mime=$mime)")
-          onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mimes, version))
+          onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mimes, version), generation)
         } else {
           Log.w(TAG, "Shizuku background image stage failed (status=$copyStatus, bytes=${dest.length()})")
           runCatching { dest.delete() }

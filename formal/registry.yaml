@@ -13,6 +13,20 @@ shared:
   - tools/formalcheck/
   - docs/guidelines/formal-verification.md
 domains:
+  android-clipboard:
+    risk: F2
+    mode: model
+    inputs:
+      - app/android/host/src/main/java/app/uniclipboard/engine/ClipboardObservation.kt
+      - app/android/host/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt
+      - app/android/host/src/main/java/app/uniclipboard/engine/OverlayClipboardController.kt
+      - app/android/host/src/main/java/app/uniclipboard/engine/ShizukuClipboardController.kt
+      - app/android/src/androidTest/java/ClipboardResumeTest.kt
+      - app/android/src/test/java/ClipboardObservationTest.kt
+      - engine/internal/clipboard/observation.go
+      - engine/internal/clipboard/write.go
+      - engine/internal/clipboard/service.go
+      - engine/internal/runtime/controller.go
   diagnostic-reports:
     risk: F3
     mode: model

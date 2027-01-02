@@ -23,6 +23,10 @@ func TestWelcomeRequiresExplicitLab(t *testing.T) {
 		code int
 	}{
 		{[]string{"plan", id}, exitOK},
+		{[]string{"plan", "mobile.ios.home-empty"}, exitOK},
+		{[]string{"plan", "mobile.ios.home-history", "--soak"}, exitUsage},
+		{[]string{"plan", "mobile.ios.home-history," + id}, exitUsage},
+		{[]string{"run", "mobile.ios.home-history", "--quick"}, exitUnavailable},
 		{[]string{"plan", "mobile"}, exitUsage},
 		{[]string{"plan", id + ",engine.commit"}, exitUsage},
 		{[]string{"doctor", id}, exitUnavailable},
@@ -34,7 +38,7 @@ func TestWelcomeRequiresExplicitLab(t *testing.T) {
 			t.Fatalf("%v exit %d: %s", test.args, code, stderr.String())
 		}
 	}
-	if recommend("app/ios/Unic/Welcome.swift") != id {
+	if recommend("app/ios/Unic/Welcome.swift") != id+",mobile.ios.home-empty,mobile.ios.home-history" {
 		t.Fatal("missing welcome recommendation")
 	}
 }

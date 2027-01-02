@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 )
@@ -38,9 +39,13 @@ func (r *receipt) summarize(dir, side string) (*report.Report, error) {
 	id := r.Sources[side]
 	rep := &report.Report{SchemaVersion: report.SchemaVersion, RunID: filepath.Base(dir) + "-" + side, Harness: id.Harness, InputHash: id.Hash, GeneratedAtUTC: time.Now().UTC().Format(time.RFC3339), Preset: r.Profile, Environment: report.EnvironmentInfo{OS: r.OS, HostArch: r.Arch, GoVersion: r.Go, GitCommit: id.Commit}}
 	for _, w := range r.Work {
-		if w.ID == report.WelcomeMemory {
+		if mobilebench.IsMobile(w.ID) {
 			build := r.Mobile.Builds[side]
 			rep.MobileBuild = &build
+			if w.ID != mobilebench.ID {
+				expected := mobilebench.Expected(w.Dataset)
+				rep.Fixture = report.FixtureInfo{Preset: w.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}
+			}
 			rep.Environment.OSVersion = r.Mobile.Host + "/" + r.Mobile.Runtime + "/" + r.Mobile.Model
 		}
 		rounds := make([][]sample.Metric, w.Repetitions)

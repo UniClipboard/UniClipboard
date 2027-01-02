@@ -3,19 +3,28 @@ paths:
   - tools/bench/internal/mobilebench
   - tools/bench/build-ios-welcome.sh
   - app/mobile/e2e/perf/flows/welcome-memory.mjs
+  - app/mobile/e2e/perf/flows/home-startup.mjs
+  - app/mobile/e2e/fixtures/perf
   - app/mobile/e2e/flows/ios-native-history.mjs
 ---
-# iOS welcome memory
+# iOS simulator startup and memory
 
 `mobile.ios.welcome-memory` measures the host process of a Release development
 app after a restart on the first onboarding slide. D0 has no account or history.
 The result describes this simulator and page only. It cannot establish physical
 device usage, launch latency, sync cost or steady-state history memory.
 
+`mobile.ios.home-empty` (D1) and `mobile.ios.home-history` (D2) extend the
+[native history flow](../../app/mobile/e2e/flows/ios-native-history.mjs).
+Both finish onboarding without pairing and decline telemetry. D1 requires
+the empty history message. D2 requires 400 texts and 100 PNGs. Both measure
+a process restart, memory at 30–35 seconds and a return from the background.
+These are E3 observations with F0 risk and no affected model properties.
+
 ## Build and replay
 
 Use an idle Apple silicon Mac on AC power with nominal thermal state, Xcode,
-the iOS 26.5 simulator runtime, Go, Node, Bun and CocoaPods. Use the same network
+the iOS 26.5 simulator runtime, Go, Node 22.23.4, Bun 1.4.2 and CocoaPods. Use the same network
 and display settings throughout. Disable Simulator clipboard sharing. The
 runner checks that `defaults read com.apple.iphonesimulator PasteboardAutomaticSync`
 returns `0` before creating a simulator and on both sides of sampling. Run one
@@ -71,7 +80,80 @@ round zero and reverses side order each round. Use `--repetitions 8` for a
 longer comparison. Quick runs one exploratory round. Soak and mixed selections
 are unsupported. The self-pair shows noise before comparing revisions.
 
+## Home replay
+
+Use the same `lab`, `out`, `new`, `old`, `UNIC_IOS_LAB` and `UNIC_IOS_APP`
+as above. Reuse only builds whose receipts match. Run from the repository
+root. Keep both products on the same machine and use the same Node version.
+
+```bash
+set -eu
+node --test app/mobile/e2e/fixtures/perf/history.test.mjs
+go test ./tools/bench/...
+for mode in quick self paired; do
+  for id in mobile.ios.home-empty mobile.ios.home-history; do
+    export UNIC_IOS_BASE_APP="$UNIC_IOS_APP"
+    case "$mode" in
+      quick)
+        ./bench plan "$id" --json
+        ./bench doctor "$id" --json
+        ./bench run "$id" --quick --candidate "$new" --output "$out" --json ;;
+      self)
+        ./bench compare "$id" --base "$new" --candidate "$new" --output "$out" --json ;;
+      paired)
+        export UNIC_IOS_BASE_APP="$lab/expo/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
+        ./bench compare "$id" --base "$old" --candidate "$new" --output "$out" --json ;;
+    esac
+  done
+done
+```
+
+Each installation starts on the welcome page. The driver verifies that page,
+performs setup, observes empty history and terminates the app. The
+[fixture](../../app/mobile/e2e/fixtures/perf/history.mjs) requires an empty
+App Group database and cold image preview directory before launch. It writes
+synthetic inline representations directly to the existing history tables.
+This bypasses normal import, search indexing and sync. It measures reading
+and displaying these rows only. Each group of five rows contains a distinct
+128 by 128 PNG at offset two. The seed, timestamps and IDs are fixed.
+The fixture reads every row in descending order, checks counts and part
+sizes and hashes the ID, kind, time, MIME type, size and bytes. The runner
+checks the pinned SHA-256 before launch and again after resume. Generated
+previews may accumulate during that launch.
+
+The monotonic clock starts immediately before each `simctl launch` call.
+The first successful foreground accessibility observation must show a closed
+Add menu and the expected history. D2 requires the leading cards 499, 498
+and 497 in order. A screen image, welcome controls, an alert or a truncated
+tree cannot prove readiness. The driver taps Add and requires enabled
+camera, file and clipboard actions before recording interactive time.
+It closes the menu and confirms the original home within 25 seconds of
+launch. No clipboard action is invoked. These times include command startup,
+accessibility polling, input and confirmation. They are upper bounds on
+observed readiness and cannot establish first frame time.
+
+After the restart, the sampler reads footprint and RSS once per second
+from 30 through 35 seconds. Each counter contributes one median per round.
+The driver verifies home again, presses the system Home button, waits one
+second and requires observe-only access to report `OBSERVATION_UNAVAILABLE`
+while the process remains alive. Foregrounding must return the original PID.
+The executable and process start tick must match through the second menu
+interaction. This checks a short background transition without requiring
+the process to be suspended.
+
 ## Evidence
+
+For D1 and D2 inspect `raw/flow.json` for the pinned manifest, positive
+ordered `visible_ns`, `interactive_ns`, `restored_ns` for both phases,
+`background`, `verified` and `stopped`. Divide nanoseconds by 1,000,000 for
+milliseconds. In `raw/memory.jsonl` require six consecutive targets, the
+launch PID and start tick, positive counters and completion no more than
+250 ms late. Average the two middle values after sorting each counter
+and divide by 1,048,576. Check `samples.json`, then recompute measured
+round medians and ranges excluding round zero. Reject missing samples,
+changed manifest, wrong page, failed action or incomplete cleanup.
+
+### Welcome observations
 
 The driver prepares a separate observer session on the fresh simulator.
 Both products share a bundle ID. Before each subsequent round the lab removes
@@ -96,9 +178,15 @@ fourth separately. Divide by 1,048,576 to match `samples.json`. Each launch
 contributes one observation per metric. Compare the median and range of
 measured rounds with `report.md` or `report.html`.
 
+### All scenarios
+
+Set `dir` to the returned `artifacts.directory`. Check `complete`,
+`mobile.cleaned` and empty `skipped` in `manifest.json`. Only paired
+runs have `base.json`.
+
 ```bash
 (cd "$dir" && shasum -a 256 -c SHA256SUMS)
-./bench compare "$dir/base.json" "$dir/candidate.json" --json
+if test -f "$dir/base.json"; then ./bench compare "$dir/base.json" "$dir/candidate.json" --json; fi
 go test ./tools/bench/...
 ```
 

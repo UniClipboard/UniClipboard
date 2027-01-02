@@ -1,5 +1,8 @@
 # Mobile Smoothness Benchmark Harness
 
+For iOS simulator restart, resume and memory, use the [isolated home replay](../../../../docs/architecture/mobile-benchmark.md#home-replay).
+`./bench` owns simulator creation, build selection, warmup and alternating rounds.
+
 This harness drives repeatable UI workloads through the shared [mobile E2E runner](../../../../e2e/mobile/README.md) and captures native frame-timing and hitch metrics on Android and iOS.
 
 ## Prerequisites

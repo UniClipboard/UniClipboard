@@ -29,14 +29,18 @@ type impact struct {
 }
 
 func recommend(path string) string {
+	const mobile = "mobile.ios.welcome-memory,mobile.ios.home-empty,mobile.ios.home-history"
 	if path == "app/mobile/e2e/flows/ios-native-history.mjs" || path == "tools/bench/build-ios-welcome.sh" {
-		return "mobile.ios.welcome-memory"
+		return mobile
 	}
 	if strings.HasPrefix(path, "bindings/mobile/") {
-		return "service.memory-gate,mobile.ios.welcome-memory"
+		return "service.memory-gate," + mobile
 	}
 	if strings.HasPrefix(path, "app/ios/") || strings.HasPrefix(path, "app/expo/") || strings.HasPrefix(path, "app/mobile/e2e/perf/") || strings.HasPrefix(path, "e2e/mobile/") || strings.HasPrefix(path, "tools/bench/internal/mobilebench/") {
-		return "mobile.ios.welcome-memory"
+		return mobile
+	}
+	if strings.HasPrefix(path, "app/mobile/e2e/fixtures/perf/") {
+		return "mobile.ios.home-empty,mobile.ios.home-history"
 	}
 	if file, ok := strings.CutPrefix(path, "app/desktop/internal/desktopui/"); ok {
 		switch {
@@ -100,7 +104,7 @@ func recommend(path string) string {
 	case strings.HasPrefix(path, "internal/tcnet/"):
 		return "sync.local,service.memory-gate,service.reconnect"
 	case path == "bench", path == "go.mod", path == "go.sum", strings.HasPrefix(path, "tools/bench/"):
-		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory,service.clipboard-latency,mobile.ios.welcome-memory"
+		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory,service.clipboard-latency," + mobile
 	case strings.HasPrefix(path, "e2e/real"):
 		return "sync.local"
 	default:

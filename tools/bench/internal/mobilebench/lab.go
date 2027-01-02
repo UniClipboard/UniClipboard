@@ -42,6 +42,7 @@ type Lab struct {
 	Host              string           `json:"host"`
 	device            string
 	flow              string
+	home              string
 	driver            bool
 }
 
@@ -103,6 +104,7 @@ func Check(ctx context.Context) error {
 
 func (lab *Lab) Start(ctx context.Context, root string, commits map[string]string) error {
 	lab.flow = filepath.Join(root, Flow)
+	lab.home = filepath.Join(root, HomeFlow)
 	lab.Builds = map[string]Build{}
 	for side, commit := range commits {
 		build, err := inspect(ctx, lab.flow, side)
@@ -125,7 +127,7 @@ func (lab *Lab) Start(ctx context.Context, root string, commits map[string]strin
 		return err
 	}
 	lab.ClipboardIsolated = true
-	device, err := sim(ctx, "create", "Unic Welcome Benchmark", model, simulatorRuntime)
+	device, err := sim(ctx, "create", "Unic iOS Benchmark", model, simulatorRuntime)
 	if err != nil || !regexp.MustCompile(`^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$`).MatchString(device) {
 		return errors.New("cannot create isolated simulator")
 	}
@@ -157,11 +159,11 @@ func checkHost(ctx context.Context) error {
 	}
 	power, err := command(ctx, "pmset", "-g", "batt")
 	if err != nil || !strings.HasPrefix(power, "Now drawing from 'AC Power'") {
-		return errors.New("welcome benchmark requires AC power")
+		return errors.New("iOS benchmark requires AC power")
 	}
 	thermal, err := command(ctx, "osascript", "-l", "JavaScript", "-e", `ObjC.import("Foundation"); $.NSProcessInfo.processInfo.thermalState`)
 	if err != nil || thermal != "0" {
-		return errors.New("welcome benchmark requires nominal thermal state")
+		return errors.New("iOS benchmark requires nominal thermal state")
 	}
 	return nil
 }
@@ -174,7 +176,7 @@ func (lab *Lab) install(ctx context.Context, side string) (string, error) {
 	}
 	if lab.driver {
 		if _, err := sim(ctx, "uninstall", lab.device, build.Bundle); err != nil {
-			return "", errors.New("cannot reset welcome profile")
+			return "", errors.New("cannot reset simulator profile")
 		}
 	}
 	if _, err = sim(ctx, "install", lab.device, app(side)); err != nil {
@@ -196,7 +198,7 @@ func (lab *Lab) launch(ctx context.Context, bundle string) (string, error) {
 	return sim(ctx, "launch", lab.device, bundle, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN")
 }
 
-func (lab *Lab) diagnose(ctx context.Context, bundle string) error {
+func (lab *Lab) diagnose(ctx context.Context, bundle, dataset string) error {
 	if _, err := lab.launch(ctx, bundle); err != nil {
 		return err
 	}
@@ -212,6 +214,11 @@ func (lab *Lab) diagnose(ctx context.Context, bundle string) error {
 	}
 	if _, err := command(ctx, "node", lab.flow, "check", lab.device); err != nil {
 		return errors.New("diagnostic welcome check failed")
+	}
+	if dataset != "D0" {
+		if err := lab.checkpoint(ctx, "setup", dataset); err != nil {
+			return err
+		}
 	}
 	_, err := sim(ctx, "terminate", lab.device, bundle)
 	return err

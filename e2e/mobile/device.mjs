@@ -72,7 +72,7 @@ export async function runIOSPixelScenes(device, output, seed = false) {
   }
 }
 
-function iosTestContainer(device) {
+export function iosTestContainer(device) {
   checkDevice("ios", device);
   const groups = read("xcrun", "simctl", "get_app_container", device, shell.ios, "groups");
   const container = groups.split("\n").find(line => line.startsWith(`group.${shell.ios}\t`))?.split("\t")[1];

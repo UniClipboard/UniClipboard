@@ -2,6 +2,8 @@
   "tools/bench/internal/mobilebench": {
     "inputs": [
       "app/mobile/e2e/perf/flows/welcome-memory.mjs",
+      "app/mobile/e2e/perf/flows/home-startup.mjs",
+      "app/mobile/e2e/fixtures/perf/",
       "e2e/mobile/device.mjs", "e2e/mobile/source.mjs", "e2e/mobile/bun.lock",
       "tools/bench/build-ios-welcome.sh"
     ]

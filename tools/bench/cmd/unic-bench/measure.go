@@ -115,8 +115,11 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 		sides = []string{"base", "candidate"}
 	}
 	var fixtures []string
-	if q.Work[0].ID == mobilebench.ID {
+	if mobilebench.IsMobile(q.Work[0].ID) {
 		fixtures = append(fixtures, mobilebench.Flow)
+		if q.Work[0].ID != mobilebench.ID {
+			fixtures = append(fixtures, mobilebench.HomeFlow, mobilebench.Fixture)
+		}
 	}
 	if slices.ContainsFunc(q.Work, func(w workload) bool { return w.ID == report.ClipboardLatency }) {
 		fixtures = append(fixtures, "engine/clipboard_latency_darwin_test.go")
@@ -138,7 +141,7 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 	if q.Base != "" && r.Sources["base"].Harness != r.Sources["candidate"].Harness {
 		return &exitError{exitIncompatible, errors.New("benchmark harness changed between snapshots")}
 	}
-	if q.Work[0].ID == mobilebench.ID {
+	if mobilebench.IsMobile(q.Work[0].ID) {
 		r.Mobile = &mobilebench.Lab{}
 		defer func() { err = errors.Join(err, r.Mobile.Close()) }()
 		commits := map[string]string{}
@@ -190,8 +193,8 @@ func (q request) measure(ctx context.Context, source snapshot.Identity, root, ou
 	var metrics []sample.Metric
 	var err error
 	switch {
-	case w.ID == mobilebench.ID:
-		metrics, err = q.Mobile.Run(ctx, filepath.Base(root), out)
+	case mobilebench.IsMobile(w.ID):
+		metrics, err = q.Mobile.Run(ctx, filepath.Base(root), out, w.Dataset)
 	case w.ID == report.QuickPanelMemory:
 		metrics, err = scenarios.QuickPanelMemory(ctx, root, out)
 	case w.ID == "desktop.helper-memory":

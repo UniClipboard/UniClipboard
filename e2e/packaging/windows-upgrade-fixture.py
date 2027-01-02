@@ -38,7 +38,7 @@ for argv in [
         root / "dist/cli-input/release-manifest.json",
         "--output",
         out / "stage",
-        "--development",
+        # This upgrade must keep the installed production profile and exact CLI lock.
     ],
     [
         "package",

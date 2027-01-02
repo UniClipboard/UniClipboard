@@ -36,7 +36,7 @@ type ProfileInfo struct {
 }
 
 func baseDirName() string {
-	if releaseinfo.Version == "dev" {
+	if releaseinfo.BuildMode != "production" {
 		return "unic-development"
 	}
 	return "unic"
@@ -51,7 +51,9 @@ func ValidateProfileName(name string) error {
 	if !validProfileRe.MatchString(name) || strings.Contains(name, "..") {
 		return fmt.Errorf("invalid profile name %q (use 1-32 letters, digits, '.', '_' or '-')", name)
 	}
-	if baseDirName() == "unic" && (name == "development" || strings.HasPrefix(name, "development-")) {
+	// A case-insensitive volume can alias unic-Development to unic-development.
+	prefix, _, _ := strings.Cut(name, "-")
+	if baseDirName() == "unic" && strings.EqualFold(prefix, "development") {
 		return fmt.Errorf("profile name %q is reserved for development builds", name)
 	}
 	return nil

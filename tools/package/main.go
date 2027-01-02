@@ -36,7 +36,7 @@ func run() error {
 	metadata := flag.String("metadata", "release/products.toml", "product metadata file")
 	cliManifest := flag.String("cli-manifest", "", "accepted immutable CLI manifest for a Desktop candidate")
 	target := flag.String("target", "", "Desktop target OS-architecture")
-	development := flag.Bool("development", false, "allow dirty source for a non-release Desktop candidate")
+	development := flag.Bool("development", false, "build a non-release CLI or Desktop with isolated development profiles")
 	flag.Parse()
 	if *product == "desktop" {
 		if *desktop || *cliManifest == "" || *target == "" {
@@ -123,6 +123,9 @@ func run() error {
 		return err
 	}
 	linker += fmt.Sprintf(" -X github.com/uniclipboard/unic/internal/releaseinfo.Version=%s -X github.com/uniclipboard/unic/internal/releaseinfo.BuildNumber=%d -X github.com/uniclipboard/unic/internal/releaseinfo.Source=%s", version, buildNumber, strings.TrimSpace(string(head)))
+	if *product == "cli" && !*development {
+		linker += " -X github.com/uniclipboard/unic/internal/releaseinfo.BuildMode=production"
+	}
 	if phHost != "" {
 		linker += " -X github.com/uniclipboard/unic/internal/observability.PostHogHost=" + phHost + " -X github.com/uniclipboard/unic/internal/observability.PostHogToken=" + phToken
 	}
@@ -281,6 +284,7 @@ func run() error {
 	}
 	manifest := map[string]any{"source_sha256": source, "source_unchanged": true, "archives_sha256": archives, "os": targetOS, "arch": arch, "go": runtime.Version(), "source_head": strings.TrimSpace(string(head)), "source_dirty": len(initialDirty) > 0 || len(dirty) > 0, "binaries_sha256": hashes, "aliases": map[string]string{alias: aliasTarget}, "desktop": *desktop, "signed": signed, "telemetry_host": phHost, "ingestion_token_configured": phToken != "", "product_version": version}
 	if *product != "" {
+		manifest["development"] = *development
 		manifest["product"], manifest["build_number"] = *product, buildNumber
 		data, e := os.ReadFile(*metadata)
 		if e != nil {

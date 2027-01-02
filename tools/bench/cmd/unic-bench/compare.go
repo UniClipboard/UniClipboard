@@ -51,8 +51,10 @@ func cmdCompare(args []string, stdout, stderr io.Writer) error {
 		return &exitError{exitIncompatible, errors.New("different workloads or incomplete evidence")}
 	}
 	if slices.ContainsFunc(base.Scenarios, func(sc report.ScenarioResult) bool { return mobilebench.Sync(sc.ID) }) {
-		dir := filepath.Dir(pos[0])
-		if filepath.Clean(pos[0]) != filepath.Join(dir, "base.json") || filepath.Clean(pos[1]) != filepath.Join(dir, "candidate.json") {
+		basePath, baseErr := filepath.Abs(pos[0])
+		candidatePath, candidateErr := filepath.Abs(pos[1])
+		dir := filepath.Dir(basePath)
+		if baseErr != nil || candidateErr != nil || basePath != filepath.Join(dir, "base.json") || candidatePath != filepath.Join(dir, "candidate.json") {
 			return &exitError{exitIncompatible, errors.New("D5 requires original paired directory")}
 		}
 		if err := replayD5(dir, base, cand); err != nil {

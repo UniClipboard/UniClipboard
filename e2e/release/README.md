@@ -2,6 +2,7 @@
 
 Failure inventory recorded before implementation:
 
+- Production profile names alias development data on case-insensitive volumes. Reject both `Development` and `Development-work` through installed CLI launchers.
 - Version, build number, source or required target identities disagree.
 - A clean Windows-style Git checkout changes release metadata bytes and causes cross-platform assembly to reject the candidate.
 - Package assembly selects a different executable or loses the uniclip alias.

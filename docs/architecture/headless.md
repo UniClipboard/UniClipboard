@@ -541,11 +541,17 @@ Directory source preparation runs in Engine outside clipboard polling. Async loc
 
 ## Installation paths and development isolation
 
-Global `-p`/`--profile NAME` selects `<UserConfigDir>/unic-<name>` (or `unic-development-<name>` for version-`dev` builds) and takes precedence over `UNIC_HOME` and `UNIC_SOCK`. Passing `default` selects the default profile directory.
+Global `-p`/`--profile NAME` selects `<UserConfigDir>/unic-<name>` (or `unic-development-<name>` for development builds) and takes precedence over `UNIC_HOME` and `UNIC_SOCK`. Passing `default` selects the default profile directory.
 Without an explicit `--profile`, `UNIC_HOME` selects the data directory and takes precedence over `UNIC_PROFILE`, portable, and default paths.
 Without `UNIC_HOME` or `UNIC_PROFILE`, a regular `portable.dat` file beside the resolved executable selects its sibling `data/` directory. A marker symlink or directory is rejected.
 All bundled programs use the same portable resolver. `UNIC_SOCK` remains an explicit socket override when `--profile` is not passed; otherwise the socket remains inside the selected data directory and retains native Unix-socket path limits. `unicd` checks that limit before binding and refuses an overlong path with a message naming both remedies, instead of the kernel's bare `bind: invalid argument`.
-Released executables default to the user configuration directory's `unic/`. Version-`dev` executables default to `unic-development/`.
+Only production packagers set `releaseinfo.BuildMode=production` to select `unic/`.
+All other builds use `unic-development/`, even with a numeric version stamp.
+The CLI, service, Desktop and Helper use the same rule. Build a local CLI lock
+with `go run ./tools/package -product cli -development` for a development Desktop
+stage. Staging rejects mixed modes. Production reserves the profile name
+`development` and its `development-` prefix regardless of case. Keep explicit home and socket overrides
+separate when testing both builds.
 Production Desktop staging sets the runtime display name to `Unic`. Windows and Linux explicitly retain the `UniClipboard` mygo login registration key. macOS uses the existing bundle identifier. Raw development builds retain the separate `UniClipboard Development` login registration key.
 These paths are separate from v1 data. Program replacement never imports v1 history or credentials automatically.
 

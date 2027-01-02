@@ -93,13 +93,9 @@ Sample output from `unic --version --json`:
 
 ## Data Directory
 
-The data directory stores the database, configuration, plugins, and control socket. It is resolved in this order:
+Each data directory has its own history, settings, and plugins. Release builds default to `unic/` and development builds default to `unic-development/`. Run `unic profile path` to check the active directory.
 
-1. The `UNIC_HOME` environment variable (converted to an absolute path).
-2. If a regular file named `portable.dat` sits next to the executable, the adjacent `data/` directory (portable mode).
-3. By default, `unic/` under the [user config directory](../reference/environment#default-data-directory) (`unic-development/` for development builds).
-
-The local socket defaults to inside the data directory and can be overridden with `UNIC_SOCK`. See [Environment Variables](../reference/environment).
+If you use named profiles, custom paths, or portable mode, see [how Unic selects a data directory](../reference/environment#default-data-directory).
 
 The v2 data directory is completely separate from v1. Replacing the binary never imports v1 data automatically.
 

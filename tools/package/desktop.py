@@ -130,13 +130,15 @@ def cli_source_hashes(target):
 
 
 def check_cli_source(manifest, target, development=False):
-    if not development and manifest.get("source_clean") is not True:
-        raise ValueError("locked CLI source is not clean")
     if target not in manifest["targets"] or len(manifest["targets"]) != len(
         set(manifest["targets"])
     ):
         raise ValueError("missing or duplicate CLI target")
     native = manifest["target_manifests"][target]
+    if native.get("development", False) is not development:
+        raise ValueError("CLI build mode mismatch: build CLI and Desktop with the same development flag")
+    if not development and manifest.get("source_clean") is not True:
+        raise ValueError("locked CLI source is not clean")
     if not all(
         native.get("acceptance", {}).get(k) is True
         for k in ["native", "version_smoke", "alias_smoke"]
@@ -487,6 +489,7 @@ def stage(args):
         update_id = APP_ID if os_name == "darwin" else "UniClipboard"
         linker += f" -X github.com/egoist/mygo.packageIdentifier={update_id}"
         if not args.development:
+            linker += " -X github.com/uniclipboard/unic/internal/releaseinfo.BuildMode=production"
             linker += " -X github.com/egoist/mygo.production=1 -X github.com/uniclipboard/unic/app/desktop/internal/appupdates.production=1"
         update_key = record.get("update_public_key", "")
         if update_key:

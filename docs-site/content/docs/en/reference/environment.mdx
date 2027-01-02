@@ -9,7 +9,7 @@ description: Environment variables read by unic, unicd, and the desktop app, plu
 |---|---|
 | `UNIC_HOME` | Data directory (database, config, logs, plugins); useful for isolated profiles or a second node |
 | `UNIC_SOCK` | Control socket path; defaults to `$UNIC_HOME/unic.sock` |
-| `UNIC_PROFILE` | Selects a named profile, equivalent to the global `--profile` flag |
+| `UNIC_PROFILE` | Selects a profile when neither `--profile` nor `UNIC_HOME` is set |
 | `UNIC_RENDEZVOUS_URL` | Pairing code service URL; `rendezvous_url` in [`config.toml`](./configuration) takes precedence |
 | `UNIC_RELAY_URL` | Explicit hybrid relay origin read by `unicd` (HTTPS publicly; HTTP allowed on local/private networks) |
 | `UNIC_RELAY_ACCESS_KEY` | Fallback credential for a manual scoped Cloud API key (`uc_ak_...`) or self-hosted relay access key |
@@ -52,11 +52,15 @@ When `UNIC_HOME` or `UNIC_SOCK` is set, Desktop runs in custom-profile mode.
 
 ## Default Data Directory
 
-When `UNIC_HOME` is not set, the data directory is resolved in this order:
+Release and development builds keep settings and history separate by default, even when they have the same version number. Release builds use `unic` and development builds use `unic-development`. If you set `UNIC_HOME` or `UNIC_SOCK`, use different paths for each build.
 
-1. If a regular file named `portable.dat` sits next to the executable, `data/` in the same directory is used (portable mode).
-2. On Linux AppImage, if a directory named `<AppImage filename>.unic` (such as `Unic.AppImage.unic`) exists next to the AppImage, it is used as a portable data directory (explicit `UNIC_HOME` or `UNIC_PROFILE` still takes precedence).
-3. Otherwise, `unic` inside the system config directory is used (`unic-development` for development builds):
+The CLI uses the first option that applies.
+
+1. The profile selected with `--profile NAME`. Use `--profile default` for the current build’s default directory.
+2. The directory set by `UNIC_HOME`.
+3. The profile set by `UNIC_PROFILE`.
+4. A regular `portable.dat` file beside the executable selects the adjacent `data/` directory.
+5. The default directory in the table below. For development builds, replace the final `unic` with `unic-development`.
 
 | OS | Default Path |
 |---|---|
@@ -64,6 +68,8 @@ When `UNIC_HOME` is not set, the data directory is resolved in this order:
 | Windows | `%AppData%\unic` |
 | Linux / FreeBSD | `$XDG_CONFIG_HOME/unic`, defaulting to `~/.config/unic` |
 | Linux (Snap) | `$SNAP_USER_COMMON/unic`, normally `~/snap/uniclipboard/common/unic` |
+
+On Linux, the Desktop AppImage launcher uses an existing `<AppImage filename>.unic` directory beside the AppImage when both `UNIC_HOME` and `UNIC_PROFILE` are unset. To use that directory from a separate terminal, set `UNIC_HOME` to the same path before running `unic`.
 
 Run `unic config path` to print the active [`config.toml`](./configuration) location.
 

@@ -28,6 +28,7 @@ buildGoModule {
   ldflags = [
     "-s"
     "-w"
+    "-X github.com/uniclipboard/unic/internal/releaseinfo.BuildMode=production"
     "-X github.com/uniclipboard/unic/internal/releaseinfo.Version=${version}"
     "-X github.com/uniclipboard/unic/internal/releaseinfo.BuildNumber=${buildNumber}"
     "-X github.com/uniclipboard/unic/internal/releaseinfo.Source=${sourceRev}"

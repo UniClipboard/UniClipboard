@@ -10,19 +10,21 @@ newer=$(realpath "$newer")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data"
-unset UNIC_HOME UNIC_SOCK UC_PROFILE
-mkdir -p "$HOME" "$XDG_CONFIG_HOME/unic"
-printf 'fixture-user-data\n' > "$XDG_CONFIG_HOME/unic/preserve.txt"
+unset UNIC_HOME UNIC_SOCK UNIC_PROFILE UC_PROFILE
+profile="$XDG_CONFIG_HOME/unic-development"
+mkdir -p "$HOME" "$profile"
+printf 'fixture-user-data\n' > "$profile/preserve.txt"
 dpkg --compare-versions 2.0.0-2 gt 2.0.0-1
 dpkg --compare-versions 2.0.1-1 gt 2.0.0-999999999
 apt-get update >/dev/null
 apt-get install -y "$package" >/dev/null
 /usr/lib/uniclipboard/unic-desktop --version --json > "$work/desktop.json"
 /usr/lib/uniclipboard/unic --version --json > "$work/cli.json"
+test "$(/usr/lib/uniclipboard/unic config path)" = "$profile/config.toml"
 /usr/lib/uniclipboard/unic init --json > "$work/initialization.json"
 /usr/lib/uniclipboard/unic device list --json > "$work/status.json"
 # The CLI waits for listener retirement. Engine cleanup removes the socket later.
-python3 - "$XDG_CONFIG_HOME/unic/unic.sock" <<'PYSTOP'
+python3 - "$profile/unic.sock" <<'PYSTOP'
 import sys, time
 from pathlib import Path
 socket = Path(sys.argv[1])
@@ -40,11 +42,12 @@ apt-get install --reinstall -y "$package" >/dev/null
 apt-get install -y "$newer" >/dev/null
 dpkg-query -W -f='${Version}' uniclipboard | tee "$work/installed-version.txt"
 test "$(cat "$work/installed-version.txt")" = 2.0.0-2
-test -f "$XDG_CONFIG_HOME/unic/cli-migration.json"
-/usr/lib/uniclipboard/unic config path > "$work/config-path.txt"
+test -f "$profile/cli-migration.json"
+test "$(/usr/lib/uniclipboard/unic config path)" = "$profile/config.toml"
+test ! -e "$XDG_CONFIG_HOME/unic"
 apt-get remove -y uniclipboard >/dev/null
-test -f "$XDG_CONFIG_HOME/unic/preserve.txt"
-test -f "$XDG_CONFIG_HOME/unic/cli-migration.json"
+test -f "$profile/preserve.txt"
+test -f "$profile/cli-migration.json"
 test ! -e /usr/lib/uniclipboard/unic-desktop
 mkdir -p "$receipt"
 cp "$work/desktop.json" "$work/cli.json" "$work/status.json" "$work/initialization.json" "$work/files.txt" "$work/installed-version.txt" "$receipt/"
@@ -60,4 +63,4 @@ Path(sys.argv[3]).write_text(json.dumps({
     "gui":"not_run", "v1_replacement":"not_run"
 },indent=2)+"\n")
 PYREPORT
-(cd "$receipt" && sha256sum *.json files.txt installed-version.txt > SHA256SUMS)
+(cd "$receipt" && sha256sum -- *.json files.txt installed-version.txt > SHA256SUMS)

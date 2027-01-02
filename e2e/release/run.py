@@ -483,6 +483,10 @@ try:
                 and value["program"] == ("unic" if command == "uniclip" else command),
             )
             if command != "unicd":
+                for reserved in ("Development", "Development-work"):
+                    refusal = execute([executable, "--profile", reserved, "config", "path"], 2)
+                    check(command + " rejects profile " + reserved,
+                          "reserved for development builds" in refusal.stderr)
                 failure = execute([executable, "daemon"], 2)
                 check(command + " preserves failing exit code", failure.returncode == 2)
         accept_migration(ROOT, installed, temp, env, execute, check, report)

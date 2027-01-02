@@ -177,7 +177,9 @@ then captures completion and restoration. The verifier rejects changes outside
 the control and its measured dependent output. For Keyboard and External Access,
 it also checks two edits delivered before either write completes. The runner
 verifies the newer port draft after the first save and restores the original
-port. Synthetic account and report requests exercise the wait message without
+port. With the service off on loopback, it rejects one read permission
+save and verifies that the next successful write leaves the error visible.
+It reads both permissions back before and after restoration. Synthetic account and report requests exercise the wait message without
 using live accounts or sending data. Static inventory does not
 establish runtime coverage. Both themes must supply runtime
 evidence for every registered binding, including the expected parent before

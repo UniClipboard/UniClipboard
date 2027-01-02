@@ -155,7 +155,7 @@ struct ExternalAccess: View {
   private func update(_ key: String, _ value: Any) {
     guard var next = config else { return }
     next[key] = value
-    do { run(try request(next), field: key) } catch { failed = true }
+    do { run(try request(next), field: key) } catch { state.report(error) }
   }
 
   private func run(_ action: String, field: String? = nil) {
@@ -169,6 +169,7 @@ struct ExternalAccess: View {
       do {
 #if UNIC_UI_GATE && targetEnvironment(simulator)
         try await PixelScenes.shared.capturePendingAction()
+        try PixelScenes.shared.checkPermissionWrite(field)
 #endif
         let response = try await state.host.withEngine { engine in
           try callGoString { engine.externalAccess(action, error: $0) }
@@ -180,7 +181,11 @@ struct ExternalAccess: View {
           if port == draft && previousPort != portNumber { port = portNumber }
         }
         failed = false
-      } catch { if epoch == generation { failed = true } }
+      } catch {
+        guard epoch == generation, state.active else { return }
+        // A later queued save can refresh status but cannot dismiss the failed edit.
+        if field != nil { state.report(error) } else { failed = true }
+      }
     }
   }
 }

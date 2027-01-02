@@ -177,6 +177,12 @@ def interaction_pixels(folder, report, scale, glass):
     original = Image.open(folder / "settings-externalAccess-pair-before.png").convert("RGB")
     restored = Image.open(folder / "port-restored.png").convert("RGB")
     unchanged(original, restored, Law.LOCALITY, folder / "diff-port-restored.png", glass)
+    error = Image.open(folder / "permission-error.png").convert("RGB")
+    recovered = Image.open(folder / "permission-restored.png").convert("RGB")
+    center = (error.width // 4, error.height * 2 // 5, error.width * 3 // 4, error.height * 3 // 5)
+    overlay = ImageChops.difference(error.crop(center), original.crop(center))
+    require(max(high for _, high in overlay.getextrema()) > 60, Law.AUTHENTICITY, "permission error missing")
+    unchanged(original, recovered, Law.LOCALITY, folder / "diff-permission-restored.png", glass)
     return sorted(expected)
 
 

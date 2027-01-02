@@ -228,6 +228,7 @@ final class PixelScenes {
   private var interactions: [Fields] = []
   private var pendingAction: String?
   var draftVerified = false
+  private var rejectRead = false
 
   private var buttonStates: [String: [Fields]] = [:]
 }
@@ -347,8 +348,45 @@ extension PixelScenes {
     if route == "settings-keyboard" || route == "settings-externalAccess" {
       try await exercisePair(route, names, window, state)
     }
-    if route == "settings-externalAccess" { try await exerciseDraft() }
+    if route == "settings-externalAccess" {
+      try await exerciseDraft()
+      try await exerciseSaveFailure(window, state)
+    }
     if let originalOffset { scroll?.setContentOffset(originalOffset, animated: false) }
+  }
+
+  func checkPermissionWrite(_ key: String?) throws {
+    if rejectRead && key == "allow_read" {
+      rejectRead = false
+      throw CocoaError(.fileWriteNoPermission)
+    }
+  }
+
+  private func exerciseSaveFailure(_ window: UIWindow, _ state: AppState) async throws {
+    let route = "settings-externalAccess"
+    let controls = switchesOnPage(window)
+    guard controls.count == 4, !controls[0].isOn, !controls[3].isOn,
+          controls[1].isOn, controls[2].isOn, state.issue == nil else { throw Failure.missing("permission-defaults") }
+    rejectRead = true
+    for control in controls[1...2] {
+      control.setOn(false, animated: false)
+      control.sendActions(for: .valueChanged)
+    }
+    try await Task.sleep(for: .milliseconds(1600))
+    guard !rejectRead, state.issue != nil,
+          try await confirmed(route, "read", state) == true,
+          try await confirmed(route, "write", state) == false else { throw Failure.missing("permission-error") }
+    try capture("permission-error")
+    state.issue = nil
+    try await Task.sleep(for: .milliseconds(650))
+    let restored = switchesOnPage(window)
+    guard restored.count == 4, restored[1].isOn, !restored[2].isOn else { throw Failure.missing("permission-ui") }
+    restored[2].setOn(true, animated: false)
+    restored[2].sendActions(for: .valueChanged)
+    try await Task.sleep(for: .milliseconds(1200))
+    guard try await confirmed(route, "read", state) == true,
+          try await confirmed(route, "write", state) == true else { throw Failure.missing("permission-restore") }
+    try capture("permission-restored")
   }
 
   private func exerciseDraft() async throws {

@@ -50,6 +50,9 @@ func (f *nearbyFixture) Nearby(_ context.Context, r engineapi.NearbyRequest) (en
 	}
 	s := engineapi.NearbyState{Window: "w", Status: f.states[0], PeerID: "device", Peers: []engineapi.NearbyPeer{{Handle: "token", Label: "Fox"}}}
 	f.states = f.states[1:]
+	if s.Status == "conflict" && r.Action == "select" {
+		return engineapi.NearbyState{}, &api.Error{Reason: string(engineapi.CodeConflict)}
+	}
 	if s.Status == "replaced" {
 		s.Window = "other"
 		s.Status = "connected"
@@ -77,6 +80,7 @@ func TestNearbyWindow(t *testing.T) {
 		keys, result, decision string
 	}{
 		{"outbound", []string{"ready", "review", "review", "connected"}, "1\ny\n", "connected", "allow"},
+		{"simultaneous", []string{"ready", "conflict", "review", "connected"}, "1\ny\n", "connected", "allow"},
 		{"incoming", []string{"scanning", "review", "connected"}, "y\n", "connected", "allow"},
 		{"decline", []string{"review"}, "n\n", "Pairing declined.", "reject"},
 		{"one-sided", []string{"review", "expired"}, "y\n", "Nearby search expired.", "allow"},
@@ -102,7 +106,10 @@ func TestNearbyWindow(t *testing.T) {
 				if err != nil || result != tc.result || len(f.states) != 0 || f.calls[len(f.calls)-1] != "close:w:" {
 					t.Fatalf("%q %v %v", result, err, f.calls)
 				}
-				if (tc.name == "outbound") != slices.Contains(f.calls, "select:w:token") {
+				if tc.name == "simultaneous" && !slices.Equal(f.calls, []string{"open::", "select:w:token", "status:w:", "status:w:", "close:w:"}) {
+					t.Fatal(f.calls)
+				}
+				if (tc.name == "outbound" || tc.name == "simultaneous") != slices.Contains(f.calls, "select:w:token") {
 					t.Fatal(f.calls)
 				}
 				if tc.decision == "" && len(f.decisions) != 0 || tc.decision != "" && len(f.decisions) != 1 {

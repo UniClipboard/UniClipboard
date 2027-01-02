@@ -56,7 +56,13 @@ func runNearby(ctx context.Context, c nearbyService) (bool, error) {
 func nearbyCall(ctx context.Context, c nearbyService, req engineapi.NearbyRequest) (engineapi.NearbyState, error) {
 	call, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	return c.Nearby(call, req)
+	state, err := c.Nearby(call, req)
+	if req.Action == "select" && api.ReasonOf(err) == string(engineapi.CodeConflict) {
+		// The other device may have initiated since we drew the list.
+		// Read the same window once without repeating the stale selection.
+		return c.Nearby(call, engineapi.NearbyRequest{Action: "status", Window: req.Window})
+	}
+	return state, err
 }
 
 func nearbyWindow(ctx context.Context, c nearbyService, p *sendPrompt) (string, error) {

@@ -176,8 +176,11 @@ Unic CI invitation group.
 
 The [Testing API](https://developer.huawei.com/consumer/cn/doc/doccenter-connect-api/agc-help-test-api-guide-0000002236015562)
 uses the previous version's metadata and a 14-day invitation window.
-It binds the existing group without adding members, creating a public link
-or sending notifications. Keep the group empty until testers are authorized.
+When configuring the test version, CI requests a share link
+([`needShareLink: 1`](https://developer.huawei.com/consumer/cn/doc/doccenter-connect-api/agc-publish-api-data-testtaskinfo-0000002648371004)).
+It binds the existing group without adding members or sending notifications.
+Keep the group empty until testers are authorized.
+Copy the link from the Huawei console and share it only with authorized testers.
 Review the package and version IDs in the run summary and check the Huawei
 test version list. If upload or submission is uncertain, reconcile the IDs
 in Huawei before retrying. Resume an existing draft in the console. A fresh

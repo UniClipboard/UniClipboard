@@ -410,7 +410,8 @@ The job verifies the tag against main history or a verified squash merge, checks
 tagged native client for phone and tablet, and verifies the bundle name and
 version before signing. The main-only `harmony-internal` environment holds
 the distribution credentials. [Huawei delivery](../../app/harmonyos/invite-test.mjs)
-waits for package processing and submits an invitation test for review.
+waits for package processing, requests a share link when configuring the
+invitation test and submits it for review with tester notifications disabled.
 A successful submission does not establish approval or installation.
 See the [operator instructions](../../app/harmonyos/README.md#invitation-testing).
 

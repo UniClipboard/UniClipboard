@@ -8,6 +8,10 @@
 "Choose devices" = "Выберите устройства";
 "Close" = "Закрыть";
 "Connected" = "Подключено";
+"Paused" = "Приостановлено";
+"Offline" = "Не в сети";
+"Status unknown" = "Статус неизвестен";
+"No connection path" = "Нет пути подключения";
 "Connecting…" = "Подключение…";
 "Connection timed out" = "Время подключения истекло";
 "Couldn’t open Unic. Open it manually." = "Не удалось открыть Unic. Откройте приложение вручную.";

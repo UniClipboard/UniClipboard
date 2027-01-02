@@ -56,7 +56,9 @@ The one-time **6-digit pairing code** expires within 5 minutes. Use the digits o
     - Click **Confirm & Connect** on your computer to finish.
   </Tab>
   <Tab value="CLI">
-    For headless Linux machines or SSH sessions, pair interactively from the terminal:
+    On the same LAN, run `unic pair` and choose [Find nearby devices](../cli/getting-started#find-nearby-devices). Open Nearby on the other device too. In an SSH session, the remote computer searches its own LAN.
+
+    To use a pairing code, follow these steps.
 
     ```sh
     # Device A: show a 6-digit code and terminal QR (or use `unic device addr` for a full ticket)
@@ -79,6 +81,8 @@ During pairing, both devices draw a **pixel cat** from the encrypted fingerprint
 
 <Step>
 ### Copy and paste across devices
+
+Open **Devices** on your computer or phone. A green dot at the bottom right of the other device’s avatar and **Online** below its name mean the devices are connected. If you see a different label, [check what the status means](../core-features/devices#read-device-connection-status).
 
 Once both sides approve, copy normally on any device. Text, images, and files sync automatically (up to 100 MiB per file batch by default; for larger files, right-click an item in history and choose **Send to** a paired device on the same LAN).
 

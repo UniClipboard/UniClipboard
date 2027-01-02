@@ -92,7 +92,7 @@ class FirstRunUiTest {
     @Test fun crossNetworkShowsOnlyRequestsNeedingReview() {
         val trusted = DeviceRow("known", 1, "Already paired", "", true, false, "", "", emptyList())
         val pending = DeviceRow("new", 1, "Review me", "fixture", false, true, "", "",
-            listOf(DevicePath("p", 1, "builtin.tailcat", false, false, false, pending = true)))
+            listOf(DevicePath("p", 1, "builtin.tailcat", false, "", false, pending = true)))
         val data = SectionData("1", "", "", "", listOf(trusted, pending), emptyList(), emptySet(),
             false, RoutePolicy(), false, 0, 0, emptyList(), 0, 0)
         val actions = mutableListOf<HomeAction>()
@@ -153,7 +153,7 @@ class FirstRunUiTest {
     @Test fun discoveryShowsThePeerAndRequiresSeparateApproval() {
         val peer = Observation("7319", "synthetic")
         val paths = listOf("engine:lan", "builtin.tailcat").map {
-            DevicePath(it, 1, it, false, false, false, pending = true)
+            DevicePath(it, 1, it, false, "", false, pending = true)
         }
         val device = DeviceRow("fixture", 1, "Mac", "A3F2   8B61   4C09   7D35",
             false, true, "", "", paths, lanReview = true)

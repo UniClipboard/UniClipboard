@@ -191,7 +191,15 @@ extension ShareSheet {
     let route = switch device.route {
     case .connected: label("Connected")
     case .relay: label("Relay available")
-    case .unknown: label("Paired")
+    case .unknown:
+      switch device.connection {
+      case .connecting: label("Connecting…")
+      case .paused: label("Paused")
+      case .offline: label("Offline")
+      case .unknown: label("Status unknown")
+      case .noPath: label("No connection path")
+      case .online: label("Connected")
+      }
     }
     let status = result?.text ?? (chosen && model.phase == .sending ? label("Preparing…") : route)
     let (tint, badge) = appearance(result, device: device)

@@ -363,6 +363,13 @@ Offline import fills unset v2 display name, theme, anonymous usage-event
 preference and tag presentation settings. See the
 [v1 preference contract](../contracts/history-contract.md#v1-preference-preservation).
 
+## Nearby in the pairing wizard
+
+The interactive [pairing wizard](../../app/service/cmd/unic/nearby.go) owns
+one foreground [Nearby window](../contracts/local-service-contract.md#nearby-pairing).
+It polls while accepting input so the other device can initiate. Back, quit
+and refresh close the original window. Only an explicit refresh opens another.
+
 ## Offline CLI operations
 
 `unic dev logs export [--output FILE]` works before initialization and with

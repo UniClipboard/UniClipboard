@@ -1,15 +1,13 @@
-import { Binding, Device, Snapshot, deviceName, pending, peerInfo, Candidate, offersScope } from './Engine';
+import { Binding, Device, Snapshot, deviceName, pending, peerInfo, Candidate, offersScope, peerStatus } from './Engine';
 import { bg, card, Avatar, Arrow, blue, Cat, Explanation, coats, deviceIcon, DividerRow, Glyph, green, ink, peerColor,
-  peerStatus, red, SectionTitle, soft, subtle, Tile } from './Components';
+  red, SectionTitle, soft, subtle, Tile } from './Components';
 import { catFeaturesOf } from './shared/fingerprintCat';
 
 function recommendedBy(candidate: Candidate): string {
   return candidate.introducers?.map((source) => source.name).join('、') || '已配对设备';
 }
 
-function category(peer: Device): string {
-  return peerInfo(peer).split(' · ').slice(0, 2).join(' · ');
-}
+const statusOrder: string[] = ['在线', '连接中', '状态未知', '离线', '已暂停', '无连接'];
 
 @Component
 export struct DevicesPage {
@@ -22,6 +20,7 @@ export struct DevicesPage {
   move: (y: number) => void = () => {};
   refresh: () => Promise<void> = async () => {};
   @State private paired: Device[] = [];
+  @State private managed: Device[] = [];
   @State private requests: Device[] = [];
   @State private candidate: string = '';
   @State private pulling: boolean = false;
@@ -29,18 +28,21 @@ export struct DevicesPage {
 
   aboutToAppear(): void { this.classify(); }
   private classify(): void {
-    const order = ['已连接', '连接中', '已暂停', '离线'];
     const devices = this.state.devices ?? [];
-    this.paired = devices.filter((d: Device) => d.trust === 'trusted')
-      .sort((a: Device, b: Device) => order.indexOf(peerStatus(a)) - order.indexOf(peerStatus(b)));
     this.requests = devices.filter((d: Device) => !!d.lan_request_id || pending(d).length > 0);
+    this.managed = devices.filter((d: Device) => d.trust === 'trusted')
+      .sort((a: Device, b: Device) => statusOrder.indexOf(this.status(a)) - statusOrder.indexOf(this.status(b)));
+    this.paired = this.managed.filter((d: Device) => !d.lan_request_id && !pending(d).length);
   }
+  private status(peer: Device): string { return peerStatus(peer, this.state.settings.value.sync); }
+  private get ready(): boolean { return this.paired.some((peer: Device) => this.status(peer) === '在线'); }
   private summaryText(): string {
+    if (!this.paired.length && this.requests.length) return '请核对设备指纹，确认是否批准连接。';
     if (!this.paired.length) return '扫码或使用配对码，在手机与电脑间安全同步剪贴板。';
     const result: string[] = [];
-    for (const status of ['已连接', '连接中', '已暂停', '离线']) {
-      const count = this.paired.filter((d: Device) => peerStatus(d) === status).length;
-      if (count) result.push(count + ' 台' + (status === '已连接' ? '在线' : status));
+    for (const status of statusOrder) {
+      const count = this.paired.filter((d: Device) => this.status(d) === status).length;
+      if (count) result.push(count + ' 台' + status);
     }
     return result.join(' · ');
   }
@@ -61,14 +63,14 @@ export struct DevicesPage {
     Row({ space: 13 }) {
       Stack() {
         if (this.requests.length) { Glyph($r('app.media.ic_shield'), 22, Color.White) }
-        else if (!this.paired.length) { Glyph($r('app.media.ic_monitor_smartphone'), 22, Color.White) }
+        else if (!this.ready) { Glyph($r('app.media.ic_monitor_smartphone'), 22, Color.White) }
         else { Glyph($r('app.media.ic_check'), 23, Color.White) }
       }.backgroundColor(this.requests.length ? '#FF9500' : !this.paired.length ? '#007AFF' :
-        this.state.settings.value.sync.enabled ? '#28C659' : subtle)
+        this.ready ? green : subtle)
         .width(44).height(44).borderRadius(22)
       Column({ space: 5 }) {
         Text(this.requests.length ? '有设备等待核对' : !this.paired.length ? '连接你的第一台设备' :
-          this.state.settings.value.sync.enabled ? '同步就绪' : '同步已暂停')
+          !this.state.settings.value.sync.enabled ? '同步已暂停' : this.ready ? '同步就绪' : '暂无设备在线')
           .fontSize(17).fontColor(ink).fontWeight(FontWeight.Bold)
         Text(this.summaryText()).fontSize(14).fontColor(subtle).lineHeight(20)
         if (this.requests.length) {
@@ -88,27 +90,22 @@ export struct DevicesPage {
 
   @Builder
   private pairedList() {
-    SectionTitle('已配对设备 · ' + this.paired.length)
+    SectionTitle('已配对设备 · ' + this.managed.length)
     Column() {
-      ForEach(this.paired, (peer: Device, i: number) => {
+      ForEach(this.managed, (peer: Device, i: number) => {
         if (i) { DividerRow(62) }
         Row({ space: 11 }) {
-          Avatar(peer, 39)
+          Avatar(peer, 39, this.status(peer))
           Column({ space: 4 }) {
             Text(deviceName(peer)).fontSize(17).fontColor(ink).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Row({ space: 4 }) {
-              Text(category(peer) + ' ·').fontColor(subtle).fontSize(13).maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-              Text(peerStatus(peer)).fontColor(subtle).fontSize(13)
-            }
+            Text(this.status(peer)).fontColor(subtle).fontSize(13)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Circle().width(8).height(8).fill(peerColor(peer))
           Arrow()
         }.padding({ left: 15, right: 12, top: 10, bottom: 10 }).width('100%').constraintSize({ minHeight: 73 })
           .clickEffect({ level: ClickEffectLevel.LIGHT }).onClick(() => this.select(peer))
-          .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(deviceName(peer) + '，' + peerStatus(peer))
+          .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(deviceName(peer) + '，' + peerInfo(peer) + '，' + this.status(peer))
           .id('paired-' + i)
-      }, (peer: Device, i: number) => peer.id + ':' + peer.revision + ':' + i + ':' + peerStatus(peer))
+      }, (peer: Device, i: number) => peer.id + ':' + peer.revision + ':' + i + ':' + this.status(peer))
     }.borderRadius(23).backgroundColor(card)
   }
 
@@ -142,7 +139,7 @@ export struct DevicesPage {
             SectionTitle('待核对 · ' + this.requests.length)
             ForEach(this.requests, (d: Device) => {
               Row({ space: 12 }) {
-                Tile(deviceIcon(d), '#FF9500', 34, true)
+                Avatar(d, 39, '待核对')
                 Text(deviceName(d)).layoutWeight(1).fontSize(16).fontColor(ink).maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                 Text('核对').fontColor(blue).fontSize(15)
@@ -152,7 +149,7 @@ export struct DevicesPage {
                 .onClick(() => this.review(d))
             }, (peer: Device) => peer.id + ':' + peer.revision)
           }
-          if (this.paired.length) { this.pairedList() }
+          if (this.managed.length) { this.pairedList() }
           else if (!this.requests.length) {
             Explanation('还没有配对的设备')
           }
@@ -185,6 +182,7 @@ export struct DevicesPage {
 @Component
 export struct PeerPanel {
   @Prop peer: Device;
+  @Prop status: string;
   @Prop busy: boolean;
   rename: (next: string) => void = () => {};
   sync: (link: Binding, enabled: boolean) => void = () => {};
@@ -204,8 +202,8 @@ export struct PeerPanel {
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(peerInfo(this.peer)).fontSize(13).fontColor(subtle)
           Row({ space: 6 }) {
-            Circle().fill(peerColor(this.peer)).width(8).height(8)
-            Text(peerStatus(this.peer)).fontColor(subtle).fontSize(13)
+            Circle().fill(peerColor(this.status)).width(8).height(8)
+            Text(this.status).fontColor(subtle).fontSize(13)
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       }.padding(16).width('100%').backgroundColor(card).borderRadius(21)

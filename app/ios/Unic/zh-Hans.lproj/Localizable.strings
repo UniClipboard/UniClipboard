@@ -90,6 +90,9 @@
 "Off" = "已关闭";
 "Offline" = "离线";
 "Online" = "在线";
+"Connecting" = "连接中";
+"No connection" = "无连接";
+"Unknown" = "状态未知";
 "Open Settings" = "打开设置";
 "Open Shortcuts" = "打开快捷指令";
 "Pairing code" = "配对码";

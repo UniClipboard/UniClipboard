@@ -89,6 +89,8 @@ jobs:
           test "$(find "$app/PlugIns" -maxdepth 1 -name '*.appex' | wc -l)" -eq 3
           xcrun swiftc app/ios/Host/KeyboardHistory.swift app/ios/Tests/KeyboardHistoryTests.swift -o "$RUNNER_TEMP/keyboard-history"
           "$RUNNER_TEMP/keyboard-history"
+          xcrun swiftc app/ios/Host/DeviceConnection.swift app/ios/Tests/DeviceConnectionTests.swift -o "$RUNNER_TEMP/device-status"
+          "$RUNNER_TEMP/device-status"
           xcrun swiftc app/ios/Extensions/keyboard/KeyboardUndo.swift app/ios/Tests/keyboard-undo-tests.swift -o "$RUNNER_TEMP/keyboard-undo"
           "$RUNNER_TEMP/keyboard-undo"
       - name: Build and check native Android emulator packages

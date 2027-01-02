@@ -85,7 +85,12 @@
     <string name="sec_code">Ajuda do código</string>
     <string name="sec_local">Este dispositivo</string>
     <string name="sec_rename">Renomear dispositivo</string>
-    <string name="sec_paused">Conectado, sincronização pausada</string>
+    <string name="peer_online">Online</string>
+    <string name="peer_connecting">Conectando</string>
+    <string name="peer_unknown">Desconhecido</string>
+    <string name="peer_paused">Pausado</string>
+    <string name="peer_no_path">Sem conexão</string>
+    <string name="peer_review">Revisar</string>
     <string name="sec_fingerprint">Impressão digital de pareamento</string>
     <string name="sec_device_unknown">Dispositivo desconhecido</string>
     <string name="sec_phone">Celular</string>

@@ -85,7 +85,12 @@
     <string name="sec_code">配对码说明</string>
     <string name="sec_local">本机</string>
     <string name="sec_rename">重命名设备</string>
-    <string name="sec_paused">已连接，已暂停同步</string>
+    <string name="peer_online">在线</string>
+    <string name="peer_connecting">连接中</string>
+    <string name="peer_unknown">状态未知</string>
+    <string name="peer_paused">已暂停</string>
+    <string name="peer_no_path">无连接</string>
+    <string name="peer_review">待核对</string>
     <string name="sec_fingerprint">配对指纹</string>
     <string name="sec_device_unknown">未知设备</string>
     <string name="sec_phone">手机</string>

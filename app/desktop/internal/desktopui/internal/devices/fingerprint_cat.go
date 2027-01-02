@@ -453,7 +453,11 @@ func deviceCatAvatar(k desktopkit.Kit, f fingerprint.CatFeatures, accessLabel st
 			badgeBg, badgeFg := k.DeviceCategoryTint(kind)
 			const ringPad = float32(2)
 			ringSize := badgeSize + ringPad*2
-			ui.Box().Key("badge-ring").Style(s.Position(s.Absolute), s.Right(badgeOffset-ringPad), s.Bottom(badgeOffset-ringPad), s.Width(ringSize), s.Height(ringSize), s.Radius(ringSize/2), s.Padding(ringPad), s.Background(ringColor)).PassThrough(true).AccessHidden(true).Children(func() {
+			side := s.Right(badgeOffset - ringPad)
+			if size <= 30 {
+				side = s.Left(badgeOffset - ringPad)
+			}
+			ui.Box().Key("badge-ring").Style(s.Position(s.Absolute), side, s.Bottom(badgeOffset-ringPad), s.Width(ringSize), s.Height(ringSize), s.Radius(ringSize/2), s.Padding(ringPad), s.Background(ringColor)).PassThrough(true).AccessHidden(true).Children(func() {
 				badge := ui.Row().Key("badge").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(badgeSize/2), s.Justify(s.Center), s.Align(s.Center), s.Background(badgeBg))
 				if badgeIcon == desktopkit.IconUnknown {
 					badge.DrawOver(func(pt *ui.Painter, rc ui.Rect) {

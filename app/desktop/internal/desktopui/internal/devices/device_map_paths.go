@@ -31,16 +31,18 @@ func (d *Page) mapBindingBadge(b deviceBinding, label string) mapPathBadge {
 		state, badge.icon = d.tr("已暂停"), ""
 	case !d.globalSyncEnabled():
 		state, badge.icon = d.tr("全局同步已关闭"), desktopkit.IconLock
-	case b.instanceID == engineapi.LANInstance:
-		if d.host.Loaded() && !d.host.Sync().LanDirect.Enabled {
-			state, badge.icon = d.tr("渠道已关闭"), desktopkit.IconLock
-		}
-	default:
+	case !d.pathEnabled(b):
+		state, badge.icon = d.tr("渠道已关闭"), desktopkit.IconLock
+	case b.instanceID != engineapi.LANInstance:
 		if ch := d.actions.Pairing.Channel(b.instanceID); ch != nil && ch.State != "" && ch.State != "running" {
 			state, badge.icon = d.channelStateLabel(ch.State), desktopkit.IconLock
 		}
 	}
 	badge.detail = d.host.ChannelName(b.instanceID) + " · " + state
+	if badge.icon == desktopkit.IconCheck {
+		connection, _, _ := d.bindingStatus([]deviceBinding{b})
+		badge.detail += " · " + connection
+	}
 	return badge
 }
 

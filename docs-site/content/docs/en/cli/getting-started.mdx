@@ -62,10 +62,23 @@ The receiver can also open [try.uniclipboard.app](https://try.uniclipboard.app) 
 
 ## Pair Devices
 
+### Find nearby devices
+
+If both devices are on the same Wi-Fi or LAN, you can pair without a code. Turn on sync and LAN Direct on both devices.
+
+1. On the other device, open [Add device](../core-features/devices). If both devices use a terminal, follow the next step on both.
+2. Run `unic pair` and choose **Find nearby devices**. Enter `3` or, if you have pending requests, `4`. Press Enter.
+3. Find the other device’s 4-digit temporary label in the list. Type the **number in brackets** beside it and press Enter. Either device can start the connection. If the other device selects you, the review opens automatically.
+4. Compare all eight fingerprint groups when prompted. If they match, approve on both devices. In the terminal, type `y` and press Enter to approve or `n` and Enter to decline. Wait for **Paired successfully via LAN Direct**.
+
+The list updates automatically for up to two minutes. Press `r` to refresh, `b` to go back, or `q` to quit. If the search expires, choose **Search again** to restart it.
+
+### Use a pairing code
+
 <Steps>
 <Step>
 
-Run `unic pair` on device A and press Enter to show a 6-digit pairing code and a compact terminal QR code (pass `--no-qr` to hide the QR code):
+On device A, run `unic pair` and choose the option to show a pairing code. With no pending requests, just press Enter. The terminal displays a 6-digit code and a QR code. Use `--no-qr` to hide the QR code.
 
 ```sh
 unic pair

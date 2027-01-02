@@ -29,24 +29,25 @@ func TestDeviceMapPathStates(t *testing.T) {
 	}
 	const on, absent, pending, locked = desktopkit.IconCheck, desktopkit.IconRemove, desktopkit.IconHistory, desktopkit.IconLock
 	// A "direct" cross-network connection must not create a LAN badge.
-	cross.connectionPath = "direct"
+	cross.connectionPath, cross.connection = "", "connected"
 	v.bindings = []deviceBinding{cross}
-	check(on, absent, "已启用", "未添加")
+	check(on, absent, "已启用 · 在线", "未添加")
+	cross.connectionPath = "direct"
 	v.bindings = []deviceBinding{lan}
-	check(absent, on, "未添加", "已启用")
+	check(absent, on, "未添加", "已启用 · 离线")
 	v.bindings = []deviceBinding{lan, cross}
-	check(on, on, "已启用", "已启用")
+	check(on, on, "已启用 · 在线 · 直连", "已启用 · 离线")
 	v.bindings[0].syncEnabled = false
-	check(on, "", "已启用", "已暂停")
+	check(on, "", "已启用 · 在线 · 直连", "已暂停")
 	v.bindings[0].syncEnabled = true
 	d.pending = append(d.pending, pendingDevice{ID: v.id, LANRequestRestore: true})
-	check(on, pending, "已启用", "待批准")
+	check(on, pending, "已启用 · 在线 · 直连", "待批准")
 	d.pending = d.pending[:len(d.pending)-1]
 	d.host.Sync().LanDirect.Enabled = false
-	check(on, locked, "已启用", "渠道已关闭")
+	check(on, locked, "已启用 · 在线 · 直连", "渠道已关闭")
 	d.host.Sync().LanDirect.Enabled = true
 	d.actions.Pairing.Channel(cross.instanceID).State = "disabled"
-	check(locked, on, "已停用", "已启用")
+	check(locked, on, "已停用", "已启用 · 离线")
 	d.host.Sync().Enabled = false
 	check(locked, locked, "全局同步已关闭", "全局同步已关闭")
 }

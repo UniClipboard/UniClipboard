@@ -10,6 +10,30 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
+func TestConnectionRecoveryPreservesGrants(t *testing.T) {
+	var session Session
+	accept := func() {
+		peer := api.PeerStatus{ID: "remote", Connected: true, Bindings: []engineapi.DeviceBinding{{
+			ID: "path", State: engineapi.BindingAuthorized, SyncEnabled: true, Connection: "connected",
+		}}}
+		session.Accept(api.Status{ID: "local", Peers: []api.PeerStatus{
+			peer, peer, {ID: "local"}, {ID: "channel", Kind: "external"},
+		}}, false)
+		if len(session.Peers()) != 1 || len(session.Channels()) != 1 || port.PeerConnection(session.Peers()[0], nil).Connected != 1 {
+			t.Fatal("expected one connected remote peer")
+		}
+	}
+	accept()
+	for _, invalidate := range []func(){session.ClearConnections, session.Recover} {
+		invalidate()
+		peer := session.Peers()[0]
+		if peer.Connected || port.PeerConnection(peer, nil).Label() != "状态未知" || peer.Bindings[0].ID != "path" {
+			t.Fatal("connection invalidation retained stale status or lost authorization")
+		}
+		accept()
+	}
+}
+
 func TestPeerEditPublishesConnectionUnlessSuperseded(t *testing.T) {
 	for _, newer := range []bool{false, true} {
 		s := Session{peers: []desktopmodel.Peer{{ID: "peer", Revision: 1, Connected: true}}}

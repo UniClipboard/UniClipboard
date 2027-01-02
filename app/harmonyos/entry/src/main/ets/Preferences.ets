@@ -1,5 +1,5 @@
 import { ConfigurationConstant } from '@kit.AbilityKit';
-import { Snapshot, Preferences, Device, online, pending } from './Engine';
+import { Snapshot, Preferences, Device, peerStatus, pending } from './Engine';
 import { runtime } from './Provider';
 import { ActionEditor } from './QuickActions';
 import { bg, card, line, warning, Arrow, blue, bytes, DividerRow, Explanation, Glyph, green, ink, Primary, red,
@@ -350,7 +350,8 @@ export struct PreferencesPage {
     Column() {
       Info('运行状态', this.state.runtime === 'active' ? '前台运行' : '已暂停', subtle)
       DividerRow(16)
-      Info('已连接设备', String((this.state.devices ?? []).filter((peer: Device) => online(peer)).length), subtle)
+      Info('已连接设备', String((this.state.devices ?? []).filter((peer: Device) =>
+        !peer.lan_request_id && !pending(peer).length && peerStatus(peer, this.state.settings.value.sync) === '在线').length), subtle)
     }.backgroundColor(card).borderRadius(22)
     SectionTitle('传输方式')
     Column() {
@@ -437,7 +438,7 @@ export struct PreferencesPage {
       DividerRow(16)
       Info('已配对设备', String((this.state.devices ?? []).filter((d: Device) => d.trust === 'trusted').length), subtle)
       DividerRow(16)
-      Info('待核对设备', String((this.state.devices ?? []).filter((d: Device) => !!pending(d).length).length), subtle)
+      Info('待核对设备', String((this.state.devices ?? []).filter((d: Device) => !!d.lan_request_id || !!pending(d).length).length), subtle)
       DividerRow(16)
       Info('历史版本', this.state.history_revision, subtle)
     }.width('100%').backgroundColor(card).borderRadius(21)

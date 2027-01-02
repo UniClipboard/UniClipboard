@@ -155,6 +155,9 @@ final class KeyboardDeviceButton: UIButton {
     case .online: (label, dot) = (strings.online, KeyboardTheme.tintGreen)
     case .connecting: (label, dot) = (strings.connecting, KeyboardTheme.tintAmber)
     case .offline: (label, dot) = (strings.offline, .tertiaryLabel)
+    case .unknown: (label, dot) = (strings.unknown, .tertiaryLabel)
+    case .paused: (label, dot) = (strings.paused, .tertiaryLabel)
+    case .noPath: (label, dot) = (strings.noPath, .tertiaryLabel)
     }
     return Presentation(label: label, symbol: symbol, dot: dot)
   }

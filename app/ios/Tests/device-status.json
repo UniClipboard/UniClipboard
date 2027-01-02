@@ -1,0 +1,13 @@
+[
+  {"want":"noPath","paths":[{"state":"pending","enabled":true,"connection":"connected"}]},
+  {"want":"paused","paths":[{"state":"authorized","enabled":false,"connection":"connected"}]},
+  {"want":"paused","disabled":true,"paths":[{"state":"authorized","enabled":true,"connection":"connected"}]},
+  {"want":"paused","lanOnly":true,"paths":[{"state":"authorized","enabled":true,"connection":"connected"}]},
+  {"want":"online","paths":[{"state":"authorized","enabled":true,"lan":true,"connection":"disconnected"},{"state":"authorized","enabled":true,"connection":"connected"}]},
+  {"want":"online","paths":[{"state":"authorized","enabled":true,"lan":true,"connection":"connected"},{"state":"authorized","enabled":true,"connection":"connected"}]},
+  {"want":"online","paths":[{"state":"authorized","enabled":true,"connection":"connecting"},{"state":"authorized","enabled":true,"lan":true,"connection":"connected"}]},
+  {"want":"connecting","paths":[{"state":"authorized","enabled":true,"connection":"connecting"},{"state":"authorized","enabled":false,"connection":"connected"}]},
+  {"want":"offline","paths":[{"state":"authorized","enabled":true,"connection":"disconnected"},{"state":"authorized","enabled":false,"connection":"connected"}]},
+  {"want":"offline","paths":[{"state":"authorized","enabled":true,"connection":"disconnected","relay":true}]},
+  {"want":"unknown","paths":[{"state":"authorized","enabled":true},{"state":"authorized","enabled":true,"connection":"disconnected"}]}
+]

@@ -50,13 +50,20 @@ extension KeyboardViewController {
     railView.onTapRefresh = { [weak self] in
       guard let self, self.hasFullAccess else { return }
       self.triggerFeedback()
-      self.syncIndicator = .syncing
-      self.renderRail()
       if self.engineSession.isLive {
-        self.engineSession.manualRefresh()
+        guard !self.refreshingDevices else { return }
+        self.refreshingDevices = true
+        self.renderRail()
+        self.engineSession.manualRefresh { [weak self] in
+          self?.refreshingDevices = false
+          self?.renderRail()
+        }
       } else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-          self?.reloadFromStore(showToastOnRefresh: true)
+        self.reloadFromStore()
+        if self.syncIndicator == .error {
+          self.syncIndicator = .connecting
+          self.renderRail()
+          self.engineSession.start(autoSyncEnabled: self.preferences.autoSyncEnabled, strings: self.strings)
         }
       }
     }
@@ -111,14 +118,8 @@ extension KeyboardViewController {
     engineSession.onStateChanged = { [weak self] state, targets in
       guard let self else { return }
       if let targets { self.actionPanel?.updateDevices?(targets) }
-      switch state {
-      case .connecting:
-        self.syncIndicator = .syncing
-      case .connected, .degraded, .idle:
-        self.syncIndicator = .idle
-      case .error:
-        self.syncIndicator = .error
-      }
+      if state == .error || state == .degraded { self.actionPanel?.devicesUnavailable() }
+      self.syncIndicator = state
       self.renderRail()
     }
     engineSession.onItemsUpdated = { [weak self] items in

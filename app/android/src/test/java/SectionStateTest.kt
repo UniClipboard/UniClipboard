@@ -57,11 +57,25 @@ class SectionStateTest {
     }
 
     @Test fun pendingBindingsAreNeverShownAsOnline() {
-        val path = DevicePath("fixture", 1, "test", false, true, true)
+        val path = DevicePath("fixture", 1, "test", false, "connected", true)
         val pending = DeviceRow("fixture", 1, "", "", false, true, "", "", listOf(path))
         assertFalse(pending.online)
         assertFalse(pending.copy(trusted = true).online)
         assertTrue(pending.copy(trusted = true, paths = listOf(path.copy(authorized = true))).online)
+    }
+
+    @Test fun deviceBadgeUsesOnlyAuthorizedAndEnabledPaths() {
+        val active = DevicePath("fixture", 1, "test", true, "connected", true)
+        val peer = DeviceRow("fixture", 1, "", "", true, false, "", "", listOf(active))
+        assertEquals(PeerStatus.Pending, peer.copy(pending = true).displayStatus)
+        assertEquals(PeerStatus.NoPath, peer.copy(paths = emptyList()).displayStatus)
+        assertEquals(PeerStatus.Paused, peer.copy(paths = listOf(active.copy(allowed = false))).displayStatus)
+        for ((value, expected) in listOf("connected" to PeerStatus.Online, "connecting" to PeerStatus.Connecting,
+            "" to PeerStatus.Unknown, "disconnected" to PeerStatus.Offline)) {
+            val paths = listOf(active.copy(enabled = false), active.copy(connection = value))
+            assertEquals(expected, peer.copy(paths = paths).displayStatus)
+            assertEquals(expected, peer.copy(paths = paths.reversed()).displayStatus)
+        }
     }
 
     @Test fun temporaryLabelsAndUnrelatedQrCodesCannotJoin() {
@@ -73,7 +87,7 @@ class SectionStateTest {
     }
 
     @Test fun normalApprovalRequiresOneDisplayedPendingCrossNetworkPath() {
-        val path = DevicePath("path", 1, "builtin.tailcat", false, false, false, pending = true)
+        val path = DevicePath("path", 1, "builtin.tailcat", false, "", false, pending = true)
         val row = DeviceRow("test", 2, "Device", "fingerprint", false, true, "", "", listOf(path))
         assertTrue(row.canReviewCode)
         assertFalse(row.copy(lanReview = true).canReviewCode)

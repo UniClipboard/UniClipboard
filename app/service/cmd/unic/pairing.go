@@ -47,10 +47,20 @@ func runPairCommand(ctx context.Context, c *api.Client, args []string) error {
 		return runDeviceAddInvite(ctx, c, backend, noQR)
 	}
 
+	for {
+		back, err := pairingMenu(ctx, c, backend, noQR)
+		if !back || err != nil {
+			return err
+		}
+	}
+}
+
+func pairingMenu(ctx context.Context, c *api.Client, backend string, noQR bool) (bool, error) {
 	st, err := c.Status(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
+	offset := 0
 	if len(st.Pending) > 0 {
 		if len(st.Pending) == 1 {
 			fmt.Fprintf(os.Stderr, "You have 1 pending pairing request from %q.\n", st.Pending[0].Name)
@@ -59,35 +69,31 @@ func runPairCommand(ctx context.Context, c *api.Client, args []string) error {
 		}
 		fmt.Fprintln(os.Stderr, "  [1] Review pending request(s) (default)")
 		fmt.Fprintln(os.Stderr, "  [2] Show a new pairing code")
-		fmt.Fprintln(os.Stderr, "  [3] Enter a code or ticket from another device")
-		choice, err := promptChoice(ctx, "Choice [1]: ", []string{"1", "2", "3"}, "1")
-		if err != nil {
-			return err
-		}
-		switch choice {
-		case "1":
-			return runInteractiveApprove(ctx, c, nil)
-		case "2":
-			return runInteractiveInvite(ctx, c, backend, noQR)
-		case "3":
-			return promptAndJoin(ctx, c, backend)
-		}
+		offset = 1
+	} else {
+		fmt.Fprintln(os.Stderr, "Pair a device:")
+		fmt.Fprintln(os.Stderr, "  [1] Show a pairing code (default)")
 	}
-
-	fmt.Fprintln(os.Stderr, "Pair a device:")
-	fmt.Fprintln(os.Stderr, "  [1] Show a pairing code (default)")
-	fmt.Fprintln(os.Stderr, "  [2] Enter a code or ticket from another device")
-	choice, err := promptChoice(ctx, "Choice [1]: ", []string{"1", "2"}, "1")
+	fmt.Fprintf(os.Stderr, "  [%d] Enter a code or ticket from another device\n", offset+2)
+	count := offset + 2
+	if backend == "" || backend == engineapi.LANInstance {
+		count++
+		fmt.Fprintf(os.Stderr, "  [%d] Find nearby devices\n", count)
+	}
+	choice, err := promptChoice(ctx, "Choice [1]: ", []string{"1", "2", "3", "4"}[:count], "1")
 	if err != nil {
-		return err
+		return false, err
 	}
-	switch choice {
-	case "1":
-		return runInteractiveInvite(ctx, c, backend, noQR)
-	case "2":
-		return promptAndJoin(ctx, c, backend)
+	number, _ := strconv.Atoi(choice)
+	switch number - offset {
+	case 0:
+		return false, runInteractiveApprove(ctx, c, nil)
+	case 1:
+		return false, runInteractiveInvite(ctx, c, backend, noQR)
+	case 2:
+		return false, promptAndJoin(ctx, c, backend)
 	}
-	return nil
+	return runNearby(ctx, c)
 }
 
 func promptChoice(ctx context.Context, prompt string, valid []string, def string) (string, error) {

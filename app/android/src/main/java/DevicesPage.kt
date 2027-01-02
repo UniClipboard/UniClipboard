@@ -2,10 +2,12 @@ package app.uniclipboard.engine
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -16,8 +18,7 @@ internal fun DevicesPage(
     onAction: (HomeAction) -> Unit, save: (SettingChange) -> Unit,
 ) {
     val enabled = !loading && !saving
-    val trusted = data.devices.filter { it.trusted }
-    val pending = data.devices.filter { it.pending }
+    val (pending, trusted) = data.devices.partition { it.displayStatus == PeerStatus.Pending }
     var help by remember { mutableStateOf<Int?>(null) }
     if (!BuildConfig.LAB) {
         // Opening the method picker or scanner does not consume a device revision.
@@ -49,10 +50,10 @@ internal fun DevicesPage(
             confirmButton = { TextButton({ help = null }) { Text(stringResource(R.string.done)) } })
     }
     if (pending.isNotEmpty()) Group(R.string.sec_pending) {
-        pending.forEach { DeviceListRow(it, true, onAction) }
+        pending.forEach { DeviceListRow(it, onAction) }
     }
-    if (trusted.any { !it.pending }) Group(R.string.sec_trusted) {
-        trusted.filterNot { it.pending }.forEach { DeviceListRow(it, false, onAction) }
+    if (trusted.isNotEmpty()) Group(R.string.sec_trusted) {
+        trusted.forEach { DeviceListRow(it, onAction) }
     }
     if (data.suggestions.isNotEmpty()) Group(R.string.sec_suggested) {
         data.suggestions.forEach { candidate ->
@@ -75,24 +76,35 @@ internal fun DevicesPage(
 }
 
 @Composable
-private fun DeviceListRow(device: DeviceRow, pending: Boolean, onAction: (HomeAction) -> Unit) {
+private fun DeviceListRow(device: DeviceRow, onAction: (HomeAction) -> Unit) {
     val name = device.name.ifBlank { stringResource(R.string.sec_device_unknown) }
+    val status = device.displayStatus
+    val colors = MaterialTheme.colorScheme
+    val dot = when (status) {
+        PeerStatus.Online -> Color(0xFF34C759)
+        PeerStatus.Connecting -> Color(0xFF2684FF)
+        PeerStatus.Pending -> Color(0xFFFF9500)
+        else -> colors.outline
+    }
+    val metadata = deviceMetadata(device)
+    SettingRow(name, stringResource(status.label), avatar = {
+        Box(Modifier.size(40.dp).semantics { contentDescription = metadata }, contentAlignment = Alignment.Center) {
+            PeerCat(device.fingerprint, Modifier.size(40.dp), device.id)
+            Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(14.dp)
+                .background(colors.surfaceContainerLow, CircleShape).padding(2.dp).background(dot, CircleShape))
+        }
+    }) { onAction(SectionAction.Device(device.id)) }
+}
+
+@Composable
+private fun deviceMetadata(device: DeviceRow): String {
     val kind = stringResource(when (device.kind) {
         "computer" -> R.string.sec_computer
         "phone" -> R.string.sec_phone
         "tablet" -> R.string.sec_tablet
         else -> R.string.sec_device_unknown
     })
-    val status = stringResource(when {
-        pending -> R.string.sec_pending
-        device.paths.none { it.enabled && it.authorized } -> R.string.sec_paused
-        device.online -> R.string.sec_connected
-        else -> R.string.sec_offline
-    })
-    SettingRow(name, listOf(kind, device.os, status).filter(String::isNotBlank).joinToString(" · "),
-        avatar = { PeerCat(device.fingerprint, Modifier.size(40.dp)) }) {
-        onAction(SectionAction.Device(device.id))
-    }
+    return listOf(kind, device.os).filter(String::isNotBlank).joinToString(" · ")
 }
 
 @Composable
@@ -102,6 +114,7 @@ internal fun DeviceDetails(device: DeviceRow?, enabled: Boolean, save: (SettingC
         return
     }
     Group {
+        Note(deviceMetadata(device) + " · " + stringResource(device.displayStatus.label))
         if (device.trusted) EditRow(R.string.sec_rename, device.name, enabled, "devices") {
             save(SettingChange.Rename(device.id, device.revision, it))
         } else SettingRow(device.name, stringResource(R.string.sec_pending), "devices")
@@ -115,7 +128,8 @@ internal fun DeviceDetails(device: DeviceRow?, enabled: Boolean, save: (SettingC
                 else -> stringResource(R.string.sec_route)
             }
             if (device.trusted && path.authorized) {
-                SettingRow(label, stringResource(if (path.connected) R.string.sec_connected else R.string.sec_offline),
+                SettingRow(label, stringResource(if (path.displayStatus == PeerStatus.Online)
+                    R.string.sec_connected else path.displayStatus.label),
                     enabled = enabled, checked = path.enabled) { save(SettingChange.Binding(path, !path.enabled)) }
             } else SettingRow(label, stringResource(R.string.sec_pending))
         }

@@ -82,6 +82,8 @@ func (d *Page) Deadline() time.Time {
 }
 
 func (d *Page) Recover() {
+	d.projectDevices()
+	d.Publish()
 	d.clearPairingQR()
 	if d.deviceTask == "nearby" {
 		d.startNearby()

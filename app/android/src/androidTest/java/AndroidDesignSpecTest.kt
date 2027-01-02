@@ -27,7 +27,7 @@ class AndroidDesignSpecTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun label(id: Int) = context.getString(id)
     private val laptop = DeviceRow("peer", 1, "Laptop", "fixture", true, false, "computer", "test",
-        listOf(DevicePath("link", 1, "fixture", true, true, true)))
+        listOf(DevicePath("link", 1, "fixture", true, "connected", true)))
     private val host = HostSync(false, true, false, false, false, false, true, true, false,
         ClipboardAccessMethod.OVERLAY_POLLING, "unauthorized", "ready", null, false, false, false, false, false)
     private val snapshot = SectionData("rev", "Phone", "self", "active", listOf(laptop), emptyList(),

@@ -1650,21 +1650,12 @@ func (d *Page) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry, imageLa
 	peers := d.host.Directory.Peers()
 	targets := make([]desktopkit.ActionDockTarget, 0, len(peers))
 	for _, peer := range peers {
-		linkTag := d.tr("中转待取")
-		if peer.Connected {
-			linkTag = d.tr("在线")
-			for _, b := range peer.Bindings {
-				if b.ConnectionPath == "direct" {
-					linkTag = "P2P"
-					break
-				}
-			}
-		}
+		connection := devmodel.PeerConnection(peer, &d.browser.Settings.View().Config.Sync)
 		targets = append(targets, desktopkit.ActionDockTarget{
 			ID:       peer.ID,
 			Name:     peer.Name,
-			Online:   peer.Connected,
-			LinkTag:  linkTag,
+			Online:   connection.Connected > 0,
+			LinkTag:  d.tr(connection.Label()),
 			Disabled: sendBusy,
 		})
 	}

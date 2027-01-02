@@ -90,6 +90,9 @@
 "Off" = "Off";
 "Offline" = "Offline";
 "Online" = "Online";
+"Connecting" = "Connecting";
+"No connection" = "No connection";
+"Unknown" = "Unknown";
 "Open Settings" = "Open Settings";
 "Open Shortcuts" = "Open Shortcuts";
 "Pairing code" = "Pairing code";

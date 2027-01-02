@@ -51,6 +51,7 @@ final class AppState: ObservableObject {
   @Published var issue: String?
   @Published private(set) var active = false
   @Published private(set) var devices = [Peer]()
+  @Published private(set) var connectionPolicy: ConnectionPolicy?
   @Published private(set) var name = ""
   @Published private(set) var runtime = ""
   @Published private(set) var localID = ""
@@ -112,6 +113,7 @@ final class AppState: ObservableObject {
 
   func suspend() {
     guard active else { return }
+    connectionPolicy = nil
     active = false
     previews = HistoryPreview.Cache(host, keepingDecodedFrom: previews)
     generation += 1
@@ -265,6 +267,12 @@ extension AppState {
   }
 
   private func refresh(epoch: Int) async throws {
+    var appliedDevices = false
+    defer {
+      if !appliedDevices && !Task.isCancelled && epoch == generation {
+        update(\.connectionPolicy, nil)
+      }
+    }
 #if UNIC_UI_GATE && targetEnvironment(simulator)
     PixelScenes.shared.reads += 1
 #endif
@@ -291,7 +299,11 @@ extension AppState {
     if !(self.settings as NSDictionary).isEqual(to: values) { self.settings = values }
     update(\.capabilities, effective?.compactMapValues { $0 as? String } ?? [:])
     update(\.sync, policy.compactMapValues { $0 as? Bool })
-    update(\.devices, try decode([Peer].self, requestArray(state["devices"])))
+    var ids = Set<String>()
+    let peers = try decode([Peer].self, requestArray(state["devices"]))
+    update(\.devices, peers.filter { !$0.id.isEmpty && $0.id != localID && ids.insert($0.id).inserted })
+    update(\.connectionPolicy, ConnectionPolicy(sync: policy))
+    appliedDevices = true
     update(\.received, try decode([Receipt].self, requestArray(state["received"])))
     let current = state["history_revision"] as? String
     if first || current != revision || current == nil {

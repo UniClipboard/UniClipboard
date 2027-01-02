@@ -148,7 +148,7 @@ export function interactions(driver, receipt, save) {
       }
       press(await until("tap-" + key, row));
       await delay(450);
-      await until("open-" + page, nodes => ios ? find(nodes.visibleText, markers[page]) :
+      await until("open-" + page, nodes => ios ? find(nodes.visibleText ?? [], markers[page]) :
         find(nodes, "Back") && find(nodes, key) && !find(nodes, "Clipboard"));
       driver.back();
       await until("return-" + page, nodes => root(nodes) && find(nodes, key));

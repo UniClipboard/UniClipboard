@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { frameEpoch, frames, processList, totalPSS } from "./android.mjs";
-import { androidHome, detailModal, result, scrolled, settingsRow, verifySteps } from "./interaction.mjs";
+import { androidHome, detailModal, interactions, result, scrolled, settingsRow, verifySteps } from "./interaction.mjs";
 import {
   animationFrames,
   aggregateScenarioIterations,
@@ -47,6 +47,27 @@ Flags,IntendedVsync,Vsync,OldestInputEvent,NewestInputEvent,HandleInputStart,Ani
 `;
 
 describe("single-round evidence", () => {
+  it("waits through an unavailable iOS subpage observation", async () => {
+    const receipt = { steps: [] };
+    let observations = 0;
+    const driver = interactions({
+      ios: true,
+      snapshot(stage) {
+        if (stage === "open-sync") {
+          if (++observations === 1) return [];
+          return Object.assign([], { visibleText: [{ identifier: "device-name" }] });
+        }
+        return [{ label: "设置" }, { identifier: "main-tab-Devices", rect: { y: 795 } },
+          { identifier: "sync", type: "Button", rect: { y: 300, height: 50 } }];
+      },
+      press() {},
+      back() {},
+    }, receipt, () => {});
+    await driver.subpage("sync");
+    assert.equal(observations, 2);
+    assert.deepEqual(receipt.steps, ["tap-sync", "open-sync", "return-sync"]);
+  });
+
   it("limits the modal exception to the expected foreground detail", () => {
     const data = {
       appBundleId: "app.uniclipboard.UniClipboard.dev",

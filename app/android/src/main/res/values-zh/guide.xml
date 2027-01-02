@@ -29,7 +29,7 @@
     <string name="guide_notify">允许通知</string>
     <string name="guide_battery">忽略电池优化</string>
     <string name="guide_share_info">分享与划词发送</string>
-    <string name="guide_send">划词与系统分享默认可用，无需额外权限。Android 10 及以上版本限制后台读取。如需自动上传，可在「设置 › 后台同步」配置 Shizuku 或 ADB。</string>
+    <string name="guide_send">划词与系统分享默认可用，无需额外权限。Android 10 及以上版本限制后台读取。如需自动上传，可在「设置 › 后台运行」配置 Shizuku 或 ADB。</string>
     <string name="guide_self">本机</string>
     <string name="guide_searching">正在查找附近的设备…</string>
     <string name="guide_check">请核对对方屏幕上的临时标识。</string>

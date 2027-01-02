@@ -29,7 +29,7 @@
     <string name="guide_notify">Разрешить уведомления</string>
     <string name="guide_battery">Игнорировать оптимизацию батареи</string>
     <string name="guide_share_info">Отправка выделенного текста</string>
-    <string name="guide_send">Для отправки выделенного текста или через меню «Поделиться» не нужны дополнительные разрешения. Для чтения буфера в фоне на Android 10 и новее настройте Shizuku или ADB в настройках фоновой синхронизации.</string>
+    <string name="guide_send">Для отправки выделенного текста или через меню «Поделиться» не нужны дополнительные разрешения. Для чтения буфера в фоне на Android 10 и новее настройте Shizuku или ADB в разделе «Настройки → Фоновый режим».</string>
     <string name="guide_self">Здесь</string>
     <string name="guide_searching">Поиск устройств поблизости…</string>
     <string name="guide_check">Сверьте временный номер на другом устройстве.</string>

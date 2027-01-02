@@ -29,7 +29,7 @@
     <string name="guide_notify">Allow notifications</string>
     <string name="guide_battery">Ignore battery optimization</string>
     <string name="guide_share_info">Share or send selected text</string>
-    <string name="guide_send">Send selected text or use the share menu without extra permissions. To read the clipboard in the background on Android 10 or later, configure Shizuku or ADB in Settings → Background sync.</string>
+    <string name="guide_send">Send selected text or use the share menu without extra permissions. To read the clipboard in the background on Android 10 or later, configure Shizuku or ADB in Settings → Background.</string>
     <string name="guide_self">This device</string>
     <string name="guide_searching">Looking for nearby devices…</string>
     <string name="guide_check">Check the temporary label on the other screen.</string>

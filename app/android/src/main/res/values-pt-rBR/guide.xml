@@ -29,7 +29,7 @@
     <string name="guide_notify">Permitir notificações</string>
     <string name="guide_battery">Ignorar otimização da bateria</string>
     <string name="guide_share_info">Enviar texto selecionado</string>
-    <string name="guide_send">Envie texto selecionado ou use o menu de compartilhamento sem permissões extras. No Android 10 ou mais recente, configure Shizuku ou ADB em Configurações → Sincronização em segundo plano para ler a área de transferência em segundo plano.</string>
+    <string name="guide_send">Envie texto selecionado ou use o menu de compartilhamento sem permissões extras. No Android 10 ou mais recente, configure Shizuku ou ADB em Configurações → Segundo plano para ler a área de transferência em segundo plano.</string>
     <string name="guide_self">Este</string>
     <string name="guide_searching">Procurando dispositivos próximos…</string>
     <string name="guide_check">Confira o identificador temporário na outra tela.</string>

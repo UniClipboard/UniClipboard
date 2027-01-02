@@ -1,10 +1,10 @@
 import { waitForSearchInput } from "./shell.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
-import allowPaste, { openClipboardSettings } from "./live-paste-access.mjs";
+import allowPaste, { openClipboardSettings, setAutoPush } from "./live-paste-access.mjs";
 export const title = "Live Engine history intake and search";
 
 export default async function run(ctx) {
-  const { app, device, screen, expect, platform, bundleId, id, text, tapSwitch } = ctx;
+  const { app, device, screen, expect, platform, bundleId, id, text } = ctx;
   if (platform === "ios") {
     await allowPaste(ctx);
     await clipboard(ctx, "clipboard-fixture-confirmed");
@@ -17,9 +17,8 @@ export default async function run(ctx) {
     await expect(text(/.*Unic Mobile Confirmed E2E.*/)).toBeVisible({ timeout: 25000 });
     await app.screenshot("live-history-clipboard-confirmed");
     await text(/Settings|设置/).tap();
-    await tapSwitch(id("settings-auto-push"));
-    await expect(id("settings-auto-push")).toBeVisible();
-    await expect(id("settings-auto-push")).toBeChecked();
+    await expect(id("settings-auto-push")).not.toBeChecked();
+    await setAutoPush(ctx, true);
     await text(/^(Clipboard|剪贴板)$/).tap();
     await clipboard(ctx, "clipboard-fixture-automatic");
     await device.openApp(bundleId);

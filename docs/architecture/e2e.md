@@ -189,6 +189,10 @@ The [display samples](../../e2e/mobile/ios_gate/transitions.py) start before
 navigation. They cover first appearance, dismissal and the interval while a
 diagnostic read is pending. The [input replay](../../app/mobile/e2e/flows/ios-detail-return.mjs)
 also returns from word selection through detail to history twice per theme.
+The iOS clipboard and inbox fixtures set automatic sending with a single
+350 ms press on the switch when needed. They check the resulting state
+before proceeding. Brief simulated touches can reach the native switch
+without triggering its binding under load.
 
 The [Android runner](../../e2e/mobile/android-native.sh) uses a disposable emulator
 and synthetic Compose scenes. The [pixel gate](../../app/android/README.md#android-pixel-gate)

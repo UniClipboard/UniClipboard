@@ -23,7 +23,7 @@ func (d *Page) dropPreview(k desktopkit.Kit, strength string) {
 		var cancel func()
 		var tick func()
 		tick = func() {
-			phase.Set(math.Mod(c.Now().Sub(start).Seconds(), 4.4))
+			phase.Set(math.Mod(c.Now().Sub(start).Seconds(), dropui.PreviewSeconds))
 			cancel = c.After(time.Second/30, tick)
 		}
 		tick()

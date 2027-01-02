@@ -672,6 +672,7 @@ Settings > Drop (闪传 in Chinese) edits [desktop.drop](../contracts/local-serv
 The settings preview uses synthetic portraits and the radar's device badges
 and completion mark. It shows the configured shake when enabled, then a
 file dragged onto one phone. With shake disabled it starts on the open radar.
+The pointer returns to pick up the next file before the loop repeats.
 Reduced motion shows a still frame. The preview has no drop handlers and
 does not read clipboard data or contact devices.
 

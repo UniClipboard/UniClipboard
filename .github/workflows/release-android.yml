@@ -98,14 +98,22 @@ jobs:
           folder=dist/mobile-android
           apk=$(jq -er .artifact.name "$folder/x86_64-candidate.json")
           echo "429c94344ad6f0a2ffe62d2ad6ce5844ab74041c6589a8d7c42e4e3dec2cf35e  $folder/$apk" | sha256sum -c -
+          initial=$(adb -s emulator-5554 shell pidof system_server)
           capture() {
+            sleep 12
+            echo "initial system_server pid: $initial"
+            adb -s emulator-5554 shell pidof system_server || true
             adb -s emulator-5554 logcat -b crash -d -v raw | python3 -c '
           import re, sys
           for line in sys.stdin:
               for pattern in (
                   r"signal [0-9]+ \(SIG[A-Z]+\), code -?[0-9]+ \([A-Z0-9_]+\)",
                   r"#[0-9]+ pc [0-9a-f]+\s+\S+",
-                  r"Cmdline: app\.uniclipboard\.android(?::\w+)?",
+                  r"Cmdline: [a-zA-Z0-9_.:]+",
+                  r"pid: [0-9]+, tid: [0-9]+, name: [a-zA-Z0-9_.: -]+\s+>>> [a-zA-Z0-9_.:]+",
+                  r"Fatal signal .{1,100} pid [0-9]+ \([a-zA-Z0-9_.: -]+\)",
+                  r"Abort message: .?(?:[a-zA-Z0-9_/.-]+\.cc:[0-9]+|JNI DETECTED ERROR IN APPLICATION|Check failed|Thread suspension timed out|Runtime aborting)",
+                  r"(?:libart|libc|libgojni|libhwui|libandroid_runtime)\.so \([A-Za-z0-9_:~<>+*.,() -]{1,130}",
                   r"Fatal signal [0-9]+ \(SIG[A-Z]+\)",
                   r"BuildId: [0-9a-f]+",
               ):
@@ -113,12 +121,14 @@ jobs:
                   if m:
                       print(re.sub(r"\s+\S+/", " ", m[0]))
           ' > crash.txt
+            adb -s emulator-5554 logcat -b events -d -v raw | grep -Eo "(system_server|app\.uniclipboard\.android(:sync)?|zygote64),[0-9]+,[0-9]+" | tail -20 >> crash.txt || true
             adb -s emulator-5554 shell dumpsys activity exit-info app.uniclipboard.android | grep -Eo 'reason=[0-9]+|status=[0-9]+|process=app\.uniclipboard\.android(:[a-zA-Z]+)?' >> crash.txt || true
             cat crash.txt
           }
           trap 'capture; kill "$pid" 2>/dev/null || true' EXIT
           for cycle in {1..8}; do
             echo "Install cycle $cycle"
+            adb -s emulator-5554 shell pidof system_server
             python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" "upgrade-$cycle.json" --pages "$PAGES"
             adb -s emulator-5554 uninstall app.uniclipboard.android
           done

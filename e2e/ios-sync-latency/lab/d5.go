@@ -215,3 +215,38 @@ FROM clip_items i LEFT JOIN clip_item_parts p ON i.seq=p.item_seq ORDER BY i.seq
 	}
 	return output.Encode(entries)
 }
+
+func exportAudit(ctx context.Context, path string, output *json.Encoder) error {
+	dsn := (&url.URL{Scheme: "file", Path: path}).String()
+	db, err := sql.Open(sqldb.Driver, dsn+sqldb.SearchOptions)
+	if err != nil {
+		return errors.New("open audit snapshot")
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.QueryContext(ctx, `SELECT s.operation_id,s.status,s.meta_json,t.status,t.target_id,t.receipt_stage
+FROM audit_steps s LEFT JOIN audit_targets t ON s.trace_id=t.trace_id AND s.attempt_id=t.attempt_id
+WHERE s.step_type='sync.target_result' ORDER BY s.at_ms,s.seq`)
+	if err != nil {
+		return errors.New("query sender audit")
+	}
+	defer func() { _ = rows.Close() }()
+	var transfers []d5.Delivery
+	seen := map[string]bool{}
+	for rows.Next() {
+		var operation, status, raw, target string
+		var event d5.Delivery
+		var meta api.AuditStepMeta
+		if rows.Scan(&operation, &status, &raw, &event.Status, &target, &event.Receipt) != nil ||
+			operation == "" || seen[operation] || status != "ok" || target == "" || json.Unmarshal([]byte(raw), &meta) != nil ||
+			meta.TargetID != target || meta.TargetKind != "device" || meta.ReceiptStage != event.Receipt {
+			return errors.New("invalid sender audit result")
+		}
+		seen[operation] = true
+		event.Target, event.Route, event.Path = d5.Digest([]byte(target)), meta.Route, meta.TransportPath
+		transfers = append(transfers, event)
+	}
+	if rows.Err() != nil || len(transfers) != 9 {
+		return errors.New("expected nine distinct sender operations")
+	}
+	return output.Encode(transfers)
+}

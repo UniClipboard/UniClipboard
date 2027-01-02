@@ -57,6 +57,14 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	switch args[0] {
+	case "d5-history", "d5-audit":
+		if len(args) != 2 || !filepath.IsAbs(args[1]) {
+			return errors.New("expected an absolute private snapshot path")
+		}
+		if args[0] == "d5-history" {
+			return verifyImages(ctx, args[1], json.NewEncoder(os.Stdout))
+		}
+		return exportAudit(ctx, args[1], json.NewEncoder(os.Stdout))
 	case "d5":
 		if len(args) != 2 {
 			return errors.New("expected d5 ROOT")

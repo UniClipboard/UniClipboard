@@ -59,6 +59,11 @@ output directory before repeating a failed measurement.
 
 ## Usage
 
+For isolated D2 interaction measurements use the [unified mobile replay](../../../../docs/architecture/mobile-benchmark.md#interaction-evidence).
+`./bench` owns the schedule and invokes one flow per round through `round.mjs`.
+The standalone commands below retain their original scheduling and budgets.
+Keep unsupported simulator traces out of comparisons.
+
 Run from `app/mobile`:
 
 ### Android (`dumpsys gfxinfo framestats`)

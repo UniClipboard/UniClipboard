@@ -48,11 +48,14 @@ function digest(rows) {
 }
 
 export function history(group, dataset, seed) {
+  return historyDatabase(join(group, "Library/Application Support/unic-v2/unic.db"),
+    join(group, "Library/Caches/unic-cache/previews"), dataset, seed);
+}
+
+export function historyDatabase(path, previews, dataset, seed) {
   const rows = corpus(dataset);
-  const previews = join(group, "Library/Caches/unic-cache/previews");
   if (seed && existsSync(previews) && readdirSync(previews).length) throw new Error("warm previews");
-  const database = new DatabaseSync(join(group, "Library/Application Support/unic-v2/unic.db"),
-    { readOnly: !seed });
+  const database = new DatabaseSync(path, { readOnly: !seed });
   try {
     database.exec(seed ? "BEGIN IMMEDIATE" : "BEGIN");
     const count = table => database.prepare(`SELECT count(*) AS n FROM ${table}`).get().n;

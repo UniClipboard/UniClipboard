@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 )
 
@@ -67,7 +68,12 @@ func configure(w *workload, profile string, rounds int) {
 }
 
 func window(w *workload, profile string, t *scenarios.Timings) string {
+	if mobilebench.Action(w.ID) != "" {
+		return "one verified D2 interaction flow per round, excluding setup"
+	}
 	switch w.ID {
+	case mobilebench.AndroidEmpty, mobilebench.AndroidHistory:
+		return "median of six foreground package PSS readings at 30–35s after restart"
 	case "mobile.ios.home-empty", "mobile.ios.home-history":
 		return "restart and same-process resume to visible home and confirmed menu open, median of 30–35s after restart"
 	case "mobile.ios.welcome-memory":

@@ -3,6 +3,7 @@ package mobilebench
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
@@ -15,14 +16,46 @@ const History = "mobile.ios.home-history"
 const Flow = "app/mobile/e2e/perf/flows/welcome-memory.mjs"
 const HomeFlow = "app/mobile/e2e/perf/flows/home-startup.mjs"
 const Fixture = "app/mobile/e2e/fixtures/perf/history.mjs"
+const Perf = "app/mobile/e2e/perf/"
+const AndroidEmpty = "mobile.android.home-empty"
+const AndroidHistory = "mobile.android.home-history"
+
+var Actions = []string{"history-scroll", "tab-and-detail", "settings-subpages", "search-typing"}
+
+func Android(id string) bool { return strings.HasPrefix(id, "mobile.android.") }
+
+func Action(id string) string {
+	for _, action := range Actions {
+		if id == "mobile.ios."+action || id == "mobile.android."+action {
+			return action
+		}
+	}
+	return ""
+}
+
+func Track(id string) string {
+	if Android(id) {
+		if Action(id) != "" {
+			return "avd-gfxinfo"
+		}
+		return "avd-foreground-pss"
+	}
+	if Action(id) != "" {
+		return "simulator-animation-hitches"
+	}
+	return "simulator-host"
+}
 
 func Dataset(id string) string {
 	switch id {
 	case ID:
 		return "D0"
-	case Empty:
+	case Empty, AndroidEmpty:
 		return "D1"
-	case History:
+	case History, AndroidHistory:
+		return "D2"
+	}
+	if Action(id) != "" {
 		return "D2"
 	}
 	return ""

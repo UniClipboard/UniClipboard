@@ -1,6 +1,18 @@
 export const title = "Smoothness benchmark - Live search typing and filtering";
 
 export default async function run(ctx) {
+  if (ctx.benchmark) {
+    await ctx.tap(ctx.ios ? "history-search-open" : "Search");
+    for (let attempt = 0; attempt < 3; attempt++) {
+      for (const term of ["123", "998"]) {
+        await ctx.query(term);
+        await ctx.tap(ctx.ios ? "history-search-clear" : "Clear");
+      }
+    }
+    await ctx.tap(ctx.ios ? "history-search-close" : "Back");
+    await ctx.home("D2");
+    return;
+  }
   const { expect, platform, id, text, settle } = ctx;
   await expect(id(/history-card-.*/).first()).toBeVisible({ timeout: 15000 });
   if (platform === "ios") {

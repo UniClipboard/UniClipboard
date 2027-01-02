@@ -69,7 +69,7 @@ func checkWork(w *workload, inventory string) {
 	switch {
 	case mobilebench.IsMobile(w.ID):
 		if len(w.Missing) == 0 {
-			if err := mobilebench.Check(context.Background()); err != nil {
+			if err := mobilebench.Check(context.Background(), w.ID); err != nil {
 				w.Missing = append(w.Missing, err.Error())
 			}
 		}
@@ -123,8 +123,12 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 		return &exitError{exitUsage, errors.New("native gates require one full fixed pass without profile overrides")}
 	}
 	if cmd == "doctor" || cmd == "run" || cmd == "compare" {
-		if mobilebench.IsMobile(work[0].ID) && cmd == "compare" && os.Getenv("UNIC_IOS_BASE_APP") == "" {
-			work[0].Missing = append(work[0].Missing, "provide UNIC_IOS_BASE_APP")
+		baseEnv := "UNIC_IOS_BASE_APP"
+		if mobilebench.Android(work[0].ID) {
+			baseEnv = "UNIC_ANDROID_BASE_APK"
+		}
+		if mobilebench.IsMobile(work[0].ID) && cmd == "compare" && os.Getenv(baseEnv) == "" {
+			work[0].Missing = append(work[0].Missing, "provide "+baseEnv)
 		}
 		if err := requireWork(work, *asJSON, stdout); err != nil {
 			return err

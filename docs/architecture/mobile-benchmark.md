@@ -2,12 +2,12 @@
 paths:
   - tools/bench/internal/mobilebench
   - tools/bench/build-ios-welcome.sh
-  - app/mobile/e2e/perf/flows/welcome-memory.mjs
-  - app/mobile/e2e/perf/flows/home-startup.mjs
+  - tools/bench/build-android-home.sh
+  - app/mobile/e2e/perf
   - app/mobile/e2e/fixtures/perf
   - app/mobile/e2e/flows/ios-native-history.mjs
 ---
-# iOS simulator startup and memory
+# Mobile startup, memory and interaction benchmarks
 
 `mobile.ios.welcome-memory` measures the host process of a Release development
 app after a restart on the first onboarding slide. D0 has no account or history.
@@ -148,9 +148,111 @@ The executable and process start tick must match through the second menu
 interaction. This checks a short background transition without requiring
 the process to be suspended.
 
+## Android home and interaction replay
+
+Use an idle Apple silicon Mac on AC power with nominal thermals. Install JDK
+17, Node 22.23.4 or newer with `node:sqlite`, Python 3.11+,
+the [Android build dependencies](../../app/android/README.md),
+Android command-line tools, platform tools, emulator and
+`system-images;android-35;google_apis;arm64-v8a`. Set `ANDROID_HOME`,
+`JAVA_HOME` and `UNIC_PYTHON` to the SDK, JDK and Python executable.
+Use a fresh local clone. The build helper checks for a clean tree, builds
+the arm64 Go binding and Dev Release APK, and records its source and digest.
+Keep both files together. Use the runner checkout for all commands.
+
+```bash
+set -eu
+export PATH="$(dirname "$UNIC_PYTHON"):$JAVA_HOME/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/36.0.0:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+python3 -c 'import tomllib'
+out="$PWD/.artifacts/mobile-performance"
+mkdir -p "$out"
+lab=$(mktemp -d /private/tmp/unic-mobile.XXXXXXXX)
+rev=94c4dce8f8bfd57741ffa60337a52a9bbe378f7b
+git clone --local --no-checkout . "$lab/src"
+git -C "$lab/src" checkout --detach "$rev"
+bash tools/bench/build-android-home.sh "$lab/src" "$lab/dev.apk"
+export UNIC_ANDROID_LAB=create UNIC_ANDROID_APK="$lab/dev.apk"
+export UNIC_ANDROID_BASE_APK="$UNIC_ANDROID_APK"
+node --test app/mobile/e2e/perf/parsers.test.mjs app/mobile/e2e/fixtures/perf/history.test.mjs
+go test ./tools/bench/...
+for scenario in home-empty home-history history-scroll tab-and-detail settings-subpages search-typing; do
+  id=mobile.android.$scenario
+  ./bench plan "$id" --json
+  ./bench doctor "$id" --json
+  ./bench run "$id" --quick --candidate "$rev" --output "$out" --json
+  ./bench compare "$id" --base "$rev" --candidate "$rev" --output "$out" --json
+done
+```
+
+The Android lab creates a private headless Pixel 6 AVD without the host
+clipboard UI or snapshots. It binds the assigned console port to the new
+AVD name, waits for boot and destroys that instance on exit. Each round
+requires an absent development package. The driver verifies the installed
+APK digest, skips pairing, declines telemetry, completes setup and observes
+empty history. It stops the app, edits an isolated database copy using
+the same D1 or D2 fixture, and checks the manifest before restart and after
+stopping. Device file operations use the app UID. Keep this AVD exclusive.
+Headless mode avoids the GUI clipboard bridge. The lab does not read host
+clipboard contents or certify clipboard integrity on Android.
+
+`home-empty` and `home-history` start the clock when `am start -W` returns.
+Read `raw/round.json` for six samples at 30 through 35 seconds. Each must
+finish before the next second. Check Home before and after the window and
+window focus, PIDs and start ticks around each reading. Require the UI,
+`:sync` and every other package process. Match each `dumpsys meminfo -s`
+header. Sum TOTAL PSS in KiB per sample, then take the median of the six
+sums and divide by 1024. Report UI and service medians separately. Other
+processes remain individually identifiable in the raw samples.
+
+The [background gate](../../app/mobile/e2e/README.md#android-background-sync-memory)
+still requires a dedicated phone, three independent reboots, five samples
+per phase and a median of at most 69 MiB for each phase. It subtracts
+SwapPSS before summing. A foreground AVD result cannot verify that gate.
+
+## Interaction evidence
+
+Install Python 3 for XML parsing. Use the same four action names with `mobile.ios.` and the iOS build and
+replay commands above. Only run a paired comparison after a valid Quick
+and self-pair. The [standalone harness](../../app/mobile/e2e/perf/README.md)
+retains its own defaults. The unified runner imports the selected flow
+once per round and owns all warmups and alternation. Each action uses D2.
+Check the ordered checkpoints in `raw/round.json` and the final home.
+
+| Action | Required observations |
+| --- | --- |
+| `history-scroll` | Six swipes remove the leading records and reveal older ones. Six reverse swipes restore the head. |
+| `tab-and-detail` | Three visits to text 499 with detail controls, back to history, Devices, Settings and history. |
+| `settings-subpages` | Open Sync, History, Storage and Network in turn. Verify each destination and return to Settings, then history. |
+| `search-typing` | Three cycles of 123 matching only text 123 and 998 matching zero with the empty view. Close search and verify the unfiltered head. |
+
+Android resets UI `gfxinfo` before the action and reads `framestats` for
+the same PID. `Stats since` must advance at reset and stay unchanged
+through the flow. Verify positive rendered and profile counts, janky count
+divided by rendered count as a percentage and the system 50th percentile
+in ms. Each is one observation per round. iOS requests Animation Hitches
+for the attached simulator process and requires frame and hitch tables.
+Recording including attachment must finish the flow within 110 seconds.
+Resolve XML cell references before checking the PID and duration for each row.
+Divide total hitch milliseconds by elapsed flow seconds. These windows
+include observer and gesture time. The iOS 26.5 simulator can report that
+Hitches is unsupported. A completed UI flow alone then supplies diagnostic
+evidence only. Record the metric as NOT_RUN. Never infer zero hitches from
+a missing table or compare the two platforms' rates. The command exits
+with an error and no metric on failure. Check `completed`, `steps` and
+`checkpoints` first. An incomplete flow is an action failure. A complete
+flow with `unsupported: true` means the instrument was unavailable. Other
+failures at `animation-hitches` need trace or parser investigation.
+Check `trace.phase`, attachment, exit code and error flags in `round.json`.
+For well-formed exports the driver keeps XML with cell references, PID
+and durations in `raw`. Replay a table with
+`python3 app/mobile/e2e/perf/animation.py "$schema" "$pid" < "$dir/$round/raw/$schema.xml"`
+using its file stem, `trace.pid` and the round path from `manifest.json`.
+The private trace and free-form recorder output can contain device data
+and are excluded from the evidence.
+
 ## Evidence
 
-For D1 and D2 inspect `raw/flow.json` for the pinned manifest, positive
+For iOS home restart and resume inspect `raw/flow.json` for the pinned manifest, positive
 ordered `visible_ns`, `interactive_ns`, `restored_ns` for both phases,
 `background`, `verified` and `stopped`. Divide nanoseconds by 1,000,000 for
 milliseconds. In `raw/memory.jsonl` require six consecutive targets, the

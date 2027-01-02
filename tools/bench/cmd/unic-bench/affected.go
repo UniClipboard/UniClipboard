@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 )
 
 type recommendation struct {
@@ -29,18 +31,31 @@ type impact struct {
 }
 
 func recommend(path string) string {
-	const mobile = "mobile.ios.welcome-memory,mobile.ios.home-empty,mobile.ios.home-history"
+	iosIDs := []string{mobilebench.ID, mobilebench.Empty, mobilebench.History}
+	androidIDs := []string{mobilebench.AndroidEmpty, mobilebench.AndroidHistory}
+	for _, action := range mobilebench.Actions {
+		iosIDs = append(iosIDs, "mobile.ios."+action)
+		androidIDs = append(androidIDs, "mobile.android."+action)
+	}
+	ios, android := strings.Join(iosIDs, ","), strings.Join(androidIDs, ",")
+	mobile := ios + "," + android
+	if strings.HasPrefix(path, "app/android/") || path == "tools/bench/build-android-home.sh" {
+		return android
+	}
 	if path == "app/mobile/e2e/flows/ios-native-history.mjs" || path == "tools/bench/build-ios-welcome.sh" {
-		return mobile
+		return ios
 	}
 	if strings.HasPrefix(path, "bindings/mobile/") {
 		return "service.memory-gate," + mobile
 	}
-	if strings.HasPrefix(path, "app/ios/") || strings.HasPrefix(path, "app/expo/") || strings.HasPrefix(path, "app/mobile/e2e/perf/") || strings.HasPrefix(path, "e2e/mobile/") || strings.HasPrefix(path, "tools/bench/internal/mobilebench/") {
+	if strings.HasPrefix(path, "app/ios/") || strings.HasPrefix(path, "app/expo/") {
+		return ios
+	}
+	if strings.HasPrefix(path, "app/mobile/e2e/perf/") || strings.HasPrefix(path, "e2e/mobile/") || strings.HasPrefix(path, "tools/bench/internal/mobilebench/") {
 		return mobile
 	}
 	if strings.HasPrefix(path, "app/mobile/e2e/fixtures/perf/") {
-		return "mobile.ios.home-empty,mobile.ios.home-history"
+		return strings.TrimPrefix(mobile, "mobile.ios.welcome-memory,")
 	}
 	if file, ok := strings.CutPrefix(path, "app/desktop/internal/desktopui/"); ok {
 		switch {

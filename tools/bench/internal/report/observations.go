@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -29,6 +30,29 @@ type Distribution struct {
 
 const WelcomeMemory = mobilebench.ID
 
+func requireMobileStatistics(raw []byte) error {
+	var wire struct {
+		Scenarios []struct {
+			Metrics map[string]struct {
+				Min    *float64 `json:"min"`
+				Median *float64 `json:"median"`
+				Max    *float64 `json:"max"`
+			} `json:"metrics"`
+		} `json:"scenarios"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	for _, scenario := range wire.Scenarios {
+		for _, metric := range scenario.Metrics {
+			if metric.Min == nil || metric.Median == nil || metric.Max == nil {
+				return errors.New("missing mobile statistics")
+			}
+		}
+	}
+	return nil
+}
+
 func validMobile(rep *Report, sc ScenarioResult) bool {
 	build := rep.MobileBuild
 	if sc.ID != WelcomeMemory {
@@ -36,6 +60,8 @@ func validMobile(rep *Report, sc ScenarioResult) bool {
 		if expected.SHA256 == "" || rep.Fixture != (FixtureInfo{Preset: sc.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}) {
 			return false
 		}
+	}
+	if sc.ID == mobilebench.Empty || sc.ID == mobilebench.History {
 		for _, phase := range []string{"restart", "resume"} {
 			if sc.Metrics[phase+"_interactive_ms"].Median <= sc.Metrics[phase+"_visible_ms"].Median {
 				return false
@@ -43,20 +69,21 @@ func validMobile(rep *Report, sc ScenarioResult) bool {
 		}
 	}
 	validRounds := rep.Preset == "standard" && sc.Rounds >= 3 || rep.Preset == "quick" && sc.Rounds == 1
+	bundle := "app.uniclipboard.UniClipboard.dev"
+	if mobilebench.Android(sc.ID) {
+		bundle = "app.uniclipboard.android.dev"
+	}
 	if build == nil || build.Commit != rep.Environment.GitCommit || len(build.Commit) != 40 || len(build.SHA256) != 64 ||
-		build.Configuration != "Release" || build.Bundle != "app.uniclipboard.UniClipboard.dev" || build.Arch != "arm64" ||
+		build.Configuration != "Release" || build.Bundle != bundle || build.Arch != "arm64" ||
 		rep.Environment.OS != "darwin" || rep.Environment.HostArch != "arm64" || rep.Environment.OSVersion == "" ||
-		sc.Track != "simulator-host" || sc.Dataset != mobilebench.Dataset(sc.ID) || len(sc.Metrics) != len(mobilebench.MetricNames(sc.ID)) ||
+		sc.Track != mobilebench.Track(sc.ID) || sc.Dataset != mobilebench.Dataset(sc.ID) || len(sc.Metrics) != len(mobilebench.MetricNames(sc.ID)) ||
 		!validRounds {
 		return false
 	}
 	for _, name := range mobilebench.MetricNames(sc.ID) {
 		value := sc.Metrics[name]
-		unit := "MiB"
-		if strings.HasSuffix(name, "_ms") {
-			unit = "ms"
-		}
-		if value.Count != sc.Rounds || value.Min <= 0 || value.Unit != unit || value.HigherBetter {
+		if value.Count != sc.Rounds || !mobilebench.ValidValue(name, value.Min) || !mobilebench.ValidValue(name, value.Max) ||
+			value.Unit != mobilebench.Unit(name) || value.HigherBetter {
 			return false
 		}
 	}

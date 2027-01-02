@@ -144,6 +144,15 @@ func (lab *Lab) measureHome(ctx context.Context, raw, executable, bundle string,
 }
 
 func MetricNames(id string) []string {
+	if Action(id) != "" {
+		if Android(id) {
+			return []string{"rendered_frames", "janky_pct", "frame_p50_ms"}
+		}
+		return []string{"rendered_frames", "hitch_ms_per_second"}
+	}
+	if Android(id) {
+		return []string{"package_pss_30_35s", "ui_pss_30_35s", "sync_pss_30_35s"}
+	}
 	if id == ID {
 		return Names()
 	}

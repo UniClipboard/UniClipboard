@@ -176,6 +176,11 @@ func ReadJSON(path string) (*Report, error) {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, fmt.Errorf("parse report %s: %w", path, err)
 	}
+	if r.MobileBuild != nil {
+		if err := requireMobileStatistics(raw); err != nil {
+			return nil, err
+		}
+	}
 	if r.SchemaVersion != SchemaVersion {
 		return nil, fmt.Errorf("report %s has schema_version=%d, want %d", path, r.SchemaVersion, SchemaVersion)
 	}

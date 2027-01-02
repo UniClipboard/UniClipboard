@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import { declineReady, frameEpoch, frames, processList, totalPSS } from "./android.mjs";
+import { androidHome, detailModal, interactions, result, scrolled, settingsRow, verifySteps } from "./interaction.mjs";
 import {
+  animationFrames,
   aggregateScenarioIterations,
   evaluateScenario,
   findXctraceHitchSchema,
@@ -39,6 +45,158 @@ Flags,IntendedVsync,Vsync,OldestInputEvent,NewestInputEvent,HandleInputStart,Ani
 0,4000000000,4000000000,0,0,0,0,0,0,0,0,0,0,4750000000
 ---PROFILEDATA---
 `;
+
+describe("single-round evidence", () => {
+  it("requires an enabled click target around the privacy choice", () => {
+    const label = { label: "Not now", x: 303, y: 2221 };
+    const button = { left: 60, right: 510, top: 2150, bottom: 2290, clickable: true };
+    assert.equal(declineReady([label]), undefined);
+    assert.equal(declineReady([label, { ...button, left: 540 }]), undefined);
+    assert.equal(declineReady([label, button]), label);
+  });
+
+  it("waits through an unavailable iOS subpage observation", async () => {
+    const receipt = { steps: [] };
+    let observations = 0;
+    const driver = interactions({
+      ios: true,
+      snapshot(stage) {
+        if (stage === "open-sync") {
+          if (++observations === 1) return [];
+          return Object.assign([], { visibleText: [{ identifier: "device-name" }] });
+        }
+        return [{ label: "设置" }, { identifier: "main-tab-Devices", rect: { y: 795 } },
+          { identifier: "sync", type: "Button", rect: { y: 300, height: 50 } }];
+      },
+      press() {},
+      back() {},
+    }, receipt, () => {});
+    await driver.subpage("sync");
+    assert.equal(observations, 2);
+    assert.deepEqual(receipt.steps, ["tap-sync", "open-sync", "return-sync"]);
+  });
+
+  it("limits the modal exception to the expected foreground detail", () => {
+    const data = {
+      appBundleId: "app.uniclipboard.UniClipboard.dev",
+      observation: { mode: "observe-only", activationPerformed: false, appState: "runningForeground" },
+      nodes: [{ type: "Alert" }, { identifier: "detail-back" }, { identifier: "detail-copy" },
+        { label: "Synthetic bench-499" }].map(node => ({ ...node, enabled: true, hittable: true })),
+    };
+    assert.ok(detailModal(data));
+    assert.ok(!detailModal({ ...data, truncated: true }));
+    assert.ok(!detailModal({ ...data, nodes: data.nodes.slice(0, -1) }));
+    assert.ok(!detailModal({ ...data, nodes: [...data.nodes, { type: "Alert" }] }));
+  });
+  it("requires the exact UI process, valid frames and a consistent count", () => {
+    assert.equal(frames(SAMPLE_GFXINFO, 12345, 60).p50Ms, 6);
+    assert.equal(frameEpoch(SAMPLE_GFXINFO, 12345), 1000000000);
+    assert.throws(() => frameEpoch(SAMPLE_GFXINFO.replace("Stats since", "Missing"), 12345));
+    assert.throws(() => frameEpoch(SAMPLE_GFXINFO, 42));
+    assert.throws(() => frames(SAMPLE_GFXINFO, 42, 60));
+    for (const bad of ["", SAMPLE_GFXINFO.split("---PROFILEDATA---")[0],
+      SAMPLE_GFXINFO.replace("240", "0"), SAMPLE_GFXINFO.replace("3.33%", "0.00%")]) {
+      assert.throws(() => frames(bad, 12345, 60));
+    }
+  });
+
+  it("uses package total PSS including swap and rejects missing or duplicate processes", () => {
+    const name = "app.uniclipboard.android.dev";
+    const raw = `1 ${name}\n2 ${name}:sync\n3 ${name}:other\n4 ${name}other`;
+    const rows = processList(raw);
+    assert.equal(rows.length, 3);
+    for (const bad of [raw.split("\n")[0], raw.replace(":sync", ":other"), raw.replace("2 ", "1 ")]) {
+      assert.throws(() => processList(bad));
+    }
+    const text = `MEMINFO in pid 1 [${name}]\nTOTAL PSS: 123 TOTAL RSS: 400 TOTAL SWAP PSS: 23`;
+    assert.equal(totalPSS(text, rows[0]), 123);
+    assert.throws(() => totalPSS(text, rows[1]));
+    assert.throws(() => totalPSS("", rows[0]));
+  });
+
+  it("rejects unchanged scroll, stale results and a covered home", () => {
+    const nodes = (...labels) => labels.map(label => ({ label }));
+    const home = nodes("Search", "Settings", "Synthetic bench-499", "Synthetic bench-498");
+    assert.ok(androidHome(home, "D2"));
+    assert.ok(!androidHome(home.concat(nodes("Back")), "D2"));
+    assert.ok(!androidHome(home, "D1"));
+    assert.ok(!scrolled(home) && !scrolled([]));
+    assert.ok(scrolled(nodes("Synthetic bench-310")));
+    assert.ok(result([{ input: "123" }, ...nodes("Results: 1", "Synthetic bench-123")], "123", false));
+    assert.ok(!result([{ input: "123" }, ...nodes("Results: 1", "Synthetic bench-499")], "123", false));
+    assert.ok(!result([{ input: "998" }, ...nodes("Results: 0", "No items", "Synthetic bench-123")], "998", false));
+    assert.ok(!result([{ input: "998" }, ...nodes("Results: 0")], "998", false));
+    assert.ok(!result([{ input: "123998" }, ...nodes("Results: 0", "No items")], "998", false));
+    assert.ok(result([{ input: "998" }, ...nodes("Results: 0", "No items")], "998", false));
+    const count = { identifier: "history-search-result-count", label: "0 项结果" };
+    const input = { identifier: "history-search-input", value: "998" };
+    const positive = [{ ...input, value: "123" }, { identifier: count.identifier, label: "1 项结果" },
+      { identifier: "history-card-bench-123" }, ...nodes("Synthetic bench-123")];
+    assert.ok(result(positive, "123", true));
+    assert.ok(!result([...positive, positive[2]], "123", true));
+    assert.ok(result([input, count, ...nodes("没有“998”的结果")], "998", true));
+    assert.ok(!result([input, count, ...nodes("空空如也")], "998", true));
+    const tab = { identifier: "main-tab-Devices", rect: { y: 795 } };
+    const storage = { identifier: "storage", type: "Button", rect: { y: 775, height: 50 } };
+    assert.ok(!settingsRow([tab, storage], "storage"));
+    storage.rect.y = 300;
+    assert.equal(settingsRow([tab, storage], "storage"), storage);
+    const minimized = { identifier: "main-tab-expand", rect: { y: 798 } };
+    assert.equal(settingsRow([minimized, storage], "storage"), storage);
+    assert.ok(!settingsRow([minimized, { ...storage, type: "Image" }], "storage"));
+    const devices = { label: "Devices", top: 2148 };
+    const network = { label: "Advanced network", bottom: 2320 };
+    assert.ok(!settingsRow([devices, network], network.label));
+    network.bottom = 1800;
+    assert.equal(settingsRow([devices, network], network.label), network);
+    verifySteps("history-scroll", ["D2", "scroll-away", "D2"]);
+    assert.throws(() => verifySteps("history-scroll", ["D2", "D2"]));
+    assert.throws(() => verifySteps("search-typing", ["query-123", "query-998", "D2"]));
+    assert.throws(() => verifySteps("settings-subpages", ["settings", "D2"]));
+    assert.throws(() => verifySteps("tab-and-detail", ["D2", "detail-499", "D2"]));
+  });
+
+  it("requires real animation frames even with zero hitches", () => {
+    const toc = '<table schema="frames"/><table schema="hitches"/>';
+    const row = "<row><pid>7</pid><duration>2000000</duration></row>";
+    const tables = (frames, hitches) => schema =>
+      `<node schema="${schema}">${schema === "frames" ? frames : hitches}</node>`;
+    assert.equal(animationFrames(toc, tables(row, ""), 1, 7).hitchTimeRatioMsPerSec, 0);
+    assert.equal(animationFrames(toc, tables(row, row), 2, 7).hitchTimeRatioMsPerSec, 1);
+    const referenced = schema => `<trace-query-result><node><schema name="${schema}"/>
+      <row><duration id="1">2000000</duration><process id="4"><pid id="5" fmt="7">7</pid></process></row>
+      <row><duration ref="1"/><process ref="4"/></row></node></trace-query-result>`;
+    assert.equal(animationFrames(toc, referenced, 2, 7).hitchTimeRatioMsPerSec, 2);
+    for (const ref of ["9", "4", "5"]) {
+      assert.throws(() => animationFrames(toc, schema => referenced(schema).replace('ref="1"', `ref="${ref}"`), 2, 7));
+    }
+    for (const elapsed of [0, 110, 111, NaN]) {
+      assert.throws(() => animationFrames(toc, tables(row, row), elapsed, 7));
+    }
+    assert.throws(() => animationFrames(toc, tables("", row), 1, 7));
+    assert.throws(() => animationFrames(toc, tables(row, row), 1, 8));
+    assert.throws(() => animationFrames(toc.replace("hitches", "hangs"), tables(row, row), 1, 7));
+    assert.throws(() => animationFrames(toc, tables(row, "<row></row>"), 1, 7));
+    for (const malformed of ["<row/>", "<row>", "<unknown />", row + "<row>"]) {
+      assert.throws(() => animationFrames(toc, tables(row, malformed), 1, 7));
+    }
+  });
+
+  it("retains only replayable numeric cells on a rejected trace", () => {
+    const raw = mkdtempSync(join(tmpdir(), "unic-xml-"));
+    try {
+      const toc = '<table schema="frames"/><table schema="hitches"/>';
+      const table = schema => `<node schema="${schema}"><row><process fmt="private">
+        <pid id="1">7</pid><name>private</name></process><duration>2500000</duration></row></node>`;
+      assert.throws(() => animationFrames(toc, table, 1, 8, raw));
+      const xml = readFileSync(join(raw, "frames.xml"), "utf8");
+      assert.ok(!xml.includes("private"));
+      assert.equal(animationFrames(toc, schema => schema === "frames" ? xml : table(schema), 1, 7).rendered, 1);
+    } finally {
+      rmSync(raw, { recursive: true, force: true });
+    }
+  });
+});
 
 const SAMPLE_XCTRACE_TOC = `<?xml version="1.0"?>
 <trace-toc>

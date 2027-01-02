@@ -32,7 +32,11 @@ type Build struct {
 }
 
 type Lab struct {
-	ClipboardIsolated bool             `json:"clipboard_isolated"`
+	Scenario          string `json:"scenario"`
+	Display           string `json:"display,omitempty"`
+	round             string
+	avd               *emulator
+	ClipboardIsolated bool             `json:"clipboard_isolated,omitempty"`
 	Cleaned           bool             `json:"cleaned"`
 	Power             string           `json:"power"`
 	Thermal           string           `json:"thermal"`
@@ -47,7 +51,11 @@ type Lab struct {
 }
 
 func command(ctx context.Context, tool string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
+	timeout := 150 * time.Second
+	if tool == "node" && filepath.Base(args[0]) == "round.mjs" {
+		timeout = 4 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, tool, args...).Output()
 	if err != nil {
@@ -79,7 +87,24 @@ func inspect(ctx context.Context, flow, side string) (Build, error) {
 	return build, nil
 }
 
-func Check(ctx context.Context) error {
+func Check(ctx context.Context, id string) error {
+	if Android(id) {
+		if os.Getenv("UNIC_ANDROID_LAB") != "create" {
+			return errors.New("set UNIC_ANDROID_LAB=create to authorize a fresh AVD")
+		}
+		if _, err := os.Stat(filepath.Join(os.Getenv("ANDROID_HOME"), imagePath, "system.img")); err != nil {
+			return errors.New("install Android 35 Google APIs arm64 image")
+		}
+		for _, side := range []string{"candidate", "base"} {
+			if side == "base" && apk(side) == "" {
+				continue
+			}
+			if _, err := inspectAPK(ctx, Perf+"android.mjs", side); err != nil {
+				return err
+			}
+		}
+		return checkPower(ctx)
+	}
 	if os.Getenv("UNIC_IOS_LAB") != "create" {
 		return errors.New("set UNIC_IOS_LAB=create to authorize a fresh simulator")
 	}
@@ -103,11 +128,18 @@ func Check(ctx context.Context) error {
 }
 
 func (lab *Lab) Start(ctx context.Context, root string, commits map[string]string) error {
+	lab.round = filepath.Join(root, Perf, "round.mjs")
 	lab.flow = filepath.Join(root, Flow)
 	lab.home = filepath.Join(root, HomeFlow)
 	lab.Builds = map[string]Build{}
 	for side, commit := range commits {
-		build, err := inspect(ctx, lab.flow, side)
+		var build Build
+		var err error
+		if Android(lab.Scenario) {
+			build, err = inspectAPK(ctx, filepath.Join(root, Perf, "android.mjs"), side)
+		} else {
+			build, err = inspect(ctx, lab.flow, side)
+		}
 		if err != nil {
 			return err
 		}
@@ -123,6 +155,9 @@ func (lab *Lab) Start(ctx context.Context, root string, commits map[string]strin
 	}
 	lab.Host = host
 	lab.Power, lab.Thermal = "AC", "nominal"
+	if Android(lab.Scenario) {
+		return lab.startAVD(ctx)
+	}
 	if err := checkHost(ctx); err != nil {
 		return err
 	}
@@ -137,6 +172,11 @@ func (lab *Lab) Start(ctx context.Context, root string, commits map[string]strin
 }
 
 func (lab *Lab) Close() error {
+	if lab.avd != nil {
+		err := lab.avd.close()
+		lab.Cleaned = err == nil
+		return err
+	}
 	if lab.device == "" {
 		return nil
 	}
@@ -157,13 +197,17 @@ func checkHost(ctx context.Context) error {
 	if err != nil || sharing != "0" {
 		return errors.New("disable Simulator automatic pasteboard sync before testing")
 	}
+	return checkPower(ctx)
+}
+
+func checkPower(ctx context.Context) error {
 	power, err := command(ctx, "pmset", "-g", "batt")
 	if err != nil || !strings.HasPrefix(power, "Now drawing from 'AC Power'") {
-		return errors.New("iOS benchmark requires AC power")
+		return errors.New("mobile benchmark requires AC power")
 	}
 	thermal, err := command(ctx, "osascript", "-l", "JavaScript", "-e", `ObjC.import("Foundation"); $.NSProcessInfo.processInfo.thermalState`)
 	if err != nil || thermal != "0" {
-		return errors.New("iOS benchmark requires nominal thermal state")
+		return errors.New("mobile benchmark requires nominal thermal state")
 	}
 	return nil
 }

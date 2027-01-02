@@ -5,7 +5,7 @@ on:
       mode:
         description: Collector control or original upgrade
         type: choice
-        options: [probe, batch, single]
+        options: [probe, batch, single, pressure]
         default: probe
 permissions:
   actions: read
@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        sample: ${{ fromJSON(inputs.mode == 'batch' && '[1,2,3,4,5]' || '[1]') }}
+        sample: ${{ fromJSON(inputs.mode == 'batch' && '[1,2,3,4,5]' || inputs.mode == 'pressure' && '[1,2,3]' || '[1]') }}
         include:
           - previous: 3.10.0-273
             tag: android/v3.10.0-build.273
@@ -173,6 +173,40 @@ jobs:
           trap 'result=$?; capture || exit 1; exit "$result"' EXIT
           kill -0 "$logger"
           python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade-original.json --pages "$PAGES"
+          if [[ "$MODE" != pressure ]]; then exit 0; fi
+          python3 -B - "$initial" <<'PYTHON'
+          import json, re, secrets, sys, time
+          from pathlib import Path
+          sys.path.insert(0, "e2e/mobile")
+          from android_upgrade import Emulator, PACKAGE, NEW, share_marker, complete_setup, require
+          device = Emulator("emulator-5554")
+          server = sys.argv[1]
+          def check_processes():
+              require(device.shell("pidof", "system_server") == server, "system_server changed")
+              exits = device.shell("dumpsys", "activity", "exit-info", PACKAGE)
+              require(not re.search(r"\breason=(?:4|5|6)\b", exits), "Unexpected app exit")
+          for cycle in range(1, 7):
+              check_processes()
+              print("Setup cycle", cycle, flush=True)
+              record = {"cycle": cycle, "begin":time.time(), "status": "failed", "step": "clear disposable profile"}
+              try:
+                  require(device.shell("pm", "clear", PACKAGE) == "Success", "reset failed")
+                  marker = "upgrade-" + secrets.token_hex(4)
+                  record["step"] = "share before setup"
+                  share_marker(device, NEW, marker)
+                  record["step"] = "complete setup"
+                  complete_setup(device)
+                  record["step"] = "read history after setup"
+                  device.wait(marker)
+                  record["step"] = "read history on restart"
+                  device.start(NEW)
+                  device.wait(marker)
+                  check_processes()
+                  record.update(status="passed", step="complete")
+              finally:
+                  record["end"] = time.time()
+                  Path(f"upgrade-setup-{cycle}.json").write_text(json.dumps(record))
+          PYTHON
       - uses: actions/upload-artifact@v4
         if: always()
         with:

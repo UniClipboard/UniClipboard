@@ -57,7 +57,9 @@ struct CloudPage: View {
   private var login = CloudLogin()
   @State private var account: CloudAccount?
   @State private var signOut = false
-  @State private var busy = false
+  private enum Request { case account, quota }
+  @State private var request: Request?
+  private var busy: Bool { request != nil }
   @State private var failed = false
   @State private var requestTask: Task<Void, Never>?
 
@@ -89,7 +91,7 @@ struct CloudPage: View {
           }
           if account.authenticated && state.officialRelay { quota }
           Section {
-            Button(label("cloudSignOut"), role: .destructive) { signOut = true }
+            Button(label("cloudSignOut"), role: .destructive) { if !busy { signOut = true } }
               .accessibilityIdentifier("cloud-sign-out")
               .confirmationDialog(label("cloudSignOutConfirmTitle"), isPresented: $signOut, titleVisibility: .visible) {
                 Button(label("cloudSignOut"), role: .destructive) {
@@ -100,7 +102,7 @@ struct CloudPage: View {
           Section {
             DisclosureGroup(label("cloudDangerZone"), isExpanded: $expanded) {
               Text(label("cloudDangerZoneFooter")).font(.footnote).foregroundStyle(.secondary)
-              Button(label("cloudDeleteAccount"), role: .destructive) { confirmation = account }
+              Button(label("cloudDeleteAccount"), role: .destructive) { if !busy { confirmation = account } }
                 .accessibilityIdentifier("cloud-delete-account")
                 .disabled(!account.signedIn || account.reauthRequired == true || account.account?.isEmpty != false)
             }
@@ -111,14 +113,16 @@ struct CloudPage: View {
           Text(label("cloudSignInDesc")).font(.footnote).foregroundStyle(.secondary)
         }
       }
-      if busy { ProgressView() }
+      if request == .account { ProgressView() }
       if failed { Button("Try again") { run {} } }
     }
-    .navigationTitle(ux("settings.category.account")).disabled(busy)
+    .navigationTitle(ux("settings.category.account")).disabled(request == .account)
     .onAppear { run {} }
     .onValueChange(of: state.cloudAccount) { account = $0 }
-    .onDisappear { requestTask?.cancel(); requestTask = nil; busy = false; expanded = false }
+    .onDisappear { requestTask?.cancel(); requestTask = nil; request = nil; expanded = false }
 #if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("quota-fixture") { account = $0 ? PixelScenes.account : state.cloudAccount }
+    .pixelCommand("quota-action") { request = $0 ? .quota : nil }
     .pixelCommand("account-confirm") { confirmation = $0 ? PixelScenes.account : nil }
 #endif
     .sheet(isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } })) {
@@ -142,9 +146,13 @@ struct CloudPage: View {
         Text(label(usageFailed ? "relayQuotaFetchError" : "relayQuotaLoading"))
           .font(.footnote).foregroundStyle(usageFailed ? Color.orange : .secondary)
       }
-      Button { run {} } label: {
+      Button { run(.quota) {} } label: {
         SettingsLabel(title: label(busy ? "relayQuotaRefreshing" : "relayQuotaRefresh"))
-      }.buttonStyle(.plain).accessibilityIdentifier("relay-quota-refresh")
+      }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      .background(PixelAnchor(.action, "quota-action"))
+#endif
+      .buttonStyle(.plain).disabled(request == .quota).accessibilityIdentifier("relay-quota-refresh")
     } header: { Text(label("relayQuotaSection")) } footer: { Text(label("relayQuotaFooter")) }
   }
 
@@ -157,12 +165,12 @@ struct CloudPage: View {
     }
   }
 
-  private func run(_ action: @escaping () async throws -> Void) {
+  private func run(_ scope: Request = .account, _ action: @escaping () async throws -> Void) {
     guard !busy else { return }
-    busy = true
+    request = scope
     failed = false
     requestTask = Task {
-      defer { if !Task.isCancelled { busy = false } }
+      defer { if !Task.isCancelled { request = nil } }
       let previous = account
       do {
         try await action()

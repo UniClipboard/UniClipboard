@@ -79,6 +79,9 @@ struct SupportReportSheet: View {
         ToolbarItem(placement: .primaryAction) {
           if operation != nil {
             ProgressView().accessibilityLabel(Self.copy("working"))
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.status, "report-progress"))
+#endif
           }
         }
       }
@@ -91,7 +94,19 @@ struct SupportReportSheet: View {
         Text(Self.copy("deleteDescription"))
       }
     }
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+    .pixelCommand("report-fixture") { show in
+      guard show, operation == nil else { return }
+      reports = [Report(reportId: "", createdAtMs: 1700000000000, expiresAtMs: 0, deleting: false, canRetry: true)]
+      page = .receipt(0)
+    }
+    .pixelCommand("report-action") { operation = $0 ? .check(0) : nil }
+#endif
     .task(id: operation) {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+      // Render the pending state without sending a request for a synthetic report.
+      if PixelScenes.shared.enabled && operation == .check(0) { return }
+#endif
       if let operation { await run(operation) }
     }
     .onChange(of: scenePhase) { phase in
@@ -105,13 +120,15 @@ struct SupportReportSheet: View {
       Section {
         Button { start(session == nil ? .open : .prepare) } label: {
           Label(Self.copy("new"), systemImage: "doc.badge.plus")
-        }.accessibilityIdentifier("support-report-new")
+        }.disabled(operation == .open || operation == .prepare)
+          .accessibilityIdentifier("support-report-new")
       } footer: { Text(Self.copy("entryDescription")) }
       if !reports.isEmpty {
         Section(Self.copy("history")) {
           ForEach(reports.indices, id: \.self) { index in
             let report = reports[index]
             Button {
+              guard operation == nil else { return }
               problem = ""
               page = .receipt(index)
             } label: {
@@ -124,7 +141,7 @@ struct SupportReportSheet: View {
           }
         }
       }
-    }.disabled(operation != nil)
+    }
   }
 
   private func review(_ preview: Preview) -> some View {
@@ -145,12 +162,12 @@ struct SupportReportSheet: View {
       }
       Section {
         Button(Self.copy("upload")) { start(.upload) }
-          .accessibilityIdentifier("support-report-upload")
+          .disabled(operation == .upload).accessibilityIdentifier("support-report-upload")
         if !reports.isEmpty {
           Button(Self.copy("history"), action: showHistory)
             .accessibilityIdentifier("support-report-history")
         }
-      }.disabled(operation != nil)
+      }
     }
   }
 
@@ -176,25 +193,28 @@ struct SupportReportSheet: View {
       Section {
         if report.deleting {
           Button(Self.copy("retryDelete"), role: .destructive) { start(.delete(index)) }
-            .accessibilityIdentifier("support-report-retry-delete")
+            .disabled(operation == .delete(index)).accessibilityIdentifier("support-report-retry-delete")
         } else {
           if report.reportId.isEmpty {
             if report.canRetry {
               Button(Self.copy("retry")) { start(.retry(index)) }
-                .accessibilityIdentifier("support-report-retry")
+                .disabled(operation == .retry(index)).accessibilityIdentifier("support-report-retry")
             }
             Button(Self.copy("check")) { start(.check(index)) }
-              .accessibilityIdentifier("support-report-check")
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.action, "report-action"))
+#endif
+              .disabled(operation == .check(index)).accessibilityIdentifier("support-report-check")
           } else {
             Button(Self.copy("copyID")) { start(.copy(index)) }
-              .accessibilityIdentifier("support-report-copy")
+              .disabled(operation == .copy(index)).accessibilityIdentifier("support-report-copy")
           }
-          Button(Self.copy("delete"), role: .destructive) { confirmingDeletion = true }
-            .accessibilityIdentifier("support-report-delete")
+          Button(Self.copy("delete"), role: .destructive) { if operation == nil { confirmingDeletion = true } }
+            .disabled(operation == .delete(index)).accessibilityIdentifier("support-report-delete")
         }
         Button(Self.copy("history"), action: showHistory)
           .accessibilityIdentifier("support-report-history")
-      }.disabled(operation != nil)
+      }
     }
   }
 
@@ -203,6 +223,7 @@ struct SupportReportSheet: View {
   }
 
   private func showHistory() {
+    guard operation == nil else { return }
     problem = ""
     page = .reports
   }

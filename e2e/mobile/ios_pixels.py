@@ -123,6 +123,10 @@ if __name__ == "__main__":
         seed = json.loads((root / "scenes-seed" / "observations.json").read_text())
         require(seed == {"seeded": True}, "IOS-COVERAGE", "missing image fixture")
         report = {theme: replay(root, theme) for theme in ("light", "dark")}
+        inventory = root / "interactions.json"
+        require(inventory.is_file() and json.loads(inventory.read_text()).get("actions"),
+                "IOS-COVERAGE", "missing source inventory")
+        report["interactionInventorySha256"] = digest(inventory)
         require(report["light"]["bounds"] == report["dark"]["bounds"], Law.GEOMETRY, "theme drift")
     except Violation as error:
         if not output.exists():

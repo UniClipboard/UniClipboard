@@ -3,7 +3,7 @@ import SwiftUI
 struct KeyboardPage: View {
   @EnvironmentObject private var state: AppState
   @State private var settings: KeyboardBridge.Preferences?
-  @State private var saving = false
+  @State private var saving: String?
 
   @Environment(\.scenePhase) private var phase
   @State private var added: Bool?
@@ -58,7 +58,7 @@ struct KeyboardPage: View {
       guard phase == .active else { return }
       do {
         let value = try await state.host.keyboardPreferences()
-        guard !Task.isCancelled, !saving else { return }
+        guard !Task.isCancelled, saving == nil else { return }
         settings = value
       } catch { if !Task.isCancelled { state.report(error) } }
     }
@@ -101,12 +101,15 @@ struct KeyboardPage: View {
 
   private func toggle(_ key: String, _ path: WritableKeyPath<KeyboardBridge.Preferences, Bool>) -> some View {
     Toggle(isOn: Binding(get: { settings?[keyPath: path] ?? false }, set: { next in
-      guard var value = settings else { return }
+      guard saving == nil, var value = settings else { return }
       value[keyPath: path] = next
-      saving = true
+      saving = key
       Task {
-        defer { saving = false }
+        defer { saving = nil }
         do {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+          try await PixelScenes.shared.capturePendingAction()
+#endif
           try await state.host.saveKeyboardPreferences(value)
           settings = value
         } catch { state.report(error) }
@@ -116,7 +119,7 @@ struct KeyboardPage: View {
         : key == "feedback.sound" ? "speaker.wave.2.fill" : "iphone.radiowaves.left.and.right"
       SettingsLabel(title: label(key), icon: icon,
                     color: key == "sync.autoCapture" ? .green : key == "feedback.sound" ? .blue : .settingsViolet)
-    }.disabled(saving)
+    }.disabled(saving == key)
   }
 }
 

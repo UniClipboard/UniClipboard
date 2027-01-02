@@ -200,6 +200,10 @@ try {
       ["simctl", "install", options.device, artifact],
       "install",
     );
+    if (suite === "pixels") {
+      await command("python3", ["-B", join(dirname(flowRunner), "ios_gate/coverage.py"),
+        join(output, "interactions.json")], "ios-interaction-scope");
+    }
     if (isolatedIOS || suite === "external" || suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
   } else {
     if (!artifact.endsWith(".apk") || !/^emulator-\d+$/.test(options.device))

@@ -109,7 +109,10 @@ The app checks the callback URL and pending state before the binding exchanges
 the temporary grant. Only the Advanced Network relay switch requests relay
 activation during sign-in. The account page shows monthly usage for the official
 relay and keeps account management separate from network configuration. External access re-reads status on foreground admission and
-clears any displayed token when the scene becomes inactive.
+clears any displayed token when the scene becomes inactive. While saving an
+individual preference, iOS keeps unrelated controls visually stable. A change
+to external access can update its service status. A write to a different
+preference preserves the port draft.
 
 The [release workflow](../../.github/workflows/release-ios.yml) resolves the production
 identity from the release manifest. It signs one Swift application and three

@@ -103,7 +103,7 @@ HTTP sends the token and clipboard data without encryption. For access from othe
 4. Tap **Show access token** on iOS or **Show or create token** on Android. Enter the token in your trusted tool’s Bearer token field, then hide it.
 5. Turn on **External access** on iOS or **Enable external access** on Android. Check for **Listening**. Have your tool send [`GET /ext/v1/health`](../cli/external-clipboard-api#verify-the-connection). A `200` response confirms the connection and token work.
 
-If Unic can’t listen, choose an unused port (`1–65535`) and update your tool to match. On iOS, tap **Save**, then **Refresh** to check the status. On Android, tap **Refresh status or retry**.
+If Unic can’t listen, choose an unused port (`1–65535`). On iOS, changing **Allow reading** or **Allow writing** keeps the number you typed in **Port**. Tap **Save** to apply the new port, then **Refresh** to check the status. On Android, tap **Refresh status or retry**. Update your tool to use the same port.
 
 Moving Unic to the background closes connections even with Android background auto-sync on. When you return, Unic tries to listen again using your saved settings. The keyboard, share extension, and Shortcuts can’t start the API.
 

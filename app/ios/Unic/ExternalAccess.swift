@@ -5,7 +5,7 @@ struct ExternalAccess: View {
   @Environment(\.scenePhase) private var phase
   @State private var config: Fields?
   @State private var token = ""
-  @State private var saving = false
+  @State private var saving: String?
   @State private var failed = false
   @State private var port = ""
   @State private var confirmLAN = false
@@ -26,25 +26,34 @@ struct ExternalAccess: View {
 
   var body: some View {
     Form {
+      // Mount the native input once. Never present guessed permissions during loading.
       Section {
-        if config != nil {
+        Group {
           toggle("External access", "enabled")
           toggle("Allow reading", "allow_read")
           toggle("Allow writing", "allow_write")
-        }
-        Button { refresh() } label: { LabeledContent("Refresh") { Text(status) } }
+        }.opacity(config == nil ? 0 : 1).disabled(config == nil).accessibilityHidden(config == nil)
+        Button { refresh() } label: {
+          LabeledContent("Refresh") {
+            Text(status)
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+              .background(PixelAnchor(.status, "external-state"))
+#endif
+          }
+        }.disabled(saving == "status")
           .accessibilityIdentifier("external-status")
       } footer: { Text("Access stops when Unic enters the background.") }
-      if config != nil {
+      Group {
         Section("Network") {
           Toggle("Local network", isOn: Binding(get: { !local }, set: { enabled in
-            if enabled { confirmLAN = true } else { update(["listen": "127.0.0.1:" + portNumber]) }
+            guard saving == nil else { return }
+            if enabled { confirmLAN = true } else { update("listen", "127.0.0.1:" + portNumber) }
           })).confirmationDialog("Allow other devices on this network to connect?", isPresented: $confirmLAN) {
-            Button("Allow", role: .destructive) { update(["listen": "0.0.0.0:" + portNumber]) }
+            Button("Allow", role: .destructive) { update("listen", "0.0.0.0:" + portNumber) }
           }
           HStack {
             TextField("Port", text: $port).keyboardType(.numberPad)
-            Button("Save") { update(["listen": (local ? "127.0.0.1:" : "0.0.0.0:") + port]) }
+            Button("Save") { update("listen", (local ? "127.0.0.1:" : "0.0.0.0:") + port) }
               .disabled((UInt16(port) ?? 0) == 0 || port == portNumber)
           }
         }
@@ -58,10 +67,9 @@ struct ExternalAccess: View {
               Button("Replace token", role: .destructive) { run("rotate") }
             }
         }
-      }
+      }.opacity(config == nil ? 0 : 1).disabled(config == nil).accessibilityHidden(config == nil)
     }
     .navigationTitle("External access")
-    .disabled(saving)
     // Read status only after the app has admitted a foreground Engine.
     // A scene notification alone can precede that admission.
     .task(id: phase == .active && state.active) {
@@ -71,46 +79,51 @@ struct ExternalAccess: View {
     .onDisappear { clear() }
     .alert("Allow other devices on this network to connect?", isPresented: $enableLAN) {
       Button("Cancel", role: .cancel) {}
-      Button("Allow", role: .destructive) { update(["enabled": true]) }
+      Button("Allow", role: .destructive) { update("enabled", true) }
     }
   }
 
   private func toggle(_ label: LocalizedStringKey, _ key: String) -> some View {
     Toggle(label, isOn: Binding(get: { config?[key] as? Bool == true }, set: { enabled in
-      if key == "enabled" && enabled && !local { enableLAN = true } else { update([key: enabled]) }
-    })).accessibilityIdentifier("external-" + key)
+      guard saving == nil else { return }
+      if key == "enabled" && enabled && !local { enableLAN = true } else { update(key, enabled) }
+    })).disabled(saving == key).accessibilityIdentifier("external-" + key)
   }
 
   private func clear() {
     generation += 1
     token = ""
     config = nil
-    saving = false
+    saving = nil
   }
 
   private func refresh() { run("status") }
 
-  private func update(_ change: Fields) {
+  private func update(_ key: String, _ value: Any) {
     guard var next = config else { return }
-    next.merge(change) { _, new in new }
-    do { run(try request(next)) } catch { failed = true }
+    next[key] = value
+    do { run(try request(next), field: key) } catch { failed = true }
   }
 
-  private func run(_ action: String) {
-    guard !saving && state.active else { return }
+  private func run(_ action: String, field: String? = nil) {
+    guard saving == nil && state.active else { return }
     token = ""
-    saving = true
+    saving = field ?? action
     let epoch = generation
     Task {
-      defer { if epoch == generation { saving = false } }
+      defer { if epoch == generation { saving = nil } }
       do {
+#if UNIC_UI_GATE && targetEnvironment(simulator)
+        try await PixelScenes.shared.capturePendingAction()
+#endif
         let response = try await state.host.withEngine { engine in
           try callGoString { engine.externalAccess(action, error: $0) }
         }
         guard epoch == generation, state.active else { return }
         if action == "show" || action == "rotate" { token = response } else {
+          let previousPort = portNumber
           config = try object(response)
-          port = portNumber
+          if previousPort != portNumber { port = portNumber }
         }
         failed = false
       } catch { if epoch == generation { failed = true } }

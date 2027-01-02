@@ -170,7 +170,12 @@ uses [eight laws](../../e2e/mobile/ios_gate/laws.py) to check both appearances,
 root and settings routes, motion samples and mounted regions. Each historical
 [mutation](../../e2e/mobile/ios_gate/counterexamples.tsv) must fail its own law.
 The [preflight](../../e2e/mobile/ios_gate/coverage.py) inventories direct
-presentations outside the enumerated router. Both themes must supply runtime
+presentations outside the enumerated router. On macOS it also inventories
+SwiftUI inputs across the app and extensions and checks shared lock scopes.
+The simulator records a pending frame before each registered preference write,
+then captures completion and restoration. The verifier rejects changes outside
+the control and its measured dependent output. Static inventory does not
+establish runtime coverage. Both themes must supply runtime
 evidence for every registered binding, including the expected parent before
 entry and after dismissal. Text and image details share a navigation binding.
 The phone runner forces the narrow workspace branch for the tablet sheet.

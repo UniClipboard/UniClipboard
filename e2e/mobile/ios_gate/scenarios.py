@@ -8,7 +8,7 @@ from PIL import Image, ImageChops
 
 from . import counterexamples, transitions
 from .coverage import PARENTS
-from .laws import Law, authentic, motion, require, stable, unchanged
+from .laws import Law, authentic, local_action, motion, require, stable, unchanged
 
 
 ROOTS = {
@@ -84,6 +84,74 @@ def check_visit(record):
         require("preview" in regions, "IOS-COVERAGE", "image not loaded")
 
 
+def button_pixels(folder, report, scale):
+    states = report.get("buttonStates", {})
+    require(set(states) == {"quota", "report"}, "IOS-COVERAGE", "missing pending button fixtures")
+    for name, samples in states.items():
+        require(len(samples) == 3, "IOS-COVERAGE", name)
+        before, pending, restored = (Image.open(folder / f"{name}-{phase}.png").convert("RGB")
+                                     for phase in ("before", "pending", "restored"))
+        def region(sample, key):
+            matches = [item for item in sample["regions"] if item["name"] == key]
+            require(len(matches) == 1, "IOS-COVERAGE", key)
+            return matches[0]
+
+        items = [region(sample, name + "-action") for sample in samples]
+        require([item["enabled"] for item in items] == [True, False, True], Law.AUTHENTICITY, name)
+        boxes = [item["bounds"] for item in items]
+        left, top, right, bottom = zip(*boxes)
+        box = min(left), min(top), max(right), max(bottom)
+        require(max(bottom) - min(top) <= 52 * scale and max(top) == min(top), Law.GEOMETRY, name)
+        require(ImageChops.difference(before.crop(box), pending.crop(box)).getbbox(), Law.AUTHENTICITY, name)
+        glass = []
+        if name == "report":
+            x, y, end, base = region(samples[1], "report-progress")["bounds"]
+            require(0 <= x < end <= before.width and 0 <= y < base < min(top)
+                    and max(end - x, base - y) <= 44 * scale, Law.GEOMETRY, "progress")
+            # The 20 pt spinner sits in a native 44 pt toolbar button.
+            # Include its glass border and downward shadow, never the whole bar.
+            cx, cy = (x + end) // 2, (y + base) // 2
+            progress = (cx - 24 * scale, cy - 24 * scale, cx + 24 * scale, cy + 31 * scale)
+            require(progress[0] > before.width * 3 // 4 and progress[3] < min(top)
+                    and cy < 160 * scale, Law.LOCALITY, "progress outside toolbar")
+            pending.paste(before.crop(progress), progress)
+            if report["theme"] == "dark":
+                # Cancel shares the spinner's vertical center on the leading side.
+                glass.append((16 * scale, cy - 22 * scale, 80 * scale, cy + 22 * scale))
+        unchanged(before, pending, Law.LOCALITY, folder / f"diff-{name}-pending.png", glass, box)
+        unchanged(before, restored, Law.LOCALITY, folder / f"diff-{name}-restored.png", glass)
+
+
+def interaction_pixels(folder, report, scale, glass):
+    expected = {"settings-externalAccess-" + key for key in ("enabled", "read", "write")}
+    expected.update("settings-keyboard-" + key for key in ("auto", "sound", "haptic"))
+    expected.update("settings-sync-" + key for key in ("enabled", "on-restore", "files", "introductions"))
+    expected.update("settings-history-" + key for key in ("cleanup", "starred", "pinned"))
+    expected.update("settings-developer-" + key for key in ("p2p", "cloud", "lan"))
+    observed = report.get("interactions", [])
+    require(sorted(item["action"] for item in observed) == sorted(expected),
+            "IOS-COVERAGE", "missing or duplicate control interaction")
+    for item in observed:
+        name = item["action"]
+        bounds = tuple(item["bounds"])
+        before = Image.open(folder / f"{name}-before.png").convert("RGB")
+        def checked(image):
+            return sum(g - max(r, b) > 50 for r, g, b in image.crop(bounds).get_flattened_data()) >= 100 * scale**2
+
+        require(checked(before) == item["original"], Law.AUTHENTICITY, name)
+        for phase in ("change-pending", "change", "restore-pending", "restore"):
+            image = Image.open(folder / f"{name}-{phase}.png").convert("RGB")
+            diff = folder / f"diff-{name}-{phase}.png"
+            if phase == "restore":
+                unchanged(before, image, Law.LOCALITY, diff, glass)
+            else:
+                dependent = item["status"] if name == "settings-externalAccess-enabled" and phase != "change-pending" else None
+                local_action(before, image, bounds, scale, glass, diff, dependent)
+            if phase in ("change", "restore"):
+                require(checked(image) == (item["original"] == (phase == "restore")), Law.AUTHENTICITY, name)
+    return sorted(expected)
+
+
 def verify(folder, theme, frame, allowed, glass, scale, controls, check_selection):
     path = folder / "observations.json"
     report = json.loads(path.read_text())
@@ -96,6 +164,8 @@ def verify(folder, theme, frame, allowed, glass, scale, controls, check_selectio
     routes.extend(direct)
     require(len(set(routes)) == len(routes) and routes == [r["route"] for r in report["records"]],
             "IOS-COVERAGE", "missing, duplicated or reordered scenes")
+    button_pixels(folder, report, scale)
+    actions = interaction_pixels(folder, report, scale, glass)
     counts = transitions.verify(folder, report, routes, roots)
     switches = report["switches"]
     require(set(switches) == set(report["expected"]) and switches, "IOS-COVERAGE", "unbound switch")
@@ -143,8 +213,8 @@ def verify(folder, theme, frame, allowed, glass, scale, controls, check_selectio
             "IOS-COVERAGE", "missing full or interrupted navigation")
     for move in moves:
         motion(move)
-    rejected = counterexamples.verify(report, folder, frame, allowed, controls, check_selection)
+    rejected = counterexamples.verify(report, folder, frame, allowed, controls, check_selection, scale)
     frames = {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
               for f in sorted(folder.glob("*.png")) if not f.name.startswith("diff-")}
-    return dict(routes=coverage, transitions=counts, frames=frames, rejected=rejected, samples=[len(m["samples"]) for m in moves],
+    return dict(interactions=actions, routes=coverage, transitions=counts, frames=frames, rejected=rejected, samples=[len(m["samples"]) for m in moves],
                 observations=hashlib.sha256(path.read_bytes()).hexdigest())

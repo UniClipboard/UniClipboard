@@ -1,3 +1,4 @@
+import { waitForSearchInput } from "./shell.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
 import allowPaste, { openClipboardSettings } from "./live-paste-access.mjs";
 export const title = "Live Engine history intake and search";
@@ -43,8 +44,7 @@ export default async function run(ctx) {
   }
   await expect(text(/.*Unic Mobile E2E.*/)).toBeVisible({ timeout: 25000 });
   await id("history-search-open").tap();
-  const input = id("history-search-input");
-  await expect(input).toBeVisible();
+  const input = await waitForSearchInput(ctx);
   // iOS focuses the field while the keyboard moves it above the input view.
   if (platform === "android") await input.tap();
   await input.fill("Unic Mobile E2E");

@@ -13,6 +13,24 @@ export async function startDemo({ app, expect, platform, id, settle }) {
   await expect(id("history-card-demo-1")).toBeVisible();
 }
 
+// The iPhone search field is visible before the keyboard moves it. The
+// input driver resolves fill by point, so only fill after the frame settles.
+export async function waitForSearchInput({ id, expect, platform, settle }) {
+  const input = id("history-search-input");
+  await expect(input).toBeVisible();
+  if (platform !== "ios") return input;
+  let previous = await input.boundingBox();
+  for (let sample = 0; sample < 5; sample++) {
+    await settle(500);
+    const current = await input.boundingBox();
+    if (previous && current && ["x", "y", "width", "height"].every(key => current[key] === previous[key])) {
+      return input;
+    }
+    previous = current;
+  }
+  throw new Error("Search input did not settle above the keyboard");
+}
+
 export async function openSettings({ platform, id, text, expect }) {
   if (platform === "ios") {
     await text(/^(设置|Settings|Einstellungen|Настройки|Configurações)$/).tap();

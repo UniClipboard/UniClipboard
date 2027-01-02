@@ -1,3 +1,4 @@
+import { waitForSearchInput } from "./shell.mjs";
 import { tapIOSEdge, withIOSInboxFault } from "../../../../e2e/mobile/device.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
 
@@ -62,7 +63,8 @@ export default async function run(ctx) {
     await expect(text(/^(Allow Paste|允许粘贴)$/)).toBeHidden();
     await expect(text(/Unic Mobile Permission E2E/)).toBeHidden();
     await id("history-search-open").tap();
-    await id("history-search-input").fill("Recovery");
+    const input = await waitForSearchInput(ctx);
+    await input.fill("Recovery");
     await expect(id("history-search-result-count")).toHaveText(/^2\s/);
     await app.screenshot("two-distinct-shares");
   });

@@ -1,4 +1,4 @@
-//go:build windows || linux
+//go:build windows || linux || freebsd
 
 package headless
 
@@ -16,6 +16,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"syscall"
 	"testing"
 	"time"
 
@@ -53,14 +55,27 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		}, "", "  ")
 		need(t, err)
 		need(t, os.WriteFile(filepath.Join(outDir, "manifest.json"), data, 0600))
-		need(t, os.WriteFile(filepath.Join(outDir, "SHA256SUMS"), fmt.Appendf(nil, "%x  manifest.json\n", sha256.Sum256(data)), 0600))
+		need(t, os.WriteFile(filepath.Join(outDir, "SHA256SUMS"), fmt.Appendf(nil, "%x  manifest.json\n", sha256.Sum256(data)), 0o600))
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 85*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "u.sock")
-	need(t, os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[sync]\nenabled = false\n[telemetry]\nenabled = false\n"), 0600))
+	need(t, os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[sync]\nenabled = false\n[telemetry]\nenabled = false\n"), 0o600))
 	daemonEnv := append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket)
+	cli := os.Getenv("UNIC_NATIVE_CLIPBOARD_CLI")
+	if cli != "" {
+		// The lab can use SSH to launch these isolated local display fixtures.
+		for _, name := range []string{"SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT"} {
+			t.Setenv(name, "")
+			daemonEnv = append(daemonEnv, name+"=")
+		}
+		initCmd := exec.CommandContext(ctx, cli, "init", "--fresh", "--json")
+		initCmd.Env = daemonEnv
+		need(t, initCmd.Run())
+		testCLIClipboardPolicy(ctx, t, cli, socket, daemonEnv)
+		checks = append(checks, "CLI default, restart, opt-out and SSH startup policy")
+	}
 	daemon := start(t, binary, nil, daemonEnv, filepath.Join(outDir, "unicd.log"))
 	client := api.NewClient(socket)
 	until(t, "standalone unicd", func() bool {
@@ -94,11 +109,40 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		need(t, err)
 	}
 	write("unicd clipboard migration E2E startup baseline")
-	if err := client.EnableDesktopClipboard(ctx); err != nil {
-		t.Fatalf("enable desktop clipboard (reason %q): %v", api.ReasonOf(err), err)
+	if cli != "" {
+		for _, env := range []string{"DISPLAY=", "DISPLAY=localhost:10.0", "DISPLAY=:1:2", "DISPLAY=:9876", "WAYLAND_DISPLAY=other", "SSH_TTY=/dev/pts/1", "SSH_CLIENT=fixture", "SSH_CONNECTION=fixture"} {
+			cmd := exec.CommandContext(ctx, cli, "daemon", "start", "--json")
+			cmd.Env = append(slices.Clone(daemonEnv), env)
+			need(t, cmd.Run())
+			if _, err := client.Clipboard(ctx); err == nil || errors.Is(err, api.ErrNoDaemon) {
+				t.Fatal("CLI opened a clipboard outside the local session")
+			}
+		}
+		checks = append(checks, "missing, forwarded, SSH and mismatched displays stay headless")
+		for range 2 {
+			cmd := exec.CommandContext(ctx, cli, "daemon", "start", "--json")
+			cmd.Env = daemonEnv
+			data, err := cmd.Output()
+			need(t, err)
+			var result struct {
+				Started  bool `json:"started"`
+				Instance struct {
+					PID int `json:"pid"`
+				} `json:"instance"`
+			}
+			need(t, json.Unmarshal(data, &result))
+			if result.Started || result.Instance.PID != daemon.cmd.Process.Pid {
+				t.Fatal("CLI replaced the existing standalone daemon")
+			}
+		}
+		checks = append(checks, "CLI detects the existing local session twice")
+	} else {
+		if err := client.EnableDesktopClipboard(ctx); err != nil {
+			t.Fatalf("enable desktop clipboard (reason %q): %v", api.ReasonOf(err), err)
+		}
+		need(t, client.EnableDesktopClipboard(ctx))
 	}
-	need(t, client.EnableDesktopClipboard(ctx))
-	checks = append(checks, "one adapter after idempotent desktop opt-in")
+	checks = append(checks, "one adapter after repeated enable")
 	before, err := client.ListHistory(ctx, "", "")
 	need(t, err)
 	if len(before.Items) != 0 {
@@ -132,7 +176,7 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		checks = append(checks, "XWayland capture leaves source application unset")
 	}
 	path := filepath.Join(dir, "clipboard-e2e.txt")
-	need(t, os.WriteFile(path, []byte("fixture"), 0600))
+	need(t, os.WriteFile(path, []byte("fixture"), 0o600))
 	_, err = clipboard.WriteFiles(ctx, []string{path})
 	need(t, err)
 	until(t, "native files observed by unicd", func() bool {
@@ -163,7 +207,7 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		return err == nil && len(page.Items) == 3
 	})
 	checks = append(checks, "replacement invalidates paste mark without observation echo")
-	if runtime.GOOS == "linux" && os.Getenv("UNIC_NATIVE_CLIPBOARD_X11_INCR") == "1" {
+	if (runtime.GOOS == "linux" || runtime.GOOS == "freebsd") && os.Getenv("UNIC_NATIVE_CLIPBOARD_X11_INCR") == "1" {
 		var large bytes.Buffer
 		pixels := image.NewNRGBA(image.Rect(0, 0, 512, 512))
 		random := rand.NewChaCha8([32]byte{5})
@@ -205,7 +249,14 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 	if _, err := client.Clipboard(ctx); err == nil || errors.Is(err, api.ErrNoDaemon) {
 		t.Fatalf("expected clipboard disabled after restart, got %v", err)
 	}
-	checks = append(checks, "restart requires a new opt-in")
+	checks = append(checks, "direct unicd restart stays headless")
+	if second := os.Getenv("UNIC_NATIVE_CLIPBOARD_SECOND_DISPLAY"); second != "" {
+		if cli == "" || second == os.Getenv("DISPLAY") {
+			t.Fatal("two isolated X11 displays and the production CLI are required")
+		}
+		testX11Sync(ctx, t, cli, second)
+		checks = append(checks, "cold CLI start and automatic text sync in both directions on separate X11 displays")
+	}
 	if runtime.GOOS == "windows" {
 		const sentinel = "unicd-private-baseline-recopy"
 		write(sentinel)
@@ -249,4 +300,131 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		})
 		checks = append(checks, "invalid mixed data logged without content and next copy recovered")
 	}
+}
+
+// Shutdown can still flush logs after the stop response. Wait before TempDir cleanup.
+func waitDaemonExit(t *testing.T, pid int) {
+	t.Helper()
+	process, err := os.FindProcess(pid)
+	need(t, err)
+	defer func() { _ = process.Release() }()
+	until(t, "daemon exit", func() bool {
+		err := process.Signal(syscall.Signal(0))
+		return errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH)
+	})
+}
+
+func testX11Sync(ctx context.Context, t *testing.T, cli, second string) {
+	t.Helper()
+	displays := []string{os.Getenv("DISPLAY"), second}
+	var peers []*api.Client
+	for _, display := range displays {
+		dir := t.TempDir()
+		socket := filepath.Join(dir, "u.sock")
+		env := append(os.Environ(), "DISPLAY="+display, "UNIC_HOME="+dir, "UNIC_SOCK="+socket)
+		need(t, os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[telemetry]\nenabled=false\n[sync]\nenabled=true\n[sync.lan_direct]\nenabled=false\n"), 0o600))
+		for _, args := range [][]string{{"init", "--fresh", "--json"}, {"daemon", "start", "--json"}} {
+			cmd := exec.CommandContext(ctx, cli, args...)
+			cmd.Env = env
+			need(t, cmd.Run())
+		}
+		client := api.NewClient(socket)
+		state, err := client.Service(ctx)
+		need(t, err)
+		t.Cleanup(func() {
+			stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := client.StopService(stop, state.ID); err != nil {
+				t.Error(err)
+				return
+			}
+			waitDaemonExit(t, state.PID)
+		})
+		peers = append(peers, client)
+	}
+	pairHeadlessClients(ctx, t, peers[0], peers[1])
+	for i, display := range displays {
+		value := fmt.Sprintf("X11 automatic sync %d 中文", i)
+		write := exec.CommandContext(ctx, "xclip", "-selection", "clipboard", "-in", "-quiet")
+		write.Env = append(os.Environ(), "DISPLAY="+display)
+		write.Stdin = bytes.NewBufferString(value)
+		need(t, write.Start())
+		t.Cleanup(func() { _ = write.Process.Kill(); _ = write.Wait() })
+		// Successful automatic application dismisses the receipt. Use durable
+		// history to distinguish a missing capture from a failed delivery.
+		for j, origin := range []string{"local_system", "remote_device"} {
+			until(t, origin+" X11 history", func() bool {
+				h, err := peers[(i+j)%2].ListHistory(ctx, "", "")
+				return err == nil && len(h.Items) == i+1 && h.Items[0].Origin == origin && h.Items[0].TotalBytes == int64(len(value))
+			})
+		}
+		until(t, "automatic X11 clipboard delivery", func() bool {
+			read := exec.CommandContext(ctx, "xclip", "-selection", "clipboard", "-out")
+			read.Env = append(os.Environ(), "DISPLAY="+displays[1-i])
+			data, err := read.Output()
+			return err == nil && string(data) == value
+		})
+	}
+}
+
+func testCLIClipboardPolicy(ctx context.Context, t *testing.T, cli, socket string, env []string) {
+	t.Helper()
+	client := api.NewClient(socket)
+	run := func(extra string, args ...string) error {
+		cmd := exec.CommandContext(ctx, cli, append([]string{"daemon"}, args...)...)
+		cmd.Env = env
+		if extra != "" {
+			cmd.Env = append(slices.Clone(env), extra)
+		}
+		return cmd.Run()
+	}
+	check := func(want bool) {
+		t.Helper()
+		caps, err := client.Capabilities(ctx)
+		need(t, err)
+		if (caps.Host.Observe == "available") != want || (caps.Host.Apply == "available") != want {
+			t.Fatalf("unexpected clipboard capabilities, want enabled=%t", want)
+		}
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		state, err := client.Service(stop)
+		if errors.Is(err, api.ErrNoDaemon) {
+			return
+		}
+		if err == nil {
+			err = client.StopService(stop, state.ID)
+		}
+		if err != nil {
+			t.Errorf("clean up CLI daemon: %v", err)
+			return
+		}
+		waitDaemonExit(t, state.PID)
+	}()
+	if run("", "start", "--clipboard") == nil {
+		t.Fatal("removed clipboard option still accepted")
+	}
+	need(t, run("", "start", "--no-clipboard"))
+	check(false)
+	need(t, run("", "start", "--no-clipboard"))
+	check(false)
+	need(t, run("DISPLAY=unix"+api.X11Display(), "start"))
+	check(true)
+	need(t, run("", "restart"))
+	check(true)
+	if run("", "start", "--no-clipboard") == nil {
+		t.Fatal("active adapter reported as disabled")
+	}
+	check(true)
+	need(t, run("", "restart", "--no-clipboard"))
+	check(false)
+	need(t, run("SSH_CONNECTION=fixture", "restart"))
+	check(false)
+	need(t, run("DISPLAY=:9876", "restart"))
+	check(false)
+	state, err := client.Service(ctx)
+	need(t, err)
+	need(t, run("", "stop"))
+	waitDaemonExit(t, state.PID)
 }

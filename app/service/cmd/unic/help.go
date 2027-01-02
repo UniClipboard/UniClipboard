@@ -310,11 +310,11 @@ func helpForCommand(name string) (string, bool) {
 		var b strings.Builder
 		switch sub {
 		case "start":
-			b.WriteString("Usage: unic daemon start [--foreground] [--json]\n\nStart the background unicd service for the active profile.\n")
+			b.WriteString(daemonStartHelp())
 		case "stop":
 			b.WriteString("Usage: unic daemon stop [--json]\n\nStop the running standalone unicd service for the active profile.\n")
 		case "restart":
-			b.WriteString("Usage: unic daemon restart [--json]\n\nRestart the standalone unicd service.\n")
+			b.WriteString("Usage: unic daemon " + daemonRestartSyntax() + "\n\nRestart the standalone unicd service.\n")
 		case "status":
 			b.WriteString("Usage: unic daemon status [--json]\n\nInspect daemon state without starting a temporary service.\n")
 		case "logs":

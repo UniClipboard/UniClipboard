@@ -9,11 +9,24 @@ description: 用 unic 发送、接收内容，配对设备并浏览历史。
 
 大多数命令依赖后台服务 `unicd`。如果当前没有服务在运行，`unic` 会临时启动同目录的 `unicd`，并在最后一个命令结束后自动停止它。
 
-你自己常驻启动的 `unicd` 或桌面版服务永远不会被 `unic` 停止。
+命令结束后，已在运行的常驻服务或桌面版服务会继续运行。
 
 <Callout type="info">
 临时服务只在命令运行期间存在，**命令之间无法持续接收内容**。如需一直在线收发，请常驻运行 `unicd` 或保持桌面版开启，参见[无头部署](./headless-deployment)。
 </Callout>
+
+## 在 FreeBSD 和 Linux 上自动同步剪贴板
+
+在本机桌面的终端中运行以下命令。FreeBSD 支持 X11。Linux 支持 X11 和允许后台访问剪贴板的 Wayland 桌面。
+
+```sh
+unic daemon start
+unic daemon status
+```
+
+确认 `clipboard` 一行显示 `available (observe + apply)`。配对后，复制一段新文本，再到另一台设备粘贴。启动前的剪贴板内容不会自动发送。
+
+通过 SSH 或在纯命令行环境中启动的新服务仍可收发内容。如果服务已在其他会话中启动，请在本机桌面终端运行 `unic daemon restart`。如需关闭剪贴板访问，请参见 [daemon 命令](./reference#daemon)。
 
 ## 用菜单发送
 

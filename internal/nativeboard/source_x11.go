@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || freebsd
 
 package nativeboard
 
@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/jezek/xgb"
@@ -78,7 +79,8 @@ func ClipboardSource() (uint64, *sourceapp.Application) {
 }
 
 func x11Source(c *xgb.Conn, owner xproto.Window) *sourceapp.Application {
-	if owner == 0 {
+	// The public source application vocabulary has no FreeBSD identity.
+	if runtime.GOOS == "freebsd" || owner == 0 {
 		return nil
 	}
 	// WM_CLASS is an application identity, unlike WM_NAME (a window title).

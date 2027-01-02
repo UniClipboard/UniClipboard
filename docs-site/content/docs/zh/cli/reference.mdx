@@ -29,7 +29,7 @@ description: unic 全部子命令、别名、参数、JSON 输出与退出码。
 |---|---|
 | `local` | 绝不启动临时服务；部分命令会查询已运行的服务 |
 | `service` | 复用正在运行的 `unicd`，没有则临时启动并在命令结束后停止 |
-| `service+clipboard` | 同上，并需要桌面版提供的系统剪贴板适配器 |
+| `service+clipboard` | 同上，并需要服务能访问系统剪贴板 |
 | `offline` | 要求目标数据目录当前没有正在运行的服务 |
 
 ## Shell 补全
@@ -168,7 +168,7 @@ unic recv dismiss ID
 | `export` | `export ref --output DIR` | 导出用户拥有的副本，不覆盖已有文件 |
 | `action` | `action ref [KEY] [--apply] [--request-id KEY]` | 运行插件 Action；省略 `KEY` 列出可用项；`--apply` 写入剪贴板 |
 
-`use` 与 `action --apply` 需要桌面版剪贴板适配器，纯无头环境中不可用。参见[标签与动作](../core-features/tags-and-actions)与[搜索语法](../reference/search-syntax)。
+`use` 与 `action --apply` 需要服务能访问系统剪贴板，纯无头环境中不可用。参见[标签与动作](../core-features/tags-and-actions)与[搜索语法](../reference/search-syntax)。
 
 ## pair
 
@@ -219,9 +219,9 @@ unic channel pair INSTANCE [--resume]
 ## daemon
 
 ```sh
-unic daemon start [--foreground] [--json]
+unic daemon start [--foreground] [--no-clipboard] [--json]
 unic daemon stop [--json]
-unic daemon restart [--json]
+unic daemon restart [--no-clipboard] [--json]
 unic daemon status [--json]
 unic daemon logs [-n LINES] [-f|--follow]
 ```
@@ -235,6 +235,12 @@ unic daemon logs [-n LINES] [-f|--follow]
 | `restart` | 重启独立 `unicd`，使需要重启的配置或插件变更生效 |
 | `status` | 在不启动临时服务的前提下查看运行状态、PID、运行时长与剪贴板能力 |
 | `logs` | 输出 `daemon.log` 末尾日志（`-n` / `--lines` 默认 50 行；`-f` / `--follow` 持续跟踪） |
+
+仅 FreeBSD 和 Linux 支持 `--no-clipboard`。默认情况下，`start`（包括 `--foreground`）和 `restart` 会尝试访问本机 X11 或受支持的 Linux Wayland 剪贴板。SSH 和转发的显示会话不会触发自动访问。
+
+- 启动新服务时，运行 `unic daemon start --no-clipboard` 可跳过本次检测。
+- 如果独立服务已在访问剪贴板，请运行 `unic daemon restart --no-clipboard`。此时使用 `start --no-clipboard` 会报错，现有服务会继续运行。
+- 该选项只对本次命令有效。下次运行普通的 `start` 或 `restart` 时，服务可以重新访问剪贴板。
 
 ## service
 

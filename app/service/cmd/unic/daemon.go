@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -24,15 +25,39 @@ import (
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
-const daemonUsage = `Manage the background unicd service for the active profile.
+const supportsAutoClipboard = runtime.GOOS == "linux" || runtime.GOOS == "freebsd"
+
+func daemonStartSyntax() string {
+	if supportsAutoClipboard {
+		return "start [--foreground] [--no-clipboard] [--json]"
+	}
+	return "start [--foreground] [--json]"
+}
+
+func daemonStartHelp() string {
+	help := "Usage: unic daemon " + daemonStartSyntax() + "\n\nStart the background unicd service for the active profile.\nUse --foreground to keep unicd attached to the current terminal.\n"
+	if supportsAutoClipboard {
+		help += "Local X11 and Linux Wayland sessions enable clipboard sync when available. Use --no-clipboard to start without it.\n"
+	}
+	return help
+}
+
+func daemonRestartSyntax() string {
+	if supportsAutoClipboard {
+		return "restart [--no-clipboard] [--json]"
+	}
+	return "restart [--json]"
+}
+
+var daemonUsage = `Manage the background unicd service for the active profile.
 
 Usage:
   unic daemon <command> [flags]
 
 Commands:
-  start [--foreground] [--json]   Start unicd in the background (or foreground)
+  ` + daemonStartSyntax() + `   Start unicd in the background (or foreground)
   stop [--json]                   Stop a running standalone unicd
-  restart [--json]                Restart standalone unicd
+  ` + daemonRestartSyntax() + `   Restart standalone unicd
   status [--json]                 Show daemon state without starting a service
   logs [-n LINES] [-f|--follow]   Show daemon log output
 
@@ -70,11 +95,11 @@ func runDaemonCmd(ctx context.Context, sub string, args []string, asJSONDefault 
 func printDaemonSubHelp(sub string) {
 	switch sub {
 	case "start":
-		fmt.Print("Usage: unic daemon start [--foreground] [--json]\n\nStart the background unicd service for the active profile.\nUse --foreground to keep unicd attached to the current terminal.\n")
+		fmt.Print(daemonStartHelp())
 	case "stop":
 		fmt.Print("Usage: unic daemon stop [--json]\n\nStop the running standalone unicd service for the active profile.\n")
 	case "restart":
-		fmt.Print("Usage: unic daemon restart [--json]\n\nRestart the standalone unicd service (applies config or plugin changes).\n")
+		fmt.Print("Usage: unic daemon " + daemonRestartSyntax() + "\n\nRestart the standalone unicd service (applies config or plugin changes).\n")
 	case "status":
 		fmt.Print("Usage: unic daemon status [--json]\n\nInspect daemon state without starting a temporary service.\n")
 	case "logs":
@@ -87,10 +112,10 @@ func printDaemonSubHelp(sub string) {
 func runDaemonStart(ctx context.Context, args []string, asJSONDefault bool) error {
 	fs := flag.NewFlagSet("daemon start", flag.ContinueOnError)
 
-	fg, asJSON := daemonStartFlags(fs, asJSONDefault)
+	fg, asJSON, noClipboard := daemonStartFlags(fs, asJSONDefault)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
-		return usageError("usage: unic daemon start [--foreground] [--json]")
+		return usageError("usage: unic daemon " + daemonStartSyntax())
 	}
 	if *fg && *asJSON {
 		return usageError("--foreground cannot be combined with --json")
@@ -107,10 +132,13 @@ func runDaemonStart(ctx context.Context, args []string, asJSONDefault bool) erro
 		return err
 	}
 	if *fg {
-		return runDaemonForeground(ctx, dir, socket)
+		return runDaemonForeground(ctx, dir, socket, *noClipboard)
 	}
 	inst, started, err := startStandaloneDaemon(ctx, dir, socket)
 	if err != nil {
+		return err
+	}
+	if err := configureDaemonClipboard(ctx, socket, inst, started, *noClipboard); err != nil {
 		return err
 	}
 	profileName, _ := paths.ActiveProfile()
@@ -133,7 +161,40 @@ func runDaemonStart(ctx context.Context, args []string, asJSONDefault bool) erro
 	return nil
 }
 
-func runDaemonForeground(ctx context.Context, dir, socket string) error {
+func configureDaemonClipboard(ctx context.Context, socket string, inst servicelifecycle.Instance, started, noClipboard bool) error {
+	if noClipboard && !started {
+		probe, cancel := context.WithTimeout(ctx, probeTimeout)
+		defer cancel()
+		enabled, err := api.NewClient(socket).DesktopClipboardEnabled(probe, inst.ID)
+		if err != nil {
+			return err
+		}
+		if enabled {
+			return errors.New("clipboard already active; use unic daemon restart --no-clipboard for a standalone service")
+		}
+	}
+	if !noClipboard {
+		autoClipboard(ctx, socket, inst)
+	}
+	return nil
+}
+
+func autoClipboard(ctx context.Context, socket string, inst servicelifecycle.Instance) {
+	if inst.Mode != servicelifecycle.ModeStandalone {
+		return
+	}
+	display := api.LocalClipboardDisplay()
+	if display == "" {
+		return
+	}
+	enable, cancel := context.WithTimeout(ctx, startBudget)
+	defer cancel()
+	if err := api.NewClient(socket).EnableAutoClipboard(enable, inst.ID, display); err != nil {
+		note("Clipboard access unavailable. Check unic daemon status and restart the service from the local desktop if needed.")
+	}
+}
+
+func runDaemonForeground(ctx context.Context, dir, socket string, noClipboard bool) error {
 	exe, err := servicelaunch.Sibling()
 	if err != nil {
 		return err
@@ -161,6 +222,16 @@ func runDaemonForeground(ctx context.Context, dir, socket string) error {
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	if !noClipboard && api.LocalClipboardDisplay() != "" {
+		startCtx, stop := context.WithTimeout(ctx, startBudget)
+		service, err := waitStandalone(startCtx, raw, dir, cmd.Process.Pid, done)
+		stop()
+		if err != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			return err
+		}
+		autoClipboard(ctx, socket, service)
+	}
 	select {
 	case err := <-done:
 		return err
@@ -247,6 +318,29 @@ func startStandaloneDaemon(ctx context.Context, dir, socket string) (servicelife
 	}
 }
 
+func waitStandalone(startCtx context.Context, raw *api.Client, dir string, pid int, done <-chan error) (servicelifecycle.Instance, error) {
+	var inst servicelifecycle.Instance
+	err := servicelaunch.Wait(startCtx, func() (bool, error) {
+		select {
+		case exitErr := <-done:
+			if exitErr != nil {
+				return false, exitErr
+			}
+			return false, errors.New("unicd exited before readiness; see daemon.log")
+		default:
+		}
+		probe, cancelProbe := context.WithTimeout(startCtx, probeTimeout)
+		defer cancelProbe()
+		v, perr := raw.Service(probe)
+		if perr != nil {
+			return false, nil
+		}
+		inst = v
+		return v.PID == pid && v.Directory == dir && v.Mode == servicelifecycle.ModeStandalone, nil
+	})
+	return inst, err
+}
+
 func spawnStandalone(ctx context.Context, raw *api.Client, dir, socket string) (servicelifecycle.Instance, error) {
 	exe, err := servicelaunch.Sibling()
 	if err != nil {
@@ -278,25 +372,7 @@ func spawnStandalone(ctx context.Context, raw *api.Client, dir, socket string) (
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
 
-		var inst servicelifecycle.Instance
-		waitErr := servicelaunch.Wait(startCtx, func() (bool, error) {
-			select {
-			case exitErr := <-done:
-				if exitErr != nil {
-					return false, exitErr
-				}
-				return false, errors.New("unicd exited before readiness; see daemon.log")
-			default:
-			}
-			probe, cancelProbe := context.WithTimeout(startCtx, probeTimeout)
-			defer cancelProbe()
-			v, perr := raw.Service(probe)
-			if perr != nil {
-				return false, nil
-			}
-			inst = v
-			return v.PID == cmd.Process.Pid && v.Directory == dir && v.Mode == servicelifecycle.ModeStandalone, nil
-		})
+		inst, waitErr := waitStandalone(startCtx, raw, dir, cmd.Process.Pid, done)
 		if waitErr == nil {
 			return inst, nil
 		}
@@ -407,9 +483,10 @@ func runDaemonRestart(ctx context.Context, args []string, asJSONDefault bool) er
 
 	fs.SetOutput(io.Discard)
 	asJSON := jsonFlag(fs, asJSONDefault)
+	noClipboard := daemonClipboardFlag(fs)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
-		return usageError("usage: unic daemon restart [--json]")
+		return usageError("usage: unic daemon " + daemonRestartSyntax())
 	}
 	dir, err := paths.Dir()
 	if err != nil {
@@ -426,8 +503,11 @@ func runDaemonRestart(ctx context.Context, args []string, asJSONDefault bool) er
 	if err != nil {
 		return err
 	}
-	inst, _, err := startStandaloneDaemon(ctx, dir, socket)
+	inst, started, err := startStandaloneDaemon(ctx, dir, socket)
 	if err != nil {
+		return err
+	}
+	if err := configureDaemonClipboard(ctx, socket, inst, started, *noClipboard); err != nil {
 		return err
 	}
 	profileName, _ := paths.ActiveProfile()
@@ -630,10 +710,17 @@ func formatDurationShort(d time.Duration) string {
 	return d.Round(time.Second).String()
 }
 
-func daemonStartFlags(fs *flag.FlagSet, asJSONDefault bool) (*bool, *bool) {
+func daemonClipboardFlag(fs *flag.FlagSet) *bool {
+	if !supportsAutoClipboard {
+		return new(bool)
+	}
+	return fs.Bool("no-clipboard", false, "start without automatic clipboard access")
+}
+
+func daemonStartFlags(fs *flag.FlagSet, asJSONDefault bool) (*bool, *bool, *bool) {
 	fg := fs.Bool("foreground", false, "run unicd in the foreground")
 	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
-	return fg, asJSON
+	return fg, asJSON, daemonClipboardFlag(fs)
 }
 
 func daemonLogsFlags(fs *flag.FlagSet) (*int, *bool) {

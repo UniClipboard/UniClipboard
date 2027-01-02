@@ -3,7 +3,7 @@
     <string name="guide_flow">设备间\n自由流动</string>
     <string name="guide_share">分享与\n后台衔接</string>
     <string name="guide_slogan">让每一次复制更有用</string>
-    <string name="guide_flow_body">电脑复制，手机即用；点对点加密直传，不经云端。</string>
+    <string name="guide_flow_body">电脑复制，手机即用。设备间的同步内容全程加密。</string>
     <string name="guide_share_body">选中文字或系统分享即刻发送，后台自动接收。</string>
     <string name="guide_badges">无需账号　·　端到端加密</string>
     <string name="guide_skip">跳过</string>

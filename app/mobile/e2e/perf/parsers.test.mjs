@@ -108,10 +108,13 @@ describe("single-round evidence", () => {
     assert.ok(result([input, count, ...nodes("没有“998”的结果")], "998", true));
     assert.ok(!result([input, count, ...nodes("空空如也")], "998", true));
     const tab = { identifier: "main-tab-Devices", rect: { y: 795 } };
-    const storage = { identifier: "storage", rect: { y: 775, height: 50 } };
+    const storage = { identifier: "storage", type: "Button", rect: { y: 775, height: 50 } };
     assert.ok(!settingsRow([tab, storage], "storage"));
     storage.rect.y = 300;
     assert.equal(settingsRow([tab, storage], "storage"), storage);
+    const minimized = { identifier: "main-tab-expand", rect: { y: 798 } };
+    assert.equal(settingsRow([minimized, storage], "storage"), storage);
+    assert.ok(!settingsRow([minimized, { ...storage, type: "Image" }], "storage"));
     verifySteps("history-scroll", ["D2", "scroll-away", "D2"]);
     assert.throws(() => verifySteps("history-scroll", ["D2", "D2"]));
     assert.throws(() => verifySteps("search-typing", ["query-123", "query-998", "D2"]));

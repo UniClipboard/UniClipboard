@@ -41,8 +41,8 @@ function find(nodes, key) {
 }
 
 export function settingsRow(nodes, key) {
-  const row = find(nodes, key);
-  const tab = find(nodes, "main-tab-Devices");
+  const row = nodes.find(node => node.identifier === key && node.type === "Button");
+  const tab = find(nodes, "main-tab-Devices") ?? find(nodes, "main-tab-expand");
   return row && tab && row.rect.y + row.rect.height <= tab.rect.y ? row : undefined;
 }
 
@@ -128,6 +128,7 @@ export function interactions(driver, receipt, save) {
       await until("settings", nodes => root(nodes) && find(nodes, ios ? "settings-auto-push" : "Sync"));
     },
     async clipboard() {
+      if (ios && find(snapshot(), "main-tab-expand")) await tap("main-tab-expand");
       await tap(ios ? "main-tab-Clipboard" : "Clipboard");
       await homePage("D2");
     },

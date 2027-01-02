@@ -155,7 +155,7 @@ Flags:
   -h, --help   Show this help
 `
 
-const pairUsage = `Pair another device interactively using a 6-digit code, QR code, ticket, or pending request.
+const pairUsage = `Pair another device using Nearby, a 6-digit code, a QR code, a ticket, or a pending request.
 
 Usage:
   unic pair [CODE|TICKET] [--backend ID] [--no-qr]
@@ -163,7 +163,8 @@ Usage:
 Behavior:
   Without arguments in a terminal:
     Guides you to review pending requests, show a 6-digit code + QR code,
-    or enter a code/ticket from another device.
+    enter a code/ticket, or find nearby devices on the same LAN.
+    Open Nearby on both devices. Either side can select the other.
   With a 6-digit code or unic-pair: ticket:
     Connects to the other device, displays the full fingerprint for review,
     and waits for both sides to approve and connect.

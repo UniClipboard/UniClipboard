@@ -520,6 +520,12 @@ Poll only while the sheet is active in `scanning`, `ready`, `duplicate`, `connec
 
 Close the window on exit or before an explicit refresh. Discard late responses from previous windows. Never reopen automatically on expiry.
 
+Interactive `unic pair` offers Nearby after the code options when no backend
+or the LAN backend is selected. Keep the existing default and non-interactive
+behavior. Within a window, never reuse a number for another observation.
+Discard unfinished confirmation input when the displayed LAN request changes.
+Use LAN-only approval and wait for `connected` even after local approval.
+
 ## Device approval
 
 For the difference between reading `GET /v1/status` and issuing a ticket

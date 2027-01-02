@@ -47,6 +47,9 @@ func TestDomainSelection(t *testing.T) {
 	}
 	for path, want := range map[string]string{
 		"app/android/src/main/java/Pairing.kt":              "*",
+		"app/service/cmd/unic/nearby.go":                    "*",
+		"app/service/cmd/unic/nearby_key_windows.go":        "*",
+		"app/service/cmd/unic/pairing.go":                   "*",
 		"app/android/src/main/java/SectionRepository.kt":    "*",
 		"app/android/src/main/java/DevicesPage.kt":          "*",
 		"formal/lan-invite/recovery/Recovery.tla":           "lifecycle,recovery",

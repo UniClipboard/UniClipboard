@@ -23,6 +23,7 @@ node-define joiner
 
 # 1. Two-sided interactive pairing via `unic pair` (issuer wizard + joiner code + revision conflict)
 u-async code issuer TTY pair
+u-input code '\[3\] Find nearby devices'
 u-input code 'Choice \[1\]:' ''
 u-grab code '(?m)^(\d{3} \d{3})$' code.txt
 u-async join joiner TTY pair @code.txt

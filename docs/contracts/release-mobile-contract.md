@@ -117,6 +117,10 @@ For both `alpha` and `stable`, `publish=true` also sends the signed AAB to
 Google Play internal testing. The Play job verifies the candidate archive
 independently of APK delivery. After upload, a separate job promotes that
 exact package and version code from `internal` to the closed `alpha` track.
+The promotion job reads the AAB's source revision and version. It uses the
+matching Fastlane notes for en-US and zh-CN or generates them from the
+numbered Android changelogs with the shared 500-character F-Droid formatter.
+Missing or invalid notes block promotion. Store listings and images stay unchanged.
 Both jobs report failures. Retry a failed promotion without uploading the
 bundle again. Finish the initial closed track setup in Play Console before
 automatic promotion. Google may require review before testers receive the

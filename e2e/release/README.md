@@ -73,7 +73,8 @@ checks the final bundle manifest and rejects APK installation permission. It exe
 and joint mobile dispatch scripts for both channels, checks the publication
 conditions and runs the Play upload shell with a local Fastlane stand-in.
 It checks one internal upload followed by closed Alpha promotion of the same
-version code and rejects a missing version code. No live Play credentials
+version code with en-US and zh-CN notes. It rejects a missing version code or
+missing translation before promotion. No live Play credentials
 are required. The delivery test uses fixture APKs and local GitHub, R2 and FlareRelease services. It checks that
 the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
 native libraries and conflicting candidates, and verifies promotion and

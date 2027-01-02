@@ -448,6 +448,17 @@
       "ios_pixels": null,
       "controller": "2f9b19e0e6f6cc31bf067628b63a90a723835349",
       "attempt": 4
+    },
+    "ac9f6333b1731a52fee6a3a1599f068a4b16d567": {
+      "source": "ac9f6333b1731a52fee6a3a1599f068a4b16d567",
+      "base": "fa56cd873f13b4e08fbec4a514ae8ff394c9869c",
+      "run": "53285687850",
+      "status": "failure",
+      "formal": false,
+      "desktop_designspec": true,
+      "ios_pixels": null,
+      "controller": "ac9f6333b1731a52fee6a3a1599f068a4b16d567",
+      "attempt": 1
     }
   },
   "last": {
@@ -577,7 +588,7 @@
       }
     ],
     "run": "53285687850",
-    "status": "recovering",
+    "status": "failure",
     "first_failure": {
       "source": "93a621f0092757cde2ac3efe8020cc77e66f7b47",
       "run": "52962058058",

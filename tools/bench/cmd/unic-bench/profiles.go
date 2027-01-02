@@ -68,6 +68,8 @@ func configure(w *workload, profile string, rounds int) {
 
 func window(w *workload, profile string, t *scenarios.Timings) string {
 	switch w.ID {
+	case "mobile.ios.welcome-memory":
+		return "diagnostic welcome launch, then sample 5, 6, 7 (median) and 20 seconds after launch returns"
 	case "service.clipboard-latency":
 		return "one pass, 5 host phases with 6 transfers each, one first write per fresh pair of private macOS pasteboards"
 	case "desktop.helper-memory":

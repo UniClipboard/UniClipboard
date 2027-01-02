@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
@@ -24,6 +25,27 @@ type Distribution struct {
 	P50          *float64 `json:"p50,omitempty"`
 	P95          *float64 `json:"p95,omitempty"`
 	P99          *float64 `json:"p99,omitempty"`
+}
+
+const WelcomeMemory = mobilebench.ID
+
+func validWelcome(rep *Report, sc ScenarioResult) bool {
+	build := rep.MobileBuild
+	validRounds := rep.Preset == "standard" && sc.Rounds >= 3 || rep.Preset == "quick" && sc.Rounds == 1
+	if build == nil || build.Commit != rep.Environment.GitCommit || len(build.Commit) != 40 || len(build.SHA256) != 64 ||
+		build.Configuration != "Release" || build.Bundle != "app.uniclipboard.UniClipboard.dev" || build.Arch != "arm64" ||
+		rep.Environment.OS != "darwin" || rep.Environment.HostArch != "arm64" || rep.Environment.OSVersion == "" ||
+		sc.Track != "simulator-host" || sc.Dataset != "D0" || len(sc.Metrics) != len(mobilebench.Names()) ||
+		!validRounds {
+		return false
+	}
+	for _, name := range mobilebench.Names() {
+		value := sc.Metrics[name]
+		if value.Count != sc.Rounds || value.Min <= 0 || value.Unit != "MiB" || value.HigherBetter {
+			return false
+		}
+	}
+	return true
 }
 
 func Pool(rounds [][]sample.Metric) (map[string]Distribution, error) {
@@ -85,6 +107,10 @@ func compatible(a, b *Report) bool {
 	}
 	for i, x := range a.Scenarios {
 		y := b.Scenarios[i]
+		if x.ID == WelcomeMemory && (!validWelcome(a, x) || !validWelcome(b, y) || a.Environment.OSVersion != b.Environment.OSVersion ||
+			!strings.HasSuffix(a.RunID, "-base") || b.RunID != strings.TrimSuffix(a.RunID, "-base")+"-candidate") {
+			return false
+		}
 		// Device proofs are intentionally scoped to one paired invocation.
 		if x.ID == "sync.devices" && strings.TrimSuffix(a.RunID, "-base") != strings.TrimSuffix(b.RunID, "-candidate") {
 			return false
@@ -156,6 +182,9 @@ func usesLatencyTail(row MetricDiff, x, y Distribution, b ScenarioBudget) bool {
 }
 
 func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (string, bool) {
+	if row.Scenario == WelcomeMemory {
+		return "", false
+	}
 	if row.Scenario == ClipboardLatency {
 		return clipboardRule(row.Name, y.Median)
 	}

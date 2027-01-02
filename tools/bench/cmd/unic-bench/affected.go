@@ -29,6 +29,15 @@ type impact struct {
 }
 
 func recommend(path string) string {
+	if path == "app/mobile/e2e/flows/ios-native-history.mjs" || path == "tools/bench/build-ios-welcome.sh" {
+		return "mobile.ios.welcome-memory"
+	}
+	if strings.HasPrefix(path, "bindings/mobile/") {
+		return "service.memory-gate,mobile.ios.welcome-memory"
+	}
+	if strings.HasPrefix(path, "app/ios/") || strings.HasPrefix(path, "app/expo/") || strings.HasPrefix(path, "app/mobile/e2e/perf/") || strings.HasPrefix(path, "e2e/mobile/") || strings.HasPrefix(path, "tools/bench/internal/mobilebench/") {
+		return "mobile.ios.welcome-memory"
+	}
 	if file, ok := strings.CutPrefix(path, "app/desktop/internal/desktopui/"); ok {
 		switch {
 		case strings.HasPrefix(file, "internal/browse/"), strings.HasPrefix(file, "internal/wake/"), strings.HasPrefix(file, "internal/opening/"):
@@ -44,7 +53,7 @@ func recommend(path string) string {
 		}
 	}
 	switch {
-	case strings.HasPrefix(path, "internal/sizedread/"), strings.HasPrefix(path, "internal/idleheap/"), strings.HasPrefix(path, "bindings/mobile/"):
+	case strings.HasPrefix(path, "internal/sizedread/"), strings.HasPrefix(path, "internal/idleheap/"):
 		return "service.memory-gate"
 	case strings.HasPrefix(path, "internal/nativeboard/"), strings.HasPrefix(path, "internal/clip"), strings.HasPrefix(path, "internal/relay"), strings.HasPrefix(path, "internal/syncdiag/"):
 		return "service.clipboard-latency,service.memory-gate"
@@ -91,7 +100,7 @@ func recommend(path string) string {
 	case strings.HasPrefix(path, "internal/tcnet/"):
 		return "sync.local,service.memory-gate,service.reconnect"
 	case path == "bench", path == "go.mod", path == "go.sum", strings.HasPrefix(path, "tools/bench/"):
-		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory,service.clipboard-latency"
+		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory,service.clipboard-latency,mobile.ios.welcome-memory"
 	case strings.HasPrefix(path, "e2e/real"):
 		return "sync.local"
 	default:

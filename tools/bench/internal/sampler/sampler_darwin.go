@@ -152,6 +152,7 @@ func sampleProcessNative(pid int) (ProcessSample, error) {
 	ps := ProcessSample{
 		PID:                           pid,
 		Alive:                         true,
+		StartTicks:                    ru.ProcStartAbstime,
 		PrimaryMemoryBytes:            ru.PhysFootprint,
 		PhysFootprintBytes:            ru.PhysFootprint,
 		LifetimeMaxPhysFootprintBytes: ru.LifetimeMaxPhysFootprint,

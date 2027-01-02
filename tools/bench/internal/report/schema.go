@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
 
@@ -21,6 +22,7 @@ const SchemaVersion = 1
 
 // Report is the top-level Schema v1 benchmark artifact written to report.json.
 type Report struct {
+	MobileBuild        *mobilebench.Build    `json:"mobile_build,omitempty"`
 	Harness            string                `json:"harness_sha256,omitempty"`
 	InputHash          string                `json:"input_sha256,omitempty"`
 	SchemaVersion      int                   `json:"schema_version"`

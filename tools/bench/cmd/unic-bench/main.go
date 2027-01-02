@@ -17,7 +17,7 @@ import (
 	"syscall"
 )
 
-const usageText = `unic-bench - Engine, Service, Desktop and Sync benchmarks
+const usageText = `unic-bench - Engine, Service, Desktop, Mobile and Sync benchmarks
 
 Usage:
   ./bench list [--json]
@@ -25,6 +25,7 @@ Usage:
   ./bench compare GROUP_OR_IDS --base REV [--candidate REV] [--budget FILE] [--json]
   ./bench compare BASE.json CANDIDATE.json [--budget FILE] [--json]
   ./bench run sync.devices --inventory LAB.toml
+  ./bench run mobile.ios.welcome-memory --candidate REV (see docs/architecture/mobile-benchmark.md)
 
 Use comma-separated scenario IDs. Groups select their defaults.
 Use --output DIR to put each run in a new subdirectory.

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { doubleTapIOS, observeIOSHistory, tapIOSEdge } from "../../../../e2e/mobile/device.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
+import verifyWelcome from "../perf/flows/welcome-memory.mjs";
 import allowPaste from "./live-paste-access.mjs";
 
 export const only = "ios";
@@ -17,7 +18,7 @@ export default async function run(ctx) {
     await expect(button).toBeVisible({ timeout: 20000 });
     await button.tap();
   };
-  await expect(id("setup-start-clean")).toBeVisible({ timeout: 60000 });
+  await verifyWelcome(ctx);
   await shot("welcome");
   await tap("onboarding-next");
   await shot("sync");

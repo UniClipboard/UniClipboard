@@ -7,7 +7,7 @@ permissions:
 jobs:
   upgrade:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
@@ -117,12 +117,16 @@ jobs:
             cat crash.txt
           }
           trap 'capture; kill "$pid" 2>/dev/null || true' EXIT
-          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade.json --pages "$PAGES"
+          for cycle in {1..8}; do
+            echo "Install cycle $cycle"
+            python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" "upgrade-$cycle.json" --pages "$PAGES"
+            adb -s emulator-5554 uninstall app.uniclipboard.android
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-upgrade-${{ matrix.previous }}-${{ matrix.pages }}
           path: |
-            upgrade.json
+            upgrade-*.json
             crash.txt
           if-no-files-found: warn

@@ -144,7 +144,8 @@ for the feed and signed manifest. Desktop verifies the selection received
 over private IPC. Each download owner applies the profile setting to mirror
 selection, Range probes and retries. On Windows and Linux the Update role
 reloads the profile before opening the selected artifact. On macOS the
-service normally downloads it. On all three platforms the Update role can
+service normally downloads it and reports staged bytes through optional
+[interim responses](local-service-contract.md#desktop-updates). On all three platforms the Update role can
 reload the profile and fetch the full archive after the service has retired
 if patch reconstruction fails. A cached selection does not own an HTTP pool.
 

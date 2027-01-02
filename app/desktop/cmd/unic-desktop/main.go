@@ -21,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
+	"github.com/uniclipboard/unic/internal/downloadproxy"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -55,6 +56,9 @@ func main() {
 
 func runDesktop(args []string, started time.Time) error {
 	if runtime.GOOS == "linux" {
+		if len(args) == 1 && args[0] == downloadproxy.LookupCommand {
+			return downloadproxy.ServeLookup()
+		}
 		if backend, present := os.LookupEnv("GDK_BACKEND"); present && backend == "" {
 			if err := os.Unsetenv("GDK_BACKEND"); err != nil {
 				return err

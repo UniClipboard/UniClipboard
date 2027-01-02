@@ -447,14 +447,14 @@ func (u *desktopUpdateService) automaticCheck(ctx context.Context) {
 	}
 }
 
-func (u *desktopUpdateService) present() {
+func desktopUpdateProgram() (string, error) {
 	service, err := os.Executable()
 	if err != nil {
-		return
+		return "", err
 	}
 	service, err = paths.EvalSymlinks(service)
 	if err != nil {
-		return
+		return "", err
 	}
 	name := "unic-desktop"
 	if runtime.GOOS == "windows" {
@@ -463,7 +463,18 @@ func (u *desktopUpdateService) present() {
 	// Resolve the executable relative to unicd, never from IPC input or PATH.
 	program := filepath.Join(filepath.Dir(service), name)
 	info, err := os.Lstat(program)
-	if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0 {
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+		return "", errors.New("invalid desktop program")
+	}
+	return program, nil
+}
+
+func (u *desktopUpdateService) present() {
+	program, err := desktopUpdateProgram()
+	if err != nil {
 		return
 	}
 	cmd := exec.Command(program, "--role", "update", "--background")
@@ -508,11 +519,15 @@ func (u *desktopUpdateService) archive(w http.ResponseWriter, r *http.Request) {
 	}
 	var archive io.ReadCloser
 	var err error
+	ctx := r.Context()
+	if r.Header.Get(api.UpdateProgressHeader) == "bytes" {
+		ctx = desktopupdate.WithProgress(ctx, func(n, _ int64) { api.WriteUpdateProgress(w, n) })
+	}
 	delta := r.Pattern == deltaRoute
 	if delta {
-		archive, err = current.source.OpenDelta(r.Context())
+		archive, err = current.source.OpenDelta(ctx)
 	} else {
-		archive, err = current.source.Open(r.Context(), current.address)
+		archive, err = current.source.Open(ctx, current.address)
 	}
 	if errors.Is(err, desktopupdate.ErrNoDelta) {
 		http.Error(w, "desktop delta unavailable", http.StatusNotFound)

@@ -109,7 +109,7 @@ func (s *Source) client() (*http.Client, func(), error) {
 			return nil, nil, errors.New("cannot read download settings")
 		}
 	}
-	tr, closeIdle, err := downloadproxy.Open(value)
+	tr, closeIdle, err := downloadproxy.OpenUpdate(value)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -286,6 +286,8 @@ func (s *Source) download(ctx context.Context, address string, delta bool) (io.R
 	}
 	defer closeIdle()
 	file, e := stageVerified(a, s.Key, func(stage *archiveStage) error {
+		stage.report = progressObserver(ctx)
+		stage.progress()
 		urls := sources.resolve(ctx, client, s.Base, version, build, a)
 		return downloadArchive(ctx, client, stage, urls, a.SHA256)
 	})
@@ -357,11 +359,40 @@ func copyVerified(body io.Reader, a Artifact, publicKey string) (*temporaryFile,
 	})
 }
 
+type updateProgressKey struct{}
+
+// WithProgress scopes an observer to one installation, including any
+// replacement of a patch by the full archive. Counts exclude source probes.
+func WithProgress(ctx context.Context, report func(received, total int64)) context.Context {
+	return context.WithValue(ctx, updateProgressKey{}, report)
+}
+
+func progressObserver(ctx context.Context) func(int64, int64) {
+	report, _ := ctx.Value(updateProgressKey{}).(func(int64, int64))
+	return report
+}
+
 type archiveStage struct {
+	report func(int64, int64)
+	last   time.Time
 	file   *temporaryFile
 	digest hash.Hash
 	size   int64
 	limit  int64
+}
+
+// Report retained bytes, including a resumed prefix. Always publish a reset
+// or completion, but avoid a UI dispatch for each network read.
+func (s *archiveStage) progress() {
+	if s.report == nil || (s.size != 0 && s.size != s.limit && time.Since(s.last) < 100*time.Millisecond) {
+		return
+	}
+	if s.size == 0 {
+		s.last = time.Time{}
+	} else {
+		s.last = time.Now()
+	}
+	s.report(s.size, s.limit)
 }
 
 func (s *archiveStage) Write(data []byte) (int, error) {
@@ -374,6 +405,7 @@ func (s *archiveStage) Write(data []byte) (int, error) {
 	if err != nil {
 		return n, errors.New("could not stage update archive")
 	}
+	s.progress()
 	return n, nil
 }
 
@@ -389,6 +421,7 @@ func (s *archiveStage) reset() error {
 	}
 	s.digest.Reset()
 	s.size = 0
+	s.progress()
 	return nil
 }
 

@@ -291,6 +291,14 @@ admission or artifact verification.
 
 `GET /v1/desktop/update/status` returns the check and download preferences and the available version. `POST /v1/desktop/update/preferences` updates supplied preferences or the skipped version. `POST /v1/desktop/update/candidate` returns the cached eligible candidate for the registered identity without querying the feed. When no candidate is available, it returns an empty selection. These endpoints reject CLI-temporary and retiring services. macOS also requires an active console session.
 
+Archive and delta GET requests may opt into download progress with
+`Unic-Update-Progress: bytes`. The service sends HTTP 102 interim responses
+with `Unic-Update-Progress` set to the decimal number of retained bytes.
+The client uses the verified selection's size as the total. Offsets exclude
+probes, include resumed prefixes and can return to zero on a clean retry.
+Completion still requires a successful final response and verification.
+Requests without the header receive only the final response.
+
 `GET /v1/desktop/update/delta/{token}` streams only the [signed patch](release-contract.md#numbered-desktop-updater-and-delivery) matching the selection’s registered Desktop version. It accepts no caller-selected URL. The same admission and transfer lock apply to both objects. An expired token or absent patch returns 404. Transfer or verification failure returns 502. Desktop verifies the received bytes again. The archive remains available under the same token. Desktop reconstructs the installer’s delta offer only from the verified signed envelope. Desktop also takes the archive and patch `signature2` values from that envelope. Ignore independent delta offers and file signatures in the local response.
 
 `GET /v1/desktop/update/archive/{token}` streams the selected archive after verifying its size, digest, signature and embedded numbered release identity. The daemon admits one feed query or archive transfer at a time. Periodic checks do not replace the active manual selection token. macOS Desktop verifies the completed local transfer with its embedded public key. Windows and Linux Desktop retrieve and verify the selected archive directly. On macOS the initial download also supports a patch through unicd. Approved preparation can stop unicd. If reconstruction then fails, Desktop downloads the same signed full selection directly. No fresh channel selection or second confirmation is allowed. A download failure before preparation leaves Desktop processes running.

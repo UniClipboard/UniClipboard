@@ -24,6 +24,7 @@ Usage:
   ./bench plan|doctor|run GROUP_OR_IDS [--quick|--soak|--repetitions N] [--json]
   ./bench compare GROUP_OR_IDS --base REV [--candidate REV] [--budget FILE] [--json]
   ./bench compare BASE.json CANDIDATE.json [--budget FILE] [--json]
+  ./bench press [--run DIR]... [--size RECEIPT[,RECEIPT]]... [--json]
   ./bench run sync.devices --inventory LAB.toml
   ./bench run mobile.ios.welcome-memory --candidate REV (see docs/architecture/mobile-benchmark.md)
 
@@ -113,6 +114,8 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return nil
 	case "affected":
 		return affected(ctx, rest, stdout, stderr)
+	case "press":
+		return press(rest, stdout, stderr)
 	case "list", "plan":
 		return discover(ctx, cmd, rest, stdout, stderr)
 	case "doctor":

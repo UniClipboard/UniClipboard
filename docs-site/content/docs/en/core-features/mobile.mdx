@@ -185,6 +185,16 @@ In Unic, open **Settings → Keyboard → Switch → Try the keyboard**. Hold th
 - **Just one detail**. The keyboard looks for verification codes, pickup codes, links and other details on your device. Tap a suggestion below the text to insert just that detail. Each card shows up to two suggestions.
 - **Pinned items**. **Pinned** shows up to 25 items. **All** combines the 50 most recent items with up to 25 pinned items and shows each item once. The keyboard displays up to 20 images across both groups.
 
+The keyboard checks the size of the text you want to insert. You don’t need to measure it yourself.
+
+| Text size (UTF-8) | What happens |
+| --- | --- |
+| Up to 256 KiB | The keyboard inserts the text immediately. |
+| Over 256 KiB and up to 1 MiB | The receiving app may pause. Tap **Continue Inserting** to proceed or the back arrow to cancel. |
+| Over 1 MiB | The keyboard leaves the field unchanged. Copy the item in the Unic app and paste it into the receiving app. |
+
+If the keyboard can’t load the full text, copy the item in the Unic app. On iPhone and iPad, history details show a notice above text longer than 2 MiB. The character and line counts then cover only the preview.
+
 #### Select part of a message
 
 1. Long-press a text card. You can also swipe left on the card or tap **…**, then tap the **Words** icon.
@@ -194,7 +204,7 @@ In Unic, open **Settings → Keyboard → Switch → Try the keyboard**. Hold th
 
 If a suggestion is missing, select the text manually. Cards check only the first 320 characters. The word picker checks the first 2,000 characters and shows up to 10 suggestions.
 
-To undo inserted text, suggestions or spaces, leave the cursor in place and tap **Undo** (the curved left arrow). Each tap undoes the most recent insertion. Moving the cursor, selecting text or switching fields clears the undo history. The keyboard disables Undo if it can’t confirm the insertion point.
+To undo inserted text, suggestions or spaces, leave the cursor in place and tap **Undo** (the curved left arrow). Each tap undoes the most recent insertion. Moving the cursor, selecting text or switching fields clears the undo history. Inserting more than 4 KiB at once also clears the undo history. The keyboard disables Undo if it can’t confirm the insertion point.
 
 With **Allow Full Access** on, long-press an image to preview it. Tap an image card to copy it, then paste into a field that supports images.
 

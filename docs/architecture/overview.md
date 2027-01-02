@@ -661,6 +661,12 @@ flag. The same secure Nearby window spans tab selection, startup and discovery.
 Cross-network setup lists only requests awaiting approval. The Devices tab owns
 the list of paired devices.
 
+The iOS app and keyboard publish a bounded App Group snapshot. Long text
+uses a separate file in the existing media cache. The keyboard loads and
+checks that file on demand before insertion or word selection. See
+[keyboard text limits](../contracts/ios-extensions-contract.md#keyboard-extension).
+The iPhone and iPad detail views share [preview statistics](../contracts/mobile-client-contract.md#native-ios-application).
+
 The iOS history view reserves a noninteractive placeholder for each confirmed
 Photos selection while the host stages and commits the file. After commit,
 the first history page matches the submission's history ID to a saved record.

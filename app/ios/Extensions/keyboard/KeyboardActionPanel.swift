@@ -38,9 +38,29 @@ final class KeyboardActionPanel: UIView {
   @available(*, unavailable)
   required init(coder: NSCoder) { fatalError() }
 
-  func showWords(item: KeyboardClipItem, allowPin: Bool, pin: @escaping () -> Void,
+  func showTextNotice(proceed: (() -> Void)?) {
+    let message = UILabel()
+    message.numberOfLines = 0
+    message.textAlignment = .center
+    message.font = .preferredFont(forTextStyle: .callout)
+    message.adjustsFontSizeToFitWidth = true
+    message.minimumScaleFactor = 0.65
+    message.text = proceed == nil ? strings.copyInApp : strings.longTextWarning
+    stack.addArrangedSubview(message)
+    if let proceed {
+      let button = UIButton(type: .system)
+      KeyboardSheet.styleButton(button, primary: true)
+      button.heightAnchor.constraint(equalToConstant: 44).isActive = true
+      button.setTitle(strings.confirmInsertion, for: .normal)
+      button.addAction(UIAction { _ in proceed() }, for: .touchUpInside)
+      stack.addArrangedSubview(button)
+    }
+    UIAccessibility.post(notification: .screenChanged, argument: message)
+  }
+
+  func showWords(item: KeyboardClipItem, text: String, allowPin: Bool, pin: @escaping () -> Void,
                  insert: @escaping (String) -> Void) {
-    let words = KeyboardWordView(item.message)
+    let words = KeyboardWordView(text)
     let mode = UISegmentedControl(items: [strings.words, strings.characters])
     mode.selectedSegmentIndex = 0
     mode.selectedSegmentTintColor = KeyboardTheme.accent

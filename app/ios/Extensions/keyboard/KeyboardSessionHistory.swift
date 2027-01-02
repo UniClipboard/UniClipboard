@@ -72,7 +72,7 @@ extension KeyboardEngineSession {
       return json
     }
     guard let page else { return }
-    var builder = KeyboardSnapshotBuilder(engine: eng, thumbs: thumbsDir, images: imgsDir, names: names, live: true)
+    var builder = KeyboardSnapshotBuilder(engine: eng, thumbs: thumbsDir, images: imgsDir, names: names)
     for raw in page.items {
       guard engine === eng else { return }
       builder.append(raw)

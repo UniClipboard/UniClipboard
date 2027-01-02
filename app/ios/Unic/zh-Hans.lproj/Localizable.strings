@@ -101,7 +101,7 @@
 "Place the QR code inside the frame" = "将二维码放入框内";
 "Port" = "端口";
 "Port unavailable" = "端口不可用";
-"Preview truncated" = "仅显示部分内容";
+"Preview truncated" = "仅显示部分内容，以下字数和行数仅统计预览部分。";
 "Privacy policy" = "隐私政策";
 "Read clipboard" = "读取剪贴板";
 "Receipt unconfirmed" = "尚未确认接收";

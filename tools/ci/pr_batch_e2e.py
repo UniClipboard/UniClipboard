@@ -377,17 +377,25 @@ def exercise(repo):
         assert invoke("parallel-" + product, "claim", n, RELEASE_INTENT=product, **scopes)["intent"] == product
     for result in ("skipped", "failure", "cancelled", "missing"):
         snapshot = (repo / "ledger.json").read_bytes()
-        evidence = {} if result == "missing" else {"desktop_designspec": {"result": result}}
+        evidence = checks("desktop", tips[7])
+        if result == "missing":
+            del evidence["desktop_designspec"]
+        else:
+            evidence["desktop_designspec"]["result"] = result
         invoke("reject-pixels-" + result, "finish", 201, False, RELEASE_INTENT="desktop",
                SOURCE_SHA=tips[7], SUCCESS="true", CHECK_RESULTS=json.dumps(evidence), **scopes)
         assert json.loads((repo / "ledger.json").read_bytes())["packages"][tips[7]]["desktop"]["status"] == "failure"
         (repo / "ledger.json").write_bytes(snapshot)
     for result in ("skipped", "failure", "cancelled", "missing", "wrong-source"):
-        evidence = {"result": result, "outputs": {"ios_pixels": tips[7]}}
-        if result in ("missing", "wrong-source"):
-            evidence = {"result": "success", "outputs": {} if result == "missing" else {"ios_pixels": tips[6]}}
+        evidence = checks("mobile", tips[7])
+        if result == "missing":
+            del evidence["mobile"]["outputs"]["ios_pixels"]
+        elif result == "wrong-source":
+            evidence["mobile"]["outputs"]["ios_pixels"] = tips[6]
+        else:
+            evidence["mobile"]["result"] = result
         invoke("reject-ios-" + result, "finish", 200, False, RELEASE_INTENT="mobile",
-               SOURCE_SHA=tips[7], SUCCESS="true", CHECK_RESULTS=json.dumps({"mobile": evidence}), **scopes)
+               SOURCE_SHA=tips[7], SUCCESS="true", CHECK_RESULTS=json.dumps(evidence), **scopes)
         assert json.loads((repo / "ledger.json").read_bytes())["packages"][tips[7]]["mobile"]["status"] == "failure"
         (repo / "ledger.json").write_bytes(snapshot)
     for n, product in ((201, "desktop"), (200, "mobile")):

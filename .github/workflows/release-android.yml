@@ -11,9 +11,39 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3]
         include:
-          - previous: 3.10.0-273
+          - sample: 1
+            previous: 3.9.0-272
+            tag: android/v3.9.0-build.272
+            digest: 2e845c6ee6a4ba591513120b30cb322fd1b9a981578ead4233accf2ac0f15bb3
+            image: default
+            pages: 4096
+          - sample: 2
+            previous: 3.10.0-273
+            tag: android/v3.10.0-build.273
+            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
+            image: default
+            pages: 4096
+          - sample: 3
+            previous: 3.10.0-273
+            tag: android/v3.10.0-build.273
+            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
+            image: google_apis_playstore_ps16k
+            pages: 16384
+          - sample: 4
+            previous: 3.10.0-273
+            tag: android/v3.10.0-build.273
+            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
+            image: google_apis_playstore_ps16k
+            pages: 16384
+          - sample: 5
+            previous: 3.10.0-273
+            tag: android/v3.10.0-build.273
+            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
+            image: google_apis_playstore_ps16k
+            pages: 16384
+          - sample: 6
+            previous: 3.10.0-273
             tag: android/v3.10.0-build.273
             digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
             image: google_apis_playstore_ps16k
@@ -99,11 +129,13 @@ jobs:
           folder=dist/mobile-android
           apk=$(jq -er .artifact.name "$folder/x86_64-candidate.json")
           echo "429c94344ad6f0a2ffe62d2ad6ce5844ab74041c6589a8d7c42e4e3dec2cf35e  $folder/$apk" | sha256sum -c -
+          lscpu | grep -E '^Model name:|^Hypervisor vendor:' || true
+          "$ANDROID_HOME/emulator/emulator" -version | head -1 || true
           initial=$(adb -s emulator-5554 shell pidof system_server)
           adb -s emulator-5554 logcat -b crash -v raw > "$RUNNER_TEMP/native.log" &
           logger=$!
           capture() {
-            sleep 3
+            sleep 8
             echo "initial system_server pid: $initial"
             adb -s emulator-5554 shell pidof system_server || true
             kill "$logger" 2>/dev/null || true
@@ -125,8 +157,12 @@ jobs:
                   if m:
                       print(re.sub(r"\s+\S+/", " ", m[0]))
           ' < "$RUNNER_TEMP/native.log" > crash.txt
-            adb -s emulator-5554 logcat -b events -d -v raw | grep -Eo "(system_server|app\.uniclipboard\.android(:sync)?|zygote64),[0-9]+,[0-9]+" | tail -20 >> crash.txt || true
-            adb -s emulator-5554 shell dumpsys activity exit-info app.uniclipboard.android | grep -Eo 'reason=[0-9]+|status=[0-9]+|process=app\.uniclipboard\.android(:[a-zA-Z]+)?' >> crash.txt || true
+            adb -s emulator-5554 logcat -b events -d -v epoch | grep -Eo '^[0-9. ]+[0-9 ]+I (am_proc_start|am_proc_died|am_crash|am_kill) *: \[[0-9,]+app\.uniclipboard\.android(:sync)?,' >> crash.txt || true
+            adb -s emulator-5554 shell dumpsys activity exit-info app.uniclipboard.android | python3 -c '
+          import re, sys
+          for record in sys.stdin.read().split("ApplicationExitInfo #")[1:]:
+              print("exit", *re.findall(r"\b(?:pid=\d+|process=app\.uniclipboard\.android(?::sync)?|(?:reason|subreason|status)=\d+|timestamp=[0-9:. -]+)", record))
+          ' >> crash.txt || true
             cat crash.txt
           }
           trap 'capture; kill "$pid" 2>/dev/null || true' EXIT

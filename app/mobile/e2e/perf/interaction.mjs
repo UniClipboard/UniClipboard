@@ -2,13 +2,23 @@ import { setTimeout as delay } from "node:timers/promises";
 import { foreground, observer } from "./flows/welcome-memory.mjs";
 import { home } from "./flows/home-startup.mjs";
 
+export function detailModal(data) {
+  const alerts = data.nodes.filter(node => node.type === "Alert");
+  if (alerts.length !== 1) return false;
+  const controls = data.nodes.filter(node => node.hittable && node.enabled);
+  return foreground({ ...data, nodes: controls.filter(node => node !== alerts[0]) }) &&
+    !!find(controls, "detail-back") && !!find(controls, "detail-copy") &&
+    controls.some(node => node.label === "Synthetic bench-499");
+}
+
 export function iosDriver(target) {
   const drive = observer(target);
   return {
     ios: true,
-    snapshot() {
+    snapshot(stage) {
       const data = drive("snapshot", "--observe-only");
-      if (!data || !foreground(data)) return [];
+      const detail = stage === "detail-499" || stage === "tap-detail-back";
+      if (!data || (!foreground(data) && !(detail && detailModal(data)))) return [];
       const nodes = data.nodes.filter(node => node.hittable && node.enabled);
       nodes.visibleText = data.nodes.filter(({ rect }) => rect && rect.width > 0 && rect.height > 0);
       nodes.home = home(data, "D2");
@@ -17,7 +27,10 @@ export function iosDriver(target) {
     press({ rect }) {
       drive("press", String(Math.floor(rect.x+rect.width/2)), String(Math.floor(rect.y+rect.height/2)));
     },
-    swipe(up) { drive("swipe", "200", up ? "690" : "220", "200", up ? "180" : "720"); },
+    swipe(up, short) {
+      if (short) drive("scroll", "down", "--pixels", "290", "--duration-ms", "700");
+      else drive("swipe", "200", up ? "690" : "220", "200", up ? "180" : "720");
+    },
     type(value) { drive("type", value); },
     back() { drive("back"); },
   };
@@ -85,7 +98,7 @@ export function interactions(driver, receipt, save) {
     save();
     const deadline = performance.now() + 30000;
     do {
-      const nodes = snapshot();
+      const nodes = snapshot(stage);
       const value = predicate(nodes);
       if (value && performance.now() <= deadline) {
         receipt.steps.push(stage);

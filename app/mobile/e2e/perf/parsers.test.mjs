@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { frameEpoch, frames, processList, totalPSS } from "./android.mjs";
-import { androidHome, result, scrolled, settingsRow, verifySteps } from "./interaction.mjs";
+import { androidHome, detailModal, result, scrolled, settingsRow, verifySteps } from "./interaction.mjs";
 import {
   animationFrames,
   aggregateScenarioIterations,
@@ -47,6 +47,18 @@ Flags,IntendedVsync,Vsync,OldestInputEvent,NewestInputEvent,HandleInputStart,Ani
 `;
 
 describe("single-round evidence", () => {
+  it("limits the modal exception to the expected foreground detail", () => {
+    const data = {
+      appBundleId: "app.uniclipboard.UniClipboard.dev",
+      observation: { mode: "observe-only", activationPerformed: false, appState: "runningForeground" },
+      nodes: [{ type: "Alert" }, { identifier: "detail-back" }, { identifier: "detail-copy" },
+        { label: "Synthetic bench-499" }].map(node => ({ ...node, enabled: true, hittable: true })),
+    };
+    assert.ok(detailModal(data));
+    assert.ok(!detailModal({ ...data, truncated: true }));
+    assert.ok(!detailModal({ ...data, nodes: data.nodes.slice(0, -1) }));
+    assert.ok(!detailModal({ ...data, nodes: [...data.nodes, { type: "Alert" }] }));
+  });
   it("requires the exact UI process, valid frames and a consistent count", () => {
     assert.equal(frames(SAMPLE_GFXINFO, 12345, 60).p50Ms, 6);
     assert.equal(frameEpoch(SAMPLE_GFXINFO, 12345), 1000000000);

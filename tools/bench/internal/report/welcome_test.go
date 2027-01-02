@@ -45,4 +45,34 @@ func TestWelcomeComparison(t *testing.T) {
 			t.Fatal("incompatible reports cannot establish a regression verdict")
 		}
 	}
+	for _, id := range []string{mobilebench.Empty, mobilebench.History} {
+		for _, rep := range []*Report{base, candidate} {
+			scenario := &rep.Scenarios[0]
+			scenario.ID, scenario.Dataset = id, mobilebench.Dataset(id)
+			expected := mobilebench.Expected(scenario.Dataset)
+			rep.Fixture = FixtureInfo{Preset: scenario.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}
+			scenario.Metrics = map[string]Distribution{}
+			for index, name := range mobilebench.MetricNames(id) {
+				unit := "MiB"
+				if strings.HasSuffix(name, "_ms") {
+					unit = "ms"
+				}
+				value := float64(index + 1)
+				scenario.Metrics[name] = Distribution{Count: 3, Rounds: 3, Unit: unit, Min: value, Median: value, Max: value}
+			}
+		}
+		result, err := Compare(base, candidate, CompareOptions{})
+		if err != nil || result.Verdict != "unassessed" || len(result.Unassessed) != 6 {
+			t.Fatalf("%+v %v", result, err)
+		}
+		candidate.Fixture.ManifestSHA256 = "different"
+		if compatible(base, candidate) {
+			t.Fatal("accepted changed fixture")
+		}
+		candidate.Fixture = base.Fixture
+		delete(candidate.Scenarios[0].Metrics, "resume_interactive_ms")
+		if compatible(base, candidate) {
+			t.Fatal("accepted missing resume operation")
+		}
+	}
 }

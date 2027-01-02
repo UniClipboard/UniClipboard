@@ -10,7 +10,27 @@ import (
 )
 
 const ID = "mobile.ios.welcome-memory"
+const Empty = "mobile.ios.home-empty"
+const History = "mobile.ios.home-history"
 const Flow = "app/mobile/e2e/perf/flows/welcome-memory.mjs"
+const HomeFlow = "app/mobile/e2e/perf/flows/home-startup.mjs"
+const Fixture = "app/mobile/e2e/fixtures/perf/history.mjs"
+
+func Dataset(id string) string {
+	switch id {
+	case ID:
+		return "D0"
+	case Empty:
+		return "D1"
+	case History:
+		return "D2"
+	}
+	return ""
+}
+
+func IsMobile(id string) bool {
+	return Dataset(id) != ""
+}
 
 var offsets = [...]int{5, 6, 7, 20}
 

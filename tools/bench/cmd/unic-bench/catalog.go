@@ -67,7 +67,7 @@ func checkWork(w *workload, inventory string) {
 		}
 	}
 	switch {
-	case w.ID == mobilebench.ID:
+	case mobilebench.IsMobile(w.ID):
 		if len(w.Missing) == 0 {
 			if err := mobilebench.Check(context.Background()); err != nil {
 				w.Missing = append(w.Missing, err.Error())
@@ -123,7 +123,7 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 		return &exitError{exitUsage, errors.New("native gates require one full fixed pass without profile overrides")}
 	}
 	if cmd == "doctor" || cmd == "run" || cmd == "compare" {
-		if work[0].ID == mobilebench.ID && cmd == "compare" && os.Getenv("UNIC_IOS_BASE_APP") == "" {
+		if mobilebench.IsMobile(work[0].ID) && cmd == "compare" && os.Getenv("UNIC_IOS_BASE_APP") == "" {
 			work[0].Missing = append(work[0].Missing, "provide UNIC_IOS_BASE_APP")
 		}
 		if err := requireWork(work, *asJSON, stdout); err != nil {
@@ -131,7 +131,7 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 		}
 	}
 	if cmd == "run" || cmd == "compare" {
-		if work[0].ID == mobilebench.ID && candidate == "" {
+		if mobilebench.IsMobile(work[0].ID) && candidate == "" {
 			candidate = "HEAD"
 		}
 		var budget *report.BudgetFile
@@ -189,8 +189,8 @@ func plan(cmd string, pos []string, inventory, profile string, rounds int) ([]wo
 		if err != nil {
 			return nil, &exitError{exitUsage, err}
 		}
-		if slices.ContainsFunc(work, func(w workload) bool { return w.ID == mobilebench.ID }) && (len(work) != 1 || profile == "soak") {
-			return nil, &exitError{exitUsage, errors.New("select welcome memory alone with quick or standard profile")}
+		if slices.ContainsFunc(work, func(w workload) bool { return mobilebench.IsMobile(w.ID) }) && (len(work) != 1 || profile == "soak") {
+			return nil, &exitError{exitUsage, errors.New("select one iOS workload with quick or standard profile")}
 		}
 		if inventory != "" && !slices.ContainsFunc(work, func(w workload) bool { return w.ID == "sync.devices" }) {
 			return nil, &exitError{exitUsage, errors.New("--inventory requires explicit sync.devices")}

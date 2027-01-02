@@ -29,19 +29,34 @@ type Distribution struct {
 
 const WelcomeMemory = mobilebench.ID
 
-func validWelcome(rep *Report, sc ScenarioResult) bool {
+func validMobile(rep *Report, sc ScenarioResult) bool {
 	build := rep.MobileBuild
+	if sc.ID != WelcomeMemory {
+		expected := mobilebench.Expected(sc.Dataset)
+		if expected.SHA256 == "" || rep.Fixture != (FixtureInfo{Preset: sc.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}) {
+			return false
+		}
+		for _, phase := range []string{"restart", "resume"} {
+			if sc.Metrics[phase+"_interactive_ms"].Median <= sc.Metrics[phase+"_visible_ms"].Median {
+				return false
+			}
+		}
+	}
 	validRounds := rep.Preset == "standard" && sc.Rounds >= 3 || rep.Preset == "quick" && sc.Rounds == 1
 	if build == nil || build.Commit != rep.Environment.GitCommit || len(build.Commit) != 40 || len(build.SHA256) != 64 ||
 		build.Configuration != "Release" || build.Bundle != "app.uniclipboard.UniClipboard.dev" || build.Arch != "arm64" ||
 		rep.Environment.OS != "darwin" || rep.Environment.HostArch != "arm64" || rep.Environment.OSVersion == "" ||
-		sc.Track != "simulator-host" || sc.Dataset != "D0" || len(sc.Metrics) != len(mobilebench.Names()) ||
+		sc.Track != "simulator-host" || sc.Dataset != mobilebench.Dataset(sc.ID) || len(sc.Metrics) != len(mobilebench.MetricNames(sc.ID)) ||
 		!validRounds {
 		return false
 	}
-	for _, name := range mobilebench.Names() {
+	for _, name := range mobilebench.MetricNames(sc.ID) {
 		value := sc.Metrics[name]
-		if value.Count != sc.Rounds || value.Min <= 0 || value.Unit != "MiB" || value.HigherBetter {
+		unit := "MiB"
+		if strings.HasSuffix(name, "_ms") {
+			unit = "ms"
+		}
+		if value.Count != sc.Rounds || value.Min <= 0 || value.Unit != unit || value.HigherBetter {
 			return false
 		}
 	}
@@ -107,7 +122,7 @@ func compatible(a, b *Report) bool {
 	}
 	for i, x := range a.Scenarios {
 		y := b.Scenarios[i]
-		if x.ID == WelcomeMemory && (!validWelcome(a, x) || !validWelcome(b, y) || a.Environment.OSVersion != b.Environment.OSVersion ||
+		if mobilebench.IsMobile(x.ID) && (!validMobile(a, x) || !validMobile(b, y) || a.Environment.OSVersion != b.Environment.OSVersion ||
 			!strings.HasSuffix(a.RunID, "-base") || b.RunID != strings.TrimSuffix(a.RunID, "-base")+"-candidate") {
 			return false
 		}
@@ -182,7 +197,7 @@ func usesLatencyTail(row MetricDiff, x, y Distribution, b ScenarioBudget) bool {
 }
 
 func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (string, bool) {
-	if row.Scenario == WelcomeMemory {
+	if mobilebench.IsMobile(row.Scenario) {
 		return "", false
 	}
 	if row.Scenario == ClipboardLatency {

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { doubleTapIOS, observeIOSHistory, tapIOSEdge } from "../../../../e2e/mobile/device.mjs";
 import clipboard from "./ios-clipboard-fixture.mjs";
-import verifyWelcome from "../perf/flows/welcome-memory.mjs";
+import completeSetup from "../perf/flows/home-startup.mjs";
 import allowPaste from "./live-paste-access.mjs";
 
 export const only = "ios";
@@ -18,23 +18,7 @@ export default async function run(ctx) {
     await expect(button).toBeVisible({ timeout: 20000 });
     await button.tap();
   };
-  await verifyWelcome(ctx);
-  await shot("welcome");
-  await tap("onboarding-next");
-  await shot("sync");
-  await tap("onboarding-next");
-  await expect(id("onboarding-skip")).toBeVisible();
-  await shot("system");
-  await tap("onboarding-start-config");
-  await expect(id("onboarding-pair-later")).toBeVisible({ timeout: 30000 });
-  await shot("config");
-  await tap("onboarding-pair-later");
-  await shot("caps");
-  await tap("onboarding-caps-done");
-  await shot("ready");
-  await tap("onboarding-finish");
-  await shot("consent");
-  await tap("onboarding-telemetry-decline");
+  await completeSetup(ctx, tap, shot);
   const card = id(/^history-card-/).first();
   await expect(id("home-add-menu")).toBeVisible({ timeout: 30000 });
   await expect(card).toBeHidden();

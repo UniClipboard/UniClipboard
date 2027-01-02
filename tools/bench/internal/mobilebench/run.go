@@ -19,9 +19,10 @@ type proof struct {
 	Build      Build         `json:"build"`
 	PID        int           `json:"launch_pid"`
 	Start      uint64        `json:"start_ticks"`
-	Before     time.Duration `json:"welcome_before_ns"`
-	After      time.Duration `json:"welcome_after_ns"`
+	Before     time.Duration `json:"welcome_before_ns,omitempty"`
+	After      time.Duration `json:"welcome_after_ns,omitempty"`
 	Stopped    bool          `json:"stopped"`
+	Home       *homeProof    `json:"home,omitempty"`
 }
 
 func wait(ctx context.Context, start time.Time, second int) error {
@@ -33,7 +34,7 @@ func wait(ctx context.Context, start time.Time, second int) error {
 	}
 }
 
-func (lab *Lab) Run(ctx context.Context, side, out string) (result []sample.Metric, err error) {
+func (lab *Lab) Run(ctx context.Context, side, out, dataset string) (result []sample.Metric, err error) {
 	raw := filepath.Join(out, "raw")
 	if err := os.MkdirAll(raw, 0o700); err != nil {
 		return nil, err
@@ -48,13 +49,20 @@ func (lab *Lab) Run(ctx context.Context, side, out string) (result []sample.Metr
 		return nil, err
 	}
 	bundle := record.Build.Bundle
-	if err := lab.diagnose(ctx, bundle); err != nil {
+	if err := lab.diagnose(ctx, bundle, dataset); err != nil {
 		return nil, err
 	}
 	record.Diagnostic = true
+	if dataset != "D0" {
+		record.Home = &homeProof{Dataset: dataset}
+		if err := lab.fixture(ctx, record.Home, "seed"); err != nil {
+			return nil, err
+		}
+	}
 	if err := checkHost(ctx); err != nil {
 		return nil, err
 	}
+	issued := time.Now()
 	output, err := lab.launch(ctx, bundle)
 	start := time.Now()
 	if err != nil {
@@ -74,6 +82,9 @@ func (lab *Lab) Run(ctx context.Context, side, out string) (result []sample.Metr
 		return nil, err
 	}
 	record.Start = initial.StartTicks
+	if record.Home != nil {
+		return lab.measureHome(ctx, raw, executable, bundle, initial, record.Home, issued)
+	}
 	if err := wait(ctx, start, 3); err != nil {
 		return nil, err
 	}
@@ -84,27 +95,9 @@ func (lab *Lab) Run(ctx context.Context, side, out string) (result []sample.Metr
 	if record.Before >= 5*time.Second {
 		return nil, errors.New("welcome verification exceeded window")
 	}
-	file, err := os.OpenFile(filepath.Join(raw, "memory.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	points, err := collect(ctx, raw, start, initial, offsets[:])
 	if err != nil {
 		return nil, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	encoder := json.NewEncoder(file)
-	var points []point
-	for _, second := range offsets {
-		if err := wait(ctx, start, second); err != nil {
-			return nil, err
-		}
-		begin := time.Since(start)
-		reading, readErr := sampler.SampleProcess(record.PID)
-		item := point{second, begin, time.Since(start), reading.PID, reading.StartTicks, reading.PhysFootprintBytes, reading.RSSBytes}
-		if err := encoder.Encode(item); err != nil {
-			return nil, err
-		}
-		if readErr != nil || !item.valid(initial, second) {
-			return nil, errors.New("invalid welcome memory sample")
-		}
-		points = append(points, item)
 	}
 	if _, err = command(ctx, "node", lab.flow, "check", lab.device); err != nil {
 		return nil, errors.New("foreground welcome verification failed after sampling")
@@ -118,4 +111,29 @@ func (lab *Lab) Run(ctx context.Context, side, out string) (result []sample.Metr
 		return nil, err
 	}
 	return metrics(initial, points)
+}
+
+func collect(ctx context.Context, raw string, start time.Time, initial sampler.ProcessSample, targets []int) (points []point, err error) {
+	file, err := os.OpenFile(filepath.Join(raw, "memory.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	encoder := json.NewEncoder(file)
+	for _, second := range targets {
+		if err := wait(ctx, start, second); err != nil {
+			return nil, err
+		}
+		begin := time.Since(start)
+		reading, readErr := sampler.SampleProcess(initial.PID)
+		item := point{second, begin, time.Since(start), reading.PID, reading.StartTicks, reading.PhysFootprintBytes, reading.RSSBytes}
+		if err := encoder.Encode(item); err != nil {
+			return nil, err
+		}
+		if readErr != nil || !item.valid(initial, second) {
+			return nil, errors.New("invalid simulator memory sample")
+		}
+		points = append(points, item)
+	}
+	return points, nil
 }

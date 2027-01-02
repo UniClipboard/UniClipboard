@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 )
 
@@ -45,7 +46,7 @@ func Catalog() []Workload {
 			Effects: []string{"private profiles", "local artifacts"}, Comparisons: []string{"reports", "revisions"}, Missing: []string{},
 		}
 		switch {
-		case id == report.WelcomeMemory:
+		case mobilebench.IsMobile(id):
 			w.Platforms = []string{"darwin"}
 			w.Arch = "arm64"
 			w.Requires = append(w.Requires, "xcrun", "node", "plutil", "codesign", "osascript", "pmset", "sw_vers", "ps", "defaults")
@@ -112,6 +113,13 @@ func Catalog() []Workload {
 		all = append(all, w)
 	}
 	add(report.WelcomeMemory, "Restart on the iOS welcome page", "", "simulator-host", "D0", "phys_footprint and RSS (MiB)", false)
+	for _, id := range []string{mobilebench.Empty, mobilebench.History} {
+		purpose := "Restart and resume empty iOS history"
+		if id == mobilebench.History {
+			purpose = "Restart and resume iOS history with 400 texts and 100 images"
+		}
+		add(id, purpose, "", "simulator-host", mobilebench.Dataset(id), "visible and interactive (ms), phys_footprint and RSS (MiB)", false)
+	}
 	add("engine.commit", "Commit unique text and verify persistence", "", "test", "100 unique text commits without sync targets", "CommitContent latency, idle heap, goroutines, idle and peak RSS", true)
 	add("engine.retention", "Plan SQLite eviction under byte pressure", "", "store counters", "1, 256 or 513 eligible rows, 0/1/2 byte shortfall", "eviction planning time, allocated bytes, Store query calls", true)
 	add("engine.selection", "Select formats for bindings", "", "test", "text, HTML, PNG", "allocations", true)

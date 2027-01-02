@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { frameEpoch, frames, processList, totalPSS } from "./android.mjs";
+import { declineReady, frameEpoch, frames, processList, totalPSS } from "./android.mjs";
 import { androidHome, detailModal, interactions, result, scrolled, settingsRow, verifySteps } from "./interaction.mjs";
 import {
   animationFrames,
@@ -47,6 +47,14 @@ Flags,IntendedVsync,Vsync,OldestInputEvent,NewestInputEvent,HandleInputStart,Ani
 `;
 
 describe("single-round evidence", () => {
+  it("requires an enabled click target around the privacy choice", () => {
+    const label = { label: "Not now", x: 303, y: 2221 };
+    const button = { left: 60, right: 510, top: 2150, bottom: 2290, clickable: true };
+    assert.equal(declineReady([label]), undefined);
+    assert.equal(declineReady([label, { ...button, left: 540 }]), undefined);
+    assert.equal(declineReady([label, button]), label);
+  });
+
   it("waits through an unavailable iOS subpage observation", async () => {
     const receipt = { steps: [] };
     let observations = 0;

@@ -96,6 +96,12 @@ export function frameEpoch(raw, pid) {
   return stamp;
 }
 
+export function declineReady(nodes) {
+  const label = nodes.find(node => node.label === "Not now");
+  return label && nodes.some(node => node.clickable && node.left <= label.x && label.x < node.right &&
+    node.top <= label.y && label.y < node.bottom) ? label : undefined;
+}
+
 export function androidDriver(device, name) {
   checkDevice("android", device);
   if (!/^emulator-\d+$/.test(device)) throw new Error("AVD required");
@@ -104,18 +110,27 @@ export function androidDriver(device, name) {
     throw new Error("private AVD required");
   }
   const run = (...args) => adb("shell", ...args);
-  const snapshot = () => {
+  let previousDecline;
+  const snapshot = stage => {
     const xml = adb("exec-out", "uiautomator", "dump", "/dev/tty");
     if (!xml.includes("</hierarchy>")) return [];
-    return [...xml.matchAll(/<node\b([^>]+)>/g)].flatMap(([, fields]) => {
+    const nodes = [...xml.matchAll(/<node\b([^>]+)>/g)].flatMap(([, fields]) => {
       const node = Object.fromEntries([...fields.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
       if (node.package !== pkg || node.enabled !== "true") return [];
       const [left, top, right, bottom] = node.bounds.match(/\d+/g).map(Number);
       if (right <= left || bottom <= top) return [];
       return [{ label: node.text || node["content-desc"], identifier: node["resource-id"],
         input: node.class === "android.widget.EditText" ? node.text : undefined,
-        top, bottom, x: Math.floor((left+right)/2), y: Math.floor((top+bottom)/2) }];
+        clickable: node.clickable === "true", left, right, top, bottom,
+        x: Math.floor((left+right)/2), y: Math.floor((top+bottom)/2) }];
     });
+    if (stage === "tap-Not now") {
+      const decline = declineReady(nodes);
+      const stable = decline && previousDecline?.x === decline.x && previousDecline.y === decline.y;
+      previousDecline = decline;
+      if (!stable) return [];
+    }
+    return nodes;
   };
   const press = node => run("input", "tap", String(node.x), String(node.y));
   const swipe = (up, short) => short ? run("input", "swipe", "540", "1550", "540", "930", "650") :
@@ -132,11 +147,14 @@ export async function androidRound(device, apk, sha, dataset, proof, ui, interac
     if (!run("am", "start", "-W", "-n", activity).includes("Status: ok")) throw new Error("launch failed");
   };
   const stop = () => run("am", "force-stop", pkg);
-  const identify = () => {
-    if (!run("dumpsys", "window", "displays").split("\n").some(line =>
+  const identity = ["dumpsys window displays | grep mCurrentFocus=", "ps -A -o PID,NAME"];
+  const statCommand = rows => "su 0 cat " + rows.map(item => `/proc/${item.pid}/stat`).join(" ");
+  const batch = commands => run(commands.join(" && echo UNIC_NEXT && ")).split(/\r?\nUNIC_NEXT\r?\n/);
+  const identify = ([focus, list, details] = batch(identity)) => {
+    if (!focus.split("\n").some(line =>
       line.includes("mCurrentFocus=") && line.includes(activity))) throw new Error("wrong foreground");
-    const rows = processList(run("ps", "-A", "-o", "PID,NAME"));
-    const stats = run("su", "0", "cat", ...rows.map(item => `/proc/${item.pid}/stat`)).split(/\r?\n/);
+    const rows = processList(list);
+    const stats = (details ?? run(statCommand(rows))).split(/\r?\n/);
     return rows.map((item, index) => {
       const stat = stats[index];
       if (!stat?.startsWith(`${item.pid} (`)) throw new Error("missing process stat");
@@ -145,8 +163,8 @@ export async function androidRound(device, apk, sha, dataset, proof, ui, interac
       return { ...item, start };
     });
   };
-  const same = () => {
-    if (JSON.stringify(identify()) !== JSON.stringify(proof.initial)) throw new Error("process replaced");
+  const same = snapshot => {
+    if (JSON.stringify(identify(snapshot)) !== JSON.stringify(proof.initial)) throw new Error("process replaced");
   };
   const display = () => {
     const raw = run("dumpsys", "display");
@@ -203,15 +221,17 @@ export async function androidRound(device, apk, sha, dataset, proof, ui, interac
     } else {
       proof.stage = "memory";
       proof.points = [];
+      const check = [...identity, statCommand(proof.initial)];
+      const readings = proof.initial.map(item => `dumpsys meminfo -s ${item.pid}`);
       for (let second = 30; second <= 35; second++) {
         const target = origin + second*1000;
         while (performance.now() < target) await delay(Math.ceil(target - performance.now()));
         const begin = performance.now() - origin;
-        same();
-        const readings = run(proof.initial.map(item => `dumpsys meminfo -s ${item.pid}`).join(" && echo UNIC_NEXT && "))
-          .split(/\r?\nUNIC_NEXT\r?\n/);
-        const processes = proof.initial.map((item, index) => ({ ...item, pss: totalPSS(readings[index], item) }));
-        same();
+        const parts = batch([...check, ...readings, ...check]);
+        if (parts.length !== check.length*2 + readings.length) throw new Error("incomplete sample");
+        same(parts.slice(0, check.length));
+        const processes = proof.initial.map((item, index) => ({ ...item, pss: totalPSS(parts[check.length+index], item) }));
+        same(parts.slice(-check.length));
         const end = performance.now() - origin;
         proof.points.push({ begin, end, processes });
         save();

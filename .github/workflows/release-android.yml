@@ -1,5 +1,12 @@
 name: Android 275 isolated upgrade diagnosis
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Collector control or original upgrade
+        type: choice
+        options: [probe, batch, single]
+        default: probe
 permissions:
   actions: read
   contents: read
@@ -10,40 +17,11 @@ jobs:
     timeout-minutes: 22
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
+        sample: ${{ fromJSON(inputs.mode == 'batch' && '[1,2,3,4,5]' || '[1]') }}
         include:
-          - sample: 1
-            previous: 3.9.0-272
-            tag: android/v3.9.0-build.272
-            digest: 2e845c6ee6a4ba591513120b30cb322fd1b9a981578ead4233accf2ac0f15bb3
-            image: default
-            pages: 4096
-          - sample: 2
-            previous: 3.10.0-273
-            tag: android/v3.10.0-build.273
-            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
-            image: default
-            pages: 4096
-          - sample: 3
-            previous: 3.10.0-273
-            tag: android/v3.10.0-build.273
-            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
-            image: google_apis_playstore_ps16k
-            pages: 16384
-          - sample: 4
-            previous: 3.10.0-273
-            tag: android/v3.10.0-build.273
-            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
-            image: google_apis_playstore_ps16k
-            pages: 16384
-          - sample: 5
-            previous: 3.10.0-273
-            tag: android/v3.10.0-build.273
-            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
-            image: google_apis_playstore_ps16k
-            pages: 16384
-          - sample: 6
-            previous: 3.10.0-273
+          - previous: 3.10.0-273
             tag: android/v3.10.0-build.273
             digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
             image: google_apis_playstore_ps16k
@@ -78,6 +56,7 @@ jobs:
       - name: Check signed APK upgrade and retained data
         env:
           SYSTEM_IMAGE: system-images;android-35;${{ matrix.image }};x86_64
+          MODE: ${{ inputs.mode }}
           PAGES: ${{ matrix.pages }}
         run: |
           sudo chmod a+rw /dev/kvm
@@ -132,40 +111,67 @@ jobs:
           lscpu | grep -E '^Model name:|^Hypervisor vendor:' || true
           "$ANDROID_HOME/emulator/emulator" -version | head -1 || true
           initial=$(adb -s emulator-5554 shell pidof system_server)
-          adb -s emulator-5554 logcat -b crash -v raw > "$RUNNER_TEMP/native.log" &
+          adb -s emulator-5554 logcat -b crash -b events -v epoch > "$RUNNER_TEMP/native.log" &
           logger=$!
           capture() {
+            set +e
             sleep 8
-            echo "initial system_server pid: $initial"
-            adb -s emulator-5554 shell pidof system_server || true
-            kill "$logger" 2>/dev/null || true
-            python3 -c '
+            final=$(timeout 10 adb -s emulator-5554 shell pidof system_server)
+            echo "system_server $initial $final" > crash.txt
+            timeout 15 adb -s emulator-5554 shell dumpsys activity exit-info app.uniclipboard.android > "$RUNNER_TEMP/exits"
+            timeout 20 adb -s emulator-5554 shell dumpsys dropbox --print SYSTEM_TOMBSTONE > "$RUNNER_TEMP/tombs"
+            kill "$logger" 2>/dev/null
+            wait "$logger" 2>/dev/null
+            python3 - "$RUNNER_TEMP" >> crash.txt <<'PY'
           import re, sys
-          for line in sys.stdin:
-              for pattern in (
-                  r"signal [0-9]+ \(SIG[A-Z]+\), code -?[0-9]+ \([A-Z0-9_]+\)",
-                  r"#[0-9]+ pc [0-9a-f]+\s+\S+",
-                  r"Cmdline: [a-zA-Z0-9_.:]+",
-                  r"pid: [0-9]+, tid: [0-9]+, name: [a-zA-Z0-9_.: -]+\s+>>> [a-zA-Z0-9_.:]+",
-                  r"Fatal signal .{1,100} pid [0-9]+ \([a-zA-Z0-9_.: -]+\)",
-                  r"Abort message: .?(?:[a-zA-Z0-9_/.-]+\.cc:[0-9]+|JNI DETECTED ERROR IN APPLICATION|Check failed|Thread suspension timed out|Runtime aborting)",
-                  r"(?:libart|libc|libgojni|libhwui|libandroid_runtime)\.so \([A-Za-z0-9_:~<>+*.,() -]{1,130}",
-                  r"Fatal signal [0-9]+ \(SIG[A-Z]+\)",
-                  r"BuildId: [0-9a-f]+",
-              ):
-                  m = re.search(pattern, line)
-                  if m:
-                      print(re.sub(r"\s+\S+/", " ", m[0]))
-          ' < "$RUNNER_TEMP/native.log" > crash.txt
-            adb -s emulator-5554 logcat -b events -d -v epoch | grep -Eo '^[0-9. ]+[0-9 ]+I (am_proc_start|am_proc_died|am_crash|am_kill) *: \[[0-9,]+app\.uniclipboard\.android(:sync)?,' >> crash.txt || true
-            adb -s emulator-5554 shell dumpsys activity exit-info app.uniclipboard.android | python3 -c '
-          import re, sys
-          for record in sys.stdin.read().split("ApplicationExitInfo #")[1:]:
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          for src in ("native.log", "tombs"):
+              print("source", src)
+              for line in (root/src).open(errors="replace"):
+                  t = re.match(r"\s*(\d{10}\.\d+)\s+(\d+)\s+(\d+)", line)
+                  stamp = " ".join(t.groups()) if t else "-"
+                  frame = re.search(r"#(\d+) pc ([a-f0-9]+)\s+(\S+)", line)
+                  if frame:
+                      num, pc, path = frame.groups()
+                      lib = path.split("/")[-1]
+                      if not re.fullmatch(r"[\w.-]+\.(?:so|apk|oat|odex|art|jar)|sh|linker64|<unknown>", lib):
+                          lib = "jit" if "jit-code-cache" in path else "other"
+                      build = re.search(r"BuildId: ([a-fA-F0-9]+)", line)
+                      offset = re.search(r"offset (0x[0-9a-f]+)", line)
+                      symbol = re.search(r"\(([\w.:~+<>*$-]{1,150}\+\d+)\)", line)
+                      print(stamp, "frame", num, pc, lib, *(m[1] if m else "-" for m in (offset, build, symbol)))
+                      continue
+                  for pat in (
+                      r"pid: (\d+), tid: (\d+), name: ([\w.:/ +@\[\]-]{1,32}?)\s+>>> ([\w.:/-]+)",
+                      r"(?:Fatal )?signal (\d+) \((SIG\w+)\), code (-?\d+)(?: \(([\w_]+)\))?",
+                      r"Cmdline: ([\w.:/-]+)",
+                      r"(am_proc_start|am_proc_died|am_crash|am_kill)\s*: \[([0-9,]+)(app\.uniclipboard\.android(?::sync)?|system_server),",
+                      r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) SYSTEM_TOMBSTONE",
+                  ):
+                      match = re.search(pat, line)
+                      if match:
+                          print(stamp, *match.groups(""))
+          for record in (root/"exits").read_text(errors="replace").split("ApplicationExitInfo #")[1:]:
               print("exit", *re.findall(r"\b(?:pid=\d+|process=app\.uniclipboard\.android(?::sync)?|(?:reason|subreason|status)=\d+|timestamp=[0-9:. -]+)", record))
-          ' >> crash.txt || true
-            cat crash.txt
+          PY
+            rc=$?
+            kill "$pid" 2>/dev/null
+            return "$rc"
           }
-          trap 'capture; kill "$pid" 2>/dev/null || true' EXIT
+          if [[ "$MODE" == probe ]]; then
+            adb -s emulator-5554 shell 'sh -c "echo \$\$; kill -6 \$\$"' > "$RUNNER_TEMP/probe" 2>/dev/null || true
+            target=$(head -1 "$RUNNER_TEMP/probe" | tr -d '\r')
+            [[ "$target" =~ ^[0-9]+$ ]]
+            capture
+            echo "probe $target" >> crash.txt
+            grep -Eq " $target $target .*sh" crash.txt || exit 1
+            grep -q ' SIGABRT ' crash.txt || exit 1
+            grep -Eq ' frame [0-9]+ [a-f0-9]+ libc.so [^ ]+ [a-f0-9]{16,}' crash.txt || exit 1
+            exit 0
+          fi
+          trap 'result=$?; capture || exit 1; exit "$result"' EXIT
+          kill -0 "$logger"
           python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade-original.json --pages "$PAGES"
       - uses: actions/upload-artifact@v4
         if: always()

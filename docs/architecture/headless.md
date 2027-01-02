@@ -586,7 +586,7 @@ The CLI and daemon reload the same private session under the profile lock.
 An interrupted refresh leaves the old token and pending request ID together.
 Either updated process can [resume the rotation](../contracts/hybrid-relay-contract.md#cloud-session-recovery).
 When multiple installations share a profile,
-[upgrade or roll back all writers together](../contracts/release-contract.md#joint-cli-and-desktop-delivery).
+[upgrade or roll back all writers together](../contracts/release-contract.md#independent-cli-and-desktop-delivery).
 Logout requests family revocation without starting another refresh. The
 manager reserves part of the remaining deadline for device cleanup so a
 stalled revocation cannot consume both requests' time budgets.

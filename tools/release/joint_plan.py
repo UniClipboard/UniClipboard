@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Reserve joint release identities and select accepted immutable builds."""
+"""Reserve Desktop release identities and select accepted immutable builds."""
 
 import argparse
 import base64
-from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
@@ -20,7 +19,6 @@ import release as cli  # noqa: E402
 PREFIX = f"/repos/{REPO}"
 RECORDS = "joint-release"
 PUBLIC = "https://release.uniclipboard.app"
-NPM = "https://registry.npmjs.org"
 BUILD = r"[1-9][0-9]{0,8}"
 IDENTITY = re.compile(rf"(.+)-build\.({BUILD})")
 
@@ -126,58 +124,18 @@ def recorded_cli(github, tag, directory):
     return path, manifest
 
 
-def compatible_cli(github, version, releases, targets, directory):
-    latest = max(
-        (
-            product_build(r["tag_name"], "cli", version)
-            for r in releases
-            if not r["draft"]
-        ),
-        default=0,
-    )
-    if not latest:
-        return None
-    path, manifest = recorded_cli(github, f"cli/v{version}-build.{latest}", directory)
-    if set(manifest["targets"]) != set(targets):
-        raise ValueError("released CLI target set disagrees with Desktop")
-    for target in targets:
-        try:
-            native = desktop.package.check_cli_source(manifest, target)
-            current = desktop.package.cli_source_hashes(target)
-            locked = native.get("source_sha256", {})
-            if current != locked:
-                mismatch = next(
-                    path
-                    for path in sorted(current.keys() | locked.keys())
-                    if current.get(path) != locked.get(path)
-                )
-                raise desktop.package.SharedSourceMismatch(
-                    "locked CLI build source mismatch: " + mismatch
-                )
-        except desktop.package.SharedSourceMismatch as error:
-            print(
-                f"CLI build {latest} is incompatible for {target}: {error}", flush=True
-            )
-            return None
-        if target.startswith("darwin-") and native.get("signed") is not True:
-            raise ValueError("released CLI lacks required macOS signing")
-    return {"build_number": latest, "manifest_sha256": cli.digest(path)}
-
-
 def planned_metadata(path, config, plan):
     version = plan["version"]
+    # The embedded programs use the Desktop identity and target list only.
+    desktop_record = cli.metadata(config, "desktop")
+    bundle = {
+        "version": version,
+        "build_number": plan["desktop_build"],
+        "targets": desktop_record["targets"],
+    }
     updates = {
-        "cli": {
-            "version": version,
-            "build_number": plan["cli_build"],
-            "targets": cli.metadata(config, "cli")["targets"],
-        },
-        "desktop": {
-            "version": version,
-            "build_number": plan["desktop_build"],
-            "targets": cli.metadata(config, "desktop")["targets"],
-            "update_public_key": cli.metadata(config, "desktop")["update_public_key"],
-        },
+        "cli": bundle,
+        "desktop": dict(bundle, update_public_key=desktop_record["update_public_key"]),
     }
     path.write_text(
         "schema = 1\n"
@@ -189,7 +147,7 @@ def planned_metadata(path, config, plan):
     )
 
 
-def build_plan(github, source, version, run_id, config, directory):
+def build_plan(github, source, version, run_id, config):
     prefix = f"{RECORDS}/alpha/v{version}/"
     reservations = []
     for tag in refs(prefix):
@@ -209,46 +167,19 @@ def build_plan(github, source, version, run_id, config, directory):
             (plan["source_sha"], plan["version"], plan["run_id"], plan["channel"])
             != (source, version, run_id, "alpha")
             or plan["desktop_build"] != reserved_desktop
-            or (0 if plan["reused_cli_sha256"] else plan["cli_build"]) != reserved_cli
+            or reserved_cli != 0 or "cli_build" in plan
         ):
             raise ValueError("saved Alpha plan identity conflict")
         return plan
 
     releases = github_pages(f"{PREFIX}/releases?per_page=100")
-    product_refs = refs(f"cli/v{version}-build.") + refs(f"desktop/v{version}-build.")
-    inventory = product_refs + [item["tag_name"] for item in releases]
-
-    targets = cli.metadata(config, "desktop")["targets"]
-    candidate = compatible_cli(github, version, releases, targets, directory)
-
-    def allocate(product, reserved):
-        record = cli.metadata(config, product)
-        existing = max(
-            (product_build(tag, product, version) for tag in inventory), default=0
-        )
-        floor = record["build_number"] if record["version"] == version else 1
-        number = max(existing + 1, max(reserved, default=0) + 1, floor)
-        if number > 999999999:
-            raise ValueError(f"{product} build numbers exhausted")
-        return number
-
-    desktop_build = allocate("desktop", [item[3] for item in reservations])
-    reserved_cli = 0
-    if not candidate:
-        names = ["@uniclipboard/cli", *[cli.package_name(target) for target in targets]]
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            published_npm = list(
-                executor.map(lambda name: cli.registry_get(NPM, name), names)
-            )
-        npm_build = max(
-            (
-                product_build("cli/v" + identity, "cli", version)
-                for npm in published_npm
-                for identity in npm["versions"]
-            ),
-            default=0,
-        )
-        reserved_cli = allocate("cli", [npm_build, *[item[2] for item in reservations]])
+    inventory = refs(f"desktop/v{version}-build.") + [item["tag_name"] for item in releases]
+    record = cli.metadata(config, "desktop")
+    existing = max((product_build(tag, "desktop", version) for tag in inventory), default=0)
+    floor = record["build_number"] if record["version"] == version else 1
+    desktop_build = max(existing + 1, max((item[3] for item in reservations), default=0) + 1, floor)
+    if desktop_build > 999999999:
+        raise ValueError("Desktop build numbers exhausted")
     plan = {
         "schema": 1,
         "source_sha": source,
@@ -256,10 +187,9 @@ def build_plan(github, source, version, run_id, config, directory):
         "run_id": run_id,
         "channel": "alpha",
         "desktop_build": desktop_build,
-        "cli_build": candidate["build_number"] if candidate else reserved_cli,
-        "reused_cli_sha256": candidate["manifest_sha256"] if candidate else "",
     }
-    write_record(github, f"{prefix}{run_id}-{reserved_cli}-{desktop_build}", plan)
+    # Keep the durable reservation namespace. Zero reserves no standalone CLI build.
+    write_record(github, f"{prefix}{run_id}-0-{desktop_build}", plan)
     return plan
 
 
@@ -676,18 +606,16 @@ def main():
             or not re.fullmatch(r"[1-9][0-9]*", args.run_id)
             or args.source != cli.run(["git", "rev-parse", "HEAD"])
         ):
-            raise ValueError("invalid joint release version, run or source")
+            raise ValueError("invalid Desktop release version, run or source")
         args.output.mkdir(parents=True, exist_ok=True)
         base = (github, args.source, args.version, args.run_id)
         if args.channel == "alpha":
             if args.accepted_build is not None:
                 raise ValueError("accepted build applies only to Stable promotion")
-            with tempfile.TemporaryDirectory(prefix="unic-plan-") as work:
-                plan = build_plan(*base, args.metadata, Path(work))
+            plan = build_plan(*base, args.metadata)
             planned_metadata(args.output / "products.toml", args.metadata, plan)
             with args.github_output.open("a") as output:
                 print(f"desktop_build={plan['desktop_build']}", file=output)
-                print(f"reused_cli_sha256={plan['reused_cli_sha256']}", file=output)
         else:
             plan = stable_plan(*base, args.output, args.accepted_build)
             with args.github_output.open("a") as output:

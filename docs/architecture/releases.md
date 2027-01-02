@@ -56,6 +56,7 @@ paths:
   - .github/workflows/native-desktop-acceptance.yml
   - app/desktop/e2e/run.py
   - .github/workflows/sandbox-acceptance.yml
+  - .github/workflows/publish-desktop.yml
   - .github/workflows/release-cli.yml
   - .github/workflows/dispatch-package-releases.yml
   - .github/actions/package-release
@@ -114,7 +115,7 @@ and [mobile candidates](../contracts/release-mobile-contract.md#mobile-candidate
 | Task | Start here |
 |---|---|
 | Product identity, channels, release PR and changelog | [Release contract](../contracts/release-contract.md) · [Prepare Release](../contracts/release-contract.md#prepare-release-and-automatic-merge-dispatch) |
-| CLI, joint release, package managers | [Joint delivery](../contracts/release-contract.md#joint-cli-and-desktop-delivery) · [Distribution](../contracts/release-contract.md#package-manager-distribution) |
+| CLI, Desktop, package managers | [Independent delivery](../contracts/release-contract.md#independent-cli-and-desktop-delivery) · [Distribution](../contracts/release-contract.md#package-manager-distribution) |
 | Desktop staging, native updates, legacy upgrades | [Desktop packages](../contracts/release-desktop-contract.md) |
 | Android, F-Droid, iOS, TestFlight retry | [Mobile candidates](../contracts/release-mobile-contract.md) · [TestFlight](../contracts/release-mobile-contract.md#testflight-upload-and-retry) |
 | PR checks and merge groups | [Trigger boundaries](#pr-check-trigger-boundaries) · [Retrying a test](#retrying-a-failed-test) |
@@ -123,11 +124,11 @@ and [mobile candidates](../contracts/release-mobile-contract.md#mobile-candidate
 
 ## Current implementation
 
-`release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent release workflows and metadata.
+`release/products.toml` owns the standalone product metadata and declares each product’s build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. Each product selects its own version and publishes independently. Android and iOS have independent release workflows and metadata.
 
 Engine owns the baseline sync compatibility version. CLI native smoke reads it from the archived `unicd` before recording it in the target receipt, and Desktop consumes that exact CLI build. Android and iOS candidate generation reads the compiled value in the native Engine libraries inside each packaged app. The [release contract](../contracts/release-contract.md) defines artifact evidence and channel validation.
 
-Use the [product manifest](../../release/products.toml) for the build numbers configured at this revision. Use [npm dist-tags](https://www.npmjs.com/package/@uniclipboard/cli) for CLI channel availability and [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) for public Desktop preview installers. A checked-in build number is a build input. A joint release can allocate a higher number.
+Use the [product manifest](../../release/products.toml) for the build numbers configured at this revision. Use [npm dist-tags](https://www.npmjs.com/package/@uniclipboard/cli) for CLI channel availability and [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) for public Desktop preview installers. A checked-in build number is a build input. A Desktop release can allocate a higher number.
 
 New GitHub Release drafts use `Unic Desktop <version> (build <number>)`, `Unic Android <version> (build <number>)`, or `Unic iOS <version> (build <number>)`. Release matching also recognizes existing Desktop and Android titles with the legacy `UniClipboard` prefix and preserves the title of an existing release.
 
@@ -137,7 +138,7 @@ All runtime programs handle `--version` and `--version --json` before initializa
 
 CLI assembly uses the existing npm main/platform-package model. `@uniclipboard/cli` pins every optional platform package to the exact `<version>-build.<number>` registry version. Both npm CLI command names use one launcher. The package also exposes `unicd` through a dedicated service entrypoint. [CLI login startup](headless.md#command-surface-and-temporary-transfer) registers the resolved installed `unicd` path. Run `unic service enable` again if that executable moves. The launcher executes the real CLI beside its sibling service. Alpha selects the npm `alpha` dist-tag. Stable selects `latest`. Channel names do not enter package versions.
 
-The declared CLI matrix covers macOS arm64/amd64, Linux arm64/amd64 and Windows arm64/amd64. The Windows arm64 target passed native hosted executable acceptance in distribution run 43408274394. Each target runs its own executable identity acceptance. The CLI smoke retries temporary executable cleanup for a bounded Windows sharing violation after the native processes exit; a persistent lock still fails acceptance. Linux amd64 also runs production headless and packaged release/upgrade process acceptance. Remote native acceptance passed for all five targets in run 42777109814. The [remote verification receipt](../exec/0018-cli-remote-verification.md) records exact source, artifacts and the observed headless retry.
+The declared CLI matrix covers macOS, Linux, Windows and FreeBSD on amd64 and arm64. Linux runners cross-compile FreeBSD binaries. Matching FreeBSD 15.2 guests run the archive smoke checks before assembly. Desktop uses only the macOS, Linux and Windows targets. The Windows arm64 target passed native hosted executable acceptance in distribution run 43408274394. Each target runs its own executable identity acceptance. The CLI smoke retries temporary executable cleanup for a bounded Windows sharing violation after the native processes exit; a persistent lock still fails acceptance. Linux amd64 also runs production headless and packaged release/upgrade process acceptance. Remote native acceptance passed for all five targets in run 42777109814. The [remote verification receipt](../exec/0018-cli-remote-verification.md) records exact source, artifacts and the observed headless retry.
 
 ## CLI initialization and v1 migration
 
@@ -552,7 +553,8 @@ Retries preserve exact identity and reject integrity conflicts. An older build c
 
 ### Alpha release timing and caches
 
-Once the signed CLI candidate is locked, the joint workflow runs CLI delivery and Desktop construction concurrently. Desktop publishes after its own build and signature checks. Legacy Alpha upgrade acceptance consumes that registered build before Desktop promotion. Start timing each product at the first relevant release dispatch, including a shared CLI build when needed. Stop each timer at its public read-back. The joint timer ends at the later result. Include runner queue time, retries and required upgrade acceptance in the P95 target of under 20 minutes.
+Measure each product from its own dispatch to its public read-back. Include runner queues, retries and required upgrade acceptance in the P95 target of under 20 minutes. Desktop Alpha includes its private six-target build of `unic` and `unicd`, signing and legacy upgrade checks. Standalone CLI timing includes FreeBSD VM startup and npm read-back.
+
 
 CLI assembly, publication and promotion share the pinned npm download cache. Desktop delivery uses the pip cache keyed by its requirements. Linux Desktop packaging restores downloads per target and tool lock, reusing entries for unchanged SHA-256 values. The installer checks every download against the current lock, including cache hits, and replaces corrupt entries with verified bytes. Publication still uses the accepted immutable candidates and destination read-back.
 
@@ -584,6 +586,7 @@ The optional `cli_artifact_run_id` records the immutable acquisition source for 
 | `tools/package` | Go CLI builds/aliases, exact Desktop staging, native formats, channel definitions and repository construction. |
 | `tools/release/release.py` | Assembly, native smoke, npm publish/promote and durable build records. |
 | `.github/workflows/build-cli.yml` | Native CLI target construction and acceptance. |
+| `.github/workflows/publish-desktop.yml` | Desktop planning, bundled binaries, delivery and promotion. |
 | `.github/workflows/release-cli.yml` | Candidate recovery, reusable build and npm publication. |
 | `.github/workflows/promote.yml` | Exact npm build promotion. |
 | `e2e/release` | Real Go/npm processes, disposable registry and GitHub command fixture. |

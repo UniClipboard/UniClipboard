@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: 'Target platform (desktop triggers joint CLI + Desktop release; mobile triggers Android + iOS + HarmonyOS invitation testing)'
+        description: 'Target platform (CLI and Desktop release separately; mobile triggers Android + iOS + HarmonyOS invitation testing)'
         required: true
         type: choice
         options:
@@ -577,10 +577,10 @@ jobs:
 
           case "$PLATFORM" in
             desktop)
-              TRIGGER_DESC="Dispatches **Release CLI and Desktop** (\`release-cli.yml\`) with \`channel=${CHANNEL}\` and \`version=${VERSION}\`."
+              TRIGGER_DESC="Dispatches **Publish Desktop** (\`publish-desktop.yml\`) with \`channel=${CHANNEL}\` and \`version=${VERSION}\`."
               ;;
             cli)
-              TRIGGER_DESC="Dispatches **Release CLI and Desktop** (\`release-cli.yml\`) in standalone CLI mode with \`channel=${CHANNEL}\`."
+              TRIGGER_DESC="Dispatches **Release CLI** (\`release-cli.yml\`) with \`channel=${CHANNEL}\`."
               ;;
             harmonyos)
               TRIGGER_DESC="Creates a GitHub prerelease and dispatches Huawei invitation testing only."

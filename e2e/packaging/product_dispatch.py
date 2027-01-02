@@ -353,7 +353,7 @@ def gh(args):
                     "id": int(scenario.get("run_id", RUN_ID)),
                     "run_attempt": int(attempt),
                     "repository": {"full_name": REPO},
-                    "path": ".github/workflows/release-cli.yml@main",
+                    "path": ".github/workflows/" + scenario.get("workflow", "publish-desktop.yml") + "@main",
                     "event": "workflow_dispatch",
                     "head_repository": {"full_name": REPO},
                     "head_branch": scenario["branch"],
@@ -530,17 +530,19 @@ def main():
         )
         desktop = job(DESKTOP, 1, "success", 1)
         cli = job(CLI, 1, "success", 2)
-        for name, operation, branch, jobs, expected in (
+        for name, operation, workflow, branch, jobs, expected in (
             (
-                "desktop while npm is pending",
+                "independent Desktop release",
                 "select",
+                "publish-desktop.yml",
                 "main",
-                [desktop, job(CLI, 2, None, 4)],
+                [desktop],
                 "tag=desktop/v2.0.0-build.6",
             ),
             (
-                "desktop while npm failed with copied rerun job",
+                "historical Desktop retry after npm failed with copied rerun job",
                 "select",
+                "release-cli.yml",
                 "main",
                 [desktop, dict(desktop, run_attempt=2), job(CLI, 2, "failure", 4)],
                 "tag=desktop/v2.0.0-build.6",
@@ -548,6 +550,7 @@ def main():
             (
                 "formula while desktop failed with copied rerun job",
                 "prepare-formula",
+                "release-cli.yml",
                 "main",
                 [cli, dict(cli, run_attempt=2), job(DESKTOP, 2, "failure", 4)],
                 "tag=cli/v2.0.0-build.5",
@@ -555,13 +558,16 @@ def main():
             (
                 "reject a failed newer desktop attempt",
                 "select",
+                "publish-desktop.yml",
                 "main",
                 [desktop, job(DESKTOP, 2, "failure", 4)],
                 "joint=false",
             ),
-            ("reject unexpected source branch", "select", "topic", [desktop], None),
+            ("CLI alone cannot authorize Desktop", "select", "release-cli.yml", "main", [cli], "joint=false"),
+            ("reject Desktop as CLI source", "prepare-formula", "publish-desktop.yml", "main", [cli], None),
+            ("reject unexpected source branch", "select", "publish-desktop.yml", "topic", [desktop], None),
         ):
-            save(work / "scenario.json", dict(branch=branch, jobs=jobs))
+            save(work / "scenario.json", dict(branch=branch, jobs=jobs, workflow=workflow))
             result_path = work / "result.env"
             result_path.unlink(missing_ok=True)
             result = subprocess.run(

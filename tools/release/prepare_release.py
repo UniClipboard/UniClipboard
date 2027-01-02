@@ -20,7 +20,7 @@ ROOT = cli_release.ROOT
 NPM = "https://registry.npmjs.org"
 CHANGELOG_PLATFORMS = ("desktop", "cli", *MOBILE_PRODUCTS)
 DAILY_ALPHA_WORKFLOWS = {
-    "desktop": "release-cli.yml",
+    "desktop": "publish-desktop.yml",
     "android": "release-android.yml",
     "ios": "release-ios.yml",
 }
@@ -1132,7 +1132,7 @@ def parse_release_branch(branch):
 
 def dispatch_plan(platform, channel, identity):
     if platform == "desktop":
-        return [{"workflow": "release-cli.yml", "mode": "joint", "channel": channel}]
+        return [{"workflow": "publish-desktop.yml", "mode": "standalone", "channel": channel}]
     if platform == "cli":
         return [
             {"workflow": "release-cli.yml", "mode": "standalone", "channel": channel}

@@ -32,14 +32,14 @@ on:
       source_sha:
         type: string
         required: true
-      joint:
+      planned:
         type: boolean
         default: false
 permissions:
   contents: read
   actions: read
 env:
-  DESKTOP_METADATA: ${{ inputs.joint && 'dist/cli-input/products.toml' || 'release/products.toml' }}
+  DESKTOP_METADATA: ${{ inputs.planned && 'dist/cli-input/products.toml' || 'release/products.toml' }}
 jobs:
   prepare:
     name: Verify six-target CLI lock
@@ -68,20 +68,20 @@ jobs:
         with:
           python-version: '3.13'
       - uses: actions/download-artifact@v4
-        if: inputs.joint
+        if: inputs.planned
         with:
-          name: joint-desktop-cli
+          name: desktop-bundle
           path: dist/cli-input
-      - name: Check the joint CLI lock
-        if: inputs.joint
+      - name: Check the bundled CLI lock
+        if: inputs.planned
         run: python3 tools/package/desktop.py check-cli --metadata "$DESKTOP_METADATA" --cli-manifest dist/cli-input/release-manifest.json
       - name: Fetch and check the standalone CLI lock
-        if: '!inputs.joint'
+        if: '!inputs.planned'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 tools/package/desktop.py fetch-cli --allow-ci --metadata "$DESKTOP_METADATA" --output dist/cli-input
       - uses: actions/upload-artifact@v4
-        if: '!inputs.joint'
+        if: '!inputs.planned'
         with:
           name: locked-cli-for-desktop
           path: dist/cli-input/
@@ -93,15 +93,15 @@ jobs:
           matrix=$(python3 tools/release/release.py matrix --product desktop --metadata "$DESKTOP_METADATA")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   stage_macos:
-    # release-cli calls the joint Desktop build only for Alpha. Stable promotes existing artifacts.
+    # publish-desktop calls the Desktop build only for Alpha. Stable promotes existing artifacts.
     name: Stage unsigned Desktop for Apple silicon
     needs: prepare
     if: >-
       github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
       && github.ref_protected && vars.UNIC_MACBOOK != 'off'
-      && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
+      && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/publish-desktop.yml@refs/heads/main'
       && github.event_name == 'workflow_dispatch'
-      && inputs.joint && inputs.distribution
+      && inputs.planned && inputs.distribution
     permissions:
       contents: read
     runs-on: unic-mac-${{ github.run_id }}-${{ github.run_attempt }}-alpha
@@ -119,7 +119,7 @@ jobs:
           cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: joint-desktop-cli
+          name: desktop-bundle
           path: dist/cli-input
       - id: stage
         env:
@@ -148,9 +148,9 @@ jobs:
     runs-on: >-
       ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
-          && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
+          && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/publish-desktop.yml@refs/heads/main'
           && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_SIGNING == 'on'
-          && inputs.distribution && inputs.joint && needs.stage_macos.result == 'success'
+          && inputs.distribution && inputs.planned && needs.stage_macos.result == 'success'
           && format('unic-mac-{0}-{1}-desktopsign', github.run_id, github.run_attempt)
           || matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
@@ -174,7 +174,7 @@ jobs:
           python-version: '3.13'
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.joint && 'joint-desktop-cli' || 'locked-cli-for-desktop' }}
+          name: ${{ inputs.planned && 'desktop-bundle' || 'locked-cli-for-desktop' }}
           path: dist/cli-input
       - uses: actions/download-artifact@v4
         if: matrix.target == 'darwin-arm64' && needs.stage_macos.result == 'success'
@@ -290,7 +290,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ inputs.joint && job.status != 'success' && format('joint-desktop-failure-{0}-{1}', matrix.target, github.run_attempt) || format('desktop-{0}', matrix.target) }}
+          name: ${{ inputs.planned && job.status != 'success' && format('desktop-failure-{0}-{1}', matrix.target, github.run_attempt) || format('desktop-{0}', matrix.target) }}
           path: |
             dist/stage/manifest.json
             dist/notarized/manifest.json

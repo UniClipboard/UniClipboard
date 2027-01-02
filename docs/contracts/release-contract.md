@@ -3,7 +3,7 @@
 | Task | Specification |
 |---|---|
 | PRs, CI and candidate selection | [Release architecture](../architecture/releases.md) · [Prepare Release](#prepare-release-and-automatic-merge-dispatch) |
-| Build numbers, npm, joint Alpha or Stable | [Joint plan](#joint-release-plan) · [CLI and Desktop delivery](#joint-cli-and-desktop-delivery) · [Publication authority](#publication-authority) |
+| Build numbers, npm, Alpha and Stable | [Independent plans](#independent-release-plans) · [CLI and Desktop delivery](#independent-cli-and-desktop-delivery) · [Publication authority](#publication-authority) |
 | Signing and staging | [Desktop](release-desktop-contract.md) · [Android and iOS](release-mobile-contract.md) · [TestFlight retries](release-mobile-contract.md#testflight-upload-and-retry) |
 | Stable changelogs and GitHub attachments | [Build ranges](#stable-release-notes) · [Desktop pages](release-desktop-contract.md#github-desktop-release-pages) · [App Store](release-mobile-contract.md#app-store-promotion) |
 | Package managers and issue notices | [Distribution](#package-manager-distribution) · [Notification workflow](#release-notification-workflow) |
@@ -32,25 +32,29 @@ build. Optional usage instructions come verbatim from the release tag's
 documentation. A model failure must leave the original notice available.
 Notifications leave issue state and release gates unchanged.
 
-## Joint release plan
+## Independent release plans
 
-The joint release takes a product version and channel. An Alpha plan binds
-the workflow run and source SHA to an unused Desktop build number and either
-an exact compatible CLI manifest or an unused CLI build number. Allocate above
-existing build records and outstanding reservations. When allocating a new CLI build, include versions observed in every npm package. Persist the plan before starting native builds.
-Retries use its original source and identities. A new run cannot reuse another
-run's reservation.
+CLI and Desktop select their own version, build number and source. A CLI release
+checks the standalone CLI tags, historical reservations and all npm platform
+versions. It stages an immutable CLI record, serializes npm writes and verifies
+the channel before dispatching the Homebrew Formula. CLI promotion uses the
+recorded packages and leaves Desktop unchanged.
 
-For CLI reuse, verify the GitHub build tag, exact manifests, native acceptance,
-and macOS signing. Compare each target's recorded source hashes with the
-repository inputs of `unic` and `unicd` from the selected source. Any changed,
-added, or removed input requires a new CLI build and preserves the previous
-immutable assets. The Desktop matrix repeats package and shared source
-compatibility checks during staging.
+Desktop Alpha allocates a build above its own tags, drafts and reservations.
+A retry uses the saved source and build. Desktop builds its bundled programs
+from that source for its own six targets. It verifies the source hashes,
+native acceptance and macOS signatures before staging. The bundle has the
+Desktop version and build number. Its manifest travels with the Desktop
+release. This step creates no standalone CLI tag or npm release.
 
-Stage the exact CLI build record before either product publishes a new Alpha build. Desktop construction can run while the build record is staged. Serialize record staging to reject builds with conflicting bytes. CLI publication and channel verification use npm. Desktop publication and promotion use the locked CLI artifact identity, the Desktop catalogue and the Desktop delivery evidence. Each product can publish while the other product is pending or failed. A failed-jobs rerun reuses the other product’s success. The joint result reports both outcomes. Serialize npm mutations in the CLI writer group and preserve the Desktop channel revision check.
+Desktop Stable uses the accepted Desktop Alpha and its exact bundle. It
+verifies the original publication, the three native acceptance receipts and
+the Desktop channel revision. A retry cannot select another build.
 
-Joint Stable pins the accepted Desktop Alpha build selected in the release PR and its exact CLI manifest. Without an explicit selection, use the highest accepted build for the requested version. Reject a missing selection or a retry that changes the saved build. The CLI branch promotes the existing npm packages. The Desktop branch verifies the original Alpha publication, three native acceptance receipts covering the exact catalogue and the Desktop channel state. It promotes the existing signed Desktop bytes. A failure in either destination leaves the other branch free to finish.
+Desktop package retries may use the original `release-cli.yml` run for a
+Desktop promotion that predates the split. The same Desktop job, promotion
+receipt and release gate checks apply. A standalone CLI job cannot authorize
+Desktop publication.
 
 ### Package-manager publication
 
@@ -62,7 +66,7 @@ For `desktop/v2.8.1-build.1`, accept only [52071877294, attempt 1](https://githu
 
 Both independent previews require the current Stable identity and updater hashes. Recheck Stable before submission from the default branch. Reject any other independent run or attempt. Keep automatic dispatch, Alpha and all other destinations on the default-branch path. New independent deliveries require separate review of the source, workflow, published bytes and native reports.
 
-The Homebrew Tap Cask follows Desktop promotion. The Homebrew Tap Formula follows the joint run's CLI publication job and its receipt. It verifies the released CLI build tag and the exact manifest and two macOS archive hashes. Before updating the Formula for Stable, verify that npm still selects that build. The Cask and Formula update separate files in the Tap.
+The Homebrew Tap Cask follows Desktop promotion. The Homebrew Tap Formula follows the standalone CLI publication job and its receipt. It verifies the released CLI build tag and the exact manifest and two macOS archive hashes. Before updating the Formula for Stable, verify that npm still selects that build. The Cask and Formula update separate files in the Tap.
 
 Alpha dispatches prepare preview packages. COPR may publish to its separate Alpha project after rechecking the current Alpha feed.
 Stable publication requires the original native acceptance receipts and a
@@ -80,7 +84,7 @@ recipe generated from the numbered Desktop assets is a separate build path.
 The npm destination version is `<version>-build.<build_number>`; neither channel name is encoded.
 Alpha uses npm `alpha`; stable uses npm `latest`. Promotion changes tags on existing versions without rebuilding, repacking or re-uploading.
 The main package is `@uniclipboard/cli`. Platform packages use `@uniclipboard/cli-<node-os>-<node-arch>`.
-Every platform dependency is pinned exactly. Both `unic` and `uniclip` invoke the same launcher; `unicd` remains beside the real CLI executable and has its own npm command entrypoint.
+FreeBSD uses `@uniclipboard/cli-freebsd-x64` and `@uniclipboard/cli-freebsd-arm64`. Every platform dependency is pinned exactly. Both `unic` and `uniclip` invoke the same launcher; `unicd` remains beside the real CLI executable and has its own npm command entrypoint.
 
 Candidate manifests record product/build/source identity, target set, executable hashes, package SHA-512 integrity, source cleanliness and acceptance results.
 A candidate set is complete only when all declared targets are present and agree on identity.
@@ -176,7 +180,7 @@ The workflows pin npm 11.21.2 because dist-tag OIDC requires npm 11.21+ or 12.2+
 
 ## CLI manifest and receipt fields
 
-The checked-in product table has `schema = 1`. Release TOML files must use LF checkout bytes on every platform, enforced by `.gitattributes`. Metadata SHA-256 covers those exact bytes. Product versions are canonical numeric `major.minor.patch` values. Build numbers are integers from 1 to 999999999. Product target arrays must not contain duplicates. CLI target names are `darwin-arm64`, `darwin-amd64`, `linux-arm64`, `linux-amd64`, `windows-amd64` and `windows-arm64`.
+The checked-in product table has `schema = 1`. Release TOML files must use LF checkout bytes on every platform, enforced by `.gitattributes`. Metadata SHA-256 covers those exact bytes. Product versions are canonical numeric `major.minor.patch` values. Build numbers are integers from 1 to 999999999. Product target arrays must not contain duplicates. CLI target names are `darwin-arm64`, `darwin-amd64`, `freebsd-arm64`, `freebsd-amd64`, `linux-arm64`, `linux-amd64`, `windows-amd64` and `windows-arm64`.
 
 Each native `manifest-<os>-<arch>.json` contains `product`, `product_version`, `build_number`, `metadata_sha256`, `source_head`, `source_dirty`, `source_sha256`, `source_unchanged`, `os`, `arch`, `go`, `binaries_sha256`, `archives_sha256` and `aliases`. Native smoke adds `acceptance.version_smoke`, `acceptance.alias_smoke` and `acceptance.native`, all true on success. Assembly requires these observations for every declared target.
 
@@ -442,8 +446,7 @@ checks that the target is `main` and the restored checkpoint provides
 [`merge-daily-alpha`](../../tools/release/prepare_release.py).
 It requests a merge commit that retains the prepared head in `main` after both
 **PR checks** and **Release checks** pass. Failed checks or a changed head stop the
-automatic merge. GitHub's branch rules still apply. Desktop follows its joint
-CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
+automatic merge. GitHub's branch rules still apply. Desktop follows its own release flow, Android follows its GitHub and Alpha updater delivery flow,
 and iOS follows its TestFlight and GitHub delivery flow.
 
 After a same-repository release PR merges into the default branch,
@@ -455,7 +458,7 @@ each workflow. It deletes the release branch after dispatch.
 
 | Platform | Workflow | Other inputs |
 |---|---|---|
-| Desktop | `release-cli.yml` | `channel`, `version`, and the reviewed `accepted_build` for Stable |
+| Desktop | `publish-desktop.yml` | `channel`, `version`, and the reviewed `accepted_build` for Stable |
 | Standalone CLI | `release-cli.yml` | `channel` |
 | Android | `release-android.yml` | `channel`, `publish=true` |
 | iOS | `release-ios.yml` | `channel`, `publish=true` |
@@ -464,38 +467,30 @@ each workflow. It deletes the release branch after dispatch.
 
 Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The batch headless checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
 
-### Joint CLI and Desktop delivery
+### Independent CLI and Desktop delivery
 
-Run **Release CLI and Desktop** from the selected release source. Supply
-`channel` and `version`. The entry uses `release-cli.yml` to retain the npm
-trusted publishing identity. Leave `version` empty to release the CLI
-independently. When `expected_source` is supplied, the `plan` job
-authenticates that exact 40-character commit against the dispatched revision
-under the [publication rules](#publication-authority).
-For Alpha, it propagates that exact `source_sha` across planning, new CLI
-and Desktop builds, legacy upgrade verification and Desktop delivery (`desktop_release.py acquire --source-sha`
-independently checks the same source against the workflow run HEAD). This keeps
-`workflow_run.head_branch` on the default branch for npm OIDC and package
-channel dispatch while preventing concurrent merges to `main` from breaking or
-altering an in-flight release.
+Run **Release CLI** with a channel and the selected CLI metadata. The workflow
+keeps the trusted npm identity `release-cli.yml`. Run **Publish Desktop**
+with its own channel and version. Each workflow verifies `expected_source`
+against the dispatched revision under the [publication rules](#publication-authority).
+The default branch owns the workflow and package dispatch. The selected
+source owns the binaries, metadata and release notes.
 
-Desktop builds and legacy upgrade verification use the validated `source_sha`. Joint release control scripts use the workflow revision when the selected product source is an older commit. They retain the selected product source and metadata for compatibility checks and keep historical release page templates. A standalone Desktop dispatch that supplies `expected_source` must match the dispatched commit.
+Desktop builds and legacy upgrade verification use the validated `source_sha`. Desktop release control scripts use the workflow revision when the selected product source is an older commit. They retain the selected product source and metadata for compatibility checks and keep historical release page templates. A standalone Desktop dispatch that supplies `expected_source` must match the dispatched commit.
 
 The Desktop publication and promotion calls grant `actions: write` so GitHub
-can validate the reusable workflow's standalone mirror job. Joint calls skip
+can validate the reusable workflow's standalone mirror job. Planned releases skip
 that job and use the separate package dispatch workflow for mirroring.
 
-Alpha records the source SHA, selected CLI and Desktop build number in a
-create-only Git tag under `joint-release/alpha/`. The planner allocates new
-numbers above existing product tags, draft GitHub releases, previous
-reservations and, for CLI, every published npm platform version. The configured
-number is a floor for that version. A retry restores the saved plan. The plan
-supplies metadata to the build jobs without editing the checkout.
-
-The planner checks the newest eligible CLI build record against all six Desktop targets. It compares the target-specific repository inputs of `unic` and `unicd` with the hashes in the CLI manifest. The inputs include the transitive Go sources, embedded files, module files, and CLI packaging command. A changed, added, or removed input triggers a new CLI build from the selected source. Allocation of a new CLI build includes the npm version inventory. Recovery verifies the pinned digest or the original source and generated metadata. Desktop preparation and staging check the CLI lock, package integrity, and shared source compatibility. The Windows installer lifecycle fixture uses the same lock as the production installer and changes only the fixture build number.
+Alpha records the source SHA and Desktop build in a create-only tag under
+`joint-release/alpha/`. This existing namespace preserves earlier reservations
+and acceptance records. The standalone CLI reservation field is zero.
+Each new Desktop build uses a fresh bundle. The generated build metadata
+contains the same six targets for the bundle and Desktop. The checked-in
+standalone CLI matrix remains independent.
 
 **Cloud session recovery rollout.** Deploy [refresh recovery](hybrid-relay-contract.md#cloud-session-recovery)
-in Cloud before shipping clients. The joint build includes the session manager
+in Cloud before shipping clients. The Desktop build includes the session manager
 in its source checks, but an independently installed `unicd` can keep running
 after Desktop quits. An older writer can drop a pending request ID or send
 the retired token without it. For a shared profile, stop all writers including
@@ -504,7 +499,9 @@ only the updated copies. Before a downgrade, keep Cloud recovery available
 and use a current client online to finish any pending renewal or sign out.
 Stop all writers again before reverting them together.
 
-CLI native packaging and the three Linux AMD64 end-to-end suites start from the same pinned commit. Candidate assembly waits for every native package and for the required suites to pass. Once the CLI build is available, the workflow stages its immutable build record alongside Desktop construction. The CLI and Desktop publication jobs use the exact recorded manifest digest. The CLI job publishes to npm and verifies its own public availability.
+Both build paths verify the executable identity on each target and run
+the headless suite. The standalone CLI also checks npm packaging and upgrades.
+Desktop checks its release plan, immutable bundle and acceptance records.
 
 Desktop delivery preflights the GitHub draft and then stages its attachments alongside numbered R2 delivery. The public GitHub Alpha page waits for both results. The legacy checks verify twelve upgrade receipts. The two macOS ARM64 source versions run in sequence on one runner with separate source checkouts, test profiles and receipts. The workflow advances Desktop Alpha using the channel revision from the legacy staging receipt. It stores the verified selection under `joint-release/published/`.
 
@@ -515,9 +512,9 @@ result. It stores the verified receipts under `joint-release/accepted/`.
 The workflow can also register a previously published build that still
 matches the public Alpha feed and its six updater hashes.
 
-A Stable release PR selects one accepted Desktop build. The joint plan requires that exact build even when a newer Alpha receives acceptance before dispatch. Manual Stable runs without a selection choose the highest accepted build for the requested version. The plan pins the matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
+A Stable release PR selects one accepted Desktop build. The Desktop plan requires that exact build even when a newer Alpha receives acceptance before dispatch. Manual Stable runs without a selection choose the highest accepted build for the requested version. The plan pins the matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed.
 
-The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
+Retry failed jobs within the selected product run. Reuse successful jobs and their exact artifacts. A CLI retry can recover its staged candidate without rebuilding.
 
 ### Package-manager distribution
 
@@ -527,7 +524,8 @@ Package preparation paginates the job list for each attempt through the requeste
 
 The official Homebrew Cask workflow preserves the existing upstream Cask metadata while changing the build identity, architecture downloads, minimum macOS version, and Desktop-only release discovery. It checks the rendered Cask as a Cask in a temporary tap. For Stable, it audits the Cask online, verifies that livecheck selects the candidate, and installs and uninstalls it from a temporary app directory before submission. It checks the proposed PR body against Homebrew's current template before the human approval gate, includes that body in the prepare job summary, and checks it again after approval before creating the PR. It trusts only that temporary Cask and removes the trust and tap on exit. The official and Tap Desktop Casks use `https://release.uniclipboard.app/v1/desktop/stable.json` for livecheck. They take `identity.version` and `identity.buildNumber` from the feed and combine them as `version,build`. Both Casks download the exact GitHub DMGs for their recorded build. Chocolatey only pushes with a verified Stable promotion and rechecks the selected Stable feed before push. Alpha generates a preview, not a Community Repository submission.
 
-The joint release summary records both publication results and both dispatch results. On the project repository's default branch, a successful joint release requires both dispatch requests to succeed. Package workflows and registry review continue independently.
+Each product requires its own package dispatch to succeed on the default branch. Package workflows and registry review continue independently.
+
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 

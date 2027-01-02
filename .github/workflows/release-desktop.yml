@@ -42,7 +42,7 @@ on:
         default: '0'
       stable_acceptance:
         type: string
-      joint:
+      planned:
         type: boolean
         required: true
       source_sha:
@@ -105,17 +105,17 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
-        if: inputs.joint && inputs.channel == 'stable'
+        if: inputs.planned && inputs.channel == 'stable'
         with:
-          name: joint-release-plan
-          path: dist/joint-plan
+          name: desktop-release-plan
+          path: dist/desktop-plan
       - name: Identify Desktop and its locked CLI
         id: identity
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.recovery_tag }}
           RECOVERY_DIGEST: ${{ inputs.recovery_manifest_sha256 }}
-          JOINT: ${{ inputs.joint }}
+          PLANNED: ${{ inputs.planned }}
           CHANNEL: ${{ inputs.channel }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           CLI_DIGEST: ${{ inputs.accepted_cli_sha256 }}
@@ -123,9 +123,9 @@ jobs:
         run: |
           if [[ -n "$TAG" ]]; then
             args=(--tag "$TAG" --recovery-digest "$RECOVERY_DIGEST")
-          elif [[ "$JOINT" == true && "$CHANNEL" == stable ]]; then
-            args=(--plan dist/joint-plan)
-          elif [[ "$JOINT" == true ]]; then
+          elif [[ "$PLANNED" == true && "$CHANNEL" == stable ]]; then
+            args=(--plan dist/desktop-plan)
+          elif [[ "$PLANNED" == true ]]; then
             args=(--source "$SOURCE_SHA" --cli-digest "$CLI_DIGEST")
           else
             args=(--run-id "$CANDIDATE_RUN")
@@ -158,9 +158,9 @@ jobs:
     env:
       UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
       RELEASE_TOOLS: ${{ inputs.source_sha != '' && inputs.source_sha != github.sha && '.release-tools/tools' || 'tools' }}
-      DESKTOP_NOTES: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/desktop-notes.json' || 'dist/github-page/desktop-notes.json' }}
-      DESKTOP_TEMPLATE: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/release-template.md' || '.github/release-notes/desktop.md.tmpl' }}
-      DESKTOP_SOURCE_ROOT: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/source' || (!inputs.joint && needs.sources.outputs.desktop_sha != github.sha && '.candidate-source') || '.' }}
+      DESKTOP_NOTES: ${{ inputs.planned && inputs.channel == 'stable' && 'dist/catalogue/desktop-notes.json' || 'dist/github-page/desktop-notes.json' }}
+      DESKTOP_TEMPLATE: ${{ inputs.planned && inputs.channel == 'stable' && 'dist/catalogue/release-template.md' || '.github/release-notes/desktop.md.tmpl' }}
+      DESKTOP_SOURCE_ROOT: ${{ inputs.planned && inputs.channel == 'stable' && 'dist/catalogue/source' || (!inputs.planned && needs.sources.outputs.desktop_sha != github.sha && '.candidate-source') || '.' }}
     steps:
       - name: Reject a mismatched manual source
         if: inputs.source_sha == '' && inputs.expected_source != '' && inputs.expected_source != github.sha
@@ -172,7 +172,7 @@ jobs:
           ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Check out the original manual candidate for release notes
-        if: ${{ !inputs.joint && needs.sources.outputs.desktop_sha != github.sha }}
+        if: ${{ !inputs.planned && needs.sources.outputs.desktop_sha != github.sha }}
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.sources.outputs.desktop_sha }}
@@ -201,9 +201,9 @@ jobs:
           cache-dependency-path: ${{ env.RELEASE_TOOLS }}/release/requirements.txt
       - run: pip install -r "$RELEASE_TOOLS/release/requirements.txt"
       - uses: actions/download-artifact@v4
-        if: inputs.joint && inputs.channel == 'alpha' && inputs.recovery_tag == ''
+        if: inputs.planned && inputs.channel == 'alpha' && inputs.recovery_tag == ''
         with:
-          name: joint-desktop-cli
+          name: desktop-bundle
           path: dist/cli-input
       - name: Acquire original Desktop draft assets
         if: inputs.recovery_tag != ''
@@ -236,38 +236,38 @@ jobs:
           cp dist/catalogue/desktop-notes.json dist/github-page/desktop-notes.json
           touch dist/generated-notes.md
       - name: Verify the recorded CLI manifest
-        if: inputs.joint && inputs.channel == 'alpha' && inputs.recovery_tag == ''
+        if: inputs.planned && inputs.channel == 'alpha' && inputs.recovery_tag == ''
         env:
           ACCEPTED_CLI_SHA256: ${{ inputs.accepted_cli_sha256 }}
         run: |
           actual=$(sha256sum dist/cli-input/release-manifest.json)
           test "${actual%% *}" = "$ACCEPTED_CLI_SHA256"
       - uses: actions/download-artifact@v4
-        if: inputs.joint && inputs.channel == 'alpha' && inputs.recovery_tag == ''
+        if: inputs.planned && inputs.channel == 'alpha' && inputs.recovery_tag == ''
         with:
           pattern: desktop-*64
           path: dist/desktop-build-artifacts
       - uses: actions/download-artifact@v4
-        if: inputs.joint && inputs.channel == 'stable'
+        if: inputs.planned && inputs.channel == 'stable'
         with:
-          name: joint-release-plan
-          path: dist/joint-plan
+          name: desktop-release-plan
+          path: dist/desktop-plan
       - name: Acquire the selected published Alpha assets
-        if: inputs.joint && inputs.channel == 'stable'
+        if: inputs.planned && inputs.channel == 'stable'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist/cli-input
-          cp dist/joint-plan/cli-manifest.json dist/cli-input/release-manifest.json
-          python3 "$RELEASE_TOOLS/release/joint_plan.py" fetch-stable --plan dist/joint-plan/plan.json \
+          cp dist/desktop-plan/cli-manifest.json dist/cli-input/release-manifest.json
+          python3 "$RELEASE_TOOLS/release/joint_plan.py" fetch-stable --plan dist/desktop-plan/plan.json \
             --output dist/catalogue --cli-manifest dist/cli-input/release-manifest.json \
-            --acceptance dist/joint-plan/stable-acceptance.json
+            --acceptance dist/desktop-plan/stable-acceptance.json
       - name: Acquire exact accepted native candidate and locked CLI
-        if: ${{ inputs.recovery_tag == '' && (!inputs.joint || inputs.channel == 'alpha') }}
+        if: ${{ inputs.recovery_tag == '' && (!inputs.planned || inputs.channel == 'alpha') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
-          IN_RUN_BUILD: ${{ inputs.joint && inputs.channel == 'alpha' }}
+          IN_RUN_BUILD: ${{ inputs.planned && inputs.channel == 'alpha' }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           metadata="$DESKTOP_SOURCE_ROOT/release/products.toml"
@@ -297,7 +297,7 @@ jobs:
             echo "$MANIFEST_DIGEST  $manifest" | sha256sum --strict --check
           fi
       - name: Stage GitHub attachments and publish origin, or verify the draft for promotion
-        if: ${{ inputs.recovery_tag == '' && (!inputs.joint || inputs.channel == 'alpha') }}
+        if: ${{ inputs.recovery_tag == '' && (!inputs.planned || inputs.channel == 'alpha') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHANNEL: ${{ inputs.channel }}
@@ -378,7 +378,7 @@ jobs:
           print("Verified deployed Desktop aggregate limit: 640 MiB")
           PY
       - name: Publish previously staged packages and register numbered build
-        if: inputs.operation == 'publish' && (inputs.recovery_tag != '' || (inputs.joint && inputs.channel == 'stable'))
+        if: inputs.operation == 'publish' && (inputs.recovery_tag != '' || (inputs.planned && inputs.channel == 'stable'))
         env:
           UNIC_MIRROR_PUBLIC_KEY: ${{ vars.UNIC_MIRROR_PUBLIC_KEY }}
           UNIC_UPDATE_PRIVATE_KEY: ${{ secrets.UNIC_UPDATE_PRIVATE_KEY }}
@@ -400,8 +400,8 @@ jobs:
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
           CHANNEL: ${{ inputs.channel }}
           EXPECTED_REVISION: ${{ inputs.expected_revision }}
-          FORWARD_ONLY: ${{ inputs.joint || inputs.expected_source != '' }}
-          JOINT: ${{ inputs.joint }}
+          FORWARD_ONLY: ${{ inputs.planned || inputs.expected_source != '' }}
+          PLANNED: ${{ inputs.planned }}
           STABLE_ACCEPTANCE: ${{ inputs.stable_acceptance }}
         run: |
           python3 - <<'PY'
@@ -420,8 +420,8 @@ jobs:
             args+=(--forward-only)
           fi
           if [[ "$CHANNEL" == stable ]]; then
-            if [[ "$JOINT" == true ]]; then
-              cp dist/joint-plan/stable-acceptance.json dist/stable-acceptance.json
+            if [[ "$PLANNED" == true ]]; then
+              cp dist/desktop-plan/stable-acceptance.json dist/stable-acceptance.json
             else
               printf '%s\n' "$STABLE_ACCEPTANCE" > dist/stable-acceptance.json
             fi
@@ -457,7 +457,7 @@ jobs:
           jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/github-page/github-receipt.json |
             gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
       - name: Record the verified Alpha selection
-        if: inputs.joint && inputs.operation == 'promote' && inputs.channel == 'alpha'
+        if: inputs.planned && inputs.operation == 'promote' && inputs.channel == 'alpha'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -466,7 +466,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ inputs.joint && format('desktop-delivery-{0}-{1}', inputs.operation, github.run_attempt) || 'desktop-delivery-receipt' }}
+          name: ${{ inputs.planned && format('desktop-delivery-{0}-{1}', inputs.operation, github.run_attempt) || 'desktop-delivery-receipt' }}
           path: |
             dist/publication.json
             dist/promotion.json

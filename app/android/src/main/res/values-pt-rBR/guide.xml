@@ -59,4 +59,5 @@
     <string name="guide_both_hint">Permita conexões entre redes para sincronizar ao trocar de rede.</string>
     <string name="guide_sync">Sincronização</string>
     <string name="guide_report">Compartilhar dados de uso</string>
+    <string name="guide_replay">Refazer configuração inicial</string>
 </resources>

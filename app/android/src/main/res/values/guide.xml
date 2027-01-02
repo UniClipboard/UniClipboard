@@ -59,4 +59,5 @@
     <string name="guide_both_hint">Allow cross-network connections to keep syncing when you switch networks.</string>
     <string name="guide_sync">Device sync</string>
     <string name="guide_report">Share usage data</string>
+    <string name="guide_replay">Replay setup</string>
 </resources>

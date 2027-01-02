@@ -656,6 +656,10 @@ path interpolation and text transforms in both directions. Setup delegates priva
 and pairing to the existing section controller and reads host permissions again
 after returning from system UI. Completing the summary records a local flag.
 An external share can enter the send flow without completing setup.
+Developer settings can replay setup in the current session without clearing that
+flag. The same secure Nearby window spans tab selection, startup and discovery.
+Cross-network setup lists only requests awaiting approval. The Devices tab owns
+the list of paired devices.
 
 The iOS history view reserves a noninteractive placeholder for each confirmed
 Photos selection while the host stages and commits the file. After commit,

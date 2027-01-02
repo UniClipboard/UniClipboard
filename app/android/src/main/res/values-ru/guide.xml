@@ -59,4 +59,5 @@
     <string name="guide_both_hint">Разрешите подключение между сетями для синхронизации при смене сети.</string>
     <string name="guide_sync">Синхронизация</string>
     <string name="guide_report">Отправка статистики</string>
+    <string name="guide_replay">Повторить начальную настройку</string>
 </resources>

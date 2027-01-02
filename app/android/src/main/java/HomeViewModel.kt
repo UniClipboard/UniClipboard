@@ -222,6 +222,11 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onAction(action: HomeAction, feedbackMs: Long) {
         when (action) {
+            HomeAction.ReplayGuide -> if (!BuildConfig.LAB && !showGuide &&
+                sections.state.page == SettingPage.Developer && !sections.state.saving) {
+                // Replaying is session-only. Leaving halfway must not reset completed setup.
+                showGuide = true
+            }
             HomeAction.Retry -> connect()
             HomeAction.Search -> search(SearchState(active = true))
             HomeAction.ExitSearch -> search(SearchState())

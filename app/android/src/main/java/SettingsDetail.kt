@@ -142,6 +142,11 @@ internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boole
             }
         }
         SettingPage.Developer -> {
+            if (!BuildConfig.LAB) Group {
+                SettingRow(stringResource(R.string.guide_replay), icon = "replay", enabled = enabled) {
+                    onAction(HomeAction.ReplayGuide)
+                }
+            }
             TransportSettings(data, enabled, save)
             SmoothnessSettings(section.smoothness, onAction)
         }

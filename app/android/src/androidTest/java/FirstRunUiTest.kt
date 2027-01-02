@@ -60,6 +60,56 @@ class FirstRunUiTest {
         }
     }
 
+    @Test fun openingDiscoveryKeepsOneRadarAcrossTabSwitchAndFirstResult() {
+        var section by mutableStateOf(SectionState(AppTab.Settings, SettingPage.Privacy))
+        val actions = mutableListOf<HomeAction>()
+        ui.setContent {
+            FixtureTheme {
+                GuidePairing(GuideStep.Nearby, section, true, { actions.add(it) }, {}) {}
+            }
+        }
+        fun radarId(): Int {
+            text(R.string.near_unavailable).assertDoesNotExist()
+            text(R.string.guide_cross).assertIsDisplayed()
+            return text(R.string.guide_searching).assertIsDisplayed().fetchSemanticsNode().id
+        }
+        val initial = radarId()
+        ui.runOnIdle {
+            assertTrue(actions.isEmpty())
+            section = section.navigate(AppTab.Devices)
+        }
+        assertEquals(initial, radarId())
+        ui.runOnIdle {
+            assertEquals(listOf(PairingAction.Nearby), actions)
+            section = section.copy(pairing = PairingPanel.Working)
+        }
+        assertEquals(initial, radarId())
+        ui.runOnIdle { section = section.copy(pairing = NearbyView("ready", "2846")) }
+        assertEquals(initial, radarId())
+        ui.onNodeWithText("2846").assertIsDisplayed()
+    }
+
+    @Test fun crossNetworkShowsOnlyRequestsNeedingReview() {
+        val trusted = DeviceRow("known", 1, "Already paired", "", true, false, "", "", emptyList())
+        val pending = DeviceRow("new", 1, "Review me", "fixture", false, true, "", "",
+            listOf(DevicePath("p", 1, "builtin.tailcat", false, false, false, pending = true)))
+        val data = SectionData("1", "", "", "", listOf(trusted, pending), emptyList(), emptySet(),
+            false, RoutePolicy(), false, 0, 0, emptyList(), 0, 0)
+        val actions = mutableListOf<HomeAction>()
+        ui.setContent {
+            FixtureTheme {
+                GuidePairing(GuideStep.Cross, SectionState(AppTab.Devices, data = data),
+                    true, { actions.add(it) }, {}) {}
+            }
+        }
+        ui.onNodeWithText(trusted.name).assertDoesNotExist()
+        text(R.string.pair_scan).assertIsDisplayed()
+        text(R.string.guide_code).assertIsDisplayed()
+        text(R.string.pair_show).assertIsDisplayed()
+        ui.onNodeWithText(pending.name).performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(listOf(SectionAction.Device(pending.id)), actions) }
+    }
+
     @Test fun unavailableNearbyOffersCrossNetworkWithoutStartingPairing() {
         var step by mutableStateOf(GuideStep.Nearby)
         val actions = mutableListOf<HomeAction>()

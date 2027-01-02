@@ -436,6 +436,26 @@ class SectionUiTest {
         ui.runOnIdle { assertEquals(listOf(SectionAction.RefreshFrames, SectionAction.ResetFrames), actions) }
     }
 
+    @Test fun developerSettingsOfferSetupReplayOutsideLab() {
+        val data = runBlocking { repository.load(AppTab.Settings, null) }
+        val actions = mutableListOf<HomeAction>()
+        var page by mutableStateOf(SettingPage.Network)
+        ui.setContent {
+            MaterialTheme {
+                HomeContent(HomeUiState(ready = true,
+                    section = SectionState(AppTab.Settings, page, data = data)),
+                    { actions.add(it) })
+            }
+        }
+        val replay = ui.onNodeWithText(label(R.string.guide_replay))
+        replay.assertDoesNotExist()
+        ui.runOnIdle { page = SettingPage.Developer }
+        if (BuildConfig.LAB) replay.assertDoesNotExist() else {
+            replay.performScrollTo().performClick()
+            ui.runOnIdle { assertEquals(listOf(HomeAction.ReplayGuide), actions) }
+        }
+    }
+
     @Test fun switchesDispatchVersionedChangesAndKeepLastChannel() {
         val data = runBlocking { repository.load(AppTab.Settings, null) }
         var page by mutableStateOf(SettingPage.Sync)

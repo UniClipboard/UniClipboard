@@ -121,12 +121,10 @@ internal fun GuidePairing(
                         dispatch(PairingAction.Show)
                     }
                 }
-                data?.devices?.filter { it.canReviewCode || it.trusted }?.forEach { row ->
-                    SettingRow(row.name, stringResource(when {
-                        row.canReviewCode -> R.string.pair_approve
-                        row.online -> R.string.sec_connected
-                        else -> R.string.guide_paired
-                    }), "devices", enabled = enabled) { dispatch(SectionAction.Device(row.id)) }
+                data?.devices?.filter { it.canReviewCode }?.forEach { row ->
+                    SettingRow(row.name, stringResource(R.string.pair_approve), "devices", enabled = enabled) {
+                        dispatch(SectionAction.Device(row.id))
+                    }
                 }
                 if (section.failed) Text(stringResource(R.string.pair_failed))
             }
@@ -134,20 +132,34 @@ internal fun GuidePairing(
         if (panel != null && panel !is NearbyView) PairingDialog(panel, dispatch)
         return
     }
-    LaunchedEffect(ready) {
-        if (ready && panel == null && !permissionNeeded) dispatch(PairingAction.Nearby)
+    val onDevices = section.tab == AppTab.Devices
+    var interrupted by remember { mutableStateOf(false) }
+    LaunchedEffect(ready, onDevices) {
+        if (ready && onDevices && panel == null && !permissionNeeded) {
+            interrupted = false
+            dispatch(PairingAction.Nearby)
+        }
     }
     val retry: () -> Unit = { if (permissionNeeded) access.launch(permission) else dispatch(PairingAction.Nearby) }
-    if (panel is NearbyView && panel.status in setOf("scanning", "ready", "connecting", "review")) {
+    // Keep a single secure window and radar while the tab changes and discovery starts.
+    // A closed window must not look like a new scan after focus loss.
+    val discovery = when {
+        panel is NearbyView && panel.status in setOf("scanning", "ready", "connecting", "review") -> panel
+        panel == PairingPanel.Working || (panel == null && !interrupted && !permissionNeeded && ready) ->
+            remember { NearbyView("scanning") }
+        else -> null
+    }
+    if (discovery != null) {
         Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             val window = LocalWindowInfo.current
             LaunchedEffect(window) {
                 snapshotFlow { window.isWindowFocused }.first { it }
                 snapshotFlow { window.isWindowFocused }.first { !it }
+                interrupted = true
                 dispatch(PairingAction.Close)
             }
-            GuideDiscovery(panel, dispatch, back, later, cross)
+            GuideDiscovery(discovery, dispatch, back, later, cross)
         }
     } else if ((panel as? NearbyView)?.status == "connected") {
         GuidePage(R.string.sec_connected, R.string.guide_success, back, actions = {
@@ -161,31 +173,24 @@ internal fun GuidePairing(
             "duplicate" -> R.string.near_duplicate
             else -> if (permissionNeeded) R.string.near_permission else R.string.near_unavailable
         }
-        val opening = panel == PairingPanel.Working
-        val blocked = message == R.string.near_permission && !opening
-        GuidePage(if (blocked) R.string.guide_blocked else R.string.near_title, when {
-            opening -> R.string.guide_searching
-            blocked -> R.string.guide_blocked_body
-            else -> message
-        }, back, later, actions = {
+        val blocked = message == R.string.near_permission
+        GuidePage(if (blocked) R.string.guide_blocked else R.string.near_title,
+            if (blocked) R.string.guide_blocked_body else message, back, later, actions = {
             GuideButton(R.string.guide_cross, click = cross)
             if (blocked && panel is NearbyView && panel.status == "permission" &&
                 (Build.VERSION.SDK_INT < 37 || permissionNeeded)) {
                 TextButton({ dispatch(SectionAction.Visit(Destination.AppInfo)) }) {
                     Text(stringResource(R.string.sec_open_settings))
                 }
-            } else if (!opening && message != R.string.near_unsupported) {
+            } else if (message != R.string.near_unsupported) {
                 TextButton(if (ready) retry else refresh) {
                     Text(stringResource(if (blocked && permissionNeeded) R.string.guide_allow else R.string.sec_refresh))
                 }
             }
         }) {
-            if (opening) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
-            else {
-                PairingIllustration("devices")
-                Text(stringResource(R.string.guide_fallback), Modifier.padding(horizontal = 30.dp).fillMaxWidth(),
-                    textAlign = TextAlign.Center)
-            }
+            PairingIllustration("devices")
+            Text(stringResource(R.string.guide_fallback), Modifier.padding(horizontal = 30.dp).fillMaxWidth(),
+                textAlign = TextAlign.Center)
         }
     }
 }

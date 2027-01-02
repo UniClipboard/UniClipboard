@@ -132,7 +132,9 @@ internal fun GuideRow(icon: String, title: Int, detail: Int? = null, action: Int
 @Composable
 internal fun FirstRun(state: HomeUiState, dispatch: (HomeAction) -> Unit, finish: () -> Unit) {
     MaterialExpressiveTheme(colorScheme = MaterialTheme.colorScheme) {
-        Surface(Modifier.fillMaxSize()) { GuideFlow(state, dispatch, finish) }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
+            GuideFlow(state, dispatch, finish)
+        }
     }
 }
 
@@ -177,9 +179,7 @@ private fun GuideFlow(state: HomeUiState, dispatch: (HomeAction) -> Unit, finish
         }
     }
     when (step) {
-        GuideStep.Intro -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
-            GuideIntro { step = first }
-        }
+        GuideStep.Intro -> GuideIntro { step = first }
         GuideStep.Privacy -> {
             var pending by remember { mutableStateOf<SettingChange.Telemetry?>(null) }
             val choice = data?.telemetry
@@ -223,7 +223,7 @@ private fun GuideFlow(state: HomeUiState, dispatch: (HomeAction) -> Unit, finish
                 if (!enabled && !section.failed && !state.failed) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-        GuideStep.Nearby, GuideStep.Cross -> if (section.tab == AppTab.Devices) {
+        GuideStep.Nearby, GuideStep.Cross -> {
             GuidePairing(step, section, state.ready, dispatch, refresh) { step = it }
         }
         GuideStep.Permissions, GuideStep.Summary -> {

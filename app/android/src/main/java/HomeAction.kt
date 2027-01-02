@@ -1,6 +1,7 @@
 package app.uniclipboard.engine
 
 internal sealed interface HomeAction {
+    data object ReplayGuide : HomeAction
     data object Retry : HomeAction
     data object Search : HomeAction
     data object ExitSearch : HomeAction

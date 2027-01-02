@@ -59,4 +59,5 @@
     <string name="guide_both_hint">允许跨网连接后，切换网络也能同步。</string>
     <string name="guide_sync">设备同步</string>
     <string name="guide_report">分享使用数据</string>
+    <string name="guide_replay">重新体验首次引导</string>
 </resources>

@@ -387,11 +387,20 @@ func testCLIClipboardPolicy(ctx context.Context, t *testing.T, cli, socket strin
 		}
 	}
 	defer func() {
-		if state, err := client.Service(ctx); err == nil {
-			if client.StopService(ctx, state.ID) == nil {
-				waitDaemonExit(t, state.PID)
-			}
+		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		state, err := client.Service(stop)
+		if errors.Is(err, api.ErrNoDaemon) {
+			return
 		}
+		if err == nil {
+			err = client.StopService(stop, state.ID)
+		}
+		if err != nil {
+			t.Errorf("clean up CLI daemon: %v", err)
+			return
+		}
+		waitDaemonExit(t, state.PID)
 	}()
 	if run("", "start", "--clipboard") == nil {
 		t.Fatal("removed clipboard option still accepted")

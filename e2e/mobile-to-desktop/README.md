@@ -98,7 +98,7 @@ recovery. `shizuku` requires binder death, reconnection and a new delivery.
 It checks backgrounding, screen lock, unlock and delivery with the same sync
 process. Require each selected stage and the final `PASS` after cleanup.
 Stop both disposable guests after testing. For R02, R08 and R10 also run
-the [host instrumentation](../../app/android/README.md#后台剪贴板恢复).
+the [host instrumentation](../../app/android/README.md#background-clipboard-recovery).
 
 ## Android photo library
 

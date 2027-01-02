@@ -377,7 +377,7 @@ and disabled controls and repeated selections send no changes.
 
 ### Android background clipboard resume
 
-E3, F2. Run [ClipboardResumeTest.wifiResume](../app/android/README.md#后台剪贴板恢复)
+E3, F2. Run [ClipboardResumeTest.wifiResume](../app/android/README.md#background-clipboard-recovery)
 explicitly on an isolated Dev emulator. `CurrentRead`, `BaselineOnly`,
 `Aligned` and `Progress` cover late callbacks, paused copies, Engine ticket
 admission and fresh copies after network changes and lost results. The OS

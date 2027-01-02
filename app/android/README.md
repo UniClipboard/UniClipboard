@@ -250,9 +250,9 @@ adb -s "$SERIAL" shell am instrument -w app.uniclipboard.android.dev.test/androi
 
 [Compose 组件测试](src/androidTest/java/HomeUiTest.kt)覆盖搜索焦点与 Tab、选中语义、来源与压缩包查询、多选发送限制、短窗口和长文本分块。双端收发需要单独验证。人工复测时，将模拟器调到 320 dp 宽、1.35 倍字号和俄语，打开分词草稿后横屏调起键盘，检查输入框和主操作。切换至平板宽度和巴西葡萄牙语后，核对草稿仍在。
 
-### 后台剪贴板恢复
+### Background clipboard recovery
 
-仅在已安装上述 Dev 和测试 APK、已连接 Wi-Fi 且可切换到移动网络的独占空白模拟器上运行。用例会更改应用偏好并反复开关模拟器 Wi-Fi。常规套件不传 `disposableWifi` 时跳过此项。
+Use an exclusive disposable emulator with the Dev and test APKs installed, Wi-Fi connected and mobile data available. The test changes app preferences and repeatedly toggles Wi-Fi. Regular runs skip it unless `disposableWifi` is set to `true`.
 
 ```bash
 adb -s "${SERIAL:?}" shell am instrument -w -e disposableWifi true -e cycles 10 \
@@ -260,7 +260,7 @@ adb -s "${SERIAL:?}" shell am instrument -w -e disposableWifi true -e cycles 10 
   app.uniclipboard.android.dev.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-先验证允许移动数据时切网不暂停，再验证仅 Wi-Fi 模式下暂停和恢复。使用合成文本和 PNG 快照检查历史、过期回调、临时文件清理和 Engine 写入许可。最后模拟观察位置丢失和上报结果丢失，确认下一次复制可用。实际 Shizuku 读取、远端自动写入和系统粘贴使用[双端测试](../../e2e/mobile-to-desktop/README.md#android-wi-fi-resume)。
+Check that mobile data keeps sync active, then verify suspension and recovery in Wi-Fi-only mode. Synthetic text and PNG snapshots exercise history, stale callbacks, temporary file cleanup and Engine write authorization. After a lost observation position or acknowledgement, the next copy must work. Use the [two-device replay](../../e2e/mobile-to-desktop/README.md#android-wi-fi-resume) for Shizuku reads, automatic remote writes and system paste.
 
 ## 实验限制
 

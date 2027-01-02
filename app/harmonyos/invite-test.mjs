@@ -74,7 +74,7 @@ await request(endpoint, {
     startTime, endTime: startTime + 14 * 86400000, testDesc,
     testTaskInfo: {
       groupInfos: [{ groupId, groupName: 'Unic CI', bind: 1 }],
-      displayArea: '1', needShareLink: 0, needNotify: 0,
+      displayArea: '1', needShareLink: 1, needNotify: 0,
     },
   },
 }, {}, 'PUT')

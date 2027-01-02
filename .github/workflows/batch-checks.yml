@@ -13,7 +13,7 @@ on:
       release_intent:
         type: choice
         description: Package acceptance for release_source only. Scheduled batches always run all checks.
-        options: [both, mobile, desktop]
+        options: [both, cli, desktop, mobile, ios, android, harmonyos]
         default: both
       release_source:
         type: string
@@ -44,6 +44,8 @@ jobs:
       actions: read
     outputs:
       intent: ${{ steps.batch.outputs.intent }}
+      checks: ${{ steps.batch.outputs.checks }}
+      platforms: ${{ steps.batch.outputs.platforms }}
       source: ${{ steps.batch.outputs.source }}
       base: ${{ steps.batch.outputs.base }}
       repair: ${{ steps.batch.outputs.repair }}
@@ -61,7 +63,7 @@ jobs:
 
   full:
     needs: claim
-    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent == 'full'
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'full')
     permissions:
       actions: read
       contents: read
@@ -75,14 +77,56 @@ jobs:
 
   formal:
     needs: claim
-    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent == 'full'
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'formal')
     uses: ./.github/workflows/formal-checks.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
 
+  cli:
+    needs: claim
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'cli')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.claim.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.4'
+          package-manager-cache: false
+      - name: Verify CLI packaging, upgrade and npm publication locally
+        run: python3 -B e2e/release/run.py
+      - name: Verify production headless binaries
+        if: needs.claim.outputs.intent != 'full'
+        run: make headless-e2e
+
+  harmonyos:
+    needs: claim
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'harmonyos')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.claim.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Check HarmonyOS invitation release preparation
+        run: python3 -m unittest e2e.release.prepare_release_test.PrepareReleaseScriptTests.test_harmonyos_invitation_lifecycle
+
   desktop_designspec:
     needs: claim
-    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'desktop_designspec')
     uses: ./.github/workflows/desktop-designspec.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
@@ -90,29 +134,30 @@ jobs:
 
   packages:
     needs: claim
-    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'packages')
     uses: ./.github/workflows/package-acceptance.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
 
   mobile:
     needs: claim
-    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'desktop'
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'mobile')
     uses: ./.github/workflows/check-mobile.yml
     with:
+      platforms: ${{ needs.claim.outputs.platforms }}
       packages_only: ${{ needs.claim.outputs.intent != 'full' }}
       source_sha: ${{ needs.claim.outputs.source }}
 
   nix:
     needs: claim
-    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'nix')
     uses: ./.github/workflows/check-nix.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
 
   vendor:
     needs: claim
-    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
+    if: needs.claim.outputs.source != '' && contains(fromJSON(needs.claim.outputs.checks), 'vendor')
     uses: ./.github/workflows/check-nix-vendor.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
@@ -121,7 +166,7 @@ jobs:
     concurrency:
       group: full-checks-ledger
       queue: max
-    needs: [claim, full, formal, desktop_designspec, packages, mobile, nix, vendor]
+    needs: [claim, full, formal, cli, harmonyos, desktop_designspec, packages, mobile, nix, vendor]
     if: always() && needs.claim.result == 'success' && needs.claim.outputs.source != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -138,13 +183,6 @@ jobs:
           RELEASE_SOURCE: ${{ inputs.release_source }}
           SOURCE_SHA: ${{ needs.claim.outputs.source }}
           CHECK_RESULTS: ${{ toJSON(needs) }}
-          SUCCESS: >-
-            ${{ needs.full.result == (needs.claim.outputs.intent == 'full' && 'success' || 'skipped') &&
-                needs.formal.result == needs.full.result &&
-                needs.mobile.result == (needs.claim.outputs.intent == 'desktop' && 'skipped' || 'success') &&
-                needs.packages.result == (needs.claim.outputs.intent == 'mobile' && 'skipped' || 'success') &&
-                needs.desktop_designspec.result == needs.packages.result &&
-                needs.nix.result == needs.packages.result && needs.vendor.result == needs.packages.result }}
         run: python3 -B tools/ci/pr_batch.py finish
 
   repair:

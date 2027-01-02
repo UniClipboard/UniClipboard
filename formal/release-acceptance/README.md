@@ -2,8 +2,11 @@
 
 Run `go run ./tools/formalcheck all release-acceptance` with the pinned
 [Java and TLC versions](../README.md). The model starts with one ten-PR
-batch in flight and three claims for the same source. Each claim needs
-its own checks. Products are Desktop, Mobile and joint acceptance.
+batch in flight and four claims for the same source. CLI represents an independent product.
+The native pair represents iOS and Android. A combined mobile receipt covers
+both native platforms. Separate receipts cannot authorize the combined release.
+Scope rejects cross-product admission under the crossProduct mutation.
+The offline replay covers Desktop, HarmonyOS and exact job selection.
 
 Check finishes the work. Record represents one successful serialized
 ledger write. The durable record set must include every completed write.

@@ -118,13 +118,15 @@ Reject an unmerged head, an ambiguous association or a changed tree.
 
 In `full-checks.json`, select the
 exact source or the nearest first-parent ancestor with applicable evidence.
-A newer joint claim supersedes earlier single-product claims. Keep their
-outcomes for audit. For each revision, prefer a current matching
-`packages` intent, then a joint `both`
-record, then a full `gates` record. Require the selected record to pass.
-A joint request requires one joint or full result. A single-product result
-cannot cover the other product or advance the ten-PR cursor. Require every
-selected workflow to succeed and every omitted workflow to be skipped.
+Use the [release matrix](../architecture/releases.md#ten-merged-prs) for job selection
+and finalization. Prefer an exact product claim, then a covering mobile claim
+for iOS, Android or HarmonyOS, then `both`, then a full result. A broader
+claim supersedes narrower claims for the same revision. Preserve their outcomes
+for audit. Require one successful covering result for a combined release.
+Separate successes cannot be combined. Require explicit CLI and HarmonyOS job
+evidence for those products. Require the corresponding pixel evidence for
+Desktop and iOS. Require every selected job to succeed and every omitted job
+to be skipped. No product claim may advance the ten-PR cursor.
 Verify the repository's successful `main`
 `batch-checks.yml` run against the recorded run ID, controller SHA and attempt.
 Never fall back past a failed record or borrow a newer build's result.

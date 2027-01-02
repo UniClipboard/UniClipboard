@@ -8,10 +8,10 @@ import sys
 import time
 from pathlib import Path
 
-from pr_batch import WORKFLOW, git, ledger, read, release_intent
+from pr_batch import MOBILE, SCOPES, WORKFLOW, git, ledger, read, release_intent
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
-from release_source import check_release_base, equivalent, require_source  # noqa: E402
+from release_source import BRANCH_RE, check_release_base, equivalent, require_source  # noqa: E402
 
 API = f"repos/{ledger.REPO}/actions"
 
@@ -48,13 +48,15 @@ def latest(state, source, intent="full"):
     packages = state.get("packages", {}) if intent != "full" else {}
     def lookup(sha):
         scopes = packages.get(sha, {})
-        for scope in (intent, "both"):
+        candidates = (intent, "mobile", "both") if intent in MOBILE else (intent, "both")
+        for scope in candidates:
             if scope in scopes:
                 proof = scopes[scope]
                 if proof["source"] != sha or proof["intent"] != scope:
                     raise ValueError("invalid package verification scope")
                 if "superseded_by" in proof:
-                    if scope == "both" or proof["superseded_by"] != scopes["both"]["run"]:
+                    if not any(set(SCOPES[scope]) < set(SCOPES[owner])
+                               and row["run"] == proof["superseded_by"] for owner, row in scopes.items()):
                         raise ValueError("invalid joint verification owner")
                     continue
                 return proof
@@ -91,10 +93,14 @@ def green(state, source, intent="full", anchor=None):
     proof = latest(state, source, intent)
     if not proof or proof["status"] != "success":
         return False
-    # Older successful package and full runs did not require the pixel suite.
-    if intent != "mobile" and proof.get("desktop_designspec") is not True:
+    # A historical joint run did not exercise the standalone package jobs.
+    products = SCOPES[intent]
+    for product in ("cli", "harmonyos"):
+        if product in products and product not in proof.get("checks", []):
+            return False
+    if "desktop" in products and proof.get("desktop_designspec") is not True:
         return False
-    if intent != "desktop" and proof.get("ios_pixels") != proof["source"]:
+    if "ios" in products and proof.get("ios_pixels") != proof["source"]:
         return False
     if not equivalent(proof["source"], source):
         return False
@@ -133,14 +139,14 @@ def wait(run, deadline):
 
 
 def wait_for_current(run, deadline, source, intent, anchor):
-    outcome = wait(run, deadline)
-    state = read()[1]
-    # A joint claim can replace either an existing run or our own dispatch.
-    proof = latest(state, source, intent)
-    if proof and proof["status"] == "running" and proof["run"] != run:
-        run = proof["run"]
+    # A platform run may be superseded by mobile and then by both.
+    while True:
         outcome = wait(run, deadline)
         state = read()[1]
+        proof = latest(state, source, intent)
+        if not proof or proof["status"] != "running" or proof["run"] == run:
+            break
+        run = proof["run"]
     if outcome != "success" and not green(state, source, intent, anchor):
         raise RuntimeError(f"verification {run} ended with {outcome}")
     return state
@@ -191,4 +197,10 @@ def ensure(source, intent):
 if __name__ == "__main__":
     if os.environ["GITHUB_REPOSITORY"] != ledger.REPO or os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("release verification must run from the trusted main workflow")
-    ensure(sys.argv[1], release_intent(sys.argv[2]))
+    requested = sys.argv[2]
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+        branch = BRANCH_RE.fullmatch(requested)
+        if not branch:
+            raise ValueError("invalid release branch")
+        requested = branch["platform"]
+    ensure(sys.argv[1], release_intent(requested))

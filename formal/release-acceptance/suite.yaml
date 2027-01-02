@@ -10,8 +10,16 @@ groups:
         config: |
           SPECIFICATION Spec
           CONSTANT Fault = "none"
-          INVARIANT CursorOwner Gate SameIPA NoLoss
+          INVARIANT CursorOwner Gate Scope SameIPA NoLoss
           PROPERTY Progress NoRepeat
+      - name: crossProduct
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Scope is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "crossProduct"
+          INVARIANT Scope
       - name: early
         kind: mutate
         allow_terminal: true

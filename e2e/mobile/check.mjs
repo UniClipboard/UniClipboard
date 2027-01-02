@@ -6,10 +6,14 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
+const platforms = JSON.parse(process.env.MOBILE_PLATFORMS || '["ios","android"]');
+if (!Array.isArray(platforms) || !platforms.length || platforms.some(p => !["ios", "android"].includes(p))) {
+  throw new Error("Invalid mobile acceptance platforms");
+}
 const root = resolve(import.meta.dirname, "../..");
 execFileSync(process.execPath, ["--test", "app/mobile/e2e/fixtures/perf/history.test.mjs"], { cwd: root, stdio: "inherit" });
-execFileSync("python3", ["-B", "e2e/mobile/ios_gate/coverage.py"], { cwd: root, stdio: "inherit" });
-const paths = ["e2e/ios-sync-latency/send.mjs"];
+if (platforms.includes("ios")) execFileSync("python3", ["-B", "e2e/mobile/ios_gate/coverage.py"], { cwd: root, stdio: "inherit" });
+const paths = platforms.includes("ios") ? ["e2e/ios-sync-latency/send.mjs"] : [];
 for (const dir of ["app/mobile/e2e/flows", "app/mobile/e2e/perf/flows", "e2e/mobile-to-desktop/flows"]) {
   for (const file of readdirSync(join(root, dir))) {
     if (/\.ya?ml$/.test(file)) throw new Error("Unmigrated flow in " + dir);
@@ -35,7 +39,7 @@ const hostEnv = Object.fromEntries(["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"]
   .filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]));
 
 // Ask the installed runner to collect the actual test modules on a host without simulators.
-for (const platform of ["ios", "android"]) {
+for (const platform of platforms) {
   for (const file of ["", "app/mobile/e2e/flows/live-setup.mjs"]) {
     const output = execFileSync(process.execPath, ["node_modules/.bin/e2e", "list"], {
       cwd: import.meta.dirname, encoding: "utf8",

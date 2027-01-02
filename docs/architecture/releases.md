@@ -246,7 +246,10 @@ concurrently. The claim, record and repair jobs share the
 latest state inside the group and retain the expected-head check. Long
 build and test jobs do not hold that group. Each reusable package workflow
 queues callers for the same SHA. All waits share a 110-minute deadline.
-A joint claim supersedes older single-product claims without deleting them.
+A broader claim supersedes narrower claims without deleting them.
+After each run finishes, the gate rereads the ledger and waits for any
+replacement under the original deadline, including a platform run
+superseded first by mobile and then by all products.
 Their finalizers may still record their own results. A later joint failure
 prevents reuse of those older receipts.
 
@@ -331,18 +334,28 @@ intent. The gate emits the exact accepted `source_sha`. An explicit
 The gate rejects stale or superseded workflow attempts. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
 dispatches `batch-checks.yml` on `main` with `release_source` and `release_intent`.
 
-| Intent | Callers | Required workflows |
-|---|---|---|
-| `mobile` | Android, iOS and joint mobile releases | Mobile bundle and native acceptance with E2E preflight and both iOS and Android pixel checks |
-| `desktop` | Desktop and CLI releases | Package process acceptance, full Desktop DesignSpec, Nix flake and vendor checks |
-| `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows including mobile pixel checks and full Desktop DesignSpec |
+The [batch controller](../../tools/ci/pr_batch.py) selects the jobs from the
+product chosen in Prepare Release. The merge workflow reads the same product
+from the validated release branch. Publication and promotion use that product
+again when checking the source.
 
-Desktop, CLI and joint releases require a successful record with
-`desktop_designspec: true`. Mobile and joint releases require a successful
-mobile workflow with `ios_pixels` equal to the verified source SHA. Full
-checks require both proofs. Missing, skipped, cancelled or failed checks cannot
-satisfy the corresponding requirement. A record that lacks required pixel
-evidence triggers fresh acceptance under the existing batch and source rules.
+| Intent | Callers | Required checks |
+|---|---|---|
+| `cli` | CLI release and promotion | CLI packaging, upgrade, local npm publication and headless E2E |
+| `desktop` | Desktop release and legacy upgrades | Package acceptance, Desktop DesignSpec, Nix flake and vendor checks |
+| `ios` | iOS release, promotion and App Store submission | Mobile preflight and iOS native tests with a source-bound pixel receipt |
+| `android` | Android release and F-Droid submission | Mobile preflight and Android native tests including emulator pixels |
+| `harmonyos` | HarmonyOS invitation release | Invitation release preparation and metadata validation |
+| `mobile` | Combined mobile release | Both native platforms and HarmonyOS invitation checks |
+| `both` | Manual acceptance with a release SHA and no product selection | All products |
+
+The native matrix contains only the selected platforms. Its preflight collects
+tests for those platforms. Only iOS runs the iOS coverage check. Each selected
+job must succeed and each unselected job must be skipped. Desktop requires
+`desktop_designspec: true`. iOS requires `ios_pixels` equal to the verified
+source SHA. Combined releases require all evidence for the selected products.
+The global batch block applies to every row, including CLI.
+
 The iOS pixel and native suites run sequentially on separate fresh simulators
 with the same verified application. This avoids relying on Settings to rediscover
 the paste permission entry after an uninstall and reinstall.

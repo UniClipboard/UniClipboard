@@ -65,7 +65,7 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
-      intent: desktop
+      intent: cli
       source_sha: ${{ needs.select.outputs.source_sha }}
   promote:
     needs: [select, release-gate]

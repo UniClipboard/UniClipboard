@@ -736,7 +736,8 @@ def smoke(args):
             ):
                 raise ValueError("native binary identity mismatch")
             if name == "unic":
-                config = run([executable, "--profile", "default", "config", "path"], timeout=10)
+                env = dict(os.environ, HOME=temporary, APPDATA=temporary, XDG_CONFIG_HOME=temporary)
+                config = run([executable, "--profile", "default", "config", "path"], env=env, timeout=10)
                 expected = "unic-development" if manifest["development"] else "unic"
                 if Path(config).parent.name != expected:
                     raise ValueError("CLI profile namespace does not match build mode")

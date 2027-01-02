@@ -129,6 +129,15 @@ func (d *Page) TargetItem(idPrefix string, t delivery.Target) desktopkit.Deliver
 	retryTarget := delivery.RetryTarget(t, external)
 	if t.TransportRoute == engineapi.RouteLANDirect {
 		name += " · " + d.tr("局域网直传")
+	} else if t.BackendID == engineapi.LANInstance {
+		switch t.TransportRoute {
+		case engineapi.RouteRelay:
+			name += " · " + d.tr("已切换到中转")
+		case engineapi.RouteP2P:
+			name += " · P2P"
+		case engineapi.RouteHybrid:
+			name += " · P2P + " + d.tr("中转")
+		}
 	}
 	item := desktopkit.DeliveryTargetItem{
 		ID:           delivery.ItemID(idPrefix, t),

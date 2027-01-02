@@ -18,6 +18,7 @@ type approvedSession interface {
 	Socket() (*landirect.PeerConn, bool)
 	Binding() (string, uint64)
 	Current() bool
+	ProbeGrant(context.Context) (bool, time.Duration)
 }
 
 func startApproved(ctx context.Context, session approvedSession, receiver clipReceiver) (*duplex, error) {
@@ -56,6 +57,7 @@ func (d *duplex) stopApproved() {
 type Approved struct {
 	*duplex
 	sessions   *Sessions
+	probeGrant func(context.Context) (bool, time.Duration)
 	preferred  bool
 	transcript [32]byte
 }
@@ -87,10 +89,15 @@ const (
 	ProbeCancelled      ProbeResult = "cancelled"
 )
 
+// ProbeTiming separates stream readiness from the local grant recheck.
+type ProbeTiming struct {
+	Network, DBWait, Authorization time.Duration
+}
+
 // Reachable checks the authenticated socket before any offer. Half-close
 // an empty stream: the peer releases it on EOF and returns a FIN. No
 // clipboard metadata, new wire message or background heartbeat is needed.
-func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-chan struct{}) ProbeResult {
+func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-chan struct{}, timing *ProbeTiming) ProbeResult {
 	budget := 500 * time.Millisecond
 	if !until.IsZero() {
 		budget = min(budget, time.Until(until))
@@ -112,6 +119,7 @@ func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-c
 	defer cancel()
 	deadline, _ := probe.Deadline()
 	// OpenStream and CloseWrite may themselves block on a stalled TCP writer.
+	start := time.Now()
 	done := make(chan ProbeResult, 1)
 	go func() {
 		defer a.running.Done()
@@ -127,16 +135,25 @@ func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-c
 		select {
 		case result = <-done:
 		default:
+			timing.Network = time.Since(start)
 			return ProbePeerFaster
 		}
 	case <-probe.Done():
 	}
+	timing.Network = time.Since(start)
 	if result == ProbeConnected && probe.Err() == nil {
-		if !a.Authorized() {
-			return ProbeConnectionLost
+		startAuth := time.Now()
+		ok, wait := a.probeGrant(probe)
+		timing.DBWait = wait
+		timing.Authorization = time.Since(startAuth) - wait
+		if err := probe.Err(); err != nil {
+			return probeFailure(err)
 		}
 		if !time.Now().Before(deadline) {
 			return ProbeTimeout
+		}
+		if !ok || a.ctx.Err() != nil || a.mux.IsClosed() {
+			return ProbeConnectionLost
 		}
 		return ProbeConnected
 	}

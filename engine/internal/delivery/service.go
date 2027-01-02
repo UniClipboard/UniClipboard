@@ -515,6 +515,7 @@ func (d *Dispatch) Report(k Target, u Update) {
 		rec := auditTarget(k)
 		switch {
 		case u.Route != "":
+			rec.ReasonCode = u.routeReason
 			resolved := s.obs.RecordTargetRoute(task.TraceID, task.AttemptID, rec, u.Route, func(effective string) string {
 				return s.auditTransportPath(k, effective, change.Path)
 			})

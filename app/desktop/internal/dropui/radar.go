@@ -205,6 +205,16 @@ func (v *View) avatar(k desktopkit.Kit, tr func(string) string, index int, d mod
 		v.avatarTarget(k, tr, d, state, actions, complete, scale)
 		k.Text(d.Name, desktopkit.TextProps{Emphasized: true, Truncate: true}).Style(s.MaxWidth(width-4), s.TextColor(ink.MixOklab(bg, .1)))
 		label := tr(d.Link)
+		if selected {
+			switch {
+			case state.Result.RouteLabel != "":
+				label = tr(state.Result.RouteLabel)
+			case state.Busy:
+				label = tr("正在选择传输路径")
+			default:
+				label = tr("传输路径未知")
+			}
+		}
 		color := ink.MixOklab(bg, .41)
 		if selected && state.Busy && state.Result.Total > 0 {
 			label = fmt.Sprintf("%.0f%% · %s", 100*float64(state.Result.Sent)/float64(state.Result.Total), label)

@@ -397,6 +397,9 @@ deadline. A confirmed direct reply can win immediately. A DERP reply leaves
 the LAN check running. If LAN fails early, use only the time left for P2P.
 Do not start another check on fallback. Revalidate the winning route before
 sending. Do not create a Relay transfer during the checks.
+The LAN reply and the local grant check share the same deadline, including
+the wait for a database connection. An unfinished check cannot authorize
+an offer. Fallback still requires independent authorization before sending.
 The preference deadline alone does not invalidate either session.
 Without eligible Relay, retain the 500 ms LAN probe limit and the eligible
 peer session as a compatibility path. Honor earlier caller and setup deadlines.

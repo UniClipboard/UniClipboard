@@ -51,6 +51,11 @@ A sender that cannot establish LAN Direct before selecting a route records
 without evidence of an attempt. A selected LAN Direct route remains
 `lan_direct` through the remote receipt.
 
+A target admitted under `engine:lan` keeps its identity on fallback. Use the
+recorded route and outcomes to display the actual transfer. A
+`sync.target_route` step can explain a LAN fallback with `timeout` or
+`lan_unreachable`. This step reason does not replace the final receipt reason.
+
 On a paired-device `receive.admitted` step, optional
 `meta.receive_transfer` records the receiver's payload evidence. Its
 `route` is `p2p`, `relay`, or `hybrid`. The latter requires both paths to

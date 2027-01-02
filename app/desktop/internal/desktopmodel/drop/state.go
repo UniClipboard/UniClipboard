@@ -9,9 +9,9 @@ type Device struct {
 }
 
 type Feedback struct {
-	ID, Message, Retry string
-	Sent, Total        int64
-	Receipt            eng.ReceiptStage
+	ID, Message, Retry, RouteLabel string
+	Sent, Total                    int64
+	Receipt                        eng.ReceiptStage
 }
 
 func (f Feedback) Complete() bool {

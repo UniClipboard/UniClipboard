@@ -170,6 +170,19 @@ func receipt(id string, op engine.Operation, history string) model.Feedback {
 		if !matchesDevice(t, id) {
 			continue
 		}
+		switch t.TransportRoute {
+		case eng.RouteLANDirect:
+			f.RouteLabel = "局域网直连"
+		case eng.RouteP2P:
+			f.RouteLabel = "P2P"
+		case eng.RouteHybrid:
+			f.RouteLabel = "P2P + 中转"
+		case eng.RouteRelay:
+			f.RouteLabel = "中转"
+			if t.BackendID == eng.LANInstance {
+				f.RouteLabel = "已切换到中转"
+			}
+		}
 		if t.Progress != nil && t.Progress.TotalBytes > 0 {
 			f.Total = t.Progress.TotalBytes
 			f.Sent = min(max(0, t.Progress.BytesSent), f.Total)

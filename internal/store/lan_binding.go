@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"time"
@@ -221,14 +222,29 @@ func (s *Store) DiscardPendingLAN(bindingID string) error {
 	return tx.Commit()
 }
 
-// LANGrantCurrent reads both generations in one SQLite snapshot without
-// materializing the peer, its key or the private authorization context.
-func (s *Store) LANGrantCurrent(binding Binding, revision uint64) bool {
-	var current bool
-	err := s.db.QueryRow(`SELECT EXISTS(
+// Check both generations in one SQLite snapshot without loading private keys.
+const lanGrantQuery = `SELECT EXISTS(
  SELECT 1 FROM device_bindings b JOIN devices d ON d.id=b.device_id
  WHERE b.id=? AND b.device_id=? AND b.instance_id=?
  AND d.trust='trusted' AND b.state='authorized' AND b.sync_enabled=1
- AND b.auth_revision=? AND d.revision+b.auth_revision=?)`, binding.ID, binding.DeviceID, LANInstance, binding.AuthRevision, revision).Scan(&current)
+ AND b.auth_revision=? AND d.revision+b.auth_revision=?)`
+
+func (s *Store) LANGrantCurrent(binding Binding, revision uint64) bool {
+	var current bool
+	err := s.db.QueryRow(lanGrantQuery, binding.ID, binding.DeviceID, LANInstance, binding.AuthRevision, revision).Scan(&current)
 	return err == nil && current
+}
+
+// ProbeLANGrant includes the wait for the shared connection in the readiness budget.
+func (s *Store) ProbeLANGrant(ctx context.Context, binding Binding, revision uint64) (bool, time.Duration) {
+	start := time.Now()
+	conn, err := s.db.Conn(ctx)
+	wait := time.Since(start)
+	if err != nil {
+		return false, wait
+	}
+	defer func() { _ = conn.Close() }()
+	var current bool
+	err = conn.QueryRowContext(ctx, lanGrantQuery, binding.ID, binding.DeviceID, LANInstance, binding.AuthRevision, revision).Scan(&current)
+	return err == nil && current, wait
 }

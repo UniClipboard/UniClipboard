@@ -835,13 +835,13 @@ func (d *Page) renderAuditAttemptBox(k desktopkit.Kit, pal Palette, att engineap
 		}
 
 		for i, tg := range att.Targets {
-			route, path := auditTargetRoute(stageSteps, att.AttemptID, tg.TargetID, tg.BackendID)
-			d.renderAuditTargetRouteRow(k, pal, tg, route, path, i == len(att.Targets)-1)
+			route, path, reason := auditTargetRoute(stageSteps, att.AttemptID, tg.TargetID, tg.BackendID)
+			d.renderAuditTargetRouteRow(k, pal, tg, route, path, reason, i == len(att.Targets)-1)
 		}
 	})
 }
 
-func (d *Page) renderAuditTargetRouteRow(k desktopkit.Kit, pal Palette, tg engineapi.AuditTarget, route, transportPath string, isLast bool) {
+func (d *Page) renderAuditTargetRouteRow(k desktopkit.Kit, pal Palette, tg engineapi.AuditTarget, route, transportPath, reason string, isLast bool) {
 	targetName := d.auditTargetName(tg.TargetID)
 	lanDirect := route == string(engineapi.RouteLANDirect)
 
@@ -853,7 +853,7 @@ func (d *Page) renderAuditTargetRouteRow(k desktopkit.Kit, pal Palette, tg engin
 		ui.Row().Key("top").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("name-row").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 				ui.Text(targetName).Key("name").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
-				if tg.BackendID != "" {
+				if tg.BackendID != "" && tg.BackendID != engineapi.LANInstance {
 					d.renderAuditNeutralChip(k, pal, d.host.ChannelName(tg.BackendID))
 				}
 			})
@@ -862,31 +862,46 @@ func (d *Page) renderAuditTargetRouteRow(k desktopkit.Kit, pal Palette, tg engin
 
 		// Separate route evidence pills (P2P + Relay shown independently per 0047 §1)
 		ui.Row().Key("routes").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			if lanDirect {
-				d.renderAuditRoutePill(k, pal, d.tr("局域网直传"), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
-			}
-			if tg.P2POutcome != "" {
-				p2pKind := "P2P"
-				if lbl := d.auditTransportPathLabel(transportPath); lbl != "" {
-					p2pKind = "P2P · " + lbl
-				}
-				p2pTone := routeOutcomeTone(tg.P2POutcome)
-				if transportPath == "derp" && p2pTone == desktopkit.StatusPositive {
-					p2pTone = desktopkit.StatusWarning
-				}
-				d.renderAuditRoutePill(k, pal, p2pKind, d.auditRouteOutcomeLabel(tg.P2POutcome), p2pTone)
-			}
-			if tg.RelayOutcome != "" {
-				d.renderAuditRoutePill(k, pal, d.tr("中转"), d.auditRouteOutcomeLabel(tg.RelayOutcome), desktopkit.StatusInfo)
-			}
-			if tg.ReasonCode != "" {
-				d.renderAuditRoutePill(k, pal, d.tr("原因"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
-			}
-			if !lanDirect && tg.P2POutcome == "" && tg.RelayOutcome == "" && tg.ReasonCode == "" {
-				d.renderAuditRoutePill(k, pal, d.auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
-			}
+			d.renderAuditRouteEvidence(k, pal, tg, lanDirect, transportPath, reason)
 		})
 	})
+}
+
+func (d *Page) renderAuditRouteEvidence(k desktopkit.Kit, pal Palette, tg engineapi.AuditTarget, lanDirect bool, transportPath, reason string) {
+	if lanDirect {
+		d.renderAuditRoutePill(k, pal, d.tr("局域网直传"), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
+	}
+	if tg.P2POutcome != "" {
+		p2pKind := "P2P"
+		if lbl := d.auditTransportPathLabel(transportPath); lbl != "" {
+			p2pKind = "P2P · " + lbl
+		}
+		p2pTone := routeOutcomeTone(tg.P2POutcome)
+		if transportPath == "derp" && p2pTone == desktopkit.StatusPositive {
+			p2pTone = desktopkit.StatusWarning
+		}
+		d.renderAuditRoutePill(k, pal, p2pKind, d.auditRouteOutcomeLabel(tg.P2POutcome), p2pTone)
+	}
+	if tg.RelayOutcome != "" {
+		label := d.tr("中转")
+		if tg.BackendID == engineapi.LANInstance && tg.P2POutcome == "" {
+			label = d.tr("已切换到中转")
+		}
+		d.renderAuditRoutePill(k, pal, label, d.auditRouteOutcomeLabel(tg.RelayOutcome), desktopkit.StatusInfo)
+	}
+	if tg.BackendID == engineapi.LANInstance && reason != "" {
+		label := d.auditReasonLabel(reason)
+		if reason == "timeout" {
+			label = d.tr("局域网探测超时")
+		}
+		d.renderAuditNeutralChip(k, pal, label)
+	}
+	if tg.ReasonCode != "" {
+		d.renderAuditRoutePill(k, pal, d.tr("原因"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
+	}
+	if !lanDirect && tg.P2POutcome == "" && tg.RelayOutcome == "" && tg.ReasonCode == "" {
+		d.renderAuditRoutePill(k, pal, d.auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
+	}
 }
 
 func (d *Page) renderAuditRoutePill(k desktopkit.Kit, pal Palette, kind, text string, tone desktopkit.StatusTone) {
@@ -1154,6 +1169,12 @@ func (d *Page) auditTargetPhaseTag(tg engineapi.AuditTarget) string {
 	if tg.RelayOutcome != "" && tg.P2POutcome != "remote_received" {
 		return "relay"
 	}
+	if tg.BackendID == engineapi.LANInstance {
+		if tg.Status != "queued" && tg.Status != "sending" {
+			return d.tr("传输路径未知")
+		}
+		return d.tr("正在选择传输路径")
+	}
 	if tg.BackendID != "" {
 		return d.host.ChannelName(tg.BackendID)
 	}
@@ -1346,7 +1367,7 @@ func (d *Page) auditTransportPathLabel(path string) string {
 	}
 }
 
-func auditTargetRoute(steps []engineapi.AuditStep, attemptID, targetID, backendID string) (route, path string) {
+func auditTargetRoute(steps []engineapi.AuditStep, attemptID, targetID, backendID string) (route, path, reason string) {
 	for _, st := range steps {
 		if st.AttemptID != attemptID || st.Meta == nil {
 			continue
@@ -1354,17 +1375,22 @@ func auditTargetRoute(steps []engineapi.AuditStep, attemptID, targetID, backendI
 		if st.Meta.TargetID != targetID || st.Meta.BackendID != backendID {
 			continue
 		}
+		if st.Type == "sync.target_route" && st.ReasonCode != "" {
+			reason = st.ReasonCode
+		}
 		if st.Meta.TransportPath == "" && st.Meta.Route != string(engineapi.RouteLANDirect) {
 			continue
 		}
 		switch st.Type {
 		case "sync.target_result":
-			return st.Meta.Route, st.Meta.TransportPath
-		case "sync.target_route":
 			route, path = st.Meta.Route, st.Meta.TransportPath
+		case "sync.target_route":
+			if route == "" {
+				route, path = st.Meta.Route, st.Meta.TransportPath
+			}
 		}
 	}
-	return route, path
+	return route, path, reason
 }
 
 func auditReceiveP2PTransportPath(transfer *engineapi.AuditReceiveTransfer) string {

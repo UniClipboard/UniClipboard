@@ -23,6 +23,7 @@ import (
 	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/drop"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/app/desktop/internal/dropui"
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/engine"
 	eng "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -708,6 +709,39 @@ func TestRadarRetryControls(t *testing.T) {
 			if session.Page != 0 {
 				t.Fatal("paged during retry")
 			}
+		}
+	}
+}
+
+func TestRadarReceiptRoute(t *testing.T) {
+	for _, lang := range []string{"zh-CN", "ru", "de", "en", "pt-BR", "ja"} {
+		tr := func(s string) string { return i18n.Translate(lang, s) }
+		peers := []model.Device{{ID: "a", Name: "Phone", Kind: eng.DeviceKindPhone, Link: "局域网直连", Fingerprint: strings.Repeat("1", 32)}}
+		for _, c := range []struct {
+			route       eng.TransportRoute
+			label, shot string
+		}{
+			{"", "正在选择传输路径", "select"}, {eng.RouteLANDirect, "局域网直连", "lan"}, {eng.RouteRelay, "已切换到中转", "relay"}, {eng.RouteP2P, "P2P", "p2p"},
+		} {
+			op := engine.Operation{Phase: eng.PhaseSending, Targets: []engine.TargetStatus{{BackendID: eng.LANInstance, TargetID: "a", TransportRoute: c.route}}}
+			if c.route == eng.RouteRelay {
+				op.Phase = eng.PhaseCompleted
+				op.Targets[0].ReceiptStage = eng.ReceiptStageRelayStored
+			}
+			state := model.State{Peers: peers, Busy: !op.Done(), Result: receipt("a", op, "")}
+			var radar dropui.View
+			tt := ui.NewTester(func() {
+				k := desktopkit.For(false)
+				k.Apply()
+				radar.Render(k, tr, state, dropui.Actions{Close: func() {}})
+			}, Width, Height)
+			if !tt.HasText(tr(c.label)) || c.route != eng.RouteLANDirect && tt.HasText(tr("局域网直连")) {
+				t.Errorf("%s %s: %v", lang, c.shot, tt.Texts())
+			}
+			if dir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR"); dir != "" {
+				designspec.SaveShot(t, dir, lang+"-"+c.shot+".png", tt.Image())
+			}
+			tt.Close()
 		}
 	}
 }

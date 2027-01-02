@@ -134,7 +134,7 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 		return a, syncdiag.PathDetail(v)
 	case "initial_p2p_path":
 		return a, syncdiag.Path(v)
-	case "duration_ms", "lan_ms":
+	case "duration_ms", "lan_ms", "lan_network_ms", "lan_db_wait_ms", "lan_auth_ms", "fallback_ms":
 		_, err := strconv.ParseUint(v, 10, 63)
 		return a, len(v) <= 19 && err == nil
 	case "result":

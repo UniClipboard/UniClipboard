@@ -397,6 +397,11 @@ func (l *LANSession) Current() bool {
 	return time.Now().Before(l.conn.Expires) && l.service.st.LANGrantCurrent(l.binding, l.revision)
 }
 
+func (l *LANSession) ProbeGrant(ctx context.Context) (bool, time.Duration) {
+	ok, wait := l.service.st.ProbeLANGrant(ctx, l.binding, l.revision)
+	return ok && time.Now().Before(l.conn.Expires), wait
+}
+
 // LANReady requires current independent permission on both sides. The stored
 // identifier is never transmitted. Bind each confirmation to role and proof.
 func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) (*LANSession, error) {

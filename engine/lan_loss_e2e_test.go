@@ -184,6 +184,9 @@ func (l *lossLab) start(t *testing.T, withRelay bool) (a, b node) {
 		l.networks[i] = newDeviceInfoTestTransport(t)
 		*target = newContentNode(t, func(o *Options) {
 			if i == 0 {
+				if withRelay {
+					o.Audit = &api.AuditOptions{Enabled: true}
+				}
 				o.Logger = slog.New(slog.NewJSONHandler(logFile, nil))
 			}
 			if withRelay {
@@ -287,6 +290,31 @@ func (l *lossLab) exercise(ctx context.Context, t *testing.T, a, b node, mode st
 	}
 	dst := op.Targets[0]
 	l.checkLANLog(t, mode, dst.TransportRoute, evidence)
+	if mode == "relay-stalled" {
+		if err := a.e.FlushAudit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		traces, err := a.e.ListAuditTraces(ctx, api.AuditListQuery{HistoryID: string(r.HistoryID)})
+		if err != nil || len(traces.Traces) != 1 {
+			t.Fatal("missing fallback trace")
+		}
+		detail, ok, err := a.e.GetAuditTrace(ctx, traces.Traces[0].TraceID)
+		if err != nil || !ok || len(detail.Attempts) != 1 || len(detail.Attempts[0].Targets) != 1 {
+			t.Fatal("missing fallback target")
+		}
+		target := detail.Attempts[0].Targets[0]
+		if target.BackendID != api.LANInstance || target.ReasonCode != "relay_unconfirmed" || target.RelayOutcome != "relay_stored" {
+			t.Fatal("fallback changed receipt evidence")
+		}
+		for _, step := range detail.Steps {
+			if step.Type == "sync.target_route" && step.Meta != nil && step.Meta.Route == "relay" && step.Meta.BackendID == target.BackendID && step.Meta.TargetID == target.TargetID && step.AttemptID == detail.Attempts[0].AttemptID {
+				evidence["fallback_reason"] = step.ReasonCode
+			}
+		}
+		if evidence["fallback_reason"] != "timeout" {
+			t.Fatal("missing LAN timeout on Relay route")
+		}
+	}
 	evidence["next_route"], evidence["receipt"], evidence["state"] = dst.TransportRoute, dst.ReceiptStage, dst.State
 	evidence["elapsed_ms"], evidence["first_upload_ms"] = elapsed.Milliseconds(), first.Milliseconds()
 	t.Logf("route=%s receipt=%s first_upload=%s elapsed=%s", dst.TransportRoute, dst.ReceiptStage, first, elapsed)
@@ -371,6 +399,10 @@ func (l *lossLab) checkLANLog(t *testing.T, mode string, route api.TransportRout
 		Route      api.TransportRoute
 		Result     string `json:"lan_result"`
 		MS         string `json:"lan_ms"`
+		Network    string `json:"lan_network_ms"`
+		DBWait     string `json:"lan_db_wait_ms"`
+		Auth       string `json:"lan_auth_ms"`
+		Fallback   string `json:"fallback_ms"`
 	}
 	var routes []decision
 	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
@@ -388,6 +420,22 @@ func (l *lossLab) checkLANLog(t *testing.T, mode string, route api.TransportRout
 	first, second := routes[0], routes[1]
 	t.Logf("control=%s result=%s lan_ms=%s", first.Result, second.Result, second.MS)
 	evidence["lan_result"], evidence["lan_ms"] = second.Result, second.MS
+	evidence["control_network_ms"], evidence["control_db_wait_ms"], evidence["control_auth_ms"] = first.Network, first.DBWait, first.Auth
+	if second.Fallback != "" {
+		evidence["fallback_ms"] = second.Fallback
+	}
+	phases := []string{first.Network, first.DBWait, first.Auth}
+	if mode == "relay-stalled" {
+		phases = append(phases, second.Network, second.Fallback)
+	}
+	for _, value := range phases {
+		if _, err := strconv.ParseUint(value, 10, 64); err != nil {
+			t.Errorf("missing or invalid LAN timing in %s", mode)
+		}
+	}
+	if first.Fallback != "" || mode == "relay-stalled" && (second.Auth != "" || second.DBWait != "") {
+		t.Error("unexpected timing for a skipped phase")
+	}
 	if first.Route != api.RouteLANDirect || first.Result != "connected" {
 		t.Error("missing successful LAN probe")
 	}

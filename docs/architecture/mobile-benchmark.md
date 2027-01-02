@@ -285,6 +285,15 @@ The product `rev` does not pin the runner, E2E helpers or scripts.
 Android requires `su` and foreground `HomeActivity` at each read. The AVD
 uses `adb reverse` for the map and relay TCP ports even on direct attempts.
 
+For Android D5 the fresh app also needs the native first-run preference.
+`mobile-setup.json` alone leaves `HomeActivity` showing the animated welcome
+page. Before launch the driver writes `guide-complete` to the private
+`home-layout` preferences as the app UID. It requires the D1 empty history
+checkpoint before measuring. The foreground history can then render incoming
+previews during the nine sends. Check `AndroidHome` in every `raw/sync.json`.
+Replay rejects absent or non-D1 checkpoints. Use the original harness for
+older runs and keep them separate from measurements on the history page.
+
 ```bash
 set -eu
 rev=3b6eb2ea4f59c01d3295accea289c5e93ae755e8

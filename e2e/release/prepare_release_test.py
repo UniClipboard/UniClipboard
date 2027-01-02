@@ -950,18 +950,20 @@ timeout() {
         bundle = candidate / "unic-android-3.9.0-265.aab"
         bundle.write_bytes(b"fixture")
         (candidate / "aab-candidate.json").write_text(json.dumps({
-            "application_id": "app.uniclipboard.android", "build_number": 265,
+            "application_id": "app.uniclipboard.android", "build_number": 265, "version": "3.9.0",
             "artifact": {"name": bundle.name},
         }))
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
         for name, command in (("gem", "exit 0"), ("fastlane", 'echo "$@"')):
-            tool = self.tmp / name
+            tool = bin_dir / name
             tool.write_text("#!/bin/bash\n" + command + "\n")
             tool.chmod(0o755)
         upload = workflow_step(workflow, "play", "Upload AAB to Google Play internal testing")
         output = self.tmp / "outputs"
         result = run_bash(self.tmp, upload["run"], {
             "GITHUB_OUTPUT": str(output),
-            "PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "PLAY_SERVICE_ACCOUNT_JSON": "{}", "TMPDIR": str(self.tmp),
         })
         args = result.stdout.split()
@@ -976,7 +978,25 @@ timeout() {
         self.assertEqual(closed["if"], "inputs.publish")
         promote = workflow_step(workflow, "play-closed", "Promote the internal version to closed Alpha")
         values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-        env = {"PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}", "SUPPLY_JSON_KEY_DATA": "{}"}
+        self.assertEqual(jobs["play"]["outputs"]["source_sha"], "${{ needs.build.outputs.source_sha }}")
+        self.assertEqual(closed["steps"][0]["with"]["ref"], "${{ needs.play.outputs.source_sha }}")
+        notes = workflow_step(workflow, "play-closed", "Prepare closed Alpha release notes")
+        self.assertEqual(values["version"], "3.9.0")
+        self.assertEqual(notes["env"]["VERSION"], "${{ needs.play.outputs.version }}")
+        self.assertEqual(notes["env"]["VERSION_CODE"], "${{ needs.play.outputs.version_code }}")
+        source = self.tmp / "release/changelogs/android"
+        source.mkdir(parents=True)
+        (self.tmp / "tools").symlink_to(ROOT / "tools")
+        note_env = {"VERSION": values["version"], "VERSION_CODE": values["version_code"]}
+        for suffix, text in (("", "Native Android"), (".zh", "原生重构")):
+            if suffix:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run_bash(self.tmp, notes["run"], note_env)
+            (source / f"v3.9.0-build.265{suffix}.md").write_text(
+                f"## v3.9.0-build.265 (android) - 2027-01-01\n\n### Changes\n- {text}\n"
+            )
+        run_bash(self.tmp, notes["run"], note_env)
+        env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SUPPLY_JSON_KEY_DATA": "{}"}
         for key, field in (("APP", "app"), ("VERSION_CODE", "version_code")):
             self.assertEqual(jobs["play"]["outputs"][field], "${{ steps.upload.outputs." + field + " }}")
             self.assertEqual(promote["env"][key], "${{ needs.play.outputs." + field + " }}")
@@ -986,6 +1006,10 @@ timeout() {
         self.assertEqual(args[args.index("--track") + 1], "internal")
         self.assertEqual(args[args.index("--track_promote_to") + 1], "alpha")
         self.assertEqual(args[args.index("--version_code") + 1], "265")
+        self.assertEqual(args[args.index("--skip_upload_changelogs") + 1], "false")
+        metadata = self.tmp / args[args.index("--metadata_path") + 1]
+        for language, text in (("en-US", "Native Android"), ("zh-CN", "原生重构")):
+            self.assertEqual((metadata / language / "changelogs/265.txt").read_text(), f"- {text}\n")
         self.assertNotIn("--aab", args)
         self.assertNotIn("production", args)
         with self.assertRaises(subprocess.CalledProcessError):

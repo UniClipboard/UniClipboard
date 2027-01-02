@@ -365,6 +365,8 @@ jobs:
     needs: [build, upgrade]
     outputs:
       app: ${{ steps.upload.outputs.app }}
+      source_sha: ${{ needs.build.outputs.source_sha }}
+      version: ${{ steps.upload.outputs.version }}
       version_code: ${{ steps.upload.outputs.version_code }}
     if: inputs.publish || inputs.publish_play
     runs-on: ubuntu-latest
@@ -399,11 +401,12 @@ jobs:
           gem install fastlane -v 2.242.0 --no-document
           app=$(jq -er .application_id dist/mobile-android/aab-candidate.json)
           aab=$(jq -er .artifact.name dist/mobile-android/aab-candidate.json)
+          version=$(jq -er .version dist/mobile-android/aab-candidate.json)
           version_code=$(jq -er '.build_number | select(type == "number" and . > 0)' dist/mobile-android/aab-candidate.json)
           fastlane supply --json_key "$credentials" --package_name "$app" --track internal \
             --aab "dist/mobile-android/${aab}" --release_status completed \
             --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
-          printf 'app=%s\nversion_code=%s\n' "$app" "$version_code" >> "$GITHUB_OUTPUT"
+          printf 'app=%s\nversion=%s\nversion_code=%s\n' "$app" "$version" "$version_code" >> "$GITHUB_OUTPUT"
 
   play-closed:
     needs: play
@@ -412,6 +415,18 @@ jobs:
     environment: mobile-android
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.play.outputs.source_sha }}
+          persist-credentials: false
+      - name: Prepare closed Alpha release notes
+        env:
+          VERSION: ${{ needs.play.outputs.version }}
+          VERSION_CODE: ${{ needs.play.outputs.version_code }}
+        run: |
+          # Play and F-Droid share Fastlane's per-version, 500-character notes.
+          python3 -B tools/release/prepare_release.py write-fdroid-changelog \
+            --repo-root "$PWD" --version "$VERSION" --build-number "$VERSION_CODE"
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
@@ -426,7 +441,8 @@ jobs:
           : "${SUPPLY_JSON_KEY_DATA:?}" "${APP:?}" "${VERSION_CODE:?}"
           fastlane supply --package_name "$APP" --track internal --version_code "$VERSION_CODE" \
             --track_promote_to alpha --track_promote_release_status completed \
-            --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
+            --metadata_path fastlane/metadata/android --skip_upload_changelogs false \
+            --skip_upload_metadata true --skip_upload_images true --skip_upload_screenshots true
 
   deliver:
     needs: [build, upgrade]

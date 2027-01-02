@@ -2,12 +2,12 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
 import secrets
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 PACKAGE = "app.uniclipboard.android"
 OLD = f"{PACKAGE}/.MainActivity"
@@ -27,7 +27,7 @@ class Emulator:
 
     def adb(self, *args, timeout=30):
         # Never echo activity extras, UI dumps or device identifiers in CI logs.
-        result = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True, timeout=timeout)
+        result = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True, timeout=timeout, check=False)
         require(result.returncode == 0, f"adb {args[0]} failed")
         return result.stdout.decode("utf-8", "replace").strip()
 

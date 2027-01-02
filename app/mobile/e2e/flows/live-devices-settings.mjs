@@ -66,20 +66,22 @@ export default async function run(ctx) {
   if (platform === "ios") {
     const report = id("diagnostics-report");
     await screen.scrollUntilVisible(report, { direction: "down" });
+    // SwiftUI exposes the toolbar identifier on multiple accessibility nodes.
+    const cancel = screen.getByRole("button", { name: /^(Cancel|取消)$/ });
     const openPreview = async () => {
       await report.tap();
       await expect(id("support-report-summary")).toBeVisible({ timeout: 20000 });
       await expect(id("support-report-upload")).toBeVisible();
-      await expect(text(/^(Cancel|取消)$/)).toBeVisible();
+      await expect(cancel).toBeVisible();
       await expect(id("support-report-id")).toBeHidden();
     };
     await openPreview();
     await app.screenshot("live-support-report-preview");
-    await id("support-report-close").tap();
+    await cancel.tap();
     await expect(id("support-report-close")).toBeHidden();
     await expect(report).toBeVisible();
     await openPreview();
-    await id("support-report-close").tap();
+    await cancel.tap();
     await expect(id("support-report-close")).toBeHidden();
     await screen.scrollUntilVisible(id("diagnostics-export"), { direction: "down" });
   }

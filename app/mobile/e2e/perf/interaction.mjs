@@ -10,6 +10,7 @@ export function iosDriver(target) {
       const data = drive("snapshot", "--observe-only");
       if (!data || !foreground(data)) return [];
       const nodes = data.nodes.filter(node => node.hittable && node.enabled);
+      nodes.visibleText = data.nodes.filter(({ rect }) => rect && rect.width > 0 && rect.height > 0);
       nodes.home = home(data, "D2");
       return nodes;
     },
@@ -26,9 +27,16 @@ function find(nodes, key) {
   return nodes.find(node => node.identifier === key || node.label === key);
 }
 
+export function settingsRow(nodes, key) {
+  const row = find(nodes, key);
+  const tab = find(nodes, "main-tab-Devices");
+  return row && tab && row.rect.y + row.rect.height <= tab.rect.y ? row : undefined;
+}
+
 export function records(nodes) {
-  return nodes.flatMap(node => {
-    const match = node.identifier?.match(/^history-(?:card|row)-bench-(\d{3})$/) ??
+  const cards = nodes.filter(node => /^history-(?:card|row)-/.test(node.identifier));
+  return (cards.length ? cards : nodes).flatMap(node => {
+    const match = cards.length ? node.identifier.match(/^history-(?:card|row)-bench-(\d{3})$/) :
       node.label?.match(/^Synthetic bench-(\d{3})$/);
     return match ? [Number(match[1])] : [];
   });
@@ -48,11 +56,13 @@ export function scrolled(nodes) {
 
 export function result(nodes, term, ios) {
   const expected = term === "123" ? 1 : 0;
-  const count = ios ? find(nodes, "history-search-result-count") : find(nodes, `Results: ${expected}`);
+  const text = nodes.visibleText ?? nodes;
+  if (ios && find(nodes, "history-search-input")?.value !== term) return false;
+  const count = ios ? find(text, "history-search-result-count") : find(nodes, `Results: ${expected}`);
   if (!count || (ios && !new RegExp(`^${expected}\\D`).test(count.label || count.value))) return false;
   const ids = records(nodes);
   return expected ? ids.length === 1 && ids[0] === 123 :
-    ids.length === 0 && !!find(nodes, ios ? `没有“${term}”的结果` : "No items");
+    ids.length === 0 && !!find(text, ios ? `没有“${term}”的结果` : "No items");
 }
 
 export function verifySteps(action, steps) {
@@ -96,15 +106,15 @@ export function interactions(driver, receipt, save) {
     ...driver, tap, benchmark: true, settle: delay, home: homePage,
     scrolled: () => until("scroll-away", scrolled),
     detail: () => until("detail-499", nodes => find(nodes, ios ? "detail-back" : "Back") &&
-      find(nodes, ios ? "detail-copy" : "Copy") && nodes.some(node =>
+      find(nodes, ios ? "detail-copy" : "Copy") && (nodes.visibleText ?? nodes).some(node =>
         [node.label, node.value].some(text => text?.includes?.("Synthetic bench-499")))),
     devices: () => until("devices", nodes => find(nodes, ios ? "devices-join" : "This device")),
     async settings() {
-      await tap(ios ? "设置" : "Settings");
+      await tap(ios ? "main-tab-Preferences" : "Settings");
       await until("settings", nodes => root(nodes) && find(nodes, ios ? "settings-auto-push" : "Sync"));
     },
     async clipboard() {
-      await tap(ios ? "剪贴板" : "Clipboard");
+      await tap(ios ? "main-tab-Clipboard" : "Clipboard");
       await homePage("D2");
     },
     async query(term) {
@@ -114,14 +124,16 @@ export function interactions(driver, receipt, save) {
     },
     async subpage(page) {
       const labels = { sync: "Sync", history: "History", storage: "Storage", network: "Advanced network" };
-      const markers = { sync: "device-name", history: "history-cleanup", storage: "app-storage-limit", network: "network-runtime" };
+      const markers = { sync: "device-name", history: "history-cleanup", storage: "占用明细", network: "relay-enabled" };
       const key = ios ? page : labels[page];
-      for (let count = 0; count < 4 && !find(snapshot(), key); count++) {
+      const row = nodes => ios ? settingsRow(nodes, key) : find(nodes, key);
+      for (let count = 0; count < 4 && !row(snapshot()); count++) {
         swipe(true, true);
         await delay(800);
       }
-      await tap(key);
-      await until("open-" + page, nodes => ios ? find(nodes, markers[page]) :
+      press(await until("tap-" + key, row));
+      await delay(450);
+      await until("open-" + page, nodes => ios ? find(nodes.visibleText, markers[page]) :
         find(nodes, "Back") && find(nodes, key) && !find(nodes, "Clipboard"));
       driver.back();
       await until("return-" + page, nodes => root(nodes) && find(nodes, key));

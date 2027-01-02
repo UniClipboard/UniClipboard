@@ -10,7 +10,7 @@ export default async function run(ctx) {
       await ctx.detail();
       await ctx.tap(ctx.ios ? "detail-back" : "Back");
       await ctx.home("D2");
-      await ctx.tap(ctx.ios ? "设备" : "Devices");
+      await ctx.tap(ctx.ios ? "main-tab-Devices" : "Devices");
       await ctx.devices();
       await ctx.settings();
       await ctx.clipboard();

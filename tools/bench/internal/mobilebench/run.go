@@ -92,13 +92,13 @@ func (lab *Lab) Run(ctx context.Context, side, out, dataset string) (result []sa
 		metrics, roundErr := lab.observe(ctx, side, raw, strconv.Itoa(record.PID))
 		final, confirmErr := confirm(ctx, record.PID, executable)
 		if confirmErr != nil || final.StartTicks != record.Start {
-			return nil, errors.New("interaction process replaced")
+			return nil, errors.Join(roundErr, errors.New("interaction process replaced"))
 		}
 		if err := lab.checkpoint(ctx, "visible", dataset); err != nil {
-			return nil, err
+			return nil, errors.Join(roundErr, err)
 		}
 		if err := lab.fixture(ctx, record.Home, "verify"); err != nil {
-			return nil, err
+			return nil, errors.Join(roundErr, err)
 		}
 		record.Home.Verified = true
 		return metrics, errors.Join(roundErr, checkHost(ctx))

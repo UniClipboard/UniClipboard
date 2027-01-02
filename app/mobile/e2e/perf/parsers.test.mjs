@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { frameEpoch, frames, processList, totalPSS } from "./android.mjs";
-import { androidHome, result, scrolled, verifySteps } from "./interaction.mjs";
+import { androidHome, result, scrolled, settingsRow, verifySteps } from "./interaction.mjs";
 import {
   animationFrames,
   aggregateScenarioIterations,
@@ -83,8 +83,18 @@ describe("single-round evidence", () => {
     assert.ok(!result(nodes("Results: 0", "No items", "Synthetic bench-123"), "998", false));
     assert.ok(!result(nodes("Results: 0"), "998", false));
     const count = { identifier: "history-search-result-count", label: "0 项结果" };
-    assert.ok(result([count, ...nodes("没有“998”的结果")], "998", true));
-    assert.ok(!result([count, ...nodes("空空如也")], "998", true));
+    const input = { identifier: "history-search-input", value: "998" };
+    const positive = [{ ...input, value: "123" }, { identifier: count.identifier, label: "1 项结果" },
+      { identifier: "history-card-bench-123" }, ...nodes("Synthetic bench-123")];
+    assert.ok(result(positive, "123", true));
+    assert.ok(!result([...positive, positive[2]], "123", true));
+    assert.ok(result([input, count, ...nodes("没有“998”的结果")], "998", true));
+    assert.ok(!result([input, count, ...nodes("空空如也")], "998", true));
+    const tab = { identifier: "main-tab-Devices", rect: { y: 795 } };
+    const storage = { identifier: "storage", rect: { y: 775, height: 50 } };
+    assert.ok(!settingsRow([tab, storage], "storage"));
+    storage.rect.y = 300;
+    assert.equal(settingsRow([tab, storage], "storage"), storage);
     verifySteps("history-scroll", ["D2", "scroll-away", "D2"]);
     assert.throws(() => verifySteps("history-scroll", ["D2", "D2"]));
     assert.throws(() => verifySteps("search-typing", ["query-123", "query-998", "D2"]));

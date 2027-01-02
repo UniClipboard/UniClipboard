@@ -134,6 +134,14 @@ func (lab *Lab) observe(ctx context.Context, side, raw, target string) ([]sample
 	if err != nil {
 		return nil, errors.New("mobile observation failed, inspect raw/round.json")
 	}
+	if output != "verified" {
+		return nil, errors.New("missing verified interaction evidence")
+	}
+	return lab.readRound(side, raw)
+}
+
+func (lab *Lab) readRound(side, raw string) ([]sample.Metric, error) {
+	id, build := lab.Scenario, lab.Builds[side]
 	var receipt struct {
 		Action      string     `json:"action"`
 		Verified    bool       `json:"verified"`
@@ -148,7 +156,7 @@ func (lab *Lab) observe(ctx context.Context, side, raw, target string) ([]sample
 		Environment string     `json:"environment"`
 	}
 	data, err := os.ReadFile(filepath.Join(raw, "round.json"))
-	if err != nil || output != "verified" || json.Unmarshal(data, &receipt) != nil || !receipt.Verified || receipt.Action != Action(id) {
+	if err != nil || json.Unmarshal(data, &receipt) != nil || !receipt.Verified || receipt.Action != Action(id) {
 		return nil, errors.New("missing verified interaction evidence")
 	}
 	if receipt.SHA256 != build.SHA256 || len(receipt.Steps) == 0 || (Action(id) != "" && !receipt.Completed) {

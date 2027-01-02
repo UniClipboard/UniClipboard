@@ -62,7 +62,7 @@ Unix 套接字路径存在长度限制（macOS 约 104 字节）。设置 `UNIC_
 |---|---|
 | macOS | `~/Library/Application Support/unic` |
 | Windows | `%AppData%\unic` |
-| Linux | `$XDG_CONFIG_HOME/unic`，默认 `~/.config/unic` |
+| Linux / FreeBSD | `$XDG_CONFIG_HOME/unic`，默认 `~/.config/unic` |
 | Linux (Snap) | `$SNAP_USER_COMMON/unic`，通常为 `~/snap/uniclipboard/common/unic` |
 
 运行 `unic config path` 可以直接查看当前生效的 [`config.toml`](./configuration) 路径。

@@ -1,4 +1,4 @@
-//go:build darwin || linux || windows
+//go:build darwin || linux || windows || freebsd
 
 package main
 
@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -29,13 +30,23 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle
 	// socket request must not interrupt capture between import and observe.
 	// Use the same handlers for session, lease and request limit checks.
 	client := api.NewClientWithHandler(mux)
-	mux.HandleFunc("POST /v1/desktop/clipboard/enable", func(w http.ResponseWriter, r *http.Request) {
+	const autoPath = "/v1/desktop/clipboard/enable/auto"
+	enable := func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		state := lifecycle.Info()
 		if ctx.Err() != nil || state.Retiring || state.Mode == servicelifecycle.ModeCLITemporary {
 			mu.Unlock()
 			http.Error(w, "desktop clipboard is unavailable", http.StatusConflict)
 			return
+		}
+		if r.URL.Path == autoPath {
+			var req api.AutoClipboardRequest
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req) != nil ||
+				req.Instance != state.ID || req.Display == "" || req.Display != api.LocalClipboardDisplay() || req.X11 != os.Getenv("DISPLAY") {
+				mu.Unlock()
+				http.Error(w, "daemon and CLI must share a local graphical session", http.StatusConflict)
+				return
+			}
 		}
 		if board == nil {
 			if !prepareDesktopClipboard(ctx) {
@@ -79,7 +90,9 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle
 		awaitReady := ready
 		mu.Unlock()
 		replyWhenClipboardReady(ctx, w, r, awaitReady)
-	})
+	}
+	mux.HandleFunc("POST /v1/desktop/clipboard/enable", enable)
+	mux.HandleFunc("POST "+autoPath, enable)
 	getBoard := func() *clipboardintegration.TrackedBoard {
 		mu.Lock()
 		defer mu.Unlock()

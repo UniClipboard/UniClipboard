@@ -435,31 +435,7 @@ on_error = "block_sync"
 		t.Fatal("external example returned the wrong Action text")
 	}
 	checks = append(checks, "explicitly enabled Go RPC example tags email and commits its Action result through production unicd")
-	ticket, e := a.ExportTicket(ctx)
-	need(t, e)
-	_, e = b.Pair(ctx, ticket)
-	need(t, e)
-	var pa, pb api.PendingPeer
-	until(t, "mutual pending", func() bool {
-		x, e := a.Pending(ctx)
-		y, f := b.Pending(ctx)
-		if e != nil || f != nil || len(x) != 1 || len(y) != 1 {
-			return false
-		}
-		pa, pb = x[0], y[0]
-		return pa.Fingerprint == pb.Fingerprint
-	})
-	// The fixture verifies both displayed fingerprints and explicitly approves both revisions.
-	for i, c := range clients {
-		p := []api.PendingPeer{pa, pb}[i]
-		_, e = c.Approve(ctx, p.ID, api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: p.Bindings})
-		need(t, e)
-	}
-	until(t, "connected", func() bool {
-		x, e := a.Status(ctx)
-		y, f := b.Status(ctx)
-		return e == nil && f == nil && len(x.Peers) == 1 && len(y.Peers) == 1 && x.Peers[0].Connected && y.Peers[0].Connected
-	})
+	pairHeadlessClients(ctx, t, a, b)
 	checks = append(checks, "two production daemons pair with mutual explicit approval")
 	expectedSources := map[string]*sourceapp.Application{}
 	verify := func(id string, want []byte) engineapi.HistoryID {
@@ -919,4 +895,33 @@ func installProductionBinary(ctx context.Context, t *testing.T, root, name, dest
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v\n%s", name, err, out)
 	}
+}
+
+func pairHeadlessClients(ctx context.Context, t *testing.T, a, b *api.Client) {
+	t.Helper()
+	ticket, e := a.ExportTicket(ctx)
+	need(t, e)
+	_, e = b.Pair(ctx, ticket)
+	need(t, e)
+	var pa, pb api.PendingPeer
+	until(t, "mutual pending", func() bool {
+		x, e := a.Pending(ctx)
+		y, f := b.Pending(ctx)
+		if e != nil || f != nil || len(x) != 1 || len(y) != 1 {
+			return false
+		}
+		pa, pb = x[0], y[0]
+		return pa.Fingerprint == pb.Fingerprint
+	})
+	// The fixture verifies both displayed fingerprints and explicitly approves both revisions.
+	for i, c := range []*api.Client{a, b} {
+		p := []api.PendingPeer{pa, pb}[i]
+		_, e = c.Approve(ctx, p.ID, api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: p.Bindings})
+		need(t, e)
+	}
+	until(t, "connected", func() bool {
+		x, e := a.Status(ctx)
+		y, f := b.Status(ctx)
+		return e == nil && f == nil && len(x.Peers) == 1 && len(y.Peers) == 1 && x.Peers[0].Connected && y.Peers[0].Connected
+	})
 }

@@ -29,7 +29,7 @@ Each command declares one service requirement:
 |---|---|
 | `local` | Never starts a temporary service; some commands query an already running service |
 | `service` | Reuses a running `unicd`, or starts one temporarily and stops it afterward |
-| `service+clipboard` | Same as above, plus requires the Desktop clipboard adapter |
+| `service+clipboard` | Same as above, plus access to the system clipboard |
 | `offline` | Requires no running service for the target data directory |
 
 ## Shell Completion
@@ -168,7 +168,7 @@ Requirement: `service`; `use` and `action --apply` require `service+clipboard`. 
 | `export` | `export ref --output DIR` | Export user-owned copies without overwriting existing files |
 | `action` | `action ref [KEY] [--apply] [--request-id KEY]` | Run a plugin Action; omit `KEY` to list Actions; `--apply` writes the result to the clipboard |
 
-`use` and `action --apply` require the Desktop clipboard adapter and are unavailable on headless hosts. See [Tags and Actions](../core-features/tags-and-actions) and [Search Syntax](../reference/search-syntax).
+`use` and `action --apply` require system clipboard access and are unavailable on headless hosts. See [Tags and Actions](../core-features/tags-and-actions) and [Search Syntax](../reference/search-syntax).
 
 ## pair
 
@@ -219,9 +219,9 @@ Requirement: `service`. Pair an external clipboard channel; see [External Channe
 ## daemon
 
 ```sh
-unic daemon start [--foreground] [--json]
+unic daemon start [--foreground] [--no-clipboard] [--json]
 unic daemon stop [--json]
-unic daemon restart [--json]
+unic daemon restart [--no-clipboard] [--json]
 unic daemon status [--json]
 unic daemon logs [-n LINES] [-f|--follow]
 ```
@@ -235,6 +235,12 @@ Requirement: `local` (`start` and `restart` require an initialized profile). Man
 | `restart` | Restart standalone `unicd` to apply configuration or plugin changes |
 | `status` | Inspect daemon state, PID, uptime, leases, and clipboard capabilities without starting a service |
 | `logs` | Print the tail of `daemon.log` (`-n` / `--lines` defaults to 50; `-f` / `--follow` streams new lines) |
+
+Only FreeBSD and Linux support `--no-clipboard`. By default, `start` (including `--foreground`) and `restart` try to access the local X11 or supported Linux Wayland clipboard. SSH and forwarded displays skip automatic access.
+
+- To skip detection when starting a new service, run `unic daemon start --no-clipboard`.
+- If a standalone service already has clipboard access, use `unic daemon restart --no-clipboard`. In this case, `start --no-clipboard` reports an error and leaves the service running.
+- The option applies to this command only. A later plain `start` or `restart` can enable access again.
 
 ## service
 

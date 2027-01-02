@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"time"
 
 	"golang.design/x/clipboard"
@@ -16,16 +14,12 @@ import (
 	"github.com/uniclipboard/unic/internal/imagecapture"
 )
 
-const writeMarkerFormat = "application/x-unic-image-write"
-
 func markerOptions(s clip.Snapshot) []clipboard.Option {
 	if s.WriteMarker == "" {
 		return nil
 	}
 	return []clipboard.Option{clipboard.Item{Format: clipboard.Register(writeMarkerFormat), Bytes: []byte(s.WriteMarker)}}
 }
-
-const maxRepresentation = 64 << 20
 
 // Board uses the native clipboard of the daemon's interactive desktop.
 type Board struct {
@@ -142,22 +136,6 @@ func readDesktopImagePart(ctx context.Context) (*clip.Part, error) {
 		return nil, &imagecapture.Error{Code: code}
 	}
 	return &clip.Part{Format: decision.MIME, Data: data}, nil
-}
-
-func clipboardFiles(paths []string) []clip.File {
-	var files []clip.File
-	for _, path := range paths {
-		path = filepath.Clean(path)
-		if !filepath.IsAbs(path) {
-			continue
-		}
-		file := clip.File{Path: path, Name: filepath.Base(path)}
-		if st, err := os.Stat(path); err == nil {
-			file.Size, file.Directory = st.Size(), st.IsDir()
-		}
-		files = append(files, file)
-	}
-	return files
 }
 
 func (b *Board) Write(s clip.Snapshot) error {

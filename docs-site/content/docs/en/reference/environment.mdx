@@ -62,7 +62,7 @@ When `UNIC_HOME` is not set, the data directory is resolved in this order:
 |---|---|
 | macOS | `~/Library/Application Support/unic` |
 | Windows | `%AppData%\unic` |
-| Linux | `$XDG_CONFIG_HOME/unic`, defaulting to `~/.config/unic` |
+| Linux / FreeBSD | `$XDG_CONFIG_HOME/unic`, defaulting to `~/.config/unic` |
 | Linux (Snap) | `$SNAP_USER_COMMON/unic`, normally `~/snap/uniclipboard/common/unic` |
 
 Run `unic config path` to print the active [`config.toml`](./configuration) location.

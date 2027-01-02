@@ -9,11 +9,24 @@ Before you begin, complete [installation and initial setup](./installation#initi
 
 Most commands talk to the background service `unicd`. If no service is running, `unic` temporarily starts `unicd` from the same directory and stops it after the last command finishes.
 
-A `unicd` you started yourself or the Desktop app's service is never stopped by `unic`.
+An existing standalone or Desktop service keeps running when your command finishes.
 
 <Callout type="info">
 A temporary service exists only while commands are running, so **content cannot be received between commands**. To stay online continuously, run `unicd` persistently or keep the Desktop app open. See [Headless Deployment](./headless-deployment).
 </Callout>
+
+## Sync the clipboard on FreeBSD and Linux
+
+Run these commands in a terminal on your local desktop. FreeBSD supports X11. Linux supports X11 and Wayland desktops that allow background clipboard access.
+
+```sh
+unic daemon start
+unic daemon status
+```
+
+Check that the `clipboard` line shows `available (observe + apply)`. After pairing, copy some new text and paste it on the other device. Unic skips the clipboard contents already present at startup.
+
+A new service started over SSH or without a graphical session can still send and receive items. If the service started in another session, run `unic daemon restart` in the local desktop terminal. See the [daemon commands](./reference#daemon) to turn off clipboard access.
 
 ## Send from the menu
 

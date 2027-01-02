@@ -36,6 +36,36 @@ The `unic init` command initializes a profile for first use (offering an interac
 Run `unic migrate --help` for flags, exit codes, and backup notes.
 Business commands require the selected data directory to be initialized once through CLI or Desktop. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. A profile initialized before an optional import remains usable. See the [initialization contract](../../docs/contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
+## Local X11 clipboard on FreeBSD and Linux
+
+Build both programs from the same revision with `make build-headless`. For
+FreeBSD ARM64 cross-builds use
+`CGO_ENABLED=0 GOOS=freebsd GOARCH=arm64 make build-headless`.
+Keep the two binaries together. Run these commands in a local X11 terminal
+as the desktop user:
+
+```sh
+unic init
+unic daemon start
+unic daemon status
+```
+
+Pair and approve the intended devices before copying content. Existing
+sync and privacy settings apply. Startup records a baseline and only new
+copies can enter history. Both start (including foreground mode) and
+restart detect local X11 or supported Linux Wayland sessions. SSH sessions,
+forwarded displays and missing or inaccessible displays leave a new
+service headless. If the service started in another session, run
+`unic daemon restart` in the local desktop terminal.
+
+Use `unic daemon start --no-clipboard` to skip detection for this invocation.
+Use `unic daemon restart --no-clipboard` to turn off an active standalone
+adapter. A later plain start can enable it again. Direct `unicd` startup
+and temporary services do not request access.
+
+FreeBSD does not supply source application metadata or a v1 system credential reader.
+Keep the old passphrase for imported profiles.
+
 ## External clipboard API
 
 The optional HTTP and SSE clipboard endpoint defaults to off. Enable it in
@@ -137,3 +167,14 @@ make `xclip` available to verify a large image in both directions. In a
 Wayland session without data control, set
 `UNIC_NATIVE_CLIPBOARD_EXPECT_UNSUPPORTED=1` to verify that the service
 stays headless and reports the unavailable capability.
+
+
+For Linux or FreeBSD X11 CLI acceptance, set `UNIC_NATIVE_CLIPBOARD_CLI` to
+the absolute path of the sibling `unic`. To verify automatic text sync
+in both directions, also set `UNIC_NATIVE_CLIPBOARD_SECOND_DISPLAY` to
+a second isolated local X11 display. Both displays must use the same
+Xauthority file. Use two Xvfb servers with `-noreset -nolisten tcp` so an
+idle server retains its state between requests. Install `xclip` and run
+the command above. The test uses two fresh profiles, matches fingerprints
+and approves both synthetic peers. It checks each history origin and the
+receiving X11 selection. Never point it at a personal desktop.

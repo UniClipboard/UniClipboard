@@ -14,6 +14,8 @@ Neither program depends on GUI libraries, so both work in terminals, over SSH, a
 
 On both Apple silicon and Intel Macs, the official releases of `unic` and `unicd` require **macOS 13.0 (Ventura) or later**.
 
+On **FreeBSD ARM64**, choose **Build from source**. There is no FreeBSD npm package, prebuilt release archive or Desktop app.
+
 <Tabs items={['npm', 'Homebrew', 'Archive', 'Build from source']}>
 <Tab value="npm">
 
@@ -55,6 +57,12 @@ cd UniClipboard
 go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd
 # or using the Makefile
 make build-headless
+```
+
+On FreeBSD, use the `go build` command above. Keep both programs in the same directory. To use them in this terminal, run the following command.
+
+```sh
+export PATH="$PWD/dist:$PATH"
 ```
 
 </Tab>
@@ -133,6 +141,8 @@ unic init --fresh      # start fresh skipping detected v1 data
 
 </Step>
 </Steps>
+
+To import v1 data on FreeBSD, keep your old passphrase handy. Unic cannot retrieve it from the system.
 
 ### Scripted Setup & Common Cases
 

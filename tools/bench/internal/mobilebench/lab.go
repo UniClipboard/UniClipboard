@@ -32,16 +32,17 @@ type Build struct {
 }
 
 type Lab struct {
-	Cleaned bool             `json:"cleaned"`
-	Power   string           `json:"power"`
-	Thermal string           `json:"thermal"`
-	Builds  map[string]Build `json:"builds"`
-	Runtime string           `json:"runtime"`
-	Model   string           `json:"model"`
-	Host    string           `json:"host"`
-	device  string
-	flow    string
-	driver  bool
+	ClipboardIsolated bool             `json:"clipboard_isolated"`
+	Cleaned           bool             `json:"cleaned"`
+	Power             string           `json:"power"`
+	Thermal           string           `json:"thermal"`
+	Builds            map[string]Build `json:"builds"`
+	Runtime           string           `json:"runtime"`
+	Model             string           `json:"model"`
+	Host              string           `json:"host"`
+	device            string
+	flow              string
+	driver            bool
 }
 
 func command(ctx context.Context, tool string, args ...string) (string, error) {
@@ -123,6 +124,7 @@ func (lab *Lab) Start(ctx context.Context, root string, commits map[string]strin
 	if err := checkHost(ctx); err != nil {
 		return err
 	}
+	lab.ClipboardIsolated = true
 	device, err := sim(ctx, "create", "Unic Welcome Benchmark", model, simulatorRuntime)
 	if err != nil || !regexp.MustCompile(`^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$`).MatchString(device) {
 		return errors.New("cannot create isolated simulator")
@@ -149,6 +151,10 @@ func (lab *Lab) Close() error {
 }
 
 func checkHost(ctx context.Context) error {
+	sharing, err := command(ctx, "defaults", "read", "com.apple.iphonesimulator", "PasteboardAutomaticSync")
+	if err != nil || sharing != "0" {
+		return errors.New("disable Simulator automatic pasteboard sync before testing")
+	}
 	power, err := command(ctx, "pmset", "-g", "batt")
 	if err != nil || !strings.HasPrefix(power, "Now drawing from 'AC Power'") {
 		return errors.New("welcome benchmark requires AC power")

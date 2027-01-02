@@ -48,7 +48,7 @@ func Catalog() []Workload {
 		case id == report.WelcomeMemory:
 			w.Platforms = []string{"darwin"}
 			w.Arch = "arm64"
-			w.Requires = append(w.Requires, "xcrun", "node", "plutil", "codesign", "osascript", "pmset", "sw_vers", "ps")
+			w.Requires = append(w.Requires, "xcrun", "node", "plutil", "codesign", "osascript", "pmset", "sw_vers", "ps", "defaults")
 			w.Effects = append(w.Effects, "create and delete a private iPhone 16 Pro simulator", "install Release development apps")
 		case strings.HasPrefix(id, "engine."):
 			w.Platforms = []string{"darwin", "linux"}

@@ -16,7 +16,9 @@ device usage, launch latency, sync cost or steady-state history memory.
 
 Use an idle Apple silicon Mac on AC power with nominal thermal state, Xcode,
 the iOS 26.5 simulator runtime, Go, Node, Bun and CocoaPods. Use the same network
-and display settings throughout. Disable Simulator clipboard sharing. Run one
+and display settings throughout. Disable Simulator clipboard sharing. The
+runner checks that `defaults read com.apple.iphonesimulator PasteboardAutomaticSync`
+returns `0` before creating a simulator and on both sides of sampling. Run one
 benchmark at a time. The lab creates an iPhone 16 Pro and accepts no existing
 device ID. `UNIC_IOS_LAB=create` explicitly authorizes creation and deletion.
 Leave the device untouched. The runner requests Simplified Chinese.

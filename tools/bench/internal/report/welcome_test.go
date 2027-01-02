@@ -1,11 +1,29 @@
 package report
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 )
+
+func TestReadMobileRateRequiresExplicitZero(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	for _, name := range []string{"janky_pct", "hitch_ms_per_second"} {
+		prefix := `{"schema_version":1,"mobile_build":{},"scenarios":[{"metrics":{"` + name + `":{`
+		for _, fields := range []string{`"min":0,"median":0,"max":0`, `"min":0,"median":0`, `"min":0,"max":0`, `"median":0,"max":0`, `"min":0,"median":null,"max":0`} {
+			if err := os.WriteFile(path, []byte(prefix+fields+`}}}]}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := ReadJSON(path)
+			if (err == nil) != (fields == `"min":0,"median":0,"max":0`) {
+				t.Fatalf("%s %s: %v", name, fields, err)
+			}
+		}
+	}
+}
 
 func TestWelcomeComparison(t *testing.T) {
 	create := func(side string, value float64) *Report {

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -28,6 +29,29 @@ type Distribution struct {
 }
 
 const WelcomeMemory = mobilebench.ID
+
+func requireMobileStatistics(raw []byte) error {
+	var wire struct {
+		Scenarios []struct {
+			Metrics map[string]struct {
+				Min    *float64 `json:"min"`
+				Median *float64 `json:"median"`
+				Max    *float64 `json:"max"`
+			} `json:"metrics"`
+		} `json:"scenarios"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	for _, scenario := range wire.Scenarios {
+		for _, metric := range scenario.Metrics {
+			if metric.Min == nil || metric.Median == nil || metric.Max == nil {
+				return errors.New("missing mobile statistics")
+			}
+		}
+	}
+	return nil
+}
 
 func validMobile(rep *Report, sc ScenarioResult) bool {
 	build := rep.MobileBuild

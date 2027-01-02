@@ -7,6 +7,9 @@ on:
         description: Source commit verified by the iOS pixel suite
         value: ${{ jobs.native.outputs.ios_pixels }}
     inputs:
+      platforms:
+        type: string
+        default: '["ios","android"]'
       packages_only:
         type: boolean
         default: false
@@ -21,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-mobile-${{ inputs.source_sha || github.sha }}
+  group: check-mobile-${{ inputs.source_sha || github.sha }}-${{ inputs.platforms || '["ios","android"]' }}
   queue: max
 
 jobs:
@@ -109,6 +112,8 @@ jobs:
         working-directory: e2e/mobile
         run: bun install --frozen-lockfile
       - name: Check mobile E2E flows
+        env:
+          MOBILE_PLATFORMS: ${{ inputs.platforms || '["ios","android"]' }}
         run: node e2e/mobile/check.mjs
 
   native:
@@ -116,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ios, android]
+        platform: ${{ fromJSON(inputs.platforms || '["ios","android"]') }}
     uses: ./.github/workflows/mobile-native.yml
     with:
       platform: ${{ matrix.platform }}

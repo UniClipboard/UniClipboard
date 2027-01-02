@@ -394,14 +394,14 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             self.assertEqual(pr_trigger_workflows([path]), {"pr-checks.yml"})
 
         release = read_workflow(WORKFLOWS_DIR / "release-android.yml")["jobs"]
-        self.assertEqual(release["release-gate"]["with"]["intent"], "mobile")
+        self.assertEqual(release["release-gate"]["with"]["intent"], "android")
         self.assertIn("release-gate", release["build"]["needs"])
         batch = read_workflow(WORKFLOWS_DIR / "batch-checks.yml")["jobs"]
         self.assertEqual(batch["mobile"]["uses"], "./.github/workflows/check-mobile.yml")
-        self.assertIn("needs.mobile.result", batch["record"]["steps"][-1]["env"]["SUCCESS"])
+        self.assertEqual(batch["record"]["steps"][-1]["env"]["CHECK_RESULTS"], "${{ toJSON(needs) }}")
         native = read_workflow(WORKFLOWS_DIR / "check-mobile.yml")["jobs"]["native"]
         self.assertNotIn("if", native)  # packages_only must still run the emulator.
-        self.assertIn("android", native["strategy"]["matrix"]["platform"])
+        self.assertIn("inputs.platforms", native["strategy"]["matrix"]["platform"])
         self.assertEqual(native["uses"], "./.github/workflows/mobile-native.yml")
         steps = read_workflow(WORKFLOWS_DIR / "mobile-native.yml")["jobs"]["test"]["steps"]
         probe, = [step for step in steps if "bash e2e/mobile/android-native.sh" in step.get("run", "")]

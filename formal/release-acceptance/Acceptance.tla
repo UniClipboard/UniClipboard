@@ -1,8 +1,10 @@
 --------------------- MODULE Acceptance ---------------------
 EXTENDS Naturals
 CONSTANT Fault
-Products == {"desktop", "mobile", "both"}
+Products == {"cli", "ios", "android", "mobile"}
+Covers(p) == IF p = "mobile" THEN {"ios", "android"} ELSE {p}
 VARIABLES batch, cursor, checked, recorded, done, admitted, artifact, sent, tries
+Verified(p) == \E q \in recorded : Covers(p) \subseteq Covers(q)
 vars == <<batch, cursor, checked, recorded, done, admitted, artifact, sent, tries>>
 Init ==
   /\ batch = "running" /\ cursor = 0
@@ -27,12 +29,13 @@ Recover ==
   /\ batch = "failed" /\ batch' = "recovering"
   /\ UNCHANGED <<cursor, checked, recorded, done, admitted, artifact, sent, tries>>
 Admit(p) ==
-  /\ p \in recorded \ admitted
+  /\ p \notin admitted
+  /\ Verified(p) \/ (Fault = "crossProduct" /\ recorded # {})
   /\ batch = "passed" \/ Fault = "early"
   /\ admitted' = admitted \cup {p}
   /\ UNCHANGED <<batch, cursor, checked, recorded, done, artifact, sent, tries>>
 Build ==
-  /\ "mobile" \in admitted /\ artifact = 0 /\ artifact' = 1
+  /\ "ios" \in admitted /\ artifact = 0 /\ artifact' = 1
   /\ UNCHANGED <<batch, cursor, checked, recorded, done, admitted, sent, tries>>
 Upload ==
   /\ artifact = 1 /\ (sent = 0 \/ (sent = 3 /\ Fault = "repeat")) /\ tries < 2
@@ -43,8 +46,9 @@ Next == (\E p \in Products : Check(p) \/ Record(p) \/ Admit(p)) \/ Complete \/ R
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 CursorOwner == (cursor = 1) <=> (batch = "passed")
 Gate == admitted # {} => batch = "passed"
+Scope == \A p \in admitted : Verified(p)
 NoLoss == done = recorded
 NoRepeat == [][sent = 3 => sent' = 3]_vars
-SameIPA == sent = 0 \/ (sent \in {1,3} /\ artifact = 1 /\ "mobile" \in admitted)
+SameIPA == sent = 0 \/ (sent \in {1,3} /\ artifact = 1 /\ "ios" \in admitted)
 Progress == <>(admitted = Products /\ sent \in {1,3})
 =============================================================

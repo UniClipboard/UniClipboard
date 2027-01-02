@@ -87,7 +87,7 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
-      intent: mobile
+      intent: ios
       source_sha: ${{ needs.resolve-source.outputs.source_sha }}
 
   submit:

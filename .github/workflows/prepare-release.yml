@@ -270,9 +270,7 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/release-gate.yml
     with:
-      intent: >-
-        ${{ (needs.prepare.outputs.platform == 'android' || needs.prepare.outputs.platform == 'ios' ||
-            needs.prepare.outputs.platform == 'harmonyos' || needs.prepare.outputs.platform == 'mobile') && 'mobile' || 'desktop' }}
+      intent: ${{ needs.prepare.outputs.platform }}
       source_sha: ${{ needs.prepare.outputs.base_sha }}
 
   changelog:

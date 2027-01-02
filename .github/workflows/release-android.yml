@@ -126,12 +126,32 @@ jobs:
             cat crash.txt
           }
           trap 'capture; kill "$pid" 2>/dev/null || true' EXIT
-          for cycle in {1..8}; do
-            echo "Install cycle $cycle"
-            adb -s emulator-5554 shell pidof system_server
-            python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" "upgrade-$cycle.json" --pages "$PAGES"
-            adb -s emulator-5554 uninstall app.uniclipboard.android
-          done
+          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade-original.json --pages "$PAGES"
+          python3 -B - <<'PYTHON'
+          import json, secrets, sys
+          from pathlib import Path
+          sys.path.insert(0, "e2e/mobile")
+          from android_upgrade import Emulator, PACKAGE, NEW, share_marker, complete_setup, require
+          device = Emulator("emulator-5554")
+          for cycle in range(1, 9):
+              print("Setup cycle", cycle, flush=True)
+              record = {"cycle": cycle, "status": "failed", "step": "clear disposable profile"}
+              try:
+                  require(device.shell("pm", "clear", PACKAGE) == "Success", "reset failed")
+                  marker = "upgrade-" + secrets.token_hex(4)
+                  record["step"] = "share before setup"
+                  share_marker(device, NEW, marker)
+                  record["step"] = "complete setup"
+                  complete_setup(device)
+                  record["step"] = "read history after setup"
+                  device.wait(marker)
+                  record["step"] = "read history on restart"
+                  device.start(NEW)
+                  device.wait(marker)
+                  record.update(status="passed", step="complete")
+              finally:
+                  Path(f"upgrade-setup-{cycle}.json").write_text(json.dumps(record))
+          PYTHON
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,7 +1,7 @@
 import Foundation
 
 struct KeyboardUndo {
-  struct Cursor {
+  struct Cursor: Equatable {
     let document: UUID
     let before: String?
     let after: String?
@@ -33,6 +33,8 @@ struct KeyboardUndo {
   }
 
   mutating func record(_ text: String, at cursor: Cursor) {
+    // Undo issues one proxy deletion per character. Never replay a bulk insert this way.
+    guard text.utf8.count <= 4096 else { removeAll(); return }
     validate(at: cursor)
     let before = cursor.before ?? ""
     let expected = before + text

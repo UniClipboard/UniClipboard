@@ -64,7 +64,9 @@ See the [Engine lifecycle contract](engine-contract.md#4-生命周期).
 The iOS Keyboard Extension targets iOS 16.4, matching the host app.
 Without Full Access, it reads text and links from the
 local App Group snapshot and inserts them through the active text input.
-The keyboard tracks consecutive text and space insertions for undo. Before
+The keyboard tracks consecutive text and space insertions for undo up to
+4 KiB per insertion. Larger inserts clear the stack because undo invokes
+one deletion per character. Before
 deleting, it checks the document identity, empty selection and fingerprints
 of the expected text on both sides of the cursor. A mismatch, cursor scrub
 or keyboard dismissal discards the stack. This includes cases where the
@@ -80,6 +82,17 @@ Each keyboard history row shows a single tail-truncated line. Tapping a text
 row inserts its message, including the surrounding message for a verification
 code. Up to two local suggestions insert just the selected field. The keyboard
 uses contextual patterns on the first 320 characters for these shortcuts.
+The app and extension keep up to 64 KiB of UTF-8 preview text. If the preview is
+truncated, the snapshot can reference a complete text file of at most
+1 MiB in the shared media directory. Missing or invalid files never fall
+back to inserting the preview. Loading a file checks its content digest,
+the active row and the input context. Dismissing the keyboard cancels
+pending insertion. Text up to 256 KiB goes directly to the input proxy.
+Above 256 KiB through 1 MiB the user must confirm first. For larger or
+unavailable text, the keyboard directs the user to copy from the app.
+These limits also apply to text selected in the word picker. The proxy
+does not report whether the receiving app accepted the entire string.
+
 A left swipe or the More button reveals row actions. Opening another row or
 scrolling closes the previous one. Text rows offer word selection by swipe
 or long press. Long-pressing an image opens its preview.

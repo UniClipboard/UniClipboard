@@ -8,7 +8,6 @@ struct KeyboardSnapshotBuilder {
   private static let maxImages = 20
   private static let maxImageBytes: Int64 = 4 * 1024 * 1024
   private static let thumbnailMaxPixel = 260
-  private static let maxInsertTextBytes = 64 * 1024
   private static let maxFullTextChars = 8_000
   private static let maxTitleChars = 320
 
@@ -18,21 +17,19 @@ struct KeyboardSnapshotBuilder {
   let selfDeviceName: String
   let deviceNames: [String: String]
   let nowMs: Int64
-  let live: Bool
   private let fileManager = FileManager.default
   private(set) var keepThumbs = Set<String>()
   private(set) var keepImages = Set<String>()
   private(set) var items: [KeyboardSnapshotItem] = []
   private var imageCount = 0
 
-  init(engine: MobileEngine, thumbs: URL, images: URL, names: KeyboardDeviceNames, live: Bool) {
+  init(engine: MobileEngine, thumbs: URL, images: URL, names: KeyboardDeviceNames) {
     self.engine = engine
     self.thumbsDir = thumbs
     self.imgsDir = images
     self.selfDeviceName = names.local
     self.deviceNames = names.peers
     self.nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-    self.live = live
   }
 
   private struct Row {
@@ -62,7 +59,10 @@ struct KeyboardSnapshotBuilder {
     if kind == "image" || kind == "files" {
       appendImage(row)
     } else {
-      appendText(row)
+      let parts = raw["parts"] as? [[String: Any]]
+      let plain = parts?.first { $0["mime"] as? String == "text/plain" }
+      let size = (plain?["size"] as? NSNumber)?.intValue
+      autoreleasepool { appendText(row, limit: KeyboardTextPolicy.readLimit(textBytes: size)) }
     }
   }
 
@@ -136,16 +136,31 @@ struct KeyboardSnapshotBuilder {
     return copiedImageName
   }
 
-  private mutating func appendText(_ row: Row) {
+  // Reuse the media directory so both publishers prune text with the same snapshot.
+  private mutating func cacheText(_ text: String) -> String? {
+    let body = Data(text.utf8)
+    let name = KeyboardTextPolicy.filename(body)
+    let url = imgsDir.appendingPathComponent(name)
+    if !fileManager.fileExists(atPath: url.path) {
+      do { try writeKeyboardFile(data: body, to: url) } catch { return nil }
+    }
+    keepImages.insert(name)
+    return name
+  }
+
+  private mutating func appendText(_ row: Row, limit: Int) {
     let id = row.id
     // Text / HTML / Mixed with text representation
     var textErr: NSError?
-    let prevJSON = engine.readHistoryTextPreview(id, maxBytes: Self.maxInsertTextBytes, error: &textErr)
+    let prevJSON = engine.readHistoryTextPreview(id, maxBytes: limit, error: &textErr)
     guard textErr == nil,
           let prevData = prevJSON.data(using: .utf8),
           let prevObj = try? JSONSerialization.jsonObject(with: prevData) as? [String: Any],
-          let rawText = prevObj["text"] as? String else { return }
+          let body = prevObj["text"] as? String,
+          let truncated = prevObj["truncated"] as? Bool else { return }
 
+    let external = body.utf8.count > KeyboardTextPolicy.inlineLimit
+    let rawText = KeyboardTextPolicy.preview(body)
     let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
     // Never expose pairing tickets or secrets in the keyboard snapshot.
@@ -158,7 +173,9 @@ struct KeyboardSnapshotBuilder {
       kind: classified.kind,
       title: classified.title,
       insertText: classified.insertText,
-      fullText: live && classified.kind == "otp" ? rawText : String(rawText.prefix(Self.maxFullTextChars)),
+      fullText: classified.kind == "otp" ? rawText : String(rawText.prefix(Self.maxFullTextChars)),
+      textFile: external && !truncated ? cacheText(body) : nil,
+      truncated: external || truncated,
       subtitle: classified.subtitle,
       domain: classified.domain,
       imageMeta: nil,

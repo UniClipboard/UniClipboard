@@ -227,6 +227,15 @@ struct KeyboardStrings {
   var pinnedTag: String { isChinese ? "已置顶" : "Pinned" }
   var copyImage: String { isChinese ? "复制图片" : "Copy Image" }
 
+  var confirmInsertion: String { isChinese ? "继续插入" : "Continue Inserting" }
+  var longTextWarning: String {
+    isChinese ? "插入长文本可能让当前 App 暂时无响应。继续插入吗？"
+      : "Inserting this much text may freeze the current app temporarily. Continue?"
+  }
+  var copyInApp: String {
+    isChinese ? "键盘无法插入全文。请在 Unic 主 App 中复制这条记录。"
+      : "The keyboard can’t insert the full text. Copy this item in the Unic app."
+  }
   var toastInserted: String { isChinese ? "已插入" : "Inserted" }
   var toastImageCopied: String { isChinese ? "图片已复制 · 点按输入框粘贴" : "Image copied · Tap field to paste" }
   var toastImageUnavailable: String { isChinese ? "图片未缓存，请在主 App 打开查看" : "Image unavailable" }

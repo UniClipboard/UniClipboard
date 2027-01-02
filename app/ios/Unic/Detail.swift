@@ -33,6 +33,101 @@ extension AppState {
   }
 }
 
+struct DetailText: Sendable {
+  let id: String
+  let sections: [String]
+  let truncated: Bool
+  let characters: Int
+  let lines: Int
+
+  func displayedSection(_ index: Int) -> String {
+    let section = sections[index]
+    // The next Text already starts on a new line. Keep any earlier breaks
+    // and preserve the final newline at the end of the preview.
+    if index + 1 < sections.count, section.last?.isNewline == true {
+      return String(section.dropLast())
+    }
+    return section
+  }
+
+  // Count once away from the UI actor. A CRLF pair is one Swift Character.
+  static func measure(_ value: String, id: String, truncated: Bool) async -> DetailText {
+    var characters = 0
+    var lines = 1
+    var sections: [String] = []
+    var start = value.startIndex
+    var length = 0
+    for index in value.indices {
+      characters += 1
+      length += 1
+      let newline = value[index].isNewline
+      if newline { lines += 1 }
+      // Prefer paragraph boundaries, but bound layout for a single long line too.
+      if length == 4096 || (length >= 2048 && newline) {
+        let end = value.index(after: index)
+        sections.append(String(value[start..<end]))
+        start = end
+        length = 0
+      }
+    }
+    if start < value.endIndex || sections.isEmpty { sections.append(String(value[start...])) }
+    return DetailText(id: id, sections: sections, truncated: truncated, characters: characters, lines: lines)
+  }
+}
+
+// A single Text can block the first frame for minutes on a multi-MiB line.
+struct DetailTextBody: View {
+  let preview: DetailText?
+  let clip: Clip
+  @EnvironmentObject private var state: AppState
+
+  var body: some View {
+    if let preview, preview.sections.count > 1 || preview.truncated {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        ForEach(preview.sections.indices, id: \.self) { index in
+          // Native selection copies only this Text. Copy the complete record instead.
+          Text(verbatim: preview.displayedSection(index))
+            .contextMenu {
+              if clip.canCopy {
+                Button {
+                  state.perform { try await state.host.copyHistory(clip.id) }
+                } label: {
+                  Label(ux("common.action.copy"), systemImage: "doc.on.doc")
+                }
+              }
+            } preview: {
+              Text(verbatim: String(preview.sections[index].prefix(180)))
+                .lineLimit(5)
+                .frame(width: 240, alignment: .leading)
+                .padding()
+            }
+        }
+      }
+    } else if let preview {
+      Text(verbatim: preview.sections[0]).textSelection(.enabled)
+    } else {
+      Text(verbatim: clip.title)
+    }
+  }
+}
+
+struct DetailTextStats: View {
+  let bodyText: DetailText
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if bodyText.truncated {
+        Label("Preview truncated", systemImage: "info.circle").fontWeight(.semibold)
+      }
+      Text(ux("home.detail.stats.chars", ["count": String(bodyText.characters)]) + " · " +
+           ux("home.detail.stats.lines", ["count": String(bodyText.lines)]))
+        .foregroundStyle(.secondary)
+    }
+    .font(.footnote)
+    .accessibilityElement(children: .combine)
+  }
+}
+
 struct Detail: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @EnvironmentObject private var state: AppState
@@ -43,10 +138,9 @@ struct Detail: View {
   private func close() {
     if let onClose { onClose() } else { dismiss() }
   }
-  @State private var text = ""
+  @State private var detailText: DetailText?
   @State private var sending = false
   @State private var copied = false
-  @State private var truncated = false
   @State private var destination: (id: String, url: URL)?
   @State private var selectingText = false
   @State private var delete = false
@@ -92,17 +186,12 @@ struct Detail: View {
             } else if [.image, .file, .group].contains(clip.displayKind) {
               ImageDetail(clip: current).id("\(clip.id)-\(current.revision)")
             } else {
-              Text(text.isEmpty ? clip.title : text).lineSpacing(6).textSelection(.enabled)
+              let preview = detailText.flatMap { $0.id == clip.id ? $0 : nil }
+              if let preview { DetailTextStats(bodyText: preview) }
+              DetailTextBody(preview: preview, clip: current).lineSpacing(6)
                 .font(.body).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                 .padding(18).background(Color.card, in: RoundedRectangle(cornerRadius: 22))
             }
-            if kind == .text || kind == .url {
-              HStack(spacing: 14) {
-                Text(ux("home.detail.stats.chars", ["count": "\(text.utf16.count)"]))
-                Text(ux("home.detail.stats.lines", ["count": "\(text.components(separatedBy: .newlines).count)"]))
-              }.font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
-            }
-            if truncated { Text("Preview truncated").font(.footnote).foregroundStyle(.secondary) }
           }.padding(.horizontal, 16).padding(.vertical, 12)
         }.overlay { if onClose != nil { edgeSwipe } }
         bar
@@ -148,13 +237,15 @@ struct Detail: View {
       Button("Delete", role: .destructive) { state.remove([current]); close() }
     }
     .task(id: clip.id) {
+      detailText = nil
       destination = nil
       guard kind == .text || kind == .url else { return }
       do {
         let (body, clipped) = try await state.fullText(clip.id)
+        guard !Task.isCancelled, !body.isEmpty else { return }
+        let preview = await DetailText.measure(body, id: clip.id, truncated: clipped)
         guard !Task.isCancelled else { return }
-        text = body
-        truncated = clipped
+        detailText = preview
         if !clipped, let url = Clip.webLink(body) { destination = (clip.id, url) }
       } catch { if !Task.isCancelled { state.report(error) } }
     }

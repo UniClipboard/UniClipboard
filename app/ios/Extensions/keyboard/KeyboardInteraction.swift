@@ -5,8 +5,8 @@ extension KeyboardViewController {
 
   func activateItem(_ item: KeyboardClipItem) {
     guard hasFullAccess || item.kind != .image else { return }
+    closePanel()
     triggerFeedback()
-    flashActed(itemID: item.id)
 
     if item.kind == .image {
       guard let image = store.copyableImage(for: item) else {
@@ -16,6 +16,7 @@ extension KeyboardViewController {
       switch IOSClipboard.write(.image(image), to: UIPasteboard.general) {
       case .applied(let snapshot):
         store.recordPasteboardState(snapshot.version, handling: .applied)
+        flashActed(itemID: item.id)
         showToast(strings.toastImageCopied)
       case .unconfirmed(let snapshot):
         if let snapshot { store.recordPasteboardState(snapshot.version, handling: .unconfirmed) }
@@ -27,9 +28,68 @@ extension KeyboardViewController {
       return
     }
 
-    let text = item.message
+    resolveText(item, split: false)
+  }
+
+  private func resolveText(_ item: KeyboardClipItem, split: Bool) {
+    guard item.truncated else {
+      useText(item.message, item: item, split: split)
+      return
+    }
+    guard let file = item.textFile, let directory = store.imagesDir else {
+      openPanel().showTextNotice(proceed: nil)
+      return
+    }
+    let cursor = undoCursor
+    textLoad = Task { [weak self] in
+      let text = await Task.detached(priority: .userInitiated) {
+        KeyboardTextPolicy.load(file, in: directory)
+      }.value
+      guard let self, !Task.isCancelled, self.viewIfLoaded?.window != nil,
+            self.undoCursor == cursor, self.itemsByID[item.id]?.textFile == file else { return }
+      self.textLoad = nil
+      guard let text else {
+        self.openPanel().showTextNotice(proceed: nil)
+        return
+      }
+      self.useText(text, item: item, split: split)
+    }
+  }
+
+  private func useText(_ text: String, item: KeyboardClipItem, split: Bool) {
     guard !text.isEmpty else { return }
+    if split {
+      openPanel().showWords(item: item, text: text, allowPin: hasFullAccess) { [weak self] in
+        self?.closePanel()
+        self?.togglePin(itemID: item.id)
+      } insert: { [weak self] selection in
+        self?.closePanel()
+        self?.perform(.insert(selection), item: item)
+      }
+      return
+    }
+    switch KeyboardTextPolicy.action(bytes: text.utf8.count) {
+    case .insert:
+      commitText(text, item: item)
+    case .confirm:
+      let cursor = undoCursor
+      let panel = openPanel()
+      panel.showTextNotice { [weak self, weak panel] in
+        guard let self, let panel, self.actionPanel === panel else { return }
+        self.closePanel()
+        // Sync and pin updates can change the revision without changing the body.
+        guard self.undoCursor == cursor, let file = item.textFile,
+              self.itemsByID[item.id]?.textFile == file else { return }
+        self.commitText(text, item: item)
+      }
+    case .copyInApp:
+      openPanel().showTextNotice(proceed: nil)
+    }
+  }
+
+  private func commitText(_ text: String, item: KeyboardClipItem) {
     insertUndoableText(text)
+    flashActed(itemID: item.id)
     showToast(strings.toastInserted)
   }
 
@@ -108,6 +168,8 @@ extension KeyboardViewController {
   }
 
   func closePanel() {
+    textLoad?.cancel()
+    textLoad = nil
     panelProgress?.detach()
     panelProgress = nil
     actionPanel?.removeFromSuperview()
@@ -118,32 +180,15 @@ extension KeyboardViewController {
     closeRow()
     sendStatusPill.collapse()
     triggerFeedback()
-    if case .insert(let text) = action {
-      insertUndoableText(text)
-      flashActed(itemID: item.id)
-      return
-    }
     closePanel()
-    let panel = KeyboardActionPanel(strings: strings) { [weak self] in self?.closePanel() }
-    actionPanel = panel
-    view.addSubview(panel)
-    NSLayoutConstraint.activate([
-      panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      panel.topAnchor.constraint(equalTo: view.topAnchor),
-      panel.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-    ])
     switch action {
+    case .insert(let text):
+      useText(text, item: item, split: false)
     case .split:
-      panel.showWords(item: item, allowPin: hasFullAccess) { [weak self] in
-        self?.closePanel()
-        self?.togglePin(itemID: item.id)
-      } insert: { [weak self] text in
-        self?.closePanel()
-        self?.perform(.insert(text), item: item)
-      }
+      resolveText(item, split: true)
     case .send:
-      guard hasFullAccess else { closePanel(); return }
+      guard hasFullAccess else { return }
+      let panel = openPanel()
       let progress = sendsByHistory[item.id] ?? KeyboardSendProgress()
       sendsByHistory[item.id] = progress
       panelProgress = progress
@@ -157,8 +202,21 @@ extension KeyboardViewController {
         }
         self.engineSession.send(historyID: item.id, deviceID: deviceID, report: report)
       }
-    case .insert: break
     }
+  }
+
+  private func openPanel() -> KeyboardActionPanel {
+    closePanel()
+    let panel = KeyboardActionPanel(strings: strings) { [weak self] in self?.closePanel() }
+    actionPanel = panel
+    view.addSubview(panel)
+    NSLayoutConstraint.activate([
+      panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      panel.topAnchor.constraint(equalTo: view.topAnchor),
+      panel.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+    ])
+    return panel
   }
 
   private func flashActed(itemID: String) {

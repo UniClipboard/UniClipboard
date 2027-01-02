@@ -1,4 +1,47 @@
+import CryptoKit
 import Foundation
+
+enum KeyboardTextPolicy {
+  static let inlineLimit = 64 * 1024
+  static let directLimit = 256 * 1024
+  static let maximum = 1024 * 1024
+
+  // The size hint only controls the read budget. The returned truncation flag
+  // remains authoritative, including when a history row has changed.
+  static func readLimit(textBytes: Int?) -> Int {
+    guard let textBytes else { return maximum }
+    return textBytes > inlineLimit && textBytes <= maximum ? maximum : inlineLimit
+  }
+
+  static func preview(_ body: String) -> String {
+    guard body.utf8.count > inlineLimit else { return body }
+    // Bound the preview without hiding a message behind leading whitespace.
+    // Insertion always uses the original untrimmed file.
+    let scalars = body.unicodeScalars.drop(while: CharacterSet.whitespacesAndNewlines.contains)
+    return String(scalars.prefix(8000))
+  }
+
+  enum Action { case insert, confirm, copyInApp }
+
+  static func action(bytes: Int) -> Action {
+    if bytes > maximum { return .copyInApp }
+    return bytes > directLimit ? .confirm : .insert
+  }
+
+  // Only complete, bounded UTF-8 bodies can be loaded from the shared media cache.
+  static func filename(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() + ".txt"
+  }
+
+  static func load(_ name: String, in directory: URL) -> String? {
+    guard name.count == 68, name.hasSuffix(".txt"), name.dropLast(4).allSatisfy({ $0.isHexDigit }),
+          let file = try? FileHandle(forReadingFrom: directory.appendingPathComponent(name)) else { return nil }
+    defer { try? file.close() }
+    guard let data = try? file.read(upToCount: maximum + 1), data.count <= maximum,
+          filename(data) == name else { return nil }
+    return String(data: data, encoding: .utf8)
+  }
+}
 
 struct KeyboardPreferences: Equatable, Codable {
   var soundEnabled: Bool
@@ -33,6 +76,7 @@ struct KeyboardPreferences: Equatable, Codable {
 }
 
 struct KeyboardSnapshotData: Codable {
+  static let currentVersion = 2
   let version: Int
   let generatedAtMs: Int64
   let historyRevision: String
@@ -55,6 +99,8 @@ struct KeyboardSnapshotItem: Codable {
   let title: String
   let insertText: String?
   let fullText: String?
+  var textFile: String? = nil
+  var truncated: Bool = false
   let subtitle: String?
   let domain: String?
   let imageMeta: String?
@@ -68,6 +114,8 @@ struct KeyboardSnapshotItem: Codable {
     case id, revision, kind, title, subtitle, domain, pinned
     case insertText = "insert_text"
     case fullText = "full_text"
+    case textFile = "text_file"
+    case truncated
     case imageMeta = "image_meta"
     case thumbnailFile = "thumbnail_file"
     case imageFile = "image_file"

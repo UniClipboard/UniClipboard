@@ -91,7 +91,7 @@ struct TabletDetail: View {
   let send: (Clip) -> Void
   let edit: (Clip) -> Void
   let delete: (Clip) -> Void
-  @State private var text = ""
+  @State private var detailText: DetailText?
   @State private var imageID: String?
   @State private var copied = false
 
@@ -116,9 +116,13 @@ struct TabletDetail: View {
               } else if [.image, .file, .group].contains(item.displayKind) {
                 ImageDetail(clip: item).id("\(item.id)-\(item.revision)")
               } else {
-                Text(text.isEmpty ? item.title : text).font(.subheadline).lineSpacing(4)
-                  .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                  .accessibilityIdentifier("workspace-preview")
+                VStack(alignment: .leading, spacing: 10) {
+                  let preview = detailText.flatMap { $0.id == item.id ? $0 : nil }
+                  if let preview { DetailTextStats(bodyText: preview) }
+                  DetailTextBody(preview: preview, clip: item).font(.subheadline).lineSpacing(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("workspace-preview")
+                }
               }
             }.padding(16).background(Color.page, in: RoundedRectangle(cornerRadius: 16))
               .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 20)
@@ -164,12 +168,14 @@ struct TabletDetail: View {
           }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 10)
         }.onPreferenceChange(PreviewedImageID.self) { imageID = $0 }
         .task(id: item.id) {
-          text = ""
+          detailText = nil
           copied = false
           do {
             if item.displayKind == .text || item.displayKind == .url {
               let value = try await state.fullText(item.id)
-              if !Task.isCancelled { text = value.0 }
+              guard !Task.isCancelled, !value.0.isEmpty else { return }
+              let preview = await DetailText.measure(value.0, id: item.id, truncated: value.1)
+              if !Task.isCancelled { detailText = preview }
             }
           } catch { if !Task.isCancelled { state.report(error) } }
         }

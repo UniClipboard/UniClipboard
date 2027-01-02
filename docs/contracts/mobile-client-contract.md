@@ -175,12 +175,19 @@ On iOS, the account page opens with Danger Zone collapsed. Expand
 the row to see the account deletion action and its explanation. Starting
 account deletion requires two confirmations.
 
-On iOS and Android, the Add Device sheet and onboarding pairing step
+The Add Device sheet on iOS and Android and the iOS onboarding pairing step
 anchor the static pairing methods (QR scan, 6-digit code/ticket entry, and local
 code/QR) at the top and place dynamic LAN Nearby discovery below them so
 discovery transitions (probing, scanning, discovered peers, duplicate labels,
 timeout, or unavailable LAN) never shift primary controls vertically. The heading
 points users to these methods if they cannot find a nearby device. The pairing code sheet opens at the large detent.
+
+Android first-run setup opens Nearby first. Keep the cross-network action
+at the bottom while searching, after discovering devices and when discovery
+is unavailable. The alternative page offers scanning, six-digit code or ticket
+entry and local code generation. Selecting a temporary label or submitting a
+code requests a connection. Approval still requires explicit fingerprint review.
+Allow skipping pairing and returning to setup from the system permission pages.
 
 Android 在 `AppBottomSheet` 首次测得有效高度后才开始入场。键盘关闭时，弹窗根视图至少占满窗口高度，避免原生窗口首次测量偏小时面板悬空。已配对设备详情使用 `0.88` 的固定高度比例，为 Compose 开关和按钮预留空间，内容可滚动。保存按钮所在的原生容器完成布局后，详情面板才开始展示。关闭时保留设备内容至退场结束，期间不再更新面板位移所用的高度。Android CI 在同一段 `shell` 录像中检查五次打开，拦截遮罩前提前露出的面板和入场回跳。参见[设备详情动效验收](../../app/mobile/e2e/README.md#android-device-sheet)。
 
@@ -211,9 +218,11 @@ download running. About shows progress and lets the user cancel the download.
 On iOS, Settings → About opens the published iOS privacy policy in the
 system browser.
 
-The iOS and Android product onboarding ends with an optional telemetry choice.
-Both actions save the choice before entering the app. The settings preview
-shows the same page without changing the saved preference. Settings → Privacy
+iOS onboarding ends with an optional telemetry choice. Android shows that
+choice after the introduction, including when the user skips the introduction.
+Both actions save the choice before proceeding. Android checks the saved
+preference before opening Nearby. The iOS settings preview shows the same
+page without changing the saved preference. Settings → Privacy
 can change the choice after onboarding. The consent page opens the iOS privacy
 policy on iOS and shows a local privacy explanation on Android. The F-Droid
 Android distribution completes onboarding with uploads disabled and omits the

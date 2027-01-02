@@ -79,7 +79,7 @@ internal class SectionRepository(
             List(tags.length()) { tags.getString(it) }, value.getJSONObject("storage").getLong("max_bytes"),
             sync.optLong("cross_network_file_max_bytes"), usage,
             if (page == SettingPage.Account) JSONObject(client.getCloudStatus()).getBoolean("signed_in") else null,
-            if (page == SettingPage.Privacy) JSONObject(client.telemetryState).let {
+            if (page == SettingPage.Privacy && BuildConfig.CHANNEL != "fdroid") JSONObject(client.telemetryState).let {
                 TelemetryChoice(it.getBoolean("configured_enabled"), it.getBoolean("effective_enabled"))
             } else null,
             logs?.optJSONObject("local")?.optString("effective_level"),
@@ -135,7 +135,7 @@ internal class SectionRepository(
                 client.logoutCloud()
             }
             is SettingChange.Telemetry -> {
-                check(!BuildConfig.LAB)
+                check(!BuildConfig.LAB && BuildConfig.CHANNEL != "fdroid")
                 client.setTelemetryEnabled(change.enabled)
             }
             is SettingChange.Sms -> {

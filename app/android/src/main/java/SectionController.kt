@@ -347,12 +347,13 @@ internal class SectionController(
         }
         if (displayed != null && (state.selectedDevice != displayed.id ||
                 state.data?.devices?.find { it.id == displayed.id } != displayed)) return
-        state = state.copy(saving = true)
+        state = state.copy(saving = true, savedTelemetry = null)
         scope.launch {
             try {
                 history.sections.save(action)
                 ensureActive()
                 val setting = action.change
+                if (setting is SettingChange.Telemetry) state = state.copy(savedTelemetry = setting)
                 if (setting == SettingChange.ClearPreviews && state.page == SettingPage.Storage) {
                     message(R.string.sec_cleared)
                 }

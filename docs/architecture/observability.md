@@ -2,6 +2,7 @@
 paths:
   - app/android/host/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
   - app/android/src/main/java/SettingsDetail.kt
+  - app/android/src/main/java/FirstRun.kt
   - app/android/src/main/java/ReportController.kt
   - app/android/src/main/java/ReportSheet.kt
   - app/android/host/src/main/java/app/uniclipboard/engine/AndroidSupportReports.kt
@@ -176,6 +177,11 @@ product events), while short-lived app extensions (`extension_mode=true`) call
 daily marker without emitting `app_started` on each extension activation. The
 Boolean `mobile-telemetry.json` in the private profile holds the explicit upload
 choice. Missing, unreadable, and invalid values leave uploads disabled.
+Android asks after the introduction and before device setup. The guide waits for
+the matching settings save and a fresh read of the configured preference. The
+effective upload state remains subject to Engine policy. F-Droid omits both
+the question and the upload controls.
+
 The iOS app and keyboard read the same preference in the App Group. First-run
 onboarding saves the choice before entering the main app. Privacy and
 diagnostics settings can change it later. Local diagnostics remain available

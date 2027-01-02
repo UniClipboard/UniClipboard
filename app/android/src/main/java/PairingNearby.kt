@@ -158,7 +158,6 @@ internal fun NearbyDialog(view: NearbyView, close: () -> Unit, onAction: (HomeAc
                     snapshotFlow { window.isWindowFocused }.first { !it }
                     dismiss()
                 }
-                val review = view.review
                 when (view.status) {
                     "scanning", "ready" -> {
                         Text(stringResource(R.string.near_hint))
@@ -179,20 +178,7 @@ internal fun NearbyDialog(view: NearbyView, close: () -> Unit, onAction: (HomeAc
                     "expired" -> Text(stringResource(R.string.near_expired))
                     "closed" -> Text(stringResource(R.string.near_closed))
                     "connecting" -> CircularProgressIndicator()
-                    "review" -> when {
-                        review == null -> CircularProgressIndicator()
-                        review.sent -> Text(stringResource(R.string.near_wait))
-                        else -> key(review.request, review.device) {
-                            Text(review.device.name)
-                            Text(review.device.fingerprint, style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(R.string.near_verify))
-                            if (review.cross != null) Button({ onAction(NearbyChoice.Decide(view, true, true)) }) {
-                                Text(stringResource(R.string.near_both))
-                            }
-                            OutlinedButton({ onAction(NearbyChoice.Decide(view, true)) }) { Text(stringResource(R.string.near_allow)) }
-                            TextButton({ onAction(NearbyChoice.Decide(view, false)) }) { Text(stringResource(R.string.near_reject)) }
-                        }
-                    }
+                    "review" -> NearbyReview(view, onAction)
                     else -> Text(stringResource(R.string.near_unavailable))
                 }
             }
@@ -200,4 +186,23 @@ internal fun NearbyDialog(view: NearbyView, close: () -> Unit, onAction: (HomeAc
             if (view.status in listOf("ready", "duplicate", "denied", "expired", "failed", "closed"))
                 TextButton({ onAction(PairingAction.Nearby) }) { Text(stringResource(R.string.sec_refresh)) }
         }, dismissButton = { TextButton(close) { Text(stringResource(R.string.close)) } })
+}
+
+@Composable
+private fun NearbyReview(view: NearbyView, onAction: (HomeAction) -> Unit) {
+    val review = view.review
+    when {
+        review == null -> CircularProgressIndicator()
+        review.sent -> Text(stringResource(R.string.near_wait))
+        else -> key(review.request, review.device) {
+            Text(review.device.name)
+            Text(review.device.fingerprint, style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.near_verify))
+            if (review.cross != null) Button({ onAction(NearbyChoice.Decide(view, true, true)) }) {
+                Text(stringResource(R.string.near_both))
+            }
+            OutlinedButton({ onAction(NearbyChoice.Decide(view, true)) }) { Text(stringResource(R.string.near_allow)) }
+            TextButton({ onAction(NearbyChoice.Decide(view, false)) }) { Text(stringResource(R.string.near_reject)) }
+        }
+    }
 }

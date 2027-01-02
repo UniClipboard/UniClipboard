@@ -102,6 +102,7 @@ internal data class SectionState(
     val data: SectionData? = null,
     val loading: Boolean = false,
     val saving: Boolean = false,
+    val savedTelemetry: SettingChange.Telemetry? = null,
     val failed: Boolean = false,
     val theme: ThemeChoice = ThemeChoice.System,
     val language: String = "",

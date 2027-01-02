@@ -86,13 +86,8 @@ internal fun BackgroundSettings(host: HostSync, enabled: Boolean,
             prompt = BackgroundPrompt.Method
         }
     }
-    // Play builds remove the exemption permission and always open the system list.
-    // Other channels ask only after explicit confirmation or a tap on the battery setting.
-    @android.annotation.SuppressLint("BatteryLife")
     fun power() {
-        val intent = if (host.unrestricted || BuildConfig.CHANNEL == "play")
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
+        val intent = batterySettingsIntent(host.unrestricted, context.packageName)
         try {
             battery.launch(intent)
         } catch (_: RuntimeException) {
@@ -258,3 +253,11 @@ internal fun BackgroundSettings(host: HostSync, enabled: Boolean,
         null -> Unit
     }
 }
+
+// Play builds remove the exemption permission and always open the system list.
+// Other channels ask only after confirmation or a tap on the battery setting.
+@android.annotation.SuppressLint("BatteryLife")
+internal fun batterySettingsIntent(unrestricted: Boolean, packageName: String): Intent =
+    if (unrestricted || BuildConfig.CHANNEL == "play")
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri())

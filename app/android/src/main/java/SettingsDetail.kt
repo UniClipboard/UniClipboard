@@ -110,12 +110,14 @@ internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boole
         }
         SettingPage.Privacy -> {
             Group {
-                val choice = data.telemetry
-                SettingRow(stringResource(R.string.sec_telemetry), icon = "privacy-tip",
-                    enabled = enabled && host != null && choice != null, checked = choice?.configured) {
-                    if (choice != null) save(SettingChange.Telemetry(!choice.configured))
+                if (BuildConfig.CHANNEL != "fdroid") {
+                    val choice = data.telemetry
+                    SettingRow(stringResource(R.string.sec_telemetry), icon = "privacy-tip",
+                        enabled = enabled && host != null && choice != null, checked = choice?.configured) {
+                        if (choice != null) save(SettingChange.Telemetry(!choice.configured))
+                    }
+                    SettingRow(stringResource(R.string.sec_effective), choice?.let { statusLabel(it.effective) } ?: "…")
                 }
-                SettingRow(stringResource(R.string.sec_effective), choice?.let { statusLabel(it.effective) } ?: "…")
                 SettingRow(stringResource(R.string.sec_capture), statusLabel(host?.capture == true), "content-paste")
                 SettingRow(stringResource(R.string.sec_open_settings), icon = "settings") { visit(Destination.AppInfo) }
             }
@@ -140,6 +142,11 @@ internal fun SettingsDetail(page: SettingPage, data: SectionData, enabled: Boole
             }
         }
         SettingPage.Developer -> {
+            if (!BuildConfig.LAB) Group {
+                SettingRow(stringResource(R.string.guide_replay), icon = "replay", enabled = enabled) {
+                    onAction(HomeAction.ReplayGuide)
+                }
+            }
             TransportSettings(data, enabled, save)
             SmoothnessSettings(section.smoothness, onAction)
         }

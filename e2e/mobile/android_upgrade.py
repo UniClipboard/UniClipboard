@@ -2,12 +2,12 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
 import secrets
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 PACKAGE = "app.uniclipboard.android"
 OLD = f"{PACKAGE}/.MainActivity"
@@ -27,7 +27,7 @@ class Emulator:
 
     def adb(self, *args, timeout=30):
         # Never echo activity extras, UI dumps or device identifiers in CI logs.
-        result = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True, timeout=timeout)
+        result = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True, timeout=timeout, check=False)
         require(result.returncode == 0, f"adb {args[0]} failed")
         return result.stdout.decode("utf-8", "replace").strip()
 
@@ -129,6 +129,15 @@ def seed_previous_release(device, report, marker, name):
     device.wait(name)
 
 
+def complete_setup(device):
+    device.start(NEW)
+    device.tap("Skip")
+    device.tap("Not now")
+    device.tap("Pair later")
+    device.tap("Done")
+    device.tap("Start using Unic")
+
+
 def check_upgrade(device, args, report):
     report["step"] = "fresh emulator"
     device.prepare(args.pages)
@@ -148,16 +157,18 @@ def check_upgrade(device, args, report):
     require(after["versionCode"] > before["versionCode"], "Build number must increase")
     for field in ("firstInstallTime", "uid"):
         require(after[field] == before[field], f"Changed {field}")
+    if not report["previousData"]:
+        report["step"] = "write history by external share before setup"
+        share_marker(device, NEW, marker)
+    # External sharing must not suppress setup on the first normal launch.
+    report["step"] = "complete setup on first normal launch"
+    complete_setup(device)
+    report["step"] = "read history after setup"
+    device.wait(marker)
     if report["previousData"]:
-        report["step"] = "read history after cold start"
-        device.start(NEW)
-        device.wait(marker)
         report["step"] = "read device name"
         device.tap("Settings")
         device.wait(name)
-    else:
-        report["step"] = "write history after upgrade"
-        share_marker(device, NEW, marker)
     report["step"] = "check history after restart"
     device.start(NEW)
     device.wait(marker)

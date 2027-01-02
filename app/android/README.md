@@ -14,6 +14,14 @@
 
 发行构建先用 `UNIC_MOBILE_VARIANT=production UNIC_MOBILE_RELEASE_PLATFORM=android` 和目标 ABI 构建 Go 绑定。Gradle 通过 Python 3.11+ 读取 [产品元数据](../../release/products.toml)。APK 与 AAB 均未签名。[发布工作流](../../.github/workflows/release-android.yml)沿用已有上传密钥，直装 APK 复用[公开的签名轮换证明](../../release/android-signing-lineage.b64)。构建无需旧私钥或 Expo 模板。不要把密钥存入源码。
 
+### 首次使用引导
+
+完成引导后，可以从「设置 → 开发者选项 → 重新体验首次引导」再次进入。打开入口不会清除完成标记或已有配对。重新选择是否分享会更新隐私设置。跨网络同步页只显示配对方式和待批准的请求，已配对设备在「设备」中管理。
+
+首次正常打开时，左右滑动三页介绍，或跳过介绍。除 F-Droid 外，先选择是否分享使用数据。随后默认查找附近设备，点击底部跨网络同步可扫码、输入配对码或显示本机配对码。核对指纹后才批准。可以暂不配对，通知和电池优化也可跳过。完成页点击开始使用后，下次直接进入历史。外部分享启动不写入完成标记，Lab 不展示引导。
+
+在专用空白模拟器上用系统浅色、深色和不同动态配色分别核对介绍、隐私、附近和完成页。半途反向拖动应还原图形。选择暂不分享、切换跨网、暂不配对、跳过权限后，确认汇总与系统状态一致，冷启动进入历史。配对与权限必须使用明确授权的目标。独立组件测试为 `FirstRunUiTest`，不需要真实设备或授权。
+
 ### 直装 APK 覆盖升级
 
 正式包名为 `app.uniclipboard.android`，首次原生发版的构建号必须高于 273 和渠道中所有已发构建号。通过正常发版流程生成新构建号。签名时保留 v3 和 `--rotation-min-sdk-version 28`。公开证明取自已经验签的 [272](https://github.com/UniClipboard/UniClipboard/releases/tag/android/v3.9.0-build.272) 和 [273](https://github.com/UniClipboard/UniClipboard/releases/tag/android/v3.10.0-build.273) APK。使用 Android Build Tools 36.0.0 的 `apksig`，调用 `SigningCertificateLineage.readFromApkFile(apk).writeToFile(output)` 后做 Base64 编码。工作流固定解码后文件的 SHA-256，并逐一对比每个签名 APK 的证书和授权标记。签名失败时禁止换证书或提示用户卸载重装。
@@ -25,8 +33,8 @@ python3 -B e2e/mobile/android_upgrade.py "$SERIAL" "$PREVIOUS_APK" "$SIGNED_CAND
 ```
 
 - 新旧 APK 均使用 `adb install --no-incremental` 完整安装，覆盖时追加 `-r`。直装用户只下载 APK。CI 产物排除本地签名产生的 `.idsig`，避免 ADB 自动选择增量安装。增量安装在 16 KiB 模拟器中曾导致系统加载原生库时触发 `SIGBUS`。
-- 4 KiB 分别安装 272 和 273，在旧版保存合成文本和设备名。覆盖后两次冷启动都要读回历史，首次启动时还要在设置页核对设备名。
-- 16 KiB 将参数改为 `--pages 16384`，从已安装的 273 直接覆盖。旧版 x86_64 的 `libgojni.so` 在该系统上无法正常加载，此项只验证覆盖安装、新版写入和重启读回。旧数据留存由 4 KiB 两项验证。
+- 4 KiB 分别安装 272 和 273，在旧版保存合成文本和设备名。覆盖后首次正常启动时完成引导并读回历史，再次冷启动必须直接读回历史，首次启动时还要在设置页核对设备名。
+- 16 KiB 将参数改为 `--pages 16384`，从已安装的 273 直接覆盖。旧版 x86_64 的 `libgojni.so` 在该系统上无法正常加载，此项在覆盖安装后先通过外部分享写入，确认首次正常启动仍出现引导，完成后和再次冷启动都要读回历史。旧数据留存由 4 KiB 两项验证。
 - 三项均核对实际安装的 APK 哈希、版本号递增、应用 UID 和首次安装时间。任一失败就停止发布。模拟器测试不覆盖真机配对、所有历史类型或 Play 商店更新。
 
 ## 应用内更新与外部访问验收

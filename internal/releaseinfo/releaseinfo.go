@@ -8,6 +8,10 @@ import (
 )
 
 // The packager sets these values from release/products.toml using -ldflags.
+// Only release packagers opt into the production profile namespace.
+// A version stamp alone must never grant access to released user data.
+var BuildMode = "development"
+
 var Version = "dev"
 var BuildNumber = "0"
 var Source = "unknown"

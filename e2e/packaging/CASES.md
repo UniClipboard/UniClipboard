@@ -2,7 +2,9 @@
 
 For one-target construction failures and replay, read [single-target test package acceptance](../../docs/exec/0018-single-target-test-package.md). Run `python3 e2e/packaging/test_package.py` on macOS/Linux before changing that controller.
 
-Write these expectations before implementing production packaging.
+Run `python3 -B e2e/packaging/run.py` to verify versioned development builds use
+`unic-development` for default and named profiles. Reject a development CLI lock
+in a production Desktop stage before building. Preserve explicit portable overrides.
 
 1. Missing CLI manifest, wrong lock digest, wrong CLI version/build, duplicate target, unsafe archive member, changed binary or missing acceptance: reject staging before building Desktop.
 2. A CLI input or Desktop source changes during construction: reject the output; never overwrite accepted output paths.

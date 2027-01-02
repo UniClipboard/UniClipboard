@@ -177,6 +177,7 @@ def build(args):
                 "./tools/package",
                 "-product",
                 "cli",
+                "-development",
                 "-metadata",
                 cli_metadata,
                 "-output",

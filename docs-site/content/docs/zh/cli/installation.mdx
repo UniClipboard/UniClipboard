@@ -83,13 +83,9 @@ unicd --version --json
 
 ## 数据目录
 
-数据目录存放数据库、配置文件、插件与控制套接字，按以下顺序确定：
+每个数据目录都有独立的历史记录、设置和插件。正式版默认使用 `unic/`，开发版默认使用 `unic-development/`。运行 `unic profile path` 查看当前目录。
 
-1. 环境变量 `UNIC_HOME`（自动转为绝对路径）。
-2. 可执行文件旁存在普通文件 `portable.dat` 时，使用同级 `data/` 目录（便携模式）。
-3. 默认使用[用户配置目录](../reference/environment#默认数据目录)下的 `unic/`（开发构建为 `unic-development/`）。
-
-本地套接字默认位于数据目录内，可用 `UNIC_SOCK` 覆盖，详见[环境变量](../reference/environment)。
+如果你使用命名配置档、自定义路径或便携模式，请查看[数据目录的选择顺序](../reference/environment#默认数据目录)。
 
 v2 的数据目录与 v1 完全独立，升级或替换程序不会自动导入 v1 数据。
 

@@ -121,6 +121,7 @@ cli_manifest_sha256 = "{lock}"
                 "./tools/package",
                 "-product",
                 "cli",
+                "-development",
                 "-metadata",
                 metadata,
                 "-output",
@@ -160,6 +161,8 @@ cli_manifest_sha256 = "{lock}"
             "--output",
             stage,
         ]
+        mismatch = run(base[:-1] + [temp / "mixed build"], ok=False)
+        check("production Desktop rejects development CLI", "CLI build mode mismatch" in mismatch)
         run(base + ["--development"])
         staged = json.loads((stage / "manifest.json").read_text())
         staged_payload = stage / staged["payload"]
@@ -268,6 +271,11 @@ cli_manifest_sha256 = "{lock}"
         )
         portable_env.pop("UNIC_HOME", None)
         portable_env.pop("UNIC_SOCK", None)
+        portable_env.pop("UNIC_PROFILE", None)
+        for profile, directory in [("default", "unic-development"), ("work", "unic-development-work")]:
+            path = run([payload / ("unic" + suffix), "--profile", profile, "config", "path"],
+                       env=portable_env, timeout=10).strip()
+            check("versioned development profile " + profile, Path(path).parent.name == directory)
         initialized = json.loads(run(
             [portable / ("unic" + suffix), "migrate", "--initialize-empty", "--json"],
             env=portable_env,

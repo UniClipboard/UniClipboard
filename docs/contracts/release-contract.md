@@ -260,7 +260,7 @@ Rendering retains pending installation, native, submission, approval and availab
 Source AUR builds produce their own source receipt; Nix may patch only Desktop-owned executable paths, preserving locked static CLI/service files.
 
 `UNIC_HOME` overrides portable/default paths. A regular sibling `portable.dat` selects `data/` beside the resolved executable. Other marker types fail.
-Default version-`dev` data uses `unic-development/`; released data uses `unic/`. Both remain separate from v1 data. The socket defaults to the chosen data directory and remains subject to platform path-length bounds.
+Development builds, including versioned test packages, default to `unic-development/`. Production builds default to `unic/`. The build mode selects the namespace independently of the version. Desktop and its locked CLI must use the same mode. Both remain separate from v1 data. The socket defaults to the chosen data directory and remains subject to platform path-length bounds.
 
 ## Numbered Desktop updater and delivery
 

@@ -275,6 +275,7 @@ Requirement: `local`. List and inspect local profiles.
 - `path`: prints the active profile's data directory path.
 
 Use the global `-p, --profile NAME` flag (or `UNIC_PROFILE`) to target a named profile.
+Release builds reserve `development` and all names starting with `development-`, regardless of capitalization. Choose another name such as `work`. Run `unic --profile work profile path` to check the directory. Release builds use `unic-work` and development builds use `unic-development-work`.
 
 ## doctor
 

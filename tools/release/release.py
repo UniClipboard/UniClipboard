@@ -504,6 +504,10 @@ def distribute_package(
     )
 
 
+def has_development_target(manifest):
+    return any(item.get("development") for item in manifest["target_manifests"].values())
+
+
 def distribute(args):
     registry, fixture = registry_url(args.registry)
     manifest = validate_manifest(args.manifest)
@@ -521,6 +525,8 @@ def distribute(args):
     }
     tag = "alpha" if args.channel == "alpha" else "latest"
     try:
+        if not fixture and has_development_target(manifest):
+            raise ValueError("development builds cannot be publicly released")
         if not fixture and not manifest["source_clean"]:
             raise ValueError("dirty candidates cannot be publicly released")
         if not fixture:
@@ -729,6 +735,12 @@ def smoke(args):
                 manifest["source_head"],
             ):
                 raise ValueError("native binary identity mismatch")
+            if name == "unic":
+                env = dict(os.environ, HOME=temporary, APPDATA=temporary, XDG_CONFIG_HOME=temporary)
+                config = run([executable, "--profile", "default", "config", "path"], env=env, timeout=10)
+                expected = "unic-development" if manifest["development"] else "unic"
+                if Path(config).parent.name != expected:
+                    raise ValueError("CLI profile namespace does not match build mode")
             if name == "unicd":
                 sync_version = value.get("sync_compat_version")
                 if type(sync_version) is not int or not 0 < sync_version <= 0xFFFFFFFF:
@@ -858,6 +870,8 @@ def find_github_release(repository, tag, read=None, graphql=None):
 
 def github_record(args):
     manifest = validate_manifest(args.manifest)
+    if has_development_target(manifest):
+        raise ValueError("development builds cannot create a public build record")
     if not manifest["source_clean"]:
         raise ValueError("public build record requires clean source")
     tag = f"cli/v{manifest['version']}-build.{manifest['build_number']}"

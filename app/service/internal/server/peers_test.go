@@ -28,6 +28,10 @@ type peerFake struct {
 	unpairAtErr  error
 }
 
+func (f *peerFake) ReconnectPeer(_ context.Context, id string, revision int64) (PeerStatus, error) {
+	return PeerStatus{ID: id, Revision: revision + 1}, nil
+}
+
 func (f *peerFake) RenamePeer(_ context.Context, id string, in PeerRename) (PeerStatus, error) {
 	f.renameCalls++
 	f.renameID, f.renameIn = id, in
@@ -253,6 +257,13 @@ func TestPeerClientUnixSocketRoundTrip(t *testing.T) {
 
 	// Include characters that need URL path escaping to verify PathEscape round-trip.
 	const peerID = "peer/a b%c"
+	reset, err := c.ReconnectPeer(ctx, peerID, 7)
+	if err != nil || reset.ID != peerID || reset.Revision != 8 {
+		t.Fatalf("ReconnectPeer round trip failed: %v", err)
+	}
+	if _, err := c.ReconnectPeer(ctx, peerID, 0); api.ReasonOf(err) != "invalid_argument" {
+		t.Fatal("missing reconnect revision accepted")
+	}
 	got, err := c.RenamePeer(ctx, peerID, PeerRename{Revision: 3, Name: "Desk"})
 	if err != nil {
 		t.Fatalf("RenamePeer: %v", err)

@@ -281,7 +281,10 @@ func (s *Store) DevicesWithBindingsContext(ctx context.Context) ([]Device, map[s
 
 func (s *Store) bumpDevice(id string, expected int64, set string, args ...any) (Device, error) {
 	now := time.Now().UnixMilli()
-	res, err := s.db.Exec(`UPDATE devices SET `+set+`, revision = revision + 1, updated_ms = ? WHERE id = ? AND revision = ?`,
+	if set != "" {
+		set += ", "
+	}
+	res, err := s.db.Exec(`UPDATE devices SET `+set+`revision = revision + 1, updated_ms = ? WHERE id = ? AND revision = ?`,
 		append(args, now, id, expected)...)
 	if err != nil {
 		return Device{}, err
@@ -293,6 +296,11 @@ func (s *Store) bumpDevice(id string, expected int64, set string, args ...any) (
 		return Device{}, ErrDeviceConflict
 	}
 	return s.Device(id)
+}
+
+// AdvanceDeviceRevision invalidates live sessions without changing any grants.
+func (s *Store) AdvanceDeviceRevision(id string, expected int64) (Device, error) {
+	return s.bumpDevice(id, expected, "")
 }
 
 // SetDeviceName sets the user's name for a device ("" clears it), by CAS.

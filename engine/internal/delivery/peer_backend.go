@@ -354,14 +354,34 @@ func (s *PeerSet) SupportsRuntimeGenerationLocked() bool {
 	return slices.ContainsFunc(s.peerProcs, func(b *PeerBackend) bool { return b.supportsRuntimeGeneration })
 }
 
+// ResetDeviceSessions retires stale direct sessions after a device revision
+// change. Retry a failed publication once through the coalesced worker. It
+// takes a fresh snapshot and skips backends that already confirmed it.
+func (s *Service) ResetDeviceSessions(id string) {
+	s.Nearby.Stop(id)
+	if !s.pushPeerStates() {
+		s.RefreshPeerStates()
+	}
+}
+
 func (s *Service) SyncPeerStates() {
+	s.pushPeerStates()
+}
+
+func (s *Service) pushPeerStates() bool {
+	ok := true
 	for _, b := range s.PeerProcs() {
 		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
-		if err := b.Push(ctx); err != nil && s.log != nil {
-			s.log.Warn("pipeline.failed", "backend", string(b.id), "code", string(fault.As(err).Code))
-		}
+		err := b.Push(ctx)
 		cancel()
+		if err != nil {
+			ok = false
+			if s.log != nil {
+				s.log.Warn("pipeline.failed", "backend", string(b.id), "code", string(fault.As(err).Code))
+			}
+		}
 	}
+	return ok
 }
 
 func (s *Service) RefreshPeerStates() {

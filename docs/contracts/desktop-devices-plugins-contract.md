@@ -78,6 +78,7 @@ disabled. Resuming the path keeps the saved direction. **By type** (**Custom** f
 shows separate controls for text, images and files, plus the file limit
 when available. The path menu opens channel policy
 or asks for confirmation before removing the path.
+**Reconnect** is available in device settings and at the top right of a paired device card with an authorized path at normal zoom. Both controls immediately request a restart of the selected device’s direct connections without a confirmation dialog. Active transfers may stop. Pairing and sync settings remain unchanged. Connection checks remain separate.
 Pause or resume all paths appears for two or more authorized paths.
 Fingerprint verification expands on demand. A pending path always shows
 its review controls. Rejecting a request for additional paths removes

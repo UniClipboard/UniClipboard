@@ -95,6 +95,66 @@ func waitSend(t *testing.T, e *Engine, id api.OperationID) Operation {
 	return o
 }
 
+func TestReconnectDeviceOnlyReplacesSelectedSession(t *testing.T) {
+	n, a := senderNode(t, nil)
+	b := newLegacy(t, n)
+	backend := n.e.deliv.PeerProcs()[0]
+	id, other := string(selfID(a.e)), string(selfID(b.e))
+	first, ok := backend.ActiveSession(id)
+	second, otherOK := backend.ActiveSession(other)
+	if !ok || !otherOK {
+		t.Fatal("missing initial sessions")
+	}
+	d, err := n.e.GetDevice(bg, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := n.e.ReconnectDevice(bg, id, d.Revision)
+	if err != nil || updated.Revision != d.Revision+1 || updated.Trust != d.Trust || updated.Name != d.Name {
+		t.Fatalf("reset changed device identity or failed: %v", err)
+	}
+	if _, err := n.e.ReconnectDevice(bg, id, d.Revision); code(err) != api.CodeConflict {
+		t.Fatal("stale reset accepted")
+	}
+	eventually(t, "selected session replaced", func() bool {
+		next, live := backend.ActiveSession(id)
+		return live && next.Connection != first.Connection && next.Binding == first.Binding && next.BindingRevision == first.BindingRevision
+	})
+	if current, live := backend.ActiveSession(other); !live || current.Connection != second.Connection {
+		t.Fatal("unrelated session interrupted")
+	}
+	body := "after reset"
+	op := commitQueued(t, n.e, importText(t, n.e, body))
+	if waitSend(t, n.e, op).Outcome != api.OutcomeSuccess {
+		t.Fatal("send after reset failed")
+	}
+	eventually(t, "both peers receive", func() bool { return a.text() == body && b.text() == body })
+}
+
+func TestSendAfterPeerRename(t *testing.T) {
+	n, peer := senderNode(t, nil)
+	d, err := n.e.GetDevice(bg, string(selfID(peer.e)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Office", ""} {
+		d, err = n.e.RenameDevice(bg, api.RenameDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "peer connected after rename", func() bool { return connected(n, peer.node) })
+		before := peer.count()
+		body := "after rename " + name
+		op := commitQueued(t, n.e, importText(t, n.e, body))
+		if result := waitSend(t, n.e, op); result.Phase != api.PhaseCompleted || result.Outcome != api.OutcomeSuccess {
+			t.Fatal("send failed after rename")
+		}
+		eventually(t, "one matching delivery after rename", func() bool {
+			return peer.count() == before+1 && peer.text() == body
+		})
+	}
+}
+
 func TestSubmitDeliversEverything(t *testing.T) {
 	n, l := senderNode(t, nil)
 	assertSubmitDeliversEverything(t, n, l)

@@ -11857,6 +11857,20 @@
     "ru": "Обновить статус",
     "de": "Status aktualisieren"
   },
+  "重连": {
+    "en": "Reconnect",
+    "ja": "再接続",
+    "pt-BR": "Reconectar",
+    "ru": "Переподключить",
+    "de": "Neu verbinden"
+  },
+  "已请求重连": {
+    "en": "Reconnect requested",
+    "ja": "再接続を要求しました",
+    "pt-BR": "Reconexão solicitada",
+    "ru": "Запрошено переподключение",
+    "de": "Neuaufbau angefordert"
+  },
   "检测连接": {
     "en": "Check Connection",
     "ja": "接続を確認",

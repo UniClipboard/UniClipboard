@@ -29,6 +29,18 @@ func (s *Server) registerDevices() {
 	s.mux.HandleFunc("POST /v1/pairing-ticket", readOnly(func() map[string]string { return map[string]string{"ticket": "unic-pair:demo-pairing-ticket"} }))
 	s.mux.HandleFunc("POST /v1/peers", readOnly(s.simulatedPair))
 	s.mux.HandleFunc("POST /v1/join", readOnly(s.simulatedPair))
+	s.mux.HandleFunc("POST /v1/peers/{id}/reconnect", func(w http.ResponseWriter, r *http.Request) {
+		p := s.peerFromRequest(w, r, false)
+		var in struct {
+			Revision int64 `json:"revision"`
+		}
+		if p == nil || !decode(w, r, &in) || !revisionOK(w, p.Revision, in.Revision) {
+			return
+		}
+		p.Revision++
+		s.changed("peers", p.ID)
+		reply(w, p)
+	})
 	s.mux.HandleFunc("PATCH /v1/peers/{id}", s.editPeer)
 	s.mux.HandleFunc("DELETE /v1/peers/{id}", s.deletePeer(false))
 	s.mux.HandleFunc("POST /v1/channels", s.addChannel)

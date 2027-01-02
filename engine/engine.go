@@ -327,9 +327,10 @@ func assembleEngine(
 	e.dev = devices.NewService(st, ident, instance, func() uint32 { return e.localSyncCompatibilityVersion }, obs, rt.Mutex(), devices.Hooks{
 		PeerLinks: e.deliv.PeerLinkSnapshots, PeerConnected: e.deliv.PeerConnected,
 		HasLivePeerVersion: e.deliv.HasLivePeerVersion, RelayRouteReady: e.deliv.Relay.RouteReady,
-		SyncPeerStates: e.deliv.SyncPeerStates,
-		ServeInvite:    e.serveInvite,
-		StopLANPeer:    e.deliv.Nearby.Stop, RevokeRelayPeer: e.deliv.Relay.RevokePeer,
+		ResetDeviceSessions: e.deliv.ResetDeviceSessions,
+		SyncPeerStates:      e.deliv.SyncPeerStates,
+		ServeInvite:         e.serveInvite,
+		StopLANPeer:         e.deliv.Nearby.Stop, RevokeRelayPeer: e.deliv.Relay.RevokePeer,
 		OnBindingRemovedLocked: func(b store.Binding) {
 			if b.InstanceID == string(api.BackendTailcat) {
 				e.recv.ForgetCatchupLocked(api.DeviceID(b.DeviceID))

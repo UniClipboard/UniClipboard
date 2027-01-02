@@ -1,12 +1,33 @@
 package devices
 
 import (
+	"context"
 	"testing"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
+
+func TestPeerEditPublishesConnectionUnlessSuperseded(t *testing.T) {
+	for _, newer := range []bool{false, true} {
+		s := Session{peers: []desktopmodel.Peer{{ID: "peer", Revision: 1, Connected: true}}}
+		w := s.editPeer("peer", 1, func(context.Context) (api.PeerStatus, error) {
+			return api.PeerStatus{ID: "peer", Revision: 2, Connected: false}, nil
+		})
+		finish := s.Begin(w)(t.Context())
+		if newer {
+			s.peers[0].Revision = 3
+		}
+		if err := finish(); err != nil {
+			t.Fatal(err)
+		}
+		if p := s.peers[0]; p.Connected != newer || (!newer && p.Revision != 2) || (newer && p.Revision != 3) {
+			t.Fatal("stale connection state after device edit")
+		}
+	}
+}
 
 func TestPolicyBatchValidatesAllPathsBeforePreview(t *testing.T) {
 	before := engineapi.BindingSyncPolicy{}.Normalized()

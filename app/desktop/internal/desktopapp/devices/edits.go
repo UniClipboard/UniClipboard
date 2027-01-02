@@ -45,30 +45,30 @@ func (w write) Cancel() { w.resolve(context.Canceled) }
 
 func (s *Session) Rename(id string, revision int64, name string) port.Write {
 	client := s.client
+	return s.editPeer(id, revision, func(ctx context.Context) (api.PeerStatus, error) {
+		return client.RenamePeer(ctx, id, api.PeerRename{Revision: revision, Name: name})
+	})
+}
+
+func (s *Session) Reconnect(id string, revision int64) port.Write {
+	client := s.client
+	return s.editPeer(id, revision, func(ctx context.Context) (api.PeerStatus, error) {
+		return client.ReconnectPeer(ctx, id, revision)
+	})
+}
+
+// Both edits retire old sessions. Publish the returned connection state with
+// the new revision, unless a newer snapshot has already replaced this peer.
+func (s *Session) editPeer(id string, revision int64, run func(context.Context) (api.PeerStatus, error)) port.Write {
 	var updated api.PeerStatus
 	return write{work: func(ctx context.Context) error {
 		var err error
-		updated, err = client.RenamePeer(ctx, id, api.PeerRename{Revision: revision, Name: name})
+		updated, err = run(ctx)
 		return err
 	}, resolve: func(err error) {
-		p := s.peer(id)
-		if err != nil || updated.ID != id || p == nil || p.Revision != revision {
-			return
+		if p := s.peer(id); err == nil && p != nil && p.Revision == revision && updated.ID == id && updated.Revision > revision {
+			*p = projectPeer(updated)
 		}
-		if updated.Name != "" {
-			p.Name = updated.Name
-		}
-		p.UserName = updated.UserName
-		if updated.ReportedName != "" {
-			p.ReportedName = updated.ReportedName
-		}
-		if updated.Revision > 0 {
-			p.Revision = updated.Revision
-		}
-		if updated.DeviceInfo != nil {
-			p.DeviceInfo = projectPeer(updated).DeviceInfo
-		}
-		p.SyncCompatibility = updated.SyncCompatibility
 	}}
 }
 

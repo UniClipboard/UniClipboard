@@ -411,6 +411,31 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 		reply(w, 200, map[string]bool{"ok": true})
 	})
 
+	mux.HandleFunc("POST /v1/peers/{id}/reconnect", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Revision int64 `json:"revision"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&in); err != nil || dec.Decode(new(any)) != io.EOF || in.Revision <= 0 {
+			fail(w, 400, &api.Error{Reason: "invalid_argument", Message: "revision required"})
+			return
+		}
+		via, ok := b.(interface {
+			ReconnectPeer(context.Context, string, int64) (api.PeerStatus, error)
+		})
+		if !ok {
+			fail(w, 501, &api.Error{Reason: "unsupported", Message: "peer reconnect unavailable"})
+			return
+		}
+		peer, err := via.ReconnectPeer(r.Context(), r.PathValue("id"), in.Revision)
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		reply(w, 200, peer)
+	})
+
 	mux.HandleFunc("PATCH /v1/peers/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Revision int64   `json:"revision"`

@@ -35,6 +35,7 @@ type Hooks struct {
 	HasLivePeerVersion     func(binding store.Binding, d store.Device) bool
 	RelayRouteReady        func(deviceID string) bool
 	SyncPeerStates         func()
+	ResetDeviceSessions    func(deviceID string)
 	StopLANPeer            func(deviceID string)
 	RevokeRelayPeer        func(deviceID string, remove bool)
 	OnBindingRemovedLocked func(b store.Binding)
@@ -268,8 +269,37 @@ func (s *Service) RenameDevice(id string, expectedRevision int64, name string) (
 	if id == "" || expectedRevision == 0 || !ValidDeviceName(name) {
 		return api.Device{}, fault.New(api.CodeInvalidArgument, "ID, a non-zero ExpectedRevision and a valid name (at most 64 bytes, no control characters) are required")
 	}
-	if _, err := s.st.SetDeviceName(id, expectedRevision, name); err != nil {
+	d, err := s.st.SetDeviceName(id, expectedRevision, name)
+	if err != nil {
 		return api.Device{}, StoreError(err)
+	}
+	return s.refreshDeviceSessions(d)
+}
+
+func (s *Service) ReconnectDevice(id string, expected int64) (api.Device, *fault.Error) {
+	if id == "" || expected <= 0 {
+		return api.Device{}, fault.New(api.CodeInvalidArgument, "device ID and revision required")
+	}
+	d, err := s.st.Device(id)
+	if err != nil {
+		return api.Device{}, StoreError(err)
+	}
+	if d.Trust != store.TrustTrusted || d.Revision != expected {
+		return api.Device{}, fault.New(api.CodeConflict, "expected a current trusted device")
+	}
+	d, err = s.st.AdvanceDeviceRevision(id, expected)
+	if err != nil {
+		return api.Device{}, StoreError(err)
+	}
+	return s.refreshDeviceSessions(d)
+}
+
+func (s *Service) refreshDeviceSessions(d store.Device) (api.Device, *fault.Error) {
+	id := d.ID
+	// Even a local alias bumps the device revision used by live sessions.
+	if d.Trust == store.TrustTrusted {
+		s.hooks.ResetDeviceSessions(id)
+		s.wakeRestore()
 	}
 	s.hooks.OnDeviceChanged(id)
 	return s.GetDevice(id)

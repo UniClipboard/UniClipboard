@@ -1,5 +1,5 @@
 import { ColorMetrics } from '@kit.ArkUI';
-import { Device, Binding, deviceName, online } from './Engine';
+import { Device, deviceName } from './Engine';
 import { catFeaturesOf } from './shared/fingerprintCat';
 import { buildCatPixels } from './shared/catPixels';
 
@@ -97,22 +97,12 @@ export function deviceIcon(peer: Device): Resource {
   return $r('app.media.ic_laptop');
 }
 
-export function peerStatus(peer: Device): string {
-  const links = (peer.bindings ?? []).filter((b: Binding) => b.state === 'authorized');
-  if (peer.trust !== 'trusted') return '待核对';
-  if (online(peer)) return '已连接';
-  if (links.some((l: Binding) => l.connection === 'connecting')) return '连接中';
-  if (links.some((l: Binding) => l.connection === 'connected')) return '已暂停';
-  return '离线';
-}
-
-export function peerColor(peer: Device): ResourceColor {
-  switch (peerStatus(peer)) {
-    case '已连接': return green;
+export function peerColor(status: string): ResourceColor {
+  switch (status) {
+    case '在线': return green;
     case '连接中': return blue;
-    case '已暂停': return '#FF9500';
     case '待核对': return '#FF9500';
-    default: return '#C7C7CE';
+    default: return subtle;
   }
 }
 
@@ -137,7 +127,7 @@ export struct Cat {
 }
 
 @Builder
-export function Avatar(peer: Device, size: number) {
+export function Avatar(peer: Device, size: number, status: string = '') {
   Stack({ alignContent: Alignment.BottomEnd }) {
     if (peer.fingerprint && catFeaturesOf(peer.fingerprint)) {
       Cat({ fingerprint: peer.fingerprint, side: size })
@@ -145,6 +135,10 @@ export function Avatar(peer: Device, size: number) {
       Tile(deviceIcon(peer), '#777881', size, false)
     }
     Stack() { Glyph(deviceIcon(peer), 12, subtle) }.width(16).height(16)
-      .backgroundColor(card).borderRadius(8).offset({ x: 3, y: 3 })
+      .backgroundColor(card).borderRadius(8).offset({ x: status ? 13 - size : 3, y: 3 })
+    if (status) {
+      Stack() { Circle().width(10).height(10).fill(peerColor(status)) }
+        .width(14).height(14).borderRadius(7).backgroundColor(card).offset({ x: 3, y: 3 })
+    }
   }.width(size).height(size).accessibilityText(deviceName(peer))
 }

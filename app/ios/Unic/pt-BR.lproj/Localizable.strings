@@ -90,6 +90,9 @@
 "Off" = "Desativado";
 "Offline" = "Offline";
 "Online" = "Online";
+"Connecting" = "Conectando";
+"No connection" = "Sem conexão";
+"Unknown" = "Desconhecido";
 "Open Settings" = "Abrir Ajustes";
 "Open Shortcuts" = "Abrir Atalhos";
 "Pairing code" = "Código de pareamento";

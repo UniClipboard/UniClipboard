@@ -8,6 +8,10 @@
 "Choose devices" = "Geräte wählen";
 "Close" = "Schließen";
 "Connected" = "Verbunden";
+"Paused" = "Pausiert";
+"Offline" = "Offline";
+"Status unknown" = "Status unbekannt";
+"No connection path" = "Kein Verbindungsweg";
 "Connecting…" = "Verbindung wird aufgebaut…";
 "Connection timed out" = "Zeitüberschreitung beim Verbinden";
 "Couldn’t open Unic. Open it manually." = "Unic konnte nicht geöffnet werden. Öffne Unic manuell.";

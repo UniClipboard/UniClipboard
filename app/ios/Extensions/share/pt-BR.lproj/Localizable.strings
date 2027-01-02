@@ -8,6 +8,10 @@
 "Choose devices" = "Escolha os dispositivos";
 "Close" = "Fechar";
 "Connected" = "Conectado";
+"Paused" = "Pausado";
+"Offline" = "Offline";
+"Status unknown" = "Estado desconhecido";
+"No connection path" = "Sem rota de conexão";
 "Connecting…" = "Conectando…";
 "Connection timed out" = "Tempo de conexão esgotado";
 "Couldn’t open Unic. Open it manually." = "Não foi possível abrir o Unic. Abra o app manualmente.";

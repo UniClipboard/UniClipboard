@@ -100,6 +100,7 @@ struct DeviceReview: View {
                       + pair("autoSyncToggle"))
                   Text(pair(binding.syncEnabled ? "autoSyncOnHint" : "autoSyncOffHint")).font(.footnote)
                     .foregroundStyle(.secondary)
+                  Text(pathStatus(binding.id).title).font(.footnote).foregroundStyle(.secondary)
                 }
               }
             }
@@ -151,5 +152,14 @@ struct DeviceReview: View {
       )
         .toolbar { Button("Close") { dismiss() } }
     }
+  }
+  private func pathStatus(_ id: String) -> DeviceConnection {
+    guard let policy = state.connectionPolicy,
+          let current = state.devices.first(where: { $0.id == peer.id }),
+          let path = current.bindings?.first(where: { $0.id == id && $0.state == "authorized" })
+    else { return .unknown }
+    var status = DeviceConnection.noPath
+    status.include(enabled: path.syncEnabled && policy.allows(path.instanceId), connection: path.connection)
+    return status
   }
 }

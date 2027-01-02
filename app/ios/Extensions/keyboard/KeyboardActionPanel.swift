@@ -8,6 +8,11 @@ final class KeyboardActionPanel: UIView {
   private let status = UILabel()
   private var buttons: [String: KeyboardDeviceButton] = [:]
   private(set) var updateDevices: (([ExtensionDevice]) -> Void)?
+  func devicesUnavailable() {
+    guard updateDevices != nil else { return }
+    updateDevices?([])
+    status.text = strings.unavailable
+  }
 
   init(strings: KeyboardStrings, close: @escaping () -> Void) {
     self.strings = strings
@@ -168,10 +173,11 @@ final class KeyboardActionPanel: UIView {
       button.render(target: button.target, state: state)
     }
     updateDevices = { [weak self, weak scroll, weak grid] targets in
-      guard let self, self.superview != nil, let grid, let scroll, displayed != targets else { return }
+      guard let self, self.superview != nil, let grid, let scroll else { return }
+      if targets.isEmpty { self.status.text = self.strings.noDevices }
+      guard displayed != targets else { return }
       let layoutChanged = displayed?.map(\.id) != targets.map(\.id)
       displayed = targets
-      self.status.text = self.strings.noDevices
       self.status.isHidden = !targets.isEmpty
       scroll.isHidden = targets.isEmpty
       if layoutChanged {

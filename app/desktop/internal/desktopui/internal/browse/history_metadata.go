@@ -31,8 +31,9 @@ func (d *View) ObserveDevices(facts *devmodel.SessionState, peers []desktopmodel
 	rows := make([]Source, 1, 1+len(peers))
 	rows[0] = Source{ID: "local", Name: facts.LocalName, DeviceID: facts.LocalID, Icon: DeviceKindIcon(&local), DeviceInfo: &local, Online: true}
 	for _, p := range peers {
-		rows = append(rows, Source{ID: p.ID, Name: p.Name, Revision: p.Revision, Icon: DeviceKindIcon(p.DeviceInfo), DeviceInfo: p.DeviceInfo, Online: p.Connected,
-			Connecting: SourceConnecting(p.Bindings)})
+		connection := devmodel.PeerConnection(p, &d.Settings.View().Config.Sync)
+		rows = append(rows, Source{ID: p.ID, Name: p.Name, Revision: p.Revision, Icon: DeviceKindIcon(p.DeviceInfo), DeviceInfo: p.DeviceInfo, Online: connection.Connected > 0,
+			Connecting: connection.Connected == 0 && connection.Connecting})
 	}
 	// A stable device list keeps the action dock mounted.
 	if reflect.DeepEqual(d.Sources, rows) {

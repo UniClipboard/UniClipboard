@@ -7,12 +7,14 @@ import org.json.JSONObject
 
 internal fun JSONArray?.objects() = List(this?.length() ?: 0) { this!!.getJSONObject(it) }
 
-internal fun JSONObject.deviceRow(): DeviceRow {
+internal fun JSONObject.deviceRow(lan: Boolean = true, p2p: Boolean = true): DeviceRow {
     val bindings = optJSONArray("bindings").objects()
     val paths = bindings.map { path ->
-        DevicePath(path.getString("id"), path.getLong("revision"), path.optString("instance_id"),
-            path.optString("state") == "authorized", path.optString("connection") == "connected",
-            path.optBoolean("sync_enabled"), path.optString("state") == "pending")
+        val instance = path.optString("instance_id")
+        DevicePath(path.getString("id"), path.getLong("revision"), instance,
+            path.optString("state") == "authorized", path.optString("connection"),
+            path.optBoolean("sync_enabled"), path.optString("state") == "pending",
+            if (instance == "engine:lan") lan else p2p)
     }
     val info = optJSONObject("device_info")
     return DeviceRow(getString("id"), getLong("revision"), optString("name").ifBlank { optString("reported_name") },
@@ -43,8 +45,13 @@ internal class SectionRepository(
         val tags = history.optJSONArray("excluded_tags") ?: JSONArray()
         val sync = value.getJSONObject("sync")
         val transport = sync.optJSONObject("transport_policy")
-        val devices = state.optJSONArray("devices").objects().map { it.deviceRow() }
-            .filter { it.trusted || it.pending }.sortedByDescending { it.online }
+        val custom = transport?.optBoolean("enabled") == true
+        val enabled = sync.optBoolean("enabled")
+        val lan = enabled && (if (custom) transport?.optBoolean("lan_direct")
+            else sync.optJSONObject("lan_direct")?.optBoolean("enabled")) == true
+        val direct = enabled && (!custom || transport?.optBoolean("p2p") == true)
+        val devices = state.optJSONArray("devices").objects().map { it.deviceRow(lan, direct) }
+            .filter { it.trusted || it.pending }.sortedBy { it.displayStatus }
         val suggested = if (tab == AppTab.Devices) JSONArray(client.listCandidates()).objects()
             .filterNot { it.optBoolean("ignored") }.map {
                 Suggestion(it.getString("device_id"), it.getString("backend_id"), it.optString("name"),

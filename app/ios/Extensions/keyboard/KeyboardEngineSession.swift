@@ -13,13 +13,7 @@ import UnicCore
 /// - Receives remote items in real time, refreshes the keyboard card list, and automatically
 ///   writes received content to `UIPasteboard.general` with cross-process anti-loopback.
 final class KeyboardEngineSession: ExtensionSendHost {
-  enum ConnectionState: Equatable {
-    case idle
-    case connecting
-    case connected(peerCount: Int)
-    case degraded
-    case error
-  }
+  typealias ConnectionState = KeyboardConnection
 
   struct PendingFlush {
     let historyID: String
@@ -52,8 +46,7 @@ final class KeyboardEngineSession: ExtensionSendHost {
   private let resourceCollector = KeyboardResourceCollector()
   // View callbacks revoke admission without waiting for work on the Engine queue.
   private let visibilityLock = NSLock()
-  private var nextGeneration: UInt64 = 0
-  private var visibleGeneration: UInt64?
+  private var visibility = KeyboardVisibility()
   private var startupToken: MobileCancelToken?
   private var _isLive = false
   private var ownedEngine: MobileEngine?
@@ -97,17 +90,12 @@ final class KeyboardEngineSession: ExtensionSendHost {
   }
 
   func isVisible(_ generation: UInt64) -> Bool {
-    visibilityLock.withLock { visibleGeneration == generation }
+    visibilityLock.withLock { visibility.accepts(generation) }
   }
 
   @MainActor
   func start(autoSyncEnabled: Bool, strings: KeyboardStrings) {
-    let gen = visibilityLock.withLock {
-      if let visibleGeneration { return visibleGeneration }
-      nextGeneration &+= 1
-      visibleGeneration = nextGeneration
-      return nextGeneration
-    }
+    let gen = visibilityLock.withLock { visibility.start() }
     queue.async(execute: DispatchWorkItem { [weak self] in
       guard let self, self.isVisible(gen) else { return }
       self.autoSyncEnabled = autoSyncEnabled
@@ -191,7 +179,7 @@ final class KeyboardEngineSession: ExtensionSendHost {
   private func activateSession(_ eng: MobileEngine, sink: ExtensionSender, generation gen: UInt64) {
     let token = MobileNewCancelToken()
     let stillVisible = self.visibilityLock.withLock {
-      guard self.visibleGeneration == gen else { return false }
+      guard self.visibility.accepts(gen) else { return false }
       self.startupToken = token
       return true
     }
@@ -212,7 +200,7 @@ final class KeyboardEngineSession: ExtensionSendHost {
     }
 
     let isLive = self.visibilityLock.withLock {
-      guard self.visibleGeneration == gen else { return false }
+      guard self.visibility.accepts(gen) else { return false }
       self._isLive = true
       return true
     }
@@ -235,8 +223,8 @@ final class KeyboardEngineSession: ExtensionSendHost {
   @MainActor
   func stop() {
     let (wasVisible, token) = visibilityLock.withLock {
-      let wasVisible = visibleGeneration != nil
-      visibleGeneration = nil
+      let wasVisible = visibility.current != nil
+      visibility.stop()
       _isLive = false
       return (wasVisible, startupToken)
     }
@@ -269,7 +257,6 @@ final class KeyboardEngineSession: ExtensionSendHost {
       // The last completed refresh already wrote the snapshot.
       if hadActiveEngine { self.closeOwnedEngine() }
       self.resourceCollector.resetOnSuspension()
-      self.emitState(self.ownedEngine == nil ? .idle : .degraded)
     })
   }
 
@@ -329,16 +316,18 @@ extension KeyboardEngineSession {
     }
   }
 
-  func manualRefresh() {
+  func manualRefresh(completion: @escaping @MainActor @Sendable () -> Void) {
     queue.async { [weak self] in
-      guard let self, let eng = self.engine else { return }
+      guard let self, let generation = self.activeGeneration, let eng = self.engine else { return }
       try? eng.notifyNetworkChanged()
       if self.autoSyncEnabled {
         self.captureSystemClipboardIfNeeded()
       }
       self.refreshHistoryLocked(eng)
       self.refreshPeersAndFlush()
-      self.emitToast(self.strings.toastSynced)
+      DispatchQueue.main.async {
+        if self.isVisible(generation) { completion() }
+      }
     }
   }
 
@@ -351,9 +340,9 @@ extension KeyboardEngineSession {
   // MARK: - MainActor Emitters
 
   func emitState(_ state: ConnectionState, generation: UInt64? = nil, targets: [ExtensionDevice]? = nil) {
-    let gen = generation ?? activeGeneration
-    Task { @MainActor [weak self] in
-      guard let self, self.visibilityLock.withLock({ self.visibleGeneration == gen }) else { return }
+    guard let gen = generation ?? activeGeneration else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.isVisible(gen) else { return }
       self.onStateChanged?(state, targets)
     }
   }

@@ -1,4 +1,7 @@
 {
+  "app/desktop/internal/desktopui/internal/devices": {
+    "inputs": ["app/ios/Tests/"]
+  },
   "tools/bench/internal/mobilebench": {
     "builds": ["e2e/ios-sync-latency/lab", "e2e/mobile-to-desktop/derp"],
     "inputs": [

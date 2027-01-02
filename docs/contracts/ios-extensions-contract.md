@@ -61,6 +61,14 @@ See the [Engine lifecycle contract](engine-contract.md#4-生命周期).
 
 ## Keyboard Extension
 
+The keyboard and Share use the [device connection rules](../architecture/identity-and-trust.md#device-connection-refresh).
+Only a current keyboard snapshot with at least one online peer turns the
+global indicator green. Its accessibility description includes the count.
+Each target shows its own state. Local history loads and manual refresh
+progress leave connectivity unchanged. Read failure or degraded startup
+clears stale online indications. A new keyboard appearance starts with
+unknown status and ignores results from earlier appearances.
+
 The iOS Keyboard Extension targets iOS 16.4, matching the host app.
 Without Full Access, it reads text and links from the
 local App Group snapshot and inserts them through the active text input.

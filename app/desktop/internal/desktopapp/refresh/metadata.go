@@ -14,14 +14,15 @@ import (
 // Only fields named by Fields are authoritative. An empty list in a partial
 // response must not clear a different reader's projection.
 type Metadata struct {
-	Fields     change.Set
-	Saved      config.State
-	Actions    []api.Action
-	Plugins    []api.PluginInfo
-	Backends   []api.SyncBackendInfo
-	Tags       []string
-	Status     api.Status
-	Candidates []desktopmodel.DeviceCandidate
+	StatusUnavailable bool
+	Fields            change.Set
+	Saved             config.State
+	Actions           []api.Action
+	Plugins           []api.PluginInfo
+	Backends          []api.SyncBackendInfo
+	Tags              []string
+	Status            api.Status
+	Candidates        []desktopmodel.DeviceCandidate
 }
 
 func read(ctx context.Context, client *api.Client, fields change.Set, status *api.Status) (Metadata, error) {
@@ -32,6 +33,7 @@ func read(ctx context.Context, client *api.Client, fields change.Set, status *ap
 			m.Status = *status
 		} else {
 			m.Status, err = client.Status(ctx)
+			m.StatusUnavailable = err != nil
 		}
 		if err != nil {
 			return m, err
@@ -136,6 +138,9 @@ func (r *Reader) Update(ctx context.Context, client *api.Client, post func(func(
 			if err != nil {
 				r.pending |= m.Fields
 				r.retry = time.Now().Add(2 * time.Second)
+				if m.StatusUnavailable && m.Fields&change.Devices != 0 {
+					apply(Metadata{Fields: change.Devices, StatusUnavailable: true})
+				}
 				return
 			}
 			apply(m)

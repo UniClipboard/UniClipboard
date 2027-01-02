@@ -169,7 +169,9 @@ export interface Preferences {
 }
 interface LanSettings { enabled: boolean }
 interface RelaySettings { enabled: boolean; max_bytes?: number }
-interface Sync {
+interface TransportPolicy { enabled: boolean; lan_direct: boolean; p2p: boolean }
+export interface Sync {
+  transport_policy?: TransportPolicy;
   introductions?: boolean;
   lan_direct?: LanSettings;
   relay?: RelaySettings;
@@ -245,6 +247,27 @@ export function pending(device: Device): Binding[] {
 
 export function online(device: Device): boolean {
   return (device.bindings ?? []).some((b: Binding) => b.state === 'authorized' && b.connection === 'connected' && b.sync_enabled);
+}
+
+export function peerStatus(peer: Device, sync?: Sync): string {
+  if (peer.trust !== 'trusted') return '待核对';
+  if (!sync) return '状态未知';
+  const policy = sync.transport_policy;
+  const lan = policy?.enabled ? policy.lan_direct : sync.lan_direct?.enabled;
+  const direct = !policy?.enabled || policy.p2p;
+  let status = '无连接';
+  for (const link of peer.bindings ?? []) {
+    if (link.state !== 'authorized') continue;
+    if (!sync.enabled || !link.sync_enabled || !(link.instance_id === 'engine:lan' ? lan : direct)) {
+      if (status === '无连接') status = '已暂停';
+      continue;
+    }
+    if (link.connection === 'connected') return '在线';
+    if (link.connection === 'connecting') status = '连接中';
+    else if (status !== '连接中' && link.connection !== 'disconnected') status = '状态未知';
+    else if (status === '无连接' || status === '已暂停') status = '离线';
+  }
+  return status;
 }
 
 export function offersScope(device: Device): boolean {

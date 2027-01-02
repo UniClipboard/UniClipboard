@@ -266,6 +266,7 @@ func (d *viewState) recoverWorkspace() {
 	d.projectLiveConfig()
 	d.plugins.Recover()
 	d.peers.Recover()
+	d.live.Browse.ObserveDevices(d.live.Devices.SessionState, d.live.Devices.Peers())
 }
 
 func (d *viewState) applyWindowMetadata(m window.Metadata) {
@@ -283,8 +284,11 @@ func (d *viewState) applyWindowMetadata(m window.Metadata) {
 
 	d.live.Browse.ObserveMetadata(m.Fields, m.Tags, m.PreviousLanguage)
 	if m.Fields&refresh.Devices != 0 {
-		l.Browse.Connected = true
+		l.Browse.Connected = !m.StatusUnavailable
 		d.applyWorkspaceDevices(m.Joined)
+	} else if m.Fields&refresh.Config != 0 {
+		l.Browse.ObserveDevices(l.Devices.SessionState, l.Devices.Peers())
+		d.peers.Publish()
 	}
 	if m.Fields&refresh.Candidates != 0 {
 		d.peers.Candidates(m.Candidates)

@@ -90,6 +90,9 @@
 "Off" = "Отключено";
 "Offline" = "Не в сети";
 "Online" = "В сети";
+"Connecting" = "Подключение";
+"No connection" = "Нет подключения";
+"Unknown" = "Неизвестно";
 "Open Settings" = "Открыть настройки";
 "Open Shortcuts" = "Открыть Команды";
 "Pairing code" = "Код сопряжения";

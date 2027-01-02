@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
@@ -714,7 +715,7 @@ func (p *View) actions() []qpAction {
 				verbatim:        true,
 				separatorBefore: i == 0,
 				hasOnline:       true,
-				online:          peer.Connected,
+				online:          devmodel.PeerConnection(peer, &p.live.binding.Settings.View().Config.Sync).Connected > 0,
 			})
 		}
 		return rows

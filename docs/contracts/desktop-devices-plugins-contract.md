@@ -42,6 +42,12 @@ and [explicit start and stop](local-service-plugins-contract.md#marketplace-and-
 
 ## Device management
 
+The map, history sidebar and send targets use the [same connection rules](../architecture/identity-and-trust.md#device-connection-refresh).
+Map badges describe path switches. Their descriptions also give the
+connection state for enabled paths. A failed status read or service recovery
+clears cached connection evidence while preserving the device and its grants.
+A fresh status reply can restore the online indicator.
+
 The [Devices page](../../app/desktop/internal/desktopui/internal/devices/page.go)
 owns selection, rename drafts, the pairing sheet and fingerprint controls.
 The [window](../../app/desktop/internal/desktopui/live_devices.go) supplies
@@ -67,7 +73,10 @@ click or Escape closes it. The approval button opens the queue, and a
 notification can open a specific request on the same canvas.
 
 The sidebar and settings header keep the pairing cat and device category
-badge when the user changes a map illustration. The header combines type,
+badge when the user changes a map illustration. Remote rows and map cards
+show a short status below the name and a connection dot at the lower right
+of the image. The sidebar keeps device category at the lower left. Search
+and accessible descriptions retain the operating system. The header combines type,
 operating system and connection status. This computer exposes its name
 (`config.DeviceName`), its actual `DeviceID` and a link to channel status.
 A trusted device supports revision-checked rename (`PATCH /v1/peers/{id}`,

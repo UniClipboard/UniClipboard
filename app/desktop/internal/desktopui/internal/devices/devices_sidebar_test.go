@@ -117,8 +117,16 @@ func TestDeviceSidebarCatAndBadge(t *testing.T) {
 			peer := d.deviceByID("windows")
 			b := deviceSidebarButton(t, tt, peer.displayName()).Bounds
 			face := ui.Rect{X: b.X + 13, Y: b.Y + 14, W: 18, H: 10}
-			badge := ui.Rect{X: b.X + 24, Y: b.Y + 25, W: 15, H: 15}
+			badge := ui.Rect{X: b.X + 5, Y: b.Y + 25, W: 15, H: 15}
+			dot := ui.Rect{X: b.X + 27, Y: b.Y + 28, W: 10, H: 10}
+			connected := tt.Image()
+			peer.bindings[0].connection = "connecting"
+			d.publish()
+			tt.Frame()
 			pc := tt.Image()
+			if regionPixelsEqual(connected, pc, dot) || !regionPixelsEqual(connected, pc, face) || !regionPixelsEqual(connected, pc, badge) {
+				t.Fatal("connection refresh should repaint only the status dot on the avatar")
+			}
 			peer.deviceInfo.Kind = engineapi.DeviceKindPhone
 			d.publish()
 			tt.Frame()

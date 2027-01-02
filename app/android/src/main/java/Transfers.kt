@@ -24,6 +24,11 @@ internal data class Peer(val id: String, val name: String, val fingerprint: Stri
 
 internal fun broadcast(peers: List<Peer>) = peers.filter { it.available || it.lanAttempt }.map { it.id }
 
+internal fun validatedDraft(draft: String): String {
+    require(draft.isNotBlank())
+    return draft
+}
+
 // Never let a vanished recipient turn a targeted send into a default-policy commit.
 internal fun checkTargets(ids: List<String>, trusted: List<Peer>) {
     require(ids.isNotEmpty() && ids.all { id -> id.isNotBlank() && trusted.any { it.id == id } })
@@ -131,8 +136,7 @@ internal class Transfers(
                 }
                 else -> {
                     val handle = if (pick != null) importPicked(pick, token) else {
-                        require(draft.isNotBlank())
-                        engine.importText(draft.trim(), "", "", token)
+                        engine.importText(validatedDraft(draft), "", "", token)
                     }
                     val lease = JSONObject(handle).getString("lease_id")
                     try {

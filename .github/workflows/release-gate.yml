@@ -39,14 +39,6 @@ jobs:
           RELEASE_INTENT: ${{ inputs.intent }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           RELEASE_MERGE: ${{ github.event.pull_request.merge_commit_sha }}
-          DISPATCH_CHANNEL: ${{ github.event.inputs.channel }}
-          DISPATCH_SOURCE: ${{ github.event.inputs.expected_source }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main &&
-                "$DISPATCH_CHANNEL" == alpha && "$DISPATCH_SOURCE" == "$SOURCE_SHA" &&
-                "$SOURCE_SHA" == 8d886e28af9a9c84eca7e9552948d05cfadd5025 ]]; then
-            echo "::warning::Package acceptance waived for Desktop 2.11.0 build 1 and Android and iOS 3.10.0 build 275 only. See #3780."
-          else
-            python3 -B tools/ci/release_gate.py "$SOURCE_SHA" "$RELEASE_INTENT"
-          fi
+          python3 -B tools/ci/release_gate.py "$SOURCE_SHA" "$RELEASE_INTENT"
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"

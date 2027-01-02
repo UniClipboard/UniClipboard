@@ -51,6 +51,11 @@ Desktop Stable uses the accepted Desktop Alpha and its exact bundle. It
 verifies the original publication, the three native acceptance receipts and
 the Desktop channel revision. A retry cannot select another build.
 
+Desktop package retries may use the original `release-cli.yml` run for a
+Desktop promotion that predates the split. The same Desktop job, promotion
+receipt and release gate checks apply. A standalone CLI job cannot authorize
+Desktop publication.
+
 ### Package-manager publication
 
 After verified Desktop promotion on the repository default branch, dispatch Desktop package channels. Bind each dispatch and manual retry to the canonical release run and attempt. Resolve the successful Desktop job and the attempt in which it produced its receipt. Require the published Desktop tag to match the catalogue source commit. Require GitHub's asset digest and download bytes to match the catalogue for each selected package.

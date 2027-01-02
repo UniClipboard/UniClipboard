@@ -1,293 +1,59 @@
-name: Android release
-
+name: Android 275 isolated upgrade diagnosis
 on:
   workflow_dispatch:
     inputs:
-      channel:
-        description: Release channel for GitHub Release and FlareRelease
+      mode:
+        description: Collector control or original upgrade
         type: choice
-        options: [alpha, stable]
-        default: alpha
-      publish:
-        description: Publish APKs to GitHub Releases, R2 and FlareRelease and sync to Play internal and closed Alpha testing
-        type: boolean
-        default: false
-      promote:
-        description: Promote the selected FlareRelease Android channel after registration
-        type: boolean
-        default: true
-      previous_tag:
-        description: Optional previous Android tag for changelog comparison
-        type: string
-        default: ''
-      expected_source:
-        description: Optional exact release source SHA from the merged release PR
-        type: string
-        default: ''
-      build_aab:
-        description: Build a signed AAB even without publishing
-        type: boolean
-        default: false
-      publish_play:
-        description: Upload to internal testing only when APK publication is off
-        type: boolean
-        default: false
-
+        options: [probe, batch, single, pressure]
+        default: probe
 permissions:
+  actions: read
   contents: read
 
-concurrency:
-  group: android-release
-  cancel-in-progress: false
-
 jobs:
-  resolve-source:
-    permissions:
-      contents: read
-      pull-requests: read
-    runs-on: ubuntu-24.04
-    outputs:
-      source_sha: ${{ steps.source.outputs.source_sha }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          sparse-checkout: tools/release
-          persist-credentials: false
-      - name: Resolve release source
-        id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_SOURCE: ${{ inputs.expected_source }}
-        run: python3 -B tools/release/release_source.py
-
-  release-gate:
-    needs: resolve-source
-    if: inputs.publish || inputs.publish_play
-    permissions:
-      contents: read
-      actions: write
-      pull-requests: read
-    uses: ./.github/workflows/release-gate.yml
-    with:
-      intent: mobile
-      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
-
-  build:
-    needs: [resolve-source, release-gate]
-    if: >-
-      needs.resolve-source.result == 'success' && !cancelled() &&
-      (needs.release-gate.result == 'success' ||
-       (needs.release-gate.result == 'skipped' && !(inputs.publish || inputs.publish_play)))
-    runs-on: ubuntu-latest
-    environment: mobile-android
-    timeout-minutes: 45
-    outputs:
-      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
-      build_armv7: ${{ steps.apk_targets.outputs.build_armv7 }}
-      build_x86_64: ${{ steps.apk_targets.outputs.build_x86_64 }}
-    env:
-      BUILD_AAB: ${{ inputs.publish || inputs.publish_play || inputs.build_aab }}
-      UNIC_MOBILE_VARIANT: production
-      UNIC_MOBILE_RELEASE_PLATFORM: android
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.resolve-source.outputs.source_sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: bindings/go.mod
-          cache-dependency-path: |
-            go.sum
-            bindings/go.sum
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Select APK architectures for the release source
-        id: apk_targets
-        run: |
-          cfg=$(python3 -B tools/release/mobile.py config)
-          build_armv7=$(jq -er '.android.targets | contains(["android-apk-armv7"]) | tostring' <<< "$cfg")
-          build_x86_64=$(jq -er '.android.targets | contains(["android-apk-x86_64"]) | tostring' <<< "$cfg")
-          apk_abis=arm64-v8a
-          go_targets=android/arm64
-          if [[ "$build_armv7" == true ]]; then
-            apk_abis+=' armeabi-v7a'
-            go_targets+=,android/arm
-          fi
-          if [[ "$build_x86_64" == true ]]; then
-            apk_abis+=' x86_64'
-          fi
-          if [[ "$build_x86_64" == true || "$BUILD_AAB" == true ]]; then
-            go_targets+=,android/amd64
-          fi
-          echo "build_armv7=$build_armv7" >> "$GITHUB_OUTPUT"
-          echo "build_x86_64=$build_x86_64" >> "$GITHUB_OUTPUT"
-          echo "APK_ABIS=$apk_abis" >> "$GITHUB_ENV"
-          echo "UNIC_ANDROID_ABI_TARGETS=$go_targets" >> "$GITHUB_ENV"
-      - name: Validate Android changelog for publication
-        if: inputs.publish
-        run: |
-          cfg=$(python3 -B tools/release/mobile.py config)
-          version=$(jq -er .android.version <<< "$cfg")
-          build=$(jq -er .android.build_number <<< "$cfg")
-          python3 -B tools/release/prepare_release.py validate-changelog \
-            --platform android --version "$version" --build-number "$build"
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: 'platform-tools ndk;27.1.12297006 platforms;android-36 build-tools;36.0.0'
-      - name: Build Android bindings
-        env:
-          UNIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
-          UNIC_POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_KEY }}
-        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006" ./bindings/scripts/build-mobile.sh
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - name: Build Android release APKs (and optional AAB)
-        working-directory: app/android
-        run: |
-          gradle_args=(--build-cache --stacktrace '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1536m')
-          read -ra apk_abis <<< "$APK_ABIS"
-          for abi in "${apk_abis[@]}"; do
-            sh gradlew "${gradle_args[@]}" assembleRelease -PunicChannel=direct -PunicAbiFilters="$abi"
-            cp build/outputs/apk/release/unic-android-release-unsigned.apk "$RUNNER_TEMP/unsigned-$abi.apk"
-          done
-          if [[ "$BUILD_AAB" == true ]]; then
-            sh gradlew "${gradle_args[@]}" bundleRelease -PunicChannel=play -PunicAbiFilters=arm64-v8a,x86_64
-          fi
-      - name: Sign and verify candidate
-        env:
-          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
-          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-        shell: bash
-        run: |
-          : "${ANDROID_UPLOAD_KEYSTORE:?}" "${ANDROID_UPLOAD_STORE_PASSWORD:?}" "${ANDROID_UPLOAD_KEY_PASSWORD:?}" "${ANDROID_UPLOAD_KEY_ALIAS:?}"
-          umask 077
-          keystore=$(mktemp)
-          lineage=$(mktemp)
-          aligned=$(mktemp --suffix=.apk)
-          trap 'rm -f "$keystore" "$lineage" "$aligned"' EXIT
-          printf '%s' "$ANDROID_UPLOAD_KEYSTORE" | base64 --decode > "$keystore"
-          # Public proof exported from the signed 272 and 273 releases. No legacy private key.
-          base64 --decode release/android-signing-lineage.b64 > "$lineage"
-          echo "4d5dba89742db676aa86877db90043dcd97d0b98e71d351398db281371751879  $lineage" | sha256sum -c -
-          legacy_expected_sha256=fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
-          cfg=$(python3 -B tools/release/mobile.py config)
-          version=$(printf '%s' "$cfg" | jq -er .android.version)
-          build=$(printf '%s' "$cfg" | jq -er .android.build_number)
-          mkdir -p dist/mobile-android
-          build_tools="$ANDROID_HOME/build-tools/36.0.0"
-          expected_lineage=$("$build_tools/apksigner" lineage --print-certs --in "$lineage")
-          checksum_files=()
-          read -ra apk_abis <<< "$APK_ABIS"
-          for abi in "${apk_abis[@]}"; do
-            case "$abi" in
-              arm64-v8a) receipt=candidate.json ;;
-              armeabi-v7a) receipt=armv7-candidate.json ;;
-              x86_64) receipt=x86_64-candidate.json ;;
-              *) echo "error: unexpected APK ABI $abi" >&2; exit 1 ;;
-            esac
-            apk_name="unic-android-${version}-${build}-${abi}.apk"
-            apk_out="dist/mobile-android/${apk_name}"
-            "$build_tools/zipalign" -P 16 -f 4 "$RUNNER_TEMP/unsigned-$abi.apk" "$aligned"
-            "$build_tools/apksigner" sign \
-              --v1-signing-enabled false \
-              --v2-signing-enabled false \
-              --v3-signing-enabled true \
-              --rotation-min-sdk-version 28 \
-              --lineage "$lineage" \
-              --ks "$keystore" \
-              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
-              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
-              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD \
-              --out "$apk_out" \
-              "$aligned"
-            unzip -Z1 "$apk_out" | grep -Fx "lib/$abi/libgojni.so"
-            "$build_tools/zipalign" -c -P 16 4 "$apk_out"
-            "$build_tools/apksigner" verify --verbose --print-certs "$apk_out"
-            actual_lineage=$("$build_tools/apksigner" lineage --print-certs --in "$apk_out")
-            if [[ "$actual_lineage" != "$expected_lineage" ]]; then
-              echo "error: Android signing certificates or upgrade permissions changed" >&2
-              exit 1
-            fi
-            python3 -B tools/release/mobile.py record-candidate android "$apk_out" "dist/mobile-android/$receipt" \
-              --aapt2 "$build_tools/aapt2" \
-              --apksigner "$build_tools/apksigner" \
-              --architecture "$abi" \
-              --require-v3-rotation-from "$legacy_expected_sha256"
-            checksum_files+=("$apk_name" "$receipt")
-          done
-          if [[ "$BUILD_AAB" == true ]]; then
-            aab_name="unic-android-${version}-${build}.aab"
-            aab_out="dist/mobile-android/${aab_name}"
-            jarsigner -keystore "$keystore" -storepass:env ANDROID_UPLOAD_STORE_PASSWORD \
-              -keypass:env ANDROID_UPLOAD_KEY_PASSWORD -signedjar "$aab_out" \
-              app/android/build/outputs/bundle/release/unic-android-release.aab "$ANDROID_UPLOAD_KEY_ALIAS"
-            jarsigner -J-Duser.language=en -J-Duser.country=US -verify "$aab_out" | grep -Fx 'jar verified.'
-            jar="$RUNNER_TEMP/bundletool.jar"
-            curl -fsSL https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$jar"
-            java -jar "$jar" validate --bundle="$aab_out"
-            python3 -B tools/release/mobile.py record-candidate android "$aab_out" dist/mobile-android/aab-candidate.json --bundletool "$jar"
-            checksum_files+=("$aab_name" aab-candidate.json)
-          fi
-          (cd dist/mobile-android && sha256sum "${checksum_files[@]}" > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mobile-android-candidate
-          # Direct downloads contain the APK alone. Keep ADB from selecting
-          # incremental installation when testing an extracted artifact.
-          path: |
-            dist/mobile-android/
-            !dist/mobile-android/*.idsig
-          if-no-files-found: error
-
   upgrade:
-    needs: build
-    # A non-publishing run intentionally skips the upstream release-gate.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
+        sample: [1, 2, 3, 4, 5]
         include:
-          - previous: 3.9.0-272
-            tag: android/v3.9.0-build.272
-            digest: 2e845c6ee6a4ba591513120b30cb322fd1b9a981578ead4233accf2ac0f15bb3
-            image: default
+          - sample: 5
+            image: google_apis_playstore
             pages: 4096
-          - previous: 3.10.0-273
-            tag: android/v3.10.0-build.273
-            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
-            image: default
-            pages: 4096
-          - previous: 3.10.0-273
-            tag: android/v3.10.0-build.273
-            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
+          - sample: 1
             image: google_apis_playstore_ps16k
             pages: 16384
+          - sample: 2
+            image: google_apis_playstore_ps16k
+            pages: 16384
+          - sample: 3
+            image: google_apis_playstore_ps16k
+            pages: 16384
+          - sample: 4
+            image: google_apis_playstore_ps16k
+            pages: 16384
+          - previous: 3.10.0-273
+            tag: android/v3.10.0-build.273
+            digest: 7416542c894783e1e19d8de48eb7153251b1726e8321668cfc5bc03e83f59c3b
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.build.outputs.source_sha }}
+          ref: 8d886e28af9a9c84eca7e9552948d05cfadd5025
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 53244418417
           name: mobile-android-candidate
           path: dist/mobile-android
       - name: Verify upgrade inputs
         working-directory: dist/mobile-android
         env:
-          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+          SOURCE_SHA: 8d886e28af9a9c84eca7e9552948d05cfadd5025
           PREVIOUS: ${{ matrix.previous }}
           TAG: ${{ matrix.tag }}
           DIGEST: ${{ matrix.digest }}
@@ -303,6 +69,7 @@ jobs:
       - name: Check signed APK upgrade and retained data
         env:
           SYSTEM_IMAGE: system-images;android-35;${{ matrix.image }};x86_64
+          MODE: ${{ inputs.mode }}
           PAGES: ${{ matrix.pages }}
         run: |
           sudo chmod a+rw /dev/kvm
@@ -313,8 +80,7 @@ jobs:
           sed -i '/^hw.clipboard *=/d' "$config"
           echo 'hw.clipboard = no' >> "$config"
           # The 16 KiB Play image runs first-boot setup services alongside the app.
-          ram=4096
-          if [[ "$PAGES" == 16384 ]]; then ram=6144; fi
+          ram=6144
           "$ANDROID_HOME/emulator/emulator" -avd unic-upgrade -port 5554 -memory "$ram" \
             -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader \
             -feature -Vulkan > "$RUNNER_TEMP/upgrade-emulator.log" 2>&1 &
@@ -353,250 +119,117 @@ jobs:
           adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
           folder=dist/mobile-android
           apk=$(jq -er .artifact.name "$folder/x86_64-candidate.json")
-          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade.json --pages "$PAGES"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: android-upgrade-${{ matrix.previous }}-${{ matrix.pages }}
-          path: upgrade.json
-          if-no-files-found: warn
-
-  play:
-    needs: [build, upgrade]
-    outputs:
-      app: ${{ steps.upload.outputs.app }}
-      version_code: ${{ steps.upload.outputs.version_code }}
-    if: inputs.publish || inputs.publish_play
-    runs-on: ubuntu-latest
-    environment: mobile-android
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: mobile-android-candidate
-          path: dist/mobile-android
-      - name: Verify signed candidate checksums
-        working-directory: dist/mobile-android
-        env:
-          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
-        run: |
-          sha256sum -c SHA256SUMS
-          test "$(jq -er .source_sha aab-candidate.json)" = "$SOURCE_SHA"
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
-      - name: Upload AAB to Google Play internal testing
-        id: upload
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        shell: bash
-        run: |
-          : "${PLAY_SERVICE_ACCOUNT_JSON:?}"
-          umask 077
-          credentials=$(mktemp)
-          trap 'rm -f "$credentials"' EXIT
-          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$credentials"
-          gem install fastlane -v 2.242.0 --no-document
-          app=$(jq -er .application_id dist/mobile-android/aab-candidate.json)
-          aab=$(jq -er .artifact.name dist/mobile-android/aab-candidate.json)
-          version_code=$(jq -er '.build_number | select(type == "number" and . > 0)' dist/mobile-android/aab-candidate.json)
-          fastlane supply --json_key "$credentials" --package_name "$app" --track internal \
-            --aab "dist/mobile-android/${aab}" --release_status completed \
-            --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
-          printf 'app=%s\nversion_code=%s\n' "$app" "$version_code" >> "$GITHUB_OUTPUT"
-
-  play-closed:
-    needs: play
-    if: inputs.publish
-    runs-on: ubuntu-latest
-    environment: mobile-android
-    timeout-minutes: 15
-    steps:
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
-      - run: gem install fastlane -v 2.242.0 --no-document
-      - name: Promote the internal version to closed Alpha
-        env:
-          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          APP: ${{ needs.play.outputs.app }}
-          VERSION_CODE: ${{ needs.play.outputs.version_code }}
-        shell: bash
-        run: |
-          : "${SUPPLY_JSON_KEY_DATA:?}" "${APP:?}" "${VERSION_CODE:?}"
-          fastlane supply --package_name "$APP" --track internal --version_code "$VERSION_CODE" \
-            --track_promote_to alpha --track_promote_release_status completed \
-            --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
-
-  deliver:
-    needs: [build, upgrade]
-    if: inputs.publish
-    runs-on: ubuntu-24.04
-    environment: Production
-    permissions:
-      contents: write
-    timeout-minutes: 25
-    env:
-      CANDIDATE_ARGS: >-
-        --candidate dist/candidate/candidate.json
-        ${{ needs.build.outputs.build_armv7 == 'true' && '--armv7-candidate dist/candidate/armv7-candidate.json' || '' }}
-        ${{ needs.build.outputs.build_x86_64 == 'true' && '--x86_64-candidate dist/candidate/x86_64-candidate.json' || '' }}
-      UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
-      RELEASE_TOOLS: ${{ inputs.expected_source != '' && inputs.expected_source != github.sha && '.release-tools/tools' || 'tools' }}
-    outputs:
-      source_sha: ${{ needs.build.outputs.source_sha }}
-      published_tag: ${{ steps.published_tag.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.build.outputs.source_sha }}
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        if: inputs.expected_source != '' && inputs.expected_source != github.sha
-        with:
-          ref: ${{ github.sha }}
-          path: .release-tools
-          sparse-checkout: tools
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: ${{ env.RELEASE_TOOLS }}/release/requirements.txt
-      - run: pip install -r "$RELEASE_TOOLS/release/requirements.txt"
-      - uses: actions/download-artifact@v4
-        with:
-          name: mobile-android-candidate
-          path: dist/candidate
-      - name: Verify candidate checksums and source identity
-        run: |
-          (cd dist/candidate && sha256sum -c SHA256SUMS)
-          test "$(jq -er .source_sha dist/candidate/candidate.json)" = "$(git rev-parse HEAD)"
-      - name: Stage immutable GitHub Release draft
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CHANNEL: ${{ inputs.channel }}
-          PREVIOUS_TAG: ${{ inputs.previous_tag }}
-        run: |
-          python3 - <<'PYNOTES'
-          import json, os, subprocess
+          echo "429c94344ad6f0a2ffe62d2ad6ce5844ab74041c6589a8d7c42e4e3dec2cf35e  $folder/$apk" | sha256sum -c -
+          adb -s emulator-5554 shell getprop ro.build.version.incremental
+          adb -s emulator-5554 shell getprop ro.dalvik.vm.native.bridge
+          lscpu | grep -E '^Model name:|^Hypervisor vendor:' || true
+          "$ANDROID_HOME/emulator/emulator" -version | head -1 || true
+          initial=$(adb -s emulator-5554 shell pidof system_server)
+          adb -s emulator-5554 logcat -b crash -b events -v epoch > "$RUNNER_TEMP/native.log" &
+          logger=$!
+          capture() {
+            set +e
+            sleep 8
+            final=$(timeout 10 adb -s emulator-5554 shell pidof system_server)
+            echo "system_server $initial $final" > crash.txt
+            timeout 15 adb -s emulator-5554 shell dumpsys activity exit-info app.uniclipboard.android > "$RUNNER_TEMP/exits"
+            timeout 20 adb -s emulator-5554 shell dumpsys dropbox --print SYSTEM_TOMBSTONE > "$RUNNER_TEMP/tombs"
+            kill "$logger" 2>/dev/null
+            wait "$logger" 2>/dev/null
+            python3 - "$RUNNER_TEMP" >> crash.txt <<'PY'
+          import re, sys
           from pathlib import Path
-          c = json.loads(Path('dist/candidate/candidate.json').read_text())
-          command = [
-              'gh', 'api', '--method', 'POST', 'repos/UniClipboard/UniClipboard/releases/generate-notes',
-              '-f', f"tag_name=android/v{c['version']}-build.{c['build_number']}",
-              '-f', 'target_commitish=' + c['source_sha'],
-          ]
-          if os.environ['PREVIOUS_TAG']:
-              command += ['-f', 'previous_tag_name=' + os.environ['PREVIOUS_TAG']]
-          result = subprocess.run(command, text=True, capture_output=True)
-          body = json.loads(result.stdout)['body'] if result.returncode == 0 else ''
-          if result.returncode:
-              print('::warning::GitHub-generated contributors are unavailable; explicit changelog remains.')
-          Path('dist/generated-notes.md').write_text(body, encoding='utf-8')
-          PYNOTES
-          read -ra args <<< "$CANDIDATE_ARGS"
-          python3 -B "$RELEASE_TOOLS/release/android_release.py" github draft \
-            --source-root . \
-            --template .github/release-notes/android.md.tmpl \
-            --output dist/github-page \
-            --channel "$CHANNEL" \
-            --previous-tag "$PREVIOUS_TAG" \
-            --generated-notes dist/generated-notes.md \
-            "${args[@]}"
-      - name: Publish APKs to R2 and register with FlareRelease
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_RELEASE_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASE_SECRET_ACCESS_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
-          R2_ENDPOINT: ${{ vars.R2_RELEASE_ENDPOINT }}
-          RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
-          CHANNEL: ${{ inputs.channel }}
-        run: |
-          read -ra args <<< "$CANDIDATE_ARGS"
-          python3 -B "$RELEASE_TOOLS/release/android_release.py" publish-r2 \
-            --source-root . \
-            --endpoint "$R2_ENDPOINT" \
-            --admin "$RELEASE_ADMIN" \
-            --channel "$CHANNEL" \
-            --receipt dist/publication.json \
-            "${args[@]}"
-      - name: Promote FlareRelease Android channel
-        if: inputs.promote
-        env:
-          CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
-          RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
-          CHANNEL: ${{ inputs.channel }}
-        run: |
-          read -ra args <<< "$CANDIDATE_ARGS"
-          if [[ "$CHANNEL" == stable ]]; then
-            args+=(--source-root .)
+          root = Path(sys.argv[1])
+          for src in ("native.log", "tombs"):
+              print("source", src)
+              for line in (root/src).open(errors="replace"):
+                  t = re.match(r"\s*(\d{10}\.\d+)\s+(\d+)\s+(\d+)", line)
+                  stamp = " ".join(t.groups()) if t else "-"
+                  frame = re.search(r"#(\d+) pc ([a-f0-9]+)\s+(\S+)", line)
+                  if frame:
+                      num, pc, path = frame.groups()
+                      lib = path.split("/")[-1]
+                      if not re.fullmatch(r"[\w.-]+\.(?:so|apk|oat|odex|art|jar)|sh|linker64|<unknown>", lib):
+                          lib = "jit" if "jit-code-cache" in path else "other"
+                      build = re.search(r"BuildId: ([a-fA-F0-9]+)", line)
+                      offset = re.search(r"offset (0x[0-9a-f]+)", line)
+                      symbol = re.search(r"\(([\w.:~+<>*$-]{1,150}\+\d+)\)", line)
+                      print(stamp, "frame", num, pc, lib, *(m[1] if m else "-" for m in (offset, build, symbol)))
+                      continue
+                  for pat in (
+                      r"pid: (\d+), tid: (\d+), name: ([\w.:/ +@\[\]-]{1,32}?)\s+>>> ([\w.:/-]+)",
+                      r"(?:Fatal )?signal (\d+) \((SIG\w+)\), code (-?\d+)(?: \(([\w_]+)\))?",
+                      r"Cmdline: ([\w.:/-]+)",
+                      r"(am_proc_start|am_proc_died|am_crash|am_kill)\s*: \[([0-9,]+)(app\.uniclipboard\.android(?::sync)?|system_server),",
+                      r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) SYSTEM_TOMBSTONE",
+                  ):
+                      match = re.search(pat, line)
+                      if match:
+                          print(stamp, *match.groups(""))
+          for record in (root/"exits").read_text(errors="replace").split("ApplicationExitInfo #")[1:]:
+              print("exit", *re.findall(r"\b(?:pid=\d+|process=app\.uniclipboard\.android(?::sync)?|(?:reason|subreason|status)=\d+|timestamp=[0-9:. -]+)", record))
+          PY
+            rc=$?
+            kill "$pid" 2>/dev/null
+            return "$rc"
+          }
+          if [[ "$MODE" == probe ]]; then
+            adb -s emulator-5554 shell 'sh -c "echo \$\$; kill -6 \$\$"' > "$RUNNER_TEMP/probe" 2>/dev/null || true
+            target=$(head -1 "$RUNNER_TEMP/probe" | tr -d '\r')
+            [[ "$target" =~ ^[0-9]+$ ]]
+            capture
+            echo "probe $target" >> crash.txt
+            grep -Eq " $target $target .*sh" crash.txt || exit 1
+            grep -q ' SIGABRT ' crash.txt || exit 1
+            grep -Eq ' frame [0-9]+ [a-f0-9]+ libc.so [^ ]+ [a-f0-9]{16,}' crash.txt || exit 1
+            exit 0
           fi
-          python3 -B "$RELEASE_TOOLS/release/android_release.py" promote \
-            --publication dist/publication.json \
-            --admin "$RELEASE_ADMIN" \
-            --channel "$CHANNEL" \
-            --expected-revision auto \
-            --forward-only \
-            --receipt dist/promotion.json \
-            "${args[@]}"
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CHANNEL: ${{ inputs.channel }}
-          PROMOTE: ${{ inputs.promote }}
-          PREVIOUS_TAG: ${{ inputs.previous_tag }}
-        run: |
-          read -ra args <<< "$CANDIDATE_ARGS"
-          if [[ "$PROMOTE" == true ]]; then
-            args+=(--promotion dist/promotion.json)
-          fi
-          python3 -B "$RELEASE_TOOLS/release/android_release.py" github publish \
-            --source-root . \
-            --template .github/release-notes/android.md.tmpl \
-            --output dist/github-page \
-            --channel "$CHANNEL" \
-            --previous-tag "$PREVIOUS_TAG" \
-            --generated-notes dist/generated-notes.md \
-            --publication dist/publication.json \
-            "${args[@]}"
-      - name: Record published GitHub Release tag
-        id: published_tag
-        run: |
-          tag=$(python3 -c 'import json; print(json.load(open("dist/github-page/github-receipt.json"))["tag"])')
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Dispatch release issue notices
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/github-page/github-receipt.json |
-            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
+          trap 'result=$?; capture || exit 1; exit "$result"' EXIT
+          kill -0 "$logger"
+          python3 -B e2e/mobile/android_upgrade.py emulator-5554 "$folder/previous.apk" "$folder/$apk" upgrade-original.json --pages "$PAGES"
+          if [[ "$MODE" != pressure ]]; then exit 0; fi
+          python3 -B - "$initial" <<'PYTHON'
+          import json, re, secrets, sys, time
+          from pathlib import Path
+          sys.path.insert(0, "e2e/mobile")
+          from android_upgrade import Emulator, PACKAGE, NEW, share_marker, complete_setup, require
+          device = Emulator("emulator-5554")
+          server = sys.argv[1]
+          def check_processes():
+              require(device.shell("pidof", "system_server") == server, "system_server changed")
+              exits = device.shell("dumpsys", "activity", "exit-info", PACKAGE)
+              require(not re.search(r"\breason=(?:4|5|6)\b", exits), "Unexpected app exit")
+          for cycle in range(1, 13):
+              check_processes()
+              print("Setup cycle", cycle, flush=True)
+              record = {"cycle": cycle, "begin":time.time(), "status": "failed", "step": "clear disposable profile"}
+              try:
+                  require(device.shell("pm", "clear", PACKAGE) == "Success", "reset failed")
+                  marker = "upgrade-" + secrets.token_hex(4)
+                  record["step"] = "share before setup"
+                  share_marker(device, NEW, marker)
+                  record["step"] = "complete setup"
+                  device.start(NEW)
+                  for label in ("Skip", "Not now", "Pair later", "Done", "Start using Unic"):
+                      record["step"] = "tap " + label
+                      device.tap(label)
+                      record.setdefault("taps", {})[label] = time.time()
+                  record["step"] = "read history after setup"
+                  device.wait(marker)
+                  record["step"] = "read history on restart"
+                  device.start(NEW)
+                  device.wait(marker)
+                  check_processes()
+                  record.update(status="passed", step="complete")
+              finally:
+                  record["end"] = time.time()
+                  Path(f"upgrade-setup-{cycle}.json").write_text(json.dumps(record))
+          PYTHON
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mobile-android-delivery-receipt
+          name: android-upgrade-${{ matrix.sample }}-${{ matrix.previous }}-${{ matrix.pages }}
           path: |
-            dist/publication.json
-            dist/promotion.json
-            dist/github-page/github-receipt.json
-            dist/github-page/release-notes.md
-            dist/github-page/android-notes.json
-            dist/github-page/SHA256SUMS.txt
+            upgrade-*.json
+            crash.txt
           if-no-files-found: warn
-
-  submit-fdroid:
-    needs: deliver
-    if: ${{ success() && inputs.publish && inputs.promote && inputs.channel == 'stable' && needs.deliver.outputs.published_tag != '' }}
-    permissions:
-      contents: read
-      actions: write
-      pull-requests: read
-    uses: ./.github/workflows/submit-fdroid.yml
-    with:
-      tag_name: ${{ needs.deliver.outputs.published_tag }}
-      expected_source: ${{ needs.deliver.outputs.source_sha }}

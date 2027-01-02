@@ -194,14 +194,17 @@ The **iOS release** workflow uses Xcode 27.2 and the iOS 27.2 SDK.
 Before compiling bindings, [signing preflight](../../tools/release/ios_signing.sh)
 imports the distribution identity into a temporary keychain, requires a valid
 identity and a default keychain for CMS, validates all four profiles and
-loads xcodeproj 1.27.0. Publishing also checks the Apple transport tool.
+explicitly selects xcodeproj 1.27.0 even when newer gems are installed. Publishing also checks the Apple transport tool.
 The helper comes from the workflow revision. The candidate checkout
 supplies the product inputs. The signing step cleans its keychain on exit. Archive repeats the signing
 checks after the dependency build. It fetches and validates the active App Store
 provisioning profiles for the main app, `.Share`, `.Keyboard`, and `.LiveActivity` targets via
 App Store Connect API (or optional static profile secrets), checks build-number
 availability on App Store Connect before archiving when `publish` is enabled,
-and exports the signed IPA and dSYMs. With `publish` enabled, it validates the
+and exports the signed IPA and dSYMs. Archive applies signing settings to a
+temporary copy of the iOS project, including the compiled framework and the
+sibling mobile locale tables. The source checkout must be clean before copying
+and when recording the candidate. With `publish` enabled, it validates the
 iOS Markdown files.
 
 **Bind every attempt to the original workflow run.** Never rebuild the IPA in

@@ -29,6 +29,7 @@ func runNearby(ctx context.Context, c nearbyService) (bool, error) {
 		var result string
 		err := withSendPrompt(func(p *sendPrompt) error {
 			p.ready = nearbyKeyReady
+			p.flushInput = flushNearbyInput
 			var err error
 			result, err = nearbyWindow(ctx, c, p)
 			return err
@@ -181,6 +182,11 @@ func (v *nearbyView) prompt(ctx context.Context, p *sendPrompt, state engineapi.
 	if review && !reflect.DeepEqual(peer, v.reviewed) {
 		v.input = ""
 		_, _ = p.in.Discard(p.in.Buffered())
+		if p.flushInput != nil {
+			if err := p.flushInput(); err != nil {
+				return "", "", fmt.Errorf("clear queued approval input: %w", err)
+			}
+		}
 		v.reviewed = peer
 	} else if !review {
 		v.reviewed = api.PendingPeer{}

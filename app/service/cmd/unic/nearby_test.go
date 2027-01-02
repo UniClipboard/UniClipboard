@@ -148,3 +148,27 @@ func TestNearbyStableSelection(t *testing.T) {
 		t.Fatal(action, err)
 	}
 }
+
+func TestNearbyDropsQueuedApproval(t *testing.T) {
+	for _, old := range []string{"", "previous"} {
+		v := nearbyView{reviewed: api.PendingPeer{LANRequestID: old}}
+		buffer := bufio.NewReader(strings.NewReader("y\n"))
+		if _, err := buffer.Peek(2); err != nil {
+			t.Fatal(err)
+		}
+		queue := "y\n"
+		p := &sendPrompt{width: 80, out: io.Discard, in: buffer}
+		p.flushInput = func() error {
+			queue = ""
+			return nil
+		}
+		p.ready = func() bool {
+			buffer.Reset(strings.NewReader(queue + "b"))
+			return true
+		}
+		action, _, err := v.prompt(t.Context(), p, engineapi.NearbyState{Status: "review"}, api.PendingPeer{LANRequestID: "new", Trusted: true})
+		if err != nil || action != "back" {
+			t.Fatal(action, err)
+		}
+	}
+}

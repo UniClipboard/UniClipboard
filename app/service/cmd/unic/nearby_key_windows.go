@@ -13,6 +13,10 @@ var (
 	readConsoleInput = consoleDLL.NewProc("ReadConsoleInputW")
 )
 
+func flushNearbyInput() error {
+	return windows.FlushConsoleInputBuffer(windows.Handle(os.Stdin.Fd()))
+}
+
 // Console handles also signal on key releases, resize and focus changes.
 // ReadConsole would block on those events and suspend discovery until the
 // next keystroke. Leave character input for the shared terminal reader.

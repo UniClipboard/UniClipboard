@@ -19,6 +19,7 @@ func sendTerminal() bool {
 }
 
 type sendPrompt struct {
+	flushInput            func() error
 	ready                 func() bool
 	writeErr              error
 	in                    *bufio.Reader

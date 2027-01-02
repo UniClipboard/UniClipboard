@@ -42,14 +42,12 @@ export default async function run(ctx) {
     await app.restart();
   }
   await expect(text(/.*Unic Mobile E2E.*/)).toBeVisible({ timeout: 25000 });
-  if (platform === "ios") {
-    await text(/Search.*|搜索.*/).tap();
-  }
-  if (platform === "android") {
-    await id("history-search-open").tap();
-  }
-  await id("history-search-input").tap();
-  await id("history-search-input").fill("Unic Mobile E2E");
+  await id("history-search-open").tap();
+  const input = id("history-search-input");
+  await expect(input).toBeVisible();
+  // iOS focuses the field while the keyboard moves it above the input view.
+  if (platform === "android") await input.tap();
+  await input.fill("Unic Mobile E2E");
   await expect(id(/history-card-.*/).first()).toBeVisible({ timeout: 20000 });
   await app.screenshot("live-history-search");
   await id(/history-card-.*/).first().tap();

@@ -70,7 +70,8 @@ export function scrolled(nodes) {
 export function result(nodes, term, ios) {
   const expected = term === "123" ? 1 : 0;
   const text = nodes.visibleText ?? nodes;
-  if (ios && find(nodes, "history-search-input")?.value !== term) return false;
+  const input = ios ? find(nodes, "history-search-input")?.value : nodes.find(node => node.input !== undefined)?.input;
+  if (input !== term) return false;
   const count = ios ? find(text, "history-search-result-count") : find(nodes, `Results: ${expected}`);
   if (!count || (ios && !new RegExp(`^${expected}\\D`).test(count.label || count.value))) return false;
   const ids = records(nodes);

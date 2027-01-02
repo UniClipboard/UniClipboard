@@ -93,10 +93,12 @@ describe("single-round evidence", () => {
     assert.ok(!androidHome(home, "D1"));
     assert.ok(!scrolled(home) && !scrolled([]));
     assert.ok(scrolled(nodes("Synthetic bench-310")));
-    assert.ok(result(nodes("Results: 1", "Synthetic bench-123"), "123", false));
-    assert.ok(!result(nodes("Results: 1", "Synthetic bench-499"), "123", false));
-    assert.ok(!result(nodes("Results: 0", "No items", "Synthetic bench-123"), "998", false));
-    assert.ok(!result(nodes("Results: 0"), "998", false));
+    assert.ok(result([{ input: "123" }, ...nodes("Results: 1", "Synthetic bench-123")], "123", false));
+    assert.ok(!result([{ input: "123" }, ...nodes("Results: 1", "Synthetic bench-499")], "123", false));
+    assert.ok(!result([{ input: "998" }, ...nodes("Results: 0", "No items", "Synthetic bench-123")], "998", false));
+    assert.ok(!result([{ input: "998" }, ...nodes("Results: 0")], "998", false));
+    assert.ok(!result([{ input: "123998" }, ...nodes("Results: 0", "No items")], "998", false));
+    assert.ok(result([{ input: "998" }, ...nodes("Results: 0", "No items")], "998", false));
     const count = { identifier: "history-search-result-count", label: "0 项结果" };
     const input = { identifier: "history-search-input", value: "998" };
     const positive = [{ ...input, value: "123" }, { identifier: count.identifier, label: "1 项结果" },

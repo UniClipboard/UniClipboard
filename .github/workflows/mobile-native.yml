@@ -209,22 +209,25 @@ jobs:
       - name: Test iOS Simulator
         if: inputs.platform == 'ios'
         working-directory: app/mobile
-        env:
-          AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
         run: |
           app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/Unic.app"
           codesign --verify --strict "$app"
-          device=$(xcrun simctl create 'Unic CI' com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
           python3 -m pip install Pillow==12.1.1
           mkdir -p e2e/results
-          node e2e/run.mjs --suite pixels --output e2e/results/ios-pixels --platform ios --device "$device" \
-            --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
-          node e2e/run.mjs --suite native --platform ios --device "$device" \
-            --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
+          # Reinstalling over the pixel run can leave Settings without the app's paste permission entry.
+          run_ios_suite() (
+            device=$(xcrun simctl create 'Unic CI' com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+            trap 'xcrun simctl shutdown "$device" || true; xcrun simctl delete "$device"' EXIT
+            export AGENT_DEVICE_STATE_DIR="$RUNNER_TEMP/unic-agent-device-$device"
+            xcrun simctl boot "$device"
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+            node e2e/run.mjs "$@" --platform ios --device "$device" \
+              --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
+          )
+          run_ios_suite --suite pixels --output e2e/results/ios-pixels
+          run_ios_suite --suite native
       - name: Verify iOS pixel evidence for release
         id: pixels
         if: inputs.platform == 'ios'

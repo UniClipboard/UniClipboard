@@ -342,6 +342,9 @@ mobile workflow with `ios_pixels` equal to the verified source SHA. Full
 checks require both proofs. Missing, skipped, cancelled or failed checks cannot
 satisfy the corresponding requirement. A record that lacks required pixel
 evidence triggers fresh acceptance under the existing batch and source rules.
+The iOS pixel and native suites run sequentially on separate fresh simulators
+with the same verified application. This avoids relying on Settings to rediscover
+the paste permission entry after an uninstall and reinstall.
 The native iOS artifact includes `interactions.json` next to `pixels.json`
 so offline replay can verify the interaction inventory digest.
 

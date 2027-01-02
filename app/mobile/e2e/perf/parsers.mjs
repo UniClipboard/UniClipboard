@@ -24,11 +24,17 @@ export const DEFAULT_BUDGETS = {
 
 const FROZEN_FRAME_MS = 700.0;
 
+export const traceLimitSeconds = 110;
+
+export function completeTraceWindow(seconds) {
+  return Number.isFinite(seconds) && seconds > 0 && seconds < traceLimitSeconds;
+}
+
 export function animationFrames(toc, read, elapsed, pid) {
   const hitch = findXctraceHitchSchema(toc);
   const frame = ["animation-frames", "frames"].find(name => toc.includes(`schema="${name}"`));
   if (!frame || !["hitches", "animation-hitches", "hitch-events"].includes(hitch) ||
-      !Number.isFinite(elapsed) || elapsed <= 0) throw new Error("missing animation tables");
+      !completeTraceWindow(elapsed)) throw new Error("missing animation tables or incomplete window");
   const rows = schema => {
     const xml = read(schema);
     if (!xml.includes(`schema="${schema}"`) || !xml.includes("</node>")) throw new Error("invalid table");

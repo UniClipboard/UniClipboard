@@ -109,6 +109,9 @@ describe("single-round evidence", () => {
       `<node schema="${schema}">${schema === "frames" ? frames : hitches}</node>`;
     assert.equal(animationFrames(toc, tables(row, ""), 1, 7).hitchTimeRatioMsPerSec, 0);
     assert.equal(animationFrames(toc, tables(row, row), 2, 7).hitchTimeRatioMsPerSec, 1);
+    for (const elapsed of [0, 110, 111, NaN]) {
+      assert.throws(() => animationFrames(toc, tables(row, row), elapsed, 7));
+    }
     assert.throws(() => animationFrames(toc, tables("", row), 1, 7));
     assert.throws(() => animationFrames(toc, tables(row, row), 1, 8));
     assert.throws(() => animationFrames(toc.replace("hitches", "hangs"), tables(row, row), 1, 7));

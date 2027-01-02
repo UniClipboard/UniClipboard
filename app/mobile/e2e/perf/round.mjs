@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { androidDriver, androidRound } from "./android.mjs";
 import { interactions, iosDriver, verifySteps } from "./interaction.mjs";
-import { animationFrames } from "./parsers.mjs";
+import { animationFrames, completeTraceWindow, traceLimitSeconds } from "./parsers.mjs";
 
 const [id, device, raw, target, name, sha] = process.argv.slice(2);
 const [, platform, scenario] = id.split(".");
@@ -17,8 +17,9 @@ const save = () => writeFileSync(join(raw, "round.json"), JSON.stringify(proof),
 async function trace(interact) {
   const dir = mkdtempSync(join(tmpdir(), "unic-hitches-"));
   const path = join(dir, "interaction.trace");
+  const issued = performance.now();
   const child = spawn("xcrun", ["xctrace", "record", "--template", "Animation Hitches", "--device",
-    device, "--attach", name, "--output", path, "--no-prompt", "--time-limit", "110s"]);
+    device, "--attach", name, "--output", path, "--no-prompt", "--time-limit", `${traceLimitSeconds}s`]);
   let log = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { log += data; });
   const exit = once(child, "close");
@@ -29,10 +30,12 @@ async function trace(interact) {
     const start = performance.now();
     await interact();
     const elapsed = (performance.now() - start) / 1000;
+    proof.recordingSeconds = (performance.now() - issued) / 1000;
     const running = child.exitCode === null && child.kill("SIGINT");
     const [code] = await exit;
     proof.stage = "animation-hitches";
-    if (!attached || !running || code !== 0 || log.includes("[Error]")) throw new Error("trace unavailable");
+    if (!attached || !running || code !== 0 || log.includes("[Error]") ||
+        !completeTraceWindow(proof.recordingSeconds)) throw new Error("trace unavailable");
     const read = (...args) => execFileSync("xcrun", ["xctrace", "export", "--input", path, ...args],
       { encoding: "utf8", timeout: 20000, maxBuffer: 32 << 20, stdio: "pipe" });
     const toc = read("--toc");

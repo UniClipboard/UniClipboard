@@ -353,7 +353,7 @@ def gh(args):
                     "id": int(scenario.get("run_id", RUN_ID)),
                     "run_attempt": int(attempt),
                     "repository": {"full_name": REPO},
-                    "path": ".github/workflows/release-cli.yml@main",
+                    "path": ".github/workflows/" + scenario.get("workflow", "publish-desktop.yml") + "@main",
                     "event": "workflow_dispatch",
                     "head_repository": {"full_name": REPO},
                     "head_branch": scenario["branch"],
@@ -561,7 +561,7 @@ def main():
             ),
             ("reject unexpected source branch", "select", "topic", [desktop], None),
         ):
-            save(work / "scenario.json", dict(branch=branch, jobs=jobs))
+            save(work / "scenario.json", dict(branch=branch, jobs=jobs, workflow="release-cli.yml" if operation == "prepare-formula" else "publish-desktop.yml"))
             result_path = work / "result.env"
             result_path.unlink(missing_ok=True)
             result = subprocess.run(

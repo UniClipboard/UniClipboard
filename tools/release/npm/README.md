@@ -7,7 +7,7 @@ you use regularly.
 ## Install and initialize
 
 Requires Node.js 22.22.2 or later. npm selects the native binaries for macOS
-13+, Linux, or Windows on x64 or ARM64. Keep optional dependencies enabled
+13+, FreeBSD, Linux, or Windows on x64 or ARM64. Keep optional dependencies enabled
 so npm can install the matching platform package.
 
 Run these commands on each device where you'll use the CLI.

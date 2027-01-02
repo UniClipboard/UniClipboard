@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tools/release"))
 import legacy_desktop_alpha as legacy  # noqa: E402
 
 PREPARE_LEGACY_WORKFLOW = ROOT / ".github/workflows/prepare-legacy-desktop-alpha.yml"
-RELEASE_CLI_WORKFLOW = ROOT / ".github/workflows/release-cli.yml"
+PUBLISH_DESKTOP_WORKFLOW = ROOT / ".github/workflows/publish-desktop.yml"
 RECOVER_ALPHA_WORKFLOW = ROOT / ".github/workflows/recover-desktop-alpha.yml"
 NATIVE_SCRIPT = ROOT / "e2e/packaging/legacy-alpha-native.py"
 
@@ -445,7 +445,7 @@ class LegacyWorkflowWiringTests(unittest.TestCase):
             "${{ matrix.target == 'darwin-aarch64' && github.repository == 'UniClipboard/UniClipboard' "
             "&& github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch' "
             "&& vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_LEGACY == 'on' "
-            "&& (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main' "
+            "&& (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/publish-desktop.yml@refs/heads/main' "
             "|| github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/prepare-legacy-desktop-alpha.yml@refs/heads/main') "
             "&& format('unic-mac-{0}-{1}-legacy', github.run_id, github.run_attempt) || matrix.runner }}",
         )
@@ -471,8 +471,8 @@ class LegacyWorkflowWiringTests(unittest.TestCase):
         self.assertEqual(call_channel["default"], "alpha")
         self.assertFalse(call_channel.get("required", False))
 
-    def test_release_cli_stages_legacy_offer_for_both_alpha_and_stable(self):
-        wf = load_yaml(RELEASE_CLI_WORKFLOW)
+    def test_publish_desktop_stages_legacy_offer_for_both_alpha_and_stable(self):
+        wf = load_yaml(PUBLISH_DESKTOP_WORKFLOW)
         legacy_job = wf["jobs"]["legacy_alpha"]
         self.assertEqual(legacy_job["with"]["channel"], "${{ inputs.channel }}")
         self.assertIn("inputs.channel == 'stable'", legacy_job["if"])

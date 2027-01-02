@@ -8,18 +8,29 @@ description: 获取 unic 与 unicd，了解数据目录与首次初始化。
 - `unic`：命令行客户端，所有操作都通过它完成。
 - `unicd`：后台服务，负责维护本机历史、插件与网络连接。
 
-两者不依赖任何图形界面库，适合终端、SSH 与无头服务器。发行包还提供 `uniclip` 作为 `unic` 的别名（macOS / Linux 为相对符号链接，Windows 为 `uniclip.cmd`），用法完全相同。
+两者不依赖任何图形界面库，适合终端、SSH 与无头服务器。发行包还提供 `uniclip` 作为 `unic` 的别名（macOS / Linux / FreeBSD 为相对符号链接，Windows 为 `uniclip.cmd`），用法完全相同。
 
 ## 获取方式
 
 在搭载 Apple 芯片或 Intel 处理器的 Mac 上，官方发布的 `unic` 和 `unicd` 都需要 **macOS 13.0（Ventura）或更高版本**。
 
-在 **FreeBSD ARM64** 上，请选择“从源码构建”。目前没有适用于 FreeBSD 的 npm 包、官方压缩包或桌面版。
+在 **FreeBSD x64 和 ARM64** 上，请使用命令行工具。FreeBSD 暂不提供桌面版。如需[自动同步剪贴板](./getting-started)，请在本机 X11 会话的终端中启动服务。
 
 <Tabs items={['npm', 'Homebrew', '压缩包', '从源码构建']}>
 <Tab value="npm">
 
-先安装 [Node.js](https://nodejs.org/) 22.22.2 或更高版本（自带 `npm`）。请保留 npm 默认安装可选依赖的设置，这样 npm 才能安装适合当前平台的原生 CLI。
+安装 [Node.js](https://nodejs.org/) 22.22.2 或更高版本和 npm。请保留 npm 默认安装可选依赖的设置，这样 npm 才能安装适合当前平台的原生 CLI。
+
+**仅限 FreeBSD**。先检查哪个通道提供适合你系统的包。
+
+```sh
+npm view @uniclipboard/cli@latest optionalDependencies
+npm view @uniclipboard/cli@alpha optionalDependencies
+```
+
+amd64 用户请查找 `@uniclipboard/cli-freebsd-x64`。arm64 用户请查找 `@uniclipboard/cli-freebsd-arm64`。如果两个通道都没有对应的包，请选择“从源码构建”。
+
+所有平台都只需运行所选通道对应的一条安装命令。
 
 ```sh
 npm install -g @uniclipboard/cli          # 稳定通道（latest）
@@ -69,6 +80,8 @@ export PATH="$PWD/dist:$PATH"
 </Tabs>
 
 <Callout type="info">
+桌面版和独立安装的 CLI 分别发布。两者的版本号可能不同。
+
 桌面版安装包已自带私有的 `unic` 与 `unicd`，不会覆盖独立安装的 CLI。通过 Scoop Extras 安装桌面版时，Scoop 也会为它们创建终端命令；其他桌面安装方式如需在终端使用，请单独安装 CLI。如果装了多个版本，终端以 `PATH` 搜索顺序为准。
 </Callout>
 

@@ -63,8 +63,13 @@ def acquire(
         record = cli.metadata(metadata, "cli")
         if desktop_lock:
             desktop = cli.metadata(metadata, "desktop")
+            if cli.digest(work / "release-manifest.json") != desktop["cli_manifest_sha256"]:
+                raise ValueError("Desktop CLI lock mismatch")
+            if not set(desktop["targets"]).issubset(manifest["targets"]):
+                raise ValueError("Locked CLI does not cover all Desktop targets")
             record = dict(
                 record,
+                targets=manifest["targets"],
                 version=desktop["cli_version"],
                 build_number=desktop["cli_build_number"],
             )

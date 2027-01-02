@@ -34,7 +34,7 @@ LEGACY_V1 = re.compile(
 )
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
 MAX_FILE = 512 * 1024 * 1024
-NODE_OS = {"darwin": "darwin", "linux": "linux", "windows": "win32"}
+NODE_OS = {"darwin": "darwin", "linux": "linux", "freebsd": "freebsd", "windows": "win32"}
 NODE_ARCH = {"amd64": "x64", "arm64": "arm64"}
 LOG_LOCK = threading.Lock()
 
@@ -405,6 +405,8 @@ def validate_manifest(path):
         raise ValueError("invalid build number")
     if manifest["npm_version"] != identity(manifest):
         raise ValueError("npm identity mismatch")
+    if len(set(manifest["targets"])) != len(manifest["targets"]):
+        raise ValueError("duplicate CLI manifest target")
     expected = {package_name(target) for target in manifest["targets"]} | {
         "@uniclipboard/cli"
     }
@@ -677,6 +679,10 @@ def smoke(args):
     if len(paths) != 1:
         raise ValueError("expected one target manifest")
     manifest = read_json(paths[0])
+    if manifest["os"] == "freebsd" and (
+        not sys.platform.startswith("freebsd") or os.uname().machine != manifest["arch"]
+    ):
+        raise ValueError("FreeBSD smoke requires a matching FreeBSD guest")
     archive_name, sha = next(iter(manifest["archives_sha256"].items()))
     archive = checked_file(directory, archive_name, sha)
     suffix = ".exe" if manifest["os"] == "windows" else ""
@@ -759,6 +765,8 @@ def matrix(args):
     runners = {
         "darwin-arm64": "macos-15",
         "darwin-amd64": "macos-15-intel",
+        "freebsd-amd64": "ubuntu-24.04",
+        "freebsd-arm64": "ubuntu-24.04",
         "linux-arm64": "ubuntu-24.04-arm",
         "linux-amd64": "ubuntu-24.04",
         "windows-amd64": "windows-2025",
@@ -1009,20 +1017,7 @@ def resume(args):
             raise ValueError(
                 "staged candidate conflicts with the selected product identity"
             )
-        reuse_published = args.reuse_published and release.get("draft") is False
-        if reuse_published:
-            ref = json.loads(
-                run(
-                    [
-                        "gh",
-                        "api",
-                        f"repos/{repository}/git/ref/tags/{quote(tag, safe='')}",
-                    ]
-                )
-            )["object"]
-            if (ref["type"], ref["sha"]) != ("commit", manifest["source_sha"]):
-                raise ValueError("published CLI tag source conflicts with its manifest")
-        if not reuse_published and (
+        if (
             manifest["source_sha"],
             manifest["metadata_sha256"],
         ) != (run(["git", "rev-parse", "HEAD"]), digest(args.metadata)):
@@ -1055,7 +1050,6 @@ def main():
     p.add_argument("--metadata", default=str(ROOT / "release/products.toml"))
     p.add_argument("--output", required=True)
     p.add_argument("--github-output", required=True)
-    p.add_argument("--reuse-published", action="store_true")
     p = sub.add_parser("smoke")
     p.add_argument("--directory", required=True)
     p = sub.add_parser("assemble")

@@ -284,10 +284,10 @@ def fetch_cli(args):
             raise ValueError("downloaded CLI manifest digest mismatch")
         manifest = cli.validate_manifest(manifest_path)
         if args.allow_ci:
-            cli_targets = cli.metadata(args.metadata)["targets"]
-            if set(manifest["targets"]) != set(cli_targets):
+            cli_targets = record["targets"]
+            if not set(cli_targets).issubset(manifest["targets"]):
                 raise ValueError(
-                    "CLI candidate does not match the selected complete product matrix"
+                    "Locked CLI does not cover all Desktop targets"
                 )
             for target in cli_targets:
                 if target.startswith("darwin-") and (

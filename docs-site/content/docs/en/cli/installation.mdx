@@ -8,18 +8,29 @@ The CLI distribution consists of two programs:
 - `unic`: the command-line client used for all operations.
 - `unicd`: the background service that manages local history, plugins, and network connections.
 
-Neither program depends on GUI libraries, so both work in terminals, over SSH, and on headless servers. Release packages also include `uniclip` as an alias for `unic` (a relative symlink on macOS/Linux, `uniclip.cmd` on Windows) with identical behavior.
+Neither program depends on GUI libraries, so both work in terminals, over SSH, and on headless servers. Release packages also include `uniclip` as an alias for `unic` (a relative symlink on macOS/Linux/FreeBSD, `uniclip.cmd` on Windows) with identical behavior.
 
 ## Installation
 
 On both Apple silicon and Intel Macs, the official releases of `unic` and `unicd` require **macOS 13.0 (Ventura) or later**.
 
-On **FreeBSD ARM64**, choose **Build from source**. There is no FreeBSD npm package, prebuilt release archive or Desktop app.
+On **FreeBSD x64 and ARM64**, use the CLI. FreeBSD has no Desktop app. For [automatic clipboard sync](./getting-started), start the service from a terminal in your local X11 session.
 
 <Tabs items={['npm', 'Homebrew', 'Archive', 'Build from source']}>
 <Tab value="npm">
 
-Install [Node.js](https://nodejs.org/) 22.22.2 or later, which includes `npm`. Keep optional dependencies enabled so npm can install the native CLI for your platform.
+Install [Node.js](https://nodejs.org/) 22.22.2 or later and npm. Keep optional dependencies enabled so npm can install the native CLI for your platform.
+
+**FreeBSD only** — Check which channel includes your platform package.
+
+```sh
+npm view @uniclipboard/cli@latest optionalDependencies
+npm view @uniclipboard/cli@alpha optionalDependencies
+```
+
+Look for `@uniclipboard/cli-freebsd-x64` on amd64 or `@uniclipboard/cli-freebsd-arm64` on arm64. If neither channel lists your package, choose **Build from source**.
+
+On all platforms, run only the install command for your chosen channel.
 
 ```sh
 npm install -g @uniclipboard/cli          # stable channel (latest)
@@ -69,6 +80,8 @@ export PATH="$PWD/dist:$PATH"
 </Tabs>
 
 <Callout type="info">
+Desktop and the standalone CLI have separate releases. Their version numbers can differ.
+
 The Desktop installer bundles private copies of `unic` and `unicd` and never overwrites a standalone CLI install. Scoop Extras also exposes them in your terminal; for other Desktop installs, install the CLI separately.
 
 When multiple copies exist, your `PATH` order decides which one runs.

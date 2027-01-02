@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise joint release commands with disposable GitHub, npm and origin state."""
+"""Exercise Desktop release commands with disposable GitHub, npm and origin state."""
 
 import argparse
 import base64
@@ -200,7 +200,7 @@ def acceptance(work, report):
         launcher = (
             "import sys; sys.dont_write_bytecode = True; "
             f"sys.path.insert(0, {str(control / 'release')!r}); import joint_plan as p; "
-            f"p.PUBLIC = p.NPM = {base!r}; p.main()"
+            f"p.PUBLIC = {base!r}; p.main()"
         )
         env = dict(
             os.environ,
@@ -452,7 +452,7 @@ def acceptance(work, report):
         first = plan(
             "new version ignores configured product version", 100, version="3.0.0"
         )
-        assert planned(first)["cli_build"] == planned(first)["desktop_build"] == 1
+        assert planned(first)["desktop_build"] == 1 and "cli_build" not in planned(first)
         generated = tomllib.loads((first / "products.toml").read_text())
         assert all(
             product["version"] == "3.0.0" for product in generated["products"].values()
@@ -463,36 +463,25 @@ def acceptance(work, report):
         evidence_20 = publish_desktop(20, old_cli, recorded=False)
         service_calls.clear()
         first = plan(
-            "separate control scripts use the pinned product source for CLI reuse and planning",
-            200,
+            "Desktop ignores published CLI and selects its own bundle", 200,
         )
         assert not service_calls
-        assert (planned(first)["cli_build"], planned(first)["desktop_build"]) == (
-            10,
-            21,
-        )
-        assert planned(first)["reused_cli_sha256"] == digest(old_cli.read_bytes())
-
+        assert planned(first)["desktop_build"] == 21
+        products = tomllib.loads((first / "products.toml").read_text())["products"]
+        assert products["cli"]["targets"] == products["desktop"]["targets"] == TARGETS
+        assert products["cli"]["build_number"] == products["desktop"]["build_number"] == 21
+        assert all(not target.startswith("freebsd-") for target in TARGETS)
         publish_cli(11, incompatible=True)
-        second = plan(
-            "rebuild on Windows ARM64 bundled daemon source mismatch and skip occupied numbers",
-            201,
-        )
-        assert (planned(second)["cli_build"], planned(second)["desktop_build"]) == (
-            14,
-            22,
-        )
-        assert planned(second)["reused_cli_sha256"] == ""
-        rerun = plan("retry reuses its original source and identities", 200)
+        second = plan("standalone CLI source changes do not reserve Desktop numbers", 201)
+        assert planned(second)["desktop_build"] == 22
+        rerun = plan("retry reuses its original source and identity", 200)
         assert (rerun / "plan.json").read_bytes() == (first / "plan.json").read_bytes()
         third = plan("new run cannot reuse an unmaterialized reservation", 202)
-        assert (planned(third)["cli_build"], planned(third)["desktop_build"]) == (
-            15,
-            23,
-        )
+        assert planned(third)["desktop_build"] == 23
         npm["@uniclipboard/cli-win32-arm64"]["versions"][f"{VERSION}-build.29"] = {}
-        partial = plan("an orphaned npm platform version also reserves its build", 203)
-        assert planned(partial)["cli_build"] == 30
+        partial = plan("an orphaned npm platform version does not affect Desktop", 203)
+        assert planned(partial)["desktop_build"] == 24
+        assert not service_calls
 
         plan(
             "Stable fails before mutation when no accepted Alpha exists",

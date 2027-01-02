@@ -101,7 +101,7 @@
 "Place the QR code inside the frame" = "Поместите QR-код в рамку";
 "Port" = "Порт";
 "Port unavailable" = "Порт недоступен";
-"Preview truncated" = "Предпросмотр сокращён";
+"Preview truncated" = "Показана только часть текста. Подсчёт относится к этому фрагменту.";
 "Privacy policy" = "Политика конфиденциальности";
 "Read clipboard" = "Прочитать буфер";
 "Receipt unconfirmed" = "Получение не подтверждено";

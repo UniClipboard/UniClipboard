@@ -32,6 +32,8 @@ struct KeyboardClipItem: Hashable, Identifiable {
   let title: String
   let insertText: String?
   let fullText: String?
+  var textFile: String? = nil
+  var truncated: Bool = false
   let subtitle: String?
   let domain: String?
   let imageMeta: String?
@@ -100,7 +102,8 @@ final class KeyboardSnapshotStore {
     guard let url = snapshotURL else { return .unavailable }
     guard fileManager.fileExists(atPath: url.path) else { return .empty }
     guard let data = try? Data(contentsOf: url),
-          let raw = try? JSONDecoder().decode(KeyboardSnapshotData.self, from: data) else {
+          let raw = try? JSONDecoder().decode(KeyboardSnapshotData.self, from: data),
+          raw.version == KeyboardSnapshotData.currentVersion else {
       return .unavailable
     }
 
@@ -218,7 +221,7 @@ extension KeyboardSnapshotStore {
       try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: attrs)
     }
     let raw = KeyboardSnapshotData(
-      version: 1,
+      version: KeyboardSnapshotData.currentVersion,
       generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
       historyRevision: historyRevision,
       selfDeviceName: selfDeviceName,
@@ -287,6 +290,8 @@ extension KeyboardSnapshotItem {
       title: self.title,
       insertText: self.insertText,
       fullText: self.fullText,
+      textFile: self.textFile,
+      truncated: self.truncated,
       subtitle: self.subtitle,
       domain: self.domain,
       imageMeta: self.imageMeta,

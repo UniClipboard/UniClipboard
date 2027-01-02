@@ -12,7 +12,19 @@ enum KeyboardUndoTests {
       KeyboardUndo.Cursor(document: id ?? document, before: before, after: after, selected: selected)
     }
 
+    let pending = cursor("A", "B")
+    precondition(pending == cursor("A", "B"))
+    precondition(pending != cursor("A", "B", id: UUID()))
+    precondition(pending != cursor("A", "B", selected: "x"))
+    precondition(pending != cursor("AB", ""))
     var undo = KeyboardUndo()
+    undo.record("x", at: cursor("A"))
+    undo.record(String(repeating: "a", count: 4097), at: cursor("Ax"))
+    precondition(undo.isEmpty)
+    undo.record(String(repeating: "a", count: 4096), at: cursor("A"))
+    precondition(!undo.isEmpty)
+    undo.removeAll()
+
     undo.record("xy", at: cursor("ABC", "!"))
     undo.validate(at: cursor("ABCxy", "!"))
     undo.record(" ", at: cursor("ABCxy", "!"))

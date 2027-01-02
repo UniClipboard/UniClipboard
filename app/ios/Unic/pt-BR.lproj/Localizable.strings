@@ -101,7 +101,7 @@
 "Place the QR code inside the frame" = "Coloque o código QR no quadro";
 "Port" = "Porta";
 "Port unavailable" = "Porta indisponível";
-"Preview truncated" = "Prévia abreviada";
+"Preview truncated" = "Apenas parte do texto é exibida. A contagem se refere à prévia.";
 "Privacy policy" = "Política de privacidade";
 "Read clipboard" = "Ler área de transferência";
 "Receipt unconfirmed" = "Recebimento não confirmado";

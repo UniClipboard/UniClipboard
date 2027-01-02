@@ -30,6 +30,13 @@ The app and keyboard use [the same snapshot builder](../../app/ios/Host/Keyboard
 and [snapshot types](../../app/ios/Host/KeyboardSnapshotModels.swift). Each host
 owns its Engine session and checks that it can still publish before saving.
 
+iPhone and iPad history details read up to 2 MiB of UTF-8 text. When the
+Engine reports truncation, a notice above the body identifies character
+and line counts as preview-only. Both views count Swift characters and
+treat CRLF as a single line break. The views lay out long bodies in lazy
+sections of at most 4,096 characters. Counts span all sections and exclude
+layout wraps. The history copy action still uses the original record.
+
 The native app reads the previous AsyncStorage preferences for capture,
 automatic application, history layout and appearance on first use. It preserves the
 released app's preference store. Setup uses the mobile migration session.

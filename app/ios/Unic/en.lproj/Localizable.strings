@@ -101,7 +101,7 @@
 "Place the QR code inside the frame" = "Place the QR code inside the frame";
 "Port" = "Port";
 "Port unavailable" = "Port unavailable";
-"Preview truncated" = "Preview truncated";
+"Preview truncated" = "Only part of the text is shown. Counts are for the preview.";
 "Privacy policy" = "Privacy policy";
 "Read clipboard" = "Read clipboard";
 "Receipt unconfirmed" = "Receipt unconfirmed";

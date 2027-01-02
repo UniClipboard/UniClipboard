@@ -44,6 +44,7 @@ final class KeyboardViewController: UIInputViewController {
   let toastLabel = UILabel()
 
   var heightConstraint: NSLayoutConstraint?
+  var textLoad: Task<Void, Never>?
   var toastTask: Task<Void, Never>?
   var actedClearTask: Task<Void, Never>?
   let lightImpact = UIImpactFeedbackGenerator(style: .light)
@@ -187,11 +188,13 @@ final class KeyboardViewController: UIInputViewController {
 
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
+    textLoad?.cancel()
     validateUndo()
   }
 
   override func selectionDidChange(_ textInput: (any UITextInput)?) {
     super.selectionDidChange(textInput)
+    textLoad?.cancel()
     validateUndo()
   }
 

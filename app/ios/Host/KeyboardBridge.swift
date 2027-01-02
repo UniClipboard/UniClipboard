@@ -191,7 +191,7 @@ final class KeyboardBridge {
       return json
     }
     guard let page else { return 0 }
-    var builder = KeyboardSnapshotBuilder(engine: engine, thumbs: thumbsDir, images: imgsDir, names: names, live: false)
+    var builder = KeyboardSnapshotBuilder(engine: engine, thumbs: thumbsDir, images: imgsDir, names: names)
     for raw in page.items {
       guard hasTime() else { return 0 }
       builder.append(raw)
@@ -199,7 +199,7 @@ final class KeyboardBridge {
 
     // 4. Write snapshot atomically and prune orphaned media files.
     let snapshot = KeyboardSnapshotData(
-      version: 1,
+      version: KeyboardSnapshotData.currentVersion,
       generatedAtMs: builder.nowMs,
       historyRevision: page.revision,
       selfDeviceName: names.local,

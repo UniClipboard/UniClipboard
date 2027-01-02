@@ -55,6 +55,9 @@ func Catalog() []Workload {
 			w.Platforms = []string{"darwin"}
 			w.Arch = "arm64"
 			w.Requires = append(w.Requires, "xcrun", "node", "plutil", "codesign", "osascript", "pmset", "sw_vers", "ps", "defaults")
+			if mobilebench.Action(id) != "" {
+				w.Requires = append(w.Requires, "python3")
+			}
 			w.Effects = append(w.Effects, "create and delete a private iPhone 16 Pro simulator", "install Release development apps")
 		case strings.HasPrefix(id, "engine."):
 			w.Platforms = []string{"darwin", "linux"}

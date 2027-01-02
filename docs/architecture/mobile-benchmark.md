@@ -211,7 +211,7 @@ SwapPSS before summing. A foreground AVD result cannot verify that gate.
 
 ## Interaction evidence
 
-Use the same four action names with `mobile.ios.` and the iOS build and
+Install Python 3 for XML parsing. Use the same four action names with `mobile.ios.` and the iOS build and
 replay commands above. Only run a paired comparison after a valid Quick
 and self-pair. The [standalone harness](../../app/mobile/e2e/perf/README.md)
 retains its own defaults. The unified runner imports the selected flow
@@ -231,6 +231,8 @@ through the flow. Verify positive rendered and profile counts, janky count
 divided by rendered count as a percentage and the system 50th percentile
 in ms. Each is one observation per round. iOS requests Animation Hitches
 for the attached simulator process and requires frame and hitch tables.
+Recording including attachment must finish the flow within 110 seconds.
+Resolve XML cell references before checking the PID and duration for each row.
 Divide total hitch milliseconds by elapsed flow seconds. These windows
 include observer and gesture time. The iOS 26.5 simulator can report that
 Hitches is unsupported. A completed UI flow alone then supplies diagnostic

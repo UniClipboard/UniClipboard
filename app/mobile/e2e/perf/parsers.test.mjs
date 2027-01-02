@@ -109,6 +109,13 @@ describe("single-round evidence", () => {
       `<node schema="${schema}">${schema === "frames" ? frames : hitches}</node>`;
     assert.equal(animationFrames(toc, tables(row, ""), 1, 7).hitchTimeRatioMsPerSec, 0);
     assert.equal(animationFrames(toc, tables(row, row), 2, 7).hitchTimeRatioMsPerSec, 1);
+    const referenced = schema => `<trace-query-result><node><schema name="${schema}"/>
+      <row><duration id="1">2000000</duration><process id="4"><pid id="5" fmt="7">7</pid></process></row>
+      <row><duration ref="1"/><process ref="4"/></row></node></trace-query-result>`;
+    assert.equal(animationFrames(toc, referenced, 2, 7).hitchTimeRatioMsPerSec, 2);
+    for (const ref of ["9", "4", "5"]) {
+      assert.throws(() => animationFrames(toc, schema => referenced(schema).replace('ref="1"', `ref="${ref}"`), 2, 7));
+    }
     for (const elapsed of [0, 110, 111, NaN]) {
       assert.throws(() => animationFrames(toc, tables(row, row), elapsed, 7));
     }

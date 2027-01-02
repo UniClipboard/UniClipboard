@@ -127,6 +127,9 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 			}
 			if action := mobilebench.Action(id); action != "" {
 				fixtures = append(fixtures, mobilebench.Perf+"flows/"+action+".mjs")
+				if !mobilebench.Android(id) {
+					fixtures = append(fixtures, mobilebench.Perf+"animation.py")
+				}
 			}
 		}
 	}

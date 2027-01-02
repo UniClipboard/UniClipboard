@@ -5,6 +5,9 @@
  *   - iOS `xcrun xctrace` ("Animation Hitches" template) exported XML
  */
 
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
 export const DEFAULT_BUDGETS = {
   android: {
     maxJankyPct: 5.0,
@@ -36,21 +39,10 @@ export function animationFrames(toc, read, elapsed, pid) {
   if (!frame || !["hitches", "animation-hitches", "hitch-events"].includes(hitch) ||
       !completeTraceWindow(elapsed)) throw new Error("missing animation tables or incomplete window");
   const rows = schema => {
-    const xml = read(schema);
-    if (!xml.includes(`schema="${schema}"`) || !xml.includes("</node>")) throw new Error("invalid table");
-    const matches = [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)];
-    if (matches.length !== (xml.match(/<row\b/g) ?? []).length ||
-        matches.length !== (xml.match(/<\/row>/g) ?? []).length ||
-        (!matches.length && !/<node\b[^>]*>\s*(?:<schema\b[^>]*>[\s\S]*?<\/schema>\s*)?<\/node>/.test(xml))) {
-      throw new Error("unrecognized animation data");
-    }
-    return matches.map(([, content]) => {
-      const duration = parseXctraceDurationMs(content);
-      if (!content.includes(`<pid>${pid}</pid>`) || !(duration > 0) || !Number.isFinite(duration)) {
-        throw new Error("invalid animation row");
-      }
-      return duration;
-    });
+    const helper = fileURLToPath(new URL("./animation.py", import.meta.url));
+    return JSON.parse(execFileSync("python3", ["-B", helper, schema, String(pid)], {
+      input: read(schema), encoding: "utf8", stdio: "pipe", timeout: 10000, maxBuffer: 8 << 20,
+    }));
   };
   const rendered = rows(frame).length;
   if (!rendered) throw new Error("no animation frames");

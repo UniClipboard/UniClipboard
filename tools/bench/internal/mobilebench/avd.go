@@ -28,13 +28,17 @@ func apk(side string) string {
 	return os.Getenv("UNIC_ANDROID_APK")
 }
 
-func inspectAPK(ctx context.Context, script, side string) (Build, error) {
+func inspectAPK(ctx context.Context, script, side, id string) (Build, error) {
 	var build Build
 	if !filepath.IsAbs(apk(side)) {
 		return build, errors.New("provide absolute Release APK path")
 	}
 	data, err := command(ctx, "node", script, "inspect", apk(side))
-	if err != nil || json.Unmarshal([]byte(data), &build) != nil || build.SHA256 == "" {
+	want := ""
+	if id == AndroidSync {
+		want = "d5-local-derp-v1"
+	}
+	if err != nil || json.Unmarshal([]byte(data), &build) != nil || build.SHA256 == "" || build.Probe != want {
 		return build, errors.New("invalid development Release APK or build receipt")
 	}
 	return build, nil

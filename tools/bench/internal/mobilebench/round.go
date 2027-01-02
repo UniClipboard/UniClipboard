@@ -14,6 +14,9 @@ import (
 )
 
 func Unit(name string) string {
+	if strings.HasSuffix(name, "_cpu_pct") {
+		return "%"
+	}
 	switch name {
 	case "rendered_frames":
 		return "frames"
@@ -31,6 +34,12 @@ func Unit(name string) string {
 func ValidValue(name string, value float64) bool {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return false
+	}
+	if strings.HasSuffix(name, "_cpu_pct") {
+		return value >= 0
+	}
+	if name == "growth_mib" {
+		return true
 	}
 	switch name {
 	case "rendered_frames":
@@ -112,7 +121,7 @@ func (lab *Lab) androidRound(ctx context.Context, side, raw string) ([]sample.Me
 	if err := checkPower(ctx); err != nil {
 		return nil, err
 	}
-	build, err := inspectAPK(ctx, filepath.Join(filepath.Dir(lab.round), "android.mjs"), side)
+	build, err := inspectAPK(ctx, filepath.Join(filepath.Dir(lab.round), "android.mjs"), side, lab.Scenario)
 	if err != nil || build != lab.Builds[side] {
 		return nil, errors.New("APK changed")
 	}

@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 )
 
@@ -46,6 +49,17 @@ func cmdCompare(args []string, stdout, stderr io.Writer) error {
 	}
 	if !matchingWorkloads(base, cand) {
 		return &exitError{exitIncompatible, errors.New("different workloads or incomplete evidence")}
+	}
+	if slices.ContainsFunc(base.Scenarios, func(sc report.ScenarioResult) bool { return mobilebench.Sync(sc.ID) }) {
+		basePath, baseErr := filepath.Abs(pos[0])
+		candidatePath, candidateErr := filepath.Abs(pos[1])
+		dir := filepath.Dir(basePath)
+		if baseErr != nil || candidateErr != nil || basePath != filepath.Join(dir, "base.json") || candidatePath != filepath.Join(dir, "candidate.json") {
+			return &exitError{exitIncompatible, errors.New("D5 requires original paired directory")}
+		}
+		if err := replayD5(dir, base, cand); err != nil {
+			return &exitError{exitIncompatible, err}
+		}
 	}
 	var budget *report.BudgetFile
 	if *budgetPath != "" {
@@ -95,6 +109,92 @@ func cmdCompare(args []string, stdout, stderr io.Writer) error {
 		return &exitError{
 			code: exitRegression,
 			err:  fmt.Errorf("%d regression/budget finding(s) detected", len(res.Findings)),
+		}
+	}
+	return nil
+}
+
+func verifyD5(path string, stdout io.Writer) error {
+	dir := filepath.Clean(path)
+	var reports []*report.Report
+	for _, name := range []string{"base.json", "candidate.json"} {
+		file := filepath.Join(dir, name)
+		if _, err := os.Stat(file); name == "base.json" && os.IsNotExist(err) {
+			continue
+		}
+		rep, err := report.ReadJSON(file)
+		if err != nil {
+			return err
+		}
+		reports = append(reports, rep)
+	}
+	if err := replayD5(dir, reports...); err != nil {
+		return &exitError{exitIncompatible, err}
+	}
+	return json.NewEncoder(stdout).Encode(reports)
+}
+
+func replayD5(dir string, reports ...*report.Report) error {
+	manifest, _, err := checkedManifest(dir)
+	if err != nil {
+		return err
+	}
+	if err := checkD5Schedule(dir, &manifest, len(reports)); err != nil {
+		return err
+	}
+	for index, rep := range reports {
+		side := "candidate"
+		if index == 0 && len(reports) == 2 {
+			side = "base"
+		}
+		saved, err := manifest.verifySide(dir, side)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(saved, rep) {
+			return errors.New("D5 report mismatch")
+		}
+	}
+	if len(reports) == 2 {
+		comparison, err := report.Compare(reports[0], reports[1], report.CompareOptions{Budget: manifest.Budget})
+		var stored report.CompareResult
+		if err != nil || comparison.Incompatible || readData(filepath.Join(dir, "comparison.json"), &stored) != nil ||
+			!reflect.DeepEqual(comparison, &stored) || comparison.Verdict != manifest.Verdict || !slices.Equal(comparison.Unassessed, manifest.Unassessed) {
+			return errors.New("incompatible D5 comparison")
+		}
+	}
+	return nil
+}
+
+func checkD5Schedule(dir string, manifest *receipt, count int) error {
+	lab := manifest.Mobile
+	if manifest.Version != 1 || manifest.OS != "darwin" || manifest.Arch != "arm64" || manifest.Go == "" {
+		return errors.New("invalid D5 host")
+	}
+	if lab == nil || !mobilebench.Sync(lab.Scenario) || !manifest.Complete || len(manifest.Work) != 1 || len(manifest.Skipped) != 0 || !lab.Cleaned ||
+		!slices.Equal(manifest.Completed, []string{lab.Scenario}) || lab.Profile != manifest.Profile || lab.Power != "AC" || lab.Thermal != "nominal" ||
+		lab.Host == "" || lab.Model == "" || lab.Runtime == "" || !mobilebench.Android(lab.Scenario) && !lab.ClipboardIsolated {
+		return errors.New("invalid D5 lab")
+	}
+	work := manifest.Work[0]
+	sides := []string{"candidate"}
+	if count == 2 {
+		sides = []string{"base", "candidate"}
+	}
+	validCount := lab.Profile == "quick" && work.Warmups == 0 && work.Repetitions == 1 || work.Warmups == 1 && (lab.Profile == "standard" && work.Repetitions >= 3 || lab.Profile == "soak" && work.Repetitions == 6)
+	if work.ID != lab.Scenario || work.Dataset != "D5" || work.Track != mobilebench.Track(work.ID) || len(lab.Builds) != len(sides) || len(manifest.Sources) != len(sides) ||
+		work.Repetitions < 1 || work.Repetitions > len(manifest.Order) || len(manifest.Order) != (work.Warmups+work.Repetitions)*len(sides) ||
+		!validCount {
+		return errors.New("invalid D5 schedule")
+	}
+	for index, name := range manifest.Order {
+		round := index / len(sides)
+		side := sides[(index+round)%len(sides)]
+		if name != fmt.Sprintf("%s/%s/%d", side, work.ID, round+1-work.Warmups) {
+			return errors.New("unexpected D5 order")
+		}
+		if err := manifest.verifyRound(dir, name, side); err != nil {
+			return err
 		}
 	}
 	return nil

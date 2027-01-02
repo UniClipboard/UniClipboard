@@ -121,6 +121,9 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 			fixtures = append(fixtures, mobilebench.HomeFlow, mobilebench.Fixture)
 		}
 		id := q.Work[0].ID
+		if id == mobilebench.AndroidSync {
+			fixtures = append(fixtures, mobilebench.Perf+"sync.mjs")
+		}
 		if mobilebench.Android(id) || mobilebench.Action(id) != "" {
 			for _, file := range []string{"round.mjs", "android.mjs", "interaction.mjs", "parsers.mjs"} {
 				fixtures = append(fixtures, mobilebench.Perf+file)
@@ -155,6 +158,9 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 	}
 	if mobilebench.IsMobile(q.Work[0].ID) {
 		r.Mobile = &mobilebench.Lab{Scenario: q.Work[0].ID}
+		if mobilebench.Sync(q.Work[0].ID) {
+			r.Mobile.Profile = q.Profile
+		}
 		defer func() { err = errors.Join(err, r.Mobile.Close()) }()
 		commits := map[string]string{}
 		for side, id := range r.Sources {

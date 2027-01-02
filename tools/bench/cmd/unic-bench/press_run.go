@@ -35,22 +35,33 @@ func readData(path string, value any) error {
 
 func verifyRun(dir string) (observation, error) {
 	var result observation
-	sums, err := checksumData(dir)
+	manifest, digest, err := checkedManifest(dir)
 	if err != nil {
 		return result, err
 	}
-	expected, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
-	if err != nil || !bytes.Equal(expected, sums) {
-		return result, errors.New("run checksum mismatch")
-	}
-	result.Checksums = fmt.Sprintf("%x", sha256.Sum256(sums))
-	var manifest receipt
-	if err := readData(filepath.Join(dir, "manifest.json"), &manifest); err != nil {
-		return result, err
-	}
+	result.Checksums = digest
 	if err := manifest.replay(dir); err != nil {
 		return result, err
 	}
+	return verifyComparison(dir, manifest, result)
+}
+
+func checkedManifest(dir string) (receipt, string, error) {
+	var manifest receipt
+	sums, err := checksumData(dir)
+	if err != nil {
+		return manifest, "", err
+	}
+	expected, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if err != nil || !bytes.Equal(expected, sums) {
+		return manifest, "", errors.New("run checksum mismatch")
+	}
+	err = readData(filepath.Join(dir, "manifest.json"), &manifest)
+	return manifest, fmt.Sprintf("%x", sha256.Sum256(sums)), err
+}
+
+func verifyComparison(dir string, manifest receipt, result observation) (observation, error) {
+	var err error
 	result.Base, err = manifest.verifySide(dir, "base")
 	if err != nil {
 		return result, err
@@ -98,28 +109,39 @@ func (manifest *receipt) replay(dir string) error {
 		return errors.New("invalid scenario or round count")
 	}
 	lab.Scenario = work.ID
+	if mobilebench.Sync(work.ID) && lab.Profile != manifest.Profile {
+		return errors.New("wrong D5 profile")
+	}
 	sides := []string{"base", "candidate"}
 	for index, name := range manifest.Order {
 		side := sides[(index+index/2)%2]
 		if name != fmt.Sprintf("%s/%s/%d", side, work.ID, index/2) {
 			return errors.New("invalid paired order")
 		}
-		path := filepath.Join(dir, name)
-		values, err := lab.Replay(side, filepath.Join(path, "raw"))
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+		if err := manifest.verifyRound(dir, name, side); err != nil {
+			return err
 		}
-		var saved []sample.Metric
-		if err := readData(filepath.Join(path, "samples.json"), &saved); err != nil || !reflect.DeepEqual(values, saved) {
-			return fmt.Errorf("%s: samples differ from raw observations", name)
-		}
+	}
+	return nil
+}
+
+func (manifest *receipt) verifyRound(dir, name, side string) error {
+	path := filepath.Join(dir, name)
+	lab := manifest.Mobile
+	values, err := lab.Replay(side, filepath.Join(path, "raw"))
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	var saved []sample.Metric
+	if err := readData(filepath.Join(path, "samples.json"), &saved); err != nil || !reflect.DeepEqual(values, saved) {
+		return fmt.Errorf("%s: samples differ from raw observations", name)
 	}
 	return nil
 }
 
 func (manifest *receipt) verifySide(dir, side string) (*report.Report, error) {
 	source, build := manifest.Sources[side], manifest.Mobile.Builds[side]
-	if source.WorkingTree || !digestPattern.MatchString(source.Hash) || !digestPattern.MatchString(source.Harness) ||
+	if build.Commit != source.Commit || source.WorkingTree || !digestPattern.MatchString(source.Hash) || !digestPattern.MatchString(source.Harness) ||
 		!revisionPattern.MatchString(source.Commit) || !digestPattern.MatchString(build.SHA256) || build.Version == "" || build.Number == "" || build.Name == "" {
 		return nil, errors.New("missing immutable build identity")
 	}

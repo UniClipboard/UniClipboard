@@ -1,5 +1,7 @@
 # Reproduce a memory and sync comparison
 
+For mobile transfer cost follow [D5 sync replay](../architecture/mobile-benchmark.md#d5-sync-replay). Compare idle, observed sync peak and recovery within each receiver lifetime and network path. Verify the remote payloads before interpreting growth.
+
 For Android foreground package PSS use the [private AVD procedure](../architecture/mobile-benchmark.md#android-home-and-interaction-replay). Measure D1 and D2 separately. Keep the UI and sync breakdown. The physical background limit applies only to its own PSS minus SwapPSS workload.
 
 For iOS simulator welcome memory (D0), empty history (D1) and 500 mixed items (D2), follow the [isolated mobile replay](../architecture/mobile-benchmark.md). D1 and D2 also measure process restart and same-process resume. Report simulator host footprint and RSS separately from physical device measurements.

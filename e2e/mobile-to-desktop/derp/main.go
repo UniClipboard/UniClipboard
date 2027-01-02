@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"expvar"
 	"flag"
 	"fmt"
 	"io"
@@ -137,6 +138,12 @@ func main() {
 	mapPort := mapLn.Addr().(*net.TCPAddr).Port
 
 	mux := http.NewServeMux()
+	if ip.IsLoopback() {
+		stats := derp.ExpVar(false).(interface{ Get(string) expvar.Var })
+		mux.HandleFunc("/d5-bytes", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, stats.Get("bytes_sent").String())
+		})
+	}
 	mux.HandleFunc("/derpmap.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(mapBytes)

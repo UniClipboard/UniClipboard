@@ -57,6 +57,9 @@ func (r *receipt) aggregate(dir, side string) (*report.Report, error) {
 				rep.Fixture = report.FixtureInfo{Preset: w.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}
 			}
 			rep.Environment.OSVersion = r.Mobile.Host + "/" + r.Mobile.Runtime + "/" + r.Mobile.Model
+			if mobilebench.Sync(w.ID) {
+				rep.Environment.OSVersion += "/" + r.Mobile.Route
+			}
 			if r.Mobile.Display != "" {
 				rep.Environment.OSVersion += "/" + r.Mobile.Display
 			}

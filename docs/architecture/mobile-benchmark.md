@@ -2,6 +2,12 @@
 paths:
   - tools/bench/cmd/unic-bench/press.go
   - tools/bench/cmd/unic-bench/press_run.go
+  - tools/bench/cmd/unic-bench/energy.go
+  - tools/bench/cmd/unic-bench/compare.go
+  - e2e/mobile/d5
+  - e2e/ios-sync-latency/lab/d5.go
+  - e2e/ios-sync-latency/lab/main.go
+  - e2e/mobile-to-desktop/derp/main.go
   - tools/bench/internal/mobilebench
   - tools/bench/build-ios-welcome.sh
   - tools/bench/build-android-home.sh
@@ -9,7 +15,7 @@ paths:
   - app/mobile/e2e/fixtures/perf
   - app/mobile/e2e/flows/ios-native-history.mjs
 ---
-# Mobile startup, memory and interaction benchmarks
+# Mobile startup, memory, interactions and sync benchmarks
 
 `mobile.ios.welcome-memory` measures the host process of a Release development
 app after a restart on the first onboarding slide. D0 has no account or history.
@@ -251,6 +257,178 @@ and durations in `raw`. Replay a table with
 using its file stem, `trace.pid` and the round path from `manifest.json`.
 The private trace and free-form recorder output can contain device data
 and are excluded from the evidence.
+
+## D5 sync replay
+
+`mobile.ios.sync` and `mobile.android.sync` extend the
+[latency lab](../../e2e/ios-sync-latency/lab/d5.go) and the
+[nine-image binding check](../../bindings/mobile/image_memory_test.go).
+E4 covers an independent macOS Engine sender process and a native mobile
+receiver. F0, no model properties or product behavior changes. Each round
+starts with private empty profiles. The lab joins by ticket, observes pending
+peers and explicitly approves both identities with their revisions and
+fingerprints. It closes the setup receiver before launching the installed
+app on that profile. Only the running app can receive the nine sends.
+Automatic sync, LAN Direct, cloud relay and telemetry are off. No host
+clipboard action is needed.
+
+Use the [Mac prerequisites](#build-and-replay) and [AVD setup](#android-home-and-interaction-replay).
+Reserve exclusive access and keep simulator pasteboard sharing off. Use a
+disposable clean checkout. The Android helper's `d5` argument temporarily
+injects a private DERP map reader into the **test build** and restores its
+source on exit. This APK carries `d5-local-derp-v1` in its receipt and is
+only accepted for D5. The iOS app uses the existing map environment variable.
+Keep each adjacent build receipt. For an independent replay reuse these
+verified binaries or build fresh ones. Run from the clean candidate harness
+commit. Retain `git rev-parse HEAD` and the manifest's `harness_sha256`.
+The product `rev` does not pin the runner, E2E helpers or scripts.
+Android requires `su` and foreground `HomeActivity` at each read. The AVD
+uses `adb reverse` for the map and relay TCP ports even on direct attempts.
+
+```bash
+set -eu
+rev=3b6eb2ea4f59c01d3295accea289c5e93ae755e8
+out="$PWD/.artifacts/mobile-performance"
+mkdir -p "$out"
+lab=$(mktemp -d /private/tmp/mobile-d5.XXXXXXXX)
+git clone --local --no-checkout . "$lab/src"
+git -C "$lab/src" checkout --detach "$rev"
+bash tools/bench/build-ios-welcome.sh "$lab/src" "$lab/ios"
+bash tools/bench/build-android-home.sh "$lab/src" "$lab/dev.apk" d5
+export UNIC_IOS_LAB=create UNIC_ANDROID_LAB=create UNIC_D5_PATH=derp
+export UNIC_IOS_APP="$lab/ios/Build/Products/Release-iphonesimulator/Unic.app"
+export UNIC_ANDROID_APK="$lab/dev.apk"
+export UNIC_ANDROID_BASE_APK="$UNIC_ANDROID_APK" UNIC_IOS_BASE_APP="$UNIC_IOS_APP"
+for id in mobile.ios.sync mobile.android.sync; do
+  ./bench plan "$id" --json
+  ./bench doctor "$id" --json
+  ./bench run "$id" --quick --candidate "$rev" --output "$out" --json
+  ./bench compare "$id" --base "$rev" --candidate "$rev" --output "$out" --json
+  ./bench run "$id" --soak --candidate "$rev" --output "$out" --json
+done
+```
+
+Run serially. Standard pairs alternate order with one warmup and three
+measured rounds per side. Soak has one warmup and six measured rounds.
+For cross-version comparisons the sender and tools come from the candidate
+snapshot for both sides. Set each base binary and revision explicitly.
+Use `UNIC_D5_PATH=direct` for a separate attempt on a network supporting
+direct UDP. A requested path alone establishes nothing. The default disables
+direct UDP on the sender and uses an isolated local Tailcat DERP. For each
+PNG require one operation-specific audit result, `p2p`, `sent`, the expected
+target and `remote_received`. Cross-check the selected path against the
+private relay's forwarded byte counter from commit through completion.
+Require zero for direct and at least 3 MiB for DERP (incompressible PNG).
+Reject unknown, inconsistent, mixed or unsupported paths. This is evidence
+of the observed path with a conservative traffic check, not packet tracing.
+Local DERP does not measure Internet or cloud relay latency.
+
+The [shared generator](../../e2e/mobile/d5/png.go) uses PCG seeds 2–10 and
+1024×1024 PNGs. Send three batches of three sequential images. Stop the app,
+then inspect its database and payloads. Require nine separate remote rows,
+one PNG each, from the paired sender. Hash each actual payload in ascending
+sequence and hash the nine lowercase hex digests with a newline after each.
+Reject any extra, duplicate, reordered or changed image. Raw `sync.json`
+stores peer digests, counters and timings. Discard private lab profiles.
+
+| Observation | Definition per round |
+|---|---|
+| `delivery_ms` | Sum of nine sender monotonic `CommitContent` start to successful operation observation intervals. Poll every 40 ms. Excludes input generation, import and audit lookup. No cross-device wall-clock subtraction. The 30 s send context also covers import, relay reads and audit. Reject batches over 90 s. The round context expires after six minutes. |
+| CPU | Receiver CPU seconds divided by measured elapsed seconds × 100, one core = 100%. iOS uses host process cumulative CPU. Android sums user and system ticks at verified 100 Hz for every package process, including UI and `:sync`. |
+| Windows | The controller uses one monotonic origin and shared boundary samples. Idle starts on connection and includes any remaining startup work. Observe ≥5 s, then alternate each batch (including import, IPC, polling, audit and final counter read) with ≥3/10/35 s recovery for Quick/standard/soak. `*_window_ms` sums actual read-end intervals per phase. |
+| Sampling | Wait 500 ms after each read, with a final read on batch completion. Allow 200 ms scheduling slack. Each read must take under 500 ms on iOS or 4 s on AVD. Reject missing samples, changed PID, process start, process set or decreasing CPU counters. Android reads are sequential and perturb the workload. |
+| Memory | iOS host `phys_footprint` for the app process. Android foreground total PSS across the package, without subtracting SwapPSS. Sum before converting to MiB. Baseline and recovered use medians of up to five final reads of idle and last recovery. Observed peak is the maximum across sync samples, including boundaries. `growth_mib` is last minus first recovery median within one process lifetime. |
+
+Soak measures repeated recovery within each nine-image round. It cannot
+establish multi-hour leak freedom. Each round has a fresh pair. Keep Go heap,
+physical device memory and the Android background gate separate. From the
+returned `dir` run `./bench verify-d5 "$dir"` for Quick, standard or soak
+and the [common checks](#all-scenarios). The verifier checks checksums,
+schedule, distinct endpoints, raw observations, samples and aggregate reports.
+Keep the original directory name and paired reports together. Checksums
+detect drift and do not authenticate the operator.
+
+### Controlled physical energy
+
+E5 is **NOT_RUN** without explicit permission, a dedicated physical phone,
+an isolated sender and a calibrated external power meter measuring the
+entire device supply with no charging or parallel USB power. Never convert
+CPU, simulator readings or elapsed time into battery consumption.
+
+1. Run `./bench energy-d5 export "$lab/images"` into a new private directory.
+   Use a dedicated development-signed receiver with private container export
+   and an isolated headless sender built from the same product revision.
+   Set `UNIC_HOME` to a fresh private sender directory. Run `unic daemon
+   start --no-clipboard` and `unic config set audit.enabled true`.
+   Pair explicitly, verify both identities, start with empty history, disable
+   automatic sync, use a fixed network path and foreground screen, then
+   allow the phone to reach nominal temperature.
+2. For each trial create a fresh private directory `trial`. In `controls.txt`
+   record model, OS, meter and calibration, supply, battery state, brightness,
+   radio, signal, ambient and thermal state and app build. Exclude device IDs.
+   Use the same controls, alternate builds and obtain at least three complete
+   trials per build. Keep the original instrument export privately.
+3. Trigger one 90 s meter capture. Record 30 s idle, then at 30 s explicitly
+   send `01.png` through `09.png` as original PNG representations in order,
+   waiting for each remote receipt. With the phone named `D5Receiver`
+   as the only authorized peer, run the following at the 30 s marker.
+
+   ```bash
+   for image in "$lab"/images/0[1-9].png; do
+     unic send --to D5Receiver --png "$image" >/dev/null || exit 1
+   done
+   ```
+
+   Finish before 60 s. Leave the final
+   30 s for recovery. Reject late sends, path changes, thermal transitions,
+   charging, missing records or any unverified controls. Export `meter.csv`
+   with header `start_ms,phase,mean_uw` and 900 successive 100 ms interval
+   means in integer µW from the instrument. Start at 0, label each 300 rows
+   `idle`, `sync`, `recovery`. Require 1–100,000,000 µW. Never interpolate gaps.
+4. In `energy.json` record `Platform` (`ios` or `android`), `Device`
+   (`physical`), `Source` (`external-meter-10hz`), `Route` (`direct` or
+   `derp`), and true `Approved`, `Isolated`, `Nominal`, `NoCharging`.
+   Use lowercase SHA-256 hex for `BuildSHA256`, `TraceSHA256` (CSV),
+   `ControlsSHA256`, `Sender` and `Receiver` (peer identities). Populate
+   `History` from actual remote records in order with `Origin` and payload
+   `SHA256`. Populate `Transfers` from the nine sender results with `Target`,
+   `Status` (`sent`), `Receipt` (`remote_received`), `Route` (`p2p`) and
+   `Path` from the audit. Independently check the path on the lab network.
+   The two peer digests must differ. Each origin, target and path must
+   match `Sender`, `Receiver` and `Route`, respectively.
+
+   Stop both apps after measurement (`unic daemon stop` on the sender).
+   Use the authorized lab's container export to copy the receiver's
+   `unic.db`, any WAL and `history/` into a private snapshot outside the
+   trial directory. On iOS use the App Group's `Library/Application Support/unic-v2`
+   and on Android use the app's `files/unic-v2`. Set `receiver` to that
+   absolute directory and `segment` to the trial's sole sender
+   `audit-segments/seg_*.sqlite` with any WAL alongside. Use a fresh
+   sender for each trial. Reject split or inaccessible snapshots.
+   Record the scalar fields above in `controls.json` after checking each
+   assertion, including the independently verified endpoint hashes and
+   actual installed build digest. Generate the two arrays and file digests
+   without copying raw databases into the report.
+
+   ```bash
+   set -eu
+   go run ./e2e/ios-sync-latency/lab d5-history "$receiver" >"$trial/history.json"
+   go run ./e2e/ios-sync-latency/lab d5-audit "$segment" >"$trial/transfers.json"
+   (cd "$trial" && jq --slurpfile history history.json --slurpfile events transfers.json \
+     --arg trace "$(shasum -a 256 meter.csv | cut -d' ' -f1)" \
+     --arg controls "$(shasum -a 256 controls.txt | cut -d' ' -f1)" \
+     '. + {History:$history[0], Transfers:$events[0], TraceSHA256:$trace, ControlsSHA256:$controls}' \
+     controls.json >energy.json)
+   ```
+5. Run `./bench energy-d5 verify "$trial"` and inspect the original trace
+   and controls independently. The tool validates the supplied assertions,
+   digests and sample grid, then integrates each 30 s window in joules.
+   `BuildSHA256` is format checked. The controls file must be nonempty
+   and match its digest. Manually check hardware, build provenance, controls
+   across trials, calibration, timing alignment, operation-to-image mapping,
+   alternating order and trial count. Report whole-device energy separately from
+   simulator reports. Restore lab settings, stop the sender and remove
+   test pairings and profiles.
 
 ## Evidence
 

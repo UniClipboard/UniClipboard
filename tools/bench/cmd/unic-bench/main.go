@@ -24,6 +24,8 @@ Usage:
   ./bench plan|doctor|run GROUP_OR_IDS [--quick|--soak|--repetitions N] [--json]
   ./bench compare GROUP_OR_IDS --base REV [--candidate REV] [--budget FILE] [--json]
   ./bench compare BASE.json CANDIDATE.json [--budget FILE] [--json]
+  ./bench verify-d5 RUN_DIRECTORY
+  ./bench energy-d5 export|verify PRIVATE_DIRECTORY
   ./bench press [--run DIR]... [--size RECEIPT[,RECEIPT]]... [--json]
   ./bench run sync.devices --inventory LAB.toml
   ./bench run mobile.ios.welcome-memory --candidate REV (see docs/architecture/mobile-benchmark.md)
@@ -116,6 +118,13 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return affected(ctx, rest, stdout, stderr)
 	case "press":
 		return press(rest, stdout, stderr)
+	case "energy-d5":
+		return energyD5(rest, stdout)
+	case "verify-d5":
+		if len(rest) != 1 {
+			return &exitError{exitUsage, errors.New("expected D5 run directory")}
+		}
+		return verifyD5(rest[0], stdout)
 	case "list", "plan":
 		return discover(ctx, cmd, rest, stdout, stderr)
 	case "doctor":

@@ -19,6 +19,10 @@ const Fixture = "app/mobile/e2e/fixtures/perf/history.mjs"
 const Perf = "app/mobile/e2e/perf/"
 const AndroidEmpty = "mobile.android.home-empty"
 const AndroidHistory = "mobile.android.home-history"
+const IOSSync = "mobile.ios.sync"
+const AndroidSync = "mobile.android.sync"
+
+func Sync(id string) bool { return id == IOSSync || id == AndroidSync }
 
 var Actions = []string{"history-scroll", "tab-and-detail", "settings-subpages", "search-typing"}
 
@@ -34,6 +38,12 @@ func Action(id string) string {
 }
 
 func Track(id string) string {
+	if Sync(id) {
+		if Android(id) {
+			return "avd-sync-pss"
+		}
+		return "simulator-sync-footprint"
+	}
 	if Android(id) {
 		if Action(id) != "" {
 			return "avd-gfxinfo"
@@ -48,6 +58,8 @@ func Track(id string) string {
 
 func Dataset(id string) string {
 	switch id {
+	case IOSSync, AndroidSync:
+		return "D5"
 	case ID:
 		return "D0"
 	case Empty, AndroidEmpty:

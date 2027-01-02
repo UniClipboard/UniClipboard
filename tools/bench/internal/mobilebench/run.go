@@ -39,6 +39,9 @@ func (lab *Lab) Run(ctx context.Context, side, out, dataset string) (result []sa
 	if err := os.MkdirAll(raw, 0o700); err != nil {
 		return nil, err
 	}
+	if Sync(lab.Scenario) {
+		return lab.syncRound(ctx, side, raw)
+	}
 	if Android(lab.Scenario) {
 		return lab.androidRound(ctx, side, raw)
 	}

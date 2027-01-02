@@ -31,8 +31,11 @@ type impact struct {
 }
 
 func recommend(path string) string {
-	iosIDs := []string{mobilebench.ID, mobilebench.Empty, mobilebench.History}
-	androidIDs := []string{mobilebench.AndroidEmpty, mobilebench.AndroidHistory}
+	if strings.HasPrefix(path, "e2e/ios-sync-latency/lab/") || strings.HasPrefix(path, "e2e/mobile-to-desktop/derp/") || strings.HasPrefix(path, "e2e/mobile/d5/") {
+		return mobilebench.IOSSync + "," + mobilebench.AndroidSync
+	}
+	iosIDs := []string{mobilebench.ID, mobilebench.Empty, mobilebench.History, mobilebench.IOSSync}
+	androidIDs := []string{mobilebench.AndroidEmpty, mobilebench.AndroidHistory, mobilebench.AndroidSync}
 	for _, action := range mobilebench.Actions {
 		iosIDs = append(iosIDs, "mobile.ios."+action)
 		androidIDs = append(androidIDs, "mobile.android."+action)

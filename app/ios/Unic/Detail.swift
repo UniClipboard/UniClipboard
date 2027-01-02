@@ -40,6 +40,16 @@ struct DetailText: Sendable {
   let characters: Int
   let lines: Int
 
+  func displayedSection(_ index: Int) -> String {
+    let section = sections[index]
+    // The next Text already starts on a new line. Keep any earlier breaks
+    // and preserve the final newline at the end of the preview.
+    if index + 1 < sections.count, section.last?.isNewline == true {
+      return String(section.dropLast())
+    }
+    return section
+  }
+
   // Count once away from the UI actor. A CRLF pair is one Swift Character.
   static func measure(_ value: String, id: String, truncated: Bool) async -> DetailText {
     var characters = 0
@@ -76,7 +86,7 @@ struct DetailTextBody: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(preview.sections.indices, id: \.self) { index in
           // Native selection copies only this Text. Copy the complete record instead.
-          Text(verbatim: preview.sections[index])
+          Text(verbatim: preview.displayedSection(index))
             .contextMenu {
               if clip.canCopy {
                 Button {

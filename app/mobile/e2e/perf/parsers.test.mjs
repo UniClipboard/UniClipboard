@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { frameEpoch, frames, processList, totalPSS } from "./android.mjs";
 import { androidHome, result, scrolled, settingsRow, verifySteps } from "./interaction.mjs";
@@ -125,6 +128,21 @@ describe("single-round evidence", () => {
     assert.throws(() => animationFrames(toc, tables(row, "<row></row>"), 1, 7));
     for (const malformed of ["<row/>", "<row>", "<unknown />", row + "<row>"]) {
       assert.throws(() => animationFrames(toc, tables(row, malformed), 1, 7));
+    }
+  });
+
+  it("retains only replayable numeric cells on a rejected trace", () => {
+    const raw = mkdtempSync(join(tmpdir(), "unic-xml-"));
+    try {
+      const toc = '<table schema="frames"/><table schema="hitches"/>';
+      const table = schema => `<node schema="${schema}"><row><process fmt="private">
+        <pid id="1">7</pid><name>private</name></process><duration>2500000</duration></row></node>`;
+      assert.throws(() => animationFrames(toc, table, 1, 8, raw));
+      const xml = readFileSync(join(raw, "frames.xml"), "utf8");
+      assert.ok(!xml.includes("private"));
+      assert.equal(animationFrames(toc, schema => schema === "frames" ? xml : table(schema), 1, 7).rendered, 1);
+    } finally {
+      rmSync(raw, { recursive: true, force: true });
     }
   });
 });

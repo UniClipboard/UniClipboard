@@ -23,30 +23,51 @@ async function trace(interact) {
   let log = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { log += data; });
   const exit = once(child, "close");
+  proof.trace = { pid: Number(target), phase: "attach" };
   try {
     const deadline = performance.now() + 20000;
     while (child.exitCode === null && !log.includes("Ctrl-C to stop") && performance.now() < deadline) await delay(100);
     const attached = log.includes(`Attaching to: ${name} (${target})`) && log.includes("Ctrl-C to stop");
+    proof.trace.attached = attached;
+    proof.trace.phase = "interaction";
     const start = performance.now();
     await interact();
     const elapsed = (performance.now() - start) / 1000;
+    proof.trace.elapsed = elapsed;
     proof.recordingSeconds = (performance.now() - issued) / 1000;
     const running = child.exitCode === null && child.kill("SIGINT");
     const [code] = await exit;
     proof.stage = "animation-hitches";
+    proof.trace.phase = "record";
+    proof.trace.running = running;
     if (!attached || !running || code !== 0 || log.includes("[Error]") ||
         !completeTraceWindow(proof.recordingSeconds)) throw new Error("trace unavailable");
     const read = (...args) => execFileSync("xcrun", ["xctrace", "export", "--input", path, ...args],
       { encoding: "utf8", timeout: 20000, maxBuffer: 32 << 20, stdio: "pipe" });
+    proof.trace.phase = "export-toc";
     const toc = read("--toc");
-    const table = schema => read("--xpath", `//table[@schema="${schema}"]`);
-    proof.frames = animationFrames(toc, table, elapsed, Number(target));
+    proof.trace.phase = "select-tables";
+    const table = schema => {
+      proof.trace.phase = "export-" + schema;
+      const xml = read("--xpath", `//table[@schema="${schema}"]`);
+      proof.trace.phase = "parse-" + schema;
+      return xml;
+    };
+    proof.frames = animationFrames(toc, table, elapsed, Number(target), raw);
+    proof.trace.phase = "complete";
     proof.values = [proof.frames.rendered, proof.frames.hitchTimeRatioMsPerSec];
   } finally {
     if (child.exitCode === null && !child.signalCode) child.kill("SIGINT");
-    await exit;
-    proof.unsupported = log.includes("Hitches is not supported");
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      await exit;
+    } finally {
+      proof.unsupported = log.includes("Hitches is not supported");
+      proof.trace.exitCode = child.exitCode;
+      proof.trace.reportedError = log.includes("[Error]");
+      proof.trace.started = log.includes("Ctrl-C to stop");
+      save();
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 }
 

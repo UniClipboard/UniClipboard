@@ -1,11 +1,29 @@
 import json
+from pathlib import Path
 import re
 import sys
 from xml.etree import ElementTree
 
 
-def parse(xml, schema, pid):
-    root = ElementTree.fromstring(xml)
+def retain(root, path, schema):
+    for cell in root.iter():
+        attrs = {key: value for key, value in cell.attrib.items()
+                 if key in ("id", "ref") and value.isdecimal()}
+        if cell.tag in ("node", "schema"):
+            attrs.update({key: value for key, value in cell.attrib.items()
+                          if key in ("schema", "name") and value == schema})
+        if cell.tag in ("duration", "frame-duration", "hitch-duration") and re.fullmatch(
+                r"\d+(?:\.\d+)?\s*(ns|µs|us|ms|s)", cell.get("fmt", "")):
+            attrs["fmt"] = cell.get("fmt")
+        if cell.tag not in ("pid", "duration", "frame-duration", "hitch-duration") or not re.fullmatch(
+                r"\d+(?:\.\d+)?(?:\s*(?:ns|µs|us|ms|s))?", (cell.text or "").strip()):
+            cell.text = None
+        cell.attrib = attrs
+        cell.tail = None
+    ElementTree.ElementTree(root).write(path, encoding="utf-8")
+
+
+def parse(root, schema, pid):
     nodes = list(root.iter("node"))
     if len(nodes) != 1:
         raise ValueError("expected one table")
@@ -60,4 +78,9 @@ def parse(xml, schema, pid):
 
 
 if __name__ == "__main__":
-    print(json.dumps(parse(sys.stdin.buffer.read(), sys.argv[1], int(sys.argv[2])), allow_nan=False))
+    document = ElementTree.parse(sys.stdin.buffer).getroot()
+    try:
+        print(json.dumps(parse(document, sys.argv[1], int(sys.argv[2])), allow_nan=False))
+    finally:
+        if len(sys.argv) == 4:
+            retain(document, Path(sys.argv[3]), sys.argv[1])

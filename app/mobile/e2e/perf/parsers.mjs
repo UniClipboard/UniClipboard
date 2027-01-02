@@ -6,6 +6,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_BUDGETS = {
@@ -33,14 +34,15 @@ export function completeTraceWindow(seconds) {
   return Number.isFinite(seconds) && seconds > 0 && seconds < traceLimitSeconds;
 }
 
-export function animationFrames(toc, read, elapsed, pid) {
+export function animationFrames(toc, read, elapsed, pid, raw) {
   const hitch = findXctraceHitchSchema(toc);
   const frame = ["animation-frames", "frames"].find(name => toc.includes(`schema="${name}"`));
   if (!frame || !["hitches", "animation-hitches", "hitch-events"].includes(hitch) ||
       !completeTraceWindow(elapsed)) throw new Error("missing animation tables or incomplete window");
   const rows = schema => {
     const helper = fileURLToPath(new URL("./animation.py", import.meta.url));
-    return JSON.parse(execFileSync("python3", ["-B", helper, schema, String(pid)], {
+    const output = raw ? [join(raw, schema + ".xml")] : [];
+    return JSON.parse(execFileSync("python3", ["-B", helper, schema, String(pid), ...output], {
       input: read(schema), encoding: "utf8", stdio: "pipe", timeout: 10000, maxBuffer: 8 << 20,
     }));
   };

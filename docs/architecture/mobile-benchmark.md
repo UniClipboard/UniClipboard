@@ -242,6 +242,13 @@ with an error and no metric on failure. Check `completed`, `steps` and
 `checkpoints` first. An incomplete flow is an action failure. A complete
 flow with `unsupported: true` means the instrument was unavailable. Other
 failures at `animation-hitches` need trace or parser investigation.
+Check `trace.phase`, attachment, exit code and error flags in `round.json`.
+For well-formed exports the driver keeps XML with cell references, PID
+and durations in `raw`. Replay a table with
+`python3 app/mobile/e2e/perf/animation.py "$schema" "$pid" < "$dir/$round/raw/$schema.xml"`
+using its file stem, `trace.pid` and the round path from `manifest.json`.
+The private trace and free-form recorder output can contain device data
+and are excluded from the evidence.
 
 ## Evidence
 

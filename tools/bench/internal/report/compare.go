@@ -587,7 +587,7 @@ func RenderCompareMarkdown(res *CompareResult) string {
 			fmt.Fprintf(&b, "- **[%s]** `%s` (`%s`): %s (threshold: %s)\n",
 				f.Severity, loc, f.Metric, f.Message, f.Threshold)
 		}
-	} else {
+	} else if res.Verdict == "no_regression_detected" {
 		fmt.Fprintf(&b, "No regressions or budget violations detected.\n")
 	}
 	return b.String()

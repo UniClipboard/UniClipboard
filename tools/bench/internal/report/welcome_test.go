@@ -25,6 +25,9 @@ func TestWelcomeComparison(t *testing.T) {
 	if err != nil || result.Verdict != "unassessed" || len(result.Unassessed) != 4 {
 		t.Fatalf("%+v %v", result, err)
 	}
+	if strings.Contains(RenderCompareMarkdown(result), "No regressions") {
+		t.Fatal("unassessed metrics cannot establish a regression verdict")
+	}
 	for _, change := range []func(*Report){
 		func(rep *Report) { rep.Environment.OSVersion = "other" },
 		func(rep *Report) { rep.RunID = "run-2-candidate" },
@@ -37,6 +40,9 @@ func TestWelcomeComparison(t *testing.T) {
 		result, err = Compare(base, bad, CompareOptions{})
 		if err != nil || !result.Incompatible || len(result.MetricDiffs) != 0 {
 			t.Fatal("accepted incompatible comparison")
+		}
+		if strings.Contains(RenderCompareMarkdown(result), "No regressions") {
+			t.Fatal("incompatible reports cannot establish a regression verdict")
 		}
 	}
 }

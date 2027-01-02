@@ -32,18 +32,19 @@ var (
 )
 
 type Client struct {
-	logs, ownerDirectory string
-	app                  App
-	openTransport        func() (http.RoundTripper, func(), error)
-	mu                   sync.Mutex
+	readSegments   func(context.Context, func([]byte) bool) error
+	ownerDirectory string
+	app            App
+	openTransport  func() (http.RoundTripper, func(), error)
+	mu             sync.Mutex
 }
 
 // New uses the default HTTPS transport unless the host supplies proxy settings.
-func New(logs, ownerDirectory string, app App, openTransport func() (http.RoundTripper, func(), error)) *Client {
+func New(readSegments func(context.Context, func([]byte) bool) error, ownerDirectory string, app App, openTransport func() (http.RoundTripper, func(), error)) *Client {
 	if openTransport == nil {
 		openTransport = func() (http.RoundTripper, func(), error) { return http.DefaultTransport, func() {}, nil }
 	}
-	return &Client{logs: logs, ownerDirectory: ownerDirectory, app: app, openTransport: openTransport}
+	return &Client{readSegments: readSegments, ownerDirectory: ownerDirectory, app: app, openTransport: openTransport}
 }
 
 type Receipt struct {

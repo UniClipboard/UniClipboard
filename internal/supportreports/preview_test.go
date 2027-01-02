@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/internal/logarchive"
 )
 
 func BenchmarkReportPreview(b *testing.B) {
@@ -20,7 +22,7 @@ func BenchmarkReportPreview(b *testing.B) {
 	if err := os.WriteFile(filepath.Join(logs, "segment-1.jsonl"), []byte(strings.Repeat(line, 10_001)), 0o600); err != nil {
 		b.Fatal(err)
 	}
-	client := New(dir, dir, App{Platform: "ios", Version: "3.10.0", Build: "273"}, nil)
+	client := New(logarchive.Profile(dir).ReadSegments, dir, App{Platform: "ios", Version: "3.10.0", Build: "273"}, nil)
 	b.ReportAllocs()
 	for b.Loop() {
 		preview, err := client.Preview(b.Context())

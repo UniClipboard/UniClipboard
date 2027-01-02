@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/uniclipboard/unic/internal/logarchive"
 	"github.com/uniclipboard/unic/internal/supportreports"
 )
 
@@ -22,7 +23,7 @@ func NewSupportReports(logDirectory, ownerDirectory, version, build string) *Sup
 		return nil
 	}
 	app := supportreports.App{Platform: reportPlatform, Version: version, Build: build}
-	return &SupportReports{client: supportreports.New(logDirectory, ownerDirectory, app, nil)}
+	return &SupportReports{client: supportreports.New(logarchive.Profile(logDirectory).ReadSegments, ownerDirectory, app, nil)}
 }
 
 type supportReportRow struct {

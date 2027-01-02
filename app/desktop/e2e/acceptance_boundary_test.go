@@ -88,7 +88,7 @@ func scenarioProductionBoundary(t *testing.T) {
 	}
 	checks = append(checks, "installed Helper excludes MyGo from the dependency graph and linked modules")
 	for dep := range strings.FieldsSeq(resident) {
-		for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/setupui", "internal/setuphost", "internal/desktopdemo"} {
+		for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/setupui", "internal/dropui", "internal/setuphost", "internal/desktopdemo"} {
 			if dep == prefix+forbidden || strings.HasPrefix(dep, prefix+forbidden+"/") {
 				t.Fatalf("resident Helper imports %s", dep)
 			}
@@ -176,17 +176,18 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 	const prefix = module + "app/desktop/"
 	const model = "internal/desktopmodel"
 	const app = "internal/desktopapp/"
-	renderers := []string{"internal/cueview", "internal/cue", "internal/stackui", "internal/setupui"}
+	renderers := []string{"internal/cueview", "internal/cue", "internal/stackui", "internal/setupui", "internal/dropui"}
 	// Each list covers the whole transitive UI closure. Go's internal
 	// visibility alone still lets a page import a sibling or the shell.
 	const ui = "internal/desktopui"
 	const part = ui + "/internal/"
 	allowed := map[string][]string{
-		ui:                   {part + "audit", part + "devices", part + "history", part + "plugins", part + "settings", part + "frame", part + "browse", part + "wake", part + "opening"},
+		ui:                   {part + "audit", part + "devices", part + "history", part + "plugins", part + "settings", part + "frame", part + "browse", part + "wake", part + "opening", ui + "/reportui", "internal/dropui"},
 		part + "devices":     {part + "frame"},
 		part + "audit":       {part + "frame"},
 		part + "plugins":     {part + "frame"},
-		part + "settings":    {part + "frame"},
+		part + "settings":    {part + "frame", ui + "/reportui", "internal/dropui"},
+		ui + "/reportui":     nil,
 		part + "history":     {part + "frame", part + "browse"},
 		part + "frame":       nil,
 		part + "browse":      nil,

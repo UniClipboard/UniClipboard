@@ -24,3 +24,7 @@ AND-STATE-002	Identity	detach	dismissCompletedSendKeepsCardObserversAcrossRepeat
 AND-MOTION-006	Motion	reverse	navigationTravelsBetweenEveryOrderedPair	Uncommanded reversal during travel
 AND-FLICKER-008	Refresh	dim	settingsWaitForHostValuesAndKeepSwitchColorsDuringRefresh	Switch dims during passive read
 AND-IDENTITY-002	Identity	recreate	reportsRequireExplicitUploadAndReturnToDiagnostics	Opening a report sheet replaces the diagnostics controls
+AND-MOTION-007	Continuity	emptyFrame	rootFadeKeepsContentDuringLoad	Root body disappears while settings load
+AND-MOTION-008	Continuity	blank	detailStaysVisibleUntilWordsAreReady	Word picker covers detail before text is ready
+AND-MOTION-009	Motion	jump	detailStaysVisibleUntilWordsAreReady	Word picker opens without intermediate frames
+AND-FLICKER-009	Continuity	blank	gridKeepsLoadedCardsUntilFade	Leaving history empties the cards before the grid fades

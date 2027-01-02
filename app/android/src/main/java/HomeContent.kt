@@ -1,10 +1,8 @@
 package app.uniclipboard.engine
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -20,14 +18,17 @@ internal fun Modifier.excludeWhenCovered(covered: Boolean): Modifier =
     if (!covered) this else clearAndSetSemantics {}
         .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
 
+private val LocalPageActive = compositionLocalOf { true }
+
 private data class PageRoute(val tab: AppTab, val page: SettingPage?, val device: String?, val searching: Boolean)
+
+private val HomeUiState.route get() = PageRoute(section.tab, section.page, section.selectedDevice, search.active)
 
 @Composable
 internal fun HomeContent(uiState: HomeUiState, onAction: (HomeAction) -> Unit, modifier: Modifier = Modifier) {
     val search = uiState.search
     val homeScroll = rememberLazyGridState()
     val searchScroll = key(search.filters) { rememberLazyGridState() }
-    val scroll = if (search.active) searchScroll else homeScroll
     val selected = remember(uiState.selection, uiState.feed.rows) { uiState.selection.selected(uiState.feed.rows) }
     val overlays = uiState.overlays
     val res = LocalResources.current
@@ -43,49 +44,47 @@ internal fun HomeContent(uiState: HomeUiState, onAction: (HomeAction) -> Unit, m
     if (!uiState.covered && section.pairing == null && section.page != SettingPage.External) {
         UpdateDialog(section.updates, onAction)
     }
-    // Animate only the current page. Outgoing pages must release their observers and dialogs immediately.
-    val route = PageRoute(section.tab, section.page, section.selectedDevice, search.active)
-    var previous by remember { mutableStateOf(route) }
-    val direction = remember(route) {
-        when {
-            route == previous -> 0
-            search.active != previous.searching -> if (search.active) 1 else -1
-            section.tab != previous.tab -> section.tab.ordinal.compareTo(previous.tab.ordinal)
-            section.atRoot -> -1
-            else -> 1
-        }
-    }
-    val enter = remember(route) { Animatable(if (direction == 0) 1f else 0f) }
-    LaunchedEffect(route) {
-        previous = route
-        enter.animateTo(1f, motion.defaultSpatialSpec())
-    }
-    val pageMotion = Modifier.graphicsLayer {
-        val remaining = 1f - enter.value
-        alpha = 1f - remaining * .92f
-        translationX = direction * remaining * 48.dp.toPx()
-        scaleX = 1f - remaining * .018f
-        scaleY = scaleX
-    }
+    val offset = sharedAxisOffset()
+    val beneathDetail = Modifier.behindPage(overlays.detail != null, offset)
     Surface(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val home = section.tab == AppTab.Home
-            if (!home) {
-                val root = if (section.tab == AppTab.Devices) deviceScroll else settingsScroll
-                Box(pageMotion) { SectionContent(uiState, root, onAction) }
-            } else {
-                Column(pageMotion.fillMaxSize().statusBarsPadding().imePadding().excludeWhenCovered(uiState.covered)) {
-                    HomeHeader(uiState, selected, onAction) { scroll.requestScrollToItem(0) }
-                    when {
-                        uiState.failed -> Button({ onAction(HomeAction.Retry) }) { Text(res.getString(R.string.engine_retry)) }
-                        !uiState.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                        search.active && search.filters == Filters() ->
-                            SearchShortcuts(search.tags) { onAction(HomeAction.Filter(it)) }
-                        else -> HistoryCollection(uiState, scroll, onAction)
+            // Start the fade with the destination body, not its temporary empty loading state.
+            var displayed by remember { mutableStateOf(section) }
+            val waiting = section.atRoot && section.loading && section.data == null && !uiState.failed &&
+                displayed.atRoot && displayed.tab != section.tab
+            if (!waiting) SideEffect { displayed = section }
+            val target = if (waiting) uiState.copy(section = displayed) else uiState
+            AnimatedContent(target, modifier = beneathDetail, contentKey = { it.route }, transitionSpec = {
+                when {
+                    initialState.section.tab != targetState.section.tab -> pageMotion(0)
+                    targetState.section.atRoot && !targetState.search.active -> pageMotion(-offset)
+                    else -> pageMotion(offset)
+                }
+            }, label = "Page navigation") { page ->
+                val active = page.route == uiState.route
+                val dispatch: (HomeAction) -> Unit = if (active) onAction else ({ _ -> })
+                val layer = Modifier.excludeWhenCovered(!active)
+                if (page.section.tab != AppTab.Home) {
+                    val root = if (page.section.tab == AppTab.Devices) deviceScroll else settingsScroll
+                    val state = if (active) page else page.copy(section = page.section.copy(pairing = null, reports = null))
+                    Box(layer) { SectionContent(state, root, dispatch) }
+                } else CompositionLocalProvider(LocalPageActive provides active) {
+                    val scroll = if (page.search.active) searchScroll else homeScroll
+                    Column(layer.fillMaxSize().statusBarsPadding().imePadding().excludeWhenCovered(page.covered)) {
+                        HomeHeader(page, selected, dispatch) { scroll.requestScrollToItem(0) }
+                        when {
+                            page.failed -> Button({ dispatch(HomeAction.Retry) }) { Text(res.getString(R.string.engine_retry)) }
+                            !page.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                            page.search.active && page.search.filters == Filters() ->
+                                SearchShortcuts(page.search.tags) { dispatch(HomeAction.Filter(it)) }
+                            else -> HistoryCollection(page, scroll, dispatch)
+                        }
                     }
                 }
             }
-            Box(Modifier.fillMaxSize().excludeWhenCovered(uiState.covered && !overlays.adding)) {
+            if (waiting) LinearProgressIndicator(Modifier.statusBarsPadding().fillMaxWidth())
+            Box(beneathDetail.fillMaxSize().excludeWhenCovered(uiState.covered && !overlays.adding)) {
                 if (home && selected != null) SelectionBar(selected, { onAction(HomeAction.Copy(it)) },
                     { onAction(HomeAction.Delete(selected)) }, { onAction(HomeAction.Share(selected)) })
                 // Keep the indicator in composition across all three root tabs.
@@ -102,22 +101,24 @@ internal fun HomeContent(uiState: HomeUiState, onAction: (HomeAction) -> Unit, m
 
 @Composable
 internal fun observePreview(
-    previews: Map<PreviewKey, PreviewResult>, row: Entry, full: Boolean, onAction: (HomeAction) -> Unit, thumbnail: Layout? = null,
+    previews: PreviewLookup, row: Entry, full: Boolean, onAction: (HomeAction) -> Unit, thumbnail: Layout? = null,
 ): PreviewResult? {
     val key = remember(row, full, thumbnail) { PreviewKey(row, full, thumbnail) }
+    // Freeze the displayed result before disposal releases the last live subscription.
+    if (!LocalPageActive.current) return remember(key) { previews(key) }
     DisposableEffect(key) {
         onAction(HomeAction.Observe(key, true))
         onDispose { onAction(HomeAction.Observe(key, false)) }
     }
     // A write to the snapshot map should only invalidate the card whose result changed.
     return remember(key, previews) {
-        derivedStateOf(structuralEqualityPolicy()) { previews[key] }
+        derivedStateOf(structuralEqualityPolicy()) { previews(key) }
     }.value
 }
 
 @Composable
 internal fun previewFor(
-    previews: Map<PreviewKey, PreviewResult>, row: Entry, full: Boolean, onAction: (HomeAction) -> Unit, thumbnail: Layout? = null,
+    previews: PreviewLookup, row: Entry, full: Boolean, onAction: (HomeAction) -> Unit, thumbnail: Layout? = null,
 ): Preview {
     val result = observePreview(previews, row, full, onAction, thumbnail) ?: return Preview()
     return result.value ?: Preview(LocalResources.current.getString(

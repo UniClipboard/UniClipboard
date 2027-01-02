@@ -100,6 +100,7 @@
 - **デスクトップ**：[GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) から Windows（`.exe`/`.zip`）、macOS（`.dmg`）、Linux（`.deb`/`.rpm`/`.AppImage`）向けインストーラーをダウンロードします。
 - **iOS**：[TestFlight](https://testflight.apple.com/join/nyNQ8dQe) からパブリックベータに参加できます。
 - **Android**：[GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) から APK をダウンロードしてください。64 ビット ARM 版には `arm64-v8a`、32 ビット ARM 版には `armeabi-v7a`、64 ビット x86 版には `x86_64` を使用してください。Android 10（API 29）以降が必要です。
+  - [Google Play で Unic のベータテストに申し込む](https://docs.google.com/forms/d/e/1FAIpQLSfGJFrCWhScYAKbWqHHNG3_D6HvCf3Nf96vrYI5odf_7mdjKg/viewform)。Google Play で使用しているメールアドレスを入力してください。 (`arm64-v8a`, `x86_64`)
 - **CLI のみ**：`npm install -g @uniclipboard/cli`、`brew install uniclipboard/tap/uniclipboard`、または `nix profile install github:UniClipboard/UniClipboard#unic` を実行します。
 
 | プラットフォーム | パッケージマネージャー | インストール |

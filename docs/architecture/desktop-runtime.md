@@ -148,24 +148,35 @@ standalone mode. A missing approval stops automatic retry until an explicit
 startup request. Named profiles, custom sockets and unbundled programs
 retain their existing launch path.
 
-Quick Panel and Drop share a panel material policy. The window and flyout
-constructors in `windowchrome` resolve native material, corners and inactive
-window appearance. Both request Acrylic on Windows. On macOS 26 and later,
+`desktopkit/material.go` selects the effect for windows that request a
+material through `desktopkit.WindowVibrancy`. It also handles accessibility
+preferences, secondary text and dividers. Liquid Glass and Acrylic have
+separate settings in `material_glass.go` and `material_acrylic.go`.
+`windowchrome` applies the native settings and handles inactive windows.
+
+Quick Panel, its flyouts and Drop use `desktopkit.Kit.PanelSurface` for
+their backgrounds and layout. The main window keeps its workspace surface.
+
+On macOS 26 and later,
 Quick Panel and Drop request regular Liquid Glass through mygo's
 `VibrancyGlass`. Quick Panel flyouts use `Element.NativeGlass` behind
 the card instead. The satellite keeps a taller transparent window so the
 card can animate between rows without resizing the Metal surface. Glass
 must follow the card and leave the unused space transparent. Quick Panel
 and its flyouts use a 12 DIP corner radius. Older macOS versions retain
-solid backgrounds. The light theme uses a 28% fill over regular glass so
-the backdrop remains visible. Quick Panel darkens secondary labels to
-preserve contrast over dark backgrounds.
-`desktopkit.Kit.PanelSurface` owns the canvas, tint and accessibility fallback.
-History, preview,
-multi-select, action menu and suggestion windows
-share a theme tint in focused and keep-focus openings. On Windows, the
-clipboard uses a cool light tint, softer dividers and a 1 DIP inner highlight
-when Acrylic is active. DWM supplies the outer outline and shadow. The mounted panel
+solid backgrounds. On regular glass, Quick Panel, its flyouts and Drop
+share the primary background color at 40% opacity in the light theme and
+60% in the dark theme. Quick Panel and its flyouts use 1 DIP filled strips
+for dividers. The fill fades toward both edges. In the light theme, Quick
+Panel darkens secondary labels to preserve contrast over dark backgrounds.
+History, preview, multi-select, action menus and suggestions share the same
+theme tint in focused and keep-focus openings.
+
+On Windows, Acrylic uses a cool 68% light fill and an 80% dark fill for
+Quick Panel and its flyouts. Drop uses 52% in both themes. Solid dividers
+use 55% opacity in light mode and 20% in dark mode. The clipboard windows
+draw a 1 DIP inner highlight. DWM supplies the outer outline and shadow.
+The mounted panel
 measures text before showing a satellite to avoid animating from an estimated
 height. Text and selection stay opaque. If the system material is unavailable,
 transparency is reduced or high contrast is enabled, the panel uses its solid
@@ -177,6 +188,12 @@ for the shortcut editor and panel. Default keeps the existing platform
 bindings without constructing Vim tables. The panel view owns mode changes
 and uses the existing multi-selection queue. The helper owns global shortcuts
 independently of the selected layout.
+
+On macOS, the [panel host](../../app/desktop/internal/panelhost/host.go)
+requests Accessibility access through mygo permissionflow when the initial
+paste check fails for lack of permission. The controller finishes the failed
+action before System Settings can take focus. Opening the panel, positioning
+it and copying remain passive. See [focus and paste](../contracts/desktop-quick-panel-contract.md#focus-and-paste).
 
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. Desktop opts in to the sole supported native clipboard adapter in unicd. Quick Panel runs in a separate OS process with bounded windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
 

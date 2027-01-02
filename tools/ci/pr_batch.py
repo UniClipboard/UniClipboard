@@ -278,6 +278,10 @@ def finish(oid, state, run, success):
     pixels = checks.get("desktop_designspec", {}).get("result") == "success"
     if intent != "mobile":
         success = success and pixels
+    mobile = checks.get("mobile", {})
+    ios_pixels = mobile.get("outputs", {}).get("ios_pixels") if mobile.get("result") == "success" else None
+    if intent != "desktop":
+        success = success and ios_pixels == batch["source"]
     batch["status"] = "success" if success else "failure"
     if not success and not daily and not release:
         batch.setdefault("first_failure", {
@@ -287,6 +291,8 @@ def finish(oid, state, run, success):
     if release:
         if intent != "mobile":
             batch["desktop_designspec"] = pixels
+        if intent != "desktop":
+            batch["ios_pixels"] = ios_pixels
         # Only evidence that predates this boundary can use the earlier-pin exception.
         if active := state.get("active"):
             batch["overlap"] = active["prs"][-1]["sha"]
@@ -295,7 +301,7 @@ def finish(oid, state, run, success):
         state.get("packages", {}).pop(batch["source"], None)
         state.setdefault("gates", {})[batch["source"]] = {
             "source": batch["source"], "base": batch["base"], "run": run, "status": batch["status"],
-            "formal": success, "desktop_designspec": pixels,
+            "formal": success, "desktop_designspec": pixels, "ios_pixels": ios_pixels,
             "controller": git("rev-parse", "HEAD"), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
         }
     if success and daily:

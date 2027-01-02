@@ -43,7 +43,7 @@ In normal mode, a new local copy prewarms Quick Panel silently in the background
 - **Hot cache**: Switch to **Hot cache** under **Settings → Quick Panel → Panel behavior → Background cache** to keep the process and background warm state ready for faster reopening.
 - **Privacy cleanup**: Both modes release the hidden window, history queries, preview caches, target app window info, and temporary clipboard resources after dismissal. Hot cache keeps only the minimal process state needed to open a new window and read history—never the previous clipboard content or paste target.
 
-On macOS 26 or later, the Quick Panel, previews, and menus automatically use Liquid Glass. If you turn on Reduce Transparency or Increase Contrast in System Settings, these windows use a solid background.
+On macOS 26 or later, Quick Panel, previews, and menus automatically use Liquid Glass. The background is more transparent in the light theme than in the dark theme. Dividers fade at both ends. If you turn on Reduce Transparency or Increase Contrast in System Settings, these windows use a solid background.
 
 The Actions menu matches the panel’s width. On supported Windows systems, the panel, preview and menus blur what’s behind them. Turning off transparency or enabling high contrast gives them a solid background.
 
@@ -309,7 +309,15 @@ The **Flip layout when opening upward** toggle in the same section (`desktop.qui
 <Tabs items={['macOS', 'Windows', 'Linux']}>
 <Tab value="macOS">
 
-Auto-paste requires **Accessibility** permission for Unic.
+Auto-paste requires **Accessibility** permission. Unic won’t request access when you open Quick Panel, position it near a text field, or just copy an item.
+
+If you press `Enter` or another paste shortcut without permission, Unic requests access. It leaves your clipboard unchanged and won’t paste automatically after you grant access.
+
+1. If Unic still needs permission, it opens **System Settings → Privacy & Security → Accessibility**. Turn on Unic.
+2. Return to your app and click where you want to paste.
+3. Reopen Quick Panel, select the item, and press `Enter` again.
+
+You can also grant access in advance.
 
 - During setup, click **Enable now** to open System Settings. Turn on Unic in the **Accessibility** list. If Unic is missing, drag its icon from the floating guide into the list. You can leave the guide open while you confirm with Touch ID or enter your password in the macOS prompt. After you grant permission, keyboard focus returns to Unic.
 - If you clicked **Not now**, check your permission status anytime in **Settings → Quick Panel** (checking status never triggers a system prompt).

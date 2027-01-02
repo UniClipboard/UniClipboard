@@ -365,12 +365,14 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				label, submitted.Load(), status.Load(), d.live.Busy, len(d.live.Devices.Reviews()), d.peers.SheetOpen())
 		}
 
-		spin("local map node", func() bool {
+		// A visible accessibility node can precede pointer readiness. A failed
+		// hit test sends no input, so stop at the first accepted press.
+		spin("clickable local map node", func() bool {
 			home, ok := tt.AccessByRole(ui.RoleButton, "配置设备 · local-host")
-			return d.live.Browse.Loaded && len(d.live.Browse.Sources) == 1 && d.live.Browse.Sources[0].DeviceID != "" && ok && !home.Offscreen
+			return d.live.Browse.Loaded && len(d.live.Browse.Sources) == 1 && d.live.Browse.Sources[0].DeviceID != "" && ok && !home.Offscreen &&
+				tt.Click("配置设备 · local-host") == nil
 		})
-
-		clickMapSetting(t, tt, "配置设备 · local-host")
+		tt.Frame()
 		settings := mapSettingsNodes(t, tt)
 		if !slices.ContainsFunc(settings, func(node ui.AccessInfo) bool { return node.Role == ui.RoleImage && node.Name == "本机头像" }) {
 			t.Fatalf("local device missing pixel-cat avatar with label 本机头像")

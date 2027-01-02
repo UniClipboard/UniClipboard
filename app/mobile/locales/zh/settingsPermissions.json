@@ -12,7 +12,7 @@
     "title": "剪贴板访问",
     "hero": {
       "title": "粘贴时不再询问",
-      "description": "Unic 每次读取你在其他 App 里复制的内容，iOS 都会询问一次。允许一次，之后同步就不再打扰。",
+      "description": "读取其他 App 复制的内容时，iOS 可能会询问是否允许粘贴。",
       "trigger": "弹出授权提示",
       "triggerAgain": "再弹一次",
       "emptyClipboardHint": "先在其他 App 里复制一段文字。剪贴板为空时，iOS 不会弹出提示。",
@@ -26,7 +26,7 @@
     },
     "fallbackSection": {
       "header": "没有弹窗，或点了「不允许」？",
-      "footer": "Unic 请求过一次之后，系统设置里才会出现「从其他 App 粘贴」。iOS 不会告诉 App 你选了哪一项，所以改完不需要回来确认。",
+      "footer": "Unic 首次请求粘贴后，系统设置中才会出现「从其他 App 粘贴」。",
       "guideRow": "在 iOS 设置中允许",
       "guideRowSubtitle": "3 个步骤，附示意图",
       "openSettings": "打开 iOS 设置"

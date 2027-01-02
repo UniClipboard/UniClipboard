@@ -24,7 +24,6 @@ import (
 )
 
 type qpPalette struct {
-	dividerOpacity                                               float32
 	background, foreground, muted, quiet, border, primary, white s.Color
 	suggestionHighlight, onAccent                                s.Color
 }
@@ -32,20 +31,11 @@ type qpPalette struct {
 func (p *View) panelTheme() (desktopkit.Kit, qpPalette) {
 	dark := p.theme == "dark" || (p.theme == "system" && ui.Untrack(ui.Current().Theme).Dark)
 	k := desktopkit.Kit{Dark: dark, Colors: p.colors}
-	quiet := k.ControlInk()
-	dividerOpacity := float32(.55)
-	if dark {
-		dividerOpacity = .20
-	} else if ui.Current().NativeGlassSupported() {
-		// Keep timestamps and shortcuts readable over dark backdrops.
-		quiet = quiet.MixOklab(k.Color("text-primary"), .45)
-	}
 	return k, qpPalette{
-		dividerOpacity:      dividerOpacity,
 		background:          k.Color("background-primary-default"),
 		foreground:          k.Color("text-primary"),
 		muted:               k.Color("background-tertiary-default"),
-		quiet:               quiet,
+		quiet:               k.MaterialInk(),
 		border:              k.Color("separator-border"),
 		primary:             k.Color("accent-500"),
 		white:               k.Color("text-white"),
@@ -143,17 +133,6 @@ func (p *View) navigationKeys(a qpPalette, suggestions bool) {
 
 func (p *View) Draw() {
 	p.renderPanel(nil)
-}
-
-// Keep structural dividers subtle on glass without weakening control borders.
-func (a qpPalette) divider(color s.Color) func() s.Color {
-	c := ui.Current()
-	return func() s.Color {
-		if desktopkit.PanelMaterialActive(c) {
-			return color.Alpha(a.dividerOpacity)
-		}
-		return color
-	}
 }
 
 func panelRoot(win *mygo.Window, k desktopkit.Kit, a qpPalette, kind desktopkit.PanelKind) ui.Element {
@@ -410,11 +389,7 @@ func (p *View) withPanelTextMeasure(c *ui.Context, fn func()) {
 }
 
 func (p *View) panelFooter(k desktopkit.Kit, a qpPalette) {
-	footerBorder := s.BorderWidth(1, 0, 0, 0)
-	if p.bottomUp {
-		footerBorder = s.BorderWidth(0, 0, 1, 0)
-	}
-	ui.Row().Style(s.Height(34), s.NoShrink(true), s.Padding(0, 10, 0, 12), s.BorderColor(a.divider(a.border)), s.Align(s.Center), s.Gap(7), footerBorder).Children(func() {
+	k.MaterialDivider(ui.Row(), !p.bottomUp).Style(s.Height(34), s.NoShrink(true), s.Padding(0, 10, 0, 12), s.Align(s.Center), s.Gap(7)).Children(func() {
 		ui.Row().Style(s.Width(16), s.Height(16), s.Radius(4), s.Background(a.foreground), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text("T").Style(s.FontSize(p.scaledPanelText(9)), s.TextColor(a.background))
 		})
@@ -518,11 +493,7 @@ func (p *View) modeLabel() string {
 func (p *View) searchRow(k desktopkit.Kit, a qpPalette) {
 	c := ui.Current()
 
-	searchBorder := s.BorderWidth(0, 0, 1, 0)
-	if p.bottomUp {
-		searchBorder = s.BorderWidth(1, 0, 0, 0)
-	}
-	ui.Row().Style(s.Height(qpSearchRowHeight), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.divider(a.border)), searchBorder).Children(func() {
+	k.MaterialDivider(ui.Row(), p.bottomUp).Style(s.Height(qpSearchRowHeight), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center)).Children(func() {
 		if p.modal() {
 			ui.Text(func() string { p.observePanel(); return p.modeLabel() }).Key("layout-mode").Style(s.FontSize(11), s.TextColor(a.primary), s.Width(12), s.TextAlign(s.Center), s.SingleLine(true), s.NoShrink(true))
 		}
@@ -1636,13 +1607,7 @@ func (p *View) menuRows() []menuRow {
 }
 func (p *View) renderMenuRow(k desktopkit.Kit, a qpPalette, item *ui.Store[menuRow]) {
 	if item.Peek().separator {
-		sepCol := a.border
-		if k.Dark {
-			sepCol = k.Color("border-button-default")
-		}
-		ui.Box().Key(item.Peek().action.id).Style(s.Width(s.Fill), s.Height(qpSatelliteMenuSepHeight), s.Padding(0, 10), s.Justify(s.Center), s.NoShrink(true)).AccessHidden(true).Children(func() {
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.divider(sepCol)))
-		})
+		ui.Box().Key(item.Peek().action.id).Style(s.Width(s.Fill), s.Height(qpSatelliteMenuSepHeight), s.Padding(0, 10), s.Justify(s.Center), s.NoShrink(true)).AccessHidden(true).Children(k.MaterialMenuSeparator)
 		return
 	}
 	highlighted := func() bool {
@@ -1825,7 +1790,7 @@ func (p *View) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
 				})
 			})
 		})
-		p.renderSatelliteTags(k, a, e)
+		p.renderSatelliteTags(k, e)
 	})
 }
 

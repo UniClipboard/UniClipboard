@@ -29,13 +29,13 @@ internal class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("home-layout", 0)
     private val launches = MutableSharedFlow<HomeEffect>()
     val effects = launches.asSharedFlow()
-    private val previews = PreviewStore(foreground) { key ->
+    private val previews = PreviewStore(foreground, history.previews) { key ->
         if (key.full && key.row.text) Preview(history.fullText(key.row))
         else history.preview(key.row, key.thumbnail)
     }
     private var state by mutableStateOf(HomeUiState(
         layout = Layout.valueOf(prefs.getString("layout", "Grid")!!),
-        previews = previews.results
+        previews = previews::lookup
     ))
     private val overlays get() = state.overlays
     private val pager = HistoryPager(foreground, history::page, history::count, { state }, { state = it })

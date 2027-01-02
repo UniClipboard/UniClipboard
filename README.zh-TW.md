@@ -100,6 +100,7 @@
 - **桌面版**：從 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下載 Windows（`.exe`/`.zip`）、macOS（`.dmg`）或 Linux（`.deb`/`.rpm`/`.AppImage`）安裝檔。
 - **iOS**：透過 [TestFlight](https://testflight.apple.com/join/nyNQ8dQe) 加入公開 Beta 測試。
 - **Android**：從 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下載 APK。64 位元 ARM 系統選擇 `arm64-v8a`，32 位元 ARM 系統選擇 `armeabi-v7a`，64 位元 x86 系統選擇 `x86_64`。需要 Android 10（API 29）或更新版本。
+  - [申請參加 Unic 的 Google Play 內測](https://docs.google.com/forms/d/e/1FAIpQLSfGJFrCWhScYAKbWqHHNG3_D6HvCf3Nf96vrYI5odf_7mdjKg/viewform)。請填寫你在 Google Play 使用的 Google 帳戶電子郵件地址。 (`arm64-v8a`, `x86_64`)
 - **僅命令列**：執行 `npm install -g @uniclipboard/cli`、`brew install uniclipboard/tap/uniclipboard` 或 `nix profile install github:UniClipboard/UniClipboard#unic`。
 
 | 平台 | 套件管理器 | 安裝指令 |

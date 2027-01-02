@@ -305,7 +305,7 @@ replace a newer claim or move the cursor. See the bounded
 
 At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
 scheduled `main` SHA, even below ten merges. It skips all seven workflows when
-`gates` has a successful record including formal checks and Desktop DesignSpec for that exact SHA and GitHub confirms the
+`gates` has a successful record including formal checks, Desktop DesignSpec and iOS pixel evidence for that exact SHA and GitHub confirms the
 trusted run, controller SHA and attempt. A packaging record, an ancestor with
 identical content or an unsuccessful run cannot satisfy this daily check.
 A standalone **Full checks** run covers only one of the seven workflows.
@@ -332,14 +332,16 @@ dispatches `batch-checks.yml` on `main` with `release_source` and `release_inten
 
 | Intent | Callers | Required workflows |
 |---|---|---|
-| `mobile` | Android, iOS and joint mobile releases | Mobile bundle and native acceptance with E2E preflight |
+| `mobile` | Android, iOS and joint mobile releases | Mobile bundle and native acceptance with E2E preflight and both iOS and Android pixel checks |
 | `desktop` | Desktop and CLI releases | Package process acceptance, full Desktop DesignSpec, Nix flake and vendor checks |
-| `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows and full Desktop DesignSpec |
+| `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows including mobile pixel checks and full Desktop DesignSpec |
 
 Desktop, CLI and joint releases require a successful record with
-`desktop_designspec: true`. Missing, skipped, cancelled or failed pixel checks
-cannot satisfy this requirement. Older records without pixel evidence remain
-eligible only for mobile releases under the existing source and run checks.
+`desktop_designspec: true`. Mobile and joint releases require a successful
+mobile workflow with `ios_pixels` equal to the verified source SHA. Full
+checks require both proofs. Missing, skipped, cancelled or failed checks cannot
+satisfy the corresponding requirement. A record that lacks required pixel
+evidence triggers fresh acceptance under the existing batch and source rules.
 
 The acceptance subset of Full checks, Formal checks and the standalone mobile Engine
 job run in ten-PR batches and daily verification. A dispatch without a release SHA always uses

@@ -289,7 +289,9 @@ Desktop offers **Share report** in Diagnostics & Privacy and on the
 [startup error screen](../../app/desktop/cmd/unic-desktop/preparing_view.go).
 The user must review the summary and confirm the filtered upload.
 [Local log selection](../../internal/logarchive/export.go)
-is shared with offline export. [The client](../../internal/supportreports)
+is shared with offline export. Desktop and mobile hosts bind the segment reader
+to the selected profile so renderers do not import the archive exporter or Engine.
+[The client](../../internal/supportreports)
 uses the [support report contract](../contracts/observability-contract.md#desktop-support-reports)
 to select fields and contact the dedicated reports origin. The Desktop adapter reads the
 [network proxy](../contracts/local-service-config-contract.md#network-proxy)

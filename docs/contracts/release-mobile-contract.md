@@ -25,7 +25,13 @@ Mobile release packaging also runs this workflow with the standalone Engine
 job disabled. The full workflow verifies mobile
 bindings, the Engine boundary and the native mobile builds. iOS runs the [pixel gate](../../app/ios/README.md#iphone-pixel-gate)
 on roots, settings and registered direct presentations in both appearances
-before its native Simulator suite. Android builds directly in `app/android` and archives the
+before its native Simulator suite. The iOS job checks the completed suite
+receipt against the light and dark reports and the clean build and test source.
+The release gate requires the resulting `ios_pixels` commit in the verification
+record for mobile, joint and full acceptance. A successful Android job alone
+cannot authorize a mobile release.
+
+Android builds directly in `app/android` and archives the
 minified Dev APK, debug APK, instrumentation APK and source receipt together.
 Dev uses the Android version name and build number in `release/products.toml`
 with a separate application ID and development signature. Lab keeps its fixture version.
@@ -202,7 +208,9 @@ iOS Markdown files.
 another run to retry a failed upload or preparation step. Build emits the immutable
 artifact ID and the SHA-256 of the checksum file. Upload and delivery download
 that exact artifact. Check the digest, files, source, product metadata and
-candidate receipt, then check the Apple build slot, altool and provider access.
+candidate receipt. Verify access to the target app and its build slot through
+App Store Connect. Check that altool can load the same API key and generate
+a token before recording the transmission marker. Discard the token.
 
 | Upload state | Action |
 |---|---|

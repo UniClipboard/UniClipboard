@@ -374,7 +374,12 @@ jobs:
           python3 -B tools/release/ios_profiles.py check-build \
             --key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" --key-path "$key"
           xcrun altool --version
-          xcrun altool --list-providers --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" >/dev/null
+          # check-build verifies access to the target app. Provider listing rejects API keys.
+          # altool writes the token to stderr on Xcode 27.
+          if ! xcrun altool --generate-jwt --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" >/dev/null 2>&1; then
+            echo "::error::altool could not load the App Store Connect API key."
+            exit 1
+          fi
       - name: Record TestFlight transmission owner
         uses: actions/upload-artifact@v4
         with:

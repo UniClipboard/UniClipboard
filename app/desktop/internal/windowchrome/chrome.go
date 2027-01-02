@@ -50,13 +50,12 @@ func NewFramelessWindow(opts mygo.WindowOptions) *mygo.Window {
 	return win
 }
 
-const windowsPanelRadius = 8
-
 // panelMaterial is shared by both native constructors. Flyouts need their
 // own constructor to preserve parent ownership and anchor placement.
 func panelMaterial(platform string, kind desktopkit.PanelKind, glassAvailable bool) (mygo.Vibrancy, int) {
-	if platform == "windows" {
-		return mygo.VibrancyAcrylic, windowsPanelRadius
+	material := desktopkit.WindowVibrancy(platform, glassAvailable)
+	if material == mygo.VibrancyAcrylic {
+		return material, desktopkit.AcrylicPanelRadius
 	}
 	// The satellite animates inside a larger transparent window. Its glass
 	// belongs to the card, never to the native flyout.
@@ -68,14 +67,11 @@ func panelMaterial(platform string, kind desktopkit.PanelKind, glassAvailable bo
 	}
 	radius := 0
 	if kind == desktopkit.RadarPanel {
-		radius = 26
-	} else if glassAvailable {
+		radius = desktopkit.GlassRadarRadius
+	} else if material == mygo.VibrancyGlass {
 		radius = defaultCornerRadius
 	}
-	if !glassAvailable {
-		return mygo.VibrancyNone, radius
-	}
-	return mygo.VibrancyGlass, radius
+	return material, radius
 }
 
 // NewPanelWindow applies the panel policy only to Quick Panel and Drop.

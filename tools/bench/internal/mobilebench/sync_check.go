@@ -99,6 +99,9 @@ func (proof syncProof) validateDelivery(lab Lab, side string) error {
 	bundle, probe := "app.uniclipboard.UniClipboard.dev", ""
 	if lab.Scenario == AndroidSync {
 		bundle, probe = pkg, "d5-local-derp-v1"
+		if proof.AndroidHome != "D1" {
+			return errors.New("missing empty Android home")
+		}
 	}
 	if proof.Build.Bundle != bundle || proof.Build.Probe != probe || proof.Build.Configuration != "Release" || proof.Build.Arch != "arm64" {
 		return errors.New("invalid D5 receiver build")

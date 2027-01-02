@@ -19,10 +19,14 @@ func (lab *Lab) androidReceiver(ctx context.Context, side, dir string) (endpoint
 		_, err := call(context.Background(), "stop")
 		return err
 	}
-	if _, err := call(ctx, "start"); err != nil {
+	home, err := call(ctx, "start")
+	if err != nil {
 		return endpoint{}, errors.Join(errors.New("start AVD receiver"), err)
 	}
-	return endpoint{stop: stop, read: func() ([]counter, error) {
+	if home != "D1" {
+		return endpoint{}, errors.Join(errors.New("missing empty Android home"), stop())
+	}
+	return endpoint{androidHome: home, stop: stop, read: func() ([]counter, error) {
 		data, err := call(ctx, "sample")
 		var rows []counter
 		if err != nil || json.Unmarshal([]byte(data), &rows) != nil {

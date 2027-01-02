@@ -65,18 +65,20 @@ type batch struct {
 }
 
 type syncProof struct {
-	Build   Build
-	Pair    d5.Pair
-	Idle    []observation
-	Batches []batch
-	History []d5.Entry
-	Route   string
-	Stopped bool
+	AndroidHome string `json:",omitempty"`
+	Build       Build
+	Pair        d5.Pair
+	Idle        []observation
+	Batches     []batch
+	History     []d5.Entry
+	Route       string
+	Stopped     bool
 }
 
 type endpoint struct {
-	read func() ([]counter, error)
-	stop func() error
+	androidHome string
+	read        func() ([]counter, error)
+	stop        func() error
 }
 
 func (lab *Lab) iosReceiver(ctx context.Context, side, dir string) (endpoint, error) {
@@ -223,6 +225,7 @@ func (lab *Lab) transfer(ctx context.Context, side, dir string, record *syncProo
 	if err != nil {
 		return err
 	}
+	record.AndroidHome = receiver.androidHome
 	defer func() {
 		if receiver.stop != nil {
 			err = errors.Join(err, receiver.stop())

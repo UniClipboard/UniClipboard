@@ -114,6 +114,15 @@ describe("single-round evidence", () => {
     assert.throws(() => totalPSS("", rows[0]));
   });
 
+  it("requires empty history without a first-run overlay before Android sync", () => {
+    const empty = ["Search", "Settings", "No items"].map(label => ({ label }));
+    const welcome = ["Skip", "Next"].map(label => ({ label }));
+    assert.ok(androidHome(empty, "D1"));
+    assert.ok(!androidHome(welcome, "D1"));
+    assert.ok(!androidHome([...empty, ...welcome], "D1"));
+    assert.ok(!androidHome(empty.slice(0, 2), "D1"));
+  });
+
   it("rejects unchanged scroll, stale results and a covered home", () => {
     const nodes = (...labels) => labels.map(label => ({ label }));
     const home = nodes("Search", "Settings", "Synthetic bench-499", "Synthetic bench-498");

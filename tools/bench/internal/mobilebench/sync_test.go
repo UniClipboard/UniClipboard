@@ -34,7 +34,7 @@ func testSyncProof(t *testing.T) (Lab, syncProof) {
 	build := Build{Bundle: pkg, Probe: "d5-local-derp-v1", Arch: "arm64", Configuration: "Release"}
 	lab := Lab{Scenario: AndroidSync, Profile: "quick", Route: "derp", Builds: map[string]Build{"candidate": build}}
 	pair := d5.Pair{Sender: d5.Digest([]byte("sender")), Receiver: d5.Digest([]byte("receiver"))}
-	proof := syncProof{Pair: pair, Build: build, Route: lab.Route, Stopped: true}
+	proof := syncProof{Pair: pair, Build: build, Route: lab.Route, Stopped: true, AndroidHome: "D1"}
 	for sequence := 2; sequence <= 10; sequence++ {
 		image, err := d5.PNG(sequence)
 		if err != nil {
@@ -98,6 +98,8 @@ func TestD5Replay(t *testing.T) {
 		t.Fatal("accepted reused round")
 	}
 	for name, change := range map[string]func(*syncProof){
+		"missing home":    func(record *syncProof) { record.AndroidHome = "" },
+		"welcome":         func(record *syncProof) { record.AndroidHome = "D0" },
 		"pid":             func(record *syncProof) { record.Idle[1].Processes[1].PID++ },
 		"recycled":        func(record *syncProof) { record.Idle[2].Processes[0].Start++ },
 		"missing service": func(record *syncProof) { record.Idle[3].Processes = record.Idle[3].Processes[:1] },

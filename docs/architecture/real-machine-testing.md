@@ -58,6 +58,11 @@ a transfer. The controller records the actual participants and observations.
 
 ## iOS simulator acceptance
 
+The [D5 sync benchmark](mobile-benchmark.md#d5-sync-replay) reuses the
+latency lab's approval flow and the mobile-to-desktop DERP server. Its
+loopback relay exposes a forwarded byte counter. The sender stays alive
+after fixture setup and explicitly targets the native receiver on each send.
+
 The `ios-sync-latency` suite uses a strict lab inventory with two distinct,
 booted iOS simulator UUIDs and a prepared `app.uniclipboard.UniClipboard.dev`
 Simulator build. It uses the common

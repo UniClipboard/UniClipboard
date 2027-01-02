@@ -121,6 +121,9 @@ func Catalog() []Workload {
 		all = append(all, w)
 	}
 	add(report.WelcomeMemory, "Restart on the iOS welcome page", "", "simulator-host", "D0", "phys_footprint and RSS (MiB)", false)
+	for _, id := range []string{mobilebench.IOSSync, mobilebench.AndroidSync} {
+		add(id, "Nine remote PNG receipts from an isolated sender", "", mobilebench.Track(id), "D5", "delivery ms, receiver CPU %, baseline, observed peak, recovery and growth MiB", false)
+	}
 	for _, id := range []string{mobilebench.AndroidEmpty, mobilebench.AndroidHistory} {
 		add(id, "Android foreground home "+mobilebench.Dataset(id), "", mobilebench.Track(id), mobilebench.Dataset(id), "package, UI and sync process total PSS (MiB)", false)
 	}

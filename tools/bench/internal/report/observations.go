@@ -69,6 +69,7 @@ func validMobile(rep *Report, sc ScenarioResult) bool {
 		}
 	}
 	validRounds := rep.Preset == "standard" && sc.Rounds >= 3 || rep.Preset == "quick" && sc.Rounds == 1
+	validRounds = validRounds || mobilebench.Sync(sc.ID) && rep.Preset == "soak" && sc.Rounds == 6
 	bundle := "app.uniclipboard.UniClipboard.dev"
 	if mobilebench.Android(sc.ID) {
 		bundle = "app.uniclipboard.android.dev"

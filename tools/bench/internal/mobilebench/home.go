@@ -24,6 +24,8 @@ type Manifest struct {
 
 func Expected(dataset string) Manifest {
 	switch dataset {
+	case "D5":
+		return Manifest{Dataset: dataset, Images: 9, SHA256: "9bb174fb98b15c5594ff9f3caed0ec60c1384acc38a79870bb52e9ad3230e224"}
 	case "D1":
 		return Manifest{Dataset: dataset, SHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
 	case "D2":
@@ -144,6 +146,9 @@ func (lab *Lab) measureHome(ctx context.Context, raw, executable, bundle string,
 }
 
 func MetricNames(id string) []string {
+	if Sync(id) {
+		return []string{"delivery_ms", "idle_cpu_pct", "sync_cpu_pct", "recovery_cpu_pct", "baseline_mib", "observed_peak_mib", "recovered_mib", "growth_mib", "idle_window_ms", "sync_window_ms", "recovery_window_ms"}
+	}
 	if Action(id) != "" {
 		if Android(id) {
 			return []string{"rendered_frames", "janky_pct", "frame_p50_ms"}

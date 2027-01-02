@@ -1,5 +1,6 @@
 {
   "tools/bench/internal/mobilebench": {
+    "builds": ["e2e/ios-sync-latency/lab", "e2e/mobile-to-desktop/derp"],
     "inputs": [
       "tools/release/mobile.py", ".github/workflows/release-ios.yml", ".github/workflows/release-android.yml",
       "app/mobile/e2e/perf/",
@@ -112,6 +113,7 @@
       "app/service/cmd/unicd/",
       "internal/nativeboard/",
       "bindings/mobile/",
+      "e2e/mobile/d5/",
       "bindings/go.mod",
       "bindings/go.sum",
       "engine/internal/receive/part_memory_test.go",

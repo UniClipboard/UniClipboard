@@ -12,8 +12,11 @@ import (
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
 
-func (lab Lab) Replay(side, raw string) ([]sample.Metric, error) {
+func (lab *Lab) Replay(side, raw string) ([]sample.Metric, error) {
 	id := lab.Scenario
+	if Sync(id) {
+		return lab.readSync(side, raw)
+	}
 	if Android(id) {
 		if lab.Display == "" {
 			return nil, errors.New("missing AVD display")

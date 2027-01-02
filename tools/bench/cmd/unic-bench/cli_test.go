@@ -26,6 +26,8 @@ func TestWelcomeRequiresExplicitLab(t *testing.T) {
 		{[]string{"plan", "mobile.ios.home-empty"}, exitOK},
 		{[]string{"plan", "mobile.android.home-empty"}, exitOK},
 		{[]string{"plan", "mobile.android.home-history", "--soak"}, exitUsage},
+		{[]string{"plan", "mobile.ios.sync", "--soak"}, exitOK},
+		{[]string{"plan", "mobile.android.sync", "--soak"}, exitOK},
 		{[]string{"plan", "mobile.android.history-scroll,mobile.ios.history-scroll"}, exitUsage},
 		{[]string{"plan", "mobile.ios.search-typing"}, exitOK},
 		{[]string{"plan", "mobile.ios.home-history", "--soak"}, exitUsage},
@@ -42,7 +44,7 @@ func TestWelcomeRequiresExplicitLab(t *testing.T) {
 			t.Fatalf("%v exit %d: %s", test.args, code, stderr.String())
 		}
 	}
-	if recommend("app/ios/Unic/Welcome.swift") != id+",mobile.ios.home-empty,mobile.ios.home-history,mobile.ios.history-scroll,mobile.ios.tab-and-detail,mobile.ios.settings-subpages,mobile.ios.search-typing" {
+	if recommend("app/ios/Unic/Welcome.swift") != id+",mobile.ios.home-empty,mobile.ios.home-history,mobile.ios.sync,mobile.ios.history-scroll,mobile.ios.tab-and-detail,mobile.ios.settings-subpages,mobile.ios.search-typing" {
 		t.Fatal("missing welcome recommendation")
 	}
 }

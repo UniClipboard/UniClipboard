@@ -5,15 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/png"
 	"io"
-	"math/rand/v2"
 	"runtime"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/e2e/mobile/d5"
 	api "github.com/uniclipboard/unic/engine/api"
 )
 
@@ -81,18 +79,11 @@ func measureMobileImages(t *testing.T, a, b *Engine, last api.HistoryID) {
 
 func transferMobilePNG(t *testing.T, a, b *Engine, last api.HistoryID, seq int) api.HistoryID {
 	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 1024, 1024))
-	rng := rand.NewPCG(123, uint64(seq))
-	for i := 0; i < len(img.Pix); i += 4 {
-		v := rng.Uint64()
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = byte(v), byte(v>>8), byte(v>>16), 255
-	}
-	var buf bytes.Buffer
-	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	if err := enc.Encode(&buf, img); err != nil {
+	data, err := d5.PNG(seq)
+	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := a.ImportBytes("image/png", "", buf.Bytes())
+	raw, err := a.ImportBytes("image/png", "", data)
 	var h api.ContentHandle
 	if err != nil || json.Unmarshal([]byte(raw), &h) != nil {
 		t.Fatal("image import failed")
@@ -130,7 +121,7 @@ func transferMobilePNG(t *testing.T, a, b *Engine, last api.HistoryID, seq int) 
 		}
 	}()
 	sum := sha256.New()
-	want := sha256.Sum256(buf.Bytes())
+	want := sha256.Sum256(data)
 	if _, err := io.Copy(sum, stream); err != nil || !bytes.Equal(sum.Sum(nil), want[:]) {
 		t.Fatal("received image differs")
 	}

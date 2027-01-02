@@ -68,6 +68,9 @@ func configure(w *workload, profile string, rounds int) {
 }
 
 func window(w *workload, profile string, t *scenarios.Timings) string {
+	if mobilebench.Sync(w.ID) {
+		return fmt.Sprintf("5s idle, three batches of three PNGs with %ds recovery each, 500ms between receiver reads", mobilebench.Recovery(profile))
+	}
 	if mobilebench.Action(w.ID) != "" {
 		return "one verified D2 interaction flow per round, excluding setup"
 	}

@@ -57,6 +57,11 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	switch args[0] {
+	case "d5":
+		if len(args) != 2 {
+			return errors.New("expected d5 ROOT")
+		}
+		return runD5(ctx, args[1])
 	case "relay":
 		ready := flags.String("ready", "", "readiness JSON file")
 		delay := flags.Duration("commit-delay", 0, "delay before committing the final Relay chunk")

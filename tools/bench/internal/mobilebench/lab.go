@@ -21,6 +21,7 @@ const simulatorRuntime = "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
 const model = "iPhone 16 Pro"
 
 type Build struct {
+	Probe         string `json:"probe,omitempty"`
 	Commit        string `json:"commit"`
 	SHA256        string `json:"sha256"`
 	Name          string `json:"name"`
@@ -32,6 +33,10 @@ type Build struct {
 }
 
 type Lab struct {
+	Profile           string `json:"profile,omitempty"`
+	Route             string `json:"route,omitempty"`
+	tools             string
+	seenPeers         map[string]bool
 	Scenario          string `json:"scenario"`
 	Display           string `json:"display,omitempty"`
 	round             string
@@ -88,6 +93,11 @@ func inspect(ctx context.Context, flow, side string) (Build, error) {
 }
 
 func Check(ctx context.Context, id string) error {
+	if Sync(id) {
+		if path := os.Getenv("UNIC_D5_PATH"); path != "" && path != "derp" && path != "direct" {
+			return errors.New("expected direct or derp for UNIC_D5_PATH")
+		}
+	}
 	if Android(id) {
 		if os.Getenv("UNIC_ANDROID_LAB") != "create" {
 			return errors.New("set UNIC_ANDROID_LAB=create to authorize a fresh AVD")
@@ -99,7 +109,7 @@ func Check(ctx context.Context, id string) error {
 			if side == "base" && apk(side) == "" {
 				continue
 			}
-			if _, err := inspectAPK(ctx, Perf+"android.mjs", side); err != nil {
+			if _, err := inspectAPK(ctx, Perf+"android.mjs", side, id); err != nil {
 				return err
 			}
 		}
@@ -108,7 +118,7 @@ func Check(ctx context.Context, id string) error {
 	if os.Getenv("UNIC_IOS_LAB") != "create" {
 		return errors.New("set UNIC_IOS_LAB=create to authorize a fresh simulator")
 	}
-	if _, err := os.Stat("e2e/mobile/node_modules/.bin/agent-device"); err != nil {
+	if _, err := os.Stat("e2e/mobile/node_modules/.bin/agent-device"); err != nil && !Sync(id) {
 		return errors.New("install e2e/mobile dependencies")
 	}
 	list, err := sim(ctx, "list", "runtimes", "available", "--json")
@@ -136,7 +146,7 @@ func (lab *Lab) Start(ctx context.Context, root string, commits map[string]strin
 		var build Build
 		var err error
 		if Android(lab.Scenario) {
-			build, err = inspectAPK(ctx, filepath.Join(root, Perf, "android.mjs"), side)
+			build, err = inspectAPK(ctx, filepath.Join(root, Perf, "android.mjs"), side, lab.Scenario)
 		} else {
 			build, err = inspect(ctx, lab.flow, side)
 		}
@@ -155,6 +165,15 @@ func (lab *Lab) Start(ctx context.Context, root string, commits map[string]strin
 	}
 	lab.Host = host
 	lab.Power, lab.Thermal = "AC", "nominal"
+	if Sync(lab.Scenario) {
+		lab.Route = os.Getenv("UNIC_D5_PATH")
+		if lab.Route == "" {
+			lab.Route = "derp"
+		}
+		if err := lab.buildTools(ctx, root); err != nil {
+			return err
+		}
+	}
 	if Android(lab.Scenario) {
 		return lab.startAVD(ctx)
 	}
@@ -171,7 +190,13 @@ func (lab *Lab) Start(ctx context.Context, root string, commits map[string]strin
 	return err
 }
 
-func (lab *Lab) Close() error {
+func (lab *Lab) Close() (result error) {
+	if lab.tools != "" {
+		defer func() {
+			result = errors.Join(result, os.RemoveAll(lab.tools))
+			lab.Cleaned = result == nil && lab.Cleaned
+		}()
+	}
 	if lab.avd != nil {
 		err := lab.avd.close()
 		lab.Cleaned = err == nil

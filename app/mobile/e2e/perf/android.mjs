@@ -26,7 +26,7 @@ export function inspect(path) {
       !info.includes("native-code: 'arm64-v8a'") || !info.includes("app.uniclipboard.engine.HomeActivity")) {
     throw new Error("invalid APK");
   }
-  return { commit: receipt.commit, sha256, bundle: pkg, name: "HomeActivity", arch: "arm64",
+  return { commit: receipt.commit, sha256, probe: receipt.probe, bundle: pkg, name: "HomeActivity", arch: "arm64",
     configuration: "Release", version: info.match(/versionName='([^']+)'/)[1], build: info.match(/versionCode='(\d+)'/)[1] };
 }
 

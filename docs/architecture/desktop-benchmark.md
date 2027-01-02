@@ -54,7 +54,7 @@ See the [runner controls](../exec/e2e-consolidation.md#make-pipelines).
 
 ## Unified benchmarks
 
-The optional [mobile scenarios](mobile-benchmark.md) use prebuilt Release apps with source receipts. Select one at a time. iOS restart and resume, Android foreground PSS and both platforms' interaction observations have no regression threshold.
+The optional [mobile scenarios](mobile-benchmark.md) use prebuilt Release apps with source receipts. Select one at a time. Mobile observations have no default regression threshold. Only [D5 sync](mobile-benchmark.md#d5-sync-replay) accepts mobile `--soak`. It pairs a separate sender with an isolated native receiver.
 
 The repository entry point builds and executes the Go runner. Use `make bench` to list workloads or `make bench ARGS="plan desktop --json"` to pass CLI arguments. Use `./bench` directly when exit codes matter. Make reports command failures with its own exit status. The dedicated targets cover CI memory checks, Parallels and lifecycle comparisons against a separate checkout. `tools/bench/acceptance.sh` runs the local CLI contract and prints a verification directory. Run the script with jq and shasum available. The Parallels and Pages helpers retain platform and publication duties.
 

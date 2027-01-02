@@ -193,8 +193,8 @@ func plan(cmd string, pos []string, inventory, profile string, rounds int) ([]wo
 		if err != nil {
 			return nil, &exitError{exitUsage, err}
 		}
-		if slices.ContainsFunc(work, func(w workload) bool { return mobilebench.IsMobile(w.ID) }) && (len(work) != 1 || profile == "soak") {
-			return nil, &exitError{exitUsage, errors.New("select one iOS workload with quick or standard profile")}
+		if slices.ContainsFunc(work, func(w workload) bool { return mobilebench.IsMobile(w.ID) }) && (len(work) != 1 || profile == "soak" && !mobilebench.Sync(work[0].ID)) {
+			return nil, &exitError{exitUsage, errors.New("select one mobile workload, soak requires D5")}
 		}
 		if inventory != "" && !slices.ContainsFunc(work, func(w workload) bool { return w.ID == "sync.devices" }) {
 			return nil, &exitError{exitUsage, errors.New("--inventory requires explicit sync.devices")}

@@ -56,7 +56,9 @@ The one-time **6-digit pairing code** expires within 5 minutes. Use the digits o
     - Click **Confirm & Connect** on your computer to finish.
   </Tab>
   <Tab value="CLI">
-    For headless Linux machines or SSH sessions, pair interactively from the terminal:
+    On the same LAN, run `unic pair` and choose [Find nearby devices](../cli/getting-started#find-nearby-devices). Open Nearby on the other device too. In an SSH session, the remote computer searches its own LAN.
+
+    To use a pairing code, follow these steps.
 
     ```sh
     # Device A: show a 6-digit code and terminal QR (or use `unic device addr` for a full ticket)

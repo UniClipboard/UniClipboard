@@ -56,7 +56,9 @@ Unic（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、Android 
     - 在电脑上点击 **确认并连接**，完成配对。
   </Tab>
   <Tab value="命令行（CLI）">
-    无图形界面或通过 SSH 连接的 Linux / 服务器节点，可以直接在终端交互式配对：
+    两台设备在同一局域网时，运行 `unic pair`，选择 [Find nearby devices](../cli/getting-started#查找附近设备)。另一端也要打开附近发现。通过 SSH 操作时，搜索的是远程电脑所在的局域网。
+
+    也可以按以下步骤使用配对码。
 
     ```sh
     # 设备 A 生成 6 位配对码与终端二维码（或用 unic device addr 导出完整票据）

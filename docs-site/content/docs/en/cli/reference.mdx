@@ -176,9 +176,10 @@ Requirement: `service`; `use` and `action --apply` require `service+clipboard`. 
 unic pair [CODE|TICKET] [--backend INSTANCE] [--no-qr]
 ```
 
-Requirement: `service`. Interactive pairing wizard for generating codes, joining with a code or ticket, and reviewing pending requests.
+Requires `service`. Run `unic pair` in an interactive terminal to open the pairing wizard.
 
-- **Without arguments (interactive terminal)**: prompts to review pending requests first if any exist; otherwise lets you display a 6-digit pairing code with a compact terminal QR code, or enter a code/ticket from another device.
+- **Without arguments**, press Enter to review pending requests or, if there are none, show a 6-digit code and QR code. You can also enter another device’s code or ticket.
+- **Find nearby devices** opens [nearby pairing](./getting-started#find-nearby-devices) on the same LAN. Leave out `--backend` or use `--backend engine:lan` to see this option. Keep standard input and standard error connected to the terminal. In Nearby, `y` approves and `n` declines. Press Enter to confirm.
 - **With `CODE` or `TICKET`**: joins directly using a 6-digit code or `unic-pair:` ticket, then displays an inline 8-group fingerprint verification card (`y` approve, `r` reject, `n` or Enter defer).
 - **`--backend INSTANCE`**: target a specific sync backend instance.
 - **`--no-qr`**: skip rendering the terminal QR code when generating a pairing code.

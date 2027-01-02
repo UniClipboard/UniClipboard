@@ -65,7 +65,7 @@ on:
       distribution:
         type: boolean
         default: false
-      joint:
+      bundled:
         type: boolean
         default: false
       pr_platforms:
@@ -86,7 +86,7 @@ permissions:
   actions: read
 
 env:
-  CLI_METADATA: ${{ inputs.joint && 'dist/joint-plan/products.toml' || 'release/products.toml' }}
+  CLI_METADATA: ${{ inputs.bundled && 'dist/desktop-plan/products.toml' || 'release/products.toml' }}
 jobs:
   prepare:
     if: ${{ !inputs.desktop_only && !inputs.sandbox_run_id && !inputs.native_gui && (!inputs.test_target || inputs.test_target == 'none') }}
@@ -106,7 +106,7 @@ jobs:
           github.ref == 'refs/heads/main' && github.ref_protected &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
           github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/build-cli.yml@refs/heads/main' &&
-          !inputs.distribution && !inputs.joint
+          !inputs.distribution && !inputs.bundled
         env:
           GH_TOKEN: ${{ secrets.WINDOWS_RUNNER_STATUS_TOKEN }}
         run: |
@@ -133,10 +133,10 @@ jobs:
           ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
-        if: inputs.joint
+        if: inputs.bundled
         with:
-          name: joint-release-plan
-          path: dist/joint-plan
+          name: desktop-release-plan
+          path: dist/desktop-plan
       - id: targets
         env:
           EXPECTED_SHA: ${{ inputs.source_sha }}
@@ -161,16 +161,16 @@ jobs:
           printf '%s\n' "source_sha=$source_sha" "matrix=$matrix" "linux_amd64=$linux_amd64" "full_candidate=$full_candidate" >> "$GITHUB_OUTPUT"
   targets:
     needs: prepare
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.goos == 'freebsd' && 60 || 30 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: >-
       ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
-          && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
+          && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/publish-desktop.yml@refs/heads/main'
           && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_SIGNING == 'on'
-          && inputs.distribution && inputs.joint && needs.prepare.outputs.source_sha != ''
+          && inputs.distribution && inputs.bundled && needs.prepare.outputs.source_sha != ''
           && format('unic-mac-{0}-{1}-clisign', github.run_id, github.run_attempt)
           || matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
           && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
@@ -187,10 +187,10 @@ jobs:
           ref: ${{ needs.prepare.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
-        if: inputs.joint
+        if: inputs.bundled
         with:
-          name: joint-release-plan
-          path: dist/joint-plan
+          name: desktop-release-plan
+          path: dist/desktop-plan
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -205,6 +205,8 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: python3 tools/package/signing.py keychain --path "$RUNNER_TEMP/unic-cli-signing.keychain-db" --env-output "$GITHUB_ENV"
+      - name: Build packager for the runner
+        run: go build -o dist/packager.exe ./tools/package
       - name: Build exact CLI pair
         shell: bash
         env:
@@ -213,9 +215,24 @@ jobs:
           CGO_ENABLED: '0'
           UNIC_POSTHOG_HOST: ${{ inputs.distribution && vars.POSTHOG_HOST || '' }}
           UNIC_POSTHOG_PROJECT_TOKEN: ${{ inputs.distribution && secrets.POSTHOG_PROJECT_KEY || '' }}
-        run: go run ./tools/package -product cli -metadata "$CLI_METADATA" -output dist/cli
+        run: ./dist/packager.exe -product cli -metadata "$CLI_METADATA" -output dist/cli
       - name: Native executable identity acceptance
+        if: matrix.goos != 'freebsd'
         run: python tools/release/release.py smoke --directory dist/cli
+      - name: Start matching FreeBSD guest
+        if: matrix.goos == 'freebsd'
+        uses: cross-platform-actions/action@db61eca8a6cb4d8310b1822dc596b86eac820d4e # v1.9.0
+        with:
+          operating_system: freebsd
+          version: '15.2'
+          architecture: ${{ matrix.goarch == 'amd64' && 'x86-64' || 'arm64' }}
+      - name: FreeBSD executable identity acceptance
+        if: matrix.goos == 'freebsd'
+        shell: cpa.sh {0}
+        run: |
+          set -eu
+          sudo env ASSUME_ALWAYS_YES=yes pkg install -y python311
+          python3.11 tools/release/release.py smoke --directory dist/cli
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.target }}
@@ -234,7 +251,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [headless, release, joint]
+        # Ordinary CI covers both products. Distribution verifies only its own release path.
+        suite: >-
+          ${{ fromJSON(inputs.bundled && '["headless","desktop"]'
+              || inputs.distribution && '["headless","release"]'
+              || '["headless","release","desktop"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -259,8 +280,8 @@ jobs:
       - name: CLI release and v1 upgrade process E2E
         if: matrix.suite == 'release'
         run: python3 e2e/release/run.py
-      - name: Joint release planning and acceptance process E2E
-        if: matrix.suite == 'joint'
+      - name: Desktop release planning and acceptance process E2E
+        if: matrix.suite == 'desktop'
         run: python3 e2e/release/joint_acceptance.py
       - uses: actions/upload-artifact@v4
         if: ${{ always() && matrix.suite == 'headless' }}
@@ -273,7 +294,7 @@ jobs:
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           overwrite: true
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && matrix.suite == 'joint' }}
+        if: ${{ always() && matrix.suite == 'desktop' }}
         with:
           name: ${{ job.status == 'success' && 'joint-release-process-acceptance' || format('joint-release-process-acceptance-failure-{0}', github.run_attempt) }}
           path: .cache/joint-release-e2e/
@@ -304,10 +325,10 @@ jobs:
           ref: ${{ needs.prepare.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
-        if: inputs.joint
+        if: inputs.bundled
         with:
-          name: joint-release-plan
-          path: dist/joint-plan
+          name: desktop-release-plan
+          path: dist/desktop-plan
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.4'
@@ -321,13 +342,13 @@ jobs:
         run: npm install --global npm@11.21.2
       - uses: actions/download-artifact@v4
         with:
-          pattern: 'cli-{darwin,linux,windows}-{amd64,arm64}'
+          pattern: 'cli-{darwin,freebsd,linux,windows}-{amd64,arm64}'
           path: dist/targets
       - name: Assemble exact npm package set
         run: python3 tools/release/release.py assemble --metadata "$CLI_METADATA" --input dist/targets --output dist/npm
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.pr_platforms != '' && 'cli-npm-pr-validation' || 'cli-npm-candidate' }}
+          name: ${{ inputs.bundled && 'desktop-programs' || inputs.pr_platforms != '' && 'cli-npm-pr-validation' || 'cli-npm-candidate' }}
           path: dist/npm/
           if-no-files-found: error
 

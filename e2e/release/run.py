@@ -71,6 +71,7 @@ def source_identity():
             "app/desktop/cmd/unic-desktop/main.go",
             ".github/workflows/build-cli.yml",
             ".github/workflows/release-cli.yml",
+            "release/products.toml",
             ".github/workflows/promote.yml",
         ]
     )
@@ -315,6 +316,7 @@ try:
             metadata = temp / f"products-{number}.toml"
             metadata.write_text(
                 f'schema = 1\n[products.cli]\nversion = "2.0.0"\nbuild_number = {number}\ntargets = ["{target}"]\n'
+                f'[products.desktop]\nversion = "2.0.0"\nbuild_number = {number}\ntargets = ["{target}"]\nupdate_public_key = ""\n'
             )
             native = temp / f"native-{number}"
             execute(
@@ -361,18 +363,20 @@ try:
             )
             return json.loads(receipt.read_text())
 
-        # Exercise four uploads without claiming native acceptance for other hosts.
-        # Keep the first three invisible to read-back until the fourth finishes uploading,
-        # proving slow registry read-back does not occupy upload slots.
+        # Delay registry visibility until all platform uploads finish.
+        # These fixture packages assert ordering only, never native acceptance.
         parallel = temp / "parallel"
         parallel.mkdir()
-        targets = ["linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"]
+        matrix = json.loads(execute([sys.executable, tool, "matrix"]).stdout)["include"]
+        targets = [row["target"] for row in matrix]
         names = [
-            "@uniclipboard/cli-linux-x64",
-            "@uniclipboard/cli-linux-arm64",
-            "@uniclipboard/cli-darwin-x64",
-            "@uniclipboard/cli-darwin-arm64",
+            "@uniclipboard/cli-" + target.replace("windows", "win32").replace("amd64", "x64")
+            for target in targets
         ]
+        check(
+            "both FreeBSD packages participate in the CLI publication",
+            {"@uniclipboard/cli-freebsd-x64", "@uniclipboard/cli-freebsd-arm64"} <= set(names),
+        )
         version = "2.0.0-build.1"
         items = []
         for name in [*names, "@uniclipboard/cli"]:
@@ -654,28 +658,19 @@ try:
                 for p in value["packages"]
             ),
         )
-        joint_metadata = temp / "joint-products.toml"
-        joint_metadata.write_text(
-            (temp / "products-41.toml").read_text()
-            + '\n[products.desktop]\nversion = "2.0.0"\nbuild_number = 42\n'
-            + f'targets = ["{target}"]\nupdate_public_key = ""\n'
-        )
-        joint_output = temp / "joint-cli"
-        joint_resume = [
-            joint_metadata
-            if x == temp / "products-41.toml"
-            else joint_output
-            if x == resumed
-            else x
-            for x in resume
-        ] + ["--reuse-published"]
-        draft = execute(joint_resume, 1)
-        check(
-            "joint resume rejects a draft from different metadata",
-            "conflicts with the selected source or metadata" in draft.stderr,
-        )
-        execute(["gh", "release", "edit", "cli/v2.0.0-build.41", "--draft=false"])
-        execute(joint_resume)
+        changed_metadata = temp / "changed-products.toml"
+        changed_metadata.write_bytes((temp / "products-41.toml").read_bytes() + b"\n")
+        changed_resume = [
+            changed_metadata if x == temp / "products-41.toml" else x for x in resume
+        ]
+        for state in ("draft", "published"):
+            if state == "published":
+                execute(["gh", "release", "edit", "cli/v2.0.0-build.41", "--draft=false"])
+            conflict = execute(changed_resume, 1)
+            check(
+                f"CLI resume rejects {state} bytes from different metadata",
+                "conflicts with the selected source or metadata" in conflict.stderr,
+            )
         desktop_lock = temp / "desktop-lock.toml"
         execute(
             [
@@ -683,9 +678,9 @@ try:
                 ROOT / "tools/release/joint.py",
                 "2.0.0",
                 "--metadata",
-                joint_metadata,
+                temp / "products-41.toml",
                 "--cli-manifest",
-                joint_output / "release-manifest.json",
+                staged_manifest,
                 "--output",
                 desktop_lock,
                 "--github-output",
@@ -694,15 +689,9 @@ try:
         )
         lock = tomllib.loads(desktop_lock.read_text())["products"]["desktop"]
         check(
-            "joint release reuses published CLI bytes and binds the exact Desktop lock",
-            (joint_output / "release-manifest.json").read_bytes()
-            == staged_manifest.read_bytes()
-            and (
-                lock["build_number"],
-                lock["cli_build_number"],
-                lock["cli_manifest_sha256"],
-            )
-            == (42, 41, hashlib.sha256(staged_manifest.read_bytes()).hexdigest()),
+            "Desktop locks its embedded programs to its own build and digest",
+            (lock["build_number"], lock["cli_build_number"], lock["cli_manifest_sha256"])
+            == (41, 41, hashlib.sha256(staged_manifest.read_bytes()).hexdigest()),
         )
         bad_asset = fixture / "assets" / value["packages"][0]["file"]
         bad_asset.write_bytes(b"changed")

@@ -103,7 +103,7 @@ jobs:
               if [[ "$CHANNEL" == stable ]]; then
                 args+=(-f "accepted_build=${BUILD_NUMBER:?}")
               fi
-              gh workflow run release-cli.yml \
+              gh workflow run publish-desktop.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \

@@ -121,12 +121,12 @@ The lifecycle attachment entrypoint verifies the package digest and required obs
 
 `UNIC_MACOS_SIGNING_IDENTITY` and `UNIC_WINDOWS_CERT_SHA1` let the CLI builder sign executable files before archive hashing and native acceptance.
 Desktop signing first verifies distribution signatures on the locked CLI files and signs only Desktop-owned bytes. Real certificate signing is unverified on this host.
-The [product manifest](../../release/products.toml) pins the CLI version, build number and manifest digest for Desktop. By default, `fetch-cli` downloads the selected target from the exact public CLI release tag and verifies it against the lock. With `--allow-ci`, a configured CI run ID selects the canonical build artifact and verifies its workflow and source. Without a run ID, `--allow-ci` uses the public release and verifies its complete target matrix and macOS signing metadata before downloading the requested targets.
+The Desktop release workflow builds and locks its own bundled programs from the selected source. For standalone packaging, the [product manifest](../../release/products.toml) pins the CLI version, build number and manifest digest for Desktop. By default, `fetch-cli` downloads the selected target from the exact public CLI release tag and verifies it against the lock. With `--allow-ci`, a configured CI run ID selects the canonical build artifact and verifies its workflow and source. Without a run ID, `--allow-ci` uses the public release and verifies its complete target matrix and macOS signing metadata before downloading the requested targets.
 On protected upstream `main`, the ARM64 macOS CLI build and its smoke check use a disposable VM for matching pushes and manual non-distribution builds. Manual non-distribution Desktop builds use the same pool. Native Desktop acceptance uses the VM for the nightly matrix and manual native runs at the triggering revision. Other platforms and alternate source revisions for native acceptance keep their hosted runners.
 
-Joint Alpha releases, including releases triggered by merging the daily release PR, stage and smoke-test the unsigned ARM64 Desktop bundle in a read-only job on a fresh VM. The release plan verifies the source against the dispatched revision or its ancestors. The signing job extracts the stage with the tar data filter, checks the source, metadata, CLI manifest and binary hashes, and repeats the smoke check before importing the Apple identity. The build host remains a trusted part of the release supply chain. By default, distribution jobs use GitHub-hosted runners.
+Desktop Alpha releases, including releases triggered by merging the daily release PR, stage and smoke-test the unsigned ARM64 Desktop bundle in a read-only job on a fresh VM. The release plan verifies the source against the dispatched revision or its ancestors. The signing job extracts the stage with the tar data filter, checks the source, metadata, CLI manifest and binary hashes, and repeats the smoke check before importing the Apple identity. The build host remains a trusted part of the release supply chain. By default, distribution jobs use GitHub-hosted runners.
 
-For joint Alpha releases dispatched by `release-cli.yml` on protected upstream `main`, set `UNIC_MACBOOK_SIGNING=on` only after provisioning and verifying both signing roles on the external controller. The ARM64 CLI job builds, signs and tests in a fresh `clisign` VM. After the unsigned stage succeeds, a different `desktopsign` VM verifies the stage and signs and notarizes the app and DMG. The labels are `unic-mac-<run_id>-<run_attempt>-<role>`. Each job uses its own temporary keychain. Keep signing credentials out of the unsigned stage, legacy verification and guest seed. Intel builds, publication and Stable promotion retain their hosted runners.
+For Desktop Alpha releases dispatched by `publish-desktop.yml` on protected upstream `main`, set `UNIC_MACBOOK_SIGNING=on` only after provisioning and verifying both signing roles on the external controller. The ARM64 CLI job builds, signs and tests in a fresh `clisign` VM. After the unsigned stage succeeds, a different `desktopsign` VM verifies the stage and signs and notarizes the app and DMG. The labels are `unic-mac-<run_id>-<run_attempt>-<role>`. Each job uses its own temporary keychain. Keep signing credentials out of the unsigned stage, legacy verification and guest seed. Intel builds, publication and Stable promotion retain their hosted runners.
 
 The controller must admit the exact caller, protected ref, attempt, role and ARM64 matrix job. Verify Apple timestamping, notarization uploads and ticket retrieval in the isolated network before enabling the switch. Unset the switch for hosted signing. Set `UNIC_MACBOOK=off` to use hosted runners for all new Mac jobs, including staging and legacy checks. Changing a variable does not move a queued job. For recovery, rerun the affected job in the original run and verify the selected label, source, CLI lock and build number before continuing.
 
@@ -184,12 +184,12 @@ The registered CLI build entry can also call `native-desktop-acceptance.yml` to 
 
 The controller uses the maintained boto3 SDK with create-only conditional R2 writes and byte-for-byte read-back. It checks all existing objects before the first write. Four workers handle independent object checks, missing object uploads and public origin read-backs. It reuses objects whose bytes passed preflight. The catalogue and successful publication receipt remain immutable objects. It checks the deployed FlareRelease contract, authenticates with Cloudflare Access service credentials and registers the six updater archives and any signed deltas through the existing API. The Production environment pins the R2 endpoint. When dedicated S3 credentials are absent, the controller verifies the existing Cloudflare token and derives the SigV4 key in memory for the configured account’s default-jurisdiction endpoint. The read-only preflight compares the full bytes of a known v1 object with its accepted hash and checks both numbered contracts. Numbered Desktop registration accepts up to 640 MiB for all full updaters and patches combined and 512 MiB per artifact. All other formats remain downloadable immutable objects. Registration does not change a channel.
 
-Promotion consumes the immutable availability receipt, requires an explicit channel revision and verifies public numbered identity/updater hashes after the API's compare-and-swap mutation. Stable requires one native acceptance receipt for each of macOS, Linux and Windows. Each receipt binds the catalogue SHA-256 and records passing GUI and lifecycle checks against the exact hash of every artifact for that platform. `release-desktop.yml` defines separate manual read-only preflight, publication and promotion operations. The joint workflow calls publication and promotion after their product gates. `release-cli.yml` can consume an accepted canonical run without rebuilding the locked CLI bytes.
+Promotion consumes the immutable availability receipt, requires an explicit channel revision and verifies public numbered identity/updater hashes after the API's compare-and-swap mutation. Stable requires one native acceptance receipt for each of macOS, Linux and Windows. Each receipt binds the catalogue SHA-256 and records passing GUI and lifecycle checks against the exact hash of every artifact for that platform. `release-desktop.yml` defines separate manual read-only preflight, publication and promotion operations. The Desktop workflow calls publication and promotion after their product gates. `release-cli.yml` can consume an accepted canonical run without rebuilding the locked CLI bytes.
 
 After Stable channel read-back and GitHub Release publication succeed, the
 Desktop delivery workflow dispatches a separate Stable documentation run
 from the repository's default branch. This applies to both standalone and
-joint Desktop promotion. The release summary links the documentation run.
+planned Desktop promotion. The release summary links the documentation run.
 A repeated promotion reuses the run associated with its Desktop release tag.
 Dispatch failures leave Desktop package delivery eligible to proceed. Rerun
 the dispatch job after a dispatch failure. Rerun a failed documentation
@@ -197,7 +197,7 @@ deployment from its link.
 
 #### Recover registration from an existing draft
 
-Dispatch `recover-desktop-alpha.yml` from the default branch after a joint run
+Dispatch `recover-desktop-alpha.yml` from the default branch after a Desktop run
 fails with a complete Desktop Alpha draft. Supply the original version, build
 number, source SHA and catalogue SHA-256 from the draft receipt. Deploy the
 matching FlareRelease limit before dispatch. Recovery checks the deployed
@@ -228,7 +228,7 @@ directory. Swap `source/` only on success and leave no staging files on
 failure. The exported directory works inside a shallow checkout.
 
 - Read `release/changelogs/desktop/v<version>-build.<number>.md` and its
-  `.zh.md` counterpart. If a failed joint attempt advanced the build, allow
+  `.zh.md` counterpart. If a failed Desktop attempt advanced the build, allow
   only the same version's `release/products.toml` build number at or below
   the accepted number. Reject missing translations, placeholders and
   cross-version matches.
@@ -347,8 +347,8 @@ The combined `darwin-aarch64` job can run in a disposable Apple silicon VM.
 Before setting `UNIC_MACBOOK_LEGACY=on`, provision Go, Python 3.13 and `gh`
 in the guest and allow the `legacy` role for job `native` in the external
 controller. Accept only `workflow_dispatch` on protected upstream `main`
-from `release-cli.yml` or `prepare-legacy-desktop-alpha.yml`. The label is
-`unic-mac-<run_id>-<run_attempt>-legacy`. Joint Alpha and Stable runs use
+from `publish-desktop.yml` or `prepare-legacy-desktop-alpha.yml`. The label is
+`unic-mac-<run_id>-<run_attempt>-legacy`. Desktop Alpha and Stable runs use
 the release plan's validated commit, including an ancestor of the dispatch
 revision. Manual verification uses the dispatch revision. Recovery runs,
 signing and staging stay hosted. Unset the opt-in or set `UNIC_MACBOOK=off`

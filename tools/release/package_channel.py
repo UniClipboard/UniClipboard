@@ -39,13 +39,17 @@ def get_jobs(path):
     return [job for page in pages for job in page["jobs"]]
 
 
-def product_job(gh, run_id, attempt, name):
+def product_job(gh, run_id, attempt, name, *, desktop):
+    # Pre-split Desktop promotions remain retryable by their original run ID.
+    workflows = {".github/workflows/release-cli.yml"}
+    if desktop:
+        workflows.add(".github/workflows/publish-desktop.yml")
     if not all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run_id, attempt)):
-        raise ValueError("expected a numeric joint run ID and attempt")
+        raise ValueError("expected a numeric product run ID and attempt")
     run = gh.api("GET", f"{PREFIX}/actions/runs/{run_id}/attempts/{attempt}")
     default_branch = gh.api("GET", PREFIX)["default_branch"]
     if (
-        run["path"].partition("@")[0] != ".github/workflows/release-cli.yml"
+        run["path"].partition("@")[0] not in workflows
         or run["event"] != "workflow_dispatch"
         or run["head_repository"]["full_name"] != REPO
         or run["head_branch"] != default_branch
@@ -230,7 +234,7 @@ def selection(gh, run_id, attempt, path, *, copr=False):
             raise ValueError("missing successful COPR hotfix delivery")
         success = 1
     else:
-        success = product_job(gh, run_id, attempt, delivery)
+        success = product_job(gh, run_id, attempt, delivery, desktop=True)
     if success is None:
         return None
     path = path / "desktop-delivery-promote"
@@ -291,7 +295,7 @@ def require_release_gate(gh, args, *, desktop):
     # receipt alone does not establish that its source cleared the gate.
     prefix = "Advance and verify Desktop channel / " if desktop else ""
     name = prefix + "Product verification / Verify release source"
-    if product_job(gh, args.run_id, args.attempt, name) is None:
+    if product_job(gh, args.run_id, args.attempt, name, desktop=desktop) is None:
         raise ValueError("missing successful release gate in the selected product run")
 
 
@@ -396,7 +400,7 @@ def prepare(gh, args, work, selected):
 
 
 def prepare_formula(gh, args, work):
-    success = product_job(gh, args.run_id, args.attempt, "Publish CLI to npm")
+    success = product_job(gh, args.run_id, args.attempt, "Publish CLI to npm", desktop=False)
     if success is None:
         raise ValueError("expected a verified CLI publication job")
     download_receipt(args.run_id, "cli-publication-receipt", success, work)

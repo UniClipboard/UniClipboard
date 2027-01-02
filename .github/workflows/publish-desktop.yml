@@ -1,0 +1,205 @@
+name: Publish Desktop
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        type: choice
+        options: [alpha, stable]
+        required: true
+      version:
+        type: string
+        required: true
+        description: Desktop version
+      expected_source:
+        type: string
+        description: Exact release source SHA (defaults to github.sha)
+      accepted_build:
+        type: string
+        description: Accepted Desktop Alpha build selected by the Stable release PR
+permissions:
+  contents: write
+  actions: read
+jobs:
+  plan:
+    name: Select Desktop build
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: desktop-release-plan-${{ inputs.version }}
+      cancel-in-progress: false
+    env:
+      UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
+    outputs:
+      source_sha: ${{ steps.source.outputs.source_sha }}
+      desktop_build: ${{ steps.plan.outputs.desktop_build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Resolve and verify release source
+        id: source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_SOURCE: ${{ inputs.expected_source }}
+        run: python3 -B tools/release/release_source.py
+      - uses: actions/checkout@v6
+        if: steps.source.outputs.source_sha != github.sha
+        with:
+          ref: ${{ steps.source.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: steps.source.outputs.source_sha != github.sha
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: |
+            tools
+            app/desktop/build
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          ACCEPTED_BUILD: ${{ inputs.accepted_build }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+          RELEASE_TOOLS: ${{ steps.source.outputs.source_sha != github.sha && '.release-tools/tools' || 'tools' }}
+        run: |
+          test "$SOURCE_SHA" = "$(git rev-parse HEAD)"
+          args=()
+          if [[ -n "$ACCEPTED_BUILD" ]]; then args+=(--accepted-build "$ACCEPTED_BUILD"); fi
+          python3 "$RELEASE_TOOLS/release/joint_plan.py" plan --channel "$CHANNEL" --version "$VERSION" \
+            --run-id "$GITHUB_RUN_ID" --source "$SOURCE_SHA" --output dist/desktop-plan --github-output "$GITHUB_OUTPUT" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-release-plan
+          path: dist/desktop-plan/
+          overwrite: true
+          if-no-files-found: error
+  bundle:
+    name: Build and sign bundled programs
+    needs: plan
+    if: inputs.channel == 'alpha'
+    uses: ./.github/workflows/build-cli.yml
+    with:
+      source_sha: ${{ needs.plan.outputs.source_sha }}
+      distribution: true
+      bundled: true
+    secrets:
+      POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+  desktop_lock:
+    name: Lock bundled programs to the Desktop source
+    needs: [plan, bundle]
+    runs-on: ubuntu-24.04
+    outputs:
+      manifest_sha256: ${{ steps.lock.outputs.cli_manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-release-plan
+          path: dist/desktop-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-programs
+          path: dist/desktop-cli
+      - id: lock
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 tools/release/joint.py "$VERSION" --metadata dist/desktop-plan/products.toml --cli-manifest dist/desktop-cli/release-manifest.json --output dist/desktop-cli/products.toml --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-bundle
+          path: dist/desktop-cli/
+          overwrite: true
+          if-no-files-found: error
+  desktop_build:
+    name: Build and sign Desktop
+    needs: [plan, desktop_lock]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.desktop_lock.result == 'success' }}
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      distribution: true
+      source_sha: ${{ needs.plan.outputs.source_sha }}
+      planned: true
+    secrets: inherit
+  desktop_publish:
+    name: Publish Desktop
+    needs: [plan, desktop_lock, desktop_build]
+    if: ${{ !cancelled() && inputs.channel == 'alpha' && needs.plan.result == 'success' && needs.desktop_lock.result == 'success' && needs.desktop_build.result == 'success' }}
+    # GitHub validates permissions for the standalone mirror job even when planned delivery skips it.
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: read
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      operation: publish
+      channel: ${{ inputs.channel }}
+      candidate_run_id: ${{ github.run_id }}
+      planned: true
+      source_sha: ${{ needs.plan.outputs.source_sha }}
+      accepted_cli_sha256: ${{ needs.desktop_lock.outputs.manifest_sha256 }}
+    secrets: inherit
+  legacy_alpha:
+    name: Verify and stage legacy upgrades
+    needs: [plan, desktop_publish]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && ((inputs.channel == 'alpha' && needs.desktop_publish.result == 'success') || inputs.channel == 'stable') }}
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    uses: ./.github/workflows/prepare-legacy-desktop-alpha.yml
+    with:
+      version: ${{ inputs.version }}
+      build_number: ${{ needs.plan.outputs.desktop_build }}
+      channel: ${{ inputs.channel }}
+      stage: true
+      source_sha: ${{ needs.plan.outputs.source_sha }}
+    secrets: inherit
+  desktop_promote:
+    name: Advance and verify Desktop channel
+    needs: [plan, desktop_lock, legacy_alpha]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.legacy_alpha.result == 'success' }}
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: read
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      operation: promote
+      channel: ${{ inputs.channel }}
+      candidate_run_id: ${{ github.run_id }}
+      expected_revision: ${{ needs.legacy_alpha.outputs.expected_revision }}
+      planned: true
+      source_sha: ${{ needs.plan.outputs.source_sha }}
+      accepted_cli_sha256: ${{ needs.desktop_lock.outputs.manifest_sha256 }}
+    secrets: inherit
+  dispatch_desktop:
+    name: Dispatch Desktop packages and mirror
+    needs: desktop_promote
+    if: >-
+      !cancelled() && needs.desktop_promote.result == 'success' &&
+      github.repository == 'UniClipboard/UniClipboard' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run dispatch-package-releases.yml --repo "$GITHUB_REPOSITORY" \
+            --ref "$DEFAULT_BRANCH" -f release_run_id="$GITHUB_RUN_ID" \
+            -f release_run_attempt="$GITHUB_RUN_ATTEMPT"

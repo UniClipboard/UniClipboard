@@ -850,7 +850,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         self.assertEqual(parsed["channel"], "alpha")
         self.assertEqual(parsed["version"], "2.0.0")
         self.assertEqual(parsed["build_number"], 13)
-        self.assertEqual(parsed["workflows"], "release-cli.yml")
+        self.assertEqual(parsed["workflows"], "publish-desktop.yml")
 
 
 class WorkflowExecutionTests(unittest.TestCase):
@@ -1468,13 +1468,13 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
             (
                 {"PLATFORM": "desktop", "CHANNEL": "alpha", "VERSION": "2.0.0"},
                 [
-                    f"workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f version=2.0.0 -f expected_source={source}"
+                    f"workflow run publish-desktop.yml --repo example/repo --ref main -f channel=alpha -f version=2.0.0 -f expected_source={source}"
                 ],
             ),
             (
                 {"PLATFORM": "desktop", "CHANNEL": "stable", "VERSION": "2.0.0", "BUILD_NUMBER": "13"},
                 [
-                    f"workflow run release-cli.yml --repo example/repo --ref main -f channel=stable -f version=2.0.0 -f expected_source={source} -f accepted_build=13"
+                    f"workflow run publish-desktop.yml --repo example/repo --ref main -f channel=stable -f version=2.0.0 -f expected_source={source} -f accepted_build=13"
                 ],
             ),
             (
@@ -1664,7 +1664,12 @@ printf '%s\\n' {json.dumps(body_json)}
         self.assertEqual(
             jobs["plan"]["outputs"]["source_sha"], "${{ steps.source.outputs.source_sha }}"
         )
-        for job_name in ("build", "desktop_build", "desktop_publish", "legacy_alpha", "desktop_promote"):
+        self.assertNotIn("desktop_build", jobs)
+        self.assertEqual(jobs["build"]["with"]["source_sha"], "${{ needs.plan.outputs.source_sha }}")
+        jobs = load_yaml(ROOT / ".github/workflows/publish-desktop.yml")["jobs"]
+        self.assertNotIn("publish", jobs)
+        self.assertTrue(jobs["bundle"]["with"]["bundled"])
+        for job_name in ("bundle", "desktop_build", "desktop_publish", "legacy_alpha", "desktop_promote"):
             self.assertEqual(
                 jobs[job_name]["with"]["source_sha"], "${{ needs.plan.outputs.source_sha }}"
             )
@@ -1724,7 +1729,7 @@ args = sys.argv[1:]
 endpoint = args[1]
 if endpoint.endswith('/actions/runs/45829686375'):
     print(json.dumps({{"id": 45829686375, "workflow_id": 77, "head_sha": {head_sha!r}, "created_at": "2026-11-26T13:29:49Z", "repository": {{"full_name": "UniClipboard/UniClipboard"}}}}))
-elif endpoint.endswith('/actions/workflows/release-cli.yml'):
+elif endpoint.endswith('/actions/workflows/publish-desktop.yml'):
     print(json.dumps({{"id": 77}}))
 elif endpoint.endswith('/actions/workflows/build-desktop.yml'):
     print(json.dumps({{"id": 88}}))

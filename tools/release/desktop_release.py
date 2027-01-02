@@ -139,7 +139,7 @@ def acquire(args):
         return subprocess.check_output(["gh", *map(str, argv)], text=True).strip()
 
     run = json.loads(gh("api", f"repos/{repo}/actions/runs/{args.run_id}"))
-    workflow_name = "release-cli.yml" if args.current_artifacts else "build-desktop.yml"
+    workflow_name = "publish-desktop.yml" if args.current_artifacts else "build-desktop.yml"
     workflow = json.loads(gh("api", f"repos/{repo}/actions/workflows/{workflow_name}"))
     if (
         run.get("workflow_id") != workflow["id"]
@@ -438,7 +438,7 @@ def verify_cli_lock(desktop, path):
     cli = package.cli.validate_manifest(path)
     if not cli["source_clean"]:
         raise ValueError("locked CLI manifest must have clean source")
-    if sorted(cli["targets"]) != TARGETS:
+    if not set(TARGETS).issubset(cli["targets"]):
         raise ValueError("locked CLI manifest must cover all Desktop targets")
     return cli
 

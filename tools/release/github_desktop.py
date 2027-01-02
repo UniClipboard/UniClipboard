@@ -62,7 +62,7 @@ LEGACY_BACKFILL_TEMPLATE = (
     "Locked CLI manifest SHA-256: `{{CLI_SHA256}}`.\n"
     "{{NEW_CONTRIBUTORS_SECTION}}\n"
 )
-PLATFORMS = {"darwin": "macOS", "linux": "Linux", "windows": "Windows"}
+PLATFORMS = {"darwin": "macOS", "linux": "Linux", "freebsd": "FreeBSD", "windows": "Windows"}
 ARCHES = {"amd64": "x86_64", "arm64": "ARM64"}
 INSTALLERS = {"dmg", "setup.exe", "portable.zip", "deb", "rpm", "archlinux", "AppImage"}
 
@@ -493,7 +493,7 @@ def page(m, cli, notes, channel, previous, generated, template, changelog=None, 
         "| --- | --- | --- |",
     ]
     by_name = {p["name"]: p for p in cli["packages"]}
-    for target in release.TARGETS:
+    for target in sorted(cli["targets"]):
         p = by_name[release.package.cli.package_name(target)]
         system, arch = target.split("-")
         cli_rows.append(
@@ -606,8 +606,8 @@ def bundle(args, catalogue, notes_bytes=None):
         snapshot = Path(temporary) / "cli.json"
         snapshot.write_bytes(cli_bytes)
         cli = release.package.cli.validate_manifest(snapshot)
-    if sorted(cli["targets"]) != release.TARGETS:
-        raise ValueError("Release page needs all six CLI targets")
+    if not set(release.TARGETS).issubset(cli["targets"]):
+        raise ValueError("Release page needs CLI packages for all Desktop targets")
     if notes_bytes is None:
         notes_bytes = render_updater_notes(changelog)
     notes = json.loads(notes_bytes)

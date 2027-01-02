@@ -140,6 +140,7 @@ func nearbyPending(st api.Status, id string) api.PendingPeer {
 }
 
 type nearbyView struct {
+	height   int
 	numbers  map[string]int
 	input    string
 	last     []string
@@ -175,13 +176,16 @@ func (v *nearbyView) rows(state engineapi.NearbyState) ([]string, map[int]string
 }
 
 func (v *nearbyView) prompt(ctx context.Context, p *sendPrompt, state engineapi.NearbyState, peer api.PendingPeer) (string, string, error) {
+	if err := v.refreshSize(p); err != nil {
+		return "", "", err
+	}
 	lines, live := v.rows(state)
 	lines, review, err := v.reviewLines(p, state, peer, lines)
 	if err != nil {
 		return "", "", err
 	}
 	if review {
-		if err := checkReviewSize(p, lines); err != nil {
+		if err := v.checkReviewSize(p, lines); err != nil {
 			return "", "", err
 		}
 	}
@@ -230,10 +234,8 @@ func (v *nearbyView) prompt(ctx context.Context, p *sendPrompt, state engineapi.
 			return "", "", &incompleteError{"pairing cancelled"}
 		}
 		if action, handle := v.keyAction(key, state.Status, review, live); action != "" {
-			if action == "allow" {
-				if err := checkReviewSize(p, lines); err != nil {
-					return "", "", err
-				}
+			if action == "allow" || action == "reject" {
+				return v.confirmVisible(p, lines, action)
 			}
 			return action, handle, nil
 		}
@@ -245,15 +247,41 @@ const nearbyDecisionPrompt = "[y] Approve   [n] Decline   Press Enter to confirm
 
 // Reserve the final row for the decision prompt. A resize can scroll the
 // fingerprint out of view even after it was drawn successfully.
-func checkReviewSize(p *sendPrompt, lines []string) error {
+func (v *nearbyView) refreshSize(p *sendPrompt) error {
 	if p.size == nil {
 		return nil
 	}
 	w, h, err := p.size()
-	if err != nil || h < len(lines)+1 || min(w-1, p.width) < len(nearbyDecisionPrompt) {
+	if err != nil || w < 2 || h < 1 {
+		return errors.New("cannot determine terminal size")
+	}
+	if p.width != w-1 || v.height != h {
+		p.width, v.height = w-1, h
+		v.last = nil
+		v.reviewed = api.PendingPeer{}
+	}
+	return nil
+}
+
+func (v *nearbyView) checkReviewSize(p *sendPrompt, lines []string) error {
+	if (v.height > 0 && v.height < len(lines)+1) || p.width < len(nearbyDecisionPrompt) {
 		return errors.New("enlarge the terminal to review the full pairing request")
 	}
 	return nil
+}
+
+func (v *nearbyView) confirmVisible(p *sendPrompt, lines []string, action string) (string, string, error) {
+	if err := v.refreshSize(p); err != nil {
+		return "", "", err
+	}
+	if err := v.checkReviewSize(p, lines); err != nil {
+		return "", "", err
+	}
+	if v.last == nil {
+		// Redraw and require fresh input after the terminal reflowed.
+		return "status", "", nil
+	}
+	return action, "", nil
 }
 
 func (v *nearbyView) keyAction(key rune, status string, review bool, live map[int]string) (string, string) {

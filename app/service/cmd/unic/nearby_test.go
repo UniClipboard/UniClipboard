@@ -191,3 +191,24 @@ func TestNearbyNeedsVisibleReview(t *testing.T) {
 		}
 	}
 }
+
+func TestNearbyReviewAfterWidening(t *testing.T) {
+	width := 80
+	p := &sendPrompt{
+		width: 19, out: io.Discard, in: bufio.NewReader(strings.NewReader("y\n")),
+		size:  func() (int, int, error) { return width, 24, nil },
+		ready: func() bool { return true },
+	}
+	v := nearbyView{}
+	state := engineapi.NearbyState{Status: "review"}
+	peer := api.PendingPeer{LANRequestID: "request", Fingerprint: "0000 1111 2222 3333 4444 5555 6666 7777"}
+	action, _, err := v.prompt(t.Context(), p, state, peer)
+	if err != nil || action != "allow" || p.width != 79 {
+		t.Fatal(action, err, p.width)
+	}
+	width = 100
+	action, _, err = v.confirmVisible(p, v.last, "allow")
+	if err != nil || action != "status" || v.last != nil || v.reviewed.LANRequestID != "" {
+		t.Fatal(action, err)
+	}
+}

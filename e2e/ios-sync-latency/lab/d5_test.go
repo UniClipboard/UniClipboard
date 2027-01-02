@@ -4,12 +4,34 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/uniclipboard/unic/e2e/mobile/d5"
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
+
+func TestD5DelayedAudit(t *testing.T) {
+	var reads int
+	event, err := awaitAudit(t.Context(), func() (d5.Delivery, error) {
+		reads++
+		if reads == 1 {
+			return d5.Delivery{}, errAuditPending
+		}
+		return d5.Delivery{Path: "derp"}, nil
+	})
+	if err != nil || reads != 2 || event.Path != "derp" {
+		t.Fatal("did not wait for the audit result")
+	}
+	_, err = awaitAudit(t.Context(), func() (d5.Delivery, error) {
+		reads++
+		return d5.Delivery{}, errors.New("duplicate route result")
+	})
+	if err == nil || reads != 3 {
+		t.Fatal("retried a terminal audit failure")
+	}
+}
 
 func TestD5AuditSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "segment.sqlite")

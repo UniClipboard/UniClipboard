@@ -145,7 +145,24 @@ func sendImage(ctx context.Context, sender *engine.Engine, peer api.DeviceID, se
 	delta := after - before
 	target := op.Targets[0]
 	delivery = d5.Delivery{CommitToReceipt: elapsed, RelayBytes: &delta, Target: d5.Digest([]byte(target.PeerID)), Status: string(target.State), Receipt: string(target.ReceiptStage), Route: string(target.TransportRoute)}
-	return auditDelivery(ctx, sender, string(sub.HistoryID), op, delivery)
+	return awaitAudit(ctx, func() (d5.Delivery, error) {
+		return auditDelivery(ctx, sender, string(sub.HistoryID), op, delivery)
+	})
+}
+
+var errAuditPending = errors.New("pending route result")
+
+func awaitAudit(ctx context.Context, read func() (d5.Delivery, error)) (d5.Delivery, error) {
+	var event d5.Delivery
+	var readErr error
+	err := waitFor(ctx, "route result", func() bool {
+		event, readErr = read()
+		return !errors.Is(readErr, errAuditPending)
+	})
+	if err != nil {
+		return event, err
+	}
+	return event, readErr
 }
 
 func auditDelivery(ctx context.Context, sender *engine.Engine, history string, op engine.Operation, delivery d5.Delivery) (d5.Delivery, error) {
@@ -170,8 +187,11 @@ func auditDelivery(ctx context.Context, sender *engine.Engine, history string, o
 			}
 		}
 	}
-	if matches != 1 {
-		return delivery, errors.New("missing unique route result")
+	if matches == 0 {
+		return delivery, errAuditPending
+	}
+	if matches > 1 {
+		return delivery, errors.New("duplicate route result")
 	}
 	return delivery, nil
 }

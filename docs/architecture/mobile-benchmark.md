@@ -308,6 +308,7 @@ report `unassessed` without a regression threshold. RSS is diagnostic only.
 ## Offline press export
 
 Use `./bench press` for internal review. It never contacts a store or device.
+Help exits 0, malformed arguments exit 2 and rejected evidence exits 5.
 Keep private inputs under `.artifacts/mobile-performance/assets/` in separate
 directories per build. Use trusted [release candidates](../contracts/release-mobile-contract.md#mobile-candidates).
 Verify the workflow run, attempt, source commit and checksums before import.

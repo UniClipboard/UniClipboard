@@ -23,35 +23,51 @@ func press(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("press", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	machine := flags.Bool("json", false, "print export directory as JSON")
-	var data dossier
+	var runs, sizes []string
 	flags.Func("run", "standard paired mobile run directory", func(dir string) error {
-		run, err := verifyRun(filepath.Clean(dir))
-		if err != nil {
-			return err
+		if dir == "" {
+			return errors.New("empty run path")
 		}
-		data.Runs = append(data.Runs, run)
+		runs = append(runs, dir)
 		return nil
 	})
 	flags.Func("size", "one or two comma-separated release receipts", func(paths string) error {
+		if paths == "" || strings.Count(paths, ",") > 1 || strings.HasPrefix(paths, ",") || strings.HasSuffix(paths, ",") {
+			return errors.New("expected RECEIPT[,RECEIPT]")
+		}
+		sizes = append(sizes, paths)
+		return nil
+	})
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return &exitError{exitUsage, err}
+	}
+	if flags.NArg() != 0 || len(runs)+len(sizes) == 0 {
+		return &exitError{exitUsage, errors.New("press requires --run DIR or --size RECEIPT[,RECEIPT]")}
+	}
+	var data dossier
+	for _, dir := range runs {
+		run, err := verifyRun(filepath.Clean(dir))
+		if err != nil {
+			return &exitError{exitIncompatible, err}
+		}
+		data.Runs = append(data.Runs, run)
+	}
+	for _, paths := range sizes {
 		var group []mobilebench.PackageSize
 		for path := range strings.SplitSeq(paths, ",") {
 			item, err := mobilebench.MeasurePackage(path)
 			if err != nil {
-				return err
+				return &exitError{exitIncompatible, err}
 			}
 			group = append(group, item)
 		}
-		if len(group) > 2 || len(group) == 2 && !group[0].Comparable(group[1]) {
-			return errors.New("incompatible release packages")
+		if len(group) == 2 && !group[0].Comparable(group[1]) {
+			return &exitError{exitIncompatible, errors.New("incompatible release packages")}
 		}
 		data.Packages = append(data.Packages, group)
-		return nil
-	})
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 || len(data.Runs)+len(data.Packages) == 0 {
-		return errors.New("press requires --run DIR or --size RECEIPT[,RECEIPT]")
 	}
 	dir, err := data.export(filepath.Join(".artifacts", "mobile-performance"))
 	if err != nil {

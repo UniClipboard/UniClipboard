@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,33 @@ import (
 	"github.com/uniclipboard/unic/tools/bench/internal/mobilebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/snapshot"
 )
+
+func TestPressExitCodes(t *testing.T) {
+	for _, test := range []struct {
+		args   string
+		code   int
+		status string
+	}{
+		{"--help", exitOK, "ok"},
+		{"", exitUsage, "invalid"},
+		{"--unknown", exitUsage, "invalid"},
+		{"unexpected", exitUsage, "invalid"},
+		{"--size a,b,c", exitUsage, "invalid"},
+		{"--run missing --help", exitOK, "ok"},
+		{"--run missing", exitIncompatible, "incompatible"},
+		{"--size missing", exitIncompatible, "incompatible"},
+	} {
+		var output bytes.Buffer
+		args := append([]string{"press", "--json"}, strings.Fields(test.args)...)
+		code := runCLI(t.Context(), args, &output, io.Discard)
+		var result struct {
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(output.Bytes(), &result) != nil || code != test.code || result.Status != test.status {
+			t.Errorf("%v returned %d %s", args, code, output.String())
+		}
+	}
+}
 
 func pairedRun(t *testing.T, self bool) string {
 	t.Helper()

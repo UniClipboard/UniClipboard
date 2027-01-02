@@ -1,66 +1,80 @@
-# 0087 统一桌面端与移动端的设备连接状态
+# 0087 Device connection status across desktop and mobile
 
-- 状态：草案
-- 日期：2027-01-02
-- 关联问题：[#3503](https://github.com/UniClipboard/UniClipboard/issues/3503)
-- 目标页：[设备连接状态与刷新](../../architecture/identity-and-trust.md#device-connection-refresh)、[桌面设备页](../../contracts/desktop-devices-plugins-contract.md)、[iOS 扩展](../../contracts/ios-extensions-contract.md)、[移动客户端](../../contracts/mobile-client-contract.md)
+Proposed on 2027-01-02 for [#3503](https://github.com/UniClipboard/UniClipboard/issues/3503).
+See [connection refresh](../../architecture/identity-and-trust.md#device-connection-refresh),
+[desktop devices](../../contracts/desktop-devices-plugins-contract.md),
+[iOS extensions](../../contracts/ios-extensions-contract.md) and
+[mobile clients](../../contracts/mobile-client-contract.md).
 
-## 为什么要统一
+## Why the displays disagreed
 
-用户看到 iOS 键盘绿点，同时 Windows 显示「未连接」。两端稍后导出的诊断都记录了一个连接，无法还原当时看到的是全局指示、某台设备还是某条路径。也没有证据表明当时发生了传输故障。
+The iOS keyboard showed a green dot while Windows reported a disconnection.
+Later diagnostics recorded one connection on each side. They cannot establish
+which indicator the user saw or whether transport failed at that time.
 
-在 `083cd365d` 上可确认以下差异。
+At `083cd365d` the clients interpreted the same events differently.
 
-- [键盘回调](../../../app/ios/Extensions/keyboard/KeyboardActions.swift)把已连接、空闲和降级都映射到显示绿点的空闲状态。[本地历史加载](../../../app/ios/Extensions/keyboard/KeyboardItems.swift)也会写入该状态。[读取设备失败](../../../app/ios/Extensions/keyboard/KeyboardSessionPeers.swift)时直接返回，可能保留旧绿点。
-- [桌面设备页](../../../app/desktop/internal/desktopui/internal/devices/devices.go)已区分设备汇总与单条路径。所有已授权路径都暂停时显示「已暂停」。若暂停的路径仍连接，另一条启用路径已断开，桌面显示「离线」，与现有移动端架构页中「已暂停」优先的规则不同。
-- [iOS 主应用](../../../app/ios/Unic/Devices.swift)用设备总数减在线数计算离线数，可能把连接中、暂停或待审批设备算成离线。
+- [Keyboard actions](../../../app/ios/Extensions/keyboard/KeyboardActions.swift) mapped connected, idle and degraded operation to a green idle state. [Local history](../../../app/ios/Extensions/keyboard/KeyboardItems.swift) also set it. A [failed device read](../../../app/ios/Extensions/keyboard/KeyboardSessionPeers.swift) could leave the old dot visible.
+- [Desktop](../../../app/desktop/internal/desktopui/internal/devices/devices.go) showed offline when a paused path stayed connected and the only enabled path disconnected. The mobile architecture gave pause priority.
+- [iOS](../../../app/ios/Unic/Devices.swift) subtracted online devices from the total, potentially counting connecting, paused and pending devices as offline.
 
-只改键盘颜色无法消除统计差异。把状态计算移入新 Engine 接口会扩大公开契约。建议各端先复用已有快照，在每个客户端集中计算一次，用相同输入和预期结果验证一致性。保持同步策略、配对、路由、投递资格和协议不变。
+Reuse existing snapshots and calculate status centrally in each client. Verify
+the results with common fixtures. This preserves the Engine API, approval,
+sync policy, routing, delivery eligibility and protocols.
 
-## 同一份快照应得出同一个结论
+## Reading a snapshot
 
-桌面端（Windows、macOS、Linux）、iOS 主应用与扩展、Android、HarmonyOS 共用以下判定。各端看到事件的时间可能不同，验收时比较同一对设备在各自收到最新状态后的结果。
+Compare Windows, macOS, Linux, iOS and its extensions, Android and HarmonyOS
+after each receives the latest event. Arrival times can differ.
 
-1. **路径**只描述自身。按绑定实例区分局域网与跨网路径。跨网直连或经 DERP 建立的有效会话都可以在线。仅有云中转投递能力、历史回执、发现记录或本地服务运行均不能证明对端在线。
-2. **设备**只统计受信任的远端设备，按设备 ID 去重。只看 `authorized` 的绑定，结合全局同步、路径策略和 `sync_enabled` 判断哪些路径已启用。待审批项单列，本机和外部渠道不计入远端总数。
-3. **全局**按设备状态分别计数。至少一台在线才显示全局绿点，辅助说明给出在线台数。离线数只统计明确离线的设备。没有受信任设备时显示未配对或相应空态。
+1. A path describes one binding instance. LAN, direct WAN and WAN via DERP can carry live sessions. Relay availability, historical receipts, discovery and a running local service alone cannot establish connectivity.
+2. Count trusted remote IDs once. Exclude this device, external channels and pending approvals. Only `authorized` bindings qualify. Apply global sync, transport policy and `sync_enabled` to determine enabled paths.
+3. Count each state separately. Show a global green dot only with an online device and expose the online count to assistive technology. Show the unpaired state when there are no trusted devices.
 
-对每台设备按表从上到下取首个匹配项，不依赖绑定顺序。
+Use the first matching row regardless of binding order.
 
-| 条件 | 设备显示 | 计入在线 |
+| Condition | Device label | Counts as online |
 |---|---|---|
-| 当前会话尚无有效快照，或读取失败 | 状态未知，失败时提示异常 | 否 |
-| 没有已授权路径 | 无路径 | 否 |
-| 有已授权路径，但全部暂停或被策略关闭 | 已暂停 | 否 |
-| 任一启用路径为 `connected` | 在线 | 是 |
-| 任一启用路径为 `connecting` | 连接中 | 否 |
-| 所有启用路径均明确断开 | 离线 | 否 |
-| 其余情况，包括缺失连接字段 | 状态未知 | 否 |
+| No current snapshot or read failed | Unknown, with an error on failure | No |
+| No authorized path | No paths | No |
+| Every authorized path is paused or disabled by policy | Paused | No |
+| Any enabled path is `connected` | Online | Yes |
+| Any enabled path is `connecting` | Connecting | No |
+| All enabled paths explicitly disconnected | Offline | No |
+| Anything else, including missing connection data | Unknown | No |
 
-建议采用桌面端对混合路径的处理。即使暂停路径仍有底层连接，只要另有启用路径，就按启用路径判断设备状态。这样用户能分辨需要恢复同步还是等待重连。暂停路径在详情中保留「已暂停」标记。
+Keep paused paths marked in details even when a lower-level session remains
+connected. The enabled paths determine whether to wait for reconnection.
 
-## 各端如何展示
+## Presentation
 
-设备列表在头像右下角放直径约 10 个逻辑单位的圆点，外圈留 2 个单位的卡片底色。绿色表示在线，蓝色表示连接中，橙色表示待核对。离线、已暂停、无连接和状态未知均用灰色，由设备名下方的短文字区分。本机不显示连接圆点。桌面和鸿蒙将列表中的设备类型标记移至左下角。
+Place a dot about 10 logical units wide at the lower right of the avatar with
+a 2-unit border matching the card. Use green for online, blue for connecting,
+orange for review and gray for other states. Add a short label below the name.
+Omit the dot on this device. Desktop and HarmonyOS put the device type at the lower left.
 
-常规字号下，长设备名在行尾省略，状态独占下一行。放大文字时为状态留出换行空间。设备详情和读屏说明保留完整信息，操作入口不随状态文案移动。
+Truncate long names at the end at standard text sizes. Allow wrapping at
+large sizes. Keep actions stable and preserve full details for screen readers.
 
-- **桌面端**的设备地图、列表、概览和发送目标使用同一设备结果。详情将「局域网未连接」与「跨网已连接」分行展示，避免用单条路径的「未连接」代替设备状态。路径数与设备数分别标明单位。
-- **移动端**的设备页、排序、概览和发送目标复用同一结果。iOS 键盘刷新按钮表示全局状态，「发送到」中的设备按钮只表示对应设备。若只有另一台设备在线，全局可以亮绿点，离线设备仍显示离线。
-- **刷新与异常**独立于连接状态。连接中可显示动画，暂停、离线和未知使用中性色并提供可读说明。引擎降级或读取失败时清除旧绿点并提示异常。手动刷新只临时显示进度，本地历史加载不能改变连接状态或提示远端同步成功。重开键盘时从未知开始，忽略上一会话的迟到结果。复用现有更新事件，不增加轮询。
+- Desktop maps, lists, summaries and send targets share one device result. Show LAN and WAN separately in details and label device and path counts explicitly.
+- Mobile lists, sorting, summaries and send targets share the same result. The keyboard refresh button describes all devices. Each send target describes only that peer.
+- Keep refresh progress separate. Clear stale green indicators on degraded startup or read failure. Local history cannot establish remote sync success. Start each keyboard appearance at unknown, ignore late callbacks from earlier appearances and reuse existing events without polling.
 
-## 验收
+## Acceptance
 
-各端用同一组样例校验设备标签、全局计数和可访问说明。多路径样例交换绑定顺序后重跑。界面验证覆盖最小支持窗口与长翻译。
+Check labels, counts and accessibility descriptions with shared fixtures.
+Reverse binding order and render verbose locales in the smallest supported viewport.
 
-| 输入或操作 | 预期结果 |
+| Scenario | Expected result |
 |---|---|
-| 局域网断开，跨网直连或 DERP 会话在线 | 设备在线，局域网路径单独显示未连接 |
-| 两条路径都在线，随后断开一条 | 始终只计一台在线设备 |
-| 暂停仍连接的路径，另一条启用路径断开，再暂停全部 | 先离线，后已暂停 |
-| 仅有云中转可投递，所有启用会话已断开 | 设备离线，保留原有投递能力 |
-| 一台在线、一台连接中、一台暂停，另有待审批项 | 在线一台，离线零台，待审批单列 |
-| 读取失败后加载本地历史，再收到旧会话的在线回调 | 不恢复绿点，直到当前会话确认在线 |
-| Windows 退出、重新启动并连接，期间刷新 iOS 键盘 | 收到断开状态后绿点消失，重连确认后恢复 |
+| LAN drops while direct WAN or DERP stays connected | Online with LAN disconnected in details |
+| Two active paths, then one disconnects | One online device throughout |
+| Pause the connected path while the other is disconnected, then pause both | Offline, then paused |
+| Only cloud relay remains available | Offline with delivery eligibility preserved |
+| One online, one connecting, one paused and one pending | One online, zero offline, separate request |
+| Read fails, local history loads and an old online callback arrives | No green until the current session confirms connectivity |
+| Windows exits and restarts while the keyboard refreshes | Green clears after disconnection and returns after reconnection |
 
-针对 #3503，使用仅互相配对的 iPhone 和 Windows 设备，同时记录键盘全局指示、发送目标、桌面设备卡片和路径详情。分别验证仅局域网、跨网回退、全部断开及恢复。若快照本身持续不一致，另查会话状态传播，保留问题现场。单端渲染测试不能替代双端复核。
+Run the [two-device replay](../../exec/0087-device-connection-status.md#two-device-replay)
+before closing #3503. Preserve persistent snapshot differences for a separate
+investigation of state propagation.

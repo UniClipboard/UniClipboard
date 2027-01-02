@@ -350,8 +350,10 @@ Tap **Receive and send** to choose what syncs. If a background switch is dimmed,
 Return to **Background** to adjust these options.
 
 - Keep **Persistent service notification** on to help Android keep Unic running. Use **System and display → Ignore battery optimizations** to open the Android power settings and allow Unic to run in battery saver.
-- Under **Sync network**, turn off **Use mobile data in the background** to limit background sync to Wi-Fi.
+- Under **Sync network**, turn off **Use mobile data in the background** to pause background sync when your phone switches to mobile data. Sync resumes automatically when you reconnect to Wi-Fi.
 - To pause without losing your settings, tap **Pause** in Unic’s persistent notification. When you see **Temporarily paused** at the top of the page, turn on **Background sync** to resume with your previous options.
+
+With background sending enabled, Unic can automatically send new text or images you copy after sync resumes. It won’t automatically send anything you copied during the pause. If the item is still on your phone’s clipboard, tap **Clipboard → + → Upload clipboard**. If the text matches the last text Unic put on your clipboard, open the existing history item and tap **Send to** instead.
 
 ### Background Clipboard Access Methods
 
@@ -362,7 +364,7 @@ Select a new method and tap the button at the bottom, such as **Switch to Shizuk
 | Method | Experience & Trade-offs | Requirements |
 |---|---|---|
 | **[Shizuku](https://shizuku.rikka.app/)** (recommended) | Checks every second without an overlay. After 30 seconds without changes, it checks every 2 seconds | Install and start Shizuku on your phone, then authorize Unic. You may need to restart Shizuku after rebooting |
-| **ADB events** | Reads only when you copy, reducing interruptions and battery use | Requires overlay permission, USB debugging, and a computer. Run the permission command once per installation |
+| **ADB events** | Usually reads when you copy. Unic may also check the clipboard once when background sync resumes | Requires overlay permission, USB debugging, and a computer. Run the permission command once per installation |
 | **Timed polling** (default) | No computer needed. Briefly takes focus every second, which can interrupt typing, dismiss the keyboard, or disrupt full-screen apps | Requires overlay permission. Best for a quick trial |
 
 If **Background clipboard access** shows **Setup required**, follow the prompt at the top of the page.

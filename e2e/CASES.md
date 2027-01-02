@@ -8,6 +8,55 @@ Names below are scoped to their runner. A linked helper or fixture alone has no 
 Use the [architecture samples](samples/README.md) to trace a single case through
 its existing suite before changing that suite.
 
+## Choose by device
+
+Count the endpoints under test. A computer running the controller, an isolated
+helper process or a relay does not count as a physical device. Count it when
+its own desktop clipboard or installed service is an endpoint. Classify each
+run by its actual inventory. The evidence levels E1–E5 describe what the run
+proves, so two E4 runs can require different hardware.
+
+### 1. Virtual endpoints only
+
+| Equipment | What you can test | Entry |
+|---|---|---|
+| One Android emulator or iOS Simulator | UI, history, settings, migration and original image intake | `mobile`, `intake` (Android), `ios-intake` and [native checks](#mobile-flow-groups) |
+| One dedicated Android emulator | Shizuku access or Wi-Fi recovery with synthetic clipboard input | `shizuku` or [ClipboardResumeTest](#android-background-clipboard-resume) |
+| One mobile emulator or simulator with a local test peer | Conflicts, iOS transfer UX, HarmonyOS clipboard round trips | `conflict`, `transfer-ux`, [HarmonyOS](mobile/README.md) |
+| Two iOS Simulators | Image transfer, history, receipt and latency | `ios-sync-latency` |
+| Android emulator or iOS Simulator + Parallels Windows VM | Text and PNG delivery, Android photo picker, iOS Nearby, Paint and Safari paste | `delivery`, `paint`, `safari` and [direct runner options](#cross-app-directions) |
+| Android emulator + Tart macOS VM | Wi-Fi recovery with both system clipboards, pending sends, Shizuku restart and lock screen | [wifi_resume.py](mobile-to-desktop/README.md#android-wi-fi-resume) (direct script) |
+
+### 2. Virtual and physical endpoints
+
+| Equipment | What you can test | Entry |
+|---|---|---|
+| Physical Windows PC + Android emulator | Native LAN invitations and paste on a shared private subnet | [lan-invite with INVITE_AVD](mobile-to-desktop/README.md#windows-and-android-invitations) |
+| Physical Windows PC + x86_64 AOSP emulator | Invitation protocol subset using two Engine workers, without native paste | [invite_avd.py lab procedure](mobile-to-desktop/README.md#isolated-engine-checks-on-windows-and-an-aosp-emulator) |
+| Physical Mac running a service + Parallels VM | Cross-host service sync and binding policy | `real` with the [wake-refresh](real/lab.parallels.example.toml) or [binding-policy](real/lab.parallels-policy.example.toml) inventory |
+
+### 3. Physical endpoints only
+
+| Equipment | What you can test | Entry |
+|---|---|---|
+| Mac + Android phone | Bidirectional system paste, cold start and write denial | [run.py lan-paste](mobile-to-desktop/README.md#physical-mac-and-android) |
+| Mac or Windows PC + Android phone | Native LAN invitations, approval, refusal and removal | [lan-invite](mobile-to-desktop/README.md#automatic-lan-invitations) with `INVITE_AVD` unset |
+| iPhone + Windows PC | Image echo incident and controls | [Supervised image echo matrix](image-echo/README.md) |
+| Two or more physical computers | Production service sync, recovery and isolation | `real` with [distinct hosts](#real-sync-scenarios). Verify the inventory since SSH also reaches VMs |
+| Dedicated phone + external meter | Physical energy use during sync | `bench energy-d5 verify` for a recorded trial |
+
+For [physical lock, wake, OEM background restrictions and cellular handoff](#open-coverage),
+plan separate device acceptance. The virtual Wi-Fi run cannot establish those results.
+
+### No mobile device or second computer required
+
+Local process suites include `cli`, `engine`, `headless`, `bindings`,
+`invite-protocol` and `invite-engines`. Some require LAN permission.
+For `desktop`, check each case for a local display or a guest requirement.
+See the [shared entry](README.md#shared-entry) for platform, network and
+authorization requirements. A direct script or supervised procedure has its
+own instructions and may not appear in `e2e/run.py list`.
+
 ## Find the owning suite
 
 | Behavior | Evidence and environment | Selector or replay entry |
@@ -325,6 +374,19 @@ and removal of stale ADB instructions after refresh. The synthetic host does not
 Run `SectionUiTest.storageSavesOnlyConfirmedCleanupAndChangedLimits` on the same Dev build.
 Check that cleanup needs confirmation, each changed limit sends the selected byte count,
 and disabled controls and repeated selections send no changes.
+
+### Android background clipboard resume
+
+E3, F2. Run [ClipboardResumeTest.wifiResume](../app/android/README.md#background-clipboard-recovery)
+explicitly on an isolated Dev emulator. `CurrentRead`, `BaselineOnly`,
+`Aligned` and `Progress` cover late callbacks, paused copies, Engine ticket
+admission and fresh copies after network changes and lost results. The OS
+network changes are real. Clipboard input and capabilities are synthetic.
+The [Android and Tart Wi-Fi runner](mobile-to-desktop/README.md#android-wi-fi-resume)
+extends this case with Shizuku, two real system clipboards, delayed suspension,
+catch-up, binder recovery and lock-screen transitions. Run `cycles` with at
+least two iterations to cover both first senders. OEM power management still
+requires separate device acceptance.
 
 ### Android remote history search
 

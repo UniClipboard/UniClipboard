@@ -40,6 +40,66 @@ python3 e2e/mobile-to-desktop/run.py \
 (cd "$out_dir" && shasum -a 256 -c SHA256SUMS)
 ```
 
+## Android Wi-Fi resume
+
+Use an exclusively reserved, disposable, headless Android 16 Google APIs ARM64
+emulator with Wi-Fi connected, mobile fallback, swipe lock and clipboard
+sharing off. Use an empty macOS ARM64 Tart clone with a logged-in desktop,
+guest agent, default NAT on bridge100 and no clipboard sharing. Run the clone
+with exactly `tart run --no-graphics --no-clipboard "$VM"` in another terminal.
+Start with both guest clipboards empty. Keep the lab private. The controller
+uses the guest clipboard adapter in `unicd` and a private DERP map.
+
+Build the arm64 AAR per the [Android guide](../../app/android/README.md).
+Use an authorized Shizuku 13.6 installation on the emulator only. `shizuku` restarts that
+server. `drain` temporarily stops the test daemon to hold a send open.
+The app preferences, guest clipboards and Wi-Fi will change. Set `VM`,
+`AVD`, `SERIAL` and a new `OUT` under `.artifacts/`. From the repository root:
+
+```sh
+mkdir -p "$OUT"
+(cd app/android && sh gradlew assembleDebug assembleDebugAndroidTest)
+go build -o "$OUT/derp" ./e2e/mobile-to-desktop/derp
+go build -o "$OUT/unicd" ./app/service/cmd/unicd
+swiftc e2e/mobile-to-desktop/MacPaste.swift -o "$OUT/MacPaste"
+tar -C "$OUT" -cf - unicd MacPaste | tart exec -i "$VM" sh -c \
+  'mkdir /tmp/bin3764 && cd /tmp/bin3764 && tar xf -'
+bash app/mobile/e2e/fixtures/android-clipboard/build.sh "$OUT/fixture"
+adb -s "$SERIAL" install "$OUT/fixture/ClipboardFixture.apk"
+adb -s "$SERIAL" install app/android/build/outputs/apk/debug/*.apk
+adb -s "$SERIAL" install -t app/android/build/outputs/apk/androidTest/debug/*.apk
+adb -s "$SERIAL" shell locksettings get-disabled
+```
+
+If the disposable AVD reports `true`, enable swipe lock with
+`adb -s "$SERIAL" shell locksettings set-disabled false` and restore the
+original setting after the run. Start the Shizuku server and authorize the
+Dev package in the guest before running the suite.
+
+Only pass `--approve-disposable-pair` with authorization to approve these
+two disposable identities on both sides. The runner compares identities,
+pending paths and the full fingerprint before calling both approval APIs.
+
+```sh
+python3 -B e2e/mobile-to-desktop/wifi_resume.py --vm "$VM" --avd "$AVD" \
+  --device "$SERIAL" --derp "$OUT/derp" --output "$OUT/run.jsonl" \
+  --approve-disposable-pair --cycles 10
+```
+
+Omit `--cases` for the full suite or specify one or more names in order.
+Use fresh output files. Each run creates new profiles. `cycles` alternates
+the first sender, checks offline text and PNG suppression, one operation and
+history row, native paste and five seconds without duplicates. `catchup`
+uses the Desktop connection refresh action while Android is suspended. It
+checks the sender and digest of the offline Mac copy in Android history while
+newer local text survives. `drain` observes an active send after Wi-Fi loss, suspension and
+recovery. `shizuku` requires binder death, reconnection and a new delivery.
+`lifecycle` must run last because it hands the service to HomeActivity.
+It checks backgrounding, screen lock, unlock and delivery with the same sync
+process. Require each selected stage and the final `PASS` after cleanup.
+Stop both disposable guests after testing. For R02, R08 and R10 also run
+the [host instrumentation](../../app/android/README.md#background-clipboard-recovery).
+
 ## Android photo library
 
 Use a fresh Google APIs **API 34** Android Emulator with an empty photo

@@ -12,4 +12,6 @@
   <string name="unic_background_sync_timeout_content">系统已停止后台同步，点击重新启动。</string>
   <string name="unic_shizuku_unavailable_title">Shizuku 已断开</string>
   <string name="unic_shizuku_unavailable_content">点击打开 Unic 以重新连接 Shizuku 后台剪贴板同步。</string>
+  <string name="unic_clipboard_failure_title">剪贴板同步连续失败</string>
+  <string name="unic_clipboard_failure_content">打开 Unic 检查后台剪贴板访问权限。</string>
 </resources>

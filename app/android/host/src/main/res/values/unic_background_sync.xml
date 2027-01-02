@@ -12,4 +12,6 @@
   <string name="unic_background_sync_timeout_content">Android stopped background sync. Tap to resume.</string>
   <string name="unic_shizuku_unavailable_title">Shizuku disconnected</string>
   <string name="unic_shizuku_unavailable_content">Open Unic to reconnect Shizuku for background clipboard sync.</string>
+  <string name="unic_clipboard_failure_title">Clipboard sync failed repeatedly</string>
+  <string name="unic_clipboard_failure_content">Open Unic to check background clipboard access.</string>
 </resources>

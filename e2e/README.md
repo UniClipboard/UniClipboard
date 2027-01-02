@@ -1,6 +1,7 @@
 # End-to-end testing
 
-Start with the [case index](CASES.md) and the [development standard](../docs/guidelines/e2e-development.md).
+Start with [available devices](CASES.md#choose-by-device), the [case index](CASES.md#find-the-owning-suite)
+and the [development standard](../docs/guidelines/e2e-development.md).
 Search by action, direction and final observation. Read the suite guide before execution.
 The [research report](../docs/exec/reusable-e2e-research.md) explains coverage gaps and deferred work.
 

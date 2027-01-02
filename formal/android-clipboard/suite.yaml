@@ -1,0 +1,54 @@
+version: 1
+domain: android-clipboard
+groups:
+  resume:
+    modules: [Resume]
+    cases:
+      - name: normal
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT CurrentRead BaselineOnly Aligned
+          PROPERTY Progress
+      - name: retained
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Aligned is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "retain"
+          INVARIANT Aligned
+      - name: late
+        kind: mutate
+        allow_terminal: true
+        target: Invariant CurrentRead is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "late"
+          INVARIANT CurrentRead
+      - name: paused
+        kind: mutate
+        allow_terminal: true
+        target: Invariant BaselineOnly is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "upload"
+          INVARIANT BaselineOnly
+      - name: skipped
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Aligned is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "skip"
+          INVARIANT Aligned
+      - name: lost
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRecovery is violated
+        config: |
+          SPECIFICATION Spec
+          CONSTANT Fault = "none"
+          INVARIANT NoRecovery

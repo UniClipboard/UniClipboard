@@ -720,6 +720,23 @@ refresh the open page on failure and reconnection without polling.
 While monitoring remains enabled, foreground and background transitions keep
 the Shizuku polling baseline so a copy made during the transition can be
 observed by the next poll.
+When Android suspends the Engine, the host retires the clipboard epoch and
+discards pending reads from that monitor generation. When the user relies
+on foreground capture alone, returning to the app still admits a new copy
+made while away. When background sending was paused, a copy at
+or before the resume time, or an initial snapshot without a timestamp, only
+establishes the new baseline. A newer first copy can enter history immediately.
+The host confirms sequence advances after Engine acknowledgement. If the
+result is uncertain, it attempts one baseline with the same content without
+resubmitting the change. If that baseline also fails, a subsequent active
+receive retries it before requesting a ticket. Capture suppresses replay of
+the unconfirmed copy by version or, if unavailable, fingerprint. A distinct
+fresh copy can establish an empty baseline and then submit its change.
+Automatic writes still require the live clipboard
+version check. After three consecutive background failures the host requests
+a separate clipboard alert. Shizuku poll errors and inaccessible image
+sources count only for a current read. Receiving alone keeps the alert
+active until recovery, suspension or both directions being disabled.
 The Android host marks the screen non-interactive on screen-off. It checks
 power and keyguard state again on screen-on and user-present. On Android 13
 and later the receiver is exported for these three protected broadcasts

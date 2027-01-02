@@ -43,7 +43,8 @@ import java.util.concurrent.TimeUnit
  */
 internal class OverlayClipboardController(
   private val appContext: Context,
-  private val onBackgroundClipCaptured: (AndroidClipSnapshot) -> Unit,
+  private val observation: ClipboardObservation,
+  private val onBackgroundClipCaptured: (AndroidClipSnapshot, Long) -> Unit,
   private val canReadAutomatically: () -> Boolean,
   private val onMonitorStateChanged: (() -> Unit)? = null,
 ) {
@@ -102,10 +103,11 @@ internal class OverlayClipboardController(
       if (!shouldRunPollTick()) return
       if (!pollReadInFlight && hasOverlayPermission() && canReadAutomatically()) {
         pollReadInFlight = true
+        val generation = observation.generation
         readSnapshotAsync("poll") { snapshot, _ ->
           pollReadInFlight = false
           if (snapshot != null && snapshot !is AndroidClipSnapshot.Empty) {
-            onBackgroundClipCaptured(snapshot)
+            onBackgroundClipCaptured(snapshot, generation)
           }
         }
       }
@@ -140,13 +142,14 @@ internal class OverlayClipboardController(
   private val deniedReadRetryRunnable = Runnable { readFromLogcatTrigger() }
 
   private fun readFromLogcatTrigger() {
-    if (!eventMonitorDesired || appInForeground) return
+    if (!eventMonitorDesired || appInForeground || !screenInteractive) return
     if (!hasOverlayPermission() || !canReadAutomatically()) return
     val generation = deniedReadGeneration
+    val session = observation.generation
     readSnapshotAsync("logcat") { snapshot, denied ->
       if (snapshot != null && snapshot !is AndroidClipSnapshot.Empty) {
         deniedReadRetries = 0
-        onBackgroundClipCaptured(snapshot)
+        onBackgroundClipCaptured(snapshot, session)
       } else if (denied && generation == deniedReadGeneration &&
         deniedReadRetries < DENIED_READ_MAX_RETRIES
       ) {
@@ -200,6 +203,9 @@ internal class OverlayClipboardController(
         removePersistentOverlay()
       } else {
         reconcilePollingLoop(immediate = becameInteractive)
+        if (becameInteractive && eventMonitorDesired && observation.resumeAt != 0L && hasReadLogsPermission()) {
+          readFromLogcatTrigger()
+        }
       }
     }
   }
@@ -230,6 +236,9 @@ internal class OverlayClipboardController(
       return
     }
     startLogcatSupervisor()
+    if (observation.resumeAt != 0L && screenInteractive) mainHandler.post {
+      if (observation.resumeAt != 0L) readFromLogcatTrigger()
+    }
   }
 
   fun stopEventMonitor() {

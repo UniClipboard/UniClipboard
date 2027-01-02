@@ -1,5 +1,7 @@
 ---
 paths:
+  - tools/bench/cmd/unic-bench/press.go
+  - tools/bench/cmd/unic-bench/press_run.go
   - tools/bench/internal/mobilebench
   - tools/bench/build-ios-welcome.sh
   - tools/bench/build-android-home.sh
@@ -302,3 +304,70 @@ go test ./tools/bench/...
 Offline comparisons require both sides of the same paired run. Verify
 checksums before use. Quick returns `insufficient_evidence`. Standard pairs
 report `unassessed` without a regression threshold. RSS is diagnostic only.
+
+## Offline press export
+
+Use `./bench press` for internal review. It never contacts a store or device.
+Help exits 0, malformed arguments exit 2 and rejected evidence exits 5.
+Keep private inputs under `.artifacts/mobile-performance/assets/` in separate
+directories per build. Use trusted [release candidates](../contracts/release-mobile-contract.md#mobile-candidates).
+Verify the workflow run, attempt, source commit and checksums before import.
+For Expo `ios/v3.9.0-build.272`, match `UniClipboard.ipa` against the signed
+candidate job's `candidate.json`. For SwiftUI use the corresponding Release
+device archive export from the iOS workflow. Record candidate status separately
+from publication. Never strip an architecture, rezip a simulator app or treat
+uncompressed ZIP entries as installed bytes. For Android use `candidate.json`
+and the matching direct arm64 APK, the ABI-specific receipt for other APKs,
+or `aab-candidate.json` and the Play bundle. Keep each file's original name.
+
+Set `old`, `new`, `apk1`, `apk2` to the four receipt paths and `run` to a
+complete paired `run-*` directory. Omit absent groups. Use a single receipt
+for an unmatched version. Repeat `--run` for other independent pairs.
+
+```bash
+set -eu
+./bench compare "$run/base.json" "$run/candidate.json" --json
+dir=$(./bench press --size "$old,$new" --size "$apk1,$apk2" --run "$run")
+(cd "$dir" && shasum -a 256 -c SHA256SUMS)
+cat "$dir/简报.md"
+go test -count=1 ./tools/bench/...
+```
+
+For a device estimate, keep the private source export at
+`$old.delivery.source` alongside `$old.delivery.json` (repeat for the other
+receipt). Transcribe a single device and OS row, omit missing fields and
+use positive integer bytes. Record the original unit and conversion with
+the source. Use decimal MB × 1,000,000 or MiB × 1,048,576. Have a second
+reader check the row and rounding. The tool verifies file digests and scope,
+not the transcription or vendor signature. Use only model names, no device
+identifiers. Example fields with synthetic placeholders follow.
+
+```json
+{
+  "source": "app-store-connect",
+  "source_sha256": "<sha256 of private export>",
+  "package_sha256": "<artifact.sha256>",
+  "device": "iPhone16,1",
+  "os": "iOS 26.5",
+  "install_bytes": 12345678,
+  "download_bytes": 7654321
+}
+```
+
+IPA estimates accept `app-store-connect` or `app-thinning`. AAB estimates
+accept `play-console` or `bundletool` (download only for bundletool).
+Direct APKs have no Play estimate. Require the same format, ABI, source,
+model and OS for differences. Raw file sizes always refer to one intact
+artifact per build. Missing estimates stay NOT_RUN.
+
+Each invocation creates `.artifacts/mobile-performance/export-*/press/`.
+Read `简报.md` with `evidence.json`. Match receipt and package digests or
+the original `SHA256SUMS` digest and run IDs. Check every round including
+warmup against `samples.json`. The exporter replays memory and timing,
+uses the verified `round.json` observations for interactions, pools measured
+rounds and repeats the offline comparison. It rejects Quick, self-pairs,
+incomplete runs, checksum failures and mismatched reports. Inspect the
+original frame tables separately when auditing the native instrument.
+Repeat the command and compare both exports' checksums. Keep unfavorable
+changes and ranges. Unassessed simulator observations establish no product
+improvement or physical-device performance. Review locally before sharing.

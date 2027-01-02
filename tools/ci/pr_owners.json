@@ -1,6 +1,7 @@
 {
   "tools/bench/internal/mobilebench": {
     "inputs": [
+      "tools/release/mobile.py", ".github/workflows/release-ios.yml", ".github/workflows/release-android.yml",
       "app/mobile/e2e/perf/",
       "app/mobile/e2e/fixtures/perf/",
       "e2e/mobile/device.mjs", "e2e/mobile/source.mjs", "e2e/mobile/bun.lock",

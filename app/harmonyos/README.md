@@ -180,7 +180,10 @@ When configuring the test version, CI requests a share link
 ([`needShareLink: 1`](https://developer.huawei.com/consumer/cn/doc/doccenter-connect-api/agc-publish-api-data-testtaskinfo-0000002648371004)).
 It binds the existing group without adding members or sending notifications.
 Keep the group empty until testers are authorized.
-Copy the link from the Huawei console and share it only with authorized testers.
+Copy the share link from the Huawei console. Before sharing the plain link,
+add the authorized testers to the Unic CI group. To invite testers by code
+instead, append `&invitationCode=<code>` to the link using a valid code for
+that group. Share either link only with authorized testers.
 Review the package and version IDs in the run summary and check the Huawei
 test version list. If upload or submission is uncertain, reconcile the IDs
 in Huawei before retrying. Resume an existing draft in the console. A fresh

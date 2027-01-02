@@ -202,7 +202,7 @@ To turn off every available content type in one direction, drag that arrow to an
 - **Control each network separately.** The **WAN** and **LAN** badges show the status of each path. Click the card and use the switch beside a path to pause or resume it. Unic keeps your direction settings. With multiple paths, you can also choose **Pause all paths** or **Resume all paths**.
 - **Choose what to sync.** Select **Both**, **Send only**, **Receive only** or **Do not sync** under a path. Click **By type** (shown as **Custom** when the directions differ) to set separate rules for text, images and files.
 - **Check a connection or identity.** Choose **Check Connection** or **Verify fingerprint** in the device panel. Use **Refresh Status** at the top to check all devices. Select **Sync channel status** at the bottom right of the map to see which channels are running.
-- **Reconnect one device.** Click the circular arrow at the top right of its card. If the map is zoomed out, open the device panel and click **Reconnect**. Unic immediately restarts direct connections to that device, which may interrupt active transfers. Pairing and sync settings stay the same.
+- **Reconnect one device.** First add and approve at least one sync path. Then click the circular arrow at the top right of the device card. If the map is zoomed out, open the device panel and click **Reconnect**. Unic immediately tries to reconnect. The device may stay offline, and active transfers may stop. Pairing and sync settings stay the same.
 - **Change the illustration.** Click **Device appearance** at the top of the panel, choose a template and color, then click **Apply**. Only this computer shows the change. The pixel cat in the sidebar and the device fingerprint stay the same.
 
 - On your phone, open **Devices** and tap a paired device. Each sync path has its own **Automatic sync** switch.
@@ -211,7 +211,7 @@ To turn off every available content type in one direction, drag that arrow to an
 
 Good to know about names and file limits:
 
-- **Device names.** Click the pencil at the top of the panel to rename a device. A nickname for another device appears only on this computer. Clear it to show the name the other device reports. Unic automatically reconnects after you change or clear a nickname. To change the name other devices see for this computer, select the center card and click the pencil.
+- **Device names.** Click the pencil at the top of the panel to rename a device. A nickname for another device appears only on this computer. Clear it to show the name the other device reports. Changing or clearing a nickname triggers a reconnect attempt and can interrupt active transfers. To change the name other devices see for this computer, select the center card and click the pencil.
 - **File size limits**: The cross-network file limit under **Settings → Sync** applies to automatic sends and cross-network receives. [LAN Direct](./sync) ignores the receiver's cross-network cap, though the receiver must still allow files. For external channels, see `auto_file_max_bytes` in the [Configuration Reference](../reference/configuration#plugins).
 
 ### In the CLI

@@ -13,9 +13,11 @@ internal class ClipboardObservation {
     private set
 
   private var pausedSending = false
+  private var unconfirmedCopy: String? = null
 
   fun reset(backgroundSending: Boolean = false) {
     pausedSending = backgroundSending
+    unconfirmedCopy = null
     epoch = ""
     sequence = 0L
     uncertain = false
@@ -30,6 +32,9 @@ internal class ClipboardObservation {
   }
 
   fun baselineOnly(copiedAt: Long): Boolean = resumeAt != 0L && copiedAt <= resumeAt
+
+  fun requiresBaseline(copiedAt: Long, version: String?, fingerprint: String): Boolean =
+    baselineOnly(copiedAt) || unconfirmedCopy == (version ?: fingerprint)
 
   inline fun prepareApply(automatic: Boolean, suspended: Boolean, recover: () -> Unit): Boolean {
     if (automatic && suspended) return false
@@ -50,14 +55,16 @@ internal class ClipboardObservation {
     uncertain = false
   }
 
-  fun <Result> advance(submit: (Long) -> Result): Result {
+  fun <Result> advance(copy: String? = null, submit: (Long) -> Result): Result {
     check(!uncertain && epoch.isNotEmpty())
     val next = sequence + 1L
     try {
       val result = submit(next)
+      unconfirmedCopy = null
       sequence = next
       return result
     } catch (error: Exception) {
+      unconfirmedCopy = copy
       uncertain = true
       throw error
     }

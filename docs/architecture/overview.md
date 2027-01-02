@@ -729,7 +729,10 @@ establishes the new baseline. A newer first copy can enter history immediately.
 The host confirms sequence advances after Engine acknowledgement. If the
 result is uncertain, it attempts one baseline with the same content without
 resubmitting the change. If that baseline also fails, a subsequent active
-receive retries it before requesting a ticket. Automatic writes still require the live clipboard
+receive retries it before requesting a ticket. Capture suppresses replay of
+the unconfirmed copy by version or, if unavailable, fingerprint. A distinct
+fresh copy can establish an empty baseline and then submit its change.
+Automatic writes still require the live clipboard
 version check. After three consecutive background failures the host requests
 a separate clipboard alert. Shizuku poll errors and inaccessible image
 sources count only for a current read. Receiving alone keeps the alert

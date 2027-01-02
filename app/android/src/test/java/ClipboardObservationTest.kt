@@ -53,6 +53,24 @@ class ClipboardObservationTest {
         assertTrue(position.prepareApply(automatic = true, suspended = false) { fail() })
     }
 
+    @Test fun failedRecoverySuppressesOnlyTheUnconfirmedCopy() {
+        for (version in listOf("version", null)) {
+            position.baseline("initial") {}
+            assertThrows(IllegalStateException::class.java) {
+                position.advance<Unit>(version ?: "old") { error("lost result") }
+            }
+            assertThrows(IllegalStateException::class.java) {
+                position.baseline("failed") { error("baseline unavailable") }
+            }
+            assertTrue(position.requiresBaseline(1L, version, "old"))
+            assertFalse(position.requiresBaseline(2L, version?.let { "new-version" }, "new"))
+            position.baseline("empty") {}
+            assertTrue(position.requiresBaseline(1L, version, "old"))
+            position.advance { assertEquals(2L, it) }
+            assertFalse(position.requiresBaseline(1L, version, "old"))
+        }
+    }
+
     @Test fun ambiguousSubmissionRequiresANewBaseline() {
         position.baseline("old") {}
         assertThrows(IllegalStateException::class.java) {

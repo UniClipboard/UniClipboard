@@ -1240,7 +1240,7 @@ internal object UnicEngineHost {
       val copyID = if (image) snap.version?.let(::imageCopyId) else null
       val freshImage = image && (explicit || (copyID != null && snap.version != observedClipboardVersion))
       if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
-      if (baselineOnly || (!explicit && (observation.uncertain || observation.baselineOnly(snap.copiedAtMs) ||
+      if (baselineOnly || (!explicit && (observation.requiresBaseline(snap.copiedAtMs, snap.version, fp) ||
           alreadyObservedBeforeRestart(ctx, snap.version)))) {
         setObservationBaseline(eng, leaseID)
         lastObservedFingerprint = fp
@@ -1345,7 +1345,7 @@ internal object UnicEngineHost {
       val changedWhileAway = (version == null || version != previous) &&
         (imageId != null || (fp != lastObservedFingerprint && fp != lastAppliedFingerprint))
       val predatesShareExit = baselineAfterShare && snap.copiedAtMs <= shareEndedAtMs
-      if (changedWhileAway && !predatesShareExit && !observation.uncertain && !observation.baselineOnly(snap.copiedAtMs) &&
+      if (changedWhileAway && !predatesShareExit && !observation.requiresBaseline(snap.copiedAtMs, version, fp) &&
         !alreadyObservedBeforeRestart(ctx, version)) {
         observeChange(eng, leaseID, imageId, version, fp)
       } else if (observation.epoch.isEmpty() || observation.uncertain || baselineAfterShare) {
@@ -2042,7 +2042,7 @@ internal object UnicEngineHost {
     explicit: Boolean = false, sendToken: CancelToken? = null,
   ): String {
     ensureEmptyObservationBaseline(eng)
-    return advanceObservation(eng, leaseID, {
+    return advanceObservation(eng, leaseID, version ?: fingerprint, {
       lastObservedFingerprint = fingerprint
       observedClipboardVersion = version
       localClipboardChanged = true
@@ -2060,9 +2060,9 @@ internal object UnicEngineHost {
   }
 
   internal fun <Result> advanceObservation(
-    eng: Engine, leaseID: String, recovered: () -> Unit = {}, submit: (Long) -> Result,
+    eng: Engine, leaseID: String, copy: String? = null, recovered: () -> Unit = {}, submit: (Long) -> Result,
   ): Result = try {
-    observation.advance(submit)
+    observation.advance(copy, submit)
   } catch (error: Exception) {
     try {
       setObservationBaseline(eng, leaseID)

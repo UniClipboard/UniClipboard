@@ -122,8 +122,11 @@ checks the pinned SHA-256 before launch and again after resume. Generated
 previews may accumulate during that launch.
 
 The monotonic clock starts immediately before each `simctl launch` call.
-The first successful foreground accessibility observation must show a closed
-Add menu and the expected history. D2 requires the leading cards 499, 498
+Poll until a foreground accessibility observation shows a closed Add menu
+and the expected history. Record visible time only on that first match.
+Earlier incomplete or stale observations cannot stop the clock. The
+checkpoint fails if no match arrives within the polling window.
+D2 requires the leading cards 499, 498
 and 497 in order. A screen image, welcome controls, an alert or a truncated
 tree cannot prove readiness. The driver taps Add and requires enabled
 camera, file and clipboard actions before recording interactive time.
@@ -135,8 +138,12 @@ observed readiness and cannot establish first frame time.
 After the restart, the sampler reads footprint and RSS once per second
 from 30 through 35 seconds. Each counter contributes one median per round.
 The driver verifies home again, presses the system Home button, waits one
-second and requires observe-only access to report `OBSERVATION_UNAVAILABLE`
-while the process remains alive. Foregrounding must return the original PID.
+second and polls the XCTest runner for `runningBackground` or
+`runningBackgroundSuspended` on the bound device and bundle. A foreground
+observation can be transitional. Allow up to ten reads within 15 seconds
+without another button press. Missing runner state, an exited app or an
+unavailable snapshot cannot prove backgrounding. Check `background_state`
+and `background_observations` in the raw flow. Foregrounding must return the original PID.
 The executable and process start tick must match through the second menu
 interaction. This checks a short background transition without requiring
 the process to be suspended.

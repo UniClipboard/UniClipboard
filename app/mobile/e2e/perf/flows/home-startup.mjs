@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
-import { iosTestContainer } from "../../../../../e2e/mobile/device.mjs";
+import { iosTestContainer, shell } from "../../../../../e2e/mobile/device.mjs";
 import verifyWelcome, { foreground, observer } from "./welcome-memory.mjs";
 
 export const title = "iOS completed setup checkpoint";
@@ -46,6 +46,23 @@ export function home(data, dataset) {
     cards[position]?.identifier === `history-card-bench-${index}`);
 }
 
+export async function background(drive, target, pause = delay) {
+  drive("home");
+  await pause(1000);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const app = drive("appstate");
+    if (app.source !== "runner" || app.appBundleId !== shell.ios || app.device_udid !== target) {
+      throw new Error("unverified app state");
+    }
+    if (["runningBackground", "runningBackgroundSuspended"].includes(app.state)) {
+      return { state: app.state, observations: attempt + 1 };
+    }
+    if (app.state !== "runningForeground") throw new Error("lost process");
+    await pause(200);
+  }
+  throw new Error("still foreground");
+}
+
 async function execute(action, target, dataset) {
   if (action === "seed" || action === "verify") {
     const { history } = await import("../../fixtures/perf/history.mjs");
@@ -86,10 +103,7 @@ async function execute(action, target, dataset) {
       await until(data => home(data, dataset));
       break;
     case "background":
-      drive("home");
-      await delay(1000);
-      if (snapshot() !== null) throw new Error("still foreground");
-      break;
+      return background(drive, target);
     default:
       throw new Error("unknown checkpoint");
   }

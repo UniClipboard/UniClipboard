@@ -44,6 +44,8 @@ type homeProof struct {
 	Restart    milestones `json:"restart"`
 	Resume     milestones `json:"resume"`
 	Background bool       `json:"background"`
+	State      string     `json:"background_state"`
+	Checks     int        `json:"background_observations"`
 	Verified   bool       `json:"verified"`
 }
 
@@ -104,9 +106,18 @@ func (lab *Lab) measureHome(ctx context.Context, raw, executable, bundle string,
 	if err := lab.checkpoint(ctx, "visible", proof.Dataset); err != nil {
 		return nil, err
 	}
-	if err := lab.checkpoint(ctx, "background", proof.Dataset); err != nil {
-		return nil, err
+	backgroundCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	state, err := command(backgroundCtx, "node", lab.home, "background", lab.device, proof.Dataset)
+	cancel()
+	var observation struct {
+		State string `json:"state"`
+		Count int    `json:"observations"`
 	}
+	if err != nil || json.Unmarshal([]byte(state), &observation) != nil ||
+		(observation.State != "runningBackground" && observation.State != "runningBackgroundSuspended") || observation.Count < 1 || observation.Count > 10 {
+		return nil, errors.New("home background state not confirmed")
+	}
+	proof.State, proof.Checks = observation.State, observation.Count
 	if err := sameProcess(); err != nil {
 		return nil, err
 	}

@@ -50,7 +50,7 @@ func TestWelcomePage(t *testing.T) {
 	}
 	cmd := exec.Command("node", "--input-type=module", "-e", `
 import { welcome } from "./app/mobile/e2e/perf/flows/welcome-memory.mjs";
-import { home } from "./app/mobile/e2e/perf/flows/home-startup.mjs";
+import { home, background } from "./app/mobile/e2e/perf/flows/home-startup.mjs";
 import assert from "node:assert/strict";
 const page = {
   appBundleId: "app.uniclipboard.UniClipboard.dev",
@@ -71,6 +71,15 @@ for (const nodes of [[menu], [menu,empty], [menu,...[...cards].reverse()], [menu
   assert.equal(home({...page,nodes},"D2"),false);
 }
 assert.equal(home({...history, observation:{...page.observation,activationPerformed:true}},"D2"),false);
+const app = {appBundleId:page.appBundleId,source:"runner",device_udid:"test",state:"runningBackground"};
+const states = [{...app,state:"runningForeground"},app];
+const pause = async () => {};
+assert.deepEqual(await background(action => action === "home" ? null : states.shift(), "test", pause),
+  {state:"runningBackground", observations:2});
+for (const invalid of [{source:"session"},{device_udid:"other"},{appBundleId:"other"},
+  {state:"runningForeground"},{state:"notRunning"},{state:"unknown"}]) {
+  await assert.rejects(background(() => ({...app,...invalid}), "test", pause));
+}
 for (const override of [
   {nodes:[]}, {nodes:page.nodes.slice(1)}, {appBundleId:"other"}, {nodes:[...page.nodes,{type:"Alert"}]},
   {observation:{...page.observation,activationPerformed:true}}, {observation:{...page.observation,appState:"background"}}

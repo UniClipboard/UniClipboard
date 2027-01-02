@@ -714,6 +714,10 @@ devices follow an oval. Seven and eight use smaller portraits and targets.
 During a copy drag, hovering for 500 ms over an available side arrow turns
 the page. Leaving the edge or dropping there cancels the pending turn.
 Only an avatar can submit. Busy windows disable both paging controls.
+Before submission, each label shows a connection snapshot. During a send,
+the selected device shows route selection until the operation reports its
+transport. A Relay route on a LAN target shows the switch to Relay.
+History and Audit also distinguish target identity from actual transport.
 The progress ring follows one continuous path around the avatar. Once the
 remote device receives the item or the relay stores it, a check replaces
 only that avatar and its badge. Over 350 ms the portrait shrinks and fades,

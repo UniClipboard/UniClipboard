@@ -236,6 +236,10 @@ If both devices have approved LAN Direct and both LAN and P2P connections are av
 - **If the item qualifies for Hybrid Relay**, the direct connection checks share a **100 ms** limit. If the last P2P path check has expired, Unic rechecks the existing connection once within that limit. The first confirmed direct path wins, with LAN Direct preferred in a tie. If neither path confirms a direct connection in time, Unic prefers Hybrid Relay.
 - **If the item can’t use Hybrid Relay**, the LAN check can take up to **500 ms**. Unic can still use a P2P connection allowed by your settings, even if it goes through DERP.
 
+The LAN check includes waiting for a reply and verifying permission on your device. If Unic switches routes, it also checks permission for the new route. This can add time before the transfer starts.
+
+In desktop history, expand an item’s sync status to see the result for each device. If Unic first selected LAN Direct, the label beside the device name shows whether the send used LAN Direct, P2P, Relay, or both P2P and Relay. To see whether P2P connected directly, check the [Local Audit Log](./audit-log).
+
 ### When a transfer stalls or slows down
 
 For transfers split into chunks, Unic can send missing chunks through [Hybrid Relay](./hybrid-relay#how-it-works). This can happen if P2P disconnects, makes no progress for 3 seconds, goes 30 seconds without verifying a new chunk, or stays significantly slower than the relay.

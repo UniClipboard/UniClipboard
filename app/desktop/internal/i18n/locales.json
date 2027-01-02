@@ -1,4 +1,32 @@
 {
+  "正在选择传输路径": {
+    "en": "Choosing route",
+    "ja": "経路を選択中",
+    "pt-BR": "Escolhendo rota",
+    "ru": "Выбор пути",
+    "de": "Wegsuche"
+  },
+  "已切换到中转": {
+    "en": "Switched to Relay",
+    "ja": "中継に切替済み",
+    "pt-BR": "Via retransmissor",
+    "ru": "Через реле",
+    "de": "Über Relay"
+  },
+  "局域网探测超时": {
+    "en": "LAN check timed out",
+    "ja": "LAN 確認がタイムアウトしました",
+    "pt-BR": "Tempo da verificação de LAN esgotado",
+    "ru": "Время проверки LAN истекло",
+    "de": "Zeitlimit für LAN-Prüfung erreicht"
+  },
+  "传输路径未知": {
+    "en": "Route unknown",
+    "ja": "経路不明",
+    "pt-BR": "Rota desconhecida",
+    "ru": "Путь неизвестен",
+    "de": "Weg unbekannt"
+  },
   "离线可中转": {
     "en": "Offline · relay available",
     "ja": "オフライン・中継可",

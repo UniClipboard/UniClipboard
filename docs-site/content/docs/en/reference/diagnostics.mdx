@@ -46,6 +46,12 @@ If a send fails, search the local logs for `sync.peer_send` and check `stage` an
 - `submission` means the iOS keyboard or share sheet couldn’t queue the transfer.
 - `failure` means a transfer to one device failed or the device declined it. For `lan_unreachable`, check the network and [LAN Direct approval](../core-features/devices#enable-lan-direct-for-paired-devices) on both devices.
 
+If a send takes a long time to start, look for `stage=route` in `sync.peer_send`. The `route` field shows the selected path. Times are in milliseconds. A skipped step may have no timing.
+
+- `lan_ms` is the total time spent checking LAN Direct. If `lan_result=no_candidate`, no LAN connection qualified for this send.
+- `lan_network_ms` measures the wait for a LAN reply. `lan_db_wait_ms` measures the wait for the local database. `lan_auth_ms` covers the rest of the permission check. All three are included in `lan_ms`.
+- `fallback_ms` measures the switch to another route, including the new permission checks.
+
 To investigate duplicate items or Handoff sync, search the local logs for these two entries. Unic excludes them from telemetry. They contain no clipboard content, file names, or device identifiers.
 
 - In `history.decision`, `decision=exact_reuse` means Unic updated an existing match. The value `rich_echo` means it kept the rich text original. The field `group=joined` indicates that an image joined a group. Check `members` for the number of originals at that time. Temporarily enable local `debug` logging for details about skipped groups.

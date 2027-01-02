@@ -147,15 +147,17 @@ func ApplyReason(code api.Code) string {
 // PeerSendLog emits bounded structured peer-send stage timings.
 type PeerSendLog struct {
 	// Local-only evidence captured before fallback. Never include peer identifiers.
-	LANResult    string
-	LANTime      time.Duration
-	P2PPath      string
-	P2PDetail    string
-	logger       *slog.Logger
-	backend      api.DiagnosticBackend
-	kind         api.DiagnosticContentKind
-	started      time.Time
-	progressSeen bool
+	LANResult                      string
+	LANTime                        time.Duration
+	LANNetwork, LANDBWait, LANAuth time.Duration
+	FallbackStarted                time.Time
+	P2PPath                        string
+	P2PDetail                      string
+	logger                         *slog.Logger
+	backend                        api.DiagnosticBackend
+	kind                           api.DiagnosticContentKind
+	started                        time.Time
+	progressSeen                   bool
 }
 
 func NewPeerSendLog(logger *slog.Logger, backend api.DiagnosticBackend, kind api.DiagnosticContentKind, started time.Time) *PeerSendLog {
@@ -195,6 +197,9 @@ func (l *PeerSendLog) record(ctx context.Context, stage string, elapsed time.Dur
 	size := 4 + len(fields)
 	if stage == "route" || stage == "failure" {
 		size += 4
+		if l.LANNetwork > 0 {
+			size += 4
+		}
 	}
 	attrs := make([]slog.Attr, 0, size)
 	attrs = append(attrs,
@@ -206,6 +211,20 @@ func (l *PeerSendLog) record(ctx context.Context, stage string, elapsed time.Dur
 	if stage == "route" || stage == "failure" {
 		if l.LANResult != "" {
 			attrs = append(attrs, slog.String("lan_result", l.LANResult), slog.String("lan_ms", strconv.FormatInt(l.LANTime.Milliseconds(), 10)))
+		}
+		addMS := func(key string, d time.Duration) {
+			attrs = append(attrs, slog.String(key, strconv.FormatInt(d.Milliseconds(), 10)))
+		}
+		if l.LANNetwork > 0 {
+			addMS("lan_network_ms", l.LANNetwork)
+		}
+		if l.LANDBWait+l.LANAuth > 0 {
+			addMS("lan_db_wait_ms", l.LANDBWait)
+			addMS("lan_auth_ms", l.LANAuth)
+		}
+		if stage == "route" && !l.FallbackStarted.IsZero() {
+			addMS("fallback_ms", time.Since(l.FallbackStarted))
+			l.FallbackStarted = time.Time{}
 		}
 		if syncdiag.Path(l.P2PPath) {
 			attrs = append(attrs, slog.String("initial_p2p_path", l.P2PPath))

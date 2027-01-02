@@ -10,6 +10,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -187,12 +188,21 @@ func (b *PeerBackend) alternative(ctx context.Context, peer string, v BackendVie
 // The independently authorized backend reports to the existing device target.
 type deviceReporter struct {
 	DispatchReporter
-	target Target
-	source *PeerBackend
+	target    Target
+	source    *PeerBackend
+	lanResult string
 }
 
 func (r deviceReporter) Report(_ Target, update Update) {
 	update.source = r.source
+	if update.Route != "" {
+		switch lan.ProbeResult(r.lanResult) {
+		case lan.ProbeTimeout:
+			update.routeReason = audit.ReasonTimeout
+		case lan.ProbeConnectionLost:
+			update.routeReason = audit.ReasonLANUnreachable
+		}
+	}
 	r.DispatchReporter.Report(r.target, update)
 }
 
@@ -270,7 +280,9 @@ func (d *peerTarget) preferLAN(ctx context.Context, link *lan.Approved) bool {
 		}
 	}()
 	started := time.Now()
-	result := link.Reachable(ctx, setup, ready)
+	var timing lan.ProbeTiming
+	result := link.Reachable(ctx, setup, ready, &timing)
+	d.log.LANNetwork, d.log.LANDBWait, d.log.LANAuth = timing.Network, timing.DBWait, timing.Authorization
 	d.log.LANTime = time.Since(started)
 	d.log.LANResult = string(result)
 	if result == lan.ProbeConnected {
@@ -291,6 +303,7 @@ func (d *peerTarget) preferLAN(ctx context.Context, link *lan.Approved) bool {
 }
 
 func (d *peerTarget) fallback(ctx context.Context, unavailable error) (Fact, error) {
+	d.log.FallbackStarted = time.Now()
 	peer := d.key.ID
 	binding, rev, ok := d.b.TrustedBinding(peer)
 	if ctx.Err() != nil {
@@ -332,7 +345,7 @@ func (d *peerTarget) fallback(ctx context.Context, unavailable error) (Fact, err
 		next.dispatcher, _ = b.pb.(plugin.PeerDispatcher)
 		next.expiredDirect, next.checked = d.expiredDirect, d.checked
 		// Keep the selected instance on the original target's final report.
-		d.h = deviceReporter{d.h, d.key, b}
+		d.h = deviceReporter{d.h, d.key, b, d.log.LANResult}
 		next.h = d.h
 		next.queued, next.log = d.queued, d.log
 		next.clip.TraceParent = d.clip.TraceParent

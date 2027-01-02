@@ -139,14 +139,14 @@ def wait(run, deadline):
 
 
 def wait_for_current(run, deadline, source, intent, anchor):
-    outcome = wait(run, deadline)
-    state = read()[1]
-    # A joint claim can replace either an existing run or our own dispatch.
-    proof = latest(state, source, intent)
-    if proof and proof["status"] == "running" and proof["run"] != run:
-        run = proof["run"]
+    # A platform run may be superseded by mobile and then by both.
+    while True:
         outcome = wait(run, deadline)
         state = read()[1]
+        proof = latest(state, source, intent)
+        if not proof or proof["status"] != "running" or proof["run"] == run:
+            break
+        run = proof["run"]
     if outcome != "success" and not green(state, source, intent, anchor):
         raise RuntimeError(f"verification {run} ended with {outcome}")
     return state

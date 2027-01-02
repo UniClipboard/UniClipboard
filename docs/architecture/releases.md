@@ -246,7 +246,10 @@ concurrently. The claim, record and repair jobs share the
 latest state inside the group and retain the expected-head check. Long
 build and test jobs do not hold that group. Each reusable package workflow
 queues callers for the same SHA. All waits share a 110-minute deadline.
-A joint claim supersedes older single-product claims without deleting them.
+A broader claim supersedes narrower claims without deleting them.
+After each run finishes, the gate rereads the ledger and waits for any
+replacement under the original deadline, including a platform run
+superseded first by mobile and then by all products.
 Their finalizers may still record their own results. A later joint failure
 prevents reuse of those older receipts.
 

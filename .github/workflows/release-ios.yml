@@ -171,7 +171,7 @@ jobs:
         run: |
           source "$RUNNER_TEMP/ios_signing.sh"
           gem install xcodeproj -v 1.27.0 --no-document
-          ruby -rjson -rxcodeproj -e 'abort unless Xcodeproj::VERSION == "1.27.0"'
+          ruby -e 'gem "xcodeproj", "= 1.27.0"; require "xcodeproj"'
           if [[ "${{ inputs.publish }}" == true ]]; then
             xcrun altool --version
           fi
@@ -205,9 +205,16 @@ jobs:
           source "$RUNNER_TEMP/ios_signing.sh"
           config=$(python3 -B tools/release/mobile.py config)
           python3 -B app/ios/Config/distribution.py <<< "$config" > "$RUNNER_TEMP/Distribution.xcconfig"
-          ruby -rjson -rxcodeproj - "$signing/profiles.json" "$signing/export.plist" "$(jq -er .ios.application_id <<< "$config")" <<'RUBY'
+          # Xcodeproj rewrites the project. Keep the verified checkout clean for record-candidate.
+          test -z "$(git status --porcelain)"
+          ditto app/ios "$signing/ios"
+          ditto app/mobile/locales "$signing/mobile/locales"
+          project="$signing/ios/Unic.xcodeproj"
+          ruby -rjson - "$signing/profiles.json" "$signing/export.plist" "$(jq -er .ios.application_id <<< "$config")" "$project" <<'RUBY'
+          gem "xcodeproj", "= 1.27.0"
+          require "xcodeproj"
           data = JSON.parse(File.read(ARGV[0]))
-          project = Xcodeproj::Project.open('app/ios/Unic.xcodeproj')
+          project = Xcodeproj::Project.open(ARGV.fetch(3))
           seen = []
           project.targets.each do |target|
             target.build_configurations.select { |c| c.name == 'Release' }.each do |configuration|
@@ -230,7 +237,7 @@ jobs:
           }, ARGV[1])
           RUBY
           archive="$RUNNER_TEMP/UniClipboard.xcarchive"
-          xcodebuild -project app/ios/Unic.xcodeproj -scheme Unic \
+          xcodebuild -project "$project" -scheme Unic \
             -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" \
             -xcconfig "$RUNNER_TEMP/Distribution.xcconfig" "UNIC_SHORTCUT_URL=$IOS_CLIPBOARD_SHORTCUT_URL" \
             COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \

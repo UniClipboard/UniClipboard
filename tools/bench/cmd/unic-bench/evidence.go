@@ -47,6 +47,9 @@ func (r *receipt) summarize(dir, side string) (*report.Report, error) {
 				rep.Fixture = report.FixtureInfo{Preset: w.Dataset, ManifestSHA256: expected.SHA256, TextCount: expected.Texts, ImageCount: expected.Images}
 			}
 			rep.Environment.OSVersion = r.Mobile.Host + "/" + r.Mobile.Runtime + "/" + r.Mobile.Model
+			if r.Mobile.Display != "" {
+				rep.Environment.OSVersion += "/" + r.Mobile.Display
+			}
 		}
 		rounds := make([][]sample.Metric, w.Repetitions)
 		for i := range rounds {

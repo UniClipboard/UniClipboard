@@ -39,6 +39,9 @@ func (lab *Lab) Run(ctx context.Context, side, out, dataset string) (result []sa
 	if err := os.MkdirAll(raw, 0o700); err != nil {
 		return nil, err
 	}
+	if Android(lab.Scenario) {
+		return lab.androidRound(ctx, side, raw)
+	}
 	record := proof{Build: lab.Builds[side]}
 	defer func() {
 		data, marshalErr := json.Marshal(record)
@@ -82,6 +85,24 @@ func (lab *Lab) Run(ctx context.Context, side, out, dataset string) (result []sa
 		return nil, err
 	}
 	record.Start = initial.StartTicks
+	if Action(lab.Scenario) != "" {
+		if err := lab.checkpoint(ctx, "visible", dataset); err != nil {
+			return nil, err
+		}
+		metrics, roundErr := lab.observe(ctx, side, raw, strconv.Itoa(record.PID))
+		final, confirmErr := confirm(ctx, record.PID, executable)
+		if confirmErr != nil || final.StartTicks != record.Start {
+			return nil, errors.Join(roundErr, errors.New("interaction process replaced"))
+		}
+		if err := lab.checkpoint(ctx, "visible", dataset); err != nil {
+			return nil, errors.Join(roundErr, err)
+		}
+		if err := lab.fixture(ctx, record.Home, "verify"); err != nil {
+			return nil, errors.Join(roundErr, err)
+		}
+		record.Home.Verified = true
+		return metrics, errors.Join(roundErr, checkHost(ctx))
+	}
 	if record.Home != nil {
 		return lab.measureHome(ctx, raw, executable, bundle, initial, record.Home, issued)
 	}

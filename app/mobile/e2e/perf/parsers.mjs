@@ -5,6 +5,10 @@
  *   - iOS `xcrun xctrace` ("Animation Hitches" template) exported XML
  */
 
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 export const DEFAULT_BUDGETS = {
   android: {
     maxJankyPct: 5.0,
@@ -23,6 +27,31 @@ export const DEFAULT_BUDGETS = {
 };
 
 const FROZEN_FRAME_MS = 700.0;
+
+export const traceLimitSeconds = 110;
+
+export function completeTraceWindow(seconds) {
+  return Number.isFinite(seconds) && seconds > 0 && seconds < traceLimitSeconds;
+}
+
+export function animationFrames(toc, read, elapsed, pid, raw) {
+  const hitch = findXctraceHitchSchema(toc);
+  const frame = ["animation-frames", "frames"].find(name => toc.includes(`schema="${name}"`));
+  if (!frame || !["hitches", "animation-hitches", "hitch-events"].includes(hitch) ||
+      !completeTraceWindow(elapsed)) throw new Error("missing animation tables or incomplete window");
+  const rows = schema => {
+    const helper = fileURLToPath(new URL("./animation.py", import.meta.url));
+    const output = raw ? [join(raw, schema + ".xml")] : [];
+    return JSON.parse(execFileSync("python3", ["-B", helper, schema, String(pid), ...output], {
+      input: read(schema), encoding: "utf8", stdio: "pipe", timeout: 10000, maxBuffer: 8 << 20,
+    }));
+  };
+  const rendered = rows(frame).length;
+  if (!rendered) throw new Error("no animation frames");
+  const durations = rows(hitch);
+  const total = durations.reduce((sum, value) => sum + value, 0);
+  return { rendered, elapsed, durations, hitchTimeRatioMsPerSec: total / elapsed };
+}
 
 /**
  * Extracts active display refresh rate (Hz) from `dumpsys display` or `dumpsys SurfaceFlinger`.
@@ -121,7 +150,7 @@ export function parseAndroidGfxInfo(rawText, refreshRateHz = 60) {
  * Frame duration = (FrameCompleted - IntendedVsync) / 1e6, skipping rows with Flags != 0
  * or invalid timestamps.
  */
-function parseGfxProfileData(rawText) {
+export function parseGfxProfileData(rawText) {
   const startMarker = "---PROFILEDATA---";
   const startIdx = rawText.indexOf(startMarker);
   if (startIdx === -1) return [];

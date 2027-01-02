@@ -393,6 +393,38 @@ func TestDisconnectedPeerSettlesFromConnectingToDisconnected(t *testing.T) {
 	t.Fatalf("peer did not settle to disconnected after %d attempts: %+v", attempts.Load(), st)
 }
 
+func TestOfflineRevisionChangeRestartsOnlySelectedDialer(t *testing.T) {
+	tr := &probeTransport{dialFn: func(context.Context, string) (net.Conn, error) {
+		return nil, errors.New("offline")
+	}}
+	b, _ := newRunningBackend(t, tr, 200*time.Millisecond)
+	b.mu.Lock()
+	state := b.st
+	b.mu.Unlock()
+	state.Peers = append([]rpc.StatePeer{state.Peers[0]}, rpc.StatePeer{ID: "peer-2", Address: "addr-2", TrustRevision: 1})
+	state.Revision++
+	if err := b.ApplyState(t.Context(), state); err != nil {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	first, second := b.dialers["peer-1"], b.dialers["peer-2"]
+	b.mu.Unlock()
+	state.Peers = append([]rpc.StatePeer(nil), state.Peers...)
+	state.Peers[0].TrustRevision++
+	state.Revision++
+	if err := b.ApplyState(t.Context(), state); err != nil {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if next := b.dialers["peer-1"]; next == nil || next == first || next.trustRevision != state.Peers[0].TrustRevision {
+		t.Fatal("offline peer kept the previous dial backoff")
+	}
+	if second == nil || b.dialers["peer-2"] != second {
+		t.Fatal("unrelated dialer restarted")
+	}
+}
+
 func TestOfflinePeerDoesNotFlickerOrSpamOnNetworkChangeAndRetries(t *testing.T) {
 	var attempts atomic.Int32
 	tr := &probeTransport{

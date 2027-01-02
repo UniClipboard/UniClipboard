@@ -2676,6 +2676,7 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 
 // dialer keeps one outgoing connection to a peer, with backoff.
 type dialer struct {
+	trustRevision rpc.U64
 	cancelAttempt context.CancelFunc // guarded by Backend.mu; only the current automatic transport dial
 	addr          string
 	cancel        context.CancelFunc
@@ -2759,10 +2760,13 @@ func (b *Backend) reconcile() {
 	}
 	for id, d := range b.dialers {
 		p, ok := want[id]
-		if !ok || p.Address != d.addr || (genChanged && !b.connectedLocked(id)) {
+		// An offline peer may be sleeping in backoff when a reset advances
+		// its revision. Replace only that dialer, even at the same address.
+		changed := !ok || p.Address != d.addr || p.TrustRevision != d.trustRevision
+		if changed || (genChanged && !b.connectedLocked(id)) {
 			d.cancel()
 			delete(b.dialers, id)
-			if !ok || p.Address != d.addr {
+			if changed {
 				delete(b.dialing, id)
 			} else if ds, has := b.dialing[id]; has && ds.owner == d {
 				ds.owner = nil
@@ -2828,7 +2832,7 @@ func (b *Backend) reconcile() {
 // keepDialing maintains an outgoing connection to p, with backoff.
 func (b *Backend) keepDialing(r *runState, p rpc.StatePeer, manual bool) {
 	ctx, cancel := context.WithCancel(r.ctx)
-	d := &dialer{addr: p.Address, cancel: cancel, wake: make(chan struct{}, 1)}
+	d := &dialer{trustRevision: p.TrustRevision, addr: p.Address, cancel: cancel, wake: make(chan struct{}, 1)}
 	b.mu.Lock()
 	if b.run != r || b.dialers[p.ID] != nil {
 		b.mu.Unlock()

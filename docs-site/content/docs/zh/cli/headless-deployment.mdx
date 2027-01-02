@@ -14,6 +14,8 @@ unic init
 unic daemon start
 ```
 
+在 FreeBSD 和 Linux 的本机桌面上，`unic daemon start` 会尝试访问系统剪贴板。要启动无头服务，请运行 [`unic daemon start --no-clipboard`](./reference#daemon)。
+
 如需在独立目录中运行隔离实例，可通过 [`UNIC_HOME`](../reference/environment) 指定数据目录并前台运行：
 
 ```sh
@@ -22,7 +24,7 @@ UNIC_HOME=/absolute/private/state unicd
 ```
 
 - 每个数据目录对应一个服务、一个设备身份与一份历史数据库。
-- 常驻运行的 `unicd` 不会被任何 `unic` 命令停止，所有 CLI 命令都会直接复用它。
+- CLI 命令会复用常驻运行的 `unicd`。
 - `unicd` 不加载任何图形界面库，默认以无头模式运行。
 - 无头主机没有系统剪贴板适配器，`history use`、`history action --apply`、`dev copy`、`dev paste` 不可用。内容接收不受影响，可通过 `unic history` 或 `unic recv list` 读取。
 
@@ -31,6 +33,8 @@ UNIC_HOME=/absolute/private/state unicd
 </Callout>
 
 ## 登录时自动启动
+
+FreeBSD 不支持 `unic service`。登录后请手动运行 `unic daemon start`。
 
 ```sh
 unic service enable

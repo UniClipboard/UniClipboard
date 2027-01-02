@@ -14,6 +14,8 @@ description: 获取 unic 与 unicd，了解数据目录与首次初始化。
 
 在搭载 Apple 芯片或 Intel 处理器的 Mac 上，官方发布的 `unic` 和 `unicd` 都需要 **macOS 13.0（Ventura）或更高版本**。
 
+在 **FreeBSD ARM64** 上，请选择“从源码构建”。目前没有适用于 FreeBSD 的 npm 包、官方压缩包或桌面版。
+
 <Tabs items={['npm', 'Homebrew', '压缩包', '从源码构建']}>
 <Tab value="npm">
 
@@ -55,6 +57,12 @@ cd UniClipboard
 go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd
 # 或使用 Makefile
 make build-headless
+```
+
+在 FreeBSD 上，请使用上面的 `go build` 命令。将两个程序放在同一目录。运行以下命令，让当前终端可以使用它们。
+
+```sh
+export PATH="$PWD/dist:$PATH"
 ```
 
 </Tab>
@@ -127,6 +135,8 @@ unic init --fresh      # 非交互跳过已知 v1 数据
 
 </Step>
 </Steps>
+
+在 FreeBSD 上导入 v1 数据时，请准备好原密码。Unic 无法从系统中读取该密码。
 
 ### 脚本初始化与常见问题
 

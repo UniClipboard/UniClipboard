@@ -14,6 +14,8 @@ unic init
 unic daemon start
 ```
 
+On a local FreeBSD or Linux desktop, `unic daemon start` tries to access the system clipboard. To start a headless service, run [`unic daemon start --no-clipboard`](./reference#daemon).
+
 To run an isolated instance in a custom state directory, set [`UNIC_HOME`](../reference/environment) and run `unicd` directly:
 
 ```sh
@@ -22,7 +24,7 @@ UNIC_HOME=/absolute/private/state unicd
 ```
 
 - Each data directory holds one service, one device identity, and one history database.
-- A persistent `unicd` is never stopped by any `unic` command; CLI commands reuse it directly.
+- CLI commands reuse a running `unicd`.
 - `unicd` loads no GUI libraries and runs headless by default.
 - Headless hosts have no system clipboard adapter, so `history use`, `history action --apply`, `dev copy`, and `dev paste` are unavailable. Receiving still works normally and items can be read with `unic history` or `unic recv list`.
 
@@ -31,6 +33,8 @@ Every new data directory must complete [initial setup](./installation#initial-se
 </Callout>
 
 ## Start at User Login
+
+FreeBSD does not support `unic service`. Run `unic daemon start` manually after login.
 
 ```sh
 unic service enable

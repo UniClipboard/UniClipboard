@@ -162,6 +162,8 @@ func declareOptions(fs *pflag.FlagSet, path string) {
 		migrateFlags(fs)
 	case "daemon start":
 		daemonStartFlags(fs, false)
+	case "daemon restart":
+		daemonClipboardFlag(fs)
 	case "daemon logs":
 		daemonLogsFlags(fs)
 	case "history list":

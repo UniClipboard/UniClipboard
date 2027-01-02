@@ -4,6 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
 
 	"github.com/uniclipboard/unic/engine"
 	engapi "github.com/uniclipboard/unic/engine/api"
@@ -102,6 +108,74 @@ const ReasonClipboardUnsupported = "clipboard_unsupported"
 
 func (c *Client) EnableDesktopClipboard(ctx context.Context) error {
 	return c.do(ctx, http.MethodPost, "/v1/desktop/clipboard/enable?auto_lan_review_v1=1", nil, nil)
+}
+
+// LocalClipboardDisplay is a session hint only. The daemon checks the
+// same hint against its own environment and opens the native board.
+func LocalClipboardDisplay() string {
+	if runtime.GOOS != "linux" && runtime.GOOS != "freebsd" {
+		return ""
+	}
+	if os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != "" {
+		return ""
+	}
+	wayland := strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY"))
+	if wayland != "" || strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") {
+		if runtime.GOOS != "linux" || wayland == "" {
+			return ""
+		}
+		if !filepath.IsAbs(wayland) {
+			dir := os.Getenv("XDG_RUNTIME_DIR")
+			if !filepath.IsAbs(dir) {
+				return ""
+			}
+			wayland = filepath.Join(dir, wayland)
+		}
+		return wayland
+	}
+	display := X11Display()
+	number, local := strings.CutPrefix(display, ":")
+	if !local {
+		return ""
+	}
+	server, screen, hasScreen := strings.Cut(number, ".")
+	if _, err := strconv.ParseUint(server, 10, 16); err != nil {
+		return ""
+	}
+	if hasScreen {
+		if _, err := strconv.ParseUint(screen, 10, 16); err != nil {
+			return ""
+		}
+	}
+	return display
+}
+
+// X11Display treats unix:N and :N as the same local X server.
+func X11Display() string {
+	display := os.Getenv("DISPLAY")
+	if strings.HasPrefix(display, "unix:") {
+		return strings.TrimPrefix(display, "unix")
+	}
+	return display
+}
+
+type AutoClipboardRequest struct {
+	Instance string `json:"instance"`
+	Display  string `json:"display"`
+	X11      string `json:"x11"`
+}
+
+// DesktopClipboardEnabled reports the retained adapter even while it reconnects.
+func (c *Client) DesktopClipboardEnabled(ctx context.Context, instance string) (enabled bool, err error) {
+	err = c.do(ctx, http.MethodGet, "/v1/desktop/clipboard/enable/auto?instance="+url.QueryEscape(instance), nil, &enabled)
+	return
+}
+
+// Use a distinct path so an older daemon cannot ignore the session check.
+func (c *Client) EnableAutoClipboard(ctx context.Context, instance, display string) error {
+	return c.do(ctx, http.MethodPost, "/v1/desktop/clipboard/enable/auto", AutoClipboardRequest{
+		Instance: instance, Display: display, X11: X11Display(),
+	}, nil)
 }
 
 func (c *Client) ApplyDesktopClipboard(ctx context.Context, id string, plain bool) (out ClipboardApplication, err error) {

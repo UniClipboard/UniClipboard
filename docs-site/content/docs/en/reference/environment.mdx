@@ -66,7 +66,7 @@ The CLI uses the first option that applies.
 |---|---|
 | macOS | `~/Library/Application Support/unic` |
 | Windows | `%AppData%\unic` |
-| Linux | `$XDG_CONFIG_HOME/unic`, defaulting to `~/.config/unic` |
+| Linux / FreeBSD | `$XDG_CONFIG_HOME/unic`, defaulting to `~/.config/unic` |
 | Linux (Snap) | `$SNAP_USER_COMMON/unic`, normally `~/snap/uniclipboard/common/unic` |
 
 On Linux, the Desktop AppImage launcher uses an existing `<AppImage filename>.unic` directory beside the AppImage when both `UNIC_HOME` and `UNIC_PROFILE` are unset. To use that directory from a separate terminal, set `UNIC_HOME` to the same path before running `unic`.

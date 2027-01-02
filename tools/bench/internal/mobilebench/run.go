@@ -15,12 +15,13 @@ import (
 )
 
 type proof struct {
-	Build   Build         `json:"build"`
-	PID     int           `json:"launch_pid"`
-	Start   uint64        `json:"start_ticks"`
-	Before  time.Duration `json:"welcome_before_ns"`
-	After   time.Duration `json:"welcome_after_ns"`
-	Stopped bool          `json:"stopped"`
+	Diagnostic bool          `json:"diagnostic_welcome"`
+	Build      Build         `json:"build"`
+	PID        int           `json:"launch_pid"`
+	Start      uint64        `json:"start_ticks"`
+	Before     time.Duration `json:"welcome_before_ns"`
+	After      time.Duration `json:"welcome_after_ns"`
+	Stopped    bool          `json:"stopped"`
 }
 
 func wait(ctx context.Context, start time.Time, second int) error {
@@ -47,10 +48,14 @@ func (lab *Lab) Run(ctx context.Context, side, out string) (result []sample.Metr
 		return nil, err
 	}
 	bundle := record.Build.Bundle
+	if err := lab.diagnose(ctx, bundle); err != nil {
+		return nil, err
+	}
+	record.Diagnostic = true
 	if err := checkHost(ctx); err != nil {
 		return nil, err
 	}
-	output, err := sim(ctx, "launch", lab.device, bundle, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN")
+	output, err := lab.launch(ctx, bundle)
 	start := time.Now()
 	if err != nil {
 		return nil, err
@@ -73,7 +78,7 @@ func (lab *Lab) Run(ctx context.Context, side, out string) (result []sample.Metr
 		return nil, err
 	}
 	if _, err = command(ctx, "node", lab.flow, "check", lab.device); err != nil {
-		return nil, errors.New("welcome not foreground before sampling")
+		return nil, errors.New("foreground welcome verification failed before sampling")
 	}
 	record.Before = time.Since(start)
 	if record.Before >= 5*time.Second {
@@ -102,7 +107,7 @@ func (lab *Lab) Run(ctx context.Context, side, out string) (result []sample.Metr
 		points = append(points, item)
 	}
 	if _, err = command(ctx, "node", lab.flow, "check", lab.device); err != nil {
-		return nil, errors.New("welcome not foreground after sampling")
+		return nil, errors.New("foreground welcome verification failed after sampling")
 	}
 	record.After = time.Since(start)
 	final, err := confirm(ctx, record.PID, executable)

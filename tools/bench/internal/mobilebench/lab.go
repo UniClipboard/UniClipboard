@@ -166,6 +166,11 @@ func (lab *Lab) install(ctx context.Context, side string) (string, error) {
 	if err != nil || current != build {
 		return "", errors.New("app changed during benchmark")
 	}
+	if lab.driver {
+		if _, err := sim(ctx, "uninstall", lab.device, build.Bundle); err != nil {
+			return "", errors.New("cannot reset welcome profile")
+		}
+	}
 	if _, err = sim(ctx, "install", lab.device, app(side)); err != nil {
 		return "", err
 	}
@@ -178,19 +183,32 @@ func (lab *Lab) install(ctx context.Context, side string) (string, error) {
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != build.SHA256 {
 		return "", errors.New("installed executable mismatch")
 	}
+	return executable, nil
+}
+
+func (lab *Lab) launch(ctx context.Context, bundle string) (string, error) {
+	return sim(ctx, "launch", lab.device, bundle, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN")
+}
+
+func (lab *Lab) diagnose(ctx context.Context, bundle string) error {
+	if _, err := lab.launch(ctx, bundle); err != nil {
+		return err
+	}
+	start := time.Now()
 	if !lab.driver {
 		lab.driver = true
-		if _, err = command(ctx, "node", lab.flow, "prepare", lab.device); err != nil {
-			return "", errors.New("prepare iOS observer failed")
-		}
-		if _, err = command(ctx, "node", lab.flow, "check", lab.device); err != nil {
-			return "", errors.New("initial welcome check failed")
-		}
-		if _, err = sim(ctx, "terminate", lab.device, build.Bundle); err != nil {
-			return "", err
+		if _, err := command(ctx, "node", lab.flow, "prepare", lab.device); err != nil {
+			return errors.New("prepare iOS observer failed")
 		}
 	}
-	return executable, nil
+	if err := wait(ctx, start, 5); err != nil {
+		return err
+	}
+	if _, err := command(ctx, "node", lab.flow, "check", lab.device); err != nil {
+		return errors.New("diagnostic welcome check failed")
+	}
+	_, err := sim(ctx, "terminate", lab.device, bundle)
+	return err
 }
 
 func confirm(ctx context.Context, pid int, executable string) (sampler.ProcessSample, error) {

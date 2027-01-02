@@ -19,7 +19,7 @@ the iOS 26.5 simulator runtime, Go, Node, Bun and CocoaPods. Use the same networ
 and display settings throughout. Disable Simulator clipboard sharing. Run one
 benchmark at a time. The lab creates an iPhone 16 Pro and accepts no existing
 device ID. `UNIC_IOS_LAB=create` explicitly authorizes creation and deletion.
-Leave the device untouched. The diagnostic launch expects Simplified Chinese.
+Leave the device untouched. The runner requests Simplified Chinese.
 
 From the runner checkout, choose the product commits independently of the
 harness. These examples reproduce the first SwiftUI control and Expo baseline.
@@ -72,8 +72,11 @@ are unsupported. The self-pair shows noise before comparing revisions.
 ## Evidence
 
 The driver prepares a separate observer session on the fresh simulator.
-Each round installs the selected app, checks its executable and launches in
-`zh-Hans` with locale `zh_CN`. Time zero is the return of `simctl launch`.
+Both products share a bundle ID. Before each subsequent round the lab removes
+the previous installation so no round upgrades or downgrades an existing
+profile. Each round installs the selected app, checks its executable, verifies
+a separate diagnostic welcome launch and terminates it. Both launches use
+`zh-Hans` with locale `zh_CN`. Time zero is the return of the second `simctl launch`.
 Outside the 5–20 second window, observe-only accessibility snapshots must
 show the foreground development bundle, first slide title and both enabled
 welcome controls without activation or an alert. Video stays off. Darwin

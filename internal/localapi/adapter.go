@@ -132,7 +132,7 @@ func LocalClipboardDisplay() string {
 		}
 		return wayland
 	}
-	display := strings.TrimPrefix(os.Getenv("DISPLAY"), "unix")
+	display := X11Display()
 	number, local := strings.CutPrefix(display, ":")
 	if !local {
 		return ""
@@ -149,6 +149,15 @@ func LocalClipboardDisplay() string {
 	return display
 }
 
+// X11Display treats unix:N and :N as the same local X server.
+func X11Display() string {
+	display := os.Getenv("DISPLAY")
+	if strings.HasPrefix(display, "unix:") {
+		return strings.TrimPrefix(display, "unix")
+	}
+	return display
+}
+
 type AutoClipboardRequest struct {
 	Instance string `json:"instance"`
 	Display  string `json:"display"`
@@ -158,7 +167,7 @@ type AutoClipboardRequest struct {
 // Use a distinct path so an older daemon cannot ignore the session check.
 func (c *Client) EnableAutoClipboard(ctx context.Context, instance, display string) error {
 	return c.do(ctx, http.MethodPost, "/v1/desktop/clipboard/enable/auto", AutoClipboardRequest{
-		Instance: instance, Display: display, X11: os.Getenv("DISPLAY"),
+		Instance: instance, Display: display, X11: X11Display(),
 	}, nil)
 }
 

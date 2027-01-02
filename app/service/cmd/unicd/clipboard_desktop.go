@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
@@ -42,7 +41,7 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, lifecycle
 		if r.URL.Path == autoPath {
 			var req api.AutoClipboardRequest
 			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req) != nil ||
-				req.Instance != state.ID || req.Display == "" || req.Display != api.LocalClipboardDisplay() || req.X11 != os.Getenv("DISPLAY") {
+				req.Instance != state.ID || req.Display == "" || req.Display != api.LocalClipboardDisplay() || req.X11 != api.X11Display() {
 				mu.Unlock()
 				http.Error(w, "daemon and CLI must share a local graphical session", http.StatusConflict)
 				return

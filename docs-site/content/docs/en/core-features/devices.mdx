@@ -175,6 +175,24 @@ If only one device has removed LAN access, Unic automatically sends a **Restore 
 
 If you declined or canceled a restore request, open the other device’s details on the device where you declined and choose **Allow restore requests again**. Repeat on both devices if both declined. You still need to approve the new request on each device.
 
+## Read device connection status
+
+Open **Devices** on desktop, iOS, Android or HarmonyOS. Check the dot at the bottom right of the other device’s avatar and the text below its name. Your own device has no connection dot.
+
+| Status in the device list | What it means and what to do |
+|---|---|
+| Green · **Online** | At least one approved, enabled path is connected. Select the device to see its paths. |
+| Blue · **Connecting** | No path has connected yet. Keep Unic open on both devices while it tries to connect. |
+| Orange · Request awaiting review | Open the request and compare the [pixel cat and full fingerprint](#using-the-pixel-cat--fingerprint-check) on both devices. Approve only if they match. |
+| Gray · **Offline** | All enabled paths are disconnected. Check both network connections and open Unic on the other device. |
+| Gray · **Paused** | All approved paths are turned off. Check the main sync switch, the device’s path switches and your [custom transport policy](./sync#advanced-custom-transport-policy-developer-options). |
+| Gray · **No paths** (**No connection** on mobile) | No sync path has been approved. Check both devices for pending requests. |
+| Gray · **Unknown** | Unic can’t confirm the connection yet. Click **Refresh Status** on desktop or refresh the device list on mobile. |
+
+The overview counts each paired remote device once. It excludes this device, external channels and pending requests. For example, if your phone switches to cellular data, your computer still appears **Online** as long as cross-network sync stays connected. In desktop device details, **Online · 1/2** means one of two approved paths is connected.
+
+[Hybrid Relay](./hybrid-relay) may be available even when a device is offline. To confirm delivery, open the [item details](./sync#what-happens-on-a-copy) on the sending device.
+
 ## Manage Devices & Pause Sync
 
 You can inspect connection health, pause syncing with one device, or set separate send/receive rules for text, images, and files from Desktop, Mobile, or CLI.
@@ -199,15 +217,13 @@ To turn off every available content type in one direction, drag that arrow to an
 
 **Manage paths and devices**
 
-- **Control each network separately.** The **WAN** and **LAN** badges show the status of each path. Click the card and use the switch beside a path to pause or resume it. Unic keeps your direction settings. With multiple paths, you can also choose **Pause all paths** or **Resume all paths**.
+- **Control each network separately.** A checkmark beside **WAN** or **LAN** means that path is enabled. Click the card to see whether it’s connected. Use the switch beside a path to pause or resume it. Unic keeps your direction settings. With multiple paths, you can also choose **Pause all paths** or **Resume all paths**.
 - **Choose what to sync.** Select **Both**, **Send only**, **Receive only** or **Do not sync** under a path. Click **By type** (shown as **Custom** when the directions differ) to set separate rules for text, images and files.
 - **Check a connection or identity.** Choose **Check Connection** or **Verify fingerprint** in the device panel. Use **Refresh Status** at the top to check all devices. Select **Sync channel status** at the bottom right of the map to see which channels are running.
 - **Reconnect one device.** First add and approve at least one sync path. Then click the circular arrow at the top right of the device card. If the map is zoomed out, open the device panel and click **Reconnect**. Unic immediately tries to reconnect. The device may stay offline, and active transfers may stop. Pairing and sync settings stay the same.
 - **Change the illustration.** Click **Device appearance** at the top of the panel, choose a template and color, then click **Apply**. Only this computer shows the change. The pixel cat in the sidebar and the device fingerprint stay the same.
 
-- On your phone, open **Devices** and tap a paired device. Each sync path has its own **Automatic sync** switch.
-  - A device shows **Online** on iOS or **Connected** on Android if any approved path is connected with automatic sync on. For example, when you switch from Wi-Fi to 5G, your computer stays online in the list if cross-network sync remains connected after LAN Direct disconnects.
-  - On Android, the summary counts each device once. It lists connecting devices, paused devices and devices without a sync path separately. If a device needs your approval, the approval prompt takes priority over the counts.
+On your phone, open **Devices**. If a request needs review, the prompt appears at the top. Tap a paired device to pause or resume sync for each path separately. On iOS and Android, you can also see each path’s connection status.
 
 Good to know about names and file limits:
 

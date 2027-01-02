@@ -6,6 +6,8 @@ paths:
   - app/android/src/main/java/DevicesPage.kt
   - app/harmonyos/shared/fingerprintCat.ts
   - app/ios/Unic/Devices.swift
+  - app/ios/Host/DeviceConnection.swift
+  - app/desktop/internal/desktopmodel/devices/connection.go
   - app/ios/Unic/DeviceReview.swift
   - app/ios/Unic/PairMethods.swift
   - engine/internal/devices/invite.go
@@ -211,13 +213,25 @@ A handshake that revives a revoked device records it as pending and queues a coa
 
 A device binding reports its current connection state. When the peer-session backend has the data, it also reports a finite transport category, the last measured round-trip time and the last check time. Route and timing fields contain no endpoints or credentials.
 
-On mobile, the Devices screen considers all authorized paths for each trusted
-device. A connected path with sync enabled takes priority over a connecting
-path, then a connected path with sync paused, then an offline path. A device
-without an authorized path has a separate status. The list, detail view and
-sort order use this same rule regardless of path order. The overview counts
-each device once and shows pending approvals first. These display rules do
-not change delivery eligibility.
+The device lists on Desktop, iOS, Android and HarmonyOS count each trusted remote device ID once. They exclude the
+local device, external channels and pending approvals. Only authorized bindings
+contribute. No authorized binding means no path. If global sync, transport
+policy or per-binding switches exclude every authorized binding, the device
+is paused. Among enabled paths, a connected session wins, followed by a
+connecting session. Only explicit disconnection on every enabled path counts
+as offline. Missing connection data otherwise means unknown. A ready Relay
+route alone never counts as a connected session. These rules govern display
+only. The [shared cases](../../app/ios/Tests/device-status.json) exercise both
+binding orders in Swift and Go.
+
+Remote device rows place a dot at the bottom right of the avatar. Green means
+online, blue means connecting and orange marks a request awaiting review.
+Offline, paused, no path and unknown share a neutral dot. A short label below
+the name distinguishes these states without relying on color. The local
+identity has no connection dot. Device details retain the longer descriptions.
+On Desktop and HarmonyOS the category icon sits on the opposite side of the
+list avatar. The overview counts devices independently of the number of paths.
+These display rules leave pairing and delivery eligibility unchanged.
 
 `Engine.RefreshConnections` checks one device or all devices. A capable backend probes existing sessions, closes half-open connections and resets reconnect backoff. Backends without a probe fall back to the existing network-change signal. Connection checks do not grant trust or change binding authorization. See the [service routes](../contracts/local-service-plugins-contract.md#device-connection-refresh).
 

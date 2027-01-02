@@ -27,6 +27,7 @@ type deviceSideUpgrade struct {
 type deviceSideItem struct {
 	upgrade       deviceSideUpgrade
 	id, name, sub string
+	compact       string
 	tone          desktopkit.StatusTone
 	avatar        deviceSideAvatar
 }
@@ -44,12 +45,17 @@ func (d *Page) deviceSideItems(query string) *deviceSideList {
 		kind, os := deviceCategoryAndOS(v)
 		system := desktopkit.DeviceOSLabel(d.tr, os)
 		status, tone := d.mapDeviceStatus(v)
-		if !matches(name) && !matches(system) && !matches(status) && !matches(v.reportedName) {
+		compact := d.compactStatus(status, tone)
+		if v.id == "local" {
+			compact = system + " · " + status
+		}
+		if !matches(name) && !matches(system) && !matches(status) && !matches(compact) && !matches(v.reportedName) {
 			continue
 		}
 		compatTone, tip, _ := d.syncCompatibilityBadge(v)
 		list.devices = append(list.devices, deviceSideItem{
 			upgrade: deviceSideUpgrade{tone: compatTone, tip: tip},
+			compact: compact,
 			id:      v.id, name: name, sub: system + " · " + status, tone: tone,
 			avatar: deviceSideAvatar{deviceID: v.deviceID, fingerprint: v.fingerprint, info: engineapi.DeviceInfo{Kind: kind, OS: os}},
 		})
@@ -152,7 +158,17 @@ func (d *Page) deviceSideRow(k desktopkit.Kit, item *ui.Store[deviceSideItem]) {
 		}
 	}
 	name := func() string { return item.Get().name }
-	sub := func() string { return item.Get().sub }
+	sub := func() string {
+		if compact := item.Get().compact; compact != "" {
+			return compact
+		}
+		return item.Get().sub
+	}
+	dotColor := func() s.Color {
+		_, _, dot := k.StatusPillColors(item.Get().tone)
+		return dot
+	}
+	external := strings.HasPrefix(id, "channel:") || strings.HasPrefix(id, "candidate:")
 	description := func() string {
 		v := item.Get()
 		if v.upgrade.tip != "" {
@@ -178,7 +194,12 @@ func (d *Page) deviceSideRow(k desktopkit.Kit, item *ui.Store[deviceSideItem]) {
 			case strings.HasPrefix(id, "candidate:"):
 				d.deviceIconTile(k, desktopkit.IconDesktop, 28, false, false)
 			default:
-				d.renderDeviceAvatar(k, device{id: id, deviceID: v.deviceID, fingerprint: v.fingerprint, deviceInfo: &v.info}, 28, background)
+				ui.Box().Style(s.Width(28), s.Height(28), s.NoShrink(true)).Children(func() {
+					d.renderDeviceAvatar(k, device{id: id, deviceID: v.deviceID, fingerprint: v.fingerprint, deviceInfo: &v.info}, 28, background)
+					if id != "local" {
+						deviceStatusDot(1, background, dotColor)
+					}
+				})
 			}
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
@@ -190,9 +211,8 @@ func (d *Page) deviceSideRow(k desktopkit.Kit, item *ui.Store[deviceSideItem]) {
 				d.deviceUpgradeBadge(k, upgrade.tone, upgrade.tip)
 			}
 		})
-		ui.Box().AccessHidden(true).Style(s.Width(7), s.Height(7), s.Radius(3.5), s.NoShrink(true), s.Background(func() s.Color {
-			_, _, dot := k.StatusPillColors(item.Get().tone)
-			return dot
-		}))
+		if external {
+			ui.Box().AccessHidden(true).Style(s.Width(7), s.Height(7), s.Radius(3.5), s.NoShrink(true), s.Background(dotColor))
+		}
 	})
 }

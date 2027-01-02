@@ -8,6 +8,10 @@
 "Choose devices" = "Choose devices";
 "Close" = "Close";
 "Connected" = "Connected";
+"Paused" = "Paused";
+"Offline" = "Offline";
+"Status unknown" = "Status unknown";
+"No connection path" = "No connection path";
 "Connecting…" = "Connecting…";
 "Connection timed out" = "Connection timed out";
 "Couldn’t open Unic. Open it manually." = "Couldn’t open Unic. Open it manually.";

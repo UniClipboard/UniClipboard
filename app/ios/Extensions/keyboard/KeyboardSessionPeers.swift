@@ -17,8 +17,14 @@ extension KeyboardEngineSession {
 
   func listSendTargets(completion: @escaping @MainActor ([ExtensionDevice]?) -> Void) {
     queue.async { [weak self] in
-      let targets = self?.trustedTargets()
-      DispatchQueue.main.async { completion(targets) }
+      guard let self, let generation = self.activeGeneration else {
+        DispatchQueue.main.async { completion(nil) }
+        return
+      }
+      let targets = self.trustedTargets()
+      DispatchQueue.main.async {
+        if self.isVisible(generation) { completion(targets) }
+      }
     }
   }
 
@@ -74,20 +80,21 @@ extension KeyboardEngineSession {
   }
 
   func refreshPeersAndFlush() {
-    guard let eng = engine, let targets = trustedTargets() else { return }
+    guard let eng = engine else { return }
+    guard let targets = trustedTargets() else {
+      emitState(.error)
+      return
+    }
     let trustedIDs = targets.map(\.id)
-    let connectedIDs = targets.filter { $0.connection == .online }.map(\.id)
     trustedDeviceOrder = trustedIDs
 
     includeNewTargets(trustedIDs)
 
-    if connectedIDs.isEmpty {
-      emitState(.connecting, targets: targets)
-      return
+    let state = KeyboardConnection.summary(targets.lazy.map(\.connection))
+    emitState(state, targets: targets)
+    if case .connected = state {
+      flushPending(eng, connectedIDs: targets.compactMap { $0.connection == .online ? $0.id : nil })
     }
-    emitState(.connected(peerCount: connectedIDs.count), targets: targets)
-
-    flushPending(eng, connectedIDs: connectedIDs)
   }
 
   private func includeNewTargets(_ trustedIDs: [String]) {

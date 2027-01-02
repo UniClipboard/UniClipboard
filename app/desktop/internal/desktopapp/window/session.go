@@ -188,7 +188,10 @@ func (s *Session) apply(m refresh.Metadata) {
 	if m.Fields&change.Plugins != 0 && s.market != nil {
 		s.market.Installed = m.Plugins
 	}
-	if m.Fields&change.Devices != 0 {
+	if m.StatusUnavailable {
+		s.Devices.ClearConnections()
+		out.StatusUnavailable = true
+	} else if m.Fields&change.Devices != 0 {
 		out.Joined = s.Devices.Accept(m.Status, s.Observer.AddingPath != nil && s.Observer.AddingPath())
 	}
 	s.Observer.Update(out)

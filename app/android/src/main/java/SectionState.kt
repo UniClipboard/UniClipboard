@@ -42,7 +42,23 @@ internal enum class SyncOption(val field: String, val label: Int) {
 }
 
 internal data class DevicePath(val id: String, val revision: Long, val backend: String,
-    val authorized: Boolean, val connected: Boolean, val enabled: Boolean, val pending: Boolean = false)
+    val authorized: Boolean, val connection: String, val enabled: Boolean, val pending: Boolean = false,
+    val allowed: Boolean = true) {
+    val displayStatus = when {
+        !authorized -> PeerStatus.NoPath
+        !enabled || !allowed -> PeerStatus.Paused
+        connection == "connected" -> PeerStatus.Online
+        connection == "connecting" -> PeerStatus.Connecting
+        connection == "disconnected" -> PeerStatus.Offline
+        else -> PeerStatus.Unknown
+    }
+}
+
+internal enum class PeerStatus(val label: Int) {
+    Online(R.string.peer_online), Connecting(R.string.peer_connecting), Unknown(R.string.peer_unknown),
+    Offline(R.string.sec_offline), Paused(R.string.peer_paused), NoPath(R.string.peer_no_path),
+    Pending(R.string.peer_review)
+}
 
 internal class Suggestion(val id: String, val backend: String, val name: String, val requested: Boolean)
 
@@ -52,7 +68,9 @@ internal data class DeviceRow(
 ) {
     val canReviewCode get() = !lanReview && pending && fingerprint.isNotBlank() &&
         paths.filter { it.pending }.singleOrNull()?.backend == "builtin.tailcat"
-    val online get() = trusted && paths.any { it.authorized && it.connected }
+    val online get() = trusted && paths.any { it.authorized && it.connection == "connected" }
+    val displayStatus = if (!trusted || pending || lanReview) PeerStatus.Pending
+        else paths.minOfOrNull { it.displayStatus } ?: PeerStatus.NoPath
 }
 
 internal data class StorageUsage(val total: Long, val database: Long, val cache: Long, val received: Long,

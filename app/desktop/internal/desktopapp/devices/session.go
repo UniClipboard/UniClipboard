@@ -106,9 +106,24 @@ func projectChannel(p api.PeerStatus) desktopmodel.ExternalChannel {
 func (s *Session) Recover() {
 	s.generation++
 	s.recovering = true
+	s.ClearConnections()
 	s.requests = nil
 	s.Pairing.ResetInvitation()
 	s.Discovery.Stop()
+}
+
+func (s *Session) ClearConnections() {
+	for index := range s.peers {
+		peer := &s.peers[index]
+		peer.Connected = false
+		for path := range peer.Bindings {
+			binding := &peer.Bindings[path]
+			binding.Connection = ""
+			binding.ConnectionPath = ""
+			binding.LatencyMs = 0
+			binding.LastCheckedMs = 0
+		}
+	}
 }
 
 // Accept takes ownership of the service reply and returns the ID of a
@@ -119,10 +134,12 @@ func (s *Session) Accept(status api.Status, addingPath bool) string {
 	clear(s.peers)
 	clear(s.channels)
 	s.peers, s.channels = s.peers[:0], s.channels[:0]
+	seen := make(map[string]bool, len(status.Peers))
 	for _, p := range status.Peers {
 		if p.Kind == "external" {
 			s.channels = append(s.channels, projectChannel(p))
-		} else {
+		} else if p.ID != "" && p.ID != status.ID && !seen[p.ID] {
+			seen[p.ID] = true
 			s.peers = append(s.peers, projectPeer(p))
 		}
 	}

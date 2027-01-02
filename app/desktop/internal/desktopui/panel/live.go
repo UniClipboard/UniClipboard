@@ -47,7 +47,9 @@ func NewView(d *opening.Binding, queue panelmodel.Queue, theme string, root func
 // closes it together with the view.
 func (p *View) Start() {
 	d := p.live.binding
-	d.Events.Start(window.Observer{Wake: d.Owner.Post, Update: p.live.applyPanelMetadata})
+	d.Events.Start(window.Observer{Wake: d.Owner.Post, Update: p.live.applyPanelMetadata, Recover: func() {
+		p.live.applyPanelMetadata(window.Metadata{Fields: refresh.Devices, StatusUnavailable: true})
+	}})
 }
 
 func (q *quickLive) editSettings(edit form.Edit, after func()) {
@@ -67,7 +69,9 @@ func (q *quickLive) applyPanelMetadata(m window.Metadata) {
 	d := q.binding
 	labelsChanged := d.Browse.ObserveMetadata(m.Fields, m.Tags, m.PreviousLanguage)
 	if m.Fields&refresh.Devices != 0 {
-		d.Browse.Connected = true
+		d.Browse.Connected = !m.StatusUnavailable
+	}
+	if m.Fields&(refresh.Devices|refresh.Config) != 0 {
 		labelsChanged = d.Browse.ObserveDevices(d.Devices.SessionState, d.Devices.Peers()) || labelsChanged
 	}
 	if labelsChanged {

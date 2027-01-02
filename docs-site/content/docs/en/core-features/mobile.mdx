@@ -212,6 +212,14 @@ With **Allow Full Access** on, long-press an image to preview it. Tap an image c
 
 First [pair your devices](./devices) in Unic and turn on **Allow Full Access** for the keyboard.
 
+The **Sync** button in the keyboard sidebar shows the overall connection status. Unic checks devices each time you open the keyboard. Your local history can appear while the connection status is still unknown.
+
+- **Green dot** means at least one paired device is online. VoiceOver reads the number online. Open **Send to** to check a specific device.
+- **Spinning arrow** means Unic is connecting or refreshing the list after you tapped the button. Check the device status when it stops. Each device shows its own delivery result.
+- **Orange dot** means the device list is temporarily unavailable. If the button says **Retry**, tap it again later.
+
+To send an item, follow these steps.
+
 1. Open **All**. Swipe left on a text or image card or tap **…**. Tap the paper plane to open **Send to**.
 2. Check the item and device name. **Tapping a device immediately starts sending the entire history item.** Word selection only affects what you insert.
 3. Check the [send status](#keyboard-and-share-sheet-statuses) on the device button. Tap other devices to send to them independently. If you see **Failed · Retry** or **Unavailable · Retry**, tap that device to try again.
@@ -233,7 +241,7 @@ Unic preserves the format the source app shares for PNG, JPEG, TIFF, WebP, GIF, 
 3. Check the device name or count on the button, then tap it. Keep the sheet open to see each device’s result.
 4. Once delivery is confirmed, tap **Done** to return to the original app.
 
-You can select a device marked **Paired** even when it’s offline. **Relay available** means Unic has a Relay route. When available, **Retry failed transfers** resends only items eligible for retry to the affected devices.
+Before you send, **Connected** means the device is online. **Relay available** means Unic can use [Hybrid Relay](./hybrid-relay) even if the device is offline. You can still select a device marked **Offline**. When available, **Retry failed transfers** resends only items eligible for retry to the affected devices.
 
 Tap **Unic ↗** to open the app. This does not save or send your draft. If iOS keeps the share sheet open, you can still send from there. If **Retry failed transfers** appears, tap it to retry without sharing the items again.
 
@@ -250,7 +258,9 @@ When you share a history item, selected text or a [diagnostic bundle](../help/ex
 
 Both the keyboard and the share sheet check connections and receipts for each device separately. To use LAN Direct, connect both devices to the same local network and [approve LAN Direct](./devices#enable-lan-direct-for-paired-devices) on both. Connectivity also depends on iOS local network access, sync settings and network conditions.
 
-**Online**, **Connecting** and **Offline** on the keyboard show connection status. You can tap an offline device. If Unic needs to wait for a connection, it waits up to 30 seconds. Other devices can continue receiving items. The progress ring shows a percentage only when the transfer size is known.
+Before you send, **Send to** on the keyboard shows each device’s [connection status](./devices#read-device-connection-status). For **Paused**, check the sync switches. For **No connection path**, check approvals on both devices. **Unknown** (**Status unknown** in the share sheet) means Unic can’t yet tell whether the device is online.
+
+You can still tap an offline device. If Unic needs to wait for a connection, it waits up to 30 seconds. Other devices can continue receiving items. The progress ring shows a percentage only when the transfer size is known.
 
 | Keyboard | System share sheet | What it means and what to do |
 |---|---|---|

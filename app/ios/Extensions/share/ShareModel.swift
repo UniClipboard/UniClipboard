@@ -108,6 +108,7 @@ final class ShareModel: ObservableObject {
 
   private func connectionFailed(_ error: Error) async {
     preparingDevices = true
+    devices.removeAll()
     await releaseEngine()
     guard !Task.isCancelled, phase != .closing, phase != .opening else { return }
     preparingDevices = false
@@ -183,7 +184,7 @@ extension ShareModel {
       guard phase != .closing else { return false }
       selection.removeAll()
       results.removeAll()
-      if let list = try? await engine.devices() { refresh(list) }
+      refresh((try? await engine.devices()) ?? [])
       guard phase != .closing else { return false }
       problem = .trustChanged
       phase = .picking

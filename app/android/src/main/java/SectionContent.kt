@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,7 +95,9 @@ internal fun SettingRow(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (avatar != null) avatar() else if (icon != null) Leading(icon)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = c.onSurface,
+                maxLines = if (avatar != null && LocalDensity.current.fontScale <= 1.3f) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis)
             if (!summary.isNullOrBlank()) Text(summary, style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }

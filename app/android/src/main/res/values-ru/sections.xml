@@ -85,7 +85,12 @@
     <string name="sec_code">О коде</string>
     <string name="sec_local">Это устройство</string>
     <string name="sec_rename">Переименовать устройство</string>
-    <string name="sec_paused">Подключено, синхронизация приостановлена</string>
+    <string name="peer_online">В сети</string>
+    <string name="peer_connecting">Подключение</string>
+    <string name="peer_unknown">Неизвестно</string>
+    <string name="peer_paused">Приостановлено</string>
+    <string name="peer_no_path">Нет подключения</string>
+    <string name="peer_review">Проверить</string>
     <string name="sec_fingerprint">Отпечаток подключения</string>
     <string name="sec_device_unknown">Неизвестное устройство</string>
     <string name="sec_phone">Телефон</string>

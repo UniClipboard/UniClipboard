@@ -78,13 +78,14 @@ type Observer struct {
 // Metadata accompanies the already applied config and peer projections.
 // Full service status, private config and plugin credentials stay in the app.
 type Metadata struct {
-	Fields           refresh.Set
-	Actions          []localdata.Action
-	Backends         []localdata.SyncBackendInfo
-	Tags             []string
-	Joined           string
-	PreviousLanguage string
-	Candidates       []desktopmodel.DeviceCandidate
+	StatusUnavailable bool
+	Fields            refresh.Set
+	Actions           []localdata.Action
+	Backends          []localdata.SyncBackendInfo
+	Tags              []string
+	Joined            string
+	PreviousLanguage  string
+	Candidates        []desktopmodel.DeviceCandidate
 }
 
 type Events interface {

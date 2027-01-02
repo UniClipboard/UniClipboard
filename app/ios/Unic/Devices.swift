@@ -10,7 +10,8 @@ struct Peer: Identifiable, Decodable, Equatable {
   let deviceInfo: DeviceInfo?
   let bindings: [BindingInfo]?
   struct BindingInfo: Decodable, Equatable {
-    let id, instanceId, state, connection: String
+    let id, instanceId, state: String
+    let connection: String?
     let revision: Int64
     let syncEnabled: Bool
     let relayRouteReady: Bool?
@@ -19,8 +20,47 @@ struct Peer: Identifiable, Decodable, Equatable {
   var relayReady: Bool {
     bindings?.contains { $0.state == "authorized" && $0.syncEnabled && $0.relayRouteReady == true } == true
   }
-  var online: Bool {
+  var hasConnectedBinding: Bool {
     bindings?.contains { $0.state == "authorized" && $0.syncEnabled && $0.connection == "connected" } == true
+  }
+
+  func connection(using policy: ConnectionPolicy?) -> DeviceConnection {
+    guard let policy else { return .unknown }
+    var status = DeviceConnection.noPath
+    for binding in bindings ?? [] where binding.state == "authorized" {
+      status.include(enabled: binding.syncEnabled && policy.allows(binding.instanceId), connection: binding.connection)
+    }
+    return status
+  }
+}
+
+extension DeviceConnection {
+  fileprivate var indicatorColor: Color {
+    switch self {
+    case .online: .green
+    case .connecting: .blue
+    default: .secondary
+    }
+  }
+
+  fileprivate var shortTitle: String {
+    switch self {
+    case .connecting: String(localized: "Connecting")
+    case .noPath: String(localized: "No connection")
+    case .unknown: String(localized: "Unknown")
+    default: title
+    }
+  }
+
+  var title: String {
+    switch self {
+    case .online: String(localized: "Online")
+    case .offline: String(localized: "Offline")
+    case .connecting: pair("connecting")
+    case .paused: String(localized: "Paused")
+    case .noPath: pair("noBinding")
+    case .unknown: ux("settingsSync.space.overview.statusUnavailable")
+    }
   }
 }
 
@@ -51,7 +91,6 @@ struct Devices: View {
   @State private var refreshing = false
 
   private var pending: [Peer] { state.devices.filter { $0.trust == "pending" || $0.lanRequestId != nil } }
-  private var connected: Int { state.devices.filter { $0.trust == "trusted" && $0.online }.count }
   private struct Overview {
     let title: String
     let message: String
@@ -70,12 +109,22 @@ struct Devices: View {
         title: pair("overviewEmptyTitle"), message: pair("overviewEmptyBody"),
         icon: "laptopcomputer.and.iphone", color: .blue)
     }
-    let offline = state.devices.count - connected
-    let parts = [(connected, "overviewOnline"), (offline, "overviewOffline")].compactMap { count, label in
-      count > 0 ? pair(label, ["count": "\(count)"]) : nil
+    var counts: [DeviceConnection: Int] = [:]
+    for peer in state.devices where peer.trust == "trusted" {
+      counts[peer.connection(using: state.connectionPolicy), default: 0] += 1
+    }
+    let connected = counts[.online, default: 0]
+    let statuses: [DeviceConnection] = [.online, .connecting, .paused, .offline, .noPath, .unknown]
+    let parts = statuses.compactMap { status -> String? in
+      guard let count = counts[status] else { return nil }
+      if status == .online || status == .offline {
+        return pair(status == .online ? "overviewOnline" : "overviewOffline", ["count": "\(count)"])
+      }
+      return "\(status.title) \(count)"
     }
     return Overview(
-      title: pair(connected > 0 ? "overviewReadyTitle" : "overviewOfflineTitle"),
+      title: counts[.unknown] != nil && connected == 0 ? DeviceConnection.unknown.title
+        : pair(connected > 0 ? "overviewReadyTitle" : "overviewOfflineTitle"),
       message: parts.joined(separator: " · "), icon: connected > 0 ? "checkmark" : "laptopcomputer.and.iphone",
       color: connected > 0 ? .green : .blue)
   }
@@ -90,7 +139,7 @@ struct Devices: View {
               .background(PixelAnchor(.status, "overview"))
 #endif
             peers(pending, title: "pending")
-            peers(state.devices.filter { $0.trust != "pending" && $0.lanRequestId == nil }, title: "trusted")
+            peers(state.devices.filter { $0.trust == "trusted" && $0.lanRequestId == nil }, title: "trusted")
             sectionTitle(pair("thisDevice"))
             Button {
               state.perform { try await state.host.copyLocalText(state.localID) }
@@ -159,18 +208,25 @@ struct Devices: View {
       sectionTitle(pair(title))
       VStack(spacing: 0) {
         ForEach(items) { peer in
+          let needsReview = peer.trust == "pending" || peer.lanRequestId != nil
+          let status = peer.connection(using: state.connectionPolicy)
           Button { review = peer } label: {
             HStack(spacing: 12) {
               DeviceCat(features: .init(fingerprint: peer.fingerprint, id: peer.id)).frame(width: 36, height: 36)
+                .overlay(alignment: .bottomTrailing) {
+                  Circle().fill(needsReview ? Color.orange : status.indicatorColor)
+                    .frame(width: 10, height: 10)
+                    .padding(2).background(Color.card, in: Circle())
+                    .offset(x: 3, y: 3).accessibilityHidden(true)
+                }
               VStack(alignment: .leading, spacing: 3) {
-                Text(peer.title).lineLimit(1)
-                Text(
-                  peer.trust == "pending" || peer.lanRequestId != nil
-                    ? "Review" : peer.online ? "Online" : "Offline"
-                )
-                  .foregroundStyle(.secondary).font(.subheadline)
-              }
-              Spacer()
+                Text(peer.title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                  .fixedSize(horizontal: false, vertical: true)
+                Text(needsReview ? pair("review") : status.shortTitle)
+                  .font(.subheadline).foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .accessibilityLabel(Text(needsReview ? pair("review") : status.title))
+              }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
               Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }.padding(16).contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityIdentifier("device-\(peer.id)")

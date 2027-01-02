@@ -191,6 +191,9 @@ struct KeyboardStrings {
   var online: String { isChinese ? "在线" : "Online" }
   var connecting: String { isChinese ? "连接中" : "Connecting" }
   var offline: String { isChinese ? "离线" : "Offline" }
+  var unknown: String { isChinese ? "状态未知" : "Unknown" }
+  var paused: String { isChinese ? "已暂停" : "Paused" }
+  var noPath: String { isChinese ? "无路径" : "No connection path" }
   var sendTo: String { isChinese ? "发送到" : "Send to" }
   var more: String { isChinese ? "更多操作" : "More actions" }
   var words: String { isChinese ? "分词" : "Words" }
@@ -243,7 +246,6 @@ struct KeyboardStrings {
   var toastNothingToUndo: String { isChinese ? "暂无可撤销内容" : "Nothing to undo" }
   var toastPinned: String { isChinese ? "已加入置顶" : "Pinned" }
   var toastUnpinned: String { isChinese ? "已取消置顶" : "Unpinned" }
-  var toastSynced: String { isChinese ? "已刷新最新剪贴板" : "Clipboard refreshed" }
   var toastCapturedAndSynced: String { isChinese ? "已同步当前剪贴板到其他设备" : "Synced clipboard to devices" }
   var toastCapturedWaitingPeer: String { isChinese ? "已读取剪贴板 · 正在连接设备…" : "Clip saved · Connecting devices…" }
   var toastImageTooLarge: String { isChinese ? "图片过大，已跳过键盘自动同步" : "Image too large for keyboard sync" }

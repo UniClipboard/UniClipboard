@@ -3709,6 +3709,13 @@
     "ru": "Подключено",
     "de": "Verbunden"
   },
+  "连接中…": {
+    "en": "Connecting…",
+    "ja": "接続中…",
+    "pt-BR": "Conectando…",
+    "ru": "Подключение…",
+    "de": "Verbinden…"
+  },
   "连接中": {
     "en": "Connecting",
     "ja": "接続中",

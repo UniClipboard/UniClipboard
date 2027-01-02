@@ -3,28 +3,19 @@ import UIKit
 extension KeyboardViewController {
   // MARK: - Store Loading & Rendering
 
-  func reloadFromStore(showToastOnRefresh: Bool) {
+  func reloadFromStore() {
     store.recordHeartbeat(hasFullAccess: hasFullAccess)
     let result = store.loadSnapshot(hasFullAccess: hasFullAccess)
     switch result {
     case .loaded(let items, _, _):
       allItems = items
       loadState = .loaded
-      syncIndicator = .idle
-      if showToastOnRefresh && hasFullAccess {
-        showToast(strings.toastSynced)
-      }
     case .empty:
       allItems = []
       loadState = .empty
-      syncIndicator = .idle
-      if showToastOnRefresh && hasFullAccess {
-        showToast(strings.toastSynced)
-      }
     case .unavailable:
       allItems = []
       loadState = .unavailable
-      syncIndicator = .error
     }
 
     renderChrome()
@@ -42,6 +33,7 @@ extension KeyboardViewController {
       selectedFilter: selectedFilter,
       pinnedCount: pinnedCount,
       syncState: syncIndicator,
+      refreshing: refreshingDevices,
       hasFullAccess: hasFullAccess,
       strings: strings
     )
@@ -73,7 +65,7 @@ extension KeyboardViewController {
         title: strings.errorTitle,
         message: strings.errorMessage,
         actionTitle: strings.retryButton,
-        action: { [weak self] in self?.reloadFromStore(showToastOnRefresh: true) }
+        action: { [weak self] in self?.reloadFromStore() }
       )
       return
     }

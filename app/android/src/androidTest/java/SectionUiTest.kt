@@ -486,7 +486,7 @@ class SectionUiTest {
         val request = SectionAction.Save(snapshot.revision, SettingChange.Days(30))
         repository.save(request)
         assertTrue(runCatching { repository.save(request.copy(revision = "old")) }.exceptionOrNull() is IllegalStateException)
-        val pending = DevicePath("p", 1, "test", authorized = false, connected = false, enabled = false)
+        val pending = DevicePath("p", 1, "test", authorized = false, connection = "", enabled = false)
         assertTrue(runCatching {
             repository.save(request.copy(change = SettingChange.Binding(pending, true)))
         }.exceptionOrNull() is IllegalArgumentException)
@@ -499,7 +499,7 @@ class SectionUiTest {
 
     @Test fun updatedDeviceInvalidatesOpenConfirmation() {
         if (BuildConfig.LAB) return
-        val path = DevicePath("path", 7, "builtin.tailcat", false, false, false, pending = true)
+        val path = DevicePath("path", 7, "builtin.tailcat", false, "", false, pending = true)
         var row by mutableStateOf(DeviceRow("fixture", 8, "Laptop", "fingerprint", false,
             true, "", "", listOf(path)))
         var action: SettingChange? = null
@@ -639,8 +639,8 @@ class SectionUiTest {
 
     @Test fun nearbyVoteUsesOnlyReviewedRevisionsAndScope() {
         val peer = DeviceRow("peer", 9, "Test", "proof", false, true, "", "", listOf(
-            DevicePath("l", 4, "engine:lan", false, false, true, true),
-            DevicePath("t", 5, "builtin.tailcat", false, false, true, true)), true)
+            DevicePath("l", 4, "engine:lan", false, "", true, true),
+            DevicePath("t", 5, "builtin.tailcat", false, "", true, true)), true)
         val review = LanReview(peer, "request", false)
         val vote = JSONObject(review.decision(true, false))
         assertEquals("request", vote.getString("lan_request_id"))
@@ -690,10 +690,28 @@ class SectionUiTest {
         assertEquals(R.string.sec_needs_review, syncHeading(data))
         assertEquals(R.string.sec_ready, syncHeading(ready))
         assertEquals(R.string.sec_sync_disabled, syncHeading(ready.copy(sync = emptySet())))
-        assertEquals(R.string.sec_paused, syncHeading(ready.copy(devices = listOf(
+        assertEquals(R.string.peer_paused, syncHeading(ready.copy(devices = listOf(
             laptop.copy(paths = laptop.paths.map { it.copy(enabled = false) })))))
         assertEquals(R.string.sec_none_online, syncHeading(ready.copy(devices = listOf(
-            laptop.copy(paths = laptop.paths.map { it.copy(connected = false) })))))
+            laptop.copy(paths = laptop.paths.map { it.copy(connection = "disconnected") })))))
+    }
+
+    @Test fun deviceRowKeepsStatusVisibleWithLongName() {
+        val data = runBlocking { repository.load(AppTab.Devices, null) }
+        val laptop = data.devices.first { it.trusted }
+        val name = "Arbeitsplatzrechner im Konferenzraum West, Obergeschoss"
+        val path = laptop.paths.single()
+        val peers = listOf(laptop.copy(name = name), laptop.copy(id = "mac", name = "MacBook Air",
+            paths = listOf(path.copy(connection = "connecting"))), laptop.copy(id = "tablet", name = "iPad mini",
+            paths = listOf(path.copy(enabled = false))))
+        ui.setContent { MaterialTheme {
+            HomeContent(HomeUiState(ready = true, section = SectionState(AppTab.Devices,
+                data = data.copy(devices = peers))), {})
+        } }
+        ui.onNodeWithText(name).assertIsDisplayed().assertHasClickAction()
+        for (status in listOf(PeerStatus.Online, PeerStatus.Connecting, PeerStatus.Paused)) {
+            ui.onNodeWithText(label(status.label)).performScrollTo().assertIsDisplayed()
+        }
     }
 
     @Test fun syncReadyCardStaysStillAcrossTwoRefreshes() {

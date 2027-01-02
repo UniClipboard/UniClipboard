@@ -8,6 +8,10 @@
 "Choose devices" = "选择设备";
 "Close" = "关闭";
 "Connected" = "已连接";
+"Paused" = "已暂停";
+"Offline" = "离线";
+"Status unknown" = "状态未知";
+"No connection path" = "无连接路径";
 "Connecting…" = "正在连接…";
 "Connection timed out" = "连接超时";
 "Couldn’t open Unic. Open it manually." = "无法跳转，请手动打开 Unic。";

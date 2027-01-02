@@ -23,15 +23,14 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 internal fun syncHeading(data: SectionData): Int = when {
-    data.devices.any { it.pending } -> R.string.sec_needs_review
+    data.devices.any { it.displayStatus == PeerStatus.Pending } -> R.string.sec_needs_review
     data.devices.none { it.trusted } -> R.string.sec_first
     SyncOption.Enabled !in data.sync || data.runtime == "sync_disabled" -> R.string.sec_sync_disabled
     data.runtime == "suspended" -> R.string.sec_suspended
     data.runtime == "not_running" -> R.string.sec_not_running
-    data.devices.none { it.trusted && it.online } -> R.string.sec_none_online
-    data.devices.none { it.trusted && it.paths.any { path -> path.authorized && path.enabled && path.connected } } ->
-        R.string.sec_paused
-    else -> R.string.sec_ready
+    data.devices.any { it.displayStatus == PeerStatus.Online } -> R.string.sec_ready
+    data.devices.filter { it.trusted }.all { it.displayStatus == PeerStatus.Paused } -> R.string.peer_paused
+    else -> R.string.sec_none_online
 }
 
 @Composable
@@ -47,7 +46,7 @@ internal fun DeviceStatus(data: SectionData, enabled: Boolean, onAction: (HomeAc
     val description = when (heading) {
         R.string.sec_first -> res.getString(R.string.sec_first_hint)
         R.string.sec_needs_review -> res.getString(R.string.device_review_hint)
-        else -> res.getString(R.string.device_count, trusted.count { it.online }, trusted.size)
+        else -> res.getString(R.string.device_count, trusted.count { it.displayStatus == PeerStatus.Online }, trusted.size)
     }
     var choosing by remember { mutableStateOf(false) }
     val permission = "android.permission.ACCESS_LOCAL_NETWORK"

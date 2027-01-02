@@ -11,7 +11,7 @@ struct SendSheet: View {
   @State private var selecting = false
   @State private var selected = Set<String>()
   private var peers: [Peer] { state.devices.filter { $0.trust == "trusted" } }
-  private var available: [Peer] { peers.filter { $0.online || $0.relayReady } }
+  private var available: [Peer] { peers.filter { $0.hasConnectedBinding || $0.relayReady } }
   private var targets: [Peer] { selecting ? peers.filter { selected.contains($0.id) } : available }
   private var blocked: Bool { targets.isEmpty || targets.contains(where: { !canSend($0) }) }
   private var heading: String {
@@ -114,8 +114,10 @@ struct SendSheet: View {
   }
 
   private func tile(_ peer: Peer) -> some View {
-    let color: Color = peer.online ? .green : peer.relayReady ? .blue : .secondary
-    let status = ux("share.compose." + (peer.online ? "connected" : peer.relayReady ? "relayReady" : "offline"))
+    let connection = peer.connection(using: state.connectionPolicy)
+    let relay = peer.relayReady && connection == .offline
+    let color: Color = connection == .online ? .green : relay ? .blue : .secondary
+    let status = relay ? ux("share.compose.relayReady") : connection.title
     return Button {
       if selecting {
         if !selected.insert(peer.id).inserted { selected.remove(peer.id) }

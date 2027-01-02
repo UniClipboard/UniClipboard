@@ -2,12 +2,6 @@ import UIKit
 
 @MainActor
 final class KeyboardRailView: UIView {
-  enum SyncIndicatorState: Equatable {
-    case idle
-    case syncing
-    case error
-  }
-
   var onSelectFilter: ((KeyboardCategoryFilter) -> Void)?
   var onTapRefresh: (() -> Void)?
 
@@ -22,7 +16,6 @@ final class KeyboardRailView: UIView {
   private var selectionCenterY: NSLayoutConstraint?
   private var viewportHeight: CGFloat = 0
   private var selectedFilter: KeyboardCategoryFilter = .all
-  private var syncState: SyncIndicatorState = .idle
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -35,7 +28,8 @@ final class KeyboardRailView: UIView {
   func configure(
     selectedFilter: KeyboardCategoryFilter,
     pinnedCount: Int,
-    syncState: SyncIndicatorState,
+    syncState: KeyboardEngineSession.ConnectionState,
+    refreshing: Bool,
     hasFullAccess: Bool,
     strings: KeyboardStrings
   ) {
@@ -44,7 +38,6 @@ final class KeyboardRailView: UIView {
       layoutIfNeeded()
     }
     self.selectedFilter = selectedFilter
-    self.syncState = syncState
     filterButtons[.image]?.isHidden = !hasFullAccess
     separator.isHidden = !hasFullAccess
     refreshButton.isHidden = !hasFullAccess
@@ -52,26 +45,36 @@ final class KeyboardRailView: UIView {
     configureFilters(pinnedCount: pinnedCount, strings: strings)
 
     let dotColor: UIColor?
-    let refreshTitle: String
+    let description: String
     switch syncState {
-    case .idle:
+    case .connected(let count):
       dotColor = KeyboardTheme.tintGreen
-      refreshTitle = strings.railSync
-    case .syncing:
+      description = "\(strings.online) \(count)"
+    case .connecting:
       dotColor = nil
-      refreshTitle = strings.railSync
-    case .error:
+      description = strings.connecting
+    case .offline, .idle:
+      dotColor = .tertiaryLabel
+      description = syncState == .idle ? strings.unknown : strings.offline
+    case .unpaired:
+      dotColor = .tertiaryLabel
+      description = strings.noDevices
+    case .paused, .noPath:
+      dotColor = .tertiaryLabel
+      description = syncState == .paused ? strings.paused : strings.noPath
+    case .error, .degraded:
       dotColor = KeyboardTheme.tintAmber
-      refreshTitle = strings.railRetry
+      description = strings.unavailable
     }
     refreshButton.configure(
       symbol: "arrow.clockwise",
-      title: refreshTitle,
+      title: syncState == .error ? strings.railRetry : strings.railSync,
       selected: false,
       badgeCount: 0,
-      statusDotColor: dotColor
+      statusDotColor: refreshing ? nil : dotColor
     )
-    refreshButton.setSpinning(syncState == .syncing)
+    refreshButton.accessibilityValue = description
+    refreshButton.setSpinning(refreshing || syncState == .connecting)
 
     if selectionChanged, let button = filterButtons[selectedFilter] {
       positionSelection(on: button)

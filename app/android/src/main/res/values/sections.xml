@@ -85,7 +85,12 @@
     <string name="sec_code">Code help</string>
     <string name="sec_local">This device</string>
     <string name="sec_rename">Rename device</string>
-    <string name="sec_paused">Connected, sync paused</string>
+    <string name="peer_online">Online</string>
+    <string name="peer_connecting">Connecting</string>
+    <string name="peer_unknown">Unknown</string>
+    <string name="peer_paused">Paused</string>
+    <string name="peer_no_path">No connection</string>
+    <string name="peer_review">Review</string>
     <string name="sec_fingerprint">Pairing fingerprint</string>
     <string name="sec_device_unknown">Unknown device</string>
     <string name="sec_phone">Phone</string>

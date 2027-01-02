@@ -198,44 +198,34 @@ func (d *Page) deviceAggregateStatus(v device) (text string, tone desktopkit.Sta
 	}
 	return d.bindingStatus(authorizedBindings(v))
 }
+
 func (d *Page) bindingStatus(auth []deviceBinding) (text string, tone desktopkit.StatusTone, online bool) {
-	if len(auth) == 0 {
-		return d.tr("无路径"), desktopkit.StatusNeutral, false
-	}
-	enabled := 0
-	connected := 0
-	connecting := 0
+	var summary devices.ConnectionSummary
 	knownPath := ""
 	for _, b := range auth {
-		if b.syncEnabled {
-			enabled++
-			switch b.connection {
-			case "connected":
-				connected++
-				if knownPath == "" {
-					knownPath = d.bindingPathLabel(b.connectionPath)
-				}
-			case "connecting":
-				connecting++
-			}
+		enabled := d.pathEnabled(b)
+		summary.Include(enabled, b.connection)
+		if enabled && b.connection == "connected" && knownPath == "" {
+			knownPath = d.bindingPathLabel(b.connectionPath)
 		}
 	}
-	if enabled == 0 {
-		return d.tr("已暂停"), desktopkit.StatusNeutral, false
-	}
-	if connected > 0 {
-		if len(auth) > 1 && connected < len(auth) {
-			return fmt.Sprintf(d.tr("在线 · %d/%d"), connected, len(auth)), desktopkit.StatusPositive, true
+	if summary.Connected > 0 {
+		if len(auth) > 1 && summary.Connected < len(auth) {
+			return fmt.Sprintf(d.tr("在线 · %d/%d"), summary.Connected, len(auth)), desktopkit.StatusPositive, true
 		}
 		if knownPath != "" {
 			return fmt.Sprintf(d.tr("在线 · %s"), knownPath), desktopkit.StatusPositive, true
 		}
 		return d.tr("在线"), desktopkit.StatusPositive, true
 	}
-	if connecting > 0 {
+	if summary.Connecting {
 		return d.tr("重连中"), desktopkit.StatusWarning, false
 	}
-	return d.tr("离线"), desktopkit.StatusNeutral, false
+	return d.tr(summary.Label()), desktopkit.StatusNeutral, false
+}
+
+func (d *Page) pathEnabled(binding deviceBinding) bool {
+	return binding.syncEnabled && (d.host.Loaded == nil || !d.host.Loaded() || devices.PathEnabled(d.host.Sync(), binding.instanceID))
 }
 
 func isDefaultBindingPolicy(p engineapi.BindingSyncPolicy) bool {
@@ -575,11 +565,14 @@ func (d *Page) renderDeviceAvatar(k desktopkit.Kit, v device, size float32, ring
 }
 
 func (d *Page) renderPendingAvatar(k desktopkit.Kit, p pendingDevice, size float32) {
-	if f, err := fingerprint.CatFeaturesFromFingerprint(p.Fingerprint); err == nil {
-		deviceCatAvatar(k, f, d.catAccessibilityLabel(f), nil, false, size, true, func() style.Color { return style.Transparent })
-		return
-	}
-	d.deviceIconTile(k, desktopkit.IconDesktop, size, true, size >= 48)
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Children(func() {
+		if features, err := fingerprint.CatFeaturesFromFingerprint(p.Fingerprint); err == nil {
+			deviceCatAvatar(k, features, d.catAccessibilityLabel(features), nil, false, size, true, func() style.Color { return style.Transparent })
+		} else {
+			d.deviceIconTile(k, desktopkit.IconDesktop, size, true, size >= 48)
+		}
+		deviceStatusDot(1, k.CardSurface, func() style.Color { return k.Color("status-orange-text") })
+	})
 }
 
 // The settings panel floats over the map at all window sizes.
@@ -627,9 +620,10 @@ func (d *Page) Workspace(k desktopkit.Kit, layout frame.Layout) frame.Workspace 
 
 func (d *Page) deviceWorkspaceSubtitle() string {
 	d.revision.Signal().Get()
-	onlinePeers := 0
+	onlinePeers, remotePeers := 0, 0
 	for _, v := range d.devices {
 		if v.id != "local" {
+			remotePeers++
 			if _, _, on := d.deviceAggregateStatus(v); on {
 				onlinePeers++
 			}
@@ -639,10 +633,10 @@ func (d *Page) deviceWorkspaceSubtitle() string {
 	switch {
 	case !d.globalSyncEnabled():
 		return d.tr("全局同步已关闭")
-	case len(d.runningSyncChannels()) == 0:
+	case onlinePeers == 0 && len(d.runningSyncChannels()) == 0 && !d.host.Sync().LanDirect.Enabled:
 		return d.tr("仅本地模式")
 	default:
-		return fmt.Sprintf(d.tr("%d 台在线 · 共 %d 台"), onlinePeers, len(d.devices))
+		return fmt.Sprintf(d.tr("%d 台在线 · 共 %d 台"), onlinePeers, remotePeers)
 	}
 }
 
@@ -929,7 +923,7 @@ func (d *Page) trustedBindingHeading(k desktopkit.Kit, b deviceBinding, chInfo *
 	switch {
 	case chInfo != nil && chInfo.State != "running":
 		line = d.channelStateLabel(chInfo.State)
-	case !b.syncEnabled:
+	case !d.pathEnabled(b):
 		line = d.tr("已暂停")
 	case b.connection == "connected":
 		if line == "" {
@@ -937,8 +931,10 @@ func (d *Page) trustedBindingHeading(k desktopkit.Kit, b deviceBinding, chInfo *
 		}
 	case b.connection == "connecting":
 		line = d.tr("正在重连…")
-	default:
+	case b.connection == "disconnected":
 		line = d.tr("未连接")
+	default:
+		line = d.tr("状态未知")
 	}
 	ui.Column().Key("info").Tooltip(tooltip).Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
 		k.Text(d.host.ChannelName(b.instanceID), desktopkit.TextProps{Emphasized: true, Truncate: true}).Key("name").Style(style.MinWidth(0))
@@ -996,7 +992,7 @@ func (d *Page) trustedBindingActions(b deviceBinding, k desktopkit.Kit, busy, cu
 
 func (d *Page) connectionSummaryText(b deviceBinding) string {
 	var details []string
-	if b.connection == "connected" && b.syncEnabled {
+	if b.connection == "connected" && d.pathEnabled(b) {
 		if path := d.bindingPathLabel(b.connectionPath); path != "" {
 			details = append(details, path)
 		}

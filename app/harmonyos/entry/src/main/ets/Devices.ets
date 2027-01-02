@@ -20,6 +20,7 @@ export struct DevicesPage {
   move: (y: number) => void = () => {};
   refresh: () => Promise<void> = async () => {};
   @State private paired: Device[] = [];
+  @State private managed: Device[] = [];
   @State private requests: Device[] = [];
   @State private candidate: string = '';
   @State private pulling: boolean = false;
@@ -29,12 +30,14 @@ export struct DevicesPage {
   private classify(): void {
     const devices = this.state.devices ?? [];
     this.requests = devices.filter((d: Device) => !!d.lan_request_id || pending(d).length > 0);
-    this.paired = devices.filter((d: Device) => d.trust === 'trusted' && !d.lan_request_id && !pending(d).length)
+    this.managed = devices.filter((d: Device) => d.trust === 'trusted')
       .sort((a: Device, b: Device) => statusOrder.indexOf(this.status(a)) - statusOrder.indexOf(this.status(b)));
+    this.paired = this.managed.filter((d: Device) => !d.lan_request_id && !pending(d).length);
   }
   private status(peer: Device): string { return peerStatus(peer, this.state.settings.value.sync); }
   private get ready(): boolean { return this.paired.some((peer: Device) => this.status(peer) === '在线'); }
   private summaryText(): string {
+    if (!this.paired.length && this.requests.length) return '请核对设备指纹，确认是否批准连接。';
     if (!this.paired.length) return '扫码或使用配对码，在手机与电脑间安全同步剪贴板。';
     const result: string[] = [];
     for (const status of statusOrder) {
@@ -87,9 +90,9 @@ export struct DevicesPage {
 
   @Builder
   private pairedList() {
-    SectionTitle('已配对设备 · ' + this.paired.length)
+    SectionTitle('已配对设备 · ' + this.managed.length)
     Column() {
-      ForEach(this.paired, (peer: Device, i: number) => {
+      ForEach(this.managed, (peer: Device, i: number) => {
         if (i) { DividerRow(62) }
         Row({ space: 11 }) {
           Avatar(peer, 39, this.status(peer))
@@ -146,7 +149,7 @@ export struct DevicesPage {
                 .onClick(() => this.review(d))
             }, (peer: Device) => peer.id + ':' + peer.revision)
           }
-          if (this.paired.length) { this.pairedList() }
+          if (this.managed.length) { this.pairedList() }
           else if (!this.requests.length) {
             Explanation('还没有配对的设备')
           }
